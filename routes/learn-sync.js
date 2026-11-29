@@ -15,6 +15,9 @@
 //   workspace }, POST /v1/learn-sync/bailian-key-remove: the Bailian voice for a company computer's page (made with the home's key and kept in its
 //   cache; the key is saved on the home and never answered): { bailian }, and { type: 'audio/wav', audio } with the WAV as base64 (the links carry
 //   JSON only).
+//   GET  /v1/learn-sync/listen-words?days=&max=, POST /v1/learn-sync/listen-make { days, max, speed, fresh }, GET /v1/learn-sync/listen-sets,
+//   GET /v1/learn-sync/listen-set?id=, GET /v1/learn-sync/listen-cues?set=&track=&speed=, GET /v1/learn-sync/listen-audio?set=&track=&speed=&part=:
+//   Listen for a company computer's page (made on the home; the audio as { type, etag, size, part, parts, audio } with base64 parts of 3 MB).
 //   GET  /v1/learn-sync/chats, GET /v1/learn-sync/chat?uid=, POST /v1/learn-sync/chat-send { chat, question, topic }, POST /v1/learn-sync/chat-update
 //   { uid, title?, journal? }, POST /v1/learn-sync/chat-delete { uid }: the English chats for a company computer's page (kept and answered on the home;
 //   the same answers as /api/learn/chats, the send as one JSON { chat, messages }).
@@ -77,6 +80,15 @@ function createEngineLearnSyncRouter(options = {}) {
   })));
   router.post('/bailian-key', handle(req => service().engineHome(req.serviceLink, 'bailian-key', req.body)));
   router.post('/bailian-key-remove', handle(req => service().engineHome(req.serviceLink, 'bailian-key-remove', req.body)));
+  // Listen (services/learn-listen.js; "Listen" in docs/design/learn-english-listen.md).
+  router.get('/listen-words', handle(req => service().engineHome(req.serviceLink, 'listen-words', { days: req.query.days, max: req.query.max })));
+  router.post('/listen-make', handle(req => service().engineHome(req.serviceLink, 'listen-make', req.body)));
+  router.get('/listen-sets', handle(req => service().engineHome(req.serviceLink, 'listen-sets')));
+  router.get('/listen-set', handle(req => service().engineHome(req.serviceLink, 'listen-set', { id: req.query.id })));
+  router.get('/listen-cues', handle(req => service().engineHome(req.serviceLink, 'listen-cues', { set: req.query.set, track: req.query.track, speed: req.query.speed })));
+  router.get('/listen-audio', handle(req => service().engineHome(req.serviceLink, 'listen-audio', {
+    set: req.query.set, track: req.query.track, speed: req.query.speed, part: req.query.part,
+  })));
   router.get('/chats', handle(req => service().engineHome(req.serviceLink, 'chats')));
   router.get('/chat', handle(req => service().engineHome(req.serviceLink, 'chat', { uid: req.query.uid })));
   router.post('/chat-send', handle(req => service().engineHome(req.serviceLink, 'chat-send', req.body)));

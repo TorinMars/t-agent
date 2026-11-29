@@ -262,6 +262,9 @@ function infoHandler(req, res) {
       // learn:speech:bailian: that voice is Bailian's (/api/learn/speech/bailian-key, /v1/learn-sync/bailian-*; "Bailian voice" there). v2.169.0
       // listed learn:speech for a DeepSeek voice that was removed.
       require('../services/learn-speech').BAILIAN_CAPABILITY,
+      // learn:listen: the listening radio of Learn (/api/learn/listen/*, and /v1/learn-sync/listen-* for a company computer's page;
+      // docs/design/learn-english-listen.md).
+      require('../services/learn-listen').CAPABILITY,
       // page-state:sync: GET|PUT /v1/page-state and POST /v1/page-state/pull (routes/page-state.js), the page state (recent sessions, remembered
       // choices) linked services keep as one set (link tokens only). Off with SETTINGS_SYNC_ENABLED=false.
       ...(require('../services/page-state').syncEnabled() ? [require('../services/page-state').CAPABILITY] : []),

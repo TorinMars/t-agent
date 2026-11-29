@@ -521,9 +521,9 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       await page.locator('#h5-learn-coach').waitFor();
       await settled(page);
 
-      // The menu: Reset the summary, Earlier chats, Learn settings (no other way in to the screens).
+      // The menu: Reset the summary, Earlier chats, Listen (the recent-words radio), Learn settings (no other way in to the screens).
       await page.locator('#h5-learn-coach-more').tap();
-      assert.deepEqual(await texts(page, '#h5-learn-coach-menu .MuiMenuItem-root'), ['Reset the summary', 'Earlier chats', 'Learn settings']);
+      assert.deepEqual(await texts(page, '#h5-learn-coach-menu .MuiMenuItem-root'), ['Reset the summary', 'Earlier chats', 'Listen', 'Learn settings']);
       await page.locator('#h5-learn-coach-reset').tap();
       await waitFor(() => mock.of('POST', /summary\/reset$/).length === 1, 'the summary is reset');
 

@@ -389,6 +389,8 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
   };
   const earlier = () => { setMenu(null); open(phone ? { kind: 'chats', readOnly: true, parent: { kind: 'chat' } } : { kind: 'oldchat', parent: { kind: 'chat' } }); };
   const learnSettings = () => { setMenu(null); open({ kind: 'settings', parent: { kind: 'chat' } }); };
+  // Listen, the recent-words radio (LearnListen.jsx): the coach's page has no home, so her menu opens it.
+  const listenOpen = () => { setMenu(null); open({ kind: 'listen' }); };
   // A button of open_screen: the screen's view, whose back returns to the coach.
   const openScreen = name => { const next = screenView(name, speech || {}); if (next) open({ ...next, parent: { kind: 'chat' } }); };
 
@@ -498,6 +500,7 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
     <Menu id="h5-learn-coach-menu" anchorEl={menu} open={Boolean(menu)} onClose={() => setMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
       <MenuItem id="h5-learn-coach-reset" onClick={resetSummary}>{t('Reset the summary')}</MenuItem>
       <MenuItem id="h5-learn-coach-earlier" onClick={earlier}>{t('Earlier chats')}</MenuItem>
+      <MenuItem id="h5-learn-coach-listen" onClick={listenOpen}>{t('Listen')}</MenuItem>
       <MenuItem id="h5-learn-coach-settings-open" onClick={learnSettings}>{t('Learn settings')}</MenuItem>
     </Menu>
   );

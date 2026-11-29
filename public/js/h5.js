@@ -969,9 +969,9 @@
   // The Learn page (scripts/h5-shell/Learn.jsx, a destination of the rail and the bottom navigation; "The Learn page" in docs/design/learn-english-page.md).
   // `view` 'chat' opens it on the English coach (the link /h5?learn=coach of the coach's reminder; "Which chat opens" in docs/design/learn-english-coach-page.md).
   let learnSeq = 0;
-  const LEARN_VIEWS = /^(?:chat|coach|mistakes|reports|progress|material|settings|how|review|practice|spell|dictation|fill|say)$/;
+  const LEARN_VIEWS = /^(?:chat|coach|mistakes|reports|progress|material|settings|how|review|practice|spell|dictation|fill|say|listen)$/;
   // `view`: a Learn view to open with it (learn-coach.mjs `screenView`: chat, coach, mistakes, reports, progress, material, settings, how, review,
-  // practice, spell, dictation, fill, say); Learn opens it once and clears learnTarget.
+  // practice, spell, dictation, fill, say; and listen, the Listen player of Learn.jsx); Learn opens it once and clears learnTarget.
   ui.actions.openLearn = view => ui.set({ learnOpen: true, ...(typeof view === 'string' && LEARN_VIEWS.test(view) ? { learnTarget: { view, seq: ++learnSeq } } : {}) });
   ui.actions.closeLearn = () => ui.set({ learnOpen: false });
   ui.actions.toggleTask = ref => { const hit = resolveRef(ref); if (hit) toggleTask(hit.from, hit.item); };

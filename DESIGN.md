@@ -308,3 +308,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.182.0 Open in VS Code in the More menu of a terminal session (starts VS Code in the browser on the engine, one-time license confirmation)
 > v2.182.1 Fix Open in VS Code on a phone: the browser's VS Code needs the vscode-tkn cookie for its connection handshake (auth mismatch)
 > v2.182.2 On a phone the keyboard closes after a finished translate-and-send
+> v2.183.0 Listen: a listening radio of stories and dialogues made from your recent words, played like music; the first-screen size limit is cancelled

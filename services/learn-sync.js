@@ -62,6 +62,7 @@ function createLearnSync(options) {
   const {
     db, serviceLinks = null, request = null,
     loadCoach = null, // () => makes the English coach when nobody has used it here yet (it hands itself in by setCoach)
+    loadListen = null, // () => Listen of Learn (services/learn-listen.js), or null for none: a company computer's page asks it here
     loadSpeech = null, // () => the Bailian voice of Learn (services/learn-speech.js), or null for none: a company computer's page asks it here
     identity, // () => { instance_id, name }
     owner = () => require('./single-user').ensureSingleUser().login,
@@ -690,6 +691,20 @@ function createLearnSync(options) {
       if (action === 'bailian-key-remove') return voice.removeBailianKey(name);
       return voice.speak(name, { ...given, engine: 'bailian' }).then(audio => ({ type: 'audio/wav', audio: audio.toString('base64') }));
     }
+    // Listen (services/learn-listen.js): the words, the sets and the audio made here ("Listen" in docs/design/learn-english-listen.md). The
+    // audio travels in base64 parts, which the company computer puts together and keeps in its own cache.
+    if (action.startsWith('listen-')) {
+      let listen = null;
+      if (loadListen) { try { listen = loadListen(); } catch { listen = null; } }
+      if (!listen) throw fault('NOT_FOUND', 404);
+      const given = isPlainObject(body) ? body : {};
+      if (action === 'listen-words') return listen.words(name, given);
+      if (action === 'listen-make') return listen.make(name, given);
+      if (action === 'listen-sets') return listen.sets(name);
+      if (action === 'listen-set') return listen.set(name, given.id);
+      if (action === 'listen-cues') return listen.cues(name, given);
+      if (action === 'listen-audio') return listen.audioPart(name, given);
+    }
     // The English coach (services/learn-coach.js): kept and answered here; the answers as one JSON (not streamed).
     if (action.startsWith('coach')) {
       // The coach is made on first use: a home that nobody opened the coach on since it started has none yet, and a company computer's page must not read that as "older".
@@ -1012,6 +1027,7 @@ function getLearnSync() {
     enabled: syncEnabled,
     loadCoach: () => require('./learn-coach').getLearnCoach(),
     loadSpeech: () => require('./learn-speech').getLearnSpeech(),
+    loadListen: () => require('./learn-listen').getLearnListen(),
   });
   return singleton;
 }

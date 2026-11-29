@@ -60,6 +60,7 @@ const express = require('express');
 //   PUT   /api/learn/speech/bailian-key { api_key, workspace } -> the status; DELETE /api/learn/speech/bailian-key -> the status.
 //         On a company computer all of these are made on its home (its key and cache), the audio coming over the link as base64. ("Bailian voice"
 //         in docs/design/learn-english-voice.md; services/learn-speech.js, services/learn-voice-keys.js.)
+//   /api/learn/listen/*: the listening radio (routes/learn-listen.js; "Listen" in docs/design/learn-english-listen.md; services/learn-listen.js).
 // The summary also has `device` (the status, plus `offline_copy_at`). On a company computer whose data lives on a normal machine (services/learn-sync.js,
 // "Company computer" in docs/design/learn-english.md) the reads first sync with that machine, the summary comes from it (or, while it is away, from the
 // cards here and the last copy of its numbers), and settings and the starter list are changed there (503 while it cannot be reached).
@@ -76,7 +77,7 @@ const BAILIAN_OFFLINE = 'The Bailian voice is on a normal computer, which cannot
 // `analysis`: the mistake analysis (services/learn-analysis.js), or null for none (a test that hands in its own service gets none unless it hands one in).
 // `pick`: the level and the picking (services/learn-pick.js), or null for none (like `analysis`). `ask`: the questions about a card
 // (services/learn-ask.js), or null for none (like `analysis`). `chat`: the English chats (services/learn-chat.js), or null for none (like `analysis`).
-function createLearnRouter({ service = null, lookupWord = null, sync, analysis, pick, ask, chat, coach, speech, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+function createLearnRouter({ service = null, lookupWord = null, sync, analysis, pick, ask, chat, coach, speech, listen, listenCache = null, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
   const router = express.Router();
   router.use(clientOrigin, requireAuth);
   let syncService = sync === undefined ? (service ? null : undefined) : sync;
@@ -124,6 +125,26 @@ function createLearnRouter({ service = null, lookupWord = null, sync, analysis, 
     if (speechService === undefined) speechService = require('../services/learn-speech').getLearnSpeech();
     if (!speechService) throw Object.assign(new Error('The Bailian voice is not available'), { statusCode: 503 });
     return speechService;
+  };
+  // `listen`: the listening radio (services/learn-listen.js), or null for none (like `analysis`); `listenCache`: the audio cache a company computer
+  // keeps the home's tracks in (services/learn-listen-audio.js; by default <data dir>/learn-listen).
+  let listenService = listen === undefined ? (service ? null : undefined) : listen;
+  const listener = () => {
+    if (listenService === undefined) listenService = require('../services/learn-listen').getLearnListen();
+    if (!listenService) throw Object.assign(new Error('Listening is not available'), { statusCode: 503 });
+    return listenService;
+  };
+  let companyListen = null;
+  const listenCompany = () => {
+    if (!companyListen) {
+      const { createCompanyListen, getListenCache } = require('../services/learn-listen');
+      const { LISTEN_OFFLINE } = require('./learn-listen');
+      companyListen = createCompanyListen({
+        askHome: (route, options) => learnSync().askHome(route, options), cache: listenCache || getListenCache(),
+        settings: name => learn().settings(name), offline: LISTEN_OFFLINE,
+      });
+    }
+    return companyListen;
   };
   const mustPicker = () => {
     const current = picker();
@@ -388,6 +409,8 @@ function createLearnRouter({ service = null, lookupWord = null, sync, analysis, 
   };
   router.put('/speech/bailian-key', handle(req => (cacheOnly() ? homeKey('bailian-key', keyBody(req)) : speaker().saveBailianKey(owner(req), keyBody(req)))));
   router.delete('/speech/bailian-key', handle(req => (cacheOnly() ? homeKey('bailian-key-remove', {}) : speaker().removeBailianKey(owner(req)))));
+  // ---- Listen: on a company computer made on its home, which has the model, the key and the sets ----
+  router.use('/listen', require('./learn-listen').createListenRouter({ listen: listener, company: listenCompany, cacheOnly, learnSync, owner, fail }));
   // ---- The English coach: on a company computer kept and answered on its home (personal data, like the chats) ----
   const homeCoach = async (route, options = {}) => {
     try { return await learnSync().askHome(route, { offline: COACH_OFFLINE, ...options }); } catch (error) {

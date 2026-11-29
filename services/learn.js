@@ -62,6 +62,11 @@ const VOICE_SETTINGS = {
   voice_id_bailian: { default: 'Cindy_v3.1', check: value => require('./learn-speech').BAILIAN_VOICES.includes(value) },
   voice_region: { default: 'beijing', check: value => value === 'beijing' || value === 'singapore' },
 };
+// The listening range ("Listen" in docs/design/learn-english-listen.md): how far back the recent words reach, 3, 7 or 14 days or 'due' (the due cards).
+// Shared like the other settings; an older peer sends none, so it is kept (KEPT_SETTINGS).
+const LISTEN_SETTINGS = {
+  listen_days: { default: 7, check: value => value === 3 || value === 7 || value === 14 || value === 'due' },
+};
 // The DeepSeek voice of v2.169.0 was removed: a page or a peer of that version may still send `voice_engine: 'deepseek'` (read as this device's
 // voices) and `voice_id` (Stella / Tide, no longer used, dropped). A stored 'deepseek' reads as 'system' by the check above.
 function retiredVoice(value) {
@@ -105,10 +110,10 @@ const COACH_SETTINGS = {
   coach_engine: { default: 'translator', check: value => value === 'translator' || value === 'claude' },
 };
 // The fields checked by a rule (REPORT_SETTINGS, PICK_SETTINGS, SCHEDULE_SETTINGS, PACE_SETTINGS, COACH_SETTINGS and VOICE_SETTINGS), read, saved and merged the same way.
-const CHECKED_SETTINGS = { ...REPORT_SETTINGS, ...PICK_SETTINGS, ...SCHEDULE_SETTINGS, ...PACE_SETTINGS, ...COACH_SETTINGS, ...VOICE_SETTINGS };
+const CHECKED_SETTINGS = { ...REPORT_SETTINGS, ...PICK_SETTINGS, ...SCHEDULE_SETTINGS, ...PACE_SETTINGS, ...COACH_SETTINGS, ...VOICE_SETTINGS, ...LISTEN_SETTINGS };
 // The settings an older peer does not send: when its settings win, the value here stays (services/learn-sync.js applySettings). The coach switches
 // are kept too, so a privacy choice is never reset by an older engine.
-const KEPT_SETTINGS = ['desired_retention', 'new_per_day', ...Object.keys(COACH_SETTINGS), ...Object.keys(VOICE_SETTINGS)];
+const KEPT_SETTINGS = ['desired_retention', 'new_per_day', ...Object.keys(COACH_SETTINGS), ...Object.keys(VOICE_SETTINGS), ...Object.keys(LISTEN_SETTINGS)];
 // The new words added for one day with "5 more new words" (POST /new-words): { day: 'YYYY-MM-DD' in the server's time zone, count }. Kept with the
 // settings, so the settings sync carries it; it merges by mergeExtraNew (the later day, on the same day the larger count). PUT /settings does not
 // change it (a page that sends the settings back as they are is not refused).
@@ -1117,7 +1122,7 @@ function sharedLearn() {
 
 module.exports = {
   createLearn, sharedLearn, translatorLookup, LearnError, checkEnglish, codeLike, wordForm, normalize, settingsKey, settingsVersionKey, levelKey, levelJson, FROM_TRANSLATION,
-  retiredVoice, MODES, SENTENCE_MODES, KINDS, SOURCES, DEFAULT_SETTINGS, AUDIO_SETTINGS, REPORT_SETTINGS, PICK_SETTINGS, SCHEDULE_SETTINGS, PACE_SETTINGS, COACH_SETTINGS, VOICE_SETTINGS, CHECKED_SETTINGS, KEPT_SETTINGS,
+  retiredVoice, MODES, SENTENCE_MODES, KINDS, SOURCES, DEFAULT_SETTINGS, AUDIO_SETTINGS, REPORT_SETTINGS, PICK_SETTINGS, SCHEDULE_SETTINGS, PACE_SETTINGS, COACH_SETTINGS, VOICE_SETTINGS, LISTEN_SETTINGS, CHECKED_SETTINGS, KEPT_SETTINGS,
   MISTAKE_TAGS, MAX_EXPECTED, NEW_PER_DAY, MAX_NEW_WORDS, cleanExtraNew, mergeExtraNew, studyMinutes, checkParts, storedParts, checkTip, parseSpelling, SPELLING_SYSTEM,
   LEECH_MISSED, PARTS_JOIN,
   LEVELS, MAX_CONTEXT, MAX_PICK_CONTEXT, MAX_LEVEL_LABEL, MAX_LEVEL_REASON, MAX_ZH, WORD, collapse, PREFILL_BATCH,

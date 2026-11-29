@@ -20,7 +20,7 @@ const AUDIO = { audio_words: true, audio_sentences: true, audio_sentences_at: 's
   // The English coach's switches ("Views" and "Memory" in docs/design/learn-english-coach.md).
   coach_read_answers: true, coach_read_text: true, coach_memory: true, coach_economy: false, coach_engine: 'translator',
   // The voice that reads ("Bailian voice" in docs/design/learn-english-voice.md).
-  voice_engine: 'system', voice_id_bailian: 'Cindy_v3.1', voice_region: 'beijing' };
+  voice_engine: 'system', voice_id_bailian: 'Cindy_v3.1', voice_region: 'beijing', listen_days: 7 };
 const { createLearnRouter } = require('../routes/learn');
 const { STARTER_LISTS, STARTER_PER_DAY } = require('../services/learn-starter');
 const { TranslatorError } = require('../services/translator');

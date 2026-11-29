@@ -115,3 +115,7 @@ computer's forwarding, parts, cache, older and away home; the home routes of the
 
 **Not verified**: no real model or Bailian call was made, so the quality and level of the texts, the time a set and its first track take, and the
 real cost are unknown; playing on a real iPhone (background, lock screen, seeking with ranges) is the page's to check.
+
+## The listening range setting
+
+`listen_days` (`LISTEN_SETTINGS` in `services/learn.js`, part of `CHECKED_SETTINGS` and `KEPT_SETTINGS`): the range of the recent words, `3`, `7` (default), `14` or `'due'`. It is shared with the other learning settings over the service links, so every device shows the same choice; an older peer that sends none keeps the stored value. The page reads and writes it through the Learn settings (`LearnListen.jsx`).

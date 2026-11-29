@@ -69,9 +69,10 @@ test('React and highlight.js exist once among the bundles, and every chunk on di
 // screen-start-command is the unfolded initial command field of the New session dialog, loaded when it is first unfolded;
 // key-feedback is the haptic tick and the key bubble of the page's own keyboard (Osk.jsx), loaded at the first key press;
 // screen-mouse-ball is the mouse ball of the phone terminal (MouseBall.jsx), loaded only while it is on;
-// screen-vscode is the launcher of "Open in VS Code" (VscodeLaunch.jsx), loaded when it is first chosen.
+// screen-vscode is the launcher of "Open in VS Code" (VscodeLaunch.jsx), loaded when it is first chosen;
+// screen-learn-listen is the Listen player of the Learn page (LearnListen.jsx), loaded by the Learn chunk when it first opens.
   const dynamic = new Set(files.flatMap(url => importsOf(read(url)).dynamics).map(url => url.replace(/-[A-Z0-9]{8}\.js$/, '').replace('/js/chunks/', '')));
-  assert.deepEqual([...dynamic].sort(), ['key-feedback', 'markdown-view-entry', 'screen-attention', 'screen-design', 'screen-dialogs', 'screen-files', 'screen-learn', 'screen-mouse-ball', 'screen-recent', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-vscode', 'usage-recorder', 'usage-time-sender']);
+  assert.deepEqual([...dynamic].sort(), ['key-feedback', 'markdown-view-entry', 'screen-attention', 'screen-design', 'screen-dialogs', 'screen-files', 'screen-learn', 'screen-learn-listen', 'screen-mouse-ball', 'screen-recent', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-vscode', 'usage-recorder', 'usage-time-sender']);
 });
 
 test('shell-core.mjs names every module entry.jsx imports, so the first screen stays in one shared chunk', () => {

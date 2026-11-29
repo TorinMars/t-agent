@@ -415,6 +415,54 @@ old chat page (the list, a conversation, journal frames, the meta line, company 
   service, voice input's `onNotConfigured` switches to the browser's recognition if there is one. With neither, the Say it mode is hidden (and a
   card due for Say it or Dictation is built instead). The box can always be typed in.
 
+## Listen
+
+The recent-words radio (the person's design of 2026-11-29): the server writes short stories and dialogues with the words learned lately and reads
+them with the Bailian voice; the page plays them one after the other like music. The server half (the routes, the writing, the audio, the cues) is
+[learn-english-listen.md](learn-english-listen.md).
+
+- **Entry**: the card "Listen" (`#h5-learn-mode-listen`, icon `learnListen`, "Recent-words radio: …") after Mistakes on the home; with the coach
+  (no home) her menu's "Listen" (`#h5-learn-coach-listen`); the link `/h5?learn=listen` (`LEARN_VIEWS` in h5.js). All of them are
+  `open({ kind: 'listen' })` in `Learn.jsx`, which sets Listen's shape ('full' | 'mini') instead of a view.
+- **Chunk**: `LearnListen.jsx` with `learn-listen.mjs` (pure model) and `learn-listen-api.mjs` (every path and answer shape) is the lazy chunk
+  `screen-learn-listen.jsx`, imported by the Learn chunk the first time Listen opens. The first screen is unchanged in code; it grew by 45 bytes
+  (780,224 -> 780,269 of 780,288, `test/page-bundles.test.js`) only because MUI's Slider needs five small MUI helpers that the shared first-screen
+  chunk now exports by name.
+- **One place in the tree**: Learn draws the player as the first child of each of its layouts, so the full player and the mini bar are one component
+  and the sound goes on while the person moves inside Learn. Closing Learn unmounts it (the sound stops). A practice session or series opening pauses
+  it (`hush`); its own playing stops the other Learn audio (`stopSpeaking`, the server voice).
+- **Shapes**: phone: a full-screen dialog `#h5-learn-listen` (back arrow `#h5-learn-listen-back`: to the mini bar once something was played, else
+  closed); computer: a 400px side panel `#h5-learn-listen` (`data-layout="side"`) right of the Learn page, which narrows (`--h5-learn-side`),
+  with Minimize and Close; Escape leaves the panel before Learn takes it. The mini bar `#h5-learn-listen-mini` (MD2 Paper, elevation 8, 64px, a 2px
+  progress line, the title and the current line as the expand button, Play / Pause, Next, Close) sits on the bottom navigation on a phone (z-index
+  over the Learn dialogs) and under the Learn page on a computer; `--h5-learn-mini` makes the Learn pages end above it.
+- **The player**: "Today's mix" with "12 recent words · 8 tracks · 14 min" (known lengths from the cues or the audio, else a guess from the text)
+  and Play all; the range chips 3 days / 7 days / 14 days / Due words (44px on touch); the tracks (number, title, Story / Dialogue, length);
+  Now playing: the line being read big with the one before and after dimmed (two on a computer), each a button that seeks to its cue, the recent
+  words of the current line underlined in the primary colour (whole words, any case, -s / -es / -ies / -d / -ed / -ied / -ing with a dropped e or a
+  doubled consonant, phrases word by word: `findWords`), Show gist (the Chinese gist, `lang="zh"`), the words strip with those of the current line
+  filled; "Not in this mix: …" for `missing`; Make a new mix (`fresh`). Pinned at the bottom: the seek slider with the times, Repeat (off / all /
+  track, a "1" beside the icon for one track), Previous (restarts after 3 s), Play / Pause (56px), Next, and the speed Normal / Slow.
+- **The range** is a preference of the person: `listen_days` (3 | 7 | 14 | 'due') of the shared learning settings, read when the server sends it
+  and saved with `PUT /api/learn/settings` only when it does (else 7, kept while the page is open). The server half has to add `listen_days` to the
+  checked and kept learning settings for it to sync.
+- **Loading**: on opening, `GET /words?days=&max=15`; its `ready.voice` false shows the no-key card, `ready.model` false the no-model card, no words
+  "No words learned in the last N days"; else today's mix of that range (`GET /sets`, the newest made today in local time, then `GET /sets/:id`)
+  or `POST /make { days, max: 15, speed }` with "Writing your listening…" (later "Writing the stories and dialogues…", "Almost there…") and the
+  seconds. Errors: 409 the no-key card (`#h5-learn-listen-no-voice`, Open voice settings -> Learn settings scrolled to Voice), 503
+  `#h5-learn-listen-no-model` ("Set up the translation service in Settings", Open Settings), 404 "This engine cannot make listening mixes yet",
+  429 "Too many requests", anything else the server's message, each with Retry.
+- **Playback**: one `HTMLAudioElement`, src `GET /audio?set=&track=&speed=`, started from a tap; at `ended` the next track's src is set and played
+  (the playlist of `learn-listen.mjs`: `afterEnd`, `nextIndex`, `prevIndex`, `nextRepeat`); the cues (`GET /cues`) of a track are asked when it
+  starts and those of the next one early; without cues the lines get shares of the duration. Slow is the server's slow speech (`speed=slow`), the
+  switch keeps the line being read. Media Session: metadata (title, artist "T-Agent Learn", album "Listen · Recent words"), `playbackState`,
+  `setPositionState`, handlers play / pause / previoustrack / nexttrack / seekto / seekbackward / seekforward; removed when the player goes.
+  `navigator.audioSession.type` is 'playback' while it plays (not 'ambient': this is listening, not a pronunciation hint) and restored on teardown.
+- **Tests**: `test/h5-learn-listen.test.js` (the model and the server calls), `scripts/test-h5-learn-listen-browser.cjs` (390x844 touch and
+  1440x900 with a stand-in audio element in fast time and stubbed Media / Audio Session; `H5_SHOT_DIR` saves `listen-*.png`).
+- **Not verified**: a real server (the contract was coded against before the server half existed), real lock-screen and headphone buttons, iOS
+  continuing to the next track with the screen locked, and real WAV seeking with Range.
+
 ## Tests
 
 - With the coach there is no home, so the screen tests (mistakes, progress, pace, pick, ask, practice) mock `GET /api/learn/coach` and open each

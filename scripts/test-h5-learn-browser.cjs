@@ -251,8 +251,8 @@ async function toTerminal(page) {
       assert.equal(await text(page, '#h5-learn-estimate'), 'cards due today · about 6 min');
       assert.equal(await text(page, '#h5-learn-streak'), '5-day streak · 7 of 20 done');
       assert.equal(await page.locator('#h5-learn-goal').getAttribute('aria-valuenow'), '35', '7 of 20');
-      assert.deepEqual(await page.locator('.h5-learn-mode .h5-learn-count').allTextContents(), ['42 words', '42 words', '42 words', '', '3 cards', '2 chats']);
-      assert.deepEqual(await page.locator('.h5-learn-mode .MuiTypography-subtitle1').allTextContents(), ['Spell the word', 'Dictation', 'Say it', 'Fill the gap', 'Mistakes', 'English chat']);
+      assert.deepEqual(await page.locator('.h5-learn-mode .h5-learn-count').allTextContents(), ['42 words', '42 words', '42 words', '', '3 cards', '', '2 chats']);
+      assert.deepEqual(await page.locator('.h5-learn-mode .MuiTypography-subtitle1').allTextContents(), ['Spell the word', 'Dictation', 'Say it', 'Fill the gap', 'Mistakes', 'Listen', 'English chat']);
       assert.equal(await page.locator('#h5-learn-mode-build').count(), 0, 'Build the sentence is hidden');
       assert.match(await text(page, '#h5-learn-material'), /From your translations · 26 sentences, 42 words/);
       assert.equal(await page.locator('#h5-learn-home-away').count(), 0, 'a normal machine has no banner');

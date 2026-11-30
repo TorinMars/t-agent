@@ -22,7 +22,7 @@
 // `copy:<instance id>` for a device known only through another one); its actions go to the proxy as before, which answers from the copy while the owner
 // is offline (a queued change, shown at once with `pending`, or a refusal). An engine without copies (an older one, a plain remote) is read live.
 import { localGet, localSet } from './local-keys.mjs';
-import { applyChange, attentionEngines, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem } from './attention-model.mjs';
+import { applyChange, attentionEngines, descendantsOf, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem } from './attention-model.mjs';
 
 export const BASE = '/api/attention';
 // The API of an engine's T-Attention: this machine's own, or a connected service's through this Client's proxy (h5.js names it 'remote:<id>').
@@ -466,11 +466,17 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   };
   // The panel's own copy of the list while a request is on its way (a move or a row button shown at once), and putting it back when it failed.
   ui.actions.attentionShow = items => patch({ items });
-  ui.actions.attentionDelete = async ref => {
-    const { key, url } = target(ref);
+  // `children` ('lift' | 'delete', capability attention:delete-children): what happens to the sub-tasks of a task that has some; shown at once.
+  ui.actions.attentionDelete = async (ref, { children = null } = {}) => {
+    const { engine, id, key, url } = target(ref);
     markOwn(key);
-    await api('DELETE', url);
-    patch({ items: (current().items || []).filter(item => keyOf(item) !== key) });
+    await api('DELETE', children ? `${url}?children=${children}` : url);
+    const list = current().items || [];
+    const gone = new Set([key]);
+    if (children === 'delete') for (const sub of descendantsOf(list, key)) gone.add(sub);
+    const was = list.find(item => keyOf(item) === key);
+    const lifted = item => (children === 'lift' && engineOf(item) === engine && item.parent_id != null && String(item.parent_id) === String(id) ? { ...item, parent_id: was && was.parent_id != null ? was.parent_id : null } : item);
+    patch({ items: list.filter(item => !gone.has(keyOf(item))).map(lifted) });
   };
   ui.actions.attentionDetail = ref => api('GET', target(ref).url);
   // The engine entry of an item's engine (its tag, and whether its items are copies as of a time).

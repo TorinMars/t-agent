@@ -137,6 +137,9 @@ function createCounter({ windowMs, max, now = Date.now }) {
   };
 }
 
+// ?children=lift|delete of DELETE /:id (capability attention:delete-children): what happens to the sub-tasks; the service refuses any other value.
+const childrenParam = req => (typeof req.query.children === 'string' && req.query.children ? req.query.children : undefined);
+
 function createAttentionRoutes({ service, summary = null, plugins = null, installer = null, market = null, instanceId = null, pairingClaims = { windowMs: 60 * 1000, max: 5, lockMs: 60 * 1000, requests: 30 }, heartbeatMs = 25000, failedAuth = { windowMs: 15 * 60 * 1000, max: 20 }, tokenRequests = { windowMs: 60 * 1000, max: 600 }, now = Date.now, isLocal = fromThisMachine, pages = null, copies = null } = {}) {
   if (!service) throw new Error('createAttentionRoutes needs the attention service');
   const failures = createCounter({ ...failedAuth, now });
@@ -388,7 +391,7 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   router.delete('/:id', wrap((req, res) => {
     const id = idOf(req.params.id);
     if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
-    service.remove(id, { actor: actor(req) });
+    service.remove(id, { actor: actor(req), children: childrenParam(req) });
     return res.status(204).end();
   }));
 
@@ -559,7 +562,7 @@ function createEngineAttentionRouter({ service = null, getService = null, summar
   router.delete('/:id', write, wrap((req, res) => {
     const id = idOf(req.params.id);
     if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
-    items().remove(id, actor);
+    items().remove(id, { ...actor, children: childrenParam(req) });
     return res.status(204).end();
   }));
   router.use((req, res) => sendError(res, 404, 'NOT_FOUND', 'Not found'));

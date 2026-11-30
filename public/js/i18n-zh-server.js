@@ -706,6 +706,7 @@ I18n.add({
   // T-Attention tree and manual order (schema 11)
   "Unknown parent": "上级任务不存在",
   "Parent cycle": "上级任务不能是它自己或它的下级任务",
+  "children must be 'lift' or 'delete'": "children 必须是 'lift' 或 'delete'",
   "This task has subtasks; delete them or give them another parent first": "这个任务还有子任务；请先删除它们，或把它们移到其他上级任务下",
   "Give parent_id or parent_ref, not both": "parent_id 和 parent_ref 只能给一个",
   "{1} must be a task id": "{1} 必须是任务编号",

@@ -327,6 +327,43 @@ test('an item with children cannot be deleted: 409 HAS_CHILDREN with the child i
   assert.equal(service.remove(a.id), true);
 });
 
+test('delete with children=lift moves the sub-tasks up a level, in one transaction, and publishes updated then deleted', () => {
+  const { service, db } = setup();
+  const top = service.create({ title: 'Top' });
+  const mid = service.create({ title: 'Mid', parent_id: top.id });
+  const a = service.create({ title: 'A', parent_id: mid.id });
+  const b = service.create({ title: 'B', parent_id: mid.id, status: 'done' });
+  const seen = [];
+  service.onChange(change => seen.push([change.kind, change.item.id]));
+  fails(() => service.remove(mid.id, { children: 'sideways' }), 'VALIDATION_FAILED');
+  assert.equal(seen.length, 0);
+  service.remove(mid.id, { children: 'lift' });
+  assert.equal(service.get(mid.id), null);
+  assert.equal(service.get(a.id).parent_id, top.id, 'the grandparent');
+  assert.equal(service.get(b.id).parent_id, top.id);
+  assert.deepEqual(seen, [['updated', a.id], ['updated', b.id], ['deleted', mid.id]]);
+  // A root task: its sub-tasks become top level tasks.
+  service.remove(top.id, { children: 'lift' });
+  assert.equal(service.get(a.id).parent_id, null);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM attention_items').get().n, 2);
+});
+
+test('delete with children=delete removes every sub-task at any depth, with run records and events, sub-tasks before their parent', () => {
+  const { service, db } = setup();
+  const top = service.create({ title: 'Top' });
+  const mid = service.create({ title: 'Mid', parent_id: top.id });
+  const leaf = service.create({ title: 'Leaf', parent_id: mid.id });
+  const other = service.create({ title: 'Other' });
+  const seen = [];
+  service.onChange(change => seen.push([change.kind, change.item.id]));
+  service.remove(top.id, { children: 'delete' });
+  assert.deepEqual(seen, [['deleted', leaf.id], ['deleted', mid.id], ['deleted', top.id]]);
+  assert.deepEqual(db.prepare('SELECT id FROM attention_items').all().map(row => row.id), [other.id]);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM attention_events WHERE item_id IN (?, ?, ?)').get(top.id, mid.id, leaf.id).n, 0);
+  // Without a parent-child relation the mode changes nothing.
+  assert.equal(service.remove(other.id, { children: 'delete' }), true);
+});
+
 test('new items go to the top of their group; a group is shown by sort_order, then id, highest first', () => {
   const { service, db } = setup();
   const one = service.create({ title: 'one' });

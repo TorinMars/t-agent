@@ -365,13 +365,19 @@ async function testPhone(browser) {
   const edit = page.locator('#h5-attention-edit .MuiDialog-paper');
   await edit.waitFor({ state: 'visible' });
   assert.equal(moves(calls).length, movesSoFar, 'a tap moves nothing');
+  assert.equal(await page.locator('#h5-attention-edit-custom').count(), 0, 'More starts folded');
+  await page.locator('#h5-attention-edit-more-toggle').tap();
   assert.equal(await page.locator('#h5-attention-edit-custom').inputValue(), 'Blocked');
   assert.equal(await page.locator('#h5-attention-edit-result').inputValue(), '');
-  assert.equal(await page.locator('#h5-attention-edit-parent').inputValue(), '10');
-  const options = await page.locator('#h5-attention-edit-parent option').evaluateAll(list => list.map(option => option.value));
-  assert.equal(options[0], '', 'None first');
+  // Link, custom status, result and parent are folded into More (the custom status above was read after opening it).
+  await page.locator('#h5-attention-edit-parent').waitFor();
+  assert.equal(await page.locator('#h5-attention-edit-parent').inputValue(), 'Release 2.0');
+  await page.locator('#h5-attention-edit-parent').click();
+  const options = await page.locator('.MuiAutocomplete-popper li[data-id]').evaluateAll(list => list.map(option => option.dataset.id));
   assert.ok(!options.includes('11') && !options.includes('13'), 'never itself or one of its sub-tasks');
   assert.ok(options.includes('10') && options.includes('2'));
+  await page.keyboard.press('Escape'); // closes the list only
+  await page.locator('.MuiAutocomplete-popper').waitFor({ state: 'detached' });
   assert.deepEqual(await page.locator('#h5-attention-edit-children .h5-attention-child').evaluateAll(list => list.map(node => Number(node.dataset.id))), [13]);
   await page.locator('#h5-attention-history .h5-attention-event').first().waitFor();
   const sentences = await page.locator('#h5-attention-history .h5-attention-sentence').allTextContents();
@@ -386,7 +392,7 @@ async function testPhone(browser) {
   // Save the new fields: now a top-level task of To do, with its sub-task.
   await page.locator('#h5-attention-edit-custom').fill('Waiting on CI');
   await page.locator('#h5-attention-edit-result').fill('Half done');
-  await page.locator('#h5-attention-edit-parent').selectOption('');
+  await page.locator('#h5-attention-edit-parent').fill(''); // clearing the field is None (top level)
   await page.locator('#h5-attention-edit-save').tap();
   await edit.waitFor({ state: 'hidden' });
   assert.deepEqual(patches(calls).at(-1), [11, { custom_status: 'Waiting on CI', result: 'Half done', parent_id: null }]);
@@ -404,9 +410,10 @@ async function testPhone(browser) {
   await row(page, 10).locator('.h5-attention-open').tap();
   await edit.waitFor({ state: 'visible' });
   await page.locator('#h5-attention-edit-delete').tap();
-  await page.locator('#h5-attention-delete-confirm').tap();
-  await page.locator('#h5-attention-edit-error').waitFor();
-  assert.equal(await page.locator('#h5-attention-edit-error').textContent(), 'Delete or move its sub-tasks first');
+  assert.equal(await page.locator('#h5-attention-delete-text').textContent(), 'It has 2 sub-tasks.', 'the dialog says so before anything is sent');
+  assert.equal(await page.locator('#h5-attention-delete input[value="lift"]').isChecked(), true, 'the safe choice is the default');
+  await page.locator('#h5-attention-delete-cancel').tap();
+  assert.equal(calls.filter(call => call.method === 'DELETE').length, 0, 'nothing is sent');
   assert.ok(await edit.isVisible(), 'the edit view stays');
   await page.locator('#h5-attention-edit-close').tap();
   await edit.waitFor({ state: 'hidden' });
@@ -558,8 +565,10 @@ async function testChinese(browser) {
   assert.equal(await row(page, 3).locator('.h5-attention-reason').textContent(), '\u7b49\u4f60\u786e\u8ba4');
   await row(page, 11).locator('.h5-attention-open').tap();
   await page.locator('#h5-attention-edit .MuiDialog-paper').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-attention-edit-more-toggle').textContent(), '\u66f4\u591a\u94fe\u63a5\u3001\u81ea\u5b9a\u4e49\u72b6\u6001\u3001\u7ed3\u679c\u3001\u4e0a\u7ea7\u4efb\u52a1');
+  await page.locator('#h5-attention-edit-more-toggle').tap();
   assert.equal(await page.locator('label[for="h5-attention-edit-custom"]').textContent(), '\u81ea\u5b9a\u4e49\u72b6\u6001');
-  assert.equal(await page.locator('#h5-attention-edit-parent option').first().textContent(), '\u65e0');
+  assert.equal(await page.locator('#h5-attention-edit-parent').getAttribute('placeholder'), '\u65e0\uff08\u9876\u5c42\uff09');
   await page.locator('#h5-attention-history .h5-attention-event').first().waitFor();
   assert.ok((await page.locator('#h5-attention-history .h5-attention-sentence').allTextContents()).some(text => text.startsWith('\u79fb\u5230\u201cRelease 2.0\u201d\u4e0b\u9762')), 'the parent sentence');
   const notes = await page.locator('#h5-attention-history .h5-attention-sentence').allTextContents();

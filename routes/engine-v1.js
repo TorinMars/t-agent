@@ -226,6 +226,9 @@ function infoHandler(req, res) {
       // attention:runs: GET /v1/attention/:id/runs and /v1/attention/:id/runs/:runId/log (the run records of scheduled tasks, a script's output log),
       // and `run` in the answer of run now. The proxy answers 501 ATTENTION_RUNS_UNSUPPORTED for an engine without it.
       require('../services/attention-runs').CAPABILITY,
+      // attention:delete-children: DELETE /v1/attention/:id?children=lift|delete (move the sub-tasks up a level, or delete them too; without it a task with
+      // sub-tasks is refused, 409 HAS_CHILDREN). A page offers the choice only on an engine that lists this.
+      require('../services/attention').DELETE_CHILDREN_CAPABILITY,
       // notify:relay: GET /v1/attention/notify-relay/status, PUT /sender, POST / and /test, the one Telegram sender of linked devices (link tokens only).
       // A linked service without it keeps sending by itself and is never chosen as the sender.
       require('../services/attention-relay').CAPABILITY,

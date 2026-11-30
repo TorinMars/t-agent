@@ -193,9 +193,14 @@ test('/v1/attention has the item contract of /api/attention, on the same items, 
   assert.deepEqual(plain(await call('GET', `${v1}/999999`, undefined, auth)), { status: 404, body: { error: 'NOT_FOUND', message: 'Task not found' } });
   assert.equal((await call('GET', `${v1}/abc`, undefined, auth)).status, 404);
 
-  // Delete, child first.
+  // ?children= over /v1: lift moves the sub-task up, then the parent goes; delete takes the sub-tasks too.
+  assert.equal((await call('DELETE', `${v1}/${parent.body.id}?children=lift`, undefined, auth)).status, 204);
+  assert.equal((await call('GET', `${v1}/${child.body.id}`, undefined, auth)).body.item.parent_id, null);
   assert.equal((await call('DELETE', `${v1}/${child.body.id}`, undefined, auth)).status, 204);
-  assert.equal((await call('DELETE', `${v1}/${parent.body.id}`, undefined, auth)).status, 204);
+  const parent2 = await call('POST', v1, { title: 'Again' }, auth);
+  const under = await call('POST', v1, { title: 'Under', parent_id: parent2.body.id }, auth);
+  assert.equal((await call('DELETE', `${v1}/${parent2.body.id}?children=delete`, undefined, auth)).status, 204);
+  assert.equal((await call('GET', `${v1}/${under.body.id}`, undefined, auth)).status, 404, 'deleted with its parent');
   assert.equal((await call('GET', `${local}/api/attention/${parent.body.id}`)).status, 404);
 });
 
@@ -303,8 +308,11 @@ test('every proxy route is forwarded to the owner\'s /v1/attention and answers w
   summaryOn = true;
   assert.deepEqual(plain(await call('POST', `${via}/${created.body.id}/summarize`)), { status: 202, body: { started: true } });
 
+  // ?children=lift reaches the owner through the proxy; an unknown value is not passed on (the owner would refuse it): the 409 stays.
+  assert.equal((await call('DELETE', `${via}/${created.body.id}?children=bogus`)).status, 409);
+  assert.equal((await call('DELETE', `${via}/${created.body.id}?children=lift`)).status, 204);
+  assert.equal((await call('GET', `${local}/api/attention/${child.id}`)).body.item.parent_id, null, 'lifted by the owner');
   assert.deepEqual(plain(await call('DELETE', `${via}/${child.id}`)), { status: 204, body: null });
-  assert.equal((await call('DELETE', `${via}/${created.body.id}`)).status, 204);
   assert.equal((await call('GET', `${local}/api/attention/${created.body.id}`)).status, 404);
 
   // Only the item routes, with the query keys of the list.

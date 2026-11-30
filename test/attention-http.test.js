@@ -321,6 +321,22 @@ test('the per-token request limit answers 429', { timeout: 10000 }, async t => {
   assert.deepEqual(statuses, [200, 200, 200, 429]);
 });
 
+test('DELETE ?children=lift|delete over HTTP: validated, sub-tasks moved up or deleted too', { timeout: 30000 }, async t => {
+  const { call } = await startServer(t, 'local');
+  const post = async body => (await call('/api/attention', { method: 'POST', headers: XHR, body })).json();
+  const del = (id, query) => call(`/api/attention/${id}${query}`, { method: 'DELETE', headers: XHR });
+  const parent = await post({ title: 'Parent' });
+  const child = await post({ title: 'Child', parent_id: parent.id });
+  const grandchild = await post({ title: 'Grandchild', parent_id: child.id });
+  assert.equal((await del(parent.id, '?children=sideways')).status, 400);
+  assert.equal((await del(parent.id, '')).status, 409);
+  assert.equal((await del(parent.id, '?children=lift')).status, 204);
+  assert.equal((await call(`/api/attention/${parent.id}`)).status, 404);
+  assert.equal((await (await call(`/api/attention/${child.id}`)).json()).item.parent_id, null, 'lifted to the top level');
+  assert.equal((await del(child.id, '?children=delete')).status, 204);
+  assert.equal((await call(`/api/attention/${grandchild.id}`)).status, 404, 'deleted with its parent');
+});
+
 test('tree, custom status, result, move and delete with children over HTTP (session and token); the stream carries the reorder', { timeout: 30000 }, async t => {
   const { call } = await startServer(t, 'local');
   const { token } = await (await call('/api/attention/tokens', { method: 'POST', headers: XHR, body: { name: 'agent' } })).json();

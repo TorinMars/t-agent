@@ -27,7 +27,7 @@ import {
   occasionTitle, partsOfDate, yearlySchedule,
 } from './calendar-model.mjs';
 import { CAL_VIEWS, CAL_VIEW_KEY, allDayEvents, calViewOf, shiftView, timeOf, endOf, viewRange, viewTitle, weekOf, yearMarks } from './calendar-views.mjs';
-import { ADD_ON_KEY, ScheduleFields, Words, YearlyFields, lunarText } from './Attention.jsx';
+import { ADD_ON_KEY, DiscardDialog, ScheduleFields, Words, YearlyFields, lunarText } from './Attention.jsx';
 import { HUE, KindDot, dayWords, durationWords, wordOr } from './CalendarParts.jsx';
 import { PhoneMonth, TimeGrid, WeekStrip, YearLegend, YearView, dayName, useSwipe } from './CalendarViews.jsx';
 import { TOUCH } from './theme.mjs';
@@ -237,6 +237,8 @@ const NO_DURATION = { duration: '', durationCustom: false, allDay: false, endInp
 function NewEventDialog({ ui, state, engines, date, wide, onClose }) {
   const [kind, setKind] = useState('once');
   const [form, setForm] = useState(() => newForm(date));
+  const [initial] = useState(form); // the form as it opened: a different one has edits ("Discard changes?")
+  const [discarding, setDiscarding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const on = useShared(ADD_ON_KEY);
@@ -247,6 +249,12 @@ function NewEventDialog({ ui, state, engines, date, wide, onClose }) {
   const occasion = kind === 'birthday' || kind === 'anniversary' ? kind : null;
   useEffect(() => { if (occasion && !yearly) setKind('once'); }, [occasion, yearly]);
   const put = (key, value) => setForm(current => ({ ...current, [key]: value }));
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  // With edits a press outside does nothing, and Escape, Close, Cancel and Back ask first ("This event is not saved.").
+  const requestClose = (event, reason) => {
+    if (!dirty) { onClose(); return; }
+    if (reason !== 'backdropClick') setDiscarding(true);
+  };
   const choose = value => {
     if (!value) return;
     setKind(value);
@@ -277,12 +285,12 @@ function NewEventDialog({ ui, state, engines, date, wide, onClose }) {
   };
   return (
     <Dialog
-      open onClose={onClose} fullScreen={!wide} fullWidth maxWidth="sm" aria-labelledby="h5-cal-new-title" id="h5-cal-new"
+      open onClose={requestClose} fullScreen={!wide} fullWidth maxWidth="sm" aria-labelledby="h5-cal-new-title" id="h5-cal-new"
       slotProps={{ paper: { component: 'form', noValidate: true, onSubmit: event => void save(event), sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
       <DialogTitle component="div" sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: 1, py: 1 }}>
         <Typography id="h5-cal-new-title" variant="h6" component="h2" sx={{ flex: '1 1 auto' }}>{t('New event')}</Typography>
-        <IconButton id="h5-cal-new-close" {...named(t('Close'))} onClick={onClose}><Icon name="close" size={22} /></IconButton>
+        <IconButton id="h5-cal-new-close" {...named(t('Close'))} onClick={() => requestClose()}><Icon name="close" size={22} /></IconButton>
       </DialogTitle>
       <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 2 }}>
         <ToggleButtonGroup
@@ -329,9 +337,10 @@ function NewEventDialog({ ui, state, engines, date, wide, onClose }) {
         {error ? <DialogError id="h5-cal-new-error" sx={{ mt: 0 }}>{error}</DialogError> : null}
       </DialogContent>
       <DialogActions>
-        <Button id="h5-cal-new-cancel" onClick={onClose}>{t('Cancel')}</Button>
+        <Button id="h5-cal-new-cancel" onClick={() => requestClose()}>{t('Cancel')}</Button>
         <Button id="h5-cal-new-save" type="submit" variant="contained" disabled={busy}>{t('Save')}</Button>
       </DialogActions>
+      <DiscardDialog open={discarding} text="This event is not saved." onKeep={() => setDiscarding(false)} onDiscard={() => { setDiscarding(false); onClose(); }} />
     </Dialog>
   );
 }

@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -8,6 +9,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Checkbox from '@mui/material/Checkbox';
+import Collapse from '@mui/material/Collapse';
 import Drawer from '@mui/material/Drawer';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
@@ -43,6 +45,7 @@ import {
   DURATIONS, FREQUENCIES, MIDNIGHT_ERROR, OCCASIONS, durationApplies, durationChoice, durationFromEnd, durationOn, formEnd, hasSchedule, retryActions, scheduleForm, scheduleFromForm,
   schedulePatch, scriptTerminal, sessionTasks, targetName, yearlyOn, rowLine,
 } from './attention-schedule.mjs';
+import { TOP_LEVEL, changedOutside, deleteChildrenOn, editChanges, editForm, isDirty, parentOptions, reloadMerge, subtaskCount, timePassed } from './attention-edit.mjs';
 import { MONTHS, lunarParts } from './calendar-model.mjs';
 import { AttentionCalendar } from './AttentionCalendar.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
@@ -792,6 +795,12 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
           ) : t('Nothing left to run')}
         </Box>
       ) : null}
+      {timePassed(form) ? (
+        <Box id="h5-attention-schedule-past" role="status" sx={{ typography: 'body2', color: 'warning.light', display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+          <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mt: '2px' }}><Icon name="warning" size={16} /></Box>
+          <span>{t('This time has passed. It will remind you at once.')}</span>
+        </Box>
+      ) : null}
       {form.when !== 'none' ? (
         <>
           <Box id="h5-attention-then-title" sx={OVERLINE}>{t('Then')}</Box>
@@ -851,23 +860,30 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
   );
 }
 
-// The edit view of one task. The form starts from the item; Save sends only the changed fields (PATCH). The history is read when it opens.
+// The edit view of one task ("Edit view" in docs/design/page-attention.md). The form starts from the item; Save sends only the changed fields (PATCH).
+// The order: Title; Status, Priority and Due date; When / Then; Notes; "More" (folded: link, custom status, result, parent); Sub-tasks, Runs, History.
+// While the form has edits a press outside does nothing, and Escape, Close, Cancel and Back ask "Discard changes?". When the task changes on its engine
+// meanwhile, a notice line offers Reload (the fields the person did not touch take the new values). The history is read when it opens.
 // `owner`: the engine entry of the item's engine; a read copy of an offline engine says since when it is as shown, and that its history is kept there.
 function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui, onClose, onLeave, onOpen, onMove }) {
   const key = keyOf(item);
   // "When" and "Then" for an engine whose items carry a schedule (an older engine's edit view has neither).
   const timed = hasSchedule(items.filter(entry => engineOf(entry) === engineOf(item)));
-  const [opened] = useState(item); // the item as the form started from it: Save compares the form with this, not with the live item
-  const [form, setForm] = useState(() => ({
-    ...(timed ? scheduleForm(item) : {}),
-    title: item.title || '', notes: item.notes || '', status: item.status, priority: item.priority || 'none', due_date: item.due_date || '',
-    link_url: item.link_url || '', link_label: item.link_label || '',
-    ...(fields ? { custom_status: item.custom_status || '', result: item.result || '', parent_id: item.parent_id == null ? '' : String(item.parent_id) } : {}),
-  }));
+  const shape = { timed, fields: Boolean(fields) };
+  const [opened, setOpened] = useState(item); // the item as the form started from it: Save compares the form with this, not with the live item
+  const [form, setForm] = useState(() => editForm(item, shape));
   const [events, setEvents] = useState(null); // null: loading
   const [elsewhere, setElsewhere] = useState(false); // the answer is the copy here: the history is on the item's own engine
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [childMode, setChildMode] = useState('lift'); // what the delete does with the sub-tasks
+  const [discarding, setDiscarding] = useState(null); // null, or what to do after "Discard" (close, or open a sub-task)
+  const [moreOpen, setMoreOpen] = useState(false); // for as long as this dialog is open only
+  const [adding, setAdding] = useState(false);
+  const [subTitle, setSubTitle] = useState('');
+  const addButton = useRef(null); // the focus goes back to it when the field closes
+  const closedField = useRef(false);
+  useEffect(() => { if (!adding && closedField.current) { closedField.current = false; if (addButton.current) addButton.current.focus(); } }, [adding]);
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
@@ -875,12 +891,21 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
     return () => { live = false; };
   }, [key, item.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = key => event => setForm(current => ({ ...current, [key]: event.target.value }));
+  const dirty = isDirty(opened, form, timed);
+  const changed = changedOutside(opened, item, shape);
+  const reload = () => { const merged = reloadMerge(opened, item, form, shape); setForm(merged.form); setOpened(merged.opened); };
+  // Close asks first when there are edits ("Discard changes?"); a press on the backdrop does nothing then.
+  const requestClose = (event, reason) => {
+    if (!dirty) { onClose(); return; }
+    if (reason === 'backdropClick') return;
+    setDiscarding(() => onClose);
+  };
   const save = async event => {
     if (event) event.preventDefault();
     if (busy) return;
     const made = timed ? scheduleFromForm(form) : null;
     if (made && made.error) { setError(t(made.error)); return; }
-    const changes = { ...(patchFor(item, form, opened) || {}), ...(timed ? schedulePatch(opened, form) : {}) };
+    const changes = editChanges(opened, form, timed);
     const body = Object.keys(changes).length ? changes : null;
     if (!body) { onClose(); return; }
     if (body.title !== undefined && !body.title) { setError(t('The title cannot be empty')); return; }
@@ -890,80 +915,141 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
     catch (failure) { setError(`${t('Could not save')}: ${errorText(failure)}`); } // the server's message (a link that is not http(s), ...)
     finally { setBusy(false); }
   };
+  const subCount = fields ? subtaskCount(items, item) : 0;
+  // The choice for the sub-tasks needs an engine that takes ?children=; an older one keeps today's flow (confirm, then its 409 message).
+  const choosing = subCount > 0 && deleteChildrenOn(state.sources, engineOf(item)) === true && !(owner && owner.offline);
   const remove = async () => {
     setBusy(true);
-    try { await ui.actions.attentionDelete(key); setConfirming(false); ui.notify(t('Task deleted'), 'success'); onClose(); }
+    try { await ui.actions.attentionDelete(key, choosing ? { children: childMode } : undefined); setConfirming(false); ui.notify(t('Task deleted'), 'success'); onClose(); }
     catch (failure) {
-      // A task with sub-tasks is refused (409 HAS_CHILDREN): they are deleted or moved first.
+      // A task with sub-tasks is refused (409 HAS_CHILDREN) by an engine that cannot move or delete them with it.
       const children = failure.status === 409 && failure.data && failure.data.error === 'HAS_CHILDREN';
       setError(children ? t('Delete or move its sub-tasks first') : `${t('Could not delete')}: ${errorText(failure)}`);
       setConfirming(false);
     }
     finally { setBusy(false); }
   };
+  const addSubtask = async () => {
+    const title = subTitle.trim();
+    if (!title || busy) return;
+    setBusy(true);
+    try { await ui.actions.attentionCreate({ title, parent_id: item.id }, engineOf(item)); setSubTitle(''); setError(''); } // the field stays open for the next one (Escape closes it)
+    catch (failure) { setError(`${t('Could not save')}: ${errorText(failure)}`); }
+    finally { setBusy(false); }
+  };
   const link = safeLink(item.link_url);
   const children = fields ? childrenOf(items, key) : [];
-  const choices = fields ? parentChoices(items, item) : []; // the tasks of its own engine only
+  const options = fields ? parentOptions(items, item) : []; // the tasks of its own engine only
   const titleOf = id => { const found = items.find(entry => entry.id === id && engineOf(entry) === engineOf(item)); return found ? found.title : ''; };
-  const steps = movable ? [['up', 'Move up'], ['down', 'Move down'], ['top', 'Move to top']].map(([step, label]) => ({ step, label, move: stepMove(items, key, step) })) : [];
+  const parentOption = form.parent_id === '' || form.parent_id === undefined ? null
+    : options.find(option => String(option.id) === String(form.parent_id)) || { id: form.parent_id, title: titleOf(Number(form.parent_id)) || String(form.parent_id), path: '', finished: false };
+  // Scheduled and recurring tasks are listed by time, so a move changes nothing on screen: no Move buttons.
+  const steps = movable && !item.schedule ? [['up', 'Move up'], ['down', 'Move down'], ['top', 'Move to top']].map(([step, label]) => ({ step, label, move: stepMove(items, key, step) })) : [];
   return (
     // The same edit view on both layouts, in the one dialog pattern: a centred "sm" dialog on a wide screen, full screen on a phone. A form: Enter in a
-    // one-line field saves, Escape closes; the title row has the close button, the actions row Delete (error colour, at the start), Cancel and Save.
+    // one-line field saves, Escape closes (asks first with edits); the title row has the close button, the actions row Delete (error colour, at the
+    // start), Cancel and Save.
     <Dialog
-      open onClose={onClose} fullScreen={!wide} fullWidth maxWidth="sm" aria-labelledby="h5-attention-edit-title" id="h5-attention-edit"
+      open onClose={requestClose} fullScreen={!wide} fullWidth maxWidth="sm" aria-labelledby="h5-attention-edit-title" id="h5-attention-edit"
       slotProps={{ paper: { component: 'form', noValidate: true, onSubmit: event => void save(event), sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
       <DialogTitle component="div" sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: 1, py: 1 }}>
         <Typography id="h5-attention-edit-title" variant="h6" component="h2" sx={{ flex: '0 1 auto' }}>{t('Edit task')}</Typography>
         {tag ? <Box id="h5-attention-edit-engine" sx={{ display: 'inline-flex', minWidth: 0 }}><DeviceTag device={tag} /></Box> : null}
         <Box sx={{ flex: '1 1 auto' }} />
-        <IconButton id="h5-attention-edit-close" {...named(t('Close'))} onClick={onClose}><Icon name="close" size={22} /></IconButton>
+        <IconButton id="h5-attention-edit-close" {...named(t('Close'))} onClick={() => requestClose()}><Icon name="close" size={22} /></IconButton>
       </DialogTitle>
+      {changed ? (
+        <Box id="h5-attention-edit-reload" role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: 3, pr: 1, py: 0.5, bgcolor: 'notice.main', color: 'notice.contrastText', typography: 'body2' }}>
+          <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('This task changed while you were editing')}</Box>
+          <Button id="h5-attention-edit-reload-button" size="small" color="inherit" onClick={reload} sx={{ flex: '0 0 auto' }}>{t('Reload')}</Button>
+        </Box>
+      ) : null}
       <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 3 }}>
         <ContextCard item={item} state={state} ui={ui} onLeave={onLeave} />
         {REMIND_STATUSES.includes(item.status) && item.attention_reason && !(contextOf(item).pending && contextOf(item).pending.text) ? (
           <Box id="h5-attention-edit-reason" sx={{ p: 2, borderRadius: 1, border: 1, borderColor: REASON_COLOR[item.status], color: REASON_COLOR[item.status], ...BODY, whiteSpace: 'pre-wrap' }}><Linked text={item.attention_reason} /></Box>
         ) : null}
         <Field id="h5-attention-edit-name" label="Title" value={form.title} onChange={set('title')} htmlInput={{ maxLength: 300 }} />
-        {timed ? <ScheduleFields form={form} setForm={setForm} item={item} state={state} yearly={yearlyOn(state.sources, engineOf(item)) === true} duration={durationOn(state.sources, engineOf(item)) === true} /> : null}
-        {/* Runs ("Run records" in docs/design/page-attention.md): the saved task's execution records, on an engine that keeps them (`attention:runs`). */}
-        {timed && hasRuns(item) && runsOn(state.sources, engineOf(item)) !== false ? (
-          <AttentionRuns item={item} itemKey={key} base={baseOf(engineOf(item))} offline={Boolean(owner && owner.offline)} ui={ui} />
-        ) : null}
-        <Field id="h5-attention-edit-notes" label="Notes" value={form.notes} onChange={set('notes')} multiline minRows={3} maxRows={12} htmlInput={{ maxLength: 20000 }} />
-        {/* The link: an http(s) address or a page path of this app; the server checks it (a refusal shows its message in the error line). */}
-        <Field
-          id="h5-attention-edit-link-url" label="Link" type="url" value={form.link_url} onChange={set('link_url')} placeholder={t('https://… or /path')}
-          htmlInput={{ maxLength: 2000, inputMode: 'url', autoCorrect: 'off', translate: 'no' }}
-        />
-        <Field id="h5-attention-edit-link-label" label="Link label" value={form.link_label} onChange={set('link_label')} placeholder={t('Shown instead of the address')} htmlInput={{ maxLength: 200 }} />
-        {/* The saved link (what the row's link button opens); a changed address is opened from here after Save. */}
-        {link ? (
-          <Button
-            id="h5-attention-edit-link" variant="outlined" component="a" href={link.url} startIcon={<Icon name="link" size={18} />}
-            {...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-            sx={{ justifyContent: 'flex-start', overflowWrap: 'anywhere', textAlign: 'left' }}
-          ><span translate="no">{item.link_label || item.link_url}</span></Button>
-        ) : null}
-        <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', '& > *': { flex: '1 1 140px' } }}>
-          <TextField id="h5-attention-edit-status" select label={t('Status')} size="small" value={form.status} onChange={set('status')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
-            {STATUSES.map(status => <option key={status} value={status}>{t(STATUS_LABELS[status])}</option>)}
-          </TextField>
-          <TextField id="h5-attention-edit-priority" select label={t('Priority')} size="small" value={form.priority} onChange={set('priority')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
-            {PRIORITIES.map(priority => <option key={priority} value={priority}>{t(PRIORITY_LABELS[priority])}</option>)}
-          </TextField>
-          <TextField id="h5-attention-edit-due" label={t('Due date')} size="small" type="date" value={form.due_date} onChange={set('due_date')} slotProps={{ inputLabel: { shrink: true } }} />
-        </Box>
-        {fields ? (
-          <>
-            <Field id="h5-attention-edit-custom" label="Custom status" value={form.custom_status} onChange={set('custom_status')} htmlInput={{ maxLength: 100 }} />
-            <Field id="h5-attention-edit-result" label="Result" value={form.result} onChange={set('result')} multiline maxRows={4} htmlInput={{ maxLength: 500 }} />
-            <TextField id="h5-attention-edit-parent" select label={t('Parent')} size="small" value={form.parent_id} onChange={set('parent_id')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
-              <option value="">{t('None')}</option>
-              {choices.map(entry => <option key={entry.id} value={String(entry.id)}>{entry.title.length > 80 ? `${entry.title.slice(0, 79)}…` : entry.title}</option>)}
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', '& > *': { flex: '1 1 140px' } }}>
+            <TextField id="h5-attention-edit-status" select label={t('Status')} size="small" value={form.status} onChange={set('status')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
+              {STATUSES.map(status => <option key={status} value={status}>{t(STATUS_LABELS[status])}</option>)}
             </TextField>
-          </>
-        ) : null}
+            <TextField id="h5-attention-edit-priority" select label={t('Priority')} size="small" value={form.priority} onChange={set('priority')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
+              {PRIORITIES.map(priority => <option key={priority} value={priority}>{t(PRIORITY_LABELS[priority])}</option>)}
+            </TextField>
+            <TextField id="h5-attention-edit-due" label={t('Due date')} size="small" type="date" value={form.due_date} onChange={set('due_date')} slotProps={{ inputLabel: { shrink: true } }} />
+          </Box>
+          {timed ? <Typography id="h5-attention-edit-due-help" variant="caption" color="text.secondary">{t('Due date is a day without a reminder. To be reminded at a time, use When › Once.')}</Typography> : null}
+        </Box>
+        {timed ? <ScheduleFields form={form} setForm={setForm} item={item} state={state} yearly={yearlyOn(state.sources, engineOf(item)) === true} duration={durationOn(state.sources, engineOf(item)) === true} /> : null}
+        <Field id="h5-attention-edit-notes" label="Notes" value={form.notes} onChange={set('notes')} multiline minRows={3} maxRows={12} htmlInput={{ maxLength: 20000 }} />
+        {/* More: link, custom status, result and parent, folded; open or closed for as long as this dialog is open. */}
+        <Box component="section" aria-label={t('More')}>
+          <ButtonBase
+            id="h5-attention-edit-more-toggle" aria-expanded={moreOpen} aria-controls="h5-attention-edit-more" onClick={() => setMoreOpen(open => !open)}
+            sx={{ width: '100%', justifyContent: 'space-between', gap: 1, textAlign: 'left', py: 0.5, borderRadius: 1, minHeight: 44 }}
+          >
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="subtitle2" component="div">{t('More')}</Typography>
+              <Typography variant="caption" color="text.secondary" component="div">{t(fields ? 'Link, custom status, result, parent' : 'Link and link label')}</Typography>
+            </Box>
+            <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', color: 'text.secondary', transform: moreOpen ? 'rotate(180deg)' : 'none' }}><Icon name="down" size={16} /></Box>
+          </ButtonBase>
+          <Collapse in={moreOpen} unmountOnExit>
+            <Box id="h5-attention-edit-more" sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1.5 }}>
+              {/* The link: an http(s) address or a page path of this app; the server checks it (a refusal shows its message in the error line). */}
+              <Field
+                id="h5-attention-edit-link-url" label="Link" type="url" value={form.link_url} onChange={set('link_url')} placeholder={t('https://… or /path')}
+                htmlInput={{ maxLength: 2000, inputMode: 'url', autoCorrect: 'off', translate: 'no' }}
+              />
+              <Field id="h5-attention-edit-link-label" label="Link label" value={form.link_label} onChange={set('link_label')} placeholder={t('Shown instead of the address')} htmlInput={{ maxLength: 200 }} />
+              {/* The saved link (what the row's link button opens); a changed address is opened from here after Save. */}
+              {link ? (
+                <Button
+                  id="h5-attention-edit-link" variant="outlined" component="a" href={link.url} startIcon={<Icon name="link" size={18} />}
+                  {...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                  sx={{ justifyContent: 'flex-start', overflowWrap: 'anywhere', textAlign: 'left' }}
+                ><span translate="no">{item.link_label || item.link_url}</span></Button>
+              ) : null}
+              {fields ? (
+                <>
+                  <Field id="h5-attention-edit-custom" label="Custom status" value={form.custom_status} onChange={set('custom_status')} htmlInput={{ maxLength: 100 }} />
+                  <Field id="h5-attention-edit-result" label="Result" value={form.result} onChange={set('result')} multiline maxRows={4} htmlInput={{ maxLength: 500 }} />
+                  {/* Parent: a search field. Open tasks first with their path, then the finished ones dimmed; clearing it is "None" (top level). */}
+                  <Autocomplete
+                    id="h5-attention-edit-parent" size="small" options={options} value={parentOption} openOnFocus
+                    getOptionLabel={option => option.title || ''} isOptionEqualToValue={(option, value) => String(option.id) === String(value.id)}
+                    groupBy={option => (option.finished ? 'Finished' : '')}
+                    onChange={(event, option) => setForm(current => ({ ...current, parent_id: option ? String(option.id) : '' }))}
+                    noOptionsText={t('No matching task')} clearText={t('Clear')} openText={t('Open')} closeText={t('Close')}
+                    renderInput={params => (
+                      <TextField {...params} label={t('Parent')} placeholder={t('None (top level)')} slotProps={{ ...params.slotProps, inputLabel: { ...params.slotProps.inputLabel, shrink: true } }} />
+                    )}
+                    renderGroup={group => (
+                      <li key={group.key}>
+                        {group.group ? <Box className="h5-attention-parent-group" sx={{ ...OVERLINE, px: 2, py: 0.5, mt: 0 }}>{t(group.group)}</Box> : null}
+                        <Box component="ul" sx={{ p: 0 }}>{group.children}</Box>
+                      </li>
+                    )}
+                    renderOption={(props, option) => {
+                      const { key: optionKey, ...rest } = props;
+                      return (
+                        <Box component="li" key={optionKey} {...rest} data-id={option.id} data-finished={option.finished ? 'true' : undefined} sx={{ opacity: option.finished ? 0.6 : 1 }}>
+                          <Box sx={{ minWidth: 0 }}>
+                            <Box sx={{ typography: 'body1', overflowWrap: 'anywhere' }}>{option.title}</Box>
+                            <Box sx={SMALL}>{`${option.finished ? `${t(STATUS_LABELS[option.status] || 'Done')} · ` : ''}${option.path === TOP_LEVEL ? t(TOP_LEVEL) : option.path}`}</Box>
+                          </Box>
+                        </Box>
+                      );
+                    }}
+                  />
+                </>
+              ) : null}
+            </Box>
+          </Collapse>
+        </Box>
         {steps.length ? (
           <Box id="h5-attention-edit-move" role="group" aria-label={t('Order')} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             {steps.map(({ step, label, move }) => (
@@ -971,20 +1057,38 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
             ))}
           </Box>
         ) : null}
-        {children.length ? (
+        {fields ? (
           <Box component="section" id="h5-attention-edit-children" aria-labelledby="h5-attention-children-title">
-            <Typography id="h5-attention-children-title" variant="subtitle2" component="h3" sx={{ mb: 0.25 }}>{`${t('Sub-tasks')} (${children.length})`}</Typography>
+            <Typography id="h5-attention-children-title" variant="subtitle2" component="h3" sx={{ mb: 0.25 }}>{children.length ? `${t('Sub-tasks')} (${children.length})` : t('Sub-tasks')}</Typography>
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
               {children.map(child => (
                 <Box component="li" key={keyOf(child)}>
-                  <ButtonBase className="h5-attention-child" data-id={child.id} onClick={() => onOpen(keyOf(child))} sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, minHeight: 36, px: 0.5, borderRadius: 1, typography: 'body2', color: 'primary.light', textAlign: 'left', 'html[data-input="touch"] &': { minHeight: 44 } }}>
+                  <ButtonBase className="h5-attention-child" data-id={child.id} onClick={() => (dirty ? setDiscarding(() => () => onOpen(keyOf(child))) : onOpen(keyOf(child)))} sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, minHeight: 36, px: 0.5, borderRadius: 1, typography: 'body2', color: 'primary.light', textAlign: 'left', 'html[data-input="touch"] &': { minHeight: 44 } }}>
                     <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{child.title}</Box>
                     <Box component="span" sx={{ flex: '0 0 auto', ...SMALL }}>{t(STATUS_LABELS[child.status] || 'To do')}</Box>
                   </ButtonBase>
                 </Box>
               ))}
             </Box>
+            {adding ? (
+              <Box sx={{ mt: 0.5 }}>
+                <OutlinedInput
+                  id="h5-attention-subtask-input" size="small" fullWidth autoFocus value={subTitle} placeholder={t('Sub-task title')}
+                  inputProps={{ 'aria-label': t('Sub-task title'), maxLength: 300 }} onChange={event => setSubTitle(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); void addSubtask(); }
+                    else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closedField.current = true; setAdding(false); setSubTitle(''); }
+                  }}
+                />
+              </Box>
+            ) : (
+              <Button id="h5-attention-subtask-add" ref={addButton} size="small" startIcon={<Icon name="add" size={18} />} onClick={() => setAdding(true)} sx={{ mt: 0.5 }}>{t('Add sub-task')}</Button>
+            )}
           </Box>
+        ) : null}
+        {/* Runs ("Run records" in docs/design/page-attention.md): the saved task's execution records, on an engine that keeps them (`attention:runs`). */}
+        {timed && hasRuns(item) && runsOn(state.sources, engineOf(item)) !== false ? (
+          <AttentionRuns item={item} itemKey={key} base={baseOf(engineOf(item))} offline={Boolean(owner && owner.offline)} ui={ui} />
         ) : null}
         <Typography variant="caption" color="text.secondary" component="div" id="h5-attention-edit-meta" sx={{ overflowWrap: 'anywhere' }}>
           {`${t('Source')}: `}<span translate="no">{item.source || 'user'}</span>{tag ? <>{' · '}<span translate="no">{deviceText(tag)}</span></> : null}{item.created_at ? ` · ${t('Created')} ${when(item.created_at)}` : ''}{item.updated_at ? ` · ${t('Updated')} ${when(item.updated_at)}` : ''}
@@ -998,20 +1102,43 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
       </DialogContent>
       <DialogActions>
         <Button id="h5-attention-edit-delete" color="error" disabled={busy} onClick={() => setConfirming(true)} sx={{ mr: 'auto' }}>{t('Delete')}</Button>
-        <Button id="h5-attention-edit-cancel" onClick={onClose}>{t('Cancel')}</Button>
+        <Button id="h5-attention-edit-cancel" onClick={() => requestClose()}>{t('Cancel')}</Button>
         <Button id="h5-attention-edit-save" type="submit" variant="contained" disabled={busy}>{t('Save')}</Button>
       </DialogActions>
       <Dialog open={confirming} onClose={() => setConfirming(false)} fullWidth maxWidth="xs" aria-labelledby="h5-attention-delete-title" aria-describedby="h5-attention-delete-text" id="h5-attention-delete">
         <DialogTitle id="h5-attention-delete-title">{t('Delete this task?')}</DialogTitle>
         <DialogContent>
           <DialogContentText variant="body2" sx={{ color: 'text.primary', mb: 1 }}>{item.title}</DialogContentText>
-          <DialogContentText id="h5-attention-delete-text" variant="body2">{t('The task and its history are deleted for good.')}</DialogContentText>
+          {choosing ? (
+            <>
+              <DialogContentText id="h5-attention-delete-text" variant="body2">{t(subCount === 1 ? 'It has 1 sub-task.' : `It has ${subCount} sub-tasks.`)}</DialogContentText>
+              <RadioGroup id="h5-attention-delete-children" aria-label={t('Sub-tasks')} value={childMode} onChange={event => setChildMode(event.target.value)} sx={{ mt: 1 }}>
+                <FormControlLabel value="lift" control={<Radio size="small" inputProps={{ 'data-value': 'lift' }} />} label={t('Move the sub-tasks up a level')} />
+                <FormControlLabel value="delete" control={<Radio size="small" inputProps={{ 'data-value': 'delete' }} />} label={t(subCount === 1 ? 'Delete the sub-task too' : `Delete the ${subCount} sub-tasks too`)} />
+              </RadioGroup>
+            </>
+          ) : <DialogContentText id="h5-attention-delete-text" variant="body2">{t('The task and its history are deleted for good.')}</DialogContentText>}
         </DialogContent>
         <DialogActions>
           <Button id="h5-attention-delete-cancel" onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
           <Button id="h5-attention-delete-confirm" color="error" disabled={busy} onClick={() => void remove()}>{t('Delete')}</Button>
         </DialogActions>
       </Dialog>
+      <DiscardDialog open={Boolean(discarding)} text="Your edits to this task are not saved." onKeep={() => setDiscarding(null)} onDiscard={() => { const next = discarding; setDiscarding(null); if (next) next(); }} />
+    </Dialog>
+  );
+}
+
+// "Discard changes?" in the one dialog pattern: Keep editing, then Discard (error colour). Escape and Back keep editing. Also used by New event.
+export function DiscardDialog({ open, text, onKeep, onDiscard }) {
+  return (
+    <Dialog open={open} onClose={onKeep} fullWidth maxWidth="xs" aria-labelledby="h5-attention-discard-title" aria-describedby="h5-attention-discard-text" id="h5-attention-discard">
+      <DialogTitle id="h5-attention-discard-title">{t('Discard changes?')}</DialogTitle>
+      <DialogContent><DialogContentText id="h5-attention-discard-text" variant="body2">{t(text)}</DialogContentText></DialogContent>
+      <DialogActions>
+        <Button id="h5-attention-discard-keep" onClick={onKeep}>{t('Keep editing')}</Button>
+        <Button id="h5-attention-discard-confirm" color="error" onClick={onDiscard}>{t('Discard')}</Button>
+      </DialogActions>
     </Dialog>
   );
 }

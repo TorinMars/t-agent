@@ -159,6 +159,7 @@ test('/v1/attention and the proxy: preview and run now are forwarded; an older e
   assert.ok(capabilities.includes('attention:schedule'));
   assert.ok(capabilities.includes('attention:yearly'), 'yearly birthdays and anniversaries');
   assert.ok(capabilities.includes('attention:duration'), 'schedule.duration and schedule.all_day');
+  assert.ok(capabilities.includes('attention:delete-children'), 'DELETE ?children=lift|delete');
   for (const target of ['/v1/attention/schedule/preview', '/v1/attention/12/run-now']) assert.equal(checkTunnelTarget(target), target);
   const v1 = await call('POST', `${engine}/v1/attention/schedule/preview`, { schedule: weekly }, engineAuth);
   assert.deepEqual([v1.status, v1.body.text], [200, 'Every Monday at 09:00']);

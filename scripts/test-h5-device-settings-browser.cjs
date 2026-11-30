@@ -38,7 +38,7 @@ function mockServer({ devices, scopes, brokenStorage, peers, tier }) {
   window.calls = [];
   window.localTier = tier ? tier.local : undefined;
   window.failTier = false;
-  window.confirm = () => true;
+  setInterval(() => { const accept = document.getElementById('h5-confirm-accept'); if (accept) accept.click(); }, 20); // the one confirm dialog (Confirm.jsx) is accepted at once
   window.devices = devices;
   if (brokenStorage) {
     const original = Storage.prototype.getItem;

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import ButtonBase from '@mui/material/ButtonBase';
+import Collapse from '@mui/material/Collapse';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -8,7 +11,10 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
 import { Pill, api, t } from './common.jsx';
 import { copyText } from './copy-text.mjs';
-import { Actions, EngineDialog, Feedback, Field, Hint, Section, digitsOnly, failure, useFeedback } from './Form.jsx';
+import { Actions, Feedback, Field, Hint, Section, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
+import { Icon } from './Icons.jsx';
+import { SignInOnButton } from './SignInHandover.jsx';
+import { linkLine, parseLinkPaste } from './link-paste.mjs';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { LocalOnly } from './DeviceTarget.jsx';
 import { codeGroups, countdownText, secondsLeft } from './plugins-model.mjs';
@@ -97,7 +103,8 @@ function CodeDialog({ open, onClose, onLinked }) {
     return () => clearInterval(timer);
   }, [open, made, linked]); // eslint-disable-line react-hooks/exhaustive-deps -- onLinked is only called
 
-  const copy = async () => { setCopied(await copyText(made.code)); };
+  // Address and code in one line, which the Join dialog of the other device takes whole (link-paste.mjs).
+  const copy = async () => { setCopied(await copyText(linkLine(location.origin, made.code))); };
   const expired = Boolean(made) && !linked && left <= 0;
   const address = location.origin;
 
@@ -135,58 +142,121 @@ function CodeDialog({ open, onClose, onLinked }) {
   );
 }
 
-// Enter the address and code of the other service. Nothing is sent before the warning is accepted.
-function JoinDialog({ state, open, onClose, onJoined }) {
+// "Link a device": one dialog. The address and the code shown on the other device (the port is under "More"); the warning is plain text above the buttons.
+// Pasting what the Copy button of the other side's code dialog made ("<address> <code>", link-paste.mjs) into either field fills both. On success the same
+// dialog says "Linked: <name>" and lists what to do next: sign in on it too (SignInHandover.jsx), show it in the task list, and the rules sync.
+function JoinDialog({ state, ui, open, onClose, onJoined }) {
   const [form, setForm] = useState({ url: '', port: '', code: '' });
-  const [asking, setAsking] = useState(false);
+  const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { if (open) { setForm({ url: '', port: '', code: '' }); setAsking(false); setError(''); } }, [open]);
+  const [done, setDone] = useState(null); // { link, peer } once linked
+  const [feedback, say] = useFeedback();
+  useEffect(() => { if (open) { setForm({ url: '', port: '', code: '' }); setMore(false); setError(''); setDone(null); say(''); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- say is stable
   const set = key => event => setForm(current => ({ ...current, [key]: event.target.value }));
   const setCode = code => setForm(current => ({ ...current, code: digitsOnly(code, 6) }));
   const setPort = event => setForm(current => ({ ...current, port: digitsOnly(event.target.value, 5) }));
+  // Text with both an address and a code fills both fields, wherever it is pasted.
+  const paste = event => {
+    const both = parseLinkPaste(event.clipboardData ? event.clipboardData.getData('text/plain') : '');
+    if (!both.address || !both.code) return;
+    event.preventDefault();
+    setForm(current => ({ ...current, url: both.address, port: '', code: both.code }));
+  };
   const ready = Boolean(form.url.trim()) && /^\d{6}$/.test(form.code);
+  // The sign-in hand-over peer of the new link (matched by the instance id of its engine row), when this device can sign in on it.
+  const findPeer = async link => {
+    try {
+      const [list, peers] = await Promise.all([api('GET', '/api/remote-servers'), api('GET', '/api/sign-in-handover/peers')]);
+      const server = (Array.isArray(list) ? list : []).find(item => item.id === link.remote_server_id);
+      const peer = server && server.instance_id && peers && Array.isArray(peers.peers) ? peers.peers.find(item => item.instance_id === server.instance_id) : null;
+      return peer && peer.supported === true && peer.accepting !== false ? peer : null;
+    } catch { return null; }
+  };
   const send = async () => {
     setBusy(true);
     setError('');
     try {
       const link = await api('POST', `${LIST}/join`, { url: form.url.trim(), ...(form.port ? { port: form.port } : {}), code: form.code, confirm: true });
-      setAsking(false);
+      setDone({ link, peer: null });
       onJoined(link);
+      const peer = await findPeer(link);
+      if (peer) setDone(current => (current && current.link === link ? { link, peer } : current));
     } catch (failed) {
-      setAsking(false);
       setError(linkError(failed));
       if (failed.message === 'INVALID_CODE') setForm(current => ({ ...current, code: '' })); // the same code cannot work: the server ends it after a few wrong tries
     } finally { setBusy(false); }
   };
+  const link = done && done.link;
+  const key = link ? linkEngineKey(link) : null;
+  const hidden = state.hiddenDevices || { supported: false, keys: [] };
+  const show = async visible => {
+    try { await ui.actions.setDeviceVisible(key, visible); say(''); } catch (failed) { say(failure(failed), true); }
+  };
+  const openRules = () => { onClose(); ui.actions.openSettings('rule-sync'); };
   return (
-    <>
-      <EngineDialog
-        state={state} id="h5-link-join-dialog" title={t('Join another service')} open={open} onClose={onClose}
-        actions={<>
-          <Button id="h5-link-join-cancel" onClick={onClose}>{t('Cancel')}</Button>
-          <Button id="h5-link-join-send" variant="contained" disabled={!ready || busy} onClick={() => setAsking(true)}>{t('Link')}</Button>
-        </>}
-      >
-        <Hint>{t('Enter the address and the code shown on the other service.')}</Hint>
-        <Field id="h5-link-url" label="URL" value={form.url} onChange={set('url')} placeholder={t('e.g. http://192.168.1.20')} sx={{ mt: 1 }} />
-        <Field id="h5-link-port" label="Port" value={form.port} onChange={setPort} placeholder={t('e.g. 14002')} htmlInput={{ inputMode: 'numeric' }} />
-        <Field id="h5-link-code-input" label="Linking code" value={form.code} autoComplete="one-time-code" onChange={event => setCode(event.target.value)} htmlInput={{ inputMode: 'numeric' }} />
-        <Feedback id="h5-link-join-result" feedback={{ message: error, error: true }} />
-      </EngineDialog>
-      <Dialog id="h5-link-confirm" open={asking} onClose={busy ? undefined : () => setAsking(false)} fullWidth maxWidth="xs" aria-labelledby="h5-link-confirm-title">
-        <DialogTitle id="h5-link-confirm-title" >{t('Link these services?')}</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Typography variant="body2" sx={{ color: 'warning.main' }}>{t('Linking gives both services full control of each other, including terminals on both machines.')}</Typography>
-          <Typography variant="body2">{t('This also applies if this service only allows local access.')}</Typography>
-          <Typography variant="body2">{t('Only link services you own.')}</Typography>
-        </DialogContent>
-        <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-          <Button id="h5-link-confirm-cancel" disabled={busy} onClick={() => setAsking(false)}>{t('Cancel')}</Button>
-          <Button id="h5-link-confirm-accept" disabled={busy} onClick={() => void send()}>{t('Link services')}</Button>
-        </DialogActions>
-      </Dialog>
-    </>
+    <Dialog id="h5-link-join-dialog" open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="h5-link-join-dialog-title">
+      {link ? (
+        <>
+          <DialogTitle id="h5-link-join-dialog-title" sx={{ overflowWrap: 'anywhere' }}>{t('Linked:')} <span translate="no">{link.name}</span></DialogTitle>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+            <Typography variant="overline" component="h3" color="text.secondary">{t('Next')}</Typography>
+            <Box id="h5-link-next" sx={{ display: 'flex', flexDirection: 'column' }}>
+              {done.peer ? (
+                <Box id="h5-link-next-sign-in" sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 48 }}>
+                  <Typography variant="body1" sx={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{t(`Sign in on ${link.name} too`)}</Typography>
+                  <SignInOnButton peer={done.peer} name={link.name} short pagePath={location.pathname === '/h5' ? '/h5' : '/'} onDone={(message, failed) => say(message, failed)} />
+                </Box>
+              ) : null}
+              {hidden.supported && key ? (
+                <SwitchRow
+                  id="h5-link-next-show" inputId="h5-link-next-show-input" label={t(`Show ${link.name} in the task list`)} checked={!hidden.keys.includes(key)}
+                  onChange={on => void show(on)} sx={{ minHeight: 48 }}
+                />
+              ) : null}
+              <ButtonBase id="h5-link-next-rules" onClick={openRules} sx={{ minHeight: 48, justifyContent: 'space-between', gap: 1, font: 'inherit', textAlign: 'left', width: '100%' }}>
+                <Typography variant="body1" component="span">{t('Rules and skills sync')}</Typography>
+                <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary' }}><Icon name="treeChevron" size={16} /></Box>
+              </ButtonBase>
+            </Box>
+            <Feedback id="h5-link-next-feedback" feedback={feedback} />
+          </DialogContent>
+          <DialogActions><Button id="h5-link-join-done" onClick={onClose}>{t('Done')}</Button></DialogActions>
+        </>
+      ) : (
+        <>
+          <DialogTitle id="h5-link-join-dialog-title">{t('Link a device')}</DialogTitle>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            <Field
+              id="h5-link-url" label="Address" value={form.url} onChange={set('url')} placeholder={t('e.g. 192.168.1.20:14002')} sx={{ mt: 1 }} disabled={busy}
+              helperText={t('The address shown on the other device')} htmlInput={{ onPaste: paste, inputMode: 'url' }}
+            />
+            <Field id="h5-link-code-input" label="Code" value={form.code} autoComplete="one-time-code" onChange={event => setCode(event.target.value)} disabled={busy} htmlInput={{ inputMode: 'numeric', onPaste: paste }} />
+            <Box>
+              <ButtonBase
+                id="h5-link-more" aria-expanded={more ? 'true' : 'false'} aria-controls="h5-link-more-body" onClick={() => setMore(value => !value)}
+                sx={{ width: '100%', minHeight: 48, justifyContent: 'space-between', gap: 1, font: 'inherit', textAlign: 'left', borderBottom: 1, borderColor: 'divider' }}
+              >
+                <Typography variant="body1" component="span">{t('More')}</Typography>
+                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'text.secondary' }}>
+                  <Typography variant="caption" component="span">{t('Port')}</Typography>
+                  <ExpandMoreIcon aria-hidden="true" sx={{ transition: 'transform 150ms', transform: more ? 'rotate(180deg)' : 'none' }} />
+                </Box>
+              </ButtonBase>
+              <Collapse in={more} id="h5-link-more-body">
+                <Box sx={{ pt: 1.5 }}><Field id="h5-link-port" label="Port" value={form.port} onChange={setPort} placeholder={t('e.g. 14002')} disabled={busy} htmlInput={{ inputMode: 'numeric' }} /></Box>
+              </Collapse>
+            </Box>
+            <Typography id="h5-link-warning" variant="body2" sx={{ color: 'warning.main' }}>{t('The two devices will be able to open each other’s tasks and terminals.')}</Typography>
+            <Feedback id="h5-link-join-result" feedback={{ message: error, error: true }} />
+          </DialogContent>
+          <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+            <Button id="h5-link-join-cancel" disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+            <Button id="h5-link-join-send" variant="contained" disabled={!ready || busy} onClick={() => void send()}>{t('Link services')}</Button>
+          </DialogActions>
+        </>
+      )}
+    </Dialog>
   );
 }
 
@@ -271,7 +341,7 @@ export function ServiceLinksSection({ state, ui, version, opened, onChanged }) {
         </Actions>
         <Feedback id="h5-link-feedback" feedback={feedback} />
         <CodeDialog open={generating} onClose={() => setGenerating(false)} onLinked={() => void changed(null)} />
-        <JoinDialog state={state} open={joining} onClose={() => setJoining(false)} onJoined={link => { setJoining(false); void changed(linkEngineKey(link)); say(`${t('Linked:')} ${link.name}`); }} />
+        <JoinDialog state={state} ui={ui} open={joining} onClose={() => setJoining(false)} onJoined={link => void changed(linkEngineKey(link))} />
         <UnlinkDialog link={unlinking} onClose={() => setUnlinking(null)} onDone={link => { setUnlinking(null); void changed(linkEngineKey(link)); say('Unlinked'); }} />
       </LocalOnly>
     </Section>

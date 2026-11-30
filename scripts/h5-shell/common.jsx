@@ -5,6 +5,9 @@ import ButtonBase from '@mui/material/ButtonBase';
 import { onShared, readShared } from './shared-store.mjs';
 
 export const t = text => (typeof I18n !== 'undefined' ? I18n.t(text) : text);
+// The one confirm dialog of the page (Confirm.jsx, entry.jsx `ui.confirm`): `await confirmAsk({ title, body, confirmLabel, destructive })` is true when the
+// person confirmed. The texts are given already translated; `body` is a string or a list of lines.
+export const confirmAsk = options => window.H5UI.confirm(options);
 // A key of the shared page state (shared-store.mjs), drawn again when another device or frame changes it.
 export const useShared = key => useSyncExternalStore(onShared, () => readShared(key));
 

@@ -43,7 +43,7 @@ async function openPage(browser, touch, { userAgent, init } = {}) {
     // window.open records its arguments and whether the call came with a user activation (inside a click).
     window.opened = [];
     window.open = (...args) => { window.opened.push({ args, active: navigator.userActivation ? navigator.userActivation.isActive : null }); return null; };
-    window.confirm = () => true;
+    setInterval(() => { const accept = document.getElementById('h5-confirm-accept'); if (accept) accept.click(); }, 20); // the one confirm dialog (Confirm.jsx) is accepted at once
   });
   if (init) await page.addInitScript(init);
   await page.route(`${ORIGIN}/**`, async route => {

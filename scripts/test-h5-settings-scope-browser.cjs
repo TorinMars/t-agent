@@ -30,7 +30,7 @@ const DEVICE = ['workdir', 'access', 'authenticator', 'engine-name', 'widget-ena
 // `sync`: 'linked' (two peers), 'alone' (supported, no peer) or 'missing' (404).
 function mockServer({ sync, scopes }) {
   window.calls = [];
-  window.confirm = () => true;
+  setInterval(() => { const accept = document.getElementById('h5-confirm-accept'); if (accept) accept.click(); }, 20); // the one confirm dialog (Confirm.jsx) is accepted at once
   const ago = minutes => new Date(Date.now() - minutes * 60000).toISOString();
   window.sync = sync === 'missing' ? null : {
     supported: true, scopes,
@@ -208,11 +208,13 @@ async function testLinkedPhone(browser) {
   assert.equal(await page.locator('#h5-sec-translate .h5-scope-detail').textContent(), 'Changed on K01, 5 min ago');
   assert.equal(await page.locator('#h5-sec-voice .h5-scope-detail').count(), 0, 'a change made on this device is not news');
   // A shared save: Saved, then "Copied to linked devices" once K01 has it.
+  await page.locator('#h5-tr-model').fill('edited-model'); // Save is disabled until the card changes
   await press(page.locator('#h5-tr-save'));
   await page.waitForFunction(() => document.getElementById('h5-tr-feedback').textContent === 'Translation settings saved');
   await page.waitForFunction(() => (document.getElementById('h5-tr-sync') || {}).textContent === 'Copying to linked devices…');
   await page.waitForFunction(() => (document.getElementById('h5-tr-sync') || {}).textContent === 'Copied to linked devices', null, { timeout: 12000 });
   // K02 is offline: the save says it waits for it.
+  await page.locator('#h5-vi-model').fill('edited-model');
   await press(page.locator('#h5-vi-save'));
   await page.waitForFunction(() => (document.getElementById('h5-vi-sync') || {}).textContent === 'Will be copied when K02 is online', null, { timeout: 12000 });
   assert.equal(await page.locator('#h5-vi-feedback').textContent(), 'Voice input settings saved');
@@ -223,8 +225,9 @@ async function testLinkedPhone(browser) {
   // Devices in Shared: the status line first, then "Show in task list", one switch per device; the list itself is in This device.
   await toggleGroup(page, 'devices', press);
   await page.waitForFunction(() => document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 2 && document.getElementById('h5-settings-sync-now'));
-  const parts = await page.evaluate(() => [...document.getElementById('h5-set-devices').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(Boolean));
+  const parts = await page.evaluate(() => [...document.getElementById('h5-set-devices').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id && !/-other-tab$/.test(id)));
   assert.deepEqual(parts, ['h5-sec-settings-sync', 'h5-sec-task-list-devices', 'h5-sec-environment'], 'the status line is at the top of Devices');
+  assert.match(await page.locator('#h5-set-devices-other-tab').innerText(), /^Also on .+: Devices, /, 'the group ends with the pointer to the other tab');
   assert.deepEqual(await page.locator('.h5-settings-sync-peer').allInnerTexts(), ['K01 · Online · Synced 2 min ago', 'K02 · Offline · Synced 2 h ago · Error: REMOTE_TIMEOUT']);
   assert.deepEqual(await labelsOf(page, 'devices'), DEVICES);
   assert.deepEqual(await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Show Home Mac in task list', 'Show K01 in task list'], 'by name; the "This machine" hint is only on the device list');
@@ -241,7 +244,7 @@ async function testLinkedPhone(browser) {
   await chooseTab(page, 'local', press);
   await toggleGroup(page, 'devices', press);
   await page.waitForFunction(() => document.querySelector('.h5-link-row') && document.getElementById('h5-rule-sync-role') && document.getElementById('h5-peer-fs-enabled'));
-  const own = await page.evaluate(() => [...document.getElementById('h5-set-devices').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(Boolean));
+  const own = await page.evaluate(() => [...document.getElementById('h5-set-devices').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id && !/-other-tab$/.test(id)));
   assert.deepEqual(own, ['h5-sec-engine-name', 'h5-sec-environment', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-rule-sync', 'h5-sec-advanced']);
   assert.deepEqual(await labelsOf(page, 'devices'), []);
   assert.equal(await page.locator('#h5-engine-list .h5-engine-visible').count(), 0, 'the switches are in Shared');
@@ -315,10 +318,11 @@ async function testHidden(browser, sync) {
   assert.equal(await page.locator('#h5-settings-sync').evaluate(node => node.hidden), true);
   // The page is as before: the Devices parts in their old order.
   await openSettingsGroup(page, 'devices');
-  const parts = await page.evaluate(() => [...document.getElementById('h5-set-devices').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(Boolean));
+  const parts = await page.evaluate(() => [...document.getElementById('h5-set-devices').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id && !/-other-tab$/.test(id)));
   assert.deepEqual(parts, ['h5-sec-engine-name', 'h5-sec-environment', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-rule-sync', 'h5-sec-advanced']);
   // A save says Saved and nothing about copying.
   await openSettingsGroup(page, 'voice-translate');
+  await page.locator('#h5-tr-model').fill('edited-again');
   await page.locator('#h5-tr-save').scrollIntoViewIfNeeded();
   await press(page.locator('#h5-tr-save'));
   await page.waitForFunction(() => document.getElementById('h5-tr-feedback').textContent === 'Translation settings saved');

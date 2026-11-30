@@ -5,6 +5,8 @@
 // that moved from T-Attention into "Agent skills" of Tasks and files).
 // `GROUPS` is the group list of the page, in its order: the title, the one line under the title of the group's page (`description`) and the second
 // line of its row in the list on a phone (`summary`). English; the page translates them.
+import { PARTS } from './settings-tabs.mjs';
+
 export const GROUPS = [
   { id: 'tasks-files', title: 'Tasks and files', description: 'Where new tasks are kept, image and file upload, agent skills and the browser extension.', summary: 'Working directory, uploads, agent skills, browser' },
   { id: 'voice-translate', title: 'Voice and translation', description: 'Voice input and the service that translates what you type.', summary: 'Voice input, translation service' },
@@ -39,5 +41,7 @@ export function settingsTarget(id) {
   if (SETTINGS_GROUPS.includes(id)) return { group: id, section: '' };
   if (Object.hasOwn(ALIASES, id)) return { group: ALIASES[id][0], section: ALIASES[id][1] };
   if (Object.hasOwn(SECTIONS, id)) return { group: SECTIONS[id], section: id };
+  // Any other part of the page (settings-tabs.mjs lists them all), as the Settings search opens it.
+  if (Object.hasOwn(PARTS, id)) return { group: PARTS[id][0], section: id };
   return null;
 }

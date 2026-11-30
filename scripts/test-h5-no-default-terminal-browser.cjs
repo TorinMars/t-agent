@@ -4,6 +4,7 @@
 // empty state. A task from before this change still opens on its `default` terminal.
 // SHOT_DIR=<dir> saves a screenshot of the empty state there.
 const assert = require('node:assert/strict');
+const { autoConfirm } = require('./h5-confirm-helper.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -62,7 +63,7 @@ async function openPage(browser, wide) {
   const sockets = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('websocket', socket => { if (socket.url().includes('/terminal/ws')) sockets.push(socket.url()); });
-  page.on('dialog', dialog => dialog.accept());
+  await autoConfirm(page);
   return { context, page, errors, sockets };
 }
 // A tap on a task opens its list of sessions; the first row of that list goes there.

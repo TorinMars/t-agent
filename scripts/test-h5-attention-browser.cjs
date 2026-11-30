@@ -138,7 +138,7 @@ async function openPage(browser, { viewport, touch = true, notify = true, items 
       createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
     };
     try { if (on) localStorage.setItem('h5-attention-notify', '1'); } catch { /* none */ } // the old system notification setting: ignored
-    window.confirm = () => true;
+    setInterval(() => { const accept = document.getElementById('h5-confirm-accept'); if (accept) accept.click(); }, 20); // the one confirm dialog (Confirm.jsx) is accepted at once
   }, { notify });
   await page.route(`${ORIGIN}/**`, async route => {
     const request = route.request();

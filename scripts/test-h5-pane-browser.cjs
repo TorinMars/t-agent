@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { confirmNext, confirmTexts, autoConfirm } = require('./h5-confirm-helper.cjs');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
@@ -261,14 +262,14 @@ const socketClient = url => new URL(url).searchParams.get('clientId');
     await page.keyboard.press('Escape');
     await b.waitForFunction(() => !document.getElementById('h5-term-rename-input'));
     // Restart: asks first; answered with Cancel nothing is sent.
-    const asked = [];
-    const onDialog = dialog => { asked.push(dialog.message()); void dialog.dismiss(); };
-    page.on('dialog', onDialog);
+    await autoConfirm(b);
+    await confirmNext(b, false);
     await act({ event: 'restart' });
-    await until(() => asked.length === 1, 'restart asks first');
-    page.off('dialog', onDialog);
+    let asked = [];
+    await until(async () => { asked = await confirmTexts(b); return asked.length === 1; }, 'restart asks first');
     assert.match(asked[0], /This ends the terminal/);
     assert.equal(fromPane('b', entry => entry.path.endsWith('/terminal/control')).length, 0, 'nothing restarted after Cancel');
+    await b.locator('#h5-confirm').waitFor({ state: 'detached' }); // a closing dialog would take the Escape
     if (await b.evaluate(() => window.H5UI.get().tasksOpen)) { await page.keyboard.press('Escape'); await b.waitForFunction(() => window.H5UI.get().tasksOpen === false); }
 
     // ── open: the parent asks a pane to show a task and terminal, or a chat (a `?openChat=` link the top page handles while its columns are shown) ──

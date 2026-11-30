@@ -6,7 +6,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import Link from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import TextField from './TextField.jsx';
-import { api, t } from './common.jsx';
+import { api, confirmAsk, t } from './common.jsx';
 import { Actions, Feedback, Field, Hint, MinorHeading, SubHeading, failure, useFeedback } from './Form.jsx';
 import { loginInProgress } from './plugins-model.mjs';
 import { SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
@@ -143,7 +143,10 @@ function TelegramPart({ telegram, relay, onChanged }) {
   const verify = () => run(() => api('POST', `${BASE}/telegram/verify`, { code: login.code.trim() }), result => (result.step === 'password' ? 'Enter the two-step verification password' : 'Logged in'));
   const password = () => run(() => api('POST', `${BASE}/telegram/password`, { password: login.password }), 'Logged in');
   const cancel = () => run(() => api('POST', `${BASE}/telegram/cancel`, {}), '');
-  const logout = () => { if (confirm(t('Log out of Telegram? The saved session is deleted here and ended on Telegram.'))) void run(() => api('POST', `${BASE}/telegram/logout`, {}), 'Logged out'); };
+  const logout = async () => {
+    if (!await confirmAsk({ title: t('Log out of Telegram?'), body: [t('The saved session is deleted here and ended on Telegram.')], confirmLabel: t('Log out'), destructive: true })) return;
+    void run(() => api('POST', `${BASE}/telegram/logout`, {}), 'Logged out');
+  };
   const save = () => run(() => api('PUT', `${BASE}/telegram/config`, { target: target.trim() }), 'Saved');
   const test = kind => run(() => api('POST', `${BASE}/telegram/test`, { kind }), result => (kind === 'call' ? `${t('Test call')}: ${t(OUTCOME_LABELS[`call_${result.outcome}`] || result.outcome)}` : 'Test message sent'));
   const account = status.account;

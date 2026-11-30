@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from 'react';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { Notice } from './Notice.jsx';
+import { ConfirmDialog } from './Confirm.jsx';
 import { Header } from './Header.jsx';
 import { NewSessionDialog, NewTaskDialog, TaskDrawer } from './TaskDrawer.jsx';
 import { BottomArea, TerminalArea } from './Terminal.jsx';
@@ -51,6 +52,7 @@ const NEW_SESSION_KEYS = ['menu'];
 const START_COMMAND_KEYS = ['startCommandDialog'];
 const NEW_TASK_KEYS = ['newTaskOpen', 'sources', 'creatingTask'];
 const NOTICE_KEYS = ['notice'];
+const CONFIRM_KEYS = ['confirm'];
 const LEARN_KEYS = ['learnOpen', 'learnTarget', 'wide', 'pane', 'input', 'hasKeyboard'];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
 const BALL_KEYS = ['empty', 'notebook', 'copyText', 'mindmapOpen', 'learnOpen'];
@@ -136,6 +138,7 @@ export function App({ ui }) {
       {/* The mouse handle and ball over the terminal, in both input modes (lazy-screens.jsx `MouseBallScreen`). */}
       <Part ui={ui} keys={BALL_KEYS} part={MouseBallScreen} />
       <ColumnStrip ui={ui} />
+      <Part ui={ui} keys={CONFIRM_KEYS} part={ConfirmDialog} />
       <Part ui={ui} keys={NOTICE_KEYS} part={Notice} />
     </ThemeProvider>
   );

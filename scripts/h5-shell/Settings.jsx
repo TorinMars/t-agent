@@ -15,7 +15,7 @@ import Slide from '@mui/material/Slide';
 import TextField from './TextField.jsx';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
-import { api, named, t } from './common.jsx';
+import { api, confirmAsk, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { NAV_WIDTH } from './columns.mjs';
 import { DevicesGroup } from './Engines.jsx';
@@ -23,11 +23,13 @@ import { AttentionSettings } from './AttentionSettings.jsx';
 import { AgentSkillsSection } from './AgentSkillsSettings.jsx';
 import { BrowserExtSection } from './BrowserExtSettings.jsx';
 import { BrowserSitesSection } from './BrowserSites.jsx';
-import { Actions, Feedback, Field, Group, GroupShown, Hint, Section, SettingsNav, SwitchRow, digitsOnly, failure, useFeedback, useUnsavedGuard } from './Form.jsx';
+import { Actions, Feedback, Field, Group, GroupFooter, GroupShown, Hint, Section, SettingsNav, SwitchRow, digitsOnly, failure, useFeedback, useUnsavedGuard } from './Form.jsx';
 import { GROUPS, groupInfo, settingsTarget } from './settings-target.mjs';
 import { groupShown, tabForTarget } from './settings-tabs.mjs';
 import { ScopeLabel, SyncNote, refreshSettingsSync, useSyncAfterSave } from './ScopeLabel.jsx';
-import { InTab, LocalOnly, chooseTab, refreshDeviceTargets, useDeviceTarget, useSettingsTab } from './DeviceTarget.jsx';
+import { InTab, LocalOnly, chooseTab, chooseTabChecked, refreshDeviceTargets, useDeviceTarget, useDeviceTargets, useSettingsTab } from './DeviceTarget.jsx';
+import { PART_INFO, otherTabParts, queryTokens, searchSettings } from './settings-search.mjs';
+import InputAdornment from '@mui/material/InputAdornment';
 import { SettingsTabs } from './SettingsTabs.jsx';
 import { UsageDataGroup } from './UsageData.jsx';
 import { KeyboardGroup } from './KeyboardSettings.jsx';
@@ -37,6 +39,9 @@ import { refreshEnvironment, useEnvironmentSummary } from './EnvironmentCompare.
 
 // The address this page was opened at, to come back to after a login or a switch: `/` or `/h5` (an iPhone Home Screen app starts at /h5).
 const pagePath = () => (/^\/h5(\/|$)/.test(location.pathname) ? '/h5' : '/');
+
+// "<what> are removed from every linked device." while the settings are shared with a linked device, else from this device (the Delete questions).
+const removedText = (what, shared) => t(shared ? `${what} are removed from every linked device.` : `${what} are removed from this device.`);
 
 const OSS_FIELDS = [
   ['region', 'Region (e.g. oss-cn-hangzhou)'], ['bucket', 'Bucket'], ['accessKeyId', 'AccessKey ID'],
@@ -55,7 +60,7 @@ function WorkdirPart({ opened, call }) {
   const known = useRef({ saved: '', custom: null });
   const [busy, setBusy] = useState(false);
   const [feedback, say, clearSaved] = useFeedback();
-  const guard = useUnsavedGuard(value);
+  const guard = useUnsavedGuard(value, { title: 'Working directory', group: 'tasks-files' });
   const load = async () => {
     try {
       const user = await call('GET', '/auth/me');
@@ -81,7 +86,7 @@ function WorkdirPart({ opened, call }) {
         id="h5-workdir" label="Working directory" value={value} onChange={event => { setValue(event.target.value); clearSaved(); }} placeholder="e.g. /Users/yourname/tasks"
         helperText={t('Root directory for md files of new tasks; created if missing. Clear it to restore the default.')}
       />
-      <Actions><Button id="h5-workdir-save" variant="contained" disabled={busy} onClick={() => void save()}>{t('Save')}</Button></Actions>
+      <Actions><Button id="h5-workdir-save" variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void save()}>{t('Save')}</Button></Actions>
       <Feedback id="h5-workdir-feedback" feedback={feedback} />
     </Section>
   );
@@ -151,7 +156,8 @@ function OssSection({ opened }) {
   const [busy, setBusy] = useState(false);
   const [feedback, say, clearSaved] = useFeedback();
   const [synced, track] = useSyncAfterSave('oss');
-  const guard = useUnsavedGuard(form);
+  const { shared: syncs } = useSettingsTab();
+  const guard = useUnsavedGuard(form, { title: 'Image and file upload', group: 'tasks-files' });
   const set = key => event => { setForm(current => ({ ...current, [key]: event.target.value })); clearSaved(); };
   const load = async () => {
     try {
@@ -165,7 +171,7 @@ function OssSection({ opened }) {
     } catch (error) { say(failure(error), true); }
   };
   const persist = async remove => {
-    if (remove && !confirm(t('Delete the image and file upload settings?'))) return;
+    if (remove && !await confirmAsk({ title: t('Delete the upload settings?'), body: [removedText('The bucket and its keys', syncs)], confirmLabel: t('Delete'), destructive: true })) return;
     setBusy(true);
     const payload = { enabled: form.enabled, ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()])) };
     try {
@@ -189,7 +195,7 @@ function OssSection({ opened }) {
       <Hint>{t('Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.')}</Hint>
       <Actions>
         <Button id="h5-oss-clear" color="error" disabled={busy} onClick={() => void persist(true)}>{t('Delete settings')}</Button>
-        <Button id="h5-oss-save" variant="contained" disabled={busy} onClick={() => void persist(false)}>{t('Save')}</Button>
+        <Button id="h5-oss-save" variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void persist(false)}>{t('Save')}</Button>
       </Actions>
       <Feedback id="h5-oss-feedback" feedback={feedback} />
       <SyncNote id="h5-oss-sync" note={synced} />
@@ -213,7 +219,8 @@ function TranslateSection({ opened }) {
   // The edits that differ from what was loaded (a draft typed back to the saved value is no edit), and the chosen provider.
   const pending = Object.entries(drafts).map(([id, entries]) => [id, Object.entries(entries).filter(([key, value]) => value !== (key === 'apiKey' ? '' : (providers[id] || {})[key] || ''))])
     .filter(([, entries]) => entries.length);
-  const guard = useUnsavedGuard({ current, pending });
+  const { shared: syncs } = useSettingsTab();
+  const guard = useUnsavedGuard({ current, pending }, { title: 'Translation', group: 'voice-translate' });
   const load = async () => {
     try {
       const config = await api('GET', '/api/translate/config');
@@ -227,7 +234,7 @@ function TranslateSection({ opened }) {
     } catch (error) { say(failure(error), true); }
   };
   const save = async remove => {
-    if (remove && !confirm(t('Delete all translation settings?'))) return;
+    if (remove && !await confirmAsk({ title: t('Delete the translation settings?'), body: [removedText('The keys and endpoints of every translation service', syncs)], confirmLabel: t('Delete'), destructive: true })) return;
     setBusy(true);
     try {
       if (remove) await api('DELETE', '/api/translate/config');
@@ -251,7 +258,7 @@ function TranslateSection({ opened }) {
       <Hint>{t('One key per provider, stored encrypted on the client and never sent to the browser or remote engines. The selected provider is used after saving. Only input with Chinese is translated; terminals on remote engines work too.')}</Hint>
       <Actions>
         <Button id="h5-tr-clear" color="error" disabled={busy} onClick={() => void save(true)}>{t('Delete all settings')}</Button>
-        <Button id="h5-tr-save" variant="contained" disabled={busy} onClick={() => void save(false)}>{t('Save')}</Button>
+        <Button id="h5-tr-save" variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void save(false)}>{t('Save')}</Button>
       </Actions>
       <Feedback id="h5-tr-feedback" feedback={feedback} />
       <SyncNote id="h5-tr-sync" note={synced} />
@@ -287,7 +294,8 @@ function VoiceSection({ opened }) {
   const [busy, setBusy] = useState(false);
   const [feedback, say, clearSaved] = useFeedback();
   const [synced, track] = useSyncAfterSave('voice');
-  const guard = useUnsavedGuard(form);
+  const { shared: syncs } = useSettingsTab();
+  const guard = useUnsavedGuard(form, { title: 'Voice input', group: 'voice-translate' });
   const set = key => event => { setForm(current => ({ ...current, [key]: event.target.value })); clearSaved(); };
   const load = async () => {
     try {
@@ -300,7 +308,7 @@ function VoiceSection({ opened }) {
     } catch (error) { say(failure(error), true); }
   };
   const save = async remove => {
-    if (remove && !confirm(t('Delete all voice input settings?'))) return;
+    if (remove && !await confirmAsk({ title: t('Delete the voice settings?'), body: [removedText('The key and the region', syncs)], confirmLabel: t('Delete'), destructive: true })) return;
     setBusy(true);
     try {
       if (remove) await api('DELETE', '/api/speech/config');
@@ -339,7 +347,7 @@ function VoiceSection({ opened }) {
       <Hint>{t('The key is stored encrypted on the client; the browser gets a one-minute token and sends the audio straight to Alibaba Cloud Model Studio. A key works only in its region, so choose the region it was created in. Leave the endpoint empty to use the region’s address.')}</Hint>
       <Actions>
         <Button id="h5-vi-clear" color="error" disabled={busy} onClick={() => void save(true)}>{t('Delete all settings')}</Button>
-        <Button id="h5-vi-save" variant="contained" disabled={busy} onClick={() => void save(false)}>{t('Save')}</Button>
+        <Button id="h5-vi-save" variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void save(false)}>{t('Save')}</Button>
       </Actions>
       <Feedback id="h5-vi-feedback" feedback={feedback} />
       <SyncNote id="h5-vi-sync" note={synced} />
@@ -365,7 +373,11 @@ function AccountGroup({ ui, request }) {
     } catch (error) { say(failure(error), true); }
   };
   const switchMode = async () => {
-    if (!info.local && !confirm(t('After switching to “local access only”, no code is needed, and phones, other computers and remote clients (including connections that use this Client as an engine) can no longer reach it.\n\nSessions on other devices end immediately. Switch?'))) return;
+    if (!info.local && !await confirmAsk({
+      title: t('Switch to local access only?'),
+      body: [t('No code is needed after the switch.'), t('Phones, other computers and remote clients (including connections that use this Client as an engine) can no longer reach it.'), t('Sessions on other devices end immediately.')],
+      confirmLabel: t('Switch'), destructive: true,
+    })) return;
     setBusy(true);
     say('');
     try {
@@ -459,7 +471,6 @@ function LanguageRow() {
 // Log out: a row in the error colour (an exit action goes last, under the groups).
 function LogoutRow({ ui }) {
   const logout = async () => {
-    if (!confirm(t('Logging out disconnects local and remote terminals, but tasks running on the server keep running. Log out?'))) return;
     try {
       await api('POST', '/auth/logout', {});
       // The server puts the (hidden) login address of this install into the page.
@@ -535,6 +546,67 @@ function moveFocus(event) {
   const step = steps[event.key];
   const next = step === 'first' ? 0 : step === 'last' ? items.length - 1 : (at + step + items.length) % items.length;
   items[next].focus();
+}
+
+// The search field above the group list ("Find a setting" in docs/design/page-files-and-settings.md): always visible, on a computer and on a phone. Escape or
+// the clear button empties it, which brings the group list back.
+function SettingsSearch({ query, setQuery }) {
+  const clear = () => setQuery('');
+  return (
+    <Box sx={{ px: 2, pt: 1.5, pb: 1, flexShrink: 0 }}>
+      <TextField
+        id="h5-settings-search" type="search" size="small" fullWidth value={query} placeholder={t('Search settings')} autoComplete="off"
+        onChange={event => setQuery(event.target.value)}
+        onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); clear(); } }}
+        slotProps={{
+          htmlInput: { 'aria-label': t('Search settings'), enterKeyHint: 'search', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false },
+          input: {
+            startAdornment: <InputAdornment position="start"><Icon name="search" size={18} /></InputAdornment>,
+            endAdornment: query ? <InputAdornment position="end"><IconButton id="h5-settings-search-clear" edge="end" size="small" onClick={clear} {...named(t('Clear search'))}><Icon name="close" size={16} /></IconButton></InputAdornment> : null,
+          },
+        }}
+      />
+    </Box>
+  );
+}
+
+// The matches of the search as list rows: the name of the part with the match marked, then "· group · tab" in the secondary colour. A row opens the tab, group
+// and part (`ui.actions.openSettings(part)`, which places the tab; unsaved edits are asked about first when the tab changes).
+function SearchResults({ ui, results, tokens, tab, onPick }) {
+  if (!results.length) return <Typography id="h5-settings-no-result" variant="body2" color="text.secondary" sx={{ px: 2, py: 2 }}>{t('No setting matches')}</Typography>;
+  return (
+    <List id="h5-settings-results" aria-label={t('Search results')} disablePadding>
+      {results.map(result => (
+        <ListItem key={result.id} disablePadding divider>
+          <ListItemButton id={`h5-settings-result-${result.id}`} className="h5-settings-result" data-part={result.id} onClick={() => onPick(result)} sx={{ minHeight: 56, px: 2 }}>
+            <ListItemText
+              slotProps={{ primary: { variant: 'body1', sx: { overflowWrap: 'anywhere' } } }}
+              primary={<>
+                {result.pieces.map((piece, index) => (piece.hit ? <Box key={index} component="mark" sx={{ bgcolor: 'transparent', color: 'primary.main', fontWeight: 500 }}>{piece.text}</Box> : <span key={index}>{piece.text}</span>))}
+                <Box component="span" className="h5-settings-result-place" sx={{ color: 'text.secondary' }}>{` · ${result.groupTitle}${result.tabLabel ? ` · ${result.tabLabel}` : ''}`}</Box>
+              </>}
+            />
+            <Chevron />
+          </ListItemButton>
+        </ListItem>
+      ))}
+    </List>
+  );
+}
+
+// The end of a group that has parts drawn only in the other tab: "Also on <tab>: <parts>", which opens that tab on the same group.
+function OtherTabLine({ group, state }) {
+  const { tab, devices, shared } = useDeviceTargets();
+  const local = (state.sources || []).find(source => source.key === 'local');
+  const other = otherTabParts(group, tab, { shared, devices, localName: (local && local.name) || '', t });
+  if (!other) return null;
+  const names = other.parts.map(id => t(PART_INFO[id].title)).join(', ');
+  return (
+    <Button
+      id={`h5-set-${group}-other-tab`} className="h5-other-tab" data-tab={other.tab} onClick={() => chooseTabChecked(other.tab)} endIcon={<Icon name="treeChevron" size={16} />}
+      sx={{ alignSelf: 'flex-start', justifyContent: 'flex-start', textAlign: 'left', textTransform: 'none', overflowWrap: 'anywhere' }}
+    >{t(`Also on ${other.label}: ${names}`)}</Button>
+  );
 }
 
 // The group list. On a computer: a vertical tab list (one 48px row per group, the chosen one in the primary colour with a bar at its left edge);
@@ -625,8 +697,28 @@ function SettingsPage({ state, ui }) {
   // The tools of every machine are read after the device list while a device is linked, for the summary on the Devices row (EnvironmentCompare.jsx).
   const localSource = (state.sources || []).find(source => source.key === 'local');
   useEffect(() => { void refreshDeviceTargets().then(() => refreshEnvironment({ localName: (localSource && localSource.name) || '', linkedOnly: true })); void refreshSettingsSync(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- each opening of the page
-  const close = () => ui.actions.closeSettings();
+  // The close button and Escape: while a card has edits that are not saved, "Discard changes?" is asked first (unsaved-cards.mjs); the answer is passed on.
+  const close = () => {
+    const leave = ui.settingsLeave ? ui.settingsLeave() : true;
+    const go = () => ui.actions.closeSettings({ confirmed: true });
+    if (leave === true) go(); else void leave.then(ok => { if (ok) go(); });
+  };
   const pane = useRef(null);
+  // The search: the group list is replaced by the matches while there is a query.
+  const [query, setQuery] = useState('');
+  const targets = useDeviceTargets();
+  const tokens = useMemo(() => queryTokens(query), [query]);
+  const results = useMemo(
+    () => searchSettings(query, { t, tab: targets.tab, shared: targets.shared, devices: targets.devices, localName: (localSource && localSource.name) || '' }),
+    [query, targets.tab, targets.shared, targets.devices, localSource && localSource.name], // eslint-disable-line react-hooks/exhaustive-deps -- `t` follows the page language, which reloads the page
+  );
+  const pick = result => {
+    const go = () => { ui.actions.openSettings(result.id); setQuery(''); };
+    const leave = result.tab !== null && result.tab !== targets.tab ? ui.settingsLeave() : true;
+    if (leave === true) go(); else void leave.then(ok => { if (ok) go(); });
+  };
+  const search = { query, setQuery, results, tokens, pick, tab: targets.tab };
+  const footer = useCallback(group => <OtherTabLine group={group} state={state} />, [state.sources]); // eslint-disable-line react-hooks/exhaustive-deps -- reads only the sources
   const choose = id => { focusTitle.current = true; setChosen(id); };
   // A newly chosen group starts at its top, and its title takes the focus when the person chose it (a screen reader reads where it is).
   useEffect(() => {
@@ -640,6 +732,7 @@ function SettingsPage({ state, ui }) {
   const tree = (
     <SettingsNav.Provider value={nav}>
       <GroupShown.Provider value={shown}>
+       <GroupFooter.Provider value={footer}>
         <TasksFilesGroup request={requestFor('tasks-files')} />
         <VoiceTranslateGroup request={requestFor('voice-translate')} />
         <KeyboardGroup request={requestFor('keyboard')} />
@@ -647,14 +740,15 @@ function SettingsPage({ state, ui }) {
         <AttentionSettings ui={ui} request={requestFor('attention')} />
         <AccountGroup ui={ui} request={requestFor('account')} />
         <UsageDataGroup ui={ui} request={requestFor('usage-data')} />
+       </GroupFooter.Provider>
       </GroupShown.Provider>
     </SettingsNav.Provider>
   );
-  return wide ? <WidePage state={state} ui={ui} groups={groups} current={current} choose={choose} close={close} pane={pane}>{tree}</WidePage>
-    : <PhonePage state={state} ui={ui} groups={groups} current={current} choose={choose} back={() => setChosen(null)} close={close} pane={pane}>{tree}</PhonePage>;
+  return wide ? <WidePage state={state} ui={ui} groups={groups} current={current} choose={choose} close={close} pane={pane} search={search}>{tree}</WidePage>
+    : <PhonePage state={state} ui={ui} groups={groups} current={current} choose={choose} back={() => setChosen(null)} close={close} pane={pane} search={search}>{tree}</PhonePage>;
 }
 
-function WidePage({ state, ui, groups, current, choose, close, pane, children }) {
+function WidePage({ state, ui, groups, current, choose, close, pane, search, children }) {
   const root = useRef(null);
   // The focus moves into the page (the chosen group of the list) and goes back to the button that opened it when the page closes.
   useEffect(() => {
@@ -685,7 +779,8 @@ function WidePage({ state, ui, groups, current, choose, close, pane, children })
           <IconButton id="h5-close-settings" edge="end" onClick={close} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton>
         </Toolbar>
         <SettingsTabs state={state} />
-        <GroupList groups={groups} current={current} wide onChoose={choose} />
+        <SettingsSearch query={search.query} setQuery={search.setQuery} />
+        {search.tokens.length ? <SearchResults ui={ui} results={search.results} tokens={search.tokens} tab={search.tab} onPick={search.pick} /> : <GroupList groups={groups} current={current} wide onChoose={choose} />}
         <Box sx={{ flex: '1 1 auto' }} />
         <PageFooter ui={ui} />
       </Box>
@@ -700,7 +795,7 @@ const AppTitle = ({ id, children, focusable = false }) => (
   <Typography id={id} variant="h6" component="h1" noWrap tabIndex={focusable ? -1 : undefined} sx={{ flex: '1 1 auto', minWidth: 0, outline: 'none' }}>{children}</Typography>
 );
 
-function PhonePage({ state, ui, groups, current, choose, back, close, pane, children }) {
+function PhonePage({ state, ui, groups, current, choose, back, close, pane, search, children }) {
   const info = current ? groupInfo(current) : null;
   // The title of the group's page is what was last shown, so it does not go blank while the page slides away.
   const lastTitle = useRef('');
@@ -717,8 +812,13 @@ function PhonePage({ state, ui, groups, current, choose, back, close, pane, chil
         </AppBar>
         <Box className="h5-settings-list" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
           <SettingsTabs state={state} />
-          <GroupList groups={groups} current={current} wide={false} onChoose={choose} />
-          <QuickSwitches ui={ui} />
+          <SettingsSearch query={search.query} setQuery={search.setQuery} />
+          {search.tokens.length ? <SearchResults ui={ui} results={search.results} tokens={search.tokens} tab={search.tab} onPick={search.pick} /> : (
+            <>
+              <GroupList groups={groups} current={current} wide={false} onChoose={choose} />
+              <QuickSwitches ui={ui} />
+            </>
+          )}
           <Box sx={{ flex: '1 1 auto', minHeight: 16 }} />
           <PageFooter ui={ui} />
         </Box>

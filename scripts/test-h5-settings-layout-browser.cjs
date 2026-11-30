@@ -24,7 +24,6 @@ const ZH_GROUPS = ['\u4efb\u52a1\u548c\u6587\u4ef6', '\u8bed\u97f3\u548c\u7ffb\u
 // The fetch of the page: enough for every group to draw its parts. A linked service and one plain remote engine make the device list a real one.
 function mockServer() {
   window.calls = [];
-  window.confirm = () => true;
   const links = [{ id: 'l1', name: 'Office Mac', state: 'online', role: 'initiator', peer_url: 'http://10.0.0.2:14002', remote_server_id: 2 }];
   const servers = [
     { id: 2, name: 'Office Mac', base_url: 'http://10.0.0.2:14002', status: 'online', remote_version: '2.109.0', can_rename: true, name_source: 'engine' },

@@ -56,7 +56,7 @@ async function openPage(browser, { viewport, touch = true }) {
     window.WebSocket.OPEN = 1;
     window.WebSocket.CONNECTING = 0;
     window.EventSource = class extends EventTarget { constructor(url) { super(); this.url = url; this.readyState = 1; } close() { this.readyState = 2; } };
-    window.confirm = () => true;
+    setInterval(() => { const accept = document.getElementById('h5-confirm-accept'); if (accept) accept.click(); }, 20); // the one confirm dialog (Confirm.jsx) is accepted at once
   });
   const listing = (q, kind) => {
     const words = (q || '').toLowerCase().split(/\s+/).filter(Boolean);

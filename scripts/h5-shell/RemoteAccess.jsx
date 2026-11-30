@@ -3,7 +3,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import { api, t } from './common.jsx';
+import { api, confirmAsk, t } from './common.jsx';
 import { Actions, Feedback, Hint, Section, failure, useFeedback } from './Form.jsx';
 
 // "Let other clients connect to this one", in Settings → Devices → Advanced (Engines.jsx; until the sheet was tidied up the group "Remote service"):
@@ -23,7 +23,7 @@ export function RemoteAccessSection({ opened }) {
   };
   useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
   const revoke = async token => {
-    if (!confirm(t('Once revoked, remote connections using it stop working immediately.'))) return;
+    if (!await confirmAsk({ title: t('Revoke this pairing?'), body: [{ raw: token.name }, t('Once revoked, remote connections using it stop working immediately.')], confirmLabel: t('Revoke'), destructive: true })) return;
     try { await api('DELETE', `/api/remote-tokens/${token.id}`); await load(); }
     catch (error) { say(failure(error), true); }
   };

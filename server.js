@@ -828,7 +828,7 @@ server.listen(config.port, config.host, () => {
   });
   // T-Attention schedules (services/attention-scheduler.js): the timer fires this engine's own items from now on; a prompt goes to a session of this
   // machine (routes/terminal.js promptState / sendPrompt). Missed times fire once now.
-  attentionService.setSessions({ check: terminal.promptState, send: terminal.sendPrompt, scriptTask: terminal.scriptTaskState, runScript: terminal.runScript, removeTerminal: terminal.removeScriptTerminal });
+  attentionService.setSessions({ check: terminal.promptState, send: terminal.sendPrompt, scriptTask: terminal.scriptTaskState, runScript: terminal.runScript, removeTerminal: terminal.removeScriptTerminal, names: terminal.terminalNames });
   require('./services/attention-scheduler').sharedScheduler().start();
   console.log(`Server running at http://localhost:${listeningPort}`);
   // The T-Attention desktop window (macOS): found, built when needed and started in the background; never delays or stops the server.

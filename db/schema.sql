@@ -267,6 +267,29 @@ CREATE TABLE IF NOT EXISTS attention_events (
 );
 CREATE INDEX IF NOT EXISTS idx_attention_events_item ON attention_events (item_id, id);
 
+-- Run records of scheduled tasks (schema 30, services/attention-runs.js, "Run records" in docs/design/attention-schedules.md): one row per firing and
+-- run now, on the owner engine only. outcome: running | ok | failed | stopped | skipped | busy; log: a script's cleaned output (at most 256 KB, the
+-- source of the script is never stored). Per item the newest 50 and none older than 30 days are kept; a deleted item takes its records with it.
+-- services/attention-runs.js ensureRunsTable makes the same table for a database made from an older copy of this file.
+CREATE TABLE IF NOT EXISTS attention_runs (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id       INTEGER NOT NULL REFERENCES attention_items(id) ON DELETE CASCADE,
+  kind          TEXT    NOT NULL,  -- remind | prompt | script
+  trigger       TEXT    NOT NULL,  -- schedule | manual (run now)
+  started_at    TEXT    NOT NULL,
+  finished_at   TEXT,              -- NULL while it runs
+  outcome       TEXT    NOT NULL,
+  exit_code     INTEGER,
+  duration_ms   INTEGER,
+  missed        INTEGER,           -- the due times one scheduled firing stood for (missed while the engine was off), NULL for one
+  summary       TEXT    NOT NULL DEFAULT '',
+  terminal_id   TEXT,              -- the terminal of a script run
+  log           TEXT,
+  log_truncated INTEGER NOT NULL DEFAULT 0,
+  log_bytes     INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_attention_runs_item ON attention_runs (item_id, id);
+
 -- T-Attention read copies (services/attention-copy.js, docs/design/attention-copies.md): one row per item and owner engine, this engine's own items
 -- included (owner '': the journal its peers copy). item: the whole item as the owner lists it (JSON), NULL for a deleted one (a tombstone); event: the
 -- kind of its last change; rev: the owner's version (a hybrid clock, ms), the later one wins; sync_seq: this database's change number. No schema

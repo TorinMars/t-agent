@@ -88,6 +88,24 @@ function serveChangeStream(req, res, service, { heartbeatMs, active = () => true
   return stream;
 }
 
+// GET /:id/runs?limit=&before= -> { runs, has_more } and GET /:id/runs/:runId/log -> { log, truncated, bytes } of /api/attention and /v1/attention
+// ("Run records" in docs/design/attention-schedules.md). guard: the scope check of /v1.
+function runRoutes(router, items, guard = (req, res, next) => next()) {
+  const queryValue = value => (typeof value === 'string' ? value : undefined);
+  router.get('/:id/runs', guard, wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(items().runs(id, { limit: queryValue(req.query.limit), before: queryValue(req.query.before) }));
+  }));
+  router.get('/:id/runs/:runId/log', guard, wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    const runId = idOf(req.params.runId);
+    if (runId === null) return sendError(res, 404, 'RUN_NOT_FOUND', 'Run not found');
+    return res.json(items().runLog(id, runId));
+  }));
+}
+
 // POST /schedule/preview of /api/attention and /v1/attention: { schedule } -> the service's preview.
 function previewOf(service, body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new AttentionError('VALIDATION_FAILED', 'The request body must be a JSON object');
@@ -325,6 +343,10 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   router.delete('/copies/:owner/:itemId', copyCall('DELETE'));
   router.post('/copies/:owner/:itemId/move', copyCall('POST', '/move'));
   router.post('/copies/:owner/:itemId/summarize', copyCall('POST', '/summarize'));
+  // Run records live on the owner only ("Run records" in docs/design/attention-schedules.md): a copy answers 409 (ATTENTION_OWNER_NOT_LINKED, or
+  // ATTENTION_OWNER_OFFLINE for a linked owner) or 404 for an unknown item, never an empty list.
+  router.get('/copies/:owner/:itemId/runs', copyCall('GET', '/runs'));
+  router.get('/copies/:owner/:itemId/runs/:runId/log', copyCall('GET', '/runs/log'));
 
   router.post('/', wrap((req, res) => res.status(201).json(service.create(req.body, { actor: actor(req), defaultSource: defaultSource(req), tagent: tagentOf(req) }))));
 
@@ -370,13 +392,17 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     return res.status(204).end();
   }));
 
-  // -> { item } (the item after the run). A prompt item: sent now when its session is idle (409 SESSION_BUSY, SESSION_NOT_RUNNING or SESSION_NOT_FOUND otherwise); a script runs again
+  // -> { item, run } (the item after the run, and its run record or null). A prompt item: sent now when its session is idle (409 SESSION_BUSY, SESSION_NOT_RUNNING or SESSION_NOT_FOUND otherwise); a script runs again
   // (409 SCRIPT_RUNNING while it runs; 403 SCRIPT_NEEDS_PERSON with a terminal's token); a reminder fires now.
   router.post('/:id/run-now', wrap((req, res) => {
     const id = idOf(req.params.id);
     if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
-    return res.json({ item: service.runNow(id, { actor: actor(req), tagent: tagentOf(req) }) });
+    return res.json(service.runNowRecord(id, { actor: actor(req), tagent: tagentOf(req) }));
   }));
+
+  // Run records ("Run records" in docs/design/attention-schedules.md): the session and every token, a terminal's own token included (reading them
+  // changes nothing; the script's source is never in them).
+  runRoutes(router, () => service);
 
   router.use((req, res) => sendError(res, 404, 'NOT_FOUND', 'Not found'));
 
@@ -501,8 +527,10 @@ function createEngineAttentionRouter({ service = null, getService = null, summar
   router.post('/:id/run-now', write, wrap((req, res) => {
     const id = idOf(req.params.id);
     if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
-    return res.json({ item: items().runNow(id, actor) });
+    return res.json(items().runNowRecord(id, actor));
   }));
+  // Run records (capability attention:runs).
+  runRoutes(router, items, read);
   router.get('/:id', read, wrap((req, res) => {
     const id = idOf(req.params.id);
     const found = id === null ? null : items().detail(id);

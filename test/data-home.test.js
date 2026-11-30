@@ -903,6 +903,31 @@ test('a schema 26 database gets the access log tables (schema 27), with a copy t
   assert.doesNotMatch(again.stdout, /is migrated/);
 });
 
+test('a schema 29 database gets the T-Attention run records table (schema 30), with a copy taken first; items are kept and a second start changes nothing', t => {
+  const root = temp(t);
+  assert.equal(openDb({ TAGENT_HOME: root }).status, 0);
+  const file = path.join(root, 'db.sqlite');
+  const old = new Database(file);
+  old.exec('DROP TABLE attention_runs');
+  old.prepare("INSERT INTO attention_items (title, created_at, updated_at) VALUES ('kept item', '2026-11-30T00:00:00.000Z', '2026-11-30T00:00:00.000Z')").run();
+  old.pragma('user_version = 29');
+  old.close();
+
+  const result = openDb({ TAGENT_HOME: root });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, new RegExp(`schema 29 is migrated to ${CODE_SCHEMA}; a copy of the database before the migration is in `));
+  const after = new Database(file);
+  assert.equal(after.pragma('user_version', { simple: true }), CODE_SCHEMA);
+  assert.equal(after.prepare('SELECT title FROM attention_items').pluck().get(), 'kept item');
+  assert.deepEqual(after.prepare('PRAGMA table_info(attention_runs)').all().map(column => column.name), ['id', 'item_id', 'kind', 'trigger', 'started_at', 'finished_at', 'outcome', 'exit_code', 'duration_ms', 'missed', 'summary', 'terminal_id', 'log', 'log_truncated', 'log_bytes']);
+  assert.deepEqual(after.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_attention_runs%'").pluck().all(), ['idx_attention_runs_item']);
+  after.close();
+  assert.match(fs.readdirSync(path.join(root, 'backups'))[0], new RegExp(`^db-schema-29-before-${CODE_SCHEMA}-.+\\.sqlite$`));
+  const again = openDb({ TAGENT_HOME: root });
+  assert.equal(again.status, 0, again.stderr);
+  assert.doesNotMatch(again.stdout, /is migrated/);
+});
+
 test('a database of this schema is refused by a version that knows the one before at most', t => {
   // An older app: the same code with the previous schema_version in its VERSION.json (lib/data-home.js reads it from there).
   const root = temp(t);
@@ -925,7 +950,7 @@ test('a schema 8 database gets the T-Attention tables (schema 9), with a copy ta
   // A database of the previous generation: no attention_* tables, user_version 8.
   const file = path.join(root, 'db.sqlite');
   const old = new Database(file);
-  old.exec('DROP TABLE attention_events; DROP TABLE attention_items; DROP TABLE attention_tokens; DROP TABLE attention_copies; DROP TABLE attention_copy_queue;');
+  old.exec('DROP TABLE attention_runs; DROP TABLE attention_events; DROP TABLE attention_items; DROP TABLE attention_tokens; DROP TABLE attention_copies; DROP TABLE attention_copy_queue;');
   old.prepare("INSERT INTO tasks (title, work_dir, user_id) VALUES ('kept task', '/work', 'owner')").run();
   old.pragma('user_version = 8');
   old.close();

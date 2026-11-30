@@ -150,6 +150,16 @@ function scriptAction(flags, { update }) {
   return action;
 }
 
+// One run record: "#12 11-30 09:00 script ok exit 0 · 1.2s · Script exited 0 · log".
+function runLine(run) {
+  const seconds = Number.isFinite(run.duration_ms) ? (run.duration_ms < 60000 ? `${(run.duration_ms / 1000).toFixed(1)}s` : `${Math.round(run.duration_ms / 60000)} min`) : '';
+  const parts = [`#${run.id} ${shortTime(run.started_at)} ${run.kind}${run.trigger === 'manual' ? ' (run now)' : ''} ${run.outcome}`];
+  if (seconds && run.outcome !== 'running') parts.push(seconds);
+  if (run.summary) parts.push(oneLine(run.summary));
+  if (run.has_log) parts.push(run.log_truncated ? 'log (cut)' : 'log');
+  return parts.join(' \u00b7 ');
+}
+
 // The schedule part of a row: "Every day at 09:00 · next 11-24 09:00 · sends a prompt". short (the list): the rule without its first and last day.
 function scheduleLine(item, { short = false } = {}) {
   if (!item.schedule_text) return '';
@@ -189,6 +199,10 @@ Commands
   run-now <id|ref:R>      run a scheduled task's action
                           now: remind, send the prompt,
                           or run the script again
+  runs <id|ref:R> [--limit N] [--before RUN]
+                          the run records of a
+                          scheduled task, newest first
+  log <id|ref:R> <run id> the output of a script run
   preview --at T | --every R --time HH:MM
                           the rule in words and the
                           next three times
@@ -754,6 +768,32 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     const answer = await api.runNow(id);
     const item = (answer && answer.item) || answer;
     show(answer, `Ran #${item.id} ${oneLine(item.title)} now (${STATUS_LABELS[item.status] || item.status})${scheduleLine(item) ? `\n  ${scheduleLine(item)}` : ''}${item.attention_reason && item.status === 'waiting_user' ? `\n  ${oneLine(item.attention_reason)}` : ''}`);
+    return EXIT.ok;
+  }
+
+  if (command === 'runs') {
+    only(flags, ['limit', 'before'], command);
+    if (args.length !== 1) throw new UsageError('runs needs a task id or ref:<ref>');
+    const api = connect(flags, env);
+    const id = await resolveId(api, target(args[0], command));
+    const query = {};
+    if (flags.limit !== undefined) query.limit = String(flags.limit);
+    if (flags.before !== undefined) query.before = String(flags.before);
+    const answer = await api.runs(id, query);
+    const runs = (answer && Array.isArray(answer.runs)) ? answer.runs : [];
+    const lines = runs.map(runLine);
+    if (answer && answer.has_more && runs.length) lines.push(`More: t-attention runs ${id} --before ${runs[runs.length - 1].id}`);
+    show(answer, runs.length ? lines.join('\n') : `No runs of #${id} yet`);
+    return EXIT.ok;
+  }
+
+  if (command === 'log') {
+    only(flags, [], command);
+    if (args.length !== 2 || !/^\d+$/.test(args[1])) throw new UsageError('log needs a task id or ref:<ref> and a run id');
+    const api = connect(flags, env);
+    const id = await resolveId(api, target(args[0], command));
+    const answer = await api.runLog(id, Number(args[1]));
+    show(answer, `${String(answer.log || '').replace(/\n$/, '')}${answer.truncated ? `\n(${answer.bytes} bytes, the middle left out)` : ''}`);
     return EXIT.ok;
   }
 

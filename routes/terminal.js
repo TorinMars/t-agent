@@ -21,6 +21,7 @@ const { sharedClock } = require('../lib/terminal-poll');
 const { createAgentRenamer } = require('../lib/agent-rename');
 const { createTurnEndWatch } = require('../lib/agent-turn-end');
 const notebookFormat = require('../lib/notebook-format');
+const { createRunLog } = require('../lib/attention-run-log');
 
 // Shell notebooks (docs/design/shell-notebook.md): a task_terminals row with agent 'notebook' is a notebook, not a terminal. Its shell (the kernel) is
 // run by services/notebook-kernels.js, which registers itself here when it is first used; the feeds below then include running cells. Nothing in
@@ -1602,7 +1603,9 @@ function sendPrompt(taskId, requestedTerminalId, text) {
 // its prompt afterwards, with the output, until the person or the cleanup (the last 5 runs of an item are kept) closes it. The server reads the markers
 // from the terminal's output. The time limit sends SIGTERM to the script's process group (the wrapper's pid: an interactive shell puts each job in a
 // group of its own), SIGKILL 3 s later; a shell that ends first (closed, deleted) ends the run too. onEnd({ outcome: 'exit' | 'timeout' | 'ended',
-// exit, duration_ms, terminal_id }) is called once.
+// exit, duration_ms, terminal_id, log }) is called once. `log` ({ log, truncated, bytes }, lib/attention-run-log.js) is the output between the start
+// and the exit marker, cleaned of terminal control, with secrets masked and at most 256 KB kept ("Run records" in docs/design/attention-schedules.md);
+// it goes to the run record only, never to the server's own log.
 const SCRIPT_MARK = /\x1b\]7771;([0-9a-f]{16});(start|exit);(\d{1,10})\x07/g;
 const SCRIPT_KILL_GRACE_MS = 3000;
 // The files live in the data folder (<data home>/attention-scripts, private to the service user), or, when the shells run as another user (a root
@@ -1653,6 +1656,9 @@ function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = 
   let tail = '';
   let done = false;
   let killTimer = null;
+  // The output log: what comes after the start marker (capturing), up to the exit marker.
+  const output = createRunLog();
+  let capturing = false;
   const finish = (outcome, exit = null) => {
     if (done) return;
     done = true;
@@ -1660,17 +1666,34 @@ function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = 
     try { dataListener.dispose(); } catch { /* ended */ }
     try { exitListener.dispose(); } catch { /* ended */ }
     if (outcome !== 'timeout') removeFiles();
-    try { onEnd({ outcome, exit, duration_ms: Date.now() - started, terminal_id: terminalId }); } catch (error) { console.warn(`[terminal] a script run could not be recorded: ${error.message}`); }
+    let log = null;
+    try { log = output.finish(); } catch { log = null; }
+    try { onEnd({ outcome, exit, duration_ms: Date.now() - started, terminal_id: terminalId, log }); } catch (error) { console.warn(`[terminal] a script run could not be recorded: ${error.message}`); }
   };
   const dataListener = s.pty.onData(chunk => {
-    tail = (tail + chunk).slice(-512);
+    const text = String(chunk);
+    const combined = tail + text;
+    const offset = tail.length; // where this chunk starts in combined
+    tail = combined.slice(-512);
     SCRIPT_MARK.lastIndex = 0;
     let match;
-    while ((match = SCRIPT_MARK.exec(tail))) {
+    let from = offset; // the part of this chunk that belongs to the log
+    while ((match = SCRIPT_MARK.exec(combined))) {
       if (match[1] !== nonce) continue;
-      if (match[2] === 'start') pid = Number(match[3]);
-      else { tail = ''; return finish('exit', Number(match[3])); }
+      const end = match.index + match[0].length;
+      if (match[2] === 'start') {
+        if (end <= offset && pid !== null) continue; // seen in an earlier chunk
+        pid = Number(match[3]);
+        capturing = true;
+        from = Math.max(offset, end);
+      } else {
+        if (capturing && match.index > from) { try { output.push(combined.slice(from, match.index)); } catch { /* the log is best effort */ } }
+        capturing = false;
+        tail = '';
+        return finish('exit', Number(match[3]));
+      }
     }
+    if (capturing && combined.length > from) { try { output.push(combined.slice(from)); } catch { /* the log is best effort */ } }
     return undefined;
   });
   const exitListener = s.pty.onExit(() => finish('ended'));
@@ -1686,6 +1709,16 @@ function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = 
   }, Math.max(1, timeoutMs));
   limit.unref?.();
   return { terminal_id: terminalId, title: created.title };
+}
+// The names a run record gives a prompt's session: { task (the task's title), terminal (the terminal's title) }, null parts when unknown.
+function terminalNames(taskId, requestedTerminalId) {
+  const id = Number(taskId);
+  if (!Number.isSafeInteger(id)) return { task: null, terminal: null };
+  let task = null;
+  let terminal = null;
+  try { task = (prepared('SELECT title FROM tasks WHERE id = ?').get(id) || {}).title || null; } catch { task = null; }
+  try { terminal = (prepared('SELECT title FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(id, String(requestedTerminalId)) || {}).title || null; } catch { terminal = null; }
+  return { task, terminal };
 }
 // The task a script runs in: 'ok', 'archived' or 'gone'.
 function scriptTaskState(taskId) {
@@ -1806,4 +1839,4 @@ function shutdownTerminals() {
   try { if (notebookKernels) notebookKernels.shutdown(); } catch {}
 }
 
-module.exports = { INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal };
+module.exports = { INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames };

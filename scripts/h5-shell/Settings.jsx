@@ -23,7 +23,7 @@ import { AttentionSettings } from './AttentionSettings.jsx';
 import { AgentSkillsSection } from './AgentSkillsSettings.jsx';
 import { BrowserExtSection } from './BrowserExtSettings.jsx';
 import { BrowserSitesSection } from './BrowserSites.jsx';
-import { Actions, Feedback, Field, Group, GroupShown, Hint, Section, SettingsNav, SwitchRow, failure, useFeedback } from './Form.jsx';
+import { Actions, Feedback, Field, Group, GroupShown, Hint, Section, SettingsNav, SwitchRow, digitsOnly, failure, useFeedback, useUnsavedGuard } from './Form.jsx';
 import { GROUPS, groupInfo, settingsTarget } from './settings-target.mjs';
 import { groupShown, tabForTarget } from './settings-tabs.mjs';
 import { ScopeLabel, SyncNote, refreshSettingsSync, useSyncAfterSave } from './ScopeLabel.jsx';
@@ -54,11 +54,13 @@ function WorkdirPart({ opened, call }) {
   const [value, setValue] = useState('');
   const known = useRef({ saved: '', custom: null });
   const [busy, setBusy] = useState(false);
-  const [feedback, say] = useFeedback();
+  const [feedback, say, clearSaved] = useFeedback();
+  const guard = useUnsavedGuard(value);
   const load = async () => {
     try {
       const user = await call('GET', '/auth/me');
       known.current = { saved: user.work_dir || user.effective_work_dir || '', custom: user.work_dir || null };
+      guard.loaded(known.current.saved);
       setValue(known.current.saved);
       say('');
     } catch (error) { say(failure(error), true); }
@@ -72,11 +74,11 @@ function WorkdirPart({ opened, call }) {
     catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
   };
-  useOnOpen(opened, load);
+  useOnOpen(opened, () => (guard.unsaved() ? undefined : load()));
   return (
     <Section id="workdir" title="Working directory" aside={<ScopeLabel id="workdir" />}>
       <Field
-        id="h5-workdir" label="Working directory" value={value} onChange={event => setValue(event.target.value)} placeholder="e.g. /Users/yourname/tasks"
+        id="h5-workdir" label="Working directory" value={value} onChange={event => { setValue(event.target.value); clearSaved(); }} placeholder="e.g. /Users/yourname/tasks"
         helperText={t('Root directory for md files of new tasks; created if missing. Clear it to restore the default.')}
       />
       <Actions><Button id="h5-workdir-save" variant="contained" disabled={busy} onClick={() => void save()}>{t('Save')}</Button></Actions>
@@ -147,13 +149,16 @@ function OssSection({ opened }) {
   const [hasSecret, setHasSecret] = useState(false);
   const [shared, setShared] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [feedback, say] = useFeedback();
+  const [feedback, say, clearSaved] = useFeedback();
   const [synced, track] = useSyncAfterSave('oss');
-  const set = key => event => setForm(current => ({ ...current, [key]: event.target.value }));
+  const guard = useUnsavedGuard(form);
+  const set = key => event => { setForm(current => ({ ...current, [key]: event.target.value })); clearSaved(); };
   const load = async () => {
     try {
       const config = await api('GET', '/api/oss/config');
-      setForm({ enabled: Boolean(config.enabled), ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, key === 'accessKeySecret' ? '' : config[key] || ''])) });
+      const loaded = { enabled: Boolean(config.enabled), ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, key === 'accessKeySecret' ? '' : config[key] || ''])) };
+      guard.loaded(loaded);
+      setForm(loaded);
       setHasSecret(Boolean(config.hasAccessKeySecret));
       setShared(config.shared_from || null);
       say('');
@@ -171,12 +176,12 @@ function OssSection({ opened }) {
     } catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
   };
-  useOnOpen(opened, load);
+  useOnOpen(opened, () => (guard.unsaved() ? undefined : load()));
   return (
     <Section id="oss" title="Image and file upload" aside={<ScopeLabel id="oss" scope="shared" />}>
       <SharedFrom id="h5-oss-shared" from={shared} />
       {/* Part of the form below, saved with it: a checkbox, not a switch. */}
-      <FormControlLabel control={<Checkbox checked={form.enabled} onChange={event => setForm(current => ({ ...current, enabled: event.target.checked }))} slotProps={{ input: { id: 'h5-oss-enabled' } }} />} label={t('Enable image and file upload')} />
+      <FormControlLabel control={<Checkbox checked={form.enabled} onChange={event => { setForm(current => ({ ...current, enabled: event.target.checked })); clearSaved(); }} slotProps={{ input: { id: 'h5-oss-enabled' } }} />} label={t('Enable image and file upload')} />
       {OSS_FIELDS.map(([key, label]) => (
         <Field key={key} id={`h5-oss-${key}`} label={label} value={form[key]} onChange={set(key)} type={key === 'accessKeySecret' ? 'password' : 'text'} autoComplete={key === 'accessKeySecret' ? 'new-password' : 'off'} />
       ))}
@@ -199,16 +204,21 @@ function TranslateSection({ opened }) {
   const [drafts, setDrafts] = useState({}); // input that is not saved yet survives switching providers
   const [shared, setShared] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [feedback, say] = useFeedback();
+  const [feedback, say, clearSaved] = useFeedback();
   const [synced, track] = useSyncAfterSave('translate');
   const saved = providers[current] || {};
   const draft = drafts[current] || {};
   const field = key => (draft[key] !== undefined ? draft[key] : key === 'apiKey' ? '' : saved[key] || '');
-  const edit = key => event => setDrafts(all => ({ ...all, [current]: { ...all[current], [key]: event.target.value } }));
+  const edit = key => event => { setDrafts(all => ({ ...all, [current]: { ...all[current], [key]: event.target.value } })); clearSaved(); };
+  // The edits that differ from what was loaded (a draft typed back to the saved value is no edit), and the chosen provider.
+  const pending = Object.entries(drafts).map(([id, entries]) => [id, Object.entries(entries).filter(([key, value]) => value !== (key === 'apiKey' ? '' : (providers[id] || {})[key] || ''))])
+    .filter(([, entries]) => entries.length);
+  const guard = useUnsavedGuard({ current, pending });
   const load = async () => {
     try {
       const config = await api('GET', '/api/translate/config');
       const ids = Object.keys(config.providers || {});
+      guard.loaded({ current: config.provider || ids[0] || '', pending: [] });
       setProviders(config.providers || {});
       setCurrent(config.provider || ids[0] || '');
       setDrafts({});
@@ -228,11 +238,11 @@ function TranslateSection({ opened }) {
     } catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
   };
-  useOnOpen(opened, load);
+  useOnOpen(opened, () => (guard.unsaved() ? undefined : load()));
   return (
     <Section id="translate" title="Translation" aside={<ScopeLabel id="translate" scope="shared" />}>
       <SharedFrom id="h5-tr-shared" from={shared} />
-      <TextField id="h5-tr-provider" select label={t('Translation service')} size="small" fullWidth value={current} onChange={event => setCurrent(event.target.value)} slotProps={{ select: { native: true } }}>
+      <TextField id="h5-tr-provider" select label={t('Translation service')} size="small" fullWidth value={current} onChange={event => { setCurrent(event.target.value); clearSaved(); }} slotProps={{ select: { native: true } }}>
         {Object.keys(providers).map(id => <option key={id} value={id}>{`${providers[id].label}${providers[id].hasApiKey ? ` (${t('Key saved')})` : ''}`}</option>)}
       </TextField>
       <Field id="h5-tr-key" label="API Key" type="password" autoComplete="new-password" value={field('apiKey')} onChange={edit('apiKey')} placeholder={saved.hasApiKey ? t('Saved; leave empty to keep it') : t('API Key')} />
@@ -275,14 +285,17 @@ function VoiceSection({ opened }) {
   const [config, setConfig] = useState({ regions: {}, languages: {}, keySource: 'none', shared: null });
   const [form, setForm] = useState({ apiKey: '', region: '', language: '', model: '', noise: '', hotwords: '', vocab: '', url: '' });
   const [busy, setBusy] = useState(false);
-  const [feedback, say] = useFeedback();
+  const [feedback, say, clearSaved] = useFeedback();
   const [synced, track] = useSyncAfterSave('voice');
-  const set = key => event => setForm(current => ({ ...current, [key]: event.target.value }));
+  const guard = useUnsavedGuard(form);
+  const set = key => event => { setForm(current => ({ ...current, [key]: event.target.value })); clearSaved(); };
   const load = async () => {
     try {
       const data = await api('GET', '/api/speech/config');
       setConfig({ regions: data.regions || {}, languages: data.languages || {}, keySource: data.keySource, shared: data.shared_from || null });
-      setForm({ apiKey: '', region: data.region || '', language: data.language || '', model: data.model || '', noise: data.noiseThreshold === null || data.noiseThreshold === undefined ? '' : String(data.noiseThreshold), hotwords: data.hotwords || '', vocab: data.vocabularyId || '', url: data.endpoint || '' });
+      const loaded = { apiKey: '', region: data.region || '', language: data.language || '', model: data.model || '', noise: data.noiseThreshold === null || data.noiseThreshold === undefined ? '' : String(data.noiseThreshold), hotwords: data.hotwords || '', vocab: data.vocabularyId || '', url: data.endpoint || '' };
+      guard.loaded(loaded);
+      setForm(loaded);
       say('');
     } catch (error) { say(failure(error), true); }
   };
@@ -298,7 +311,7 @@ function VoiceSection({ opened }) {
     } catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
   };
-  useOnOpen(opened, load);
+  useOnOpen(opened, () => (guard.unsaved() ? undefined : load()));
   const labelOf = item => (typeof item === 'string' ? item : item.label);
   const region = config.regions[form.region];
   const keyHint = config.keySource === 'saved' ? 'Saved; leave empty to keep it' : config.keySource === 'environment' ? 'Using DASHSCOPE_API_KEY from the server; enter a key here to override it' : 'API Key';
@@ -380,7 +393,7 @@ function AccountGroup({ ui, request }) {
             <Hint id="h5-access-hint">{hint}</Hint>
             {info.local && info.bound ? (
               <Box id="h5-access-code-row">
-                <Field id="h5-access-code" label="6-digit authenticator code (verified when switching back to external access)" value={code} onChange={event => setCode(event.target.value)} autoComplete="one-time-code" htmlInput={{ inputMode: 'numeric', maxLength: 6 }} />
+                <Field id="h5-access-code" label="6-digit authenticator code (verified when switching back to external access)" value={code} onChange={event => setCode(digitsOnly(event.target.value, 6))} autoComplete="one-time-code" htmlInput={{ inputMode: 'numeric' }} />
               </Box>
             ) : <span id="h5-access-code-row" hidden />}
             <Actions>

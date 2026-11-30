@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import Dialog from '@mui/material/Dialog';
@@ -20,8 +20,24 @@ export const failure = error => `${t('Failed')}: ${error.message}`;
 // A line under a card's buttons: what was saved, or why it was not. Nothing is drawn when there is nothing to say.
 export function useFeedback() {
   const [feedback, setFeedback] = useState({ message: '', error: false });
-  return [feedback, (message, error = false) => setFeedback({ message: message ? t(message) : '', error })];
+  // The third function clears a success line (not an error) once the form is edited again: "Saved" must not stay under unsaved edits.
+  const clearSaved = useCallback(() => setFeedback(current => (current.message && !current.error ? { message: '', error: false } : current)), []);
+  return [feedback, (message, error = false) => setFeedback({ message: message ? t(message) : '', error }), clearSaved];
 }
+
+// Whether a form has edits that are not saved: the value it was loaded with is told to `loaded(value)`, and `unsaved()` compares the form (`value`, given on
+// every render) with it. A part that reloads each time its group opens skips that reload while `unsaved()` is true, so an edit survives leaving the group
+// ("Group" below). Typing the loaded values back makes it false again. Plain JSON values only.
+export function useUnsavedGuard(value) {
+  const base = useRef(null);
+  const dirty = useRef(false);
+  dirty.current = base.current !== null && JSON.stringify(value) !== base.current;
+  return useRef({ loaded: loadedValue => { base.current = JSON.stringify(loadedValue); dirty.current = false; }, unsaved: () => dirty.current }).current;
+}
+
+// A one-time code or a port as the person types, pastes or autofills it: digits only (a code copied as "123 456" or "123-456" works), at most `max` of
+// them. A field using it has no `maxLength`: the browser would cut "123 456" to "123 45" before onChange sees it.
+export const digitsOnly = (text, max) => String(text).replace(/\D/g, '').slice(0, max);
 export function Feedback({ id, feedback }) {
   if (!feedback.message) return <p id={id} hidden />;
   return <Typography id={id} role="status" variant="body2" color={feedback.error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}>{feedback.message}</Typography>;

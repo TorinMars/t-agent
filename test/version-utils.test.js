@@ -63,3 +63,16 @@ test('normalizes URL and port from the three-field remote form', () => {
   assert.throws(() => normalizeBaseUrl('file:///tmp/tasks', ''));
   assert.throws(() => normalizeBaseUrl('https://example.com/path', ''));
 });
+
+test('an address without a scheme is read as http://, with or without a port', () => {
+  assert.equal(normalizeBaseUrl('192.168.1.20:14002', ''), 'http://192.168.1.20:14002');
+  assert.equal(normalizeBaseUrl(' 192.168.1.20 ', '14002'), 'http://192.168.1.20:14002');
+  assert.equal(normalizeBaseUrl('localhost:3000'), 'http://localhost:3000');
+  assert.equal(normalizeBaseUrl('example.com'), 'http://example.com');
+  assert.equal(normalizeBaseUrl('https://example.com:8443'), 'https://example.com:8443');
+  // The Port field still overrides a port in the address, as before.
+  assert.equal(normalizeBaseUrl('192.168.1.20:14002', '15000'), 'http://192.168.1.20:15000');
+  for (const bad of ['', '   ', 'javascript:alert(1)', 'ftp://example.com', 'http://user:pw@example.com', 'a b', undefined]) assert.throws(() => normalizeBaseUrl(bad, ''), /INVALID_REMOTE_URL/, String(bad));
+  assert.throws(() => normalizeBaseUrl('192.168.1.20', '99999'), /INVALID_REMOTE_PORT/);
+  assert.throws(() => normalizeBaseUrl('192.168.1.20/tasks'), /REMOTE_URL_MUST_NOT_HAVE_PATH/);
+});

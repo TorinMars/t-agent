@@ -5,9 +5,16 @@ const { TUNNEL_PROTOCOL, getHub } = require('../lib/service-link-tunnel');
 
 const MAX_BYTES = 6 * 1024 * 1024;
 
+// An address without a scheme (`192.168.1.20`, `192.168.1.20:14002`, `localhost:3000`) is read as http://. A value with `://` keeps its own scheme (and
+// is refused below when it is not http or https), so `tunnel://` and `file://` still never pass.
+function withScheme(value) {
+  const text = typeof value === 'string' ? value.trim() : value;
+  return typeof text === 'string' && text && !text.includes('://') ? `http://${text}` : text;
+}
+
 function normalizeBaseUrl(urlValue, port) {
   let url;
-  try { url = new URL(urlValue); } catch { throw new Error('INVALID_REMOTE_URL'); }
+  try { url = new URL(withScheme(urlValue)); } catch { throw new Error('INVALID_REMOTE_URL'); }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('INVALID_REMOTE_URL');
   if (url.pathname !== '/' || url.search || url.hash) throw new Error('REMOTE_URL_MUST_NOT_HAVE_PATH');
   if (port !== undefined && port !== null && port !== '') {

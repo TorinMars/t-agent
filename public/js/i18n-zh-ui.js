@@ -3402,6 +3402,8 @@ I18n.add({
   "Pick\u2026": "选择\u2026",
   "Moved to {1}": "已改到 {1}",
   "Could not move the reminder": "无法改期这条提醒",
+  "Could not move the event": "无法移动这个日程",
+  "Choose a date": "请选择日期",
   "Choose a time that has not passed": "请选择还没过去的时间",
   "Today 18:00": "今天 18:00",
   "Tomorrow 09:00": "明天 09:00",

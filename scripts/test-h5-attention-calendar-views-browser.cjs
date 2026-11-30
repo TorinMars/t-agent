@@ -71,6 +71,7 @@ async function attention(world, base, rest, method, body, json) {
   if (!one) return json({ error: 'not mocked' }, 404);
   const index = db.items.findIndex(entry => entry.id === Number(one[1]));
   if (method === 'GET') return json({ item: db.items[index], events: [] });
+  if (method === 'PATCH' && world.refuse) return json({ error: 'FAILED', message: 'The engine refused' }, 409);
   if (method === 'PATCH') {
     db.items[index] = withNext({ ...db.items[index], ...body, schedule_state: null, updated_at: new Date(NOW_MS + 5000).toISOString() });
     return json({ ...db.items[index] });
@@ -334,7 +335,14 @@ async function testComputer(browser) {
   const bar = await page.locator('#h5-cal-bar').boundingBox();
   const views = await page.locator('#h5-cal-views').boundingBox();
   assert.ok(views.y >= bar.y && views.y + views.height <= bar.y + bar.height + 1, 'in the bar');
-  await cell(page, '2026-11-26').dblclick();
+  // A double click on a day cell opens New event on it (09:00); the day itself opens from the title of the panel.
+  await cell(page, '2026-11-27').dblclick();
+  await page.locator('#h5-cal-new').waitFor();
+  assert.deepEqual([await page.locator('#h5-attention-once-date').inputValue(), await page.locator('#h5-attention-once-time').inputValue()], ['2026-11-27', '09:00']);
+  await page.locator('#h5-cal-new-cancel').click();
+  await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
+  await cell(page, '2026-11-26').click();
+  await page.locator('#h5-cal-day-open').click();
   await page.locator('#h5-attention-calendar[data-view="day"]').waitFor();
   // Day: one wide column, the heads with the lunar day, the panel with the all-day items and Coming up.
   assert.equal(await page.locator('#h5-cal-heads .h5-cal-head .h5-cal-lunar').textContent(), '10/18');
@@ -420,6 +428,168 @@ async function testComputer(browser) {
   await context.close();
 }
 
+
+// ── Tap a slot to create, drag a block to move ("Tap a slot, drag a block" in docs/design/page-attention-calendar.md) ──
+const patches = world => world.calls.filter(call => call.method === 'PATCH');
+const colBox = (page, date) => page.locator(`#h5-cal-time .h5-cal-col[data-date="${date}"]`).boundingBox();
+// A long press and a drag with one finger (CDP touch events): rests `hold` ms on the point, then moves to `to` in steps, and lets go (or not).
+async function touchDrag(page, from, to, { hold = 500, release = true } = {}) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+  await page.waitForTimeout(hold);
+  for (let i = 1; i <= 6; i += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + ((to.x - from.x) * i) / 6, y: from.y + ((to.y - from.y) * i) / 6 }] });
+  if (release) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await cdp.detach(); return null; }
+  return cdp;
+}
+const mouseDrag = async (page, from, to, { release = true } = {}) => {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i += 1) await page.mouse.move(from.x + ((to.x - from.x) * i) / 8, from.y + ((to.y - from.y) * i) / 8);
+  if (release) await page.mouse.up();
+};
+const scrollHours = (page, hours) => page.locator('#h5-cal-hours').evaluate((el, h) => { el.scrollTop = h * Number(document.getElementById('h5-cal-time').dataset.hour); }, hours);
+
+async function testEditingPhone(browser) {
+  const world = makeWorld();
+  const { context, page } = await openPage(browser, world, { viewport: { width: 390, height: 844 } });
+  await openSheet(page, 'tap');
+  await page.locator('#h5-attention-view [data-value="calendar"]').tap();
+  await pick(page, 'week', 'tap');
+  await scrollHours(page, 9);
+  // A tap on an empty slot opens New event at that day and time (snapped to the half hour, 1 hour), the Title focused, a dashed ghost on the slot.
+  const hour = Number(await page.locator('#h5-cal-time').getAttribute('data-hour'));
+  const wed = await colBox(page, '2026-11-25');
+  const slot = { x: wed.x + wed.width / 2, y: wed.y + 14.4 * hour }; // 14:24 -> 14:00
+  await page.touchscreen.tap(slot.x, slot.y);
+  await page.locator('#h5-cal-new').waitFor();
+  assert.deepEqual([await page.locator('#h5-attention-once-date').inputValue(), await page.locator('#h5-attention-once-time').inputValue(), await page.locator('#h5-attention-duration').inputValue()], ['2026-11-25', '14:00', '60']);
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-cal-new-name');
+  assert.equal(await page.locator('.h5-cal-ghost').count(), 1);
+  assert.equal(await page.locator('.h5-cal-ghost').getAttribute('data-minutes'), String(14 * 60));
+  assert.equal(await page.locator('.h5-cal-col[data-date="2026-11-25"] .h5-cal-ghost').count(), 1, 'in the column of the day');
+  await page.locator('#h5-cal-new-cancel').tap();
+  await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.h5-cal-ghost').count(), 0, 'the ghost goes with the dialog');
+  // The all-day row: New event on that day at the default time.
+  const allDayBox = await page.locator('#h5-cal-allday .h5-cal-allday-col[data-date="2026-11-28"]').boundingBox();
+  await page.touchscreen.tap(allDayBox.x + allDayBox.width / 2, allDayBox.y + allDayBox.height / 2);
+  await page.locator('#h5-cal-new').waitFor();
+  assert.deepEqual([await page.locator('#h5-attention-once-date').inputValue(), await page.locator('#h5-attention-once-time').inputValue()], ['2026-11-28', '09:00']);
+  assert.equal(await page.locator('.h5-cal-ghost').count(), 0, 'no slot, no ghost');
+  await page.locator('#h5-cal-new-cancel').tap();
+  await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
+  // Only a one-off block can be lifted.
+  assert.equal(await page.locator('.h5-cal-block[data-key="local:1"]').getAttribute('data-movable'), 'true');
+  assert.equal(await page.locator('.h5-cal-block[data-key="local:3"]').first().getAttribute('data-movable'), null, 'a repeating event');
+  // A scroll of the grid that starts on a block stays a scroll: nothing is moved.
+  const dentist = await page.locator('.h5-cal-block[data-key="local:1"]').boundingBox();
+  const start = { x: dentist.x + dentist.width / 2, y: dentist.y + 12 };
+  const before = await page.locator('#h5-cal-hours').evaluate(el => el.scrollTop);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+  for (let i = 1; i <= 8; i += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x, y: start.y - i * 12 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+  await page.waitForTimeout(150);
+  assert.ok(await page.locator('#h5-cal-hours').evaluate(el => el.scrollTop) > before, 'the grid scrolled');
+  assert.equal(patches(world).length, 0);
+  assert.equal(await page.locator('.h5-cal-lifted').count(), 0);
+  // A long press lifts the block and a drag to another day and time saves at once: one PATCH, the length kept; Undo sends the old time back.
+  await scrollHours(page, 9);
+  const block = await page.locator('.h5-cal-block[data-key="local:1"]').boundingBox();
+  const fri = await colBox(page, '2026-11-27');
+  const grab = { x: block.x + block.width / 2, y: block.y + 8 };
+  const hold = await touchDrag(page, grab, { x: fri.x + fri.width / 2, y: fri.y + 12 * hour + 8 }, { release: false });
+  await page.locator('.h5-cal-lifted').waitFor();
+  assert.equal(await page.locator('.h5-cal-col[data-date="2026-11-27"] .h5-cal-lifted').count(), 1, 'follows into the other column');
+  assert.equal(await page.locator('.h5-cal-lifted-time').textContent(), '12:00', 'in 15-minute steps');
+  assert.equal(await page.locator('.h5-cal-block[data-key="local:1"]').getAttribute('data-dragging'), 'true', 'the old place stays as an outline');
+  assert.equal(patches(world).length, 0, 'nothing is sent before the drop');
+  await hold.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await hold.detach();
+  await page.locator('.h5-cal-lifted').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.querySelector('.h5-cal-col[data-date="2026-11-27"] .h5-cal-block[data-key="local:1"]'));
+  assert.equal(patches(world).length, 1);
+  assert.deepEqual(last(world, 'PATCH').body, { schedule: { kind: 'once', at: '2026-11-27T12:00', tz: TZ, duration: 90 } });
+  assert.equal(await page.locator('#h5-attention-edit').count(), 0, 'a drop does not open the edit view');
+  await page.getByText(/^Moved to /).waitFor();
+  await page.locator('.h5-notice-action-button[data-action="Undo"]').tap();
+  await page.waitForFunction(() => document.querySelector('.h5-cal-col[data-date="2026-11-26"] .h5-cal-block[data-key="local:1"]'));
+  assert.equal(patches(world).length, 2);
+  assert.deepEqual(last(world, 'PATCH').body, { schedule: { kind: 'once', at: '2026-11-26T10:00', tz: TZ, duration: 90 } });
+  // A repeating event does not lift.
+  const water = await page.locator('.h5-cal-block[data-key="local:3"]').first().boundingBox();
+  await touchDrag(page, { x: water.x + water.width / 2, y: water.y + 8 }, { x: water.x + water.width / 2, y: water.y + 100 });
+  assert.equal(await page.locator('.h5-cal-lifted').count(), 0);
+  assert.equal(patches(world).length, 2);
+  assert.deepEqual(world.errors, []);
+  await context.close();
+}
+
+async function testEditingComputer(browser) {
+  const world = makeWorld({ k01Duration: false });
+  const { context, page } = await openPage(browser, world, { viewport: { width: 1440, height: 900 }, touch: false });
+  await openSheet(page, 'click');
+  await page.locator('#h5-attention-view [data-value="calendar"]').click();
+  await pick(page, 'week', 'click');
+  const hour = Number(await page.locator('#h5-cal-time').getAttribute('data-hour'));
+  // A single click on an empty slot only selects the day; a double click opens New event there.
+  const tue = await colBox(page, '2026-11-24');
+  const slot = { x: tue.x + tue.width / 2, y: tue.y + 15.6 * hour }; // 15:36 -> 15:30
+  await page.mouse.click(slot.x, slot.y);
+  await page.waitForFunction(() => document.getElementById('h5-attention-calendar').dataset.date === '2026-11-24');
+  assert.equal(await page.locator('#h5-cal-new').count(), 0);
+  await page.mouse.dblclick(slot.x, slot.y);
+  await page.locator('#h5-cal-new').waitFor();
+  assert.deepEqual([await page.locator('#h5-attention-once-date').inputValue(), await page.locator('#h5-attention-once-time').inputValue(), await page.locator('#h5-attention-duration').inputValue()], ['2026-11-24', '15:30', '60']);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-cal-new-name');
+  assert.equal(await page.locator('.h5-cal-col[data-date="2026-11-24"] .h5-cal-ghost').getAttribute('data-minutes'), String(15 * 60 + 30));
+  // The form was not changed: Escape closes without asking.
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
+  // A pointer drag of a one-off block to another day and time: one PATCH on the drop, then Undo.
+  const review = await page.locator('.h5-cal-block[data-key="local:2"]').boundingBox(); // Code review, Thu 10:30, 30 minutes
+  const fri = await colBox(page, '2026-11-27');
+  const from = { x: review.x + review.width / 2, y: review.y + 6 };
+  await mouseDrag(page, from, { x: fri.x + fri.width / 2, y: fri.y + 15 * hour + 6 }, { release: false });
+  await page.locator('.h5-cal-lifted').waitFor();
+  assert.equal(await page.locator('.h5-cal-lifted-time').textContent(), '15:00');
+  assert.equal(await page.locator('.h5-cal-block[data-key="local:2"]').getAttribute('data-dragging'), 'true');
+  assert.equal(patches(world).length, 0);
+  // Escape during a drag cancels it: nothing is sent, the block stays.
+  await page.keyboard.press('Escape');
+  await page.locator('.h5-cal-lifted').waitFor({ state: 'detached' });
+  await page.mouse.up();
+  assert.equal(patches(world).length, 0);
+  assert.equal(await page.locator('.h5-cal-col[data-date="2026-11-26"] .h5-cal-block[data-key="local:2"]').count(), 1);
+  assert.equal(await page.locator('#h5-attention-edit').count(), 0);
+  assert.equal(await page.locator(`${SHEET} .h5-attention-panel`).isVisible(), true, 'Escape of a drag does not close the panel');
+  await mouseDrag(page, from, { x: fri.x + fri.width / 2, y: fri.y + 15 * hour + 6 });
+  await page.waitForFunction(() => document.querySelector('.h5-cal-col[data-date="2026-11-27"] .h5-cal-block[data-key="local:2"]'));
+  assert.equal(patches(world).length, 1);
+  assert.deepEqual(last(world, 'PATCH').body, { schedule: { kind: 'once', at: '2026-11-27T15:00', tz: TZ, duration: 30 } });
+  assert.equal(await page.locator('#h5-attention-edit').count(), 0, 'a drop is not a click');
+  await page.getByText(/^Moved to /).waitFor();
+  await page.locator('.h5-notice-action-button[data-action="Undo"]').click();
+  await page.waitForFunction(() => document.querySelector('.h5-cal-col[data-date="2026-11-26"] .h5-cal-block[data-key="local:2"]'));
+  assert.equal(patches(world).length, 2);
+  assert.deepEqual(last(world, 'PATCH').body, { schedule: { kind: 'once', at: '2026-11-26T10:30', tz: TZ, duration: 30 } });
+  // A click on a block still opens its edit view; a repeating event does not drag.
+  await page.locator('.h5-cal-block[data-key="local:3"]').first().waitFor();
+  const water = await page.locator('.h5-cal-block[data-key="local:3"]').first().boundingBox();
+  await mouseDrag(page, { x: water.x + water.width / 2, y: water.y + 6 }, { x: water.x + water.width / 2 + 160, y: water.y + 100 });
+  assert.equal(await page.locator('.h5-cal-lifted').count(), 0);
+  assert.equal(patches(world).length, 2);
+  // An engine that refuses: the block is put back and the error notice is shown.
+  world.refuse = true;
+  const again = await page.locator('.h5-cal-block[data-key="local:2"]').boundingBox();
+  await mouseDrag(page, { x: again.x + again.width / 2, y: again.y + 6 }, { x: again.x + again.width / 2, y: again.y + 6 + 2 * hour });
+  await page.getByText(/^Could not move the event/).waitFor();
+  assert.equal(await page.locator('.h5-cal-col[data-date="2026-11-26"] .h5-cal-block[data-key="local:2"]').getAttribute('data-start'), String(10 * 60 + 30), 'put back');
+  assert.deepEqual(world.errors.filter(error => !/Failed to load|status of 4/.test(error)), []);
+  await context.close();
+}
+
 async function testChinese(browser) {
   const world = makeWorld();
   const { context, page } = await openPage(browser, world, { viewport: { width: 390, height: 844 }, zh: true });
@@ -443,7 +613,7 @@ async function testChinese(browser) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const [name, run] of [['phone 390 touch', testPhone], ['computer 1440 mouse', testComputer], ['Chinese', testChinese]]) {
+    for (const [name, run] of [['phone 390 touch', testPhone], ['computer 1440 mouse', testComputer], ['phone editing', testEditingPhone], ['computer editing', testEditingComputer], ['Chinese', testChinese]]) {
       await run(browser);
       console.log(`  ${name}: ok`);
     }

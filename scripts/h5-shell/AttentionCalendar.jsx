@@ -9,6 +9,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Fab from '@mui/material/Fab';
 import IconButton from '@mui/material/IconButton';
 import ListItemButton from '@mui/material/ListItemButton';
+import TextField from '@mui/material/TextField';
 import NativeSelect from '@mui/material/NativeSelect';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
@@ -20,16 +21,17 @@ import { DeviceTag } from './TaskDrawer.jsx';
 import { shortName } from './task-order.mjs';
 import { Field } from './Form.jsx';
 import { Icon } from './Icons.jsx';
-import { keyOf, engineOf, ruleTokens, scheduleOf, today } from './attention-model.mjs';
+import { keyOf, engineOf, ruleTokens, scheduleOf, today, whenText } from './attention-model.mjs';
 import { durationOn, onceDefault, scheduleForm, scheduleFromForm, yearlyOn, yearlyWords } from './attention-schedule.mjs';
 import {
   WEEK, addDays, calendarEvents, comingUp, dayEvents, dayTitle, lunarOfDate, monthGrid, nextYearly, noDateItems, occasionText,
   occasionTitle, partsOfDate, yearlySchedule,
 } from './calendar-model.mjs';
 import { CAL_VIEWS, CAL_VIEW_KEY, allDayEvents, calViewOf, shiftView, timeOf, endOf, viewRange, viewTitle, weekOf, yearMarks } from './calendar-views.mjs';
-import { ADD_ON_KEY, DiscardDialog, ScheduleFields, Words, YearlyFields, lunarText } from './Attention.jsx';
+import { ADD_ON_KEY, DiscardDialog, attentionKeyHandlers, ScheduleFields, Words, YearlyFields, lunarText } from './Attention.jsx';
 import { HUE, KindDot, dayWords, durationWords, wordOr } from './CalendarParts.jsx';
 import { PhoneMonth, TimeGrid, WeekStrip, YearLegend, YearView, dayName, useSwipe } from './CalendarViews.jsx';
+import { atOf, canDragEvent, ghostOf, movedSchedule, slotDefaults, todoBody, wallDate } from './calendar-edit.mjs';
 import { TOUCH } from './theme.mjs';
 
 // The calendar view of T-Attention ("Calendar view" in docs/design/page-attention-calendar.md): the month (Sunday first), each day's events from
@@ -124,9 +126,9 @@ function DayAgenda({ date, events, tagOf, onOpen, act, undated, onUndated, wide,
 
 // The computer month grid: role grid, a row per week, each day a gridcell holding its button (roving focus: the selected day is the one Tab stop; the
 // arrow keys move a day or a week, Home / End to the week's ends, Page Up / Page Down a month). A cell: the number, the lunar day in the corner and up
-// to two chips and "+N more"; a click selects the day (the panel shows it), a double click opens it in the Day view. (The phone month is PhoneMonth
+// to two chips and "+N more"; a click selects the day (the panel shows it), a double click opens New event on it (the Day view is the panel's title or a week head). (The phone month is PhoneMonth
 // of CalendarViews.jsx.)
-function MonthGrid({ grid, events, selected, todayDate, onSelect, onKey, onDay }) {
+function MonthGrid({ grid, events, selected, todayDate, onSelect, onKey, onCreate }) {
   const weeks = [];
   for (let i = 0; i < grid.cells.length; i += 7) weeks.push(grid.cells.slice(i, i + 7));
   return (
@@ -149,7 +151,7 @@ function MonthGrid({ grid, events, selected, todayDate, onSelect, onKey, onDay }
                 <Box key={cell.date} role="gridcell" aria-selected={isSelected} sx={{ borderRight: 1, borderBottom: 1, borderColor: 'divider', minWidth: 0, minHeight: 0, display: 'flex' }}>
                   <ButtonBase
                     className="h5-cal-cell" data-date={cell.date} data-in-month={cell.inMonth ? 'true' : undefined} data-today={isToday ? 'true' : undefined} data-selected={isSelected ? 'true' : undefined}
-                    data-count={list.length} tabIndex={isSelected ? 0 : -1} aria-label={dayName(cell.date, list)} aria-current={isToday ? 'date' : undefined} onClick={() => onSelect(cell.date)} onDoubleClick={() => onDay(cell.date)}
+                    data-count={list.length} tabIndex={isSelected ? 0 : -1} aria-label={dayName(cell.date, list)} aria-current={isToday ? 'date' : undefined} onClick={() => onSelect(cell.date)} onDoubleClick={() => onCreate(cell.date)}
                     sx={theme => ({
                       flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', alignItems: 'stretch', justifyContent: 'flex-start', gap: '3px', p: '4px 6px',
                       color: cell.inMonth ? 'text.primary' : 'text.disabled',
@@ -220,23 +222,23 @@ function UndatedDialog({ items, tagOf, onOpen, onClose }) {
 }
 
 // ── New event ──
-const KINDS = [['once', 'One-off'], ['repeat', 'Repeats'], ['birthday', 'Birthday'], ['anniversary', 'Anniversary']];
+const KINDS = [['once', 'One-off'], ['repeat', 'Repeats'], ['birthday', 'Birthday'], ['anniversary', 'Anniversary'], ['todo', 'To do']];
 const NEXT_TITLE = { birthday: 'Next birthday', anniversary: 'Next anniversary' };
 // The form of a new event from the selected day: the When form (`scheduleForm` of a new task) starting on that day, 1 hour long, and a yearly date
 // on it.
-function newForm(date) {
+function newForm(date, slot = null) {
   const p = partsOfDate(date);
   const now = new Date(p.year, p.month - 1, p.day, 12);
-  return { ...scheduleForm(null, now), when: 'once', ...onceDefault(date), starts: date, title: '', calendar: 'solar', month: String(p.month), yearDay: String(p.day), leap: false, year: '', duration: '60' };
+  return { ...scheduleForm(null, now), when: 'once', ...onceDefault(date), ...(slot || {}), starts: date, title: '', calendar: 'solar', month: String(p.month), yearDay: String(p.day), leap: false, year: '', duration: '60' };
 }
 // An engine without `attention:duration` gets neither a duration nor all day (its form does not show them).
 const NO_DURATION = { duration: '', durationCustom: false, allDay: false, endInput: null, endError: '' };
 // The dialog (the one pattern; full screen on a phone, a long form): chips One-off / Repeats / Birthday / Anniversary, then the fields of that kind,
 // and "on <engine>" when several engines take new items (the same choice as the list's quick add). Save: POST <engine> { title, schedule,
 // then_action }. Birthday and Anniversary only on an engine with `attention:yearly`; another one says "This computer needs an update first".
-function NewEventDialog({ ui, state, engines, date, wide, onClose }) {
+function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
   const [kind, setKind] = useState('once');
-  const [form, setForm] = useState(() => newForm(date));
+  const [form, setForm] = useState(() => newForm(date, slotDefaults(date, slot)));
   const [initial] = useState(form); // the form as it opened: a different one has edits ("Discard changes?")
   const [discarding, setDiscarding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -269,7 +271,11 @@ function NewEventDialog({ ui, state, engines, date, wide, onClose }) {
     const name = String(form.title || '').trim();
     if (!name) { setError(t(occasion ? 'Write a name' : 'Write a title')); return; }
     let body;
-    if (occasion) {
+    if (kind === 'todo') {
+      const made = todoBody(name, form.onceDate);
+      if (made.error) { setError(t(made.error)); return; }
+      body = made.body; // a due date and no schedule
+    } else if (occasion) {
       if (yearlyMade.error) { setError(t(yearlyMade.error)); return; }
       body = { title: occasionTitle(occasion, name), schedule: yearlyMade.schedule };
     } else {
@@ -314,8 +320,10 @@ function NewEventDialog({ ui, state, engines, date, wide, onClose }) {
             {engines.map(entry => <option key={entry.key} value={entry.key}>{`${t('on')} ${entry.local && !entry.name ? deviceParts(entry).name : shortName(deviceParts(entry).name, 16)}`}</option>)}
           </NativeSelect>
         ) : null}
-        <Field id="h5-cal-new-name" label={occasion ? 'Name' : 'Title'} value={form.title} onChange={event => put('title', event.target.value)} htmlInput={{ maxLength: 300 }} autoFocus={wide} />
-        {occasion ? (
+        <Field id="h5-cal-new-name" label={occasion ? 'Name' : 'Title'} value={form.title} onChange={event => put('title', event.target.value)} htmlInput={{ maxLength: 300 }} autoFocus />
+        {kind === 'todo' ? (
+          <TextField id="h5-cal-new-due" label={t('Date')} size="small" type="date" value={form.onceDate} onChange={event => put('onceDate', event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+        ) : occasion ? (
           <>
             <YearlyFields ids="h5-cal-new-yearly" occasion={occasion} values={{ calendar: form.calendar, month: form.month, day: form.yearDay, leap: form.leap, year: form.year }} put={(key, value) => put(key === 'day' ? 'yearDay' : key, value)} />
             <Box id="h5-cal-new-next" role="status" sx={theme => ({ p: 2, borderRadius: 1, bgcolor: alpha(HUE(theme, kind).main, 0.08), display: 'flex', flexDirection: 'column', gap: 0.5 })}>
@@ -359,7 +367,7 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
   const view = calViewOf(useShared(CAL_VIEW_KEY));
   const [selected, setSelectedState] = useState(() => chosenDate || todayDate);
   const [now, setNow] = useState(() => new Date());
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(null); // New event: { date, minutes } (minutes: the slot that was tapped, else null)
   const [undated, setUndated] = useState(false);
   const focusDay = useRef(false);
   const rootRef = useRef(null);
@@ -374,7 +382,7 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
   const week = useMemo(() => weekOf(selected), [selected]);
   const soon = useMemo(() => (wide ? comingUp(calendarEvents(items, addDays(selected, 1), addDays(selected, 45)), selected) : null), [wide, items, selected]);
   const noDate = useMemo(() => noDateItems(items), [items]);
-  useEffect(() => { if (!open) { setAdding(false); setUndated(false); } }, [open]);
+  useEffect(() => { if (!open) { setAdding(null); setUndated(false); } }, [open]);
   // The "now" line moves every minute.
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 60 * 1000); return () => clearInterval(timer); }, []);
   // After a key moved the selection (maybe into another month or year), the focus follows it.
@@ -386,6 +394,41 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
     if (target) target.focus();
   });
   const go = delta => setSelected(shiftView(view, selected, delta));
+  const create = (date, minutes = null) => setAdding({ date, minutes });
+  // Moving a one-off event by dragging its block: one PATCH of the schedule's start (the length and zone kept), drawn at once and put back with the
+  // error notice when the engine refuses; the notice "Moved to <day time>" has Undo (the old start sent back).
+  const move = async (event, date, minutes) => {
+    const key = keyOf(event.item);
+    const before = (ui.get().attention.items || []).find(entry => keyOf(entry) === key) || event.item;
+    const schedule = scheduleOf(before);
+    if (!schedule || schedule.kind !== 'once') return;
+    const old = String(schedule.at || '').slice(0, 16);
+    const at = atOf(date, minutes);
+    if (old === at) return;
+    const show = list => ui.actions.attentionShow(list.map(entry => (keyOf(entry) === key ? { ...entry, schedule: { ...scheduleOf(entry), at } } : entry)));
+    const list = ui.get().attention.items || [];
+    show(list);
+    try { await ui.actions.attentionUpdate(key, { schedule: movedSchedule(schedule, at) }); }
+    catch (error) { ui.actions.attentionShow(list); ui.notify(`${t('Could not move the event')}: ${errorText(error)}`, 'error'); return; }
+    const back = async () => {
+      try { await ui.actions.attentionUpdate(key, { schedule: movedSchedule(schedule, old) }); }
+      catch (error) { ui.notify(`${t('Could not undo')}: ${errorText(error)}`, 'error'); }
+    };
+    ui.notify(t(`Moved to ${whenText(wallDate(at), new Date(), t)}`), 'info', { action: { label: 'Undo', run: () => { void back(); } } });
+  };
+  // The keys of the Calendar tab (read by `attentionKey` of Attention.jsx while the panel is open and no field has the focus): N New event on the
+  // selected day, T today, 1 to 4 Year / Month / Week / Day.
+  const keys = useRef({});
+  keys.current = { selected, todayDate, setView, setSelected, create }; // the latest closures: the handlers are registered once
+  useEffect(() => {
+    const now = () => keys.current;
+    attentionKeyHandlers.calendar = {
+      n: () => now().create(now().selected),
+      t: () => now().setSelected(now().todayDate),
+      ...Object.fromEntries(CAL_VIEWS.map((value, index) => [index + 1, () => now().setView(value)])),
+    };
+    return () => { attentionKeyHandlers.calendar = {}; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const swipe = useSwipe(wide ? null : go);
   // The keys of a grid of days (the month, the computer year): the arrows a day or a week, Home / End the week's ends, Page Up / Page Down a month.
   const onKey = event => {
@@ -424,7 +467,7 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
       <Button id="h5-cal-today" onClick={() => setSelected(todayDate)} sx={{ minWidth: 0, px: 1.5 }}>{t('Today')}</Button>
       <IconButton id="h5-cal-prev" {...named(t(prevWord))} onClick={() => go(-1)}><Box component="span" sx={{ display: 'inline-flex', transform: 'rotate(180deg)' }}><Icon name="treeChevron" size={18} /></Box></IconButton>
       <IconButton id="h5-cal-next" {...named(t(nextWord))} onClick={() => go(1)}><Icon name="treeChevron" size={18} /></IconButton>
-      {wide ? <Button id="h5-cal-add" variant="contained" onClick={() => setAdding(true)} sx={{ ml: 1 }}>{t('New event')}</Button> : null}
+      {wide ? <Button id="h5-cal-add" variant="contained" onClick={() => create(selected)} sx={{ ml: 1 }}>{t('New event')}</Button> : null}
     </Box>
   );
   const agenda = (extra = {}) => (
@@ -432,7 +475,11 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
   );
   const panel = content => <Box id="h5-cal-panel" sx={{ flex: '0 0 320px', width: 320, boxSizing: 'border-box', overflowY: 'auto', borderLeft: 1, borderColor: 'divider', p: 2 }}>{content}</Box>;
   const time = (days, heads) => (
-    <TimeGrid view={view} days={days} events={events} todayDate={todayDate} now={now} wide={wide} selected={selected} heads={heads} onOpen={onOpen} onDay={openDay} swipe={swipe} />
+    <TimeGrid
+      view={view} days={days} events={events} todayDate={todayDate} now={now} wide={wide} selected={selected} heads={heads} onOpen={onOpen} onDay={openDay} swipe={swipe}
+      onSlot={create} onSelect={setSelected} ghost={adding && adding.minutes != null ? ghostOf(adding.date, adding.minutes) : null}
+      canMove={event => canDragEvent(event, state.sources)} onMove={move}
+    />
   );
   let body;
   if (wide) {
@@ -440,7 +487,7 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
     if (view === 'month') {
       body = (
         <>
-          {main(<><MonthGrid grid={grid} events={events} selected={selected} todayDate={todayDate} wide onSelect={setSelected} onKey={onKey} onDay={openDay} /><Legend /></>)}
+          {main(<><MonthGrid grid={grid} events={events} selected={selected} todayDate={todayDate} wide onSelect={setSelected} onKey={onKey} onCreate={create} /><Legend /></>)}
           {panel(agenda({ onDay: openDay }))}
         </>
       );
@@ -507,11 +554,11 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
     >
       {body}
       {wide ? null : (
-        <Fab id="h5-cal-add" color="primary" {...named(t('New event'))} onClick={() => setAdding(true)} sx={{ position: 'absolute', right: 16, bottom: 16, zIndex: 2 }}>
+        <Fab id="h5-cal-add" color="primary" {...named(t('New event'))} onClick={() => create(selected)} sx={{ position: 'absolute', right: 16, bottom: 16, zIndex: 2 }}>
           <Icon name="add" size={24} />
         </Fab>
       )}
-      {adding ? <NewEventDialog ui={ui} state={state} engines={engines} date={selected} wide={wide} onClose={() => setAdding(false)} /> : null}
+      {adding ? <NewEventDialog ui={ui} state={state} engines={engines} date={adding.date} slot={adding.minutes} wide={wide} onClose={() => setAdding(null)} /> : null}
       {undated ? <UndatedDialog items={noDate} tagOf={tagOf} onOpen={key => { setUndated(false); onOpen(key); }} onClose={() => setUndated(false)} /> : null}
     </Box>
   );

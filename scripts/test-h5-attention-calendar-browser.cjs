@@ -418,7 +418,8 @@ async function testComputer(browser) {
   if (SHOTS) { await quiet(page); await page.screenshot({ path: path.join(SHOTS, 'cal-gate-1440.png') }); }
   await page.locator('#h5-cal-new-on').selectOption('local');
   await page.locator('#h5-cal-new-kind [data-value="birthday"]').waitFor();
-  await page.locator('#h5-cal-new-cancel').click();
+  await page.locator('#h5-cal-new-cancel').click(); // the form was changed: asks first
+  await page.locator('#h5-attention-discard-confirm').click();
   await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
   assert.deepEqual(await noOverflow(page, `${SHEET} .h5-attention-panel`), []);
   // The to do's circle: two quick taps send one PATCH, and the event leaves the agenda at once.

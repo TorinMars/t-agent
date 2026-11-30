@@ -315,7 +315,11 @@ async function testPhone(browser) {
   await page.locator('#h5-attention-history .h5-attention-event').nth(1).waitFor();
   assert.match(await page.locator('#h5-attention-history').textContent(), /k01 note/, 'the history of K01');
   assert.equal(await page.locator('#h5-attention-edit-engine .h5-device-tag').textContent(), 'K01');
-  const parents = await page.locator('#h5-attention-edit-parent option').allTextContents();
+  await page.locator('#h5-attention-edit-more-toggle').tap();
+  await page.locator('#h5-attention-edit-parent').click();
+  const parents = await page.locator('.MuiAutocomplete-popper li[data-id] > div > div:first-child').allTextContents();
+  await page.keyboard.press('Escape');
+  await page.locator('.MuiAutocomplete-popper').waitFor({ state: 'detached' });
   assert.ok(parents.includes('Deploy site') && !parents.includes('Remote child') && !parents.includes('Remote parent'), 'never itself or its sub-task');
   assert.ok(!parents.includes('Release 2.0') && !parents.includes('Pay invoice'), 'only its own engine');
   assert.equal(await page.locator('#h5-attention-move-down').isDisabled(), true, 'the only To do row of K01: this machine\'s rows are not its siblings');
@@ -323,6 +327,18 @@ async function testPhone(browser) {
   await page.locator('#h5-attention-edit-save').tap();
   await edit.waitFor({ state: 'hidden' });
   assert.deepEqual([last(world, 'PATCH').path, last(world, 'PATCH').body], ['/api/remote-servers/7/attention/10', { title: 'Remote parent v2' }]);
+  // K01 is an older engine without attention:delete-children: Delete keeps today's flow (confirm, then its 409 says what to do), no choice is offered.
+  await row(page, 'remote:7:10').locator('.h5-attention-open').tap();
+  await edit.waitFor({ state: 'visible' });
+  await page.locator('#h5-attention-edit-delete').tap();
+  assert.equal(await page.locator('#h5-attention-delete input[type="radio"]').count(), 0, 'no choice for the sub-tasks');
+  assert.equal(await page.locator('#h5-attention-delete-text').textContent(), 'The task and its history are deleted for good.');
+  await page.locator('#h5-attention-delete-confirm').tap();
+  await page.locator('#h5-attention-edit-error').waitFor();
+  assert.equal(await page.locator('#h5-attention-edit-error').textContent(), 'Delete or move its sub-tasks first');
+  assert.equal(last(world, 'DELETE').path, '/api/remote-servers/7/attention/10', 'no ?children= is sent');
+  await page.locator('#h5-attention-edit-close').tap();
+  await edit.waitFor({ state: 'hidden' });
   // Move down among K01's Working rows (Third review, then Answer the question: equal sort_order, the higher id first).
   assert.deepEqual(await keysIn(page, 'working'), ['remote:7:4', 'remote:7:2']);
   await row(page, 'remote:7:4').locator('.h5-attention-open').tap();

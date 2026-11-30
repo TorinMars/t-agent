@@ -38,6 +38,9 @@ const ACTIVITY_KINDS = Object.freeze(['prompt', 'permission', 'question', 'resum
 const PENDING_KINDS = Object.freeze(['permission', 'question', 'error']);
 const LIMITS = Object.freeze({ customStatus: 100, result: 500, contextBytes: 32768, excerptBytes: 8192, activityText: 500, contextFiles: 50, summaryText: 600, title: 300, notes: 20000, externalRef: 200, attentionReason: 500, linkUrl: 2000, linkLabel: 200, source: 64, metaBytes: 8192, tokenName: 80, listDefault: 200, listMax: 1000, events: 100 });
 // The fields a create / update body may carry. Anything else in a body is ignored (newer callers may send more).
+const CHILDREN_MODES = Object.freeze(['lift', 'delete']);
+// attention:delete-children: DELETE /api/attention/:id?children=lift|delete (routes/attention.js, /v1 and the proxy). An older engine answers 409 HAS_CHILDREN.
+const DELETE_CHILDREN_CAPABILITY = 'attention:delete-children';
 const FIELDS = ['title', 'notes', 'status', 'priority', 'due_date', 'source', 'external_ref', 'attention_reason', 'link_url', 'link_label', 'meta', 'sort_order', 'parent_id', 'custom_status', 'result', 'schedule', 'then_action'];
 // The JSON columns of an item (returned parsed).
 const JSON_FIELDS = new Set(['meta', 'schedule', 'then_action']);
@@ -796,21 +799,41 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     return { created: change.kind === 'created', item: change.item };
   }
 
-  function remove(id, { actor } = {}) {
-    const change = db.transaction(() => {
+  // `children` ('lift' | 'delete'): what happens to the sub-tasks of a task that has some. Without it a task with sub-tasks is refused (409
+  // HAS_CHILDREN). 'lift': each direct sub-task goes up to the deleted task's own parent (top level when it has none); 'delete': every
+  // sub-task at any depth is deleted too. One transaction; every deleted task goes like a single delete (run records, timeline); subscribers get
+  // the lifted tasks as updated, then the deleted ones (sub-tasks before their parent).
+  function remove(id, { actor, children: mode } = {}) {
+    if (mode !== undefined && mode !== null && mode !== '' && !CHILDREN_MODES.includes(mode)) throw invalid("children must be 'lift' or 'delete'");
+    const changes = db.transaction(() => {
       const before = selectItem.get(Number(id));
       if (!before) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
-      const children = db.prepare('SELECT id FROM attention_items WHERE parent_id = ? ORDER BY id').all(before.id).map(row => row.id);
-      if (children.length) throw new AttentionError('HAS_CHILDREN', 'This task has subtasks; delete them or give them another parent first', 409, { children });
-      // Its run records go with it (also by ON DELETE CASCADE; said here so a connection without foreign keys loses them too).
-      runStore.removeItem(before.id);
-      db.prepare('DELETE FROM attention_items WHERE id = ?').run(before.id);
-      const item = rowToItem(before);
-      // The item's events go with it (ON DELETE CASCADE), so the deleted event is only published, not stored.
-      const event = { id: null, item_id: before.id, at: stamp(), actor: actorOf(actor), type: 'deleted', from_status: before.status, to_status: null, data: null };
-      return { kind: 'deleted', item, previous: item, event };
+      const direct = db.prepare('SELECT id FROM attention_items WHERE parent_id = ? ORDER BY id').all(before.id).map(row => row.id);
+      if (direct.length && !mode) throw new AttentionError('HAS_CHILDREN', 'This task has subtasks; delete them or give them another parent first', 409, { children: direct });
+      const out = [];
+      const doomed = [before];
+      if (direct.length && mode === 'lift') {
+        for (const childId of direct) {
+          const change = updateRow(selectItem.get(childId), { fields: { parent_id: before.parent_id ?? null } }, actor);
+          if (change) out.push(change);
+        }
+      } else if (direct.length) {
+        for (let at = 0; at < doomed.length; at += 1) {
+          for (const row of db.prepare('SELECT * FROM attention_items WHERE parent_id = ? ORDER BY id').all(doomed[at].id)) doomed.push(row);
+        }
+      }
+      for (const row of doomed.reverse()) {
+        // Its run records go with it (also by ON DELETE CASCADE; said here so a connection without foreign keys loses them too).
+        runStore.removeItem(row.id);
+        db.prepare('DELETE FROM attention_items WHERE id = ?').run(row.id);
+        const item = rowToItem(row);
+        // The item's events go with it (ON DELETE CASCADE), so the deleted event is only published, not stored.
+        const event = { id: null, item_id: row.id, at: stamp(), actor: actorOf(actor), type: 'deleted', from_status: row.status, to_status: null, data: null };
+        out.push({ kind: 'deleted', item, previous: item, event });
+      }
+      return out;
     })();
-    emit(change);
+    for (const change of changes) emit(change);
     return true;
   }
 
@@ -1387,7 +1410,7 @@ function defaultService() {
 
 module.exports = {
   createAttentionService, defaultService, ensureTreeColumns, ensureScheduleColumns, rowToItem, groupOf, GROUPS, AttentionError, PAIRING, TOKEN_SCOPES, ACTIVITY_KINDS, PENDING_KINDS, STATUSES, PRIORITIES, FINISHED, LIMITS, TOKEN_PATTERN, hashToken,
-  recentFinishedOf,
+  recentFinishedOf, DELETE_CHILDREN_CAPABILITY,
   // In-process subscribers (notifiers) of this server's list.
   onChange: fn => defaultService().onChange(fn),
 };

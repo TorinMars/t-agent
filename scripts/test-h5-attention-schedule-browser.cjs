@@ -332,7 +332,8 @@ async function testPhone(browser) {
   await page.locator('#h5-attention-edit-save').tap();
   await page.locator('#h5-attention-edit-error', { hasText: 'Only the person can set a script' }).waitFor();
   assert.deepEqual(last(world, 'PATCH').body, { then_action: { kind: 'script', task_id: 2, script: './scripts/backup.sh && git push', timeout_min: 30 } });
-  await page.locator('#h5-attention-edit-cancel').tap();
+  await page.locator('#h5-attention-edit-cancel').tap(); // the form has an edit: asks first
+  await page.locator('#h5-attention-discard-confirm').tap();
   await page.locator('#h5-attention-edit').waitFor({ state: 'hidden' });
 
   // Open terminal of a failed script: the terminal of that run; the T-Attention page closes.

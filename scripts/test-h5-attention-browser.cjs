@@ -456,6 +456,7 @@ const editLayout = page => page.evaluate(() => {
       // A task with a link (moved to Done above): the link is a real link.
       await row(page, 2).locator('.h5-attention-open').tap();
       await edit.waitFor({ state: 'visible' });
+      await page.locator('#h5-attention-edit-more-toggle').tap(); // Link and its label are folded into More
       assert.equal(await page.locator('#h5-attention-edit-link').getAttribute('href'), 'https://example.test/pr/1');
       assert.equal(await page.locator('#h5-attention-edit-link').getAttribute('target'), '_blank');
       assert.equal(await page.locator('#h5-attention-edit-link').textContent(), 'PR #1');
@@ -870,6 +871,7 @@ const editLayout = page => page.evaluate(() => {
       const edit = page.locator('#h5-attention-edit .MuiDialog-paper');
       await row(page, 1).locator('.h5-attention-open').tap();
       await edit.waitFor({ state: 'visible' });
+      await page.locator('#h5-attention-edit-more-toggle').tap(); // Link and its label are folded into More
       assert.equal(await page.locator('#h5-attention-edit-link-url').inputValue(), 'https://example.test/spec');
       assert.equal(await page.locator('#h5-attention-edit-link-label').inputValue(), 'Spec');
       assert.equal(await page.locator('#h5-attention-edit-link-url').getAttribute('type'), 'url');
@@ -899,6 +901,7 @@ const editLayout = page => page.evaluate(() => {
       // Emptied fields clear the link (null); the row loses its button.
       await row(page, 1).locator('.h5-attention-open').tap();
       await edit.waitFor({ state: 'visible' });
+      await page.locator('#h5-attention-edit-more-toggle').tap(); // Link and its label are folded into More
       await page.locator('#h5-attention-edit-link-url').fill('');
       await page.locator('#h5-attention-edit-link-label').fill('');
       await page.locator('#h5-attention-edit-save').tap();
@@ -908,6 +911,7 @@ const editLayout = page => page.evaluate(() => {
       // A new link on a task without one.
       await row(page, 3).locator('.h5-attention-open').tap();
       await edit.waitFor({ state: 'visible' });
+      await page.locator('#h5-attention-edit-more-toggle').tap(); // Link and its label are folded into More
       assert.equal(await page.locator('#h5-attention-edit-link-url').inputValue(), '');
       assert.equal(await page.locator('#h5-attention-edit-link').count(), 0);
       await page.locator('#h5-attention-edit-link-url').fill('/?openChat=c9');
@@ -926,6 +930,7 @@ const editLayout = page => page.evaluate(() => {
       // The history: the activity text with an address.
       await page.locator('#h5-attention-history .h5-attention-event').first().waitFor();
       assert.deepEqual(await page.$$eval('#h5-attention-history a.h5-attention-text-link', nodes => nodes.map(node => [node.getAttribute('href'), node.target, node.rel])), [['https://example.test/build/3', '_blank', 'noopener noreferrer']]);
+      await page.locator('#h5-attention-edit-more-toggle').tap();
       assert.equal(await page.locator('#h5-attention-edit-link-url').evaluate(node => node.tagName), 'INPUT', 'the inputs stay inputs');
       await page.locator('#h5-attention-edit-close').tap();
       await edit.waitFor({ state: 'hidden' });

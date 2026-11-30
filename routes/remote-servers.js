@@ -1000,7 +1000,8 @@ router.get('/:id/attention', proxyAttention('GET', attentionListPath));
 router.post('/:id/attention', proxyAttention('POST', () => '', { success: 201 }));
 router.get('/:id/attention/:itemId', checkAttentionId, proxyAttention('GET', attentionItemPath));
 router.patch('/:id/attention/:itemId', checkAttentionId, proxyAttention('PATCH', attentionItemPath));
-router.delete('/:id/attention/:itemId', checkAttentionId, proxyAttention('DELETE', attentionItemPath));
+// ?children=lift|delete is passed on (capability attention:delete-children; an older engine ignores it and keeps answering 409 HAS_CHILDREN).
+router.delete('/:id/attention/:itemId', checkAttentionId, proxyAttention('DELETE', req => `${attentionItemPath(req)}${typeof req.query.children === 'string' && ['lift', 'delete'].includes(req.query.children) ? `?children=${req.query.children}` : ''}`));
 router.post('/:id/attention/:itemId/move', checkAttentionId, proxyAttention('POST', req => `${attentionItemPath(req)}/move`, { sub: () => '/move' }));
 router.post('/:id/attention/:itemId/summarize', checkAttentionId, proxyAttention('POST', req => `${attentionItemPath(req)}/summarize`, { success: 202, sub: () => '/summarize' }));
 

@@ -97,6 +97,31 @@ async function checkLogin(browser, viewport, touch) {
     await context.close();
   }
 
+  // The code field takes "123 456" typed, pasted or autofilled (no maxlength to cut it), keeps recovery codes as typed, and after a refused code is focused with its content selected.
+  {
+    const { context, page, errors } = await loginPage(browser, viewport, touch, { passkeys: null });
+    const input = page.locator('#login-code');
+    assert.equal(await input.getAttribute('maxlength'), null, 'no maxlength on the code field');
+    await input.focus();
+    await page.keyboard.insertText('123 456');
+    assert.equal(await input.inputValue(), '123456', 'a spaced code is cleaned to its digits');
+    await input.fill('');
+    await page.keyboard.insertText('987-654 32');
+    assert.equal(await input.inputValue(), '987654', 'at most six digits');
+    await page.locator('#login-form button[type=submit]').click();
+    await page.locator('#auth-error:not([hidden])').waitFor();
+    assert.deepEqual(await page.evaluate(() => { const el = document.getElementById('login-code'); return [document.activeElement === el, el.selectionStart, el.selectionEnd]; }), [true, 0, 6], 'the wrong code is selected');
+    await page.locator('#toggle-recovery').click();
+    await input.fill('ab12-cd34-ef56');
+    assert.equal(await input.inputValue(), 'ab12-cd34-ef56', 'a recovery code is not cleaned');
+    await page.locator('#toggle-recovery').click();
+    await input.focus();
+    await page.keyboard.insertText('1 2 3');
+    assert.equal(await input.inputValue(), '123', 'back to the code: digits only again');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
   // A passkey: the button first, then the divider and the unchanged code form.
   {
     const { context, page, errors, server, user, credentialId } = await loginPage(browser, viewport, touch);

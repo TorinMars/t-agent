@@ -224,22 +224,21 @@ async function testJoin(browser) {
   await settled();
   const code = page.locator('#h5-link-code-input');
   const send = page.locator('#h5-link-join-send');
-  assert.deepEqual(await code.evaluate(el => [el.inputMode, el.autocomplete, el.maxLength, el.type]), ['numeric', 'one-time-code', 6, 'text']);
+  assert.deepEqual(await code.evaluate(el => [el.inputMode, el.autocomplete, el.type]), ['numeric', 'one-time-code', 'text']);
   assert.equal(await send.isDisabled(), true, 'nothing to send yet');
   await page.locator('#h5-link-url').fill('http://10.0.0.9');
   await page.locator('#h5-link-port').fill('4000');
+  // The port is a text field (the mouse wheel must not change a number field) that keeps digits only.
+  const port = page.locator('#h5-link-port');
+  assert.deepEqual(await port.evaluate(el => [el.type, el.inputMode]), ['text', 'numeric']);
+  await port.fill('4a0 00');
+  assert.equal(await port.inputValue(), '4000');
   await code.fill('12345');
   assert.equal(await send.isDisabled(), true, 'five digits are not enough');
   await code.fill('12345a');
   assert.equal(await send.isDisabled(), true, 'a letter is not a digit');
-  // A pasted code keeps none of its spaces, although the field is limited to 6 characters.
-  const paste = text => code.evaluate((el, value) => {
-    el.focus();
-    el.select();
-    const data = new DataTransfer();
-    data.setData('text', value);
-    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, text);
+  // A pasted code keeps none of its spaces or dashes, and the field has no maxlength that would cut it first.
+  const paste = async text => { await code.fill(''); await code.focus(); await page.keyboard.insertText(text); };
   await paste(' 123 456 ');
   await page.waitForFunction(() => document.querySelector('#h5-link-code-input').value === '123456');
   assert.equal(await send.isDisabled(), false, 'six digits can be sent');

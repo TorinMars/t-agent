@@ -158,6 +158,41 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.click('#h5-vi-clear');
     await page.waitForFunction(() => state.vi.keySource === 'none' && document.getElementById('h5-vi-region').value === 'cn' && document.getElementById('h5-vi-noise').value === '');
 
+    // Unsaved edits survive leaving a group and coming back (a card with edits is not read again); a card without edits is read again; "Saved" goes at the next edit.
+    await page.fill('#h5-vi-model', 'asr-edited');
+    await page.fill('#h5-tr-model', 'draft-model');
+    await openGroup('devices');
+    await openGroup('voice-translate');
+    assert.equal(await page.inputValue('#h5-vi-model'), 'asr-edited', 'voice edit kept');
+    assert.equal(await page.inputValue('#h5-tr-model'), 'draft-model', 'translation edit kept');
+    await page.fill('#h5-vi-model', 'asr-1');
+    await page.evaluate(() => { state.vi.model = 'asr-9'; });
+    await openGroup('devices');
+    await openGroup('voice-translate');
+    await page.waitForFunction(() => document.getElementById('h5-vi-model').value === 'asr-9');
+    assert.equal(await page.inputValue('#h5-tr-model'), 'draft-model', 'the other card is still edited');
+    await page.click('#h5-vi-save');
+    await page.waitForFunction(() => !document.getElementById('h5-vi-feedback').hidden);
+    await page.fill('#h5-vi-model', 'asr-10');
+    assert.equal(await page.locator('#h5-vi-feedback').isHidden(), true, 'the Saved line goes at the next edit');
+    await openGroup('tasks-files');
+    await page.fill('#h5-workdir', '/tmp/draft-dir');
+    await page.fill('#h5-oss-bucket', 'draft-bucket');
+    await openGroup('devices');
+    await openGroup('tasks-files');
+    assert.equal(await page.inputValue('#h5-workdir'), '/tmp/draft-dir', 'working directory edit kept');
+    assert.equal(await page.inputValue('#h5-oss-bucket'), 'draft-bucket', 'upload edit kept');
+    await page.fill('#h5-workdir', '/home/t/tasks');
+    await openGroup('devices');
+    await openGroup('tasks-files');
+    await page.click('#h5-workdir-save');
+    assert.deepEqual((await calls()).filter(call => call.url === '/auth/settings').at(-1).body, { work_dir: null }, 'an unmodified default is still not saved as a fixed path');
+    await page.waitForFunction(() => !document.getElementById('h5-workdir-save').disabled && !document.getElementById('h5-workdir-feedback').hidden);
+    await page.fill('#h5-workdir', '/x');
+    assert.equal(await page.locator('#h5-workdir-feedback').isHidden(), true, 'Saved goes at the next edit (working directory)');
+    await page.fill('#h5-workdir', '');
+    await page.fill('#h5-oss-bucket', 'b1');
+
     // Let other clients connect to this one (Devices → Advanced, folded at first; until the sheet was tidied up the group "Remote service"): tokens are
     // drawn as text, a pairing code can be made, a token can be revoked. The list is read only when "Advanced" unfolds.
     await openGroup('devices');
@@ -191,6 +226,18 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.waitForFunction(() => !document.getElementById('h5-access-feedback').hidden);
     assert.equal(await page.locator('#h5-access-feedback').textContent(), 'The code is invalid or already used. Wait for the next code.');
     assert.deepEqual((await calls()).find(call => call.url === '/auth/mode').body, { mode: 'local' });
+    // The code field takes a pasted "123 456" and keeps only digits.
+    await page.evaluate(() => { state.mode = 'local'; });
+    await openGroup('devices');
+    await openGroup('account');
+    await page.waitForFunction(() => !document.getElementById('h5-access-code-row').hidden);
+    await page.fill('#h5-access-code', '12 34-56 78');
+    assert.equal(await page.inputValue('#h5-access-code'), '123456');
+    await page.click('#h5-access-code');
+    await page.fill('#h5-access-code', '');
+    await page.keyboard.insertText('987 654');
+    assert.equal(await page.inputValue('#h5-access-code'), '987654', 'a pasted or autofilled spaced code is not cut');
+    await page.evaluate(() => { state.mode = 'remote'; });
     assert.equal(await page.locator('#h5-authenticator-replace').getAttribute('href'), '/auth/setup?return_to=/', 'opened at /, the page comes back to /');
 
     // Nothing is wider than the phone.

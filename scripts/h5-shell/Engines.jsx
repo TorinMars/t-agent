@@ -17,7 +17,7 @@ import Collapse from '@mui/material/Collapse';
 import Typography from '@mui/material/Typography';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { DeviceName, Pill, api, deviceText, errorText, named, t } from './common.jsx';
-import { Actions, EngineDialog, Feedback, Field, Group, Hint, INPUT_INSIDE, Section, SubHeading, SwitchRow, failure, useFeedback } from './Form.jsx';
+import { Actions, EngineDialog, Feedback, Field, Group, Hint, INPUT_INSIDE, Section, SubHeading, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { ServiceLinksSection, UnlinkDialog, linkEngineKey, readLinks } from './ServiceLinks.jsx';
 import { RestartButton, restartInfo } from './Restart.jsx';
@@ -198,7 +198,7 @@ function ConnectDialog({ state, open, onClose, onDone }) {
       </>}
     >
       <Field id="h5-engine-url" label="URL" value={form.url} onChange={set('url')} placeholder={t('e.g. http://192.168.1.20')} sx={{ mt: 1 }} />
-      <Field id="h5-engine-port" label="Port" type="number" value={form.port} onChange={set('port')} placeholder={t('e.g. 14002')} htmlInput={{ inputMode: 'numeric', min: 1, max: 65535 }} />
+      <Field id="h5-engine-port" label="Port" value={form.port} onChange={event => setForm(current => ({ ...current, port: digitsOnly(event.target.value, 5) }))} placeholder={t('e.g. 14002')} htmlInput={{ inputMode: 'numeric' }} />
       <Field id="h5-engine-token" label="Pairing code or access token" type="password" autoComplete="new-password" value={form.token} onChange={set('token')} placeholder="TA-XXXX-XXXX-XXXX or tae_…" />
       <Hint>{t('A pairing code is single-use; the token obtained is stored encrypted on the Client server.')}</Hint>
       <Feedback id="h5-engine-connect-result" feedback={{ message: result.message ? t(result.message) : '', error: !result.ok }} />
@@ -244,7 +244,7 @@ function EditDialog({ state, server, onClose, onDone }) {
     >
       {named ? <Field id="h5-engine-edit-name" label="Name" value={form.name} onChange={set('name')} htmlInput={{ maxLength: 80 }} sx={{ mt: 1 }} /> : null}
       <Field id="h5-engine-edit-url" label="URL" value={form.url} onChange={set('url')} placeholder={t('e.g. https://tasks.example.com')} sx={named ? undefined : { mt: 1 }} />
-      <Field id="h5-engine-edit-port" label="Port" type="number" value={form.port} onChange={set('port')} placeholder={t('May be left empty for HTTPS')} htmlInput={{ inputMode: 'numeric', min: 1, max: 65535 }} />
+      <Field id="h5-engine-edit-port" label="Port" value={form.port} onChange={event => setForm(current => ({ ...current, port: digitsOnly(event.target.value, 5) }))} placeholder={t('May be left empty for HTTPS')} htmlInput={{ inputMode: 'numeric' }} />
       <Hint>{t('The token saved for this connection is reused, so you do not need to enter it again. The new address is saved only after it verifies successfully.')}</Hint>
       <Feedback id="h5-engine-edit-result" feedback={{ message: result.message ? t(result.message) : '', error: !result.ok }} />
     </EngineDialog>

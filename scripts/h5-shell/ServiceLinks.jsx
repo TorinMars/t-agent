@@ -8,7 +8,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
 import { Pill, api, t } from './common.jsx';
 import { copyText } from './copy-text.mjs';
-import { Actions, EngineDialog, Feedback, Field, Hint, Section, failure, useFeedback } from './Form.jsx';
+import { Actions, EngineDialog, Feedback, Field, Hint, Section, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { LocalOnly } from './DeviceTarget.jsx';
 import { codeGroups, countdownText, secondsLeft } from './plugins-model.mjs';
@@ -33,7 +33,7 @@ const LINK_ERRORS = {
   ALREADY_LINKED: 'This service is already linked to that service.',
   LINK_UNSUPPORTED: 'The other service does not support linking. Update it first.',
   LINK_UNREACHABLE: 'Could not reach that address. This service itself must be able to reach the address you entered; it is not enough that this browser can.',
-  INVALID_REMOTE_URL: 'Invalid URL format',
+  INVALID_REMOTE_URL: 'Enter the address as host, host:port or a full URL, e.g. 192.168.1.20:14002',
   INVALID_REMOTE_PORT: 'Invalid port',
   REMOTE_URL_MUST_NOT_HAVE_PATH: 'Enter only the scheme and host in the URL, without a path',
 };
@@ -143,13 +143,8 @@ function JoinDialog({ state, open, onClose, onJoined }) {
   const [error, setError] = useState('');
   useEffect(() => { if (open) { setForm({ url: '', port: '', code: '' }); setAsking(false); setError(''); } }, [open]);
   const set = key => event => setForm(current => ({ ...current, [key]: event.target.value }));
-  const setCode = code => setForm(current => ({ ...current, code: code.replace(/\s+/g, '').slice(0, 6) }));
-  // maxLength would cut "123 456" before onChange sees it, so a paste is put in here, without its spaces.
-  const pasteCode = event => {
-    event.preventDefault();
-    const input = event.target;
-    setCode(`${input.value.slice(0, input.selectionStart)}${event.clipboardData.getData('text').replace(/\s+/g, '')}${input.value.slice(input.selectionEnd)}`);
-  };
+  const setCode = code => setForm(current => ({ ...current, code: digitsOnly(code, 6) }));
+  const setPort = event => setForm(current => ({ ...current, port: digitsOnly(event.target.value, 5) }));
   const ready = Boolean(form.url.trim()) && /^\d{6}$/.test(form.code);
   const send = async () => {
     setBusy(true);
@@ -175,8 +170,8 @@ function JoinDialog({ state, open, onClose, onJoined }) {
       >
         <Hint>{t('Enter the address and the code shown on the other service.')}</Hint>
         <Field id="h5-link-url" label="URL" value={form.url} onChange={set('url')} placeholder={t('e.g. http://192.168.1.20')} sx={{ mt: 1 }} />
-        <Field id="h5-link-port" label="Port" type="number" value={form.port} onChange={set('port')} placeholder={t('e.g. 14002')} htmlInput={{ inputMode: 'numeric', min: 1, max: 65535 }} />
-        <Field id="h5-link-code-input" label="Linking code" value={form.code} autoComplete="one-time-code" onChange={event => setCode(event.target.value)} onPaste={pasteCode} htmlInput={{ inputMode: 'numeric', maxLength: 6 }} />
+        <Field id="h5-link-port" label="Port" value={form.port} onChange={setPort} placeholder={t('e.g. 14002')} htmlInput={{ inputMode: 'numeric' }} />
+        <Field id="h5-link-code-input" label="Linking code" value={form.code} autoComplete="one-time-code" onChange={event => setCode(event.target.value)} htmlInput={{ inputMode: 'numeric' }} />
         <Feedback id="h5-link-join-result" feedback={{ message: error, error: true }} />
       </EngineDialog>
       <Dialog id="h5-link-confirm" open={asking} onClose={busy ? undefined : () => setAsking(false)} fullWidth maxWidth="xs" aria-labelledby="h5-link-confirm-title">

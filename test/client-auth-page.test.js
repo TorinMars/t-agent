@@ -76,3 +76,43 @@ test('after the login every device goes to the same page: /h5 when that address 
     assert.deepEqual(await logIn({ ...device, search: '?return_to=%2Fweb%3FopenChat%3Dx' }), { sent: '/?openChat=x', went: '/?openChat=x' });
   }
 });
+
+// The 6-digit code field takes "123 456" or "123-456" (no maxlength to cut it first), recovery codes are left alone, and a wrong code leaves the field focused and selected.
+test('the login code field cleans a spaced code and selects a wrong code', async () => {
+  const elements = new Map();
+  const handlers = new Map();
+  let focused = 0;
+  let selected = 0;
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, { innerHTML: '', textContent: '', hidden: true, value: '', querySelectorAll: () => [], setAttribute() {}, removeAttribute() {}, focus() { focused += 1; }, select() { selected += 1; }, addEventListener: (type, handler) => handlers.set(`${id}:${type}`, handler) });
+    return elements.get(id);
+  };
+  const sent = [];
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'auth.js'), 'utf8'), {
+    document: { getElementById: element }, URL, URLSearchParams, location: { search: '', pathname: '/auth/login', replace() {} }, navigator: { userAgent: 'x', maxTouchPoints: 0 },
+    async fetch(url, options) {
+      if (url.endsWith('/status')) return { ok: true, async json() { return { bound: true, authenticated: false }; } };
+      sent.push(JSON.parse(options.body).code);
+      return { ok: false, status: 401, async json() { return { error: 'AUTH_CODE_INVALID' }; } };
+    },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.doesNotMatch(element('auth-content').innerHTML, /maxlength/);
+  const input = element('login-code');
+  for (const [typed, clean] of [['123 456', '123456'], ['123-456', '123456'], [' 12 34 56 78', '123456'], ['12a', '12']]) {
+    input.value = typed;
+    handlers.get('login-code:input')();
+    assert.equal(input.value, clean, typed);
+  }
+  input.value = '654 321';
+  await handlers.get('login-form:submit')({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(sent, ['654321']);
+  assert.equal(element('auth-error').hidden, false);
+  assert.deepEqual([focused, selected], [1, 1]);
+  // Recovery mode keeps the code as typed.
+  handlers.get('toggle-recovery:click')({ target: element('toggle-recovery') });
+  input.value = 'ab12-cd34-ef56';
+  handlers.get('login-code:input')();
+  assert.equal(input.value, 'ab12-cd34-ef56');
+});

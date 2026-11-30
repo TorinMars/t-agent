@@ -60,13 +60,27 @@
     if (!response.ok) { const error = new Error(data.error || 'AUTH_OPERATION_FAILED'); error.status = response.status; throw error; }
     return data;
   }
-  async function run(form, action) {
+  // The 6-digit code fields: whatever is typed, pasted or autofilled ("123 456", "123-456") is cut down to its digits, at most 6. The field has no `maxlength`
+  // (the browser would cut "123 456" to "123 45" before this runs). Recovery codes are another format and are never cleaned.
+  const codeDigits = text => String(text).replace(/\D/g, '').slice(0, 6);
+  function keepDigits(input) {
+    input.addEventListener('input', () => { const clean = codeDigits(input.value); if (input.value !== clean) input.value = clean; });
+  }
+  // After a wrong code the field takes the focus with its content selected, so the next code replaces it.
+  function reselect(field) {
+    if (!field) return;
+    if (typeof field.focus === 'function') field.focus();
+    if (typeof field.select === 'function') field.select();
+  }
+  async function run(form, action, field) {
     const buttons = form.querySelectorAll('button');
     buttons.forEach(button => { button.disabled = true; });
     errorNode.hidden = true;
+    let failed = false;
     try { await action(); }
-    catch (error) { errorNode.textContent = messages[error.message] || 'Connection failed. Check your network and retry.'; errorNode.hidden = false; }
+    catch (error) { errorNode.textContent = messages[error.message] || 'Connection failed. Check your network and retry.'; errorNode.hidden = false; failed = true; }
     finally { buttons.forEach(button => { button.disabled = false; }); }
+    if (failed) reselect(field); // after the buttons are enabled again, so the focus is not lost on a disabled control
   }
 
   // "Sign in with a passkey" ("The page" in docs/design/passkey-login.md): drawn above the code form only when this address has a passkey the server
@@ -100,18 +114,20 @@
     const withPasskey = passkeyShown(reauthenticate);
     const passkeyPart = withPasskey ? `<div class="passkey-part"><button type="button" id="passkey-signin" class="passkey-button">${KEY_ICON}<span>Sign in with a passkey</span></button><p id="passkey-error" role="alert" hidden></p><div class="auth-divider" role="separator"><span>or use a code</span></div></div>` : '';
     // With a passkey button first, the code field does not take the focus (a phone would open its keyboard over the button).
-    content.innerHTML = `${passkeyPart}<form id="login-form"><label for="login-code" id="login-code-label">6-digit code</label><input id="login-code" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="6" autocapitalize="none" spellcheck="false" required${withPasskey ? '' : ' autofocus'}><button type="submit">Verify and continue</button><button type="button" class="secondary" id="toggle-recovery">Use recovery code</button></form>`;
+    content.innerHTML = `${passkeyPart}<form id="login-form"><label for="login-code" id="login-code-label">6-digit code</label><input id="login-code" name="code" autocomplete="one-time-code" inputmode="numeric" autocapitalize="none" spellcheck="false" required${withPasskey ? '' : ' autofocus'}><button type="submit">Verify and continue</button><button type="button" class="secondary" id="toggle-recovery">Use recovery code</button></form>`;
     if (withPasskey) {
       const button = document.getElementById('passkey-signin');
       button.addEventListener('click', () => void passkeySignIn(button, document.getElementById('passkey-error')));
     }
     const form = document.getElementById('login-form');
+    const codeInput = document.getElementById('login-code');
     let recoveryMode = false;
+    codeInput.addEventListener('input', () => { if (!recoveryMode) { const clean = codeDigits(codeInput.value); if (codeInput.value !== clean) codeInput.value = clean; } });
     document.getElementById('toggle-recovery').addEventListener('click', event => {
       recoveryMode = !recoveryMode;
       const input = document.getElementById('login-code');
       input.value = '';
-      input.maxLength = recoveryMode ? 17 : 6;
+      if (recoveryMode) input.maxLength = 17; else input.removeAttribute('maxlength');
       input.setAttribute('inputmode', recoveryMode ? 'text' : 'numeric');
       input.setAttribute('autocomplete', recoveryMode ? 'off' : 'one-time-code');
       document.getElementById('login-code-label').textContent = recoveryMode ? 'One-time recovery code' : '6-digit code';
@@ -121,10 +137,11 @@
     form.addEventListener('submit', event => {
       event.preventDefault();
       run(form, async () => {
-        const data = await request(base + '/login', { code: document.getElementById('login-code').value.trim(), return_to: returnTo });
+        const entered = codeInput.value.trim();
+        const data = await request(base + '/login', { code: recoveryMode ? entered : codeDigits(entered) || entered, return_to: returnTo });
         if (reauthenticate) await startSetup();
         else location.replace(data.redirect);
-      });
+      }, codeInput);
     });
   }
 
@@ -154,14 +171,16 @@
     }
     title.textContent = data.replacing ? 'Bind a new authenticator' : 'Bind an authenticator';
     description.textContent = 'Scan the QR code with Google Authenticator, Microsoft Authenticator or another authenticator. On the same phone, tap to open your authenticator or enter the key below manually.';
-    content.innerHTML = `<img id="binding-qr" class="qr" alt="Authenticator binding QR code"><a id="open-authenticator" class="auth-link">Open in authenticator</a><label>Add key manually (time-based)</label><code id="binding-secret" class="secret"></code><p class="hint">Account: T-Agent; 6 digits, refreshed every 30 seconds. The binding info is valid for 10 minutes.</p><form id="binding-form"><label for="binding-code">6-digit code from your authenticator</label><input id="binding-code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required><button type="submit">Verify and finish binding</button></form>`;
+    content.innerHTML = `<img id="binding-qr" class="qr" alt="Authenticator binding QR code"><a id="open-authenticator" class="auth-link">Open in authenticator</a><label>Add key manually (time-based)</label><code id="binding-secret" class="secret"></code><p class="hint">Account: T-Agent; 6 digits, refreshed every 30 seconds. The binding info is valid for 10 minutes.</p><form id="binding-form"><label for="binding-code">6-digit code from your authenticator</label><input id="binding-code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" required><button type="submit">Verify and finish binding</button></form>`;
     document.getElementById('binding-qr').src = data.qr;
     document.getElementById('binding-secret').textContent = data.secret;
     document.getElementById('open-authenticator').href = data.uri;
     const form = document.getElementById('binding-form');
+    const bindingCode = document.getElementById('binding-code');
+    keepDigits(bindingCode);
     form.addEventListener('submit', event => {
       event.preventDefault();
-      run(form, async () => showRecovery(await request(base + '/setup/confirm', { code: document.getElementById('binding-code').value.trim(), return_to: returnTo })));
+      run(form, async () => showRecovery(await request(base + '/setup/confirm', { code: codeDigits(bindingCode.value), return_to: returnTo })), bindingCode);
     });
   }
 

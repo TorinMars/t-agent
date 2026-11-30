@@ -10,6 +10,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { autoConfirm, confirmSeen } = require('./h5-confirm-helper.cjs');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
@@ -41,6 +42,7 @@ async function openPage(browser) {
     window.WebSocket.OPEN = 1; window.WebSocket.CONNECTING = 0;
   });
   await page.addInitScript(activityStreamMock);
+  await autoConfirm(page); // the page's own confirm dialog (Confirm.jsx) answers the questions of restart and delete
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -207,11 +209,12 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     await page.locator('#h5-copy-title').waitFor({ state: 'visible' });
     await page.evaluate(() => window.H5UI.actions.closeCopy && window.H5UI.actions.closeCopy());
     await page.keyboard.press('Escape');
-    // Restart session asks (the browser confirm, today) and then restarts the shown session.
-    page.once('dialog', dialog => dialog.accept());
+    // Restart session asks through the page's confirm dialog and then restarts the shown session.
+    const askedBefore = (await confirmSeen(page)).length;
     await page.locator('#h5-header-more').tap();
     await page.locator('#h5-session-restart').tap();
     await page.waitForTimeout(300);
+    assert.equal((await confirmSeen(page)).length, askedBefore + 1, 'Restart session asked once');
     assert.deepEqual(controls.at(-1), { action: 'restart-workdir', terminal_id: 'c1' });
     // Rename session opens the rename field of the row in the task list.
     await page.locator('#h5-header-more').tap();
@@ -226,12 +229,10 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     // ── Delete session -> the next session in the task's list (not the first) ──
     await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
     await waitTerminal(page, 'c1');
-    page.once('dialog', dialog => dialog.accept());
     await page.locator('#h5-header-more').tap();
     await page.locator('#h5-session-delete').tap();
     await waitTerminal(page, 'x1'); // the list was default, c1, x1: the one after c1
     assert.deepEqual(controls.at(-1), { action: 'delete', terminal_id: 'c1' });
-    page.once('dialog', dialog => dialog.accept());
     await page.locator('#h5-header-more').tap();
     await page.locator('#h5-session-delete').tap();
     await waitTerminal(page, 'default'); // x1 was the last: the one before it (the n-sessions made below are not there yet)

@@ -776,13 +776,13 @@ function Panel({ ui, wide }) {
   const pane = useStore(ui, DRAWER_NAV); // a pane of the multi-column view keeps no recent sessions (h5.js): no tabs there
   const skew = useStore(ui, SKEW); // an engine runs an older version (Update.jsx): the banner below the title
   const recent = tab === 'recent' && !pane;
-  // The text typed in the search: h5.js reads the sessions of every task for it (also of the closed ones) once the typing paused, and lets them go when the search ends.
+  // The text typed in the search (the action is optional: a page that does not load h5.js has no session search): h5.js reads the sessions of every task for it (also of the closed ones) once the typing paused, and lets them go when the search ends.
   const needle = recent ? '' : query.trim();
   useEffect(() => {
-    const timer = setTimeout(() => ui.actions.searchTasks(needle), needle ? 250 : 0);
+    const timer = setTimeout(() => ui.actions.searchTasks?.(needle), needle ? 250 : 0);
     return () => clearTimeout(timer);
   }, [needle, ui]);
-  useEffect(() => () => ui.actions.searchTasks(''), [ui]);
+  useEffect(() => () => ui.actions.searchTasks?.(''), [ui]);
   const [recentCount, setRecentCount] = useState(null); // { running, pending } of the Recent tab's sessions, from RecentList
   const chooseTab = value => writeShared(TAB_KEY, value === 'recent' ? value : null);
   const [options, setOptions] = useState(null); // the "List options" button while its menu is open

@@ -959,8 +959,10 @@ function rememberLive(key, at) {
 // fires (the process exits first) or finds `stopping` set, and the terminal stays remembered. A terminal that has a live shell again by then (a
 // restart in place, a page reopening it) is not forgotten. `forgetTimer` is replaceable for tests.
 const FORGET_DELAY_MS = 1500;
-let forgetTimer = { setTimer: setTimeout, delayMs: FORGET_DELAY_MS };
-function setForgetTimer(options) { forgetTimer = { setTimer: options.setTimer || setTimeout, delayMs: options.delayMs ?? FORGET_DELAY_MS }; }
+// The timer functions come from node:timers so a test that loads this file in a vm sandbox without timer globals still works.
+const nodeTimers = require('node:timers');
+let forgetTimer = { setTimer: nodeTimers.setTimeout, delayMs: FORGET_DELAY_MS };
+function setForgetTimer(options) { forgetTimer = { setTimer: options.setTimer || nodeTimers.setTimeout, delayMs: options.delayMs ?? FORGET_DELAY_MS }; }
 function forgetLiveLater(key, ended) {
   const timer = forgetTimer.setTimer(() => {
     if (stopping) return;

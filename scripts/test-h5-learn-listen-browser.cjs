@@ -212,6 +212,8 @@ const waitFor = async (check, message, timeout = 5000) => {
 };
 const log = page => page.evaluate(() => window.audioLog);
 const lastSrc = async page => { const all = (await log(page)).filter(item => item.type === 'src'); return all.length ? all[all.length - 1].src : null; };
+// The target of the last seek: the playing audio goes on ticking after a seek, so its time is not a stable thing to wait for under load.
+const lastSeek = async page => { const seeks = (await log(page)).filter(item => item.type === 'seek'); return seeks.length ? seeks[seeks.length - 1].at : null; };
 const audioState = page => page.evaluate(() => { const a = window.audios[window.audios.length - 1]; return a ? { paused: a.paused, t: a._t, src: a._src } : null; });
 const speed = (page, value) => page.evaluate(v => { window.audioSpeed = v; }, value);
 const tapOrClick = async (page, selector, touch) => { const el = page.locator(selector).first(); if (touch) await el.tap(); else await el.click(); };
@@ -713,11 +715,11 @@ const termReady = async page => {
       await waitFor(async () => (await audioState(page)).paused === false, 'Space plays');
       assert.ok((await lastSrc(page)).includes('track=t1'));
       await page.keyboard.press('ArrowRight');
-      await waitFor(async () => Math.abs((await audioState(page)).t - 4 / 3) < 0.01, 'Right: the next line');
+      await waitFor(async () => Math.abs((await lastSeek(page)) - 4 / 3) < 0.01, 'Right: the next line');
       await page.keyboard.press('ArrowRight');
-      await waitFor(async () => Math.abs((await audioState(page)).t - 8 / 3) < 0.01, 'Right again');
+      await waitFor(async () => Math.abs((await lastSeek(page)) - 8 / 3) < 0.01, 'Right again');
       await page.keyboard.press('ArrowLeft');
-      await waitFor(async () => Math.abs((await audioState(page)).t - 4 / 3) < 0.01, 'Left: the previous line');
+      await waitFor(async () => Math.abs((await lastSeek(page)) - 4 / 3) < 0.01, 'Left: the previous line');
       await page.keyboard.press('Shift+ArrowRight');
       await waitFor(async () => (await lastSrc(page)).includes('track=t2'), 'Shift+Right: the next track');
       await page.keyboard.press('Shift+ArrowLeft');
@@ -771,6 +773,19 @@ const termReady = async page => {
       const app = await page.locator('.h5-app').boundingBox();
       const barNow = await page.locator('#h5-listen-dock').boundingBox();
       assert.ok(app.y + app.height <= 900 + 1 && (await page.locator('#h5-bottom').boundingBox()).y + (await page.locator('#h5-bottom').boundingBox()).height <= barNow.y + 1, 'the terminal page ends above the bar');
+      // Settings and the T-Attention panel leave room for the bar too (they once ran under its bottom 56px).
+      await page.evaluate(() => window.H5UI.actions.openSettings());
+      await page.locator('#h5-settings').waitFor({ state: 'visible' });
+      const settingsBox = await page.locator('#h5-settings').boundingBox();
+      assert.ok(settingsBox.y + settingsBox.height <= barNow.y + 1, `the Settings page ends above the bar (${settingsBox.y + settingsBox.height} / ${barNow.y})`);
+      await page.evaluate(() => window.H5UI.actions.closeSettings());
+      await page.locator('#h5-settings').waitFor({ state: 'detached' });
+      await page.evaluate(() => window.H5UI.actions.openAttention());
+      await page.locator('#h5-attention-sheet .h5-attention-panel').waitFor({ state: 'visible' });
+      await page.waitForTimeout(400); // the sheet slides in
+      const panelBox = await page.locator('#h5-attention-sheet .h5-attention-panel').boundingBox();
+      assert.ok(panelBox.y + panelBox.height <= barNow.y + 1, `the T-Attention panel ends above the bar (${panelBox.y + panelBox.height} / ${barNow.y})`);
+      await page.evaluate(() => window.H5UI.actions.closeAttention());
       await page.locator('#h5-listen-dock-play').click();
       await waitFor(async () => (await audioState(page)).paused, 'the bar pauses it');
       await page.locator('#h5-listen-dock-close').click();

@@ -130,7 +130,7 @@ export function BottomNav({ ui }) {
         return (
           <ButtonBase key={item.view} id={id} className="h5-bnav-item" data-view={item.view} data-action={attention ? 'attention' : undefined}
             aria-current={current ? 'page' : undefined} aria-label={name} title={attention ? name : undefined} onClick={() => choosePhoneView(ui, item.view)} sx={ITEM_SX(current)}>
-            <Badge className={attention ? 'h5-attention-badge' : sessions ? 'h5-waiting-badge' : undefined} badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular" sx={BADGE_SX}>
+            <Badge className={attention ? 'h5-attention-badge' : sessions ? 'h5-waiting-badge' : undefined} badgeContent={badge || undefined} max={99} color="error" invisible={!badge} overlap="circular" sx={BADGE_SX}>
               <Icon name={item.icon} size={24} />
             </Badge>
             <Box component="span" className="h5-bnav-label" aria-hidden="true" sx={theme => ({ ...theme.typography.caption, fontWeight: 500, lineHeight: '16px', letterSpacing: '0.4px' })}>{label}</Box>

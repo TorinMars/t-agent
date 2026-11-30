@@ -1671,7 +1671,7 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
     await more.tap();
     await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).tap();
     await answerConfirm(page, true, { touch: true });
-    await page.waitForFunction(() => document.querySelectorAll('#h5-tasks .h5-terminal-main').length === 1);
+    await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); // the sheet closes and leaves the page once the deleted session was the shown one
     assert.deepEqual(sentBodies, [{ action: 'delete', terminal_id: 'h5-second' }]);
     await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId), 'h5-default');

@@ -123,7 +123,12 @@ async function waitFor(condition, what) {
       // fetches of the worker (Sec-Fetch-Dest: empty), not on the page's own loading path, and only those files.
       const OFFLINE_FILES = ['/offline.html', '/css/offline.css', '/js/offline.js', '/js/local-keys.js', '/js/i18n.js', '/js/i18n-zh-ui.js', '/favicon.svg'];
       for (const entry of seen.filter(item => item.dest === 'empty' && isAsset(item))) assert.ok(OFFLINE_FILES.includes(plain(entry.url)), `only the offline files are fetched by the worker: ${entry.url}`);
-      const loaded = seen.filter(item => isAsset(item) && item.dest !== 'empty');
+      // The mouse ball's chunk (and the chunks only it imports) is fetched once a terminal is shown, after the first screen (App.jsx `Lazy`): not part of the first screen.
+      const ballChunk = seen.map(item => plain(item.url)).find(url => /^\/js\/chunks\/screen-mouse-ball-/.test(url));
+      const deferred = new Set(ballChunk ? [ballChunk, ...assets.modulePreloads(ballChunk)] : []);
+      for (const url of assets.modulePreloads('/js/h5-shell.js')) deferred.delete(url);
+      assert.ok(ballChunk, 'the mouse ball chunk is fetched when the terminal is shown');
+      const loaded = seen.filter(item => isAsset(item) && item.dest !== 'empty' && !deferred.has(plain(item.url)));
       const chunks = assets.modulePreloads('/js/h5-shell.js');
       assert.ok(chunks.length >= 1 && chunks.length <= 4, `the shell imports a few chunks: ${chunks}`);
       const expected = ['/vendor/xterm/xterm-5.5.0.css', '/css/h5.css', '/js/combined.js',

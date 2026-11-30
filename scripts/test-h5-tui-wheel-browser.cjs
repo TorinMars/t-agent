@@ -157,6 +157,7 @@ async function mousePull(page, dy) {
     wss = new WebSocketServer({ server });
     wss.on('connection', (ws, req) => terminal.handleWs(ws, req, { login: 'owner' }));
     browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+    delete process.env.NODE_OPTIONS; // a preload that locates the browser (a test harness) must not reach the fake TUI's node process in the PTY shell
 
     // ── Computer, Fit ──
     {

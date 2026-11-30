@@ -20,7 +20,8 @@ const PRODUCTION_DIRS = ['db', 'lib', 'middleware', 'plugins', 'routes', 'servic
 // Only for building, testing or releasing; they run in a checkout that has the dev dependencies. scripts/agent-chat, scripts/h5-shell and
 // scripts/mindmap (folders) are the sources of the page bundles and are not scanned at all.
 const DEV_ONLY_SCRIPTS = [
-  /^test-/, // real-browser tests and the test:quick runner
+  /^test-/, // real-browser tests, the test selection and the test manifest
+  /^run-tests\.js$/, // the test runner
   /^markdown-view-entry\.js$/, // the source of public/js/markdown-view.js
   /^fetch-vendor\.js$/,
   /^release\.js$/,

@@ -80,6 +80,7 @@ const OPEN = state => ({
   newTask: state.newTaskOpen,
   startCommand: Boolean(state.startCommandDialog),
   switcher: Boolean(state.switcher),
+  ball: !(state.empty || state.notebook || state.copyText !== null || state.mindmapOpen || state.learnOpen), // a terminal is shown: the mouse handle may draw (MouseBall.jsx `covered`)
 });
 
 // The whole phone page. Every part subscribes to the slice of the store it draws (the header, the terminal area, the bottom rows, the task list and its
@@ -142,8 +143,8 @@ export function App({ ui }) {
       <Lazy open={open.newTask}><Part ui={ui} keys={NEW_TASK_KEYS} part={NewTaskDialog} /></Lazy>
       {/* The session switcher of the single view, over the terminal (Switcher.jsx; opened by the switch button, `#h5-cycle`). */}
       <Lazy open={open.switcher}><Part ui={ui} keys={SWITCHER_KEYS} part={SwitcherScreen} /></Lazy>
-      {/* The mouse handle and ball over the terminal, in both input modes (lazy-screens.jsx `MouseBallScreen`). */}
-      <Part ui={ui} keys={BALL_KEYS} part={MouseBallScreen} />
+      {/* The mouse handle and ball over the terminal, in both input modes (lazy-screens.jsx `MouseBallScreen`); its chunk is asked for when the first terminal is shown, not at start. */}
+      <Lazy open={open.ball}><Part ui={ui} keys={BALL_KEYS} part={MouseBallScreen} /></Lazy>
       <ColumnStrip ui={ui} />
       <Part ui={ui} keys={CONFIRM_KEYS} part={ConfirmDialog} />
       <Part ui={ui} keys={NOTICE_KEYS} part={Notice} />

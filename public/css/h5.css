@@ -106,6 +106,8 @@ html[data-bnav] #h5-attention-sheet > .MuiDrawer-paper { max-height: 100%; paddi
    terminal refits once and its input is never covered), and the destination pages that end above the bottom navigation end above the bar too. */
 html[data-listen-bar] .h5-app { padding-bottom: calc(var(--h5-bnav-space, 0px) + var(--h5-listen-bar, 0px)); }
 html[data-listen-bar][data-bnav] #h5-attention-sheet, html[data-listen-bar][data-bnav] #h5-settings, html[data-listen-bar][data-bnav] #h5-settings-page { bottom: calc(var(--h5-bnav-space) + var(--h5-listen-bar)) !important; }
+/* On a computer the T-Attention side sheet (the paper with role="complementary") ends above the bar too; the Settings page leaves room for it itself (Settings.jsx). */
+html[data-listen-bar] #h5-attention-sheet > .h5-attention-panel[role="complementary"] { bottom: var(--h5-listen-bar) !important; height: auto !important; }
 /* The task drawer of a phone lies over the page with its scrim (body.h5-tasks-open marks it open; App.jsx makes the page inert meanwhile): the page
    does not move. */
 

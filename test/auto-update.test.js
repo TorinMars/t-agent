@@ -318,6 +318,7 @@ test('detectSupervisor believes the environment only with proof of how the proce
 // The real update manager with its git, npm, database and exit mocked, as in update-no-restart.test.js.
 const filename = require.resolve('../services/update-manager');
 const realRequire = createRequire(filename);
+let bootCounter = 0;
 function loadManager(world) {
   const remote = { ...require('../VERSION.json'), app_version: world.remoteVersion || '99.0.0' };
   const mocks = {
@@ -330,6 +331,8 @@ function loadManager(world) {
       }),
       backup: async () => {},
     },
+    // One boot id per loaded manager: loading it again simulates the restart of the process (the real lib/boot-id.js holds one id per process).
+    '../lib/boot-id': { bootId: `boot-${++bootCounter}` },
     '../config': { gitRemote: 'origin', gitBranch: 'main', updateCheckEnabled: true, updateCheckIntervalMs: INTERVAL, updateCheckStartupDelayMs: 1000, updateAutoQuietMs: QUIET },
     '../lib/update-command': { logUpdate() {}, recentLog: () => [], clearLog() {}, runUpdateCommand: async (file, args) => {
       world.commands.push([file, ...args]);

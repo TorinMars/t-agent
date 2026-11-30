@@ -36,7 +36,7 @@ export function ListenDock({ state, ui }) {
   if (!shown) return null;
   const open = () => {
     if (phone) choosePhoneView(ui, 'learn');
-    ui.actions.openLearn('listen');
+    if (ui.actions.openLearn) ui.actions.openLearn('listen');
   };
   const bar = (
     <Paper id="h5-listen-dock" role="region" aria-label={t('Listen player')} elevation={8} square

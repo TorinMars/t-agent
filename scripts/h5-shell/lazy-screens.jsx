@@ -89,8 +89,8 @@ export const CopyScreen = screen(dialogs, 'CopyDialog', state => state.copyText 
 export const UploadScreen = screen(dialogs, 'UploadDialog', state => Boolean(state.upload), () => {});
 export const PasteScreen = screen(dialogs, 'PasteDialog', state => Boolean(state.pasteSheet && state.pasteSheet.open), ui => ui.actions.pasteSheetClose && ui.actions.pasteSheetClose());
 export const RetainScreen = screen(dialogs, 'RetainDialog', state => state.retainUrl !== null, ui => ui.actions.retainClose && ui.actions.retainClose());
-// The mouse handle and the mouse ball over the terminal (MouseBall.jsx; the handle scrolls and the ball comes out of it): loaded in both input modes.
-// Nothing to close after a failed load.
+// The mouse handle and the mouse ball over the terminal (MouseBall.jsx; the handle scrolls and the ball comes out of it): loaded in both input modes,
+// when the first terminal is shown (App.jsx `Lazy`), not at start. Nothing to close after a failed load.
 export const MouseBallScreen = screen(() => import('./screen-mouse-ball.jsx'), 'MouseBall', () => true, () => {});
 
 // "Updated to v…" (UpdatedNotice.jsx): no button opens it. The updater calls this when the update status says the person has a notice to see; the

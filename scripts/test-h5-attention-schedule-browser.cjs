@@ -187,7 +187,7 @@ const groupOrder = page => page.evaluate(sheet => [...document.querySelectorAll(
 const keysIn = (page, group) => page.evaluate(([sheet, key]) => [...document.querySelectorAll(`${sheet} .h5-attention-group[data-group="${key}"] .h5-attention-row`)].map(el => el.dataset.key), [SHEET, group]);
 const row = (page, key) => page.locator(`#h5-attention-body .h5-attention-row[data-key="${key}"]`);
 const lineOf = async (page, key) => (await row(page, key).locator('.h5-attention-schedule-text').textContent()).replace(/\s+/g, ' ');
-const notice = page => page.locator('.MuiSnackbar-root .MuiAlert-message');
+const notice = page => page.locator('.h5-notice .h5-notice-message');
 const last = (world, method, test = () => true) => world.calls.filter(call => call.method === method && test(call)).at(-1);
 const noOverflow = (page, scope) => page.evaluate(sel => { const panel = document.querySelector(sel); return [...panel.querySelectorAll('*')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.right > innerWidth + 0.5; }).map(el => el.className.toString().split(' ')[0] || el.tagName); }, scope);
 const small = (page, scope) => page.evaluate(sel => [...document.querySelectorAll(`${sel} button, ${sel} input, ${sel} select, ${sel} textarea`)]
@@ -235,7 +235,7 @@ async function editView(page, key, how) {
   await page.locator('#h5-attention-schedule').waitFor();
 }
 // The notices of earlier steps are closed before a screenshot, so they do not cover the view.
-const quiet = async page => { for (const button of await page.locator('.MuiSnackbar-root button[aria-label="Close"], .MuiSnackbar-root .MuiAlert-action button').all()) await button.click({ force: true }).catch(() => {}); await page.locator('.MuiSnackbar-root').first().waitFor({ state: 'detached', timeout: 3000 }).catch(() => {}); };
+const quiet = async page => { await page.evaluate(() => window.H5UI.clearNotices()); await page.locator('.h5-notice').first().waitFor({ state: 'detached', timeout: 3000 }).catch(() => {}); };
 const previews = world => world.calls.filter(call => call.path.endsWith('/schedule/preview'));
 
 async function testPhone(browser) {

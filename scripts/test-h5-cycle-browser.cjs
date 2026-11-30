@@ -97,7 +97,7 @@ async function waitFor(page, task, terminal) {
 }
 // The shell's floating notice (Notice in scripts/h5-shell/Dialogs.jsx, a Snackbar) shows the last message.
 async function toast(page, text) {
-  await page.locator('.MuiSnackbar-root [role="status"]', { hasText: text }).waitFor({ timeout: 5000 });
+  await page.locator('.h5-notice', { hasText: text }).waitFor({ timeout: 5000 });
 }
 
 (async () => {

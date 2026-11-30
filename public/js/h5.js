@@ -1239,10 +1239,9 @@
     if (!hint) return;
     const taskRow = (ui.get().taskList.tasks || []).find(row => row.source === top.sourceKey && String(row.id) === String(top.taskId));
     const name = top.title || (taskRow ? taskRow.title : '') || tr('Terminal');
-    ui.notify(name, 'info', {
-      lead: 'Continue', detail: window.TAContinue.lastViewedText(hint.client, hint.at, now), close: true, ms: window.TAContinue.HINT_MS,
-      action: { label: 'Open', run: () => ui.actions.openRow(`${top.sourceKey}|${top.taskId}`, { kind: 'terminal', id: top.terminalId }) },
-    });
+    const resume = () => ui.actions.openRow(`${top.sourceKey}|${top.taskId}`, { kind: 'terminal', id: top.terminalId });
+    // An event notice: a session offered from another device ("In-app notices" in docs/design/toast.md); a tap or Open resumes it.
+    ui.notifyEvent({ title: `${tr('Continue')} · ${name}`, message: window.TAContinue.lastViewedText(hint.client, hint.at, now), kind: 'session', open: resume, actions: [{ label: 'Open', run: resume }], ms: window.TAContinue.HINT_MS });
   }
   if (!hintDone) {
     PageState.subscribe(what => { if (!what) { hintFresh = true; maybeHint(); } });
@@ -1650,7 +1649,7 @@
   function archivedElsewhere(from, taskId) {
     const shown = isShown(from, taskId);
     leaveTask(from, taskId);
-    if (shown) tell('This task was archived on another device');
+    if (shown) ui.notifyEvent({ title: tr('This task was archived on another device'), kind: 'device' }); // an event: it happened on another device
     void loadSource(from);
     refreshArchived();
   }

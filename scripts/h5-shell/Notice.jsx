@@ -1,87 +1,408 @@
-// The floating notice of the page (`ui.notify`, state.notice): drawn at start, unlike the dialogs of Dialogs.jsx, which are a chunk of their own
-// (screen-dialogs.jsx, lazy-screens.jsx).
-import { useEffect, useState } from 'react';
-import Alert from '@mui/material/Alert';
+// The in-app notices of the page (`ui.notify`, `ui.notifyEvent`; state.notices), in the platform's notification look: on a phone (touch input) banners
+// that slide down from the top and capsules, on a computer (pointer input) cards at the top right and capsules at the top centre. Drawn at start, unlike the
+// dialogs of Dialogs.jsx, which are a chunk of their own. The rules (shapes, timings, gestures, keys, the store) are in "In-app notices" in docs/design/toast.md;
+// the list logic and the timers are in notices-model.mjs. It never takes the focus, never closes the on-screen keyboard, and lets every tap beside its own
+// surface through to the page (`pointer-events` only on the notices themselves). A column pane draws none: its notices go to the top page (pane.mjs).
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Snackbar from '@mui/material/Snackbar';
-import SnackbarContent from '@mui/material/SnackbarContent';
+import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
+import Typography from '@mui/material/Typography';
+import { keyframes } from '@mui/material/styles';
 import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
+import { LONG_TEXT, createTimers, durationFor, layout, newest, splitError, timeText } from './notices-model.mjs';
 
-const DURATIONS = { info: 3500, success: 2500, error: 6000 };
-const ACTION_MS = 8000; // a notice with an action stays longer (MD2: 4 to 10 seconds), so the action can be reached
+const REDUCED = '@media (prefers-reduced-motion: reduce)';
+const reduced = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const slideDown = keyframes({ from: { transform: 'translateY(-140%)', opacity: 0.4 }, to: { transform: 'none', opacity: 1 } });
+const slideLeft = keyframes({ from: { transform: 'translateX(32px)', opacity: 0 }, to: { transform: 'none', opacity: 1 } });
+const popIn = keyframes({ from: { transform: 'translateY(-24px) scale(0.92)', opacity: 0 }, to: { transform: 'none', opacity: 1 } });
+const fade = keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
+const fadeOut = keyframes({ from: { opacity: 1 }, to: { opacity: 0 } });
+const LEAVE_MS = 200; // the exit animation of a notice that expires or is closed
+const LONG_PRESS_MS = 450;
+const MOVE_SLOP = 6; // px a finger may move and still be a tap
+const DISMISS_PX = 36; // a swipe this far up (or aside, in a list) sends a banner away
+const EXPAND_PX = 24; // a pull this far down opens a banner
 
-// A blue notice: a one-line chip that covers little of the terminal; the button opens it in place to the whole text.
-// The button is outside the role="status" box, so a screen reader reads the message without the button's name, and the text is cut by CSS only.
-// Open, the button shrinks to the icon: it keeps its element (and the keyboard focus) and closes the message again. It never takes the focus from the terminal.
-const CHIP = {
-  minHeight: 28, py: 0, px: 1.25, alignItems: 'center', typography: 'body2', borderRadius: 14,
-  '& .MuiAlert-icon': { p: 0, mr: 0.75, fontSize: 16 },
-  '& .MuiAlert-message': { p: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+// The one material of every notice (the theme's `notices`): translucent with a blur where the browser can blur, the same colour solid where it cannot.
+const material = theme => ({
+  bgcolor: theme.notices.solid, color: 'text.primary', boxShadow: `inset 0 0 0 1px ${theme.notices.border}, ${theme.notices.shadow}`, // the hairline is a shadow: it takes no room
+  '@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)))': { bgcolor: theme.notices.surface, backdropFilter: theme.notices.blur, WebkitBackdropFilter: theme.notices.blur },
+});
+// Nothing a notice does may move the focus or close the keyboard: a press on it does not take the focus (a keyboard still reaches its buttons).
+const keepFocus = { onMouseDown: event => event.preventDefault(), onPointerDown: event => { if (event.pointerType === 'mouse') event.preventDefault(); } };
+
+const KINDS = { attention: { icon: 'attention', accent: true }, session: { icon: 'terminalKeyboard' }, link: { icon: 'link' }, device: { icon: 'sync' }, update: { icon: 'download' } };
+const MARKS = { success: { icon: 'attentionDone', color: 'success.light' }, info: { icon: 'infoCircle', color: 'info.light' }, warning: { icon: 'warning', color: 'warning.light' }, error: { icon: 'closeCircle', color: 'error.light' } };
+
+const words = { now: () => t('now'), ago: minutes => t('{1} min ago').replace('{1}', String(minutes)) };
+const useNow = active => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 20000);
+    return () => clearInterval(timer);
+  }, [active]);
+  return now;
 };
-function InfoNotice({ message, expanded, onToggle, onClose, ref, ...transition }) {
-  const label = t(expanded ? 'Collapse this notice' : 'Show the full notice');
-  const area = expanded
-    ? { top: 0, bottom: 0, left: 0, width: 44 }
-    : { inset: 0, [TOUCH]: { top: 'calc(50% - 22px)', bottom: 'auto', height: 44 } }; // the look stays 28px high, the finger gets 44px
+const HIDDEN = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' };
+const roleOf = notice => (notice.type === 'error' ? 'alert' : 'status');
+
+// The icon tile of an event: the T-Attention icon on the notice colour, the others on a grey tile.
+function Tile({ notice }) {
+  const kind = KINDS[notice.kind] || KINDS.attention;
   return (
-    <Box ref={ref} {...transition} sx={{ position: 'relative', pointerEvents: 'auto', ...(expanded ? { width: '100%' } : { width: 'fit-content', maxWidth: 'min(280px, calc(100vw - 32px))' }) }}>
-      <Box
-        component="button" type="button" aria-expanded={expanded} aria-label={label} title={label}
-        onMouseDown={event => event.preventDefault()} onClick={onToggle}
-        sx={{ position: 'absolute', zIndex: 1, p: 0, border: 0, borderRadius: '14px', background: 'transparent', '&:hover, &:active, &:focus': { background: 'transparent' }, WebkitTapHighlightColor: 'transparent', cursor: 'pointer', '&:focus-visible': { outline: '2px solid', outlineColor: 'common.white', outlineOffset: -2 }, ...area }}
-      />
-      <Alert
-        severity="info" variant="filled" role="status" onClose={expanded ? onClose : undefined}
-        sx={expanded ? { width: '100%', overflowWrap: 'anywhere', '& .MuiAlert-message': { maxHeight: '70dvh' } } : CHIP}
-      >{message}</Alert>
+    <Box className="h5-notice-icon" aria-hidden="true" sx={theme => ({
+      flex: '0 0 auto', width: theme.notices.tileSize, height: theme.notices.tileSize, borderRadius: `${theme.notices.radius.tile}px`, display: 'grid', placeItems: 'center',
+      bgcolor: kind.accent ? 'notice.main' : theme.notices.tile, color: kind.accent ? 'notice.contrastText' : 'text.primary',
+    })}><Icon name={kind.icon} size={22} /></Box>
+  );
+}
+
+// Title, time and text of an event (the same in a banner and in a card). `clamp`: the lines of the text before it is cut; 0 shows it all.
+function EventText({ notice, now, clamp = 2, scroll = false }) {
+  return (
+    <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
+      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
+        <Typography className="h5-notice-title" variant="subtitle2" component="div" sx={{ flex: '1 1 auto', minWidth: 0, fontWeight: 600, lineHeight: 1.4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{notice.title}</Typography>
+        <Typography className="h5-notice-time" variant="caption" component="div" color="text.secondary" sx={{ flex: '0 0 auto' }}>{timeText(notice.time, now, { now: words.now(), ago: words.ago })}</Typography>
+      </Box>
+      {notice.message ? (
+        <Typography className="h5-notice-message" variant="body2" component="div" sx={{
+          overflowWrap: 'anywhere', ...(clamp ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: clamp, overflow: 'hidden' } : null),
+          ...(scroll ? { maxHeight: '9.6em', overflowY: 'auto', overscrollBehavior: 'contain', touchAction: 'pan-y' } : null),
+        }}>{notice.message}</Typography>
+      ) : null}
     </Box>
   );
 }
 
-// A notice with one action or more (`ui.notify(message, type, { action: { label, run } })`, or `actions: [...]`): an MD2 snackbar, the message in body2 and the actions as text
-// buttons in the primary colour at its end. The action closes the notice and runs; the notice goes by itself after ACTION_MS like the others.
-// With `lead` the message is a name, in bold after those words (`translate="no"`); `detail` is a second line; `close` adds a close button.
-function ActionNotice({ message, actions, lead = '', detail = '', close = false, onClose, ref, ...transition }) {
-  const text = lead ? <>{t(lead)} <Box component="strong" translate="no" sx={{ fontWeight: 'fontWeightBold' }}>{message}</Box></> : message;
-  const body = detail ? <><Box className="h5-notice-title">{text}</Box><Box className="h5-notice-detail" sx={{ typography: 'caption', color: 'text.secondary' }}>{t(detail)}</Box></> : text;
+// Drag, tap and long press of a phone banner. A tap opens; a swipe up (aside in a list: `axis` 'x') sends it away; a pull down or a long press expands it; it
+// follows the finger and springs back when it did not go far enough (no spring with reduced motion).
+function useGesture({ axis = 'y', onTap, onDismiss, onExpand }) {
+  const [offset, setOffset] = useState(0);
+  const [phase, setPhase] = useState('rest'); // rest | drag | away
+  const start = useRef(null);
+  const latest = useRef({ onTap, onDismiss, onExpand });
+  latest.current = { onTap, onDismiss, onExpand };
+  const clearPress = () => { if (start.current && start.current.timer) { clearTimeout(start.current.timer); start.current.timer = 0; } };
+  const finish = (fast, delta) => {
+    setPhase('rest');
+    setOffset(0);
+    if (fast) { setPhase('away'); setOffset(delta); setTimeout(() => latest.current.onDismiss(), reduced() ? 0 : 160); }
+  };
+  useEffect(() => () => clearPress(), []);
+  const bind = {
+    onPointerDown: event => {
+      if (event.button > 0 || start.current) return;
+      const state = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, used: false, timer: 0 };
+      state.timer = setTimeout(() => { state.timer = 0; if (!state.moved) { state.used = true; latest.current.onExpand(); } }, LONG_PRESS_MS);
+      start.current = state;
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* a pointer that is gone */ }
+    },
+    onPointerMove: event => {
+      const state = start.current;
+      if (!state || state.id !== event.pointerId || state.used) return;
+      const dx = event.clientX - state.x;
+      const dy = event.clientY - state.y;
+      const along = axis === 'x' ? dx : dy;
+      if (!state.moved && Math.abs(dx) < MOVE_SLOP && Math.abs(dy) < MOVE_SLOP) return;
+      if (!state.moved) { state.moved = true; clearPress(); setPhase('drag'); }
+      if (axis === 'y' && along > 0) setOffset(Math.min(along * 0.5, 56)); // pulling down is resisted
+      else if (axis === 'y') setOffset(along);
+      else setOffset(along);
+    },
+    onPointerUp: event => {
+      const state = start.current;
+      if (!state || state.id !== event.pointerId) return;
+      clearPress();
+      start.current = null;
+      if (state.used) { finish(false, 0); return; }
+      const dx = event.clientX - state.x;
+      const dy = event.clientY - state.y;
+      if (!state.moved) { finish(false, 0); latest.current.onTap(); return; }
+      if (axis === 'y' && dy < -DISMISS_PX) { finish(true, -220); return; }
+      if (axis === 'y' && dy > EXPAND_PX * 2) { finish(false, 0); latest.current.onExpand(); return; }
+      if (axis === 'x' && Math.abs(dx) > DISMISS_PX * 2) { finish(true, dx > 0 ? 400 : -400); return; }
+      finish(false, 0); // not far enough: it springs back
+    },
+    onPointerCancel: () => { clearPress(); start.current = null; finish(false, 0); },
+    onContextMenu: event => event.preventDefault(),
+    // The banner goes away on the touch itself: without this the browser's compatibility mouse events (mousedown, click) would land on the page behind it
+    // and take the focus from the draft box.
+    onTouchEnd: event => { if (event.cancelable) event.preventDefault(); },
+  };
+  const style = {
+    transform: offset ? (axis === 'x' ? `translateX(${offset}px)` : `translateY(${offset}px)`) : undefined,
+    opacity: phase === 'away' ? 0 : undefined,
+    transition: phase === 'drag' || reduced() ? 'none' : `transform ${phase === 'away' ? 0.16 : 0.26}s cubic-bezier(0.2, 0.9, 0.3, 1.15), opacity 0.16s`,
+    touchAction: axis === 'x' ? 'pan-y' : 'none',
+  };
+  return { bind, style };
+}
+
+// A banner of the phone: the icon tile, the title and time, two lines of text. `expanded` shows the whole text (up to about 6 lines, then it scrolls).
+function Banner({ notice, now, expanded, leaving, role, axis, onOpen, onDismiss, onExpand, className }) {
+  const gesture = useGesture({ axis, onTap: () => onOpen(notice), onDismiss: () => onDismiss(notice.id), onExpand: () => onExpand(notice.id) });
   return (
-    <SnackbarContent
-      ref={ref} {...transition} className="h5-notice-action" role="status" message={body}
-      action={<>
-        {actions.map(action => <Button key={action.label} className="h5-notice-action-button" data-action={action.label} color="primary" size="small" onClick={() => { onClose(); action.run(); }}>{t(action.label)}</Button>)}
-        {close ? <IconButton className="h5-notice-close" size="small" color="inherit" aria-label={t('Close')} title={t('Close')} onClick={onClose} sx={{ ml: 0.5, [TOUCH]: { width: 44, height: 44 } }}><Icon name="close" size={18} /></IconButton> : null}
-      </>}
-      sx={{ pointerEvents: 'auto', width: '100%', maxWidth: 672, minHeight: 48, flexWrap: 'nowrap', bgcolor: 'grey.800', color: 'text.primary', typography: 'body2', overflowWrap: 'anywhere', '& .MuiSnackbarContent-message': { flex: '1 1 auto', minWidth: 0 }, '& .MuiSnackbarContent-action': { flex: '0 0 auto', mr: -1 } }}
-    />
+    <Box
+      className={`h5-notice h5-notice-event h5-notice-banner${notice.actions.length ? ' h5-notice-action' : ''}${className ? ` ${className}` : ''}`} data-notice-id={notice.id} data-kind={notice.kind}
+      data-expanded={expanded ? 'true' : undefined} data-leaving={leaving ? 'true' : undefined} role={role} {...gesture.bind} onMouseDown={keepFocus.onMouseDown} style={gesture.style}
+      sx={theme => ({
+        ...material(theme), pointerEvents: 'auto', position: 'relative', display: 'flex', gap: 1.5, alignItems: 'flex-start', p: 1.25, borderRadius: `${theme.notices.radius.banner}px`,
+        userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', cursor: 'default', overflow: 'hidden',
+        animation: `${slideDown} 0.32s cubic-bezier(0.2, 0.9, 0.3, 1)`, [REDUCED]: { animation: `${fade} 0.18s` },
+        '&[data-leaving="true"]': { animation: `${fadeOut} ${LEAVE_MS}ms forwards`, pointerEvents: 'none' },
+      })}
+    >
+      <Tile notice={notice} />
+      <EventText notice={notice} now={now} clamp={expanded ? 0 : 2} scroll={expanded} />
+    </Box>
   );
 }
 
-// The floating notice (what Toast did): the last message, which goes by itself. Only a blue notice that is opened stays until it is closed or replaced.
-// It stays at the top centre, not at the bottom where MD2 puts a snackbar: the bottom of the terminal is its prompt and cursor, the place most tapped,
-// and a notice there would take those taps ("Floating notices" in docs/design/toast.md).
-export function Notice({ state }) {
-  const notice = state.notice;
-  const [shown, setShown] = useState(null);
-  const [expandedId, setExpandedId] = useState(null); // by id, so a newer notice starts collapsed
-  useEffect(() => setShown(notice), [notice]); // `notice: null` takes a notice back (the VS Code launcher's "Starting…" once it is ready)
-  const close = (event, reason) => { if (reason !== 'clickaway') setShown(null); };
-  const type = shown && DURATIONS[shown.type] ? shown.type : 'info';
-  const expanded = Boolean(shown) && expandedId === shown.id;
-  const actions = shown && Array.isArray(shown.actions) && shown.actions.length ? shown.actions : shown && shown.action ? [shown.action] : [];
-  const action = actions.length > 0;
+// The actions of an expanded banner as a grouped list of rows (46px each); a row runs its action and sends the notice away.
+function ActionRows({ notice, onRun }) {
+  const rows = notice.actions.length ? notice.actions : notice.open ? [{ label: 'Open', run: notice.open }] : [];
+  if (!rows.length) return null;
   return (
-    <Snackbar
-      key={shown ? shown.id : 'none'} open={Boolean(shown)} onClose={close} autoHideDuration={expanded ? null : (shown && shown.ms) || (action ? ACTION_MS : DURATIONS[type])}
-      anchorOrigin={{ vertical: 'top', horizontal: 'center' }} sx={{ top: 'max(12px, env(safe-area-inset-top))', ...(type === 'info' && !action ? { pointerEvents: 'none' } : null) }}
-    >
-      {action ? <ActionNotice message={shown.message} actions={actions} lead={shown.lead} detail={shown.detail} close={shown.close} onClose={() => setShown(null)} />
-        : type === 'info'
-        ? <InfoNotice message={shown ? shown.message : ''} expanded={expanded} onToggle={() => setExpandedId(expanded ? null : shown.id)} onClose={() => setShown(null)} />
-        : <Alert severity={type} variant="filled" onClose={() => setShown(null)} role="status" sx={{ width: '100%', maxWidth: 672, alignItems: 'center', overflowWrap: 'anywhere' }}>{shown ? shown.message : ''}</Alert>}
-    </Snackbar>
+    <Box className="h5-notice-rows" {...keepFocus} sx={theme => ({ ...material(theme), pointerEvents: 'auto', mt: 1, borderRadius: `${theme.notices.radius.group}px`, overflow: 'hidden', animation: `${fade} 0.2s` })}>
+      {rows.map((action, index) => (
+        <ButtonBase
+          key={action.label} className="h5-notice-action-button" data-action={action.label} onClick={() => onRun(notice, action)}
+          sx={theme => ({ display: 'flex', width: '100%', justifyContent: 'flex-start', minHeight: theme.notices.rowHeight, px: 2, typography: 'body1', borderTop: index ? `1px solid ${theme.notices.row}` : 0, '&:active': { bgcolor: theme.notices.row } })}
+        >{t(action.label)}</ButtonBase>
+      ))}
+    </Box>
   );
 }
+
+// A card of a computer: the same content as a banner. The pointer over it shows its close button (top left) and its actions as small buttons; a click on the
+// card opens what it is about.
+function Card({ notice, now, leaving, role, onOpen, onDismiss, onRun }) {
+  const actions = notice.actions;
+  return (
+    <Box
+      className={`h5-notice h5-notice-event h5-notice-card${actions.length ? ' h5-notice-action' : ''}`} data-notice-id={notice.id} data-kind={notice.kind} data-leaving={leaving ? 'true' : undefined} role={role}
+      onClick={() => onOpen(notice)} {...keepFocus}
+      sx={theme => ({
+        ...material(theme), pointerEvents: 'auto', position: 'relative', flex: '0 0 auto', p: 1.5, borderRadius: `${theme.notices.radius.card}px`, cursor: notice.open ? 'pointer' : 'default',
+        animation: `${slideLeft} 0.28s cubic-bezier(0.2, 0.9, 0.3, 1)`, [REDUCED]: { animation: `${fade} 0.18s` },
+        '&[data-leaving="true"]': { animation: `${fadeOut} ${LEAVE_MS}ms forwards`, pointerEvents: 'none' },
+        '& .h5-notice-close': { opacity: 0 }, '&:hover .h5-notice-close, &:focus-within .h5-notice-close': { opacity: 1 },
+        '& .h5-notice-buttons': { maxHeight: 0, opacity: 0, overflow: 'hidden', mt: 0, transition: 'max-height 0.15s, opacity 0.15s, margin 0.15s', [REDUCED]: { transition: 'none' } },
+        '&:hover .h5-notice-buttons, &:focus-within .h5-notice-buttons': { maxHeight: 40, opacity: 1, mt: 1, overflow: 'visible' },
+      })}
+    >
+      <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
+        <Tile notice={notice} />
+        <EventText notice={notice} now={now} clamp={3} />
+      </Box>
+      {actions.length ? (
+        <Box className="h5-notice-buttons" sx={{ display: 'flex', gap: 1, pl: 6.5 }}>
+          {actions.map(action => (
+            <Button
+              key={action.label} className="h5-notice-action-button" data-action={action.label} size="small" color="inherit"
+              onClick={event => { event.stopPropagation(); onRun(notice, action); }}
+              sx={theme => ({ minWidth: 0, px: 1.5, py: 0.25, bgcolor: theme.notices.row, borderRadius: '8px', '&:hover': { bgcolor: theme.notices.tile } })}
+            >{t(action.label)}</Button>
+          ))}
+        </Box>
+      ) : null}
+      <IconButton
+        className="h5-notice-close" size="small" aria-label={t('Close')} title={t('Close')} onClick={event => { event.stopPropagation(); onDismiss(notice.id); }}
+        sx={theme => ({ ...material(theme), position: 'absolute', top: -8, left: -8, width: 22, height: 22, p: 0, color: 'text.primary', transition: 'opacity 0.12s', [REDUCED]: { transition: 'none' } })}
+      ><Icon name="close" size={12} /></IconButton>
+    </Box>
+  );
+}
+
+// A capsule: the answer to what the person just did. One line (44px), an icon by type, at most one action inside it; two actions make it two lines with
+// the actions under the text. A long info text is two lines and opens on a tap. An error is red, shows its whole text (title line and the rest), has a
+// close button and stays until it is closed or a newer error takes its place.
+function Capsule({ notice, leaving, role, onDismiss, onRun, onHold }) {
+  const [open, setOpen] = useState(false);
+  const mark = MARKS[notice.type] || MARKS.info;
+  const error = notice.type === 'error';
+  const actions = notice.actions;
+  const long = !error && !actions.length && notice.message.length > LONG_TEXT;
+  const split = error ? splitError(notice.message) : null;
+  const toggle = () => { const next = !open; setOpen(next); onHold(notice.id, next); };
+  const text = notice.lead ? <>{t(notice.lead)} <Box component="strong" translate="no" sx={{ fontWeight: 600 }}>{notice.message}</Box></> : notice.message;
+  const label = t(open ? 'Collapse this notice' : 'Show the full notice');
+  const closable = error || notice.close || (long && open);
+  return (
+    <Box
+      className={`h5-notice h5-notice-capsule h5-notice-${notice.type}${actions.length ? ' h5-notice-action' : ''}`} data-notice-id={notice.id} data-leaving={leaving ? 'true' : undefined}
+      data-expanded={open ? 'true' : undefined} role={role} {...keepFocus}
+      sx={theme => ({
+        ...material(theme), pointerEvents: 'auto', boxSizing: 'border-box', display: 'flex', alignItems: actions.length > 1 || error || open || long ? 'flex-start' : 'center', gap: 1, minHeight: theme.notices.capsuleHeight,
+        maxWidth: 'min(560px, calc(100vw - 16px))', width: 'fit-content', px: 1.75, py: actions.length > 1 || error || long ? 0.75 : 0, borderRadius: `${theme.notices.radius.capsule}px`, typography: 'body2', overflowWrap: 'anywhere',
+        animation: `${popIn} 0.26s cubic-bezier(0.2, 0.9, 0.3, 1)`, [REDUCED]: { animation: `${fade} 0.18s` },
+        '&[data-leaving="true"]': { animation: `${fadeOut} ${LEAVE_MS}ms forwards`, pointerEvents: 'none' },
+      })}
+    >
+      <Box aria-hidden="true" sx={{ flex: '0 0 auto', display: 'flex', color: mark.color, mt: actions.length > 1 || error || long ? '5px' : 0 }}><Icon name={mark.icon} size={20} /></Box>
+      <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.5, justifyContent: 'center' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          {error ? (
+            <Box className="h5-notice-message" sx={{ flex: '1 1 auto', minWidth: 0, py: 0.25 }}>
+              <Typography variant="subtitle2" component="div" sx={{ fontWeight: 600 }}>{split.title}</Typography>
+              {/* The words of the whole message stay in the text (": " between the lines, out of sight), so a screen reader and a copy read it as one. */}
+              {split.detail ? <><Box component="span" sx={HIDDEN}>{': '}</Box><Typography variant="body2" component="div" color="text.secondary">{split.detail}</Typography></> : null}
+            </Box>
+          ) : long ? (
+            <ButtonBase
+              component="button" type="button" aria-expanded={open} aria-label={label} title={label} onClick={toggle} className="h5-notice-message"
+              sx={{ flex: '1 1 auto', minWidth: 0, display: 'block', textAlign: 'left', typography: 'body2', borderRadius: 1, ...(open ? null : { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }) }}
+            >{text}</ButtonBase>
+          ) : (
+            <Box className="h5-notice-message" sx={{ flex: '1 1 auto', minWidth: 0, ...(actions.length > 1 ? null : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }) }}>{text}</Box>
+          )}
+          {actions.length === 1 ? <CapsuleAction notice={notice} action={actions[0]} onRun={onRun} /> : null}
+        </Box>
+        {notice.detail ? <Box className="h5-notice-detail" sx={{ typography: 'caption', color: 'text.secondary' }}>{t(notice.detail)}</Box> : null}
+        {actions.length > 1 ? <Box sx={{ display: 'flex', gap: 0.5, ml: -1 }}>{actions.map(action => <CapsuleAction key={action.label} notice={notice} action={action} onRun={onRun} />)}</Box> : null}
+      </Box>
+      {closable ? (
+        <IconButton className="h5-notice-close" size="small" color="inherit" aria-label={t('Close')} title={t('Close')} onClick={() => onDismiss(notice.id)} sx={{ flex: '0 0 auto', mt: '-2px', mr: -0.75, [TOUCH]: { width: 44, height: 44, my: -1.25 } }}><Icon name="close" size={16} /></IconButton>
+      ) : null}
+    </Box>
+  );
+}
+function CapsuleAction({ notice, action, onRun }) {
+  return (
+    <Button className="h5-notice-action-button" data-action={action.label} size="small" color="primary" onClick={() => onRun(notice, action)} sx={{ flex: '0 0 auto', minWidth: 0, px: 1, fontWeight: 600, '&:hover': { bgcolor: 'transparent' } }}>{t(action.label)}</Button>
+  );
+}
+
+// The stack pill: "N more" under the newest banner of a phone, "N notices" under the cards of a computer.
+const PILL = theme => ({ ...material(theme), pointerEvents: 'auto', alignSelf: 'center', minHeight: 26, px: 1.5, borderRadius: '13px', typography: 'caption', fontWeight: 600, [TOUCH]: { minHeight: 44, px: 2 } });
+
+// An open layer of the page (a dialog, a menu, a sheet, the T-Attention panel, Settings, Learn): Escape belongs to it, not to a notice.
+function layerOpen(ui) {
+  const state = ui.get();
+  if ((state.attention && state.attention.open) || state.settingsOpen || state.learnOpen || state.menu || state.confirm || state.taskDialog || state.switcher || state.copyText) return true;
+  return [...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'));
+}
+
+export function Notice({ state, ui }) {
+  const list = state.notices || [];
+  const touch = state.input === 'touch';
+  const mode = touch ? 'touch' : 'pointer';
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const [leaving, setLeaving] = useState(() => new Set());
+  const [expandedId, setExpandedId] = useState(null); // the banner of a phone that is open
+  const [listOpen, setListOpen] = useState(false); // the stack opened to the whole list
+  const announced = useRef(new Set());
+  const claim = id => { if (announced.current.has(id)) return false; announced.current.add(id); return true; };
+  const shape = useMemo(() => layout(list), [list]);
+  const now = useNow(shape.events.length > 0);
+
+  // Take a notice away with its exit animation.
+  const leave = useRef(null);
+  leave.current = id => {
+    timers.current.forget(id);
+    setLeaving(before => new Set([...before, id]));
+    setTimeout(() => { setLeaving(before => { const next = new Set(before); next.delete(id); return next; }); ui.dismissNotice(id); }, reduced() ? 0 : LEAVE_MS);
+  };
+  const timers = useRef(null);
+  if (!timers.current) timers.current = createTimers({ onExpire: id => leave.current(id), msOf: notice => durationFor(notice, modeRef.current) });
+  useEffect(() => { timers.current.sync(list); }, [list]);
+  useEffect(() => () => timers.current.clear(), []);
+  useEffect(() => { if (expandedId !== null && !list.some(entry => entry.id === expandedId)) setExpandedId(null); }, [list, expandedId]);
+  useEffect(() => { if (listOpen && shape.events.length < 2) setListOpen(false); }, [listOpen, shape.events.length]);
+  // An open banner or list holds the timers; so does the pointer over the cards of a computer.
+  useEffect(() => { if (expandedId !== null) { timers.current.hold(expandedId, 'expanded'); return () => timers.current.release(expandedId, 'expanded'); } return undefined; }, [expandedId]);
+  useEffect(() => { if (listOpen) { timers.current.holdAll('list'); return () => timers.current.releaseAll('list'); } return undefined; }, [listOpen]);
+
+  const dismiss = id => { if (expandedId === id) setExpandedId(null); leave.current(id); };
+  const open = notice => { if (notice.open) { dismiss(notice.id); notice.open(); } else if (touch) setExpandedId(notice.id); else dismiss(notice.id); };
+  const run = (notice, action) => { dismiss(notice.id); action.run(); };
+  const hold = (id, on) => { if (on) timers.current.hold(id, 'open'); else timers.current.release(id, 'open'); };
+
+  // Escape closes the list, else the newest notice, when no dialog, menu or sheet is open and nothing else took the key.
+  useEffect(() => {
+    const onKey = event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || layerOpen(ui)) return;
+      const current = ui.get().notices || [];
+      if (!current.length) return;
+      if (listOpen) { setListOpen(false); return; }
+      const target = newest(current);
+      if (expandedId !== null || target) dismiss(expandedId !== null ? expandedId : target.id);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+
+  if (state.pane || !list.length) return null;
+  const isLeaving = id => leaving.has(id);
+  const capsules = shape.capsules.map(notice => <CapsuleHost key={notice.id} notice={notice} leaving={isLeaving(notice.id)} claim={claim} onDismiss={dismiss} onRun={run} onHold={hold} />);
+  const root = { position: 'fixed', zIndex: theme => theme.zIndex.snackbar, pointerEvents: 'none', display: 'flex', flexDirection: 'column' };
+
+  if (touch) {
+    const top = shape.top;
+    const expanded = top && expandedId === top.id ? top : shape.events.find(entry => entry.id === expandedId) || null;
+    const dim = expanded || listOpen;
+    return (
+      <>
+        {dim ? <Box className="h5-notice-dim" onClick={() => { if (expanded) dismiss(expanded.id); else setListOpen(false); }} {...keepFocus} sx={theme => ({ position: 'fixed', inset: 0, zIndex: theme.zIndex.snackbar, bgcolor: theme.notices.dim, pointerEvents: 'auto', animation: `${fade} 0.2s` })} /> : null}
+        <Box className="h5-notices h5-notices-touch" sx={theme => ({ ...root, zIndex: theme.zIndex.snackbar + 1, top: 'calc(env(safe-area-inset-top) + 8px)', left: 8, right: 8, alignItems: 'center', gap: 1, maxHeight: 'calc(100dvh - env(safe-area-inset-top) - 16px)' })}>
+          {listOpen ? (
+            <Box className="h5-notice-list" sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 1, overflowY: 'auto', overscrollBehavior: 'contain', pointerEvents: 'none', touchAction: 'pan-y', minHeight: 0 }}>
+              <ButtonBase className="h5-notice-less" onClick={() => setListOpen(false)} {...keepFocus} sx={PILL}>{t('Show less')}</ButtonBase>
+              {shape.events.map(notice => <Banner key={notice.id} notice={notice} now={now} axis="x" expanded={false} leaving={isLeaving(notice.id)} role={undefined} onOpen={open} onDismiss={dismiss} onExpand={id => { setListOpen(false); setExpandedId(id); }} />)}
+            </Box>
+          ) : top ? (
+            <Box sx={{ position: 'relative', width: '100%', isolation: 'isolate' }}>
+              <BannerHost key={(expanded || top).id} notice={expanded || top} now={now} expanded={Boolean(expanded)} leaving={isLeaving((expanded || top).id)} claim={claim} onOpen={open} onDismiss={dismiss} onExpand={id => setExpandedId(id)} />
+              {expanded ? <ActionRows notice={expanded} onRun={run} /> : null}
+              {!expanded ? shape.behind.map((notice, index) => (
+                <Box key={notice.id} className="h5-notice-edge" aria-hidden="true" sx={theme => ({ ...material(theme), position: 'absolute', zIndex: -1 - index, left: 12 * (index + 1), right: 12 * (index + 1), bottom: -7 * (index + 1), height: 40, borderRadius: `${theme.notices.radius.banner}px`, opacity: 1 - 0.25 * index })} />
+              )) : null}
+            </Box>
+          ) : null}
+          {!listOpen && !expanded && shape.more > 0 ? (
+            <ButtonBase className="h5-notice-more" onClick={() => setListOpen(true)} {...keepFocus} sx={theme => ({ ...PILL(theme), mt: `${shape.behind.length * 7}px` })}>{t('{1} more').replace('{1}', String(shape.more))}</ButtonBase>
+          ) : null}
+          {!listOpen ? capsules : null}
+        </Box>
+      </>
+    );
+  }
+
+  // A computer: cards at the top right under the header, capsules at the top centre.
+  const cards = listOpen ? shape.events : shape.cards;
+  return (
+    <>
+      <Box className="h5-notices h5-notices-cards" onMouseEnter={() => timers.current.holdAll('pointer')} onMouseLeave={() => timers.current.releaseAll('pointer')} onFocus={() => timers.current.holdAll('focus')} onBlur={() => timers.current.releaseAll('focus')}
+        sx={theme => ({ ...root, top: 64, right: 16, width: theme.notices.cardWidth, maxWidth: 'calc(100vw - 32px)', gap: 1, maxHeight: 'calc(100dvh - 80px)', ...(listOpen ? { overflowY: 'auto', pr: 1, pl: 1, mr: -1, ml: -1, pt: 1, mt: -1, pointerEvents: 'none' } : null) })}>
+        {listOpen ? (
+          <Box className="h5-notice-listhead" sx={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 1, px: 0.5 }}>
+            <Typography variant="subtitle2" sx={{ flex: '1 1 auto', fontWeight: 600 }}>{t('{1} notices').replace('{1}', String(shape.events.length))}</Typography>
+            <ButtonBase className="h5-notice-less" onClick={() => setListOpen(false)} {...keepFocus} sx={PILL}>{t('Show less')}</ButtonBase>
+            <ButtonBase className="h5-notice-clear" onClick={() => { setListOpen(false); for (const entry of shape.events) leave.current(entry.id); }} {...keepFocus} sx={PILL}>{t('Clear all')}</ButtonBase>
+          </Box>
+        ) : null}
+        {cards.map(notice => <CardHost key={notice.id} notice={notice} now={now} leaving={isLeaving(notice.id)} claim={claim} onOpen={open} onDismiss={dismiss} onRun={run} />)}
+        {!listOpen && shape.folded > 0 ? <ButtonBase className="h5-notice-more" onClick={() => setListOpen(true)} {...keepFocus} sx={PILL}>{t('{1} notices').replace('{1}', String(shape.events.length))}</ButtonBase> : null}
+      </Box>
+      {capsules.length ? <Box className="h5-notices h5-notices-capsules" sx={theme => ({ ...root, top: 12, left: '50%', transform: 'translateX(-50%)', alignItems: 'center', gap: 1, zIndex: theme.zIndex.snackbar + 1 })}>{capsules}</Box> : null}
+    </>
+  );
+}
+
+// The announcement of a notice is claimed once, when it first draws: a notice that draws again (the list opens, a stack folds) is silent.
+function useLive(claim, notice) {
+  const [live] = useState(() => claim(notice.id));
+  return live ? roleOf(notice) : undefined;
+}
+function BannerHost(props) { const role = useLive(props.claim, props.notice); return <Banner {...props} role={role} axis="y" />; }
+function CardHost(props) { const role = useLive(props.claim, props.notice); return <Card {...props} role={role} />; }
+function CapsuleHost(props) { const role = useLive(props.claim, props.notice); return <Capsule {...props} role={role} />; }

@@ -188,7 +188,7 @@ const socketClient = url => new URL(url).searchParams.get('clientId');
       assert.equal(await frame.locator('#h5-attention').count(), 0, 'no Attention button in a pane');
       assert.equal(await frame.evaluate(() => window.emitChange({ kind: 'updated', item: { id: 5, title: 'Ping', status: 'waiting_user' }, previous: { id: 5, status: 'working' }, event: { actor: 'claude' } })), false, 'nothing to remind from');
       assert.equal(await frame.evaluate(() => window.notes.length + window.tones), 0, 'no notification or sound in a pane');
-      assert.equal(await frame.locator('.MuiSnackbar-root').count(), 0, 'no notice in a pane');
+      assert.equal(await frame.locator('.h5-notice').count(), 0, 'no notice in a pane');
     }
     // No page header in a pane: the top page draws the column's header and acts on the pane by messages (below).
     for (const id of ['.h5-header', '#h5-open-tasks', '#h5-task-name', '#h5-session-name', '#h5-term-width', '#h5-refresh']) assert.equal(await a.locator(id).count(), 0, `no ${id} in a pane`);
@@ -343,7 +343,7 @@ const socketClient = url => new URL(url).searchParams.get('clientId');
     await top.waitForFunction(() => window.streams.some(s => s.url.endsWith('/api/attention/stream?tab=1&copies=1') && s.readyState === 1));
     assert.equal(await top.evaluate(() => window.emitChange({ kind: 'updated', item: { id: 5, title: 'Ping', status: 'waiting_user' }, previous: { id: 5, status: 'working' }, event: { actor: 'claude' } })), true);
     await top.waitForFunction(() => window.tones > 0); // the top page reminds: a sound and a notice
-    await top.locator('.MuiSnackbar-root', { hasText: 'Ping' }).waitFor();
+    await top.locator('.h5-notice', { hasText: 'Ping' }).waitFor();
     assert.equal(await top.evaluate(() => window.notes.length), 0, 'no system notification, not even in the top page');
     await top.close();
 

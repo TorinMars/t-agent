@@ -258,7 +258,7 @@ const settled = (page, selector) => page.waitForFunction(sel => { const node = d
 const groupKeys = page => page.evaluate(() => [...document.querySelectorAll('#h5-attention-sheet .h5-attention-group')].map(node => node.dataset.group));
 const idsIn = (page, group) => page.evaluate(key => [...document.querySelectorAll(`#h5-attention-sheet .h5-attention-group[data-group="${key}"] .h5-attention-row`)].map(node => Number(node.dataset.id)), group);
 const row = (page, id) => page.locator(`#h5-attention-sheet .h5-attention-row[data-id="${id}"]`);
-const notice = page => page.locator('.MuiSnackbar-root .MuiAlert-message');
+const notice = page => page.locator('.h5-notice .h5-notice-message');
 const label = page => page.locator('#h5-attention').getAttribute('aria-label');
 const layerDepth = page => page.evaluate(() => (history.state && history.state.h5Layer) || 0);
 const row2 = page => page.evaluate(() => [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].filter(b => b.getBoundingClientRect().width > 0).map(b => ({ id: b.id || b.dataset.action, ...b.getBoundingClientRect().toJSON() })));
@@ -476,7 +476,7 @@ const editLayout = page => page.evaluate(() => {
       const tonesBefore = await page.evaluate(() => window.tones);
       const moved = { ...db.items.find(item => item.id === 3), status: 'waiting_user', attention_reason: 'Approve the plan?', updated_at: new Date().toISOString() };
       await page.evaluate(change => window.emitChange(change), { kind: 'updated', item: moved, previous: { ...moved, status: 'working' }, event: { actor: 'claude', type: 'status', from_status: 'working', to_status: 'waiting_user' } });
-      await notice(page).filter({ hasText: 'Needs you: Refactor login — Approve the plan?' }).waitFor();
+      await page.locator('.h5-notice', { hasText: 'Needs you · Refactor login' }).filter({ hasText: 'Approve the plan?' }).waitFor();
       await page.waitForFunction(() => document.getElementById('h5-attention').getAttribute('aria-label') === 'Attention (2)');
       assert.deepEqual(await idsIn(page, 'needs_you'), [3, 1], 'the newest change first');
       assert.deepEqual(await page.evaluate(() => [window.notes, window.permissionAsks]), [[], 0], 'no Notification is made and the permission is not asked for');
@@ -496,7 +496,7 @@ const editLayout = page => page.evaluate(() => {
       // The same status from another program (a listener) does remind.
       const failed = { ...db.items.find(item => item.id === 8), status: 'failed', attention_reason: 'Card declined', updated_at: new Date().toISOString() };
       await page.evaluate(change => window.emitChange(change), { kind: 'updated', item: failed, previous: { ...failed, status: 'todo' }, event: { actor: 'cli' } });
-      await notice(page).filter({ hasText: 'Failed: Pay invoice — Card declined' }).waitFor();
+      await page.locator('.h5-notice', { hasText: 'Failed · Pay invoice' }).filter({ hasText: 'Card declined' }).waitFor();
       assert.equal(await page.evaluate(() => window.notes.length), 0);
       // A plain Claude turn end: the task moves to Review, the sound stays, but no in-page notice.
       const quiet = { ...db.items.find(item => item.id === 4), status: 'review', attention_reason: 'Plain answer', updated_at: new Date().toISOString() };
@@ -504,13 +504,13 @@ const editLayout = page => page.evaluate(() => {
       await page.evaluate(change => window.emitChange(change), { kind: 'updated', item: quiet, previous: { ...quiet, status: 'working' }, event: { actor: 'claude', type: 'status' }, plain_turn_end: true });
       await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-group[data-group="needs_you"] .h5-attention-row[data-id="4"]'));
       await page.waitForTimeout(300);
-      assert.equal(await notice(page).filter({ hasText: `Review: ${quiet.title}` }).count(), 0, 'no in-page notice for a plain turn end');
+      assert.equal(await page.locator('.h5-notice', { hasText: `Review · ${quiet.title}` }).count(), 0, 'no in-page notice for a plain turn end');
       assert.equal(await page.evaluate(() => window.notes.length), 0, 'still no system notification');
       assert.ok(await page.evaluate(() => window.tones) > tonesQuiet, 'the sound is not changed');
       // The review after sub-agents: the same change without the marker does show the notice.
       const finished = { ...quiet, attention_reason: 'All sub-agents finished', updated_at: new Date().toISOString() };
       await page.evaluate(change => window.emitChange(change), { kind: 'updated', item: finished, previous: { ...finished, status: 'working' }, event: { actor: 'claude', type: 'status' } });
-      await notice(page).filter({ hasText: `Review: ${quiet.title} — All sub-agents finished` }).waitFor();
+      await page.locator('.h5-notice', { hasText: `Review · ${quiet.title}` }).filter({ hasText: 'All sub-agents finished' }).waitFor();
       // A deleted task leaves the list.
       await page.evaluate(() => window.emitChange({ kind: 'deleted', item: { id: 100 } }));
       await page.waitForFunction(() => !document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="100"]'));
@@ -591,6 +591,7 @@ const editLayout = page => page.evaluate(() => {
       await page.locator('#h5-design-body .h5-file-line').first().waitFor();
       assert.equal(await page.locator('#h5-design-title').textContent(), 'hosts');
       assert.deepEqual(fsReads, ['/work/fix-login/src/login.js', '/etc/hosts']);
+      await page.evaluate(() => window.H5UI.clearNotices()); // an error notice stays until it is closed, and this one lies over the sheet's close button
       await page.locator('#h5-design-close').tap();
       await page.locator('#h5-design-sheet .h5-design-panel').waitFor({ state: 'hidden' });
       // Copy resume command: a task whose T-Agent task is not in this list.
@@ -818,7 +819,7 @@ const editLayout = page => page.evaluate(() => {
       const before = await page.evaluate(() => [window.notes.length, window.tones]);
       const again = { ...db.items.find(item => item.id === 4), status: 'review', updated_at: new Date().toISOString() };
       await page.evaluate(change => window.emitChange(change), { kind: 'updated', item: again, previous: { ...again, status: 'todo' }, event: { actor: 'claude' } });
-      await notice(page).filter({ hasText: 'Review: Write the release notes' }).waitFor();
+      await page.locator('.h5-notice', { hasText: 'Review · Write the release notes' }).waitFor();
       assert.deepEqual(await page.evaluate(() => [window.notes.length, window.tones]), before);
       assert.deepEqual(await page.evaluate(() => [window.notes.length, window.permissionAsks]), [0, 0], 'no system notification in the whole run');
       assert.deepEqual(errors, []);
@@ -1024,9 +1025,9 @@ const editLayout = page => page.evaluate(() => {
       await page.waitForFunction(() => window.sockets.some(socket => socket.url.includes('t2')) && document.getElementById('h5-session-name').textContent === 'Claude 1');
       assert.equal(await page.locator('#h5-bnav .h5-bnav-item[data-view="sessions"]').getAttribute('aria-current'), 'page', 'Sessions is the shown destination');
       assert.equal(await page.locator('#h5-bnav .h5-bnav-item[data-view="attention"]').getAttribute('aria-current'), null);
-      const snack = page.locator('.MuiSnackbar-root .h5-notice-action');
+      const snack = page.locator('.h5-notice-action');
       await snack.waitFor({ state: 'visible' });
-      assert.equal(await snack.locator('.MuiSnackbarContent-message').textContent(), 'Opened from T-Attention: Allow Bash in the repo');
+      assert.equal(await snack.locator('.h5-notice-message').textContent(), 'Opened from T-Attention: Allow Bash in the repo');
       assert.equal(await snack.locator('.h5-notice-action-button').textContent(), 'Details');
       const snackBox = await snack.boundingBox();
       assert.ok(snackBox.y < 100 && snackBox.x >= 0 && snackBox.x + snackBox.width <= 390, `the notice stays at the top, inside the screen: ${JSON.stringify(snackBox)}`);
@@ -1336,7 +1337,7 @@ const editLayout = page => page.evaluate(() => {
       assert.ok(await panel.isVisible(), 'the panel stays open beside the session');
       await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="1"][data-shown="true"]'));
       assert.deepEqual(await shown(), [1]);
-      assert.equal(await page.locator('.MuiSnackbar-root .h5-notice-action').count(), 0, 'no notice on a computer');
+      assert.equal(await page.locator('.h5-notice-action').count(), 0, 'no notice on a computer');
       assert.equal(calls.filter(call => call.method === 'PATCH').length, before, 'no PATCH');
       // A click on the other session row opens Terminal 1 again; the mark moves back.
       await row(page, 2).locator('.h5-attention-title').click();

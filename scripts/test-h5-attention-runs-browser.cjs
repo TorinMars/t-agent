@@ -195,7 +195,7 @@ async function openSheet(page, how) {
   await page.locator(`${SHEET} .h5-attention-row`).first().waitFor();
 }
 const row = (page, key) => page.locator(`#h5-attention-body .h5-attention-row[data-key="${key}"]`);
-const notice = page => page.locator('.MuiSnackbar-root .MuiAlert-message');
+const notice = page => page.locator('.h5-notice .h5-notice-message');
 const runsCalls = (world, test = () => true) => world.calls.filter(call => /\/runs\?/.test(call.path) && test(call));
 async function editView(page, key, how) {
   await row(page, key).locator('.h5-attention-open')[how]();
@@ -206,7 +206,7 @@ async function closeEdit(page) {
   await page.locator('#h5-attention-edit-close').click();
   await page.locator(EDIT).waitFor({ state: 'detached' });
 }
-const quiet = async page => { for (const button of await page.locator('.MuiSnackbar-root button[aria-label="Close"], .MuiSnackbar-root .MuiAlert-action button').all()) await button.click({ force: true }).catch(() => {}); await page.locator('.MuiSnackbar-root').first().waitFor({ state: 'detached', timeout: 3000 }).catch(() => {}); };
+const quiet = async page => { await page.evaluate(() => window.H5UI.clearNotices()); await page.locator('.h5-notice').first().waitFor({ state: 'detached', timeout: 3000 }).catch(() => {}); };
 const noOverflow = (page, scope) => page.evaluate(sel => { const panel = document.querySelector(sel); return [...panel.querySelectorAll('*')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.right > innerWidth + 0.5; }).map(el => el.className.toString().split(' ')[0] || el.tagName); }, scope);
 const small = (page, scope) => page.evaluate(sel => [...document.querySelectorAll(`${sel} button`)]
   .filter(el => el.offsetParent !== null)

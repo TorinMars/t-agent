@@ -315,6 +315,15 @@ export function startColumns(ui) {
     return true;
   };
 
+  // A notice of a pane is drawn here, by the top page (one place for every notice); its actions run in the pane (pane.mjs `notice-action`).
+  const paneNoticeIds = new Map();
+  const showPaneNotice = (id, notice) => {
+    const { labels, event, ...rest } = notice;
+    const actions = labels.map((label, index) => ({ label, run: () => postTo(id, { event: 'notice-action', noticeId: notice.id, index }) }));
+    const shown = ui.notify(rest.message, rest.type, { actions, ms: rest.ms, lead: rest.lead, detail: rest.detail, close: rest.close, ...(event ? { event } : null) });
+    if (shown) paneNoticeIds.set(`${id}:${notice.id}`, shown);
+  };
+
   // Messages from the panes: same origin only, and only from one of the strip's own iframes, about itself.
   window.addEventListener('message', event => {
     if (event.origin !== location.origin || !get() || !get().shown) return;
@@ -330,6 +339,8 @@ export function startColumns(ui) {
     else if (message.event === 'maximize') ui.actions.toggleMaximize(id);
     else if (message.event === 'peek') put({ tails: { ...get().tails, [id]: message.lines } });
     else if (message.event === 'mindmaps') ui.actions.showColumnsTab('maps');
+    else if (message.event === 'notice') showPaneNotice(id, message.notice);
+    else if (message.event === 'notice-gone') { const shown = paneNoticeIds.get(`${id}:${message.noticeId}`); if (shown) { paneNoticeIds.delete(`${id}:${message.noticeId}`); ui.dismissNotice(shown); } }
     else {
       const info = { title: message.title, session: message.session, device: message.device || null, target: message.target || null, agent: message.agent || '', sheet: message.sheet === true, width: message.width || null };
       put({ titles: { ...get().titles, [id]: info } });

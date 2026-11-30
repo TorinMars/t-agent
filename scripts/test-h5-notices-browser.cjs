@@ -1,0 +1,452 @@
+// The in-app notices in real Chromium ("In-app notices" in docs/design/toast.md). A phone (390px, touch): a banner for an event (tap opens, swipe up
+// dismisses, a pull down or a long press expands it to the whole text and a list of actions), three events as a stack with "N more" that opens to a list,
+// the capsule for feedback (Undo, the timers, an error that stays, a long info text that opens on a tap), a banner and a capsule together, the draft box
+// keeping its focus when a notice arrives and when one is tapped, and reduced motion. A computer (1440px, pointer): cards at the top right with the close
+// button and the actions shown by the pointer, no timer while the pointer is over them, the stack with Show less and Clear all, capsules at the top
+// centre, Escape, and the roles (a notice is announced once). H5_SHOT_DIR=<dir> saves 2x screenshots.
+const { chromium } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..');
+const ORIGIN = 'http://h5.test';
+const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
+const pageErrors = [];
+const LONG = 'A long note that does not fit on a single line of a phone and must open to be read in full, ending with the word omega';
+
+async function openPage(browser, { viewport, touch, reducedMotion }) {
+  const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(reducedMotion ? { reducedMotion: 'reduce' } : {}), ...(process.env.H5_SHOT_DIR ? { deviceScaleFactor: 2 } : {}) });
+  const page = await context.newPage();
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.addInitScript(() => {
+    window.WebSocket = class {
+      constructor() { this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
+      send() {}
+      close() { this.readyState = 3; }
+    };
+    window.WebSocket.OPEN = 1;
+    window.WebSocket.CONNECTING = 0;
+  });
+  await page.route(`${ORIGIN}/**`, async route => {
+    const url = new URL(route.request().url());
+    const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (url.pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
+    if (/^\/(js|css|vendor)\//.test(url.pathname)) return route.fulfill({ contentType: TYPES[path.extname(url.pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', url.pathname)) });
+    if (url.pathname === '/api/remote-servers') return json([]);
+    if (url.pathname === '/api/tasks') return json([{ id: 1, title: 'Fix login', status: 'doing' }]);
+    if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
+    if (url.pathname === '/api/tasks/terminal-activity') return json({});
+    if (url.pathname === '/api/tasks/terminal-subagents') return json({});
+    if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
+    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(url.pathname)) return json([]);
+    return json({ error: 'not mocked' }, 404);
+  });
+  await page.clock.install(); // time runs normally; the checks of how long a notice stays jump over its duration instead of waiting it out
+  await page.goto(`${ORIGIN}/h5`);
+  await page.waitForFunction(() => Boolean(window.H5UI && window.H5UI.notify && window.H5UI.notifyEvent));
+  return { context, page };
+}
+
+// An event: a reminder-like notice whose `open` counts in window.opened (by title).
+const event = (page, title, message = '', extra = {}) => page.evaluate(([name, text, more]) => {
+  window.opened = window.opened || [];
+  return window.H5UI.notifyEvent({ title: name, message: text, kind: more.kind || 'attention', ...(more.type ? { type: more.type } : null), open: () => window.opened.push(name),
+    ...(more.actions ? { actions: more.actions.map(label => ({ label, run: () => { window.ran = (window.ran || []).concat(`${name}:${label}`); } })) } : null) });
+}, [title, message, extra]);
+const feedback = (page, message, type = 'info', extra = {}) => page.evaluate(([text, kind, more]) => window.H5UI.notify(text, kind, { ...(more.undo ? { action: { label: 'Undo', run: () => { window.undone = (window.undone || 0) + 1; } } } : null), ...(more.two ? { actions: [{ label: 'Undo', run: () => {} }, { label: 'Add a reason', run: () => {} }] } : null) }), [message, type, extra]);
+const live = page => page.evaluate(() => window.H5UI.get().notices.length);
+const gone = (page, selector) => page.locator(selector).first().waitFor({ state: 'detached', timeout: 4000 });
+const settle = page => page.waitForTimeout(450); // the entry animation
+const rect = (page, selector, index = 0) => page.locator(selector).nth(index).evaluate(node => { const box = node.getBoundingClientRect(); return { x: box.x, y: box.y, width: box.width, height: box.height, right: box.right, bottom: box.bottom }; });
+const noSideScroll = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+const shot = async (page, name) => { if (process.env.H5_SHOT_DIR) await page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, `${name}.png`) }); };
+const clearAll = page => page.evaluate(() => window.H5UI.clearNotices());
+
+// A touch drag, finger by finger: CDP touch events make real pointer events.
+async function drag(page, cdp, from, to, { steps = 6, hold = 0 } = {}) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y }] });
+  if (hold) await page.waitForTimeout(hold);
+  for (let step = 1; step <= steps; step += 1) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + ((to.x - from.x) * step) / steps, y: from.y + ((to.y - from.y) * step) / steps }] });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+async function phone(browser) {
+  const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
+  const cdp = await context.newCDPSession(page);
+  const banner = '.h5-notice-banner';
+  const composer = '#h5-translate-input';
+  await page.waitForSelector(composer, { state: 'attached' });
+  // A phone starts with the task sheet open (no session is chosen): close it, so that the draft box can take the focus.
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('h5-app').inert, null, { timeout: 5000 });
+
+  // A banner: under the top edge with 8px side margins, 22px corners, the blurred material, a 38px icon tile, the title in semibold, the text, the time.
+  await page.locator(composer).focus();
+  await event(page, 'Needs you · ONCALL-CC', 'Claude needs your permission to run npm ci in SELF-ONCALL');
+  await page.locator(banner).waitFor();
+  await settle(page);
+  await shot(page, 'phone-banner');
+  const box = await rect(page, banner);
+  assert.ok(box.y >= 8 && box.y < 16, `at the top: ${box.y}`);
+  assert.ok(Math.abs(box.x - 8) < 1 && Math.abs(box.right - 382) < 1, `8px side margins: ${JSON.stringify(box)}`);
+  const look = await page.locator(banner).evaluate(node => { const style = getComputedStyle(node); const tile = node.querySelector('.h5-notice-icon').getBoundingClientRect(); const title = node.querySelector('.h5-notice-title'); return { radius: style.borderTopLeftRadius, blur: style.backdropFilter || style.webkitBackdropFilter, tile: [tile.width, tile.height], weight: getComputedStyle(title).fontWeight, title: title.textContent, time: node.querySelector('.h5-notice-time').textContent, role: node.getAttribute('role'), text: node.querySelector('.h5-notice-message').textContent }; });
+  assert.equal(look.radius, '22px');
+  assert.match(look.blur, /blur/, 'the blurred material');
+  assert.deepEqual(look.tile, [38, 38]);
+  assert.ok(Number(look.weight) >= 600, 'semibold title');
+  assert.equal(look.title, 'Needs you · ONCALL-CC');
+  assert.equal(look.time, 'now');
+  assert.equal(look.role, 'status');
+  assert.ok(look.text.startsWith('Claude needs your permission'));
+  // It never takes the focus, and the page beside it still gets its taps.
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-translate-input', 'the draft box keeps the focus when a notice arrives');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.h5-notices')).pointerEvents), 'none', 'the stack is click-through beside the notices');
+  assert.ok(await page.evaluate(() => { const el = document.elementFromPoint(195, 400); return Boolean(el) && !el.closest('.h5-notices'); }), 'a tap below the banner reaches the page');
+  assert.ok(await noSideScroll(page));
+
+  // A tap opens what it is about, sends the banner away and leaves the focus in the draft box.
+  await page.touchscreen.tap(box.x + 120, box.y + 30);
+  await gone(page, banner);
+  assert.deepEqual(await page.evaluate(() => window.opened), ['Needs you · ONCALL-CC']);
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-translate-input', 'a tap on a notice keeps the focus in the draft box');
+
+  // A swipe up sends it away without opening it.
+  await event(page, 'Review · DOWN CODE MAIN', 'Finished: the retry tests pass.');
+  await page.locator(banner).waitFor();
+  await settle(page);
+  let at = await rect(page, banner);
+  await drag(page, cdp, { x: 195, y: at.y + 30 }, { x: 195, y: at.y - 40 });
+  await gone(page, banner);
+  assert.deepEqual(await page.evaluate(() => window.opened), ['Needs you · ONCALL-CC'], 'a swipe does not open');
+
+  // A short pull springs back and the banner stays.
+  await event(page, 'Failed · Nightly backup', 'The script exited with 2');
+  await page.locator(banner).waitFor();
+  await settle(page);
+  at = await rect(page, banner);
+  await drag(page, cdp, { x: 195, y: at.y + 30 }, { x: 195, y: at.y + 15 }, { steps: 3 });
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator(banner).count(), 1);
+  assert.ok(Math.abs((await rect(page, banner)).y - at.y) < 2, 'it springs back');
+  await clearAll(page);
+
+  // A pull down opens it: the whole text and the actions as rows of 46px, with a dimming layer that closes it on a tap.
+  await event(page, 'Due now · Call the bank', 'Ask about the transfer limit and the new card. They close at 17:00, so call before the stand-up, not after it.', { actions: ['Open', 'Later', 'Done'] });
+  await page.locator(banner).waitFor();
+  await settle(page);
+  const clamped = await page.locator(`${banner} .h5-notice-message`).evaluate(node => node.scrollHeight > node.clientHeight + 1);
+  assert.ok(clamped, 'two lines before it is open');
+  at = await rect(page, banner);
+  await drag(page, cdp, { x: 195, y: at.y + 20 }, { x: 195, y: at.y + 90 });
+  await page.locator('.h5-notice-rows').waitFor();
+  await settle(page);
+  await shot(page, 'phone-expanded');
+  assert.equal(await page.locator(`${banner} .h5-notice-message`).evaluate(node => node.scrollHeight <= node.clientHeight + 1), true, 'the whole text');
+  const rows = await page.locator('.h5-notice-rows .h5-notice-action-button').evaluateAll(nodes => nodes.map(node => [node.textContent, Math.round(node.getBoundingClientRect().height)]));
+  assert.deepEqual(rows, [['Open', 46], ['Later', 46], ['Done', 46]]);
+  assert.equal(await page.locator('.h5-notice-dim').count(), 1);
+  await page.clock.fastForward(60000);
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator(banner).count(), 1, 'an opened one stays');
+  await page.locator('.h5-notice-rows [data-action="Later"]').tap();
+  await gone(page, banner);
+  assert.deepEqual(await page.evaluate(() => window.ran), ['Due now · Call the bank:Later'], 'a row runs its action');
+  assert.equal(await page.locator('.h5-notice-dim').count(), 0);
+  // The dimming layer closes an opened banner on a tap; a long press opens one too.
+  await event(page, 'Link from ONCALL-CODEX', 'https://preview.example.dev/pr/42', { kind: 'link' });
+  await page.locator(banner).waitFor();
+  await settle(page);
+  at = await rect(page, banner);
+  await drag(page, cdp, { x: 195, y: at.y + 30 }, { x: 195, y: at.y + 30 }, { steps: 1, hold: 700 });
+  await page.locator('.h5-notice-dim').waitFor();
+  await page.touchscreen.tap(195, 600);
+  await gone(page, banner);
+  assert.equal(await page.locator('.h5-notice-dim').count(), 0);
+
+  // The time of an event moves on.
+  await event(page, 'Due now · Call the bank', 'Time');
+  await page.locator(banner).waitFor();
+  await page.clock.fastForward(61000 - 0);
+  await page.waitForTimeout(100);
+  await clearAll(page);
+
+  // The timers: 5 seconds, 8 with actions.
+  await event(page, 'Quick', 'plain');
+  await page.locator(banner).waitFor();
+  await page.clock.fastForward(4500);
+  assert.equal(await page.locator(banner).count(), 1, 'still there before 5 seconds');
+  await page.clock.fastForward(800);
+  await gone(page, banner);
+  await event(page, 'Slow', 'with actions', { actions: ['Open'] });
+  await page.locator(banner).waitFor();
+  await page.clock.fastForward(6000);
+  assert.equal(await page.locator(banner).count(), 1, 'actions: still there after 6 seconds');
+  await page.clock.fastForward(2500);
+  await gone(page, banner);
+
+  // Three events: the newest on top with the edges of two others behind it and "2 more"; a tap on the pill opens them as a list.
+  await event(page, 'First event', 'one');
+  await event(page, 'Second event', 'two');
+  await event(page, 'Third event', 'three');
+  await page.locator('.h5-notice-more').waitFor();
+  await settle(page);
+  await shot(page, 'phone-stack');
+  assert.equal(await page.locator(banner).count(), 1);
+  assert.equal(await page.locator(`${banner} .h5-notice-title`).textContent(), 'Third event');
+  assert.equal(await page.locator('.h5-notice-edge').count(), 2);
+  assert.equal(await page.locator('.h5-notice-more').textContent(), '2 more');
+  assert.equal(await page.locator('[role="status"]').count(), 1, 'the edges are silent');
+  await page.locator('.h5-notice-more').tap();
+  await page.locator('.h5-notice-less').waitFor();
+  await settle(page);
+  await shot(page, 'phone-list');
+  assert.deepEqual(await page.locator(`${banner} .h5-notice-title`).allTextContents(), ['Third event', 'Second event', 'First event']);
+  assert.equal(await page.locator('[role="status"]').count(), 0, 'the list does not announce them again');
+  // Each banner of the list has its own swipe (aside) and tap.
+  at = await rect(page, banner, 1);
+  await drag(page, cdp, { x: 120, y: at.y + 30 }, { x: 320, y: at.y + 30 });
+  await page.waitForFunction(() => document.querySelectorAll('.h5-notice-banner').length === 2);
+  at = await rect(page, banner, 1);
+  await page.touchscreen.tap(150, at.y + 30);
+  await page.waitForFunction(() => window.opened.includes('First event'));
+  await page.waitForFunction(() => window.H5UI.get().notices.length === 1);
+  await clearAll(page);
+
+  // An expired notice inside a stack leaves the stack: the oldest goes first.
+  await event(page, 'Old one', 'x');
+  await page.clock.fastForward(3000);
+  await event(page, 'Middle one', 'y');
+  await page.clock.fastForward(2200);
+  await page.waitForFunction(() => window.H5UI.get().notices.length === 1);
+  assert.equal(await page.locator(`${banner} .h5-notice-title`).textContent(), 'Middle one');
+  await clearAll(page);
+
+  // The capsule: one line, 44px, an icon, one action inside it; 3 seconds, 8 with an action; Undo runs once.
+  await feedback(page, 'Copied', 'success');
+  await page.locator('.h5-notice-capsule').waitFor();
+  await settle(page);
+  await shot(page, 'phone-capsule-copied');
+  const capsule = await rect(page, '.h5-notice-capsule');
+  assert.ok(Math.abs(capsule.height - 44) < 1, `44px high: ${capsule.height}`);
+  assert.ok(Math.abs(capsule.x + capsule.width / 2 - 195) < 2, 'centred');
+  assert.equal(await page.locator('.h5-notice-capsule').evaluate(node => getComputedStyle(node).borderTopLeftRadius), '22px');
+  await page.clock.fastForward(3300);
+  await gone(page, '.h5-notice-capsule');
+  await feedback(page, 'Marked done: Renew the domain', 'success', { undo: true });
+  await page.locator('.h5-notice-capsule .h5-notice-action-button').waitFor();
+  await settle(page);
+  await shot(page, 'phone-capsule-undo');
+  assert.ok(Math.abs((await rect(page, '.h5-notice-capsule')).height - 44) < 1, 'still one line with the action');
+  await page.clock.fastForward(6000);
+  assert.equal(await page.locator('.h5-notice-capsule').count(), 1, 'with an action it stays longer than 3 seconds');
+  await page.locator('.h5-notice-capsule .h5-notice-action-button').tap();
+  await gone(page, '.h5-notice-capsule');
+  assert.equal(await page.evaluate(() => window.undone), 1);
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-translate-input', 'Undo does not take the focus');
+  // Two actions make it two lines, both reachable.
+  await feedback(page, 'Rejected: Update the lock file', 'info', { two: true });
+  await page.locator('.h5-notice-capsule').waitFor();
+  await settle(page);
+  assert.deepEqual(await page.locator('.h5-notice-capsule .h5-notice-action-button').allTextContents(), ['Undo', 'Add a reason']);
+  assert.ok((await rect(page, '.h5-notice-capsule')).height > 44, 'two lines');
+  await clearAll(page);
+
+  // An error is red, shows the whole text, has a close button, stays, and is replaced by a newer error only.
+  await feedback(page, 'Could not save the task: K01 did not answer in time. Your edits are kept in the form: try Save again when the device is back.', 'error');
+  await page.locator('.h5-notice-error').waitFor();
+  await settle(page);
+  await shot(page, 'phone-error');
+  assert.equal(await page.locator('.h5-notice-error').getAttribute('role'), 'alert');
+  assert.equal(await page.locator('.h5-notice-error .h5-notice-message > div').first().textContent(), 'Could not save the task');
+  assert.match(await page.locator('.h5-notice-error').textContent(), /try Save again when the device is back/);
+  await page.clock.fastForward(120000);
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('.h5-notice-error').count(), 1, 'an error stays');
+  await feedback(page, 'Saved', 'success');
+  await page.locator('.h5-notice-success').waitFor();
+  assert.equal(await page.locator('.h5-notice-error').count(), 1, 'another kind of notice does not take it away');
+  await clearAll(page);
+  await feedback(page, 'First error', 'error');
+  await feedback(page, 'Second error', 'error');
+  await page.waitForFunction(() => document.querySelectorAll('.h5-notice-error').length === 1);
+  assert.match(await page.locator('.h5-notice-error').textContent(), /Second error/);
+  await page.locator('.h5-notice-error .h5-notice-close').tap();
+  await gone(page, '.h5-notice-error');
+
+  // A long info text is a two-line capsule that a tap opens (and holds).
+  await feedback(page, LONG, 'info');
+  const longText = page.locator('.h5-notice-capsule button[aria-expanded]');
+  await longText.waitFor();
+  assert.equal(await longText.getAttribute('aria-expanded'), 'false');
+  assert.equal(await longText.evaluate(node => node.scrollHeight > node.clientHeight + 1), true, 'cut at two lines');
+  await longText.tap();
+  assert.equal(await longText.getAttribute('aria-expanded'), 'true');
+  assert.match(await longText.textContent(), /omega$/);
+  await page.clock.fastForward(30000);
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('.h5-notice-capsule').count(), 1, 'an opened one stays');
+  await clearAll(page);
+
+  // A banner and a capsule together: the capsule sits under the banner stack. Nothing overflows sideways.
+  await event(page, 'Review · DOWN CODE MAIN', 'Finished');
+  await feedback(page, 'Marked done: Renew the domain', 'success', { undo: true });
+  await page.locator('.h5-notice-capsule').waitFor();
+  await settle(page);
+  await shot(page, 'phone-both');
+  assert.ok((await rect(page, '.h5-notice-capsule')).y >= (await rect(page, banner)).bottom - 1, 'the capsule is under the banner');
+  assert.ok(await noSideScroll(page));
+  await clearAll(page);
+
+  // The same text again replaces the capsule instead of piling up.
+  await feedback(page, 'Copied', 'success');
+  await feedback(page, 'Copied', 'success');
+  assert.equal(await page.locator('.h5-notice-capsule').count(), 1);
+  await context.close();
+}
+
+async function reduced(browser) {
+  const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true, reducedMotion: true });
+  const cdp = await context.newCDPSession(page);
+  await event(page, 'Review · DOWN CODE MAIN', 'Finished');
+  await page.locator('.h5-notice-banner').waitFor();
+  const name = await page.locator('.h5-notice-banner').evaluate(node => getComputedStyle(node).animationName);
+  const plain = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
+  await event(plain.page, 'Review · DOWN CODE MAIN', 'Finished');
+  await plain.page.locator('.h5-notice-banner').waitFor();
+  const slide = await plain.page.locator('.h5-notice-banner').evaluate(node => getComputedStyle(node).animationName);
+  assert.notEqual(name, slide, 'with reduced motion it fades instead of sliding');
+  await plain.context.close();
+  const at = await rect(page, '.h5-notice-banner');
+  await drag(page, cdp, { x: 195, y: at.y + 30 }, { x: 195, y: at.y + 12 }, { steps: 2 });
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('.h5-notice-banner').evaluate(node => node.style.transition), 'none', 'no spring animation');
+  await context.close();
+}
+
+async function computer(browser) {
+  const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
+  const card = '.h5-notice-card';
+  await event(page, 'Due now · Call the bank', 'Ask about the transfer limit and the new card.', { actions: ['Open', 'Later', 'Done'] });
+  await event(page, 'Needs you · ONCALL-CC', 'Claude needs your permission to run npm ci in SELF-ONCALL');
+  await page.locator(card).nth(1).waitFor();
+  await settle(page);
+  assert.equal(await page.locator('.h5-notice-banner').count(), 0, 'cards, not banners');
+  assert.equal(await page.locator(`${card} .h5-notice-title`).first().textContent(), 'Needs you · ONCALL-CC', 'the newest on top');
+  let box = await rect(page, card);
+  assert.ok(Math.abs(box.width - 352) < 1, `352px wide: ${box.width}`);
+  assert.ok(Math.abs(box.right - 1424) < 1, `at the right: ${box.right}`);
+  assert.ok(box.y >= 48 && box.y < 90, `under the header: ${box.y}`);
+  assert.equal(await page.locator(card).first().evaluate(node => getComputedStyle(node).borderTopLeftRadius), '16px');
+  assert.match(await page.locator(card).first().evaluate(node => getComputedStyle(node).backdropFilter), /blur/);
+  assert.equal(await page.locator(card).first().getAttribute('role'), 'status');
+  await shot(page, 'computer-cards');
+  // The close button and the actions show under the pointer; the buttons are real buttons in the tab order.
+  const second = page.locator(card).nth(1);
+  assert.equal(await second.locator('.h5-notice-close').evaluate(node => getComputedStyle(node).opacity), '0');
+  assert.equal(await second.locator('button.h5-notice-action-button').count(), 3);
+  assert.equal(await second.locator('button.h5-notice-action-button').first().evaluate(node => node.tabIndex), 0);
+  const hover = await rect(page, card, 1);
+  await page.mouse.move(hover.x + 100, hover.y + 20);
+  await page.waitForTimeout(300);
+  await shot(page, 'computer-hover');
+  assert.equal(await second.locator('.h5-notice-close').evaluate(node => getComputedStyle(node).opacity), '1');
+  assert.ok((await second.locator('.h5-notice-action-button').first().boundingBox()).height > 10, 'the actions show');
+  const closeBox = await second.locator('.h5-notice-close').boundingBox();
+  const cardBox = await second.boundingBox();
+  assert.ok(closeBox.x < cardBox.x + 8 && closeBox.y < cardBox.y + 8, 'the close button is at the top left corner');
+  // While the pointer is over the cards no timer runs; away from them the time that was left runs on (6 seconds, 10 with actions).
+  await page.clock.fastForward(30000);
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator(card).count(), 2, 'nothing leaves while the pointer is over the cards');
+  await page.mouse.move(300, 500);
+  await page.clock.fastForward(6500);
+  await page.waitForFunction(() => document.querySelectorAll('.h5-notice-card').length === 1);
+  await page.clock.fastForward(4500);
+  await gone(page, card);
+  // A click on a card opens what it is about; an action runs and closes it.
+  await event(page, 'Review · DOWN CODE MAIN', 'Finished', { actions: ['Done'] });
+  await page.locator(card).waitFor();
+  await settle(page);
+  box = await rect(page, card);
+  await page.mouse.click(box.x + 150, box.y + 30);
+  await gone(page, card);
+  assert.ok((await page.evaluate(() => window.opened)).includes('Review · DOWN CODE MAIN'));
+  await event(page, 'Review · UP CODE', 'Finished', { actions: ['Done'] });
+  await page.locator(card).waitFor();
+  await page.locator(card).hover();
+  await page.locator('[data-action="Done"]').click();
+  await gone(page, card);
+  assert.ok((await page.evaluate(() => window.ran)).includes('Review · UP CODE:Done'));
+  assert.ok((await page.evaluate(() => window.opened)).every(name => name !== 'Review · UP CODE'), 'an action does not also open the card');
+
+  // The stack: three cards, then "N notices", which opens to the list with Show less and Clear all. The roles are not announced again.
+  for (const n of [1, 2, 3, 4, 5]) await event(page, `Event ${n}`, `text ${n}`, { type: n === 5 ? 'error' : 'info' });
+  await page.locator('.h5-notice-more').waitFor();
+  await settle(page);
+  assert.equal(await page.locator(card).count(), 3);
+  assert.equal(await page.locator('.h5-notice-more').textContent(), '5 notices');
+  assert.equal(await page.locator(`${card} .h5-notice-title`).first().textContent(), 'Event 5');
+  assert.equal(await page.locator(card).first().getAttribute('role'), 'alert', 'a failed one is an alert');
+  await page.locator('.h5-notice-more').click();
+  await page.locator('.h5-notice-clear').waitFor();
+  await settle(page);
+  await shot(page, 'computer-list');
+  assert.equal(await page.locator(card).count(), 5);
+  assert.equal(await page.locator('.h5-notice-listhead').textContent(), '5 noticesShow lessClear all');
+  // The three cards that were shown keep their element (and their role); the two that join the list are not announced again.
+  assert.equal(await page.locator('[role="status"], [role="alert"]').count(), 3, 'the list does not announce the others again');
+  await page.locator('.h5-notice-less').click();
+  await page.waitForFunction(() => document.querySelectorAll('.h5-notice-card').length === 3);
+  assert.equal(await page.locator('[role="status"], [role="alert"]').count(), 3, 'folding does not announce them again');
+  await page.locator('.h5-notice-more').click();
+  await page.locator('.h5-notice-clear').click();
+  await page.waitForFunction(() => window.H5UI.get().notices.length === 0);
+
+  // Capsules stay at the top centre; an error shows its whole text and stays.
+  await feedback(page, 'Copied', 'success');
+  await page.locator('.h5-notice-capsule').waitFor();
+  await settle(page);
+  const capsule = await rect(page, '.h5-notice-capsule');
+  assert.ok(Math.abs(capsule.x + capsule.width / 2 - 720) < 2 && capsule.y < 20, `top centre: ${JSON.stringify(capsule)}`);
+  await shot(page, 'computer-capsule');
+  await feedback(page, 'Could not link the device: Enter the address as host, host:port or a full URL, e.g. 192.168.1.20:14002', 'error');
+  await page.locator('.h5-notice-error').waitFor();
+  await page.clock.fastForward(60000);
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('.h5-notice-error').count(), 1, 'an error stays');
+
+  // Escape closes the newest notice when nothing else is open, and belongs to a dialog when one is.
+  await clearAll(page);
+  await event(page, 'Older', 'a');
+  await event(page, 'Newer', 'b');
+  await page.locator(card).nth(1).waitFor();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.querySelectorAll('.h5-notice-card').length === 1);
+  assert.equal(await page.locator(`${card} .h5-notice-title`).textContent(), 'Older', 'the newest went');
+  await page.evaluate(() => { window.answered = window.H5UI.confirm({ title: 'A question', body: ['Sure?'] }); });
+  await page.locator('.MuiDialog-root').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.MuiDialog-root').waitFor({ state: 'detached' });
+  assert.equal(await page.locator(card).count(), 1, 'Escape went to the dialog, not to the notice');
+  await page.keyboard.press('Escape');
+  await gone(page, card);
+  assert.ok(await noSideScroll(page));
+  await context.close();
+}
+
+(async () => {
+  if (process.env.H5_SHOT_DIR) fs.mkdirSync(process.env.H5_SHOT_DIR, { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    for (const [name, run] of [['phone', phone], ['reduced motion', reduced], ['computer', computer]]) {
+      await run(browser);
+      console.log(`ok ${name}`);
+    }
+    assert.deepEqual(pageErrors, [], 'no page errors');
+    console.log('h5 notices browser test passed');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exit(1); });

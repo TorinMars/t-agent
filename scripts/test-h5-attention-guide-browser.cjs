@@ -154,7 +154,7 @@ async function openPanel(page, how) {
 
       const tones = await page.evaluate(() => window.tones);
       await page.locator('#h5-guide-test-page')[how]();
-      await page.locator('.MuiSnackbar-root .MuiAlert-message', { hasText: 'T-Attention test: reminders on this page work' }).waitFor();
+      await page.locator('.h5-notice .h5-notice-message', { hasText: 'T-Attention test: reminders on this page work' }).waitFor();
       await page.locator('#h5-guide .h5-guide-all-done').waitFor();
       assert.ok(await page.evaluate(() => window.tones) > tones, 'the sound played');
       assert.deepEqual(await page.evaluate(() => [window.notes.length, window.permissionAsks]), [0, 0], 'no system notification, no permission request');

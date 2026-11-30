@@ -54,8 +54,19 @@ const DIALOGS = {
   MuiDialogContentText: { styleOverrides: { root: { overflowWrap: 'anywhere' } } },
 };
 
+// In-app notices (Notice.jsx; "In-app notices" in docs/design/toast.md): the platform's notification look instead of the MD2 snackbar (a choice of this
+// project, AGENTS.md). One material for banners, cards and capsules: a translucent dark surface with a blur behind it, and the same colour solid where
+// the browser cannot blur (`solid`); a hairline border; the corner radii of a phone banner, a computer card and a capsule; the icon tile; the width of
+// a card; the rows of the action list. Read as `theme.notices`.
+const NOTICES = {
+  surface: 'rgba(44, 44, 48, 0.86)', solid: 'rgb(44, 44, 48)', blur: 'blur(24px) saturate(1.6)', border: 'rgba(255, 255, 255, 0.12)',
+  shadow: '0 8px 24px rgba(0, 0, 0, 0.5)', dim: 'rgba(0, 0, 0, 0.4)', tile: 'rgba(255, 255, 255, 0.16)', row: 'rgba(255, 255, 255, 0.12)',
+  radius: { banner: 22, card: 16, capsule: 22, tile: 10, group: 14 }, tileSize: 38, cardWidth: 352, capsuleHeight: 44, rowHeight: 46, edge: 8,
+};
+
 export const theme = createTheme({
   palette,
+  notices: NOTICES,
   components: {
     ...DIALOGS,
     MuiTypography: { variants: TEXT_COLORS },

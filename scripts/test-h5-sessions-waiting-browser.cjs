@@ -158,9 +158,9 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     assert.ok(!/Connection lost|Terminal disconnected|reconnecting/i.test(text), `no status lines in the terminal output (${JSON.stringify(text)})`);
     // The failed send: the notice says Not sent, offers Reconnect, and the draft stays.
     await page.evaluate(() => { document.getElementById('h5-translate-send').click(); });
-    const notice = page.locator('.MuiSnackbar-root .h5-notice-action');
+    const notice = page.locator('.h5-notice-action');
     await notice.waitFor({ timeout: 5000 });
-    assert.equal((await notice.locator('.MuiSnackbarContent-message').textContent()).trim(), 'Not sent: the terminal is not connected');
+    assert.equal((await notice.locator('.h5-notice-message').textContent()).trim(), 'Not sent: the terminal is not connected');
     assert.equal(await page.locator('#h5-translate-input').inputValue(), 'a waiting draft', 'the draft is kept');
     await notice.locator('.h5-notice-action-button', { hasText: 'Reconnect' }).tap();
     await page.waitForFunction(n => window.sockets.length > n, sockets, { timeout: 5000 });

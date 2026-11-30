@@ -102,9 +102,8 @@ export async function runVscode(ui, target, tab, openTab) {
   const fail = failure => { if (tab) tab.close(); ui.notify(failureText(failure, engine), 'error'); };
   if (from && from.offline) return fail({ code: 'REMOTE_OFFLINE' });
   const path = vscodePath(target);
-  ui.notify(tf('Starting VS Code on {1}…', engine), 'info', { ms: WAIT_MS + 60000 });
-  const notice = ui.get().notice;
-  const clear = () => { const now = ui.get().notice; if (notice && now && now.id === notice.id) ui.set({ notice: null }); };
+  const starting = ui.notify(tf('Starting VS Code on {1}…', engine), 'info', { ms: WAIT_MS + 60000 });
+  const clear = () => ui.dismissNotice(starting); // taken back once it is ready or failed
   const deadline = Date.now() + WAIT_MS;
   let answer;
   try {
@@ -138,7 +137,9 @@ export async function runVscode(ui, target, tab, openTab) {
   } else if (typeof OpenLink !== 'undefined' && OpenLink.environment().app) {
     OpenLink.open(href);
   } else {
-    ui.notify(tf('VS Code is ready on {1}', engine), 'info', { action: { label: 'Open', run: () => (typeof OpenLink === 'undefined' ? window.open(href, '_blank') : OpenLink.open(href)) }, ms: 25000 });
+    // An event notice: the start finished while the person was elsewhere and the browser did not allow the tab to open by itself.
+    const openIt = () => (typeof OpenLink === 'undefined' ? window.open(href, '_blank') : OpenLink.open(href));
+    ui.notifyEvent({ title: tf('VS Code is ready on {1}', engine), kind: 'link', open: openIt, actions: [{ label: 'Open', run: openIt }], ms: 25000 });
   }
   return undefined;
 }

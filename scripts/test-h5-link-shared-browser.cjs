@@ -119,7 +119,7 @@ async function openTerminal(page) {
   await page.locator('#h5-voice').waitFor({ state: 'visible' });
 }
 const noticed = (page, text, type = 'error') => page.waitForFunction(([message, kind]) => window.notices.some(item => item[0] === message && item[1] === kind), [text, type]);
-const onScreen = (page, text) => page.locator('.MuiSnackbar-root [role="status"]', { hasText: text }).waitFor();
+const onScreen = (page, text) => page.locator('.h5-notice', { hasText: text }).waitFor();
 const offlineSaid = async page => { await noticed(page, OFFLINE_TEXT); await onScreen(page, OFFLINE_TEXT); await page.evaluate(() => { window.notices = []; }); };
 const typedInTerminal = (page, text) => page.waitForFunction(value => window.sockets[0].sent.includes(value), text);
 const translateBar = async page => {

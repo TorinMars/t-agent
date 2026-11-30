@@ -47,7 +47,7 @@
 | [environment-compare.md](docs/design/environment-compare.md) | Settings → Devices → Environment: the tools agent sessions rely on, compared across this machine and every linked device. | 5 KB |
 | [linked-device-settings.md](docs/design/linked-device-settings.md) | Reading and changing the per-device settings of a linked device from this page; the settings tabs; the "Company computer" device tier. | 16 KB |
 | [peer-file-access.md](docs/design/peer-file-access.md) | Read-only file access of agent sessions to linked Engines (MCP tools, scope, the switch). | 8 KB |
-| [engine-names.md](docs/design/engine-names.md) | One name per Engine, kept by that Engine and shown everywhere. | 3 KB |
+| [engine-names.md](docs/design/engine-names.md) | One name per Engine, kept by that Engine and shown everywhere. | 6 KB |
 | [entry-symmetry.md](docs/design/entry-symmetry.md) | The same page from any engine: devices in one order by name, "Create on" and the T-Attention engine from the last choice, labels without "This machine", mind maps in one list, and the audit of what still treats this machine specially. | 7 KB |
 | [failover-and-one-login.md](docs/design/failover-and-one-login.md) | One login for linked engines (a signed single-use hand-over through the service link), the offline view of the service worker with "Continue on <engine>", an offline engine's tasks kept dimmed, and the Mac app moving to a linked engine. | 10 KB |
 | [access-log.md](docs/design/access-log.md) | The access log of this machine (schema 27): device ids (`X-TA-Device`), the client address behind the SSH tunnel and the VPS proxy (`lib/client-ip.js`, `TRUSTED_PROXY`, the proxy note), the tables, detection and alerts (new device, new address, wrong codes) with their rate limits, signing a device out, the `/api/access` API, `access:log`, limits. | 10 KB |
@@ -75,7 +75,7 @@
 | [page-attention-runs.md](docs/design/page-attention-runs.md) | T-Attention run records: the Runs section of the edit view (outcomes, times, durations, script logs, pages, live refresh, offline and older engines). | 5 KB |
 | [page-ui-icons.md](docs/design/page-ui-icons.md) | The icon library, self-drawn icons and the mapping table of every icon (update it when you add an icon). | 21 KB |
 | [page-bundles-and-tests.md](docs/design/page-bundles-and-tests.md) | How the page bundles and lazy chunks are built, bundle size and touch targets, the page tests. | 16 KB |
-| [toast.md](docs/design/toast.md) | The global notice function and how the page shows notices. | 3 KB |
+| [toast.md](docs/design/toast.md) | In-app notices: banners and capsules on a phone, cards on a computer, events and feedback, the store, timings, gestures, keys. | 6 KB |
 | [interface-language.md](docs/design/interface-language.md) | English source text and the Chinese translation layer (`public/js/i18n*.js`). | 4 KB |
 | [static-asset-caching.md](docs/design/static-asset-caching.md) | Content-hash URLs, long cache, pre-compressed and combined files. | 8 KB |
 | [usage-data.md](docs/design/usage-data.md) | Usage data: private tracking of button presses on the page (what is and is not recorded, keys, surfaces, batches, storage and retention, the merge across linked devices and the company computer, the shared switch, the `/api/ui-events` and `/v1/usage-sync` APIs, the Settings group). | 17 KB |

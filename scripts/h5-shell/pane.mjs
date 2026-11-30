@@ -12,6 +12,8 @@
 //   width, `rename` and `restart` act on the session shown as its row's menu does (restart asks first), `reload` loads this page again (h5.js
 //   `ui.actions.paneTasks`, `paneRename`, `paneRestart`, `setTerminalWidth`, `toggleTerminalWidth`, `refresh`); each one counts as the person using
 //   this column (`engaged`), since it is;
+// - a pane shows no notice: its `ui.notify` sends `notice` ({ notice: { id, message, type, labels, ... } }) and `notice-gone` ({ noticeId }) to the top page, which
+//   draws it (one place for all notices); a tap on one of its actions comes back as `notice-action` ({ noticeId, index }) and runs in the pane;
 // - a pane shows no mind map: its Mind maps button posts `mindmaps` and the top page shows its Mind maps tab (h5.js `openMindmaps`);
 // - a sideways wheel or trackpad swipe (or Shift+wheel) that nothing inside the pane can scroll is posted as `scroll-x` ({ dx }) and the top page
 //   scrolls its strip: the gesture never reaches xterm, and a vertical one is never touched; Ctrl+Alt+Left / Right (Ctrl+Option on a Mac) is posted as
@@ -171,6 +173,8 @@ export function startPane(ui, id, { win = window, doc = document } = {}) {
     if (data.event === 'forget') { pane.forget(); post('forgotten'); return; }
     // The top page's focused column changed (or this pane just said `ready`): the compact bottom area shows its tools only in the focused column.
     if (data.event === 'focused') { const on = data.on === true; if (ui.get().paneFocused !== on) ui.set({ paneFocused: on }); return; }
+    // A tap on an action of a notice this pane sent to the top page (`notice`): run it here, where its function is.
+    if (data.event === 'notice-action') { engage(); if (ui.paneNoticeAction) ui.paneNoticeAction(Number(data.noticeId), Number(data.index)); return; }
     // An action of the column's header (the top page draws it in place of this page's header).
     const action = readAction(data);
     if (action) { engage(); runAction(ui, action); return; }

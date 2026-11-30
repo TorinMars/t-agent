@@ -171,14 +171,28 @@ async function openSheet(page, how) {
 }
 const groupOf = (page, key) => page.evaluate(k => { const el = document.querySelector(`#h5-attention-body .h5-attention-row[data-key="${k}"]`); const group = el && el.closest('.h5-attention-group'); return group ? group.dataset.group : null; }, key);
 const row = (page, key) => page.locator(`#h5-attention-body .h5-attention-row[data-key="${key}"]`);
-const noticeText = page => page.locator('.h5-notice-action .MuiSnackbarContent-message');
-const noticeButtons = page => page.locator('.h5-notice-action-button').allTextContents();
+const noticeText = page => page.locator('.h5-notice-action .h5-notice-message');
+// The actions of a banner (phone) are in its opened view, a pull down away; those of a card (computer) show under the pointer.
+async function openActions(page, how) {
+  if (how === 'tap') {
+    await page.waitForTimeout(450); // the banner has slid in
+    if (!(await page.locator('.h5-notice-banner').count()) || (await page.locator('.h5-notice-rows').count())) return; // a capsule shows its action
+    const cdp = await page.context().newCDPSession(page);
+    const box = await page.locator('.h5-notice-banner').first().boundingBox();
+    const from = { x: box.x + box.width / 2, y: box.y + 20 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    for (let step = 1; step <= 6; step += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x, y: from.y + step * 14 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.locator('.h5-notice-rows').waitFor();
+  } else if (await page.locator('.h5-notice-card').count()) await page.locator('.h5-notice-card').first().hover();
+}
+const noticeButtons = async (page, how) => { await openActions(page, how); return page.locator('.h5-notice-action-button').allTextContents(); };
 const calls = (world, method, test = () => true) => world.calls.filter(call => call.method === method && test(call));
 const badge = page => page.locator('#h5-attention').getAttribute('aria-label');
 const counts = page => page.locator('#h5-attention-counts').textContent();
 const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: path.join(SHOTS, `later-${name}.png`) }); } };
 // A notice's button by its English label (the label is also data-action).
-const press = (page, label, how) => page.locator(`.h5-notice-action-button[data-action="${label}"]`)[how === 'tap' ? 'tap' : 'click']();
+const press = async (page, label, how) => { await openActions(page, how); await page.locator(`.h5-notice-action-button[data-action="${label}"]`)[how === 'tap' ? 'tap' : 'click'](); };
 const menuChoices = async page => { await page.locator('#h5-attention-later .h5-attention-later-choice').first().waitFor(); return page.locator('#h5-attention-later .h5-attention-later-choice').allTextContents(); };
 
 async function testPhone(browser) {
@@ -262,7 +276,7 @@ async function testPhone(browser) {
 
   // A recurring task that still waits: the circle skips its time; the notice names it and the next one; Undo is one restore request.
   await row(page, 'local:5').locator('.h5-attention-check').tap();
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent.startsWith('Skipped'));
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent.startsWith('Skipped'));
   assert.equal(await noticeText(page).textContent(), 'Skipped Mon 09:00 · next Tue 09:00');
   await press(page, 'Undo', how);
   await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-row[data-key="local:5"] .h5-attention-schedule-text')?.textContent.includes('next Mon'));
@@ -275,7 +289,7 @@ async function testPhone(browser) {
   assert.equal(world.dbs['/api/attention'].items.find(entry => entry.id === 5).next_at, local(11, 23, 9));
   // A recurring task that was due: "Marked done", and Undo puts it back due.
   await row(page, 'local:4').locator('.h5-attention-check').tap();
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent.startsWith('Marked done'));
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent.startsWith('Marked done'));
   assert.equal(await noticeText(page).textContent(), 'Marked done: Weekly review');
   await press(page, 'Undo', how);
   await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-row[data-key="local:4"] .h5-attention-due-now'));
@@ -284,7 +298,7 @@ async function testPhone(browser) {
 
   // Reject at once: no dialog, the note Rejected; the notice offers Add a reason and Undo.
   await row(page, 'local:2').locator('.h5-attention-action[data-action="reject"]').tap();
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent.startsWith('Rejected'));
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent.startsWith('Rejected'));
   assert.equal(await page.locator('#h5-attention-reject').count(), 0, 'no dialog asks first');
   assert.deepEqual(patches().at(-1).body, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected' } });
   assert.equal(await noticeText(page).textContent(), 'Rejected: Review the release notes');
@@ -299,7 +313,7 @@ async function testPhone(browser) {
   assert.deepEqual(patches().at(-1).body, { activity: { kind: 'note', text: 'Rejected: Too long' } });
   // Undo of another one: back in Review, with a note.
   await row(page, 'local:8').locator('.h5-attention-action[data-action="reject"]').tap();
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent === 'Rejected: Check the release');
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent === 'Rejected: Check the release');
   await press(page, 'Undo', how);
   await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-row[data-key="local:8"]')?.dataset.status === 'review');
   assert.deepEqual(patches().at(-1).body, { status: 'review', attention_reason: 'Ready for review', activity: { kind: 'note', text: 'Reject undone' } });
@@ -314,7 +328,7 @@ async function testPhone(browser) {
   await page.locator('.h5-attention-when-choice[data-choice="tomorrow"]').tap();
   assert.equal(await chip.textContent(), 'When: Tomorrow 09:00');
   await page.locator('#h5-attention-add').tap();
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent === 'Added: Pay the rent');
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent === 'Added: Pay the rent');
   const created = calls(world, 'POST', call => call.path === '/api/attention').at(-1);
   assert.equal(created.body.title, 'Pay the rent');
   assert.equal(created.body.schedule.kind, 'once');
@@ -333,7 +347,7 @@ async function testPhone(browser) {
   // Without a time the body has no schedule; Today 18:00 is a choice while it lies ahead.
   await page.locator('#h5-attention-add-input').fill('Plain task');
   await page.locator('#h5-attention-add').tap();
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent === 'Added: Plain task');
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent === 'Added: Plain task');
   assert.deepEqual(calls(world, 'POST', call => call.path === '/api/attention').at(-1).body, { title: 'Plain task' });
   await chip.tap();
   await page.locator('.h5-attention-when-choice[data-choice="today"]').tap();
@@ -361,8 +375,8 @@ async function testToast(browser) {
     return page.evaluate(change => window.emitOn('/api/attention/stream', change), { kind: 'updated', item, previous: null, scheduled_due: true, event: { type: 'scheduled', actor: 'schedule' } });
   };
   await due(7);
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent === 'Due now: Renew the domain');
-  assert.deepEqual(await noticeButtons(page), ['Open', 'Later', 'Done']);
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-title')?.textContent === 'Due now · Renew the domain');
+  assert.deepEqual(await noticeButtons(page, how), ['Open', 'Later', 'Done']);
   assert.equal(await page.locator(SHEET).count(), 0, 'the panel is not open');
   assert.equal(await badge(page), 'Attention (6)', 'the new due reminder is in the one count');
   await shot(page, 'toast-390');
@@ -372,13 +386,13 @@ async function testToast(browser) {
   assert.equal(await page.locator(SHEET).count(), 0);
   assert.deepEqual(await menuChoices(page), ['In 1 hour · 11:00', 'This evening · 18:00', 'Tomorrow · 09:00', 'Pick a time…']);
   await page.locator('.h5-attention-later-choice[data-choice="evening"]').tap();
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent === 'Moved to today 18:00');
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent === 'Moved to today 18:00');
   assert.deepEqual(calls(world, 'POST', call => /snooze/.test(call.path)).at(-1).body, { until: local(11, 20, 18) });
   assert.equal(await badge(page), 'Attention (5)');
   // Open: the panel opens on that task's edit view.
   await press(page, 'Undo', how);
   await due(7, { snoozed_until: null });
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent === 'Due now: Renew the domain');
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-title')?.textContent === 'Due now · Renew the domain');
   await press(page, 'Open', how);
   await page.locator('#h5-attention-edit').waitFor();
   assert.equal(await page.locator(`${SHEET} .h5-attention-panel`).isVisible(), true);
@@ -387,9 +401,9 @@ async function testToast(browser) {
   // Done: marks it done and says so with Undo.
   await page.evaluate(() => window.H5UI.actions.closeAttention());
   await due(7, { status: 'todo' });
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent === 'Due now: Renew the domain');
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-title')?.textContent === 'Due now · Renew the domain');
   await press(page, 'Done', how);
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent === 'Marked done: Renew the domain');
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent === 'Marked done: Renew the domain');
   assert.deepEqual(calls(world, 'PATCH').at(-1).body, { status: 'done' });
   assert.deepEqual(await noticeButtons(page), ['Undo']);
   await press(page, 'Undo', how);
@@ -412,7 +426,7 @@ async function testOlderEngine(browser) {
   assert.equal(await page.locator('#h5-attention-when').count(), 1);
   // The remote engine's plain task: Undo is a PATCH; the notice is the same.
   await row(page, 'remote:7:1').locator('.h5-attention-check').tap();
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent === 'Marked done: Deploy the site');
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent === 'Marked done: Deploy the site');
   await press(page, 'Undo', how);
   await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-row[data-key="remote:7:1"]')?.dataset.status === 'todo');
   assert.deepEqual(world.calls.filter(call => call.remote === 7 && call.method === 'PATCH').map(call => call.body), [{ status: 'done' }, { status: 'todo', sort_order: 10 }]);
@@ -465,7 +479,7 @@ async function testChinese(browser) {
   const { context, page, how } = await openPage(browser, world, { viewport: { width: 390, height: 844 }, zh: true });
   await openSheet(page, how);
   await row(page, 'local:6').locator('.h5-attention-check').tap();
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .MuiSnackbarContent-message')?.textContent.includes('\u5df2\u6807\u8bb0\u5b8c\u6210'));
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent.includes('\u5df2\u6807\u8bb0\u5b8c\u6210'));
   assert.equal(await noticeText(page).textContent(), '\u5df2\u6807\u8bb0\u5b8c\u6210\uff1aBuy a new keyboard');
   assert.equal(await row(page, 'local:3').locator('.h5-attention-later-button').textContent(), '\u7a0d\u540e');
   assert.equal(await page.locator('#h5-attention-when').textContent(), '\u65f6\u95f4\uff1a\u65e0');

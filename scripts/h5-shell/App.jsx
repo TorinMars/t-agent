@@ -53,7 +53,7 @@ const TASK_DIALOG_KEYS = ['taskDialog'];
 const NEW_SESSION_KEYS = ['menu', 'input']; // input: the name field takes the focus only with a keyboard (not in touch input mode)
 const START_COMMAND_KEYS = ['startCommandDialog'];
 const NEW_TASK_KEYS = ['newTaskOpen', 'sources', 'creatingTask'];
-const NOTICE_KEYS = ['notice'];
+const NOTICE_KEYS = ['notices', 'input', 'pane'];
 const CONFIRM_KEYS = ['confirm'];
 const LEARN_KEYS = ['learnOpen', 'learnTarget', 'wide', 'pane', 'input', 'hasKeyboard'];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.

@@ -114,7 +114,7 @@ function helpers({ page, wide }) {
     const el = document.querySelector('.h5-xterm:not([hidden])');
     return { task: document.getElementById('h5-task-name').textContent, session: document.getElementById('h5-session-name').textContent, shownTask: el && el.dataset.taskId, shownTerminal: el && el.dataset.terminalId, sockets: window.wsAll.length, open: window.wsAll.filter(ws => ws.readyState === 1).length };
   });
-  const toast = text => page.locator('.MuiSnackbar-root [role="status"]', { hasText: text }).waitFor({ timeout: 5000 });
+  const toast = text => page.locator('.h5-notice', { hasText: text }).waitFor({ timeout: 5000 });
   return { press, list, row, names, item, actions, action, openMenu, closeMenu, openSheet, shown, reread, views, socket, state, toast };
 }
 

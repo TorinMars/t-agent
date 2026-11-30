@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.jsx';
 import { createStore, initialState } from './store.mjs';
+import { addNotice, makeNotice, newest, removeNotice } from './notices-model.mjs';
 import { createBackLayers } from './back.mjs';
 import { startAttentionFeed } from './attention-feed.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
@@ -50,19 +51,35 @@ ui.orderDevices = orderDevices; // the one order of devices on every page (devic
 ui.waiting = { track: trackWaiting }; // when each waiting session was first seen waiting (h5.js `publishActivity`)
 ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent }; // parse: the old per-browser list, imported once (h5.js)
 let notices = 0;
-// `action`: one action of the notice, `{ label, run }` (an English label, a function), shown as a text button ("Floating notices" in docs/design/toast.md);
-// `actions`: several of them (a reminder that is due: Open, Later, Done), in that order.
-// With an action also: `lead` (English words before the message, which is then a name drawn in bold and never translated), `detail` (a second line),
-// `close` (a close button), for the "Continue <session>" hint (docs/design/continue-and-drafts.md). `ms`: how long any notice stays (that hint, and
-// "Starting VS Code…", which the launcher takes back with `notice: null`).
-ui.notify = (message, type = 'info', { action = null, actions = null, lead = '', detail = '', close = false, ms = 0 } = {}) => {
-  const text = String(message === undefined || message === null ? '' : message).trim();
-  const given = Array.isArray(actions) && actions.length ? actions : [action];
-  const list = given.filter(entry => entry && typeof entry.run === 'function' && entry.label).map(entry => ({ label: String(entry.label), run: entry.run }));
-  const one = list[0] || null;
-  const more = one && (lead || detail || close) ? { lead: String(lead || ''), detail: String(detail || ''), close: Boolean(close) } : null;
-  if (text) ui.set({ notice: { id: ++notices, message: text, type, action: one, actions: list, ms: Number(ms) || 0, ...more } });
+const paneNotices = new Map(); // a pane's notices that the top page shows: id -> the actions to run when the top page asks
+// A notice of the page ("In-app notices" in docs/design/toast.md). `ui.notify(message, type, options)` is FEEDBACK by default (the answer to what the person
+// just did): a capsule. With `options.event` ({ title, kind, time, open }) it is an EVENT (something that happened elsewhere): a banner on a phone, a
+// card on a computer; `ui.notifyEvent({ title, message, ... })` is the same call spelled for an event. Returns the id of the notice (0 for an empty one).
+// Options: `action` ({ label, run }, an English label, a function) or `actions` (several, in that order); `lead` (English words before the message, which is
+// then a name in bold, never translated), `detail` (a second line), `close` (a close button) for the "Continue <session>" hint; `ms`: how long it stays.
+// A notice a caller takes back with `ui.dismissNotice(id)` (the VS Code launcher's "Starting…").
+ui.notify = (message, type = 'info', options = {}) => {
+  const record = makeNotice(++notices, message, type, options);
+  if (!record) return 0;
+  if (paneId) { forwardNotice(record); return record.id; } // the notices belong to the top page, not to a column
+  const list = addNotice(ui.get().notices || [], record);
+  ui.set({ notices: list, notice: newest(list) });
+  return record.id;
 };
+ui.notifyEvent = ({ title, message = '', type = 'info', kind, time, open, ...options } = {}) => ui.notify(message, type, { ...options, event: { title, kind, time, open } });
+ui.dismissNotice = id => {
+  if (paneId) { if (paneNotices.delete(id)) window.H5Pane.post('notice-gone', { noticeId: id }); return; }
+  const list = removeNotice(ui.get().notices || [], id);
+  if (list !== (ui.get().notices || [])) ui.set({ notices: list, notice: newest(list) });
+};
+ui.clearNotices = () => ui.set({ notices: [], notice: null });
+// In a column the notice is sent to the top page (pane.mjs `notice`), which shows it; a tap on one of its actions comes back as `notice-action`.
+function forwardNotice(record) {
+  if (record.actions.length) { paneNotices.set(record.id, record.actions); if (paneNotices.size > 40) paneNotices.delete(paneNotices.keys().next().value); }
+  const { id, message, type, ms, lead, detail, close } = record;
+  window.H5Pane.post('notice', { notice: { id, message, type, ms, lead, detail, close, labels: record.actions.map(action => action.label), ...(record.shape === 'event' ? { event: { title: record.title, kind: record.kind } } : null) } });
+}
+ui.paneNoticeAction = (id, index) => { const actions = paneNotices.get(id); const action = actions && actions[index]; if (action) action.run(); };
 // The one confirm dialog (Confirm.jsx): `await ui.confirm({ title, body, confirmLabel, cancelLabel, destructive })` is true when confirmed and false when
 // cancelled (Cancel, Escape, a press outside). `body`: a string or a list of lines, already translated; a line that is user content (a name, an address)
 // is `{ raw: 'text', lead: 'Task' }`: never translated, with the optional words `lead` before it. A new question answers the open one with false.

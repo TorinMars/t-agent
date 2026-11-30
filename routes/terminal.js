@@ -112,7 +112,21 @@ const presence = createPresence();
 // Agent hooks (Claude Code / Codex) report activity back through this endpoint.
 // The token is an HMAC of task + terminal, so it needs no storage and is only
 // ever present in the environment of that terminal's PTY.
-const hookSecret = crypto.randomBytes(32);
+// The secret is kept in engine_identity (key `terminal_hook_secret_v1`, this machine only) so a token stays valid after a service restart:
+// a process that outlives the shell's session (a script run, a background job, a `tcli browser` call in flight) keeps working, and a token
+// is never valid on another engine. "Terminal hook token" in docs/design/tcli.md.
+function loadHookSecret() {
+  try {
+    const row = db.prepare("SELECT value FROM engine_identity WHERE key = 'terminal_hook_secret_v1'").get();
+    if (row && /^[0-9a-f]{64}$/.test(row.value)) return Buffer.from(row.value, 'hex');
+    const made = crypto.randomBytes(32);
+    db.prepare("INSERT OR REPLACE INTO engine_identity (key, value) VALUES ('terminal_hook_secret_v1', ?)").run(made.toString('hex'));
+    return made;
+  } catch {
+    return crypto.randomBytes(32); // no database: a secret for this process only
+  }
+}
+const hookSecret = loadHookSecret();
 let hookEndpoint = null;
 
 function setHookEndpoint(url) { hookEndpoint = url; }

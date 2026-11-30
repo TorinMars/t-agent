@@ -315,3 +315,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.185.1 Fix the Duration label drawn over Not set in the Edit task view
 > v2.185.2 Full-screen viewer: two fingers move the canvas like a mind map while they pinch
 > v2.185.3 Keep the Parent label above None (and every native select label) in the Edit task view
+> v2.185.4 Keep the terminal hook token valid across a service restart (secret kept in engine_identity)

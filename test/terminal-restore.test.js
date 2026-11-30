@@ -77,6 +77,8 @@ const newTerminal = (terminal, task, options) => terminal.createTerminal(task.id
 
 test('a shell is remembered when it starts and forgotten when it exits, closes or is deleted; a restart in place keeps it', async () => {
   const { terminal, shells } = load();
+  const delayed = manualTimer();
+  terminal.setForgetTimer(delayed);
   const task = newTask('remember');
   const [a, b, c, d] = [1, 2, 3, 4].map(() => newTerminal(terminal, task));
   assert.deepEqual(stored(), {}, 'a terminal that never started a shell is not remembered');
@@ -84,6 +86,8 @@ test('a shell is remembered when it starts and forgotten when it exits, closes o
   assert.deepEqual(Object.keys(stored()).sort(), [a, b, c, d].map(id => `${task.id}:${id}`).sort());
   shells[0].exit(); // the shell of `a` ended by itself
   await tick();
+  assert.ok(stored()[`${task.id}:${a}`], 'not forgotten at once');
+  delayed.fire();
   assert.ok(!stored()[`${task.id}:${a}`], 'exit');
   terminal.controlSession(task.id, 'close', b);
   assert.ok(!stored()[`${task.id}:${b}`], 'close');
@@ -280,4 +284,51 @@ test('a terminal opened by a page before its turn is left alone', async () => {
 test('/v1/info lists terminal:restore', () => {
   const source = fs.readFileSync(path.resolve(__dirname, '../routes/engine-v1.js'), 'utf8');
   assert.match(source, /'terminal:restore'/);
+});
+
+test('a shell that ends by itself is forgotten after the delay only if the service lives on and the terminal has no new shell', async () => {
+  const { terminal, shells } = load();
+  const delayed = manualTimer();
+  terminal.setForgetTimer({ ...delayed, delayMs: 1500 });
+  const task = newTask('delay');
+  const [stop, live, again] = [1, 2, 3].map(() => newTerminal(terminal, task));
+  for (const id of [stop, live, again]) attach(terminal, task.id, id);
+  for (const shell of shells) shell.exit();
+  await tick();
+  assert.equal(delayed.timers.length, 3);
+  assert.equal(delayed.timers[0].ms, 1500);
+  assert.equal(Object.keys(stored()).length, 3, 'nothing is forgotten before the delay');
+  // The new shell of `again` starts before its timer fires.
+  attach(terminal, task.id, again);
+  // `stop`: the service is stopping (pm2 killed the shells first); its timer finds the flag, the other two are checked after the stop too.
+  const timers = [...delayed.timers];
+  delayed.timers.length = 0;
+  timers[1].fn(); // `live`: the service lives on
+  assert.ok(!stored()[`${task.id}:${live}`], 'the service lives on: forgotten after the delay');
+  timers[2].fn(); // `again`: a new shell
+  assert.ok(stored()[`${task.id}:${again}`], 'a new shell in the meantime: remembered');
+  terminal.markStopping();
+  timers[0].fn();
+  assert.ok(stored()[`${task.id}:${stop}`], 'stopping set in the meantime: remembered');
+  terminal.shutdownTerminals();
+});
+
+test('exit then a stop within the delay: still remembered and restored at the next start', async () => {
+  const first = load();
+  const delayed = manualTimer();
+  first.terminal.setForgetTimer(delayed);
+  const task = newTask('tree kill');
+  const id = newTerminal(first.terminal, task);
+  attach(first.terminal, task.id, id);
+  first.shells[0].exit(); // the shell dies from the tree kill before the server's handler runs
+  await tick();
+  // the process exits: the timer never fires
+  const second = load();
+  const timer = manualTimer();
+  const summary = second.terminal.restoreSessions({ ...timer, log() {} });
+  assert.equal(summary.restoring, 1);
+  timer.fire();
+  assert.equal(second.shells.length, 1);
+  await summary.done;
+  second.terminal.shutdownTerminals();
 });

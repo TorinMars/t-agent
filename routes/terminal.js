@@ -954,6 +954,24 @@ function rememberLive(key, at) {
   saveLive();
   if (!liveTimer) { liveTimer = setInterval(flushLive, LIVE_FLUSH_MS); if (liveTimer.unref) liveTimer.unref(); }
 }
+// A shell that ends by itself is forgotten only if the service is still running FORGET_DELAY_MS later. A stop signal (pm2 kills the whole process tree:
+// the shells get it microseconds before the server) can end the shells before the server's handler has called markStopping(); the timer then never
+// fires (the process exits first) or finds `stopping` set, and the terminal stays remembered. A terminal that has a live shell again by then (a
+// restart in place, a page reopening it) is not forgotten. `forgetTimer` is replaceable for tests.
+const FORGET_DELAY_MS = 1500;
+let forgetTimer = { setTimer: setTimeout, delayMs: FORGET_DELAY_MS };
+function setForgetTimer(options) { forgetTimer = { setTimer: options.setTimer || setTimeout, delayMs: options.delayMs ?? FORGET_DELAY_MS }; }
+function forgetLiveLater(key, ended) {
+  const timer = forgetTimer.setTimer(() => {
+    if (stopping) return;
+    const current = sessions.get(key);
+    if (current && current !== ended) return;
+    forgetLive(key);
+  }, forgetTimer.delayMs);
+  if (timer && timer.unref) timer.unref();
+}
+// The service is stopping (called first thing by the signal handlers of server.js): the shells that end from now on stay remembered.
+function markStopping() { stopping = true; }
 function forgetLive(key) {
   if (stopping || !liveMap().delete(key)) return;
   saveLive();
@@ -1079,7 +1097,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     s.snapshot.enqueue(() => {
       if (sessions.get(taskId) !== s) return;
       sessions.delete(taskId);
-      if (s.remember) forgetLive(taskId); // the shell ended by itself (exit, a crash of the shell): not remembered; a service stop is not this
+      if (s.remember) forgetLiveLater(taskId, s); // the shell ended by itself (exit, a crash of the shell): forgotten after a short delay, unless the service stops
       endAttentionToken(ownerTaskId, id);
       terminalEnded(ownerTaskId, id);
       activityStream.notify(); // a terminal that ends is idle from now on
@@ -1984,4 +2002,4 @@ function shutdownTerminals() {
   try { if (notebookKernels) notebookKernels.shutdown(); } catch {}
 }
 
-module.exports = { restoreSessions, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames };
+module.exports = { restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames };

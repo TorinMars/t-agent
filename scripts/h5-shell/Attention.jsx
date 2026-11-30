@@ -46,6 +46,8 @@ import {
 import { MONTHS, lunarParts } from './calendar-model.mjs';
 import { AttentionCalendar } from './AttentionCalendar.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
+import { AttentionRuns } from './AttentionRuns.jsx';
+import { hasRuns, normalizeRun, runsOn } from './attention-runs.mjs';
 import { DIALOG_RADIUS, TOUCH } from './theme.mjs';
 
 // T-Attention: the tasks agents and services report (through listener plugins, the `t-attention` CLI) and the user's own, in one list
@@ -916,6 +918,10 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
         ) : null}
         <Field id="h5-attention-edit-name" label="Title" value={form.title} onChange={set('title')} htmlInput={{ maxLength: 300 }} />
         {timed ? <ScheduleFields form={form} setForm={setForm} item={item} state={state} yearly={yearlyOn(state.sources, engineOf(item)) === true} duration={durationOn(state.sources, engineOf(item)) === true} /> : null}
+        {/* Runs ("Run records" in docs/design/page-attention.md): the saved task's execution records, on an engine that keeps them (`attention:runs`). */}
+        {timed && hasRuns(item) && runsOn(state.sources, engineOf(item)) !== false ? (
+          <AttentionRuns item={item} itemKey={key} base={baseOf(engineOf(item))} offline={Boolean(owner && owner.offline)} ui={ui} />
+        ) : null}
         <Field id="h5-attention-edit-notes" label="Notes" value={form.notes} onChange={set('notes')} multiline minRows={3} maxRows={12} htmlInput={{ maxLength: 20000 }} />
         {/* The link: an http(s) address or a page path of this app; the server checks it (a refusal shows its message in the error line). */}
         <Field
@@ -1385,9 +1391,12 @@ export function AttentionPanel({ state, ui }) {
       const data = await api('POST', `${baseOf(engine)}/${encodeURIComponent(entry.id)}/run-now`, {});
       const raw = data && data.item ? data.item : data && data.id != null ? data : null;
       if (raw) ui.actions.attentionShow(applyChange(now(), { kind: 'updated', item: tagItem(raw, engine) }));
+      // The Runs section of an open edit view of this task reads its records again (`run`: the record of this run, when the engine sent one).
+      window.dispatchEvent(new CustomEvent('h5-attention-run-now', { detail: { key, run: data && data.run ? normalizeRun(data.run) : null } }));
       const script = thenOf(entry).kind === 'script';
       ui.notify(t(script ? 'The script runs again' : 'Prompt sent'), 'success');
     } catch (error) {
+      window.dispatchEvent(new CustomEvent('h5-attention-run-now', { detail: { key, run: null } })); // a refused run may still be recorded (busy)
       ui.notify(`${t(thenOf(entry).kind === 'script' ? 'Could not run the script' : 'Could not send the prompt')}: ${errorText(error)}`, 'error');
     } finally {
       busyRef.current.delete(key);

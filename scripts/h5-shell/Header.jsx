@@ -19,6 +19,7 @@ import { Dot, overlay, useShownKind, useShownState } from './Columns.jsx';
 import { AGENT_NAMES, STATE_WORDS, WAITING_WORDS, stateWord } from './columns.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { PlanUsageButton } from './PlanUsage.jsx';
+import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { localGet, localSet } from './local-keys.mjs';
@@ -34,7 +35,7 @@ const HEADER = state => {
     wide: state.wide, sidebarCollapsed: state.sidebarCollapsed, tasksOpen: state.tasksOpen, taskName: state.taskName, sourceLabel: state.sourceLabel,
     sessionName: state.sessionName, terminalWidth: state.terminalWidth, pane: state.pane, tag: shown ? shown.device : null,
     hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', updateDot: Boolean(state.updateDot), notebook: state.notebook,
-    typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch', vscodeOff: vscodeKnownOff(state),
+    waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch', vscodeOff: vscodeKnownOff(state),
   };
 };
 // "Open in VS Code" is left out for a remote engine whose `/info` was read and lists no 'vscode:web'; one not read yet shows it (it answers 501).
@@ -94,7 +95,7 @@ export function Header({ ui }) {
         ) : (
           <IconButton id="h5-open-tasks" className="h5-task-button" {...named(t('Tasks'))} aria-expanded={state.tasksOpen} aria-haspopup="dialog" aria-controls="h5-tasks"
             onClick={() => ui.actions.openTasks()}>
-            <Icon name="menu" size={22} />
+            <Badge className="h5-waiting-badge" badgeContent={state.waiting} max={99} color="error" invisible={!state.waiting} overlap="circular" sx={WAITING_BADGE_SX}><Icon name="menu" size={22} /></Badge>
           </IconButton>
         )}
         {wide ? (
@@ -122,7 +123,10 @@ export function Header({ ui }) {
               sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>
           </Box>
         ) : (
-          <Box sx={{ flex: '1 1 auto', minWidth: 0, pl: 0.5 }}>
+          // A tap on the task and session name opens the Recent sessions switcher ("Tap the title on a phone").
+          <ButtonBase id="h5-title-switch" className="h5-title-switch" component="div" aria-haspopup="dialog" onClick={() => ui.actions.openSwitcher && ui.actions.openSwitcher()}
+            aria-label={t('Recent sessions')} title={t('Recent sessions')}
+            sx={theme => ({ flex: '1 1 auto', minWidth: 0, pl: 0.5, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', textAlign: 'left', alignSelf: 'stretch', borderRadius: 1, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}>
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="div" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>
             <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20 }}>
@@ -131,7 +135,7 @@ export function Header({ ui }) {
               <Typography id="h5-session-name" className="h5-session-name" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ flex: '0 1 auto', minWidth: 0 }}>{state.sessionName || ' '}</Typography>
               {state.hasTarget ? <StateWord ui={ui} /> : null}
             </Box>
-          </Box>
+          </ButtonBase>
         )}
         {wide ? (
           <>
@@ -147,6 +151,7 @@ export function Header({ ui }) {
   );
 }
 
+const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
 // The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it.
 const COLLAPSED_HEADER = { '& #h5-usage': { display: 'none' } };
 
@@ -285,6 +290,13 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
       </IconButton>
       <Menu id="h5-header-more-menu" anchorEl={anchor.current} open={open} onClose={() => setOpen(false)} slotProps={{ list: { 'aria-label': label, dense: !phone }, transition: { onExited: afterClose } }}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
+        {remember ? SESSION_ITEMS.map(([name, text, iconName]) => (
+          <MenuItem key={name} id={`h5-session-${name}`} className="h5-session-action" data-action={name} onClick={() => { setOpen(false); ui.actions.sessionAction && ui.actions.sessionAction(name); }} sx={{ minHeight: 44 }}>
+            <ListItemIcon><Icon name={iconName} size={20} /></ListItemIcon>
+            <ListItemText>{t(text)}</ListItemText>
+          </MenuItem>
+        )) : null}
+        {remember ? <Divider /> : null}
         {widthItem ? (
           <MenuItem id="h5-term-width" aria-haspopup="menu" data-mode={widthItem.mode} data-cols={wideNow ? widthItem.cols : undefined}
             onClick={() => { setOpen(false); setWidthOpen(true); }} sx={{ minHeight: 44 }}>
@@ -331,6 +343,13 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <ListItemText>{t('Update')}</ListItemText>
           </MenuItem>
         ) : null}
+        {remember ? <Divider /> : null}
+        {remember ? (
+          <MenuItem id="h5-session-delete" className="h5-session-action" data-action="delete" onClick={() => { setOpen(false); ui.actions.sessionAction && ui.actions.sessionAction('delete'); }} sx={{ minHeight: 44, color: 'error.main' }}>
+            <ListItemIcon sx={{ color: 'error.main' }}><Icon name="delete" size={20} /></ListItemIcon>
+            <ListItemText>{t('Delete session')}</ListItemText>
+          </MenuItem>
+        ) : null}
       </Menu>
       {widthItem ? (
         <WidthMenu anchorEl={anchor.current} open={widthOpen} width={widthItem} ui={ui} onClose={() => setWidthOpen(false)} onBack={() => { setWidthOpen(false); setOpen(true); }}
@@ -340,6 +359,8 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
   );
 }
 
+// The actions of the shown session, the same as its row's menu in the task list (h5.js `sessionAction`); Delete session comes last, in the error colour.
+const SESSION_ITEMS = [['rename', 'Rename session', 'edit'], ['copy', 'Copy text', 'copy'], ['restart', 'Restart session', 'reload']];
 // Per device (public/js/local-keys.js): 'off' or absent (absent = on); MouseBall.jsx `PROGRAM_KEY` reads it.
 const PROGRAM_KEY = 'h5-mouse-ball-program';
 // A menu row with a helper line wraps within the menu (MenuItem keeps one line by default).

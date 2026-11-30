@@ -17,6 +17,7 @@ import './file-kinds.mjs';
 import './task-order.mjs';
 import './device-order.mjs';
 import './recent-sessions.mjs';
+import './waiting.mjs';
 import './Columns.jsx';
 import './lazy-screens.jsx';
 import './usage-track.mjs';

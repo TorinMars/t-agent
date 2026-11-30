@@ -96,12 +96,11 @@ async function main() {
     assert.ok(task.status === 200 || task.status === 201, `the task was made: ${JSON.stringify(task)}`);
     await page.reload();
 
-    // New session -> Shell notebook -> New notebook.
+    // New session -> Shell notebook (a tap makes a new notebook at once).
     const row = '#h5-tasks .h5-task-row:has(.h5-task-title:text-is("NB-E2E"))';
     await page.locator(row).waitFor(WAIT);
     await page.locator(`${row} .h5-task-add`).click();
     await page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'Shell notebook' }).click();
-    await page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'New notebook' }).click();
     await page.locator('#h5-new-session').waitFor({ state: 'detached', ...WAIT });
     await page.locator('#h5-notebook .nb-root').waitFor(WAIT);
 

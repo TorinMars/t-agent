@@ -12,10 +12,12 @@ import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import ListItemButton from '@mui/material/ListItemButton';
 import Typography from '@mui/material/Typography';
+import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
 import { columnStatus, stateWord } from './columns.mjs';
 import { Icon } from './Icons.jsx';
 import { filterRecent, recentCounts, recentRows, recentWhen } from './recent-rows.mjs';
+import { nextWaitingRow } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { TOUCH } from './theme.mjs';
 import { countRender, useStore } from './use-store.mjs';
@@ -25,7 +27,7 @@ import {
 
 const KIND_NAMES = { claude: 'Claude session', codex: 'Codex session', opencode: 'OpenCode session', notebook: 'Shell notebook' };
 // What the tab reads; it is drawn only while the tab is shown (the By task tab reads none of it).
-const RECENT = state => ({ recent: state.recent, shownTarget: state.shownTarget, taskList: state.taskList, activity: state.terminalActivity, attention: state.attention });
+const RECENT = state => ({ recent: state.recent, shownTarget: state.shownTarget, taskList: state.taskList, activity: state.terminalActivity, attention: state.attention, waitSince: state.waitSince, waitNames: state.waitNames });
 
 // "Current", "2 min ago", "yesterday", ... (translated piece by piece: the number stays as it is).
 function whenText(row, now) {
@@ -112,6 +114,9 @@ export function RecentList({ ui, query, filter, rename, onCounts }) {
     statusOf: entry => columnStatus({ target: entry }, { activity: state.activity, items }).state,
     kindOf: entry => columnStatus({ target: entry }, { activity: state.activity, items }).kind,
   });
+  // "Next session that needs you · <name>" starts the list when a session other than the shown one waits: it opens the one that waited longest.
+  const next = nextWaitingRow({ terminalActivity: state.activity, shownTarget: state.shownTarget, waitSince: state.waitSince, recent: state.recent, waitNames: state.waitNames });
+  useEffect(() => { if (next && !next.name && ui.actions.nameWaiting) void ui.actions.nameWaiting(next); }, [next && next.key, next && next.name]); // eslint-disable-line react-hooks/exhaustive-deps
   const counts = recentCounts(all);
   useEffect(() => { onCounts(counts); }, [counts.running, counts.pending]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = filterRecent(all, query, filter);
@@ -128,6 +133,7 @@ export function RecentList({ ui, query, filter, rename, onCounts }) {
   }
   return (
     <>
+      {next ? <NextWaiting next={next} ui={ui} /> : null}
       {/* "Clear list" empties the list except the shown session (h5.js `clearRecent`; a snackbar offers Undo). Only the list changes. */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 34, pl: 1.5, pr: 0, pt: 0.5, pb: 0.25 }}>
         <Typography id="h5-recent-caption" variant="caption" component="p" color="text.secondary" sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Sessions you used, most recent first')}</Typography>
@@ -144,5 +150,21 @@ export function RecentList({ ui, query, filter, rename, onCounts }) {
         </Box>
       ) : <Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{t('No matching sessions')}</Typography>}
     </>
+  );
+}
+
+// The first row of the Recent list: the session that needs the person (the orange dot of the list). A tap opens it.
+function NextWaiting({ next, ui }) {
+  const name = next.name || t('Session');
+  return (
+    <ListItemButton
+      component="button" id="h5-recent-next" className="h5-recent-next" onClick={() => ui.actions.openRow(next.ref, { kind: 'terminal', id: next.terminalId })}
+      sx={{ width: '100%', minHeight: 48, gap: 1.5, px: 1.5, borderRadius: 2, textAlign: 'left', color: 'text.primary', bgcolor: theme => alpha(theme.palette.warning.main, 0.12), [TOUCH]: { minHeight: 56 } }}
+    >
+      <Box component="span" className="h5-terminal-dot" sx={{ ...DOT_SX, flex: '0 0 auto', width: 10, height: 10, bgcolor: STATE_DOT.waiting }} />
+      <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', fontWeight: 500 }}>
+        {t('Next session that needs you')}{' \u00b7 '}<Box component="span" translate="no">{name}</Box>
+      </Box>
+    </ListItemButton>
   );
 }

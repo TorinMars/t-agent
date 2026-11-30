@@ -172,7 +172,7 @@ const CASES = [
     assert.equal(await t.page.locator('#h5-new-session-service').count(), 0, 'no service for this machine');
     assert.equal(await t.page.locator('#h5-new-session[role="presentation"] [role="dialog"]').count(), 1, 'a modal dialog');
     assert.equal(await t.page.locator('#h5-tasks #h5-new-name-input, #h5-tasks #h5-term-menu-actions').count(), 0, 'nothing is drawn in the task list');
-    assert.equal(await t.page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-new-name-input', 'the name field has the focus, as in the other dialogs');
+    assert.equal(await t.page.evaluate(() => document.activeElement && document.activeElement.id), t.wide ? 'h5-new-name-input' : '', 'the name field has the focus with a keyboard (a computer), not in touch input mode');
     for (const box of await t.choices.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height))) assert.ok(box >= (t.wide ? 36 : 44) - 0.5, `a choice is ${box}px high`);
     await t.nameField.fill('Review');
     await t.nameField.press('Enter');
@@ -196,14 +196,14 @@ const CASES = [
     assert.equal(await t.page.locator('#h5-new-session-task').textContent(), 'Remote one');
     assert.equal(await t.page.locator('#h5-new-session-service').textContent(), 'VPS', 'the service of the task');
     await t.nameField.fill('Kept');
-    await t.press(t.choices.filter({ hasText: 'Claude session' }));
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
     await t.choices.filter({ hasText: 'Older session' }).waitFor();
     assert.deepEqual(await t.choices.locator('.h5-choice-label').allTextContents(), ['New Claude session', 'Older session', 'Back'], 'the Claude list');
     assert.equal(await t.page.locator('#h5-new-session-sub').textContent(), 'Claude session', 'the sub-list is named');
     await t.press(t.choices.filter({ hasText: 'Back' }));
     await t.choices.filter({ hasText: 'New Terminal' }).waitFor();
     assert.equal(await t.nameField.inputValue(), 'Kept', 'the name stays while moving between the lists');
-    await t.press(t.choices.filter({ hasText: 'Claude session' }));
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
     await t.press(t.choices.filter({ hasText: 'Older session' }));
     await t.gone('after an earlier session');
     await t.shown('Remote one');
@@ -211,13 +211,13 @@ const CASES = [
   }],
   ['Codex session: New Codex session, and Enter in its list runs it', async t => {
     await t.openDialog('Alpha');
-    await t.press(t.choices.filter({ hasText: 'Codex session' }));
+    await t.press(t.choices.filter({ hasText: 'Codex session' }).locator('xpath=following-sibling::span'));
     await t.choices.filter({ hasText: 'New Codex session' }).waitFor();
     await t.press(t.choices.filter({ hasText: 'New Codex session' }));
     await t.gone('after New Codex session');
     await t.openSheet();
     await t.openDialog('Alpha');
-    await t.press(t.choices.filter({ hasText: 'Codex session' }));
+    await t.press(t.choices.filter({ hasText: 'Codex session' }).locator('xpath=following-sibling::span'));
     await t.choices.filter({ hasText: 'New Codex session' }).waitFor();
     await t.nameField.fill('Fix');
     await t.nameField.press('Enter');

@@ -209,7 +209,7 @@ async function checks(t) {
   await input.fill('echo hi');
   await press(toggle); // folded: the command is not used
   assert.equal((await disabledKinds(page)).filter(item => item.disabled).length, 0, `${size}: folded, every kind is offered again`);
-  await press(choices.filter({ hasText: 'Claude session' }));
+  await press(choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
   await choices.filter({ hasText: 'New Claude session' }).waitFor(SHORT);
   assert.equal(await toggle.count(), 0, `${size}: the Claude sub-list has no command field`);
   await press(choices.filter({ hasText: 'New Claude session' }));

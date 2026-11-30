@@ -11,6 +11,7 @@ import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import { alpha, getOverlayAlpha } from '@mui/material/styles';
+import { waitingCount } from './waiting.mjs';
 import { Pill, named, t } from './common.jsx';
 import { TOUCH } from './theme.mjs';
 import { Icon } from './Icons.jsx';
@@ -769,6 +770,8 @@ const NAV = state => {
     view: railView({ settingsOpen: state.settingsOpen, learnOpen: state.learnOpen, columns }),
     attentionOpen: Boolean(state.attention && state.attention.open),
     attentionNeeds: Number(state.attention && state.attention.needs) || 0,
+    // Sessions other than the shown one that wait for the person (waiting.mjs), on the Sessions destination.
+    sessionsWaiting: waitingCount(state.terminalActivity, state.shownTarget),
     // Only while the view is shown: the panes' titles are what the count is about.
     columnsNeeds: shown ? needsCount(openOf(columns), id => columnStatus(columns.titles[id], live)) : 0,
   };
@@ -830,15 +833,15 @@ export function NavRail({ ui }) {
       {railDestinations(state.canColumns).map(item => {
         const current = state.view === item.view;
         const active = Boolean(item.toggle && state.attentionOpen);
-        const badge = item.view === 'columns' ? state.columnsNeeds : item.view === 'attention' ? state.attentionNeeds : 0;
+        const badge = item.view === 'columns' ? state.columnsNeeds : item.view === 'attention' ? state.attentionNeeds : item.view === 'sessions' ? state.sessionsWaiting : 0;
         const label = t(item.label);
-        const words = !badge ? '' : item.view === 'columns' ? needsWords(badge, '1 needs you', '{1} need you') : needsWords(badge, '1 item needs you', '{1} items need you');
+        const words = !badge ? '' : item.view === 'columns' ? needsWords(badge, '1 needs you', '{1} need you') : item.view === 'sessions' ? needsWords(badge, '1 session needs you', '{1} sessions need you') : needsWords(badge, '1 item needs you', '{1} items need you');
         return (
           <ButtonBase key={item.view} id={item.id} className="h5-nav-item" data-view={item.view} data-tab={state.canColumns && (item.view === 'columns' || item.view === 'maps') ? item.view : undefined}
             aria-current={current ? 'page' : undefined} aria-expanded={item.toggle ? state.attentionOpen : undefined} data-active={active ? '' : undefined}
             aria-label={words ? `${label}, ${words}` : label} onClick={() => choose(item)} sx={RAIL_ITEM_SX(current, active)}>
             <Badge className="h5-nav-badge" badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular"
-              slotProps={{ badge: { 'aria-hidden': 'true', id: item.view === 'columns' ? 'h5-nav-needs' : item.view === 'attention' ? 'h5-nav-attention-count' : undefined } }}>
+              slotProps={{ badge: { 'aria-hidden': 'true', id: item.view === 'columns' ? 'h5-nav-needs' : item.view === 'attention' ? 'h5-nav-attention-count' : item.view === 'sessions' ? 'h5-nav-waiting' : undefined } }}>
               <Icon name={item.icon} size={24} />
             </Badge>
             <Box component="span" className="h5-nav-label" aria-hidden="true" sx={theme => ({ ...theme.typography.caption, fontWeight: 500, lineHeight: '16px', letterSpacing: '0.4px' })}>{label}</Box>

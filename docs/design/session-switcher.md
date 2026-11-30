@@ -86,3 +86,5 @@ running or pending session" in [page-terminal-and-bottom-bar.md](page-terminal-a
   and state, no label or bottom line, "Current" under the header, arrow keys along the row with the selected card scrolled into view, Home, Enter, a
   second press switching to the selected card, an upright wheel and a mouse drag scrolling, Escape, empty space, a click on a card, and at 1920x1080
   with the sidebar folded more whole cards; no badge, the computer row and the narrow row, the remembered list, no switcher in a pane).
+
+**Next session that needs you.** When a session other than the shown one waits for the person, the switcher starts with a row under its title, "Next session that needs you · <name>" (`#h5-switcher-next`, the orange dot): a tap opens the session that has waited longest (`waiting.mjs` `nextWaitingRow`); the cards move down by the row's 48px. The Recent list of the task sheet starts with the same row (`#h5-recent-next`).

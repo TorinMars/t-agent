@@ -1396,10 +1396,10 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
     assert.equal(await nameField.getAttribute('placeholder'), 'Name (optional)');
     assert.equal(await nameField.getAttribute('maxlength'), '40');
     assert.equal(await nameField.inputValue(), '', 'the name starts empty');
-    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-new-name-input'); // focused, like the fields of the other dialogs
+    assert.notEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-new-name-input', 'in touch input mode the name field has no focus at the start (no keyboard)');
     await nameField.fill('  \u8bc4\u5ba1  \u{1F680} ');
     // The name stays while moving between the lists.
-    await page.locator('#h5-term-menu-actions button', { hasText: 'Claude session' }).tap();
+    await page.locator('#h5-term-menu-actions button', { hasText: 'Claude session' }).locator('xpath=following-sibling::span').tap();
     await page.locator('#h5-term-menu-actions button', { hasText: 'New Claude session' }).waitFor();
     assert.equal(await nameField.inputValue(), '  \u8bc4\u5ba1  \u{1F680} ', 'the name is kept in the sub-list');
     await page.locator('#h5-term-menu-actions button', { hasText: 'Back' }).tap();
@@ -1703,7 +1703,7 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
     // shows both versions, and offers the update.
     const openUpdate = async () => { await page.locator('#h5-header-more').click(); await page.locator('#h5-header-update').click(); };
     await page.locator('#h5-header-more').click();
-    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-remember', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, the mouse ball switch (touch input), Open in VS Code, Remember this, Refresh the page, Update');
+    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-session-rename', 'h5-session-copy', 'h5-session-restart', 'h5-term-width', 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-remember', 'h5-refresh', 'h5-header-update', 'h5-session-delete'], 'More: this session\'s actions, Terminal width, the mouse ball switch (touch input), Open in VS Code, Remember this, Refresh the page, Update');
     await page.locator('#h5-header-update').click();
     await page.locator('#h5-update-dialog [role="dialog"]').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-update-dialog [role="dialog"]').getAttribute('aria-modal'), 'true');

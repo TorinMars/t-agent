@@ -13,17 +13,19 @@ import OutlinedInput from '@mui/material/OutlinedInput';
 import Paper from '@mui/material/Paper';
 import ToggleButton from '@mui/material/ToggleButton';
 import { Pill, named, t } from './common.jsx';
+import CircularProgress from '@mui/material/CircularProgress';
 import { Icon } from './Icons.jsx';
+import { overlay } from './Columns.jsx';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
-import { TerminalKeyboard, keyTick } from './Osk.jsx';
+import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './Osk.jsx';
 import { TOUCH } from './theme.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 
 // The terminal area. h5.js puts the xterm element in after these; React draws only the note and the copy bars (the mouse handle, which also
 // scrolls, is drawn by the mouse ball's chunk, MouseBall.jsx).
-const TERMINAL_KEYS = ['empty', 'emptyCreate', 'clipboard', 'openLink'];
+const TERMINAL_KEYS = ['empty', 'emptyCreate', 'clipboard', 'openLink', 'link', 'shownTarget'];
 export function TerminalArea({ ui }) {
   const state = useStoreKeys(ui, TERMINAL_KEYS);
   countRender('TerminalArea');
@@ -43,6 +45,34 @@ export function TerminalArea({ ui }) {
           pulses once (h5.css; off with reduced motion). It hides by itself after `bar.ttl`, shown by a countdown line. */}
       {state.clipboard ? <ClipboardBar key={state.clipboard.id} bar={state.clipboard} ui={ui} /> : null}
       {state.openLink ? <OpenLinkBar key={state.openLink.id} bar={state.openLink} ui={ui} /> : null}
+      {linkLost(state.link, state.shownTarget) ? <LostBanner link={state.link} ui={ui} /> : null}
+    </Box>
+  );
+}
+
+// The lost connection of the shown session (h5.js `syncLink`: `state.link` = { sourceKey, taskId, terminalId, retryAt } while it is down; `retryAt` is the
+// time of the next try, null when none is planned). A banner over the top of the terminal on the header's 1dp surface replaces the status lines that were
+// written into the output: "Disconnected. Reconnecting in N s" (counting down; "Disconnected." alone with no retry planned) and the text button
+// "Reconnect now", which tries at once. It goes when the connection is back. In the multi-column view each column's page draws its own.
+const linkLost = (link, target) => Boolean(link && target && link.sourceKey === target.sourceKey && String(link.taskId) === String(target.taskId) && String(link.terminalId) === String(target.terminalId));
+function LostBanner({ link, ui }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!link.retryAt) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [link.retryAt]);
+  const seconds = link.retryAt ? Math.max(0, Math.ceil((link.retryAt - now) / 1000)) : null;
+  const text = seconds === null ? t('Disconnected.') : t(`Disconnected. Reconnecting in ${seconds} s`);
+  return (
+    <Box
+      className="h5-lost-banner" id="h5-lost-banner" role="status" data-retry={link.retryAt ? '' : undefined} onMouseDown={event => event.preventDefault()}
+      sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 4, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', px: 2, py: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5 }}
+    >
+      {seconds === null ? null : <CircularProgress size={20} thickness={5} aria-hidden="true" sx={{ flex: '0 0 auto', color: 'warning.main' }} />}
+      <Box component="span" className="h5-lost-text" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', color: 'text.primary' }}>{text}</Box>
+      <Button id="h5-reconnect-now" size="small" onClick={() => ui.actions.reconnectNow()} sx={{ flex: '0 0 auto', ml: 'auto', [TOUCH]: { minHeight: 44 } }}>{t('Reconnect now')}</Button>
     </Box>
   );
 }
@@ -152,7 +182,7 @@ const CLIPBOARD_CANCEL = { color: 'notice.contrastText', px: 1.5, '&:hover': { b
 const TYPING_HIDES_ROWS = { '&[data-typing] #h5-keys, &[data-typing] #h5-actions': { display: 'none' } };
 const BOTTOM = state => ({
   input: state.input, terminalAgent: state.terminalAgent, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
-  softKeyboard: Boolean(state.softKeyboard),
+  softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld),
   activeCount: state.pane ? state.activeCount : 0, pane: state.pane, wide: state.wide, paneFocused: Boolean(state.paneFocused), // the count: a column's only
   attentionNeeds: Number(state.attention && state.attention.needs) || 0, attentionOpen: Boolean(state.attention && state.attention.open),
   designOpen: Boolean(state.design && state.design.open), switcherOpen: Boolean(state.switcher),
@@ -404,7 +434,12 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode = 'column
   // one); draft keyboard focuses the draft box, so the system keyboard (with its IME and dictation) types into it.
   const keyboard = (action, kind, label) => (
     <IconButton data-action={action} sx={look} {...named(t(label))} aria-pressed={kind === 'terminal' ? Boolean(state.osk) : state.keyboard === kind} onClick={() => ui.actions.key({ action })}>
-      <Icon name={kind === 'terminal' ? 'terminalKeyboard' : 'draftKeyboard'} size={size} />
+      {kind === 'draft' ? (
+        // A small dot in the primary colour while the touch draft box is hidden (no focus in it) and holds text: an unsent draft waits there.
+        phone && state.draftHeld && state.keyboard !== 'draft'
+          ? <Badge className="h5-draft-dot" variant="dot" color="primary" overlap="circular"><Icon name="draftKeyboard" size={size} /></Badge>
+          : <Icon name="draftKeyboard" size={size} />
+      ) : <Icon name="terminalKeyboard" size={size} />}
     </IconButton>
   );
   const commandsButton = (
@@ -706,15 +741,36 @@ const KEY = {
 
 // Row 1: the function keys. A tap keeps the focus where it is (mouse down is stopped), so it neither opens nor closes the on-screen keyboard. They stay visible while the on-screen keyboard is open.
 // The row is 44px: 44px targets with the 36px keys drawn in them, 8px apart.
-// Each key ticks on its press (pointerdown, once per press; the keys of this row do not repeat) as strongly as Settings → Keyboard says for this
+// Each key ticks on its press (pointerdown, once per press; the arrows and Backspace repeat while held, below) as strongly as Settings → Keyboard says for this
 // device, like the keys of the page's own keyboard (Osk.jsx `keyTick`; "Vibration on key taps" in docs/design/key-haptics.md).
 const tickKey = event => { if (event.button <= 0 && event.target.closest && event.target.closest('button')) keyTick(); };
+// Holding an arrow or Backspace repeats it, with the timing of the on-screen keyboard's Backspace (Osk.jsx). A key is pressed by its click, so a scroll of
+// the row (the pointer is cancelled or moves away) presses nothing; a key held until its first repeat has pressed already, and its click is dropped.
+const REPEAT_KEYS = new Set(['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight', 'Backspace']);
+const HOLD_SLOP = 10;
 export function KeyBar({ state, ui }) {
   const fade = useEdgeFade();
+  const hold = useRef({ timer: 0, fired: false, x: 0, y: 0 });
+  const stop = () => { clearTimeout(hold.current.timer); hold.current.timer = 0; };
+  useEffect(() => stop, []);
+  const down = event => {
+    tickKey(event);
+    stop();
+    hold.current.fired = false;
+    const button = event.button <= 0 && event.target.closest ? event.target.closest('button[data-key]') : null;
+    const item = button ? KEYS.find(entry => entry.key === button.dataset.key) : null;
+    if (!item || !REPEAT_KEYS.has(item.key)) return;
+    hold.current.x = event.clientX;
+    hold.current.y = event.clientY;
+    const again = () => { hold.current.fired = true; ui.actions.key(item); hold.current.timer = setTimeout(again, REPEAT_EVERY_MS); };
+    hold.current.timer = setTimeout(again, REPEAT_DELAY_MS);
+  };
+  const move = event => { if (hold.current.timer && Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) > HOLD_SLOP) stop(); };
   return (
     <Box
       ref={fade} className="h5-keys" id="h5-keys" role="toolbar" aria-label={t('Terminal keys')}
-      onMouseDown={event => event.preventDefault()} onPointerDown={tickKey}
+      onMouseDown={event => event.preventDefault()} onPointerDown={down} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop}
+      onClickCapture={event => { if (hold.current.fired) { hold.current.fired = false; event.stopPropagation(); event.preventDefault(); } }}
       sx={{ display: 'flex', gap: 1, px: 1, py: 0, overflowX: 'auto', overscrollBehaviorX: 'contain', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, ...EDGE_FADE }}
     >
       {KEYS.map(item => {

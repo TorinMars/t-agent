@@ -7,6 +7,7 @@ import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './Columns.jsx';
 import { phoneDestinations, phoneView, railKey } from './columns.mjs';
+import { waitingCount } from './waiting.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
@@ -33,6 +34,8 @@ const BNAV = state => ({
   under: Boolean(state.tasksOpen),
   view: phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), learnOpen: Boolean(state.learnOpen), mindmapOpen: Boolean(state.mindmapOpen) }),
   needs: Number(state.attention && state.attention.needs) || 0,
+  // Sessions other than the shown one that wait for the person (waiting.mjs): the badge of Sessions (not the T-Attention count).
+  waiting: waitingCount(state.terminalActivity, state.shownTarget),
 });
 
 // Shows one destination of the phone: the page that is open goes away first; Sessions closes every one of them. Choosing the one shown does nothing.
@@ -117,16 +120,17 @@ export function BottomNav({ ui }) {
       {phoneDestinations().map(item => {
         const current = state.view === item.view;
         const attention = item.view === 'attention';
-        const badge = attention ? state.needs : 0;
+        const sessions = item.view === 'sessions';
+        const badge = attention ? state.needs : sessions ? state.waiting : 0;
         const label = t(item.label);
         // Attention keeps the name of the T-Attention button it replaces ("Attention (1)"): its count is in the name.
-        const name = attention && badge ? `${label} (${badge})` : label;
+        const name = attention && badge ? `${label} (${badge})` : sessions && badge ? `${label}, ${t(badge === 1 ? '1 session needs you' : `${badge} sessions need you`)}` : label;
         // In pointer input (a narrow computer window) the bottom area's "More tools" menu keeps `#h5-attention` (always mounted): the bar's item has its own id.
         const id = attention && state.pointer ? 'h5-bnav-attention' : item.id;
         return (
           <ButtonBase key={item.view} id={id} className="h5-bnav-item" data-view={item.view} data-action={attention ? 'attention' : undefined}
             aria-current={current ? 'page' : undefined} aria-label={name} title={attention ? name : undefined} onClick={() => choosePhoneView(ui, item.view)} sx={ITEM_SX(current)}>
-            <Badge className={attention ? 'h5-attention-badge' : undefined} badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular" sx={BADGE_SX}>
+            <Badge className={attention ? 'h5-attention-badge' : sessions ? 'h5-waiting-badge' : undefined} badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular" sx={BADGE_SX}>
               <Icon name={item.icon} size={24} />
             </Badge>
             <Box component="span" className="h5-bnav-label" aria-hidden="true" sx={theme => ({ ...theme.typography.caption, fontWeight: 500, lineHeight: '16px', letterSpacing: '0.4px' })}>{label}</Box>

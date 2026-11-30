@@ -137,7 +137,7 @@ async function dialogChecks(t) {
   assert.deepEqual(await choices.allTextContents(), [...CHOICES.slice(0, 4), 'Shell notebookCells of shell commands that share one shell'], `${size}: a row's text is only its words (and Shell notebook's caption)`);
   await shot(page, `${size}-1-new-session.png`);
   // The OpenCode sub-list: New OpenCode session, the earlier sessions newest first with their time, Back.
-  await t.press(choices.filter({ hasText: 'OpenCode session' }));
+  await t.press(choices.filter({ hasText: 'OpenCode session' }).locator('xpath=following-sibling::span'));
   await choices.filter({ hasText: 'Fix the flaky release test' }).waitFor();
   assert.equal(server.sessionQueries.at(-1), '/api/tasks/1/agent-sessions?agent=opencode', `${size}: the sessions of the folder are asked for`);
   assert.deepEqual(await labels(), ['New OpenCode session', 'Fix the flaky release test', 'Write the 2.152 release notes', 'Untitled session', 'Back'], `${size}: the OpenCode sub-list`);
@@ -151,7 +151,7 @@ async function dialogChecks(t) {
   assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'opencode' }], `${size}: New OpenCode session makes an OpenCode terminal`);
   // An earlier session resumes it.
   await t.openDialog('release-notes');
-  await t.press(choices.filter({ hasText: 'OpenCode session' }));
+  await t.press(choices.filter({ hasText: 'OpenCode session' }).locator('xpath=following-sibling::span'));
   await choices.filter({ hasText: 'Write the 2.152 release notes' }).waitFor();
   await t.press(choices.filter({ hasText: 'Write the 2.152 release notes' }));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
@@ -183,7 +183,7 @@ async function dialogChecks(t) {
   await t.openDialog('Remote 8');
   const fresh = await marks(page);
   assert.deepEqual(fresh.map(item => item.disabled), [false, false, false, false, true], `${size}: K02 offers OpenCode session (not Shell notebook: no terminal:notebook)`);
-  await t.press(choices.filter({ hasText: 'OpenCode session' }));
+  await t.press(choices.filter({ hasText: 'OpenCode session' }).locator('xpath=following-sibling::span'));
   await choices.filter({ hasText: 'New OpenCode session' }).waitFor();
   assert.equal(server.sessionQueries.at(-1), '/api/remote-servers/8/tasks/1/agent-sessions?agent=opencode', `${size}: K02's sessions are asked for`);
   await t.closeDialog();

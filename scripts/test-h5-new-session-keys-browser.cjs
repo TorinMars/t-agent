@@ -259,7 +259,7 @@ async function openPage(browser, apple) {
 
       // The pointer way is unchanged: a press on Claude session opens its sub-list (Enter there runs New Claude session).
       await openByKeys();
-      await choices.filter({ hasText: 'Claude session' }).click();
+      await choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span').click();
       await choices.filter({ hasText: 'Older session' }).waitFor();
       assert.deepEqual(await choices.allTextContents(), ['New Claude session', 'Older session', 'Back'], `${label}: the Claude sub-list`);
       assert.equal(await page.locator('#h5-new-session-keys').count(), 0, `${label}: no keyboard hint in a sub-list`);

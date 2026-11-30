@@ -15,9 +15,9 @@
   // [key, area, category, reason, pane]. `*` in a key stands for any text; `pane`: a column of the multi-column view keeps its own copy under
   // `pane:<id>:<key>` (scripts/h5-shell/pane.mjs).
   const KEYS = [
-    ['h5-source', 'local', 'browser', 'the service of the session this window opens at start: it decides the first requests before any answer', true],
-    ['h5-task:*', 'local', 'browser', 'the task this window opens at start on that service (the last looked at anywhere is the first of the shared Recent list)', true],
-    ['h5-terminal:*:*', 'local', 'browser', 'the terminal this window opens for that task at start', true],
+    ['h5-source', 'local', 'browser', 'the service of the session this window showed last: the fallback of the start (the first of the shared Recent list opens first), and the first requests when the cached Recent list is empty', true],
+    ['h5-task:*', 'local', 'browser', 'the task this window showed last on that service: the fallback of the start when no session of the shared Recent list exists', true],
+    ['h5-terminal:*:*', 'local', 'browser', 'the terminal this window showed last for that task: the fallback of the start, and the one a pane (column) opens', true],
     ['h5-terminal-width', 'local', 'hardware', 'fit or a fixed width: depends on the size of this screen', true],
     ['h5-terminal-wide-cols', 'local', 'hardware', 'the fixed terminal width of this screen', true],
     ['h5-terminal-width-noted', 'local', 'hardware', 'a one-time hint about the gesture of this device (long press or right click)', false],

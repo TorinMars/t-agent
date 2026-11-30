@@ -1196,6 +1196,9 @@
     // Only a terminal of the task's list: while another task's list loads, the terminal id is still the one left (not a session of this task).
     if (!target || !row) return;
     if (PANE) { noteColumn(target); return; }
+    // The session opened at start from the cached Recent list is not noted until the server's list has answered (or the person did something): noted at once, it
+    // would stamp it newer than the server's first entry and the page could never switch to it ("Which session opens at start").
+    if (startState === 'waiting') { startHeld = { target, row }; evaluateStart(); return; }
     const before = recentList[0];
     const same = before && ui.recent.key(before) === ui.recent.key(target);
     const leave = Boolean(before) && ui.recent.key(before) === recentShownKey; // first because another device showed it: not stamped from here
@@ -2734,7 +2737,7 @@
   function syncLink() {
     const s = session;
     const lost = s && !s.disposed && s.lost ? s.lost : null;
-    const next = lost ? { sourceKey: s.source.key, taskId: String(s.task.id), terminalId: String(s.terminalId), retryAt: lost.retryAt } : null;
+    const next = lost ? { sourceKey: s.source.key, taskId: String(s.task.id), terminalId: String(s.terminalId), retryAt: lost.retryAt, ...(s.trying ? { trying: true } : {}) } : null;
     if (JSON.stringify(next) !== JSON.stringify(ui.get().link || null)) ui.set({ link: next });
   }
   // "Reconnect now": the next try at once, without waiting for the countdown (also when no retry was planned: the connection was closed by the server).
@@ -3106,6 +3109,8 @@
       if (s.ws !== ws || s.disposed) return;
       s.attempts = 0;
       s.lost = null;
+      s.trying = false;
+      s.closedBy = null;
       syncLink();
       refit(s);
       sendResize(s);
@@ -3115,7 +3120,11 @@
       heartbeat.touch();
       const message = TerminalProtocol.parse(ws, event.data); // null: terminal output, never a control message
       if (message) {
-        if (message.type === 'history') { replay(s, ws, message); sendPresence(s, true); } // once after every (re)connect
+        if (message.type === 'history') {
+          if (noteBoot(s.source, message.boot_id)) reconnectEngine(s.source, true); // the service restarted: the terminals it ended come back too
+          replay(s, ws, message);
+          sendPresence(s, true); // once after every (re)connect
+        }
         else if (message.type === 'open-link') offerLink(s, ws, message);
         return; // history-page, pong
       }
@@ -3125,25 +3134,32 @@
       heartbeat.stop();
       if (s.ws !== ws || s.disposed) return;
       s.ws = null;
-      if (/task[_ ]archived/i.test(event.reason || '')) { archivedElsewhere(s.source, s.task.id); return; } // never reconnects
+      s.trying = false;
+      s.closedAt = Date.now();
+      if (/task[_ ]archived/i.test(event.reason || '')) { s.closedBy = 'archived'; archivedElsewhere(s.source, s.task.id); return; } // never reconnects
       if (TerminalOwner.isBlocked(event.code)) {
+        s.closedBy = 'owner';
         if (session !== s) { disposeSession(s); return; } // a hidden warm terminal taken over elsewhere: shown again, it asks then
         clearOwnerPrompt(s);
         s.ownerPrompt = TerminalOwner.prompt(s.el.parentElement || s.el, event.code, () => { s.ownerPrompt = null; if (session === s && !s.disposed) open(s, true); });
         return;
       }
       if (event.code === 1000 || event.code === 1008) {
-        s.lost = { retryAt: null }; // "Disconnected." with Reconnect now, no retry is planned
+        s.closedBy = 'exit';
+        s.lost = { retryAt: null }; // "Disconnected." with Reconnect now, no retry is planned (a service restart brings it back: `watchRecovery`)
         syncLink();
         if (s === session) void checkArchived(s).then(() => { if (!s.disposed) return checkGone(s); });
+        watchRecovery();
         return;
       }
+      s.closedBy = 'lost';
       if (s === session) void checkGone(s); // a task that is gone can also be refused before a socket opens, which reads as a lost connection
       const delay = Math.min(1000 * (2 ** s.attempts), 30000);
       s.attempts += 1;
       s.lost = { retryAt: Date.now() + delay };
       syncLink();
       s.timer = setTimeout(() => { s.timer = null; if (session === s && !s.disposed) open(s); }, delay);
+      watchRecovery();
     }
     ws.onclose = closed;
     ws.onerror = () => {};
@@ -3240,6 +3256,115 @@
     ackShown(); // the person is looking again: a terminal that finished meanwhile is seen now
     if (session && !session.ws && !session.timer) open(session);
     else if (session && !session.ws && session.timer) { clearTimeout(session.timer); session.timer = null; open(session); } // do not wait out the backoff
+  });
+
+  // ── Recovery after a service restart ("Recovery after a service restart" in docs/design/terminals.md; decisions in public/js/restart-recover.js) ──
+  // While a terminal of an engine is disconnected the page asks that engine whether it is back (this machine: GET /api/system/version; a linked engine:
+  // GET {activityBase}/info, the proxy's live read of its /v1/info, which carries `boot_id` too) every 2 s for the first minute and then every 5 s, for at most
+  // 10 minutes, only while the page is visible (shown again, it asks at once). The first answer reconnects every disconnected terminal of that engine at once
+  // (the shown one first; each pane of the multi-column view is a page of its own and does the same for its terminals). A terminal closed with 1000 / 1008
+  // (what a shutdown sends) comes back only when the `boot_id` is another one than this page saw last: the service restarted. The `boot_id` is also in the
+  // `history` message of every connection, so an engine that has no `boot_id` in its info is found out there. A restart also reads again what the page
+  // keeps from the engine (task list, the open lists, the activity feed). The ordinary backoff of `open` / `closed` goes on beside it.
+  const bootSeen = new Map(); // source key -> the boot_id last seen
+  const recover = { timer: 0, startedAt: 0, probing: false };
+  const recoverRows = () => warm.filter(s => !s.disposed).map(s => ({ key: s.key, sourceKey: s.source.key, connected: Boolean(s.ws), disposed: s.disposed, shown: s === session, closedBy: s.closedBy || null, closedAt: s.closedAt || 0 }));
+  // Records the boot id of an engine; true when it is another one than before (the engine restarted), and what the page keeps from it is read again.
+  function noteBoot(from, id) {
+    if (typeof id !== 'string' || !id) return false;
+    const was = bootSeen.get(from.key);
+    bootSeen.set(from.key, id);
+    if (!TARestart.bootChanged(was, id)) return false;
+    serviceRestarted(from);
+    return true;
+  }
+  function reconnectSession(s) {
+    if (s.disposed || s.ws) return;
+    clearTimeout(s.timer);
+    s.timer = null;
+    s.attempts = 0;
+    s.trying = true;
+    if (s === session) { s.lost = { retryAt: null }; syncLink(); }
+    open(s);
+  }
+  function reconnectEngine(from, restarted) {
+    for (const key of TARestart.toReconnect(recoverRows(), from.key, { restarted })) {
+      const s = warm.find(item => item.key === key);
+      if (s) reconnectSession(s);
+    }
+  }
+  // What the page keeps from an engine that restarted: its task list and services, the open lists of its tasks, the rows of the shown task, the activity feed
+  // (its reconnect backoff may be 30 s) and the shared page state. T-Attention's stream is the EventSource of attention-feed.mjs, which the browser retries by itself.
+  function serviceRestarted(from) {
+    const hit = from === LOCAL ? listedSources() : [from];
+    for (const item of hit) {
+      void loadSource(item);
+      const f = feeds.get(item.key);
+      if (f && !f.live) { f.retry = 0; void connectFeed(f); }
+    }
+    for (const peek of [...peeks.values()]) {
+      const row = hit.includes(peek.source) ? findTask(peek.source, peek.taskId) : null;
+      if (row) void loadPeek(peek.source, row);
+    }
+    if (hit.includes(source)) void refreshShownRows();
+    if (from === LOCAL && PageState && PageState.load) void PageState.load();
+  }
+  async function refreshShownRows() {
+    const current = task;
+    const from = source;
+    if (!current || terminalsState !== 'ready') return;
+    const seq = terminalsSeq;
+    const asked = sessionOrder.clock;
+    let rows;
+    try { rows = await api('GET', `${from.tasksBase}/${current.id}/terminals`); } catch { return; }
+    if (task !== current || seq !== terminalsSeq || !Array.isArray(rows)) return;
+    terminals = inSavedOrder(taskRef(from, current.id), rows, asked);
+    if (terminalId && !terminals.some(row => row.terminal_id === terminalId)) { terminalsLoaded = loadTerminals(); return; } // the shown one did not survive
+    renderTabs();
+  }
+  async function readAlive(url) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    try {
+      const res = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store', signal: ctrl.signal });
+      return res.ok ? await res.json().catch(() => ({})) : null;
+    } catch { return null; } finally { clearTimeout(timer); }
+  }
+  async function probeEngine(key) {
+    const from = sources.find(item => item.key === key);
+    if (!from) return;
+    const answer = await readAlive(from === LOCAL ? '/api/system/version' : infoUrl(from));
+    if (!answer) return; // still down
+    const restarted = noteBoot(from, answer.boot_id);
+    reconnectEngine(from, restarted);
+  }
+  async function recoverTick() {
+    recover.timer = 0;
+    if (document.visibilityState !== 'visible') return; // shown again: `resumeRecovery`
+    const engines = TARestart.engines(recoverRows());
+    if (!engines.length || TARestart.pollDelay(Date.now() - recover.startedAt) === null) return;
+    recover.probing = true;
+    try { await Promise.all(engines.map(probeEngine)); } finally { recover.probing = false; }
+    const next = TARestart.pollDelay(Date.now() - recover.startedAt);
+    if (next !== null && !recover.timer && document.visibilityState === 'visible' && TARestart.engines(recoverRows()).length) recover.timer = setTimeout(recoverTick, next);
+  }
+  // A terminal was lost: start asking (a poll already on its way goes on with its own clock).
+  function watchRecovery() {
+    if (recover.timer || recover.probing || document.visibilityState !== 'visible' || !TARestart.engines(recoverRows()).length) return;
+    recover.startedAt = Date.now();
+    recover.timer = setTimeout(recoverTick, TARestart.FAST_MS);
+  }
+  // The page is shown again: ask at once (a hidden page paused the polling), for 10 minutes more.
+  function resumeRecovery() {
+    clearTimeout(recover.timer);
+    recover.timer = 0;
+    if (recover.probing || !TARestart.engines(recoverRows()).length) return;
+    recover.startedAt = Date.now();
+    void recoverTick();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') resumeRecovery();
+    else { clearTimeout(recover.timer); recover.timer = 0; }
   });
 
   // ── Terminal "done" acknowledgement ──
@@ -4671,6 +4796,63 @@
     void syncWakeLock();
   });
 
+  // ── Which session opens at start ("Which session opens at start" in docs/design/shared-page-state.md; decisions in public/js/restart-recover.js) ──
+  // A fresh load, a reload and the Mac or Home Screen app starting open the first session of the shared Recent list that still exists (the session looked at
+  // last on any device), else the next, else the one this window showed last (`h5-source`, `h5-task:*`, `h5-terminal:*:*`, still written as before), else
+  // the fallback. A link (`?openTerminal=`, `?openChat=`), a pane and a page opened in the columns view keep their own target. The first requests cannot
+  // wait for the server, so the choice is made from this browser's cached copy of the list; when the server's list answers and its first usable entry is
+  // another session, the page switches to it once, only while the person has done nothing and the page is a few seconds old. After that it never jumps.
+  const START_AT = Date.now();
+  let startState = 'idle'; // 'waiting' from the start of the page until the server's list was weighed (or the person did something), then 'done'
+  let startReady = false; // the page has opened its first session
+  let startInteracted = false;
+  let startHeld = null; // the first `noteShown` while 'waiting'
+  let startTimer = 0;
+  const startUsable = entry => {
+    const from = sources.find(item => item.key === entry.sourceKey);
+    return Boolean(from && listedSources().includes(from) && from.status === 'ready' && findTask(from, entry.taskId));
+  };
+  function resolveStart() {
+    if (startState !== 'waiting') return;
+    startState = 'done';
+    clearTimeout(startTimer);
+    const held = startHeld;
+    startHeld = null;
+    if (held) noteShown(held.target, held.row); // the session stays shown as today's rule: it is noted now
+  }
+  function openStartEntry(entry) {
+    const from = sources.find(item => item.key === entry.sourceKey);
+    const item = from && findTask(from, entry.taskId);
+    if (!item) return false;
+    if (isShown(from, item.id)) {
+      const row = terminals.find(next => next.terminal_id === entry.terminalId);
+      if (row) { switchTerminal(row); closeTasks(); return true; }
+    }
+    selectTask(from, item, { terminal: entry.terminalId });
+    return true;
+  }
+  function evaluateStart() {
+    if (startState !== 'waiting' || !startReady || !PageState || !PageState.answered()) return;
+    if (task && terminalsState === 'loading') return; // the terminal of the task is not chosen yet (`noteShown` asks again)
+    const opened = task && terminalId ? { sourceKey: source.key, taskId: task.id, terminalId } : null;
+    const pick = TARestart.chooseStart({ recent: PageState.recentForPage(PageState.recent(), pageSources()), usable: startUsable });
+    if (pick && TARestart.shouldSwitch({ openedKey: TARestart.entryKey(opened), wantedKey: TARestart.entryKey(pick.entry), interacted: startInteracted, sinceStartMs: Date.now() - START_AT })) {
+      const held = startHeld;
+      startState = 'done';
+      clearTimeout(startTimer);
+      startHeld = null;
+      if (!openStartEntry(pick.entry) && held) noteShown(held.target, held.row); // the new session is noted as it is shown; this one stays
+      return;
+    }
+    resolveStart();
+  }
+  if (PageState && !PANE) {
+    PageState.subscribe(() => evaluateStart());
+    for (const type of ['keydown', 'pointerdown', 'touchstart', 'mousedown', 'input']) {
+      document.addEventListener(type, () => { startInteracted = true; resolveStart(); }, { capture: true, passive: true });
+    }
+  }
+
   // ── Start ──
   // How long the page waits for the service of the remembered task before it falls back to this machine (a slow or offline one must not hold the page).
   const REMEMBER_WAIT_MS = 5000;
@@ -4684,6 +4866,8 @@
   // column while the multi-column view is shown), without a reload. A terminal that is not there any more says so, like the link.
   if (!PANE) {
     ui.actions.openTerminalLink = async ({ sourceKey, taskId, terminalId }) => {
+      startInteracted = true; // asked for by the person elsewhere (the desktop window): the page never moves away from it by itself
+      resolveStart();
       await listsKnown;
       const ok = /^(local|remote:[1-9]\d*)$/.test(String(sourceKey)) && Number.isSafeInteger(taskId) && taskId > 0 && /^[A-Za-z0-9_-]{1,64}$/.test(String(terminalId))
         && await openTerminalFromLink({ sourceKey, taskId, terminalId }).catch(() => false);
@@ -4724,11 +4908,6 @@
     };
   }
   (async () => {
-    // The remembered service is assumed until the list of services says otherwise: its tasks are asked for at the same time as that list. Its object is put in
-    // `sources` so that loadSources keeps it; without a name it is not listed yet.
-    const remembered = /^remote:(\d+)$/.exec(store.get('source') || '');
-    const assumed = remembered ? remoteSource(Number(remembered[1]), '') : LOCAL;
-    if (remembered) sources = [LOCAL, assumed];
     // The page opened with a link to a chat: ?openChat=<task id>:<conversation id>.
     const link = /^(\d+):(.+)$/.exec(new URLSearchParams(location.search).get('openChat') || '');
     // Or with a link to a terminal (openTerminalFromLink). It is taken out of the address at once, so a reload shows the page as usual and does not open it again.
@@ -4760,11 +4939,21 @@
       try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
       if (LEARN_VIEWS.test(learnView)) ui.actions.openLearn(learnView === 'coach' ? 'chat' : learnView);
     }
-    const savedId = Number(store.get(`task:${assumed.key}`));
+    // The session to open: the first of the cached shared Recent list (the server's list may change it once, `evaluateStart`), else what this window showed
+    // last. The remembered service is assumed until the list of services says otherwise: its tasks are asked for at the same time as that list. Its object is put
+    // in `sources` so that loadSources keeps it; without a name it is not listed yet.
+    const useRecent = Boolean(PageState && typeof TARestart !== 'undefined') && TARestart.startsFromRecent({ deepLink: Boolean(link) || terminalAsked, pane: Boolean(PANE), columns: columnsShown() });
+    const cachedStart = useRecent ? TARestart.chooseStart({ recent: PageState.recentForPage(PageState.recent(), PageState.knownSources()) }) : null;
+    const picked = cachedStart ? cachedStart.entry : null;
+    const remembered = /^remote:(\d+)$/.exec(picked ? picked.sourceKey : store.get('source') || '');
+    const assumed = remembered ? remoteSource(Number(remembered[1]), '') : LOCAL;
+    if (remembered) sources = [LOCAL, assumed];
+    if (useRecent) { startState = 'waiting'; startTimer = setTimeout(resolveStart, TARestart.SWITCH_WINDOW_MS); }
+    const savedId = picked ? Number(picked.taskId) : Number(store.get(`task:${assumed.key}`));
     if (savedId > 0 && !link && !terminalAsked) {
       prefetch(`${assumed.tasksBase}/${savedId}/terminals`);
       if (assumed.key !== 'local') prefetch(infoUrl(assumed));
-      const savedTerminal = store.get(`terminal:${assumed.key}:${savedId}`);
+      const savedTerminal = picked ? picked.terminalId : store.get(`terminal:${assumed.key}:${savedId}`);
       if (savedTerminal && !columnsShown()) openEarlySocket(assumed, savedId, savedTerminal);
     }
     renderTasks(); // "Loading…"
@@ -4800,15 +4989,23 @@
     if (!linked && !link && PANE) linked = Boolean(await followColumn());
     // Sent to a column, the hidden normal view still brings back its remembered task, as for a chat link.
     const shownByLink = linked && !columnsShown();
-    // The remembered service and task when it is listed and answers in time; else the remembered task of another listed service; else no task and the list.
+    // The first usable session of the Recent list (the session last looked at anywhere); else the remembered service and task when it is listed and answers in time;
+    // else the remembered task of another listed service; else no task and the list.
     const listed = listedSources();
-    const tried = [assumed, LOCAL, ...listed].filter((from, index, all) => listed.includes(from) && all.indexOf(from) === index);
+    const ownFrom = listed.find(from => from.key === (store.get('source') || 'local')) || LOCAL;
+    const tried = [assumed, ownFrom, LOCAL, ...listed].filter((from, index, all) => listed.includes(from) && all.indexOf(from) === index);
     if (!shownByLink) await Promise.race([Promise.all(tried.slice(0, 2).map(from => reads.get(from))), new Promise(resolve => setTimeout(resolve, REMEMBER_WAIT_MS))]);
     if (!task && !shownByLink) { // nothing was opened by hand meanwhile
-      const found = tried.map(from => ({ from, item: from.status === 'ready' ? findTask(from, Number(store.get(`task:${from.key}`))) : null })).find(entry => entry.item);
-      if (!found || found.from !== assumed) dropEarlySocket(); // the remembered task is gone, hidden or offline
-      if (found) selectTask(found.from, found.item, null, { remember: found.from === assumed });
+      const own = [ownFrom, LOCAL, ...listed].filter((from, index, all) => listed.includes(from) && all.indexOf(from) === index)
+        .map(from => ({ sourceKey: from.key, taskId: Number(store.get(`task:${from.key}`)), terminalId: null }));
+      const choice = TARestart.chooseStart({ recent: useRecent ? PageState.recentForPage(PageState.recent(), pageSources()) : [], own, usable: startUsable });
+      const from = choice && sources.find(item => item.key === choice.entry.sourceKey);
+      const item = choice ? findTask(from, choice.entry.taskId) : null;
+      if (!choice || from !== assumed) dropEarlySocket(); // the remembered task is gone, hidden or offline
+      if (choice) selectTask(from, item, choice.entry.terminalId ? { terminal: choice.entry.terminalId } : null, { remember: choice.via === 'recent' || from === ownFrom });
     }
+    startReady = true;
+    evaluateStart();
     // A wide screen always has the sidebar. A phone opens the sheet only when no task is shown, and not over Settings opened meanwhile.
     if (isWide() || (!task && !ui.get().settingsOpen && !attentionAsked)) openTasks();
   })();

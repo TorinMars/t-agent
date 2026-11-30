@@ -138,6 +138,9 @@ async function refocus(page) {
     const k01 = await openPage(browser, { origin: 'http://k01.test', own: K, other: T, otherId: 3, otherName: 'T01', viewport: { width: 390, height: 844 }, touch: true });
     await k01.page.waitForFunction(() => window.H5UI.get().recent.length === 4, null, { timeout: 10000 });
     assert.deepEqual(await recentKeys(k01.page), ['remote:3|1|c1', 'local|5|k1', 'remote:3|1|default', 'remote:3|2|d1'], 'the same sessions in the same order on the other engine');
+    // The phone opened the session last looked at anywhere ("Which session opens at start"), so the task sheet is closed: open it.
+    await k01.page.waitForFunction(() => Boolean(document.querySelector('.h5-xterm:not([hidden])')), null, { timeout: 10000 });
+    if (!(await k01.page.locator('#h5-tasks').isVisible())) await k01.page.locator('#h5-open-tasks').tap();
     // The Recent tab of the phone's drawer draws them.
     await k01.page.locator('#h5-tab-recent').waitFor();
     await k01.page.locator('#h5-tab-recent').tap();

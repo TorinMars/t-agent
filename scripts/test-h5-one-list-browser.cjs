@@ -612,7 +612,16 @@ async function testHidden(browser, wide) {
   const opensBefore = await page.evaluate(() => window.activityStream.opens.length);
   world.reads.length = 0;
   world.writes.length = 0;
-  await page.evaluate(() => localStorage.setItem('h5-task:local', '2'));
+  // The page opens the first session of the shared Recent list ("Which session opens at start"): here the one of the hidden device, which is skipped; then what this window showed last.
+  await page.evaluate(() => {
+    localStorage.setItem('h5-task:local', '2');
+    const cache = JSON.parse(localStorage.getItem('ta-page-state') || '{}');
+    cache.state = { recent: [{ instance: '~remote:7', task: '1', terminal: 'default', title: 'Alpha shell', agent: null, used: Date.now() }], keys: (cache.state && cache.state.keys) || {} };
+    cache.pending = { recent: {}, keys: {} };
+    cache.imports = { recent: {}, keys: {} };
+    cache.local = {};
+    localStorage.setItem('ta-page-state', JSON.stringify(cache));
+  });
   await page.reload();
   await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Beta');
   await t.waitSocket('/terminal/ws');

@@ -64,13 +64,14 @@ function LostBanner({ link, ui }) {
     return () => clearInterval(timer);
   }, [link.retryAt]);
   const seconds = link.retryAt ? Math.max(0, Math.ceil((link.retryAt - now) / 1000)) : null;
-  const text = seconds === null ? t('Disconnected.') : t(`Disconnected. Reconnecting in ${seconds} s`);
+  // `trying`: a try is in flight (the service answered and the page is connecting again): the countdown makes no sense until it fails.
+  const text = link.trying ? t('Reconnecting…') : seconds === null ? t('Disconnected.') : t(`Disconnected. Reconnecting in ${seconds} s`);
   return (
     <Box
       className="h5-lost-banner" id="h5-lost-banner" role="status" data-retry={link.retryAt ? '' : undefined} onMouseDown={event => event.preventDefault()}
       sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 4, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', px: 2, py: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5 }}
     >
-      {seconds === null ? null : <CircularProgress size={20} thickness={5} aria-hidden="true" sx={{ flex: '0 0 auto', color: 'warning.main' }} />}
+      {seconds === null && !link.trying ? null : <CircularProgress size={20} thickness={5} aria-hidden="true" sx={{ flex: '0 0 auto', color: 'warning.main' }} />}
       <Box component="span" className="h5-lost-text" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', color: 'text.primary' }}>{text}</Box>
       <Button id="h5-reconnect-now" size="small" onClick={() => ui.actions.reconnectNow()} sx={{ flex: '0 0 auto', ml: 'auto', [TOUCH]: { minHeight: 44 } }}>{t('Reconnect now')}</Button>
     </Box>

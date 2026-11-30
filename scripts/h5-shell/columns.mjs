@@ -27,7 +27,7 @@ export const columnWidth = (stripWidth, count) => {
   return Number.isFinite(width) && width > 0 ? Math.max(min, width / n) : min;
 };
 export const MESSAGE_TYPE = 't-agent-pane';
-export const PANE_EVENTS = new Set(['ready', 'focus', 'title', 'scroll-x', 'step', 'move', 'maximize', 'peek', 'mindmaps']);
+export const PANE_EVENTS = new Set(['ready', 'focus', 'title', 'scroll-x', 'step', 'move', 'maximize', 'peek', 'mindmaps', 'notice', 'notice-gone']);
 export const PEEK_LINES = 6;
 const AGENTS = new Set(['claude', 'codex', 'opencode', 'notebook']);
 const SCROLL_MAX = 10000; // px of one forwarded sideways scroll
@@ -144,6 +144,12 @@ export function readPaneMessage(data) {
     if (width) message.width = width;
   }
   if (data.event === 'peek') message.lines = readLines(data.lines);
+  if (data.event === 'notice-gone') { if (!Number.isInteger(data.noticeId)) return null; message.noticeId = data.noticeId; }
+  if (data.event === 'notice') {
+    const notice = readNotice(data.notice);
+    if (!notice) return null;
+    message.notice = notice;
+  }
   if (data.event === 'scroll-x') {
     if (typeof data.dx !== 'number' || !Number.isFinite(data.dx) || data.dx === 0) return null;
     message.dx = Math.max(-SCROLL_MAX, Math.min(SCROLL_MAX, data.dx));
@@ -153,6 +159,19 @@ export function readPaneMessage(data) {
     message.step = data.step;
   }
   return message;
+}
+
+// A notice a pane sends to the top page: text, type, how long, the labels of its actions (the functions stay in the pane) and, for an event, its title and kind.
+export function readNotice(value) {
+  if (!value || typeof value !== 'object' || !Number.isInteger(value.id) || typeof value.message !== 'string') return null;
+  const text = (item, max = 600) => (typeof item === 'string' ? item.slice(0, max) : '');
+  const notice = {
+    id: value.id, message: text(value.message), type: ['info', 'success', 'warning', 'error'].includes(value.type) ? value.type : 'info',
+    ms: Number.isFinite(value.ms) && value.ms > 0 ? Math.min(value.ms, 600000) : 0, lead: text(value.lead, 80), detail: text(value.detail), close: value.close === true,
+    labels: (Array.isArray(value.labels) ? value.labels : []).filter(label => typeof label === 'string' && label).slice(0, 4).map(label => label.slice(0, 80)),
+  };
+  if (value.event && typeof value.event === 'object') notice.event = { title: text(value.event.title, 200), kind: text(value.event.kind, 20) };
+  return notice;
 }
 
 // The terminal width a pane reports ({ mode: 'fit' | 'wide', cols: 20 to 1000 }), or null.

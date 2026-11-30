@@ -134,12 +134,12 @@ async function typeInBox(page, text, { blur = true } = {}) {
     const phone = await openPhone(browser);
     await hint(phone.page).waitFor({ timeout: 8000 });
     const hintText = await hint(phone.page).innerText();
-    assert.match(hintText, /Continue SELF AGENT DEV/);
+    assert.match(hintText, /Continue · SELF AGENT DEV/);
     assert.match(hintText, /Last viewed on your computer · just now/);
     assert.equal(await phone.page.evaluate(() => document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId || null) === 'c1', false, 'it never switches by itself');
-    await phone.page.waitForTimeout(500); // the snackbar's enter transition
+    await phone.page.waitForTimeout(500); // the banner's enter transition
     await shot(phone.page, 'continue-hint-390.png');
-    await hint(phone.page).locator('.h5-notice-action-button').tap();
+    await hint(phone.page).tap(); // a tap on the banner opens what it offers
     await shownIs(phone.page, 'c1');
     assert.equal(await phone.page.evaluate(() => window.H5UI.get().shownTarget.sourceKey), 'remote:3');
     await hint(phone.page).waitFor({ state: 'detached', timeout: 3000 });
@@ -213,8 +213,13 @@ async function typeInBox(page, text, { blur = true } = {}) {
     await new Promise(resolve => setTimeout(resolve, 1200));
     const second = await openPhone(browser);
     await hint(second.page).waitFor({ timeout: 8000 });
-    assert.match(await hint(second.page).innerText(), /Continue Docs shell/);
-    await hint(second.page).locator('.h5-notice-close').tap();
+    assert.match(await hint(second.page).innerText(), /Continue · Docs shell/);
+    // A swipe up sends the banner away (touch events through the browser's own protocol).
+    const cdp = await second.page.context().newCDPSession(second.page);
+    const at = await hint(second.page).boundingBox();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x + 150, y: at.y + 30 }] });
+    for (let step = 1; step <= 6; step += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x + 150, y: at.y + 30 - step * 12 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await hint(second.page).waitFor({ state: 'detached', timeout: 3000 });
     assert.notEqual(await second.page.evaluate(() => document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId || null), 'd1', 'closed: no switch');
     await close(second);

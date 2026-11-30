@@ -174,7 +174,7 @@ async function openSheet(page, how) {
 }
 const keysIn = (page, group) => page.evaluate(([sheet, key]) => [...document.querySelectorAll(`${sheet} #h5-attention-body .h5-attention-group[data-group="${key}"] .h5-attention-row`)].map(el => el.dataset.key), [SHEET, group]);
 const row = (page, key) => page.locator(`#h5-attention-body .h5-attention-row[data-key="${key}"]`);
-const notice = page => page.locator('.MuiSnackbar-root .MuiAlert-message');
+const notice = page => page.locator('.h5-notice-event .h5-notice-message'); // the text of an event (a capsule may be up too)
 const k01Calls = world => world.calls.filter(call => call.remote === 7);
 const goOffline = async (page, world) => {
   world.k01Online = false;
@@ -204,8 +204,9 @@ async function testPhone(browser) {
   // A copy change on this machine's stream reminds with K01's name; a quiet one (history, a device back online) does not.
   const change = { kind: 'updated', copy: true, item: copy('inst-k01', 'remote:7', { ...K01_ITEMS()[2], status: 'waiting_user', attention_reason: 'Pick one', updated_at: '2026-11-06T00:00:00Z' }), previous: copy('inst-k01', 'remote:7', K01_ITEMS()[2]), event: { actor: 'claude', type: 'status' } };
   await page.evaluate(entry => window.emitOn('/api/attention/stream', entry), change);
-  await notice(page).filter({ hasText: 'Remote parent' }).waitFor();
-  assert.equal(await notice(page).textContent(), 'Needs you: Remote parent (K01) — Pick one');
+  await page.locator('.h5-notice-title', { hasText: 'Remote parent' }).waitFor();
+  assert.equal(await page.locator('.h5-notice-title').textContent(), 'Needs you · Remote parent (K01)');
+  assert.equal(await notice(page).textContent(), 'Pick one');
   await page.evaluate(entry => window.emitOn('/api/attention/stream', entry), { ...change, quiet: true, item: { ...change.item, id: 11, title: 'Remote child', parent_id: 10, updated_at: '2026-11-06T00:00:01Z' }, previous: copy('inst-k01', 'remote:7', K01_ITEMS()[3]) });
   await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-row[data-key="remote:7:11"][data-status="waiting_user"]'));
   await page.waitForTimeout(150);
@@ -253,8 +254,8 @@ async function testPhone(browser) {
   // A queued change K01 had changed meanwhile: dropped, with a notice, a line on the row and Dismiss.
   const dropped = copy('inst-k01', 'remote:7', { ...world.k01[1], status: 'review', updated_at: '2026-11-06T01:00:00Z' }, { dropped: [{ id: 41, at: AS_OF, fields: ['status', 'attention_reason'], reason: 'newer' }] });
   await page.evaluate(entry => window.emitOn('/api/attention/stream', entry), { kind: 'updated', copy: true, quiet: true, item: dropped, previous: null, event: null, dropped_now: [{ id: 41, reason: 'newer' }] });
-  await notice(page).filter({ hasText: 'Not sent to K01' }).waitFor();
-  assert.equal(await notice(page).filter({ hasText: 'Not sent to K01' }).textContent(), 'Not sent to K01: Answer the question — it was changed there in the meantime');
+  await page.locator('.h5-notice-title', { hasText: 'Not sent to K01' }).waitFor();
+  assert.equal(await notice(page).textContent(), 'Answer the question — it was changed there in the meantime');
   await row(page, 'remote:7:2').locator('.h5-attention-dropped').waitFor();
   assert.equal(await row(page, 'remote:7:2').locator('.h5-attention-dropped').textContent(), 'Not sent: it was changed on K01 first');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'attention-copy-dropped-390.png') });

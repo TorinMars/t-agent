@@ -92,7 +92,7 @@ async function history(page, cols = 80, rows = 24) {
   await page.evaluate(([c, r]) => window.sockets.at(-1).emit(JSON.stringify({ type: 'history', data: 'ready $ ', cols: c, rows: r })), [cols, rows]);
   await page.waitForTimeout(350); // the replay unpauses input after two frames or 300 ms
 }
-async function toast(page, text) { await page.locator('.MuiSnackbar-root [role="status"]', { hasText: text }).waitFor({ timeout: 5000 }); }
+async function toast(page, text) { await page.locator('.h5-notice', { hasText: text }).waitFor({ timeout: 5000 }); }
 const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
   const started = Date.now();
   const check = () => {

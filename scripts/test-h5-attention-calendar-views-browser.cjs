@@ -177,7 +177,7 @@ const small = (page, scope) => page.evaluate(sel => [...document.querySelectorAl
   .filter(el => el.offsetParent !== null && !['radio', 'checkbox'].includes(el.type))
   .map(el => { const r = (el.closest('.MuiInputBase-root') || el).getBoundingClientRect(); return { id: el.id || el.className.split(' ')[0], w: r.width, h: r.height }; })
   .filter(r => r.w && (r.w < 44 || r.h < 44)), scope);
-const quiet = async page => { for (const button of await page.locator('.MuiSnackbar-root button[aria-label="Close"], .MuiSnackbar-root .MuiAlert-action button').all()) await button.click({ force: true }).catch(() => {}); await page.locator('.MuiSnackbar-root').first().waitFor({ state: 'detached', timeout: 3000 }).catch(() => {}); };
+const quiet = async page => { await page.evaluate(() => window.H5UI.clearNotices()); await page.locator('.h5-notice').first().waitFor({ state: 'detached', timeout: 3000 }).catch(() => {}); };
 const lunarDay = (month, day) => new Date(lunar.dayOf(2026, month, day, false)).toISOString().slice(0, 10);
 // Touch targets below 44px, leaving out the event blocks and all-day chips of the time grid (drawn to their time, like the month chips; the
 // documented exception in "Views" of docs/design/page-attention-calendar.md).

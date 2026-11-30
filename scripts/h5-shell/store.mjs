@@ -127,7 +127,8 @@ export const initialState = () => ({
   files: null, // { open, key, base, dir } of the read-only file tree (FileTree.jsx): base = `<tasksBase>/<task>/files` (null without a task); a new key (task, working directory or Engine) draws a new tree
   taskDialog: null, // { kind: 'delete' | 'workdir' | 'archive' | 'visibility', id, title, workDir, error, busy, status, devices } a confirmation or form of a task; `status` (loading | ready | error) and `devices` belong to 'visibility'
   confirm: null, // { id, title, body: { text, raw, lead }[], confirmLabel, cancelLabel, destructive } the open question of the one confirm dialog (Confirm.jsx, `ui.confirm`)
-  notice: null, // { id, message, type, action, actions } the last floating notice (action: { label, run } or null; actions: all of them)
+  notice: null, // the newest live notice (older readers); the record of notices-model.mjs `makeNotice`
+  notices: [], // every live notice, oldest first (Notice.jsx; "In-app notices" in docs/design/toast.md)
   // T-Attention (attention-feed.mjs, Attention.jsx): { open, status: idle | loading | ready | error, items, needs (the count of Needs you: waiting for you, in
   // review and reminders that are due, `needsCount`; the badge on #h5-attention), live (the stream is connected), focus (a task id whose edit view opens) }; with several engines also engines, failed, noMove
   // (see "Every engine in one list" in docs/design/page-attention.md)

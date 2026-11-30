@@ -170,7 +170,7 @@ const SHEET = '#h5-attention-sheet';
 const idsIn = (page, group) => page.evaluate(([sheet, key]) => [...document.querySelectorAll(`${sheet} .h5-attention-group[data-group="${key}"] .h5-attention-row`)].map(node => Number(node.dataset.id)), [SHEET, group]);
 const row = (page, id) => page.locator(`#h5-attention-body .h5-attention-row[data-id="${id}"]`); // not the floating copy
 const nodeOf = (page, id) => page.locator(`#h5-attention-body .h5-attention-node[data-id="${id}"]`);
-const notice = page => page.locator('.MuiSnackbar-root .MuiAlert-message');
+const notice = page => page.locator('.h5-notice .h5-notice-message');
 const moves = calls => calls.filter(call => call.method === 'POST' && /\/move$/.test(call.path)).map(call => [Number(call.path.split('/')[3]), call.body]);
 const patches = calls => calls.filter(call => call.method === 'PATCH').map(call => [Number(call.path.split('/')[3]), call.body]);
 // Every drag is over: no floating copy, no slot, no row still sliding.
@@ -300,6 +300,7 @@ async function testPhone(browser) {
   assert.deepEqual(await idsIn(page, 'needs_you'), [4]);
   // A failed button: drawn at once, then put back with a notice.
   db.failPatch = true;
+  await page.evaluate(() => window.H5UI.clearNotices()); // an error stays until it is closed
   await row(page, 4).locator('.h5-attention-action[data-action="confirm"]').tap();
   await notice(page).filter({ hasText: 'Could not update the task' }).waitFor();
   assert.match(await notice(page).textContent(), /The database is locked/);
@@ -430,7 +431,7 @@ async function testPhone(browser) {
   await page.evaluate(() => { const item = { id: 15, title: 'Clean up', status: 'waiting_user', parent_id: null, sort_order: 99, updated_at: new Date().toISOString() }; window.emitChange({ kind: 'updated', item, previous: { ...item, sort_order: 1 }, event: { type: 'moved', from_status: 'waiting_user', to_status: 'waiting_user' } }); });
   await page.waitForFunction(sheet => document.querySelector(`${sheet} .h5-attention-group[data-group="needs_you"] .h5-attention-row[data-id="15"]`), SHEET);
   assert.equal(await page.evaluate(() => window.tones), tones, 'no sound');
-  assert.equal(await notice(page).filter({ hasText: 'Needs you: Clean up' }).count(), 0, 'no notice');
+  assert.equal(await page.locator('.h5-notice', { hasText: 'Needs you · Clean up' }).count(), 0, 'no notice');
   assert.deepEqual(errors, []);
   await context.close();
   console.log('  phone 390 touch: ok');

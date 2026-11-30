@@ -32,6 +32,8 @@
 | Recurring (the row line of a repeating T-Attention task) | sync | 4765811 | `sync`, 14px, decorative |
 | Sends a prompt (the row line of a scheduled T-Attention prompt) | send | 9230696 | `send`, the same icon as Send, 14px, decorative |
 | Runs a script (the row line of a scheduled T-Attention script) | code library | 4765970 | `terminalKeyboard`, the console glyph of the session chip, 14px, decorative |
+| In-app notices (`scripts/h5-shell/Notice.jsx`): the mark of a success capsule, the T-Attention tile of an event, a link event, a session event, an info capsule, a warning capsule | check-circle, the T-Attention icon, link, the terminal icon, info-circle, warning | 4765721 / 4766856 / 4766965 / 4765970 / 4765727 / not looked up | `attentionDone`, `attention`, `link`, `terminalKeyboard`, `infoCircle`, `warning` (decorative; the close button of a notice uses `close`) |
+| The mark of an error capsule (in-app notices) | close-circle | not looked up (Ant Design CloseCircleOutlined, the same icon in collection 9402) | `closeCircle`, 20px, decorative |
 | Details (the info button at the end of a T-Attention row from a T-Agent session, `.h5-attention-details`) | info-circle | 4765727 | `infoCircle`, 20px |
 | T-Attention Runs section: Refresh runs / Log expander / Copy log / Download | reload / down / file-copy / download | 4765852 / not looked up (Ant Design `DownOutlined`) / 4766481 / 4767031 | the existing `reload` (20px icon button), `down` (12px, turned 180deg when open, decorative), `copy` and `download` (18px start icons of text buttons) |
 | Older version banner (the warning mark at the start of the task list's banner, `.h5-version-skew`; its close button uses `close`) | warning | not looked up | `warning`, 20px, decorative |

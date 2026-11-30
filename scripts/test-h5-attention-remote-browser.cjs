@@ -193,7 +193,7 @@ async function openSheet(page, how) {
 }
 const keysIn = (page, group) => page.evaluate(([sheet, key]) => [...document.querySelectorAll(`${sheet} #h5-attention-body .h5-attention-group[data-group="${key}"] .h5-attention-row`)].map(el => el.dataset.key), [SHEET, group]);
 const row = (page, key) => page.locator(`#h5-attention-body .h5-attention-row[data-key="${key}"]`);
-const notice = page => page.locator('.MuiSnackbar-root .MuiAlert-message');
+const notice = page => page.locator('.h5-notice .h5-notice-message');
 const remoteCalls = (world, method) => world.calls.filter(call => call.remote === 7 && (!method || call.method === method));
 const last = (world, method) => world.calls.filter(call => call.method === method).at(-1);
 const settledDrag = page => page.waitForFunction(sheet => !document.querySelector('.h5-attention-float') && !document.querySelector(`${sheet} [data-drag-slot]`)
@@ -255,8 +255,9 @@ async function testPhone(browser) {
   // A live change of K01's stream: a new task that needs the user, with the engine named in the reminder.
   const created = { kind: 'created', item: node(30, 'Pick a region', 'waiting_user', null, 70, { attention_reason: 'eu or us?' }), event: { actor: 'claude', type: 'created' } };
   await page.evaluate(change => window.emitOn('/api/remote-servers/7/attention/stream', change), created);
-  await notice(page).filter({ hasText: 'Pick a region' }).waitFor();
-  assert.equal(await notice(page).textContent(), 'Needs you: Pick a region (K01) — eu or us?');
+  await page.locator('.h5-notice-title', { hasText: 'Pick a region' }).waitFor();
+  assert.equal(await page.locator('.h5-notice-title').textContent(), 'Needs you · Pick a region (K01)');
+  assert.equal(await notice(page).textContent(), 'eu or us?');
   await row(page, 'remote:7:30').waitFor();
   assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (7)');
   // A completed sub-task changes its row without a reminder. The remote task with the same id is untouched.
@@ -468,9 +469,9 @@ async function testChinese(browser) {
   assert.deepEqual(await page.locator('#h5-attention-add-on option').allTextContents(), ['\u5230 Air', '\u5230 K01']);
   assert.equal(await page.locator('#h5-attention-add-on').getAttribute('aria-label'), '\u6dfb\u52a0\u5230');
   await page.evaluate(change => window.emitOn('/api/remote-servers/7/attention/stream', change), { kind: 'created', item: node(31, 'Pick a region', 'waiting_user', null, 70, { attention_reason: 'eu or us?' }) });
-  await notice(page).filter({ hasText: 'Pick a region' }).waitFor();
-  assert.match(await notice(page).textContent(), /^\S+: Pick a region \(K01\) — eu or us\?$/);
-  assert.doesNotMatch(await notice(page).textContent(), /^Needs you/, 'the status is translated');
+  await page.locator('.h5-notice-title', { hasText: 'Pick a region' }).waitFor();
+  assert.match(await page.locator('.h5-notice-title').textContent(), /^\S+ · Pick a region \(K01\)$/);
+  assert.doesNotMatch(await page.locator('.h5-notice-title').textContent(), /^Needs you/, 'the status is translated');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-remote-zh.png') });
   assert.deepEqual(world.errors, []);
   await context.close();

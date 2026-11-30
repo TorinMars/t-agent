@@ -168,7 +168,7 @@ const SHEET = '#h5-attention-sheet';
 const idsIn = (page, group) => page.evaluate(([sheet, key]) => [...document.querySelectorAll(`${sheet} .h5-attention-group[data-group="${key}"] .h5-attention-row`)].map(node => Number(node.dataset.id)), [SHEET, group]);
 const row = (page, id) => page.locator(`#h5-attention-body .h5-attention-row[data-id="${id}"]`); // not the floating copy
 const nodeOf = (page, id) => page.locator(`#h5-attention-body .h5-attention-node[data-id="${id}"]`);
-const notice = page => page.locator('.MuiSnackbar-root .MuiAlert-message');
+const notice = page => page.locator('.h5-notice .h5-notice-message');
 const moves = calls => calls.filter(call => call.method === 'POST' && /\/move$/.test(call.path)).map(call => [Number(call.path.split('/')[3]), call.body]);
 const patches = calls => calls.filter(call => call.method === 'PATCH').map(call => [Number(call.path.split('/')[3]), call.body]);
 const ids = locator => locator.evaluateAll(list => list.map(el => Number(el.dataset.id)));

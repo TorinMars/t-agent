@@ -237,10 +237,16 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     // With more than one engine every item names its engine, this machine's too, so a reminder reads the same on every engine's page: "<Status>:
     // <title> (K01) — <reason>".
     const engines = entries.size + copyEngines.size;
-    const head = `${t(note.label)}: ${note.title}${engines > 1 ? ` (${engineName(engineOf(change.item)) || nameOf(entry)})` : ''}`;
+    // It is an EVENT notice (a banner on a phone, a card on a computer; "In-app notices" in docs/design/toast.md): "<Status> · <title>" with the reason as its
+    // text, and a tap opens the task in the T-Attention panel.
+    const head = `${t(note.label)} · ${note.title}${engines > 1 ? ` (${engineName(engineOf(change.item)) || nameOf(entry)})` : ''}`;
     if (showsNotice(change)) {
       const actions = note.due ? dueActions(change.item, change.copy === true) : [];
-      ui.notify(note.reason ? `${head} — ${note.reason}` : head, note.status === 'failed' ? 'error' : 'info', actions.length ? { actions, ms: DUE_NOTICE_MS } : undefined);
+      const key = keyOf(change.item);
+      ui.notifyEvent({
+        title: head, message: note.reason, type: note.status === 'failed' ? 'error' : 'info', kind: 'attention', time: Date.now(),
+        open: () => ui.actions.openAttention({ item: key }), ...(actions.length ? { actions, ms: DUE_NOTICE_MS } : null),
+      });
     }
     if (prefs().sound) playSound();
   }
@@ -261,7 +267,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       return;
     }
     // A change queued here while its owner was offline that the owner had changed meanwhile: the owner's change stays, the page says so.
-    if (Array.isArray(change.dropped_now) && change.dropped_now.length && !passive) ui.notify(`${t(`Not sent to ${engineName(engineOf(change.item))}`)}: ${change.item.title} — ${t('it was changed there in the meantime')}`, 'warning');
+    if (Array.isArray(change.dropped_now) && change.dropped_now.length && !passive) ui.notifyEvent({ title: t(`Not sent to ${engineName(engineOf(change.item))}`), message: `${change.item.title} — ${t('it was changed there in the meantime')}`, type: 'warning', kind: 'device', open: () => ui.actions.openAttention({ item: keyOf(change.item) }) });
     // An update sent without `previous` is compared with the copy the page had (so a change of the order alone is never a reminder).
     const known = change.kind === 'updated' && !change.previous ? (current().items || []).find(item => keyOf(item) === keyOf(change.item)) : null;
     patch({ items: applyChange(current().items || [], change) });

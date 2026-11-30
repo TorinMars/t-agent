@@ -121,7 +121,7 @@ async function run(browser, touch) {
     return { className: node.className, kind: node.dataset.kind, label: node.getAttribute('aria-label'), parts };
   });
   // The look of the notice that is shown (MUI Alert severity and classes).
-  const noticeShape = () => page.evaluate(() => [...document.querySelectorAll('.MuiSnackbar-root .MuiAlert-root')].pop()?.className.replace(/css-\S+/g, '').trim());
+  const noticeShape = () => page.evaluate(() => [...document.querySelectorAll('.h5-notice')].pop()?.className.replace(/css-\S+/g, '').trim());
   // A gesture on the terminal: a finger tap in touch mode, a mouse click in pointer mode (on an empty row, away from the text).
   const gesture = async () => {
     const box = await page.locator('.h5-xterm:not([hidden]) .xterm-screen').boundingBox();
@@ -287,14 +287,14 @@ async function run(browser, touch) {
     // Half-way: the line covers half the bar (the bar at rest, the notice of the copy before out of the way).
     await settled(page);
     await page.evaluate(() => {
-      for (const node of document.querySelectorAll('.MuiSnackbar-root')) node.style.visibility = 'hidden';
+      for (const node of document.querySelectorAll('.h5-notice')) node.style.visibility = 'hidden';
       const [animation] = document.querySelector('.h5-clipboard-timer-line').getAnimations(); animation.pause(); animation.currentTime = 5000;
     });
     await page.screenshot({ path: path.join(SHOTS, `copy-bar-timer-${touch ? 390 : 1440}.png`) });
     const shown = await bar.boundingBox();
     await page.screenshot({ path: path.join(SHOTS, `copy-bar-timer-${touch ? 390 : 1440}-crop.png`), clip: { x: 0, y: Math.max(0, shown.y - 16), width: page.viewportSize().width, height: shown.height + 32 } });
     await page.evaluate(() => {
-      for (const node of document.querySelectorAll('.MuiSnackbar-root')) node.style.visibility = '';
+      for (const node of document.querySelectorAll('.h5-notice')) node.style.visibility = '';
       document.querySelector('.h5-clipboard-timer-line').getAnimations()[0].play();
     });
   }

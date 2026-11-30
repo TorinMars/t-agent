@@ -119,12 +119,13 @@ async function showSession(t, which) {
 const openMore = async t => { await t.press(t.page.locator('#h5-header-more')); await t.page.locator('#h5-header-more-menu [role="menu"]').waitFor(); await settle(t.page); };
 const menuIds = page => page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id));
 async function chooseVscode(t) {
+  await t.page.evaluate(() => window.H5UI.clearNotices()); // an error notice stays until it is closed: start each case without one
   await openMore(t);
   await t.press(t.page.locator('#h5-header-vscode'));
   await t.page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
 }
-const noticeText = page => page.evaluate(() => { const node = document.querySelector('.MuiSnackbar-root [role="status"]'); return node ? node.textContent : null; });
-const waitNotice = (page, text) => page.waitForFunction(want => { const node = document.querySelector('.MuiSnackbar-root [role="status"]'); return node && node.textContent === want; }, text, WAIT);
+const noticeText = page => page.evaluate(() => { const node = document.querySelector('.h5-notice'); return node ? node.textContent : null; });
+const waitNotice = (page, text) => page.waitForFunction(want => { const node = document.querySelector('.h5-notice'); return node && node.textContent === want; }, text, WAIT);
 const until = async (check, label, ms = 10000) => { const end = Date.now() + ms; while (!(await check())) { if (Date.now() > end) throw new Error(`timed out: ${label}`); await new Promise(r => setTimeout(r, 50)); } };
 const lastPopup = t => t.popups[t.popups.length - 1];
 
@@ -184,7 +185,7 @@ async function happyPath(t, label, which = 'local', engineName = 'T01') {
   const popup = lastPopup(t);
   await popup.waitForURL(`${ORIGIN}${open}`, WAIT);
   assert.equal(await popup.evaluate(() => window.opener), null, `${label}: the tab's opener is cut`);
-  await page.waitForFunction(() => !document.querySelector('.MuiSnackbar-root [role="status"]'), null, WAIT);
+  await page.waitForFunction(() => !document.querySelector('.h5-notice'), null, WAIT);
   await popup.close();
 }
 
@@ -251,7 +252,7 @@ async function errors(t, label) {
     const before = t.popups.length;
     await chooseVscode(t);
     await waitNotice(page, text);
-    assert.equal(await page.locator('.MuiSnackbar-root .MuiAlert-colorError.MuiAlert-filled').count(), 1, `${label}: "${text}" is an error notice`);
+    assert.equal(await page.locator('.h5-notice-error').count(), 1, `${label}: "${text}" is an error notice`);
     await until(() => t.popups.length === before + 1 && t.popups[before].isClosed(), `${label}: the tab of "${text}" is closed`);
     assert.equal(vscode.calls.length, 1, `${label}: one request for "${text}"`);
     assert.equal(vscode.calls[0].path, SESSIONS[which].path, `${label}: the route of ${which}`);
@@ -291,7 +292,7 @@ async function closedTab(t, label) {
   await waitNotice(page, 'Starting VS Code on T01…');
   await until(() => t.popups.length === before + 1, 'the tab');
   await t.popups[before].close();
-  await page.waitForFunction(() => !document.querySelector('.MuiSnackbar-root [role="status"]'), null, WAIT);
+  await page.waitForFunction(() => !document.querySelector('.h5-notice'), null, WAIT);
   const count = vscode.calls.length;
   await page.waitForTimeout(2000);
   assert.equal(vscode.calls.length, count, `${label}: a closed tab stops the polling`);

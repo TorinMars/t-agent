@@ -88,7 +88,7 @@ const socketTo = page => page.evaluate(() => window.sockets.filter(socket => soc
   const url = new URL(socket.url);
   return `${url.pathname} ${url.searchParams.get('taskId')}:${url.searchParams.get('terminalId')}`;
 }));
-const notice = page => page.locator('.MuiSnackbar-root .MuiAlert-message');
+const notice = page => page.locator('.h5-notice .h5-notice-message');
 const waitShown = (page, id) => page.waitForFunction(want => document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId === want, id, { timeout: 8000 });
 
 async function followed(browser, wide, { query, terminal, socket, session, store, rest }) {

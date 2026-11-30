@@ -162,7 +162,7 @@ const probe = page => page.evaluate(() => {
       await page.locator('#h5-copy-widen').tap();
       await page.waitForFunction(() => { const sent = window.sockets.at(-1).sent.map(item => { try { return JSON.parse(item); } catch { return null; } }).filter(item => item && item.type === 'resize'); return sent.at(-1)?.cols === 200; });
       await page.locator('#h5-copy-wrap-hint').waitFor({ state: 'detached' });
-      await page.locator('.MuiAlert-message', { hasText: 'The new width applies to new output' }).waitFor();
+      await page.locator('.h5-notice-message', { hasText: 'The new width applies to new output' }).waitFor();
       await page.locator('#h5-copy-close').tap();
       await page.locator('#h5-copy').waitFor({ state: 'detached' });
       assert.equal(await widthMode(), 'wide');

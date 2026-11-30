@@ -226,6 +226,7 @@ async function makeNetwork(t, names, { links: pairs, pageSize = 200, capabilitie
       tier, learn: side.learn, timeZone: TZ, log: { warn: message => side.logs.push(message), info() {} }, intervalMs: 0, debounceMs: 30, companyDebounceMs: 10, pageSize,
       loadCoach: () => { if (side.loadCoach) side.loadCoach(); },
       loadSpeech: () => side.speech,
+      loadListen: () => side.listen || null,
       request: async (baseUrl, route, token, opts = {}) => {
         const peer = side.peers.find(candidate => candidate.baseUrl === baseUrl);
         if (!peer || !peer.online) throw Object.assign(new Error('REMOTE_OFFLINE'), { statusCode: 502 });
@@ -1055,6 +1056,21 @@ test('a home whose coach is made on first use still answers a company computer (
   T.loadCoach = () => T.sync.setCoach({ view: () => ({ messages: [], translator: true, settings: {} }) });
   const answered = await K.sync.askHome('coach?limit=1', {});
   assert.equal(answered.translator, true, JSON.stringify(answered));
+});
+
+test('Listen: the stable code of the home\'s 409 (no voice, busy) reaches a company computer\'s page; a home without codes sends none', async t => {
+  const { T, K } = await makeNetwork(t, ['T', 'K'], { links: [['T', 'K']] });
+  K.tier.setCompany(true);
+  await T.sync.syncAll();
+  await K.sync.syncAll();
+  const { LearnError } = require('../services/learn');
+  const busy = 'A listening set is being made. Wait for it to finish.';
+  T.listen = { make: () => { throw Object.assign(new LearnError(busy, 409), { code: 'LISTEN_BUSY' }); } };
+  const coded = await K.page('POST', '/learn/listen/make', { days: 7, max: 10, speed: 'normal' });
+  assert.deepEqual([coded.status, coded.body], [409, { error: busy, code: 'LISTEN_BUSY' }]);
+  T.listen = { make: () => { throw new LearnError(busy, 409); } };
+  const plain = await K.page('POST', '/learn/listen/make', { days: 7, max: 10, speed: 'normal' });
+  assert.deepEqual([plain.status, plain.body], [409, { error: busy }]);
 });
 
 test('schema 29 (sentences at the start): the migrated settings reach a linked engine and win over an old copy with "After the answer"', async t => {

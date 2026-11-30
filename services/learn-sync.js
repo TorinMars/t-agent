@@ -943,7 +943,9 @@ function createLearnSync(options) {
       // The home answered (its refusal or the model's error, with its message); anything else means it cannot be reached.
       const status = error && error.statusCode;
       if (Number.isInteger(status) && status >= 400 && status < 600 && error.peerBody && typeof error.peerBody.error === 'string') {
-        throw new learnModule.LearnError(error.peerBody.error, status);
+        // A stable `code` of the home's answer (Listen's 409s) goes on; an older home sends none.
+        const code = typeof error.peerBody.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.peerBody.code) ? error.peerBody.code : null;
+        throw Object.assign(new learnModule.LearnError(error.peerBody.error, status), code ? { code } : {});
       }
       throw new learnModule.LearnError(offline, 503);
     }

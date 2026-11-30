@@ -33,7 +33,7 @@ const CODE = /^[A-Z0-9_]{1,64}$/;
 function send(res, error, next) {
   const status = error && error.statusCode;
   // A refusal of the learning service (a check of the settings, an unknown starter list) keeps its English message, as /api/learn answers it.
-  if (error instanceof require('../services/learn').LearnError && Number.isInteger(status)) return res.status(status).json({ error: error.message });
+  if (error instanceof require('../services/learn').LearnError && Number.isInteger(status)) return res.status(status).json({ error: error.message, ...(typeof error.code === 'string' && CODE.test(error.code) ? { code: error.code } : {}) });
   if (Number.isInteger(status) && status >= 400 && status < 500) return res.status(status).json({ error: CODE.test(error.message || '') ? error.message : 'INVALID_LEARN_SYNC' });
   return next(error);
 }

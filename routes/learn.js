@@ -160,7 +160,7 @@ function createLearnRouter({ service = null, lookupWord = null, sync, analysis, 
     // The translator's "not set up" (409 there) is 503 here: Learn cannot get a meaning until the person sets up the translation service.
     if (status === 409 && error.message === 'Translation service not configured yet') return res.status(503).json({ error: error.message });
     if (error && error.name === 'LinkedServiceError') return res.status(status).json(error.body);
-    if (Number.isInteger(status) && status >= 400 && status <= 599) return res.status(status).json({ error: error.message });
+    if (Number.isInteger(status) && status >= 400 && status <= 599) return res.status(status).json({ error: error.message, ...(typeof error.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(error.code) ? { code: error.code } : {}) });
     console.warn(`Learn: ${error && error.message}`);
     return res.status(500).json({ error: 'Learning data is not available right now' });
   };

@@ -54,6 +54,31 @@ const REPEAT_LABELS = { off: 'Repeat: off', all: 'Repeat all', track: 'Repeat th
 const CHIP_SX = theme => ({ height: 20, typography: 'caption', fontWeight: 'fontWeightMedium', color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.12), '& .MuiChip-label': { px: 1 } });
 const modalAbove = () => [...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'));
 
+// Waiting for a make that another request started: the server's own limit for one is about six minutes (two model tries of 180 s at most).
+export const MAKE_WAIT_MS = 6 * 60 * 1000;
+export const MAKE_POLL_MS = 4000;
+const isMakeBusy = failure => listenError({ status: failure && failure.status, message: '', code: failure && failure.data && failure.data.code, raw: failure && failure.message }).kind === 'making';
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Polls GET /sets until a set for the range that was not there before appears (then it is read and returned), or null when the page is gone or the
+// make that was running ended with a set of another range (the caller asks to make again). Past the deadline it fails like any other error.
+async function waitForSet(days, list, known, deadline, live) {
+  while (live()) {
+    if (Date.now() >= deadline) throw new Error('The mix is taking too long. Try again.');
+    await pause(MAKE_POLL_MS);
+    if (!live()) return null;
+    const sets = await listenApi.sets().catch(() => null);
+    if (!sets || !live()) continue;
+    const added = sets.filter(one => one && !known.has(String(one.id)));
+    const recent = pickRecentSet(added, days);
+    if (recent) {
+      const set = normalizeSet(await listenApi.set(recent.id).catch(() => null), null, list);
+      if (set && set.tracks.length) return set;
+    }
+    if (added.length) { added.forEach(one => known.add(String(one.id))); return null; }
+  }
+  return null;
+}
+
 // ── The mix: the words of the range, then today's mix of that range or a new one ──
 function useMix(settings, setSettings, speedRef) {
   const [range, setRange] = useState(() => rangeOf(settings));
@@ -65,15 +90,18 @@ function useMix(settings, setSettings, speedRef) {
     const mine = seq.current;
     const live = () => mine === seq.current;
     setMix(prev => ({ ...prev, status: 'loading', error: null, set: fresh ? prev.set : null }));
+    let list = [];
+    let before = null; // the saved sets seen before the make
     try {
       const words = await listenApi.words(days, MAX_WORDS);
       if (!live()) return;
-      const list = Array.isArray(words && words.words) ? words.words : [];
+      list = Array.isArray(words && words.words) ? words.words : [];
       const problem = readyProblem(words);
       if (problem) { setMix({ status: 'error', words: list, set: null, error: problem, startedAt: 0 }); return; }
       if (!list.length) { setMix({ status: 'empty', words: list, set: null, error: null, startedAt: 0 }); return; }
       if (!fresh) {
-        const recent = pickRecentSet(await listenApi.sets().catch(() => []), days);
+        before = await listenApi.sets().catch(() => []);
+        const recent = pickRecentSet(before, days);
         if (!live()) return;
         if (recent) {
           const set = normalizeSet(await listenApi.set(recent.id).catch(() => null), null, list);
@@ -82,17 +110,31 @@ function useMix(settings, setSettings, speedRef) {
         }
       }
       setMix(prev => ({ ...prev, status: 'making', words: list, error: null, startedAt: Date.now() }));
-      const set = normalizeSet(await listenApi.make({ days, max: MAX_WORDS, speed: speedRef.current, fresh }), null, list);
+      const known = new Set((before || await listenApi.sets().catch(() => [])).map(one => String(one && one.id)));
+      if (!live()) return;
+      const makeOnce = async () => normalizeSet(await listenApi.make({ days, max: MAX_WORDS, speed: speedRef.current, fresh }), null, list);
+      const deadline = Date.now() + MAKE_WAIT_MS;
+      let set = null;
+      // A make of this owner is already running (this page was closed and opened again, or another device started it): the server allows one at a
+      // time and keeps working, so wait here, in the same "making" state, for the set it saves, then show it as if this page had made it.
+      for (let done = false; !done;) {
+        try { set = await makeOnce(); done = true; } catch (failure) {
+          if (!isMakeBusy(failure)) throw failure;
+          set = await waitForSet(days, list, known, deadline, live);
+          if (!live()) return;
+          done = set !== null;
+        }
+      }
       if (!live()) return;
       if (!set || !set.tracks.length) throw new Error('The mix came back empty. Try again.');
       setMix({ status: 'ready', words: list, set, error: null, startedAt: 0 });
     } catch (failure) {
       if (!live()) return;
-      const error = listenError({ status: failure && failure.status, message: errorText(failure) });
+      const error = listenError({ status: failure && failure.status, message: errorText(failure), code: failure && failure.data && failure.data.code, raw: failure && failure.message });
       setMix(prev => ({ ...prev, status: 'error', error }));
     }
   }, [speedRef]);
-  useEffect(() => { void load(range); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the player opens
+  useEffect(() => { void load(range); return () => { seq.current += 1; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the player opens; a make still running goes on at the server
   // The settings may arrive after the player opened: their range, until the person picks one here.
   const stored = settings ? settings.listen_days : undefined;
   useEffect(() => {
@@ -100,7 +142,7 @@ function useMix(settings, setSettings, speedRef) {
     if (!chosen.current && settings && next !== range) { setRange(next); void load(next); }
   }, [stored]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new stored value
   const choose = next => {
-    if (next === range && mix.status !== 'error') return;
+    if (mix.status === 'making' || (next === range && mix.status !== 'error')) return;
     chosen.current = true;
     setRange(next);
     // A preference of the person: the shared learning settings keep it when the server knows `listen_days` (else it lasts while the page is open).
@@ -465,7 +507,7 @@ function ListenBody({ mix, range, choose, load, play, gist, setGist, phone, open
           const on = value === range;
           return (
             <Chip key={value} id={`h5-learn-listen-range-${value}`} label={t(rangeLabel(value))} clickable aria-pressed={on ? 'true' : 'false'}
-              color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'} onClick={() => choose(value)}
+              color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'} disabled={mix.status === 'making'} onClick={() => choose(value)}
               sx={{ [TOUCH]: { height: 44, borderRadius: 22 } }} />
           );
         })}
@@ -531,7 +573,7 @@ function MixState({ mix, range, load, openVoiceSettings, openTranslator }) {
         <Typography variant="body1" id="h5-learn-listen-making-text">{t(makingText(elapsed))}</Typography>
         <LinearProgress sx={{ height: 4, borderRadius: 2, my: 1.5 }} aria-label={t('Writing your listening…')} />
         <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>
-          {t('A new mix takes 10 to 60 seconds.')} {tf('{1} s', Math.round(elapsed / 1000))}
+          {t('A new mix usually takes one to three minutes.')} {tf('{1} s', Math.round(elapsed / 1000))}
         </Typography>
       </Card>
     );

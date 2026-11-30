@@ -33,6 +33,21 @@ Code: `public/js/continue-drafts.js` (`window.TAContinue`: the pure rules and th
 - **Sent or emptied elsewhere**: a box that holds exactly the draft that was cleared, and does not have the focus, is emptied; text the box kept while another draft won stays.
 - **Caption** (`DraftNote`, `#h5-draft-note`, `state.draftNote` `{ kind: 'took' | 'offer', text }`): caption type in `text.secondary`, the offer as a small primary text button `#h5-draft-use` (44px in touch input mode). On a touch screen it is the first line of the draft box and is shown and hidden with it (the box is hidden until it has the focus, as before); on a computer and in a column it sits just above the box, over the terminal's last line, on the paper colour, like the box growing upward. The translate-and-send rules, the focus rules and the phone layout are unchanged.
 
+## Drafts of the coach and of agent chats
+
+The unsent reply of the English coach (`#h5-learn-coach-input`) and the unsent message of an agent chat (`.ac-input`) follow the same rules and use the
+same shared page state keys (`ta-draft:<hash>`; nothing new is declared in `public/js/local-keys.js` or `lib/server-state-keys.js`). The hook
+`useSharedDraft` in `scripts/h5-shell/shared-draft.mjs` (imported by both bundles) wraps the page's own `TAContinue.createDrafts` for a React box; it does
+nothing without `TAContinue` and `TAPageState` (a harness, a pane).
+- The place is an engine-neutral `{ instance, task, terminal }`: the coach is `{ instance: 'learn-coach', task: 'coach', terminal: 'coach' }` (one coach for the person, the same on every
+  engine); an agent chat is the engine's instance id, the task id and `chat-<conversation id>` (`draftIdent` of `AgentChat.mount`, made by h5.js; an engine without an
+  instance id keeps nothing).
+- Restored when the box mounts (a screen that replaced the coach, Learn closed, the chat opened again, a reload, another device), written at once and then at most
+  every 2 s while typing, written on blur and when the page hides, and cleared on a send (the box emptied); cleaned up with the other drafts (7 days, 20 live drafts).
+- A draft from another device is put in an empty box that is not being typed in. A box that has its own text keeps it; unlike the terminal's draft box, no caption
+  ("Draft from your phone") and no "Use the draft" offer is drawn in these two boxes (no new element without a mockup).
+- Tests: `scripts/test-h5-learn-coach-browser.cjs` (closed and reopened, reload, sent), `scripts/test-agent-chat-browser.cjs` (reopened, another conversation, sent, a pushed draft).
+
 ## Known limits
 
 - The hint and the captions say "phone" for an iPad in a browser (its user agent is that of a Mac with touch points, as open-link.js reads it).

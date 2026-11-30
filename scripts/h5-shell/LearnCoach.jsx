@@ -27,6 +27,7 @@ import { NewReportLine } from './LearnMistakes.jsx';
 import { ndjsonLines } from './learn-model.mjs';
 import { cardContext, cardKey, enterSends } from './learn-chat.mjs';
 import { createSeries } from './learn-series.mjs';
+import { COACH_DRAFT, useSharedDraft } from './shared-draft.mjs';
 import {
   COACH_PAGE, COACH_STARTERS, COACH_TEXT_MAX, NOTES_MAX, NOTE_MAX, NO_TOOLS, STATUS_TEXT, STEP_LABELS, UNDO_MS, cardSections, cardsAction, chipList, cleanNote,
   coachLine, mergeCoach, metaOf, noteLine, planCaption, planOf, practiceLine, practiceOf, proposalType, proposalsOf, rememberedLine, rememberedOf,
@@ -133,6 +134,9 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
   const [pending, setPending] = useState(null); // { question?, practice?, text, status, proposals }
   const [failed, setFailed] = useState(null); // { text, message, practice? }
   const [draft, setDraft] = useState('');
+  // The unsent reply is kept (shared page state, like a terminal's draft box): it is there again after a screen replaced the coach, after Learn was
+  // closed or the page reloaded, and on the person's other devices; sending clears it.
+  const sharedDraft = useSharedDraft(COACH_DRAFT, draft, setDraft);
   // The input has the focus (the system keyboard is up on a phone): the home-indicator allowance under the input goes, so no empty band sits above the keyboard.
   const [typing, setTyping] = useState(false);
   const [menu, setMenu] = useState(null);
@@ -481,7 +485,7 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
           sx={{ display: 'flex', alignItems: 'flex-end', gap: 1, px: phone ? 2 : 3, pt: 1, pb: phone ? (typing ? 1 : 'calc(12px + env(safe-area-inset-bottom))') : 1.5 }}>
           <OutlinedInput inputRef={input} fullWidth size="small" multiline maxRows={6} value={draft} placeholder={t('Reply or write more')}
             onChange={event => setDraft(event.target.value.slice(0, COACH_TEXT_MAX))}
-            onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+            onFocus={() => setTyping(true)} onBlur={() => { setTyping(false); sharedDraft.blur(); }}
             onKeyDown={event => { if (enterSends(event, { keys })) { event.preventDefault(); send(draft); } }}
             inputProps={{ id: 'h5-learn-coach-input', 'aria-label': t('Reply or write more'), maxLength: COACH_TEXT_MAX, enterKeyHint: keys ? 'send' : 'enter' }}
             sx={{ typography: 'body2', borderRadius: '22px' }} />

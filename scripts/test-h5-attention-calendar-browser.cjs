@@ -273,7 +273,9 @@ async function testPhone(browser) {
   // New event: a lunar birthday on this machine. The engine of a new item is the list's "Add on" choice (this machine first).
   await page.locator('#h5-cal-add').tap();
   await page.locator('#h5-cal-new').waitFor();
-  assert.deepEqual(await page.locator('#h5-cal-new-kind button').evaluateAll(els => els.map(el => el.textContent)), ['One-off', 'Repeats', 'Birthday', 'Anniversary']);
+  assert.deepEqual(await page.locator('#h5-cal-new-kind button').evaluateAll(els => els.map(el => el.textContent)), ['One-off', 'Repeats', 'Birthday', 'Anniversary', 'To do']);
+  // The Title takes the focus on a phone too, so typing starts at once.
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-cal-new-name');
   assert.equal(await page.locator('#h5-cal-new-update').count(), 0);
   await page.locator('#h5-cal-new-kind [data-value="birthday"]').tap();
   await page.locator('#h5-cal-new-name').fill('Dad');
@@ -405,6 +407,36 @@ async function testComputer(browser) {
   assert.deepEqual([await page.locator('#h5-attention-once-date').inputValue(), await page.locator('#h5-attention-once-time').inputValue()], ['2026-11-28', '09:00']);
   await page.locator('#h5-cal-new-cancel').click();
   await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
+  // To do: a task due on that day without a reminder: the date stays, the time fields and Then are hidden; it sends `due_date` and no schedule.
+  await cell(page, '2026-11-27').click();
+  await page.locator('#h5-cal-add').click();
+  await page.locator('#h5-cal-new-kind [data-value="todo"]').click();
+  assert.equal(await page.locator('#h5-cal-new-due').inputValue(), '2026-11-27');
+  assert.equal(await page.locator('#h5-attention-schedule').count(), 0, 'no time fields and no Then block');
+  assert.equal(await page.locator('#h5-attention-once-time').count(), 0);
+  await page.locator('#h5-cal-new-name').fill('Pay the rent');
+  await page.locator('#h5-cal-new-due').fill('2026-11-30');
+  await page.locator('#h5-cal-new-save').click();
+  await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
+  assert.deepEqual(last(world, 'POST', call => call.path === '/api/attention').body, { title: 'Pay the rent', due_date: '2026-11-30' });
+  // Keys with the panel open and no field focused: N New event on the selected day, T today, 1 to 4 Year / Month / Week / Day; a field keeps its keys.
+  await cell(page, '2026-11-28').click();
+  await page.keyboard.press('n');
+  await page.locator('#h5-cal-new').waitFor();
+  assert.equal(await page.locator('#h5-attention-once-date').inputValue(), '2026-11-28');
+  await page.keyboard.type('t1');
+  assert.equal(await page.locator('#h5-cal-new-name').inputValue(), 't1', 'typed in the field, not taken as keys');
+  await page.locator('#h5-cal-new-name').fill('');
+  await page.locator('#h5-cal-new-cancel').click();
+  await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
+  await page.locator('#h5-cal-next').click();
+  await page.locator('#h5-cal-next').blur();
+  await page.keyboard.press('t');
+  await page.waitForFunction(() => document.getElementById('h5-attention-calendar').dataset.date === '2026-11-26');
+  for (const [key, value] of [['1', 'year'], ['3', 'week'], ['4', 'day'], ['2', 'month']]) {
+    await page.keyboard.press(key);
+    await page.locator(`#h5-attention-calendar[data-view="${value}"]`).waitFor();
+  }
   // An engine without yearly rules: "on K01" leaves out Birthday and Anniversary and says why; this machine has them again.
   await page.locator('#h5-cal-add').click();
   await page.locator('#h5-cal-new-kind [data-value="repeat"]').click();
@@ -413,7 +445,7 @@ async function testComputer(browser) {
   await page.locator('#h5-cal-new-on').selectOption('remote:7');
   await page.locator('#h5-cal-new-update').waitFor();
   assert.equal(await page.locator('#h5-cal-new-update').textContent(), 'Birthdays and anniversaries: This computer needs an update first');
-  assert.deepEqual(await page.locator('#h5-cal-new-kind button').evaluateAll(els => els.map(el => el.dataset.value)), ['once', 'repeat']);
+  assert.deepEqual(await page.locator('#h5-cal-new-kind button').evaluateAll(els => els.map(el => el.dataset.value)), ['once', 'repeat', 'todo']);
   assert.ok(!(await page.locator('#h5-attention-repeat-freq option').allTextContents()).includes('Every year'));
   if (SHOTS) { await quiet(page); await page.screenshot({ path: path.join(SHOTS, 'cal-gate-1440.png') }); }
   await page.locator('#h5-cal-new-on').selectOption('local');

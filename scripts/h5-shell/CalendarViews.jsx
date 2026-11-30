@@ -1,12 +1,14 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
 import { MONTHS, WEEK, dayEvents, lunarOfDate, monthGrid, monthTitle, occasionText } from './calendar-model.mjs';
-import { DAY_MINUTES, allDayEvents, nowColumn, nowMinutes, scrollHour, timeRange, timedLayout } from './calendar-views.mjs';
+import { DAY_MINUTES, allDayEvents, nowColumn, nowMinutes, scrollHour, timeOf, timeRange, timedLayout } from './calendar-views.mjs';
 import { HUE, dayWords, durationWords } from './CalendarParts.jsx';
 import { lunarText } from './Attention.jsx';
+import { keyTick } from './Osk.jsx';
+import { DRAG_SLOP, EDGE_PX, LONG_PRESS_MS, TOUCH_SLOP, dropTarget, isSameMoment, slotMinutes } from './calendar-edit.mjs';
 import { TOUCH } from './theme.mjs';
 
 // The views of the T-Attention calendar besides the computer month ("Views" in docs/design/page-attention-calendar.md): the phone month (large
@@ -133,17 +135,120 @@ export function WeekStrip({ days, selected, todayDate, onSelect }) {
   );
 }
 
+
+// ── Dragging a block to another time or day ("Tap a slot, drag a block" in docs/design/page-attention-calendar.md) ──
+// A pointer drags at once once it has moved a few pixels; a finger first rests ~350 ms on the block (a haptic tick, then the block is lifted), so a
+// scroll of the grid stays a scroll. While dragged the block follows in 15-minute steps (`drag.target`), the old place stays as a faint outline, and the
+// grid scrolls near its top or bottom edge. Dropping calls `onMove(event, date, minutes)` (only when the place changed); Escape cancels. `suppress`
+// is true for a moment after a drag, so the click that follows it is not taken as a tap.
+function useBlockDrag({ scrollRef, hour, onMove }) {
+  const [drag, setDrag] = useState(null); // { key, event, target: { date, minutes }, length } while a block is lifted
+  const run = useRef(null);
+  const suppress = useRef(false);
+  const latest = useRef({ hour, onMove });
+  latest.current = { hour, onMove };
+  const stop = useRef(() => {});
+  useEffect(() => () => stop.current(), []);
+  const targetAt = () => {
+    const state = run.current;
+    const root = scrollRef.current;
+    if (!state || !root) return null;
+    const columns = [...root.querySelectorAll('.h5-cal-col')];
+    if (!columns.length) return null;
+    const first = columns[0].getBoundingClientRect();
+    const column = columns.find(el => { const r = el.getBoundingClientRect(); return state.x >= r.left && state.x < r.right; }) || (state.x < first.left ? columns[0] : columns[columns.length - 1]);
+    const top = column.getBoundingClientRect().top;
+    return dropTarget({ date: column.dataset.date, offsetPx: state.y - top - state.grab, hourPx: latest.current.hour, length: state.length });
+  };
+  const follow = () => {
+    const target = targetAt();
+    if (target) setDrag(current => (current && isSameMoment(current.target, target) ? current : current && { ...current, target }));
+  };
+  const begin = (event, block, el, pointer) => {
+    if (run.current) return;
+    const rect = el.getBoundingClientRect();
+    const state = { id: pointer.pointerId, type: pointer.pointerType, x0: pointer.clientX, y0: pointer.clientY, x: pointer.clientX, y: pointer.clientY, grab: pointer.clientY - rect.top, event, key: event.key, length: event.duration || 60, from: { date: event.date, minutes: block.start }, armed: false, timer: 0, loop: 0 };
+    run.current = state;
+    const arm = () => {
+      if (!run.current || state.armed) return;
+      state.armed = true;
+      if (state.type !== 'mouse') keyTick();
+      setDrag({ key: event.key, event, from: state.from, length: state.length, target: state.from });
+      follow();
+      state.loop = setInterval(() => {
+        const root = scrollRef.current;
+        if (!root) return;
+        const r = root.getBoundingClientRect();
+        const speed = state.y < r.top + EDGE_PX ? -Math.min(14, 2 + (r.top + EDGE_PX - state.y) / 3) : state.y > r.bottom - EDGE_PX ? Math.min(14, 2 + (state.y - (r.bottom - EDGE_PX)) / 3) : 0;
+        if (speed) { root.scrollTop += speed; follow(); }
+      }, 16);
+    };
+    const finish = drop => {
+      const was = state.armed;
+      const target = was ? targetAt() : null;
+      stop.current();
+      if (was) { suppress.current = true; setTimeout(() => { suppress.current = false; }, 80); }
+      if (drop && was && target && !isSameMoment(target, state.from)) latest.current.onMove(event, target.date, target.minutes);
+    };
+    const move = e => {
+      if (e.pointerId !== state.id) return;
+      state.x = e.clientX;
+      state.y = e.clientY;
+      if (!state.armed) {
+        const far = Math.hypot(state.x - state.x0, state.y - state.y0);
+        if (state.type === 'mouse') { if (far > DRAG_SLOP) arm(); } else if (far > TOUCH_SLOP) stop.current(); // a finger that moves first is a scroll
+        return;
+      }
+      follow();
+    };
+    const up = e => { if (e.pointerId === state.id) finish(true); };
+    const cancel = e => { if (e.pointerId === state.id) finish(false); };
+    const key = e => { if (e.key === 'Escape' && state.armed) { e.preventDefault(); e.stopPropagation(); finish(false); } };
+    const touch = e => { if (state.armed && e.cancelable) e.preventDefault(); }; // a lifted block does not scroll the page
+    const menu = e => { if (state.type !== 'mouse') e.preventDefault(); };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('touchmove', touch, { passive: false });
+    window.addEventListener('contextmenu', menu, true);
+    if (state.type !== 'mouse') state.timer = setTimeout(arm, LONG_PRESS_MS);
+    stop.current = () => {
+      clearTimeout(state.timer);
+      clearInterval(state.loop);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', key, true);
+      window.removeEventListener('touchmove', touch);
+      window.removeEventListener('contextmenu', menu, true);
+      run.current = null;
+      setDrag(null);
+    };
+  };
+  return { drag, suppress, begin };
+}
+// The click that ends a tap on an empty slot: a finger (or a pen) creates at once; a mouse only selects the day (a double click creates).
+const useInputKind = () => { const kind = useRef('mouse'); return { kind, note: event => { kind.current = event.pointerType || 'mouse'; } }; };
+const onBlockOrLifted = event => Boolean(event.target.closest && event.target.closest('.h5-cal-block, .h5-cal-lifted'));
+
 // ── The week and day time grid ──
 // `days`: the dates of the columns (7 or 1). The heads (the week view, and the computer day: the weekday, the number a tap opens as a day, the lunar
 // day on a computer), the all-day row (to-dos, birthdays, anniversaries, all-day schedules) and the 24 hours: each timed event a block from its
 // start for its duration (1 hour without one, at least 30 minutes drawn), overlapping events side by side, the red "now" line in today's column.
 // The hours scroll to about now on today, else to 8:00, when the view or its days change.
 const HOUR_LABELS = Array.from({ length: 24 }, (unused, hour) => `${String(hour).padStart(2, '0')}:00`);
-export function TimeGrid({ view, days, events, todayDate, now, wide, selected, heads = true, onOpen, onDay, swipe }) {
+// Tap a slot: on a finger (or a pen) a tap on an empty slot calls `onSlot(date, minutes)` (`minutes` null in the all-day row); with a mouse a click only
+// calls `onSelect(date)` and a double click calls `onSlot`. `ghost` ({ date, minutes, length }) is drawn as a dashed block while New event is open.
+// `canMove(event)` says which blocks can be dragged; a drop calls `onMove(event, date, minutes)`.
+export function TimeGrid({ view, days, events, todayDate, now, wide, selected, heads = true, onOpen, onDay, onSlot, onSelect, ghost, canMove, onMove, swipe }) {
   const hour = wide ? 48 : view === 'week' ? 40 : 48;
   const gutter = wide ? 56 : 44;
   const compact = !wide && view === 'week';
   const scrollRef = useRef(null);
+  const input = useInputKind();
+  const moving = useBlockDrag({ scrollRef, hour, onMove: onMove || (() => {}) });
+  const dragged = moving.drag;
   const minutes = nowMinutes(now);
   const today = nowColumn(days, todayDate);
   useLayoutEffect(() => {
@@ -152,6 +257,20 @@ export function TimeGrid({ view, days, events, todayDate, now, wide, selected, h
   }, [view, days[0], hour]); // eslint-disable-line react-hooks/exhaustive-deps
   const allDay = days.map(date => allDayEvents(dayEvents(events, date)));
   const columns = `${gutter}px repeat(${days.length}, minmax(0, 1fr))`;
+  // The slot under a click in a day column: the half hour of the point.
+  const slotOf = (event, date) => onSlot(date, slotMinutes(event.clientY - event.currentTarget.getBoundingClientRect().top, hour));
+  const lift = (block, shown) => (
+    <Box
+      key={`${shown}-${block.event.key}`} className="h5-cal-lifted" data-key={block.event.key} aria-hidden="true"
+      sx={theme => ({
+        position: 'absolute', zIndex: 3, pointerEvents: 'none', top: dragged.target.minutes / 60 * hour, height: Math.max(12, (block.end - block.start) / 60 * hour - 2), left: 2, right: 2,
+        boxSizing: 'border-box', borderRadius: 0.5, px: compact ? '2px' : 0.5, py: '2px', overflow: 'hidden', fontSize: compact ? 10 : wide ? 12 : 13, lineHeight: 1.2, boxShadow: 8, ...tintOf(theme, block.event.kind, 0.5),
+      })}
+    >
+      <Box component="span" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{eventTitle(block.event)}</Box>
+      <Box component="span" className="h5-cal-lifted-time" sx={{ display: 'block', fontSize: 11, opacity: 0.85, whiteSpace: 'nowrap' }}>{timeOf(dragged.target.minutes)}</Box>
+    </Box>
+  );
   return (
     <Box id="h5-cal-time" data-view={view} data-hour={hour} {...swipe} sx={{ flex: '1 1 auto', minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       {heads ? (
@@ -180,7 +299,12 @@ export function TimeGrid({ view, days, events, todayDate, now, wide, selected, h
       <Box id="h5-cal-allday" sx={{ flex: '0 0 auto', display: 'grid', gridTemplateColumns: columns, minHeight: 28, maxHeight: 112, overflowY: 'auto', py: 0.5, boxSizing: 'border-box', borderBottom: 1, borderColor: 'divider' }}>
         <Box sx={{ alignSelf: 'center', textAlign: 'center', fontSize: 10, color: 'text.secondary' }}>{t('all-day')}</Box>
         {days.map((date, index) => (
-          <Box key={date} className="h5-cal-allday-col" data-date={date} sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px', px: '2px' }}>
+          <Box
+            key={date} className="h5-cal-allday-col" data-date={date} onPointerDown={input.note}
+            onClick={event => { if (event.target.closest('.h5-cal-allday-event') || !onSlot) return; if (input.kind.current !== 'mouse') onSlot(date, null); else if (onSelect) onSelect(date); }}
+            onDoubleClick={event => { if (event.target.closest('.h5-cal-allday-event') || !onSlot || input.kind.current !== 'mouse') return; onSlot(date, null); }}
+            sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px', px: '2px' }}
+          >
             {allDay[index].map(event => (
               <ButtonBase
                 key={event.key} className="h5-cal-allday-event" data-key={event.key} data-kind={event.kind} aria-label={eventTitle(event)} onClick={() => onOpen(event.key)}
@@ -200,19 +324,32 @@ export function TimeGrid({ view, days, events, todayDate, now, wide, selected, h
           ))}
           <Box sx={{ position: 'absolute', left: gutter, right: 0, top: 8, height: 24 * hour, display: 'grid', gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
             {days.map((date, index) => (
-              <Box key={date} className="h5-cal-col" data-date={date} role="list" aria-label={dayWords(date)} sx={{ position: 'relative', minWidth: 0, borderLeft: 1, borderColor: 'divider' }}>
+              <Box
+                key={date} className="h5-cal-col" data-date={date} role="list" aria-label={dayWords(date)} onPointerDown={input.note}
+                onClick={event => {
+                  if (!onSlot || moving.suppress.current || onBlockOrLifted(event)) return;
+                  if (input.kind.current !== 'mouse') slotOf(event, date); else if (onSelect) onSelect(date);
+                }}
+                onDoubleClick={event => { if (onSlot && !moving.suppress.current && !onBlockOrLifted(event) && input.kind.current === 'mouse') slotOf(event, date); }}
+                sx={{ position: 'relative', minWidth: 0, borderLeft: 1, borderColor: 'divider' }}
+              >
                 {timedLayout(dayEvents(events, date)).map(block => {
                   const range = timeRange(block.event) || block.event.time;
                   const tall = (block.end - block.start) / 60 * hour >= 34;
+                  const movable = Boolean(canMove && onMove && canMove(block.event));
+                  const lifted = dragged && dragged.key === block.event.key;
                   return (
                     <ButtonBase
-                      key={block.event.key} role="listitem" className="h5-cal-block" data-key={block.event.key} data-kind={block.event.kind} data-start={block.start} data-end={block.end} data-col={block.col} data-cols={block.cols}
-                      aria-label={`${eventTitle(block.event)}, ${range}${block.event.duration ? ` (${durationWords(block.event.duration)})` : ''}`} onClick={() => onOpen(block.event.key)}
+                      key={block.event.key} role="listitem" className="h5-cal-block" data-key={block.event.key} data-movable={movable ? 'true' : undefined} data-dragging={lifted ? 'true' : undefined}
+                      onPointerDown={movable ? event => { input.note(event); if (event.button === 0 || event.pointerType !== 'mouse') moving.begin(block.event, block, event.currentTarget, event); } : undefined} data-kind={block.event.kind} data-start={block.start} data-end={block.end} data-col={block.col} data-cols={block.cols}
+                      aria-label={`${eventTitle(block.event)}, ${range}${block.event.duration ? ` (${durationWords(block.event.duration)})` : ''}`} onClick={() => { if (!moving.suppress.current) onOpen(block.event.key); }}
                       sx={theme => ({
                         position: 'absolute', top: block.start / 60 * hour, height: Math.max(12, (block.end - block.start) / 60 * hour - 2),
                         left: `calc(${(block.col / block.cols) * 100}% + 2px)`, width: `calc(${100 / block.cols}% - 4px)`,
                         display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', boxSizing: 'border-box', borderRadius: 0.5, px: compact ? '2px' : 0.5, py: '2px',
                         overflow: 'hidden', textAlign: 'left', fontSize: compact ? 10 : wide ? 12 : 13, lineHeight: 1.2, ...tintOf(theme, block.event.kind), ...FOCUS(theme),
+                        ...(movable ? { userSelect: 'none', WebkitTouchCallout: 'none', cursor: 'grab' } : {}),
+                        ...(lifted ? { opacity: 0.35, outline: `1px dashed ${theme.palette.text.secondary}`, outlineOffset: -1 } : {}),
                       })}
                     >
                       <Box component="span" aria-hidden="true" className="h5-cal-block-title" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: compact ? 'normal' : 'nowrap', overflowWrap: 'normal', wordBreak: 'normal' }}>{eventTitle(block.event)}</Box>
@@ -220,6 +357,13 @@ export function TimeGrid({ view, days, events, todayDate, now, wide, selected, h
                     </ButtonBase>
                   );
                 })}
+                {dragged && dragged.target.date === date ? lift(timedLayout([dragged.event])[0] || { event: dragged.event, start: 0, end: 60 }, 'lift') : null}
+                {ghost && ghost.date === date ? (
+                  <Box
+                    className="h5-cal-ghost" data-minutes={ghost.minutes} aria-hidden="true"
+                    sx={theme => ({ position: 'absolute', zIndex: 1, pointerEvents: 'none', left: 2, right: 2, top: ghost.minutes / 60 * hour, height: Math.max(12, ghost.length / 60 * hour - 2), boxSizing: 'border-box', borderRadius: 0.5, border: `2px dashed ${theme.palette.primary.main}`, bgcolor: alpha(theme.palette.primary.main, 0.12), px: 0.5, fontSize: 11, lineHeight: 1.3, color: 'primary.light', overflow: 'hidden', whiteSpace: 'nowrap' })}
+                  >{`${t('New event')} · ${timeOf(ghost.minutes)}–${ghost.minutes + ghost.length >= DAY_MINUTES ? '24:00' : timeOf(ghost.minutes + ghost.length)}`}</Box>
+                ) : null}
                 {index === today ? (
                   <Box id="h5-cal-now" aria-hidden="true" data-minutes={minutes} sx={{ position: 'absolute', left: 0, right: 0, top: (minutes / DAY_MINUTES) * 24 * hour, height: 0, borderTop: 2, borderColor: 'error.main', zIndex: 1, pointerEvents: 'none' }}>
                     <Box sx={{ position: 'absolute', left: -5, top: -5, width: 8, height: 8, borderRadius: '50%', bgcolor: 'error.main' }} />

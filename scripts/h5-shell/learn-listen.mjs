@@ -13,13 +13,13 @@ export const rangeKnown = settings => Boolean(settings && Object.prototype.hasOw
 export const rangeLabel = range => (range === 'due' ? 'Due words' : `${range} days`);
 
 // ── The playlist ──
-// Repeat: 'off' (stop after the last track), 'all' (start again with the first), 'track' (the same track again).
-export const REPEATS = ['off', 'all', 'track'];
+// Repeat: 'off' (stop after the last track), 'all' (start again with the first), 'track' (the same track again), 'line' (the same line again).
+export const REPEATS = ['off', 'all', 'track', 'line'];
 export const nextRepeat = repeat => REPEATS[(REPEATS.indexOf(repeat) + 1) % REPEATS.length];
 // The track after `index` ended by itself: -1 stops.
 export function afterEnd(index, count, repeat) {
   if (!count) return -1;
-  if (repeat === 'track') return Math.min(Math.max(index, 0), count - 1);
+  if (repeat === 'track' || repeat === 'line') return Math.min(Math.max(index, 0), count - 1);
   if (index + 1 < count) return index + 1;
   return repeat === 'all' ? 0 : -1;
 }
@@ -56,6 +56,34 @@ export function cueStart(cues, i) {
   const cue = Array.isArray(cues) ? cues.find(one => one.i === i) : null;
   return cue ? cue.start : null;
 }
+// ── Lines: replay, repeat, the lock screen's seek keys, the computer's arrow keys ──
+// Within this many seconds of the start of a line, "back" goes to the line before instead of the start of this one.
+export const LINE_NEAR_S = 1;
+const cueIndex = (cues, time) => { const line = cueAt(cues, time); return line < 0 ? -1 : cues.findIndex(cue => cue.i === line); };
+// "Back" (the headset's seekbackward): the start of the current line; when already within LINE_NEAR_S of it, the line before (the first line stays).
+// Returns the line number, or null without cues.
+export function lineBack(cues, time) {
+  const at = cueIndex(cues, time);
+  if (at < 0) return null;
+  if (time - cues[at].start > LINE_NEAR_S || at === 0) return cues[at].i;
+  return cues[at - 1].i;
+}
+// The line `step` lines from the one being read (the keys Left and Right, the headset's seekforward): clamped to the first line; null past the last
+// one (the caller goes to the next track) and without cues.
+export function lineStep(cues, time, step) {
+  const at = cueIndex(cues, time);
+  if (at < 0) return null;
+  const to = at + step;
+  if (to >= cues.length) return null;
+  return cues[Math.max(0, to)].i;
+}
+// Repeat "Line": at the end of the line being read the start of it, else null (the player asks this about every 60 ms while it plays).
+export function lineLoopTo(cues, time) {
+  const at = cueIndex(cues, time);
+  if (at < 0) return null;
+  return time >= cues[at].end - 0.03 && time >= cues[at].start ? cues[at].start : null;
+}
+
 // Cues guessed from the lengths of the lines when the server gave none: each line its share of the duration.
 export function estimateCues(lines, duration) {
   const list = Array.isArray(lines) ? lines : [];
@@ -199,6 +227,86 @@ export function pickRecentSet(sets, range, now = new Date()) {
     .filter(one => { const at = new Date(one.created_at); return !Number.isNaN(at.getTime()) && day(at) === today; })
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   return list[0] || null;
+}
+
+// The newest saved mix of a range, of any day (the server keeps the newest 20 mixes of all ranges, with no age limit: MAX_SETS in services/learn-listen.js), or null.
+export function pickLatestSet(sets, range) {
+  const list = (Array.isArray(sets) ? sets : []).filter(one => one && one.id !== undefined && String(one.days) === String(range) && one.created_at && !Number.isNaN(new Date(one.created_at).getTime()))
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  return list[0] || null;
+}
+const dayKey = date => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+export const isToday = (createdAt, now = new Date()) => { const at = new Date(createdAt); return !Number.isNaN(at.getTime()) && dayKey(at) === dayKey(now); };
+// "From today", "From yesterday", else "From 2026-11-28" (local dates): { text: dictionary key, date? }.
+export function fromWhen(createdAt, now = new Date()) {
+  const at = new Date(createdAt);
+  if (Number.isNaN(at.getTime())) return { text: 'From earlier' };
+  if (dayKey(at) === dayKey(now)) return { text: 'From today' };
+  const before = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12);
+  if (dayKey(at) === dayKey(before)) return { text: 'From yesterday' };
+  const pad = value => String(value).padStart(2, '0');
+  return { text: 'From {1}', date: `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}` };
+}
+
+// ── The remembered position (the shared page state key POSITION_KEY: the same on every device, the newest write wins) ──
+export const POSITION_KEY = 'h5-listen-position';
+const round1 = value => Math.round((Number(value) || 0) * 10) / 10;
+// { set, track (the track's id), index, time, speed, repeat, at } as the text kept in the shared state; null for a player with nothing loaded.
+export function encodePosition(state, at = Date.now()) {
+  const set = state && state.set;
+  const track = set && set.tracks ? set.tracks[state.index] : null;
+  if (!set || !track) return null;
+  return JSON.stringify({ set: String(set.id), track: String(track.id), index: state.index, time: round1(state.time), speed: state.speed === 'slow' ? 'slow' : 'normal', repeat: REPEATS.includes(state.repeat) ? state.repeat : 'all', at });
+}
+export function decodePosition(text) {
+  let value = null;
+  try { value = typeof text === 'string' ? JSON.parse(text) : null; } catch { return null; }
+  if (!value || typeof value !== 'object' || !value.set || !value.track || !Number.isInteger(value.index) || value.index < 0) return null;
+  return { set: String(value.set), track: String(value.track), index: value.index, time: Math.max(0, Number(value.time) || 0), speed: value.speed === 'slow' ? 'slow' : 'normal', repeat: REPEATS.includes(value.repeat) ? value.repeat : 'all', at: Number(value.at) || 0 };
+}
+// Two positions of two devices: the newer one (a tie: the greater text, so every device picks the same).
+export function mergePosition(a, b) {
+  const x = typeof a === 'string' ? decodePosition(a) : a;
+  const y = typeof b === 'string' ? decodePosition(b) : b;
+  if (!x || !y) return x || y || null;
+  if (x.at !== y.at) return x.at > y.at ? x : y;
+  return JSON.stringify(x) >= JSON.stringify(y) ? x : y;
+}
+// Where a remembered position goes in `set`: { index, time, speed, repeat }, or null when it is another mix or its track is gone.
+export function restorePosition(position, set) {
+  if (!position || !set || String(set.id) !== position.set || !Array.isArray(set.tracks)) return null;
+  const byId = set.tracks.findIndex(track => String(track.id) === position.track);
+  const index = byId >= 0 ? byId : -1;
+  if (index < 0) return null;
+  return { index, time: position.time, speed: position.speed, repeat: position.repeat };
+}
+// "Track 3, 1:12" for the Continue button: [track number, time].
+export const continueParts = position => (position ? [position.index + 1, formatTime(position.time)] : null);
+
+// ── A word of the mix, for the word sheet ──
+const POS = /^\s*((?:n|v|vt|vi|adj|adv|prep|conj|pron|interj|int|art|num|aux|abbr)\.)\s*(.*)$/i;
+// The part of speech a Chinese meaning starts with ("adj. 不情愿的"), apart from the meaning; both '' when missing.
+export function splitMeaning(zh) {
+  const text = String(zh || '').trim();
+  const match = POS.exec(text);
+  return match ? { pos: match[1].toLowerCase(), meaning: match[2].trim() } : { pos: '', meaning: text };
+}
+// The sentence of the current track that holds `word` (the line being read first, else the first line that has it), as { text, speaker } or null.
+export function sentenceOf(track, word, words, preferLine = -1) {
+  const lines = track && Array.isArray(track.lines) ? track.lines : [];
+  const has = line => Boolean(line) && wordsIn(line.text, words).has(word.id);
+  if (has(lines[preferLine])) return lines[preferLine];
+  return lines.find(has) || null;
+}
+// What the word sheet draws: the mix's word, the card Learn has for it (phonetic, meaning, suspended), the sentence. A field that is missing is ''.
+export function wordSheet(word, card, track, words, line = -1) {
+  const zh = (card && card.zh) || (word && word.zh) || '';
+  const parts = splitMeaning(zh);
+  const sentence = sentenceOf(track, word, words, line);
+  return {
+    id: word.id, word: word.word, phonetic: (card && card.phonetic) || '', pos: parts.pos, meaning: parts.meaning,
+    sentence: sentence ? sentence.text : '', track: track ? track.title || '' : '', inReview: Boolean(card) && !card.suspended, cardId: card ? card.id : null, suspended: Boolean(card && card.suspended),
+  };
 }
 
 // What the loading card says while the server writes a mix (usually one to three minutes): a dictionary key.

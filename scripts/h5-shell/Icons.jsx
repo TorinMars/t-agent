@@ -138,6 +138,8 @@ export const PATHS = {
 // The shell notebook's toolbar and cells (scripts/notebook/view.js; Ant Design icons of the same set, iconfont.cn ids not looked up):
 // caret-right (CaretRightOutlined): Run, the run button of a cell
 PATHS.play = 'M715.8 493.5L335 165.1c-14.2-12.2-35-1.2-35 18.5v656.8c0 19.7 20.8 30.7 35 18.5l380.8-328.4c10.9-9.4 10.9-27.6 0-37z';
+// pause (Ant Design PauseOutlined, the same path as `listenPause` of learn-icons.mjs): Pause of the Listen mini player bar (ListenDock.jsx, in the first screen)
+PATHS.pause = 'M304 176h80v672h-80zm408 0h-64c-4.4 0-8 3.6-8 8v656c0 4.4 3.6 8 8 8h64c4.4 0 8-3.6 8-8V184c0-4.4-3.6-8-8-8z';
 // forward (ForwardOutlined): Run all
 PATHS.runAll = 'M825.8 498L538.4 249.9c-10.7-9.2-26.4-.9-26.4 14v496.3c0 14.9 15.7 23.2 26.4 14L825.8 526c8.3-7.2 8.3-20.8 0-28zm-320 0L218.4 249.9c-10.7-9.2-26.4-.9-26.4 14v496.3c0 14.9 15.7 23.2 26.4 14L505.8 526c4.1-3.6 6.2-8.8 6.2-14 0-5.2-2.1-10.4-6.2-14z';
 // border (BorderOutlined): Stop, the stop button of a running cell

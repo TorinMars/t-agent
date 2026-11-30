@@ -2443,7 +2443,9 @@
   const bottomNavSpace = () => {
     if (!document.documentElement.hasAttribute('data-bnav')) return 0;
     const bar = document.getElementById('h5-bnav');
-    return bar ? bar.getBoundingClientRect().height : 0;
+    // The Listen mini player bar (ListenDock.jsx) sits right above it while a mix is loaded.
+    const listen = document.getElementById('h5-listen-dock');
+    return (bar ? bar.getBoundingClientRect().height : 0) + (listen ? listen.getBoundingClientRect().height : 0);
   };
   // The same height rule as fitViewport: visualViewport.height is believed only while something that raises a keyboard is focused (iOS Home Screen apps report wrong small heights).
   function fitMindmapView() {

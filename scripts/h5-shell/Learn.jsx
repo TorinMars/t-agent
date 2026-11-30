@@ -22,7 +22,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { api, errorText, named, t } from './common.jsx';
+import { api, errorText, named, t, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './learn-icons.mjs';
 import { NAV_WIDTH } from './columns.mjs';
@@ -38,6 +38,8 @@ import { audioOptions, autoPlays, beginMixedPlayback, createPlayer, studyReading
 import { BAILIAN_VOICES, SERVER_ENGINES, TRY_TEXT, createServerVoice, createVoiceEngine, fetchVoiceStatus, saveBailianKey, voiceOptions, voiceState } from './learn-voice.mjs';
 import { MistakesView, NewReportLine, ReportView, ReportsView } from './LearnMistakes.jsx';
 import { ASK_WIDTH, AskPanel } from './LearnAsk.jsx';
+import { POSITION_KEY, continueParts, decodePosition } from './learn-listen.mjs';
+import { dock, useDock } from './listen-dock.mjs';
 import { ChatView, EarlierChats } from './LearnChat.jsx';
 import { CoachSettings, CoachView, useCoachSupport } from './LearnCoach.jsx';
 import { screenView } from './learn-coach.mjs';
@@ -87,16 +89,16 @@ export const shortDate = iso => {
   return Number.isNaN(date.getTime()) ? '' : `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
 // A phone page: from the top of the window to the bottom navigation, or to the top of the system keyboard while it is up (the bar is away then).
-// While the Listen mini bar is up (`--h5-learn-mini`, set by LearnListen.jsx) the pages end above it.
-const PHONE_ROOT = { top: 0, bottom: 'auto', height: 'calc(var(--h5-height, 100dvh) - var(--h5-bnav-space, 0px) - var(--h5-learn-mini, 0px))', transform: 'translateZ(0)' };
+// While the Listen mini bar is up (`--h5-listen-bar`, set by ListenDock.jsx) the pages end above it.
+const PHONE_ROOT = { top: 0, bottom: 'auto', height: 'calc(var(--h5-height, 100dvh) - var(--h5-bnav-space, 0px) - var(--h5-listen-bar, 0px))', transform: 'translateZ(0)' };
 const PAPER = { backgroundImage: 'none', bgcolor: 'background.default' };
 // The view Learn shows with the coach while no other is open: the coach herself.
 const COACH_HOME = { kind: 'chat', seq: 0 };
 const modalOpen = () => [...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden') && el.id !== 'h5-learn' && el.id !== 'h5-learn-mode');
 
 // ── Listen, the recent-words radio ("Listen" in docs/design/learn-english-page.md) ──
-// Its player is a chunk of its own (screen-learn-listen.jsx), loaded when it first opens. Learn draws it at one place of its tree (the first child of
-// each layout), so the full player and its mini bar are one component and the sound goes on while the person moves inside Learn.
+// Its screen is a chunk of its own (screen-learn-listen.jsx), loaded when it first opens. The player (the sound, the Media Session) lives in that
+// chunk's engine, not in the screen, so it keeps playing when Listen or Learn closes; the shell's mini bar (ListenDock.jsx) shows it on every page.
 const loadListen = () => import('./screen-learn-listen.jsx');
 let ListenLazy = lazy(() => loadListen().then(module => ({ default: module.ListenPlayer })));
 class ListenBoundary extends Component {
@@ -235,9 +237,11 @@ function Learn({ state, ui }) {
   const shown = coachOnly ? view || COACH_HOME : view;
   const close = () => ui.actions.closeLearn();
   const back = () => { setView(null); void data.reload(); };
-  // Listen: null (closed), 'full' or 'mini' (LearnListen.jsx). `open({ kind: 'listen' })` (the home card, the coach's menu, ?learn=listen) opens it.
+  // Listen: null (closed) or 'full' (the screen, LearnListen.jsx). `open({ kind: 'listen' })` (the home card, the coach's menu, ?learn=listen) opens it;
+  // `resume: true` (the Continue entry) also resumes the remembered position, and `returnTo` is where the voice settings went from (below).
   const [listen, setListen] = useState(null);
-  const open = next => { if (next && next.kind === 'listen') { setListen('full'); return; } setView({ ...next, seq: Date.now() }); };
+  const [listenResume, setListenResume] = useState(false);
+  const open = next => { if (next && next.kind === 'listen') { setListenResume(Boolean(next.resume)); setListen('full'); return; } setView({ ...next, seq: Date.now() }); };
   const openTranslator = () => { ui.actions.closeLearn(); ui.actions.openSettings('voice-translate'); };
   const modes = availableModes(speech);
   // Leaving a practice series (back arrow, back button, Escape) goes through the series, which posts what was answered and returns to the coach.
@@ -259,7 +263,7 @@ function Learn({ state, ui }) {
   const target = state.learnTarget;
   useEffect(() => {
     if (!target) return;
-    if (target.view === 'listen') { setListen('full'); ui.set({ learnTarget: null }); return; }
+    if (target.view === 'listen') { setListenResume(false); setListen('full'); ui.set({ learnTarget: null }); return; }
     const next = screenView(target.view, speech);
     if (next) open(next);
     ui.set({ learnTarget: null });
@@ -268,10 +272,33 @@ function Learn({ state, ui }) {
   // A practice session or series pauses Listen (its sound would cover the cards); the other Learn audio stops when Listen plays.
   const hush = Boolean(view && (view.kind === 'session' || view.kind === 'series'));
   const hushOthers = () => { stopSpeaking(); if (serverVoice) serverVoice.stop(); };
+  // Listen's sound (from the screen or the shell's bar) stops Learn's own voice; a practice session stops Listen's sound.
+  useEffect(() => dock.onPlay(hushOthers), []); // eslint-disable-line react-hooks/exhaustive-deps -- hushOthers only reads module state
+  useEffect(() => { if (hush) dock.pause(); }, [hush]);
+  // Hear it of the word sheet: the same voice route as the words of a practice card.
+  const wordAudio = useAudio(data.settings, speech, ui);
+  const hearWord = text => wordAudio.play(text, { once: true });
+  // Listen sent the person to the voice settings (its "Open voice settings" button): saving the Bailian key there brings the page back to Listen.
+  const backToListen = useRef(''); // '' | 'sent' (Listen sent the person) | 'there' (the voice settings are open)
+  useEffect(() => {
+    if (backToListen.current === 'sent' && view && view.kind === 'settings') backToListen.current = 'there';
+    else if (backToListen.current === 'there' && !(view && view.kind === 'settings')) backToListen.current = '';
+  }, [view]);
+  useEffect(() => {
+    const onStatus = next => {
+      if (backToListen.current !== 'there' || !voiceState(next).ready) return;
+      backToListen.current = '';
+      setView(null);
+      setListenResume(false);
+      setListen('full');
+    };
+    voiceStatusListeners.add(onStatus);
+    return () => { voiceStatusListeners.delete(onStatus); };
+  }, []);
   const listenNode = listen ? (
-    <ListenSlot key="listen" shape={listen} phone={phone} pane={Boolean(state.pane)} settings={data.settings} setSettings={data.setSettings} ui={ui} hush={hush}
-      onShape={setListen} onClose={() => setListen(null)} onPlay={hushOthers} openTranslator={openTranslator}
-      openVoiceSettings={() => { setListen(null); open({ kind: 'settings', focus: 'voice' }); }} />
+    <ListenSlot key="listen" phone={phone} settings={data.settings} setSettings={data.setSettings} ui={ui} hush={hush} autoResume={listenResume} hear={hearWord}
+      onClose={() => setListen(null)} openTranslator={openTranslator}
+      openVoiceSettings={() => { backToListen.current = 'sent'; setListen(null); open({ kind: 'settings', focus: 'voice' }); }} />
   ) : null;
 
   // Computer: Escape closes the open mode, then the page (unless something above takes it); the focus goes into the page and back to the opener.
@@ -315,7 +342,7 @@ function Learn({ state, ui }) {
       <LearnInput.Provider value={input}>
       {listenNode}
       <Box ref={root} id="h5-learn" role="region" aria-label={t('Learn English')} data-layout="wide" data-coach="only"
-        sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-learn-mini, 0px)', left: state.pane ? 0 : NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
+        sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-listen-bar, 0px)', left: state.pane ? 0 : NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
         {chat ? (
           <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex' }}>
             {shown.kind === 'oldchat' ? <ChatView key={shown.seq} view={shown} readOnly {...common} />
@@ -340,7 +367,7 @@ function Learn({ state, ui }) {
       <LearnInput.Provider value={input}>
       {listenNode}
       <Box ref={root} id="h5-learn" role="region" aria-labelledby="h5-learn-title" data-layout="wide"
-        sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-learn-mini, 0px)', left: state.pane ? 0 : NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
+        sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-listen-bar, 0px)', left: state.pane ? 0 : NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
         <Box className="h5-learn-home" sx={{ flex: '0 0 420px', width: 420, boxSizing: 'border-box', overflowY: 'auto', p: 3, display: 'flex', flexDirection: 'column', gap: 1.5, borderRight: 1, borderColor: 'divider', '& > *': { flexShrink: 0 } }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Typography id="h5-learn-title" variant="h5" component="h1" tabIndex={-1} sx={{ flex: '1 1 auto', outline: 'none' }}>{t('Learn English')}</Typography>
@@ -718,8 +745,7 @@ function Home({ ui, phone, data, modes, current, open }) {
       <ModeCard id="h5-learn-mode-mistakes" icon="learnMistakes" title={t('Mistakes')} note={t('Words you get wrong show up here.')}
         count={count(mistakes, 'card', 'cards')} selected={current === 'mistakes' || current === 'report' || current === 'reports'} onClick={() => open({ kind: 'mistakes' })} />
       {/* Listen: stories and dialogues made from the recent words, played like music (LearnListen.jsx, a chunk of its own). */}
-      <ModeCard id="h5-learn-mode-listen" icon="learnListen" title={t('Listen')} note={t('Recent-words radio: short stories and dialogues with your new words')}
-        count="" selected={false} onClick={() => open({ kind: 'listen' })} />
+      <ListenCard open={open} />
       <Typography variant="overline" component="h2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 2 }}>{t('Ask')}</Typography>
       <ModeCard id="h5-learn-mode-chat" icon="learnAsk" title={t('English chat')}
         note={coach ? t('Your coach: practice, your progress and any English question') : t('Ask anything about English: words, grammar, how to say something')}
@@ -790,6 +816,19 @@ function ModeCard({ id, icon, title, note, count, selected, onClick }) {
         <Typography variant="body2" component="span" color="text.secondary" className="h5-learn-count" sx={{ flexShrink: 0 }}>{count}</Typography>
       </CardActionArea>
     </Card>
+  );
+}
+
+// The Listen card of the home: after a reload (or Close) with a remembered position it says "Continue · Track N, m:ss", and a tap resumes there.
+function ListenCard({ open }) {
+  const position = decodePosition(useShared(POSITION_KEY));
+  const loaded = useDock().loaded;
+  const where = continueParts(position);
+  const resume = Boolean(position) && !loaded;
+  return (
+    <ModeCard id="h5-learn-mode-listen" icon="learnListen" title={t('Listen')}
+      note={resume ? tf('Continue · Track {1}, {2}', where[0], where[1]) : t('Recent-words radio: short stories and dialogues with your new words')}
+      count="" selected={false} onClick={() => open({ kind: 'listen', resume })} />
   );
 }
 

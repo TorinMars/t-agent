@@ -27,6 +27,8 @@
     ['h5-sidebar-collapsed', 'local', 'cache-of-shared-state', 'the folded task sidebar (a column keeps its own, which stays in this browser)', true],
     ['h5-recent-sessions', 'local', 'cache-of-shared-state', 'the Recent list kept before the shared page state: read once to import it, then removed', false],
     ['h5-task-list-tab', 'local', 'cache-of-shared-state', 'the chosen tab of the task list', false],
+    ['h5-task-list-filter', 'local', 'cache-of-shared-state', 'the chosen filter of the task list: all, running or needs you', false],
+    ['h5-tasks-expanded', 'local', 'cache-of-shared-state', 'the tasks whose sessions are listed in the task list', false],
     ['h5-columns', 'local', 'cache-of-shared-state', 'the multi-column layout', false],
     ['h5-design-outline', 'local', 'cache-of-shared-state', 'the outline column of the file sheet shown or folded', false],
     ['h5-attention-collapsed', 'local', 'cache-of-shared-state', 'the collapsed T-Attention parents', false],

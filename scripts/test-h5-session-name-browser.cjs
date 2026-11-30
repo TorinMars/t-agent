@@ -285,6 +285,36 @@ async function checkOtherTask({ page, requests, size, press, list, shown, base, 
       assert.equal(requests.length, writes, 'a cancelled rename saves nothing');
       assert.equal(await page.locator('#h5-tasks .h5-terminal-list[aria-label="Phone terminals"] .h5-terminal-name', { hasText: 'Terminal 3' }).count(), 1, 'the row is back');
       if (!wide) assert.equal(await page.locator('#h5-tasks').isVisible(), true, 'Escape in the field does not close the sheet');
+      // Leaving the field with a changed name keeps it (once); an empty name is dropped; Enter saves once; Escape after typing saves nothing.
+      await press(rows.nth(2).locator('.h5-terminal-more'));
+      await press(page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Rename' }));
+      await page.locator('#h5-term-rename-input').fill('Kept on blur');
+      await press(page.locator('#h5-tasks-title'));
+      await page.locator('#h5-term-rename').waitFor({ state: 'detached' });
+      await page.locator('#h5-tasks .h5-terminal-name', { hasText: 'Kept on blur' }).waitFor();
+      assert.equal(requests.length, writes + 1, 'leaving the field saved the changed name once');
+      assert.deepEqual(requests.at(-1), ['PATCH', '/api/tasks/6/terminals/t6-3', { title: 'Kept on blur' }]);
+      await press(rows.nth(2).locator('.h5-terminal-more'));
+      await press(page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Rename' }));
+      await page.locator('#h5-term-rename-input').fill('   ');
+      await press(page.locator('#h5-tasks-title'));
+      await page.locator('#h5-term-rename').waitFor({ state: 'detached' });
+      assert.equal(requests.length, writes + 1, 'an empty name saves nothing');
+      await press(rows.nth(2).locator('.h5-terminal-more'));
+      await press(page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Rename' }));
+      await page.locator('#h5-term-rename-input').fill('Typed then Escape');
+      await page.locator('#h5-term-rename-input').press('Escape');
+      await page.locator('#h5-term-rename').waitFor({ state: 'detached' });
+      await page.waitForTimeout(200);
+      assert.equal(requests.length, writes + 1, 'Escape after typing saves nothing');
+      await press(rows.nth(2).locator('.h5-terminal-more'));
+      await press(page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Rename' }));
+      await page.locator('#h5-term-rename-input').fill('Terminal 3');
+      await page.locator('#h5-term-rename-input').press('Enter');
+      await page.locator('#h5-term-rename').waitFor({ state: 'detached' });
+      await page.waitForTimeout(200);
+      assert.equal(requests.length, writes + 2, 'Enter saved once, not twice (no second save from the blur)');
+      await page.locator('#h5-tasks .h5-terminal-list[aria-label="Phone terminals"] .h5-terminal-name', { hasText: 'Terminal 3' }).waitFor();
 
       // ── A session of a task that is not selected ──
       await press(page.locator('.h5-task-item', { hasText: 'Task 3' }));

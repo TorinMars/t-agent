@@ -42,6 +42,12 @@ const DEVICE = /^[a-z0-9]{8,32}$/;
 // first, while the value is longer than VALUE_MAX, so a merge never makes a value the page could not send.
 const TIME_MAPS = new Set(['ta-saved-commands-used', 'ta-start-commands']);
 const TIME_MAP_CAPS = { 'ta-start-commands': 10 };
+// `h5-tasks-expanded` is the set of tasks whose sessions are listed in the task list ({ <instance id>: { <task id>: ms } }). A time is positive for a task
+// that was opened at that time and negative for one that was closed at that time, so two devices that open or close different tasks at the same moment keep
+// both changes: every task takes the version with the later time (a tie goes to the greater number, so every engine picks the same). A close older than
+// GONE_KEEP_MS is forgotten (a task that was never heard of is closed too), and while the value is longer than VALUE_MAX the oldest versions go first, closes
+// before opens. "List choices" in docs/design/shared-page-state.md.
+const SIGNED_TIME_MAPS = new Set(['h5-tasks-expanded']);
 const MOVES_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const MOVES_MAX = 500;
 const COLUMN_PREFIX = 'h5-column:';
@@ -247,7 +253,10 @@ function trim(state, now) {
     .forEach(([id, entry]) => { out.recent[id] = entry; });
   const keys = Object.entries(state.keys).filter(([, entry]) => entry.value !== null || entry.at >= now - GONE_KEEP_MS);
   keys.sort(([a, x], [b, y]) => ((x.value === null) - (y.value === null)) || (y.at - x.at) || (a < b ? -1 : 1));
-  for (const [name, entry] of keys.slice(0, KEYS_MAX)) out.keys[name] = TIME_MAP_CAPS[name] ? { ...entry, value: capTimes(entry.value, TIME_MAP_CAPS[name]) } : entry;
+  for (const [name, entry] of keys.slice(0, KEYS_MAX)) {
+    out.keys[name] = TIME_MAP_CAPS[name] ? { ...entry, value: capTimes(entry.value, TIME_MAP_CAPS[name]) }
+      : SIGNED_TIME_MAPS.has(name) ? { ...entry, value: capSigned(entry.value, now) } : entry;
+  }
   const moves = {};
   Object.entries(state.moves || {}).filter(([, move]) => move.at >= now - MOVES_KEEP_MS).sort(([a, x], [b, y]) => (y.at - x.at) || (a < b ? -1 : 1)).slice(0, MOVES_MAX)
     .forEach(([id, move]) => { moves[id] = move; });
@@ -267,6 +276,45 @@ function mergeTimes(a, b) {
     for (const name of [...new Set([...Object.keys(x), ...Object.keys(y)])].sort()) out[kind][name] = Math.max(Number.isFinite(x[name]) ? x[name] : 0, Number.isFinite(y[name]) ? y[name] : 0);
   }
   return out;
+}
+
+// Two maps of signed times ({ <instance>: { <task>: ms } }, negative = closed) merged: every task with the version of the later time.
+const newerSigned = (x, y) => (Math.abs(x) - Math.abs(y)) || (x - y);
+function mergeSigned(a, b) {
+  if (!isTimes(a)) return isTimes(b) ? b : a;
+  if (!isTimes(b)) return a;
+  const out = {};
+  for (const kind of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+    const x = a[kind] || {};
+    const y = b[kind] || {};
+    out[kind] = {};
+    for (const name of [...new Set([...Object.keys(x), ...Object.keys(y)])].sort()) {
+      const left = Number.isFinite(x[name]) ? x[name] : null;
+      const right = Number.isFinite(y[name]) ? y[name] : null;
+      out[kind][name] = left === null ? right : right === null ? left : newerSigned(left, right) >= 0 ? left : right;
+    }
+  }
+  return out;
+}
+// A map of signed times without the closes older than GONE_KEEP_MS, then (closes first, the oldest first) cut while its JSON is longer than VALUE_MAX.
+function capSigned(value, now) {
+  if (!isTimes(value)) return value;
+  const all = [];
+  for (const kind of Object.keys(value).sort()) {
+    for (const [name, at] of Object.entries(value[kind])) if (at > 0 || -at >= now - GONE_KEEP_MS) all.push([kind, name, at]);
+  }
+  // Last to go first: the newest opens, then the newest closes.
+  all.sort(([ka, na, x], [kb, nb, y]) => ((y > 0) - (x > 0)) || (Math.abs(y) - Math.abs(x)) || (`${ka}\u0000${na}` < `${kb}\u0000${nb}` ? -1 : 1));
+  const build = list => {
+    const out = {};
+    for (const kind of Object.keys(value).sort()) out[kind] = {};
+    for (const [kind, name, at] of list) out[kind][name] = at;
+    for (const kind of Object.keys(out)) if (!Object.keys(out[kind]).length) delete out[kind];
+    return out;
+  };
+  let kept = all;
+  while (kept.length && JSON.stringify(build(kept)).length > VALUE_MAX) kept = kept.slice(0, -1);
+  return build(kept);
 }
 
 // A map of times cut to the `max` newest names of each kind, then (oldest first, over every kind) while its JSON is longer than VALUE_MAX. Deterministic;
@@ -300,7 +348,8 @@ function merge(local, incoming, now) {
   for (const [name, entry] of Object.entries(theirs.keys)) {
     const mineNow = next.keys[name];
     const winner = later(entry, mineNow) ? entry : mineNow;
-    next.keys[name] = TIME_MAPS.has(name) && mineNow ? { ...winner, value: mergeTimes(mineNow.value, entry.value) } : winner;
+    next.keys[name] = TIME_MAPS.has(name) && mineNow ? { ...winner, value: mergeTimes(mineNow.value, entry.value) }
+      : SIGNED_TIME_MAPS.has(name) && mineNow ? { ...winner, value: mergeSigned(mineNow.value, entry.value) } : winner;
   }
   const state = trim(applyClear(repoint(withCleared(withMoves({ recent: next.recent, keys: next.keys }, next.moves), cleared))), now);
   return { state, changed: stableJson(state) !== stableJson(mine) };

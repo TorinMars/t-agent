@@ -22,7 +22,7 @@ const SECTIONS = {
   voice: 'voice-translate', translate: 'voice-translate',
   'key-haptics': 'keyboard',
   link: 'devices', 'peer-fs': 'devices', 'sign-in': 'devices', 'rule-sync': 'devices', advanced: 'devices', connect: 'devices', remote: 'devices',
-  access: 'account', authenticator: 'account', 'access-devices': 'account', 'access-alerts': 'account',
+  access: 'account', authenticator: 'account', passkeys: 'account', 'access-devices': 'account', 'access-alerts': 'account',
   'usage-record': 'usage-data', 'usage-top': 'usage-data', 'usage-unused': 'usage-data', 'usage-store': 'usage-data',
   'usage-time': 'usage-data', 'usage-time-record': 'usage-data', 'usage-memories': 'usage-data', 'usage-digest': 'usage-data',
 };

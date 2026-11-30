@@ -55,6 +55,7 @@ export const PARTS = {
   'cli-tokens': ['attention', 'device'],
   access: ['account', 'device'],
   authenticator: ['account', 'device'],
+  passkeys: ['account', 'device'], // a passkey belongs to the address (host name) of one server (Passkeys.jsx)
   // Devices and sign-ins (AccessLog.jsx): the access log of this machine's own server, not synced; the alert switch is one choice for every linked
   // engine (settings sync group access-alerts).
   'access-devices': ['account', 'device'],

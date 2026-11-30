@@ -27,3 +27,11 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .mode-option:hover:not(:disabled) { border-color: #0969da; background: #eef5ff; }
 .mode-option strong { font-size: 16px; }
 .mode-option span { font-size: 14px; line-height: 1.5; color: #656d76; font-weight: 400; }
+
+/* "Sign in with a passkey" above the code form ("The page" in docs/design/passkey-login.md). */
+.passkey-part { margin-top: 8px; }
+.passkey-button { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 0; }
+.passkey-icon { flex-shrink: 0; }
+#passkey-error { color: #cf222e; font-size: 14px; margin: 10px 0 0; overflow-wrap: anywhere; }
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 24px 0 4px; color: #656d76; font-size: 14px; }
+.auth-divider::before, .auth-divider::after { content: ''; flex: 1; border-top: 1px solid #d0d7de; }

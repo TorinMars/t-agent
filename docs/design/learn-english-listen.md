@@ -4,7 +4,7 @@
 
 ## Listen
 
-A "listening radio" for the words the person learnt recently: the chat model writes short stories and dialogues (60 to 120 words each) that together
+A "listening radio" for the words the person learnt recently: the chat model writes short stories and dialogues (180 to 280 words each) that together
 use every recent word at least once, the Bailian voice ([learn-english-voice.md](learn-english-voice.md)) reads them, and the page plays them as one
 playlist of WAV files, like music (in the background, on the lock screen, with seeking). This file is the server half and the contract the page
 relies on. Code: `services/learn-listen.js` (words, prompt, reading the answer, coverage, sets, tracks), `services/learn-listen-audio.js` (WAV
@@ -21,16 +21,16 @@ parsing and joining, the cache, Range parsing), `routes/learn-listen.js` (mounte
 
 **The prompt** (`systemPrompt`, `userMessage`): the person's level (`learn.storedLevel`, "Your level" in [learn-english.md](learn-english.md); B1 when
 none) bounds the grammar and every other word; each word used at least once in its base or a natural inflected form with the given meaning;
-`tracks` = clamp(ceil(words / 3), 2, 8) tracks, kinds alternating from "story"; 60–120 words a track; story lines are narration with `speaker:
+`tracks` = clamp(ceil(words / 3), 2, 8) tracks, kinds alternating from "story"; 180–280 words a track, each with one grammar point (`grammar`, a short English name, and `zh_grammar`, one or two Chinese sentences that explain it; both optional when read, dropped when the name has CJK or is empty); story lines are narration with `speaker:
 null`, dialogue lines turns of "A" and "B" (both speak); lines at most 300 characters, never empty; American English; no Chinese in the English text
 or titles; a short English `title` and a one-sentence simplified-Chinese `zh_gist`. The user message is JSON `{ tracks, words: [{ word, meaning,
-example }] }`. The model is the translator's `converse` (non-streamed; 90 s timeout, temperature 0.7, max 4000 tokens). It gets no time, name or
+example }] }`. The model is the translator's `converse` (non-streamed; 180 s timeout, temperature 0.7, max 8000 tokens). It gets no time, name or
 login.
 
 **Reading the answer** (`readTracks`, strict): the JSON object in the answer (code fences or text around it allowed); 2..8 tracks; `kind` 'story' |
-'dialogue'; `title` 1..80 characters without CJK; `zh_gist` 1..200; 1..30 lines; each line's `text` whitespace-collapsed, 1..300 characters, with a
+'dialogue'; `title` 1..80 characters without CJK; `zh_gist` 1..200; 1..50 lines; each line's `text` whitespace-collapsed, 1..300 characters, with a
 letter, without CJK; a dialogue line's speaker 'A' | 'B' (case-insensitive) and both present; a story line's speaker empty / null (or 'A',
-'N', 'Narrator') and stored as `null`; 30..200 words a track (the prompt asks 60–120; the band allows the model's drift). Any failure makes the
+'N', 'Narrator') and stored as `null`; 80..450 words a track (the prompt asks 180–280; the band allows the model's drift). Any failure makes the
 whole answer unreadable (502 "The model's answer could not be read. Try again."; the log gets the reason code, e.g. `track 2 speaker`). Tracks
 whose kinds do not alternate are reordered to alternate (each kind keeps its order; the rest of one kind at the end).
 
@@ -79,7 +79,7 @@ All behind the page login, the usual JSON `{ error }` on a failure (English mess
   range / max / speed; 400 "No recent words to listen to. Practise some words first."; 409 "Set up the Bailian voice in Learn settings to listen";
   503 "Translation service not configured yet"; (reuse); 409 busy; 429; then the model's errors (502 unreadable, 504 / 5xx of the provider).
 - `set` = `{ id (16 hex), created_at (ISO), days, level (CEFR or null), speed, words: [{ id, word, zh, wrong }], tracks: [{ id ('t1'..'t8'), kind:
-  'story' | 'dialogue', title, zh_gist, lines: [{ speaker: null | 'A' | 'B', text }], words_used: [ids] }], missing: [ids] }`.
+  'story' | 'dialogue', title, zh_gist, grammar, zh_grammar, lines: [{ speaker: null | 'A' | 'B', text }], words_used: [ids] }], missing: [ids] }`.
 - `GET /api/learn/listen/sets` → `{ sets: [{ id, created_at, days, word_count, titles: [track titles] }] }`, newest first.
 - `GET /api/learn/listen/sets/:id` → `{ set }`; 404 "Listening set not found".
 - `GET /api/learn/listen/cues?set=&track=&speed=` → `{ duration, cues: [{ i, start, end }] }` (makes the audio when it is not cached, so it can take
@@ -119,3 +119,7 @@ real cost are unknown; playing on a real iPhone (background, lock screen, seekin
 ## The listening range setting
 
 `listen_days` (`LISTEN_SETTINGS` in `services/learn.js`, part of `CHECKED_SETTINGS` and `KEPT_SETTINGS`): the range of the recent words, `3`, `7` (default), `14` or `'due'`. It is shared with the other learning settings over the service links, so every device shows the same choice; an older peer that sends none keeps the stored value. The page reads and writes it through the Learn settings (`LearnListen.jsx`).
+
+## Longer tracks, grammar and looping (v2.184.0)
+
+Tracks are 180 to 280 words (about 1.5 to 2 minutes) and each practises one grammar point; the page shows it under the gist (`#h5-learn-listen-grammar`). The player starts with repeat set to all, so the playlist loops like music; the repeat button still cycles all, track and off.

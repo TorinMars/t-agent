@@ -293,10 +293,8 @@ async function openListen(page) {
       await waitFor(async () => !(await audioState(page)).paused, 'track 2 playing');
       assert.equal(await page.locator('.h5-learn-listen-track[data-index="1"]').getAttribute('aria-current'), 'true');
       await speed(page, 0);
-      // Repeat: off -> all -> track; a repeated track plays again from the start.
-      assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'off');
-      await page.locator('#h5-learn-listen-repeat').tap();
-      assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('aria-label'), 'Repeat all');
+      // Repeat: the playlist loops (all) at first; then track -> off -> all. A repeated track plays again from the start.
+      assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'all');
       await page.locator('#h5-learn-listen-repeat').tap();
       assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'track');
       const plays = (await log(page)).filter(item => item.type === 'play').length;

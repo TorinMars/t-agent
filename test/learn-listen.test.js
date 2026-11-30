@@ -53,11 +53,11 @@ const filler = (words, n = 70) => {
 };
 const story = (words, title = 'A quiet morning') => ({
   kind: 'story', title, zh_gist: '\u4e00\u4e2a\u6545\u4e8b',
-  lines: [{ speaker: null, text: filler(words, 25) }, { speaker: null, text: filler([], 25) }, { speaker: null, text: filler([], 25) }],
+  lines: [{ speaker: null, text: filler(words, 40) }, { speaker: null, text: filler([], 40) }, { speaker: null, text: filler([], 40) }],
 });
 const dialogue = (words, title = 'At the desk') => ({
   kind: 'dialogue', title, zh_gist: '\u4e00\u6bb5\u5bf9\u8bdd',
-  lines: [{ speaker: 'A', text: filler(words, 25) }, { speaker: 'B', text: filler([], 25) }, { speaker: 'A', text: filler([], 25) }],
+  lines: [{ speaker: 'A', text: filler(words, 40) }, { speaker: 'B', text: filler([], 40) }, { speaker: 'A', text: filler([], 40) }],
 });
 const answerOf = tracks => JSON.stringify({ tracks });
 
@@ -149,7 +149,7 @@ test('the prompt: the level, the rules, the words with their meaning and only an
   assert.equal(byWord.release.example, 'The release went well.');
   const system = systemPrompt({ level: { level: 'B2', label: 'upper intermediate' }, tracks: 3 });
   assert.match(system, /B2 \(upper intermediate\) on the CEFR scale/);
-  assert.match(system, /60 to 120 words/);
+  assert.match(system, /180 to 280 words/);
   assert.match(system, /Use every given word at least once/);
   assert.match(system, /base form or a natural inflected form/);
   assert.match(system, /contain no Chinese characters/);
@@ -178,11 +178,11 @@ test('the answer is read strictly: counts, kinds, speakers, empty or long lines,
   refused([story(['a'])], /track count/);
   refused(Array.from({ length: 9 }, () => story(['a'])), /track count/);
   refused([{ ...story(['a']), kind: 'song' }, dialogue(['b'])], /kind/);
-  refused([story(['a']), { ...dialogue(['b']), lines: [{ speaker: 'A', text: filler([], 25) }, { speaker: 'C', text: filler([], 25) }] }], /speaker/);
-  refused([story(['a']), { ...dialogue(['b']), lines: [{ speaker: 'A', text: filler([], 25) }, { speaker: 'A', text: filler([], 25) }] }], /one speaker/);
-  refused([{ ...story(['a']), lines: [{ speaker: null, text: '   ' }, { speaker: null, text: filler([], 25) }] }, dialogue(['b'])], /line text/);
+  refused([story(['a']), { ...dialogue(['b']), lines: [{ speaker: 'A', text: filler([], 40) }, { speaker: 'C', text: filler([], 40) }] }], /speaker/);
+  refused([story(['a']), { ...dialogue(['b']), lines: [{ speaker: 'A', text: filler([], 40) }, { speaker: 'A', text: filler([], 40) }] }], /one speaker/);
+  refused([{ ...story(['a']), lines: [{ speaker: null, text: '   ' }, { speaker: null, text: filler([], 40) }] }, dialogue(['b'])], /line text/);
   refused([{ ...story(['a']), lines: [{ speaker: null, text: 'x'.repeat(301) }] }, dialogue(['b'])], /line text/);
-  refused([{ ...story(['a']), lines: [{ speaker: null, text: `${filler([], 25)} \u90e8\u7f72` }, { speaker: null, text: filler([], 25) }] }, dialogue(['b'])], /line text/);
+  refused([{ ...story(['a']), lines: [{ speaker: null, text: `${filler([], 40)} \u90e8\u7f72` }, { speaker: null, text: filler([], 40) }] }, dialogue(['b'])], /line text/);
   refused([{ ...story(['a']), title: '\u6807\u9898' }, dialogue(['b'])], /title/);
   refused([{ ...story(['a']), zh_gist: '' }, dialogue(['b'])], /gist/);
   refused([{ ...story(['a']), lines: [{ speaker: null, text: 'Too short.' }] }, dialogue(['b'])], /length/);
@@ -236,7 +236,7 @@ test('make: the set with its tracks and words, stored; a retry for missing words
   assert.deepEqual(set.tracks.map(track => [track.id, track.kind, track.words_used.length]), [['t1', 'story', 2], ['t2', 'dialogue', 1]]);
   assert.deepEqual(set.missing, []);
   assert.equal(Object.hasOwn(set, 'sig'), false);
-  assert.deepEqual(model.calls[0].options, { timeoutMs: 90_000, temperature: 0.7, maxTokens: 4000 });
+  assert.deepEqual(model.calls[0].options, { timeoutMs: 180_000, temperature: 0.7, maxTokens: 8000 });
   // Stored: the list and the set.
   assert.deepEqual(listen.sets('me'), { sets: [{ id: set.id, created_at: set.created_at, days: 7, word_count: 3, titles: ['A quiet morning', 'At the desk'] }] });
   assert.deepEqual(listen.set('me', set.id).set, set);

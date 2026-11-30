@@ -3283,7 +3283,7 @@ I18n.add({
   "The mix came back empty. Try again.": "生成的内容是空的，请再试一次。",
   "Now playing": "正在播放",
   "Show gist": "显示大意",
-  "Hide gist": "隐藏大意",
+  "Grammar": "语法",  "Hide gist": "隐藏大意",
   "Recent words": "近期单词",
   "Play from: {1}": "从这里播放：{1}",
   "Seek": "进度",

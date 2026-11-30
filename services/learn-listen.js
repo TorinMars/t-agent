@@ -26,17 +26,18 @@ const MAX_WORDS = 30;
 const SPEEDS = Object.freeze(['normal', 'slow']);
 const MIN_TRACKS = 2;
 const MAX_TRACKS = 8;
-const MAX_LINES = 30; // per track
+const MAX_LINES = 50; // per track
 const MAX_LINE = 300; // characters of a line
 const MAX_TITLE = 80;
 const MAX_GIST = 200;
-const TRACK_WORDS = Object.freeze({ min: 30, max: 200 }); // what is accepted; the prompt asks for 60 to 120
+const TRACK_WORDS = Object.freeze({ min: 80, max: 450 }); // what is accepted; the prompt asks for 180 to 280
+const MAX_GRAMMAR = 80;
 const MAX_SETS = 20;
 const REUSE_MS = 6 * 60 * 60 * 1000;
 const RATE_LIMIT = 6;
 const RATE_WINDOW_MS = 60_000;
-const MODEL_TIMEOUT_MS = 90_000;
-const MAX_TOKENS = 4000;
+const MODEL_TIMEOUT_MS = 180_000;
+const MAX_TOKENS = 8000;
 const TEMPERATURE = 0.7;
 const CONCURRENCY = 4; // lines read at the same time (Bailian allows 180 requests a minute)
 const PART_BYTES = 3 * 1024 * 1024; // the audio over a service link: base64 of 3 MB stays under the links' 6 MB answer limit
@@ -157,7 +158,8 @@ function systemPrompt({ level = null, tracks }) {
     '',
     'Rules:',
     `- Write exactly the number of tracks asked for (between ${MIN_TRACKS} and ${MAX_TRACKS}). The kinds alternate: the first track is a "story", the second a "dialogue", the third a "story", and so on.`,
-    '- Each track is 60 to 120 words long, about everyday life or the work of a software developer, natural and easy to follow by ear.',
+    '- Each track is 180 to 280 words long: a real little story with a beginning, a middle and an end, or a conversation that goes somewhere, about everyday life or the work of a software developer, natural and easy to follow by ear.',
+    '- Each track practises one grammar point that fits the listener\'s level (for example the present perfect, the first or second conditional, a relative clause, the passive, a modal verb, reported speech, comparatives, used to, a phrasal verb). Use that structure naturally at least three times in the track. "grammar": its short English name; "zh_grammar": one or two sentences in simplified Chinese that explain how it is formed and when to use it, with one short English example from the track in the sentence. Use a different grammar point in every track.',
     '- Use every given word at least once across all the tracks, in its base form or a natural inflected form (plural, past tense, -ing form), with the meaning given in Chinese. Spread the words over the tracks; a track may use several.',
     '- A "story" is narration: its lines are its sentences, one or two sentences a line, with "speaker": null.',
     '- A "dialogue" is two people talking: "A" and "B" take turns, each line one turn with "speaker": "A" or "speaker": "B"; both speak.',
@@ -166,7 +168,7 @@ function systemPrompt({ level = null, tracks }) {
     '- "title": a short English title of at most six words. "zh_gist": one sentence in simplified Chinese that says what the track is about.',
     '',
     'Answer with only this JSON object, no other text:',
-    '{"tracks":[{"kind":"story","title":"...","zh_gist":"...","lines":[{"speaker":null,"text":"..."}]},{"kind":"dialogue","title":"...","zh_gist":"...","lines":[{"speaker":"A","text":"..."},{"speaker":"B","text":"..."}]}]}',
+    '{"tracks":[{"kind":"story","title":"...","zh_gist":"...","grammar":"...","zh_grammar":"...","lines":[{"speaker":null,"text":"..."}]},{"kind":"dialogue","title":"...","zh_gist":"...","grammar":"...","zh_grammar":"...","lines":[{"speaker":"A","text":"..."},{"speaker":"B","text":"..."}]}]}',
     `(${tracks} tracks in all.)`,
   ].join('\n');
 }
@@ -216,7 +218,9 @@ function readTracks(raw) {
     if (item.kind === 'dialogue' && !(lines.some(line => line.speaker === 'A') && lines.some(line => line.speaker === 'B'))) throw invalid(`${at} one speaker`);
     const words = lines.reduce((sum, line) => sum + countWords(line.text), 0);
     if (words < TRACK_WORDS.min || words > TRACK_WORDS.max) throw invalid(`${at} length`);
-    return { kind: item.kind, title, zh_gist: gist, lines };
+    const grammar = typeof item.grammar === 'string' ? collapse(item.grammar).slice(0, MAX_GRAMMAR) : '';
+    const zhGrammar = typeof item.zh_grammar === 'string' ? collapse(item.zh_grammar).slice(0, MAX_GIST * 2) : '';
+    return { kind: item.kind, title, zh_gist: gist, grammar: CJK.test(grammar) ? '' : grammar, zh_grammar: grammar ? zhGrammar : '', lines };
   });
   return alternate(tracks);
 }
@@ -354,7 +358,7 @@ function createLearnListen({
     const missingWords = best ? rows.filter(row => best.missing.includes(row.id)).map(row => row.en) : [];
     const again = best
       ? `These words are not used in any track: ${JSON.stringify(missingWords)}. Write the whole answer again as the same JSON object, using every given word at least once.`
-      : 'That answer did not follow the rules (the JSON object, the number of tracks, the kinds, the speakers, 60 to 120 words a track, lines of at most 300 characters). Write it again: only the JSON object.';
+      : 'That answer did not follow the rules (the JSON object, the number of tracks, the kinds, the speakers, 180 to 280 words a track, a grammar point in every track, lines of at most 300 characters). Write it again: only the JSON object.';
     const retry = await ask(owner, system, [first, { role: 'assistant', content: String(raw || '').slice(0, 20_000) }, { role: 'user', content: again }]);
     try {
       const second = cover(readTracks(retry), rows);

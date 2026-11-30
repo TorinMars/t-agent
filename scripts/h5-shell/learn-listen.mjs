@@ -181,6 +181,8 @@ export function normalizeSet(raw, missing = null, known = []) {
     kind: track.kind === 'dialogue' ? 'dialogue' : 'story',
     title: String(track.title || ''),
     gist: String(track.zh_gist || ''),
+    grammar: String(track.grammar || ''),
+    grammarZh: String(track.zh_grammar || ''),
     lines: track.lines.filter(line => line && line.text).map(line => ({ speaker: line.speaker === 'A' || line.speaker === 'B' ? line.speaker : '', text: String(line.text) })),
     wordsUsed: Array.isArray(track.words_used) ? track.words_used : [],
   }));

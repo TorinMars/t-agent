@@ -119,7 +119,7 @@ function usePlayback(set, { onPlay, hush }) {
   const [length, setLength] = useState(0);
   const [waiting, setWaiting] = useState(false);
   const [speed, setSpeed] = useState('normal');
-  const [repeat, setRepeat] = useState('off');
+  const [repeat, setRepeat] = useState('all'); // the playlist loops like music until the person changes it
   const [failed, setFailed] = useState('');
   const [, setCuesSeen] = useState(0);
   const cues = useRef(new Map()); // `${set}|${track}|${speed}` -> { duration, cues } (or a promise while it is asked)
@@ -603,6 +603,13 @@ function NowPlaying({ play, set, gist, setGist, phone }) {
         <Box>
           <Button id="h5-learn-listen-gist-toggle" size="small" aria-expanded={gist ? 'true' : 'false'} onClick={() => setGist(!gist)} sx={{ ml: -1 }}>{gist ? t('Hide gist') : t('Show gist')}</Button>
           {gist ? <Typography id="h5-learn-listen-gist" variant="body2" color="text.secondary" lang="zh" sx={{ mt: 0.5 }}>{track.gist}</Typography> : null}
+        </Box>
+      ) : null}
+      {track.grammar ? (
+        <Box id="h5-learn-listen-grammar" sx={{ borderLeft: 3, borderColor: 'primary.main', pl: 1.5 }}>
+          <Typography variant="overline" color="text.secondary" component="div">{t('Grammar')}</Typography>
+          <Typography variant="subtitle2" translate="no">{track.grammar}</Typography>
+          {track.grammarZh ? <Typography variant="body2" color="text.secondary" lang="zh" translate="no">{track.grammarZh}</Typography> : null}
         </Box>
       ) : null}
       {set.words.length ? (

@@ -665,7 +665,7 @@ I18n.add({
   "Working…": "处理中…",
   "You must bind an authenticator before using this.": "必须先绑定身份验证器才能使用。",
   // The page (/ and /h5)
-  "\r\n[Terminal disconnected. Tap the terminal tab to reconnect]\r\n": "\r\n[终端已断开，点击终端标签重新连接]\r\n",
+  "\r\n[Terminal disconnected. Tap the session in the list to reconnect]\r\n": "\r\n[终端已断开，在列表中点击该会话重新连接]\r\n",
   "Choose a task": "选择任务",
   "Choose a task to open its phone terminal": "选择一个任务，打开它的手机终端",
   "Could not create the task: {1}": "创建任务失败：{1}",

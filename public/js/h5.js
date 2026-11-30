@@ -542,7 +542,8 @@
   function taskRow(from, item) {
     const ref = taskRef(from, item.id);
     const selected = isShown(from, item.id);
-    const open = expanded.has(ref);
+    // A search opens the task that has a matching session, like a tap would (what is typed in the list: `searchTasks`).
+    const open = expanded.has(ref) || searchOpens(from, item, selected);
     // A tap opens or closes the list of sessions under the task. Going to a session is a tap on that session.
     const hasSessions = Boolean(selected && terminals.length);
     // The selected task: "+" on the right of its row adds a terminal.
@@ -556,6 +557,15 @@
       count: open ? (selected ? (hasSessions ? terminals.length : null) : (peek && peek.status === 'ready' ? peek.terminals.length : null)) : null,
       sessions: open ? (selected ? ownList : peekSessions(from, item)) : null,
     };
+  }
+  // The session search of the task list (`ui.actions.searchTasks`): the lowercase text, and whether the sessions of the tasks are still being read for it.
+  let searchNeedle = '';
+  const matchesSearch = row => String((row && row.title) || '').toLowerCase().includes(searchNeedle);
+  function searchOpens(from, item, selected) {
+    if (!searchNeedle || expanded.has(taskRef(from, item.id))) return false;
+    if (selected) return terminalsState === 'ready' && terminals.some(matchesSearch);
+    const peek = peeks.get(taskRef(from, item.id));
+    return Boolean(peek && peek.status === 'ready' && peek.terminals.some(matchesSearch));
   }
   const sectionGroups = from => groupedTasks(from).map(({ group, members }) => ({ key: group.key, name: group.name, tasks: members.map(item => taskRow(from, item)) }));
 
@@ -765,6 +775,8 @@
   const deviceTag = from => ({ key: from.key, local: from === LOCAL, label: from.label, name: from.name || '', instanceId: from.instanceId, offline: from.status === 'offline' });
 
   function renderTasks() {
+    persistExpanded();
+    readOpenLists();
     if (sessionOrder.dragging) { sessionOrder.later = true; return; } // a session row is being dragged: the list is drawn again at the drop
     showArchived(); // first: the entry is there with an empty list too, and `readInfo` of an expanded list may just have changed what the Engine can do
     if (!listReady) { note('Loading…'); return; }
@@ -855,6 +867,23 @@
     else retryTerminals();
     renderTasks();
   }
+  // The text of the session search (TaskDrawer.jsx): a match inside a task that is closed opens it, so the sessions of every task are read, the way an opened task's
+  // list is (`loadPeek`, the same request), and dropped again when the search ends. Offline tasks known only from the last read have none.
+  ui.actions.searchTasks = text => {
+    const needle = String(text || '').trim().toLowerCase();
+    if (needle === searchNeedle) return;
+    searchNeedle = needle;
+    const reading = [];
+    if (needle) {
+      for (const from of listedSources()) {
+        if (from.status === 'offline' && from.lastKnown) continue;
+        for (const item of from.tasks) if (!isShown(from, item.id) && !peeks.has(taskRef(from, item.id))) reading.push(loadPeek(from, item));
+      }
+    } else for (const ref of [...peeks.keys()]) if (!expanded.has(ref)) peeks.delete(ref);
+    if (ui.get().searchBusy !== Boolean(reading.length)) ui.set({ searchBusy: Boolean(reading.length) });
+    if (reading.length) void Promise.all(reading).finally(() => { if (needle === searchNeedle && ui.get().searchBusy) ui.set({ searchBusy: false }); });
+    renderTasks();
+  };
   // "Expand all" / "Collapse all" in the header of the task list: every service in the list.
   function setAllExpanded(open) {
     expanded.clear();
@@ -863,6 +892,54 @@
     if (open) for (const from of listedSources()) for (const item of from.tasks) { expanded.add(taskRef(from, item.id)); if (!isShown(from, item.id)) void loadPeek(from, item); }
     renderTasks();
   }
+  // The lists the person opened are a list choice of the shared page state (`h5-tasks-expanded`, "List choices" in docs/design/shared-page-state.md): the same on every
+  // device and after a reload. `persistExpanded` writes the set when it changed (called by `renderTasks`); `followExpanded` takes what the state says, the first time,
+  // the shown task's list (opened by `selectTask`) is kept besides, and a change made elsewhere afterwards is taken as it is. A pane of the multi-column view keeps its own.
+  const EXPANDED_KEY = 'h5-tasks-expanded';
+  const sharesExpanded = Boolean(PageState && !PANE);
+  let expandedSig = null; // what the state and this page agree on; null until the first read
+  let expandedAnswered = false; // the server's state was read (not only this browser's copy of it) and taken
+  const signatureOf = refs => JSON.stringify([...refs].sort());
+  function persistExpanded() {
+    if (!sharesExpanded || expandedSig === null) return;
+    const sig = signatureOf(expanded);
+    if (sig === expandedSig) return;
+    expandedSig = sig;
+    try { PageState.store.setItem(EXPANDED_KEY, JSON.stringify([...expanded])); } catch { /* not remembered */ }
+  }
+  function followExpanded() {
+    if (!sharesExpanded || (expandedSig === null && !LOCAL.instanceId)) return; // the state names this machine's tasks by its instance id
+    let text = null;
+    try { text = PageState.store.getItem(EXPANDED_KEY); } catch { text = null; }
+    let list = null;
+    try { list = text === null ? null : JSON.parse(text); } catch { list = null; }
+    const union = !expandedAnswered; // until the server's state is taken, what is open here (the shown task's list at start) stays besides it
+    if (PageState.answered && PageState.answered()) expandedAnswered = true;
+    if (!Array.isArray(list)) { if (expandedSig === null) expandedSig = signatureOf(expanded); return; } // nothing kept yet: what is open now is the start
+    const next = new Set(list.map(String));
+    for (const ref of expanded) { // a device without an instance id is not in the state: its lists stay as they are here
+      const key = ref.slice(0, ref.lastIndexOf('|'));
+      const from = key === 'local' ? LOCAL : sources.find(item => item.key === key);
+      if (union || !from || !from.instanceId) next.add(ref);
+    }
+    const sig = signatureOf(next);
+    if (sig === signatureOf(expanded) && expandedSig !== null) { expandedSig = sig; return; }
+    expandedSig = union ? signatureOf(expanded) : sig; // `persistExpanded` then sends what this page added
+    const closed = [...expanded].filter(ref => !next.has(ref));
+    expanded.clear();
+    for (const ref of next) expanded.add(ref);
+    for (const ref of closed) { peeks.delete(ref); closeListMenu(ref); }
+    renderTasks();
+  }
+  // The lists of the open tasks that are not read yet (a task of the state that this page learned about after the state, or a list that came from another device).
+  function readOpenLists() {
+    for (const ref of expanded) {
+      if (peeks.has(ref)) continue;
+      const hit = resolveRef(ref);
+      if (hit && !isShown(hit.from, hit.item.id) && !(hit.from.status === 'offline' && hit.from.lastKnown)) void loadPeek(hit.from, hit.item);
+    }
+  }
+  if (sharesExpanded) PageState.subscribe(what => { if (!what || what.includes(EXPANDED_KEY) || what.includes('sources')) followExpanded(); });
   // The terminals of a task that is not the selected one, read when its list is opened. `from` is the service of the row.
   async function loadPeek(from, item) {
     const ref = taskRef(from, item.id);
@@ -882,7 +959,7 @@
       from.key === 'local' ? null : Promise.race([readInfo(from).catch(() => null), new Promise(resolve => setTimeout(resolve, PEEK_WAIT_MS))]),
     ]);
     clearTimeout(noAnswer);
-    if (!expanded.has(ref) || isShown(from, item.id) || (peeks.get(ref) && peeks.get(ref).seq > mine.seq)) return; // the selected task is listed from `terminals`
+    if ((!expanded.has(ref) && !searchNeedle) || isShown(from, item.id) || (peeks.get(ref) && peeks.get(ref).seq > mine.seq)) return; // the selected task is listed from `terminals`
     peeks.set(ref, mine);
     mine.status = Array.isArray(rows) ? 'ready' : 'error';
     mine.terminals = Array.isArray(rows) ? inSavedOrder(ref, rows, asked) : [];
@@ -3013,7 +3090,7 @@
         return;
       }
       if (event.code === 1000 || event.code === 1008) {
-        s.term.write(tr('\r\n[Terminal disconnected. Tap the terminal tab to reconnect]\r\n'));
+        s.term.write(tr('\r\n[Terminal disconnected. Tap the session in the list to reconnect]\r\n'));
         if (s === session) void checkArchived(s).then(() => { if (!s.disposed) return checkGone(s); });
         return;
       }
@@ -4637,6 +4714,7 @@
     publishSources(); // what is listed is known now (T-Attention follows it)
     markListsKnown();
     importOldRecent(); // the devices' instance ids are known now
+    followExpanded(); // so are the open lists of the shared page state (the first read, from this browser's copy of it)
     syncMindmapSources();
     for (const from of listedSources()) if (!reads.has(from)) reads.set(from, loadSource(from));
     renderTasks();

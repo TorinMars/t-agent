@@ -194,3 +194,15 @@ test('no Chinese dictionary has the same English key twice', () => {
     assert.deepEqual(duplicates, [], `${file} has keys twice (keep one: the later one wins without a warning)`);
   }
 });
+
+// The line written into a terminal after an orderly close names the one way back that exists in every layout (a tap on the session's row in the list: the
+// single view has no terminal tab), and its Chinese text is keyed by the exact English text.
+test('the terminal disconnect line names the session list, in English and Chinese', () => {
+  const text = '\r\n[Terminal disconnected. Tap the session in the list to reconnect]\r\n';
+  assert.ok(fs.readFileSync(path.join(JS, 'h5.js'), 'utf8').includes("tr('\\r\\n[Terminal disconnected. Tap the session in the list to reconnect]\\r\\n')"));
+  assert.ok(!/terminal tab/i.test(fs.readFileSync(path.join(JS, 'h5.js'), 'utf8').split('\n').filter(line => line.includes('Terminal disconnected')).join('')));
+  assert.equal(load().t(text), text);
+  const zh = load('zh').t(text);
+  assert.notEqual(zh, text);
+  assert.ok(HAN.test(zh));
+});

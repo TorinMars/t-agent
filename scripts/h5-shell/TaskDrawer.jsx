@@ -278,8 +278,8 @@ function ChoiceMark({ icon }) {
   );
 }
 
-// The rename field, in place of the row being renamed (same place, indentation and height). Enter or Save keeps the name; Escape or leaving the field
-// cancels. The Save button does not take the focus (its pointerdown is cancelled), so pressing it does not first cancel through the blur.
+// The rename field, in place of the row being renamed (same place, indentation and height). Enter or Save keeps the name; Escape cancels; leaving the field
+// saves a changed, non-empty name (an unchanged or empty one is dropped). The Save button does not take the focus (its pointerdown is cancelled), so pressing it does not first cancel through the blur.
 export function RenameRow({ menu, ui, row }) {
   const ref = useRef(null);
   useInView(ref);
@@ -288,14 +288,28 @@ export function RenameRow({ menu, ui, row }) {
     if (input) { input.focus({ preventScroll: true }); input.select(); }
   }, []);
   const keep = event => event.preventDefault();
+  // One decision per field: Enter, Escape and the blur that closing the field may cause must not act twice (no double save, no save after Escape).
+  const settled = useRef(false);
+  const leave = event => {
+    if (settled.current) return;
+    settled.current = true;
+    const value = String(event.target.value || '').trim();
+    if (!value || value === String(menu.renameValue || '').trim()) { ui.actions.menuCancel(); return; }
+    Promise.resolve(ui.actions.menuRename(value)).finally(() => { settled.current = false; }); // a failed save leaves the field open: it can be tried again
+  };
   return (
     <Box
       ref={ref} component="form" id="h5-term-rename" className="h5-menu-rename" autoComplete="off"
-      onSubmit={event => { event.preventDefault(); ui.actions.menuRename(new FormData(event.currentTarget).get('title')); }}
+      onSubmit={event => {
+        event.preventDefault();
+        if (settled.current) return;
+        settled.current = true;
+        Promise.resolve(ui.actions.menuRename(new FormData(event.currentTarget).get('title'))).finally(() => { settled.current = false; });
+      }}
       sx={theme => ({ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 40, pl: 0.5, [TOUCH]: { gap: 1 }, borderRadius: 2, ...(row.current ? SELECTED_SX(theme) : {}) })}
     >
       <TextField
-        id="h5-term-rename-input" name="title" size="small" fullWidth defaultValue={menu.renameValue} onKeyDown={escapeCancels(ui)} onBlur={() => ui.actions.menuCancel()}
+        id="h5-term-rename-input" name="title" size="small" fullWidth defaultValue={menu.renameValue} onKeyDown={event => { if (event.key === 'Escape') settled.current = true; escapeCancels(ui)(event); }} onBlur={leave}
         slotProps={{ input: { sx: { typography: 'body2' } }, htmlInput: { maxLength: 40, enterKeyHint: 'done', 'aria-label': t('Terminal name') } }}
       />
       <Button type="submit" variant="contained" size="small" onPointerDown={keep} onMouseDown={keep} sx={{ flex: '0 0 auto', minHeight: 40 }}>{t('Save')}</Button>
@@ -506,13 +520,14 @@ function OfflineNotes({ names }) {
   ));
 }
 
-function Tasks({ taskList, rename, ui, query, filter, drag, sessionDrag }) {
+function Tasks({ taskList, rename, searching, ui, query, filter, drag, sessionDrag }) {
   const { note, tasks } = taskList;
   if (note) return <Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{t(note)}</Typography>;
   const notes = <OfflineNotes key="offline-notes" names={taskList.offline} />;
   const needle = query.trim().toLowerCase();
   const filtering = Boolean(needle) || filter !== 'all';
-  // A search keeps the tasks whose name matches, or that have a matching session in a list that is open. Running and Pending keep the tasks that have such a session, known from the feeds.
+  // A search keeps the tasks whose name matches, or that have a matching session: h5.js reads the sessions of every task for it and opens the ones that match
+  // (`searchTasks`), so a task that was closed shows with its matching session. Running and Pending keep the tasks that have such a session, known from the feeds.
   const keep = task => {
     if (!filtering) return true;
     if (filter !== 'all' && !task[filter]) return false;
@@ -521,7 +536,8 @@ function Tasks({ taskList, rename, ui, query, filter, drag, sessionDrag }) {
   };
   // One flat list in the shared order (h5.js `renderTasks`): no section per device and no group titles; a search or a filter keeps that order.
   const shown = (tasks || []).filter(keep);
-  if (filtering && !shown.length) return <>{notes}<Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{t('No matching sessions')}</Typography></>;
+  // While the sessions are still being read, the answer is not known yet: it does not say that nothing matches.
+  if (filtering && !shown.length) return <>{notes}<Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{needle && searching ? t('Loading…') : t('No matching sessions')}</Typography></>;
   // Every row with an engine tag (h5.js tags the rows whenever the order can be changed or more than one device is listed) starts with it: it opens and
   // closes the task, shows that it is open, and is the drag grip of a row that can be moved. Only an older server with this machine alone has no tags;
   // there the row keeps its chevron, so whether a task is open still shows.
@@ -686,7 +702,7 @@ export function NewTaskDialog({ state, ui }) {
 }
 
 // The list reads the tasks, the Archived section and, while a session row is being renamed, the menu (only then: another menu draws no row).
-const PANEL = state => ({ taskList: state.taskList, archived: state.archived, rename: state.menu && state.menu.rename ? state.menu : null });
+const PANEL = state => ({ taskList: state.taskList, archived: state.archived, searching: state.searchBusy, rename: state.menu && state.menu.rename ? state.menu : null });
 // The filters of the list: All, Running and Needs you (h5.js puts `running` / `pending`, counts of the task's terminals from the activity feeds, on each
 // task row). A chip names how many sessions of the listed tasks are in that state, from the same rows.
 const FILTERS = [['all', 'All', null], ['running', 'Running', 'running'], ['pending', 'Needs you', 'waiting']];
@@ -702,6 +718,7 @@ const CHIP_SX = on => theme => ({
 });
 // The two views of the list ("Recent tab" in docs/design/page-task-list.md): By task (the tasks with their sessions) and Recent (the sessions used on
 // this device, most recent first; RecentList.jsx). The choice is remembered on this device.
+const FILTER_KEY = 'h5-task-list-filter'; // the chosen filter (all, running, needs you), shared like the tab; the search text is not kept
 const TAB_KEY = 'h5-task-list-tab'; // the person's choice, the same on every device and engine (the shared page state, shared-store.mjs)
 // MD2 fixed tabs: two equal tabs over the full width, the chosen one in primary with a 2px indicator, the other in medium emphasis. Drawn on MUI's
 // ButtonBase (its ripple and focus ring) in a tablist of our own: MUI `Tabs` with `Tab` would add about 20 KB to the first screen (its scrolling code),
@@ -736,11 +753,20 @@ function Panel({ ui, wide }) {
   const state = useStore(ui, PANEL, shallowEqual);
   countRender('TaskPanel');
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('all');
+  const chosen = useShared(FILTER_KEY);
+  const filter = FILTERS.some(([key]) => key === chosen) ? chosen : 'all';
+  const setFilter = key => writeShared(FILTER_KEY, key === 'all' ? null : key);
   const tab = useShared(TAB_KEY) === 'recent' ? 'recent' : 'tasks';
   const pane = useStore(ui, DRAWER_NAV); // a pane of the multi-column view keeps no recent sessions (h5.js): no tabs there
   const skew = useStore(ui, SKEW); // an engine runs an older version (Update.jsx): the banner below the title
   const recent = tab === 'recent' && !pane;
+  // The text typed in the search: h5.js reads the sessions of every task for it (also of the closed ones) once the typing paused, and lets them go when the search ends.
+  const needle = recent ? '' : query.trim();
+  useEffect(() => {
+    const timer = setTimeout(() => ui.actions.searchTasks(needle), needle ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [needle, ui]);
+  useEffect(() => () => ui.actions.searchTasks(''), [ui]);
   const [recentCount, setRecentCount] = useState(null); // { running, pending } of the Recent tab's sessions, from RecentList
   const chooseTab = value => writeShared(TAB_KEY, value === 'recent' ? value : null);
   const [options, setOptions] = useState(null); // the "List options" button while its menu is open
@@ -820,7 +846,7 @@ function Panel({ ui, wide }) {
         </Box>
       ) : (
         <List id="h5-task-list" ref={listRef} className="h5-task-list" role="tabpanel" aria-labelledby="h5-tab-tasks" disablePadding sx={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', px: 0.5, pb: 0.5 }}>
-          <Tasks taskList={state.taskList} rename={state.rename} ui={ui} query={query} filter={filter} drag={drag} sessionDrag={sessionDrag} />
+          <Tasks taskList={state.taskList} rename={state.rename} searching={state.searching} ui={ui} query={query} filter={filter} drag={drag} sessionDrag={sessionDrag} />
           {/* Archived tasks are not searched: the entry goes away while a search or a filter is on. */}
           {query.trim() || filter !== 'all' ? null : <ArchivedTasks archived={state.archived} ui={ui} />}
         </List>

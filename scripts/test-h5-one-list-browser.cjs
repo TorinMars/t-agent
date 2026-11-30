@@ -732,6 +732,68 @@ async function testHeaderTag(browser) {
   await one.context.close();
 }
 
+// List choices ("List choices" in docs/design/shared-page-state.md; the page-state route is not mocked, so the values stay in this browser's cache): the session
+// search finds a session under a task that is closed and shows that task with the session; the filter and the opened tasks survive closing the sheet and a reload.
+async function testListChoices(browser, wide) {
+  const label = wide ? 'wide' : 'phone';
+  const world = makeWorld({ ids: true });
+  world.local.terminals[2] = [{ terminal_id: 'b1', title: 'Beta shell' }, { terminal_id: 'b2', title: 'Zeta build' }];
+  world.vps.terminals[1] = [{ terminal_id: 'v1', title: 'Remote omega' }];
+  let { context, page } = await open(browser, world, wide);
+  let t = tools(page, wide);
+  await t.sheet();
+  const beta = () => t.row('local', 'Beta').locator('.h5-task-item');
+  await t.row('local', 'Beta').waitFor();
+  assert.equal(await beta().getAttribute('aria-expanded'), 'false', `${label}: Beta is closed`);
+  // A search finds a session of a closed task on either service, and shows the task with that session.
+  const search = page.locator('#h5-task-search-input');
+  await search.fill('zeta');
+  await page.locator('#h5-task-list .h5-task[data-source="local"] .h5-terminal-name', { hasText: 'Zeta build' }).waitFor();
+  assert.equal(await page.locator('#h5-task-list .h5-list-note', { hasText: 'No matching sessions' }).count(), 0, `${label}: a match inside a closed task is found`);
+  assert.equal(await t.row('local', 'Alpha').count(), 0, `${label}: the other tasks are filtered out`);
+  await search.fill('omega');
+  await page.locator('#h5-task-list .h5-task[data-source="remote:7"] .h5-terminal-name', { hasText: 'Remote omega' }).waitFor();
+  await search.fill('nothing like it');
+  await page.locator('#h5-task-list .h5-list-note', { hasText: 'No matching sessions' }).waitFor();
+  await search.fill('');
+  await t.row('local', 'Alpha').waitFor();
+  assert.equal(await beta().getAttribute('aria-expanded'), 'false', `${label}: the search did not leave Beta open`);
+  assert.equal(await page.locator('.h5-task[data-source="local"] .h5-terminal-name', { hasText: 'Zeta build' }).count(), 0, `${label}: its sessions go with the search`);
+  // The chosen filter survives closing the sheet; the search text does not.
+  await page.locator('.h5-task-filters [data-filter="running"]').click();
+  await search.fill('x');
+  if (!wide) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); await t.sheet(); }
+  assert.equal(await page.locator('.h5-task-filters [data-filter="running"]').getAttribute('aria-pressed'), 'true', `${label}: the filter is kept`);
+  if (!wide) assert.equal(await page.locator('#h5-task-search-input').inputValue(), '', `${label}: the search text is not`);
+  await page.locator('#h5-task-search-input').fill('');
+  await page.locator('.h5-task-filters [data-filter="all"]').click();
+  // An opened task stays open after a reload.
+  await t.press(beta());
+  await page.waitForFunction(() => document.querySelector('.h5-task[data-source="local"]:nth-of-type(2) .h5-task-item, .h5-task[data-source="local"] .h5-task-item') !== null);
+  await page.locator('.h5-terminal-list[aria-label="Beta"] .h5-terminal-name', { hasText: 'Zeta build' }).waitFor();
+  await page.locator('.h5-task-filters [data-filter="pending"]').click();
+  await page.waitForTimeout(1200); // the page state is sent 800 ms after a change; here it stays in this browser's cache
+  await page.reload();
+  t = tools(page, wide);
+  await t.sheet();
+  assert.equal(await page.locator('.h5-task-filters [data-filter="pending"]').getAttribute('aria-pressed'), 'true', `${label}: the filter is kept after a reload`);
+  await page.locator('.h5-task-filters [data-filter="all"]').click();
+  await page.locator('.h5-terminal-list[aria-label="Beta"] .h5-terminal-name', { hasText: 'Zeta build' }).waitFor();
+  assert.equal(await beta().getAttribute('aria-expanded'), 'true', `${label}: Beta is still open after a reload`);
+  // Closing it is kept too.
+  await t.press(beta());
+  await page.waitForFunction(() => document.querySelector('.h5-terminal-list[aria-label="Beta"]') === null);
+  await page.waitForTimeout(300);
+  await page.reload();
+  t = tools(page, wide);
+  await t.sheet();
+  await t.row('local', 'Beta').waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await beta().getAttribute('aria-expanded'), 'false', `${label}: closed stays closed after a reload`);
+  assert.deepEqual(world.pageErrors, [], `${label}: no page errors`);
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
@@ -746,6 +808,7 @@ async function testHeaderTag(browser) {
       await testHidden(browser, wide);
       await testOlderServer(browser, wide);
       await testOfflineAndReturn(browser, wide);
+      await testListChoices(browser, wide);
     }
     await testHeaderTag(browser);
     console.log('h5 one list: ok');

@@ -26,6 +26,7 @@
   const IMPORTED_KEY = 'ta-page-state-imported'; // the parts of this browser's old state already sent: 'keys', 'codec', 'recent'
   const MOVED = [
     'h5-task-list-tab', 'h5-columns', 'h5-sidebar-collapsed', 'h5-design-outline', 'h5-attention-collapsed', 'h5-attention-add-on', 'h5-attention-view', 'h5-attention-cal-view', 'h5-create-on',
+    'h5-task-list-filter', 'h5-tasks-expanded',
     'ta-saved-commands-used', 'h5-mindmap-list-folded', 'word-translate', 'ta-lang', 'ta-start-commands',
   ];
   // Kept on the server as JSON (not as the text the browser keeps), so the server can merge it: the recency of saved commands, per command, and the
@@ -101,7 +102,57 @@
       return from && from.instanceId ? from.instanceId : previous === undefined ? null : previous;
     },
   };
+  // The tasks whose sessions are listed in the task list. This page keeps a JSON list of task refs (`<source key>|<task id>`, h5.js `taskRef`); shared, a map
+  // of versions { <instance id>: { <task id>: ms } }: positive when the task was opened at that time, negative when it was closed (the server merges it per
+  // task by the later time, `SIGNED_TIME_MAPS` in services/page-state-merge.js, so two devices that change different tasks at once keep both changes).
+  // A task of an engine this page does not list is kept as it was.
+  const TASK_REF = /^(local|remote:[1-9]\d*)\|([A-Za-z0-9_-]{1,64})$/;
+  const isMap = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  const TASK_REFS = {
+    decode(value, sources) {
+      if (!isMap(value)) return null;
+      const out = [];
+      for (const instance of Object.keys(value).sort()) {
+        const key = isMap(value[instance]) && sourceOf(instance, sources);
+        if (!key) continue;
+        for (const task of Object.keys(value[instance]).sort()) if (Number(value[instance][task]) > 0) out.push(`${key}|${task}`);
+      }
+      return JSON.stringify(out);
+    },
+    encode(text, sources, previous, now = Date.now()) {
+      if (text === null) return null;
+      let list = [];
+      try { list = JSON.parse(text || '[]'); } catch { list = []; }
+      const byKey = new Map((sources || []).filter(from => from.instanceId).map(from => [from.key, from.instanceId]));
+      const known = new Set(byKey.values());
+      const before = isMap(previous) ? previous : {};
+      const out = {};
+      for (const instance of Object.keys(before)) if (isMap(before[instance]) && !known.has(instance)) out[instance] = { ...before[instance] }; // not this page's: as it was
+      const open = new Set();
+      for (const item of Array.isArray(list) ? list : []) {
+        const match = TASK_REF.exec(String(item));
+        const instance = match && byKey.get(match[1]);
+        if (instance) open.add(`${instance}\u0000${match[2]}`);
+      }
+      const stamp = old => Math.max(now, Math.abs(Number(old) || 0) + 1);
+      for (const instance of known) {
+        const was = isMap(before[instance]) ? before[instance] : {};
+        const next = {};
+        for (const task of Object.keys(was)) {
+          const on = open.has(`${instance}\u0000${task}`);
+          next[task] = (Number(was[task]) > 0) === on ? was[task] : on ? stamp(was[task]) : -stamp(was[task]); // only a task that changed gets a new version
+        }
+        for (const entry of open) {
+          const [at, task] = entry.split('\u0000');
+          if (at === instance && !(task in next)) next[task] = now;
+        }
+        if (Object.keys(next).length) out[instance] = next;
+      }
+      return out;
+    },
+  };
   const CODECS = {
+    'h5-tasks-expanded': TASK_REFS,
     'h5-attention-collapsed': {
       decode(value, sources) {
         if (!Array.isArray(value)) return null;

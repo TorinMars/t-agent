@@ -75,6 +75,7 @@ export const initialState = () => ({
   hasKeyboard: false, // a hardware keyboard was used (a trusted keydown while no on-screen keyboard was open): the computer shortcuts work in touch mode too
   sidebarCollapsed: false, // wide layout only: the permanent task sidebar is folded away (remembered in localStorage)
   tasksOpen: false,
+  searchBusy: false, // the sessions of the tasks are being read for the session search (h5.js `searchTasks`)
   settingsOpen: false,
   settingsTarget: null, // { id, seq }: the group (and part) of the settings sheet to open, from ui.actions.openSettings(id) (settings-target.mjs)
   learnOpen: false, // the Learn page (screen-learn.jsx) is open: ui.actions.openLearn() / closeLearn()

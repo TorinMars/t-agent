@@ -139,6 +139,44 @@ test('identity: the collapsed T-Attention parents and the engine of a new task t
   assert.equal(engine.decode('unknown', onK), null);
 });
 
+test('list choices: the opened tasks are merged per task, so two devices that change different tasks at once keep both', () => {
+  const KEY = 'h5-tasks-expanded';
+  const at = (value, time, by = T) => ({ value, at: time, by });
+  const now = 100 * DAY;
+  // A opened task 1 (and closed 2) while B, from the same older state, opened task 3 and closed 1 earlier.
+  const a = { recent: {}, keys: { [KEY]: at({ [T]: { 1: now - 10, 2: -(now - 20) } }, now - 10) } };
+  const b = { recent: {}, keys: { [KEY]: at({ [T]: { 1: -(now - 50), 3: now - 5 } }, now - 5, K) } };
+  const merged = merge.merge(a, b, now).state;
+  assert.deepEqual(merge.pageView(merged).keys[KEY], { [T]: { 1: now - 10, 2: -(now - 20), 3: now - 5 } }, 'the later version of each task');
+  assert.equal(merge.stableJson(merged), merge.stableJson(merge.merge(b, a, now).state), 'in either order');
+  assert.equal(merge.merge(merged, b, now).changed, false, 'merging again changes nothing');
+  // A close older than 30 days is forgotten; an open stays.
+  const old = merge.merge({ recent: {}, keys: {} }, { recent: {}, keys: { [KEY]: at({ [T]: { 1: -1000, 2: 1000 } }, 1000) } }, now).state;
+  assert.deepEqual(merge.pageView(old).keys[KEY], { [T]: { 2: 1000 } });
+  // Over the size limit the oldest versions go first, closes before opens.
+  const side = from => { const out = {}; for (let i = 0; i < 600; i += 1) out[`t${from}${i}`] = i % 2 ? now - 1000 - i : -(now - 1000 - i); return out; };
+  const cut = merge.merge({ recent: {}, keys: { [KEY]: at({ [T]: side('a') }, 5) } }, { recent: {}, keys: { [KEY]: at({ [T]: side('b') }, 6, K) } }, now).state.keys[KEY].value;
+  assert.ok(JSON.stringify(cut).length <= merge.VALUE_MAX && Object.keys(cut[T]).length < 1200, 'cut to the limit');
+  assert.ok(Object.values(cut[T]).some(value => value > 0), 'opens stay');
+});
+
+test('identity: the opened task lists travel by instance id and only a changed task gets a new version', () => {
+  const codec = pageSide.CODECS['h5-tasks-expanded'];
+  const onT = [{ key: 'local', instanceId: T }, { key: 'remote:3', instanceId: K }];
+  const onK = [{ key: 'local', instanceId: K }, { key: 'remote:9', instanceId: T }];
+  const first = codec.encode(JSON.stringify(['local|12', 'remote:3|40']), onT, { other: { 7: 5 } }, 1000);
+  assert.deepEqual(first, { other: { 7: 5 }, [T]: { 12: 1000 }, [K]: { 40: 1000 } }, 'an engine this page does not list is kept');
+  assert.deepEqual(JSON.parse(codec.decode(first, onK)).sort(), ['local|40', 'remote:9|12']);
+  // Closing 12 and opening 41: 40 keeps its version, 12 is closed later than it was opened, 41 is new.
+  const second = codec.encode(JSON.stringify(['remote:3|40', 'remote:3|41']), onT, first, 2000);
+  assert.deepEqual(second, { other: { 7: 5 }, [T]: { 12: -2000 }, [K]: { 40: 1000, 41: 2000 } });
+  assert.deepEqual(JSON.parse(codec.decode(second, onT)), ['remote:3|40', 'remote:3|41']);
+  // Opened again: later than the close.
+  assert.equal(codec.encode(JSON.stringify(['local|12']), onT, second, 1500)[T][12], 2001, 'later than the close even when the clock is behind');
+  // A device without an instance id is not in the state.
+  assert.deepEqual(codec.encode(JSON.stringify(['remote:4|1']), [{ key: 'remote:4', instanceId: null }, { key: 'local', instanceId: T }], undefined, 1), {});
+});
+
 // ---- Services in this process, joined by links ----
 const pass = (req, res, next) => next();
 function database(t) {

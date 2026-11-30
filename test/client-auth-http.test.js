@@ -93,7 +93,7 @@ for (const [environment, allowHttp] of [['test', 'false'], ['production', 'false
   assert.equal((await call('/manifest.json')).status, 404, 'the desktop manifest stays closed');
   assert.equal((await call(`${LOGIN}/login`, { body: { username: 'local', password: '' } })).status, 403);
   assert.equal((await call(`${LOGIN}/setup/start`, { body: {}, headers: { Origin: 'https://attacker.test' } })).status, 403);
-  assert.deepEqual(await (await call(`${LOGIN}/status`)).json(), { bound: false, authenticated: false, mode: 'unset' });
+  assert.deepEqual(await (await call(`${LOGIN}/status`)).json(), { bound: false, authenticated: false, mode: 'unset', passkeys: { count: 0, usable: false } });
   await rejectWs('/terminal/ws?taskId=1', base, 404);
   await rejectWs('/api/remote-servers/1/terminal/ws?taskId=1', base, 404);
   await rejectWs('/terminal/ws?taskId=1', 'https://attacker.test', 403);
@@ -131,6 +131,9 @@ for (const [environment, allowHttp] of [['test', 'false'], ['production', 'false
   const meResponse = await call('/auth/me', { cookie: boundCookie });
   assert.equal(meResponse.status, 200);
   assert.equal((await meResponse.json()).effective_work_dir, path.join(temp, 'tasks'));
+  // Passkeys (test/passkey.test.js has the ceremonies): wired into the real server; an IP address over plain http cannot use them.
+  assert.deepEqual(await (await call('/auth/passkeys', { cookie: boundCookie })).json(), { passkeys: [], usable: false, reason: 'Passkeys need the https address of this computer' });
+  assert.equal((await call('/auth/passkey/login/options', { cookie: boundCookie, body: {} })).status, 400);
   const customWorkDir = path.join(temp, 'custom-tasks');
   assert.equal((await call('/auth/settings', { cookie: boundCookie, method: 'PUT', body: { work_dir: customWorkDir } })).status, 200);
   const customSettings = await (await call('/auth/me', { cookie: boundCookie })).json();

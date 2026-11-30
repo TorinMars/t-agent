@@ -8,10 +8,15 @@ const requireAuth = require('../middleware/auth');
 const { getClientAuth, safeReturnTo, isSecureClientCookie, isLocalInitialization, SESSION_TTL } = require('../services/client-auth');
 const { clientCookieSameSite } = require('../lib/client-embedding');
 const config = require('../config');
+const webauthn = require('../lib/webauthn');
 
 // `clientAuth` and `handover` are passed by test/sign-in-handover-e2e.test.js (two engines in one process); the server uses the defaults.
 // `accessLog`: the access log (services/access-log.js) that records logins and binds the new session to its device; none in a test that has none.
-function createAuthRouter({ clientAuth = getClientAuth, handover = () => require('../services/sign-in-handover').getSignInHandover(), accessLog = () => require('../services/access-log').getAccessLog() } = {}) {
+// `passkeys`: the stored passkeys (services/passkeys.js); `engineName`: the name a new passkey shows in the password manager.
+function createAuthRouter({
+  clientAuth = getClientAuth, handover = () => require('../services/sign-in-handover').getSignInHandover(), accessLog = () => require('../services/access-log').getAccessLog(),
+  passkeys = () => require('../services/passkeys').getPasskeys(), engineName = () => require('../services/engine-name').engineNameState(db).name,
+} = {}) {
   const router = express.Router();
   router.use(require('../middleware/client-origin'));
 
@@ -20,7 +25,7 @@ function createAuthRouter({ clientAuth = getClientAuth, handover = () => require
     try { const log = accessLog(); if (log) action(log); } catch (error) { console.warn(`Access log: ${error.message}`); }
   }
   function recordFailure(req, error) {
-    if (error && (error.message === 'AUTH_CODE_INVALID' || error.status === 429)) record(log => log.loginFailed(req, { limited: error.status === 429 }));
+    if (error && (error.message === 'AUTH_CODE_INVALID' || error.message === 'PASSKEY_INVALID' || error.status === 429)) record(log => log.loginFailed(req, { limited: error.status === 429 }));
   }
 
   function saveLogin(req, res, auth, callback, detail = '') {
@@ -38,10 +43,19 @@ function createAuthRouter({ clientAuth = getClientAuth, handover = () => require
 
   function errorResponse(res, error) {
     if (error.status === 429) res.set('Retry-After', '900');
-    res.status(error.status || 500).json({ error: error.status ? error.message : 'AUTH_OPERATION_FAILED' });
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'AUTH_OPERATION_FAILED', ...(error.status && error.reason ? { reason: error.reason } : {}) });
   }
 
-  router.get('/status', (req, res) => res.json({ ...clientAuth().status(req.session), mode: clientAuth().accessMode() }));
+  // `passkeys` (a call before the login, so a count only, never ids): how many passkeys this address has and whether it can use them at all, so the
+  // login page can offer "Sign in with a passkey". Nothing in local access mode, which has no login.
+  function passkeyStatus(req) {
+    try {
+      if (clientAuth().accessMode() !== 'remote') return { count: 0, usable: false };
+      const context = webauthn.originContext(req);
+      return { count: context.usable ? passkeys().count(context.rpId) : 0, usable: context.usable };
+    } catch (error) { console.warn(`Passkeys: ${error.message}`); return { count: 0, usable: false }; }
+  }
+  router.get('/status', (req, res) => res.json({ ...clientAuth().status(req.session), mode: clientAuth().accessMode(), passkeys: passkeyStatus(req) }));
 
   // Access mode: local = local access only, no verification; remote = authenticator + external access allowed.
   // · First time (not chosen): choosing local must come from this machine; choosing remote only starts the binding flow and takes effect once binding succeeds.
@@ -130,6 +144,67 @@ function createAuthRouter({ clientAuth = getClientAuth, handover = () => require
       if (error) return errorResponse(res, error);
       res.json({ success: true, from: accepted.from.name, redirect: safeReturnTo(body.return_to) });
     }, 'Handed over by a linked device');
+  });
+
+  // ---- Passkeys ("Passkey login" in docs/design/passkey-login.md) ----
+  // Beside the authenticator code, never instead of it: authenticator mode only (409 PASSKEY_NO_LOGIN in local access mode, which has no login).
+  // Before the login: the two login calls. After it: list, add, rename and remove. Errors never name a credential or a challenge.
+  function passkeyMode(req, res, next) {
+    if (clientAuth().accessMode() !== 'remote') return res.status(409).json({ error: 'PASSKEY_NO_LOGIN' });
+    next();
+  }
+  function loggedIn(req, res, next) {
+    if (!clientAuth().authenticated(req.session)) return res.status(401).json({ error: 'AUTH_REQUIRED' });
+    next();
+  }
+  const saveThen = (req, res, body) => req.session.save(error => (error ? errorResponse(res, error) : res.json(body)));
+  function listBody(req) {
+    const context = webauthn.originContext(req);
+    return { passkeys: passkeys().list(), usable: context.usable, ...(context.usable ? { rp_id: context.rpId } : { reason: context.reason }) };
+  }
+
+  router.post('/passkey/login/options', passkeyMode, (req, res) => {
+    try {
+      const options = passkeys().loginOptions(req.session, webauthn.originContext(req));
+      // A session made only to hold the challenge lives as long as the challenge (a login makes a new one with the full lifetime).
+      if (!clientAuth().authenticated(req.session) && req.session.cookie) req.session.cookie.maxAge = require('../services/passkeys').CHALLENGE_TTL;
+      saveThen(req, res, options);
+    } catch (error) { errorResponse(res, error); }
+  });
+  router.post('/passkey/login/verify', passkeyMode, (req, res) => {
+    const body = req.body || {};
+    const context = webauthn.originContext(req);
+    let outcome;
+    try { outcome = clientAuth().authenticatePasskey(() => passkeys().verifyLogin(req.session, context, body.credential), req.ip); }
+    catch (error) { recordFailure(req, error); return errorResponse(res, error); }
+    saveLogin(req, res, outcome.grant, error => {
+      if (error) return errorResponse(res, error);
+      res.json({ success: true, redirect: safeReturnTo(body.return_to) });
+    }, 'With a passkey');
+  });
+
+  router.get('/passkeys', passkeyMode, loggedIn, (req, res) => {
+    try { res.json(listBody(req)); } catch (error) { errorResponse(res, error); }
+  });
+  router.post('/passkeys/register/options', passkeyMode, loggedIn, (req, res) => {
+    try {
+      let name = 'T-Agent';
+      try { name = engineName() || name; } catch { /* the default name */ }
+      saveThen(req, res, passkeys().registrationOptions(req.session, webauthn.originContext(req), { userName: name, displayName: `T-Agent (${name})` }));
+    } catch (error) { errorResponse(res, error); }
+  });
+  router.post('/passkeys/register/verify', passkeyMode, loggedIn, (req, res) => {
+    const body = req.body || {};
+    let passkey;
+    try { passkey = passkeys().register(req.session, webauthn.originContext(req), body.credential, { name: body.name, userAgent: req.get('user-agent') }); }
+    catch (error) { req.session.save(() => errorResponse(res, error)); return; }
+    saveThen(req, res, { passkey });
+  });
+  router.patch('/passkeys/:id', passkeyMode, loggedIn, (req, res) => {
+    try { passkeys().rename(req.params.id, (req.body || {}).name); res.json(listBody(req)); } catch (error) { errorResponse(res, error); }
+  });
+  router.delete('/passkeys/:id', passkeyMode, loggedIn, (req, res) => {
+    try { passkeys().remove(req.params.id); res.json(listBody(req)); } catch (error) { errorResponse(res, error); }
   });
 
   // PUT /auth/settings — update the working path

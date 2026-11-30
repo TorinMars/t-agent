@@ -1,0 +1,523 @@
+#!/usr/bin/env node
+'use strict';
+// The one test runner of the project: `npm test`, `npm run test:quick` and `npm run test:changed` all run this file.
+// "Test runner" in docs/design/page-bundles-and-tests.md explains the options, the manifest (scripts/test-manifest.js), the cache and the selection
+// (scripts/test-select.js). Node built-ins only.
+//
+//   node scripts/run-tests.js [options] [file ...]
+//     file ...            run exactly these files (unit tests, or browser scripts scripts/test-*-browser.cjs), whatever their cache state
+//     --unit / --browser  only the unit tests / only the browser scripts
+//     --changed           only the tests the change can affect (see --base, --dry-run)
+//     --base <ref>        the base of --changed (default origin/main)
+//     --changed-files a,b use this list instead of git (what-if; implies --changed)
+//     --dry-run           print what would run and why; run nothing
+//     --all               ignore the input-hash skip of the expensive tests
+//     --quiet             one line per passed file
+//     --timeout <s>       one time limit for every file
+//     --jobs <n>          workers for the unit tests      (TA_TEST_JOBS;         default min(CPUs, 8), min(CPUs, 6) on macOS)
+//     --browser-jobs <n>  workers for the browser scripts (TA_TEST_BROWSER_JOBS; default 4)
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawn, spawnSync } = require('node:child_process');
+const select = require('./test-select');
+
+const DEFAULT_ROOT = path.resolve(__dirname, '..');
+const SECURITY_SCAN_NOTE = "on macOS a freshly written executable may be waiting for the system's security scan (XprotectService / syspolicyd)";
+
+// ---------------------------------------------------------------- options
+
+function parseArgs(argv, env = process.env) {
+  const opts = {
+    files: [], unit: false, browser: false, changed: false, base: 'origin/main', dryRun: false, all: false, quiet: false,
+    changedFiles: null, timeout: null, jobs: null, browserJobs: null, root: null, cacheDir: null, help: false,
+  };
+  const number = (name, value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} needs a positive number, got "${value}"`);
+    return n;
+  };
+  for (let i = 0; i < argv.length; i++) {
+    let arg = argv[i];
+    let inline = null;
+    const eq = arg.startsWith('--') ? arg.indexOf('=') : -1;
+    if (eq > 0) { inline = arg.slice(eq + 1); arg = arg.slice(0, eq); }
+    const value = () => {
+      if (inline !== null) return inline;
+      if (i + 1 >= argv.length) throw new Error(`${arg} needs a value`);
+      return argv[++i];
+    };
+    if (arg === '--unit') opts.unit = true;
+    else if (arg === '--browser') opts.browser = true;
+    else if (arg === '--changed') opts.changed = true;
+    else if (arg === '--dry-run') opts.dryRun = true;
+    else if (arg === '--all') opts.all = true;
+    else if (arg === '--quiet') opts.quiet = true;
+    else if (arg === '--help' || arg === '-h') opts.help = true;
+    else if (arg === '--base') opts.base = value();
+    else if (arg === '--changed-files') { opts.changedFiles = value().split(',').map(x => x.trim()).filter(Boolean); opts.changed = true; }
+    else if (arg === '--timeout') opts.timeout = number(arg, value());
+    else if (arg === '--jobs') opts.jobs = Math.floor(number(arg, value()));
+    else if (arg === '--browser-jobs') opts.browserJobs = Math.floor(number(arg, value()));
+    else if (arg === '--root') opts.root = path.resolve(value());
+    else if (arg === '--cache-dir') opts.cacheDir = path.resolve(value());
+    else if (arg.startsWith('-')) throw new Error(`unknown option ${arg}`);
+    else opts.files.push(arg);
+  }
+  if (opts.jobs === null && env.TA_TEST_JOBS) opts.jobs = Math.floor(number('TA_TEST_JOBS', env.TA_TEST_JOBS));
+  if (opts.browserJobs === null && env.TA_TEST_BROWSER_JOBS) opts.browserJobs = Math.floor(number('TA_TEST_BROWSER_JOBS', env.TA_TEST_BROWSER_JOBS));
+  return opts;
+}
+
+function defaultJobs({ cpus = os.cpus().length, platform = process.platform } = {}) {
+  return { unit: Math.max(1, Math.min(cpus, platform === 'darwin' ? 6 : 8)), browser: 4 };
+}
+
+function loadWarning({ load = os.loadavg()[0], cpus = os.cpus().length } = {}) {
+  if (load > cpus * 2) return `WARNING: the 1-minute load average is ${load.toFixed(1)} on ${cpus} CPUs (more than twice the CPU count): the results will be unreliable and files may time out.`;
+  if (load > cpus) return `WARNING: the 1-minute load average is ${load.toFixed(1)}, above the ${cpus} CPUs: the machine is busy and the run will be slower.`;
+  return null;
+}
+
+// ---------------------------------------------------------------- cache (timings and passing hashes)
+
+function cacheDirFor(root, opts) {
+  return opts.cacheDir || process.env.TA_TEST_CACHE_DIR || path.join(root, 'node_modules', '.cache', 't-agent-tests');
+}
+
+function readJson(file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return data && typeof data === 'object' && data.files && typeof data.files === 'object' ? data : { version: 1, files: {} };
+  } catch { return { version: 1, files: {} }; }
+}
+
+function writeJson(file, data) {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 1));
+    fs.renameSync(tmp, file);
+    return true;
+  } catch { return false; }
+}
+
+function loadCache(dir) {
+  return { dir, timingsFile: path.join(dir, 'timings.json'), passedFile: path.join(dir, 'passed.json'),
+    timings: readJson(path.join(dir, 'timings.json')), passed: readJson(path.join(dir, 'passed.json')) };
+}
+
+// The files in the order they should start: slowest known first; files with no timing count as the median of the known ones.
+function orderFiles(files, timings) {
+  const known = files.map(f => timings.files[f] && Number(timings.files[f].seconds)).filter(n => Number.isFinite(n)).sort((a, b) => a - b);
+  const median = known.length ? known[Math.floor(known.length / 2)] : 0;
+  const estimate = f => (timings.files[f] && Number.isFinite(Number(timings.files[f].seconds)) ? Number(timings.files[f].seconds) : median);
+  return files.slice().sort((a, b) => estimate(b) - estimate(a) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
+// ---------------------------------------------------------------- input hash of the expensive tests
+
+const toolchainCache = new Map();
+function toolchainIdentity(command, cwd) {
+  if (!command || !command.length) return 'none';
+  const key = command.join('\0');
+  if (!toolchainCache.has(key)) {
+    const result = spawnSync(command[0], command.slice(1), { encoding: 'utf8', timeout: 15000, cwd });
+    toolchainCache.set(key, result.error || result.status !== 0 ? 'absent' : `${result.stdout || ''}${result.stderr || ''}`.trim().slice(0, 300));
+  }
+  return toolchainCache.get(key);
+}
+
+function hashInputs(root, entry, files) {
+  const hash = crypto.createHash('sha256');
+  hash.update(`toolchain:${toolchainIdentity(entry.toolchain, root)}\0`);
+  for (const name of entry.env || []) hash.update(`env:${name}=${process.env[name] || ''}\0`);
+  const inputs = files.filter(f => f === entry.file || select.matchesAny(f, entry.inputs)).sort();
+  for (const rel of inputs) {
+    let content;
+    try { content = fs.readFileSync(path.join(root, rel)); } catch { continue; }
+    hash.update(`${rel}\0${crypto.createHash('sha256').update(content).digest('hex')}\0`);
+  }
+  return hash.digest('hex');
+}
+
+// ---------------------------------------------------------------- processes
+
+const activeGroups = new Set();
+let interrupted = false;
+
+function snapshotProcesses(rootPid) {
+  const result = spawnSync('ps', ['-axo', 'pid=,ppid=,pgid=,stat=,etime=,command='], { encoding: 'utf8', timeout: 10000 });
+  if (result.error || result.status !== 0) return [];
+  const all = [];
+  for (const line of result.stdout.split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(.*)$/);
+    if (m) all.push({ pid: +m[1], ppid: +m[2], pgid: +m[3], state: m[4], elapsed: m[5], command: m[6].slice(0, 200) });
+  }
+  const family = new Set([rootPid]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const p of all) if (!family.has(p.pid) && (family.has(p.ppid) || p.pgid === rootPid)) { family.add(p.pid); grew = true; }
+  }
+  return all.filter(p => family.has(p.pid) && p.pid !== process.pid);
+}
+
+function groupAlive(pid) {
+  try { process.kill(-pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+}
+
+function killGroup(pid, signal) {
+  try { process.kill(-pid, signal); } catch { /* already gone */ }
+}
+
+function killAllActive(signal) {
+  for (const pid of activeGroups) killGroup(pid, signal);
+}
+
+function describeProcesses(list) {
+  return list.map(p => `  pid ${p.pid}  state ${p.state}  elapsed ${p.elapsed}  ${p.command}`).join('\n');
+}
+
+// ---------------------------------------------------------------- one file
+
+const COUNT_KEYS = ['tests', 'pass', 'fail', 'skipped', 'cancelled', 'todo'];
+const ANSI = /\u001b\[[0-9;]*m/g;
+function parseCounts(rawOutput) {
+  const output = rawOutput.replace(ANSI, '');
+  const counts = { tests: 0, pass: 0, fail: 0, skipped: 0, cancelled: 0, todo: 0 };
+  for (const key of COUNT_KEYS) {
+    const matches = [...output.matchAll(new RegExp(`^(?:ℹ|#)\\s+${key}\\s+(\\d+)\\s*$`, 'gm'))];
+    if (matches.length) counts[key] = Number(matches[matches.length - 1][1]);
+  }
+  return counts;
+}
+
+// Starts `node --test <file>` in its own process group. Resolves (never rejects) with
+//   { file, status: 'passed'|'failed'|'timeout', code, seconds, output, counts, leftovers: [process], timedOutAfter }
+function runFile({ root, file, timeoutSec, graceMs = 3000, drainMs = 1500, env = process.env }) {
+  return new Promise(resolve => {
+    const started = Date.now();
+    // The output is read by this runner and by people in logs: no colours, whatever the terminal asked for.
+    const childEnv = { ...env, NO_COLOR: '1' };
+    delete childEnv.FORCE_COLOR;
+    delete childEnv.NODE_TEST_CONTEXT;   // set when this runner itself runs inside `node --test` (its own test): the child must be a top-level run
+    const child = spawn(process.execPath, ['--test', '--test-reporter=spec', file], { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });
+    const pid = child.pid;
+    if (!pid) {
+      resolve({ file, status: 'failed', code: null, seconds: 0, output: 'could not start the test process\n', counts: parseCounts(''), leftovers: [] });
+      return;
+    }
+    activeGroups.add(pid);
+    let output = '';
+    let timedOut = false;
+    let exited = false;
+    let done = false;
+    let exitCode = null;
+    let leftovers = [];
+    const timers = new Set();
+    const later = (fn, ms) => { const t = setTimeout(fn, ms); timers.add(t); return t; };
+    const every = (fn, ms) => { const t = setInterval(fn, ms); timers.add(t); return t; };
+    child.stdout.on('data', d => { output += d; });
+    child.stderr.on('data', d => { output += d; });
+    child.on('error', err => { output += `\n${err.message}\n`; });
+
+    const finish = () => {
+      if (done) return;
+      done = true;
+      for (const t of timers) { clearTimeout(t); clearInterval(t); }
+      child.stdout.destroy(); child.stderr.destroy();
+      if (!timedOut && groupAlive(pid)) {
+        leftovers = snapshotProcesses(pid).filter(p => !p.state.startsWith('Z') && p.pid !== pid);
+        killGroup(pid, 'SIGKILL');
+      }
+      activeGroups.delete(pid);
+      const status = timedOut ? 'timeout' : exitCode === 0 ? 'passed' : 'failed';
+      resolve({ file, status, code: exitCode, seconds: (Date.now() - started) / 1000, output, counts: parseCounts(output), leftovers, timedOutAfter: timeoutSec });
+    };
+
+    child.on('exit', code => {
+      exited = true;
+      exitCode = code;
+      if (!timedOut) later(finish, drainMs);   // a grandchild may still hold the pipes: do not wait for 'close' for ever
+    });
+    child.on('close', () => { if (!timedOut) finish(); });
+
+    later(() => {
+      if (done) return;
+      timedOut = true;
+      leftovers = snapshotProcesses(pid).filter(p => !p.state.startsWith('Z'));
+      killGroup(pid, 'SIGTERM');
+      const watch = every(() => { if (exited && !groupAlive(pid)) { clearInterval(watch); later(finish, 50); } }, 100);
+      later(() => {
+        killGroup(pid, 'SIGKILL');
+        for (const p of leftovers) if (p.pgid !== pid) { try { process.kill(p.pid, 'SIGKILL'); } catch { /* gone */ } }
+        later(finish, 300);
+      }, graceMs);
+    }, timeoutSec * 1000);
+  });
+}
+
+// ---------------------------------------------------------------- pool
+
+// Runs `runOne(file)` for every file, `jobs` at a time, in the given order. At most `maxFresh` files of `fresh` run at the same time.
+function runPool(files, jobs, runOne, { fresh = new Set(), maxFresh = 2 } = {}) {
+  return new Promise(resolve => {
+    const queue = files.slice();
+    const results = [];
+    let running = 0;
+    let freshRunning = 0;
+    let resolved = false;
+    const pump = () => {
+      while (running < jobs) {
+        const index = queue.findIndex(f => !fresh.has(f) || freshRunning < maxFresh);
+        if (index < 0) break;
+        const [file] = queue.splice(index, 1);
+        const isFresh = fresh.has(file);
+        running++;
+        if (isFresh) freshRunning++;
+        Promise.resolve().then(() => runOne(file)).then(
+          r => results.push(r),
+          err => results.push({ file, status: 'failed', code: null, seconds: 0, output: `runner error: ${err && err.stack || err}\n`, counts: parseCounts(''), leftovers: [] }),
+        ).then(() => { running--; if (isFresh) freshRunning--; pump(); });
+      }
+      if (!queue.length && running === 0 && !resolved) { resolved = true; resolve(results); }
+    };
+    pump();
+  });
+}
+
+// ---------------------------------------------------------------- plan
+
+function normalizeArg(root, arg) {
+  const abs = path.resolve(process.cwd(), arg);
+  let rel = path.relative(root, abs);
+  if (rel.startsWith('..') || !fs.existsSync(abs)) {
+    const alt = path.resolve(root, arg);
+    if (fs.existsSync(alt)) rel = path.relative(root, alt);
+    else throw new Error(`no such test file: ${arg}`);
+  }
+  return rel.split(path.sep).join('/');
+}
+
+// What to run: { unit: [{file, reasons}], browser: [...], skipped: [{file, at}], notes: [], full }
+function buildPlan(opts, { root, manifest, cache, files }) {
+  const all = select.testFiles(files);
+  const expensive = new Map(manifest.expensive.map(e => [e.file, e]));
+  const plan = { unit: [], browser: [], skipped: [], notes: [], full: { unit: null, browser: null }, changed: null };
+  const wantUnit = opts.files.length ? true : !opts.browser || opts.unit;
+  const wantBrowser = opts.files.length ? true : !opts.unit || opts.browser;
+  const entries = { unit: new Map(), browser: new Map() };
+  const put = (kind, file, reason) => { if (!entries[kind].has(file)) entries[kind].set(file, []); entries[kind].get(file).push(reason); };
+
+  if (opts.files.length) {
+    for (const arg of opts.files) {
+      const file = normalizeArg(root, arg);
+      put(select.isBrowserScript(file) ? 'browser' : 'unit', file, 'named on the command line');
+    }
+  } else if (opts.changed) {
+    const changed = opts.changedFiles || select.changedFiles(root, opts.base);
+    plan.changed = changed;
+    const cache2 = new Map();
+    const readText = rel => { if (!cache2.has(rel)) { try { cache2.set(rel, fs.readFileSync(path.join(root, rel), 'utf8')); } catch { cache2.set(rel, ''); } } return cache2.get(rel); };
+    const selection = select.selectChanged({ files, changed, manifest, readText });
+    plan.notes.push(...selection.notes);
+    plan.full = selection.full;
+    for (const kind of ['unit', 'browser']) for (const [file, reasons] of selection[kind]) for (const r of reasons) put(kind, file, r);
+  } else {
+    for (const file of all.unit) put('unit', file, 'all unit tests');
+    for (const file of all.browser) put('browser', file, 'all browser scripts');
+  }
+
+  // Expensive tests follow the hash of their inputs, except when named on the command line or with --all.
+  const subject = e => !opts.files.length && !opts.all && expensive.has(e);
+  const hashes = new Map();
+  const hashOf = file => { if (!hashes.has(file)) hashes.set(file, hashInputs(root, expensive.get(file), files)); return hashes.get(file); };
+  const unchangedSince = file => {
+    const record = cache.passed.files[file];
+    return record && record.hash === hashOf(file) ? record.at : null;
+  };
+  if (opts.changed && !opts.files.length && !opts.all && wantUnit) {
+    for (const file of expensive.keys()) {
+      const input = (plan.changed || []).find(c => select.matchesAny(c, expensive.get(file).inputs));
+      if (files.includes(file) && input && !entries.unit.has(file)) put('unit', file, `its input ${input} changed`);
+    }
+    for (const file of expensive.keys()) {
+      if (files.includes(file) && !entries.unit.has(file) && !unchangedSince(file)) put('unit', file, 'its inputs differ from the last passing run (or it never passed here)');
+    }
+  }
+  for (const kind of ['unit', 'browser']) {
+    if ((kind === 'unit' && !wantUnit) || (kind === 'browser' && !wantBrowser)) continue;
+    for (const [file, reasons] of [...entries[kind]].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+      if (subject(file)) {
+        const at = unchangedSince(file);
+        if (at) { plan.skipped.push({ file, at }); continue; }
+      }
+      plan[kind].push({ file, reasons });
+    }
+  }
+  plan.hashOf = hashOf;
+  plan.expensive = expensive;
+  return plan;
+}
+
+// ---------------------------------------------------------------- output
+
+const rerunCommand = file => `node scripts/run-tests.js ${file}`;
+
+function printResult(result, quiet, write) {
+  const time = `${result.seconds.toFixed(1)} s`;
+  const label = { passed: 'PASS', failed: 'FAIL', timeout: 'TIMEOUT' }[result.status];
+  if (result.status === 'passed' && quiet) {
+    write(`${label}  ${time.padStart(8)}  ${result.file}${result.leftovers.length ? '  (left processes behind)' : ''}\n`);
+  } else {
+    write(`\n===== ${label}  ${result.file}  (${time}) =====\n`);
+    write(result.output.endsWith('\n') || !result.output ? result.output : result.output + '\n');
+  }
+  if (result.status === 'timeout') {
+    write(`TIMED OUT after ${result.timedOutAfter} s: ${result.file}\n`);
+    write(result.leftovers.length ? `processes still alive under it (state, elapsed, command):\n${describeProcesses(result.leftovers)}\n` : 'no process was left alive under it\n');
+    if (process.platform === 'darwin') write(`note: ${SECURITY_SCAN_NOTE}\n`);
+  } else if (result.leftovers.length) {
+    write(`WARNING: ${result.file} finished but left processes behind (killed now):\n${describeProcesses(result.leftovers)}\n`);
+  }
+}
+
+function summarize(results, skipped, wallSeconds) {
+  const count = status => results.filter(r => r.status === status).length;
+  const totals = { tests: 0, pass: 0, fail: 0 };
+  for (const r of results) for (const key of Object.keys(totals)) totals[key] += r.counts[key];
+  const lines = ['', '===== Summary ====='];
+  lines.push(`files: ${results.length} run, ${count('passed')} passed, ${count('failed')} failed, ${skipped.length} skipped, ${count('timeout')} timed out`);
+  lines.push(`tests: ${totals.tests} total, ${totals.pass} pass, ${totals.fail} fail (summed from the files that ran)`);
+  lines.push(`wall time: ${wallSeconds.toFixed(1)} s`);
+  const slow = results.slice().sort((a, b) => b.seconds - a.seconds).slice(0, 10);
+  if (slow.length) {
+    lines.push('slowest files:');
+    for (const r of slow) lines.push(`  ${r.seconds.toFixed(1).padStart(7)} s  ${r.file}`);
+  }
+  const leaked = results.filter(r => r.status !== 'timeout' && r.leftovers.length);
+  if (leaked.length) lines.push(`files that left processes behind: ${leaked.map(r => r.file).join(', ')}`);
+  const bad = results.filter(r => r.status !== 'passed');
+  if (bad.length) {
+    lines.push('', 'FAILED:');
+    for (const r of bad) lines.push(`  ${r.status === 'timeout' ? 'TIMED OUT' : 'FAILED'}  ${r.file}\n      re-run: ${rerunCommand(r.file)}`);
+  }
+  return { text: lines.join('\n') + '\n', totals, failed: bad.length };
+}
+
+// ---------------------------------------------------------------- main
+
+function usage() {
+  return fs.readFileSync(__filename, 'utf8').split('\n').filter(l => l.startsWith('//')).map(l => l.slice(3)).join('\n') + '\n';
+}
+
+async function main(argv, { write = s => process.stdout.write(s), manifest = require('./test-manifest'), handleSignals = false } = {}) {
+  let opts;
+  try { opts = parseArgs(argv); } catch (err) { process.stderr.write(`${err.message}\n`); return 2; }
+  if (opts.help) { write(usage()); return 0; }
+  const root = opts.root || DEFAULT_ROOT;
+  const cache = loadCache(cacheDirFor(root, opts));
+  let plan;
+  const files = select.listFiles(root);
+  try { plan = buildPlan(opts, { root, manifest, cache, files }); } catch (err) { process.stderr.write(`${err.message}\n`); return 2; }
+
+  const mode = opts.files.length ? 'named files' : opts.changed ? `changed since ${opts.base}` : opts.unit ? 'unit tests' : opts.browser ? 'browser scripts' : 'all tests';
+  if (opts.dryRun) {
+    write(`Dry run (${mode}): nothing is run.\n`);
+    if (plan.changed) write(`Changed files (${plan.changed.length}): ${plan.changed.join(', ') || 'none'}\n`);
+    for (const kind of ['unit', 'browser']) if (plan.full[kind]) write(`FULL RUN of the ${kind} ${kind === 'unit' ? 'tests' : 'scripts'}: ${plan.full[kind]}\n`);
+    for (const note of plan.notes) write(`note: ${note}\n`);
+    for (const kind of ['unit', 'browser']) {
+      write(`${kind === 'unit' ? 'Unit tests' : 'Browser scripts'} selected: ${plan[kind].length}\n`);
+      const full = Boolean(plan.full[kind]);
+      if (full) write('  (every file of this kind, see the reason above)\n');
+      else for (const { file, reasons } of plan[kind]) write(`  ${file}  <- ${reasons.slice(0, 3).join('; ')}${reasons.length > 3 ? `; +${reasons.length - 3} more` : ''}\n`);
+    }
+    for (const s of plan.skipped) write(`  skipped: ${s.file}: inputs unchanged since it last passed (${s.at})\n`);
+    return 0;
+  }
+
+  const defaults = defaultJobs();
+  const jobs = { unit: opts.jobs || defaults.unit, browser: opts.browserJobs || defaults.browser };
+  const warning = loadWarning();
+  if (warning) write(`${warning}\n`);
+  for (const s of plan.skipped) write(`skipped: ${s.file}: inputs unchanged since it last passed (${s.at})\n`);
+  if (!plan.unit.length && !plan.browser.length) { write(`Nothing to run (${mode}).\n`); return 0; }
+
+  const fresh = new Set(manifest.execsFreshFiles.files);
+  const timeoutFor = file => {
+    if (opts.timeout) return opts.timeout;
+    if (manifest.fileTimeouts[file]) return manifest.fileTimeouts[file];
+    const entry = plan.expensive.get(file);
+    if (entry) return entry.timeout || manifest.timeouts.expensive;
+    return select.isBrowserScript(file) ? manifest.timeouts.browser : manifest.timeouts.unit;
+  };
+
+  const started = Date.now();
+  const results = [];
+  const running = new Map();
+  const onSignal = signal => {
+    interrupted = true;
+    process.stderr.write(`\n${signal}: stopping every test process...\n`);
+    killAllActive('SIGTERM');
+    const deadline = Date.now() + 1500;
+    const wait = setInterval(() => {
+      if (activeGroups.size && Date.now() < deadline) return;
+      killAllActive('SIGKILL');
+      process.exit(130);
+    }, 50);
+    wait.unref();
+    process.exitCode = 130;
+  };
+  if (handleSignals) {
+    process.once('SIGINT', () => onSignal('SIGINT'));
+    process.once('SIGTERM', () => onSignal('SIGTERM'));
+    process.on('exit', () => killAllActive('SIGKILL'));
+  }
+  const heartbeat = setInterval(() => {
+    const slow = [...running].filter(([, t]) => Date.now() - t > 60000).map(([f, t]) => `${f} (${Math.round((Date.now() - t) / 1000)} s)`);
+    if (slow.length) write(`still running: ${slow.join(', ')}\n`);
+  }, 60000);
+  heartbeat.unref();
+
+  for (const kind of ['unit', 'browser']) {
+    const list = plan[kind].map(e => e.file);
+    if (!list.length) continue;
+    write(`\n===== ${kind === 'unit' ? 'Unit tests' : 'Browser scripts'}: ${list.length} files, ${jobs[kind]} workers =====\n`);
+    const phase = await runPool(orderFiles(list, cache.timings), jobs[kind], async file => {
+      running.set(file, Date.now());
+      const result = await runFile({ root, file, timeoutSec: timeoutFor(file) });
+      running.delete(file);
+      printResult(result, opts.quiet, write);
+      return result;
+    }, { fresh, maxFresh: manifest.execsFreshFiles.maxParallel });
+    results.push(...phase);
+  }
+  clearInterval(heartbeat);
+  if (interrupted) return 130;
+
+  const summary = summarize(results, plan.skipped, (Date.now() - started) / 1000);
+  write(summary.text);
+
+  // Timings of every file that ran; the hash of every expensive file that passed.
+  const now = new Date().toISOString();
+  for (const r of results) cache.timings.files[r.file] = { seconds: Math.round(r.seconds * 10) / 10, at: now, status: r.status };
+  writeJson(cache.timingsFile, cache.timings);
+  let passedChanged = false;
+  for (const r of results) {
+    if (r.status === 'passed' && plan.expensive.has(r.file)) { cache.passed.files[r.file] = { hash: plan.hashOf(r.file), at: now }; passedChanged = true; }
+  }
+  if (passedChanged) writeJson(cache.passedFile, cache.passed);
+  return summary.failed ? 1 : 0;
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2), { handleSignals: true }).then(code => process.exit(code), err => { process.stderr.write(`${err && err.stack || err}\n`); process.exit(2); });
+}
+
+module.exports = {
+  parseArgs, defaultJobs, loadWarning, loadCache, readJson, writeJson, orderFiles, hashInputs, snapshotProcesses, parseCounts, runFile, runPool,
+  buildPlan, summarize, main,
+};

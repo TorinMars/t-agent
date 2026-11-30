@@ -378,7 +378,7 @@ function CompactBottom({ state, ui, list, onMenu, pointer }) {
 //   active tool is drawn in the primary colour. T-Attention is not among them: on a phone it is a destination of the bottom navigation (BottomNav.jsx,
 //   which carries `#h5-attention`); a touch screen on the wide layout has it in the navigation rail.
 // Recent sessions (`ui.actions.pressSwitcher`, h5.js) opens the session switcher (Switcher.jsx; "Session switcher" in docs/design/session-switcher.md),
-// and a press while it is open switches to its centred card. It shows no count, and the selected look (`aria-expanded`) while the switcher is open.
+// and a press while it is open switches to its selected row. It shows no count, and the selected look (`aria-expanded`) while the switcher is open.
 // The elements h5.js and voice-input.js hold (the file input, the voice button) keep their place among the children in every mode (the `null`
 // slots), so a change of the input mode never remounts them.
 // A chosen menu item runs after the menu closed, so the focus the menu gives back to its button does not take it from where the action put it
@@ -524,7 +524,7 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode = 'column
       <IconButton id="h5-voice" className="h5-voice" sx={look} title={t(pointer ? 'Voice input: click to start speaking' : 'Voice input: hold to speak, release to stop')} aria-label={t('Voice input')} aria-pressed="false"><Icon name="voice" size={size} /></IconButton>
       {single && !narrow ? commandsButton : null}
       {phone || (single && !narrow) ? docsButton : null}
-      {/* Recent sessions: the session switcher (Switcher.jsx); a press while it is open switches to its centred card. */}
+      {/* Recent sessions: the session switcher (Switcher.jsx); a press while it is open switches to its selected row. */}
       {column ? null : (
         <IconButton
           id="h5-cycle" data-action="cycle" sx={look} {...named(recent)} aria-haspopup="dialog" aria-expanded={switcherOpen ? 'true' : 'false'}

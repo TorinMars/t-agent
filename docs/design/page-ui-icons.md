@@ -56,7 +56,7 @@
 | Fit map (mind map bar) | fullscreen | 4767015 | `fitWindow` |
 | Import (mind map list) | Import | 4765960 | `Import` |
 | Export (mind map editor) | export | 4765958 | `export` |
-| Recent sessions (the switch button `#h5-cycle`, the session switcher; also a column's "Next running or pending session") | swap | 4767044 | `cycleSessions` in `Icons.jsx`; two opposite arrows for "switch between"; also inline (16px, primary) in the switcher's hint |
+| Recent sessions (the switch button `#h5-cycle`, the Recent sessions sheet; also a column's "Next running or pending session") | swap | 4767044 | `cycleSessions` in `Icons.jsx`; two opposite arrows for "switch between"; also inline (16px, primary) in the switcher's hint |
 | Close (design document sheet) | close | 4767096 | |
 | Close (full-screen picture viewer) | close | 4767096 | the same icon as the sheet's Close |
 | Zoom in (full-screen picture viewer toolbar) | zoom in | 5756284 | `zoomIn` |
@@ -109,8 +109,8 @@
 | Draft box (touch): Send as is | `keyEnter` | 4767097 | library icon (the return arrow, as the Enter key: the text goes in as typed), 22px in a 44px icon button, `aria-label` = `title` "Send as is" |
 | Terminal on-screen keyboard: Shift / Backspace / Enter | `keyShift` / `keyBackspace` / `keyEnter` | none / none / 4767097 | the same icons as row 1 (Shift 24px, the others 22px), `aria-label` = `title` |
 | Terminal on-screen keyboard: Caps lock | self-drawn `keyCapsLock` | none | self-drawn: the Shift arrow, shorter, over a bar (Shift tapped twice) |
-| Session kind mark: OpenCode (task rows, Recent, switcher cards, the New session dialog) | self-drawn, in `icon()` of `public/js/agent-chat.js` beside the Claude and Codex marks | none | self-drawn after OpenCode's logo: an outlined rounded rectangle x5-19 y4-20 (rx 2, stroke 1.5, round joins) with a filled block x8-16 y12-17, `currentColor`; an unknown agent gets `>_`, never Claude's sparkle |
-| Session kind mark: Shell notebook (task rows, Recent, switcher cards, the New session dialog, the notebook's session header) | self-drawn `notebook` | none | self-drawn: a lab flask on the 24 grid (neck 9-15 at y3, body widening to y21 with rounded corners, a liquid line at y15), stroke 1.5, round caps and joins, `currentColor`; the library's experiment icon has bubbles that blur at 18px |
+| Session kind mark: OpenCode (task rows, Recent, the Recent sessions sheet, the New session dialog) | self-drawn, in `icon()` of `public/js/agent-chat.js` beside the Claude and Codex marks | none | self-drawn after OpenCode's logo: an outlined rounded rectangle x5-19 y4-20 (rx 2, stroke 1.5, round joins) with a filled block x8-16 y12-17, `currentColor`; an unknown agent gets `>_`, never Claude's sparkle |
+| Session kind mark: Shell notebook (task rows, Recent, the Recent sessions sheet, the New session dialog, the notebook's session header) | self-drawn `notebook` | none | self-drawn: a lab flask on the 24 grid (neck 9-15 at y3, body widening to y21 with rounded corners, a liquid line at y15), stroke 1.5, round caps and joins, `currentColor`; the library's experiment icon has bubbles that blur at 18px |
 | Shell notebook: Run, run button of a cell | caret-right | not looked up | `play` (Ant Design CaretRightOutlined) |
 | Shell notebook: Run all | forward | not looked up | `runAll` (Ant Design ForwardOutlined) |
 | Shell notebook: Stop, stop button of a running cell, Stop shell | border | not looked up | `stopSquare` (Ant Design BorderOutlined) |
@@ -120,6 +120,7 @@
 | Terminal width switch (header, Fit / Wide) | column-width | not looked up (Ant Design `ColumnWidthOutlined`, the same outline as in collection 9402) | `columnWidth` in `Icons.jsx`, 22px |
 | Add column ("+ Column", multi-column view bar) | plus | 7834345 | `add`, 14px, the start icon of the text button |
 | Close column (header of each column) | close | 4767096 | `close`, 14px |
+| Remove from Recent (the x of a row of the Recent sessions sheet, `.h5-recent-remove`) | close | 4767096 | `close`, 18px; 32px button with a pointer, 44px on touch |
 | Drag grip (header of each column, pointer input only, decorative) | holder | not looked up (Ant Design `HolderOutlined`, the same outline as in collection 9402) | `holder` in `Icons.jsx`, 14px |
 | Opens a menu or sheet below ("Project · session ▾" of a column header, "N columns ▾" of the bar; decorative) | down | not looked up (Ant Design `DownOutlined`, the same icon as in collection 9402) | `down` in `Icons.jsx`, 12px |
 | Show all / Show less of a folded notebook cell (scripts/notebook/view.js; decorative, the button has its text) | down | not looked up (Ant Design `DownOutlined`, the same icon as in collection 9402) | `down` in `Icons.jsx`, 14px, turned up for Show less |

@@ -1,5 +1,5 @@
 // The recent sessions of the session switcher (scripts/h5-shell/recent-sessions.mjs): order, duplicates, the limit, sessions that are gone, other
-// engines, the stored form, the cards and their places in the stack.
+// engines, the stored form, the rows of the Recent sessions sheet and their selection.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -72,7 +72,7 @@ test('the stored form survives a round trip; bad data reads as an empty list, du
   assert.equal(read.filter(item => item.terminalId === 'a').length, 1, 'no duplicate');
 });
 
-test('the cards: the shown session on top and current, then the others; the switcher opens on the previous one', async () => {
+test('the rows: the shown session first and current, then the others; the sheet opens on the previous one', async () => {
   const { switcherCards, startIndex } = await load();
   const list = [entry('local', 1, 'default'), entry('local', 2, 'b1'), entry('remote:7', 3, 'x')];
   const cards = switcherCards(list, { sourceKey: 'local', taskId: 1, terminalId: 'default' });
@@ -87,43 +87,30 @@ test('the cards: the shown session on top and current, then the others; the swit
   assert.deepEqual(switcherCards([], null), []);
 });
 
-test('the place of a card: centred, behind on the left (smaller, darker), on top to the right, further right off the stack', async () => {
-  const { cardPlace, settleIndex } = await load();
-  const size = { step: 56, offset: 232, far: 390 };
-  assert.deepEqual(cardPlace(0, size), { x: -0, scale: 1, dim: 0 });
-  const behind = cardPlace(2, size);
-  assert.equal(behind.x, -112);
-  assert.ok(Math.abs(behind.scale - 0.92) < 1e-9);
-  assert.ok(Math.abs(behind.dim - 0.36) < 1e-9);
-  assert.deepEqual(cardPlace(-1, size), { x: 232, scale: 1, dim: 0 });
-  assert.deepEqual(cardPlace(-0.5, size), { x: 116, scale: 1, dim: 0 }, 'between two places it is interpolated');
-  assert.deepEqual(cardPlace(-2, size), { x: 622, scale: 1, dim: 0 });
-  assert.equal(cardPlace(30, size).dim, 0.72, 'the darkening has a limit');
-  assert.equal(settleIndex(1.4, 5), 1);
-  assert.equal(settleIndex(1.6, 5), 2);
-  assert.equal(settleIndex(-0.8, 5), 0);
-  assert.equal(settleIndex(9, 5), 4);
-  assert.equal(settleIndex(3, 0), 0);
+test('the selection of the sheet: it moves with a wrap, the removed row hands it on, the current session cannot be removed', async () => {
+  const { moveSelection, selectionAfterRemove, removableAt, switcherCards, startIndex } = await load();
+  assert.equal(moveSelection(1, 1, 4), 2);
+  assert.equal(moveSelection(3, 1, 4), 0, 'down from the last row wraps to the first');
+  assert.equal(moveSelection(0, -1, 4), 3, 'up from the first row wraps to the last');
+  assert.equal(moveSelection(0, 1, 0), 0, 'no rows');
+  assert.equal(selectionAfterRemove(1, 3), 1, 'the row that took its place');
+  assert.equal(selectionAfterRemove(3, 3), 2, 'the last row was removed: the new last row');
+  assert.equal(selectionAfterRemove(0, 0), 0);
+  const rows = switcherCards([entry('local', 1, 'a'), entry('local', 2, 'b')], { sourceKey: 'local', taskId: 1, terminalId: 'a' });
+  assert.equal(startIndex(rows), 1, 'the selection starts on the previous session');
+  assert.equal(removableAt(rows, 0), false, 'the current session has no remove');
+  assert.equal(removableAt(rows, 1), true);
+  assert.equal(removableAt(rows, 5), false, 'no such row');
 });
 
-test('the wide row: cards side by side without overlap, sized by the area, scrolled to show the selected card, and the pick after a hand scroll', async () => {
-  const { switcherRow, rowScrollFor, rowPick } = await load();
-  const row = switcherRow({ width: 1064, height: 796 }, 4);
-  assert.equal(row.cardH, 525, 'two thirds of the area');
-  assert.equal(row.cardW, 341, '0.65 of the height');
-  assert.deepEqual(row.xs, [24, 385, 746, 1107], 'most recent first from the left, 20px apart');
-  assert.equal(row.contentW, 24 * 2 + 4 * 341 + 3 * 20);
-  assert.equal(switcherRow({ width: 1848, height: 976 }, 4).cardW, 380, 'at most 380px wide');
-  assert.equal(switcherRow({ width: 700, height: 420 }, 4).cardW, 280, 'at least 280px wide');
-  const fits = (width, height) => { const r = switcherRow({ width, height }, 12); return r.xs.filter(x => x + r.cardW <= width).length; };
-  assert.ok(fits(1848, 976) > fits(1064, 796), 'a wider window shows more whole cards');
-  assert.equal(rowScrollFor(row, 1, 0, 1064), 0, 'already in view: no scroll');
-  assert.equal(rowScrollFor(row, 3, 0, 1064), 1107 + 341 + 24 - 1064, 'the last card: its right edge comes into view');
-  assert.equal(rowScrollFor(row, 0, 300, 1064), 0, 'back to the first card');
-  assert.equal(rowScrollFor(row, 9, 120, 1064), 120, 'no such card: unchanged');
-  assert.equal(rowPick(row, 1, 0, 1064), 1, 'the selected card is in view');
-  assert.equal(rowPick(row, 0, 380, 1064), 1, 'scrolled away from it: the card most in view');
-  assert.equal(rowPick(row, 1, 560, 1064), 2, 'less than 60% of it in view');
+test('the first row "Next session that needs you" shows only when another session waits, and names the one that waited longest', async () => {
+  const { nextWaitingRow } = await import('../scripts/h5-shell/waiting.mjs');
+  const shown = { sourceKey: 'local', taskId: '1', terminalId: 'a' };
+  const recent = [entry('local', 1, 'a'), entry('local', 2, 'b', { title: 'Docs' }), entry('local', 3, 'c', { title: 'Build' })];
+  assert.equal(nextWaitingRow({ terminalActivity: { local: { 1: { a: 'done' } } }, shownTarget: shown, waitSince: {}, recent, waitNames: {} }), null, 'only the shown session waits: no row');
+  const waiting = nextWaitingRow({ terminalActivity: { local: { 2: { b: 'done' }, 3: { c: 'select' } } }, shownTarget: shown, waitSince: { 'local|3|c': 100, 'local|2|b': 200 }, recent, waitNames: {} });
+  assert.equal(waiting.terminalId, 'c', 'the one that has waited longest');
+  assert.equal(waiting.name, 'Build');
 });
 
 test('lastUsed: a shown entry is stamped, the one left is stamped with `leave`, and old stored lists stay readable', async () => {

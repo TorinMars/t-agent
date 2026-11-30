@@ -57,7 +57,7 @@
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'AUTH_OPERATION_FAILED');
+    if (!response.ok) { const error = new Error(data.error || 'AUTH_OPERATION_FAILED'); error.status = response.status; throw error; }
     return data;
   }
   async function run(form, action) {
@@ -69,10 +69,42 @@
     finally { buttons.forEach(button => { button.disabled = false; }); }
   }
 
+  // "Sign in with a passkey" ("The page" in docs/design/passkey-login.md): drawn above the code form only when this address has a passkey the server
+  // can check (`passkeys` of GET <login path>/status) and this browser has WebAuthn; never on the page that replaces the authenticator.
+  const KEY_ICON = '<svg class="passkey-icon" viewBox="0 0 1024 1024" width="22" height="22" aria-hidden="true" focusable="false"><path fill="currentColor" d="M608 112c-167.9 0-304 136.1-304 304 0 70.3 23.9 135 63.9 186.5l-41.1 41.1-62.3-62.3a8.15 8.15 0 00-11.4 0l-39.8 39.8a8.15 8.15 0 000 11.4l62.3 62.3-44.9 44.9-62.3-62.3a8.15 8.15 0 00-11.4 0l-39.8 39.8a8.15 8.15 0 000 11.4l62.3 62.3-65.3 65.3a8.03 8.03 0 000 11.3l42.3 42.3c3.1 3.1 8.2 3.1 11.3 0l253.6-253.6A304.06 304.06 0 00608 720c167.9 0 304-136.1 304-304S775.9 112 608 112zm161.2 465.2C726.2 620.3 668.9 644 608 644c-60.9 0-118.2-23.7-161.2-66.8-43.1-43-66.8-100.3-66.8-161.2 0-60.9 23.7-118.2 66.8-161.2 43-43.1 100.3-66.8 161.2-66.8 60.9 0 118.2 23.7 161.2 66.8 43.1 43 66.8 100.3 66.8 161.2 0 60.9-23.7 118.2-66.8 161.2z"/></svg>';
+  let passkeys = { count: 0, usable: false };
+  const passkeyShown = reauthenticate => !reauthenticate && passkeys.count > 0 && passkeys.usable === true
+    && typeof window.TAPasskey !== 'undefined' && window.TAPasskey.supported(window);
+
+  async function passkeySignIn(button, note) {
+    button.disabled = true;
+    note.hidden = true;
+    errorNode.hidden = true;
+    try {
+      const options = await request(base + '/passkey/login/options', {});
+      let credential;
+      try { credential = await navigator.credentials.get({ publicKey: TAPasskey.requestOptions(options) }); }
+      catch (error) { if (TAPasskey.cancelled(error)) return; throw error; } // closed by the person: the button simply comes back
+      if (!credential) return;
+      const data = await request(base + '/passkey/login/verify', { credential: TAPasskey.assertionResult(credential), return_to: returnTo });
+      location.replace(data.redirect);
+    } catch (error) {
+      note.textContent = error.status === 429 || error.message === 'AUTH_RATE_LIMITED' ? messages.AUTH_RATE_LIMITED : 'Passkey sign-in failed. Use the code instead.';
+      note.hidden = false;
+    } finally { button.disabled = false; }
+  }
+
   function showLogin(reauthenticate = false) {
     title.textContent = reauthenticate ? 'Verify, then replace the authenticator' : 'Log in with your authenticator';
     description.textContent = 'Enter the 6-digit code for T-Agent from your authenticator, or an unused recovery code.';
-    content.innerHTML = `<form id="login-form"><label for="login-code" id="login-code-label">6-digit code</label><input id="login-code" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="6" autocapitalize="none" spellcheck="false" required autofocus><button type="submit">Verify and continue</button><button type="button" class="secondary" id="toggle-recovery">Use recovery code</button></form>`;
+    const withPasskey = passkeyShown(reauthenticate);
+    const passkeyPart = withPasskey ? `<div class="passkey-part"><button type="button" id="passkey-signin" class="passkey-button">${KEY_ICON}<span>Sign in with a passkey</span></button><p id="passkey-error" role="alert" hidden></p><div class="auth-divider" role="separator"><span>or use a code</span></div></div>` : '';
+    // With a passkey button first, the code field does not take the focus (a phone would open its keyboard over the button).
+    content.innerHTML = `${passkeyPart}<form id="login-form"><label for="login-code" id="login-code-label">6-digit code</label><input id="login-code" name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="6" autocapitalize="none" spellcheck="false" required${withPasskey ? '' : ' autofocus'}><button type="submit">Verify and continue</button><button type="button" class="secondary" id="toggle-recovery">Use recovery code</button></form>`;
+    if (withPasskey) {
+      const button = document.getElementById('passkey-signin');
+      button.addEventListener('click', () => void passkeySignIn(button, document.getElementById('passkey-error')));
+    }
     const form = document.getElementById('login-form');
     let recoveryMode = false;
     document.getElementById('toggle-recovery').addEventListener('click', event => {
@@ -166,6 +198,7 @@
   async function init() {
     try {
       const status = await request(base + '/status');
+      if (status.passkeys && typeof status.passkeys === 'object') passkeys = { count: Number(status.passkeys.count) || 0, usable: status.passkeys.usable === true };
       if (status.mode === 'unset') showModeChoice();
       else if (!status.bound) {
         title.textContent = 'An authenticator is required';

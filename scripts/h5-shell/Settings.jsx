@@ -32,6 +32,7 @@ import { SettingsTabs } from './SettingsTabs.jsx';
 import { UsageDataGroup } from './UsageData.jsx';
 import { KeyboardGroup } from './KeyboardSettings.jsx';
 import { AccessAlertsSection, AccessDevicesSection } from './AccessLog.jsx';
+import { PasskeysSection } from './Passkeys.jsx';
 import { refreshEnvironment, useEnvironmentSummary } from './EnvironmentCompare.jsx';
 
 // The address this page was opened at, to come back to after a login or a switch: `/` or `/h5` (an iPhone Home Screen app starts at /h5).
@@ -333,9 +334,9 @@ function VoiceSection({ opened }) {
   );
 }
 
-// "Account and access": the access mode, the authenticator, then the devices that used this service with their sign-ins and the switch of the
+// "Account and access": the access mode, the authenticator, the passkeys beside its code (Passkeys.jsx, not in local-access mode), then the devices that used this service with their sign-ins and the switch of the
 // alerts about new devices (AccessLog.jsx). Log out is a row of the group list (LogoutRow).
-function AccountGroup({ request }) {
+function AccountGroup({ ui, request }) {
   const [opened, setOpened] = useState(0);
   const [info, setInfo] = useState({ local: false, loopbackOnly: false, host: '', bound: false });
   const [loaded, setLoaded] = useState(false);
@@ -397,6 +398,7 @@ function AccountGroup({ request }) {
           </LocalOnly>
         </Section>
       </InTab>
+      <InTab part="passkeys"><PasskeysSection opened={opened} local={!loaded || info.local} ui={ui} /></InTab>
       <InTab part="access-devices"><AccessDevicesSection opened={opened} /></InTab>
       <InTab part="access-alerts"><AccessAlertsSection opened={opened} /></InTab>
     </Group>
@@ -630,7 +632,7 @@ function SettingsPage({ state, ui }) {
         <KeyboardGroup request={requestFor('keyboard')} />
         <DevicesGroup state={state} ui={ui} request={requestFor('devices')} />
         <AttentionSettings ui={ui} request={requestFor('attention')} />
-        <AccountGroup request={requestFor('account')} />
+        <AccountGroup ui={ui} request={requestFor('account')} />
         <UsageDataGroup ui={ui} request={requestFor('usage-data')} />
       </GroupShown.Provider>
     </SettingsNav.Provider>

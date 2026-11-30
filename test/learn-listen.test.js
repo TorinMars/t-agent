@@ -275,7 +275,7 @@ test('make refuses before the model: no words 400, no voice 409, no model 503; a
   await assert.rejects(empty.listen.make('me', {}), { message: NO_WORDS, statusCode: 400 });
   const noVoice = setup(t, { ready: false });
   answer(noVoice.db, card(noVoice.db, { en: 'deploy' }), NOW - 1000);
-  await assert.rejects(noVoice.listen.make('me', {}), { message: NO_VOICE, statusCode: 409 });
+  await assert.rejects(noVoice.listen.make('me', {}), { message: NO_VOICE, statusCode: 409, code: 'LISTEN_NO_VOICE' });
   const noModel = setup(t, { configured: false });
   answer(noModel.db, card(noModel.db, { en: 'deploy' }), NOW - 1000);
   await assert.rejects(noModel.listen.make('me', {}), { message: 'Translation service not configured yet', statusCode: 503 });
@@ -315,7 +315,7 @@ test('one make at a time per owner (409), and at most 6 makes a minute (429)', a
   const { db, listen, clock } = setup(t, { answers: [async () => { await gate; return answerOf([story(['deploy']), dialogue([])]); }] });
   answer(db, card(db, { en: 'deploy' }), NOW - 1000);
   const running = listen.make('me', {});
-  await assert.rejects(listen.make('me', { fresh: true }), { message: BUSY, statusCode: 409 });
+  await assert.rejects(listen.make('me', { fresh: true }), { message: BUSY, statusCode: 409, code: 'LISTEN_BUSY' });
   release();
   await running;
   for (let index = 1; index < 6; index += 1) await listen.make('me', { fresh: true });

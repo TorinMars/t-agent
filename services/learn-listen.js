@@ -52,6 +52,9 @@ const NO_WORDS = 'No recent words to listen to. Practise some words first.';
 const NO_VOICE = 'Set up the Bailian voice in Learn settings to listen';
 const NO_TRANSLATOR = 'Translation service not configured yet';
 const BUSY = 'A listening set is being made. Wait for it to finish.';
+// Stable codes of the three 409 answers, sent as `code` next to `error` (the page tells them apart by the code, not by the text).
+const CODES = Object.freeze({ NO_VOICE: 'LISTEN_NO_VOICE', BUSY: 'LISTEN_BUSY', HOME_OLDER: 'LISTEN_HOME_OLDER' });
+const coded = (message, status, code) => Object.assign(new LearnError(message, status), { code });
 const TOO_MANY = 'Too many listening sets in a minute. Wait a moment and try again.';
 const UNREADABLE = "The model's answer could not be read. Try again.";
 const SET_NOT_FOUND = 'Listening set not found';
@@ -380,7 +383,7 @@ function createLearnListen({
     const speed = checkSpeed(value.speed);
     const rows = selectRows(owner, range);
     if (!rows.length) throw new LearnError(NO_WORDS, 400);
-    if (!voiceReady(owner)) throw new LearnError(NO_VOICE, 409);
+    if (!voiceReady(owner)) throw coded(NO_VOICE, 409, CODES.NO_VOICE);
     if (!modelReady(owner)) throw new LearnError(NO_TRANSLATOR, 503);
     const level = learn && typeof learn.storedLevel === 'function' ? learn.storedLevel(owner) : null;
     const sig = signature(rows, range.days, level);
@@ -394,7 +397,7 @@ function createLearnListen({
         return { set: setJson(set), reused: true };
       }
     }
-    if (running.has(owner)) throw new LearnError(BUSY, 409);
+    if (running.has(owner)) throw coded(BUSY, 409, CODES.BUSY);
     rate(owner);
     running.add(owner);
     try {
@@ -436,7 +439,7 @@ function createLearnListen({
     const cached = cache.get(name);
     if (cached) return { wav: cached.wav, cues: cached.meta.cues, duration: cached.meta.duration, etag: name };
     if (building.has(name)) return building.get(name);
-    if (!voiceReady(owner)) throw new LearnError(NO_VOICE, 409);
+    if (!voiceReady(owner)) throw coded(NO_VOICE, 409, CODES.NO_VOICE);
     const job = (async () => {
       try {
         const audio = await mapLimit(item.lines, concurrency, line => speech.speak(owner, {
@@ -543,7 +546,7 @@ function getLearnListen() {
 
 module.exports = {
   CAPABILITY, RANGES, SPEEDS, DEFAULT_DAYS, DEFAULT_MAX, MAX_WORDS, MIN_TRACKS, MAX_TRACKS, MAX_LINE, MAX_SETS, REUSE_MS, RATE_LIMIT, RATE_WINDOW_MS,
-  PART_BYTES, TRACK_WORDS, NO_WORDS, NO_VOICE, BUSY, TOO_MANY, UNREADABLE, SET_NOT_FOUND, TRACK_NOT_FOUND, BAD_RANGE, BAD_MAX, AUDIO_FAILED,
+  PART_BYTES, TRACK_WORDS, NO_WORDS, NO_VOICE, BUSY, CODES, TOO_MANY, UNREADABLE, SET_NOT_FOUND, TRACK_NOT_FOUND, BAD_RANGE, BAD_MAX, AUDIO_FAILED,
   createLearnListen, createCompanyListen, getLearnListen, getListenCache, checkRange, checkSpeed, forms, uses, systemPrompt, userMessage, readTracks,
   alternate, cover, partnerVoice, trackCount, setsKey,
 };

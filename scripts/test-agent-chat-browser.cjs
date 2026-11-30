@@ -868,6 +868,62 @@ const server = http.createServer(app);
     await page.waitForSelector('.ac-subagent-note');
     await page.locator('.ac-subagent[data-view=""]').click();
     await page.waitForFunction(() => document.body.innerText.includes('Main agent is back.'));
+    // The unsent message of a conversation follows it (the shared page state of the real page, here a stand-in store; the real controller of
+    // public/js/continue-drafts.js): back after the chat is closed and opened again, not in another conversation, cleared on send, and a draft
+    // from another device fills an empty box.
+    {
+      const second = await browser.newPage({ viewport: { width: 390, height: 780 } });
+      await second.addInitScript(() => {
+        const listeners = new Set();
+        const map = new Map();
+        window.TAPageState = {
+          get: name => (map.has(name) ? map.get(name) : undefined),
+          set: (name, value) => { map.set(name, value === undefined ? null : value); for (const listener of listeners) listener([name]); },
+          store: { getItem: name => localStorage.getItem(name), setItem: (name, value) => localStorage.setItem(name, value), removeItem: name => localStorage.removeItem(name) },
+          keys: () => [...map.keys()], send() {}, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+        };
+      });
+      await second.goto(`${origin}/harness`);
+      await second.addScriptTag({ url: '/js/continue-drafts.js' });
+      const mountChat = (ident, slot) => second.evaluate(async ([where, name]) => {
+        if (window.view) window.view.destroy();
+        window.convs = window.convs || {};
+        const conversation = window.convs[name] || (window.convs[name] = await AgentChat.open(window.api, window.base, 'claude', null));
+        window.view = AgentChat.mount(document.getElementById('host'), { api: window.api, base: window.base, conversation, onClose() {}, notify() {}, draftIdent: where ? { ...where, terminal: `chat-${conversation.id}` } : null });
+        return conversation.id;
+      }, [ident, slot]);
+      const where = { instance: 'engine-1', task: String(task.id) };
+      const first = await mountChat(where, 'A');
+      await second.waitForSelector('.ac-input');
+      await second.fill('.ac-input', 'half a message about the build');
+      await second.locator('.ac-input').blur();
+      assert.ok((await second.evaluate(() => TAPageState.keys())).some(name => name.startsWith('ta-draft:')), 'a draft key in the shared page state');
+      await mountChat(where, 'A');
+      await second.waitForSelector('.ac-input');
+      assert.equal(await second.inputValue('.ac-input'), 'half a message about the build', 'back after the chat was opened again');
+      await mountChat(where, 'B');
+      await second.waitForSelector('.ac-input');
+      assert.equal(await second.inputValue('.ac-input'), '', 'not in another conversation');
+      await mountChat(where, 'A');
+      await second.waitForSelector('.ac-input');
+      assert.equal(await second.inputValue('.ac-input'), 'half a message about the build');
+      await second.locator('.ac-input').press('Enter');
+      await second.waitForFunction(() => document.querySelector('.ac-input').value === '');
+      await mountChat(where, 'A');
+      await second.waitForSelector('.ac-input');
+      assert.equal(await second.inputValue('.ac-input'), '', 'a sent message does not come back');
+      // Another device writes a draft for this conversation: it fills the empty box.
+      await second.evaluate(([id, ident]) => {
+        const key = TAContinue.draftKey(`${ident.instance}|${ident.task}|chat-${id}`);
+        TAPageState.set(key, { instance: ident.instance, task: ident.task, terminal: `chat-${id}`, text: 'typed on the phone', at: Date.now(), client: 'phone', device: 'other-device' });
+      }, [first, where]);
+      await second.waitForFunction(() => document.querySelector('.ac-input').value === 'typed on the phone');
+      // Without an engine id nothing is kept.
+      await mountChat(null, 'A');
+      await second.waitForSelector('.ac-input');
+      assert.equal(await second.inputValue('.ac-input'), '');
+      await second.close();
+    }
     assert.deepEqual(await page.evaluate(() => [notes.length, permissionAsks]), [0, 0], 'no system notification and no permission request in the whole run');
     console.log('Agent chat view: streaming, permissions, stop, access level, attachments, reopen, Codex questions and steering, tool steps, choices and reviews passed.');
   } finally {

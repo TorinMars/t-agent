@@ -119,7 +119,7 @@ test('a set from the server: tracks, words by id or object, the missing words; t
   assert.equal(m.pickRecentSet([{ id: 'e', days: 'due', created_at: at(8) }], 'due', now).id, 'e');
   assert.equal(m.makingText(0), 'Writing your listening…');
   assert.equal(m.makingText(15000), 'Writing the stories and dialogues…');
-  assert.equal(m.makingText(40000), 'Almost there: a mix can take up to a minute.');
+  assert.equal(m.makingText(40000), 'Still writing: a mix can take a few minutes.');
 });
 
 test('the server calls: paths, bodies, the list of sets, the audio URL and what a failure means', async () => {
@@ -144,6 +144,16 @@ test('the server calls: paths, bodies, the list of sets, the audio URL and what 
   assert.equal(a.audioUrl('s1', 't1', 'fast'), '/api/learn/listen/audio?set=s1&track=t1&speed=normal');
   const fail = status => Object.assign(new Error('nope'), { status });
   assert.deepEqual([409, 503, 429, 404, 500].map(status => a.listenError(fail(status)).kind), ['voice', 'model', 'busy', 'older', 'other']);
+  // The three 409s are told apart by the server's code; an older server without codes by the English text; any other 409 stays the voice.
+  const conflict = extra => a.listenError({ status: 409, message: 'x', ...extra }).kind;
+  assert.equal(conflict({ code: 'LISTEN_BUSY' }), 'making');
+  assert.equal(conflict({ code: 'LISTEN_HOME_OLDER' }), 'older');
+  assert.equal(conflict({ code: 'LISTEN_NO_VOICE' }), 'voice');
+  assert.equal(conflict({ raw: 'A listening set is being made. Wait for it to finish.' }), 'making');
+  assert.equal(conflict({ raw: 'The normal computer that keeps your learning data needs an update first' }), 'older');
+  assert.equal(conflict({ raw: 'Set up the Bailian voice in Learn settings to listen' }), 'voice');
+  assert.equal(conflict({ raw: 'something else' }), 'voice');
+  assert.equal(conflict({ code: 'LISTEN_BUSY', raw: 'translated' }), 'making');
   assert.equal(a.listenError(new Error('offline')).message, 'offline');
   assert.equal(a.readyProblem({ ready: { voice: false, model: false } }).kind, 'voice');
   assert.equal(a.readyProblem({ ready: { voice: true, model: false } }).kind, 'model');

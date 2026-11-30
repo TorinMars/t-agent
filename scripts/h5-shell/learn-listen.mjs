@@ -201,9 +201,9 @@ export function pickRecentSet(sets, range, now = new Date()) {
   return list[0] || null;
 }
 
-// What the loading card says while the server writes a mix (10 to 60 seconds): a dictionary key.
+// What the loading card says while the server writes a mix (usually one to three minutes): a dictionary key.
 export function makingText(ms) {
-  if (ms >= 35000) return 'Almost there: a mix can take up to a minute.';
+  if (ms >= 35000) return 'Still writing: a mix can take a few minutes.';
   if (ms >= 12000) return 'Writing the stories and dialogues…';
   return 'Writing your listening…';
 }

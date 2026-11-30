@@ -8,6 +8,7 @@ import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
 import { toMessages } from './convert.mjs';
+import { useSharedDraft } from '../h5-shell/shared-draft.mjs';
 import ReactMarkdown from 'react-markdown';
 import { callBrief, questionAnswers, capitalize, diffLines, groupLabel, isSubAgentCall, limitBars, limitText, modelName, subAgents, tokens, viewItems, visibleLimits } from './format.mjs';
 
@@ -477,8 +478,10 @@ function OptionsMenu({ children }) {
 // or the box would fold back and move the button before the click lands.
 const keepFocus = event => { if (event.target.closest && event.target.closest('button')) event.preventDefault(); };
 
-function Composer({ store, state, agent, notify, inputRef, draft, tools }) {
+function Composer({ store, state, agent, notify, inputRef, draft, draftIdent, tools }) {
   const [text, setText] = useState(draft ? draft.text : '');
+  // The unsent message of this conversation follows it across devices and reloads (shared page state, like a terminal's draft box); sending clears it.
+  const sharedDraft = useSharedDraft(draftIdent, text, setText);
   const [attachments, setAttachments] = useState([]);
   const [sending, setSending] = useState(false);
   const [expanded, setExpanded] = useState(false); // the big input box: Enter is a new line, and the message is sent with the button only
@@ -699,6 +702,7 @@ function Composer({ store, state, agent, notify, inputRef, draft, tools }) {
           placeholder={placeholder}
           aria-label={t(`Message ${agent.label}`)}
           onChange={event => setText(event.target.value)}
+          onBlur={sharedDraft.blur}
           onPaste={event => {
             if (sending) return;
             const files = pastedImages(event);
@@ -949,7 +953,7 @@ function SubAgentTabs({ agents, view, onPick }) {
 }
 
 // `hostTabs`: the page that holds the chat lists the sub-agents itself (the phone sidebar), so the tab row is not drawn; `onViews` tells it the list and the open view.
-export const Chat = React.forwardRef(function Chat({ store, agent, conversation, onClose, notify, onOpenChat = () => {}, draft = null, hostTabs = false, onViews = () => {} }, ref) {
+export const Chat = React.forwardRef(function Chat({ store, agent, conversation, onClose, notify, onOpenChat = () => {}, draft = null, draftIdent = null, hostTabs = false, onViews = () => {} }, ref) {
   const state = useSyncExternalStore(store.subscribe, store.getState);
   const [view, setView] = useState('');
   const agents = useMemo(() => subAgents(state.items), [state.items]);
@@ -1003,7 +1007,7 @@ export const Chat = React.forwardRef(function Chat({ store, agent, conversation,
         </div>
       ) : null}
       <div className="ac-composer-holder" style={{ display: current ? 'none' : 'contents' }}> {/* kept mounted so a draft survives a look at a sub-agent */}
-      <Composer store={store} state={state} agent={agent} notify={notify} inputRef={inputRef} draft={draft} tools={(
+      <Composer store={store} state={state} agent={agent} notify={notify} inputRef={inputRef} draft={draft} draftIdent={draftIdent} tools={(
         <>
           <ModeButton agent={agent} mode={state.mode} onPick={changeMode} />
           <RunButton state={state} store={store} />

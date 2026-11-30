@@ -690,6 +690,34 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       await context.close();
     }
 
+    // ── The unsent reply is kept (the shared page state, like a terminal's draft box): closing Learn and a reload bring it back, a send clears it ──
+    {
+      const { context, page, mock } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
+      await page.locator('#h5-nav-learn').click();
+      await page.locator('#h5-learn-coach-input').fill('half a reply about the deploy');
+      await page.locator('#h5-learn-coach-input').blur();
+      await page.waitForTimeout(100);
+      assert.ok((await page.evaluate(() => window.TAPageState.keys())).some(name => name.startsWith('ta-draft:')), 'a draft key in the shared page state');
+      await page.locator('#h5-learn-coach-input').click();
+      await page.keyboard.press('Escape'); // closes Learn
+      await page.locator('#h5-learn-coach').waitFor({ state: 'detached' });
+      await page.locator('#h5-nav-learn').click();
+      await page.locator('#h5-learn-coach-input').waitFor();
+      assert.equal(await page.locator('#h5-learn-coach-input').inputValue(), 'half a reply about the deploy', 'back after Learn was closed');
+      await page.reload();
+      await page.locator('#h5-nav-learn').click();
+      await page.locator('#h5-learn-coach-input').waitFor();
+      assert.equal(await page.locator('#h5-learn-coach-input').inputValue(), 'half a reply about the deploy', 'back after a reload');
+      await press(page, '#h5-learn-coach-send', false);
+      await waitFor(() => mock.of('POST', /\/coach\/send$/).length === 1, 'the reply was sent');
+      assert.equal(await page.locator('#h5-learn-coach-input').inputValue(), '');
+      await page.reload();
+      await page.locator('#h5-nav-learn').click();
+      await page.locator('#h5-learn-coach-input').waitFor();
+      assert.equal(await page.locator('#h5-learn-coach-input').inputValue(), '', 'a sent reply does not come back');
+      await context.close();
+    }
+
     // ── A company computer whose home is away: the coach says so and takes no question ──
     {
       const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, away: 'offline' });

@@ -2479,6 +2479,8 @@
     }
     fitAgentView();
     agentChat = AgentChat.mount(agentView, { api: chatApi, base: `${source.tasksBase}/${task.id}/agent`, conversation, onClose: closeAgent, notify: message => tell(message, 'error'), draft,
+      // The unsent text of this conversation follows it to the person's other devices: named by the engine's instance id, the task and the conversation.
+      draftIdent: source.instanceId ? { instance: source.instanceId, task: String(task.id), terminal: `chat-${conversation.id}` } : null,
       onOpenChat: (created, extra = {}) => mountAgent(created, { draft: extra.draft || '' }), // a fork or a new chat replaces the one shown
       onTitle: title => { // a rename or the first message gave the chat a new name
         if (!agentFor || agentFor.conversation !== conversation.id) return;

@@ -322,6 +322,17 @@ test('a company computer: every route asks the home; the audio comes in parts, i
     const response = await fetch(`${base}${route}`);
     assert.deepEqual([response.status, (await response.json()).error], [409, 'The normal computer that keeps your learning data needs an update first'], route);
   }
+  // The 409 carries a stable code, so the page does not tell it from "no voice" or "busy" by its text.
+  const olderMake = await fetch(`${base}/make`, { method: 'POST' });
+  assert.deepEqual([olderMake.status, (await olderMake.json()).code], [409, 'LISTEN_HOME_OLDER']);
+  // The home's own 409 (its code travels through the company computer; a home without codes sends none).
+  const { LearnError } = require('../services/learn');
+  refuse = Object.assign(new LearnError('A listening set is being made. Wait for it to finish.', 409), { code: 'LISTEN_BUSY' });
+  const busy = await fetch(`${base}/make`, { method: 'POST' });
+  assert.deepEqual(await busy.json(), { error: 'A listening set is being made. Wait for it to finish.', code: 'LISTEN_BUSY' });
+  refuse = new LearnError('A listening set is being made. Wait for it to finish.', 409);
+  assert.deepEqual(await (await fetch(`${base}/make`, { method: 'POST' })).json(), { error: 'A listening set is being made. Wait for it to finish.' });
+  refuse = Object.assign(new Error('NOT_FOUND'), { statusCode: 404 });
   refuse = Object.assign(new Error('Listening set not found'), { statusCode: 404 });
   assert.equal((await fetch(`${base}/sets/${SET_ID}`)).status, 404);
   // Away.

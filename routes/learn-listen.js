@@ -25,7 +25,7 @@ function createListenRouter({ listen, company, cacheOnly, learnSync, owner, fail
   // A home without Listen answers 404 NOT_FOUND; a 404 with a message of the service is its own (a set or track not found).
   const home = async (route, options = {}) => {
     try { return await learnSync().askHome(route, { offline: LISTEN_OFFLINE, ...options }); } catch (error) {
-      if (error.statusCode === 404 && !/not found/i.test(error.message)) throw Object.assign(new Error(HOME_OLDER), { statusCode: 409 });
+      if (error.statusCode === 404 && !/not found/i.test(error.message)) throw Object.assign(new Error(HOME_OLDER), { statusCode: 409, code: 'LISTEN_HOME_OLDER' });
       throw error;
     }
   };
@@ -69,7 +69,7 @@ function createListenRouter({ listen, company, cacheOnly, learnSync, owner, fail
   });
   async function companyTrack(req, asked) {
     try { return await company().track(owner(req), asked); } catch (error) {
-      if (error.statusCode === 404 && !/not found/i.test(error.message)) throw Object.assign(new Error(HOME_OLDER), { statusCode: 409 });
+      if (error.statusCode === 404 && !/not found/i.test(error.message)) throw Object.assign(new Error(HOME_OLDER), { statusCode: 409, code: 'LISTEN_HOME_OLDER' });
       throw error;
     }
   }

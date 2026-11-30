@@ -52,7 +52,7 @@ const pageErrors = [];
 
 function learnMock(options = {}) {
   const mock = { settings: { ...SETTINGS, ...(options.settings || {}) }, ready: options.ready || { voice: true, model: true }, words: options.words || WORDS, sets: options.sets || [],
-    makeDelay: options.makeDelay ?? 600, makeError: options.makeError || null, notListen: Boolean(options.notListen), requests: [] };
+    makeDelay: options.makeDelay ?? 600, makeError: options.makeError || null, makeBusy: Boolean(options.makeBusy), notListen: Boolean(options.notListen), requests: [] };
   mock.handle = async (p, method, url, body) => {
     mock.requests.push({ method, path: p, search: url.search, body });
     if (p.startsWith('/api/learn/listen/') && mock.notListen) return [404, { error: 'Not found' }];
@@ -61,6 +61,7 @@ function learnMock(options = {}) {
     if (p === '/api/learn/listen/sets/s1') return { set: SET, missing: [3] };
     if (p === '/api/learn/listen/make') {
       await new Promise(resolve => setTimeout(resolve, mock.makeDelay));
+      if (mock.makeBusy) return [409, { error: 'A listening set is being made. Wait for it to finish.', code: 'LISTEN_BUSY' }];
       if (mock.makeError) return mock.makeError;
       return { set: { ...SET, days: body.days, id: 's1' }, missing: [3] };
     }
@@ -389,6 +390,37 @@ async function openListen(page) {
       await page.locator(id).waitFor();
       if (id === '#h5-learn-listen-error') assert.match(await text(page, id), /Something broke/);
       if (id === '#h5-learn-listen-no-model') assert.match(await text(page, id), /Set up the translation service in Settings/);
+      await context.close();
+    }
+    // The three 409s of the make are told apart by the server's code: no voice, an older home (the existing cards).
+    for (const [code, error, id] of [['LISTEN_NO_VOICE', 'Set up the Bailian voice in Learn settings to listen', '#h5-learn-listen-no-voice'], ['LISTEN_HOME_OLDER', 'The normal computer that keeps your learning data needs an update first', '#h5-learn-listen-error']]) {
+      const { context, page } = await openPage(browser, { makeError: [409, { error, code }], makeDelay: 50 });
+      await toLearn(page);
+      await openListen(page);
+      await page.locator(id).waitFor();
+      if (code === 'LISTEN_HOME_OLDER') assert.match(await text(page, id), /cannot make listening mixes yet/);
+      await context.close();
+    }
+    {
+      // A make is already running (Listen was closed during it and opened again): the page stays in the making state, the range chips and "Make a
+      // new mix" cannot start another paid make, and the set the server finishes is shown, with no second make asked.
+      const { context, page, mock } = await openPage(browser, { makeBusy: true, makeDelay: 20 });
+      await toLearn(page);
+      await openListen(page);
+      await page.locator('#h5-learn-listen-making').waitFor();
+      assert.match(await text(page, '#h5-learn-listen-making'), /usually takes one to three minutes/);
+      assert.doesNotMatch(await text(page, '#h5-learn-listen-making'), /10 to 60/);
+      assert.equal(await page.locator('#h5-learn-listen-no-voice').count(), 0, 'busy is not "needs the voice"');
+      await waitFor(async () => (await page.locator('#h5-learn-listen-ranges .MuiChip-root.Mui-disabled').count()) === 4, 'the range chips are disabled while a make runs');
+      await page.locator('#h5-learn-listen-range-14').tap({ force: true }).catch(() => {});
+      await page.waitForTimeout(300);
+      assert.equal(mock.asked('make').length, 1, 'no second make from a chip');
+      assert.equal(await page.locator('#h5-learn-listen-making').count(), 1);
+      mock.sets = [{ id: 's1', days: 7, created_at: new Date().toISOString() }];
+      await page.locator('#h5-learn-listen-tracks .h5-learn-listen-track').first().waitFor({ timeout: 9000 });
+      assert.equal(mock.asked('make').length, 1, 'the finished set is read, not made again');
+      assert.ok(mock.asked('sets').length >= 2, 'GET /sets was polled');
+      assert.equal(await page.locator('#h5-learn-listen-ranges .MuiChip-root.Mui-disabled').count(), 0);
       await context.close();
     }
     {

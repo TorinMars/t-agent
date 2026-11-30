@@ -104,6 +104,23 @@ route answers `offline: true` instead); a home without Listen (its `NOT_FOUND`):
 update first" (the words route answers `home_older: true`); a 404 of the home's own ("Listening set not found", "Track not found") stays 404.
 Timeouts: make 200 s, cues and the first audio part 240 s, the other parts 60 s.
 
+**Codes of the 409 answers.** The server answers 409 for three different things, so each answer carries a stable `code` next to `error` (`{ error, code }`;
+the status codes are unchanged): `LISTEN_NO_VOICE` (no Bailian voice), `LISTEN_BUSY` ("A listening set is being made. Wait for it to finish.") and
+`LISTEN_HOME_OLDER` (a home without Listen). The code is a `LearnError.code` (`CODES` in `services/learn-listen.js`); `routes/learn.js` and
+`routes/learn-sync.js` send it, `askHome` of `services/learn-sync.js` passes the home's code on to a company computer's page. The page
+(`listenError` in `scripts/h5-shell/learn-listen-api.mjs`) maps the code to the state: `LISTEN_BUSY` -> 'making', `LISTEN_HOME_OLDER` -> 'older',
+`LISTEN_NO_VOICE` -> 'voice'. A home of an older version sends no code: the page then compares the English text of the answer (not its Chinese
+translation), and any other 409 stays 'voice'.
+
+**A make that is already running.** The server runs one make per owner and finishes it even when the page is gone. When the page's make is answered
+"busy" (Listen was closed during a make and opened again, or another device started it), it stays in the existing "making" state and polls `GET /sets`
+every 4 s (`MAKE_POLL_MS` in `LearnListen.jsx`) until a set that was not there before appears for the chosen range, which it then shows as if it had
+made it. A new set of another range means the running make ended: the page asks to make again. After 6 minutes (`MAKE_WAIT_MS`, the server's own
+limit: two model tries of 180 s) it shows the error "The mix is taking too long. Try again.". Polling stops when the player closes. While a make runs the
+range chips and "Make a new mix" are disabled (the chips use the disabled state MUI draws), so no second paid make can be started from the page. The
+wait card says a mix usually takes one to three minutes (the model's timeout is 180 s with one retry, "The retry" above), and after 35 s that it can take a
+few minutes.
+
 ## Tests
 
 `test/learn-listen.test.js` (the words by recency, wrong first, the due cards, the checks; the prompt and the user message, privacy; the strict

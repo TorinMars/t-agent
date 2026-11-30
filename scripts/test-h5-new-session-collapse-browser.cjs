@@ -150,7 +150,7 @@ const CASES = [
     t.server.holdSessions = { seen: false, released: new Promise(resolve => { release = resolve; }) };
     const held = t.server.holdSessions;
     await t.openPanel('Alpha');
-    await t.press(t.choices.filter({ hasText: 'Claude session' }));
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
     await t.choices.filter({ hasText: 'Loading' }).waitFor();
     while (!held.seen) await t.page.waitForTimeout(20);
     await t.cancel();
@@ -160,7 +160,7 @@ const CASES = [
     await t.page.waitForTimeout(300);
     assert.deepEqual(await t.choices.locator('.h5-choice-label').allTextContents(), CHOICES, 'the dialog opened again keeps its choices');
     // The sub-list itself still arrives when nothing happened meanwhile.
-    await t.press(t.choices.filter({ hasText: 'Claude session' }));
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
     await t.choices.filter({ hasText: 'Older session' }).waitFor();
     assert.deepEqual(await t.choices.locator('.h5-choice-label').allTextContents(), ['New Claude session', 'Older session', 'Back'], 'the Claude list');
   }],

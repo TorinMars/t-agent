@@ -123,7 +123,6 @@ I18n.add({
   '✓ Move to “{1}”': '✓ 移到「{1}」',
   'Delete task “{1}”? The task record and its to-dos will be deleted.': '确认删除任务「{1}」？任务记录和待办会被删除。',
   '{1} task menu': '{1} 的任务菜单',
-  '\r\n\u001b[33m[Connection lost, reconnecting in {1}s...]\u001b[0m\r\n': '\r\n\u001b[33m[连接已断开，{1}s 后自动重连...]\u001b[0m\r\n',
 
   // ---- Images ----
   // Several files picked or pasted into the terminal at once (h5.js upload, Dialogs.jsx UploadDialog).

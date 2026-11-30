@@ -191,11 +191,12 @@ async function checkOtherTask({ page, requests, size, press, list, shown, base, 
       assert.equal(await page.locator('#h5-new-session-task').textContent(), 'Task 6', `${size}: the dialog names its task`);
       let d = await dialogBox();
       assert.ok(d.field.height >= (wide ? 36 : 44) - 0.5, `${size}: the field is ${d.field.height}px high`);
-      assert.equal(d.focused, true, `${size}: the name field takes the focus, as in the other dialogs`);
+      assert.equal(d.focused, wide, `${size}: the name field takes the focus with a keyboard (a computer), not in touch input mode`);
       assert.ok(d.field.top > d.paper.top && d.field.bottom < d.paper.bottom, `${size}: the field is in the dialog`);
 
       if (!wide) {
-        // The iPhone keyboard: the dialog moves into the visible area above it.
+        // The iPhone keyboard: the dialog moves into the visible area above it (a tap in the name field brings it up: the field has no focus at the start).
+        await page.locator('#h5-new-name-input').tap();
         await page.evaluate(height => window.setKeyboard(height), KEYBOARD);
         await page.waitForTimeout(300);
         d = await dialogBox();

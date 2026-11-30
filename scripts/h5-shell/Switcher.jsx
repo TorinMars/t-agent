@@ -26,6 +26,7 @@ import { Icon } from './Icons.jsx';
 import { DeviceTag, SessionKindIcon } from './TaskDrawer.jsx';
 import { columnStatus, stateWord } from './columns.mjs';
 import { cardPlace, recentKey, recentTaskRef, rowPick, rowScrollFor, settleIndex, startIndex, switcherCards, switcherRow } from './recent-sessions.mjs';
+import { nextWaitingRow } from './waiting.mjs';
 import { useStoreKeys } from './use-store.mjs';
 
 const AGENT_NAMES = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode' };
@@ -34,7 +35,8 @@ const kindOf = agent => (agent === 'notebook' ? 'Shell notebook' : AGENT_NAMES[a
 const STATE_WORDS = { running: 'Running', waiting: 'Needs you', idle: 'Idle' };
 const STATE_DOT = { running: 'success.main', waiting: 'warning.main', idle: 'text.disabled' };
 const STATE_TEXT = { running: 'success.light', waiting: 'warning.light', idle: 'text.secondary' };
-const OPEN_KEYS = ['recent', 'shownTarget', 'taskList', 'terminalActivity', 'attention', 'input'];
+const OPEN_KEYS = ['recent', 'shownTarget', 'taskList', 'terminalActivity', 'attention', 'input', 'waitSince', 'waitNames'];
+const NEXT_SPACE = 48; // the row "Next session that needs you" under the title, when there is one
 const GROW_MS = 200;
 const SETTLE_MS = 140; // a sideways scroll settles this long after its last step
 const TITLE_SPACE = 56; // the title row
@@ -86,15 +88,15 @@ function useArea(touch) {
 }
 
 // The sizes of the stack for an area: phone-sized cards under 600px (the mockup's 250 x 500, 56px apart), computer-sized ones above (300 x 380, 70px).
-function geometry(area) {
+function geometry(area, extra = 0) {
   const narrow = area.width < 600;
   const cardW = narrow ? Math.min(250, Math.round(area.width * 0.64)) : 300;
   const step = narrow ? 56 : 70;
   const offset = cardW - (narrow ? 18 : 20);
   const foot = narrow ? 72 : 64;
-  const avail = area.height - TITLE_SPACE - LABEL_SPACE - foot;
+  const avail = area.height - TITLE_SPACE - extra - LABEL_SPACE - foot;
   const cardH = Math.max(120, Math.min(narrow ? 500 : 380, avail));
-  const top = TITLE_SPACE + LABEL_SPACE + Math.max(0, Math.round((avail - cardH) * (narrow ? 0.5 : 0.3)));
+  const top = TITLE_SPACE + extra + LABEL_SPACE + Math.max(0, Math.round((avail - cardH) * (narrow ? 0.5 : 0.3)));
   const centreX = Math.round((area.width - cardW) / 2 - (narrow ? 0 : 40));
   return { narrow, cardW, cardH, step, offset, top, centreX, far: area.width };
 }
@@ -144,7 +146,11 @@ function OpenSwitcher({ ui, switcher }) {
   useEffect(() => { if (pos > Math.max(0, count - 1)) setPos(Math.max(0, count - 1)); }, [count, pos]);
   // The wide row (an area of 600px and more): its sizes, its scroller and the scroll position a growing card starts from.
   const wide = !!area && isWide(area);
-  const row = useMemo(() => (area && isWide(area) ? switcherRow(area, count) : null), [area, count]);
+  // "Next session that needs you · <name>": the session that has waited longest (waiting.mjs), under the title; it opens that session.
+  const next = nextWaitingRow({ terminalActivity: state.terminalActivity, shownTarget: state.shownTarget, waitSince: state.waitSince, recent: state.recent, waitNames: state.waitNames });
+  useEffect(() => { if (next && !next.name && ui.actions.nameWaiting) void ui.actions.nameWaiting(next); }, [next && next.key, next && next.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  const extra = next ? NEXT_SPACE : 0;
+  const row = useMemo(() => (area && isWide(area) ? switcherRow(area, count, { top: 86 + extra }) : null), [area, count, extra]);
   const scrollerRef = useRef(null);
   const handScroll = useRef(false); // the selection follows a scroll by hand: that does not scroll the row again
   const scrolledOnce = useRef(false);
@@ -246,7 +252,7 @@ function OpenSwitcher({ ui, switcher }) {
   }, [area, count]);
 
   if (!area) return null;
-  const g = geometry(area);
+  const g = geometry(area, extra);
   const go = index => { setMoved(true); setPos(settleIndex(index, count)); };
 
   const onKeyDown = event => {
@@ -362,6 +368,15 @@ function OpenSwitcher({ ui, switcher }) {
       <Typography variant={g.narrow ? 'subtitle1' : 'h6'} component="h2" sx={{ position: 'absolute', left: g.narrow ? 16 : 24, right: 16, top: g.narrow ? 16 : 20, fontWeight: 500, pointerEvents: 'none' }}>
         {t('Recent sessions')}
       </Typography>
+      {next ? (
+        <ButtonBase
+          id="h5-switcher-next" className="h5-switcher-next" onClick={event => { event.stopPropagation(); close(); ui.actions.openRow(next.ref, { kind: 'terminal', id: next.terminalId }); }}
+          sx={{ position: 'absolute', zIndex: 70, left: g.narrow ? 16 : 24, right: g.narrow ? 16 : 24, top: TITLE_SPACE - 8, height: 40, px: 1.5, gap: 1.5, justifyContent: 'flex-start', borderRadius: 2, textAlign: 'left', typography: 'body2', fontWeight: 500, bgcolor: theme => alpha(theme.palette.warning.main, 0.16), color: 'text.primary' }}
+        >
+          <Box component="span" className="h5-terminal-dot" sx={{ flex: '0 0 auto', width: 10, height: 10, borderRadius: '50%', bgcolor: STATE_DOT.waiting }} />
+          <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('Next session that needs you')}{' \u00b7 '}<Box component="span" translate="no">{next.name || t('Session')}</Box></Box>
+        </ButtonBase>
+      ) : null}
       {touch && count > 1 ? (
         <Typography className="h5-switcher-remove-hint" variant="caption" color="text.secondary" sx={{ position: 'absolute', right: g.narrow ? 16 : 24, top: g.narrow ? 20 : 26, pointerEvents: 'none', whiteSpace: 'nowrap' }}>
           {t('Swipe a card up to remove it')}

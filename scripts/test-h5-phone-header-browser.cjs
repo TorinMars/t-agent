@@ -144,7 +144,7 @@ function checkLine(g, label) {
       assert.equal(g.bar.height, 56, 'a 56px app bar');
       assert.equal(g.width, null, 'no "Wide terminal" in the phone app bar');
       assert.deepEqual(await page.evaluate(() => [...document.querySelector('.h5-header .MuiToolbar-root').children].map(node => node.id || node.className.split(' ')[0])).then(ids => ids.filter(id => /^h5-/.test(id))),
-        ['h5-open-tasks', 'h5-usage', 'h5-header-more'], 'Tasks, the names, Plan usage and More');
+        ['h5-open-tasks', 'h5-title-switch', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens Recent sessions), Plan usage and More');
       assert.ok(g.title.width >= 230, `the names get at least 230px (${g.title.width})`);
       checkLine(g, '390');
       // Plan usage: one 48px button (44px high), Claude's row above Codex's, each centred, bars of 3 x 14px.
@@ -159,7 +159,7 @@ function checkLine(g, label) {
       // More: the terminal width first; it shows the width choices with a Back row; a choice sizes the PTY and the screen.
       await press(page.locator('#h5-header-more'));
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor();
-      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-header-vscode', 'h5-header-remember', 'h5-refresh', 'h5-header-update']);
+      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-session-rename', 'h5-session-copy', 'h5-session-restart', 'h5-term-width', 'h5-header-vscode', 'h5-header-remember', 'h5-refresh', 'h5-header-update', 'h5-session-delete']);
       const item = page.locator('#h5-term-width');
       assert.equal(await item.textContent(), 'Terminal width: Fit to screen');
       assert.equal(await item.locator('svg').count(), 2, 'its icon and the ›');
@@ -253,7 +253,7 @@ function checkLine(g, label) {
       assert.ok(g.tag.right <= g.task.left + 0.5 && g.tagCut <= 0, `the tag is whole and before the task name (${JSON.stringify([g.tag, g.task])})`);
       await page.locator('#h5-header-more').click();
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor();
-      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-header-vscode', 'h5-header-remember', 'h5-refresh'], 'More: Open in VS Code, Remember this (a session is shown) and Refresh');
+      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-session-rename', 'h5-session-copy', 'h5-session-restart', 'h5-header-vscode', 'h5-header-remember', 'h5-refresh', 'h5-session-delete'], 'More: this session\'s actions, Open in VS Code, Remember this (a session is shown), Refresh and Delete session last');
       await page.keyboard.press('Escape');
       await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
       // The bar's switch still works: a click to Wide, a right click for the choices.

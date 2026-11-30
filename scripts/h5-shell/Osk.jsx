@@ -29,8 +29,8 @@ const SHIFT_SLOT = {
   sym: { layer: 'num', label: '123', aria: 'Numbers and symbols' },
 };
 const DOUBLE_TAP_MS = 350; // a second Shift tap within this time turns on caps lock
-const REPEAT_DELAY_MS = 400;
-const REPEAT_EVERY_MS = 60;
+export const REPEAT_DELAY_MS = 400; // also the function key row's (Terminal.jsx `KeyBar`)
+export const REPEAT_EVERY_MS = 60;
 // The haptic tick and the key bubble (key-feedback.mjs, a chunk loaded at the first press): on pointerdown (`d` true; not on a held key's repeats) and
 // on release. Once the chunk is loaded it is called at once, inside the press, so iOS still counts the tick as part of the person's tap.
 let fx;

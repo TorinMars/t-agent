@@ -2131,7 +2131,7 @@
     menuRuns = items.map(item => (item[5] ? null : item[1])); // item[5]: disabled
     menuCreate = items.findIndex(item => item[3]);
     menuQuick = items.map(item => item[4] || null);
-    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '' })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
+    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '', more: Boolean(look && look.more) })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
   }
   // The rename field takes the place of the row in the task list ({ kind, id, task } of the row, `task` being its ref: `default` is a terminal id in every task); the sheet of
   // actions goes away.
@@ -2209,6 +2209,31 @@
   ui.actions.rememberShown = () => {
     const row = task && terminalId && !agentChat ? terminals.find(entry => entry.terminal_id === terminalId) : null;
     if (row) askRemember(source, task, row.terminal_id, row.title);
+  };
+  // The title of a waiting session that the Recent list does not hold, for "Next session that needs you · <name>" (`state.waitNames`, waiting.mjs): read once
+  // from its task's sessions (the shown task's own list, else a read).
+  const waitAsked = new Set();
+  ui.actions.nameWaiting = async next => {
+    if (!next || waitAsked.has(next.key)) return;
+    const hit = resolveRef(next.ref);
+    if (!hit) return;
+    waitAsked.add(next.key);
+    let rows = isShown(hit.from, hit.item.id) && terminals.length ? terminals : null;
+    try { if (!rows) rows = await api('GET', `${hit.from.tasksBase}/${hit.item.id}/terminals`); } catch { waitAsked.delete(next.key); return; }
+    const row = (Array.isArray(rows) ? rows : []).find(entry => String(entry.terminal_id) === next.terminalId);
+    if (row && row.title) ui.set(state => ({ waitNames: { ...(state.waitNames || {}), [next.key]: row.title } }));
+  };
+  // "This session's actions" of the session header's More menu ("Session actions" in docs/design/page-terminal-and-bottom-bar.md): the actions of the session
+  // row's menu, for the session shown. Restart and Delete ask whatever restartTerminal / deleteTerminal ask; the row menu's own functions run.
+  ui.actions.sessionAction = name => {
+    const row = task && terminalId && !agentChat ? terminals.find(entry => entry.terminal_id === terminalId) : null;
+    if (!row) return;
+    const target = { from: source, taskId: task.id, row };
+    if (name === 'rename') { menuRow = row; menuScope = target; ui.actions.openTasks(); showMenu(row.title, []); askRename(row.title); return; }
+    if (name === 'copy') { if (session && !session.disposed) { closeTerminalMenu(); closeTasks(); openCopy(); } return; }
+    if (!controlsTerminals(source)) { tell('This computer needs an update first', 'error'); return; }
+    if (name === 'restart') void restartTerminal(target);
+    else if (name === 'delete') void deleteTerminal(target);
   };
   ui.actions.rememberSave = async text => {
     const dialog = ui.get().taskDialog;
@@ -2288,8 +2313,10 @@
       const wasCurrent = await controlTerminal(target, 'delete');
       changeRecent(target, row.terminal_id, null);
       if (!isSelected(target)) { showPeekChange(target, 'terminal'); return; }
+      const at = terminals.findIndex(item => item.terminal_id === row.terminal_id);
       terminals = terminals.filter(item => item.terminal_id !== row.terminal_id);
-      if (wasCurrent && terminals.length) { switchTerminal(terminals[0]); closeTasks(); }
+      // The next session in the task's list opens (the one before it when the deleted one was the last), not the first.
+      if (wasCurrent && terminals.length) { switchTerminal(terminals[Math.max(0, Math.min(at, terminals.length - 1))]); closeTasks(); }
       else {
         if (wasCurrent) showNoTerminal();
         renderTabs();
@@ -2328,6 +2355,7 @@
     const shownBefore = ui.get().shownTarget || null;
     if (JSON.stringify(shownBefore) !== JSON.stringify(target)) ui.set({ shownTarget: target });
     noteShown(target, current); // the recent sessions of the switcher
+    syncLink(); // the lost-connection banner follows the shown session
     if (drafts && (!target || current)) drafts.bind(target && { ident: sharedEntry({ ...target, title: '' }), pageKey: ui.recent.key(target) }); // its draft
     if (agentChat && agentFor) {
       name = agentFor.title || '';
@@ -2371,6 +2399,7 @@
     const on = known && from.capabilities.includes('terminal:start-command');
     return { on, note: known && !on ? tr('This computer needs an update to run a command at start') : '' };
   }
+  // A press on a kind starts a new session of it at once (with the typed name); `more` gives the row a chevron button that opens the earlier sessions of that kind.
   // The first list, in the order of the keyboard choices: Claude session (highlighted first), Codex session, OpenCode session, New Terminal. A press on a session
   // kind opens its sub-list; Enter on the highlighted one (`menuPick`) makes a new session of that kind at once, as "New Claude session" in the sub-list does.
   // A kind the task's Engine cannot run (`runsAgent`) is a greyed row that is not a choice. While a remote Engine has not said what it can do, its `/info` is
@@ -2382,7 +2411,7 @@
     const from = hit ? hit.from : source;
     const known = from.key === 'local' || Array.isArray(from.capabilities);
     const kind = ([agent, label]) => (runsAgent(from, agent)
-      ? [label, () => void openAgentSessions(agent, label), null, false, () => void startSession({ agent }), false, { icon: agent, note: KIND_NOTES[agent] ? tr(KIND_NOTES[agent]) : '' }]
+      ? [label, () => void openAgentSessions(agent, label), null, false, () => void startSession({ agent }), false, { icon: agent, note: KIND_NOTES[agent] ? tr(KIND_NOTES[agent]) : '', more: true }]
       : [label, null, null, false, null, true, { icon: agent, note: known ? tr(`${sourceName(from)} needs an update first`) : KIND_NOTES[agent] ? tr(KIND_NOTES[agent]) : '' }]);
     showSessionMenu(null, [
       ...SESSION_KINDS.filter(([agent]) => !AFTER_TERMINAL.has(agent)).map(kind),
@@ -2709,6 +2738,27 @@
   }
 
   const connected = s => Boolean(s && s === session && !s.paused && s.ws && s.ws.readyState === WebSocket.OPEN);
+  // A send that cannot go ("Lost connection" in docs/design/page-terminal-and-bottom-bar.md): the notice offers Reconnect; the draft stays as it was.
+  const notSent = () => ui.notify('Not sent: the terminal is not connected', 'error', { action: { label: 'Reconnect', run: () => ui.actions.reconnectNow() } });
+  // The lost connection of the shown session for its banner (Terminal.jsx `LostBanner`): `s.lost` = { retryAt } while it is down (null: no retry planned).
+  // Nothing is written into the terminal output.
+  function syncLink() {
+    const s = session;
+    const lost = s && !s.disposed && s.lost ? s.lost : null;
+    const next = lost ? { sourceKey: s.source.key, taskId: String(s.task.id), terminalId: String(s.terminalId), retryAt: lost.retryAt } : null;
+    if (JSON.stringify(next) !== JSON.stringify(ui.get().link || null)) ui.set({ link: next });
+  }
+  // "Reconnect now": the next try at once, without waiting for the countdown (also when no retry was planned: the connection was closed by the server).
+  ui.actions.reconnectNow = () => {
+    const s = session;
+    if (!s || s.disposed || s.ws) return;
+    clearTimeout(s.timer);
+    s.timer = null;
+    s.attempts = 0;
+    s.lost = { retryAt: null };
+    syncLink();
+    open(s);
+  };
   function send(s, data) {
     if (uploading || !connected(s)) return false;
     s.imePairs?.observe(data); // an Enter, Ctrl+C or Ctrl+U from any path: the next auto-paired quote opens again
@@ -3066,6 +3116,8 @@
     ws.onopen = () => {
       if (s.ws !== ws || s.disposed) return;
       s.attempts = 0;
+      s.lost = null;
+      syncLink();
       refit(s);
       sendResize(s);
     };
@@ -3092,14 +3144,16 @@
         return;
       }
       if (event.code === 1000 || event.code === 1008) {
-        s.term.write(tr('\r\n[Terminal disconnected. Tap the session in the list to reconnect]\r\n'));
+        s.lost = { retryAt: null }; // "Disconnected." with Reconnect now, no retry is planned
+        syncLink();
         if (s === session) void checkArchived(s).then(() => { if (!s.disposed) return checkGone(s); });
         return;
       }
       if (s === session) void checkGone(s); // a task that is gone can also be refused before a socket opens, which reads as a lost connection
       const delay = Math.min(1000 * (2 ** s.attempts), 30000);
       s.attempts += 1;
-      s.term.write(tr(`\r\n\x1b[33m[Connection lost, reconnecting in ${Math.ceil(delay / 1000)}s...]\x1b[0m\r\n`));
+      s.lost = { retryAt: Date.now() + delay };
+      syncLink();
       s.timer = setTimeout(() => { s.timer = null; if (session === s && !s.disposed) open(s); }, delay);
     }
     ws.onclose = closed;
@@ -3347,6 +3401,9 @@
       if (Object.keys(tasks).length) all[from.key] = tasks;
     }
     if (JSON.stringify(all) !== JSON.stringify(ui.get().terminalActivity || {})) ui.set({ terminalActivity: all });
+    // When each waiting session was first seen waiting: "Next session that needs you" opens the one that waited longest (waiting.mjs).
+    const since = ui.waiting.track(ui.get().waitSince, all, Date.now());
+    if (since !== ui.get().waitSince) ui.set({ waitSince: since });
   }
   function applyActivity(f, snap) {
     const from = f.source;
@@ -3525,7 +3582,7 @@
   function sendKey(key, modifiers) {
     const data = TerminalKeys.encode(key, modifiers);
     clearMods();
-    if (data !== null && !send(session, data)) tell('The terminal is not connected', 'error');
+    if (data !== null && !send(session, data)) notSent();
   }
   // A key combination of the saved commands list ("Keys", scripts/h5-shell/commands.mjs): its exact bytes, or a list of byte strings sent one after another
   // KEY_GAP ms apart, so "Esc Esc" reaches the program as two presses and not as one Alt+Esc. The entry already is the whole key, so a latched Ctrl / Alt / Shift
@@ -3535,7 +3592,7 @@
     const parts = Array.isArray(data) ? data : [data];
     const target = session;
     clearMods();
-    if (!send(target, parts[0])) { tell('The terminal is not connected', 'error'); return; }
+    if (!send(target, parts[0])) { notSent(); return; }
     parts.slice(1).forEach((part, index) => setTimeout(() => send(target, part), KEY_GAP * (index + 1)));
   }
   function noScreenKeyboard(term) {
@@ -3595,7 +3652,7 @@
   }
   function pasteInto(target, text) {
     if (!text) return false;
-    if (uploading || !connected(target)) { tell('The terminal is not connected', 'error'); return false; }
+    if (uploading || !connected(target)) { notSent(); return false; }
     target.clipboard?.gesture();
     target.term.paste(text);
     return true;
@@ -3910,7 +3967,7 @@
   // "Edit before sending" (the pencil of a saved command): types the command into the terminal like a paste, WITHOUT Enter, so the user can add to it.
   // Returns whether it was typed (the list counts it as a use only then).
   ui.actions.insertCommand = command => {
-    if (uploading || !connected(session)) { tell('The terminal is not connected', 'error'); return false; }
+    if (uploading || !connected(session)) { notSent(); return false; }
     session.clipboard?.gesture();
     session.term.paste(command);
     return true;
@@ -3919,7 +3976,7 @@
   // Enter after SUBMIT_DELAY_MS, as translate-and-send does. No confirmation, /clear included (the user's decision). Returns whether it was sent.
   ui.actions.sendCommand = command => {
     const target = session;
-    if (uploading || !connected(target)) { tell('The terminal is not connected', 'error'); return false; }
+    if (uploading || !connected(target)) { notSent(); return false; }
     target.clipboard?.gesture();
     if (!sendTyped(target, command)) return false;
     setTimeout(() => send(target, '\r'), SUBMIT_DELAY_MS);
@@ -3957,6 +4014,9 @@
   const restingColumn = () => COMPACT_ROW && !ui.get().paneFocused;
   const draftLine = text => String(text).replace(/\s+/g, ' ').trim().slice(0, 300);
   function publishDraft() {
+    // Whether the box holds text, for the small dot on the Draft keyboard key while the touch draft box is hidden (Terminal.jsx).
+    const held = Boolean(translateInput.value && translateInput.value.trim());
+    if (Boolean(ui.get().draftHeld) !== held) ui.set({ draftHeld: held });
     if (!COMPACT_ROW) return;
     const line = draftLine(translateInput.value);
     if (ui.get().draftPeek !== line) ui.set({ draftPeek: line });
@@ -4045,7 +4105,7 @@
     const text = typed.trim();
     if (translating || !text) return;
     const target = session;
-    if (uploading || !connected(target)) { tell('The terminal is not connected', 'error'); return; }
+    if (uploading || !connected(target)) { notSent(); return; }
     const draftId = drafts ? drafts.id : '';
     translating = true;
     ui.set({ translating: true });

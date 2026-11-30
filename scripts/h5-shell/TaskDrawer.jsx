@@ -136,11 +136,12 @@ const composing = event => Boolean(event.nativeEvent && event.nativeEvent.isComp
 // The New session dialog of the "+" of a task, of "New session" in the empty terminal area and of Cmd/Ctrl+Shift+O (h5.js `addSession`, `menu.naming`): the
 // task's title (and its service when it is not this machine), the optional name field, then the choices as full-width buttons and Cancel. The first list is
 // Claude session, Codex session, OpenCode session, New Terminal (`pick` items): one is highlighted, Claude session first. Each row starts with its mark
-// (`ChoiceMark`) and may have a second line (`note`: the time of an earlier session, or why a kind is greyed: "<engine> needs an update first"). The field takes the focus, as in the other dialogs;
+// (`ChoiceMark`) and may have a second line (`note`: the time of an earlier session, or why a kind is greyed: "<engine> needs an update first"). The field takes the focus, as in the other dialogs (not in touch input mode);
 // Up and Down in it move the highlight (wrapping) while the focus stays in the field (`aria-activedescendant`), and Enter makes a NEW session of the highlighted
 // kind with the typed name (`menuPick`). Tab moves the focus into the choices, one stop (roving tabIndex: only the highlighted one is in the tab order); there
-// Up and Down move the highlight with the focus, Enter makes the focused kind, Shift+Tab goes back to the field. A press (pointer, or Space on a focused
-// choice) on Claude / Codex / OpenCode session opens its sub-list (New …, the earlier sessions, Back), which replaces the choices; there Enter in the field runs New ….
+// Up and Down move the highlight with the focus, Enter makes the focused kind, Right Arrow opens the earlier sessions of a kind that has them, Shift+Tab goes back to the field. A press (pointer, or Space on a focused
+// choice) on a kind makes a NEW session at once, with the typed name; the chevron beside Claude / Codex / OpenCode session and Shell notebook (`more`) opens that kind's
+// sub-list (New …, the earlier sessions, Back), which replaces the choices; there Enter in the field runs New …. On a touch screen the name field is not focused at the start (no keyboard).
 // While the terminal is being made nothing can be pressed and the dialog does not close; a failure is shown under the choices.
 // Under the name, on the first list only, "Run a command when it starts" (`StartCommand`, a chunk of its own: screen-start-command.jsx): the initial command of New Terminal. While one is typed the
 // other kinds are greyed and New Terminal is the highlighted choice; it is kept while moving between the lists and cleared at each opening.
@@ -182,7 +183,8 @@ export function NewSessionDialog({ state, ui }) {
   };
   const optionKey = (event, index) => {
     if (!plainKey(event)) return;
-    if (event.key === 'Enter') { event.preventDefault(); create(index); return; } // not the press of the button: that opens the sub-list
+    if (event.key === 'Enter') { event.preventDefault(); create(index); return; } // a press of the button makes a new session too; the earlier ones are ArrowRight (or the chevron)
+    if (event.key === 'ArrowRight' && view.items[index] && view.items[index].more && !busy) { event.preventDefault(); ui.actions.menuRun(index); return; }
     if (arrow(event)) {
       event.preventDefault();
       const next = (picks.indexOf(index) + arrow(event) + picks.length) % picks.length;
@@ -200,7 +202,7 @@ export function NewSessionDialog({ state, ui }) {
             <DialogContentText id="h5-new-session-task" variant="body2" translate="no">{view.taskTitle}</DialogContentText>
             {view.service ? <Typography id="h5-new-session-service" variant="caption" component="p" color="text.secondary" translate="no" sx={{ overflowWrap: 'anywhere' }}>{view.service}</Typography> : null}
             <TextField
-              id="h5-new-name-input" key={view.task} name="name" size="small" fullWidth autoFocus defaultValue={view.name} placeholder={t('Name (optional)')} disabled={busy}
+              id="h5-new-name-input" key={view.task} name="name" size="small" fullWidth autoFocus={state.input !== 'touch'} defaultValue={view.name} placeholder={t('Name (optional)')} disabled={busy}
               onChange={event => ui.actions.menuName(event.target.value)} onKeyDown={fieldKey} sx={{ mt: 2 }}
               slotProps={{ htmlInput: {
                 maxLength: 40, enterKeyHint: 'go', autoCapitalize: 'off', spellCheck: false, 'aria-label': t('Name (optional)'),
@@ -219,11 +221,13 @@ export function NewSessionDialog({ state, ui }) {
               {view.items.map((item, index) => {
                 const option = item.pick && active >= 0;
                 const on = option && index === active;
-                return (
+                const earlier = Boolean(item.more) && !busy && !item.disabled && !kindOff(item);
+                const main = (
                   <ListItemButton
                     key={`${index}:${item.label}`} component="button" type="button" selected={on} disabled={busy || item.disabled || kindOff(item)}
                     className={[item.kind === 'danger' ? 'danger' : '', on ? 'h5-choice-on' : ''].filter(Boolean).join(' ') || undefined}
-                    onClick={() => ui.actions.menuRun(index)} data-track="h5-menu-action" data-track-detail={menuDetail(item)}
+                    // A kind with earlier sessions (`more`): a tap starts a new session at once; the chevron beside it opens the earlier ones.
+                    onClick={() => (item.more && item.pick ? ui.actions.menuPick(index) : ui.actions.menuRun(index))} data-track="h5-menu-action" data-track-detail={menuDetail(item)}
                     {...(option ? {
                       id: optionId(index), role: 'option', 'aria-selected': on ? 'true' : 'false', tabIndex: on ? 0 : -1,
                       onKeyDown: event => optionKey(event, index), onFocus: () => { if (!on) setAt(picks.indexOf(index)); },
@@ -243,6 +247,18 @@ export function NewSessionDialog({ state, ui }) {
                       slotProps={{ primary: { variant: 'body1' }, secondary: { variant: 'caption', color: 'text.secondary' } }}
                     />
                   </ListItemButton>
+                );
+                if (!item.more) return main;
+                return (
+                  <Box key={`${index}:${item.label}`} className="h5-choice-row" role="presentation" sx={{ display: 'flex', alignItems: 'stretch' }}>
+                    {React.cloneElement(main, { sx: { ...main.props.sx, flex: '1 1 auto', width: 'auto', minWidth: 0 } })}
+                    {/* A separate target (a span: the choices stay the dialog's buttons): the list of earlier sessions of this kind. */}
+                    <IconButton
+                      component="span" className="h5-choice-earlier" tabIndex={-1} disabled={!earlier} aria-label={t('Earlier sessions')} title={t('Earlier sessions')} aria-haspopup="listbox"
+                      onClick={() => ui.actions.menuRun(index)}
+                      sx={{ flex: '0 0 auto', alignSelf: 'center', width: 48, height: 48, mr: 1, borderRadius: 1, color: 'text.secondary', borderLeft: 1, borderColor: 'divider' }}
+                    ><Icon name="treeChevron" size={18} /></IconButton>
+                  </Box>
                 );
               })}
             </Box>

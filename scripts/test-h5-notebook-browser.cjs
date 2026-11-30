@@ -266,7 +266,7 @@ async function computer(browser, base, engine) {
   assert.equal(await row.locator('.h5-choice-mark svg path').getAttribute('stroke-width'), '1.5', `${label}: the self-drawn flask`);
   assert.equal(await row.locator('.h5-choice-note').textContent(), 'Cells of shell commands that share one shell');
   await shot(page, 'computer-1-new-session.png');
-  await row.click();
+  await row.locator('xpath=following-sibling::span').click(); // the chevron: the earlier notebooks (a tap on the row makes a new notebook at once)
   await page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'release-check' }).waitFor(WAIT);
   assert.deepEqual(await choiceLabels(page), ['New notebook', 'release-check', 'disk-cleanup', 'Back'], `${label}: the sub-list`);
   const notes = await page.locator('#h5-new-session #h5-term-menu-actions button .h5-choice-note').allTextContents();

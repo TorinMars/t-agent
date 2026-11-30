@@ -269,7 +269,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   await h.openSheet();
   await h.openMenu('Phone terminals', 'Terminal 3');
   await h.press(h.action('Delete session'));
-  await h.shown(alpha, 'default'); // the shown terminal is deleted: the first one is shown
+  await h.shown(alpha, `t${alpha}-4`); // the shown terminal is deleted: the next one in the list is shown (not the first)
   assert.deepEqual(server.writes, [['POST', `${base}/${alpha}/terminal/control`, { action: 'delete', terminal_id: `t${alpha}-3` }]], `${label}: own delete`);
   await h.openSheet();
   await h.row('Phone terminals', 'Terminal 3').waitFor({ state: 'detached' });

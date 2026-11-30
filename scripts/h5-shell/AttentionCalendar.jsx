@@ -21,7 +21,7 @@ import { shortName } from './task-order.mjs';
 import { Field } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { keyOf, engineOf, ruleTokens, scheduleOf, today } from './attention-model.mjs';
-import { durationOn, scheduleForm, scheduleFromForm, yearlyOn, yearlyWords } from './attention-schedule.mjs';
+import { durationOn, onceDefault, scheduleForm, scheduleFromForm, yearlyOn, yearlyWords } from './attention-schedule.mjs';
 import {
   WEEK, addDays, calendarEvents, comingUp, dayEvents, dayTitle, lunarOfDate, monthGrid, nextYearly, noDateItems, occasionText,
   occasionTitle, partsOfDate, yearlySchedule,
@@ -51,14 +51,11 @@ function eventLine(event) {
 }
 
 // One event of the agenda: the time (or "All day"), the kind's dot, the title and its line; a to do has the round "Mark as done" button at the end.
-function AgendaRow({ event, ui, tag, onOpen }) {
+function AgendaRow({ event, tag, onOpen, act }) {
   const { item } = event;
   const line = eventLine(event);
   const schedule = scheduleOf(item);
-  const done = async () => {
-    try { await ui.actions.attentionUpdate(keyOf(item), { status: 'done' }); }
-    catch (error) { ui.notify(`${t('Could not update the task')}: ${error.message}`, 'error'); }
-  };
+  const done = () => act(item, 'Mark as done'); // drawn at once, one request at a time (the panel's `act`)
   return (
     <Box className="h5-cal-event" data-key={keyOf(item)} data-kind={event.kind} data-date={event.date} role="listitem" sx={{ display: 'flex', alignItems: 'center', borderBottom: 1, borderColor: 'divider' }}>
       <ListItemButton className="h5-cal-event-open" onClick={() => onOpen(keyOf(item))} sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 56, gap: 1.5, px: 1, py: 0.75 }}>
@@ -79,14 +76,14 @@ function AgendaRow({ event, ui, tag, onOpen }) {
         </Box>
       </ListItemButton>
       {event.kind === 'todo' ? (
-        <IconButton className="h5-cal-event-done" {...named(t('Mark as done'))} onClick={() => void done()} sx={{ flex: '0 0 auto', mr: 0.5, color: 'text.secondary' }}><Icon name="attentionOpen" size={22} /></IconButton>
+        <IconButton className="h5-cal-event-done" {...named(t('Mark as done'))} onClick={done} sx={{ flex: '0 0 auto', mr: 0.5, color: 'text.secondary' }}><Icon name="attentionOpen" size={22} /></IconButton>
       ) : null}
     </Box>
   );
 }
 
 // The selected day: its title, its lunar date, its events (or "Nothing on this day"), then the "N to do without a date" row.
-function DayAgenda({ date, events, ui, tagOf, onOpen, undated, onUndated, wide, upcoming, onDay, allDayOnly = false }) {
+function DayAgenda({ date, events, tagOf, onOpen, act, undated, onUndated, wide, upcoming, onDay, allDayOnly = false }) {
   const lunar = lunarOfDate(date);
   return (
     <Box id="h5-cal-day" component="section" aria-labelledby="h5-cal-day-title" data-all-day={allDayOnly ? 'true' : undefined} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
@@ -100,7 +97,7 @@ function DayAgenda({ date, events, ui, tagOf, onOpen, undated, onUndated, wide, 
       </Box>
       {allDayOnly ? <Typography variant="overline" component="h4" color="text.secondary" sx={{ display: 'block', lineHeight: 2, mt: 1 }}>{t('All day')}</Typography> : null}
       <Box id="h5-cal-agenda" role="list" aria-labelledby="h5-cal-day-title">
-        {events.map(event => <AgendaRow key={`${event.key}:${event.date}`} event={event} ui={ui} tag={tagOf(engineOf(event.item))} onOpen={onOpen} />)}
+        {events.map(event => <AgendaRow key={`${event.key}:${event.date}`} event={event} tag={tagOf(engineOf(event.item))} onOpen={onOpen} act={act} />)}
       </Box>
       {events.length ? null : <Typography id="h5-cal-day-empty" variant="body2" color="text.secondary" sx={{ px: wide ? 0 : 1, py: 1.5 }}>{t(allDayOnly ? 'None' : 'Nothing on this day')}</Typography>}
       {upcoming ? (
@@ -230,7 +227,7 @@ const NEXT_TITLE = { birthday: 'Next birthday', anniversary: 'Next anniversary' 
 function newForm(date) {
   const p = partsOfDate(date);
   const now = new Date(p.year, p.month - 1, p.day, 12);
-  return { ...scheduleForm(null, now), when: 'once', onceDate: date, starts: date, title: '', calendar: 'solar', month: String(p.month), yearDay: String(p.day), leap: false, year: '', duration: '60' };
+  return { ...scheduleForm(null, now), when: 'once', ...onceDefault(date), starts: date, title: '', calendar: 'solar', month: String(p.month), yearDay: String(p.day), leap: false, year: '', duration: '60' };
 }
 // An engine without `attention:duration` gets neither a duration nor all day (its form does not show them).
 const NO_DURATION = { duration: '', durationCustom: false, allDay: false, endInput: null, endError: '' };
@@ -348,7 +345,7 @@ let chosenDate = null;
 // The calendar view. `items`: every engine's items (state.attention.items); `onOpen(key)`: the edit view of the list; `engines`: the engines a new
 // item can go to; `wide`: the computer layout. The view (Year | Month | Week | Day, the shared page state `h5-attention-cal-view`) and the selected
 // day drive everything: each view draws the days around that day, previous / next move it by the view's unit, and a switch keeps it.
-export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen, engines }) {
+export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen, act, engines }) {
   const todayDate = today();
   const view = calViewOf(useShared(CAL_VIEW_KEY));
   const [selected, setSelectedState] = useState(() => chosenDate || todayDate);
@@ -422,7 +419,7 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
     </Box>
   );
   const agenda = (extra = {}) => (
-    <DayAgenda date={selected} events={list} ui={ui} tagOf={tagOf} onOpen={onOpen} undated={noDate} onUndated={() => setUndated(true)} wide={wide} upcoming={soon} {...extra} />
+    <DayAgenda date={selected} events={list} tagOf={tagOf} onOpen={onOpen} act={act} undated={noDate} onUndated={() => setUndated(true)} wide={wide} upcoming={soon} {...extra} />
   );
   const panel = content => <Box id="h5-cal-panel" sx={{ flex: '0 0 320px', width: 320, boxSizing: 'border-box', overflowY: 'auto', borderLeft: 1, borderColor: 'divider', p: 2 }}>{content}</Box>;
   const time = (days, heads) => (

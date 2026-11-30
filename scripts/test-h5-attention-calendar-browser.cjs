@@ -392,6 +392,19 @@ async function testComputer(browser) {
   await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
   assert.deepEqual(last(world, 'POST', call => call.path === '/api/attention').body, { title: 'Dentist follow-up', schedule: { kind: 'once', at: '2026-11-27T14:30', duration: 60 } }, 'a new event is 1 hour long');
   await cell(page, '2026-11-27').locator('.h5-cal-chip[data-kind="once"]', { hasText: 'Dentist follow-up' }).waitFor();
+  // New event on today (the fixed clock is 10:00): the time that has passed is not the default, the next full hour is; another day keeps 09:00.
+  await cell(page, '2026-11-26').click();
+  await page.locator('#h5-cal-add').click();
+  await page.locator('#h5-cal-new').waitFor();
+  assert.deepEqual([await page.locator('#h5-attention-once-date').inputValue(), await page.locator('#h5-attention-once-time').inputValue()], ['2026-11-26', '11:00']);
+  await page.locator('#h5-cal-new-cancel').click();
+  await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
+  await cell(page, '2026-11-28').click();
+  await page.locator('#h5-cal-add').click();
+  await page.locator('#h5-cal-new').waitFor();
+  assert.deepEqual([await page.locator('#h5-attention-once-date').inputValue(), await page.locator('#h5-attention-once-time').inputValue()], ['2026-11-28', '09:00']);
+  await page.locator('#h5-cal-new-cancel').click();
+  await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
   // An engine without yearly rules: "on K01" leaves out Birthday and Anniversary and says why; this machine has them again.
   await page.locator('#h5-cal-add').click();
   await page.locator('#h5-cal-new-kind [data-value="repeat"]').click();
@@ -408,6 +421,12 @@ async function testComputer(browser) {
   await page.locator('#h5-cal-new-cancel').click();
   await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
   assert.deepEqual(await noOverflow(page, `${SHEET} .h5-attention-panel`), []);
+  // The to do's circle: two quick taps send one PATCH, and the event leaves the agenda at once.
+  await cell(page, '2026-11-26').click();
+  const patchesBefore = world.calls.filter(call => call.method === 'PATCH').length;
+  await page.evaluate(() => { const button = document.querySelector('#h5-cal-agenda .h5-cal-event[data-key="local:6"] .h5-cal-event-done'); button.click(); button.click(); });
+  await page.locator('#h5-cal-agenda .h5-cal-event[data-key="local:6"]').waitFor({ state: 'detached' });
+  assert.deepEqual(world.calls.filter(call => call.method === 'PATCH').slice(patchesBefore).map(call => [call.path, call.body]), [['/api/attention/6', { status: 'done' }]], 'two taps send one PATCH');
   // Back to the list: the sheet is narrow again.
   await page.locator('#h5-attention-view [data-value="list"]').click();
   await page.locator('#h5-attention-body').waitFor();

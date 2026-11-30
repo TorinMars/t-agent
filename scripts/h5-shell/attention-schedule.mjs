@@ -119,6 +119,14 @@ export const sessionValue = (taskId, terminalId) => (taskId == null || !terminal
 const pad2 = n => String(n).padStart(2, '0');
 const isoDay = date => (date.getDay() + 6) % 7 + 1; // Monday = 1
 const dayKey = date => `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+// The date and time a new one-off event on `day` (YYYY-MM-DD) starts with: 09:00, but when `day` is today and 09:00 has passed, the next full hour
+// (tomorrow 09:00 when that would cross midnight), so the server does not fire the reminder at once. Local time, as the rest of the form.
+export function onceDefault(day, now = new Date()) {
+  if (day !== dayKey(now) || now.getHours() < 9) return { onceDate: day, onceTime: '09:00' };
+  const hour = now.getHours() + 1;
+  if (hour >= 24) return { onceDate: dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)), onceTime: '09:00' };
+  return { onceDate: day, onceTime: `${pad2(hour)}:00` };
+}
 // The fields of the form from the item (or the defaults for a task without a schedule, from `now`): strings and lists, as the inputs hold them.
 export function scheduleForm(item, now = new Date()) {
   const schedule = scheduleOf(item);
@@ -265,6 +273,7 @@ function sameThen(then) {
 }
 
 // The schedule part of the PATCH body of the edit view: `schedule` and `then_action` only when they changed (compared by meaning), {} when neither did.
+// `item` is the item as the edit view opened (not the live one), so a schedule the person did not touch is never sent back.
 // A form that cannot be saved gives {} too: the edit view shows `scheduleFromForm`'s error first.
 export function schedulePatch(item, form) {
   if (!form || form.when === undefined) return {};

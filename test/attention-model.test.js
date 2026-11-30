@@ -401,6 +401,16 @@ test('the edit form sends only what changed; empty notes and due date clear them
   assert.deepEqual(patchFor({ ...base, priority: undefined }, { ...same, priority: 'high' }), { priority: 'high' });
 });
 
+test('the edit form is compared with the item as it was opened: an untouched field is never sent, even when the live item changed', async () => {
+  const { patchFor } = await load();
+  const opened = item(1, 'working', { notes: 'n', priority: 'none', due_date: '' });
+  const live = { ...opened, status: 'review', title: 'Renamed by an agent' };
+  const form = { title: 'T1', notes: 'n', status: 'working', priority: 'none', due_date: '' };
+  assert.equal(patchFor(live, form, opened), null, 'nothing touched: nothing sent');
+  assert.deepEqual(patchFor(live, { ...form, notes: 'new' }, opened), { notes: 'new' }, 'only the notes, never the stale status or title');
+  assert.deepEqual(patchFor(live, { ...form, status: 'done' }, opened), { status: 'done' }, 'a status the person changed is sent');
+});
+
 test('overdue: a due date before today on a task that is not closed', async () => {
   const { overdue, today } = await load();
   assert.equal(today(new Date(2026, 10, 8, 23, 59)), '2026-11-08');

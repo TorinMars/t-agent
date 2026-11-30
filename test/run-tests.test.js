@@ -1,0 +1,487 @@
+// The test runner (scripts/run-tests.js), its manifest (scripts/test-manifest.js) and the selection of `npm run test:changed` (scripts/test-select.js).
+// "Test runner" in docs/design/page-bundles-and-tests.md. Everything runs on fixture trees in a temporary folder with fake test files that pass,
+// fail, hang, or leave a child behind; the real test files are never started here.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '..');
+const runner = require('../scripts/run-tests');
+const select = require('../scripts/test-select');
+const realManifest = require('../scripts/test-manifest');
+
+const emptyManifest = () => ({
+  timeouts: { unit: 30, browser: 30, expensive: 30 }, fileTimeouts: {}, execsFreshFiles: { maxParallel: 2, files: [] }, expensive: [],
+  fullRun: realManifest.fullRun, ignore: realManifest.ignore, pageRoots: realManifest.pageRoots, shellWide: [], areas: [],
+});
+
+function fixture(files) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ta-run-tests-')));
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+  return { dir, cache: path.join(dir, 'cache'), cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+const PASS = "require('node:test')('ok', () => {});\n";
+const FAIL = "require('node:test')('bad', () => { throw new Error('boom'); });\n";
+
+async function run(box, args, manifest = emptyManifest()) {
+  let out = '';
+  const code = await runner.main(['--root', box.dir, '--cache-dir', box.cache, ...args], { write: s => { out += s; }, manifest });
+  return { code, out };
+}
+
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const waitDead = async pid => { for (let i = 0; i < 50 && alive(pid); i++) await new Promise(r => setTimeout(r, 100)); return !alive(pid); };
+
+// ---------------------------------------------------------------- options, jobs, load, ordering
+
+test('options: files, flags, values with = and the environment', () => {
+  const o = runner.parseArgs(['--quiet', '--jobs=3', '--timeout', '9', 'test/a.test.js', '--base', 'main', '--browser-jobs', '2'], {});
+  assert.deepEqual([o.quiet, o.jobs, o.timeout, o.files, o.base, o.browserJobs], [true, 3, 9, ['test/a.test.js'], 'main', 2]);
+  const e = runner.parseArgs([], { TA_TEST_JOBS: '5', TA_TEST_BROWSER_JOBS: '1' });
+  assert.deepEqual([e.jobs, e.browserJobs], [5, 1]);
+  assert.equal(runner.parseArgs(['--jobs', '2'], { TA_TEST_JOBS: '5' }).jobs, 2, 'the option beats the environment');
+  assert.equal(runner.parseArgs(['--changed-files', 'a.js,b.js'], {}).changed, true);
+  assert.throws(() => runner.parseArgs(['--jobs', '0'], {}), /positive/);
+  assert.throws(() => runner.parseArgs(['--nope'], {}), /unknown option/);
+});
+
+test('worker counts: unit min(CPUs, 8) (6 on macOS), browser 4; the load warning', () => {
+  assert.deepEqual(runner.defaultJobs({ cpus: 16, platform: 'linux' }), { unit: 8, browser: 4 });
+  assert.deepEqual(runner.defaultJobs({ cpus: 4, platform: 'linux' }), { unit: 4, browser: 4 });
+  assert.deepEqual(runner.defaultJobs({ cpus: 16, platform: 'darwin' }), { unit: 6, browser: 4 });
+  assert.equal(runner.loadWarning({ load: 3, cpus: 8 }), null);
+  assert.match(runner.loadWarning({ load: 9, cpus: 8 }), /above the 8 CPUs/);
+  assert.match(runner.loadWarning({ load: 20, cpus: 8 }), /more than twice the CPU count.*unreliable/);
+});
+
+test('ordering: slowest known first, unknown files count as the median, a broken timings file is ignored', () => {
+  const timings = { files: { a: { seconds: 1 }, b: { seconds: 30 }, c: { seconds: 5 } } };
+  assert.deepEqual(runner.orderFiles(['a', 'b', 'c', 'd'], timings), ['b', 'c', 'd', 'a']);
+  assert.deepEqual(runner.orderFiles(['z', 'y'], { files: {} }), ['y', 'z']);
+  const box = fixture({ 'cache/timings.json': '{ not json', 'cache/passed.json': '[1,2' });
+  try {
+    const cache = runner.loadCache(box.cache);
+    assert.deepEqual(cache.timings.files, {});
+    assert.deepEqual(cache.passed.files, {});
+  } finally { box.cleanup(); }
+});
+
+test('pool: starts in the given order, respects the worker count and at most two files that run fresh programs', async () => {
+  const order = [];
+  let running = 0, peak = 0, freshRunning = 0, freshPeak = 0;
+  const fresh = new Set(['f1', 'f2', 'f3', 'f4']);
+  const results = await runner.runPool(['f1', 'f2', 'f3', 'f4', 'n1', 'n2', 'n3'], 5, async file => {
+    order.push(file);
+    running++; peak = Math.max(peak, running);
+    if (fresh.has(file)) { freshRunning++; freshPeak = Math.max(freshPeak, freshRunning); }
+    await new Promise(r => setTimeout(r, 30));
+    running--;
+    if (fresh.has(file)) freshRunning--;
+    return { file };
+  }, { fresh, maxFresh: 2 });
+  assert.equal(results.length, 7);
+  assert.deepEqual(order.slice(0, 2), ['f1', 'f2']);
+  assert.ok(order.indexOf('n1') < order.indexOf('f3'), 'a waiting fresh file lets a normal file go first');
+  assert.ok(peak <= 5 && freshPeak === 2, `peak ${peak}, fresh peak ${freshPeak}`);
+  const one = [];
+  await runner.runPool(['a', 'b', 'c'], 1, async file => { one.push(file); });
+  assert.deepEqual(one, ['a', 'b', 'c']);
+});
+
+// ---------------------------------------------------------------- one file: the time limit
+
+test('time limit: the whole process group dies, even a child that ignores SIGTERM, and the leftovers are named', async () => {
+  const box = fixture({
+    'test/hang.test.js': `
+const { spawn } = require('node:child_process');
+const child = spawn(process.execPath, ['-e', "/* ta-grandchild-marker */ process.on('SIGTERM', () => {}); require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000);", ${JSON.stringify(path.join(os.tmpdir(), 'ta-gc-pid-' + process.pid))}], { stdio: 'ignore' });
+require('node:test')('hangs', () => new Promise(() => setInterval(() => {}, 1000)));
+`,
+  });
+  const pidFile = path.join(os.tmpdir(), 'ta-gc-pid-' + process.pid);
+  try {
+    const result = await runner.runFile({ root: box.dir, file: 'test/hang.test.js', timeoutSec: 2, graceMs: 400, drainMs: 200 });
+    assert.equal(result.status, 'timeout');
+    assert.ok(result.seconds >= 1.9 && result.seconds < 15, `took ${result.seconds}`);
+    const grandchild = Number(fs.readFileSync(pidFile, 'utf8'));
+    assert.ok(await waitDead(grandchild), 'the child that ignores SIGTERM is dead');
+    assert.ok(result.leftovers.some(p => p.command.includes('ta-grandchild-marker') && p.pid === grandchild), 'the leftover list names the grandchild');
+    const first = result.leftovers[0];
+    assert.ok(first.pid && first.state && first.elapsed && first.command.length <= 200);
+    let out = '';
+    const write = s => { out += s; };
+    const report = await runner.main(['--root', box.dir, '--cache-dir', box.cache, '--timeout', '2', 'test/hang.test.js'], { write, manifest: emptyManifest() });
+    assert.equal(report, 1);
+    assert.match(out, /TIMED OUT after 2 s: test\/hang\.test\.js/);
+    assert.match(out, /pid \d+ {2}state \S+ {2}elapsed \S+ {2}.*ta-grandchild-marker/);
+    if (process.platform === 'darwin') assert.match(out, /security scan/);
+    assert.match(out, /re-run: node scripts\/run-tests\.js test\/hang\.test\.js/);
+    assert.ok(await waitDead(Number(fs.readFileSync(pidFile, 'utf8'))));
+  } finally { fs.rmSync(pidFile, { force: true }); box.cleanup(); }
+});
+
+test('a file that passes but leaves a process behind is reported and the process is killed', async () => {
+  const marker = path.join(os.tmpdir(), 'ta-left-pid-' + process.pid);
+  const box = fixture({
+    'test/leaves.test.js': `
+const { spawn } = require('node:child_process');
+const child = spawn(process.execPath, ['-e', "require('fs').writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000); // ta-left-marker", ${JSON.stringify(marker)}], { stdio: 'ignore' });
+child.unref();
+require('node:test')('ok', async () => { await new Promise(r => setTimeout(r, 400)); });
+`,
+  });
+  try {
+    const result = await runner.runFile({ root: box.dir, file: 'test/leaves.test.js', timeoutSec: 30, drainMs: 300 });
+    assert.equal(result.status, 'passed');
+    assert.ok(result.leftovers.some(p => p.command.includes('ta-left-marker')));
+    assert.ok(await waitDead(Number(fs.readFileSync(marker, 'utf8'))));
+  } finally { fs.rmSync(marker, { force: true }); box.cleanup(); }
+});
+
+// ---------------------------------------------------------------- a whole run
+
+test('summary, counts, exit codes, quiet mode, failed files at the end with their command, timings file', async () => {
+  const box = fixture({
+    'test/a.test.js': PASS, 'test/b.test.js': FAIL, 'test/c.test.js': PASS.replace("'ok'", "'ok two'") + PASS,
+    'scripts/test-x-browser.cjs': 'process.exit(0);\n', 'scripts/test-y-browser.cjs': 'process.exit(3);\n',
+  });
+  try {
+    const res = await run(box, ['--jobs', '2', '--browser-jobs', '1']);
+    assert.equal(res.code, 1);
+    assert.match(res.out, /Unit tests: 3 files, 2 workers/);
+    assert.match(res.out, /Browser scripts: 2 files, 1 workers/);
+    assert.ok(res.out.indexOf('Unit tests: 3 files') < res.out.indexOf('Browser scripts: 2 files'));
+    assert.match(res.out, /files: 5 run, 3 passed, 2 failed, 0 skipped, 0 timed out/);
+    assert.match(res.out, /tests: \d+ total, \d+ pass, \d+ fail/);
+    assert.match(res.out, /wall time: [\d.]+ s/);
+    assert.match(res.out, /slowest files:/);
+    assert.match(res.out, /===== FAIL {2}test\/b\.test\.js/);
+    assert.match(res.out, /boom/);
+    assert.ok(res.out.slice(res.out.indexOf('FAILED:')).includes('re-run: node scripts/run-tests.js test/b.test.js'));
+    assert.ok(res.out.slice(res.out.indexOf('FAILED:')).includes('scripts/test-y-browser.cjs'));
+    const totals = res.out.match(/tests: (\d+) total, (\d+) pass, (\d+) fail/);
+    assert.equal(Number(totals[1]), 4 + 1 + 1, 'a, b, c (two tests) and the two browser scripts');
+    assert.equal(Number(totals[3]) > 0, true);
+    const timings = JSON.parse(fs.readFileSync(path.join(box.cache, 'timings.json'), 'utf8'));
+    assert.deepEqual(Object.keys(timings.files).sort(), ['scripts/test-x-browser.cjs', 'scripts/test-y-browser.cjs', 'test/a.test.js', 'test/b.test.js', 'test/c.test.js']);
+    assert.equal(timings.files['test/b.test.js'].status, 'failed');
+
+    const quiet = await run(box, ['--quiet', 'test/a.test.js', 'test/c.test.js']);
+    assert.equal(quiet.code, 0);
+    assert.match(quiet.out, /PASS +[\d.]+ s {2}test\/a\.test\.js\n/);
+    assert.ok(!quiet.out.includes('=====  PASS'));
+
+    const unitOnly = await run(box, ['--unit', '--quiet']);
+    assert.ok(!unitOnly.out.includes('Browser scripts'));
+    const browserOnly = await run(box, ['--browser', '--quiet']);
+    assert.ok(!browserOnly.out.includes('Unit tests:'));
+  } finally { box.cleanup(); }
+});
+
+test('the two phases never overlap: no unit file runs while a browser script starts', async () => {
+  const lock = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-phase-lock-'));
+  const unit = name => `const fs = require('fs'); const f = ${JSON.stringify(path.join(lock, name))}; fs.writeFileSync(f, ''); require('node:test')('u', async () => { await new Promise(r => setTimeout(r, 300)); fs.rmSync(f); });\n`;
+  const box = fixture({
+    'test/u1.test.js': unit('u1'), 'test/u2.test.js': unit('u2'),
+    'scripts/test-b1-browser.cjs': `if (require('fs').readdirSync(${JSON.stringify(lock)}).length) { console.error('a unit file is still running'); process.exit(1); }\n`,
+  });
+  try {
+    const res = await run(box, ['--jobs', '2', '--quiet']);
+    assert.equal(res.code, 0, res.out);
+  } finally { box.cleanup(); fs.rmSync(lock, { recursive: true, force: true }); }
+});
+
+test('file arguments run exactly those files; an unknown file is a usage error', async () => {
+  const box = fixture({ 'test/a.test.js': PASS, 'test/b.test.js': FAIL, 'scripts/test-x-browser.cjs': 'process.exit(0);\n' });
+  try {
+    const res = await run(box, ['--quiet', 'test/a.test.js', path.join(box.dir, 'scripts/test-x-browser.cjs')]);
+    assert.equal(res.code, 0);
+    assert.match(res.out, /Unit tests: 1 files/);
+    assert.match(res.out, /Browser scripts: 1 files/);
+    assert.ok(!res.out.includes('b.test.js'));
+    assert.equal((await run(box, ['test/missing.test.js'])).code, 2);
+  } finally { box.cleanup(); }
+});
+
+// ---------------------------------------------------------------- the hash skip of the expensive tests
+
+test('expensive tests: a pass records the hash, the same inputs skip, a change or --all runs, a failure records nothing', async () => {
+  const box = fixture({
+    'test/heavy.test.js': PASS, 'test/other.test.js': PASS, 'inputs/data.txt': 'one\n', 'inputs/deep/more.txt': 'x\n',
+  });
+  const manifest = emptyManifest();
+  manifest.expensive = [{ file: 'test/heavy.test.js', inputs: ['inputs/**'], toolchain: [process.execPath, '--version'] }];
+  try {
+    let res = await run(box, ['--quiet'], manifest);
+    assert.match(res.out, /files: 2 run, 2 passed/);
+    const passed = JSON.parse(fs.readFileSync(path.join(box.cache, 'passed.json'), 'utf8'));
+    assert.match(passed.files['test/heavy.test.js'].hash, /^[0-9a-f]{64}$/);
+    assert.ok(!passed.files['test/other.test.js'], 'only the expensive files are recorded');
+
+    res = await run(box, ['--quiet'], manifest);
+    assert.match(res.out, /skipped: test\/heavy\.test\.js: inputs unchanged since it last passed \(\d{4}-\d\d-\d\dT/);
+    assert.match(res.out, /files: 1 run, 1 passed, 0 failed, 1 skipped/);
+
+    res = await run(box, ['--quiet', '--all'], manifest);
+    assert.match(res.out, /files: 2 run/);
+    res = await run(box, ['--quiet', 'test/heavy.test.js'], manifest);
+    assert.match(res.out, /files: 1 run/, 'a file named on the command line always runs');
+
+    fs.writeFileSync(path.join(box.dir, 'inputs/deep/more.txt'), 'changed\n');
+    res = await run(box, ['--quiet'], manifest);
+    assert.match(res.out, /files: 2 run/, 'a changed input invalidates the record');
+
+    // The same inputs, a failing test file: nothing new is recorded, and the next run does not skip.
+    fs.writeFileSync(path.join(box.dir, 'inputs/data.txt'), 'two\n');
+    fs.writeFileSync(path.join(box.dir, 'test/heavy.test.js'), FAIL);
+    const before = fs.readFileSync(path.join(box.cache, 'passed.json'), 'utf8');
+    res = await run(box, ['--quiet'], manifest);
+    assert.equal(res.code, 1);
+    assert.equal(fs.readFileSync(path.join(box.cache, 'passed.json'), 'utf8'), before);
+    res = await run(box, ['--quiet'], manifest);
+    assert.match(res.out, /files: 2 run/);
+
+    // No cache (a fresh clone, CI): everything runs.
+    fs.rmSync(box.cache, { recursive: true, force: true });
+    fs.writeFileSync(path.join(box.dir, 'test/heavy.test.js'), PASS);
+    res = await run(box, ['--quiet'], manifest);
+    assert.match(res.out, /files: 2 run/);
+  } finally { box.cleanup(); }
+});
+
+test('the hash covers the toolchain identity and the named environment variables', () => {
+  const box = fixture({ 'a.txt': 'x' });
+  try {
+    const files = ['a.txt'];
+    const base = { file: 'a.txt', inputs: ['a.txt'] };
+    const plain = runner.hashInputs(box.dir, base, files);
+    assert.equal(plain, runner.hashInputs(box.dir, base, files));
+    assert.notEqual(plain, runner.hashInputs(box.dir, { ...base, toolchain: [process.execPath, '--version'] }, files));
+    assert.notEqual(plain, runner.hashInputs(box.dir, { ...base, toolchain: ['/nonexistent-ta-tool'] }, files), 'an absent toolchain is its own identity');
+    const withEnv = { ...base, env: ['TA_RUN_TESTS_FIXTURE_ENV'] };
+    const one = runner.hashInputs(box.dir, withEnv, files);
+    process.env.TA_RUN_TESTS_FIXTURE_ENV = '1';
+    try { assert.notEqual(one, runner.hashInputs(box.dir, withEnv, files)); } finally { delete process.env.TA_RUN_TESTS_FIXTURE_ENV; }
+  } finally { box.cleanup(); }
+});
+
+// ---------------------------------------------------------------- Ctrl+C
+
+test('Ctrl+C (SIGINT) stops every child and exits with 130', async () => {
+  const marker = path.join(os.tmpdir(), 'ta-int-pid-' + process.pid);
+  const box = fixture({
+    'test/sleep.test.js': `
+require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid));
+require('node:test')('sleeps', () => new Promise(() => setInterval(() => {}, 1000)));
+`,
+  });
+  try {
+    const child = spawn(process.execPath, [path.join(ROOT, 'scripts/run-tests.js'), '--root', box.dir, '--cache-dir', box.cache, 'test/sleep.test.js'], { stdio: 'ignore' });
+    const exited = new Promise(resolve => child.on('exit', (code, signal) => resolve({ code, signal })));
+    for (let i = 0; i < 100 && !fs.existsSync(marker); i++) await new Promise(r => setTimeout(r, 100));
+    const sleeper = Number(fs.readFileSync(marker, 'utf8'));
+    assert.ok(alive(sleeper));
+    child.kill('SIGINT');
+    const { code } = await exited;
+    assert.equal(code, 130);
+    assert.ok(await waitDead(sleeper));
+  } finally { fs.rmSync(marker, { force: true }); box.cleanup(); }
+});
+
+// ---------------------------------------------------------------- globs and the selection
+
+test('globs: *, ** (with and without a slash), ? and {a,b}', () => {
+  const m = select.matchesGlob;
+  assert.ok(m('scripts/h5-shell/Attention.jsx', 'scripts/h5-shell/Attention*.jsx'));
+  assert.ok(m('scripts/h5-shell/AttentionCalendar.jsx', 'scripts/h5-shell/Attention*.jsx'));
+  assert.ok(!m('scripts/h5-shell/sub/Attention.jsx', 'scripts/h5-shell/Attention*.jsx'), '* stops at a slash');
+  assert.ok(m('apps/macos/a/b.swift', 'apps/macos/**'));
+  assert.ok(m('apps/macos/b.swift', 'apps/**/b.swift'));
+  assert.ok(m('apps/x/y/b.swift', 'apps/**/b.swift'));
+  assert.ok(!m('apps/macos', 'apps/macos/**'));
+  assert.ok(m('a1.js', 'a?.js') && !m('a12.js', 'a?.js'));
+  assert.ok(m('x.mjs', 'x.{js,mjs}') && !m('x.cjs', 'x.{js,mjs}'));
+  assert.ok(m('a.b', 'a.b') && !m('axb', 'a.b'), 'a dot is a dot');
+});
+
+function selectionFixture() {
+  const files = {
+    'test/uses-lib.test.js': "const { a } = require('../lib/a');\n",
+    'test/uses-deep.test.js': "const { b } = require('../lib/b.js');\n",
+    'test/reads-source.test.js': "const text = require('fs').readFileSync('services/reader.js', 'utf8');\n",
+    'test/reads-base.test.js': "fs.readFileSync(path.join(ROOT, 'public', 'js', 'loader.js'))\n",
+    'test/other.test.js': "require('../lib/unrelated');\n",
+    'test/names-doc.test.js': "readFileSync('docs/design/notes.md')\n",
+    'test/mentions-longer.test.js': "const x = 'myloader.js';\n",
+    'lib/a.js': "module.exports = { a: require('./b').b };\n",
+    'lib/b.js': 'module.exports = { b: 1 };\n',
+    'lib/unrelated.js': '', 'services/reader.js': '', 'public/js/loader.js': '',
+    'lib/orphan.js': '', 'public/orphan.js': '', 'docs/design/notes.md': '', 'docs/design/lonely.md': '', '.github/workflows/test.yml': '',
+    'scripts/h5-shell/Attention.jsx': '', 'scripts/h5-shell/AttentionCalendar.jsx': '', 'scripts/h5-shell/Learn.jsx': '', 'scripts/h5-shell/App.jsx': '',
+    'scripts/test-h5-attention-browser.cjs': '', 'scripts/test-h5-attention-calendar-browser.cjs': '', 'scripts/test-h5-learn-browser.cjs': '',
+    'scripts/test-session-redirect-browser.cjs': '',
+    'package.json': '{}', 'server.js': '',
+  };
+  const manifest = {
+    ...emptyManifest(),
+    shellWide: ['scripts/h5-shell/App.jsx'],
+    areas: [
+      { name: 'attention', sources: ['scripts/h5-shell/Attention*.jsx'], tests: ['scripts/test-h5-attention-*browser.cjs'] },
+      { name: 'learn', sources: ['scripts/h5-shell/Learn*.jsx'], tests: ['scripts/test-h5-learn-browser.cjs'] },
+    ],
+    expensive: [{ file: 'test/other.test.js', inputs: ['lib/heavy-input.js'] }],
+  };
+  return { files, manifest, list: Object.keys(files).sort(), readText: f => files[f] || '' };
+}
+
+function pick(changed) {
+  const f = selectionFixture();
+  const s = select.selectChanged({ files: f.list, changed, manifest: f.manifest, readText: f.readText });
+  return { unit: [...s.unit.keys()].sort(), browser: [...s.browser.keys()].sort(), full: s.full, notes: s.notes, s };
+}
+
+test('selection: a changed test file selects itself', () => {
+  const r = pick(['test/other.test.js', 'scripts/test-session-redirect-browser.cjs', 'test/deleted.test.js']);
+  assert.deepEqual(r.unit, ['test/other.test.js']);
+  assert.deepEqual(r.browser, ['scripts/test-session-redirect-browser.cjs']);
+});
+
+test('selection: a source file selects the unit tests that reach it through require, transitively', () => {
+  const r = pick(['lib/b.js']);
+  assert.deepEqual(r.unit, ['test/uses-deep.test.js', 'test/uses-lib.test.js']);
+  assert.match(r.s.unit.get('test/uses-lib.test.js')[0], /requires lib\/b\.js/);
+  assert.deepEqual(pick(['lib/a.js']).unit, ['test/uses-lib.test.js']);
+});
+
+test('selection: tests that name the file by path or base name, but not as the tail of a longer name', () => {
+  assert.deepEqual(pick(['services/reader.js']).unit, ['test/reads-source.test.js']);
+  assert.deepEqual(pick(['public/js/loader.js']).unit, ['test/reads-base.test.js'], 'myloader.js does not name loader.js');
+});
+
+test('selection: an area selects its browser scripts, shell-wide selects all of them', () => {
+  const a = pick(['scripts/h5-shell/Attention.jsx']);
+  assert.deepEqual(a.browser, ['scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-attention-calendar-browser.cjs']);
+  assert.match(a.s.browser.get('scripts/test-h5-attention-browser.cjs')[0], /area attention/);
+  assert.equal(a.full.browser, null);
+  const w = pick(['scripts/h5-shell/App.jsx']);
+  assert.equal(w.browser.length, 4);
+  assert.match(w.s.browser.get('scripts/test-h5-learn-browser.cjs')[0], /shell-wide/);
+});
+
+test('selection: documentation selects only the tests that name it; an unknown source file is a full run of the kind it can affect', () => {
+  assert.deepEqual(pick(['docs/design/notes.md']).unit, ['test/names-doc.test.js']);
+  const lonely = pick(['docs/design/lonely.md']);
+  assert.deepEqual([lonely.unit, lonely.browser, lonely.full.unit, lonely.full.browser], [[], [], null, null]);
+
+  const lib = pick(['lib/orphan.js']);
+  assert.match(lib.full.unit, /lib\/orphan\.js: no test reaches it and no area covers it/);
+  assert.equal(lib.full.browser, null);
+  assert.equal(lib.unit.length, 7);
+  const page = pick(['public/orphan.js']);
+  assert.ok(page.full.unit && page.full.browser, 'a file of the page sources can affect both');
+  assert.equal(page.browser.length, 4);
+});
+
+test('selection: package.json, the server, the runner and its manifest select a full run; ignored files select nothing', () => {
+  for (const file of ['package.json', 'server.js', 'scripts/run-tests.js', 'scripts/test-manifest.js', 'db/schema.sql', 'package-lock.json']) {
+    const r = pick([file]);
+    assert.match(r.full.unit, new RegExp(file.replace(/\./g, '\\.')), file);
+    assert.ok(r.full.browser, file);
+  }
+  const ignored = pick(['.github/workflows/test.yml']);
+  assert.deepEqual([ignored.unit, ignored.browser, ignored.full.unit], [[], [], null]);
+  assert.match(ignored.notes[0], /ignored by the manifest/);
+});
+
+test('selection: the changed files of a git work tree are the committed, staged, unstaged and untracked ones', () => {
+  const box = fixture({ 'a.txt': '1', 'b.txt': '1', 'c.txt': '1', 'd.txt': '1' });
+  const git = (...args) => { const r = spawnSync('git', args, { cwd: box.dir, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  try {
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    git('checkout', '-q', '-b', 'work');
+    fs.writeFileSync(path.join(box.dir, 'a.txt'), '2');
+    git('commit', '-qam', 'committed');
+    fs.writeFileSync(path.join(box.dir, 'b.txt'), '2');
+    git('add', 'b.txt');
+    fs.writeFileSync(path.join(box.dir, 'c.txt'), '2');
+    fs.writeFileSync(path.join(box.dir, 'new.txt'), '2');
+    fs.rmSync(path.join(box.dir, 'd.txt'));
+    assert.deepEqual(select.changedFiles(box.dir, 'main'), ['a.txt', 'b.txt', 'c.txt', 'd.txt', 'new.txt']);
+    assert.throws(() => select.changedFiles(box.dir, 'no-such-ref'), /failed/);
+  } finally { box.cleanup(); }
+});
+
+test('selection: --dry-run prints the selection and its reasons and runs nothing', async () => {
+  const box = fixture({ 'test/a.test.js': "readFileSync('lib/x.js')\n", 'lib/x.js': '', 'test/b.test.js': FAIL });
+  try {
+    const res = await run(box, ['--dry-run', '--changed-files', 'lib/x.js']);
+    assert.equal(res.code, 0);
+    assert.match(res.out, /Dry run/);
+    assert.match(res.out, /Changed files \(1\): lib\/x\.js/);
+    assert.match(res.out, /test\/a\.test\.js {2}<- names lib\/x\.js/);
+    assert.ok(!res.out.includes('b.test.js'));
+    assert.ok(!fs.existsSync(path.join(box.cache, 'timings.json')), 'nothing ran');
+  } finally { box.cleanup(); }
+});
+
+test('selection: expensive tests follow their hash in the changed run', async () => {
+  const box = fixture({ 'test/heavy.test.js': PASS, 'in/a.txt': '1', 'test/z.test.js': PASS });
+  const manifest = emptyManifest();
+  manifest.expensive = [{ file: 'test/heavy.test.js', inputs: ['in/**'] }];
+  try {
+    let res = await run(box, ['--dry-run', '--changed-files', 'unknown/none.md'], manifest);
+    assert.match(res.out, /test\/heavy\.test\.js {2}<- its inputs differ from the last passing run/);
+    await run(box, ['--quiet', 'test/heavy.test.js'], manifest);
+    res = await run(box, ['--dry-run', '--changed-files', 'in/a.txt'], manifest);
+    assert.match(res.out, /skipped: test\/heavy\.test\.js: inputs unchanged/);
+  } finally { box.cleanup(); }
+});
+
+// ---------------------------------------------------------------- the real manifest
+
+test('the real area map covers every browser script and every file of the page source folders, and has no dead rule', () => {
+  const files = select.listFiles(ROOT);
+  const { uncoveredScripts, uncoveredSources, deadGlobs } = select.checkAreaCoverage({ files, manifest: realManifest });
+  assert.deepEqual(uncoveredScripts, [], 'browser scripts that no area runs: add them to an area in scripts/test-manifest.js');
+  assert.deepEqual(uncoveredSources, [], 'files of scripts/h5-shell, agent-chat, mindmap or notebook that no area or shell-wide rule claims');
+  assert.deepEqual(deadGlobs, [], 'globs of the manifest that match no file');
+});
+
+test('the coverage check fails on a fixture with an uncovered script, an unclaimed source and a dead glob', () => {
+  const manifest = { ...emptyManifest(), areas: [{ name: 'a', sources: ['scripts/h5-shell/A*.jsx', 'nowhere/*.js'], tests: ['scripts/test-a-browser.cjs'] }], shellWide: [] };
+  const files = ['scripts/test-a-browser.cjs', 'scripts/test-b-browser.cjs', 'scripts/h5-shell/A.jsx', 'scripts/h5-shell/B.jsx', 'scripts/mindmap/m.js'];
+  const r = select.checkAreaCoverage({ files, manifest });
+  assert.deepEqual(r.uncoveredScripts, ['scripts/test-b-browser.cjs']);
+  assert.deepEqual(r.uncoveredSources, ['scripts/h5-shell/B.jsx', 'scripts/mindmap/m.js']);
+  assert.deepEqual(r.deadGlobs, ['a sources: nowhere/*.js']);
+});
+
+test('the real manifest names existing files, and test:quick is the unit run of the same runner', () => {
+  const files = new Set(select.listFiles(ROOT));
+  for (const entry of realManifest.expensive) {
+    assert.ok(files.has(entry.file), entry.file);
+    for (const glob of entry.inputs) assert.ok([...files].some(f => select.matchesGlob(f, glob)), `${entry.file}: ${glob}`);
+  }
+  for (const file of realManifest.execsFreshFiles.files) assert.ok(files.has(file), file);
+  for (const file of Object.keys(realManifest.fileTimeouts)) assert.ok(files.has(file), file);
+  const scripts = require('../package.json').scripts;
+  assert.equal(scripts.test, 'node scripts/run-tests.js');
+  assert.equal(scripts['test:quick'], 'node scripts/run-tests.js --unit');
+  assert.equal(scripts['test:changed'], 'node scripts/run-tests.js --changed');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'scripts/test-quick.js')));
+});
+
+test('the installer tests are decided by the manifest, not by name', () => {
+  const names = realManifest.expensive.map(e => e.file);
+  for (const file of select.listFiles(ROOT).filter(f => /^test\/install-.*\.test\.js$/.test(f))) assert.ok(names.includes(file), `${file} is not in the manifest's expensive list`);
+  for (const file of ['test/mac-app-build.test.js', 'test/mac-app-swift.test.js', 'test/attention-widget-swift.test.js']) assert.ok(names.includes(file), file);
+});

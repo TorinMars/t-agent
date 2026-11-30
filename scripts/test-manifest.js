@@ -1,0 +1,200 @@
+'use strict';
+// The data of the test runner (scripts/run-tests.js) and of the selection of `npm run test:changed` (scripts/test-select.js).
+// "Test runner" in docs/design/page-bundles-and-tests.md explains every field and how to add a browser script or an expensive test.
+// Paths are repository paths with "/"; globs know `*` (not across "/"), `**`, `?` and `{a,b}`.
+
+const H = 'scripts/h5-shell/';
+
+module.exports = {
+  // Time limits in seconds, by kind of file. `--timeout <s>` overrides them all; `fileTimeouts` and `expensive[].timeout` name one file.
+  timeouts: { unit: 240, browser: 420, expensive: 600 },
+  fileTimeouts: {},
+
+  // Test files that run programs they just wrote (a fake `open`, a shim, a compiled binary). On macOS the system scans every new executable
+  // before it first runs, and the scans queue up under parallel runs, so the runner starts at most `maxParallel` of them at the same time.
+  execsFreshFiles: {
+    maxParallel: 2,
+    files: [
+      'test/agent-chat-shutdown.test.js', 'test/agent-skills.test.js', 'test/attention-claude-context.test.js', 'test/clipboard-shims.test.js',
+      'test/codex-app-server.test.js', 'test/data-home.test.js', 'test/frp.test.js', 'test/fs-read.test.js', 'test/install-project.test.js',
+      'test/install-script.test.js', 'test/mac-app-build.test.js', 'test/mac-app-swift.test.js', 'test/attention-widget-swift.test.js',
+      'test/open-link.test.js', 'test/rule-sync.test.js', 'test/ssh-tunnel.test.js', 'test/task-move.test.js', 'test/uninstall.test.js',
+      'scripts/test-h5-tui-wheel-browser.cjs',
+    ],
+  },
+
+  // Expensive test files: they run only when the hash of their inputs (and of the toolchain) differs from the one recorded at their last
+  // passing run. `inputs` are globs; the test file itself is always an input. `toolchain` is a command whose output names the toolchain.
+  // `env` lists environment variables that change what the test does. `--all` and a file named on the command line run regardless.
+  expensive: [
+    {
+      file: 'test/mac-app-build.test.js',
+      inputs: ['apps/macos/**', 'scripts/build-mac-app.js', 'scripts/mac-app/**', 'lib/swift-toolchain.js', 'lib/mac-app-source.js'],
+      toolchain: ['swiftc', '--version'], env: ['TA_SKIP_SWIFT_APP'],
+    },
+    { file: 'test/mac-app-swift.test.js', inputs: ['apps/macos/**'], toolchain: ['swiftc', '--version'] },
+    {
+      file: 'test/attention-widget-swift.test.js',
+      inputs: ['widgets/macos/**', 'services/attention-widget.js', 'services/settings-sync-store.js', 'lib/swift-toolchain.js', 'public/js/i18n*.js'],
+      toolchain: ['swiftc', '--version'],
+    },
+    { file: 'test/install-project.test.js', inputs: ['install.sh', 'scripts/verify-node-pty.js'] },
+    {
+      file: 'test/install-script.test.js',
+      inputs: ['scripts/install-claude-code.sh', 'scripts/install-proxy.sh', 'scripts/setup-wizard.*', 'scripts/ta.sh', 'rules/**', 'scripts/claude-session-hook.js'],
+    },
+    { file: 'test/install-summary.test.js', inputs: ['install.sh'] },
+  ],
+
+  // Changed files that select a full run of the kinds named (the runner itself, the manifest, the lock file, the database and the server).
+  fullRun: [
+    { globs: ['package.json', 'package-lock.json'], kinds: ['unit', 'browser'], reason: 'dependencies or scripts changed' },
+    { globs: ['db/schema.sql', 'db/index.js'], kinds: ['unit', 'browser'], reason: 'the database changed' },
+    { globs: ['server.js'], kinds: ['unit', 'browser'], reason: 'the server entry changed' },
+    { globs: ['scripts/run-tests.js', 'scripts/test-manifest.js', 'scripts/test-select.js'], kinds: ['unit', 'browser'], reason: 'the test runner itself changed' },
+  ],
+
+  // Changed files that no test can be affected by.
+  ignore: ['.gitignore', '.github/**', 'LICENSE*', '.claude/**', '.codex/**'],
+
+  // Sources of the page. A file here that no area claims selects a full run of the browser scripts, as does any file of "shellWide".
+  pageRoots: ['public/', 'scripts/h5-shell/', 'scripts/agent-chat/', 'scripts/mindmap/', 'scripts/notebook/'],
+
+  // Everything that every page of the shell depends on: a change here selects every browser script.
+  shellWide: [
+    'public/js/h5.js', 'public/js/h5-shell.js', 'public/js/chunks/**', 'public/h5.html', 'public/css/h5.css', 'public/css/markdown.css',
+    'public/js/i18n.js', 'public/js/i18n-zh-*.js', 'public/js/local-keys.js', 'public/js/page-state.js', 'public/sw.js', 'public/manifest-h5.json',
+    'public/vendor/**', 'lib/static-assets.js', 'lib/service-worker.js',
+    'scripts/build-page-bundles.js', 'scripts/h5-shell-test-script.cjs', 'scripts/settings-test-helper.cjs', 'scripts/browser-test-wait.cjs',
+    'scripts/h5-activity-stream-mock.cjs',
+    H + 'App.jsx', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
+    H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
+    H + 'Header.jsx', H + 'pane.mjs', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'tab-drag.jsx',
+  ],
+
+  // Areas: source globs -> the browser scripts they can affect.
+  areas: [
+    {
+      name: 'attention',
+      sources: [H + 'Attention*.jsx', H + 'attention-*.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
+        'services/attention*.js', 'routes/attention*.js', 'lib/attention-*.js', 'lib/lunar.js', 'widgets/macos/**'],
+      tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs'],
+    },
+    {
+      name: 'learn-and-listen',
+      sources: [H + 'Learn*.jsx', H + 'learn-*.mjs', H + 'screen-learn*.jsx', H + 'key-feedback.mjs', H + 'key-haptics.mjs', 'routes/learn*.js', 'services/learn*.js',
+        'services/phonetics.js', 'services/speech.js', 'routes/speech.js', 'public/js/learn-collect.js', 'public/js/voice-*.js', 'public/js/word-translate.js'],
+      tests: ['scripts/test-h5-learn*-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs',
+        'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-link-shared-browser.cjs'],
+    },
+    {
+      name: 'settings',
+      sources: [H + 'Settings*.jsx', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs',
+        H + 'KeyboardSettings.jsx', H + 'screen-dialogs.jsx', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js'],
+      tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs'],
+    },
+    {
+      name: 'engines-and-updates',
+      sources: [H + 'Engines.jsx', H + 'engine-errors.mjs', H + 'LinkedUpdates.jsx', H + 'Update*.jsx', H + 'VersionSkew.jsx', H + 'Restart.jsx', H + 'restart-wait.mjs',
+        H + 'EnvironmentCompare.jsx', H + 'environment-compare.mjs', H + 'PairingDialog.jsx', H + 'PeerFs.jsx', H + 'RemoteAccess.jsx', H + 'RuleSync.jsx',
+        H + 'ServiceLinks.jsx', H + 'service-links-read.mjs', H + 'SignInHandover.jsx', H + 'sign-in-handover.mjs', H + 'Passkeys.jsx', H + 'passkeys.mjs',
+        H + 'passkey-codec.mjs', H + 'AccessLog.jsx', H + 'screen-update.jsx', H + 'screen-updated.jsx', H + 'screen-skew.jsx', 'services/update-manager.js', 'services/auto-update.js', 'services/service-links.js',
+        'services/remote-*.js', 'services/engine-*.js', 'services/peer-fs*.js', 'services/rule-sync.js', 'services/sign-in-handover.js', 'services/passkeys.js',
+        'routes/service-links.js', 'routes/remote-*.js', 'routes/engine-v1.js', 'routes/peer-fs.js', 'routes/rule-sync.js', 'routes/environment.js', 'routes/access.js',
+        'routes/sign-in-handover.js', 'routes/updated-notice.js', 'services/updated-notice.js', 'services/access-log.js', 'public/js/passkey-codec.js'],
+      tests: ['scripts/test-h5-engine-name-browser.cjs', 'scripts/test-h5-update-linked-browser.cjs', 'scripts/test-h5-updated-notice-browser.cjs',
+        'scripts/test-h5-auto-update-browser.cjs', 'scripts/test-h5-restart-browser.cjs', 'scripts/test-h5-environment-browser.cjs', 'scripts/test-h5-peer-fs-browser.cjs',
+        'scripts/test-h5-rule-sync-browser.cjs', 'scripts/test-h5-service-links-browser.cjs', 'scripts/test-h5-sign-in-browser.cjs', 'scripts/test-h5-passkey-browser.cjs',
+        'scripts/test-h5-access-log-browser.cjs', 'scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs', 'scripts/test-h5-one-list-browser.cjs',
+        'scripts/test-h5-offline-rows-browser.cjs', 'scripts/test-h5-shared-state-browser.cjs', 'scripts/test-login-handover-browser.cjs',
+        'scripts/test-h5-link-shared-browser.cjs', 'scripts/test-h5-remote-open-browser.cjs', 'scripts/test-h5-telegram-relay-browser.cjs'],
+    },
+    {
+      name: 'plugins-and-tools',
+      sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
+        H + 'browser-ext-model.mjs', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'SharedClaudeSettings.jsx', H + 'MacApp.jsx', H + 'VscodeLaunch.jsx',
+        H + 'screen-vscode.jsx', H + 'MouseBall.jsx', H + 'mouse-ball-model.mjs', H + 'screen-mouse-ball.jsx', 'services/browser-*.js', 'routes/browser-*.js', 'services/agent-skills.js',
+        'routes/agent-skills.js', 'services/vscode-*.js', 'routes/vscode-*.js', 'services/mac-app-autobuild.js', 'plugins/**', 'apps/macos/**'],
+      tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs',
+        'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-opencode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs',
+        'scripts/test-h5-telegram-relay-browser.cjs'],
+    },
+    {
+      name: 'usage',
+      sources: [H + 'Usage*.jsx', H + 'usage-*.mjs', H + 'PlanUsage.jsx', H + 'plan-usage*.mjs', 'services/usage-*.js', 'routes/usage-*.js', 'routes/agent-usage.js',
+        'services/agent-usage.js', 'lib/usage-events.js', 'routes/ui-events*.js', 'services/ui-events*.js'],
+      tests: ['scripts/test-h5-usage-*-browser.cjs', 'scripts/test-h5-plan-usage-browser.cjs'],
+    },
+    {
+      name: 'mind-maps',
+      sources: ['scripts/mindmap/**', 'public/js/mindmap*.js', 'routes/mindmap*.js', 'services/mindmap*.js'],
+      tests: ['scripts/test-h5-mindmap*-browser.cjs'],
+    },
+    {
+      name: 'notebook',
+      sources: ['scripts/notebook/**', 'public/js/notebook*.js', 'routes/notebooks.js', 'services/notebook-kernels.js', 'lib/notebook-format.js'],
+      tests: ['scripts/test-h5-notebook*-browser.cjs'],
+    },
+    {
+      name: 'agent-chat',
+      sources: ['scripts/agent-chat/**', 'public/js/agent-chat*.js', 'public/css/agent-chat.css', 'lib/agent-chat/**', 'routes/agent-chat.js', 'services/agent-chat.js',
+        'lib/agent-*.js'],
+      tests: ['scripts/test-agent-chat-browser.cjs', 'scripts/test-h5-no-agent-chats-browser.cjs'],
+    },
+    {
+      name: 'login-page',
+      sources: ['public/login.html', 'public/css/auth.css', 'public/js/auth.js', 'public/js/client-auth.js', 'routes/auth.js', 'lib/login-gate.js', 'services/client-auth.js'],
+      tests: ['scripts/test-h5-sign-in-browser.cjs', 'scripts/test-login-handover-browser.cjs', 'scripts/test-h5-passkey-browser.cjs'],
+    },
+    {
+      name: 'terminal-and-bottom-bar',
+      sources: [H + 'Terminal.jsx', H + 'TermMenu.jsx', H + 'terminal-box.mjs', H + 'Osk.jsx', H + 'commands.mjs', H + 'start-commands.mjs', H + 'command-recency.mjs',
+        H + 'copy-text.mjs', H + 'shared-draft.mjs', H + 'screen-start-command.jsx', 'public/js/terminal-*.js', 'public/js/continue-drafts.js', 'public/js/open-link.js', 'public/js/toast.js',
+        'public/js/voice-*.js', 'public/js/word-translate.js', 'scripts/clipboard-shims/**', 'lib/terminal-*.js', 'lib/clipboard-shims.js', 'services/terminal-*.js',
+        'routes/terminal.js', 'routes/open-link.js', 'routes/translate.js', 'services/translator.js'],
+      tests: ['scripts/test-terminal-*-browser.cjs', 'scripts/test-h5-terminal-gestures-browser.cjs', 'scripts/test-h5-osk-browser.cjs',
+        'scripts/test-h5-enter-keys-browser.cjs', 'scripts/test-h5-ime-pairs-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',
+        'scripts/test-h5-space-key-browser.cjs', 'scripts/test-h5-paste-browser.cjs', 'scripts/test-h5-tui-wheel-browser.cjs', 'scripts/test-h5-wheel-stuck-browser.cjs',
+        'scripts/test-h5-warm-terminals-browser.cjs', 'scripts/test-h5-compact-draft-browser.cjs', 'scripts/test-h5-continue-drafts-browser.cjs',
+        'scripts/test-h5-initial-command-browser.cjs', 'scripts/test-h5-translate-append-browser.cjs', 'scripts/test-h5-peek-after-switch-browser.cjs',
+        'scripts/test-h5-viewport-collapse-browser.cjs', 'scripts/test-h5-open-link-browser.cjs', 'scripts/test-h5-open-terminal-link-browser.cjs',
+        'scripts/test-h5-file-links-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-h5-pane-composer-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs',
+        'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',
+        'scripts/test-h5-no-default-terminal-browser.cjs'],
+    },
+    {
+      name: 'task-list',
+      sources: [H + 'ArchivedTasks.jsx', H + 'MoveTask.jsx', H + 'TaskDialogs.jsx', H + 'TaskDrawer.jsx', H + 'task-*.mjs', H + 'RecentList.jsx', H + 'recent-*.mjs',
+        H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
+        'lib/task-*.js', 'lib/agent-sessions.js', 'services/linked-last-tasks.js'],
+      tests: ['scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-session-*-browser.cjs', 'scripts/test-h5-switcher-browser.cjs',
+        'scripts/test-h5-one-list-browser.cjs', 'scripts/test-h5-new-session-*-browser.cjs', 'scripts/test-h5-no-default-terminal-browser.cjs', 'scripts/test-h5-cycle-browser.cjs',
+        'scripts/test-h5-continue-drafts-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs', 'scripts/test-h5-offline-rows-browser.cjs',
+        'scripts/test-h5-shared-state-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs'],
+    },
+    {
+      name: 'columns',
+      sources: [H + 'Columns.jsx', H + 'columns.mjs'],
+      tests: ['scripts/test-h5-columns*-browser.cjs', 'scripts/test-h5-pane*-browser.cjs', 'scripts/test-h5-render-count-browser.cjs', 'scripts/test-h5-cycle-browser.cjs'],
+    },
+    {
+      name: 'viewers-and-files',
+      sources: [H + 'FileTree.jsx', H + 'FileViewers.jsx', H + 'ImageViewer.jsx', H + 'file-*.mjs', H + 'screen-files.jsx', H + 'Design.jsx', H + 'screen-design.jsx', H + 'outline.mjs',
+        'public/js/markdown-view.js', 'scripts/markdown-view-entry.js', 'routes/task-files.js', 'routes/fs-read.js', 'routes/file-sync.js', 'services/file-*.js',
+        'services/oss-*.js', 'routes/oss.js', 'public/js/oss-direct.js'],
+      tests: ['scripts/test-h5-file-*-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs', 'scripts/test-oss-direct-browser.cjs', 'scripts/test-h5-assets-browser.cjs'],
+    },
+    {
+      name: 'navigation-and-dialogs',
+      sources: [H + 'BottomNav.jsx', H + 'Notice.jsx', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
+        'lib/access-gate.js'],
+      tests: ['scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-nav-rail-browser.cjs', 'scripts/test-h5-phone-header-browser.cjs', 'scripts/test-h5-notice-browser.cjs',
+        'scripts/test-h5-lazy-screens-browser.cjs', 'scripts/test-h5-touch-targets-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs',
+        'scripts/test-h5-browser.cjs', 'scripts/test-h5-pc-browser.cjs', 'scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs', 'scripts/test-h5-load-browser.cjs',
+        'scripts/test-h5-render-count-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-offline-view-browser.cjs', 'scripts/test-session-redirect-browser.cjs',
+        'scripts/test-h5-updated-notice-browser.cjs', 'scripts/test-h5-cycle-browser.cjs', 'scripts/test-h5-assets-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs',
+        'scripts/test-h5-link-shared-browser.cjs'],
+    },
+    { name: 'misc-pages', sources: ['routes/system.js', 'routes/apps.js', 'services/apps-*.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
+  ],
+};

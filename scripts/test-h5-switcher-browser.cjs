@@ -1,17 +1,13 @@
-// The session switcher (Switcher.jsx, "Session switcher" in docs/design/session-switcher.md) in real Chromium with mocked servers, on a phone
-// (390x844, touch) and a computer (1440x900, a mouse). Phone: the switch button (#h5-cycle) opens a stack of the recently shown sessions with the
-// previous one centred and the current one on top at the right, labels above the cards, an orange edge on a session that needs the person, the preview
-// lines of warm terminals and of one closed earlier; a swipe moves it; a tap or another press switches (task and terminal shown), two quick presses go
-// back and forth; Back, the empty space and a downward swipe close without switching and give the focus back to the button. Computer ("The wide
-// row"): a row of cards side by side without overlap, most recent first from the left, the previous one selected, each card's header naming its task,
-// the session and the state; a wider window shows more cards; the arrow keys move the selection along the row and scroll it into view; an upright
-// wheel and a mouse drag scroll the row; Enter, a second press of the button and a click switch; Escape and the empty space close. No count on the
-// button; on a computer it is a button of the row (not in "More tools") that stays in the narrow row. A pane has no switcher. A session of another
-// engine (K01) is a card too, and the list is remembered (the shared page state; here, without a server for it, in this browser).
-// Remove from Recent: on the phone a card swiped up goes (the snackbar's Undo brings it back), a short upward drag springs back, the current card
-// stays, a sideways swipe still moves the stack; on the computer a card's close button (x, on hover) and the Delete key remove it; the shown session
-// never changes.
-// H5_SHOT_DIR=<dir> saves screenshots there (phone: first press, after a swipe; computer: open at 1440x900, open at 1920x1080 with the sidebar folded).
+// The Recent sessions sheet (Switcher.jsx, "Session switcher" in docs/design/session-switcher.md) in real Chromium with mocked servers, on a phone
+// (390x844, touch) and a computer (1440x900, a mouse). The switch button (#h5-cycle) opens a bottom sheet over the terminal area, above the tool row (the
+// pressed button stays visible): 8px top corners, a handle, the title with "Clear list", "Next session that needs you" while a session waits, then one row
+// per session (the rows of the Recent tab), the current one first without a remove button, the previous one selected. A second press of the button, a tap on
+// a row, Enter switch; a tap on the scrim, a swipe down, Back and Escape close without switching. The x of a row removes it from the list (Undo in a
+// snackbar), "Clear list" empties it. The phone sheet is as wide as the screen and at most 60% of its height, then the list scrolls; the computer sheet is
+// 560px wide, centred on the terminal area, with the keys Up / Down (wrapping), Home / End, Enter, Delete and Escape and a line that names them; Cmd+J (Ctrl+J
+// outside the terminal on other systems, Ctrl+Shift+J anywhere) opens and closes it and does nothing with a dialog open. Reduced motion: no slide. A pane has
+// no sheet. A session of another engine (K01) is a row too, and the list is remembered (the shared page state; here, without a server for it, in this browser).
+// H5_SHOT_DIR=<dir> saves screenshots there.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -101,39 +97,33 @@ async function visitAll(page) {
   await page.waitForFunction(() => window.H5UI.get().recent.length === 4);
 }
 const switcher = page => page.locator('#h5-switcher');
-const hint = async page => (await page.locator('.h5-switcher-hint').textContent()).replace(/\s+/g, ' ').trim(); // the icon stands for the button
-// The cards: index, key, centred, current, status, name (none behind in the stack), box, edge colour, preview text; in the wide row also the header's
-// task title (and its tooltip), its state word and where the "Current" pill sits.
-const cards = page => page.evaluate(() => [...document.querySelectorAll('#h5-switcher .h5-switcher-card')].map(card => {
-  const body = card.querySelector('.h5-switcher-body');
-  const box = body.getBoundingClientRect();
-  const head = card.querySelector('.h5-switcher-head');
-  const pill = card.querySelector('.h5-switcher-current');
+const waitClosed = page => page.waitForFunction(() => !document.getElementById('h5-switcher') && !window.H5UI.get().switcher);
+const settled = page => page.waitForTimeout(400); // the 225ms rise
+const WARNING = 'rgb(255, 167, 38)'; // the dark theme's warning.main (orange 400)
+// The rows of the sheet, first to last: key, selected, current, status, name, when, device tag, task, state, remove button, box.
+const rows = page => page.evaluate(() => [...document.querySelectorAll('#h5-switcher .h5-recent-row')].map(row => {
+  const box = row.getBoundingClientRect();
+  const remove = row.querySelector('.h5-recent-remove');
+  const rb = remove ? remove.getBoundingClientRect() : null;
   return {
-    index: Number(card.dataset.index), key: card.dataset.key, centred: card.dataset.centred === 'true', current: card.dataset.current === 'true', status: card.dataset.status,
-    name: card.querySelector('.h5-switcher-name')?.textContent || null, tag: card.querySelector('.h5-switcher-label .h5-device-tag, .h5-switcher-head .h5-device-tag')?.textContent || null,
-    left: Math.round(box.left), right: Math.round(box.right), top: Math.round(box.top), bottom: Math.round(box.bottom), width: Math.round(box.width), opacity: Number(getComputedStyle(card).opacity),
-    shadow: getComputedStyle(body).boxShadow, lines: card.querySelector('.h5-switcher-lines')?.textContent || '', label: card.getAttribute('aria-label'),
-    task: head?.querySelector('.h5-switcher-task')?.textContent ?? null, taskTip: head?.querySelector('.h5-switcher-task')?.getAttribute('title') ?? null,
-    state: head?.querySelector('.h5-switcher-state')?.textContent ?? null, headBottom: head ? Math.round(head.getBoundingClientRect().bottom) : null,
-    pill: pill ? { top: Math.round(pill.getBoundingClientRect().top), right: Math.round(pill.getBoundingClientRect().right) } : null,
-    label2: Boolean(card.querySelector('.h5-switcher-label')), foot: Boolean(card.querySelector('.h5-switcher-foot')),
+    key: row.dataset.key, selected: row.dataset.selected === 'true', current: row.dataset.current === 'true', status: row.dataset.status,
+    name: row.querySelector('.h5-recent-name')?.textContent, when: row.querySelector('.h5-recent-when')?.textContent || '', tag: row.querySelector('.h5-device-tag')?.textContent || null,
+    task: row.querySelector('.h5-recent-task')?.textContent || '', state: row.querySelector('.h5-recent-state')?.textContent || '', stateColor: getComputedStyle(row.querySelector('.h5-recent-state')).color,
+    remove: remove ? { label: remove.getAttribute('aria-label'), title: remove.getAttribute('title'), width: Math.round(rb.width), height: Math.round(rb.height), right: Math.round(rb.right) } : null,
+    top: Math.round(box.top), bottom: Math.round(box.bottom), left: Math.round(box.left), right: Math.round(box.right), height: Math.round(box.height),
+    focused: row.contains(document.activeElement),
   };
 }));
-// The wide row: its scroll position, its visible width and the cards wholly in view.
-const rowState = page => page.evaluate(() => {
-  const scroller = document.querySelector('#h5-switcher .h5-switcher-row');
-  const box = scroller.getBoundingClientRect();
-  const whole = [...scroller.querySelectorAll('.h5-switcher-card')].filter(card => { const r = card.getBoundingClientRect(); return r.left >= box.left - 0.5 && r.right <= box.right + 0.5; });
-  return { scroll: scroller.scrollLeft, max: scroller.scrollWidth - scroller.clientWidth, left: box.left, right: box.right, whole: whole.map(card => card.dataset.key) };
-});
-const cardBox = (page, key) => page.evaluate(want => { const r = document.querySelector(`#h5-switcher .h5-switcher-card[data-key="${want}"]`).getBoundingClientRect(); return { left: r.left, right: r.right }; }, key);
-const centredKey = async page => (await cards(page)).find(card => card.centred)?.key;
-const waitCentred = (page, key) => page.waitForFunction(want => document.querySelector('#h5-switcher .h5-switcher-card[data-centred="true"]')?.dataset.key === want, key);
-const waitClosed = page => page.waitForFunction(() => !document.getElementById('h5-switcher') && !window.H5UI.get().switcher);
-const settled = page => page.waitForTimeout(350); // the 200ms motion
-const WARNING = 'rgb(255, 167, 38)'; // the dark theme's warning.main (orange 400)
-const PRIMARY = 'rgb(144, 202, 249)'; // primary.main (blue 200)
+const keysOf = list => list.map(row => row.key);
+const selectedKey = async page => (await rows(page)).find(row => row.selected)?.key;
+const sheetBox = (page, edgeId = 'h5-actions') => page.evaluate(edgeId => {
+  const sheet = document.querySelector('#h5-switcher .h5-switcher-sheet').getBoundingClientRect();
+  const scrim = document.querySelector('#h5-switcher .h5-switcher-scrim');
+  const edge = document.getElementById(edgeId).getBoundingClientRect().top;
+  const cs = getComputedStyle(document.querySelector('#h5-switcher .h5-switcher-sheet'));
+  return { left: sheet.left, right: sheet.right, top: sheet.top, bottom: sheet.bottom, width: sheet.width, height: sheet.height, edge, radius: [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomLeftRadius], scrim: getComputedStyle(scrim).backgroundColor, scrimBox: scrim.getBoundingClientRect().toJSON() };
+}, edgeId);
+const FOOTER = '\u2191 \u2193 to move \u00b7 Enter to open \u00b7 Delete removes from the list \u00b7 Esc to close';
 
 async function touchSwipe(page, cdp, from, to, steps = 12) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y }] });
@@ -158,77 +148,89 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       const cycle = page.locator('#h5-cycle');
       assert.equal(await cycle.getAttribute('aria-label'), 'Recent sessions', 'the button is named without a count');
       assert.equal(await cycle.locator('.MuiBadge-badge').count(), 0, 'no badge on the button');
-      const row = await page.evaluate(() => [...document.querySelectorAll('#h5-actions button, #h5-actions [role="button"]')].filter(b => b.getBoundingClientRect().width > 0).map(b => b.id || b.getAttribute('aria-label')));
-      assert.equal(row.at(-1), 'h5-cycle', 'the last button of the tool row');
 
       await cycle.tap();
       await switcher(page).waitFor({ state: 'visible' });
       await settled(page);
       assert.equal(await switcher(page).getAttribute('role'), 'dialog');
-      assert.equal(await switcher(page).getAttribute('aria-modal'), 'true');
       assert.equal(await switcher(page).getAttribute('aria-label'), 'Recent sessions');
       assert.equal(await cycle.getAttribute('aria-expanded'), 'true', 'the button shows the pressed look');
-      const place = await page.evaluate(() => {
-        const box = document.getElementById('h5-switcher').getBoundingClientRect();
-        return { top: box.top, bottom: box.bottom, actions: document.getElementById('h5-actions').getBoundingClientRect().top, nav: document.getElementById('h5-bnav').getBoundingClientRect().height, header: document.querySelector('.h5-header').getBoundingClientRect().top };
-      });
-      assert.ok(place.top <= place.header + 0.5 && Math.abs(place.bottom - place.actions) <= 1, `it covers the header, the terminal and the key row, down to the tool row: ${JSON.stringify(place)}`);
-      assert.ok(place.nav > 0, 'the bottom navigation stays');
-      let list = await cards(page);
-      assert.deepEqual(list.map(card => card.key), ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'], 'most recently shown first, the other engine among them');
+      assert.deepEqual(await page.evaluate(() => Object.keys(window.H5UI.get().switcher).sort()), ['press', 'seq'], 'no preview lines are collected');
+      const box = await sheetBox(page);
+      assert.equal(box.width, 390, 'phone: the full width');
+      assert.ok(Math.abs(box.bottom - box.edge) <= 1, `above the tool row: ${JSON.stringify(box)}`);
+      assert.deepEqual(box.radius, ['8px', '8px', '0px'], '8px top corners');
+      assert.equal(box.scrim, 'rgba(0, 0, 0, 0.32)', 'the drawer strength');
+      assert.ok(Math.abs(box.scrimBox.bottom - box.edge) <= 1 && box.scrimBox.top <= 1, 'the scrim covers the page down to the tool row');
+      assert.equal(await page.locator('#h5-switcher .h5-switcher-handle').count(), 1, 'a drag handle');
+      assert.equal(await page.locator('#h5-switcher h2').textContent(), 'Recent sessions');
+      assert.equal(await page.locator('#h5-switcher-clear').textContent(), 'Clear list');
+      assert.equal(await page.locator('#h5-switcher .h5-switcher-keys').count(), 0, 'no key line on a phone');
+      // The pressed button stays visible and reachable: nothing covers it.
+      assert.equal(await page.evaluate(() => { const r = document.getElementById('h5-cycle').getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit && hit.closest('#h5-cycle') !== null; }), true, 'the switch button is not covered');
+
+      let list = await rows(page);
+      assert.deepEqual(keysOf(list), ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'], 'most recently shown first, the other engine among them');
       assert.equal(list[0].current, true);
-      assert.equal(list[1].centred, true, 'the previous session is centred');
-      assert.ok(list[0].left > list[1].left + 150 && list[0].left < 390, `the current card peeks in from the right: ${list[0].left}`);
-      assert.ok(list[2].left < list[1].left && list[2].width < list[1].width && list[3].width < list[2].width, 'older cards lie behind to the left, each smaller');
+      assert.equal(list[0].when, 'Current');
+      assert.equal(list[0].remove, null, 'the current session has no remove button');
+      assert.equal(list[1].selected, true, 'the previous session is selected');
+      assert.equal(list[1].focused, true, 'and holds the focus');
       assert.equal(list[1].name, 'Build shell');
-      assert.equal(list[1].tag, 'K01', 'the device tag of the other engine');
-      assert.equal(list[0].name, 'Claude work');
-      assert.equal(list[2].name, null, 'a card behind shows only its icon above it');
+      assert.equal(list[1].tag, 'K01');
+      assert.equal(list[1].task, 'Build server');
+      assert.equal(list[1].state, '· Running');
+      assert.match(list[1].when, /^(just now|\d+ min ago)$/);
       assert.equal(list[2].status, 'waiting');
-      assert.ok(list[2].shadow.includes(WARNING), `a session that needs the person has an orange edge: ${list[2].shadow}`);
-      assert.ok(list[1].shadow.includes(PRIMARY), 'the centred card has the primary edge');
-      assert.equal(list[1].status, 'running');
-      assert.ok(list[1].lines.includes('PREVIEW-k1'), 'a warm terminal shows its last lines');
-      assert.ok(list[3].lines.includes('PREVIEW-default'), 'a terminal closed earlier in this page shows what it showed then');
-      assert.match(list[1].label, /^K01, Build shell, Build server, Running$/, 'the card names device, session, task and state');
-      assert.match(list[0].label, /, Current$/);
-      assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'remote:7|5|k1', 'the focus is on the centred card');
-      assert.equal(await hint(page), 'Press again to switch to it');
-      assert.equal(await page.locator('.h5-switcher-dots > *').count(), 4);
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'switcher-phone-first.png') });
+      assert.equal(list[2].state, '· Needs you');
+      assert.equal(list[2].stateColor.replace(/\s/g, '').startsWith('rgb(255,'), true, `"Needs you" in the warning colour: ${list[2].stateColor}`);
+      for (const row of list.slice(1)) {
+        assert.deepEqual([row.remove.label, row.remove.title], ['Remove from Recent', 'Remove from Recent']);
+        assert.ok(row.remove.width >= 44 && row.remove.height >= 44, `a 44px target on touch: ${row.remove.width}x${row.remove.height}`);
+        assert.ok(row.height >= 64, 'rows are 64px on touch');
+      }
+      assert.equal(await page.locator('#h5-switcher .h5-recent-more').count(), 0, 'no "..." menu in the sheet');
+      assert.equal(await page.locator('#h5-switcher-next').textContent(), 'Next session that needs you · Docs shell', 'the first row while a session waits');
+      assert.ok(box.height <= 844 * 0.6 + 1, 'at most 60% of the screen');
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'recent-sheet-phone.png') });
 
-      // A swipe to the right shows the older ones: it settles with Write docs centred.
-      const centre = list[1];
-      await touchSwipe(page, cdp, { x: 195, y: 420 }, { x: 195 + 70, y: 424 });
-      await waitCentred(page, 'local|2|d1');
-      await settled(page);
-      list = await cards(page);
-      assert.ok(list[1].left > centre.left + 150, 'the previous session moved to the right, on top');
-      assert.equal(await hint(page), 'Swipe to move · tap a card or press to switch');
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'switcher-phone-swiped.png') });
-      // And back to the left: K01 again.
-      await touchSwipe(page, cdp, { x: 195, y: 420 }, { x: 195 - 70, y: 418 });
-      await waitCentred(page, 'remote:7|5|k1');
-      await touchSwipe(page, cdp, { x: 195, y: 420 }, { x: 195 + 70, y: 424 });
-      await waitCentred(page, 'local|2|d1');
-
-      // A tap on the centred card switches to it: the card grows into the page, then the task and the terminal are shown.
-      await page.locator('#h5-switcher .h5-switcher-card[data-centred="true"]').tap();
-      await waitShown(page, 'Write docs', 'd1');
+      // A second press of the button switches to the previous session (the selected row).
+      await cycle.tap();
+      await waitShown(page, 'Build server', 'k1');
       await waitClosed(page);
       assert.equal(await cycle.getAttribute('aria-expanded'), 'false');
-
-      // Two quick presses: the previous session; two more: back.
+      // And a press and a second press again: back to Fix login / Claude work.
       await cycle.tap();
       await cycle.tap();
       await waitShown(page, 'Fix login', 'c1');
       await waitClosed(page);
+
+      // A tap on a row opens that session and closes the sheet.
       await cycle.tap();
+      await switcher(page).waitFor();
+      await settled(page);
+      await page.locator('#h5-switcher .h5-recent-row[data-key="local|2|d1"] .h5-recent-main').tap();
+      await waitShown(page, 'Write docs', 'd1');
+      await waitClosed(page);
+      assert.equal(await page.locator('#h5-switcher-next').count(), 0);
+
+      // "Next session that needs you" opens the session that waits (here Write docs is shown, so another one has to wait: none does).
       await cycle.tap();
+      await switcher(page).waitFor();
+      await settled(page);
+      assert.equal(await page.locator('#h5-switcher-next').count(), 0, 'no row when no other session waits (Write docs is the one, and it is shown)');
+      await page.keyboard.press('Escape');
+      await waitClosed(page);
+      await page.evaluate(() => window.H5UI.actions.openRow('local|1', { kind: 'terminal', id: 'c1' }));
+      await waitShown(page, 'Fix login', 'c1');
+      await cycle.tap();
+      await switcher(page).waitFor();
+      await settled(page);
+      await page.locator('#h5-switcher-next').tap();
       await waitShown(page, 'Write docs', 'd1');
       await waitClosed(page);
 
-      // Closing without switching: Back, a tap on the empty space, a downward swipe. The focus goes back to the button each time.
+      // Closing without switching: Back, the scrim, a swipe down on the sheet, Escape. The focus goes back to the button each time.
       await cycle.tap();
       await switcher(page).waitFor();
       await page.waitForFunction(() => history.state && history.state.h5Layer >= 1);
@@ -239,77 +241,110 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await cycle.tap();
       await switcher(page).waitFor();
       await settled(page);
-      await page.touchscreen.tap(195, 60); // beside the title: no card there
+      await page.touchscreen.tap(195, 60); // the scrim above the sheet
       await waitClosed(page);
-      assert.deepEqual(await shown(page), { terminal: 'd1', task: 'Write docs' }, 'the empty space closes without switching');
+      assert.deepEqual(await shown(page), { terminal: 'd1', task: 'Write docs' }, 'a tap outside closes without switching');
       await cycle.tap();
       await switcher(page).waitFor();
       await settled(page);
-      await touchSwipe(page, cdp, { x: 195, y: 300 }, { x: 198, y: 460 });
+      const handle = await page.locator('#h5-switcher .h5-switcher-handle').boundingBox();
+      await touchSwipe(page, cdp, { x: 195, y: handle.y + 6 }, { x: 198, y: handle.y + 190 });
       await waitClosed(page);
-      assert.deepEqual(await shown(page), { terminal: 'd1', task: 'Write docs' }, 'a downward swipe closes without switching');
+      assert.deepEqual(await shown(page), { terminal: 'd1', task: 'Write docs' }, 'a swipe down closes without switching');
+      await cycle.tap();
+      await switcher(page).waitFor();
+      await settled(page);
+      await touchSwipe(page, cdp, { x: 195, y: handle.y + 6 }, { x: 195, y: handle.y + 30 });
+      await settled(page);
+      assert.equal(await switcher(page).count(), 1, 'a short swipe springs back');
+      await page.keyboard.press('Escape');
+      await waitClosed(page);
+      assert.deepEqual(await shown(page), { terminal: 'd1', task: 'Write docs' }, 'Escape closes without switching');
       assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-cycle');
 
-      // Kept in the shared page state (this mocked server has none, so it stays in this browser, public/js/page-state.js): a new page opens with the
-      // same list (the shown one first). The devices have no instance id here, so they are named by their source keys.
+      // Kept in the shared page state (this mocked server has none, so it stays in this browser, public/js/page-state.js).
       const stored = await page.evaluate(() => window.TAPageState.recent().map(entry => `${entry.instance}|${entry.task}|${entry.terminal}`));
       assert.deepEqual(stored, ['~local|2|d1', '~local|1|c1', '~remote:7|5|k1', '~local|1|default']);
       assert.equal(await page.evaluate(() => localStorage.getItem('h5-recent-sessions')), null, 'the old per-browser key is not written');
       await page.reload();
       await page.waitForFunction(() => window.H5UI.get().recent.length === 4, null, { timeout: 15000 });
-
-      // Remove from Recent by swiping a card up. Open on [d1 current, c1 centred, k1, default].
       await waitShown(page, 'Write docs', 'd1');
+
+      // Remove from Recent with the x of a row: only the list changes; Undo brings the row back in its place. Open on [d1 current, c1, k1, default].
       await page.locator('#h5-cycle').tap();
       await switcher(page).waitFor();
       await settled(page);
-      assert.equal(await page.locator('.h5-switcher-remove-hint').textContent(), 'Swipe a card up to remove it');
-      let stack = await cards(page);
-      const lifted = stack.find(card => card.centred);
-      assert.equal(lifted.key, 'local|1|c1');
-      const cx = Math.round((lifted.left + Math.min(lifted.right, 300)) / 2);
-      const cy = Math.round((lifted.top + lifted.bottom) / 2);
-      // A short upward drag springs back.
-      await touchSwipe(page, cdp, { x: cx, y: cy }, { x: cx, y: cy - 60 });
-      await settled(page);
-      stack = await cards(page);
-      assert.equal(stack.length, 4, 'a short drag removes nothing');
-      assert.equal(stack.find(card => card.key === 'local|1|c1').top, lifted.top, 'the card springs back');
-      // The current card (peeking in at the right) cannot go.
-      await touchSwipe(page, cdp, { x: 370, y: cy }, { x: 370, y: cy - 260 });
-      await settled(page);
-      assert.equal((await cards(page)).length, 4, 'the current session stays');
-      // A long upward swipe: the card follows the finger, then goes.
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy }] });
-      for (let i = 1; i <= 12; i += 1) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx, y: cy - (220 * i) / 12 }] }); await page.waitForTimeout(16); }
-      await page.waitForTimeout(120);
-      const up = (await cards(page)).find(card => card.key === 'local|1|c1');
-      assert.ok(up.top < lifted.top - 150, `the card follows the finger up: ${up.top} vs ${lifted.top}`);
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'recent-remove-switcher-swipe-390.png') });
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await page.waitForFunction(() => ![...document.querySelectorAll('#h5-switcher .h5-switcher-card')].some(card => card.dataset.key === 'local|1|c1'));
-      await settled(page);
-      stack = await cards(page);
-      assert.deepEqual(stack.map(card => card.key), ['local|2|d1', 'remote:7|5|k1', 'local|1|default'], 'only that card went');
-      assert.equal(stack.find(card => card.centred).key, 'remote:7|5|k1', 'the next older card is centred');
+      assert.equal(await selectedKey(page), 'local|1|c1');
+      await page.locator('#h5-switcher .h5-recent-row[data-key="local|1|c1"] .h5-recent-remove').tap();
+      await page.waitForFunction(() => !document.querySelector('#h5-switcher .h5-recent-row[data-key="local|1|c1"]'));
+      list = await rows(page);
+      assert.deepEqual(keysOf(list), ['local|2|d1', 'remote:7|5|k1', 'local|1|default'], 'only that row went');
+      assert.equal(list.find(row => row.selected).key, 'remote:7|5|k1', 'the next row holds the selection');
       assert.ok(!(await page.evaluate(() => window.H5UI.get().recent.map(entry => `${entry.sourceKey}|${entry.taskId}|${entry.terminalId}`))).includes('local|1|c1'), 'it left the Recent list');
       assert.deepEqual(await shown(page), { terminal: 'd1', task: 'Write docs' }, 'the shown session did not change');
-      const swipeSnack = page.locator('.h5-notice-action', { hasText: 'Removed from Recent' });
-      await swipeSnack.waitFor();
+      const snack = page.locator('.h5-notice-action', { hasText: 'Removed from Recent' });
+      await snack.waitFor();
       await page.waitForTimeout(300);
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'recent-remove-switcher-snackbar-390.png') });
-      // A sideways swipe still moves the stack.
-      await touchSwipe(page, cdp, { x: 195, y: 420 }, { x: 195 + 70, y: 424 });
-      await waitCentred(page, 'local|1|default');
-      // Undo puts it back, in its place.
-      await swipeSnack.locator('.h5-notice-action-button').tap();
-      await page.waitForFunction(() => document.querySelectorAll('#h5-switcher .h5-switcher-card').length === 4);
-      assert.deepEqual((await cards(page)).map(card => card.key), ['local|2|d1', 'local|1|c1', 'remote:7|5|k1', 'local|1|default'], 'Undo: the same order');
-      assert.equal(await page.locator('#h5-switcher .h5-switcher-close').count(), 0, 'no close buttons on a touch screen');
+      assert.equal(await switcher(page).count(), 1, 'the sheet stays open');
+      await snack.locator('.h5-notice-action-button').tap();
+      await page.waitForFunction(() => document.querySelectorAll('#h5-switcher .h5-recent-row').length === 4);
+      assert.deepEqual(keysOf(await rows(page)), ['local|2|d1', 'local|1|c1', 'remote:7|5|k1', 'local|1|default'], 'Undo: the same order');
+
+      // Clear list: every row but the current one goes; Undo brings them back.
+      await page.locator('#h5-switcher-clear').tap();
+      await page.waitForFunction(() => document.querySelectorAll('#h5-switcher .h5-recent-row').length === 1);
+      assert.equal(await page.locator('#h5-switcher-clear').count(), 0, 'nothing left to clear');
+      assert.equal(await page.locator('#h5-switcher .h5-recent-row').first().getAttribute('data-current'), 'true');
+      const cleared = page.locator('.h5-notice-action', { hasText: 'Recent list cleared' });
+      await cleared.waitFor();
+      await cleared.locator('.h5-notice-action-button').tap();
+      await page.waitForFunction(() => document.querySelectorAll('#h5-switcher .h5-recent-row').length === 4);
       await page.keyboard.press('Escape');
       await waitClosed(page);
+
+      // A short screen: the sheet is at most 60% of it and the list scrolls; the header stays.
+      await page.setViewportSize({ width: 390, height: 520 });
+      await page.waitForTimeout(300);
+      await page.locator('#h5-cycle').tap();
+      await switcher(page).waitFor();
+      await settled(page);
+      const small = await sheetBox(page);
+      assert.ok(small.height <= 520 * 0.6 + 1, `at most 60% of a short screen: ${small.height}`);
+      const scroll = await page.evaluate(() => { const l = document.querySelector('#h5-switcher .h5-switcher-list'); return { more: l.scrollHeight > l.clientHeight, overflow: getComputedStyle(l).overflowY }; });
+      assert.deepEqual(scroll, { more: true, overflow: 'auto' }, 'the list scrolls');
+      await page.evaluate(() => { document.querySelector('#h5-switcher .h5-switcher-list').scrollTop = 9999; });
+      assert.equal((await sheetBox(page)).top, small.top, 'the sheet itself stays');
+      await page.keyboard.press('Escape');
+      await waitClosed(page);
+      await page.setViewportSize({ width: 390, height: 844 });
       assert.deepEqual(errors, [], 'no page errors on the phone');
       await context.close();
+    }
+
+    // ── Reduced motion: no slide ──
+    {
+      const { context, page, errors } = await openPage(browser, { width: 390, height: 844 }, { touch: true });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.locator('#h5-tasks').waitFor({ state: 'visible' });
+      await page.evaluate(() => window.H5UI.actions.closeTasks());
+      await visitAll(page);
+      await page.locator('#h5-cycle').tap();
+      await switcher(page).waitFor({ state: 'visible' });
+      const style = await page.evaluate(() => { const s = document.querySelector('#h5-switcher .h5-switcher-sheet'); return { transition: s.style.transition, transform: s.style.transform, opacity: getComputedStyle(s).opacity }; });
+      assert.ok(!style.transition.includes('transform') && !style.transform.includes('translate'), `reduced motion: no slide (${JSON.stringify(style)})`);
+      assert.equal(style.opacity, '1');
+      await page.keyboard.press('Escape');
+      await waitClosed(page);
+      await context.close();
+      const normal = await openPage(browser, { width: 390, height: 844 }, { touch: true });
+      await normal.page.locator('#h5-tasks').waitFor({ state: 'visible' });
+      await normal.page.evaluate(() => window.H5UI.actions.closeTasks());
+      await visitAll(normal.page);
+      await normal.page.locator('#h5-cycle').tap();
+      await normal.page.locator('#h5-switcher .h5-switcher-sheet').waitFor();
+      assert.equal(await normal.page.evaluate(() => document.querySelector('#h5-switcher .h5-switcher-sheet').style.transition.includes('transform')), true, 'the sheet rises with a transform transition');
+      assert.deepEqual(errors, []);
+      await normal.context.close();
     }
 
     // ── Computer ──
@@ -319,193 +354,156 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       const cycle = page.locator('#h5-cycle');
       const ids = await page.evaluate(() => [...document.querySelectorAll('#h5-bottom button, #h5-bottom label')].filter(el => el.getBoundingClientRect().width > 0 && !el.closest('.h5-add-menu')).map(el => el.id));
       assert.deepEqual(ids, ['h5-image', 'h5-voice', 'h5-commands', 'h5-design', 'h5-cycle', 'h5-more', 'h5-translate-button'], 'the switch button is in the row, between Docs and More tools');
-      assert.equal(await page.locator('#h5-more-menu #h5-cycle, #h5-more-menu [data-action="cycle"]').count(), 0, 'not an item of More tools');
       assert.equal(await page.locator('#h5-more .MuiBadge-badge').count(), 0, 'More tools carries no count');
-      assert.equal(await page.locator('#h5-more').getAttribute('aria-label'), 'More tools');
       const size = await cycle.boundingBox();
       assert.ok(Math.abs(size.width - 40) <= 1 && Math.abs(size.height - 40) <= 1, `a 40px icon button like the others: ${JSON.stringify(size)}`);
 
       await cycle.click();
       await switcher(page).waitFor({ state: 'visible' });
       await settled(page);
-      const place = await page.evaluate(() => {
-        const box = document.getElementById('h5-switcher').getBoundingClientRect();
-        return { top: box.top, bottom: box.bottom, terminal: document.getElementById('h5-terminal').getBoundingClientRect().top, row: document.getElementById('h5-bottom').getBoundingClientRect().top };
-      });
-      assert.ok(Math.abs(place.top - place.terminal) <= 1 && Math.abs(place.bottom - place.row) <= 1, `it covers the terminal area between the header and the row: ${JSON.stringify(place)}`);
-      assert.equal(await cycle.isVisible(), true);
+      let box = await sheetBox(page, 'h5-bottom');
+      const area = await page.evaluate(() => { const t = document.getElementById('h5-terminal').getBoundingClientRect(); const a = document.getElementById('h5-app').getBoundingClientRect(); return { left: a.left, width: a.width, top: t.top }; });
+      assert.equal(box.width, 560, 'computer: 560px wide');
+      assert.ok(Math.abs((box.left + box.right) / 2 - (area.left + area.width / 2)) <= 1, `centred on the terminal area: ${box.left}..${box.right}`);
+      assert.ok(Math.abs(box.bottom - box.edge) <= 1, 'above the bottom row');
+      assert.ok(Math.abs(box.scrimBox.top - area.top) <= 1, 'the scrim covers the terminal area');
+      assert.equal(await page.locator('#h5-switcher .h5-switcher-keys').textContent(), FOOTER, 'the key line is on a computer');
+      let list = await rows(page);
+      assert.deepEqual(keysOf(list), ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default']);
+      assert.equal(list[1].selected, true);
+      assert.ok(list.every(row => row.height >= 56 && row.height < 64), 'rows are 56px with a pointer');
+      assert.ok(list.slice(1).every(row => row.remove && row.remove.width === 32), 'a 32px x with a pointer');
       assert.equal(await cycle.getAttribute('aria-expanded'), 'true');
-      // The wide row: side by side, never overlapping, most recent first from the left; the previous one is selected.
-      let list = await cards(page);
-      assert.deepEqual(list.map(card => card.key), ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'], 'most recent first from the left');
-      for (let i = 1; i < list.length; i += 1) {
-        const gap = list[i].left - list[i - 1].right;
-        assert.ok(gap >= 16 && gap <= 20, `cards side by side, 16-20px apart, no overlap: ${gap}`);
-        assert.equal(list[i].top, list[0].top, 'one row');
-        assert.equal(list[i].width, list[0].width, 'cards of one size');
-      }
-      assert.ok(list[0].width >= 280 && list[0].width <= 380, `the card width stays within 280-380px: ${list[0].width}`);
-      assert.equal(list[0].current, true, 'the current session comes first');
-      assert.equal(list[1].centred, true, 'the previous session is selected');
-      assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'remote:7|5|k1', 'the focus is on the selected card');
-      assert.ok(list[1].shadow.includes(PRIMARY), 'the selected card has the primary edge');
-      assert.ok(list[2].shadow.includes(WARNING), 'the orange edge');
-      // Each card's header names its task, then the device tag, the session and the state; no label above the card and no bottom line.
-      assert.deepEqual(list.map(card => card.task), ['Fix login', 'Build server', 'Write docs', 'Fix login'], 'the header names the task of every card');
-      assert.deepEqual(list.map(card => card.taskTip), ['Fix login', 'Build server', 'Write docs', 'Fix login'], 'the full task name in the tooltip');
-      assert.deepEqual(list.map(card => card.name), ['Claude work', 'Build shell', 'Docs shell', 'Terminal 1'], 'and the session name, on the cards further right too');
-      assert.equal(list[1].tag, 'K01', 'the device tag of the other engine');
-      assert.deepEqual(list.map(card => card.state), ['Idle', 'Running', 'Needs you', 'Idle']);
-      assert.ok(list.every(card => !card.label2 && !card.foot), 'no label above a card and no bottom line in the wide row');
-      assert.ok(list[0].pill && list[0].pill.top >= list[0].headBottom && list[0].pill.right <= list[0].right, `"Current" sits in the card under the header: ${JSON.stringify(list[0])}`);
-      assert.equal(list.filter(card => card.pill).length, 1);
-      assert.match(list[1].label, /^K01, Build shell, Build server, Running$/, 'the card names device, session, task and state');
-      assert.match(list[0].label, /, Current$/);
-      assert.ok(list[1].lines.includes('PREVIEW-k1'), 'a warm terminal shows its last lines');
-      assert.equal(await page.locator('#h5-switcher .h5-switcher-dots').count(), 0, 'the row needs no position dots');
-      const narrowRow = await rowState(page);
-      assert.equal(narrowRow.scroll, 0, 'the selected card is in view without scrolling');
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'switcher-desktop-open.png') });
-      // The arrow keys move the selection along the row (right: older) and scroll it into view; Enter switches to it.
-      await page.keyboard.press('ArrowRight');
-      await waitCentred(page, 'local|2|d1');
-      await page.keyboard.press('ArrowRight');
-      await waitCentred(page, 'local|1|default');
-      await page.waitForFunction(() => { const s = document.querySelector('#h5-switcher .h5-switcher-row'); const c = document.querySelector('#h5-switcher .h5-switcher-card[data-centred="true"]').getBoundingClientRect(); return c.right <= s.getBoundingClientRect().right + 0.5; });
-      let state = await rowState(page);
-      assert.ok(state.whole.includes('local|1|default'), `the selected last card is scrolled into view: ${JSON.stringify(state)}`);
-      if (narrowRow.max > 0) assert.ok(state.scroll > 0, 'the row scrolled');
-      await page.keyboard.press('ArrowRight');
-      await waitCentred(page, 'local|1|default'); // the end of the row
-      await page.keyboard.press('ArrowLeft');
-      await page.keyboard.press('ArrowLeft');
-      await waitCentred(page, 'remote:7|5|k1');
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'recent-sheet-computer.png') });
+
+      // Keys: Down moves (and wraps), Up moves, Home / End jump; the focus follows.
+      await page.keyboard.press('ArrowDown');
+      assert.equal(await selectedKey(page), 'local|2|d1');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      assert.equal(await selectedKey(page), 'local|1|c1', 'down from the last row wraps to the first');
+      await page.keyboard.press('ArrowUp');
+      assert.equal(await selectedKey(page), 'local|1|default', 'up from the first row wraps to the last');
       await page.keyboard.press('Home');
-      await waitCentred(page, 'local|1|c1');
-      await page.waitForFunction(() => document.querySelector('#h5-switcher .h5-switcher-row').scrollLeft === 0);
-      await page.keyboard.press('ArrowRight');
-      await waitCentred(page, 'remote:7|5|k1');
+      assert.equal(await selectedKey(page), 'local|1|c1');
+      await page.keyboard.press('End');
+      assert.equal(await selectedKey(page), 'local|1|default');
+      assert.equal((await rows(page)).find(row => row.selected).focused, true, 'the focus is on the selected row');
+      // Delete does nothing on the current session.
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Delete');
+      await page.waitForTimeout(150);
+      assert.equal((await rows(page)).length, 4, 'the current session cannot be removed');
+      // Delete and Backspace remove the selected row; the next one takes the selection; Undo brings it back.
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Delete');
+      await page.waitForFunction(() => !document.querySelector('#h5-switcher .h5-recent-row[data-key="remote:7|5|k1"]'));
+      assert.equal(await selectedKey(page), 'local|2|d1', 'the row that took its place is selected');
+      const snack = page.locator('.h5-notice-action', { hasText: 'Removed from Recent' });
+      await snack.waitFor();
+      await snack.locator('.h5-notice-action-button').click();
+      await page.waitForFunction(() => document.querySelectorAll('#h5-switcher .h5-recent-row').length === 4);
+      assert.deepEqual(keysOf(await rows(page)), ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'], 'Undo: back in its place');
+      await page.keyboard.press('End');
+      await page.keyboard.press('Backspace');
+      await page.waitForFunction(() => document.querySelectorAll('#h5-switcher .h5-recent-row').length === 3);
+      assert.equal(await selectedKey(page), 'local|2|d1', 'the last row was removed: the new last row is selected');
+      await page.locator('.h5-notice-action', { hasText: 'Removed from Recent' }).locator('.h5-notice-action-button').click();
+      await page.waitForFunction(() => document.querySelectorAll('#h5-switcher .h5-recent-row').length === 4);
+      // The x of a row with the mouse.
+      const target = (await rows(page))[2];
+      await page.mouse.move((target.left + target.right) / 2, (target.top + target.bottom) / 2);
+      await page.locator(`#h5-switcher .h5-recent-row[data-key="${target.key}"] .h5-recent-remove`).click();
+      await page.waitForFunction(key => !document.querySelector(`#h5-switcher .h5-recent-row[data-key="${key}"]`), target.key);
+      await page.locator('.h5-notice-action', { hasText: 'Removed from Recent' }).locator('.h5-notice-action-button').click();
+      await page.waitForFunction(() => document.querySelectorAll('#h5-switcher .h5-recent-row').length === 4);
+
+      // Enter opens the selected row.
+      await page.keyboard.press('Home');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
-      await waitShown(page, 'Build server', 'k1');
-      await waitClosed(page);
-      // A second press of the button switches to the selected card: open, move to the third card, press again.
-      await cycle.click();
-      await switcher(page).waitFor();
-      await settled(page);
-      assert.equal(await centredKey(page), 'local|1|c1', 'the previous one is selected on open');
-      await page.keyboard.press('ArrowRight');
-      await waitCentred(page, 'local|2|d1');
-      await cycle.click();
       await waitShown(page, 'Write docs', 'd1');
       await waitClosed(page);
-      // An upright wheel scrolls the row sideways, and a mouse drag scrolls it back; neither is a click.
+      // A second press of the button switches to the selected (previous) session; a click on a row opens it; Escape and the scrim close.
       await cycle.click();
-      await switcher(page).waitFor();
-      await settled(page);
-      state = await rowState(page);
-      if (state.max > 0) {
-        await page.mouse.move(700, 400);
-        await page.mouse.wheel(0, 120);
-        await page.waitForFunction(() => document.querySelector('#h5-switcher .h5-switcher-row').scrollLeft > 0);
-        await page.mouse.move(700, 400);
-        await page.mouse.down();
-        for (let i = 1; i <= 10; i += 1) { await page.mouse.move(700 + 20 * i, 401); await page.waitForTimeout(16); }
-        await page.mouse.up();
-        await page.waitForFunction(() => document.querySelector('#h5-switcher .h5-switcher-row').scrollLeft === 0);
-        assert.equal(await page.locator('#h5-switcher').count(), 1, 'a drag is not a click: still open');
-      }
-      // Escape closes without switching; the focus is back on the button.
-      await page.keyboard.press('Escape');
-      await waitClosed(page);
-      assert.deepEqual(await shown(page), { terminal: 'd1', task: 'Write docs' });
-      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-cycle');
-      // A click on the empty space closes too; a click on a card switches to it.
       await cycle.click();
-      await switcher(page).waitFor();
-      await settled(page);
-      const empty = await page.evaluate(() => { const r = document.getElementById('h5-switcher').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - 60 }; });
-      await page.mouse.click(empty.x, empty.y);
-      await waitClosed(page);
-      assert.deepEqual(await shown(page), { terminal: 'd1', task: 'Write docs' });
-      await cycle.click();
-      await switcher(page).waitFor();
-      await settled(page);
-      const third = await cardBox(page, 'local|1|c1');
-      await page.mouse.click(third.left + 40, 400);
       await waitShown(page, 'Fix login', 'c1');
       await waitClosed(page);
+      await cycle.click();
+      await switcher(page).waitFor();
+      await settled(page);
+      await page.locator('#h5-switcher .h5-recent-row[data-key="local|1|default"] .h5-recent-main').click();
+      await waitShown(page, 'Fix login', 'default');
+      await waitClosed(page);
+      await cycle.click();
+      await switcher(page).waitFor();
+      await settled(page);
+      await page.keyboard.press('Escape');
+      await waitClosed(page);
+      assert.deepEqual(await shown(page), { terminal: 'default', task: 'Fix login' }, 'Escape closes without switching');
+      await cycle.click();
+      await switcher(page).waitFor();
+      await settled(page);
+      await page.mouse.click(box.left - 20 < 0 ? 5 : box.left - 20, 300); // the scrim beside the sheet
+      await waitClosed(page);
+      assert.deepEqual(await shown(page), { terminal: 'default', task: 'Fix login' });
 
-      // A wider window (1920x1080, the sidebar folded) shows more whole cards.
-      const before = narrowRow.whole.length;
+      // Cmd+J (Ctrl+J elsewhere) opens and closes the sheet.
+      const apple = await page.evaluate(() => /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || ''));
+      await page.evaluate(() => document.querySelector('.xterm-helper-textarea')?.focus());
+      if (apple) {
+        await page.keyboard.press('Control+j');
+        await page.waitForTimeout(250);
+        assert.equal(await switcher(page).count(), 0, 'Ctrl+J stays the terminal\'s line feed on a Mac');
+        await page.keyboard.press('Meta+j');
+      } else {
+        assert.equal(await page.evaluate(() => Boolean(document.activeElement && document.activeElement.closest('.xterm'))), true, 'the terminal has the focus');
+        await page.keyboard.press('Control+j');
+        await page.waitForTimeout(250);
+        assert.equal(await switcher(page).count(), 0, 'Ctrl+J inside the terminal stays the terminal\'s line feed');
+        await page.keyboard.press('Control+Shift+J');
+      }
+      await switcher(page).waitFor({ state: 'visible' });
+      await settled(page);
+      assert.equal(await selectedKey(page), 'local|1|c1', 'the shortcut opens the same sheet');
+      await page.keyboard.press(apple ? 'Meta+j' : 'Control+Shift+J');
+      await waitClosed(page);
+      // With a dialog open it does nothing.
+      await page.evaluate(() => { const d = document.createElement('dialog'); d.id = 'fake-dialog'; document.body.appendChild(d); d.setAttribute('open', ''); });
+      await page.keyboard.press(apple ? 'Meta+j' : 'Control+Shift+J');
+      await page.waitForTimeout(250);
+      assert.equal(await switcher(page).count(), 0, 'no sheet over a dialog');
+      await page.evaluate(() => document.getElementById('fake-dialog').remove());
+      assert.equal(await page.evaluate(() => window.H5UI.actions.openSwitcher.length), 0);
+
+      // A wider window: the sheet stays 560px.
       await page.setViewportSize({ width: 1920, height: 1080 });
-      await page.evaluate(() => window.H5UI.actions.toggleSidebar());
-      await page.waitForFunction(() => window.H5UI.get().sidebarCollapsed === true);
       await cycle.click();
       await switcher(page).waitFor();
       await settled(page);
-      state = await rowState(page);
-      assert.ok(state.whole.length > before, `a wider window shows more whole cards: ${before} -> ${state.whole.length}`);
-      list = await cards(page);
-      assert.ok(list[0].width <= 380, 'at most 380px wide');
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'switcher-desktop-wide.png') });
-      await page.keyboard.press('Escape');
-      await waitClosed(page);
-      await page.evaluate(() => window.H5UI.actions.toggleSidebar());
-      await page.waitForFunction(() => window.H5UI.get().sidebarCollapsed === false);
-
-      // Remove from Recent on a computer (1440x900): a card's close button shows on hover; it and the Delete key remove a card; Undo brings it back.
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await cycle.click();
-      await switcher(page).waitFor();
-      await settled(page);
-      let row = await cards(page);
-      const currentKey = row[0].key;
-      assert.equal(await page.locator('#h5-switcher .h5-switcher-close').count(), row.length - 1, 'every card but the current one has a close button');
-      const target = row[2];
-      await page.mouse.move((target.left + target.right) / 2, 500);
-      const close = page.locator(`#h5-switcher .h5-switcher-card[data-key="${target.key}"] + .h5-switcher-close`);
-      await page.waitForFunction(key => Number(getComputedStyle(document.querySelector(`#h5-switcher .h5-switcher-card[data-key="${key}"] + .h5-switcher-close`)).opacity) === 1, target.key);
-      assert.equal(await close.getAttribute('aria-label'), 'Remove from Recent');
-      assert.equal(await close.getAttribute('title'), 'Remove from Recent');
-      const idle = row.find(card => !card.current && !card.centred && card.key !== target.key);
-      const other = page.locator(`#h5-switcher .h5-switcher-card[data-key="${idle.key}"] + .h5-switcher-close`);
-      assert.equal(Number(await other.evaluate(el => getComputedStyle(el).opacity)), 0, 'the close button of a card neither hovered nor focused is hidden');
-      const closeBox = await close.boundingBox();
-      assert.ok(closeBox.x + closeBox.width <= target.right && closeBox.y >= target.top && closeBox.y + closeBox.height <= target.headBottom, `the close button is in the card's header, at the right: ${JSON.stringify(closeBox)}`);
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'recent-remove-switcher-close-1440.png') });
-      await close.click();
-      await page.waitForFunction(key => !document.querySelector(`#h5-switcher .h5-switcher-card[data-key="${key}"]`), target.key);
-      await settled(page);
-      assert.equal((await cards(page)).length, row.length - 1);
-      const deskSnack = page.locator('.h5-notice-action', { hasText: 'Removed from Recent' });
-      await deskSnack.waitFor();
-      await page.waitForTimeout(300);
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'recent-remove-switcher-snackbar-1440.png') });
-      await deskSnack.locator('.h5-notice-action-button').click();
-      await page.waitForFunction(n => document.querySelectorAll('#h5-switcher .h5-switcher-card').length === n, row.length);
-      assert.deepEqual((await cards(page)).map(card => card.key), row.map(card => card.key), 'Undo: back in its place');
-      // The Delete key removes the selected card (the switcher keeps one Tab stop, so the close buttons are not in the Tab order).
-      const selected = await centredKey(page);
-      await page.locator('#h5-switcher .h5-switcher-card[data-centred="true"]').focus();
-      await page.keyboard.press('Delete');
-      await page.waitForFunction(key => !document.querySelector(`#h5-switcher .h5-switcher-card[data-key="${key}"]`), selected);
-      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('h5-switcher-card')), true, 'the focus moves to the next card');
-      await deskSnack.locator('.h5-notice-action-button').click();
-      await page.waitForFunction(n => document.querySelectorAll('#h5-switcher .h5-switcher-card').length === n, row.length);
-      assert.equal((await cards(page))[0].key, currentKey, 'the current session stayed');
+      box = await sheetBox(page, 'h5-bottom');
+      assert.equal(box.width, 560);
+      assert.ok(box.height <= 1080 * 0.6 + 1);
       await page.keyboard.press('Escape');
       await waitClosed(page);
 
-      // The narrow row (under 560px): Saved commands and Docs go into More tools; the switch button stays.
+      // The narrow row (under 560px): Saved commands and Docs go into More tools; the switch button stays and opens the sheet.
       await page.setViewportSize({ width: 900, height: 900 });
       await page.waitForFunction(() => document.getElementById('h5-bottom').clientWidth < 560 && !document.getElementById('h5-commands'));
       assert.equal(await cycle.isVisible(), true, 'the switch button stays in the narrow row');
-      assert.equal(await page.locator('#h5-more-menu #h5-more-commands').count(), 1);
+      await cycle.click();
+      await switcher(page).waitFor();
+      await settled(page);
+      const narrowBox = await sheetBox(page, 'h5-bottom');
+      assert.ok(narrowBox.width <= 560 && narrowBox.width === Math.round(await page.evaluate(() => document.getElementById('h5-app').getBoundingClientRect().width)), `a window narrower than the sheet: the sheet fills the area (${narrowBox.width})`);
+      await page.keyboard.press('Escape');
+      await waitClosed(page);
       assert.deepEqual(errors, [], 'no page errors on the computer');
       await context.close();
     }
 
-    // ── A pane of the multi-column view: no switcher ──
+    // ── A pane of the multi-column view: no sheet ──
     {
       const { context, page, errors } = await openPage(browser, { width: 1440, height: 900 }, { touch: false });
       await page.goto(`${ORIGIN}/frame`);
@@ -513,6 +511,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await frame.waitForFunction(() => window.H5UI && window.H5UI.get().pane === 'k3x9' && document.getElementById('h5-bottom'));
       assert.equal(await frame.locator('#h5-cycle').count(), 0, 'a column has its own "Next running or pending session" in More tools, no switch button');
       await frame.evaluate(() => window.H5UI.actions.openSwitcher && window.H5UI.actions.openSwitcher());
+      await frame.locator('body').press(`${process.platform === 'darwin' ? 'Meta' : 'Control+Shift'}+j`);
       await page.waitForTimeout(200);
       assert.equal(await frame.evaluate(() => window.H5UI.get().switcher), null, 'it does not open in a pane');
       assert.equal(await frame.locator('#h5-switcher').count(), 0);
@@ -520,6 +519,6 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       assert.deepEqual(errors, []);
       await context.close();
     }
-    console.log('Session switcher: phone stack (order, labels, edges, previews, swipe, tap, double press, Back, empty space, downward swipe, focus) and the wide row (order, no overlap, card headers, wider window, keys and scroll into view, wheel, drag, Enter, second press, click, Escape, empty space), Remove from Recent (swipe up, spring back, current stays, close button on hover, Delete key, Undo), no badge, row placement, narrow row and pane passed.');
+    console.log('Recent sessions sheet: phone (place above the tool row, scrim, rows, selection, second press, tap a row, next session row, Back / scrim / swipe down / Escape, remove with Undo, Clear list, 60% height and scroll), reduced motion, computer (560px, key line, Up / Down wrap, Home / End, Delete, Enter, x, Cmd/Ctrl+J, dialog guard, wide window, narrow row) and pane passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

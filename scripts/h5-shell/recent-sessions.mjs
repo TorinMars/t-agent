@@ -1,9 +1,9 @@
 // The recent sessions of the session switcher ("Session switcher" in docs/design/session-switcher.md): the terminal sessions this page has shown,
 // most recently shown first, the same on every device and engine (kept in the shared page state, public/js/page-state.js; docs/design/shared-page-state.md).
 // Pure functions: h5.js keeps the list (it sees every change of the shown terminal, by any path) and sends what changed to the shared page state;
-// Switcher.jsx draws it as a stack of cards. An entry is
+// Switcher.jsx draws it as a list in a sheet that rises from the bottom. An entry is
 // { sourceKey, taskId, terminalId, title, agent, lastUsed? }: the device (source key), the task and the terminal, plus the session's name and agent kind
-// as they were when it was last shown (a task that is not selected has no terminal list in the page, so its card shows what was seen then), and when it
+// as they were when it was last shown (a task that is not selected has no terminal list in the page, so its row shows what was seen then), and when it
 // was last used (ms; lists stored before 2026-11-19 have no time, and an entry gets one the next time it is shown or left). The "Recent" tab of the task
 // list draws the same list as rows (recent-rows.mjs, RecentList.jsx; "Recent tab" in docs/design/page-task-list.md).
 
@@ -95,8 +95,8 @@ export function parseRecent(text) {
   return out;
 }
 
-// The cards of the switcher, index 0 on top: the shown session first (marked `current`), then the others, most recently shown first. `shown` is
-// `state.shownTarget` ({ sourceKey, taskId, terminalId }, null under a chat); when it is not in the list it gets no card of its own.
+// The rows of the sheet, index 0 first: the shown session first (marked `current`), then the others, most recently shown first. `shown` is
+// `state.shownTarget` ({ sourceKey, taskId, terminalId }, null under a chat); when it is not in the list it gets no row of its own.
 export function switcherCards(list, shown) {
   const entries = Array.isArray(list) ? list : [];
   const key = shown ? recentKey({ sourceKey: shown.sourceKey, taskId: String(shown.taskId), terminalId: String(shown.terminalId) }) : null;
@@ -105,50 +105,14 @@ export function switcherCards(list, shown) {
   return current ? [{ ...current, current: true }, ...rest.map(entry => ({ ...entry, current: false }))] : rest.map(entry => ({ ...entry, current: false }));
 }
 
-// Where the switcher opens: the previous session (index 1) when the top card is the current one, else the top card.
+// Where the sheet opens: the previous session (index 1) when the top row is the current one, else the top row.
 export const startIndex = cards => (cards.length > 1 && cards[0].current ? 1 : 0);
 
-// The place of a card in the stack. `rel` is the card's index minus the centred position (a fraction while it moves): 0 is centred, 1, 2, ... lie
-// behind it to the left (each `step` px further, about 4% smaller and darker), -1 lies on top, `offset` px to the right (the current card peeking in on
-// the first press), -2 and beyond `far` px further right each, off the stack. Between two places everything is interpolated, so a drag moves the
-// stack smoothly.
-export function cardPlace(rel, { step, offset, far = offset, shrink = 0.04, darken = 0.18, maxDim = 0.72 }) {
-  if (rel >= 0) return { x: -rel * step, scale: Math.max(0.5, 1 - shrink * rel), dim: Math.min(maxDim, darken * rel) };
-  if (rel >= -1) return { x: -rel * offset, scale: 1, dim: 0 };
-  return { x: offset + (-rel - 1) * far, scale: 1, dim: 0 };
-}
+// The selection after a key: `delta` rows down (+1) or up (-1), wrapping at both ends. With no rows it is 0.
+export const moveSelection = (index, delta, count) => (count > 0 ? (((Number(index) || 0) + delta) % count + count) % count : 0);
 
-// The row of the wide switcher: the cards side by side, most recent first from the left, `gap` px apart, never overlapping. The card height follows
-// the area (two thirds of it, within the space between the title and the hint), the width is 0.65 of the height, 280 to 380 px, so a wider window
-// shows more cards. `xs` are the cards' left edges in the row, `contentW` the row's whole width.
-export function switcherRow({ width, height }, count, { pad = 24, gap = 20, top = 86, foot = 56 } = {}) {
-  const avail = Math.max(0, height - top - foot);
-  const cardH = Math.max(160, Math.min(avail, Math.round(height * 0.66)));
-  const cardW = Math.max(280, Math.min(380, Math.round(cardH * 0.65)));
-  const xs = Array.from({ length: count }, (_, index) => pad + index * (cardW + gap));
-  return { cardW, cardH, top, pad, gap, xs, contentW: count ? pad * 2 + count * cardW + (count - 1) * gap : width };
-}
+// The selection after the row at `index` was removed from a list that now has `count` rows: the row that took its place, the last row when it was the last.
+export const selectionAfterRemove = (index, count) => Math.max(0, Math.min(Math.max(0, count - 1), Number(index) || 0));
 
-// The scroll position of the row that shows card `index` whole (with the side padding), moving as little as possible from `scroll`.
-export function rowScrollFor(row, index, scroll, width) {
-  const left = row.xs[index];
-  if (left === undefined) return scroll;
-  let next = scroll;
-  if (left + row.cardW + row.pad > next + width) next = left + row.cardW + row.pad - width;
-  if (left - row.pad < next) next = left - row.pad;
-  return Math.max(0, Math.min(Math.max(0, row.contentW - width), next));
-}
-
-// The card to select after the row was scrolled by hand: the selected one while at least 60% of it is in view, else the one most in view (the
-// leftmost of equals).
-export function rowPick(row, selected, scroll, width) {
-  const seen = left => Math.max(0, Math.min(left + row.cardW, scroll + width) - Math.max(left, scroll)) / row.cardW;
-  if (row.xs[selected] !== undefined && seen(row.xs[selected]) >= 0.6) return selected;
-  let best = selected;
-  let most = -1;
-  row.xs.forEach((left, index) => { const part = seen(left); if (part > most + 1e-9) { most = part; best = index; } });
-  return best;
-}
-
-// The centred card after a drag or a key: the nearest whole index inside the stack.
-export const settleIndex = (position, count) => Math.max(0, Math.min(Math.max(0, count - 1), Math.round(Number(position) || 0)));
+// May the row at `index` be removed? Every row but the shown (current) session's.
+export const removableAt = (cards, index) => Boolean(cards[index]) && !cards[index].current;

@@ -2,11 +2,12 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-The switch button (`#h5-cycle`, the `cycleSessions` icon "⇋") of the single view opens the recently shown sessions: on a phone-sized area a stack like
-the iPhone app switcher (2026-11-19, mockup `SwitcherPhone.dc.html`), on a wider one a row of cards (2026-11-19, mockup `SwitcherWideB.dc.html`; it
-replaced the stack of `SwitcherDesktop.dc.html` there, whose fixed 300 x 380 cards left the area empty and named only the session above a card). It replaced the "Next running or pending session" button of the
-single view. A column of the multi-column view keeps that action in its "More tools" (`#h5-more-cycle`, `ui.actions.nextActiveSession`; see "Next
-running or pending session" in [page-terminal-and-bottom-bar.md](page-terminal-and-bottom-bar.md)).
+The switch button (`#h5-cycle`, the `cycleSessions` icon) of the single view opens the Recent sessions sheet: the recently shown sessions as a list in a
+sheet that rises from the bottom (2026-12-01, mockup `RecentSheet.dc.html`; the owner: "After the recent sessions button is clicked, the recent sessions
+panel should pop up from the bottom; no need to make it in the form of stacked task cards, a list style is fine"). It replaced the stack of cards of
+a phone (`SwitcherPhone.dc.html`) and the row of cards of a wide area (`SwitcherWideB.dc.html`), with their preview lines, sideways swipe, swipe up to
+remove and the card that grew into the page. A column of the multi-column view keeps the "Next running or pending session" action in its "More tools"
+(`#h5-more-cycle`, `ui.actions.nextActiveSession`; see "Next running or pending session" in [page-terminal-and-bottom-bar.md](page-terminal-and-bottom-bar.md)).
 
 ## Session switcher
 
@@ -23,68 +24,56 @@ running or pending session" in [page-terminal-and-bottom-bar.md](page-terminal-a
   `h5-recent-sessions` is imported once and removed). `state.recent` is the list without the sessions that are gone: the task is not in
   `state.taskList`, or the terminals of its task are known (the selected task, an expanded one) and it is not among them. Only sessions gone for sure
   become tombstones (see there); an offline device keeps its sessions. A pane keeps none and never opens the switcher.
-- **Opening** (`ui.actions.pressSwitcher`): the first press opens it (`openSwitcher`: the focused input is blurred and the terminal's own keyboard
-  closed first); a press while it is open counts in `state.switcher.press` and switches to the centred (selected) card, so two quick presses go to the previous
-  session and two more come back. No keyboard shortcut opens it. The button has no count and no badge; it is `aria-haspopup="dialog"` with
-  `aria-expanded` (the selected look of the row's tools) while open.
-- **Place**: computer (input mode `pointer`): the button is in the bottom row between Docs and "More tools" (40px), also in the narrow row (Saved
-  commands and Docs go into More first); the switcher covers the terminal area, between the header and the bottom row. Touch: the last button of the
-  tool row; the switcher covers the header, the terminal and the key row, so the tool row and the bottom navigation stay. Measured from the page
-  (`#h5-app`, `#h5-terminal`, `#h5-bottom` / `#h5-actions`) and kept current (ResizeObserver, resize); a fixed element at z-index 1100, a portal under
-  `<body>` (under MUI's modals; above the chat at 108).
-- **Stack** (`Switcher.jsx`, a lazy chunk `screen-switcher.jsx` preloaded from `#h5-cycle` by `lazy-screens.jsx`; App.jsx draws it from the `switcher`
-  key only, and the open switcher reads the rest itself, so a closed one draws nothing on an activity push), for an area under 600px wide: the
-  current session is the top card, peeking in from the right; the previous one is centred; older ones lie behind it to the left, each `step` px
-  further, 4% smaller and 18% darker (`cardPlace`); phone-sized cards (250 x 500 at most, 56px apart, the current card 18px less than a card width to
-  the right). A session that is neither centred nor current has no card when no terminal is shown (a chat): then the newest is centred. The background is a radial gradient of the theme's
-  `background.default`, lighter in the middle.
-- **The wide row** (an area of 600px and more, whatever the input mode; `switcherRow`, `rowScrollFor`, `rowPick` in recent-sessions.mjs): the cards
-  side by side, 20px apart, never overlapping, most recent first from the left: the current session (marked "Current"), then the previous one, which
-  is selected when it opens, then older ones. The card height is two thirds of the area (within the space between the title, 86px, and the hint,
-  56px; at least 160px), the width 0.65 of the height, 280 to 380px, so a wider window shows more cards; the row starts 24px in. The row is a sideways
-  scroller (`.h5-switcher-row`, no visible scrollbar, `touch-action: pan-x`): a trackpad or a tilting wheel scrolls it natively, an upright wheel is
-  turned into a sideways scroll, a mouse drag scrolls it (not a click), a finger is the browser's own scroll. ← → move the selection along the row
-  (→ older), Home / End the ends; the selected card is scrolled into view (whole, with the 24px margin; at once on opening, smoothly after a key, none
-  with reduced motion). When a scroll by hand rests (140ms) and less than 60% of the selected card is in view, the card most in view becomes the
-  selected one, so the next press of ⇋ goes to a card that can be seen. A partly cut card at the right edge shows that it scrolls. No position dots.
-- **A wide card** (the same `.h5-switcher-card` and data attributes): a 52px header inside its top (`.h5-switcher-head`, the surface at the 8dp
-  elevation overlay, a divider below): the session's tile (28px), the task as the title (subtitle1, medium, one line with an ellipsis, the full name as
-  its `title`; the session's name when the task is not in the list), below it the device tag, the session's name (caption, text.secondary), the 6px
-  state dot and the state word. "Current" is a pill in the card under the header at the right. Below: the preview lines or the quiet placeholder. No
-  label above the card and no bottom line. Edges as on the stack: the selected card 2px primary, one that needs the person 2px warning, else the 1px
-  divider; 8px corners, elevation 8. A switch grows the card from its place in the row into the whole area.
-- **A card in the stack** (`.h5-switcher-card`, a ButtonBase, `data-key`, `data-status`, `data-centred`, `data-current`): above it the session's tile (Claude /
-  Codex / OpenCode mark or `>_`, `SessionKindIcon` of TaskDrawer.jsx, as the task list), the device tag (`DeviceTag`, when the list tags its rows), the name
-  (subtitle2) and the state dot; a card behind the centred one shows only its tile. Inside: the preview lines (caption, monospace); at the bottom over
-  a dark gradient: the task (caption), the state word (Running / Needs you / Idle in success.light / warning.light / text.secondary; Needs selection / Needs acceptance in warning.light at a question) and a "Current"
-  pill on the current card. The state is the header's rule (`columnStatus` on `state.terminalActivity` and the T-Attention items), so it follows the
-  activity feed; no new polling. Edge: the centred card 2px primary (it holds the focus), a card that needs the person 2px warning (orange), else the
-  1px divider; 8px corners (the project's card radius; the mockup drew 16px) and elevation 8. Title "Recent sessions" (h6; subtitle1 on a phone),
-  position dots in the stack (oldest on the left, the centred one primary) and a hint: "Press ⇋ again to switch to it", after a swipe "Swipe to move · tap a card
-  or press ⇋ to switch", on a computer "Press ⇋ again or click a card to switch" and the keys ← → Enter Esc. With fewer than two cards: "No other
-  recent sessions" (with the current card, or alone).
-- **Preview lines** (no request): `openSwitcher` hands over `state.switcher.previews`: a warm terminal (h5.js keeps `WARM_MAX` connected) gives its
-  buffer's last 40 lines (`linesOf`, plain text, trailing empty rows dropped); a terminal closed earlier in this page gives what it showed then
-  (`keepPreview` in `disposeSession`, kept in memory only, at most 12); any other card shows a quiet placeholder (its tile and "No preview yet").
-  No endpoint gives a terminal's text without attaching to it (the widget's `/activity` and the activity snapshot carry states only), so none is read.
-- **Moving** (the stack; the wide row scrolls, see above): a horizontal swipe or a mouse drag moves the stack under the pointer (past either end at a third of the speed) and settles with one card
-  centred (`settleIndex`; a quick flick goes on by one); right shows older, left newer. A sideways wheel or trackpad scroll does the same (settles
-  140ms after its last step). ← shows older, → newer, Home / End the ends. The focus follows the centred card (the only Tab stop).
-- **Switching**: a tap or click on any card, Enter on the centred one, or another press of the button: the card grows into the switcher's area (200ms,
-  MD2 standard easing; none with `prefers-reduced-motion`), then `ui.actions.openRow` (the task list's path; other engines too) and the switcher closes.
-  The focus goes to the button first, so on a computer the terminal takes it as after any switch.
-- **Closing without switching**: a tap or click on the empty space, Escape, the back button (`entry.jsx` names it as a back layer of back.mjs), or a
-  downward swipe on the stack (touch, more than 80px). The focus returns to the button. A change of the shown session by another path, or the columns
-  view, closes it too. While it is open h5.js sends no typed key to the terminal (`modalOpen`).
-- **Remove from Recent** (2026-11-20, mockup `RecentRemove.dc.html`): only the list changes (h5.js `removeRecent`, the snackbar's Undo puts the card back in its place; "Remove from Recent and Clear list" in [shared-page-state.md](shared-page-state.md)). Touch: a card swiped up follows the finger and goes past 120px (`REMOVE_PX`) or with a quick flick up (0.6 px/ms, at least 40px), flying off above the area in 200ms; a shorter drag springs back; the current card only lifts a little and springs back (the shown session stays). Which card: the one under the finger when it went down. The title row says "Swipe a card up to remove it" (caption, right-aligned) on a touch screen. Sideways swipes and the downward close are unchanged. Pointer: every card but the current one has a close button (`.h5-switcher-close`, the Ant Design `close` icon, 32px, `aria-label` and `title` "Remove from Recent") at the right of its header (the wide row) or at the top right of the centred card (the narrow stack); it shows while its card is hovered or has the keyboard focus. It is a sibling just after its card (a button cannot hold another button) and not a Tab stop: Delete or Backspace removes the selected card (the hint lists "Del remove"). After a removal the next older card takes the place and the focus; the cards are the ones of the opening still in `state.recent`, so Undo or a change on another device shows at once.
-- **Screen readers**: a modal dialog (`role="dialog"`, `aria-modal`, "Recent sessions"); each card a button named "device, session, task, state" plus
-  ", Current".
-- Tests (Remove from Recent: `scripts/test-h5-switcher-browser.cjs` phone: a short drag springs back, the current card stays, a long swipe removes the centred card and the next one is centred, the shown session unchanged, sideways swipes still move, Undo in its place, no close buttons; computer: a close button on every card but the current one, shown on hover, in the header, the click and the Delete key remove, Undo): `test/recent-sessions.test.js` (order, duplicates, the limit, gone sessions, other engines, the stored form, the cards, the places in the stack,
-  the wide row's sizes, its scroll to the selected card and the pick after a hand scroll), `scripts/test-h5-switcher-browser.cjs` (phone 390x844:
-  the place, order, labels, the orange edge, previews, swipe, tap, two presses back and forth, Back, empty space, downward swipe, focus return; computer
-  1440x900: the wide row side by side without overlap and most recent first, the previous card selected, the headers with task, device tag, session
-  and state, no label or bottom line, "Current" under the header, arrow keys along the row with the selected card scrolled into view, Home, Enter, a
-  second press switching to the selected card, an upright wheel and a mouse drag scrolling, Escape, empty space, a click on a card, and at 1920x1080
-  with the sidebar folded more whole cards; no badge, the computer row and the narrow row, the remembered list, no switcher in a pane).
-
-**Next session that needs you.** When a session other than the shown one waits for the person, the switcher starts with a row under its title, "Next session that needs you · <name>" (`#h5-switcher-next`, the orange dot): a tap opens the session that has waited longest (`waiting.mjs` `nextWaitingRow`); the cards move down by the row's 48px. The Recent list of the task sheet starts with the same row (`#h5-recent-next`).
+- **Opening** (`ui.actions.pressSwitcher`): the first press opens it (`openSwitcher`: the focused input is blurred and the terminal's own keyboard closed
+  first; `state.switcher` is `{ seq, press }`, nothing else is handed over); a press while it is open counts in `state.switcher.press` and switches to the
+  selected row, so two quick presses go to the previous session and two more come back. The button has no count and no badge; it is `aria-haspopup="dialog"`
+  with `aria-expanded` (the selected look of the row's tools) while open. The title of the phone header (`#h5-title-switch`) and **Cmd+J** open it too (below).
+- **Place**: computer (input mode `pointer`): the button is in the bottom row between Docs and "More tools" (40px), also in the narrow row; the sheet's
+  area is the terminal area, between the header and the bottom row. Touch: the last button of the tool row; the area covers the header, the terminal and
+  the key row, so the tool row (with the pressed button) and the bottom navigation stay visible and reachable. Measured from the page (`#h5-app`,
+  `#h5-terminal`, `#h5-bottom` / `#h5-actions`) and kept current (ResizeObserver, resize). A fixed element at z-index 1100, a portal under `<body>`
+  (under MUI's modals; above the chat at 108). It is deliberately not a MUI Drawer or Modal: those put a full-screen backdrop and a focus trap over the
+  whole page, which would cover the pressed button and stop its second press. It uses MUI's `Paper`, `Slide` and `Fade` instead.
+- **The sheet** (`Switcher.jsx`, a lazy chunk `screen-switcher.jsx` preloaded from `#h5-cycle` by `lazy-screens.jsx`; App.jsx draws it from the `switcher`
+  key only, and the open sheet reads the rest itself, so a closed one draws nothing on an activity push). `Paper` at elevation 8 with 8px top corners
+  (`.h5-switcher-sheet`), anchored to the bottom of the area. Phone (touch, area under 600px): the full width. Computer: 560px wide, centred on the
+  area (the whole area when that is narrower). At most 60% of the screen's height and as tall as its rows, then the list scrolls (`.h5-switcher-list`,
+  the header stays). Inside, top to bottom: a 32 x 4px drag handle, the title "Recent sessions" (h6) with the text button "Clear list" at the right (the
+  Recent tab's action, `ui.actions.clearRecent`, with its Undo; hidden when only the current session is left), the row "Next session that needs you"
+  when a session waits, the list, and on a computer (input mode `pointer`) a line at the bottom: "↑ ↓ to move · Enter to open · Delete removes from the
+  list · Esc to close". Behind it the scrim (`.h5-switcher-scrim`) is the drawer's 32% black over the area. The sheet rises with MUI's standard sheet
+  motion (`Slide` up, 225ms); with `prefers-reduced-motion` it only fades in (no transform). Closing is at once.
+- **Rows** (`RecentRow.jsx`, shared with the Recent tab: `RecentList.jsx` draws the same `RecentRow`): kind tile with the state dot, the name, when ("Current",
+  "1 min ago"), and a line with the device tag, the task and the state with its colour ("Needs you" in the warning colour); the rows are `recentRows`
+  (recent-rows.mjs) of the opened list in the Recent tab's order and rules (`columnStatus`), so the state follows the activity feed with no polling. The
+  current session is first and has no remove button. A row ends with the icon button "Remove from Recent" (`.h5-recent-remove`, the Ant Design `close`
+  icon, `aria-label` and `title`; 32px with a pointer, 44px on touch; not a Tab stop) in place of the tab's "..." menu. The previous session (the one a
+  second press opens; `startIndex`) is selected when the sheet opens: highlighted (`data-selected`) and holding the focus; it moves with the keys.
+  Rows are 56px with a pointer, 64px on touch. The first row "Next session that needs you · <name>" (`#h5-switcher-next`, `NextWaiting` of
+  RecentRow.jsx, the same as `#h5-recent-next`) opens the session that has waited longest (`waiting.mjs` `nextWaitingRow`); it is not part of the
+  keyboard selection.
+- **Choosing**: a tap or click on a row, Enter on the selected row, or another press of the switch button opens that session (`ui.actions.openRow`, the
+  task list's path; other engines too) and closes the sheet; the current session's row only closes it. The focus goes to the button first, so on a
+  computer the terminal takes it as after any switch.
+- **Closing without switching**: a tap or click on the scrim, Escape, the back button (`entry.jsx` names it as a back layer of back.mjs), or on a touch
+  screen a swipe down on the handle and title (or anywhere on the sheet when the list does not scroll): more than 80px, or a quick flick; a shorter swipe
+  springs back. The focus returns to the button. A change of the shown session by another path, or the columns view, closes it too. While it is open
+  h5.js sends no typed key to the terminal (`modalOpen`).
+- **Keys** (a computer; the sheet holds the focus, one Tab stop): Up / Down move the selection and wrap (`moveSelection`), Home / End jump, Enter opens
+  the selected row, Delete or Backspace removes it (not the current session; `selectionAfterRemove` hands the selection to the row that took its place),
+  Escape closes.
+- **Shortcut** (2026-12-01, B3 of the interaction pass, h5.js next to Cmd/Ctrl+K): **Cmd+J** on Apple systems, **Ctrl+J** elsewhere opens and closes the
+  sheet of the single view, with a hardware keyboard or a pointer (`deskKeys`). Ctrl+J is the terminal's line feed, so the rule of Cmd/Ctrl+K applies:
+  on other systems Ctrl+J works only while the focus is outside the terminal (`.xterm`), and **Ctrl+Shift+J** works anywhere (it is also DevTools' key
+  in some browsers; the page prevents it when it gets the key). On a Mac Ctrl+J is never taken. It does nothing with a dialog, drawer or the copy view open
+  (the sheet itself is not one: the key closes it), in a pane, in the multi-column view or in the mind map view.
+- **Remove from Recent** (2026-11-20, mockup `RecentRemove.dc.html`): only the list changes (h5.js `removeRecent`, the snackbar's Undo puts the row back in
+  its place; "Remove from Recent and Clear list" in [shared-page-state.md](shared-page-state.md)). The rows are the ones of the opening still in
+  `state.recent`, so Undo or a change on another device shows at once. The x of a row, Delete / Backspace on the selected row, and "Clear list" do it.
+- **Screen readers**: a modal dialog (`role="dialog"`, `aria-modal`, "Recent sessions"); each row a button named by its content (kind, name, when, device, task, state).
+- Tests: `test/recent-sessions.test.js` (order, duplicates, the limit, gone sessions, other engines, the stored form, the rows, the start on the previous
+  session, the selection with wrap, the removal rule, the "next session that needs you" row), `scripts/test-h5-switcher-browser.cjs` (phone 390x844: place
+  above the tool row, 8px corners, scrim, handle, rows and their order, no remove on the current row, 44px targets, selection and focus, the waiting row, a
+  second press, a tap on a row, Back, scrim, swipe down and a short swipe, Escape, remove with Undo, Clear list with Undo, a short screen: 60% and scroll;
+  reduced motion; computer 1440x900: 560px centred, above the bottom row, the key line, Up / Down with wrap, Home / End, Delete and Backspace, Enter, the x,
+  Cmd/Ctrl+J and its guards, 1920x1080, the narrow row; no sheet in a pane).

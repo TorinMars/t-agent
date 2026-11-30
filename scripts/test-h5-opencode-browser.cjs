@@ -248,16 +248,16 @@ async function listChecks(t) {
   await shot(page, `${size}-6-recent.png`);
   await press(page.locator('#h5-tab-tasks'));
   if (!wide) {
-    // The session switcher: the OpenCode card's label.
+    // The session switcher: the OpenCode row's label.
     await page.locator('#h5-tasks .h5-scrim, .MuiBackdrop-root').first().tap({ position: { x: 380, y: 400 } }).catch(() => {});
     await page.keyboard.press('Escape').catch(() => {});
     await page.locator('#h5-tasks').waitFor({ state: 'hidden', ...SHORT }).catch(() => {});
     await page.locator('#h5-cycle').tap();
-    await page.locator('#h5-switcher .h5-switcher-card').first().waitFor(SHORT);
+    await page.locator('#h5-switcher .h5-recent-row').first().waitFor(SHORT);
     await settled(page);
     const card = await page.evaluate(() => [...document.querySelectorAll('#h5-switcher .h5-terminal-icon.opencode')].map(node => ({ title: node.getAttribute('title'), rects: node.querySelectorAll('svg rect').length })));
     assert.ok(card.length >= 1 && card.every(item => item.rects === 2), `${size}: the switcher draws the OpenCode mark (${JSON.stringify(card)})`);
-    assert.ok(card.some(item => item.title === 'OpenCode session'), `${size}: the switcher card names the kind`);
+    assert.ok(card.some(item => item.title === 'OpenCode session'), `${size}: the switcher row names the kind`);
     await shot(page, `${size}-7-switcher.png`);
   }
 }

@@ -180,12 +180,11 @@
   let terminalId = null;
   const expanded = new Set(); // the refs (`taskRef`) of the tasks whose sessions are listed in the task sheet (a tap on a task opens and closes its list; it does not open the task); any number can be open
   const peeks = new Map(); // ref -> the sessions of an expanded task that is not the selected one: { source, taskId, status, terminals }
-  // The recent sessions of the switcher and the last lines of terminals closed in this page (see "Recent sessions" below; here, before anything is shown).
+  // The recent sessions of the switcher (see "Recent sessions" below; here, before anything is shown).
   // The list is the shared page state's (public/js/page-state.js, docs/design/shared-page-state.md): the same on every device and engine.
   // `h5-recent-sessions` is the list this browser kept before that: sent once as an import, then removed (`importOldRecent`).
   const RECENT_STORE = 'recent-sessions';
   let recentList = [];
-  const previews = new Map();
   let peekSeq = 0;
   const PEEK_WAIT_MS = 10000; // a list still on "Loading…" after this long says it could not be read (a late answer still replaces that)
   // The Restart and Delete requests on their way, by Engine and task (a promise that ends when all of them have). A list of that task read meanwhile would
@@ -1141,9 +1140,7 @@
   // The terminal sessions this page showed, most recently shown first (scripts/h5-shell/recent-sessions.mjs, through `ui.recent`), noted whenever the
   // shown terminal changes by any path (`noteShown`, from `renderSessionName`) and kept in the shared page state, the same on every device and engine. `state.recent` is the list without the
   // sessions that are gone (their task left the list, or the terminal is not among the task's known terminals). A pane keeps none: the switcher is
-  // the single view's. The cards' preview lines cost no request: a warm terminal gives its buffer's last lines, one closed earlier in this page what
-  // it showed then (`previews`, kept in memory only), any other none (the card shows its state instead).
-  const PREVIEW_LINES = 40;
+  // the single view's.
   let switcherSeq = 0;
   function knownTerminals() {
     const out = {};
@@ -1345,37 +1342,16 @@
     if (!entry) { if (Array.isArray(rows)) changeRecent({ from, taskId: item.id }, row.id, null); return; } // gone meanwhile
     if (anchor && anchor.isConnected && !ui.get().menu) openOtherMenu(from, item, row, entry, anchor, { recent: true });
   };
-  // The last lines of a terminal's buffer (trailing empty rows left out), plain text.
-  function linesOf(term) {
-    try {
-      const buffer = term.buffer.active;
-      const text = index => { const line = buffer.getLine(index); return line ? line.translateToString(true).slice(0, 300) : ''; };
-      let last = buffer.length - 1;
-      while (last >= 0 && !text(last).trim()) last -= 1;
-      const out = [];
-      for (let index = Math.max(0, last - PREVIEW_LINES + 1); index <= last; index += 1) out.push(text(index));
-      return out;
-    } catch { return []; }
-  }
-  function keepPreview(s) {
-    if (PANE || !s || !s.term) return;
-    previews.delete(s.key);
-    previews.set(s.key, linesOf(s.term));
-    while (previews.size > ui.recent.max) previews.delete(previews.keys().next().value);
-  }
   ui.actions.openSwitcher = () => {
     if (PANE || columnsShown() || ui.get().switcher) return;
     // The keyboards close first (as the next-session button did): the switcher covers the key row and the draft box.
     if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') document.activeElement.blur();
     setOsk(false);
     publishRecent();
-    const lines = {};
-    for (const s of warm) if (!s.disposed) lines[s.key] = { lines: linesOf(s.term), live: true };
-    for (const entry of ui.get().recent) { const key = ui.recent.key(entry); if (!lines[key] && previews.has(key)) lines[key] = { lines: previews.get(key), live: false }; }
-    ui.set({ switcher: { seq: ++switcherSeq, press: 0, previews: lines } });
+    ui.set({ switcher: { seq: ++switcherSeq, press: 0 } });
   };
   ui.actions.closeSwitcher = () => { if (ui.get().switcher) ui.set({ switcher: null }); };
-  // The switch button: the first press opens the switcher; a press while it is open switches to its centred card (Switcher.jsx watches `press`).
+  // The switch button: the first press opens the sheet; a press while it is open switches to its selected row (Switcher.jsx watches `press`).
   ui.actions.pressSwitcher = () => {
     const open = ui.get().switcher;
     if (open) ui.set({ switcher: { ...open, press: open.press + 1 } });
@@ -3220,7 +3196,6 @@
   });
   function disposeSession(s) {
     if (s.disposed) return;
-    keepPreview(s); // what it showed last, for its card in the switcher
     if (session === s) session = null;
     warm = warm.filter(item => item !== s);
     clearOwnerPrompt(s);
@@ -3534,6 +3509,20 @@
       if (box) { box.focus(); box.select(); } else if (tries < 10) setTimeout(() => focusSearch(tries + 1), 30);
     };
     setTimeout(focusSearch, 0);
+  }, true);
+  // Cmd+J (Apple) or Ctrl+J (others) opens and closes the Recent sessions sheet of the single view. Ctrl+J is the terminal's line feed, so on other systems
+  // Ctrl+J works only outside the terminal (as Ctrl+K above), and Ctrl+Shift+J works also inside it (it would be sent to the terminal as the same key
+  // otherwise). It does nothing with a dialog, a menu, a drawer or the copy view open (the sheet itself is not one: the key closes it).
+  document.addEventListener('keydown', event => {
+    if (mindmap || !deskKeys() || event.defaultPrevented || event.repeat || event.altKey || (event.key || '').toLowerCase() !== 'j') return;
+    if (APPLE ? !(event.metaKey && !event.ctrlKey) || event.shiftKey : !(event.ctrlKey && !event.metaKey)) return;
+    const inTerminal = Boolean(document.activeElement && document.activeElement.closest && document.activeElement.closest('.xterm'));
+    if (!APPLE && !event.shiftKey && inTerminal) return;
+    if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]') || ui.get().copyText !== null) return;
+    if (!ui.get().switcher && (PANE || columnsShown())) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (ui.get().switcher) ui.actions.closeSwitcher(); else ui.actions.openSwitcher();
   }, true);
   // Cmd+Shift+O (Apple) or Ctrl+Shift+O (others) opens the New session dialog for the task shown, on its own service, also from inside the terminal: this listens
   // in the capture phase, before xterm (Ctrl+O alone stays the terminal's). The browser's own Cmd/Ctrl+Shift+O (the bookmarks manager in Chrome and Firefox) is

@@ -1189,22 +1189,13 @@ I18n.add({
   // Session switcher (the switch button, docs/design/session-switcher.md)
   "Recent sessions": "最近的会话",
   "Current": "当前",
-  "No preview yet": "暂无预览",
-  "No other recent sessions": "没有其他最近的会话",
   // The "Continue <session>" hint on entry (h5.js, continue-drafts.js)
   "Continue": "继续",
   "Last viewed on your phone": "上次在你的手机上查看",
   "Last viewed on your computer": "上次在你的电脑上查看",
   "Last viewed on your Mac app": "上次在你的 Mac 应用上查看",
   "Last viewed on your Home Screen app": "上次在你的主屏幕应用上查看",
-  "Press \u21cb again to switch to it": "再按 \u21cb 切换到它",
-  "Swipe to move \u00b7 tap a card or press \u21cb to switch": "滑动移动 · 点卡片或按 \u21cb 切换",
-  "Press \u21cb again or click a card to switch": "再按 \u21cb 或点击卡片切换",
-  "move (or scroll sideways)": "移动（或横向滚动）",
-  "switch": "切换",
-  "close": "关闭",
-  "remove": "移除",
-  "Swipe a card up to remove it": "向上滑动卡片即可移除",
+  "\u2191 \u2193 to move \u00b7 Enter to open \u00b7 Delete removes from the list \u00b7 Esc to close": "\u2191 \u2193 移动 \u00b7 回车打开 \u00b7 Delete 从列表中移除 \u00b7 Esc 关闭",
   // Single page, phase 2: Engines settings, Update details, task actions
   "Devices": "设备",
   "The machines whose tasks and terminals this page shows, by name. To add one, link it below.": "本页面显示其任务和终端的机器，按名称排列。要添加设备，请在下面关联。",

@@ -101,6 +101,11 @@ html[data-bnav] .h5-app, html[data-bnav-room] .h5-app { padding-bottom: var(--h5
 html[data-bnav] #h5-bottom, html[data-bnav-room] #h5-bottom { padding-bottom: 0 !important; }
 html[data-bnav] #h5-attention-sheet, html[data-bnav] #h5-settings, html[data-bnav] #h5-settings-page { bottom: var(--h5-bnav-space) !important; transform: translateZ(0); }
 html[data-bnav] #h5-attention-sheet > .MuiDrawer-paper { max-height: 100%; padding-bottom: 0 !important; }
+/* The Listen mini player bar (ListenDock.jsx, #h5-listen-dock; `html[data-listen-bar]` and `--h5-listen-bar`, its height, while it is shown): on a phone it sits
+   right above the bottom navigation, on a computer along the bottom edge. The page keeps its room free (one change of the layout when it comes or goes, so the
+   terminal refits once and its input is never covered), and the destination pages that end above the bottom navigation end above the bar too. */
+html[data-listen-bar] .h5-app { padding-bottom: calc(var(--h5-bnav-space, 0px) + var(--h5-listen-bar, 0px)); }
+html[data-listen-bar][data-bnav] #h5-attention-sheet, html[data-listen-bar][data-bnav] #h5-settings, html[data-listen-bar][data-bnav] #h5-settings-page { bottom: calc(var(--h5-bnav-space) + var(--h5-listen-bar)) !important; }
 /* The task drawer of a phone lies over the page with its scrim (body.h5-tasks-open marks it open; App.jsx makes the page inert meanwhile): the page
    does not move. */
 

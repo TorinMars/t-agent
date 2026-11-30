@@ -13,6 +13,11 @@
 //   without Listen (404), no words; today's mix reused (no make); 14 days chosen (asked again, and saved in the shared settings only when the
 //   server knows `listen_days`); Make a new mix (fresh).
 // - 1440x900: the side panel right of the Learn page (the page narrows), the mini bar under it, Escape, and ?learn=listen.
+// - The interaction pass: opening Listen makes nothing by itself (the newest stored mix, also of an earlier day, plays; "Make today's mix" / "Make a mix"
+//   with its caption); Replay line, repeat "Line" (the cycle Off, All, Track, Line), a tap on the playing track pauses it; the word sheet (a bottom sheet
+//   on a phone, a popover on a computer) with Hear it and Add to review while the sound goes on; the player lives in the shell: leaving Learn keeps the
+//   sound and shows the mini bar on Sessions and Attention, Close unloads, the terminal refits once when the bar comes and goes; the position is
+//   remembered across a reload (nothing plays by itself, Continue resumes); the keys of a computer; the return from the voice settings.
 // H5_SHOT_DIR=<dir> saves listen-*.png.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -39,6 +44,8 @@ const SET = {
     { id: 't3', kind: 'story', title: 'Old keys', zh_gist: '', lines: [{ text: 'The key expires today.' }, { text: 'Make a new one.' }, { text: 'Done.' }], words_used: [2] },
   ],
 };
+const YESTERDAY = new Date(Date.now() - 30 * 3600000).toISOString();
+const SETS = { s1: SET, s0: { ...SET, id: 's0', created_at: YESTERDAY, tracks: SET.tracks.map(track => ({ ...track, id: `y${track.id}` })) } };
 const DURATION = { normal: 4, slow: 6 };
 const cuesFor = speed => ({ duration: DURATION[speed], cues: [0, 1, 2].map(i => ({ i, start: (i * DURATION[speed]) / 3, end: ((i + 1) * DURATION[speed]) / 3 - 0.2 })) });
 function wav() {
@@ -51,14 +58,17 @@ function wav() {
 const pageErrors = [];
 
 function learnMock(options = {}) {
+  const cardOf = (id, en, extra = {}) => ({ id, kind: 'word', en, zh: `v. ${en}-meaning`, phonetic: `/${en}/`, suspended: false, ...extra });
   const mock = { settings: { ...SETTINGS, ...(options.settings || {}) }, ready: options.ready || { voice: true, model: true }, words: options.words || WORDS, sets: options.sets || [],
+    cards: options.cards || [cardOf(1, 'deploy')], keySaved: false,
     makeDelay: options.makeDelay ?? 600, makeError: options.makeError || null, makeBusy: Boolean(options.makeBusy), notListen: Boolean(options.notListen), requests: [] };
   mock.handle = async (p, method, url, body) => {
     mock.requests.push({ method, path: p, search: url.search, body });
     if (p.startsWith('/api/learn/listen/') && mock.notListen) return [404, { error: 'Not found' }];
     if (p === '/api/learn/listen/words') return { words: mock.words, days: url.searchParams.get('days'), ready: mock.ready };
     if (p === '/api/learn/listen/sets') return { sets: mock.sets };
-    if (p === '/api/learn/listen/sets/s1') return { set: SET, missing: [3] };
+    const one = p.match(/^\/api\/learn\/listen\/sets\/(\w+)$/);
+    if (one && SETS[one[1]]) return { set: SETS[one[1]], missing: [3] };
     if (p === '/api/learn/listen/make') {
       await new Promise(resolve => setTimeout(resolve, mock.makeDelay));
       if (mock.makeBusy) return [409, { error: 'A listening set is being made. Wait for it to finish.', code: 'LISTEN_BUSY' }];
@@ -72,6 +82,12 @@ function learnMock(options = {}) {
     if (p === '/api/learn/queue') return { cards: [card(1, 'deploy'), card(2, 'expire')] };
     if (p === '/api/learn/mistakes') return { cards: [], total: 0 };
     if (p === '/api/learn/meaning') return { zh: 'z' };
+    if (p === '/api/learn/cards' && method === 'GET') { const q = (url.searchParams.get('q') || '').toLowerCase(); return { cards: mock.cards.filter(item => item.en.toLowerCase().includes(q)), total: 1 }; }
+    if (p === '/api/learn/cards' && method === 'POST') { const made = cardOf(100 + mock.cards.length, body.en); mock.cards.push(made); return { card: made, created: true }; }
+    const patched = p.match(/^\/api\/learn\/cards\/(\d+)$/);
+    if (patched && method === 'PATCH') { const found = mock.cards.find(item => String(item.id) === patched[1]); Object.assign(found, body); return { card: found }; }
+    if (p === '/api/learn/speech/status') return { bailian: { ready: mock.keySaved, reason: mock.keySaved ? null : 'no_key', has_key: mock.keySaved, workspace: '', voices: [], regions: ['beijing', 'singapore'] } };
+    if (p === '/api/learn/speech/bailian-key' && method === 'PUT') { mock.keySaved = true; mock.ready = { voice: true, model: true }; return { bailian: { ready: true, reason: null, has_key: true, workspace: body.workspace, voices: [], regions: ['beijing', 'singapore'] } }; }
     return [404, { error: 'not mocked' }];
   };
   mock.asked = suffix => mock.requests.filter(item => item.path === `/api/learn/listen/${suffix}`);
@@ -85,9 +101,11 @@ async function openPage(browser, { viewport = { width: 390, height: 844 }, touch
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
     localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
+    window.sockets = [];
     window.WebSocket = class {
-      constructor(url) { this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
-      send() {} close() { this.readyState = 3; }
+      constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
+      send(data) { this.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data)); }
+      close() { this.readyState = 3; }
     };
     window.WebSocket.OPEN = 1; window.WebSocket.CONNECTING = 0;
     window.EventSource = class extends EventTarget {
@@ -214,6 +232,23 @@ async function openListen(page) {
   await page.locator('#h5-learn-mode-listen').tap();
   await page.locator('#h5-learn-listen').waitFor();
 }
+// Opens Listen and makes the first mix with its button (nothing is made by opening it).
+async function openAndMakeStart(page) {
+  await openListen(page);
+  await page.locator('#h5-learn-listen-make').tap();
+}
+async function openAndMake(page) {
+  await openListen(page);
+  await page.locator('#h5-learn-listen-make').tap();
+  await page.locator('#h5-learn-listen-tracks .h5-learn-listen-track').nth(2).waitFor();
+}
+// The rows of the last resize the page sent on the terminal socket, and how many resizes it sent.
+const termSent = page => page.evaluate(() => window.sockets.filter(s => s.url.includes('/terminal/ws')).flatMap(s => s.sent).map(item => { try { return JSON.parse(item); } catch { return null; } }).filter(item => item && item.type === 'resize'));
+const termReady = async page => {
+  await page.waitForFunction(() => window.sockets.some(s => s.url.includes('/terminal/ws') && s.readyState === 1));
+  await page.evaluate(() => window.sockets.filter(s => s.url.includes('/terminal/ws')).at(-1).onmessage?.({ data: JSON.stringify({ type: 'history', data: 'ready $ ', cols: 40, rows: 20 }) }));
+  await page.waitForTimeout(400);
+};
 
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
@@ -222,25 +257,42 @@ async function openListen(page) {
     {
       const { context, page, mock } = await openPage(browser);
       await toLearn(page);
+      await termReady(page);
       assert.match(await text(page, '#h5-learn-mode-listen'), /Listen.*Recent-words radio/);
       await openListen(page);
       assert.equal(await text(page, '#h5-learn-listen-title'), 'Listen · Recent words');
+      // Opening Listen makes nothing: no stored mix, so only the chips, the button and its caption.
+      await page.locator('#h5-learn-listen-make').waitFor();
+      await page.waitForTimeout(300);
+      assert.equal(mock.asked('make').length, 0, 'opening Listen posts no make');
+      assert.equal(await text(page, '#h5-learn-listen-make'), 'Make a mix');
+      assert.equal(await text(page, '#h5-learn-listen-make-note'), '3 recent words · uses the model and the voice · about 1 to 3 minutes, you can leave and come back');
+      assert.equal(await page.locator('#h5-learn-listen-play-all').count(), 0, 'nothing to play yet');
+      assert.equal(await page.locator('#h5-learn-listen-range-7').getAttribute('aria-pressed'), 'true', '7 days by default');
+      await page.locator('#h5-learn-listen-range-14').tap();
+      await page.locator('#h5-learn-listen-make').waitFor();
+      assert.equal(mock.asked('make').length, 0, 'choosing a range with no stored mix makes nothing either');
+      await page.locator('#h5-learn-listen-range-7').tap();
+      await page.locator('#h5-learn-listen-make').waitFor();
+      await shot(page, 'listen-idle.png');
+      await page.locator('#h5-learn-listen-make').tap();
       await page.locator('#h5-learn-listen-making').waitFor();
       assert.match(await text(page, '#h5-learn-listen-making'), /Writing your listening…/);
-      assert.equal(await page.locator('#h5-learn-listen-range-7').getAttribute('aria-pressed'), 'true', '7 days by default');
       await shot(page, 'listen-making.png');
       await page.locator('#h5-learn-listen-tracks .h5-learn-listen-track').nth(2).waitFor();
       assert.equal(mock.asked('words')[0].search, '?days=7&max=15');
-      assert.equal(mock.asked('sets').length, 1, 'today’s mix looked for first');
+      assert.equal(mock.asked('make').length, 1);
       assert.deepEqual(mock.asked('make')[0].body, { days: 7, max: 15, speed: 'normal' });
-      assert.match(await text(page, '#h5-learn-listen-summary'), /^2 recent words · 3 tracks · \d+ min$/);
+      assert.equal(await text(page, '#h5-learn-listen-mix'), 'Latest mix');
+      assert.match(await text(page, '#h5-learn-listen-summary'), /^From today · 3 tracks · \d+ min$/);
+      assert.equal(await text(page, '#h5-learn-listen-make'), 'Make a new mix', 'today\'s mix exists');
+      assert.ok((await page.locator('#h5-learn-listen-make').getAttribute('class')).includes('MuiButton-contained'), 'the make button is the main action');
+      assert.ok((await page.locator('#h5-learn-listen-play-all').getAttribute('class')).includes('MuiButton-outlined'), 'Play all is outlined');
       assert.match(await text(page, '#h5-learn-listen-missing'), /Not in this mix: cache/);
       assert.match(await text(page, '#h5-learn-listen-tracks .h5-learn-listen-track >> nth=0'), /Morning standup.*Dialogue/);
       assert.match(await text(page, '#h5-learn-listen-tracks .h5-learn-listen-track >> nth=1'), /The long night.*Story/);
-      const handlers = await page.evaluate(() => Object.keys(window.ms.handlers).filter(name => typeof window.ms.handlers[name] === 'function').sort());
-      assert.deepEqual(handlers, ['nexttrack', 'pause', 'play', 'previoustrack', 'seekbackward', 'seekforward', 'seekto']);
       // Touch targets: the controls are at least 44px.
-      for (const id of ['#h5-learn-listen-play', '#h5-learn-listen-prev', '#h5-learn-listen-next', '#h5-learn-listen-repeat', '#h5-learn-listen-speed-slow', '#h5-learn-listen-range-14', '#h5-learn-listen-back']) {
+      for (const id of ['#h5-learn-listen-play', '#h5-learn-listen-prev', '#h5-learn-listen-next', '#h5-learn-listen-repeat', '#h5-learn-listen-replay', '#h5-learn-listen-speed-slow', '#h5-learn-listen-range-14', '#h5-learn-listen-back']) {
         const box = await page.locator(id).boundingBox();
         assert.ok(box.width >= 44 && box.height >= 44, `${id} is ${box.width}x${box.height}`);
       }
@@ -255,6 +307,8 @@ async function openListen(page) {
       assert.deepEqual(meta, { title: 'Morning standup', artist: 'T-Agent Learn', album: 'Listen · Recent words' });
       assert.equal(await page.evaluate(() => navigator.audioSession.type), 'playback');
       await waitFor(() => page.evaluate(() => window.ms.states.includes('playing')), 'playbackState playing');
+      const handlers = await page.evaluate(() => Object.keys(window.ms.handlers).filter(name => typeof window.ms.handlers[name] === 'function').sort());
+      assert.deepEqual(handlers, ['nexttrack', 'pause', 'play', 'previoustrack', 'seekbackward', 'seekforward', 'seekto']);
       await waitFor(() => mock.asked('cues').some(item => item.search.includes('track=t1')), 'the cues of track 1');
       assert.ok(mock.asked('cues').some(item => item.search.includes('track=t2&speed=normal')), 'the next track asked for early');
       // The current line is line 0 with its recent word marked (deploy).
@@ -262,12 +316,41 @@ async function openListen(page) {
       assert.equal(await text(page, '#h5-learn-listen-line .h5-learn-listen-hit'), 'deploy');
       assert.equal(await page.locator('.h5-learn-listen-word[data-on="true"]').count(), 1);
       assert.equal(await text(page, '.h5-learn-listen-word[data-on="true"]'), 'deploy');
+      // A word of the current line opens the word sheet, and the sentence is the one being read.
+      await page.locator('#h5-learn-listen-line .h5-learn-listen-hit').tap();
+      await page.locator('#h5-learn-listen-word-drawer').waitFor();
+      assert.equal(await text(page, '#h5-learn-listen-word-source'), 'From track 1Did you deploy the fix?');
+      await page.locator('#h5-learn-listen-sheet-close').tap();
+      await page.locator('#h5-learn-listen-word-drawer').waitFor({ state: 'detached' });
+      assert.equal((await audioState(page)).paused, false, 'playing while the sheet was open');
+      // A tap on the track that is playing pauses it, and another tap resumes it (it is not started again).
+      const srcs = (await log(page)).filter(item => item.type === 'src').length;
+      await page.locator('.h5-learn-listen-track[data-index="0"]').tap();
+      await waitFor(async () => (await audioState(page)).paused, 'a tap on the playing track pauses it');
+      await page.locator('.h5-learn-listen-track[data-index="0"]').tap();
+      await waitFor(async () => !(await audioState(page)).paused, 'and resumes it');
+      assert.equal((await log(page)).filter(item => item.type === 'src').length, srcs, 'the track was not started again');
       // A tap on the next line seeks to its cue.
       await page.locator('.h5-learn-listen-line[data-line="1"]').tap();
       await waitFor(async () => (await page.locator('#h5-learn-listen-line').getAttribute('data-line')) === '1', 'line 1 current');
       assert.ok((await log(page)).some(item => item.type === 'seek' && Math.abs(item.at - 4 / 3) < 0.01), 'seeked to the cue of line 1');
       assert.equal(await text(page, '#h5-learn-listen-line .h5-learn-listen-hit'), 'expired', 'an inflection is marked');
       assert.equal(await text(page, '.h5-learn-listen-word[data-on="true"]'), 'expire');
+      // Replay line: back to the start of the line being read (line 1 starts at 4/3 s).
+      await page.evaluate(() => { window.audios[window.audios.length - 1]._t = 2.0; });
+      const seeks = (await log(page)).filter(item => item.type === 'seek').length;
+      await page.locator('#h5-learn-listen-replay').tap();
+      await waitFor(async () => (await log(page)).filter(item => item.type === 'seek').slice(seeks).some(item => Math.abs(item.at - 4 / 3) < 0.01), 'replayed from the start of the line');
+      assert.equal(await page.locator('#h5-learn-listen-replay').getAttribute('aria-label'), 'Replay this line');
+      // The lock screen's seek keys go by line: back to the start of this line, then the line before; forward to the next line.
+      await page.evaluate(() => { window.audios[window.audios.length - 1]._t = 2.4; });
+      await page.evaluate(() => window.ms.handlers.seekbackward({ seekOffset: 10 }));
+      await waitFor(async () => Math.abs((await audioState(page)).t - 4 / 3) < 0.01, 'seekbackward: the start of the line');
+      await page.evaluate(() => { window.audios[window.audios.length - 1]._t = 1.5; });
+      await page.evaluate(() => window.ms.handlers.seekbackward({ seekOffset: 10 }));
+      await waitFor(async () => Math.abs((await audioState(page)).t) < 0.01, 'seekbackward again within a second: the line before');
+      await page.evaluate(() => window.ms.handlers.seekforward({ seekOffset: 10 }));
+      await waitFor(async () => Math.abs((await audioState(page)).t - 4 / 3) < 0.01, 'seekforward: the next line');
       // The gist.
       await page.locator('#h5-learn-listen-gist-toggle').tap();
       assert.equal(await text(page, '#h5-learn-listen-gist'), 'gist one');
@@ -304,6 +387,18 @@ async function openListen(page) {
       await waitFor(async () => (await log(page)).filter(item => item.type === 'play').length > plays, 'played again');
       await speed(page, 0);
       assert.ok((await lastSrc(page)).includes('track=t2'), 'the same track');
+      // The fourth state, Line: at the end of the line being read the player goes back to its start.
+      await page.locator('#h5-learn-listen-repeat').tap();
+      assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'line');
+      assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('aria-label'), 'Repeat this line');
+      assert.match(await text(page, '#h5-learn-listen-repeat'), /Line/);
+      await waitFor(async () => !(await audioState(page)).paused, 'playing before the line repeat');
+      await page.evaluate(() => { window.audios[window.audios.length - 1]._t = 1.4; });
+      const loops = (await log(page)).filter(item => item.type === 'seek').length;
+      await speed(page, 1); // real time: the 60 ms check sees the end of the line before the next one starts
+      await waitFor(async () => (await log(page)).filter(item => item.type === 'seek').slice(loops).some(item => Math.abs(item.at - 4 / 3) < 0.01), 'the line starts again at its end', 8000);
+      await speed(page, 0);
+      assert.ok((await lastSrc(page)).includes('track=t2'), 'still the same track');
       await page.locator('#h5-learn-listen-repeat').tap();
       assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'off');
       // Slow: the slow WAV, from the line being read.
@@ -320,18 +415,54 @@ async function openListen(page) {
       await page.locator('#h5-learn-listen-prev').tap();
       await waitFor(async () => (await lastSrc(page)).includes('track=t2'), 'previous track');
 
-      // The mini bar: back keeps it playing at the bottom of Learn.
+      // The word sheet (a bottom sheet on a phone) while the sound goes on: Hear it, Add to review.
+      await waitFor(async () => !(await audioState(page)).paused, 'playing before the word sheet');
+      await page.locator('.h5-learn-listen-word', { hasText: 'deploy' }).tap();
+      await page.locator('#h5-learn-listen-word-drawer').waitFor();
+      assert.equal(await text(page, '#h5-learn-listen-word-title'), 'deploy');
+      assert.equal(await text(page, '#h5-learn-listen-word-phonetic'), '/deploy/');
+      assert.equal(await text(page, '#h5-learn-listen-word-meaning'), 'v. deploy-meaning');
+      assert.equal(await text(page, '#h5-learn-listen-word-source'), 'From track 2She deployed at midnight.');
+      assert.equal(await text(page, '#h5-learn-listen-word-add'), 'In your review', 'the word is a card already');
+      assert.equal(await page.locator('#h5-learn-listen-word-add').isDisabled(), true);
+      await shot(page, 'listen-word-sheet.png');
+      await page.locator('#h5-learn-listen-word-hear').tap();
+      await waitFor(() => page.evaluate(() => window.spoken.includes('deploy')), 'Hear it says the word');
+      assert.equal((await audioState(page)).paused, false, 'the mix plays on while the sheet is open');
+      await page.locator('#h5-learn-listen-sheet-close').tap();
+      await page.locator('#h5-learn-listen-word-drawer').waitFor({ state: 'detached' });
+      await page.locator('.h5-learn-listen-word', { hasText: 'expire' }).tap();
+      await page.locator('#h5-learn-listen-word-drawer').waitFor();
+      assert.equal(await text(page, '#h5-learn-listen-word-add'), 'Add to review', 'no card for this word yet');
+      assert.equal(await page.locator('#h5-learn-listen-word-phonetic').count(), 0, 'a missing phonetic line is left out');
+      await page.locator('#h5-learn-listen-word-add').tap();
+      await waitFor(() => mock.requests.some(item => item.method === 'POST' && item.path === '/api/learn/cards'), 'the card is added');
+      const added = mock.requests.find(item => item.method === 'POST' && item.path === '/api/learn/cards').body;
+      assert.deepEqual([added.kind, added.en, added.source], ['word', 'expire', 'lookup']);
+      await waitFor(async () => (await text(page, '#h5-learn-listen-word-add')) === 'In your review', 'In your review after adding');
+      assert.equal(await page.locator('#h5-learn-listen-word-add').isDisabled(), true);
+      await page.locator('#h5-learn-listen-sheet-close').tap();
+      await page.locator('#h5-learn-listen-word-drawer').waitFor({ state: 'detached' });
+
+      // Back keeps it playing: the shell's mini bar sits right above the bottom navigation, and the terminal refits once.
       await waitFor(async () => !(await audioState(page)).paused, 'playing before the mini bar');
+      const resizes = (await termSent(page)).length;
+      const rowsBefore = (await termSent(page)).at(-1).rows;
       await page.locator('#h5-learn-listen-back').tap();
-      await page.locator('#h5-learn-listen-mini').waitFor();
+      await page.locator('#h5-listen-dock').waitFor();
       await page.waitForFunction(() => !document.querySelector('#h5-learn-listen'));
+      await page.waitForTimeout(500);
       assert.equal((await audioState(page)).paused, false, 'still playing');
-      assert.equal(await text(page, '#h5-learn-listen-mini-title'), 'The long night');
-      const mini = await page.locator('#h5-learn-listen-mini').boundingBox();
+      assert.equal(await text(page, '#h5-listen-dock-title'), 'Track 2 · The long night');
+      const mini = await page.locator('#h5-listen-dock').boundingBox();
       const nav = await page.locator('#h5-bnav').boundingBox();
       assert.ok(Math.abs(mini.y + mini.height - nav.y) <= 1, `the mini bar sits on the bottom navigation (${mini.y + mini.height} / ${nav.y})`);
+      assert.equal(mini.height, 64);
       const home = await page.locator('#h5-learn .h5-learn-page').boundingBox();
       assert.ok(home.y + home.height <= mini.y + 1, 'the Learn page ends above the mini bar');
+      const afterBar = await termSent(page);
+      assert.equal(afterBar.length, resizes + 1, 'the terminal reports its size once when the bar appears');
+      assert.ok(afterBar.at(-1).rows < rowsBefore, `the terminal made room for the bar (${rowsBefore} -> ${afterBar.at(-1).rows} rows)`);
       await shot(page, 'listen-mini.png');
       // Another Learn screen: it keeps playing; a practice session pauses it.
       await page.locator('#h5-learn-mode-mistakes').tap();
@@ -344,49 +475,84 @@ async function openListen(page) {
       await waitFor(async () => (await audioState(page)).paused, 'a practice session pauses it');
       await page.locator('#h5-learn-back').tap();
       await page.waitForFunction(() => !document.querySelector('#h5-learn-mode .h5-learn-mode-page'));
-      // The mini bar's play goes on; tapping the bar opens the player again.
-      await page.locator('#h5-learn-listen-mini-play').tap();
+      // The bar's play goes on; tapping the bar's text opens Listen again (the bar steps aside while Listen is on screen).
+      await page.locator('#h5-listen-dock-play').tap();
       await waitFor(async () => !(await audioState(page)).paused, 'playing from the mini bar');
-      await page.locator('#h5-learn-listen-expand').tap();
+      await page.locator('#h5-listen-dock-open').tap();
       await page.locator('#h5-learn-listen').waitFor();
+      await page.locator('#h5-listen-dock').waitFor({ state: 'detached' });
       assert.equal(await page.locator('.h5-learn-listen-track[data-index="1"]').getAttribute('aria-current'), 'true', 'the same track');
+      assert.equal((await audioState(page)).paused, false, 'the sound went on');
       // Make a new mix asks for a fresh one.
-      await page.locator('#h5-learn-listen-new').tap();
+      await page.locator('#h5-learn-listen-make').tap();
       await waitFor(() => mock.asked('make').length === 2, 'a second make');
       assert.equal(mock.asked('make')[1].body.fresh, true);
       await page.locator('#h5-learn-listen-tracks .h5-learn-listen-track').nth(2).waitFor();
-      // Closing: the sound stops, the audio session and the Media Session are given back.
       await page.locator('#h5-learn-listen-play-all').tap();
       await waitFor(async () => !(await audioState(page)).paused, 'playing');
+      // Leaving Learn keeps the sound: the bar is on Sessions and on Attention, the terminal's input is not covered.
       await page.locator('#h5-learn-listen-back').tap();
-      await page.locator('#h5-learn-listen-mini-close').tap();
-      await page.waitForFunction(() => !document.querySelector('#h5-learn-listen-mini'));
+      await page.locator('#h5-listen-dock').waitFor();
+      await page.locator('#h5-bnav-sessions').tap();
+      await page.waitForFunction(() => !document.querySelector('#h5-learn'));
+      assert.equal(await page.locator('#h5-listen-dock').isVisible(), true, 'the bar is on Sessions');
+      assert.equal((await audioState(page)).paused, false, 'the sound went on when Learn closed');
+      const bottom = await page.locator('#h5-bottom').boundingBox();
+      const bar = await page.locator('#h5-listen-dock').boundingBox();
+      assert.ok(bottom.y + bottom.height <= bar.y + 1, `the bottom row ends above the bar (${bottom.y + bottom.height} / ${bar.y})`);
+      await shot(page, 'listen-mini-sessions.png');
+      await page.locator('#h5-attention').tap();
+      await page.locator('#h5-attention-sheet').waitFor();
+      assert.equal(await page.locator('#h5-listen-dock').isVisible(), true, 'the bar is on Attention');
+      const sheet = await page.locator('#h5-attention-sheet').boundingBox();
+      assert.ok(sheet.y + sheet.height <= (await page.locator('#h5-listen-dock').boundingBox()).y + 1, 'the Attention page ends above the bar');
+      assert.equal((await audioState(page)).paused, false);
+      await page.locator('#h5-bnav-sessions').tap();
+      // The Media Session still answers (the lock screen) with Learn gone.
+      assert.equal(await page.evaluate(() => typeof window.ms.handlers.nexttrack), 'function');
+      // Close: the sound stops and unloads, the audio session and the Media Session are given back, the terminal gets its room back (one resize).
+      const closing = (await termSent(page)).length;
+      await page.locator('#h5-listen-dock-close').tap();
+      await page.locator('#h5-listen-dock').waitFor({ state: 'detached' });
+      await page.waitForTimeout(500);
       const after = await audioState(page);
       assert.equal(after.paused, true);
       assert.equal(after.src, '');
       assert.equal(await page.evaluate(() => navigator.audioSession.type), 'auto', 'the audio session given back');
       assert.equal(await page.evaluate(() => Object.values(window.ms.handlers).every(fn => fn === null)), true, 'the Media Session handlers removed');
-      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--h5-learn-mini')), '');
+      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--h5-listen-bar')), '');
+      const closed = await termSent(page);
+      assert.equal(closed.length, closing + 1, 'the terminal reports its size once when the bar goes');
+      assert.equal(closed.at(-1).rows, rowsBefore, 'and has its rows back');
       await context.close();
     }
     // ── Errors ──
     {
       // No Bailian key (the words say so): nothing is made; the button opens Learn settings at the voice.
-      const { context, page, mock } = await openPage(browser, { ready: { voice: false, model: true } });
+      const { context, page, mock } = await openPage(browser, { ready: { voice: false, model: true }, settings: { voice_engine: 'bailian' } });
       await toLearn(page);
       await openListen(page);
       await page.locator('#h5-learn-listen-no-voice').waitFor();
       assert.equal(mock.asked('make').length, 0);
+      assert.equal(await page.locator('#h5-learn-listen-make').count(), 0, 'no make button without a voice');
       await shot(page, 'listen-no-voice.png');
       await page.locator('#h5-learn-listen-voice-settings').tap();
       await page.locator('#h5-learn-audio-card').waitFor();
       assert.equal(await page.locator('#h5-learn-listen').count(), 0);
+      // Saving the voice key there brings the page back to Listen (it is not left closed).
+      await page.locator('#h5-learn-voice-workspace').fill('llm-browser');
+      await page.locator('#h5-learn-voice-key').fill('test-key-value');
+      await page.locator('#h5-learn-voice-key-save').tap();
+      await page.locator('#h5-learn-listen').waitFor();
+      await page.locator('#h5-learn-listen-make').waitFor();
+      await page.waitForFunction(() => !document.querySelector('#h5-learn-audio-card'), null, { timeout: 5000 }); // the voice settings are left
+      assert.equal(mock.asked('make').length, 0, 'and still nothing is made by itself');
       await context.close();
     }
     for (const [makeError, id] of [[[503, { error: 'No translation model' }], '#h5-learn-listen-no-model'], [[409, { error: 'Bailian key missing or wrong' }], '#h5-learn-listen-no-voice'], [[500, { error: 'Something broke' }], '#h5-learn-listen-error']]) {
       const { context, page } = await openPage(browser, { makeError, makeDelay: 50 });
       await toLearn(page);
-      await openListen(page);
+      await openAndMakeStart(page);
       await page.locator(id).waitFor();
       if (id === '#h5-learn-listen-error') assert.match(await text(page, id), /Something broke/);
       if (id === '#h5-learn-listen-no-model') assert.match(await text(page, id), /Set up the translation service in Settings/);
@@ -396,7 +562,7 @@ async function openListen(page) {
     for (const [code, error, id] of [['LISTEN_NO_VOICE', 'Set up the Bailian voice in Learn settings to listen', '#h5-learn-listen-no-voice'], ['LISTEN_HOME_OLDER', 'The normal computer that keeps your learning data needs an update first', '#h5-learn-listen-error']]) {
       const { context, page } = await openPage(browser, { makeError: [409, { error, code }], makeDelay: 50 });
       await toLearn(page);
-      await openListen(page);
+      await openAndMakeStart(page);
       await page.locator(id).waitFor();
       if (code === 'LISTEN_HOME_OLDER') assert.match(await text(page, id), /cannot make listening mixes yet/);
       await context.close();
@@ -406,7 +572,7 @@ async function openListen(page) {
       // new mix" cannot start another paid make, and the set the server finishes is shown, with no second make asked.
       const { context, page, mock } = await openPage(browser, { makeBusy: true, makeDelay: 20 });
       await toLearn(page);
-      await openListen(page);
+      await openAndMakeStart(page);
       await page.locator('#h5-learn-listen-making').waitFor();
       assert.match(await text(page, '#h5-learn-listen-making'), /usually takes one to three minutes/);
       assert.doesNotMatch(await text(page, '#h5-learn-listen-making'), /10 to 60/);
@@ -441,6 +607,7 @@ async function openListen(page) {
       assert.equal(await page.locator('#h5-learn-listen-range-3').getAttribute('aria-pressed'), 'true', 'the stored range');
       mock.words = WORDS;
       await page.locator('#h5-learn-listen-range-14').tap();
+      await page.locator('#h5-learn-listen-make').tap();
       await page.locator('#h5-learn-listen-tracks .h5-learn-listen-track').first().waitFor();
       assert.equal(mock.asked('words').pop().search, '?days=14&max=15');
       assert.equal(mock.asked('make').pop().body.days, 14);
@@ -456,43 +623,159 @@ async function openListen(page) {
       assert.equal(mock.asked('make').length, 0);
       assert.equal(mock.asked('sets/s1').length, 1);
       await page.locator('#h5-learn-listen-range-due').tap();
+      await page.locator('#h5-learn-listen-make').waitFor();
+      assert.equal(mock.asked('make').length, 0, 'a range without a stored mix makes nothing by itself');
+      await page.locator('#h5-learn-listen-make').tap();
       await waitFor(() => mock.asked('make').some(item => item.body.days === 'due'), 'due words');
       assert.equal(mock.requests.filter(item => item.method === 'PUT' && item.path === '/api/learn/settings' && 'listen_days' in (item.body || {})).length, 0);
       await context.close();
     }
-    // ── 1440x900: the side panel, the mini bar, Escape, ?learn=listen ──
     {
-      const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
+      // A stored mix of an earlier day is shown, playable, with its age; nothing is made; "Make today's mix" makes one (no `fresh`).
+      const { context, page, mock } = await openPage(browser, { sets: [{ id: 's0', days: 7, created_at: YESTERDAY }] });
+      await toLearn(page);
+      await openListen(page);
+      await page.locator('#h5-learn-listen-tracks .h5-learn-listen-track').nth(2).waitFor();
+      assert.equal(mock.asked('make').length, 0, 'a stored mix of yesterday: no make');
+      assert.equal(await text(page, '#h5-learn-listen-mix'), 'Latest mix');
+      assert.match(await text(page, '#h5-learn-listen-summary'), /^From yesterday · 3 tracks · \d+ min$/);
+      assert.equal(await text(page, '#h5-learn-listen-make'), "Make today's mix");
+      assert.equal(await text(page, '#h5-learn-listen-make-note'), '3 recent words · uses the model and the voice · about 1 to 3 minutes, you can leave and come back');
+      await shot(page, 'listen-yesterday.png');
+      await page.locator('#h5-learn-listen-play-all').tap();
+      await waitFor(async () => (await audioState(page)).paused === false, 'the stored mix plays');
+      assert.equal(await lastSrc(page), `${ORIGIN}/api/learn/listen/audio?set=s0&track=yt1&speed=normal`);
+      await page.locator('#h5-learn-listen-make').tap();
+      await waitFor(() => mock.asked('make').length === 1, 'the button makes one');
+      assert.deepEqual(mock.asked('make')[0].body, { days: 7, max: 15, speed: 'normal' });
+      await context.close();
+    }
+    {
+      // The position is remembered (mix, track, time, speed, repeat): after a reload nothing plays by itself, the Learn entry and Listen say
+      // "Continue · Track N, m:ss", and a tap resumes there.
+      const { context, page, mock } = await openPage(browser, { sets: [{ id: 's1', days: 7, created_at: new Date().toISOString() }] });
+      await toLearn(page);
+      await openListen(page);
+      await page.locator('#h5-learn-listen-tracks .h5-learn-listen-track').nth(2).waitFor();
+      assert.equal(await page.locator('#h5-learn-listen-continue').count(), 0, 'nothing remembered yet');
+      await page.locator('.h5-learn-listen-track[data-index="1"]').tap();
+      await waitFor(async () => (await audioState(page)).paused === false, 'playing track 2');
+      await page.evaluate(() => { window.audios[window.audios.length - 1]._t = 2.5; });
+      await page.locator('#h5-learn-listen-repeat').tap(); // all -> track
+      await page.locator('#h5-learn-listen-speed-slow').tap();
+      await waitFor(async () => (await lastSrc(page)).endsWith('track=t2&speed=slow'), 'slow');
+      await page.locator('#h5-learn-listen-play').tap();
+      await waitFor(async () => (await audioState(page)).paused, 'paused');
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('h5-listen-position')));
+      assert.deepEqual([saved.set, saved.track, saved.index, saved.speed, saved.repeat], ['s1', 't2', 1, 'slow', 'track']);
+      assert.ok(saved.time > 0, `the time is kept (${saved.time})`);
+      await page.reload();
+      await toLearn(page);
+      assert.equal(await page.evaluate(() => window.audios.length), 0, 'nothing is loaded after a reload');
+      const note = await text(page, '#h5-learn-mode-listen');
+      assert.match(note, /Continue · Track 2, 0:0\d/, `the Learn entry says Continue (${note})`);
+      assert.equal(mock.asked('make').length, 0);
+      await page.locator('#h5-learn-mode-listen').tap();
+      await page.locator('#h5-learn-listen').waitFor();
+      await waitFor(async () => (await lastSrc(page)) === `${ORIGIN}/api/learn/listen/audio?set=s1&track=t2&speed=slow`, 'the remembered track at the remembered speed');
+      await waitFor(async () => Math.abs((await audioState(page)).t - saved.time) < 0.2, `from the remembered time ${saved.time}`);
+      await waitFor(async () => (await audioState(page)).paused === false, 'the tap on Continue plays');
+      assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'track', 'the repeat mode is remembered');
+      assert.equal(await page.locator('#h5-learn-listen-speed-slow').getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.locator('.h5-learn-listen-track[data-index="1"]').getAttribute('aria-current'), 'true');
+      // The same inside Listen: reload, open Listen from the link, no autoplay, the Continue button resumes.
+      await page.evaluate(() => { window.audios[window.audios.length - 1].pause(); });
+      await page.goto(`${ORIGIN}/h5?learn=listen`);
+      await page.locator('#h5-learn-listen-continue').waitFor();
+      assert.match(await text(page, '#h5-learn-listen-continue'), /^Continue · Track 2, 0:0\d$/);
+      assert.equal(await page.evaluate(() => window.audios.length), 0, 'no autoplay after the reload');
+      await page.locator('#h5-learn-listen-continue').tap();
+      await waitFor(async () => (await audioState(page)).paused === false, 'Continue resumes');
+      assert.ok((await lastSrc(page)).endsWith('track=t2&speed=slow'));
+      assert.equal(await page.locator('#h5-learn-listen-continue').count(), 0, 'the button goes once it plays');
+      await context.close();
+    }
+    // ── 1440x900: the side panel, the keys, the word popover, the mini bar, Escape, ?learn=listen ──
+    {
+      const { context, page, mock } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false, sets: [{ id: 's1', days: 7, created_at: new Date().toISOString() }] });
       await page.locator('#h5-nav-learn').click();
       await page.locator('#h5-learn-due').waitFor();
       await page.locator('#h5-learn-mode-listen').click();
       await page.locator('#h5-learn-listen[data-layout="side"]').waitFor();
       await page.locator('#h5-learn-listen-tracks .h5-learn-listen-track').first().waitFor();
+      assert.equal(mock.asked('make').length, 0);
       const side = await page.locator('#h5-learn-listen').boundingBox();
       assert.deepEqual([side.x, side.width, side.height], [1040, 400, 900]);
       const learn = await page.locator('#h5-learn').boundingBox();
       assert.equal(learn.x + learn.width, 1040, 'the Learn page narrows beside the panel');
-      await page.locator('#h5-learn-listen-play-all').click();
-      await waitFor(async () => !(await audioState(page)).paused, 'playing');
-      await shot(page, 'listen-wide.png');
+      // The keys: Space play / pause, Left / Right the line, Shift the track, R the repeat mode.
+      await page.keyboard.press('Space');
+      await waitFor(async () => (await audioState(page)).paused === false, 'Space plays');
+      assert.ok((await lastSrc(page)).includes('track=t1'));
+      await page.keyboard.press('ArrowRight');
+      await waitFor(async () => Math.abs((await audioState(page)).t - 4 / 3) < 0.01, 'Right: the next line');
+      await page.keyboard.press('ArrowRight');
+      await waitFor(async () => Math.abs((await audioState(page)).t - 8 / 3) < 0.01, 'Right again');
+      await page.keyboard.press('ArrowLeft');
+      await waitFor(async () => Math.abs((await audioState(page)).t - 4 / 3) < 0.01, 'Left: the previous line');
+      await page.keyboard.press('Shift+ArrowRight');
+      await waitFor(async () => (await lastSrc(page)).includes('track=t2'), 'Shift+Right: the next track');
+      await page.keyboard.press('Shift+ArrowLeft');
+      await waitFor(async () => (await lastSrc(page)).includes('track=t1') || (await audioState(page)).t === 0, 'Shift+Left: the previous track');
+      assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'all');
+      await page.keyboard.press('r');
+      assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'track');
+      await page.keyboard.press('R');
+      assert.equal(await page.locator('#h5-learn-listen-repeat').getAttribute('data-repeat'), 'line');
+      await page.keyboard.press('Space');
+      await waitFor(async () => (await audioState(page)).paused, 'Space pauses');
+      // A field has the focus: the keys are left alone.
+      await page.evaluate(() => { const input = document.createElement('input'); input.id = 'probe'; document.body.appendChild(input); input.focus(); });
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(150);
+      assert.equal((await audioState(page)).paused, true, 'Space in a field does not play');
+      await page.evaluate(() => document.getElementById('probe').remove());
+      // The word popover (a computer): a chip opens it, the sound goes on, Escape closes it before the panel.
+      await page.keyboard.press('Space');
+      await waitFor(async () => (await audioState(page)).paused === false, 'playing');
+      await page.locator('.h5-learn-listen-word', { hasText: 'deploy' }).click();
+      await page.locator('#h5-learn-listen-word-popover').waitFor();
+      assert.equal(await page.locator('#h5-learn-listen-word-drawer').count(), 0, 'a popover on a computer');
+      assert.equal(await text(page, '#h5-learn-listen-word-title'), 'deploy');
+      assert.equal(await text(page, '#h5-learn-listen-word-add'), 'In your review');
+      await shot(page, 'listen-word-popover.png');
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(150);
+      assert.equal((await audioState(page)).paused, false, 'the keys of the player wait while the popover is open');
       await page.keyboard.press('Escape');
-      await page.locator('#h5-learn-listen-mini').waitFor();
+      await page.locator('#h5-learn-listen-word-popover').waitFor({ state: 'detached' });
+      assert.equal(await page.locator('#h5-learn-listen').count(), 1, 'Escape closed the popover, not the panel');
+      assert.equal((await audioState(page)).paused, false);
+      await shot(page, 'listen-wide.png');
+      // Escape leaves the panel: the sound goes on and the shell's bar shows it along the bottom edge.
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-listen-dock').waitFor();
       assert.equal(await page.locator('#h5-learn-listen').count(), 0);
       assert.equal(await page.locator('#h5-learn').count(), 1, 'Escape left the panel, not Learn');
-      const bar = await page.locator('#h5-learn-listen-mini').boundingBox();
-      assert.deepEqual([bar.x, bar.y, bar.width, bar.height], [72, 836, 1368, 64]);
+      const bar = await page.locator('#h5-listen-dock').boundingBox();
+      assert.deepEqual([bar.x, bar.y, bar.width, bar.height], [72, 844, 1368, 56]);
       const narrowed = await page.locator('#h5-learn').boundingBox();
-      assert.equal(narrowed.y + narrowed.height, 836, 'the Learn page ends above the mini bar');
+      assert.equal(narrowed.y + narrowed.height, 844, 'the Learn page ends above the bar');
       assert.equal((await audioState(page)).paused, false);
-      await page.locator('#h5-learn-listen-expand').click();
-      await page.locator('#h5-learn-listen-minimize').click();
-      await page.locator('#h5-learn-listen-mini').waitFor();
       await shot(page, 'listen-wide-mini.png');
-      // Closing Learn ends the sound.
+      // Closing Learn does not end the sound: the bar stays on the other destinations.
       await page.locator('#h5-learn-close').click();
       await page.waitForFunction(() => !document.querySelector('#h5-learn'));
-      assert.equal((await audioState(page)).paused, true, 'Learn closed: the sound stops');
-      assert.equal(await page.locator('#h5-learn-listen-mini').count(), 0);
+      assert.equal((await audioState(page)).paused, false, 'Learn closed: the sound goes on');
+      assert.equal(await page.locator('#h5-listen-dock').isVisible(), true);
+      const app = await page.locator('.h5-app').boundingBox();
+      const barNow = await page.locator('#h5-listen-dock').boundingBox();
+      assert.ok(app.y + app.height <= 900 + 1 && (await page.locator('#h5-bottom').boundingBox()).y + (await page.locator('#h5-bottom').boundingBox()).height <= barNow.y + 1, 'the terminal page ends above the bar');
+      await page.locator('#h5-listen-dock-play').click();
+      await waitFor(async () => (await audioState(page)).paused, 'the bar pauses it');
+      await page.locator('#h5-listen-dock-close').click();
+      await page.locator('#h5-listen-dock').waitFor({ state: 'detached' });
+      assert.equal((await audioState(page)).src, '');
       await context.close();
     }
     {

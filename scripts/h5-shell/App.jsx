@@ -7,6 +7,7 @@ import { NewSessionDialog, NewTaskDialog, TaskDrawer } from './TaskDrawer.jsx';
 import { BottomArea, TerminalArea } from './Terminal.jsx';
 import { ColumnStrip, NavRail } from './Columns.jsx';
 import { BottomNav } from './BottomNav.jsx';
+import { ListenDock } from './ListenDock.jsx';
 import { measureTerminalBox, trackTerminalBox } from './terminal-box.mjs';
 import { TermMenu } from './TermMenu.jsx';
 import { theme } from './theme.mjs';
@@ -55,6 +56,7 @@ const NOTICE_KEYS = ['notice'];
 const LEARN_KEYS = ['learnOpen', 'learnTarget', 'wide', 'pane', 'input', 'hasKeyboard'];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
 const BALL_KEYS = ['empty', 'notebook', 'copyText', 'mindmapOpen', 'learnOpen'];
+const DOCK_KEYS = ['pane', 'wide']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
 const SWITCHER_KEYS = ['switcher']; // the open switcher reads the rest itself (Switcher.jsx), so closed it draws nothing on an activity push
 // What the page itself needs: the layout flags and which sheets and dialogs are open.
 const OPEN = state => ({
@@ -116,6 +118,8 @@ export function App({ ui }) {
       <NavRail ui={ui} />
       {/* Its phone counterpart: the bottom navigation of the narrow layout (BottomNav.jsx). */}
       <BottomNav ui={ui} />
+      {/* The Listen mini player bar: on every destination while a mix is loaded and the Listen screen is not on screen (ListenDock.jsx). */}
+      <Part ui={ui} keys={DOCK_KEYS} part={ListenDock} />
       <Lazy open={open.settings}><Whole ui={ui} part={SettingsDrawer} /></Lazy>
       {/* The Learn page (Learn.jsx): beside the rail on a computer, above the bottom navigation on a phone. */}
       <Lazy open={open.learn}><Part ui={ui} keys={LEARN_KEYS} part={LearnScreen} /></Lazy>

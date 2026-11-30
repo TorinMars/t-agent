@@ -423,7 +423,7 @@ them with the Bailian voice; the page plays them one after the other like music.
 
 - **Entry**: the card "Listen" (`#h5-learn-mode-listen`, icon `learnListen`, "Recent-words radio: …") after Mistakes on the home; with the coach
   (no home) her menu's "Listen" (`#h5-learn-coach-listen`); the link `/h5?learn=listen` (`LEARN_VIEWS` in h5.js). All of them are
-  `open({ kind: 'listen' })` in `Learn.jsx`, which sets Listen's shape ('full' | 'mini') instead of a view.
+  `open({ kind: 'listen' })` in `Learn.jsx`, which opens the Listen screen instead of a view (`resume: true` from the Continue entry). The shape 'mini' of earlier versions is gone: the shell's bar replaces it ("Listen on every page" in learn-english-listen.md).
 - **Chunk**: `LearnListen.jsx` with `learn-listen.mjs` (pure model) and `learn-listen-api.mjs` (every path and answer shape) is the lazy chunk
   `screen-learn-listen.jsx`, imported by the Learn chunk the first time Listen opens. The first screen is unchanged in code; it grew by 45 bytes
   (780,224 -> 780,269 of 780,288, `test/page-bundles.test.js`) only because MUI's Slider needs five small MUI helpers that the shared first-screen
@@ -545,3 +545,5 @@ them with the Bailian voice; the page plays them one after the other like music.
 **Smaller text while the page's keyboard is open on a phone (v2.175.2, "Make the text smaller so more content is visible").** In Fill the gap the sentence with its gap is body1 instead of h6 (line height 1.8), the typed-sentence result (`DiffLine`) is body2 and the Chinese prompt (`ChineseText`, all exercises with a sentence card) is subtitle1 instead of h6, and the gap between the card's parts shrinks from 16px to 8px, so the Chinese, the sentence and the result card fit above the keyboard. The gap slots are in em of the sentence, so they shrink with it. Without the keyboard (or on a computer) the sizes are unchanged.
 
 **After Check in Fill the gap (v2.175.3, "Only turn misspelled words red; place correct words above the blanks").** The slots keep what the person typed (`GapSlots`): a letter that matches the word at its place is in the success colour, a misspelled or missing one in the error colour (`data-right` on each `.h5-learn-gap-letter`); only a right answer shows the word's own spelling (case) in all green. A wrong answer also shows the right word above the blanks (`.h5-learn-gap-answer`, the same syllable groups and letter width, success colour); the gap then sits at the bottom of its line so the sentence does not move. Before, the whole right word was drawn in the slots in red.
+
+> Since the interaction pass (2026-12-01) the Listen screen is a view onto a shell-level player; the paragraphs above about the mini bar `#h5-learn-listen-mini`, `--h5-learn-mini`, Minimize, and opening Listen with an automatic make are replaced by "Listen on every page" in [learn-english-listen.md](learn-english-listen.md).

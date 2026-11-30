@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
@@ -8,11 +7,12 @@ import ButtonBase from '@mui/material/ButtonBase';
 import Card from '@mui/material/Card';
 import Chip from '@mui/material/Chip';
 import Dialog from '@mui/material/Dialog';
+import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
-import Paper from '@mui/material/Paper';
+import Popover from '@mui/material/Popover';
 import Slide from '@mui/material/Slide';
 import Slider from '@mui/material/Slider';
 import ToggleButton from '@mui/material/ToggleButton';
@@ -20,39 +20,39 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { api, errorText, named, t } from './common.jsx';
+import { api, errorText, named, t, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './learn-icons.mjs';
-import { NAV_WIDTH } from './columns.mjs';
+import { readShared } from './shared-store.mjs';
 import { TOUCH } from './theme.mjs';
 import {
-  MAX_WORDS, RANGES, afterEnd, cleanCues, cueAt, cueStart, estimateCues, formatTime, lineParts, makingText, mixSummary, nextIndex, nextRepeat,
-  normalizeSet, pickRecentSet, prevIndex, rangeKnown, rangeLabel, rangeOf, trackSeconds, wordsIn,
+  MAX_WORDS, POSITION_KEY, RANGES, continueParts, decodePosition, formatTime, fromWhen, isToday, lineParts, makingText, mixSummary, nextIndex, normalizeSet,
+  pickLatestSet, rangeKnown, rangeLabel, rangeOf, trackSeconds, wordSheet, wordsIn,
 } from './learn-listen.mjs';
-import { audioUrl, createListenApi, listenError, readyProblem } from './learn-listen-api.mjs';
+import { listenError, readyProblem } from './learn-listen-api.mjs';
+import { act, engine, listenApi } from './learn-listen-engine.mjs';
+import { dock } from './listen-dock.mjs';
 
 // Listen, the recent-words radio of the Learn page (its own lazy chunk, screen-learn-listen.jsx, loaded when the Listen card of the Learn home is
-// tapped; "Listen" in docs/design/learn-english-page.md). The server writes short stories and dialogues with the person's recent words and reads
-// them with the Bailian voice; this player plays them one after the other like music:
-// - one HTMLAudioElement for the tracks (the server's WAV of each track; the next one is set when one ends, so it goes on by itself, also with the
-//   screen locked), the Media Session (title, previous / next, seek) for the lock screen and the headphone buttons, and the audio session type
-//   'playback' while it plays (restored when the player goes);
-// - the line being read follows the cues of the track (tap a line to hear it from there), with the recent words of that line marked;
-// - shapes: 'full' (a full-screen page on a phone, a side panel right of the Learn page on a computer) and 'mini' (a bar at the bottom of Learn that
-//   keeps playing while the person moves inside Learn). Learn draws the player at one place of its tree, so changing the shape keeps the playback;
-//   closing Learn ends it.
+// tapped; "Listen" in docs/design/learn-english-page.md and "Listen on every page" in docs/design/learn-english-listen.md). The server writes
+// short stories and dialogues with the person's recent words and reads them with the Bailian voice. This file is the SCREEN: a view onto the player
+// (learn-listen-engine.mjs: the one audio element, the playlist, the cues, the Media Session, the remembered position), which keeps playing when the
+// screen closes; the shell's mini bar (ListenDock.jsx) then shows it on every page.
+// - nothing is made behind the person's back: opening Listen shows the newest stored mix of the range (of any day) and a button that makes a new one;
+// - the line being read follows the cues of the track (tap a line to hear it from there), the recent words of that line are tappable (the word sheet);
+// - shapes: a full-screen page on a phone, a side panel right of the Learn page on a computer.
 
-const listenApi = createListenApi(api);
 const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));
 const plural = (n, one, many) => (n === 1 ? t(one) : tf(many, n));
-export const MINI_HEIGHT = 64;
 export const SIDE_WIDTH = 400;
 const PHONE_ROOT = { top: 0, bottom: 'auto', height: 'calc(var(--h5-height, 100dvh) - var(--h5-bnav-space, 0px))', transform: 'translateZ(0)' };
 const PAPER = { backgroundImage: 'none', bgcolor: 'background.default' };
 const KIND_LABELS = { story: 'Story', dialogue: 'Dialogue' };
-const REPEAT_LABELS = { off: 'Repeat: off', all: 'Repeat all', track: 'Repeat this track' };
+const REPEAT_LABELS = { off: 'Repeat: off', all: 'Repeat all', track: 'Repeat this track', line: 'Repeat this line' };
 const CHIP_SX = theme => ({ height: 20, typography: 'caption', fontWeight: 'fontWeightMedium', color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.12), '& .MuiChip-label': { px: 1 } });
 const modalAbove = () => [...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'));
+// Something the person types in: the keys of the player (Space, arrows, R) leave it alone.
+const typing = el => Boolean(el) && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
 // Waiting for a make that another request started: the server's own limit for one is about six minutes (two model tries of 180 s at most).
 export const MAKE_WAIT_MS = 6 * 60 * 1000;
@@ -69,7 +69,7 @@ async function waitForSet(days, list, known, deadline, live) {
     const sets = await listenApi.sets().catch(() => null);
     if (!sets || !live()) continue;
     const added = sets.filter(one => one && !known.has(String(one.id)));
-    const recent = pickRecentSet(added, days);
+    const recent = pickLatestSet(added, days);
     if (recent) {
       const set = normalizeSet(await listenApi.set(recent.id).catch(() => null), null, list);
       if (set && set.tracks.length) return set;
@@ -79,44 +79,61 @@ async function waitForSet(days, list, known, deadline, live) {
   return null;
 }
 
-// ── The mix: the words of the range, then today's mix of that range or a new one ──
-function useMix(settings, setSettings, speedRef) {
+const errorOf = failure => listenError({ status: failure && failure.status, message: errorText(failure), code: failure && failure.data && failure.data.code, raw: failure && failure.message });
+
+// ── The mix: the words of the range and the newest stored mix of it; a new one only when the person asks ──
+function useMix(settings, setSettings) {
   const [range, setRange] = useState(() => rangeOf(settings));
   const chosen = useRef(false);
+  // status: loading, idle (no stored mix for the range), making, ready, empty (no words), error
   const [mix, setMix] = useState({ status: 'loading', words: [], set: null, error: null, startedAt: 0 });
   const seq = useRef(0);
-  const load = useCallback(async (days, { fresh = false } = {}) => {
+  const wordsRef = useRef([]);
+  wordsRef.current = mix.words;
+  // Reads the words of the range and the newest stored mix of it, of any day. `show`: a mix to show instead (Continue). The mix the player holds
+  // (playing or paused) for this range is shown as it is, so opening Listen never replaces what is playing.
+  const load = useCallback(async (days, { show = null } = {}) => {
     seq.current += 1;
     const mine = seq.current;
     const live = () => mine === seq.current;
-    setMix(prev => ({ ...prev, status: 'loading', error: null, set: fresh ? prev.set : null }));
-    let list = [];
-    let before = null; // the saved sets seen before the make
+    setMix(prev => ({ ...prev, status: 'loading', error: null, set: null }));
     try {
       const words = await listenApi.words(days, MAX_WORDS);
       if (!live()) return;
-      list = Array.isArray(words && words.words) ? words.words : [];
+      const list = Array.isArray(words && words.words) ? words.words : [];
       const problem = readyProblem(words);
       if (problem) { setMix({ status: 'error', words: list, set: null, error: problem, startedAt: 0 }); return; }
       if (!list.length) { setMix({ status: 'empty', words: list, set: null, error: null, startedAt: 0 }); return; }
-      if (!fresh) {
-        before = await listenApi.sets().catch(() => []);
-        const recent = pickRecentSet(before, days);
+      const held = engine.get();
+      let set = show;
+      if (!set && held.started && held.set && String(held.set.days) === String(days)) set = held.set;
+      if (!set) {
+        const latest = pickLatestSet(await listenApi.sets().catch(() => []), days);
         if (!live()) return;
-        if (recent) {
-          const set = normalizeSet(await listenApi.set(recent.id).catch(() => null), null, list);
-          if (!live()) return;
-          if (set && set.tracks.length) { setMix({ status: 'ready', words: list, set, error: null, startedAt: 0 }); return; }
-        }
+        if (latest) set = normalizeSet(await listenApi.set(latest.id).catch(() => null), null, list);
+        if (!live()) return;
       }
-      setMix(prev => ({ ...prev, status: 'making', words: list, error: null, startedAt: Date.now() }));
-      const known = new Set((before || await listenApi.sets().catch(() => [])).map(one => String(one && one.id)));
+      if (set && set.tracks.length) setMix({ status: 'ready', words: list, set, error: null, startedAt: 0 });
+      else setMix({ status: 'idle', words: list, set: null, error: null, startedAt: 0 });
+    } catch (failure) {
       if (!live()) return;
-      const makeOnce = async () => normalizeSet(await listenApi.make({ days, max: MAX_WORDS, speed: speedRef.current, fresh }), null, list);
+      setMix(prev => ({ ...prev, status: 'error', error: errorOf(failure) }));
+    }
+  }, []);
+  // Makes a new mix (the button): the model and the voice are used. A make that is already running (another device, or this page before it was
+  // closed) is waited for in the same "making" state and shown as if this page had made it; a second one is never started.
+  const make = useCallback(async (days, { fresh = false, speed = 'normal' } = {}) => {
+    seq.current += 1;
+    const mine = seq.current;
+    const live = () => mine === seq.current;
+    const list = wordsRef.current;
+    setMix(prev => ({ ...prev, status: 'making', error: null, startedAt: Date.now() }));
+    try {
+      const known = new Set((await listenApi.sets().catch(() => [])).map(one => String(one && one.id)));
+      if (!live()) return;
+      const makeOnce = async () => normalizeSet(await listenApi.make({ days, max: MAX_WORDS, speed, fresh }), null, list);
       const deadline = Date.now() + MAKE_WAIT_MS;
       let set = null;
-      // A make of this owner is already running (this page was closed and opened again, or another device started it): the server allows one at a
-      // time and keeps working, so wait here, in the same "making" state, for the set it saves, then show it as if this page had made it.
       for (let done = false; !done;) {
         try { set = await makeOnce(); done = true; } catch (failure) {
           if (!isMakeBusy(failure)) throw failure;
@@ -127,15 +144,14 @@ function useMix(settings, setSettings, speedRef) {
       }
       if (!live()) return;
       if (!set || !set.tracks.length) throw new Error('The mix came back empty. Try again.');
-      setMix({ status: 'ready', words: list, set, error: null, startedAt: 0 });
+      setMix(prev => ({ ...prev, status: 'ready', set, error: null, startedAt: 0 }));
     } catch (failure) {
       if (!live()) return;
-      const error = listenError({ status: failure && failure.status, message: errorText(failure), code: failure && failure.data && failure.data.code, raw: failure && failure.message });
-      setMix(prev => ({ ...prev, status: 'error', error }));
+      setMix(prev => ({ ...prev, status: 'error', error: errorOf(failure) }));
     }
-  }, [speedRef]);
-  useEffect(() => { void load(range); return () => { seq.current += 1; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the player opens; a make still running goes on at the server
-  // The settings may arrive after the player opened: their range, until the person picks one here.
+  }, []);
+  useEffect(() => { void load(range); return () => { seq.current += 1; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the screen opens; a make still running goes on at the server
+  // The settings may arrive after the screen opened: their range, until the person picks one here.
   const stored = settings ? settings.listen_days : undefined;
   useEffect(() => {
     const next = rangeOf(settings);
@@ -149,290 +165,73 @@ function useMix(settings, setSettings, speedRef) {
     if (rangeKnown(settings)) api('PUT', '/api/learn/settings', { listen_days: next }).then(value => { if (value && setSettings) setSettings(value); }, () => {});
     void load(next);
   };
-  return { range, choose, mix, load };
+  // Shows a mix of another range (Continue): its range is chosen, its words are read again.
+  const show = set => {
+    const days = RANGES.find(value => String(value) === String(set.days));
+    chosen.current = true;
+    if (days !== undefined) setRange(days);
+    void load(days === undefined ? range : days, { show: set });
+  };
+  return { range, choose, mix, load, make, show };
 }
 
-// ── Playback: one audio element, the playlist, the cues, the Media Session ──
-function usePlayback(set, { onPlay, hush }) {
-  const audio = useMemo(() => (typeof window !== 'undefined' && typeof window.Audio === 'function' ? new window.Audio() : null), []);
-  const [index, setIndex] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [time, setTime] = useState(0);
-  const [length, setLength] = useState(0);
-  const [waiting, setWaiting] = useState(false);
-  const [speed, setSpeed] = useState('normal');
-  const [repeat, setRepeat] = useState('all'); // the playlist loops like music until the person changes it
-  const [failed, setFailed] = useState('');
-  const [, setCuesSeen] = useState(0);
-  const cues = useRef(new Map()); // `${set}|${track}|${speed}` -> { duration, cues } (or a promise while it is asked)
-  const loaded = useRef(''); // the key of the track whose audio is the element's source
-  const pending = useRef(null); // { line, ratio }: where to go once the audio (and its cues) are known
-  const session = useRef(null);
-  const lastPosition = useRef(0);
-  const st = useRef({});
-  st.current = { set, index, speed, repeat, time, playing };
-  // Read through the ref: the element's handlers were made at the first render.
-  const keyOf = (track, at) => `${st.current.set ? st.current.set.id : ''}|${track ? track.id : ''}|${at}`;
-  const cuesOf = (track, at) => { const value = cues.current.get(keyOf(track, at)); return value && !value.then ? value : null; };
-
-  const ensureCues = useCallback((track, at) => {
-    const now = st.current.set;
-    if (!now || !track) return Promise.resolve(null);
-    const key = `${now.id}|${track.id}|${at}`;
-    const have = cues.current.get(key);
-    if (have) return have.then ? have : Promise.resolve(have);
-    const asked = listenApi.cues(now.id, track.id, at).then(value => {
-      const out = { duration: Number(value && value.duration) || 0, cues: cleanCues(value) };
-      cues.current.set(key, out);
-      setCuesSeen(n => n + 1);
-      return out;
-    }, () => { cues.current.delete(key); return null; });
-    cues.current.set(key, asked);
-    return asked;
-  }, []);
-
-  // The audio session: 'playback' while Listen plays (music-like listening, not mixed), the previous type back when the player goes.
-  const claimSession = () => {
-    if (session.current) return;
-    try {
-      const value = navigator.audioSession;
-      if (!value || value.type === 'play-and-record') return;
-      const previous = value.type;
-      value.type = 'playback';
-      if (value.type === 'playback') session.current = { value, previous };
-    } catch { /* the browser owns the audio session */ }
-  };
-  const releaseSession = () => {
-    const entry = session.current;
-    session.current = null;
-    try { if (entry && entry.value.type === 'playback') entry.value.type = entry.previous; } catch { /* the browser owns the audio session */ }
-  };
-
-  const durationNow = () => {
-    const track = st.current.set && st.current.set.tracks[st.current.index];
-    const known = cuesOf(track, st.current.speed);
-    if (audio && Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration;
-    return (known && known.duration) || 0;
-  };
-  const applyPending = () => {
-    const want = pending.current;
-    if (!want || !audio || !(audio.readyState >= 1)) return;
-    const track = st.current.set && st.current.set.tracks[st.current.index];
-    const known = cuesOf(track, st.current.speed);
-    let at = null;
-    if (want.line !== null && want.line !== undefined) {
-      at = known ? cueStart(known.cues, want.line) : null;
-      if (at === null && !known) return; // wait for the cues
-      if (at === null) at = cueStart(estimateCues(track.lines, durationNow()), want.line);
-    }
-    if (at === null && want.ratio > 0) at = want.ratio * durationNow();
-    pending.current = null;
-    if (at !== null && at > 0) { try { audio.currentTime = at; setTime(at); } catch { /* not seekable yet */ } }
-  };
-
-  const playNow = () => {
-    if (!audio) return;
-    if (onPlay) onPlay();
-    claimSession();
-    setFailed('');
-    let result = null;
-    try { result = audio.play(); } catch (error) { result = Promise.reject(error); }
-    if (result && typeof result.catch === 'function') {
-      result.catch(error => {
-        setPlaying(false);
-        setWaiting(false);
-        if (!error || error.name !== 'AbortError') setFailed(error && error.name === 'NotAllowedError' ? t('Tap Play to start.') : t('This track could not be played.'));
-      });
-    }
-  };
-  // Track `to` at `at` speed: its audio as the source (from where `pending` says), its cues, and the cues of the next track asked for early (the
-  // server may still be making its audio).
-  const start = (to, { at = st.current.speed, play = true, line = null, ratio = 0 } = {}) => {
-    const now = st.current.set;
-    const track = now && now.tracks[to];
-    if (!audio || !track) return;
-    st.current = { ...st.current, index: to, speed: at };
-    setIndex(to);
-    setTime(0);
-    setLength(0);
-    pending.current = line !== null || ratio > 0 ? { line, ratio } : null;
-    loaded.current = keyOf(track, at);
-    audio.preload = 'auto';
-    audio.src = audioUrl(now.id, track.id, at);
-    if (play) playNow();
-    void ensureCues(track, at).then(() => applyPending());
-    const after = nextIndex(to, now.tracks.length, 'all');
-    if (after >= 0 && after !== to) void ensureCues(now.tracks[after], at);
-  };
-
-  const act = useRef({});
-  act.current = {
-    toggle() {
-      const now = st.current.set;
-      if (!audio || !now || !now.tracks.length) return;
-      const track = now.tracks[st.current.index];
-      if (loaded.current !== keyOf(track, st.current.speed)) { start(st.current.index); return; }
-      if (audio.paused) playNow(); else audio.pause();
-    },
-    play() { if (audio && audio.paused) act.current.toggle(); },
-    pause() { if (audio && !audio.paused) audio.pause(); },
-    playTrack(to) { start(to); },
-    next() {
-      const now = st.current.set;
-      if (!now) return;
-      const to = nextIndex(st.current.index, now.tracks.length, st.current.repeat);
-      if (to >= 0) start(to);
-    },
-    prev() {
-      const now = st.current.set;
-      if (!now) return;
-      const to = prevIndex(st.current.index, now.tracks.length, audio ? audio.currentTime : 0, st.current.repeat);
-      if (to === st.current.index && loaded.current) act.current.seek(0);
-      else if (to >= 0) start(to);
-    },
-    seek(seconds) {
-      if (!audio || !loaded.current) return;
-      const value = Math.max(0, Math.min(Number(seconds) || 0, durationNow() || Number(seconds) || 0));
-      try { audio.currentTime = value; } catch { /* not seekable yet */ }
-      setTime(value);
-    },
-    seekBy(delta) { if (audio) act.current.seek(audio.currentTime + delta); },
-    seekLine(line, starts) {
-      const track = st.current.set && st.current.set.tracks[st.current.index];
-      if (!track) return;
-      if (!loaded.current) { start(st.current.index, { line }); return; }
-      const at = cueStart(starts, line);
-      if (at !== null) act.current.seek(at);
-      if (audio.paused) playNow();
-    },
-    speed(next) {
-      if (next === st.current.speed) return;
-      const wasPlaying = audio && !audio.paused;
-      const track = st.current.set && st.current.set.tracks[st.current.index];
-      const known = cuesOf(track, st.current.speed);
-      const line = known && known.cues.length ? cueAt(known.cues, audio ? audio.currentTime : 0) : null;
-      const total = durationNow();
-      const ratio = total > 0 && audio ? audio.currentTime / total : 0;
-      setSpeed(next);
-      if (loaded.current && track) start(st.current.index, { at: next, play: wasPlaying, line, ratio });
-      else st.current = { ...st.current, speed: next };
-    },
-    repeat() { setRepeat(value => nextRepeat(value)); },
-  };
-
-  // The element's events.
-  useEffect(() => {
-    if (!audio) return undefined;
-    const position = force => {
-      const ms = navigator.mediaSession;
-      const total = durationNow();
-      if (!ms || typeof ms.setPositionState !== 'function' || !(total > 0)) return;
-      const nowMs = Date.now();
-      if (!force && nowMs - lastPosition.current < 1000) return;
-      lastPosition.current = nowMs;
-      try { ms.setPositionState({ duration: total, playbackRate: audio.playbackRate || 1, position: Math.min(Math.max(0, audio.currentTime || 0), total) }); } catch { /* an older browser */ }
-    };
-    const on = {
-      timeupdate: () => { setTime(audio.currentTime || 0); position(false); },
-      loadedmetadata: () => { setLength(durationNow()); applyPending(); position(true); },
-      durationchange: () => setLength(durationNow()),
-      play: () => setPlaying(true),
-      playing: () => { setPlaying(true); setWaiting(false); },
-      pause: () => setPlaying(false),
-      waiting: () => setWaiting(true),
-      canplay: () => setWaiting(false),
-      seeked: () => position(true),
-      error: () => { if (!loaded.current) return; setPlaying(false); setWaiting(false); setFailed(t('This track could not be played.')); },
-      ended: () => {
-        const now = st.current.set;
-        const to = afterEnd(st.current.index, now ? now.tracks.length : 0, st.current.repeat);
-        if (to < 0) { setPlaying(false); return; }
-        if (to === st.current.index) { try { audio.currentTime = 0; } catch { /* reloads below */ } playNow(); return; }
-        start(to);
-      },
-    };
-    for (const [name, handler] of Object.entries(on)) audio.addEventListener(name, handler);
-    return () => { for (const [name, handler] of Object.entries(on)) audio.removeEventListener(name, handler); };
-  }, [audio]); // eslint-disable-line react-hooks/exhaustive-deps -- the handlers read the refs
-
-  // Lock screen and headphones (Media Session): the handlers once, the title with each track, the state with each play and pause.
-  useEffect(() => {
-    const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : null;
-    if (!ms || typeof ms.setActionHandler !== 'function') return undefined;
-    const handlers = {
-      play: () => act.current.play(),
-      pause: () => act.current.pause(),
-      previoustrack: () => act.current.prev(),
-      nexttrack: () => act.current.next(),
-      seekto: details => act.current.seek(details && details.seekTime),
-      seekbackward: details => act.current.seekBy(-((details && details.seekOffset) || 10)),
-      seekforward: details => act.current.seekBy((details && details.seekOffset) || 10),
-    };
-    for (const [name, handler] of Object.entries(handlers)) { try { ms.setActionHandler(name, handler); } catch { /* not supported here */ } }
-    return () => {
-      for (const name of Object.keys(handlers)) { try { ms.setActionHandler(name, null); } catch { /* not supported here */ } }
-      try { ms.metadata = null; ms.playbackState = 'none'; } catch { /* an older browser */ }
-    };
-  }, []);
-  const track = set ? set.tracks[index] : null;
-  useEffect(() => {
-    const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : null;
-    if (!ms || !track || typeof window.MediaMetadata !== 'function') return;
-    try { ms.metadata = new window.MediaMetadata({ title: track.title || t('Listen'), artist: 'T-Agent Learn', album: t('Listen · Recent words') }); } catch { /* an older browser */ }
-  }, [track && track.id, set && set.id]); // eslint-disable-line react-hooks/exhaustive-deps -- a new track
-  useEffect(() => {
-    const ms = typeof navigator !== 'undefined' ? navigator.mediaSession : null;
-    if (ms && loaded.current) { try { ms.playbackState = playing ? 'playing' : 'paused'; } catch { /* an older browser */ } }
-  }, [playing]);
-
-  // A new mix: the old audio goes, the first track is next.
-  useEffect(() => {
-    if (audio) { audio.pause(); audio.removeAttribute('src'); }
-    loaded.current = '';
-    pending.current = null;
-    setIndex(0); setTime(0); setLength(0); setPlaying(false); setWaiting(false); setFailed('');
-  }, [set && set.id]); // eslint-disable-line react-hooks/exhaustive-deps -- a new set only
-  // A practice session opened in Learn: Listen pauses (its sound would cover the cards).
-  useEffect(() => { if (hush && audio && !audio.paused) audio.pause(); }, [hush, audio]);
-  // The player goes (Learn closes, or the person closes it): the sound stops and the audio session is given back.
-  useEffect(() => () => {
-    if (audio) { audio.pause(); audio.removeAttribute('src'); try { audio.load(); } catch { /* a stand-in element */ } }
-    releaseSession();
-  }, [audio]); // eslint-disable-line react-hooks/exhaustive-deps -- on unmount
-
-  const known = cuesOf(track, speed);
-  const total = length || (known && known.duration) || (track ? trackSeconds(track, 0, speed) : 0);
-  const starts = known && known.cues.length ? known.cues : track ? estimateCues(track.lines, total) : [];
-  const line = track ? Math.max(0, cueAt(starts, time)) : 0;
-  const durations = {};
-  if (set) for (const one of set.tracks) { const value = cuesOf(one, speed); if (value && value.duration) durations[one.id] = value.duration; }
-  if (track && length) durations[track.id] = length;
-  return { audio, index, track, playing, time, total, waiting, speed, repeat, failed, line, starts, durations, started: Boolean(loaded.current), act: act.current };
+// The player's state for a view: the engine's snapshot and what is derived from it.
+function usePlayback(set) {
+  const snap = useSyncExternalStore(engine.subscribe, engine.get, engine.get);
+  const track = snap.set ? snap.set.tracks[snap.index] : null;
+  const starts = engine.starts();
+  const known = track ? engine.cuesOf(track, snap.speed) : null;
+  const total = snap.length || (known && known.duration) || (track ? trackSeconds(track, 0, snap.speed) : 0);
+  const line = track ? Math.max(0, starts.length ? starts.reduce((found, cue) => (cue.start <= snap.time + 0.05 ? cue.i : found), starts[0].i) : 0) : 0;
+  // The shown mix is the player's: its tracks are marked, the transport belongs to it.
+  const mine = Boolean(set && snap.set && String(set.id) === String(snap.set.id));
+  return { ...snap, track, total, line, starts, durations: engine.durations(), mine, act };
 }
 
-// ── The player ──
-export function ListenPlayer({ shape, phone, pane = false, settings, setSettings, hush = false, onShape, onClose, onPlay, openVoiceSettings, openTranslator }) {
-  const speedRef = useRef('normal');
-  const { range, choose, mix, load } = useMix(settings, setSettings, speedRef);
+// ── The screen ──
+export function ListenPlayer({ phone, settings, setSettings, hush = false, onClose, openVoiceSettings, openTranslator, hear, autoResume = false }) {
+  const { range, choose, mix, load, make, show } = useMix(settings, setSettings);
   const set = mix.set;
-  const play = usePlayback(set, { onPlay, hush });
-  speedRef.current = play.speed;
+  const play = usePlayback(set);
   const [gist, setGist] = useState(false);
-  const full = shape === 'full';
-  // Room for the mini bar (and the side panel on a computer): Learn's pages end above it.
+  const [word, setWord] = useState(null); // { word, anchor }: the word sheet
+  // The screen is on screen: the shell's bar steps aside.
+  useEffect(() => { dock.screen(true); return () => dock.screen(false); }, []);
+  // The shown mix is the player's until something else is playing (then it only becomes the player's when a track of it is played).
+  useEffect(() => { if (set && !engine.get().started) act.load(set); }, [set]);
+  // A practice session opened in Learn: Listen pauses (its sound would cover the cards).
+  useEffect(() => { if (hush) act.pause(); }, [hush]);
+  // Room beside the side panel: the Learn page narrows.
   useEffect(() => {
     const style = document.documentElement.style;
-    if (shape === 'mini') style.setProperty('--h5-learn-mini', `${MINI_HEIGHT}px`); else style.removeProperty('--h5-learn-mini');
-    if (!phone && full) style.setProperty('--h5-learn-side', `${SIDE_WIDTH}px`); else style.removeProperty('--h5-learn-side');
-    return () => { style.removeProperty('--h5-learn-mini'); style.removeProperty('--h5-learn-side'); };
-  }, [shape, phone, full]);
-  // Leaving the full player: to the mini bar while there is something to play on, else closed.
-  const leave = () => { if (play.started) onShape('mini'); else onClose(); };
+    if (!phone) style.setProperty('--h5-learn-side', `${SIDE_WIDTH}px`);
+    return () => style.removeProperty('--h5-learn-side');
+  }, [phone]);
+  const position = decodePosition(useShared(POSITION_KEY));
+  // Continue: the remembered mix and track, from the remembered time (a tap, so the sound may start).
+  const resuming = useRef(false);
+  const resume = useCallback(async () => {
+    const saved = decodePosition(readShared(POSITION_KEY));
+    if (!saved || resuming.current) return;
+    resuming.current = true;
+    try {
+      let target = mix.set && String(mix.set.id) === saved.set ? mix.set : engine.get().set && String(engine.get().set.id) === saved.set ? engine.get().set : null;
+      let fetched = false;
+      if (!target) { target = normalizeSet(await listenApi.set(saved.set).catch(() => null), null, mix.words); fetched = true; }
+      if (!target || !target.tracks.length || !act.resume(target, saved)) return;
+      if (fetched || !mix.set || String(mix.set.id) !== saved.set) show(target);
+    } finally { resuming.current = false; }
+  }, [mix.set, mix.words]); // eslint-disable-line react-hooks/exhaustive-deps -- show is stable enough: it reads refs
+  const resumeRef = useRef(resume);
+  resumeRef.current = resume;
+  useEffect(() => { if (autoResume) void resumeRef.current(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when opened by the Continue entry of Learn
+
+  const leave = onClose;
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
   // Computer: Escape leaves the side panel before Learn takes it.
   useEffect(() => {
-    if (phone || !full) return undefined;
+    if (phone) return undefined;
     const onKey = event => {
       if (event.key !== 'Escape' || event.defaultPrevented || modalAbove()) return;
       event.preventDefault();
@@ -440,19 +239,37 @@ export function ListenPlayer({ shape, phone, pane = false, settings, setSettings
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
-  }, [phone, full]);
+  }, [phone]);
+  // Computer keys while Listen is on screen and no field has the focus: Space play / pause, Left / Right the previous / next line, Shift with them the
+  // previous / next track, R the repeat mode.
+  useEffect(() => {
+    if (phone) return undefined;
+    const onKey = event => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typing(event.target) || typing(document.activeElement) || modalAbove()) return;
+      if (!engine.get().set) return;
+      if (event.key === ' ' || event.code === 'Space') act.toggle();
+      else if (event.key === 'ArrowLeft') { if (event.shiftKey) act.prev(); else act.lineStep(-1); }
+      else if (event.key === 'ArrowRight') { if (event.shiftKey) act.next(); else act.lineStep(1); }
+      else if ((event.key === 'r' || event.key === 'R') && !event.shiftKey) act.repeat();
+      else return;
+      event.preventDefault();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [phone]);
 
+  const openWord = (value, anchor) => setWord({ word: value, anchor });
+  const sheet = word ? <WordSheet word={word.word} anchor={word.anchor} play={play} set={play.set || set} phone={phone} hear={hear} onClose={() => setWord(null)} /> : null;
   const body = (
-    <ListenBody mix={mix} range={range} choose={choose} load={load} play={play} gist={gist} setGist={setGist} phone={phone}
-      openVoiceSettings={openVoiceSettings} openTranslator={openTranslator} />
+    <ListenBody mix={mix} range={range} choose={choose} load={load} make={make} play={play} gist={gist} setGist={setGist} phone={phone} position={position} resume={resume}
+      openWord={openWord} openVoiceSettings={openVoiceSettings} openTranslator={openTranslator} />
   );
-  const transport = set ? <Transport play={play} set={set} /> : null;
+  const transport = play.set ? <Transport play={play} set={play.set} /> : null;
   const title = t('Listen · Recent words');
-  const mini = shape === 'mini' ? <MiniBar play={play} set={set} phone={phone} pane={pane} onExpand={() => onShape('full')} onClose={onClose} /> : null;
   if (phone) {
     return (
       <>
-        <Dialog id="h5-learn-listen" open={full} fullScreen onClose={leave} aria-labelledby="h5-learn-listen-title" sx={PHONE_ROOT}
+        <Dialog id="h5-learn-listen" open fullScreen onClose={leave} aria-labelledby="h5-learn-listen-title" sx={PHONE_ROOT}
           slots={{ transition: Slide }} slotProps={{ transition: { direction: 'up' }, paper: { className: 'h5-learn-listen-page', sx: PAPER } }}>
           <AppBar position="static" color="default" enableColorOnDark elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
             <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>
@@ -463,45 +280,51 @@ export function ListenPlayer({ shape, phone, pane = false, settings, setSettings
           <Box className="h5-learn-listen-scroll" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column', gap: 2, '& > *': { flexShrink: 0 } }}>{body}</Box>
           {transport ? <Box sx={{ flexShrink: 0, borderTop: 1, borderColor: 'divider', px: 2, pt: 1, pb: 1.5 }}>{transport}</Box> : null}
         </Dialog>
-        {mini}
+        {sheet}
       </>
     );
   }
   return (
     <>
-      {full ? (
-        <Box id="h5-learn-listen" role="region" aria-labelledby="h5-learn-listen-title" data-layout="side"
-          sx={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: SIDE_WIDTH, zIndex: 1256, display: 'flex', flexDirection: 'column', bgcolor: 'background.default', color: 'text.primary', borderLeft: 1, borderColor: 'divider' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 64, pl: 3, pr: 1.5, flexShrink: 0 }}>
-            <Typography id="h5-learn-listen-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{title}</Typography>
-            <IconButton id="h5-learn-listen-minimize" onClick={() => onShape('mini')} {...named(t('Minimize player'))}><Icon name="chevronDown" size={20} /></IconButton>
-            <IconButton id="h5-learn-listen-close" onClick={onClose} {...named(t('Close player'))}><Icon name="close" size={20} /></IconButton>
-          </Box>
-          <Box className="h5-learn-listen-scroll" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', px: 3, pb: 2, display: 'flex', flexDirection: 'column', gap: 2, '& > *': { flexShrink: 0 } }}>{body}</Box>
-          {transport ? <Box sx={{ flexShrink: 0, borderTop: 1, borderColor: 'divider', px: 3, pt: 1, pb: 2 }}>{transport}</Box> : null}
+      <Box id="h5-learn-listen" role="region" aria-labelledby="h5-learn-listen-title" data-layout="side"
+        sx={{ position: 'fixed', top: 0, right: 0, bottom: 'var(--h5-listen-bar, 0px)', width: SIDE_WIDTH, zIndex: 1256, display: 'flex', flexDirection: 'column', bgcolor: 'background.default', color: 'text.primary', borderLeft: 1, borderColor: 'divider' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 64, pl: 3, pr: 1.5, flexShrink: 0 }}>
+          <Typography id="h5-learn-listen-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{title}</Typography>
+          <IconButton id="h5-learn-listen-close" onClick={leave} {...named(t('Close Listen'))}><Icon name="close" size={20} /></IconButton>
         </Box>
-      ) : null}
-      {mini}
+        <Box className="h5-learn-listen-scroll" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', px: 3, pb: 2, display: 'flex', flexDirection: 'column', gap: 2, '& > *': { flexShrink: 0 } }}>{body}</Box>
+        {transport ? <Box sx={{ flexShrink: 0, borderTop: 1, borderColor: 'divider', px: 3, pt: 1, pb: 2 }}>{transport}</Box> : null}
+      </Box>
+      {sheet}
     </>
   );
 }
 
-function ListenBody({ mix, range, choose, load, play, gist, setGist, phone, openVoiceSettings, openTranslator }) {
+function ListenBody({ mix, range, choose, load, make, play, gist, setGist, phone, position, resume, openWord, openVoiceSettings, openTranslator }) {
   const set = mix.set;
   const busy = mix.status === 'loading' || mix.status === 'making';
   const summary = set ? mixSummary(set, play.durations, play.speed) : null;
-  const words = set ? set.words : mix.words;
-  const parts = summary ? [plural(summary.words, '1 recent word', '{1} recent words'), plural(summary.tracks, '1 track', '{1} tracks'), tf('{1} min', summary.minutes)]
-    : words.length ? [plural(words.length, '1 recent word', '{1} recent words')] : [];
+  const when = set ? fromWhen(set.createdAt) : null;
+  const todays = Boolean(set) && isToday(set.createdAt);
+  const noMake = mix.status === 'empty' || (mix.status === 'error' && mix.error && ['voice', 'model', 'older'].includes(mix.error.kind));
+  const showMake = !busy && !noMake;
+  const caption = [plural(mix.words.length, '1 recent word', '{1} recent words'), t('uses the model and the voice'), t('about 1 to 3 minutes, you can leave and come back')].join(' · ');
+  const label = set ? (todays ? t('Make a new mix') : t("Make today's mix")) : t('Make a mix');
+  const parts = summary ? [when.date ? tf(when.text, when.date) : t(when.text), plural(summary.tracks, '1 track', '{1} tracks'), tf('{1} min', summary.minutes)] : [];
+  const where = continueParts(position);
+  // A remembered position is offered while the player holds nothing (after a reload, or after Close).
+  const canContinue = Boolean(position) && !play.started && !busy;
   return (
     <>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-        <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-          <Typography id="h5-learn-listen-mix" variant="subtitle1" component="h3" sx={{ fontWeight: 500, lineHeight: 1.3 }}>{t("Today's mix")}</Typography>
-          <Typography id="h5-learn-listen-summary" variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>{parts.join(' · ') || ' '}</Typography>
+      {set ? (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
+            <Typography id="h5-learn-listen-mix" variant="subtitle1" component="h3" sx={{ fontWeight: 500, lineHeight: 1.3 }}>{t('Latest mix')}</Typography>
+            <Typography id="h5-learn-listen-summary" variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>{parts.join(' · ')}</Typography>
+          </Box>
+          <Button id="h5-learn-listen-play-all" variant="outlined" startIcon={<Icon name="listenPlay" size={18} />} onClick={() => play.act.playSet(set, 0)}>{t('Play all')}</Button>
         </Box>
-        <Button id="h5-learn-listen-play-all" variant="contained" disabled={!set} startIcon={<Icon name="listenPlay" size={18} />} onClick={() => play.act.playTrack(0)}>{t('Play all')}</Button>
-      </Box>
+      ) : null}
       <Box id="h5-learn-listen-ranges" role="group" aria-label={t('Words from')} sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         {RANGES.map(value => {
           const on = value === range;
@@ -512,15 +335,29 @@ function ListenBody({ mix, range, choose, load, play, gist, setGist, phone, open
           );
         })}
       </Box>
+      {canContinue ? (
+        <Box>
+          <Button id="h5-learn-listen-continue" variant="outlined" startIcon={<Icon name="listenPlay" size={18} />} onClick={resume}>
+            {tf('Continue · Track {1}, {2}', where[0], where[1])}
+          </Button>
+        </Box>
+      ) : null}
       <MixState mix={mix} range={range} load={load} openVoiceSettings={openVoiceSettings} openTranslator={openTranslator} />
+      {showMake ? (
+        <Box>
+          <Button id="h5-learn-listen-make" variant="contained" startIcon={<Icon name="reload" size={18} />} onClick={() => make(range, { fresh: todays, speed: play.speed })}>{label}</Button>
+          <Typography id="h5-learn-listen-make-note" variant="caption" color="text.secondary" component="p" sx={{ mt: 1, mb: 0 }}>{caption}</Typography>
+        </Box>
+      ) : null}
       {set ? (
         <>
           <List id="h5-learn-listen-tracks" disablePadding aria-label={t('Tracks')} sx={{ mx: phone ? -2 : -3 }}>
             {set.tracks.map((track, i) => {
-              const current = i === play.index;
+              const current = play.mine && i === play.index && play.started;
               return (
                 <ListItemButton key={track.id} className="h5-learn-listen-track" data-index={i} selected={current} aria-current={current ? 'true' : undefined}
-                  onClick={() => play.act.playTrack(i)} sx={{ minHeight: 56, px: phone ? 2 : 3, gap: 1.5 }}>
+                  // A tap on the track that is playing pauses or resumes it; any other track plays from its start.
+                  onClick={() => { if (current) play.act.toggle(); else play.act.playSet(set, i); }} sx={{ minHeight: 56, px: phone ? 2 : 3, gap: 1.5 }}>
                   <Box aria-hidden="true" sx={{ width: 24, flexShrink: 0, display: 'flex', justifyContent: 'center', color: current ? 'primary.main' : 'text.secondary', typography: 'body2', fontVariantNumeric: 'tabular-nums' }}>
                     {current && play.playing ? <Icon name="listenPlay" size={18} /> : i + 1}
                   </Box>
@@ -529,21 +366,18 @@ function ListenBody({ mix, range, choose, load, play, gist, setGist, phone, open
                     <Chip size="small" label={t(KIND_LABELS[track.kind])} sx={CHIP_SX} />
                   </Box>
                   <Typography variant="caption" color="text.secondary" className="h5-learn-listen-length" sx={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
-                    {formatTime(trackSeconds(track, play.durations[track.id], play.speed))}
+                    {formatTime(trackSeconds(track, play.mine ? play.durations[track.id] : 0, play.speed))}
                   </Typography>
                 </ListItemButton>
               );
             })}
           </List>
-          <NowPlaying play={play} set={set} gist={gist} setGist={setGist} phone={phone} />
+          <NowPlaying play={play} gist={gist} setGist={setGist} phone={phone} openWord={openWord} />
           {set.missing.length ? (
             <Typography id="h5-learn-listen-missing" variant="caption" component="p" color="text.secondary" sx={{ m: 0 }}>
               {t('Not in this mix:')} <Box component="span" translate="no">{set.missing.map(word => word.word).join(', ')}</Box>
             </Typography>
           ) : null}
-          <Box>
-            <Button id="h5-learn-listen-new" variant="outlined" disabled={busy} startIcon={<Icon name="reload" size={18} />} onClick={() => load(range, { fresh: true })}>{t('Make a new mix')}</Button>
-          </Box>
         </>
       ) : null}
     </>
@@ -613,15 +447,18 @@ function MixState({ mix, range, load, openVoiceSettings, openTranslator }) {
 }
 
 // The line being read, big, with the line before and after dimmed (tap one to hear it from there); the gist in Chinese; the recent words, those of
-// the current line marked.
-function NowPlaying({ play, set, gist, setGist, phone }) {
+// the current line marked. A recent word (in the line or among the chips) opens the word sheet.
+function NowPlaying({ play, gist, setGist, phone, openWord }) {
   const track = play.track;
-  if (!track) return null;
+  const set = play.set;
+  if (!track || !set) return null;
   const around = phone ? 1 : 2;
   const from = Math.max(0, play.line - around);
   const shown = track.lines.slice(from, play.line + around + 1).map((line, k) => ({ ...line, i: from + k }));
   const current = track.lines[play.line] || track.lines[0];
   const hits = current ? wordsIn(current.text, set.words) : new Set();
+  const byId = id => set.words.find(word => word.id === id);
+  const tap = (word, event) => { event.stopPropagation(); if (word) openWord(word, event.currentTarget); };
   return (
     <Card id="h5-learn-listen-now" sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Typography variant="overline" component="p" color="text.secondary" sx={{ lineHeight: 1.6 }}>{t('Now playing')}</Typography>
@@ -629,13 +466,17 @@ function NowPlaying({ play, set, gist, setGist, phone }) {
         {shown.map(line => {
           const on = line.i === play.line;
           return (
-            <ButtonBase key={line.i} className="h5-learn-listen-line" data-line={line.i} data-current={on ? 'true' : undefined} id={on ? 'h5-learn-listen-line' : undefined}
-              onClick={() => play.act.seekLine(line.i, play.starts)} aria-label={tf('Play from: {1}', line.text)}
+            <ButtonBase key={line.i} component="div" className="h5-learn-listen-line" data-line={line.i} data-current={on ? 'true' : undefined} id={on ? 'h5-learn-listen-line' : undefined}
+              onClick={() => play.act.seekLine(line.i)} aria-label={tf('Play from: {1}', line.text)}
               sx={{ display: 'block', textAlign: 'left', borderRadius: 1, px: 1, py: 0.5, minHeight: 44, width: '100%', typography: on ? 'h6' : 'body1', fontWeight: on ? 500 : 400, color: on ? 'text.primary' : 'text.disabled' }}>
               {line.speaker ? <Box component="span" sx={{ typography: 'caption', color: 'text.secondary', mr: 1 }}>{line.speaker}</Box> : null}
               {lineParts(line.text, on ? set.words : []).map((part, n) => (
                 part.id === null ? <span key={n}>{part.text}</span>
-                  : <Box key={n} component="span" className="h5-learn-listen-hit" sx={{ color: 'primary.main', textDecoration: 'underline', textUnderlineOffset: '0.2em' }}>{part.text}</Box>
+                  : (
+                    <Box key={n} component="span" role="button" tabIndex={0} className="h5-learn-listen-hit" aria-label={tf('Look up {1}', part.text)}
+                      onClick={event => tap(byId(part.id), event)} onKeyDown={event => { if (event.key === 'Enter') tap(byId(part.id), event); }}
+                      sx={{ color: 'primary.main', textDecoration: 'underline', textUnderlineOffset: '0.2em', cursor: 'pointer' }}>{part.text}</Box>
+                  )
               ))}
             </ButtonBase>
           );
@@ -659,7 +500,7 @@ function NowPlaying({ play, set, gist, setGist, phone }) {
           {set.words.map(word => {
             const on = hits.has(word.id);
             return <Chip key={word.id} size="small" className="h5-learn-listen-word" data-on={on ? 'true' : undefined} label={word.word} title={word.zh || word.word}
-              color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'} />;
+              color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'} clickable onClick={event => openWord(word, event.currentTarget)} />;
           })}
         </Box>
       ) : null}
@@ -667,7 +508,94 @@ function NowPlaying({ play, set, gist, setGist, phone }) {
   );
 }
 
-// The seek bar with its times, and the controls: repeat, previous, play / pause, next, the speed.
+// ── The word sheet: a bottom sheet on a phone, a popover on a computer ──
+// The word, its phonetics, part of speech and Chinese meaning (the card Learn has: GET /api/learn/cards, no model is asked), the sentence of the track
+// it came from, Hear it (the voice Learn uses for words) and Add to review. Playback goes on while it is open.
+function useCard(word) {
+  const [state, setState] = useState({ status: 'loading', card: null });
+  const reload = useCallback(() => api('GET', `/api/learn/cards?kind=word&q=${encodeURIComponent(word.word)}&limit=20`).then(
+    data => {
+      const cards = Array.isArray(data && data.cards) ? data.cards : [];
+      const found = cards.find(card => String(card.en || '').toLowerCase() === word.word.toLowerCase()) || null;
+      setState({ status: 'ready', card: found });
+    },
+    () => setState({ status: 'ready', card: null }),
+  ), [word.word]);
+  useEffect(() => { setState({ status: 'loading', card: null }); void reload(); }, [reload]);
+  return { ...state, reload };
+}
+function WordSheet({ word, anchor, play, set, phone, hear, onClose }) {
+  const { card, status, reload } = useCard(word);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const track = play.track || (set && set.tracks[0]);
+  const info = wordSheet(word, card, track, set ? set.words : [], play.line);
+  const add = async () => {
+    setBusy(true);
+    setProblem('');
+    try {
+      if (card && card.suspended) await api('PATCH', `/api/learn/cards/${encodeURIComponent(card.id)}`, { suspended: false });
+      else if (!card) await api('POST', '/api/learn/cards', { kind: 'word', en: word.word, zh: word.zh || '', source: 'lookup', context: info.sentence });
+      await reload();
+    } catch (failure) { setProblem(errorText(failure) || t('Could not add the word.')); }
+    setBusy(false);
+  };
+  const meaning = info.pos ? `${info.pos} ${info.meaning}` : info.meaning;
+  const content = (
+    <Box id="h5-learn-listen-word-sheet" sx={{ px: 3, pt: 1.5, pb: 2, maxWidth: 480, boxSizing: 'border-box' }}>
+      {phone ? (
+        <>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mx: -1.5 }}>
+            <Box sx={{ flex: '1 1 auto', minWidth: 0, pl: 1.5 }} translate="no">
+              <Typography variant="overline" component="p" color="primary" sx={{ m: 0, lineHeight: 1.4 }}>{t('Listen')}</Typography>
+              <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>{play.track ? `${tf('Track {1}', play.index + 1)} · ${play.track.title}` : ''}</Typography>
+            </Box>
+            {play.started ? <IconButton id="h5-learn-listen-sheet-play" onClick={play.act.toggle} {...named(play.playing ? t('Pause') : t('Play'))}><Icon name={play.playing ? 'listenPause' : 'listenPlay'} size={24} /></IconButton> : null}
+            <IconButton id="h5-learn-listen-sheet-close" onClick={onClose} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton>
+          </Box>
+          <Box aria-hidden="true" sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'divider', mx: 'auto', my: 1.5 }} />
+        </>
+      ) : null}
+      <Typography id="h5-learn-listen-word-title" variant="h5" component="h3" translate="no">{info.word}</Typography>
+      {info.phonetic ? <Typography id="h5-learn-listen-word-phonetic" variant="body2" color="text.secondary" translate="no" sx={{ mt: 0.25 }}>{info.phonetic}</Typography> : null}
+      {meaning ? <Typography id="h5-learn-listen-word-meaning" variant="subtitle1" lang="zh" sx={{ mt: 0.5 }}>{meaning}</Typography> : null}
+      {info.sentence ? (
+        <Box id="h5-learn-listen-word-source" sx={{ mt: 1.5 }}>
+          <Typography variant="overline" component="p" color="text.secondary" sx={{ m: 0, lineHeight: 1.6 }}>{play.track ? tf('From track {1}', play.index + 1) : t('From this mix')}</Typography>
+          <Box sx={{ borderLeft: 3, borderColor: 'primary.main', pl: 1.5 }} translate="no">
+            <Typography variant="body2">
+              {lineParts(info.sentence, [word]).map((part, n) => (part.id === null ? <span key={n}>{part.text}</span>
+                : <Box key={n} component="span" sx={{ color: 'primary.main', textDecoration: 'underline', textUnderlineOffset: '0.2em' }}>{part.text}</Box>))}
+            </Typography>
+          </Box>
+        </Box>
+      ) : null}
+      {problem ? <Typography variant="caption" color="error" component="p" role="alert" sx={{ mt: 1, mb: 0 }}>{problem}</Typography> : null}
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 2, mx: -1 }}>
+        {hear ? <Button id="h5-learn-listen-word-hear" onClick={() => hear(word.word)}>{t('Hear it')}</Button> : null}
+        <Button id="h5-learn-listen-word-add" disabled={busy || status === 'loading' || info.inReview} onClick={add}>{info.inReview ? t('In your review') : t('Add to review')}</Button>
+      </Box>
+    </Box>
+  );
+  if (phone) {
+    return (
+      <Drawer id="h5-learn-listen-word-drawer" anchor="bottom" open onClose={onClose} ModalProps={{ keepMounted: false }} sx={theme => ({ zIndex: theme.zIndex.modal + 1 })}
+        slotProps={{ paper: { sx: { borderTopLeftRadius: 8, borderTopRightRadius: 8, backgroundImage: 'none', pb: 'env(safe-area-inset-bottom)' } } }}>
+        {content}
+      </Drawer>
+    );
+  }
+  return (
+    <Popover id="h5-learn-listen-word-popover" open anchorEl={anchor && anchor.isConnected ? anchor : null} onClose={onClose}
+      anchorReference={anchor && anchor.isConnected ? 'anchorEl' : 'anchorPosition'} anchorPosition={{ top: 160, left: 200 }}
+      anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+      slotProps={{ paper: { sx: { backgroundImage: 'none', minWidth: 280 } } }}>
+      {content}
+    </Popover>
+  );
+}
+
+// The seek bar with its times, and the controls: replay line, previous, play / pause, next, repeat; the speed in a row of its own.
 function Transport({ play, set }) {
   const [drag, setDrag] = useState(null);
   const count = set.tracks.length;
@@ -687,11 +615,9 @@ function Transport({ play, set }) {
         </Box>
         <span id="h5-learn-listen-duration">{formatTime(play.total)}</span>
       </Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
-        <IconButton id="h5-learn-listen-repeat" data-repeat={play.repeat} aria-pressed={play.repeat !== 'off' ? 'true' : 'false'} onClick={play.act.repeat}
-          {...named(t(REPEAT_LABELS[play.repeat]))} sx={{ color: play.repeat === 'off' ? 'text.secondary' : 'primary.main', position: 'relative' }}>
-          <Icon name="listenRepeat" size={22} />
-          {play.repeat === 'track' ? <Box component="span" aria-hidden="true" sx={{ position: 'absolute', right: 4, bottom: 4, typography: 'caption', fontSize: 10, fontWeight: 700, lineHeight: 1 }}>1</Box> : null}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 1 }}>
+        <IconButton id="h5-learn-listen-replay" disabled={!play.started} onClick={play.act.replayLine} {...named(t('Replay this line'))} sx={{ color: 'primary.main' }}>
+          <Icon name="undo" size={22} />
         </IconButton>
         <Box sx={{ flex: '1 1 auto', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 1 }}>
           <IconButton id="h5-learn-listen-prev" onClick={play.act.prev} {...named(t('Previous track'))}><Icon name="listenPrev" size={24} /></IconButton>
@@ -701,44 +627,21 @@ function Transport({ play, set }) {
           </IconButton>
           <IconButton id="h5-learn-listen-next" onClick={play.act.next} disabled={atEnd} {...named(t('Next track'))}><Icon name="listenNext" size={24} /></IconButton>
         </Box>
+        <IconButton id="h5-learn-listen-repeat" data-repeat={play.repeat} aria-pressed={play.repeat !== 'off' ? 'true' : 'false'} onClick={() => play.act.repeat()}
+          {...named(t(REPEAT_LABELS[play.repeat]))}
+          sx={theme => ({ color: play.repeat === 'off' ? 'text.secondary' : 'primary.main', position: 'relative', borderRadius: 4, gap: 0.5, ...(play.repeat === 'line' ? { bgcolor: alpha(theme.palette.primary.main, 0.14), px: 1.25 } : {}) })}>
+          <Icon name="listenRepeat" size={22} />
+          {play.repeat === 'track' ? <Box component="span" aria-hidden="true" sx={{ position: 'absolute', right: 4, bottom: 4, typography: 'caption', fontSize: 10, fontWeight: 700, lineHeight: 1 }}>1</Box> : null}
+          {play.repeat === 'line' ? <Box component="span" aria-hidden="true" sx={{ typography: 'caption', fontWeight: 500 }}>{t('Line')}</Box> : null}
+        </IconButton>
+      </Box>
+      <Box sx={{ display: 'flex', justifyContent: 'center', mt: 1 }}>
         <ToggleButtonGroup id="h5-learn-listen-speed" size="small" exclusive value={play.speed} aria-label={t('Speed')}
           onChange={(event, next) => { if (next) play.act.speed(next); }}>
-          <ToggleButton id="h5-learn-listen-speed-normal" value="normal" sx={{ px: 1.25, [TOUCH]: { minHeight: 44 } }}>{t('Normal')}</ToggleButton>
-          <ToggleButton id="h5-learn-listen-speed-slow" value="slow" sx={{ px: 1.25, [TOUCH]: { minHeight: 44 } }}>{t('Slow')}</ToggleButton>
+          <ToggleButton id="h5-learn-listen-speed-normal" value="normal" sx={{ px: 2, [TOUCH]: { minHeight: 44 } }}>{t('Normal')}</ToggleButton>
+          <ToggleButton id="h5-learn-listen-speed-slow" value="slow" sx={{ px: 2, [TOUCH]: { minHeight: 44 } }}>{t('Slow')}</ToggleButton>
         </ToggleButtonGroup>
       </Box>
     </Box>
   );
-}
-
-// The mini bar at the bottom of Learn: the track and its line, play / pause, next, close; tapping it opens the player again.
-function MiniBar({ play, set, phone, pane, onExpand, onClose }) {
-  const track = play.track;
-  const line = track && track.lines[play.line];
-  const progress = play.total > 0 ? Math.min(100, (play.time / play.total) * 100) : 0;
-  const bar = (
-    <Paper id="h5-learn-listen-mini" role="region" aria-label={t('Listen player')} elevation={8} square
-      sx={{
-        position: 'fixed', left: phone || pane ? 0 : NAV_WIDTH, right: 0, bottom: phone ? 'var(--h5-bnav-space, 0px)' : 0, height: MINI_HEIGHT,
-        zIndex: phone ? 1301 : 1256, display: 'flex', alignItems: 'center', gap: 0.5, pl: 0, pr: 1, boxSizing: 'border-box',
-      }}>
-      <LinearProgress variant="determinate" value={progress} aria-hidden="true" sx={{ position: 'absolute', left: 0, right: 0, top: 0, height: 2 }} />
-      <ButtonBase id="h5-learn-listen-expand" onClick={onExpand} {...named(t('Open the player'))}
-        sx={{ flex: '1 1 auto', minWidth: 0, height: '100%', justifyContent: 'flex-start', textAlign: 'left', px: 2, gap: 1.5 }}>
-        <Box sx={{ color: 'primary.main', display: 'flex', flexShrink: 0 }} aria-hidden="true"><Icon name="chevronUp" size={20} /></Box>
-        <Box sx={{ minWidth: 0 }} translate="no">
-          <Typography variant="body2" noWrap sx={{ fontWeight: 500 }} id="h5-learn-listen-mini-title">{track ? track.title : set ? t("Today's mix") : t('Listen · Recent words')}</Typography>
-          <Typography variant="caption" component="p" noWrap color="text.secondary" sx={{ m: 0 }} id="h5-learn-listen-mini-line">{line ? line.text : ' '}</Typography>
-        </Box>
-      </ButtonBase>
-      <IconButton id="h5-learn-listen-mini-play" disabled={!set} onClick={play.act.toggle} {...named(play.playing ? t('Pause') : t('Play'))}>
-        <Icon name={play.playing ? 'listenPause' : 'listenPlay'} size={24} />
-      </IconButton>
-      <IconButton id="h5-learn-listen-mini-next" disabled={!set || nextIndex(play.index, set.tracks.length, play.repeat) < 0} onClick={play.act.next} {...named(t('Next track'))}>
-        <Icon name="listenNext" size={22} />
-      </IconButton>
-      <IconButton id="h5-learn-listen-mini-close" onClick={onClose} {...named(t('Close player'))}><Icon name="close" size={20} /></IconButton>
-    </Paper>
-  );
-  return typeof document === 'undefined' ? bar : createPortal(bar, document.body);
 }

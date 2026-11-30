@@ -21,7 +21,9 @@ test('the range is the shared setting when the server knows it, else 7 days', as
 
 test('the playlist: auto-advance, next and previous with each repeat', async () => {
   const m = await load();
-  assert.deepEqual(['off', 'all', 'track', 'off'].map(m.nextRepeat), ['all', 'track', 'off', 'all']);
+  assert.deepEqual(['off', 'all', 'track', 'line'].map(m.nextRepeat), ['all', 'track', 'line', 'off'], 'the cycle is Off, All, Track, Line');
+  assert.deepEqual(m.REPEATS, ['off', 'all', 'track', 'line']);
+  assert.equal(m.afterEnd(1, 3, 'line'), 1, 'a repeated line at the end of a track plays that track again');
   assert.equal(m.afterEnd(0, 3, 'off'), 1);
   assert.equal(m.afterEnd(2, 3, 'off'), -1, 'the end of the list stops');
   assert.equal(m.afterEnd(2, 3, 'all'), 0, 'repeat all starts again');
@@ -159,4 +161,97 @@ test('the server calls: paths, bodies, the list of sets, the audio URL and what 
   assert.equal(a.readyProblem({ ready: { voice: true, model: false } }).kind, 'model');
   assert.equal(a.readyProblem({ ready: { voice: true, model: true } }), null);
   assert.equal(a.readyProblem({}), null);
+});
+
+const CUES = [{ i: 0, start: 0, end: 1.8 }, { i: 1, start: 2.2, end: 4 }, { i: 2, start: 4.4, end: 6 }];
+
+test('the newest mix of a range is found among those of any day; "From ..." says when it was made', async () => {
+  const m = await load();
+  const now = new Date(2026, 10, 30, 15, 0);
+  const day = (d, h) => new Date(2026, 10, d, h).toISOString();
+  const sets = [{ id: 'old', days: 7, created_at: day(20, 9) }, { id: 'yday', days: 7, created_at: day(29, 22) }, { id: 'other', days: 3, created_at: day(30, 8) },
+    { id: 'bad', days: 7, created_at: 'nope' }, { id: 'week', days: 14, created_at: day(25, 9) }];
+  assert.equal(m.pickLatestSet(sets, 7).id, 'yday', 'a mix of an earlier day is found');
+  assert.equal(m.pickRecentSet(sets, 7, now), null, 'while today\'s mix still means today only');
+  assert.equal(m.pickLatestSet(sets, 14).id, 'week');
+  assert.equal(m.pickLatestSet(sets, 'due'), null);
+  assert.equal(m.pickLatestSet([{ id: 'x', days: 'due', created_at: day(1, 1) }], 'due').id, 'x');
+  assert.equal(m.pickLatestSet(null, 7), null);
+  assert.deepEqual(m.fromWhen(day(30, 1), now), { text: 'From today' });
+  assert.deepEqual(m.fromWhen(day(29, 23), now), { text: 'From yesterday' });
+  assert.deepEqual(m.fromWhen(day(25, 9), now), { text: 'From {1}', date: '2026-11-25' });
+  assert.deepEqual(m.fromWhen(new Date(2026, 11, 1, 1).toISOString(), new Date(2026, 11, 2, 9)), { text: 'From yesterday' }, 'across a month end');
+  assert.deepEqual(m.fromWhen(new Date(2026, 11, 31, 9).toISOString(), new Date(2027, 0, 1, 9)), { text: 'From yesterday' }, 'across a year end');
+  assert.deepEqual(m.fromWhen('nope', now), { text: 'From earlier' });
+  assert.equal(m.isToday(day(30, 0), now), true);
+  assert.equal(m.isToday(day(29, 23), now), false);
+});
+
+test('line seeks: back goes to the start of the line, then the line before; forward and the keys step by line', async () => {
+  const m = await load();
+  assert.equal(m.lineBack(CUES, 3.5), 1, 'well into a line: its start');
+  assert.equal(m.lineBack(CUES, 2.8), 0, 'within a second of the start: the line before');
+  assert.equal(m.lineBack(CUES, 0.4), 0, 'the first line stays');
+  assert.equal(m.lineBack(CUES, 4.2), 1, 'the pause after a line keeps that line: within a second of its end it is the line itself');
+  assert.equal(m.lineBack([], 1), null);
+  assert.equal(m.lineStep(CUES, 3, 1), 2);
+  assert.equal(m.lineStep(CUES, 5, 1), null, 'past the last line: the next track');
+  assert.equal(m.lineStep(CUES, 3, -1), 0);
+  assert.equal(m.lineStep(CUES, 0.5, -1), 0, 'the first line stays');
+  assert.equal(m.lineStep([], 1, 1), null);
+  // Repeat "Line": the start of the line once its end is reached, nothing before.
+  assert.equal(m.lineLoopTo(CUES, 1.0), null);
+  assert.equal(m.lineLoopTo(CUES, 1.8), 0);
+  assert.equal(m.lineLoopTo(CUES, 2.0), 0, 'in the pause after the line');
+  assert.equal(m.lineLoopTo(CUES, 3.99), 2.2);
+  assert.equal(m.lineLoopTo([], 1), null);
+});
+
+test('the remembered position: encoded, decoded, merged (the newest wins) and restored into a mix', async () => {
+  const m = await load();
+  const set = { id: 's9', tracks: [{ id: 't1' }, { id: 't2' }, { id: 't3' }] };
+  const text = m.encodePosition({ set, index: 2, time: 72.04, speed: 'slow', repeat: 'line' }, 1000);
+  assert.deepEqual(m.decodePosition(text), { set: 's9', track: 't3', index: 2, time: 72, speed: 'slow', repeat: 'line', at: 1000 });
+  assert.equal(m.encodePosition({ set: null, index: 0, time: 0 }), null, 'nothing loaded: nothing to remember');
+  assert.equal(m.encodePosition({ set, index: 5, time: 0 }), null);
+  assert.equal(m.decodePosition('{'), null);
+  assert.equal(m.decodePosition(null), null);
+  assert.equal(m.decodePosition(JSON.stringify({ set: 'a', track: 'b', index: -1 })), null);
+  const odd = m.decodePosition(JSON.stringify({ set: 'a', track: 'b', index: 0, time: -3, speed: 'fast', repeat: 'x', at: 'z' }));
+  assert.deepEqual(odd, { set: 'a', track: 'b', index: 0, time: 0, speed: 'normal', repeat: 'all', at: 0 }, 'bad fields read as defaults');
+  const older = m.encodePosition({ set, index: 0, time: 5, speed: 'normal', repeat: 'all' }, 500);
+  const newer = m.encodePosition({ set, index: 1, time: 9, speed: 'normal', repeat: 'all' }, 900);
+  assert.equal(m.mergePosition(older, newer).track, 't2');
+  assert.equal(m.mergePosition(newer, older).track, 't2', 'order does not matter');
+  assert.equal(m.mergePosition(null, older).at, 500);
+  assert.equal(m.mergePosition(null, null), null);
+  const tie = [m.encodePosition({ set, index: 0, time: 5, speed: 'normal', repeat: 'all' }, 700), m.encodePosition({ set, index: 1, time: 5, speed: 'normal', repeat: 'all' }, 700)];
+  assert.deepEqual(m.mergePosition(tie[0], tie[1]), m.mergePosition(tie[1], tie[0]), 'a tie picks the same one everywhere');
+  const saved = m.decodePosition(text);
+  assert.deepEqual(m.restorePosition(saved, set), { index: 2, time: 72, speed: 'slow', repeat: 'line' });
+  assert.equal(m.restorePosition(saved, { id: 'other', tracks: set.tracks }), null, 'another mix');
+  assert.equal(m.restorePosition(saved, { id: 's9', tracks: [{ id: 't1' }] }), null, 'the track is gone');
+  assert.deepEqual(m.continueParts(saved), [3, '1:12']);
+  assert.equal(m.continueParts(null), null);
+});
+
+test('the word sheet: the meaning split from its part of speech, the sentence of the track, the review state; a missing field is left out', async () => {
+  const m = await load();
+  assert.deepEqual(m.splitMeaning('adj. m-one'), { pos: 'adj.', meaning: 'm-one' });
+  assert.deepEqual(m.splitMeaning('v.  m-two'), { pos: 'v.', meaning: 'm-two' });
+  assert.deepEqual(m.splitMeaning('m-two'), { pos: '', meaning: 'm-two' });
+  assert.deepEqual(m.splitMeaning(''), { pos: '', meaning: '' });
+  const words = [{ id: 1, word: 'reluctant', zh: 'adj. m-one' }, { id: 2, word: 'stall', zh: 'm-three' }];
+  const track = { title: 'The night market', lines: [{ speaker: '', text: 'The market opened after dark.' }, { speaker: '', text: 'Every stall had steam.' }, { speaker: '', text: 'Mei was reluctant to try the fried squid.' }] };
+  const card = { id: 7, en: 'reluctant', zh: 'adj. m-one', phonetic: '/rɪˈlʌktənt/', suspended: false };
+  const full = m.wordSheet(words[0], card, track, words, 2);
+  assert.deepEqual(full, { id: 1, word: 'reluctant', phonetic: '/rɪˈlʌktənt/', pos: 'adj.', meaning: 'm-one', sentence: 'Mei was reluctant to try the fried squid.', track: 'The night market', inReview: true, cardId: 7, suspended: false });
+  const noCard = m.wordSheet(words[1], null, track, words, 2);
+  assert.equal(noCard.sentence, 'Every stall had steam.', 'the first line with the word when the current line has none');
+  assert.equal(noCard.phonetic, '', 'a missing phonetic is left out');
+  assert.equal(noCard.pos, '');
+  assert.equal(noCard.meaning, 'm-three', 'the mix\'s own meaning when there is no card');
+  assert.equal(noCard.inReview, false);
+  assert.equal(m.wordSheet(words[1], { id: 8, en: 'stall', zh: '', suspended: true }, track, words, 0).inReview, false, 'a suspended card is not in the review');
+  assert.equal(m.wordSheet(words[0], card, null, words, 0).sentence, '');
 });

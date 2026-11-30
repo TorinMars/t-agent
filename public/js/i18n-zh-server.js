@@ -1159,4 +1159,14 @@ I18n.add({
   "Unknown part of the audio": "未知的音频分段",
   "Listening is not available": "听力功能不可用",
   "Listening is made on a normal computer, which cannot be reached right now": "听力内容在普通电脑上生成，现在连不上那台电脑",
+  // ---- Passkeys (routes/auth.js, services/passkeys.js, docs/design/passkey-login.md) ----
+  "PASSKEY_UNAVAILABLE": "这个地址不能用通行密钥登录，请输入验证码",
+  "PASSKEY_INVALID": "通行密钥验证失败，请重试或输入验证码",
+  "PASSKEY_NO_LOGIN": "本机访问模式下没有登录，不能使用通行密钥",
+  "PASSKEY_LIMIT": "最多只能添加 10 个通行密钥，请先删除一个",
+  "PASSKEY_EXISTS": "这个通行密钥已经添加过了",
+  "PASSKEY_NOT_FOUND": "找不到这个通行密钥",
+  "PASSKEY_NAME_INVALID": "名称必须是一行，1 到 60 个字符",
+  "Passkeys need the https address of this computer": "通行密钥需要使用这台电脑的 https 地址",
+  "With a passkey": "使用通行密钥",
 });

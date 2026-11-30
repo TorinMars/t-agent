@@ -295,6 +295,9 @@ function infoHandler(req, res) {
       // access:log: this engine keeps an access log of its own (services/access-log.js; its page reads it on /api/access, nothing on /v1), and takes
       // the switch "Alert me about new devices" through the settings sync (group access-alerts).
       'access:log',
+      // auth:passkey: this engine's login page offers "Sign in with a passkey" beside the code, and its page lists, adds, renames and removes passkeys
+      // at /auth/passkeys (services/passkeys.js, docs/design/passkey-login.md). Passkeys stay with each engine's own address: nothing on /v1.
+      require('../services/passkeys').CAPABILITY,
       // vscode:web: "Open in VS Code" (docs/design/vscode-web.md): GET|POST /v1/tasks/:id/terminals/:terminalId/vscode (+ /accept-license),
       // POST /v1/vscode/stop, GET|PUT /v1/vscode/settings and the proxied VS Code at /v1/vscode/web/<hostB64>/... (HTTP and WebSocket). Listed
       // whether or not the VS Code CLI is installed: the status answers VSCODE_NOT_INSTALLED then.

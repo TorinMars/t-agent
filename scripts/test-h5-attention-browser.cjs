@@ -214,6 +214,7 @@ async function openPage(browser, { viewport, touch = true, notify = true, items 
       const token = p.match(/^\/api\/attention\/tokens\/(\d+)$/);
       if (token && method === 'DELETE') { db.tokens.find(entry => entry.id === Number(token[1])).revoked_at = AT; return route.fulfill({ status: 204, body: '' }); }
       if (p === '/api/attention' && method === 'GET') return json({ items: db.items, host: 'mac' });
+      if (p === '/api/attention' && method === 'POST' && db.failCreate) return json({ error: 'INTERNAL', message: 'No room' }, 500);
       if (p === '/api/attention' && method === 'POST') { const item = { id: db.next++, status: 'todo', priority: 'none', source: 'user', ...body, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; db.items.push(item); return json(item, 201); }
       const one = p.match(/^\/api\/attention\/(\d+)$/);
       if (one) {
@@ -378,6 +379,22 @@ const editLayout = page => page.evaluate(() => {
       assert.deepEqual(posted.map(call => call.body), [{ title: 'Buy milk' }]);
       assert.equal(await page.locator('#h5-attention-add-input').inputValue(), '', 'the box is emptied');
       assert.ok((await idsIn(page, 'todo')).includes(100));
+      // The box stays enabled and focused; two submits before the answer make one task; a failed add keeps the typed text.
+      assert.equal(await page.locator('#h5-attention-add-input').isDisabled(), false);
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-attention-add-input', 'the box keeps the focus after an add');
+      await page.locator('#h5-attention-add-input').fill('Twice');
+      await page.evaluate(() => { const form = document.getElementById('h5-attention-add-form'); form.requestSubmit(); form.requestSubmit(); });
+      await page.waitForFunction(() => [...document.querySelectorAll('.h5-attention-title')].some(node => node.textContent === 'Twice'));
+      assert.equal(calls.filter(call => call.method === 'POST' && call.path === '/api/attention' && call.body.title === 'Twice').length, 1, 'one submit, one task');
+      assert.equal(await page.locator('#h5-attention-add-input').inputValue(), '');
+      db.failCreate = true;
+      await page.locator('#h5-attention-add-input').fill('Will fail');
+      await page.locator('#h5-attention-add-input').press('Enter');
+      await notice(page).filter({ hasText: 'Could not add the task' }).waitFor();
+      assert.equal(await page.locator('#h5-attention-add-input').inputValue(), 'Will fail', 'a failed add keeps the typed text');
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-attention-add-input');
+      db.failCreate = false;
+      await page.locator('#h5-attention-add-input').fill('');
 
       // The circle: done from any status (a task in review here).
       await row(page, 2).locator('.h5-attention-check').tap();
@@ -413,6 +430,29 @@ const editLayout = page => page.evaluate(() => {
       assert.deepEqual(calls.filter(call => call.method === 'PATCH').at(-1), { method: 'PATCH', path: '/api/attention/4', body: { title: 'Write the release notes', notes: 'Draft first', priority: 'medium', due_date: '2026-11-30' } });
       assert.equal(await row(page, 4).locator('.h5-attention-title').textContent(), 'Write the release notes');
       assert.equal(await row(page, 4).locator('.h5-attention-due').textContent(), 'Due 2026-11-30');
+      // The task changes while its edit view is open (an agent moved it to Review): Save sends only the field the person touched.
+      const before4 = db.items.find(entry => entry.id === 4).status;
+      await row(page, 4).locator('.h5-attention-open').tap();
+      await edit.waitFor({ state: 'visible' });
+      db.items.find(entry => entry.id === 4).status = 'review';
+      const moved4 = { ...db.items.find(entry => entry.id === 4), updated_at: new Date().toISOString() };
+      await page.evaluate(change => window.emitChange(change), { kind: 'updated', item: moved4, previous: { ...moved4, status: before4 }, event: { actor: 'claude', type: 'status', from_status: before4, to_status: 'review' } });
+      await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="4"]')?.dataset.status === 'review');
+      await page.locator('#h5-attention-edit-notes').fill('Second pass');
+      await page.locator('#h5-attention-edit-save').tap();
+      await edit.waitFor({ state: 'hidden' });
+      assert.deepEqual(calls.filter(call => call.method === 'PATCH').at(-1).body, { notes: 'Second pass' }, 'the stale status is not sent back');
+      assert.equal(await row(page, 4).getAttribute('data-status'), 'review');
+      db.items.find(entry => entry.id === 4).status = before4;
+      await page.evaluate(change => window.emitChange(change), { kind: 'updated', item: { ...moved4, status: before4, updated_at: new Date().toISOString() }, previous: moved4, event: { actor: 'claude', type: 'status' } });
+      await page.waitForFunction(status => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="4"]')?.dataset.status === status, before4);
+      // Two quick taps on the circle: one PATCH, drawn at once; another tap marks it not done again.
+      const patchesBefore = calls.filter(call => call.method === 'PATCH').length;
+      await page.evaluate(() => { const button = document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="4"] .h5-attention-check'); button.click(); button.click(); });
+      await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="4"]')?.dataset.status === 'done');
+      assert.deepEqual(calls.filter(call => call.method === 'PATCH').slice(patchesBefore).map(call => [call.path, call.body]), [['/api/attention/4', { status: 'done' }]], 'two taps send one PATCH');
+      await row(page, 4).locator('.h5-attention-check').tap();
+      await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="4"]')?.dataset.status === 'todo');
       // A task with a link (moved to Done above): the link is a real link.
       await row(page, 2).locator('.h5-attention-open').tap();
       await edit.waitFor({ state: 'visible' });

@@ -214,11 +214,8 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
   const second = fields && ['review', 'done'].includes(item.status) && item.result ? { kind: 'result', text: String(item.result) } : null;
   const updated = shortTime(item.updated_at);
   const late = overdue(item);
-  const toggle = async () => {
-    try { await ui.actions.attentionUpdate(keyOf(item), { status: done ? 'todo' : 'done' }); }
-    catch (error) { ui.notify(`${t('Could not update the task')}: ${error.message}`, 'error'); }
-  };
   const mark = done ? 'Mark as not done' : 'Mark as done';
+  const toggle = () => act(item, mark); // drawn at once, one request at a time (the panel's `act`)
   const indent = node ? node.indent : 0;
   // A scheduled task that waits for the person: a prompt whose session was busy has "Send now", a failed script "Open terminal" and "Run again".
   const actions = item.status === 'review' ? ['Confirm', 'Reject'] : item.status === 'waiting_user' ? [...retryActions(item), 'Handled'] : [];
@@ -231,7 +228,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
       data-shown={shown ? 'true' : undefined}
       sx={theme => ({ display: 'flex', alignItems: 'flex-start', borderBottom: 1, borderColor: 'divider', pl: `${indent * INDENT_PX}px`, ...(hold ? ROW_SX : {}), ...(session ? DETAILS_SX(theme) : {}), ...(shown ? SHOWN_SX(theme) : {}) })}
     >
-      <IconButton className="h5-attention-check" {...named(t(mark))} aria-pressed={done} onClick={() => void toggle()} sx={{ flex: '0 0 auto', mt: 0.25, ml: 0.5, color: done ? 'success.light' : 'text.secondary' }}>
+      <IconButton className="h5-attention-check" {...named(t(mark))} aria-pressed={done} onClick={toggle} sx={{ flex: '0 0 auto', mt: 0.25, ml: 0.5, color: done ? 'success.light' : 'text.secondary' }}>
         <Icon name={done ? 'attentionDone' : 'attentionOpen'} size={22} />
       </IconButton>
       <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
@@ -358,6 +355,8 @@ export const ADD_ON_KEY = 'h5-attention-add-on';
 function QuickAdd({ ui, engines }) {
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false); // one request at a time, also for two submits before a drawing
+  const inputRef = useRef(null);
   const on = useShared(ADD_ON_KEY);
   // A choice that left the list (unlinked, hidden, offline) falls back to the first engine that is left.
   const picked = engines.find(engine => engine.key === on) || engines[0];
@@ -366,16 +365,23 @@ function QuickAdd({ ui, engines }) {
   const submit = async event => {
     event.preventDefault();
     const text = title.trim();
-    if (!text || busy) return;
+    if (!text || sending.current) return;
+    sending.current = true;
     setBusy(true);
-    try { await ui.actions.attentionCreate({ title: text }, engine); setTitle(''); }
-    catch (error) { ui.notify(`${t('Could not add the task')}: ${errorText(error)}`, 'error'); }
-    finally { setBusy(false); }
+    try {
+      await ui.actions.attentionCreate({ title: text }, engine);
+      setTitle(current => (current.trim() === text ? '' : current)); // text typed meanwhile stays
+    } catch (error) { ui.notify(`${t('Could not add the task')}: ${errorText(error)}`, 'error'); } // the typed text stays
+    finally {
+      sending.current = false;
+      setBusy(false);
+      if (inputRef.current) inputRef.current.focus(); // the input stays enabled: the keyboard of a phone stays open
+    }
   };
   return (
     <Box component="form" id="h5-attention-add-form" onSubmit={event => void submit(event)} sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 1, pl: 2, pr: 1, py: 1, borderBottom: 1, borderColor: 'divider' }}>
       <OutlinedInput
-        id="h5-attention-add-input" size="small" fullWidth value={title} onChange={event => setTitle(event.target.value)} placeholder={t('Add a task')} disabled={busy}
+        id="h5-attention-add-input" size="small" fullWidth value={title} onChange={event => setTitle(event.target.value)} placeholder={t('Add a task')} inputRef={inputRef}
         inputProps={{ 'aria-label': t('Add a task'), maxLength: 300, enterKeyHint: 'done' }} sx={{ flex: '1 1 auto', minWidth: 0 }}
       />
       {engines.length > 1 ? (
@@ -851,6 +857,7 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
   const key = keyOf(item);
   // "When" and "Then" for an engine whose items carry a schedule (an older engine's edit view has neither).
   const timed = hasSchedule(items.filter(entry => engineOf(entry) === engineOf(item)));
+  const [opened] = useState(item); // the item as the form started from it: Save compares the form with this, not with the live item
   const [form, setForm] = useState(() => ({
     ...(timed ? scheduleForm(item) : {}),
     title: item.title || '', notes: item.notes || '', status: item.status, priority: item.priority || 'none', due_date: item.due_date || '',
@@ -873,7 +880,7 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
     if (busy) return;
     const made = timed ? scheduleFromForm(form) : null;
     if (made && made.error) { setError(t(made.error)); return; }
-    const changes = { ...(patchFor(item, form) || {}), ...(timed ? schedulePatch(item, form) : {}) };
+    const changes = { ...(patchFor(item, form, opened) || {}), ...(timed ? schedulePatch(opened, form) : {}) };
     const body = Object.keys(changes).length ? changes : null;
     if (!body) { onClose(); return; }
     if (body.title !== undefined && !body.title) { setError(t('The title cannot be empty')); return; }
@@ -1365,7 +1372,8 @@ export function AttentionPanel({ state, ui }) {
   const act = (entry, name) => {
     const key = keyOf(entry);
     if (busyRef.current.has(key)) return;
-    if (name === 'Confirm') void send(key, { status: 'done' });
+    if (name === 'Confirm' || name === 'Mark as done') void send(key, { status: 'done' });
+    else if (name === 'Mark as not done') void send(key, { status: 'todo' });
     else if (name === 'Handled') void send(key, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Handled' } });
     else if (name === 'Reject') setRejecting(key);
     else if (name === 'Send now' || name === 'Run again') void runNow(entry);
@@ -1445,7 +1453,7 @@ export function AttentionPanel({ state, ui }) {
       {attention.status === 'loading' ? <LinearProgress id="h5-attention-loading" aria-label={t('Loading…')} sx={{ flex: '0 0 auto' }} /> : null}
       {calendar ? (
         <AttentionCalendar
-          ui={ui} state={state} items={items} wide={side} open={open} tagOf={tagOf} onOpen={setEditing}
+          ui={ui} state={state} items={items} wide={side} open={open} tagOf={tagOf} onOpen={setEditing} act={act}
           engines={engines.filter(engine => engine.key === 'local' || engine.ready)}
         />
       ) : null}

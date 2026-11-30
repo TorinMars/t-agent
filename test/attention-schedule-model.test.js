@@ -173,6 +173,17 @@ test('the form as a save body: each kind of rule, the ends, the prompt, and a cl
   for (const [change, error] of errors) assert.deepEqual(scheduleFromForm({ ...base, ...change }), { error }, JSON.stringify(change));
 });
 
+test('a new one-off event on today starts at 09:00, or at the next full hour once 09:00 has passed', async () => {
+  const { onceDefault } = await load();
+  const at = (h, m) => new Date(2026, 10, 24, h, m);
+  assert.deepEqual(onceDefault('2026-11-24', at(8, 59)), { onceDate: '2026-11-24', onceTime: '09:00' }, 'before 09:00');
+  assert.deepEqual(onceDefault('2026-11-24', at(9, 0)), { onceDate: '2026-11-24', onceTime: '10:00' }, '09:00 itself has passed');
+  assert.deepEqual(onceDefault('2026-11-24', at(14, 30)), { onceDate: '2026-11-24', onceTime: '15:00' });
+  assert.deepEqual(onceDefault('2026-11-24', at(23, 10)), { onceDate: '2026-11-25', onceTime: '09:00' }, 'across midnight: tomorrow 09:00');
+  assert.deepEqual(onceDefault('2026-11-25', at(14, 30)), { onceDate: '2026-11-25', onceTime: '09:00' }, 'another day keeps 09:00');
+  assert.deepEqual(onceDefault('2026-11-20', at(14, 30)), { onceDate: '2026-11-20', onceTime: '09:00' }, 'a past day keeps 09:00');
+});
+
 test('the PATCH body takes "When" and "Then" only when they changed, compared by meaning (zone, a never end and the day order do not count)', async () => {
   const { schedulePatch, scheduleForm } = await load();
   const patchFor = (entry, form) => { const out = schedulePatch(entry, form); return Object.keys(out).length ? out : null; };

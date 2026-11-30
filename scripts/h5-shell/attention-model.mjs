@@ -402,7 +402,10 @@ export function linkParts(text) {
 
 // The fields of the edit form that differ from the item, as the body of PATCH /api/attention/:id (null when nothing changed).
 // Empty notes and an empty due date are sent as null (cleared).
-export function patchFor(item, form) {
+// `opened`: the item as it was when the edit view opened (the form started from it). A field is sent only when the form differs from `opened`, so a
+// field the person did not touch is never sent, even when the live `item` changed meanwhile (an agent moved the task to Review).
+export function patchFor(live, form, opened = live) {
+  const item = opened || live;
   const out = {};
   const title = String(form.title || '').trim();
   if (title !== String(item.title || '')) out.title = title;

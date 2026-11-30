@@ -875,6 +875,8 @@ server.listen(config.port, config.host, () => {
   // docs/design/browser-extension.md).
   terminal.onAgentTurnEnd((agent, where) => browserBridge.turnEnded(where));
   terminal.onTerminalEnded(where => browserBridge.terminalEnded(where));
+  // The terminals that were live before this start get their shells back, one by one, with no page open (docs/design/terminals.md "Sessions after a service restart").
+  terminal.restoreSessions();
 });
 
 // Do not let frpc or a terminal's foreground job (Codex ignores SIGHUP and holds its session lock) become an orphan after the Client exits.

@@ -622,10 +622,10 @@ export function YearlyFields({ ids, values, put, occasion }) {
         <ToggleButton value="lunar" data-value="lunar">{t('Lunar')}</ToggleButton>
       </ToggleButtonGroup>
       <Box sx={{ ...PAIR, '& > *': { flex: '1 1 0', minWidth: 0 } }}>
-        <TextField id={`${ids}-month`} select label={t('Month')} size="small" value={values.month} onChange={event => put('month', event.target.value)} slotProps={{ select: { native: true } }}>
+        <TextField id={`${ids}-month`} select label={t('Month')} size="small" value={values.month} onChange={event => put('month', event.target.value)} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
           {MONTHS.map(month => <option key={month.n} value={String(month.n)}>{lunar ? lunarMonthName(month.n, values.leap) : t(month.long)}</option>)}
         </TextField>
-        <TextField id={`${ids}-day`} select label={t('Day')} size="small" value={values.day} onChange={event => put('day', event.target.value)} slotProps={{ select: { native: true } }}>
+        <TextField id={`${ids}-day`} select label={t('Day')} size="small" value={values.day} onChange={event => put('day', event.target.value)} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
           {Array.from({ length: days }, (unused, index) => index + 1).map(day => <option key={day} value={String(day)}>{lunar ? lunarDayName(day) : String(day)}</option>)}
         </TextField>
         <TextField
@@ -730,7 +730,7 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
       {form.when === 'repeat' ? (
         <>
           <Box sx={PAIR}>
-            <TextField id="h5-attention-repeat-freq" select label={t('Repeats')} size="small" value={form.freq} onChange={set('freq')} slotProps={{ select: { native: true } }}>
+            <TextField id="h5-attention-repeat-freq" select label={t('Repeats')} size="small" value={form.freq} onChange={set('freq')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
               {FREQUENCIES.filter(entry => entry.value !== 'yearly' || yearly || form.freq === 'yearly').map(entry => <option key={entry.value} value={entry.value}>{t(entry.label)}</option>)}
             </TextField>
             {allDay ? null : <TextField id="h5-attention-repeat-time" label={t('At')} size="small" type="time" value={form.time} onChange={setStart('time')} slotProps={{ inputLabel: { shrink: true } }} />}
@@ -754,7 +754,7 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
           ) : null}
           {form.freq === 'yearly' ? (
             <>
-              <TextField id="h5-attention-repeat-occasion" select label={t('What it is')} size="small" value={form.occasion} onChange={set('occasion')} slotProps={{ select: { native: true } }}>
+              <TextField id="h5-attention-repeat-occasion" select label={t('What it is')} size="small" value={form.occasion} onChange={set('occasion')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
                 {OCCASIONS.map(entry => <option key={entry.value} value={entry.value}>{t(entry.label)}</option>)}
               </TextField>
               <YearlyFields
@@ -768,7 +768,7 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
             <TextField id="h5-attention-repeat-interval" label={t('Every how many days')} size="small" type="number" value={form.interval} onChange={set('interval')} slotProps={{ htmlInput: { min: 1, max: 365, inputMode: 'numeric' } }} />
           ) : null}
           <Box sx={PAIR}>
-            <TextField id="h5-attention-repeat-ends" select label={t('Ends')} size="small" value={form.endsKind} onChange={set('endsKind')} slotProps={{ select: { native: true } }}>
+            <TextField id="h5-attention-repeat-ends" select label={t('Ends')} size="small" value={form.endsKind} onChange={set('endsKind')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
               {ENDS_CHOICES.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
             </TextField>
             <TextField id="h5-attention-repeat-starts" label={t('Starts')} size="small" type="date" value={form.starts} onChange={set('starts')} slotProps={{ inputLabel: { shrink: true } }} />
@@ -798,7 +798,7 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
           {form.then === 'prompt' ? (
             <>
               <TextField
-                id="h5-attention-then-session" select label={t('Session')} size="small" value={form.session} onChange={set('session')} slotProps={{ select: { native: true } }}
+                id="h5-attention-then-session" select label={t('Session')} size="small" value={form.session} onChange={set('session')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
                 helperText={tasks.length ? null : t('No sessions of this device are in the task list')}
               >
                 <option value="">{t('Choose a session')}</option>
@@ -820,7 +820,7 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
           {form.then === 'script' ? (
             <>
               <TextField
-                id="h5-attention-then-task" select label={t('In task')} size="small" value={form.scriptTask} onChange={set('scriptTask')} slotProps={{ select: { native: true } }}
+                id="h5-attention-then-task" select label={t('In task')} size="small" value={form.scriptTask} onChange={set('scriptTask')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
                 helperText={tasks.length ? null : t('No tasks of this device are in the task list')}
               >
                 <option value="">{t('Choose a task')}</option>
@@ -933,10 +933,10 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
           ><span translate="no">{item.link_label || item.link_url}</span></Button>
         ) : null}
         <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', '& > *': { flex: '1 1 140px' } }}>
-          <TextField id="h5-attention-edit-status" select label={t('Status')} size="small" value={form.status} onChange={set('status')} slotProps={{ select: { native: true } }}>
+          <TextField id="h5-attention-edit-status" select label={t('Status')} size="small" value={form.status} onChange={set('status')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
             {STATUSES.map(status => <option key={status} value={status}>{t(STATUS_LABELS[status])}</option>)}
           </TextField>
-          <TextField id="h5-attention-edit-priority" select label={t('Priority')} size="small" value={form.priority} onChange={set('priority')} slotProps={{ select: { native: true } }}>
+          <TextField id="h5-attention-edit-priority" select label={t('Priority')} size="small" value={form.priority} onChange={set('priority')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
             {PRIORITIES.map(priority => <option key={priority} value={priority}>{t(PRIORITY_LABELS[priority])}</option>)}
           </TextField>
           <TextField id="h5-attention-edit-due" label={t('Due date')} size="small" type="date" value={form.due_date} onChange={set('due_date')} slotProps={{ inputLabel: { shrink: true } }} />
@@ -945,7 +945,7 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
           <>
             <Field id="h5-attention-edit-custom" label="Custom status" value={form.custom_status} onChange={set('custom_status')} htmlInput={{ maxLength: 100 }} />
             <Field id="h5-attention-edit-result" label="Result" value={form.result} onChange={set('result')} multiline maxRows={4} htmlInput={{ maxLength: 500 }} />
-            <TextField id="h5-attention-edit-parent" select label={t('Parent')} size="small" value={form.parent_id} onChange={set('parent_id')} slotProps={{ select: { native: true } }}>
+            <TextField id="h5-attention-edit-parent" select label={t('Parent')} size="small" value={form.parent_id} onChange={set('parent_id')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
               <option value="">{t('None')}</option>
               {choices.map(entry => <option key={entry.id} value={String(entry.id)}>{entry.title.length > 80 ? `${entry.title.slice(0, 79)}…` : entry.title}</option>)}
             </TextField>

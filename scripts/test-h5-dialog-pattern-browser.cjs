@@ -180,10 +180,11 @@ async function run(browser, phone) {
   await page.keyboard.press('Escape');
   await page.locator('#h5-update-dialog .MuiDialog-paper').waitFor({ state: 'hidden' });
 
-  // T-Attention: Reject (a small form: Enter rejects) and the delete confirmation of the edit view (a text button in the error colour).
+  // T-Attention: Reject (sent at once; its reason is a small form: Enter saves) and the delete confirmation of the edit view (a text button in the error colour).
   await page.evaluate(() => window.H5UI.actions.toggleAttention());
   await page.locator('.h5-attention-row[data-id="2"] .h5-attention-action[data-action="reject"]').waitFor();
   await press(page.locator('.h5-attention-row[data-id="2"] .h5-attention-action[data-action="reject"]'));
+  await press(page.locator('.h5-notice-action-button[data-action="Add a reason"]')); // Reject sends at once; the notice's "Add a reason" opens the form
   await page.locator('#h5-attention-reject .MuiDialog-paper').waitFor({ state: 'visible' });
   g = await look(page, '#h5-attention-reject');
   assertFrame(g, `${size}: Reject`, { phone });
@@ -191,7 +192,7 @@ async function run(browser, phone) {
   await page.locator('#h5-attention-reject-reason').fill('Missing tests');
   await page.locator('#h5-attention-reject-reason').press('Enter');
   await page.locator('#h5-attention-reject').waitFor({ state: 'detached' });
-  assert.deepEqual(calls.filter(([method]) => method === 'PATCH').map(call => [call[1], call[2].activity]), [['/api/attention/2', { kind: 'note', text: 'Rejected: Missing tests' }]], `${size}: Enter rejects with the reason`);
+  assert.deepEqual(calls.filter(([method]) => method === 'PATCH').map(call => [call[1], call[2].activity]), [['/api/attention/2', { kind: 'note', text: 'Rejected' }], ['/api/attention/2', { kind: 'note', text: 'Rejected: Missing tests' }]], `${size}: Enter adds the reason`);
   await press(page.locator('.h5-attention-row[data-id="1"] .h5-attention-open'));
   await page.locator('#h5-attention-edit .MuiDialog-paper').waitFor({ state: 'visible' });
   g = await look(page, '#h5-attention-edit');

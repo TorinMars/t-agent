@@ -312,9 +312,9 @@ const editLayout = page => page.evaluate(() => {
     {
       const { context, page, errors, calls, db, fsReads } = await openPage(browser, { viewport: { width: 390, height: 844 } });
       // Row 2: Docs (the design document) and Attention take the places of the design document and Files buttons.
-      await page.waitForFunction(() => document.getElementById('h5-attention').getAttribute('aria-label') === 'Attention (1)');
-      assert.equal(await page.locator('#h5-attention').getAttribute('title'), 'Attention (1)');
-      assert.equal(await page.locator('#h5-attention .h5-attention-badge .MuiBadge-badge').textContent(), '1', 'the badge counts the tasks that need the user');
+      await page.waitForFunction(() => document.getElementById('h5-attention').getAttribute('aria-label') === 'Attention (2)');
+      assert.equal(await page.locator('#h5-attention').getAttribute('title'), 'Attention (2)');
+      assert.equal(await page.locator('#h5-attention .h5-attention-badge .MuiBadge-badge').textContent(), '2', 'the badge counts the tasks that need the user: waiting for you and in review (and due reminders)');
       assert.equal(await page.locator('#h5-files').count(), 0, 'no Files button in row 2');
       assert.equal(await page.locator('#h5-design').getAttribute('aria-label'), 'Docs');
       const buttons = await row2(page);
@@ -1008,10 +1008,12 @@ const editLayout = page => page.evaluate(() => {
       const [popup] = await Promise.all([context.waitForEvent('page'), row(page, 2).locator('a.h5-attention-row-link').tap()]);
       await popup.close();
       await stays('the link');
+      // Reject sends at once (no dialog): the notice offers "Add a reason" and Undo; Undo puts the task back in Review.
       await row(page, 2).locator('.h5-attention-action[data-action="reject"]').tap();
-      await page.locator('#h5-attention-reject .MuiDialog-paper').waitFor({ state: 'visible' });
-      await page.locator('#h5-attention-reject-cancel').tap();
-      await page.locator('#h5-attention-reject').waitFor({ state: 'detached' });
+      await page.locator('.h5-notice-action-button[data-action="Undo"]').waitFor();
+      assert.equal(await page.locator('#h5-attention-reject').count(), 0, 'no dialog asks first');
+      await page.locator('.h5-notice-action-button[data-action="Undo"]').tap();
+      await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="2"]')?.dataset.status === 'review');
       await stays('Reject');
 
       // A tap on the row opens its session: the task and terminal are selected, the T-Attention page closes and the bottom navigation shows Sessions;
@@ -1058,7 +1060,7 @@ const editLayout = page => page.evaluate(() => {
       await row(page, 1).locator('.h5-attention-check').tap();
       await page.waitForFunction(() => !document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="1"][data-status="working"]'));
       await kept('the circle');
-      assert.deepEqual(calls.filter(call => call.method === 'PATCH').map(call => [call.path, call.body.status]), [['/api/attention/1', 'working'], ['/api/attention/2', 'done'], ['/api/attention/1', 'done']]);
+      assert.deepEqual(calls.filter(call => call.method === 'PATCH').map(call => [call.path, call.body.status]), [['/api/attention/2', 'working'], ['/api/attention/2', 'review'], ['/api/attention/1', 'working'], ['/api/attention/2', 'done'], ['/api/attention/1', 'done']]);
       assert.deepEqual(errors, []);
       await context.close();
     }
@@ -1066,7 +1068,7 @@ const editLayout = page => page.evaluate(() => {
     // ── Phone 320x640, touch: the seven tools fit, Docs among them ──
     {
       const { context, page, errors } = await openPage(browser, { viewport: { width: 320, height: 640 } });
-      await page.waitForFunction(() => document.getElementById('h5-attention').getAttribute('aria-label') === 'Attention (1)');
+      await page.waitForFunction(() => document.getElementById('h5-attention').getAttribute('aria-label') === 'Attention (2)');
       const buttons = await row2(page);
       assert.equal(buttons.length, 7, `seven buttons at 320px: ${buttons.map(b => b.id)}`);
       assert.ok(buttons.some(b => b.id === 'h5-design'), 'Docs fits at 320px');

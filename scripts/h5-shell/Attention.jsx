@@ -9,12 +9,15 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Checkbox from '@mui/material/Checkbox';
+import Chip from '@mui/material/Chip';
 import Collapse from '@mui/material/Collapse';
 import Drawer from '@mui/material/Drawer';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import ListItemButton from '@mui/material/ListItemButton';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
 import NativeSelect from '@mui/material/NativeSelect';
 import OutlinedInput from '@mui/material/OutlinedInput';
 import Radio from '@mui/material/Radio';
@@ -39,8 +42,10 @@ import {
   MAX_INDENT, PRIORITIES, PRIORITY_LABELS, REMIND_STATUSES, STATUSES, STATUS_LABELS, buildTree, childrenOf, collapseId, contextFilePath, contextOf, engineOf, groupItems,
   groupOf, hasTree, homeDetail, homeGroups, isShownSession, jumpBack, keyOf, moveLocal, onThisMachine, overdue, parentChoices, parseKey, patchFor, readCollapsed, rollbackItems,
   linkParts, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup, stepMove, timeline,
-  WEEKDAYS, applyChange, momentOf, momentTokens, tagItem, thenOf, timedSections,
+  WEEKDAYS, SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, applyChange, engineHas, isDueReminder, localStamp, momentOf, momentTokens, needsCount, tagItem, thenOf, timedSections, whenChoices, whenText,
 } from './attention-model.mjs';
+import { reasonBody, rejectBody } from './attention-undo.mjs';
+import { PickTimeDialog } from './AttentionLater.jsx';
 import {
   DURATIONS, FREQUENCIES, MIDNIGHT_ERROR, OCCASIONS, durationApplies, durationChoice, durationFromEnd, durationOn, formEnd, hasSchedule, retryActions, scheduleForm, scheduleFromForm,
   schedulePatch, scriptTerminal, sessionTasks, targetName, yearlyOn, rowLine,
@@ -210,8 +215,9 @@ function ScheduleLine({ line }) {
 // the Details button opens the edit view. `shown`: that session is the one the page shows (wide layout), and the row is marked.
 // `ownerName`: the device of a read copy (docs/design/attention-copies.md), for the lines of a change queued for it ("Will be sent to K01") or dropped
 // there; `dismiss` reads the note of a dropped one. `line`: the schedule line of a task with a schedule (`scheduleLine`). In Scheduled and Recurring
-// the status pill is left out (every task there is To do until its time).
-function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, section, session, shown, onJump, ownerName, dismiss, line }) {
+// the status pill is left out (every task there is To do until its time). `later`: the row's reminder is due and can be moved to later ("Later and
+// Undo" in docs/design/page-attention.md): the row has a "Due now" label and a Later button at its right, which opens the menu of times.
+function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, section, session, shown, onJump, ownerName, dismiss, line, later }) {
   const done = item.status === 'done';
   const detail = homeDetail(item, section);
   const second = fields && ['review', 'done'].includes(item.status) && item.result ? { kind: 'result', text: String(item.result) } : null;
@@ -262,6 +268,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
           {/* The meta line: the status pill, the time of the last change, the source, the priority and the due date. */}
           <Box className="h5-attention-meta" sx={{ mt: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 0.75, rowGap: 0.5, typography: 'caption', color: 'text.secondary' }}>
               {TIMED.has(section) ? null : <Pill className="h5-attention-status" data-status={item.status} label={t(STATUS_LABELS[item.status] || 'To do')} tone={STATUS_TONE[item.status] || 'default'} sx={PILL_SX} />}
+              {isDueReminder(item) ? <Pill className="h5-attention-due-now" label={t('Due now')} tone="warning" sx={PILL_SX} /> : null}
               {session ? <SessionChip session={session} shown={shown} /> : null}
               {updated ? <Box component="span" className="h5-attention-updated" title={when(item.updated_at)} sx={{ fontVariantNumeric: 'tabular-nums' }}>{updated}</Box> : null}
               {item.source && item.source !== 'user' ? <Pill className="h5-attention-source" label={item.source} translate="no" sx={{ height: 20, typography: 'caption', px: 1 }} /> : null}
@@ -281,6 +288,12 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
           </Box>
         ) : null}
       </Box>
+      {later ? (
+        <Button
+          className="h5-attention-later-button" size="small" variant="text" disabled={busy} onClick={later}
+          sx={{ flex: '0 0 auto', alignSelf: 'center', minWidth: 0, px: 1, minHeight: 32, [TOUCH]: { minHeight: 44, minWidth: 44 } }}
+        >{t('Later')}</Button>
+      ) : null}
       {linked ? <RowLink item={item} /> : null}
       {session ? <DetailsButton onClick={() => onOpen(keyOf(item))} /> : null}
       {fold}
@@ -314,7 +327,7 @@ function Node({ node, group, ctx }) {
       <Row
         item={item} node={node} ui={ctx.ui} onOpen={ctx.onOpen} fields={ctx.fields(engine)} fold={fold} act={ctx.act} busy={ctx.busy.has(keyOf(item))} hold={movable ? ctx.hold() : null}
         tag={ctx.tagOf(engine)} section={group} session={session} shown={Boolean(session) && ctx.shownOf(item)} onJump={ctx.jump}
-        ownerName={ctx.nameOf(engine)} dismiss={ctx.dismiss} line={ctx.lineOf(item)}
+        ownerName={ctx.nameOf(engine)} dismiss={ctx.dismiss} line={ctx.lineOf(item)} later={ctx.laterOf(item)}
       />
       {count && open ? (
         <Box
@@ -328,22 +341,22 @@ function Node({ node, group, ctx }) {
   );
 }
 
-// Reject (a task in Review): an optional reason, then back to Working with a note "Rejected: <reason>". A small form in the one dialog pattern: Enter
-// rejects, Escape and Cancel keep the task as it is.
+// The reason of a Reject ("Reject in one tap" in docs/design/page-attention.md): Reject sends at once with no reason, and the notice's "Add a reason" opens
+// this form, which adds the reason as one more note of the task ("Rejected: <reason>"). A small form in the one dialog pattern: Enter saves, Escape and
+// Cancel leave the task as it is.
 function RejectDialog({ item, onCancel, onReject }) {
   const [reason, setReason] = useState('');
   return (
     <Dialog open onClose={onCancel} fullWidth maxWidth="xs" aria-labelledby="h5-attention-reject-title" id="h5-attention-reject">
-      <Box component="form" onSubmit={event => { event.preventDefault(); onReject(reason.trim()); }}>
-        <DialogTitle id="h5-attention-reject-title">{t('Reject this result?')}</DialogTitle>
+      <Box component="form" onSubmit={event => { event.preventDefault(); if (reason.trim()) onReject(reason.trim()); }}>
+        <DialogTitle id="h5-attention-reject-title">{t('Add a reason')}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
           <DialogContentText variant="body2" sx={{ color: 'text.primary' }}>{item.title}</DialogContentText>
-          <DialogContentText variant="body2">{t('The task goes back to Working.')}</DialogContentText>
-          <Box sx={{ mt: 1 }}><Field id="h5-attention-reject-reason" label="Reason (optional)" value={reason} onChange={event => setReason(event.target.value)} autoFocus htmlInput={{ maxLength: 400 }} /></Box>
+          <Box sx={{ mt: 1 }}><Field id="h5-attention-reject-reason" label="Reason" value={reason} onChange={event => setReason(event.target.value)} autoFocus htmlInput={{ maxLength: 400 }} /></Box>
         </DialogContent>
         <DialogActions>
           <Button id="h5-attention-reject-cancel" onClick={onCancel}>{t('Cancel')}</Button>
-          <Button id="h5-attention-reject-confirm" type="submit">{t('Reject')}</Button>
+          <Button id="h5-attention-reject-confirm" type="submit" disabled={!reason.trim()}>{t('Save')}</Button>
         </DialogActions>
       </Box>
     </Dialog>
@@ -355,9 +368,61 @@ function RejectDialog({ item, onCancel, onReject }) {
 // every device and engine (the shared page state keeps it by instance id, shared-store.mjs); this machine is kept by its key too.
 export const ADD_ON_KEY = 'h5-attention-add-on';
 
-function QuickAdd({ ui, engines }) {
+// Keys on a computer ("Keys on a computer" in docs/design/page-attention.md): while the panel is open and no field has the focus, N new task (the quick add
+// field on the List; New event on the Calendar), / search, and on the Calendar T today and 1 to 4 the views. Escape stays as it is (the sheet closes it).
+// `attentionKey` is THE place that reads them, so each part only gives its own handlers: `{ add, search, calendar: { n, t, 1, 2, 3, 4 } }` (a missing
+// one is not handled). Returns true when a key was handled (it is then also prevented). A key with Ctrl, Meta or Alt, one typed in a field (an input, a
+// text area, a select, an editable element) and one a menu or dialog already took are left alone.
+// The Calendar's own handlers are put in `attentionKeyHandlers.calendar` by the Calendar (AttentionCalendar.jsx), which owns its views and New event.
+export const attentionKeyHandlers = { calendar: {} };
+const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+export function attentionKey(event, { view = 'list', handlers = {} } = {}) {
+  if (!event || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || typeof event.key !== 'string') return false;
+  const target = event.target;
+  if (target && typeof target.closest === 'function' && target.closest(EDITABLE)) return false;
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  const calendar = handlers.calendar || {};
+  const table = view === 'calendar' ? { '/': handlers.search, n: calendar.n, t: calendar.t, 1: calendar[1], 2: calendar[2], 3: calendar[3], 4: calendar[4] } : { '/': handlers.search, n: handlers.add };
+  const run = table[key];
+  if (typeof run !== 'function') return false;
+  event.preventDefault();
+  run();
+  return true;
+}
+
+// The zone the time of "When" is meant in: this device's clock (the schedule names it, so the owner engine, which may be in another zone, keeps the wall
+// time the person chose).
+const deviceZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };
+
+// The "When" chip under the quick add field ("Quick add with a time" in docs/design/page-attention.md): None, Today 18:00 (not once it is past),
+// Tomorrow 09:00 and Pick… (the date and time dialog). The chosen time is sent with the task as a once schedule, so it waits in Scheduled until then.
+// Only on an engine with `attention:schedule`; without it the chip is not shown. After an add the field keeps the focus and the chip is None again.
+function WhenChip({ at, label, onChange, disabled }) {
+  const [anchor, setAnchor] = useState(null);
+  const [picking, setPicking] = useState(false);
+  const choices = useMemo(() => (anchor ? whenChoices(new Date()) : []), [anchor]);
+  const close = () => setAnchor(null);
+  return (
+    <>
+      <Chip
+        id="h5-attention-when" className="h5-attention-when" data-when={at ? 'set' : 'none'} variant="outlined" size="small" disabled={disabled} clickable
+        label={t(`When: ${at ? label : t('None')}`)} onClick={event => setAnchor(event.currentTarget)} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
+        sx={{ alignSelf: 'flex-start', minHeight: 32, [TOUCH]: { minHeight: 44 } }}
+      />
+      <Menu id="h5-attention-when-menu" anchorEl={anchor} open={Boolean(anchor)} onClose={close}>
+        <MenuItem className="h5-attention-when-choice" data-choice="none" selected={!at} onClick={() => { close(); onChange(null); }}>{t('None')}</MenuItem>
+        {choices.map(choice => <MenuItem key={choice.id} className="h5-attention-when-choice" data-choice={choice.id} onClick={() => { close(); onChange({ at: choice.at, label: t(choice.label) }); }}>{t(choice.label)}</MenuItem>)}
+        <MenuItem className="h5-attention-when-choice" data-choice="pick" onClick={() => { close(); setPicking(true); }}>{t('Pick\u2026')}</MenuItem>
+      </Menu>
+      {picking ? <PickTimeDialog title="When" confirm="Set" initial={at || new Date(Date.now() + 3600000)} onCancel={() => setPicking(false)} onPick={date => { setPicking(false); onChange({ at: date, label: whenText(date, new Date(), t) }); }} id="h5-attention-when-pick" /> : null}
+    </>
+  );
+}
+
+function QuickAdd({ ui, engines, sources }) {
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
+  const [when, setWhen] = useState(null); // { at: Date, label } or null (None)
   const sending = useRef(false); // one request at a time, also for two submits before a drawing
   const inputRef = useRef(null);
   const on = useShared(ADD_ON_KEY);
@@ -365,6 +430,7 @@ function QuickAdd({ ui, engines }) {
   const picked = engines.find(engine => engine.key === on) || engines[0];
   const engine = picked ? picked.key : 'local';
   const choose = key => writeShared(ADD_ON_KEY, key);
+  const timed = engineHas(sources, engine, SCHEDULE_CAPABILITY) === true; // an engine that does not list schedules would ignore the time
   const submit = async event => {
     event.preventDefault();
     const text = title.trim();
@@ -372,8 +438,13 @@ function QuickAdd({ ui, engines }) {
     sending.current = true;
     setBusy(true);
     try {
-      await ui.actions.attentionCreate({ title: text }, engine);
+      const zone = deviceZone();
+      const schedule = timed && when ? { kind: 'once', at: localStamp(when.at), ...(zone ? { tz: zone } : {}) } : null;
+      const item = await ui.actions.attentionCreate({ title: text, ...(schedule ? { schedule } : {}) }, engine);
       setTitle(current => (current.trim() === text ? '' : current)); // text typed meanwhile stays
+      setWhen(null);
+      // "Added: <title>" with Edit, which opens the edit view of the new task (the panel waits for a task that is not listed yet).
+      if (item && item.id != null) ui.notify(t(`Added: ${text}`), 'info', { action: { label: 'Edit', run: () => ui.actions.openAttention({ item: keyOf(item) }) } });
     } catch (error) { ui.notify(`${t('Could not add the task')}: ${errorText(error)}`, 'error'); } // the typed text stays
     finally {
       sending.current = false;
@@ -382,21 +453,24 @@ function QuickAdd({ ui, engines }) {
     }
   };
   return (
-    <Box component="form" id="h5-attention-add-form" onSubmit={event => void submit(event)} sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 1, pl: 2, pr: 1, py: 1, borderBottom: 1, borderColor: 'divider' }}>
-      <OutlinedInput
-        id="h5-attention-add-input" size="small" fullWidth value={title} onChange={event => setTitle(event.target.value)} placeholder={t('Add a task')} inputRef={inputRef}
-        inputProps={{ 'aria-label': t('Add a task'), maxLength: 300, enterKeyHint: 'done' }} sx={{ flex: '1 1 auto', minWidth: 0 }}
-      />
-      {engines.length > 1 ? (
-        <NativeSelect
-          value={engine} onChange={event => choose(event.target.value)} disabled={busy} disableUnderline
-          inputProps={{ id: 'h5-attention-add-on', 'aria-label': t('Add on'), title: deviceText(picked) }}
-          sx={{ flex: '0 0 auto', maxWidth: 120, typography: 'body2', color: 'text.secondary', '& select': { py: 0, minHeight: 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center', textOverflow: 'ellipsis' } }}
-        >
-          {engines.map(entry => <option key={entry.key} value={entry.key}>{`${t('on')} ${entry.local && !entry.name ? deviceParts(entry).name : shortName(deviceParts(entry).name, 12)}`}</option>)}
-        </NativeSelect>
-      ) : null}
-      <IconButton id="h5-attention-add" type="submit" {...named(t('Add task'))} disabled={busy || !title.trim()}><Icon name="add" size={22} /></IconButton>
+    <Box id="h5-attention-add-box" sx={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 0.5, pl: 2, pr: 1, py: 1, borderBottom: 1, borderColor: 'divider' }}>
+      <Box component="form" id="h5-attention-add-form" onSubmit={event => void submit(event)} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <OutlinedInput
+          id="h5-attention-add-input" size="small" fullWidth value={title} onChange={event => setTitle(event.target.value)} placeholder={t('Add a task')} inputRef={inputRef}
+          inputProps={{ 'aria-label': t('Add a task'), maxLength: 300, enterKeyHint: 'done' }} sx={{ flex: '1 1 auto', minWidth: 0 }}
+        />
+        {engines.length > 1 ? (
+          <NativeSelect
+            value={engine} onChange={event => choose(event.target.value)} disabled={busy} disableUnderline
+            inputProps={{ id: 'h5-attention-add-on', 'aria-label': t('Add on'), title: deviceText(picked) }}
+            sx={{ flex: '0 0 auto', maxWidth: 120, typography: 'body2', color: 'text.secondary', '& select': { py: 0, minHeight: 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center', textOverflow: 'ellipsis' } }}
+          >
+            {engines.map(entry => <option key={entry.key} value={entry.key}>{`${t('on')} ${entry.local && !entry.name ? deviceParts(entry).name : shortName(deviceParts(entry).name, 12)}`}</option>)}
+          </NativeSelect>
+        ) : null}
+        <IconButton id="h5-attention-add" type="submit" {...named(t('Add task'))} disabled={busy || !title.trim()}><Icon name="add" size={22} /></IconButton>
+      </Box>
+      {timed ? <WhenChip at={when && when.at} label={when ? when.label : ''} onChange={setWhen} disabled={busy} /> : null}
     </Box>
   );
 }
@@ -1264,7 +1338,7 @@ function ListState({ id, icon, title, hint, children }) {
 }
 
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
-function GroupList({ ui, attention, groups, home, timed, lineOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, sessionOf: sessionFor, shownOf, jump, hint }) {
+function GroupList({ ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, sessionOf: sessionFor, shownOf, jump, hint }) {
   const listRef = useRef(null);
   const hostRef = useRef(null);
   const liveRef = useRef(null);
@@ -1272,7 +1346,7 @@ function GroupList({ ui, attention, groups, home, timed, lineOf, items, fieldsOf
   moveRef.current = move;
   const spec = useMemo(() => attentionDrag(moveRef), []);
   const drag = useListDrag(listRef, hostRef, liveRef, ui, spec);
-  const ctx = { ui, onOpen, fields: fieldsOf, movable: movableOf, tagOf, nameOf, dismiss, act, busy, collapsed, toggleCollapsed, hold: movable ? drag.hold : null, sessionOf: sessionFor, shownOf, jump, lineOf };
+  const ctx = { ui, onOpen, fields: fieldsOf, movable: movableOf, tagOf, nameOf, dismiss, act, busy, collapsed, toggleCollapsed, hold: movable ? drag.hold : null, sessionOf: sessionFor, shownOf, jump, lineOf, laterOf };
   const failed = attention.status === 'ready' && Array.isArray(attention.failed) ? attention.failed : [];
   const offline = attention.status === 'ready' && Array.isArray(attention.offline) ? attention.offline : [];
   return (
@@ -1369,7 +1443,7 @@ export function AttentionPanel({ state, ui }) {
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [showClosed, setShowClosed] = useState(false);
   const [editing, setEditing] = useState(null); // the id of the task in the edit view
-  const [rejecting, setRejecting] = useState(null); // the task whose Reject asks for a reason
+  const [reasoning, setReasoning] = useState(null); // the task whose Reject gets a reason added (the notice's "Add a reason")
   const [searching, setSearching] = useState(false); // the search view is open
   const [busy, setBusy] = useState(() => new Set()); // the ids with a row button on its way (one at a time per task)
   const busyRef = useRef(new Set());
@@ -1404,9 +1478,17 @@ export function AttentionPanel({ state, ui }) {
   const timed = useMemo(() => timedSections(items, { engines: order }), [items, order]);
   // The schedule line of a row; a prompt names its session and a script its task as the task list (or the edit view's read) knows them, on the
   // item's own engine.
+  // The Later button of a row: only for a reminder that is due, on an engine that has Later (not for the copy of a device that is offline: it acts on the owner).
+  const laterOf = entry => {
+    if (!isDueReminder(entry) || entry.copy || engineHas(state.sources, engineOf(entry), SNOOZE_CAPABILITY) === false) return null;
+    return event => {
+      const box = event.currentTarget.getBoundingClientRect();
+      ui.actions.attentionLater(keyOf(entry), { x: Math.round(box.right), y: Math.round(box.bottom), align: 'right' });
+    };
+  };
   const lineOf = entry => rowLine(entry, { now: new Date(), targetName: then => targetName(then, (state.taskList || {}).tasks, engineOf(entry), readsOf(engineOf(entry))) });
-  // The counts of the header: the tasks that need the person (Needs you and Review) and the open ones.
-  const needCount = items.filter(entry => entry.status === 'waiting_user' || entry.status === 'review').length;
+  // The counts of the header: the tasks that need the person (`needsCount`) and the open ones.
+  const needCount = needsCount(items); // the one count of the badge and the header: waiting for you, in review and reminders that are due
   const openCount = items.filter(entry => !['done', 'failed', 'cancelled'].includes(entry.status)).length;
   const close = () => { setEditing(null); ui.actions.closeAttention(); };
   // The session of a row (`sessionOf`): the T-Agent task and terminal its context names, when they are in the one task list and the session is
@@ -1451,7 +1533,27 @@ export function AttentionPanel({ state, ui }) {
     const timer = setTimeout(drop, Math.max(0, focusSince.current.at + FOCUS_WAIT_MS - Date.now()));
     return () => clearTimeout(timer);
   }, [open, attention.focus, items, attention.engines]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!open) { setEditing(null); setRejecting(null); setSearching(false); } }, [open]);
+  useEffect(() => { if (!open) { setEditing(null); setReasoning(null); setSearching(false); } }, [open]);
+  // N and / while the panel is open and nothing else (the edit view, the search, a dialog, a menu) is in front of it.
+  const keyState = useRef({});
+  keyState.current = { open, covered: editing != null || searching || reasoning != null, calendar };
+  useEffect(() => {
+    const onKey = event => {
+      const current = keyState.current;
+      if (!current.open || current.covered || ui.get().attentionLater || document.querySelector('.MuiModal-root:not(.MuiModal-hidden):not(#h5-attention-sheet)')) return;
+      attentionKey(event, {
+        view: current.calendar ? 'calendar' : 'list',
+        handlers: {
+          search: () => setSearching(true),
+          add: () => { const field = document.getElementById('h5-attention-add-input'); if (field) field.focus(); },
+          calendar: attentionKeyHandlers.calendar,
+        },
+      });
+    };
+    // The capture phase: a key taken here is prevented, so h5.js (typing with nothing editable focused goes to the terminal) leaves it alone.
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const item = editing == null ? null : items.find(entry => keyOf(entry) === editing);
   // The task went away: deleted, or its engine left the list (then nothing is said: it was not deleted).
   useEffect(() => {
@@ -1482,15 +1584,18 @@ export function AttentionPanel({ state, ui }) {
   const move = (key, body) => optimistic(list => moveLocal(list, key, body), () => ui.actions.attentionMove(key, body), 'Could not move the task');
   // The row buttons: Confirm (Review → Done), Reject (Review → Working, with a note), Handled (Needs you → Working, with a note). One request at a time.
   // `key`: the item's key (ids repeat between engines); the request goes to its engine.
-  const send = async (key, body) => {
+  // `after(before, answer)`: what to do once the engine answered (a notice with Undo); `before` is the task as it was before the change was drawn.
+  const send = async (key, body, after = null) => {
     if (busyRef.current.has(key)) return;
     busyRef.current.add(key);
     setBusy(new Set(busyRef.current));
+    const before = now().find(entry => keyOf(entry) === key) || null;
     try {
-      await optimistic(
+      const answer = await optimistic(
         list => list.map(entry => (keyOf(entry) === key ? { ...entry, status: body.status, ...(body.attention_reason === null ? { attention_reason: null } : {}) } : entry)),
         () => ui.actions.attentionUpdate(key, body), 'Could not update the task',
       );
+      if (answer && before && after) after(before, answer);
     } finally {
       busyRef.current.delete(key);
       setBusy(new Set(busyRef.current));
@@ -1499,10 +1604,10 @@ export function AttentionPanel({ state, ui }) {
   const act = (entry, name) => {
     const key = keyOf(entry);
     if (busyRef.current.has(key)) return;
-    if (name === 'Confirm' || name === 'Mark as done') void send(key, { status: 'done' });
+    if (name === 'Confirm' || name === 'Mark as done') void send(key, { status: 'done' }, ui.actions.attentionAnnounceDone);
     else if (name === 'Mark as not done') void send(key, { status: 'todo' });
     else if (name === 'Handled') void send(key, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Handled' } });
-    else if (name === 'Reject') setRejecting(key);
+    else if (name === 'Reject') void send(key, rejectBody(''), (before, answer) => ui.actions.attentionAnnounceReject(before, addReason)); // at once; the notice offers a reason and Undo
     else if (name === 'Send now' || name === 'Run again') void runNow(entry);
     else if (name === 'Open terminal') openScriptTerminal(entry);
   };
@@ -1539,12 +1644,19 @@ export function AttentionPanel({ state, ui }) {
       setBusy(new Set(busyRef.current));
     }
   };
-  const reject = reason => {
-    const key = rejecting;
-    setRejecting(null);
-    if (key != null) void send(key, { status: 'working', attention_reason: null, activity: { kind: 'note', text: reason ? `Rejected: ${reason}` : 'Rejected' } });
+  // "Add a reason" of the Reject notice: the reason dialog (the panel opens first when it was closed meanwhile); the reason is one more note of the task.
+  const addReason = key => {
+    if (!(ui.get().attention && ui.get().attention.open)) ui.actions.openAttention();
+    setReasoning(key);
   };
-  const rejectItem = rejecting == null ? null : items.find(entry => keyOf(entry) === rejecting);
+  const reason = async text => {
+    const key = reasoning;
+    setReasoning(null);
+    if (key == null) return;
+    try { await ui.actions.attentionUpdate(key, reasonBody(text)); ui.notify(t('Reason added'), 'success'); }
+    catch (error) { ui.notify(`${t('Could not update the task')}: ${errorText(error)}`, 'error'); }
+  };
+  const reasonItem = reasoning == null ? null : items.find(entry => keyOf(entry) === reasoning);
 
   // The header, the same on both layouts: the title in h6 and a body2 line with the counts (and "Not live" while the stream reconnects). Only the way out
   // differs with the container: a back arrow at the start on a phone (a full-screen page), a close button at the end of the side panel.
@@ -1576,7 +1688,7 @@ export function AttentionPanel({ state, ui }) {
         </ToggleButtonGroup>
       </Box>
       {/* A new task can go to this machine and to every engine whose list was read. */}
-      {calendar ? null : <QuickAdd ui={ui} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} />}
+      {calendar ? null : <QuickAdd ui={ui} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} />}
       {attention.status === 'loading' ? <LinearProgress id="h5-attention-loading" aria-label={t('Loading…')} sx={{ flex: '0 0 auto' }} /> : null}
       {calendar ? (
         <AttentionCalendar
@@ -1585,12 +1697,12 @@ export function AttentionPanel({ state, ui }) {
         />
       ) : null}
       {calendar ? null : <GroupList
-        ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
+        ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} laterOf={laterOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
         collapsed={collapsed} toggleCollapsed={toggleCollapsed} onOpen={setEditing} act={act} busy={busy} move={move} open={open}
         sessionOf={sessionFor} shownOf={shownOf} jump={jump} hint={side && items.some(entry => !['done', 'failed', 'cancelled'].includes(entry.status) && sessionFor(entry))}
       />}
       {searching ? <AttentionSearch items={items} wide={side} tagOf={tagOf} onOpen={key => { setSearching(false); setEditing(key); }} onClose={() => setSearching(false)} /> : null}
-      {rejectItem ? <RejectDialog key={keyOf(rejectItem)} item={rejectItem} onCancel={() => setRejecting(null)} onReject={reject} /> : null}
+      {reasonItem ? <RejectDialog key={keyOf(reasonItem)} item={reasonItem} onCancel={() => setReasoning(null)} onReject={reason} /> : null}
       {/* onLeave: the user goes to a terminal or a file from the context card; the edit view closes, and on a phone the sheet too. */}
       {item ? (
         <EditDialog

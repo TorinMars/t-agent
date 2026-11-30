@@ -66,6 +66,8 @@ function screen(load, name, isOpen, close) {
 
 export const SettingsDrawer = screen(() => import('./screen-settings.jsx'), 'SettingsDrawer', state => Boolean(state.settingsOpen), ui => ui.actions.closeSettings && ui.actions.closeSettings());
 export const AttentionPanel = screen(() => import('./screen-attention.jsx'), 'AttentionPanel', state => Boolean(state.attention && state.attention.open), ui => ui.actions.closeAttention && ui.actions.closeAttention());
+// The Later menu of a due reminder (AttentionLater.jsx), opened from a row or from the toast of the reminder, also while the panel is closed.
+export const AttentionLaterMenu = screen(() => import('./screen-attention.jsx'), 'AttentionLater', state => Boolean(state.attentionLater), ui => ui.actions.closeAttentionLater && ui.actions.closeAttentionLater());
 export const DesignSheet = screen(() => import('./screen-design.jsx'), 'DesignSheet', state => Boolean(state.design && state.design.open), ui => ui.actions.closeDesign && ui.actions.closeDesign());
 export const FileTreeSheet = screen(() => import('./screen-files.jsx'), 'FileTreeSheet', state => Boolean(state.files && state.files.open), ui => ui.actions.closeFiles && ui.actions.closeFiles());
 export const SwitcherScreen = screen(() => import('./screen-switcher.jsx'), 'Switcher', state => Boolean(state.switcher), ui => ui.actions.closeSwitcher && ui.actions.closeSwitcher());

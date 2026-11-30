@@ -1020,6 +1020,21 @@ async function scheduleCapable(req, res, next) {
   return next();
 }
 router.post('/:id/attention/:itemId/run-now', checkAttentionId, scheduleCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/run-now`, { sub: () => '/run-now' }));
+// Later and Undo (capabilities attention:snooze and attention:restore): the owner's POST /:id/snooze and /:id/restore. An engine without the capability
+// answers 501 (it would not know the route); the copies of an offline owner answer the same refusal as run now (the action acts on the owner).
+const capableFor = (capability, error, message) => async (req, res, next) => {
+  const target = remoteTarget(req, res);
+  if (!target) return;
+  const copy = attentionCopy();
+  if (copy && copy.covers(target.row.id) && !copy.peerOnline(target.row.id)) return next();
+  try { await getRemoteAttention().supported(target.row, target.token); } catch { return next(); }
+  if (!(await getRemoteAttention().has(target.row, capability, target.token))) return res.status(501).json({ error, message });
+  return next();
+};
+const snoozeCapable = capableFor(require('../services/attention-schedule').SNOOZE_CAPABILITY, 'ATTENTION_SNOOZE_UNSUPPORTED', 'This device runs an older version without Later; update it first');
+const restoreCapable = capableFor(require('../services/attention-schedule').RESTORE_CAPABILITY, 'ATTENTION_RESTORE_UNSUPPORTED', 'This device runs an older version without Undo for scheduled tasks; update it first');
+router.post('/:id/attention/:itemId/snooze', checkAttentionId, snoozeCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/snooze`, { sub: () => '/snooze' }));
+router.post('/:id/attention/:itemId/restore', checkAttentionId, restoreCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/restore`, { sub: () => '/restore' }));
 // Run records (capability attention:runs, "Run records" in docs/design/attention-schedules.md): read on the owner, where they live. An engine without
 // the capability answers 501 ATTENTION_RUNS_UNSUPPORTED; while the owner is offline the copy refuses with 409 ATTENTION_OWNER_OFFLINE (the copies never
 // carry records or logs).

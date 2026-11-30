@@ -43,6 +43,16 @@ export function clampView(view, content, stage, max = MAX_SCALE) {
   return { s, x: Math.min(limX, Math.max(-limX, view.x)), y: Math.min(limY, Math.max(-limY, view.y)) };
 }
 
+// A free canvas, like a mind map: while the fingers are down the content may be moved until only `keep` px of it is left inside the stage (it never
+// leaves for good), also when it is smaller than the stage. Never tighter than clampView.
+export const KEEP = 96;
+export function clampFree(view, content, stage, max = MAX_SCALE, keep = KEEP) {
+  const s = clampScale(view.s, max);
+  const limX = Math.max(Math.max(0, (content.w * s - stage.w) / 2), (content.w * s + stage.w) / 2 - Math.min(keep, content.w * s, stage.w));
+  const limY = Math.max(Math.max(0, (content.h * s - stage.h) / 2), (content.h * s + stage.h) / 2 - Math.min(keep, content.h * s, stage.h));
+  return { s, x: Math.min(limX, Math.max(-limX, view.x)), y: Math.min(limY, Math.max(-limY, view.y)) };
+}
+
 // Zooms `from` to scale `s` keeping the content point under `point` where it is (a wheel step, a double tap, a toolbar button at the centre).
 export function zoomAt(from, s, point, max = MAX_SCALE) {
   const next = clampScale(s, max);

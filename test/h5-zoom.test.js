@@ -73,3 +73,20 @@ test('a larger max lets zoom, pinch, the clamp and a double tap go further', asy
   assert.equal(clampView({ s: 50, x: 0, y: 0 }, { w: 10, h: 10 }, { w: 100, h: 100 }, 80).s, 50);
   assert.equal(detailScale(6000, 300, 80), 20, 'a big photo: the double tap reaches its natural size');
 });
+
+test('a free canvas: the content moves until 96px of it is left inside the stage, also at the fit size', async () => {
+  const { clampFree, clampView, KEEP } = await import('../scripts/h5-shell/zoom.mjs');
+  const content = { w: 300, h: 200 };
+  const stage = { w: 400, h: 600 };
+  // At the fit size the strict clamp keeps it centred; the free one lets it go until KEEP px stay in view.
+  assert.deepEqual(clampView({ s: 1, x: 500, y: 500 }, content, stage), { s: 1, x: 0, y: 0 });
+  const free = clampFree({ s: 1, x: 500, y: -500 }, content, stage);
+  assert.equal(free.x, (300 + 400) / 2 - KEEP);
+  assert.equal(free.y, -((200 + 600) / 2 - KEEP));
+  // Inside the strict range nothing changes, and it is never tighter than the strict clamp.
+  assert.deepEqual(clampFree({ s: 1, x: 10, y: -20 }, content, stage), { s: 1, x: 10, y: -20 });
+  const zoomed = { s: 4, x: 5000, y: 0 };
+  assert.ok(clampFree(zoomed, content, stage).x >= clampView(zoomed, content, stage).x);
+  // A small picture never needs more than itself to stay in view.
+  assert.equal(clampFree({ s: 1, x: 999, y: 0 }, { w: 50, h: 50 }, { w: 400, h: 600 }).x, (50 + 400) / 2 - 50);
+});

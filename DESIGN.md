@@ -313,3 +313,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.184.0 Listen: longer stories (180 to 280 words), a grammar point in every track, and the playlist loops
 > v2.185.0 Passkey login: sign in with a passkey beside the authenticator code, and manage passkeys in Settings
 > v2.185.1 Fix the Duration label drawn over Not set in the Edit task view
+> v2.185.2 Full-screen viewer: two fingers move the canvas like a mind map while they pinch

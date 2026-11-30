@@ -131,6 +131,18 @@ const pinchOn = (page, from, to) => page.evaluate(([a, b]) => {
   for (let i = 1; i <= 5; i++) { const d = a + (b - a) * i / 5; fire('pointermove', 11, cx - d / 2); fire('pointermove', 12, cx + d / 2); }
   fire('pointerup', 11, cx - b / 2); fire('pointerup', 12, cx + b / 2);
 }, [from, to]);
+// Two fingers a fixed distance apart moving together by (dx, dy): the canvas follows them. `release` false keeps them down.
+const twoFingerMove = (page, dx, dy, release = true) => page.evaluate(([mx, my, up]) => {
+  const stage = document.querySelector('.h5-viewer-stage');
+  const r = stage.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const fire = (type, id, x, y) => stage.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 31, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  fire('pointerdown', 31, cx - 40, cy); fire('pointerdown', 32, cx + 40, cy);
+  for (let i = 1; i <= 5; i++) { fire('pointermove', 31, cx - 40 + mx * i / 5, cy + my * i / 5); fire('pointermove', 32, cx + 40 + mx * i / 5, cy + my * i / 5); }
+  if (up) { fire('pointerup', 31, cx - 40 + mx, cy + my); fire('pointerup', 32, cx + 40 + mx, cy + my); }
+}, [dx, dy, release]);
+const contentCentre = page => page.evaluate(() => { const r = document.getElementById('h5-viewer-content').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
 const doubleTap = page => page.evaluate(() => {
   const content = document.getElementById('h5-viewer-content');
   const r = content.getBoundingClientRect();
@@ -248,6 +260,24 @@ async function checkIds(page) {
       await waitScale(page, 's > 2.5');
       await doubleTap(page);
       await waitScale(page, 's === 1');
+      {
+        // Two fingers move the canvas like a mind map, also at the fit size; let go at the fit size and it glides back to the centre.
+        const before = await contentCentre(page);
+        await twoFingerMove(page, 70, 90, false);
+        const moved = await contentCentre(page);
+        assert.ok(Math.abs(moved.x - before.x - 70) <= 2 && Math.abs(moved.y - before.y - 90) <= 2, `two fingers moved the canvas (${JSON.stringify(before)} -> ${JSON.stringify(moved)})`);
+        await page.evaluate(() => { const stage = document.querySelector('.h5-viewer-stage'); for (const id of [31, 32]) stage.dispatchEvent(new PointerEvent('pointerup', { pointerId: id, pointerType: 'touch', clientX: 0, clientY: 0, bubbles: true })); });
+        await page.waitForFunction(([x, y]) => { const r = document.getElementById('h5-viewer-content').getBoundingClientRect(); return Math.abs(r.left + r.width / 2 - x) < 2 && Math.abs(r.top + r.height / 2 - y) < 2; }, [before.x, before.y], { timeout: 3000 });
+        // Zoomed in, the same move shifts the canvas and it stays where it was left.
+        await pinchOn(page, 100, 300);
+        await waitScale(page, 's > 2.5');
+        const zoomedAt = await contentCentre(page);
+        await twoFingerMove(page, -30, 20);
+        const after = await contentCentre(page);
+        assert.ok(Math.abs(after.x - zoomedAt.x + 30) <= 2 && Math.abs(after.y - zoomedAt.y - 20) <= 2, 'zoomed in, two fingers move the canvas and it stays there');
+        await doubleTap(page);
+        await waitScale(page, 's === 1');
+      }
       await doubleTap(page);
       await waitScale(page, 's > 3.05 && s < 3.1'); // the natural size: 1200 / 390 = 3.08
       assert.equal(await page.evaluate(() => visualViewport.scale), 1, 'the page itself is not zoomed');

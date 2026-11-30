@@ -5,7 +5,7 @@ import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
 import { named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { FIT, actualScale, clampView, detailScale, maxScale, pinch, stepScale, zoomAt, zoomPercent } from './zoom.mjs';
+import { FIT, actualScale, clampFree, clampView, detailScale, maxScale, pinch, stepScale, zoomAt, zoomPercent } from './zoom.mjs';
 
 const PAD = 16; // px around a diagram at fit size
 const TAP_MOVE = 10; // px a finger may move and still tap
@@ -48,9 +48,10 @@ export function ImageViewer({ item, onClose }) {
     const box = content.current;
     return { content: { w: box ? box.offsetWidth : 0, h: box ? box.offsetHeight : 0 }, stage: { w: stage ? stage.clientWidth : 0, h: stage ? stage.clientHeight : 0 } };
   };
-  const apply = next => {
+  // `free`: a finger gesture moves the canvas freely (clampFree), at any scale; the rest keeps the content over the stage (clampView) and fit means centred.
+  const apply = (next, free = false) => {
     const { content: c, stage: st } = sizes();
-    const v = next.s <= 1.001 ? FIT : clampView(next, c, st, limits.current.max);
+    const v = free ? clampFree(next, c, st, limits.current.max) : next.s <= 1.001 ? FIT : clampView(next, c, st, limits.current.max);
     viewRef.current = v;
     setView(v);
   };
@@ -171,17 +172,18 @@ export function ImageViewer({ item, onClose }) {
     g.pointers.set(event.pointerId, p);
     if (g.pointers.size >= 2 && g.pinch) {
       const [a, b] = [...g.pointers.values()];
-      apply(pinch(g.pinch.start, g.pinch.mid, g.pinch.distance, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, Math.hypot(a.x - b.x, a.y - b.y)));
+      apply(pinch(g.pinch.start, g.pinch.mid, g.pinch.distance, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, Math.hypot(a.x - b.x, a.y - b.y), limits.current.max), true); // two fingers: zoom and move the canvas
       return;
     }
     if (g.tap && Math.hypot(p.x - g.tap.start.x, p.y - g.tap.start.y) > TAP_MOVE) g.tap = null;
-    if (!g.tap && viewRef.current.s > 1.001) apply({ ...viewRef.current, x: viewRef.current.x + p.x - previous.x, y: viewRef.current.y + p.y - previous.y });
+    if (!g.tap && (viewRef.current.s > 1.001 || g.multi)) apply({ ...viewRef.current, x: viewRef.current.x + p.x - previous.x, y: viewRef.current.y + p.y - previous.y }, true);
   };
   const onPointerUp = event => {
     const g = gesture.current;
     if (!g.pointers.has(event.pointerId)) return;
     g.pointers.delete(event.pointerId);
     if (g.pointers.size < 2) g.pinch = null;
+    if (!g.pointers.size && viewRef.current.s <= 1.001 && (viewRef.current.x || viewRef.current.y)) { setSmooth(true); apply(FIT); } // let go at the fit size: back to the centre
     if (g.pointers.size === 1) { // one finger left after a pinch: it pans from where it is
       g.tap = null;
       return;

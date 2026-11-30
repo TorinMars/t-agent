@@ -67,6 +67,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `single_user_id` | system_state | device | the login that owns this machine's data | `services/single-user.js` |
 | `updated_notice_v1:<owner>` | system_state | device | the update of this machine the person has not acknowledged yet; the dialog of any linked page acknowledges it here through /v1/updated-notice | `services/updated-notice.js` |
 | `task_link_visibility_v1` | system_state | device | which links may see which task of this machine (its own tasks and links) | `services/task-visibility.js` |
+| `live_terminals_v1` | system_state | device | the terminals of this machine whose shell was live, with when each was last used, so a service restart brings them back; shells exist on this machine only | `routes/terminal.js` |
 | `terminal_order_v1:<task>` | system_state | device | the order of the terminals of a task of this machine; other engines read it through the link with the task | `routes/terminal.js` |
 | `vscode_web_enabled` | system_state | device | whether "Open in VS Code" may start the VS Code CLI on this machine: a choice about a program of this machine, set per engine | `services/vscode-web.js` |
 | `vscode_web_idle_minutes` | system_state | device | after how many idle minutes this machine's VS Code process stops: about the processes of this machine, set per engine | `services/vscode-web.js` |

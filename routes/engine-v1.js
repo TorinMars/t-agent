@@ -195,6 +195,9 @@ function infoHandler(req, res) {
       // the task folder's .ipynb files, and /v1/tasks/:id/notebooks/:tid/... runs it (routes/notebooks.js, docs/design/shell-notebook.md).
       'terminal:notebook',
       'terminal:initial-command', // older clients use this to detect the POST command field
+      // terminal:restore: after a service restart this engine starts the shells of the terminals that were live again by itself, with no page open
+      // ("Sessions after a service restart" in docs/design/terminals.md); the terminal WebSocket's `history` message carries `boot_id` and `restored`.
+      'terminal:restore',
       'terminal:start-command', // persisted and editable ("Initial command" in docs/design/terminal-initial-command.md)
       // fs:read-any: GET /v1/fs/content and /v1/fs/image read a file at any path (read only, as the terminal user).
       'fs:read-any',

@@ -103,7 +103,7 @@ function readLocalManifest() {
 // Update checks compare the remote version with the on-disk VERSION.json: after a manual git pull or an update that failed halfway, the on-disk code can be newer than the in-memory one,
 // and then "restart needed" must be reported separately instead of "up to date".
 // Generated once at every process start. The page uses it to tell "the old process has not exited yet" from "the new process is up": the on-disk version is already new before the restart, so it cannot be used for that.
-const bootId = crypto.randomUUID();
+const { bootId } = require('../lib/boot-id'); // the same id the terminal WebSocket tells (lib/boot-id.js)
 
 const runningVersion = (() => {
   try { return readLocalManifest().app_version; } catch { return null; }

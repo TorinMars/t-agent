@@ -22,6 +22,8 @@ const { createAgentRenamer } = require('../lib/agent-rename');
 const { createTurnEndWatch } = require('../lib/agent-turn-end');
 const notebookFormat = require('../lib/notebook-format');
 const { createRunLog } = require('../lib/attention-run-log');
+const { bootId } = require('../lib/boot-id');
+const terminalRestore = require('../lib/terminal-restore');
 
 // Shell notebooks (docs/design/shell-notebook.md): a task_terminals row with agent 'notebook' is a notebook, not a terminal. Its shell (the kernel) is
 // run by services/notebook-kernels.js, which registers itself here when it is first used; the feeds below then include running cells. Nothing in
@@ -912,7 +914,73 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
   return { shell, cwd, runAs, env };
 }
 
-function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default') {
+// The terminals whose shell is live, kept in system_state `live_terminals_v1` ({ "<task>:<terminal>": last used, ms }) so a service restart can bring them
+// back ("Sessions after a service restart" in docs/design/terminals.md). Written when a shell starts and when it ends for any reason but the service
+// stopping (so also after a crash, which runs no handler), and the last-used times at most once a minute.
+const LIVE_KEY = 'live_terminals_v1';
+const LIVE_FLUSH_MS = 60 * 1000;
+let liveTerminals = null; // Map key -> last used; read from the database at first use
+let liveTimer = null;
+let stopping = false;     // the service is stopping: its shells end, and that is not a reason to forget them
+
+function liveMap() {
+  if (liveTerminals) return liveTerminals;
+  liveTerminals = new Map();
+  try {
+    const row = prepared('SELECT value FROM system_state WHERE key = ?').get(LIVE_KEY);
+    const value = row ? JSON.parse(row.value) : null;
+    if (value && typeof value === 'object') for (const [key, at] of Object.entries(value)) if (/^\d+:[a-zA-Z0-9_-]{1,64}$/.test(key) && Number.isFinite(at)) liveTerminals.set(key, at);
+  } catch { /* unreadable: nothing was remembered */ }
+  return liveTerminals;
+}
+function saveLive() {
+  if (stopping && !liveTerminals) return;
+  try {
+    const map = liveMap();
+    if (!map.size) { prepared('DELETE FROM system_state WHERE key = ?').run(LIVE_KEY); return; }
+    prepared(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(LIVE_KEY, JSON.stringify(Object.fromEntries(map)));
+  } catch (error) { console.warn(`[terminal] the list of live terminals could not be saved: ${error.message}`); }
+}
+function flushLive() {
+  let changed = false;
+  for (const [key, s] of sessions) {
+    if (s.lastUsed && liveMap().has(key) && s.lastUsed > liveMap().get(key)) { liveMap().set(key, s.lastUsed); changed = true; }
+  }
+  if (changed) saveLive();
+}
+function rememberLive(key, at) {
+  liveMap().set(key, at);
+  saveLive();
+  if (!liveTimer) { liveTimer = setInterval(flushLive, LIVE_FLUSH_MS); if (liveTimer.unref) liveTimer.unref(); }
+}
+// A shell that ends by itself is forgotten only if the service is still running FORGET_DELAY_MS later. A stop signal (pm2 kills the whole process tree:
+// the shells get it microseconds before the server) can end the shells before the server's handler has called markStopping(); the timer then never
+// fires (the process exits first) or finds `stopping` set, and the terminal stays remembered. A terminal that has a live shell again by then (a
+// restart in place, a page reopening it) is not forgotten. `forgetTimer` is replaceable for tests.
+const FORGET_DELAY_MS = 1500;
+let forgetTimer = { setTimer: setTimeout, delayMs: FORGET_DELAY_MS };
+function setForgetTimer(options) { forgetTimer = { setTimer: options.setTimer || setTimeout, delayMs: options.delayMs ?? FORGET_DELAY_MS }; }
+function forgetLiveLater(key, ended) {
+  const timer = forgetTimer.setTimer(() => {
+    if (stopping) return;
+    const current = sessions.get(key);
+    if (current && current !== ended) return;
+    forgetLive(key);
+  }, forgetTimer.delayMs);
+  if (timer && timer.unref) timer.unref();
+}
+// The service is stopping (called first thing by the signal handlers of server.js): the shells that end from now on stay remembered.
+function markStopping() { stopping = true; }
+function forgetLive(key) {
+  if (stopping || !liveMap().delete(key)) return;
+  saveLive();
+}
+
+// `options.restored`: the shell is started by the restore after a service restart, with no page ("Sessions after a service restart" in
+// docs/design/terminals.md); `options.lastUsed`: the time it was last used before the restart (kept until a page or a program uses it again);
+// `options.remember: false`: a script run's shell, which is never remembered (a restart ends the run as stopped).
+function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', options = {}) {
   const taskId = sessionKey(ownerTaskId, id);
   // There is no asynchronous gap between this check and registering the new PTY.
   if (sessions.has(taskId)) return sessions.get(taskId);
@@ -962,8 +1030,16 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default') {
     ready: false,
     startDir: workDir, // the directory this shell was started in (the hook check also accepts it)
     shellName: baseName(shell),
+    restored: Boolean(options.restored),
+    // Until a page or a person touches a restored shell, its output (an agent drawing its screen after `--resume`) is no work for the activity
+    // tracker and no use of the terminal: nothing is announced for the restore itself, and a restart does not renew the 7 days.
+    settleUntil: options.restored ? Date.now() + terminalRestore.SETTLE_MS : 0,
+    touched: !options.restored,
+    lastUsed: options.restored && options.lastUsed ? options.lastUsed : Date.now(),
+    remember: options.remember !== false,
   };
   sessions.set(taskId, s);
+  if (s.remember) rememberLive(taskId, s.lastUsed);
   s.snapshot.write(savedBuffer);
 
   // Backpressure: bytes the browser socket has not sent yet plus bytes the parser has not consumed.
@@ -992,7 +1068,8 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default') {
     updateFlow();
   };
   pty.onData(data => {
-    s.activity?.noteOutput();
+    if (s.touched) s.lastUsed = Date.now();
+    if (s.touched || Date.now() >= s.settleUntil) s.activity?.noteOutput();
     emit(data);
     if (s.initialOutput) s.initialOutput();
   });
@@ -1007,7 +1084,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default') {
   });
   // Every input to this terminal is also heard by onTerminalInput (the usage time's session clocks: a wait for the person ends with it).
   const noteInput = s.activity.noteInput;
-  s.activity.noteInput = () => { noteInput(); terminalInputHeard(ownerTaskId, id); };
+  s.activity.noteInput = () => { noteInput(); s.touched = true; s.lastUsed = Date.now(); terminalInputHeard(ownerTaskId, id); };
 
   pty.onExit(() => {
     // The parser queue also owns live delivery. Drain its last bytes before
@@ -1020,6 +1097,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default') {
     s.snapshot.enqueue(() => {
       if (sessions.get(taskId) !== s) return;
       sessions.delete(taskId);
+      if (s.remember) forgetLiveLater(taskId, s); // the shell ended by itself (exit, a crash of the shell): forgotten after a short delay, unless the service stops
       endAttentionToken(ownerTaskId, id);
       terminalEnded(ownerTaskId, id);
       activityStream.notify(); // a terminal that ends is idle from now on
@@ -1105,6 +1183,8 @@ function controlSession(taskId, action, requestedTerminalId) {
   }
   const session = detachSession(id, selectedId, `terminal ${action}`);
   endShells([session]);
+  // A restart in place keeps the terminal remembered (its next connection starts the new shell); close and delete forget it.
+  if (action !== 'restart-workdir') forgetLive(sessionKey(id, selectedId));
 
   if (action === 'delete' && selectedId === 'default') {
     db.prepare('INSERT OR IGNORE INTO task_default_terminal_removed (task_id) VALUES (?)').run(id);
@@ -1116,6 +1196,32 @@ function controlSession(taskId, action, requestedTerminalId) {
   }
   if (action === 'delete') dropFromOrder(id, selectedId);
   return { success: true, action, had_session: Boolean(session) };
+}
+
+// The directory a new shell of terminal `selectedId` of `task` starts in, and the warning shown in it when that is not the terminal's own: the
+// terminal's own directory; when that one is gone (and it is not the task's current one), the task's directory; when that is missing too, $HOME.
+// Each fallback is logged. Shared by the first connection of a page (handleWs) and the restore after a service restart.
+function resolveStartDir(task, selectedId, key) {
+  const taskId = task.id;
+  const ownDir = terminalWorkDir(task, selectedId) || os.homedir();
+  let actualDir = ownDir;
+  let dirWarning = null;
+  if (!sessions.has(key) && !fs.existsSync(ownDir)) {
+    const taskDir = task.work_dir || os.homedir();
+    if (taskDir !== ownDir && fs.existsSync(taskDir)) {
+      actualDir = taskDir;
+      console.warn(`[terminal] the directory of terminal ${selectedId} of task ${taskId} does not exist (${ownDir}); its shell starts in the task's working directory ${taskDir}`);
+      dirWarning = `\r\n\x1b[33m[⚠ Session directory does not exist: ${ownDir}]\x1b[0m\r\n\x1b[33m[Started in the task's working directory ${taskDir}]\x1b[0m\r\n\r\n`;
+    } else {
+      actualDir = os.homedir();
+      dirWarning = `\r\n\x1b[33m[⚠ Working directory does not exist: ${ownDir}]\x1b[0m\r\n\x1b[33m[Fell back to ${actualDir}; edit the task to update the working path]\x1b[0m\r\n\r\n`;
+    }
+  }
+  // The default terminal has no row: it keeps the directory its shell first started in from now on.
+  if (selectedId === 'default' && !sessions.has(key) && task.work_dir && actualDir === task.work_dir) {
+    db.prepare('INSERT OR IGNORE INTO task_default_terminal_dirs (task_id, work_dir) VALUES (?, ?)').run(taskId, task.work_dir);
+  }
+  return { actualDir, dirWarning };
 }
 
 /**
@@ -1156,26 +1262,7 @@ function handleWs(ws, req, sessionUser, requestedTaskId = null, requestedTermina
     return;
   }
   const key = sessionKey(taskId, selectedId);
-  // The shell starts in the terminal's own directory. When that one is gone (and it is not the task's current one), the task's directory is
-  // used; when that is missing too, $HOME. Each fallback is logged and shown in the terminal.
-  const ownDir = terminalWorkDir(task, selectedId) || os.homedir();
-  let actualDir = ownDir;
-  let dirWarning = null;
-  if (!sessions.has(key) && !fs.existsSync(ownDir)) {
-    const taskDir = task.work_dir || os.homedir();
-    if (taskDir !== ownDir && fs.existsSync(taskDir)) {
-      actualDir = taskDir;
-      console.warn(`[terminal] the directory of terminal ${selectedId} of task ${taskId} does not exist (${ownDir}); its shell starts in the task's working directory ${taskDir}`);
-      dirWarning = `\r\n\x1b[33m[⚠ Session directory does not exist: ${ownDir}]\x1b[0m\r\n\x1b[33m[Started in the task's working directory ${taskDir}]\x1b[0m\r\n\r\n`;
-    } else {
-      actualDir = os.homedir();
-      dirWarning = `\r\n\x1b[33m[⚠ Working directory does not exist: ${ownDir}]\x1b[0m\r\n\x1b[33m[Fell back to ${actualDir}; edit the task to update the working path]\x1b[0m\r\n\r\n`;
-    }
-  }
-  // The default terminal has no row: it keeps the directory its shell first started in from now on.
-  if (selectedId === 'default' && !sessions.has(key) && task.work_dir && actualDir === task.work_dir) {
-    db.prepare('INSERT OR IGNORE INTO task_default_terminal_dirs (task_id, work_dir) VALUES (?, ?)').run(taskId, task.work_dir);
-  }
+  const { actualDir, dirWarning } = resolveStartDir(task, selectedId, key);
   const s = getOrCreateSession(taskId, actualDir, dirWarning, selectedId);
   if (s.startupError) {
     const details = String(s.startupError.message || 'unknown error')
@@ -1201,6 +1288,8 @@ function handleWs(ws, req, sessionUser, requestedTaskId = null, requestedTermina
   }
   s.ws = ws;
   s.wsClientId = clientId;
+  s.touched = true; // a page has the terminal now
+  s.lastUsed = Date.now();
   s.linkControl = null; // set below once this socket can take control messages (offerLink)
   sharedClock.wake(); // someone is watching: the terminals are polled at full speed again
 
@@ -1241,7 +1330,7 @@ function handleWs(ws, req, sessionUser, requestedTaskId = null, requestedTermina
   s.authorized = authorized;
   s.snapshot.snapshot(snapshot => {
     if (!authorized()) return;
-    sendControl({ type: 'history', ...snapshot, archive: archive.metadata() });
+    sendControl({ type: 'history', ...snapshot, archive: archive.metadata(), boot_id: bootId, ...(s.restored ? { restored: true } : {}) });
     s.ready = true;
   });
 
@@ -1659,7 +1748,7 @@ function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = 
   // The leading space keeps the line out of the shell's history (zsh HIST_IGNORE_SPACE, bash ignorespace).
   pendingStartup.set(sessionKey(id, terminalId), { agent: null, command: ` ${shellQuote(shell)} ${shellQuote(wrapperFile)}` });
   const workDir = terminalWorkDir(task, terminalId) || os.homedir();
-  const s = getOrCreateSession(id, fs.existsSync(workDir) ? workDir : os.homedir(), null, terminalId);
+  const s = getOrCreateSession(id, fs.existsSync(workDir) ? workDir : os.homedir(), null, terminalId, { remember: false });
   if (s.startupError) {
     pendingStartup.delete(sessionKey(id, terminalId));
     removeFiles();
@@ -1831,17 +1920,77 @@ function closeTaskTerminals(taskId) {
   const prefix = `${Number(taskId)}:`;
   const closed = [];
   for (const [key, session] of [...sessions]) {
-    if (key.startsWith(prefix)) closed.push(detachSession(session.taskId, session.terminalId, 'terminal close'));
+    if (key.startsWith(prefix)) { closed.push(detachSession(session.taskId, session.terminalId, 'terminal close')); forgetLive(key); }
   }
+  for (const key of [...liveMap().keys()]) if (key.startsWith(prefix)) forgetLive(key); // remembered but not live (waiting for a restore)
   sessionNames.delete(Number(taskId));
   endShells(closed);
   if (notebookKernels) notebookKernels.closeTask(taskId);
+}
+
+// Sessions after a service restart ("Sessions after a service restart" in docs/design/terminals.md): the terminals that were live when the service
+// stopped get a shell again, with no page attached, newest use first, at most MAX_RESTORED of them, one start every START_INTERVAL_MS.
+let restoring = null;       // the run in progress ({ cancel, done })
+let restoreSummary = null;  // the answer of the one restore of this process
+
+// null when the terminal may get a shell again, else why not.
+function restoreCheck(taskId, id) {
+  const task = prepared('SELECT id, archived_at FROM tasks WHERE id = ?').get(taskId);
+  if (!task) return 'task gone';
+  if (task.archived_at) return 'task archived';
+  if (require('../services/task-move').isMoving(taskId)) return 'task moving';
+  if (isNotebookRow(taskId, id)) return 'notebook';
+  try { assertTerminal(taskId, id); } catch { return 'terminal gone'; }
+  return null;
+}
+
+function startRestored(entry) {
+  const key = entry.key;
+  if (sessions.has(key)) return 'running'; // a page opened it first
+  const reason = restoreCheck(entry.task, entry.id);
+  if (reason) return reason;
+  const task = prepared('SELECT * FROM tasks WHERE id = ?').get(entry.task);
+  const { actualDir, dirWarning } = resolveStartDir(task, entry.id, key);
+  const s = getOrCreateSession(entry.task, actualDir, dirWarning, entry.id, { restored: true, lastUsed: entry.lastUsed });
+  return s.startupError ? `the shell could not start: ${s.startupError.message}` : 'started';
+}
+
+// Called once by server.js when the server listens and the hook endpoint and the T-Attention terminal tokens are set. Never throws, never runs twice
+// in one process, and starts nothing itself before the next turn of the event loop. Answers { remembered, restoring, waiting, skipped, done }.
+// `options` are for tests: now, intervalMs, setTimer, clearTimer, log, limit.
+function restoreSessions(options = {}) {
+  if (restoreSummary) return restoreSummary;
+  const log = options.log || (line => console.log(line));
+  const empty = { remembered: 0, restoring: 0, waiting: 0, skipped: {}, done: Promise.resolve({ started: 0, running: 0, failed: 0 }) };
+  restoreSummary = empty;
+  if (stopping) return restoreSummary;
+  try {
+    const entries = [...liveMap()].map(([key, lastUsed]) => {
+      const cut = key.indexOf(':');
+      return { key, task: Number(key.slice(0, cut)), id: key.slice(cut + 1), lastUsed };
+    });
+    const plan = terminalRestore.planRestore(entries, { now: options.now ?? Date.now(), check: restoreCheck, limit: options.limit });
+    // What can never be restored is forgotten; what is over the limit stays remembered (it is tried again at the next restart, until it is 7 days old).
+    if (plan.forget.length) { for (const key of plan.forget) liveMap().delete(key); saveLive(); }
+    restoring = terminalRestore.runRestore(plan.restore, startRestored, { intervalMs: options.intervalMs, setTimer: options.setTimer, clearTimer: options.clearTimer, log: line => console.warn(line) });
+    const skipped = Object.entries(plan.skipped).map(([reason, count]) => `${count} ${reason}`).join(', ');
+    log(`[terminal] restore: ${entries.length} remembered, ${plan.restore.length} to restore (newest first, one every ${(options.intervalMs ?? terminalRestore.START_INTERVAL_MS) / 1000} s), ${plan.waiting} left for a page to open (over the limit of ${options.limit ?? terminalRestore.MAX_RESTORED})${skipped ? `, skipped: ${skipped}` : ''}`);
+    restoreSummary = { remembered: entries.length, restoring: plan.restore.length, waiting: plan.waiting, skipped: plan.skipped, done: restoring.done };
+  } catch (error) {
+    console.warn(`[terminal] restore failed: ${error.message}`);
+  }
+  return restoreSummary;
 }
 
 // On server exit (signal, update restart): end every terminal's foreground job (see endShells), then the shells; the shells of terminals
 // closed a moment ago that still wait for the reaper are included. Synchronous, so it works inside process.on('exit'); idempotent and
 // never throws.
 function shutdownTerminals() {
+  stopping = true;
+  clearInterval(liveTimer);
+  liveTimer = null;
+  if (restoring) restoring.cancel();
+  try { flushLive(); } catch { /* the database is closed */ }
   try {
     const live = [...sessions.values(), ...ending];
     agentRenames.stop();
@@ -1853,4 +2002,4 @@ function shutdownTerminals() {
   try { if (notebookKernels) notebookKernels.shutdown(); } catch {}
 }
 
-module.exports = { INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames };
+module.exports = { restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames };

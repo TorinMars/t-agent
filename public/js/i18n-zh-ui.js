@@ -3437,7 +3437,6 @@ I18n.add({
   "It ends the programs in it. Its terminal and the history on this page are removed.": "其中运行的程序会结束，它的终端和本页上的历史会被删除。",
   "Allow full access?": "允许完全访问？",
   "Full access lets the agent act without asking.": "完全访问会让智能体不经询问就执行操作。",
-  "Discard changes?": "放弃更改？",
   "{1} has edits that are not saved.": "{1} 有尚未保存的修改。",
   "{1} settings cards have edits that are not saved.": "{1} 个设置卡片有尚未保存的修改。",
   "Delete the upload settings?": "删除上传设置？",

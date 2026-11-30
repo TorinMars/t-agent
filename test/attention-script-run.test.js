@@ -89,3 +89,30 @@ test('through the service: exit 0 is done, exit 2 is Needs you with its terminal
   assert.ok(!left.includes(terminals[0]), 'the oldest terminal of the item is removed');
   for (const id of terminals.slice(1)) assert.ok(left.includes(id));
 });
+
+test('the output log of a run: only what the script printed, without colours or markers, secrets masked; a long output keeps its head and tail', async () => {
+  const { result } = await run("printf '\\033[32mgreen\\033[0m\\n'; echo 'API_KEY=abc123secret'; printf 'a\\rb\\n'; exit 3");
+  assert.deepEqual([result.outcome, result.exit], ['exit', 3]);
+  assert.deepEqual(result.log, { log: 'green\nAPI_KEY=[redacted]\nb\n', truncated: false, bytes: 27 });
+  const long = await run("awk 'BEGIN { for (i = 0; i < 4000; i++) printf \"%099d\\n\", i }'");
+  assert.equal(long.result.log.truncated, true);
+  assert.equal(long.result.log.bytes, 400000);
+  assert.ok(long.result.log.log.startsWith(`${'0'.repeat(99)}\n`));
+  assert.ok(long.result.log.log.endsWith(`${'0'.repeat(95)}3999\n`));
+  assert.match(long.result.log.log, /… 137856 bytes omitted …\n/);
+
+  // Through the service: the record keeps the log, the item and its events do not.
+  const service = createAttentionService({ db, timeZone: () => 'Asia/Taipei' });
+  service.setSessions({ check: terminal.promptState, send: terminal.sendPrompt, scriptTask: terminal.scriptTaskState, runScript: terminal.runScript, removeTerminal: terminal.removeScriptTerminal, names: terminal.terminalNames });
+  const item = service.create({ title: 'Logged', then_action: { kind: 'script', task_id: taskId, script: 'echo "$((6 * 7)) is the answer"' } });
+  const done = new Promise(resolve => {
+    const stop = service.onChange(change => { if (change.item.id === item.id && change.event && change.event.type === 'script_done') { stop(); resolve(change); } });
+  });
+  const { run: record } = service.runNowRecord(item.id, { actor: 'user' });
+  assert.equal(record.outcome, 'running');
+  const change = await done;
+  assert.doesNotMatch(JSON.stringify(change), /42 is the answer/, 'the output is only in the record');
+  const [finished] = service.runs(item.id).runs;
+  assert.deepEqual([finished.outcome, finished.summary, finished.exit_code, finished.has_log, finished.terminal_id], ['ok', 'Script exited 0', 0, true, record.terminal_id]);
+  assert.equal(service.runLog(item.id, finished.id).log, '42 is the answer\n');
+});

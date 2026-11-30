@@ -1019,6 +1019,31 @@ async function scheduleCapable(req, res, next) {
   return next();
 }
 router.post('/:id/attention/:itemId/run-now', checkAttentionId, scheduleCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/run-now`, { sub: () => '/run-now' }));
+// Run records (capability attention:runs, "Run records" in docs/design/attention-schedules.md): read on the owner, where they live. An engine without
+// the capability answers 501 ATTENTION_RUNS_UNSUPPORTED; while the owner is offline the copy refuses with 409 ATTENTION_OWNER_OFFLINE (the copies never
+// carry records or logs).
+const RUNS_CAPABILITY = require('../services/attention-runs').CAPABILITY;
+const runsUnsupported = res => res.status(501).json({ error: 'ATTENTION_RUNS_UNSUPPORTED', message: 'This device runs an older version without run records; update it first' });
+async function runsCapable(req, res, next) {
+  const target = remoteTarget(req, res);
+  if (!target) return;
+  const copy = attentionCopy();
+  if (copy && copy.covers(target.row.id) && !copy.peerOnline(target.row.id)) return next();
+  try { await getRemoteAttention().supported(target.row, target.token); } catch { return next(); } // not reached: the proxy answers (from the copy)
+  if (!(await getRemoteAttention().has(target.row, RUNS_CAPABILITY, target.token))) return runsUnsupported(res);
+  return next();
+}
+function checkRunId(req, res, next) {
+  return /^\d{1,15}$/.test(req.params.runId) ? next() : res.status(404).json({ error: 'RUN_NOT_FOUND', message: 'Run not found' });
+}
+function runsPath(req) {
+  const query = new URLSearchParams();
+  for (const key of ['limit', 'before']) if (typeof req.query[key] === 'string') query.set(key, req.query[key]);
+  const search = query.toString();
+  return `${attentionItemPath(req)}/runs${search ? `?${search}` : ''}`;
+}
+router.get('/:id/attention/:itemId/runs', checkAttentionId, runsCapable, proxyAttention('GET', runsPath, { sub: () => '/runs' }));
+router.get('/:id/attention/:itemId/runs/:runId/log', checkAttentionId, checkRunId, runsCapable, proxyAttention('GET', req => `${attentionItemPath(req)}/runs/${encodeURIComponent(req.params.runId)}/log`, { sub: () => '/runs/log' }));
 router.post('/:id/attention/schedule/preview', async (req, res) => {
   const target = remoteTarget(req, res);
   if (!target) return;

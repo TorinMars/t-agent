@@ -365,6 +365,8 @@ test('unsafe actions on an offline owner\'s item are refused with a clear note; 
     ['POST', '/summarize', {}, item.id, 'A summary can only be made while the device the task belongs to is online'],
     ['POST', '', { title: 'New' }, null, 'Tasks can only be added while the device they go to is online'],
     ['PATCH', '', { parent_id: 4 }, item.id, 'This change can only be made while the device the task belongs to is online'],
+    ['GET', '/runs', undefined, item.id, 'Run records can only be read while the device the task belongs to is online'],
+    ['GET', '/runs/log', undefined, item.id, 'Run records can only be read while the device the task belongs to is online'],
   ]) {
     const answer = B.copy.offline({ serverId: 101, method, itemId, sub, body });
     assert.deepEqual(answer, { status: 409, body: { error: 'ATTENTION_OWNER_OFFLINE', message } }, `${method} ${sub}`);
@@ -429,6 +431,12 @@ test('a chain A-B-C: A\'s items reach C through B; C reads them but cannot chang
   assert.equal(write.status, 409);
   assert.equal(write.body.error, 'ATTENTION_OWNER_NOT_LINKED');
   assert.equal((await C.page('GET', `/copies/${A.instanceId}/999`)).status, 404);
+  // Run records live on A only: C answers 409, never an empty list (and 404 for an item it has no copy of).
+  for (const sub of ['/runs?limit=20', '/runs/3/log']) {
+    const runs = await C.page('GET', `/copies/${A.instanceId}/${item.id}${sub}`);
+    assert.deepEqual([runs.status, runs.body.error], [409, 'ATTENTION_OWNER_NOT_LINKED'], sub);
+  }
+  assert.equal((await C.page('GET', `/copies/${A.instanceId}/999/runs`)).status, 404);
   // B's own item reaches C directly and A through B; nobody keeps a copy of its own items.
   B.add('Middle task');
   await until(async () => (await A.copies()).items.length === 1 && (await C.copies()).items.length === 2, 'B\'s item reaches both');

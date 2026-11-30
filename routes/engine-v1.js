@@ -223,6 +223,9 @@ function infoHandler(req, res) {
       // attention:duration: schedule.duration (minutes from its time, on the same day) and schedule.all_day. An older engine refuses them as unknown
       // fields, so a page offers a length only on an engine that lists this.
       require('../services/attention-schedule').DURATION_CAPABILITY,
+      // attention:runs: GET /v1/attention/:id/runs and /v1/attention/:id/runs/:runId/log (the run records of scheduled tasks, a script's output log),
+      // and `run` in the answer of run now. The proxy answers 501 ATTENTION_RUNS_UNSUPPORTED for an engine without it.
+      require('../services/attention-runs').CAPABILITY,
       // notify:relay: GET /v1/attention/notify-relay/status, PUT /sender, POST / and /test, the one Telegram sender of linked devices (link tokens only).
       // A linked service without it keeps sending by itself and is never chosen as the sender.
       require('../services/attention-relay').CAPABILITY,

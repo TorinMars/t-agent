@@ -47,15 +47,18 @@ ui.orderDevices = orderDevices; // the one order of devices on every page (devic
 // The recent sessions of the session switcher (recent-sessions.mjs), for h5.js, which notes every session it shows.
 ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent }; // parse: the old per-browser list, imported once (h5.js)
 let notices = 0;
-// `action`: one action of the notice, `{ label, run }` (an English label, a function), shown as a text button ("Floating notices" in docs/design/toast.md).
+// `action`: one action of the notice, `{ label, run }` (an English label, a function), shown as a text button ("Floating notices" in docs/design/toast.md);
+// `actions`: several of them (a reminder that is due: Open, Later, Done), in that order.
 // With an action also: `lead` (English words before the message, which is then a name drawn in bold and never translated), `detail` (a second line),
 // `close` (a close button), for the "Continue <session>" hint (docs/design/continue-and-drafts.md). `ms`: how long any notice stays (that hint, and
 // "Starting VS Code…", which the launcher takes back with `notice: null`).
-ui.notify = (message, type = 'info', { action = null, lead = '', detail = '', close = false, ms = 0 } = {}) => {
+ui.notify = (message, type = 'info', { action = null, actions = null, lead = '', detail = '', close = false, ms = 0 } = {}) => {
   const text = String(message === undefined || message === null ? '' : message).trim();
-  const one = action && typeof action.run === 'function' && action.label ? { label: String(action.label), run: action.run } : null;
+  const given = Array.isArray(actions) && actions.length ? actions : [action];
+  const list = given.filter(entry => entry && typeof entry.run === 'function' && entry.label).map(entry => ({ label: String(entry.label), run: entry.run }));
+  const one = list[0] || null;
   const more = one && (lead || detail || close) ? { lead: String(lead || ''), detail: String(detail || ''), close: Boolean(close) } : null;
-  if (text) ui.set({ notice: { id: ++notices, message: text, type, action: one, ms: Number(ms) || 0, ...more } });
+  if (text) ui.set({ notice: { id: ++notices, message: text, type, action: one, actions: list, ms: Number(ms) || 0, ...more } });
 };
 window.H5UI = ui;
 // Voice input turned off (voice-input.js owns the setting, but runs after the first paint can happen): the microphone button must not show and then vanish.

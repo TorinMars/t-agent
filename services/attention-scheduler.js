@@ -1,7 +1,7 @@
 // The timer of T-Attention schedules ("Firing" in docs/design/attention-schedules.md). It runs on the engine that owns the items (this database's
 // attention_items; the read copies of other engines are never fired here), at the start and then at the next fire time, at most a minute apart.
 // Each round fires every item whose next_at has come (services/attention.js fireDue): the firing is stored before anything is sent or published,
-// so a firing is never sent or notified twice, also across a restart. A change that brings a fire time closer (a new schedule, a past "once")
+// so a firing is never sent or notified twice, also across a restart. The later time of a snoozed reminder (snoozed_until) is a fire time too. A change that brings a fire time closer (a new schedule, a past "once")
 // sets the timer again at once.
 const MAX_WAIT_MS = 60 * 1000;
 
@@ -41,8 +41,8 @@ function createAttentionScheduler({ service, now = Date.now, timers = null, maxW
 
   // A change with a fire time before the timer's: look again then.
   function onChange(change) {
-    if (!running || ticking || !change || !change.item || !change.item.next_at) return;
-    const at = Date.parse(change.item.next_at);
+    if (!running || ticking || !change || !change.item) return;
+    const at = Math.min(...[change.item.next_at, change.item.snoozed_until].map(value => (value ? Date.parse(value) : Infinity)).filter(Number.isFinite), Infinity);
     if (Number.isFinite(at) && at < wakeAt) arm();
   }
 

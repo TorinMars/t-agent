@@ -315,8 +315,12 @@ export function stepMove(items, ref, step) {
   return null;
 }
 
-// The number on the Attention button: the tasks waiting for the user.
-export const needsCount = items => (items || []).filter(item => item && item.status === 'waiting_user').length;
+// A reminder that is due now: a "Remind me" task whose time came and that is not done yet (`schedule_state === 'due'`). A prompt or a script that is
+// due is the engine's own business (a script runs; a prompt that was not sent is in Needs you already), so it is no reminder.
+export const isDueReminder = item => Boolean(item) && item.schedule_state === 'due' && !CLOSED_STATUSES.includes(item.status) && thenOf(item).kind === 'remind';
+// THE count of "Needs you": the number on the Attention button (the rail and the bottom navigation) and in the header line of the panel. Tasks that wait
+// for the person (waiting_user), tasks in review, and reminders that are due: each task once.
+export const needsCount = items => (items || []).filter(item => item && (item.status === 'waiting_user' || item.status === 'review' || isDueReminder(item))).length;
 
 // The list after one change event of GET /api/attention/stream ({ kind: 'created' | 'updated' | 'deleted', item, previous, event }). A new list is returned
 // (the store compares by reference); an event for an item that is not known is added (created or updated), a delete of an unknown one changes nothing.
@@ -340,7 +344,7 @@ export function reminderFor(change) {
   const { item, previous } = change;
   // A scheduled "Remind me" task whose time came (the owner engine published it with `scheduled_due: true`, once per firing): "Due now: <title>".
   if (change.scheduled_due === true && !CLOSED_STATUSES.includes(item.status) && !REMIND_STATUSES.includes(item.status)) {
-    return { id: item.id, status: item.status, label: 'Due now', title: String(item.title || ''), reason: String(item.attention_reason || '') };
+    return { id: item.id, status: item.status, label: 'Due now', title: String(item.title || ''), reason: String(item.attention_reason || ''), due: true };
   }
   if (!REMIND_STATUSES.includes(item.status)) return null;
   // A finished sub-task (review) is no reminder: the main task reports when the whole work is done; a sub-task that needs the person or failed still is.
@@ -681,6 +685,8 @@ export function thenOf(item) {
 }
 // A task that waits for its scheduled time: it is listed in Scheduled (once) or Recurring (repeat) instead of its status section. A due one (fired, not
 // done yet) is in its status section as before.
+// The next time a waiting task will remind: the later time of a snoozed reminder ("Later"), else `next_at`.
+export const nextTimeOf = item => (item && (item.snoozed_until || item.next_at)) || null;
 export const isWaiting = item => Boolean(scheduleOf(item)) && item.schedule_state === 'waiting';
 export const isRecurring = item => (scheduleOf(item) || {}).kind === 'repeat';
 
@@ -689,7 +695,7 @@ export const isRecurring = item => (scheduleOf(item) || {}).kind === 'repeat';
 export const TIMED_SECTIONS = [{ key: 'scheduled', label: 'Scheduled' }, { key: 'recurring', label: 'Recurring' }];
 export function timedSections(items, { engines = null } = {}) {
   const rank = engineRank(engines);
-  const next = item => { const at = Date.parse(item.next_at || ''); return Number.isFinite(at) ? at : Infinity; };
+  const next = item => { const at = Date.parse(nextTimeOf(item) || ''); return Number.isFinite(at) ? at : Infinity; };
   const compare = (a, b) => (next(a) - next(b)) || rank(a) - rank(b) || compareItems(a, b);
   const waiting = (items || []).filter(item => item && item.id != null && isWaiting(item));
   return TIMED_SECTIONS.map(section => ({
@@ -746,7 +752,9 @@ export function scheduleLine(item, { now = new Date(), targetName = () => '' } =
   const recurring = schedule.kind === 'repeat';
   const parts = [ruleTokens(schedule)];
   const next = momentOf(item.next_at, now);
+  const later = item.schedule_state === 'waiting' ? momentOf(item.snoozed_until, now) : null;
   if (item.schedule_state === 'due') parts.push(['due now']);
+  else if (later) parts.push(['later', ...momentTokens(later)]);
   else if (next) parts.push(recurring ? ['next', ...momentTokens(next)] : momentTokens(next));
   else if (!CLOSED_STATUSES.includes(item.status) && item.schedule_state !== 'due') parts.push(['no next time']);
   const done = recurring ? momentOf(item.last_done_at, now) : null;
@@ -762,3 +770,51 @@ export function scheduleLine(item, { now = new Date(), targetName = () => '' } =
 // The English text of tokens or of a line (tests, titles): parts joined with " · ".
 export const tokensText = tokens => tokens.map(token => (typeof token === 'string' ? token : token.raw != null ? token.raw : token.name)).join(' ');
 export const lineText = line => (line ? line.parts.map(tokensText).join(' \u00b7 ') : '');
+
+
+// ── Later (snooze), quick add with a time, and the words of the notices of Done, Skip and Later ("Later and Undo" in docs/design/page-attention.md).
+// All in this device's clock: the times are real clock times worked out from `now`. ──
+export const SCHEDULE_CAPABILITY = 'attention:schedule';
+export const SNOOZE_CAPABILITY = 'attention:snooze';
+export const RESTORE_CAPABILITY = 'attention:restore';
+// Whether an engine lists a capability: this machine always (the page and its engine are one version); another engine when the capabilities read
+// from its `/info` (`sources` of h5.js) list it; null while that is not known (the request is tried, and its answer decides).
+export function engineHas(sources, engine, capability) {
+  if (!engine || engine === 'local') return true;
+  const source = (Array.isArray(sources) ? sources : []).find(entry => entry && entry.key === engine);
+  if (!source || !Array.isArray(source.capabilities)) return null;
+  return source.capabilities.includes(capability);
+}
+// The wall time of a Date as the 'HH:mm' of a menu row, and as the date and time of a once schedule ('YYYY-MM-DDTHH:mm').
+export const clockOf = date => `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+export const localStamp = date => `${dayKey(date)}T${clockOf(date)}`;
+const atClock = (now, days, hour) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, hour, 0, 0, 0);
+// The choices of the Later menu, from `now`: "In 1 hour" (to the minute), "This evening" 18:00 (left out once it is past: the time must lie ahead) and
+// "Tomorrow" 09:00. -> [{ id, label, at: Date, time: 'HH:mm' }]; `label` is English, the page translates it.
+export function laterChoices(now = new Date()) {
+  const hour = new Date(now.getTime() + 3600000);
+  hour.setSeconds(0, 0);
+  const evening = atClock(now, 0, 18);
+  const choices = [{ id: 'hour', label: 'In 1 hour', at: hour }];
+  if (evening.getTime() > now.getTime()) choices.push({ id: 'evening', label: 'This evening', at: evening });
+  choices.push({ id: 'tomorrow', label: 'Tomorrow', at: atClock(now, 1, 9) });
+  return choices.map(choice => ({ ...choice, time: clockOf(choice.at) }));
+}
+// The choices of the "When" chip of quick add: "Today 18:00" (left out once it is past) and "Tomorrow 09:00". -> [{ id, label, at: Date }]
+export function whenChoices(now = new Date()) {
+  const evening = atClock(now, 0, 18);
+  const choices = [];
+  if (evening.getTime() > now.getTime()) choices.push({ id: 'today', label: 'Today 18:00', at: evening });
+  choices.push({ id: 'tomorrow', label: 'Tomorrow 09:00', at: atClock(now, 1, 9) });
+  return choices;
+}
+// A time in the words of a notice: "today 09:00", "tomorrow 09:00", "Fri 09:00" (within the next 6 days), else "12-05 09:00". `translate` turns the
+// English word of the day into the page's language (the clock and the date stay). null for no time.
+export function whenText(value, now = new Date(), translate = word => word) {
+  const at = Date.parse(value instanceof Date ? value.toISOString() : value || '');
+  if (!Number.isFinite(at)) return '';
+  const moment = momentOf(new Date(at).toISOString(), now);
+  if (moment.rel) return `${translate(moment.rel)} ${moment.time}`;
+  const days = Math.round((new Date(new Date(at).getFullYear(), new Date(at).getMonth(), new Date(at).getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+  return days > 1 && days < 7 ? `${translate(moment.day)} ${moment.time}` : `${moment.date} ${moment.time}`;
+}

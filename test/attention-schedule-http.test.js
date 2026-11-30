@@ -176,3 +176,38 @@ test('/v1/attention and the proxy: preview and run now are forwarded; an older e
   assert.deepEqual([here.status, here.body.text, here.body.local], [200, 'Every Monday at 09:00', true]);
   assert.equal((await call('POST', `${closed}/3/run-now`, {})).status, 502);
 });
+
+test('Later and Undo over HTTP: /api (session and token), /v1 and the proxy forward them; an older engine answers 501; the capabilities are listed', async () => {
+  const capabilities = (await call('GET', `${engine}/v1/info`, undefined, engineAuth)).body.capabilities;
+  assert.ok(capabilities.includes('attention:snooze'));
+  assert.ok(capabilities.includes('attention:restore'));
+  const future = hours => new Date(Date.now() + hours * 3600000).toISOString();
+  const made = await call('POST', `${local}/api/attention`, { title: 'Call the bank', schedule: weekly }, bearer(cliToken));
+  assert.equal((await call('POST', `${local}/api/attention/${made.body.id}/snooze`, { until: future(1) })).status, 400, 'not due yet');
+  await call('POST', `${local}/api/attention/${made.body.id}/run-now`, {});
+  const later = await call('POST', `${local}/api/attention/${made.body.id}/snooze`, { until: future(1) }, bearer(cliToken));
+  assert.deepEqual([later.status, later.body.schedule_state, typeof later.body.snoozed_until], [200, 'waiting', 'string']);
+  const undone = await call('POST', `${local}/api/attention/${made.body.id}/snooze`, { until: null, from: later.body.snoozed_until });
+  assert.deepEqual([undone.status, undone.body.schedule_state, undone.body.snoozed_until], [200, 'due', null]);
+  assert.equal((await call('POST', `${local}/api/attention/abc/snooze`, { until: future(1) })).status, 404);
+  assert.equal((await call('POST', `${local}/api/attention/${made.body.id}/snooze`, { until: 'later' })).status, 400);
+  const restored = await call('POST', `${local}/api/attention/${made.body.id}/restore`, { from_status: 'todo', from_next_at: undone.body.next_at, from_schedule_state: 'due', status: 'todo', next_at: undone.body.next_at, schedule_state: 'due', last_done_at: null });
+  assert.deepEqual([restored.status, restored.body.schedule_state], [200, 'due']);
+  const changed = await call('POST', `${local}/api/attention/${made.body.id}/restore`, { from_status: 'todo', from_next_at: undone.body.next_at, from_schedule_state: 'waiting', status: 'todo' });
+  assert.deepEqual([changed.status, changed.body.error], [409, 'STATE_CHANGED']);
+  assert.equal((await call('POST', `${local}/api/attention/${made.body.id}/restore`, { status: 'todo' })).status, 409);
+  // /v1 and the proxy.
+  const via = `${proxy}/api/remote-servers/${ids.engine}/attention`;
+  const remote = await call('POST', via, { title: 'Remote call', schedule: weekly });
+  await call('POST', `${via}/${remote.body.id}/run-now`, {});
+  const viaLater = await call('POST', `${via}/${remote.body.id}/snooze`, { until: future(2) });
+  assert.deepEqual([viaLater.status, viaLater.body.schedule_state], [200, 'waiting']);
+  const v1 = await call('POST', `${engine}/v1/attention/${remote.body.id}/snooze`, { until: null }, engineAuth);
+  assert.deepEqual([v1.status, v1.body.schedule_state], [200, 'due']);
+  const v1Restore = await call('POST', `${engine}/v1/attention/${remote.body.id}/restore`, { from_status: 'todo', from_next_at: v1.body.next_at, from_schedule_state: 'due', status: 'todo', next_at: v1.body.next_at, schedule_state: 'due' }, engineAuth);
+  assert.equal(v1Restore.status, 200);
+  assert.equal((await call('POST', `${via}/${remote.body.id}/restore`, { from_status: 'todo', from_next_at: v1.body.next_at, from_schedule_state: 'waiting', status: 'todo' })).status, 409);
+  const older = `${proxy}/api/remote-servers/${ids.older}/attention`;
+  assert.deepEqual([(await call('POST', `${older}/3/snooze`, { until: future(1) })).body.error, (await call('POST', `${older}/3/restore`, {})).body.error], ['ATTENTION_SNOOZE_UNSUPPORTED', 'ATTENTION_RESTORE_UNSUPPORTED']);
+  for (const target of ['/v1/attention/12/snooze', '/v1/attention/12/restore']) assert.equal(checkTunnelTarget(target), target);
+});

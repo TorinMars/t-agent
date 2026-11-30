@@ -42,7 +42,7 @@ const FIELDS = ['title', 'notes', 'status', 'priority', 'due_date', 'source', 'e
 // The JSON columns of an item (returned parsed).
 const JSON_FIELDS = new Set(['meta', 'schedule', 'then_action']);
 // The schedule columns the server keeps (not settable by a body): the next fire time, waiting | due, and the history of the runs.
-const SCHEDULE_COLUMNS = ['next_at', 'schedule_state', 'runs', 'last_fired_at', 'last_done_at'];
+const SCHEDULE_COLUMNS = ['next_at', 'schedule_state', 'runs', 'last_fired_at', 'last_done_at', 'snoozed_until'];
 // The note a prompt firing leaves when it could not send (English; Chinese in public/js/i18n-zh-server.js). {1} is HH:mm on the owner engine.
 const PROMPT_NOTES = {
   busy: time => `The session was busy at ${time}; the prompt was not sent`,
@@ -416,7 +416,7 @@ function ensureTreeColumns(db) {
 // the column exists on an older database): the timer reads the items due from it.
 function ensureScheduleColumns(db) {
   const columns = db.prepare('PRAGMA table_info(attention_items)').all().map(column => column.name);
-  for (const column of ['schedule', 'then_action', 'next_at', 'schedule_state', 'last_fired_at', 'last_done_at', 'script_runs']) {
+  for (const column of ['schedule', 'then_action', 'next_at', 'schedule_state', 'last_fired_at', 'last_done_at', 'script_runs', 'snoozed_until']) {
     if (!columns.includes(column)) db.exec(`ALTER TABLE attention_items ADD COLUMN ${column} TEXT`);
   }
   if (!columns.includes('runs')) db.exec('ALTER TABLE attention_items ADD COLUMN runs INTEGER NOT NULL DEFAULT 0');
@@ -609,10 +609,10 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // The columns a new or changed schedule sets: { next_at, schedule_state, runs } and the status To do for a closed item.
   function scheduleStart(scheduleText, status, atMs) {
     const schedule = parseJson(scheduleText);
-    if (!schedule) return { next_at: null, schedule_state: null };
+    if (!schedule) return { next_at: null, schedule_state: null, snoozed_until: null };
     const next = scheduling.nextOccurrence(schedule, atMs, { runs: 0 });
     if (next === null) throw invalid('The schedule ends before its next time');
-    return { next_at: iso(next), schedule_state: 'waiting', runs: 0, ...(FINISHED.has(status) ? { status: 'todo' } : {}) };
+    return { next_at: iso(next), schedule_state: 'waiting', snoozed_until: null, runs: 0, ...(FINISHED.has(status) ? { status: 'todo' } : {}) };
   }
   // A status change of a scheduled item: done of a recurring item puts it back for its next time (one row); done, failed or cancelled otherwise end
   // what is left to fire; an item opened again picks up its next time. Returns the extra columns, and recurringDone.
@@ -623,13 +623,13 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       // Done while it waits (before its time): this time is skipped; done while it is due: the next time after now.
       const from = before.schedule_state === 'waiting' && before.next_at ? Math.max(atMs, Date.parse(before.next_at)) : atMs;
       const next = scheduling.nextOccurrence(schedule, from, { runs: before.runs || 0 });
-      if (next === null) return { last_done_at: at, next_at: null, schedule_state: null };
+      if (next === null) return { last_done_at: at, next_at: null, schedule_state: null, snoozed_until: null };
       return {
-        last_done_at: at, next_at: iso(next), schedule_state: 'waiting', status: 'todo', recurringDone: true,
+        last_done_at: at, next_at: iso(next), schedule_state: 'waiting', snoozed_until: null, status: 'todo', recurringDone: true,
         ...(before.attention_reason && PROMPT_NOTE.test(before.attention_reason) ? { attention_reason: null } : {}),
       };
     }
-    if (FINISHED.has(status)) return { next_at: null, schedule_state: null, ...(status === 'done' ? { last_done_at: at } : {}) };
+    if (FINISHED.has(status)) return { next_at: null, schedule_state: null, snoozed_until: null, ...(status === 'done' ? { last_done_at: at } : {}) };
     if (FINISHED.has(before.status) && !before.next_at) {
       const next = scheduling.nextOccurrence(schedule, atMs, { runs: before.runs || 0 });
       if (next !== null) return { next_at: iso(next), schedule_state: 'waiting' };
@@ -752,7 +752,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const item = get(before.id);
     const data = {};
     for (const field of Object.keys(changes)) if (FIELDS.includes(field)) data[field] = dataOf(field, changes[field]);
-    for (const column of ['next_at', 'schedule_state']) if (changes[column] !== undefined) data[column] = changes[column];
+    for (const column of ['next_at', 'schedule_state', 'snoozed_until']) if (changes[column] !== undefined) data[column] = changes[column];
     if (changedKeys.length) data.context = changedKeys;
     if (extra) Object.assign(data, extra);
     // The done of a recurring item is on the timeline as a status change to done (the run is done), while the item itself is back in To do.
@@ -970,6 +970,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       next = manual && before.next_at && Date.parse(before.next_at) > atMs ? Date.parse(before.next_at) : scheduling.nextOccurrence(schedule, atMs, { runs });
     }
     const fields = { next_at: next === null ? null : iso(next) };
+    if (before.snoozed_until && outcome !== 'skipped') fields.snoozed_until = null; // the rule's own firing (or run now) takes over from a later time
     let status = before.status;
     if (outcome === 'skipped') {
       if (next === null && before.schedule_state === 'waiting') fields.schedule_state = null;
@@ -1197,6 +1198,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   }
 
   // Every item whose time has come (next_at <= now), the oldest first. Times missed while the engine was off fire once (the event says how many).
+  // Then every snoozed reminder whose later time has come (fireSnoozed).
   function fireDue(atMs = now().getTime()) {
     const due = db.prepare('SELECT id, next_at FROM attention_items WHERE next_at IS NOT NULL AND next_at <= ? ORDER BY next_at, id LIMIT 500').all(iso(atMs));
     const fired = [];
@@ -1206,10 +1208,122 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
         if (item) fired.push(item);
       } catch (error) { console.warn(`T-Attention: item ${row.id} could not fire: ${error.message}`); }
     }
+    const later = db.prepare('SELECT id, snoozed_until FROM attention_items WHERE snoozed_until IS NOT NULL AND snoozed_until <= ? ORDER BY snoozed_until, id LIMIT 500').all(iso(atMs));
+    for (const row of later) {
+      try {
+        const item = fireSnoozed(row.id, { atMs, expectUntil: row.snoozed_until });
+        if (item) fired.push(item);
+      } catch (error) { console.warn(`T-Attention: item ${row.id} could not fire its later time: ${error.message}`); }
+    }
     return fired;
   }
-  // The earliest next_at (ISO) or null: when the timer must look again.
-  const nextDueAt = () => db.prepare('SELECT MIN(next_at) AS at FROM attention_items WHERE next_at IS NOT NULL').get().at || null;
+  // The earliest next_at or snoozed_until (ISO) or null: when the timer must look again.
+  const nextDueAt = () => {
+    const a = db.prepare('SELECT MIN(next_at) AS at FROM attention_items WHERE next_at IS NOT NULL').get().at || null;
+    const b = db.prepare('SELECT MIN(snoozed_until) AS at FROM attention_items WHERE snoozed_until IS NOT NULL').get().at || null;
+    return a && b ? (a < b ? a : b) : a || b;
+  };
+
+  // ---- Later (snooze) and Undo ("Later and Undo" in docs/design/attention-schedules.md) ----
+  // The reminder of a snoozed item: one firing at its later time that changes neither the rule nor the count of runs. Never twice: it is stored in one
+  // transaction that checks the item is still snoozed until the same time, before it is published. Returns the item, or null when it is no longer due.
+  function fireSnoozed(id, { atMs = now().getTime(), expectUntil } = {}) {
+    const change = db.transaction(() => {
+      const before = selectItem.get(Number(id));
+      if (!before || !before.snoozed_until || before.snoozed_until !== expectUntil || before.snoozed_until > iso(atMs)) return null;
+      const at = iso(atMs);
+      const status = FINISHED.has(before.status) ? 'todo' : before.status;
+      const fields = { snoozed_until: null, schedule_state: 'due', last_fired_at: at, status, updated_at: at, sort_order: topOrder() };
+      if (status !== before.status) fields.completed_at = null;
+      writeFields(before.id, fields);
+      const item = get(before.id);
+      const event = writeEvent(before.id, at, 'schedule', 'scheduled', before.status, item.status, { runs: before.runs || 0, next_at: before.next_at, action: 'remind', snoozed: true });
+      record('written', () => runStore.insert({ item_id: before.id, kind: 'remind', trigger: 'schedule', started_at: at, outcome: 'ok', summary: RUN_SUMMARIES.remind(), missed: 1 }));
+      return { kind: 'updated', item, previous: rowToItem(before), event, scheduled_due: true };
+    })();
+    if (!change) return null;
+    emit(change);
+    return change.item;
+  }
+
+  // POST /:id/snooze { until }: a due reminder is reminded again at `until` (an ISO time in the future, at most 366 days ahead); until then it waits
+  // (schedule_state 'waiting') and does not count as due. A one-off reminder moves its time; a recurring one is reminded again then and keeps its rule
+  // (its own next time still fires). { until: null, from? } takes the snooze back (Undo): the reminder is due again at once, without a new reminder;
+  // `from` (the snoozed_until Undo was made for) makes a second Undo, or one after the later time fired, change nothing. Only a reminder (no prompt or
+  // script) can be snoozed. -> the item.
+  function snooze(id, body, { actor } = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid('The request body must be a JSON object');
+    if (body.until !== null && (typeof body.until !== 'string' || Number.isNaN(Date.parse(body.until)))) throw invalid('until must be an ISO 8601 time, or null');
+    const atMs = now().getTime();
+    const at = iso(atMs);
+    const change = db.transaction(() => {
+      const before = selectItem.get(Number(id));
+      if (!before) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
+      if (body.until === null) {
+        if (!before.snoozed_until || (typeof body.from === 'string' && body.from !== before.snoozed_until)) return null;
+        writeFields(before.id, { snoozed_until: null, schedule_state: 'due', updated_at: at });
+        const item = get(before.id);
+        return { kind: 'updated', item, previous: rowToItem(before), event: writeEvent(before.id, at, actorOf(actor), 'updated', before.status, item.status, { snoozed_until: null, schedule_state: 'due' }) };
+      }
+      if (!before.schedule) throw invalid('This task has no schedule');
+      if (actionOf(before)) throw invalid('Only a reminder can be moved to later');
+      if (FINISHED.has(before.status)) throw invalid('A finished task cannot be moved to later');
+      if (before.schedule_state !== 'due' && !before.snoozed_until) throw invalid('This reminder is not due');
+      const until = Date.parse(body.until);
+      if (until <= atMs) throw invalid('The time must be in the future');
+      if (until > atMs + 366 * 86400000) throw invalid('The time cannot be more than a year ahead');
+      const fields = { snoozed_until: iso(until), schedule_state: 'waiting', updated_at: at };
+      writeFields(before.id, fields);
+      const item = get(before.id);
+      return { kind: 'updated', item, previous: rowToItem(before), event: writeEvent(before.id, at, actorOf(actor), 'updated', before.status, item.status, { snoozed_until: fields.snoozed_until, schedule_state: 'waiting' }) };
+    })();
+    if (!change) return get(id);
+    emit(change);
+    return change.item;
+  }
+
+  // POST /:id/restore: puts a scheduled task back as the page had it before a done (Undo of "Marked done" and of "Skipped <time>"). The body names
+  // what the task is now (`from_status`, `from_next_at`, `from_schedule_state`; anything else is 409 STATE_CHANGED, so a second Undo changes nothing and
+  // a time is never skipped or fired twice) and what it was: `status`, `next_at` (a time of its schedule: checked), `schedule_state`, `last_done_at`,
+  // `snoozed_until`, and optionally `attention_reason` and `sort_order`. A restored time that has passed fires once, as any time that has come.
+  const RESTORE_STATES = new Set(['waiting', 'due']);
+  function restore(id, body, { actor } = {}) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid('The request body must be a JSON object');
+    const status = oneOf('status', STATUSES)(body.status);
+    const iso1 = (name, value) => { if (value !== null && (typeof value !== 'string' || Number.isNaN(Date.parse(value)))) throw invalid(`${name} must be an ISO 8601 time or null`); return value === null ? null : iso(Date.parse(value)); };
+    const nextAt = iso1('next_at', body.next_at === undefined ? null : body.next_at);
+    const lastDone = iso1('last_done_at', body.last_done_at === undefined ? null : body.last_done_at);
+    const snoozed = iso1('snoozed_until', body.snoozed_until === undefined ? null : body.snoozed_until);
+    const state = body.schedule_state === undefined || body.schedule_state === null ? null : body.schedule_state;
+    if (state !== null && !RESTORE_STATES.has(state)) throw invalid('schedule_state must be waiting, due or null');
+    const reason = body.attention_reason === undefined ? undefined : VALIDATORS.attention_reason(body.attention_reason);
+    const order = body.sort_order === undefined ? undefined : VALIDATORS.sort_order(body.sort_order);
+    const atMs = now().getTime();
+    const at = iso(atMs);
+    const change = db.transaction(() => {
+      const before = selectItem.get(Number(id));
+      if (!before) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
+      const schedule = parseJson(before.schedule);
+      if (!schedule) throw invalid('This task has no schedule');
+      const same = (a, b) => (a === undefined || a === null ? null : a) === (b === undefined || b === null ? null : b);
+      if (!same(body.from_status, before.status) || !same(body.from_next_at, before.next_at) || !same(body.from_schedule_state, before.schedule_state)) {
+        throw new AttentionError('STATE_CHANGED', 'The task changed in the meantime', 409);
+      }
+      if (nextAt !== null && scheduling.nextOccurrence(schedule, Date.parse(nextAt) - 1, { runs: before.runs || 0 }) !== Date.parse(nextAt)) throw invalid('next_at is not a time of the schedule');
+      if (snoozed !== null && actionOf(before)) throw invalid('Only a reminder can be moved to later');
+      const fields = { status, next_at: nextAt, schedule_state: FINISHED.has(status) ? null : state, last_done_at: lastDone, snoozed_until: FINISHED.has(status) ? null : snoozed, updated_at: at };
+      if (reason !== undefined) fields.attention_reason = reason;
+      if (order !== undefined) fields.sort_order = order;
+      if (status !== before.status) fields.completed_at = FINISHED.has(status) ? at : null;
+      writeFields(before.id, fields);
+      const item = get(before.id);
+      const data = { restored: true, status: item.status, next_at: item.next_at, schedule_state: item.schedule_state, ...(item.snoozed_until ? { snoozed_until: item.snoozed_until } : {}) };
+      const event = writeEvent(before.id, at, actorOf(actor), item.status !== before.status ? 'status' : 'updated', before.status, item.status, data);
+      return { kind: 'updated', item, previous: rowToItem(before), event };
+    })();
+    emit(change);
+    return change.item;
+  }
 
   // POST /:id/run-now: a prompt is sent now when its session is idle (else 409 and nothing changes); a script runs again ("Run again"; only for the
   // person, and not while it still runs); a reminder fires now.
@@ -1374,7 +1488,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const setSessions = adapter => { promptSessions = adapter || null; };
 
   return { list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
-    fireDue, nextDueAt, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, preview, setSessions, timeZone: zone,
+    fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, preview, setSessions, timeZone: zone,
     issueTerminalToken, revokeTerminalToken, terminalTokenCount, createPairing, pairingStatus, cancelPairing, claimPairing, getGuide: guide.get, saveGuide: guide.save };
 }
 

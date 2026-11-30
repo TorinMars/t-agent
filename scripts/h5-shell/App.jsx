@@ -14,7 +14,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  AttentionPanel, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, LearnScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, UploadScreen, StartCommandDialog,
+  AttentionLaterMenu, AttentionPanel, CopyScreen, DesignSheet, MouseBallScreen, FileTreeSheet, LearnScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, UploadScreen, StartCommandDialog,
 } from './lazy-screens.jsx';
 
 // A sheet or dialog that is closed when the page starts is not drawn at all until it is opened the first time (the first render of the page is
@@ -43,6 +43,7 @@ const SHEET_KEYS = ['files', 'design', 'wide'];
 // shownTarget: the row of the shown session is marked (Attention.jsx); sources: what each linked engine can do (`attention:yearly`, `attention:duration`,
 // `attention:runs`; attention-schedule.mjs, attention-runs.mjs).
 const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'shownTarget', 'sources'];
+const LATER_KEYS = ['attentionLater'];
 const UPLOAD_KEYS = ['upload'];
 const RETAIN_KEYS = ['retainUrl'];
 const PASTE_KEYS = ['pasteSheet'];
@@ -66,6 +67,7 @@ const OPEN = state => ({
   files: Boolean(state.files && state.files.open),
   design: Boolean(state.design && state.design.open),
   attention: Boolean(state.attention && state.attention.open),
+  later: Boolean(state.attentionLater),
   upload: Boolean(state.upload),
   retain: state.retainUrl !== null,
   paste: Boolean(state.pasteSheet),
@@ -123,6 +125,7 @@ export function App({ ui }) {
       <Lazy open={open.files}><Part ui={ui} keys={SHEET_KEYS} part={FileTreeSheet} /></Lazy>
       <Lazy open={open.design}><Part ui={ui} keys={SHEET_KEYS} part={DesignSheet} /></Lazy>
       <Lazy open={open.attention}><Part ui={ui} keys={ATTENTION_KEYS} part={AttentionPanel} /></Lazy>
+      <Lazy open={open.later}><Part ui={ui} keys={LATER_KEYS} part={AttentionLaterMenu} /></Lazy>
       <Lazy open={open.upload}><Part ui={ui} keys={UPLOAD_KEYS} part={UploadScreen} /></Lazy>
       <Lazy open={open.retain}><Part ui={ui} keys={RETAIN_KEYS} part={RetainScreen} /></Lazy>
       <Lazy open={open.paste}><Part ui={ui} keys={PASTE_KEYS} part={PasteScreen} /></Lazy>

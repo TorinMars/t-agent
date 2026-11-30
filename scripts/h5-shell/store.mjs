@@ -126,11 +126,12 @@ export const initialState = () => ({
   design: null, // { open, status: loading | ready | missing | folder | no-dir | no-task | error, dir, path, link, line, content, message } of the file sheet (DESIGN.md, or a terminal file link)
   files: null, // { open, key, base, dir } of the read-only file tree (FileTree.jsx): base = `<tasksBase>/<task>/files` (null without a task); a new key (task, working directory or Engine) draws a new tree
   taskDialog: null, // { kind: 'delete' | 'workdir' | 'archive' | 'visibility', id, title, workDir, error, busy, status, devices } a confirmation or form of a task; `status` (loading | ready | error) and `devices` belong to 'visibility'
-  notice: null, // { id, message, type, action } the last floating notice (action: { label, run } or null)
-  // T-Attention (attention-feed.mjs, Attention.jsx): { open, status: idle | loading | ready | error, items, needs (the waiting_user count, the badge
-  // on #h5-attention), live (the stream is connected), focus (a task id whose edit view opens) }; with several engines also engines, failed, noMove
+  notice: null, // { id, message, type, action, actions } the last floating notice (action: { label, run } or null; actions: all of them)
+  // T-Attention (attention-feed.mjs, Attention.jsx): { open, status: idle | loading | ready | error, items, needs (the count of Needs you: waiting for you, in
+  // review and reminders that are due, `needsCount`; the badge on #h5-attention), live (the stream is connected), focus (a task id whose edit view opens) }; with several engines also engines, failed, noMove
   // (see "Every engine in one list" in docs/design/page-attention.md)
   attention: { open: false, status: 'idle', items: null, needs: 0, live: false, focus: null },
+  attentionLater: null, // the Later menu of a due reminder: { key, x, y, align, nonce } (AttentionLater.jsx)
   // Plan usage (plan-usage-feed.mjs, PlanUsage.jsx): the last reading of each engine { status: 'ok' | 'offline' | 'missing', answer, fetchedAt }, by
   // its key; `open`: the details are shown; `refreshing`: a Refresh is on its way.
   planUsage: { readings: {}, open: false, refreshing: false },

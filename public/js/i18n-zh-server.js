@@ -1192,4 +1192,17 @@ I18n.add({
   "PASSKEY_NAME_INVALID": "名称必须是一行，1 到 60 个字符",
   "Passkeys need the https address of this computer": "通行密钥需要使用这台电脑的 https 地址",
   "With a passkey": "使用通行密钥",
+  // T-Attention: Later and Undo (services/attention.js snooze and restore, routes/remote-servers.js)
+  "Only a reminder can be moved to later": "只有提醒可以改到稍后",
+  "A finished task cannot be moved to later": "已结束的任务不能改到稍后",
+  "This reminder is not due": "这条提醒还没到时间",
+  "This task has no schedule": "这个任务没有计划",
+  "The time must be in the future": "时间必须在现在之后",
+  "The time cannot be more than a year ahead": "时间不能超过一年之后",
+  "until must be an ISO 8601 time, or null": "until 必须是 ISO 8601 时间或 null",
+  "schedule_state must be waiting, due or null": "schedule_state 必须是 waiting、due 或 null",
+  "next_at is not a time of the schedule": "next_at 不是这个计划中的时间",
+  "The task changed in the meantime": "任务在此期间已被改动",
+  "This device runs an older version without Later; update it first": "这台设备的版本过旧，没有“稍后”功能，请先升级",
+  "This device runs an older version without Undo for scheduled tasks; update it first": "这台设备的版本过旧，无法撤销定时任务的操作，请先升级",
 });

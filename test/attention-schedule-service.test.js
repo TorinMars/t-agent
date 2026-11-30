@@ -359,3 +359,174 @@ test('a yearly birthday is an ordinary scheduled item: next_at and waiting when 
   assert.deepEqual([lunarItem.next_at, lunarItem.schedule_state], ['2027-11-04T01:00:00.000Z', 'waiting']);
   fails(() => service.create({ title: 'x', schedule: { kind: 'repeat', rule: { freq: 'yearly', month: 2, day: 30, time: '09:00' } } }), 'VALIDATION_FAILED', 400);
 });
+
+// ---- Later (snooze) and Undo ("Later and Undo" in docs/design/attention-schedules.md) ----
+const once = at => ({ kind: 'once', at });
+
+test('Later: a due one-off reminder waits until its new time, fires once there, and does not count as due meanwhile; the rule and the runs stay', () => {
+  const { service, seen, at } = setup();
+  const item = service.create({ title: 'Call the bank', schedule: once('2026-11-20T09:00') });
+  at('2026-11-20T01:00:00.000Z');
+  service.fireDue();
+  assert.deepEqual([service.get(item.id).schedule_state, service.get(item.id).runs], ['due', 1]);
+  seen.length = 0;
+  const snoozed = service.snooze(item.id, { until: '2026-11-20T02:00:00.000Z' });
+  assert.deepEqual([snoozed.schedule_state, snoozed.snoozed_until, snoozed.next_at, snoozed.runs, snoozed.status], ['waiting', '2026-11-20T02:00:00.000Z', null, 1, 'todo']);
+  assert.equal(seen.length, 1);
+  assert.equal(service.nextDueAt(), '2026-11-20T02:00:00.000Z', 'the timer looks again at the later time');
+  at('2026-11-20T01:59:59.000Z');
+  assert.deepEqual(service.fireDue(), []);
+  at('2026-11-20T02:00:00.000Z');
+  seen.length = 0;
+  assert.equal(service.fireDue().length, 1);
+  const fired = service.get(item.id);
+  assert.deepEqual([fired.schedule_state, fired.snoozed_until, fired.runs, fired.last_fired_at], ['due', null, 1, '2026-11-20T02:00:00.000Z']);
+  assert.equal(seen[0].scheduled_due, true, 'the reminder is published once');
+  assert.deepEqual(service.events(item.id).find(event => event.type === 'scheduled' && event.data.snoozed).data, { runs: 1, next_at: null, action: 'remind', snoozed: true });
+  at('2026-11-20T02:00:30.000Z');
+  assert.deepEqual(service.fireDue(), [], 'never twice');
+  assert.equal(service.nextDueAt(), null);
+});
+
+test('Later: a recurring reminder is reminded again at that time and keeps its rule and its own next time', () => {
+  const { service, at } = setup();
+  const item = service.create({ title: 'Standup', schedule: daily('09:00') });
+  at('2026-11-20T01:00:00.000Z');
+  service.fireDue();
+  const due = service.get(item.id);
+  assert.deepEqual([due.schedule_state, due.next_at], ['due', '2026-11-21T01:00:00.000Z']);
+  service.snooze(item.id, { until: '2026-11-20T03:00:00.000Z' });
+  const waiting = service.get(item.id);
+  assert.deepEqual([waiting.schedule_state, waiting.next_at, waiting.snoozed_until, waiting.schedule_text], ['waiting', '2026-11-21T01:00:00.000Z', '2026-11-20T03:00:00.000Z', 'Every day at 09:00']);
+  assert.equal(service.nextDueAt(), '2026-11-20T03:00:00.000Z');
+  at('2026-11-20T03:00:00.000Z');
+  service.fireDue();
+  const again = service.get(item.id);
+  assert.deepEqual([again.schedule_state, again.runs, again.next_at, again.snoozed_until], ['due', 1, '2026-11-21T01:00:00.000Z', null]);
+  // Snoozed past the rule's next time: that time fires by the rule and takes over.
+  service.snooze(item.id, { until: '2026-11-22T05:00:00.000Z' });
+  at('2026-11-21T01:00:00.000Z');
+  assert.equal(service.fireDue().length, 1);
+  const rule = service.get(item.id);
+  assert.deepEqual([rule.runs, rule.snoozed_until, rule.schedule_state, rule.next_at], [2, null, 'due', '2026-11-22T01:00:00.000Z']);
+  at('2026-11-22T05:00:00.000Z');
+  service.fireDue(); // the 22nd 01:00 rule time fires, the old snooze is gone
+  assert.equal(service.get(item.id).runs, 3);
+});
+
+test('Later: checks, Undo (until null) puts the due state back without a new reminder, and done or a new schedule ends a snooze', () => {
+  const { service, seen, at, sessions } = setup();
+  sessions.state.sessions.set('1:x', 'idle');
+  const item = service.create({ title: 'Pay', schedule: once('2026-11-20T09:00') });
+  fails(() => service.snooze(item.id, { until: '2026-11-20T03:00:00.000Z' }), 'VALIDATION_FAILED', 400); // not due yet
+  at('2026-11-20T01:00:00.000Z');
+  service.fireDue();
+  fails(() => service.snooze(item.id, { until: '2026-11-20T00:00:00.000Z' }), 'VALIDATION_FAILED'); // in the past
+  fails(() => service.snooze(item.id, { until: '2028-01-01T00:00:00.000Z' }), 'VALIDATION_FAILED'); // more than a year
+  fails(() => service.snooze(item.id, { until: 'soon' }), 'VALIDATION_FAILED');
+  fails(() => service.snooze(item.id, null), 'VALIDATION_FAILED');
+  fails(() => service.snooze(999, { until: '2026-11-20T03:00:00.000Z' }), 'NOT_FOUND', 404);
+  const plain = service.create({ title: 'No schedule' });
+  fails(() => service.snooze(plain.id, { until: '2026-11-20T03:00:00.000Z' }), 'VALIDATION_FAILED');
+  const sent = service.create({ title: 'Ask', schedule: once('2026-11-20T09:00'), then_action: { kind: 'prompt', task_id: 1, terminal_id: 'x', text: 'hi' } });
+  at('2026-11-20T01:00:00.000Z');
+  fails(() => service.snooze(sent.id, { until: '2026-11-20T03:00:00.000Z' }), 'VALIDATION_FAILED'); // a prompt is not a reminder
+  service.snooze(item.id, { until: '2026-11-20T03:00:00.000Z' });
+  seen.length = 0;
+  const back = service.snooze(item.id, { until: null, from: '2026-11-20T03:00:00.000Z' });
+  assert.deepEqual([back.schedule_state, back.snoozed_until], ['due', null]);
+  assert.equal(seen.length, 1);
+  assert.notEqual(seen[0].scheduled_due, true, 'Undo does not remind again');
+  seen.length = 0;
+  assert.equal(service.snooze(item.id, { until: null, from: '2026-11-20T03:00:00.000Z' }).schedule_state, 'due');
+  assert.equal(seen.length, 0, 'a second Undo changes nothing');
+  service.snooze(item.id, { until: '2026-11-20T03:00:00.000Z' });
+  assert.equal(service.snooze(item.id, { until: null, from: '2026-11-20T04:00:00.000Z' }).schedule_state, 'waiting', 'an Undo for another time changes nothing');
+  const done = service.update(item.id, { status: 'done' });
+  assert.deepEqual([done.snoozed_until, done.schedule_state], [null, null]);
+  const again = service.create({ title: 'Again', schedule: daily('09:00') });
+  at('2026-11-21T01:00:00.000Z');
+  service.fireDue();
+  service.snooze(again.id, { until: '2026-11-21T03:00:00.000Z' });
+  assert.equal(service.update(again.id, { schedule: daily('10:00') }).snoozed_until, null);
+});
+
+test('Undo of a done: a recurring time skipped while it waits, a recurring done while due, and a one-off done come back as they were; a second Undo is 409', () => {
+  const { service, seen, at } = setup();
+  const item = service.create({ title: 'Standup', schedule: daily('09:00') });
+  const before = service.get(item.id);
+  assert.deepEqual([before.schedule_state, before.next_at, before.last_done_at], ['waiting', '2026-11-20T01:00:00.000Z', null]);
+  const skipped = service.update(item.id, { status: 'done' });
+  assert.deepEqual([skipped.next_at, skipped.schedule_state, skipped.status], ['2026-11-21T01:00:00.000Z', 'waiting', 'todo']);
+  const body = { from_status: skipped.status, from_next_at: skipped.next_at, from_schedule_state: skipped.schedule_state, status: before.status, next_at: before.next_at, schedule_state: before.schedule_state, last_done_at: before.last_done_at };
+  seen.length = 0;
+  const restored = service.restore(item.id, body);
+  assert.deepEqual([restored.next_at, restored.schedule_state, restored.last_done_at, restored.runs], [before.next_at, 'waiting', null, 0]);
+  assert.equal(seen.length, 1);
+  fails(() => service.restore(item.id, body), 'STATE_CHANGED', 409);
+  // The restored time fires once at its time, as before.
+  at('2026-11-20T01:00:00.000Z');
+  assert.equal(service.fireDue().length, 1);
+  assert.equal(service.fireDue().length, 0);
+  // Done while due: the next time, then Undo puts it back due with its note and place.
+  const due = service.get(item.id);
+  assert.equal(due.schedule_state, 'due');
+  const doneDue = service.update(item.id, { status: 'done' });
+  assert.deepEqual([doneDue.status, doneDue.schedule_state], ['todo', 'waiting']);
+  const undone = service.restore(item.id, { from_status: doneDue.status, from_next_at: doneDue.next_at, from_schedule_state: doneDue.schedule_state, status: due.status, next_at: due.next_at, schedule_state: 'due', last_done_at: due.last_done_at, sort_order: due.sort_order });
+  assert.deepEqual([undone.schedule_state, undone.next_at, undone.last_done_at, undone.sort_order], ['due', due.next_at, due.last_done_at, due.sort_order]);
+  // A one-off done while due, then Undo: open again, due, and not fired again.
+  const one = service.create({ title: 'Call', schedule: once('2026-11-20T09:30') });
+  at('2026-11-20T01:30:00.000Z');
+  service.fireDue();
+  const oneDue = service.get(one.id);
+  const oneDone = service.update(one.id, { status: 'done' });
+  assert.deepEqual([oneDone.status, oneDone.schedule_state, oneDone.next_at], ['done', null, null]);
+  const reopened = service.restore(one.id, { from_status: 'done', from_next_at: null, from_schedule_state: null, status: oneDue.status, next_at: null, schedule_state: 'due', last_done_at: null });
+  assert.deepEqual([reopened.status, reopened.schedule_state, reopened.completed_at, reopened.runs], ['todo', 'due', null, 1]);
+  assert.deepEqual(service.fireDue(), [], 'a one-off is never fired again');
+  fails(() => service.restore(one.id, { from_status: 'done', from_next_at: null, from_schedule_state: null, status: 'todo', next_at: null, schedule_state: 'due' }), 'STATE_CHANGED', 409);
+});
+
+test('Undo of a done: a time that is not a time of the schedule, a task without a schedule and bad values are refused; a snooze comes back too', () => {
+  const { service, at } = setup();
+  const item = service.create({ title: 'Standup', schedule: daily('09:00') });
+  const skipped = service.update(item.id, { status: 'done' });
+  const from = { from_status: skipped.status, from_next_at: skipped.next_at, from_schedule_state: skipped.schedule_state };
+  fails(() => service.restore(item.id, { ...from, status: 'todo', next_at: '2026-11-20T01:05:00.000Z', schedule_state: 'waiting' }), 'VALIDATION_FAILED', 400);
+  fails(() => service.restore(item.id, { ...from, status: 'bogus', next_at: '2026-11-20T01:00:00.000Z' }), 'VALIDATION_FAILED');
+  fails(() => service.restore(item.id, { ...from, status: 'todo', next_at: 'x' }), 'VALIDATION_FAILED');
+  fails(() => service.restore(item.id, { ...from, status: 'todo', next_at: '2026-11-20T01:00:00.000Z', schedule_state: 'gone' }), 'VALIDATION_FAILED');
+  fails(() => service.restore(item.id, null), 'VALIDATION_FAILED');
+  fails(() => service.restore(999, { ...from, status: 'todo' }), 'NOT_FOUND', 404);
+  const plain = service.create({ title: 'Plain' });
+  fails(() => service.restore(plain.id, { from_status: 'todo', status: 'todo' }), 'VALIDATION_FAILED');
+  assert.equal(service.get(item.id).next_at, '2026-11-21T01:00:00.000Z', 'nothing changed');
+  // A snoozed recurring reminder done and restored: the later time is back.
+  const rec = service.create({ title: 'Standup 2', schedule: daily('09:00') });
+  at('2026-11-21T01:00:00.000Z');
+  service.fireDue();
+  service.snooze(rec.id, { until: '2026-11-21T03:00:00.000Z' });
+  const snoozed = service.get(rec.id);
+  const done = service.update(rec.id, { status: 'done' });
+  assert.equal(done.snoozed_until, null);
+  const back = service.restore(rec.id, { from_status: done.status, from_next_at: done.next_at, from_schedule_state: done.schedule_state, status: snoozed.status, next_at: snoozed.next_at, schedule_state: 'waiting', last_done_at: null, snoozed_until: snoozed.snoozed_until });
+  assert.deepEqual([back.snoozed_until, back.schedule_state, back.next_at], ['2026-11-21T03:00:00.000Z', 'waiting', snoozed.next_at]);
+});
+
+test('the timer looks again when a snooze brings a time closer', () => {
+  const { service, at } = setup();
+  const item = service.create({ title: 'Call', schedule: daily('09:00') });
+  const clock = { now: T0 };
+  const timers = [];
+  const scheduler = createAttentionScheduler({ service, now: () => clock.now, maxWaitMs: 3600 * 1000, timers: { setTimeout: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer; }, clearTimeout: () => {} } });
+  at('2026-11-20T01:00:00.000Z');
+  clock.now = Date.parse('2026-11-20T01:00:00.000Z');
+  service.fireDue();
+  scheduler.start();
+  const wait = timers.at(-1).ms;
+  assert.equal(wait, 3600 * 1000, 'the next rule time is a day away: one hour at most');
+  service.snooze(item.id, { until: '2026-11-20T01:10:00.000Z' });
+  assert.equal(timers.at(-1).ms, 10 * 60 * 1000, 'set again at once for the later time');
+  scheduler.stop();
+});

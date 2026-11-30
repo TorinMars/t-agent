@@ -243,8 +243,8 @@ async function testPhone(browser) {
   assert.deepEqual(await page.locator(`${SHEET} .h5-attention-failed`).allTextContents(), ['Could not load Down']);
   assert.equal(await page.locator(`${SHEET} .h5-attention-failed`).getAttribute('data-engine'), 'remote:10');
   assert.equal(await page.evaluate(() => window.openStreams('/api/remote-servers/11/attention/stream').length), 0, 'no stream for an engine without T-Attention');
-  // The badge counts every engine.
-  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (2)');
+  // The badge counts every engine: waiting for you and in review (1 + 1 here, 3 + 1 on K01).
+  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (6)');
   // Every control is 44px; the quick add has "on <engine>".
   const small = await page.evaluate(sheet => [...document.querySelectorAll(`${sheet} button, ${sheet} input, ${sheet} select`)].map(el => { const r = (el.closest('.MuiInputBase-root') || el).getBoundingClientRect(); return { cls: el.className.split(' ')[0], id: el.id, w: r.width, h: r.height }; }).filter(r => r.w && (r.w < 44 || r.h < 44)), SHEET);
   assert.deepEqual(small, [], 'every control is 44px');
@@ -258,7 +258,7 @@ async function testPhone(browser) {
   await notice(page).filter({ hasText: 'Pick a region' }).waitFor();
   assert.equal(await notice(page).textContent(), 'Needs you: Pick a region (K01) — eu or us?');
   await row(page, 'remote:7:30').waitFor();
-  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (3)');
+  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (7)');
   // A completed sub-task changes its row without a reminder. The remote task with the same id is untouched.
   await page.evaluate(change => window.emitOn('/api/attention/stream', change), { kind: 'updated', item: { ...LOCAL_ITEMS()[3], status: 'review', attention_reason: 'Look at it', updated_at: '2026-11-06T00:00:00Z' }, previous: LOCAL_ITEMS()[3], event: { actor: 'claude', type: 'status' } });
   await page.locator('#h5-attention-body .h5-attention-row[data-key="local:11"][data-status="review"]').waitFor();
@@ -275,11 +275,13 @@ async function testPhone(browser) {
   assert.deepEqual([last(world, 'PATCH').path, last(world, 'PATCH').body], ['/api/remote-servers/7/attention/2', { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Handled' } }]);
   assert.equal(await row(page, 'local:1').getAttribute('data-status'), 'waiting_user', 'this machine\'s task 2 and 1 are not touched');
   await row(page, 'remote:7:4').locator('.h5-attention-action[data-action="reject"]').tap();
+  await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-group[data-group="working"] .h5-attention-row[data-key="remote:7:4"]'));
+  assert.deepEqual([last(world, 'PATCH').path, last(world, 'PATCH').body], ['/api/remote-servers/7/attention/4', { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected' } }], 'Reject goes to K01 at once');
+  await page.locator('.h5-notice-action-button[data-action="Add a reason"]').tap();
   await page.locator('#h5-attention-reject-reason').fill('Missing tests');
   await page.locator('#h5-attention-reject-confirm').tap();
-  await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-group[data-group="working"] .h5-attention-row[data-key="remote:7:4"]'));
-  assert.deepEqual([last(world, 'PATCH').path, last(world, 'PATCH').body], ['/api/remote-servers/7/attention/4', { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected: Missing tests' } }]);
-
+  await page.locator('#h5-attention-reject').waitFor({ state: 'detached' });
+  assert.deepEqual([last(world, 'PATCH').path, last(world, 'PATCH').body], ['/api/remote-servers/7/attention/4', { activity: { kind: 'note', text: 'Rejected: Missing tests' } }]);
   // Local 11 went to Review, so its whole tree (local 10) is in Needs you now.
   assert.equal(await page.locator('#h5-attention-body .h5-attention-group[data-group="needs_you"] .h5-attention-level[data-level="needs_you:10"] .h5-attention-row[data-key="local:11"]').count(), 1);
   // Drag: K01's last To do row held and dragged over this machine's rows to the top: it stays in K01's block (before K01's 10, on K01's URL).
@@ -378,7 +380,7 @@ async function testPhone(browser) {
   assert.equal(await page.evaluate(() => window.openStreams('/api/remote-servers/7/attention/stream').length), 0);
   assert.equal(await page.locator('#h5-attention-add-on').count(), 0, 'no "on" with this machine alone (Down failed: no new task can go there)');
   assert.equal(await page.locator(`${SHEET} .h5-attention-engine`).count() > 0, true, 'the tags stay while Down is listed with its line');
-  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (1)');
+  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (3)', 'this machine alone: waiting for you, and two in review');
   const reads = remoteCalls(world, 'GET').filter(call => call.path.includes('include_done')).length;
   await page.evaluate(() => window.H5UI.actions.setDeviceVisible('remote:7', true));
   await row(page, 'remote:7:200').waitFor();

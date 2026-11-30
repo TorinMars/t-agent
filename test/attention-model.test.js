@@ -267,10 +267,18 @@ test('statusOfGroup: the status a drop on a group title gives', async () => {
   assert.equal(statusOfGroup('needs_you'), 'waiting_user', 'a drop on the phone\'s Needs you');
 });
 
-test('the Needs you count is the number of waiting_user tasks', async () => {
-  const { needsCount } = await load();
-  assert.equal(needsCount([item(1, 'waiting_user'), item(2, 'review'), item(3, 'waiting_user')]), 2);
+test('the Needs you count: waiting for you, in review and reminders that are due, each task once', async () => {
+  const { needsCount, isDueReminder } = await load();
+  assert.equal(needsCount([item(1, 'waiting_user'), item(2, 'review'), item(3, 'waiting_user')]), 3);
   assert.equal(needsCount(null), 0);
+  const due = (id, status, extra = {}) => item(id, status, { schedule_state: 'due', ...extra });
+  // 1 + 1 + 1 = 3: the board's Needs you 2 rows, and the due reminder in To do.
+  assert.equal(needsCount([item(1, 'waiting_user'), item(2, 'review'), due(3, 'todo'), item(4, 'working'), item(5, 'todo', { schedule_state: 'waiting' })]), 3);
+  assert.equal(needsCount([due(1, 'waiting_user'), due(2, 'review')]), 2, 'a task that is waiting and due counts once');
+  assert.equal(needsCount([due(1, 'done'), due(2, 'cancelled'), due(3, 'working', { then_action: { kind: 'script', task_id: 1, script: 'x' } }), due(4, 'todo', { then_action: { kind: 'prompt', task_id: 1, terminal_id: 'a', text: 'x' } })]), 0, 'a closed task, a running script and an unsent prompt are no reminders');
+  assert.equal(needsCount([due(1, 'todo', { then_action: { kind: 'remind' } }), due(2, 'working')]), 2);
+  assert.equal(isDueReminder(item(1, 'todo')), false);
+  assert.equal(isDueReminder(null), false);
 });
 
 test('a reorder change with the same updated_at still replaces the copy (the renumbered neighbours of /move)', async () => {

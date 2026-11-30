@@ -247,7 +247,8 @@ CREATE TABLE IF NOT EXISTS attention_items (
   runs             INTEGER NOT NULL DEFAULT 0,       -- times fired since the schedule was saved
   last_fired_at    TEXT,
   last_done_at     TEXT,
-  script_runs      TEXT                              -- JSON: the last 5 script runs [{ terminal_id, task_id, at, ended_at, outcome, exit, duration_ms }]
+  script_runs      TEXT,                             -- JSON: the last 5 script runs [{ terminal_id, task_id, at, ended_at, outcome, exit, duration_ms }]
+  snoozed_until    TEXT                              -- Later: a due reminder is reminded again at this time (ISO UTC), NULL when not snoozed ("Later and Undo" in docs/design/attention-schedules.md)
 );
 CREATE INDEX IF NOT EXISTS idx_attention_items_status ON attention_items (status, sort_order);
 -- The items finished last (the list's recent_finished, which the desktop window reads): read from the newest end, never the whole table. An index

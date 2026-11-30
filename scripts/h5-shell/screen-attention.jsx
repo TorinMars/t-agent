@@ -4,3 +4,4 @@
 import './shell-core.mjs';
 
 export { AttentionPanel } from './Attention.jsx';
+export { AttentionLater } from './AttentionLater.jsx';

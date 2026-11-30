@@ -284,14 +284,18 @@ async function testPhone(browser) {
   await row(page, 1).locator('.h5-attention-action[data-action="handled"]').tap();
   await page.waitForFunction(sheet => document.querySelector(`${sheet} .h5-attention-group[data-group="working"] .h5-attention-row[data-id="1"]`), SHEET);
   assert.deepEqual(patches(calls).at(-1), [1, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Handled' } }]);
-  // Reject with a reason: the sub-task goes to Working, and its finished parent with it.
+  // Reject at once: the sub-task goes to Working, and its finished parent with it; "Add a reason" of the notice adds the reason as one more note.
   await row(page, 3).locator('.h5-attention-action[data-action="reject"]').tap();
+  await page.waitForFunction(sheet => document.querySelector(`${sheet} .h5-attention-group[data-group="working"] .h5-attention-row[data-id="3"]`), SHEET);
+  assert.equal(await page.locator('#h5-attention-reject').count(), 0, 'no dialog asks first');
+  assert.deepEqual(patches(calls).at(-1), [3, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected' } }]);
+  await page.locator('.h5-notice-action-button[data-action="Add a reason"]').tap();
   await page.locator('#h5-attention-reject .MuiDialog-paper').waitFor({ state: 'visible' });
   await page.locator('#h5-attention-reject-reason').fill('  Missing tests ');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-tree-reject.png') });
   await page.locator('#h5-attention-reject-confirm').tap();
-  await page.waitForFunction(sheet => document.querySelector(`${sheet} .h5-attention-group[data-group="working"] .h5-attention-row[data-id="3"]`), SHEET);
-  assert.deepEqual(patches(calls).at(-1), [3, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected: Missing tests' } }]);
+  await page.locator('#h5-attention-reject').waitFor({ state: 'detached' });
+  assert.deepEqual(patches(calls).at(-1), [3, { activity: { kind: 'note', text: 'Rejected: Missing tests' } }]);
   assert.deepEqual(await idsIn(page, 'working'), [1, 10, 16, 11, 13, 12, 2, 3]);
   assert.deepEqual(await idsIn(page, 'needs_you'), [4]);
   // A failed button: drawn at once, then put back with a notice.

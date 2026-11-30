@@ -239,7 +239,7 @@ test('the sessions a prompt can go to are those of the item\'s owner engine, fro
 test('a scheduled reminder: "Due now" once for the firing of a Remind me task; a busy prompt reminds as Needs you; closed or plain changes do not', async () => {
   const { reminderFor } = await load();
   const due = item(1, 'todo', { title: 'Weekly review', schedule: WEEKLY, schedule_state: 'due' });
-  assert.deepEqual(reminderFor({ kind: 'updated', item: due, previous: { ...due, schedule_state: 'waiting' }, scheduled_due: true }), { id: 1, status: 'todo', label: 'Due now', title: 'Weekly review', reason: '' });
+  assert.deepEqual(reminderFor({ kind: 'updated', item: due, previous: { ...due, schedule_state: 'waiting' }, scheduled_due: true }), { id: 1, status: 'todo', label: 'Due now', title: 'Weekly review', reason: '', due: true });
   assert.equal(reminderFor({ kind: 'updated', item: due, previous: due }), null, 'the same change without the flag');
   assert.equal(reminderFor({ kind: 'updated', item: { ...due, status: 'done' }, scheduled_due: true }), null);
   const busy = item(2, 'waiting_user', { title: 'Nightly run', attention_reason: 'The session was busy at 02:00; the prompt was not sent' });

@@ -21,6 +21,10 @@ const YEARLY_CAPABILITY = 'attention:yearly';
 // attention:duration: schedule.duration and schedule.all_day ("Duration and all day" in docs/design/attention-schedules.md). An older engine refuses
 // them as unknown fields, so a page offers them only on an engine that lists it.
 const DURATION_CAPABILITY = 'attention:duration';
+// attention:snooze: POST /:id/snooze (Later) and the item field snoozed_until; attention:restore: POST /:id/restore (Undo of a done or a skipped time).
+// A page offers Later and Undo only on an engine that lists them ("Later and Undo" in docs/design/attention-schedules.md).
+const SNOOZE_CAPABILITY = 'attention:snooze';
+const RESTORE_CAPABILITY = 'attention:restore';
 const DURATION_MAX = 24 * 60 - 1; // minutes
 const FREQS = Object.freeze(['daily', 'weekdays', 'weekly', 'monthly', 'every', 'yearly']);
 const CALENDARS = Object.freeze(['solar', 'lunar']);
@@ -490,7 +494,7 @@ function preview(value, nowMs, { tz } = {}) {
 const systemZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
 
 module.exports = {
-  CAPABILITY, YEARLY_CAPABILITY, DURATION_CAPABILITY, DURATION_MAX, FREQS, CALENDARS, OCCASIONS, RANGE_DAYS, DAY_NAMES, PROMPT_MAX, SCRIPT_MAX, SCRIPT_TIMEOUT_DEFAULT, SCRIPT_TIMEOUT_MAX, ScheduleError,
+  CAPABILITY, YEARLY_CAPABILITY, DURATION_CAPABILITY, SNOOZE_CAPABILITY, RESTORE_CAPABILITY, DURATION_MAX, FREQS, CALENDARS, OCCASIONS, RANGE_DAYS, DAY_NAMES, PROMPT_MAX, SCRIPT_MAX, SCRIPT_TIMEOUT_DEFAULT, SCRIPT_TIMEOUT_MAX, ScheduleError,
   normalizeSchedule, normalizeThenAction, nextOccurrence, occurrencesBetween, occurrencesIn, upcoming, describe, preview, endOf, sameTiming,
   localToUtc, localDateOf, dateText, clockIn, validZone, systemZone,
 };

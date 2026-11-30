@@ -5,6 +5,8 @@
 // `attentionEngines`) is one entry with its own list read, stream, reconnects and failure, through this Client's proxy (`/api/remote-servers/:id/attention`).
 // The items of all of them are one list, each tagged with its `engine` and `key` (attention-model.mjs `tagItem`); every action goes to the item's own engine.
 // An engine whose read fails says so in the panel (`failed`) while the others go on; one that answers 501 (no T-Attention there) is left out quietly.
+// A reminder that comes due (`scheduled_due`) is a toast with the actions Open, Later and Done (`dueActions`); Done, a skipped time, Later, a quick add and Reject
+// each say what they did in a notice with Undo (or Edit, or Add a reason) (attention-undo.mjs, "Later and Undo" in docs/design/page-attention.md).
 // Reminders: a change that moves a task INTO waiting_user, failed or review gives a toast (not for a plain Claude turn end, showsNotice) and a short
 // sound made with WebAudio (no audio file; on by default, off in Settings). A change this page made itself (the user's own tap here) gives none.
 // There are no system (browser / OS) notifications: reminders away from the page come from the server's notifiers (Telegram, services/attention-notify.js).
@@ -22,7 +24,8 @@
 // `copy:<instance id>` for a device known only through another one); its actions go to the proxy as before, which answers from the copy while the owner
 // is offline (a queued change, shown at once with `pending`, or a refusal). An engine without copies (an older one, a plain remote) is read live.
 import { localGet, localSet } from './local-keys.mjs';
-import { applyChange, attentionEngines, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem } from './attention-model.mjs';
+import { SNOOZE_CAPABILITY, applyChange, attentionEngines, engineHas, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem, whenText } from './attention-model.mjs';
+import { donePlan, doneText, rejectUndo } from './attention-undo.mjs';
 
 export const BASE = '/api/attention';
 // The API of an engine's T-Attention: this machine's own, or a connected service's through this Client's proxy (h5.js names it 'remote:<id>').
@@ -32,6 +35,7 @@ const LIST_QUERY = '?include_done=1&limit=200';
 // The engine key of a read copy: its owner's row in the task list, else the owner's instance id.
 export const copyKeyOf = item => (item && item.owner_engine) || `copy:${item && item.owner}`;
 const tagCopy = item => tagItem(item, copyKeyOf(item));
+const DUE_NOTICE_MS = 12000; // the toast of a due reminder stays a little longer: it has three actions to reach
 const OWN_MS = 8000; // a change event for a task this page changed within this time, made by 'user', is this page's own
 const RETRY_MS = [1000, 2000, 5000, 10000, 30000, 60000];
 // '0' = off (default on). An old 'h5-attention-notify' value (system notifications, removed) is ignored. Kept in this browser, not in the shared page
@@ -215,6 +219,17 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     entry.loadTimer = setTimeout(() => { entry.loadTimer = 0; if (alive(entry)) void load(entry); }, wait);
   }
 
+  // The actions of the toast of a reminder that came due: Open (the panel on that task), Later (the menu of times, under the toast) and Done.
+  function dueActions(item, copy) {
+    const key = keyOf(item);
+    const actions = [{ label: 'Open', run: () => ui.actions.openAttention({ item: key }) }];
+    if (!copy && engineHas(ui.get().sources, engineOf(item), SNOOZE_CAPABILITY) !== false) {
+      actions.push({ label: 'Later', run: () => ui.actions.attentionLater(key, { x: Math.round(window.innerWidth / 2), y: 72, align: 'center' }) });
+    }
+    actions.push({ label: 'Done', run: () => { void ui.actions.attentionMarkDone(key); } });
+    return actions;
+  }
+
   function remind(change, entry) {
     const note = reminderFor(change);
     // A copy change that is history when it arrives (made more than a minute before: a device back online) is shown without a reminder.
@@ -223,7 +238,10 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     // <title> (K01) — <reason>".
     const engines = entries.size + copyEngines.size;
     const head = `${t(note.label)}: ${note.title}${engines > 1 ? ` (${engineName(engineOf(change.item)) || nameOf(entry)})` : ''}`;
-    if (showsNotice(change)) ui.notify(note.reason ? `${head} — ${note.reason}` : head, note.status === 'failed' ? 'error' : 'info');
+    if (showsNotice(change)) {
+      const actions = note.due ? dueActions(change.item, change.copy === true) : [];
+      ui.notify(note.reason ? `${head} — ${note.reason}` : head, note.status === 'failed' ? 'error' : 'info', actions.length ? { actions, ms: DUE_NOTICE_MS } : undefined);
+    }
     if (prefs().sound) playSound();
   }
 
@@ -466,6 +484,66 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   };
   // The panel's own copy of the list while a request is on its way (a move or a row button shown at once), and putting it back when it failed.
   ui.actions.attentionShow = items => patch({ items });
+
+  // ---- Done with Undo, Later, Reject ("Later and Undo" in docs/design/page-attention.md) ----
+  const itemOf = key => (current().items || []).find(item => keyOf(item) === key) || null;
+  const failure = (what, error) => ui.notify(`${t(what)}: ${(error && error.data && typeof error.data.message === 'string' && t(error.data.message)) || (error && error.message) || ''}`, 'error');
+  // One request that puts an item back (`call` sends it and returns the engine's answer); the answer replaces the item, and a refusal says why.
+  async function putBack(key, call, what) {
+    const { engine } = target(key);
+    markOwn(key);
+    try {
+      const item = asShown(await call(target(key).url), engine, key);
+      markOwn(key);
+      if (item && item.id != null) replace(item);
+    } catch (error) { failure(what, error); }
+  }
+  // A task was just marked done (`before`: the item as it was, `after`: the engine's answer): the notice "Marked done: <title>" (or, for a recurring
+  // task that still waited for its time, "Skipped <time> · next <time>") with Undo, which puts it back as it was with one request.
+  ui.actions.attentionAnnounceDone = (before, after) => {
+    const plan = donePlan(before, after, { sources: ui.get().sources });
+    if (!plan) return;
+    const key = keyOf(before);
+    const undo = plan.undo ? { label: 'Undo', run: () => { void putBack(key, url => api(plan.undo.via === 'restore' ? 'POST' : 'PATCH', plan.undo.via === 'restore' ? `${url}/restore` : url, plan.undo.body), 'Could not undo'); } } : null;
+    ui.notify(t(doneText(plan, new Date(), t)), 'info', undo ? { action: undo } : undefined);
+  };
+  // Done from outside the panel (the toast of a due reminder): the request, then the same notice.
+  ui.actions.attentionMarkDone = async ref => {
+    const before = itemOf(ref);
+    if (!before) return;
+    try { ui.actions.attentionAnnounceDone(before, await ui.actions.attentionUpdate(keyOf(before), { status: 'done' })); }
+    catch (error) { failure('Could not update the task', error); }
+  };
+  // Later: the menu of times (AttentionLater.jsx) at a place of the screen: { x, y, align }.
+  let laterNonce = 0;
+  ui.actions.attentionLater = (ref, anchor = {}) => ui.set({ attentionLater: { key: ref, x: Number(anchor.x) || 0, y: Number(anchor.y) || 0, align: anchor.align === 'center' ? 'center' : 'right', nonce: ++laterNonce } });
+  ui.actions.closeAttentionLater = () => ui.set({ attentionLater: null });
+  // A due reminder is reminded again at `at` (a Date): POST <engine>/:id/snooze { until }, then "Moved to <time>" with Undo (until: null, `from` the
+  // time this one set, so an Undo after the time came, or a second Undo, changes nothing).
+  ui.actions.attentionLaterTo = async (ref, at) => {
+    const { engine, key, url } = target(ref);
+    markOwn(key);
+    try {
+      const item = asShown(await api('POST', `${url}/snooze`, { until: at.toISOString() }), engine, key);
+      markOwn(key);
+      if (item && item.id != null) replace(item);
+      const from = item && item.snoozed_until ? item.snoozed_until : at.toISOString();
+      ui.notify(t(`Moved to ${whenText(at, new Date(), t)}`), 'info', {
+        action: { label: 'Undo', run: () => { void putBack(ref, base => api('POST', `${base}/snooze`, { until: null, from }), 'Could not undo'); } },
+      });
+    } catch (error) { failure('Could not move the reminder', error); }
+  };
+  // Reject in one tap: back to Working with the note "Rejected" at once; the notice offers "Add a reason" (`addReason`, the page's reason dialog) and
+  // Undo (back in Review). `before`: the item as it was.
+  ui.actions.attentionAnnounceReject = (before, addReason) => {
+    const key = keyOf(before);
+    ui.notify(t(`Rejected: ${before.title}`), 'info', {
+      actions: [
+        ...(typeof addReason === 'function' ? [{ label: 'Add a reason', run: () => addReason(key) }] : []),
+        { label: 'Undo', run: () => { void putBack(key, url => api('PATCH', url, rejectUndo(before)), 'Could not undo'); } },
+      ],
+    });
+  };
   ui.actions.attentionDelete = async ref => {
     const { key, url } = target(ref);
     markOwn(key);

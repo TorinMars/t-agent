@@ -196,7 +196,7 @@ async function testPhone(browser) {
   assert.ok(world.calls.some(call => call.remote === 8), 'Plain is read live');
   assert.deepEqual(await keysIn(page, 'todo'), ['local:10', 'remote:7:10', 'remote:7:11', 'remote:8:3']);
   assert.equal(await row(page, 'remote:7:10').locator('.h5-attention-engine .h5-device-tag').textContent(), 'K01');
-  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (2)', 'the badge counts the copies');
+  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (3)', 'the badge counts the copies');
   // A device known only through another one: listed with its own tag, read only.
   assert.equal(await row(page, 'copy:inst-far:5').locator('.h5-attention-engine .h5-device-tag').textContent(), 'Far');
   assert.equal(await page.locator(`${SHEET} .h5-attention-offline[data-engine="copy:inst-far"]`).textContent(), 'Far is not linked to this device · Its tasks as of 11-05 22:05'.replace('22:05', await page.evaluate(at => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }, AS_OF)));

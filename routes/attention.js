@@ -400,6 +400,19 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     return res.json(service.runNowRecord(id, { actor: actor(req), tagent: tagentOf(req) }));
   }));
 
+  // Later and Undo ("Later and Undo" in docs/design/attention-schedules.md): { until } moves a due reminder to a later time ({ until: null, from? } takes
+  // it back), { from_status, from_next_at, from_schedule_state, status, next_at, ... } puts a scheduled task back as it was before a done. -> the item.
+  router.post('/:id/snooze', wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(service.snooze(id, req.body, { actor: actor(req) }));
+  }));
+  router.post('/:id/restore', wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(service.restore(id, req.body, { actor: actor(req) }));
+  }));
+
   // Run records ("Run records" in docs/design/attention-schedules.md): the session and every token, a terminal's own token included (reading them
   // changes nothing; the script's source is never in them).
   runRoutes(router, () => service);
@@ -528,6 +541,17 @@ function createEngineAttentionRouter({ service = null, getService = null, summar
     const id = idOf(req.params.id);
     if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
     return res.json(items().runNowRecord(id, actor));
+  }));
+  // Later and Undo (capabilities attention:snooze and attention:restore).
+  router.post('/:id/snooze', write, parseJson, wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(items().snooze(id, req.body, actor));
+  }));
+  router.post('/:id/restore', write, parseJson, wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(items().restore(id, req.body, actor));
   }));
   // Run records (capability attention:runs).
   runRoutes(router, items, read);

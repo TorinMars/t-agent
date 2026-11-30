@@ -378,6 +378,10 @@ async function testComputer(browser) {
   await page.locator('#h5-cal-new').waitFor();
   assert.equal(await page.locator('#h5-attention-duration').inputValue(), '60');
   assert.equal(await page.locator('#h5-attention-ends-at').inputValue(), '10:00');
+  // "Not set" is the empty value: the label stays shrunk above it instead of being drawn over the text.
+  await page.locator('#h5-attention-duration').selectOption('');
+  assert.equal(await page.locator('label[for="h5-attention-duration"]').getAttribute('data-shrink'), 'true', 'the Duration label is shrunk with Not set');
+  await page.locator('#h5-attention-duration').selectOption('60');
   await page.locator('#h5-attention-duration').selectOption('90');
   assert.equal(await page.locator('#h5-attention-ends-at').inputValue(), '10:30');
   await page.locator('#h5-attention-all-day').check();

@@ -312,3 +312,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.183.0 Listen: a listening radio of stories and dialogues made from your recent words, played like music; the first-screen size limit is cancelled
 > v2.184.0 Listen: longer stories (180 to 280 words), a grammar point in every track, and the playlist loops
 > v2.185.0 Passkey login: sign in with a passkey beside the authenticator code, and manage passkeys in Settings
+> v2.185.1 Fix the Duration label drawn over Not set in the Edit task view

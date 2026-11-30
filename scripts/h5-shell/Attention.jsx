@@ -648,6 +648,7 @@ export function YearlyFields({ ids, values, put, occasion }) {
 // Custom… with a minutes field) and the "Ends at" time follow each other; an end that is not after the start (it would be after midnight) is refused
 // with a line under them, and so is a start and duration that pass midnight. "All day" is a checkbox (the form is saved with a button): it hides the
 // time, the duration and the end (the reminder keeps its time, 09:00 for a new one).
+// The Duration select keeps its label shrunk: "Not set" is the empty value, and without it the label is drawn over the text.
 export function DurationFields({ form, setForm }) {
   const put = patch => setForm(current => ({ ...current, ...patch }));
   const choice = durationChoice(form);
@@ -659,7 +660,7 @@ export function DurationFields({ form, setForm }) {
       {form.allDay ? null : (
         <Box sx={PAIR}>
           <TextField
-            id="h5-attention-duration" select label={t('Duration')} size="small" value={choice} slotProps={{ select: { native: true } }}
+            id="h5-attention-duration" select label={t('Duration')} size="small" value={choice} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
             onChange={event => { const value = event.target.value; put(value === 'custom' ? { durationCustom: true, duration: form.duration || '60', endInput: null, endError: '' } : { durationCustom: false, duration: value, endInput: null, endError: '' }); }}
           >
             {DURATIONS.map(entry => <option key={entry.value} value={entry.value}>{t(entry.label)}</option>)}

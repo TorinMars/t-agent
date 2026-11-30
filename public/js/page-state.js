@@ -504,6 +504,7 @@
     supported: () => supported,
     answered: () => answered,
     peers: () => peers,
+    knownSources: () => sources, // the devices of the last visit (the cache's copy), so a start can name an entry's engine before the services are listed
     moves: () => moves,
     keys: () => [...new Set([...Object.keys(state.keys), ...Object.keys(pending.keys)])],
   };

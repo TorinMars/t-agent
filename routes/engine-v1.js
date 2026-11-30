@@ -164,6 +164,8 @@ function infoHandler(req, res) {
   res.json({
     ...getEngineIdentity(),
     engine_version: version.app_version || require('../package.json').version,
+    // One random id per server process: a page that reads another one than before knows this engine restarted ("Sessions after a service restart" in docs/design/terminals.md).
+    boot_id: require('../lib/boot-id').bootId,
     api_version: 1,
     role: req.engineAuth.role,
     // The "Company computer" flag of this machine (services/device-tier.js): its peers keep their English learning data on a normal machine.

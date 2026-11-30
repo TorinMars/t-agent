@@ -40,7 +40,9 @@ function Whole({ ui, part: Component }) {
 const TERM_MENU_KEYS = ['menu', 'wide', 'taskList', 'sidebarCollapsed', 'tasksOpen'];
 const COPY_KEYS = ['copyText', 'copyStale', 'terminalWidth'];
 const SHEET_KEYS = ['files', 'design', 'wide'];
-const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'shownTarget']; // shownTarget: the row of the shown session is marked (Attention.jsx)
+// shownTarget: the row of the shown session is marked (Attention.jsx); sources: what each linked engine can do (`attention:yearly`, `attention:duration`,
+// `attention:runs`; attention-schedule.mjs, attention-runs.mjs).
+const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'shownTarget', 'sources'];
 const UPLOAD_KEYS = ['upload'];
 const RETAIN_KEYS = ['retainUrl'];
 const PASTE_KEYS = ['pasteSheet'];

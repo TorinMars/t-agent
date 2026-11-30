@@ -4,6 +4,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { answerConfirm } = require('./h5-confirm-helper.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -217,17 +218,16 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
       await page.mouse.move(box.x + 14, box.y + box.height / 2);
       await page.mouse.down(); await page.mouse.up();
     };
-    const prompts = [];
-    page.on('dialog', dialog => { prompts.push(dialog.message()); void dialog.accept(); });
     await clickText('EVILLINK');
     await page.waitForTimeout(300);
-    assert.deepEqual(prompts, [], 'a javascript: link asks nothing');
+    assert.equal(await page.locator('#h5-confirm').count(), 0, 'a javascript: link asks nothing');
     assert.deepEqual(await page.evaluate(() => window.opened), [], 'a javascript: link is never opened');
     await clickText('GOODLINK');
+    const linkAsked = await answerConfirm(page, true);
+    assert.match(linkAsked, /Open this link\?/);
+    assert.match(linkAsked, /https:\/\/example\.com\/ok/, 'the real address is shown');
     await page.waitForFunction(() => window.opened.length === 1);
     assert.deepEqual(await page.evaluate(() => window.opened), ['https://example.com/ok'], 'an https link opens after confirmation');
-    assert.match(prompts[0], /https:\/\/example\.com\/ok/, 'the real address is shown');
-    page.removeAllListeners('dialog');
     await page.waitForTimeout(100);
     const resize = await page.evaluate(() => window.sockets[0].sent.map(item => { try { return JSON.parse(item); } catch { return null; } }).filter(item => item?.type === 'resize').pop());
     assert.ok(resize.cols < 80 && resize.cols >= 30, `the phone terminal fits the phone width (${resize.cols} columns)`);
@@ -1663,14 +1663,14 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
     // Delete the current terminal (after a confirmation): the phone falls back to the remaining one.
     const sentBodies = [];
     await page.route(`${ORIGIN}/api/tasks/1/terminal/control`, route => { sentBodies.push(route.request().postDataJSON()); return route.fulfill({ contentType: 'application/json', body: '{"success":true}' }); });
-    page.once('dialog', dialog => dialog.dismiss());
     await more.tap();
     await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).tap();
+    assert.match(await answerConfirm(page, false, { touch: true }), /Delete this session\?/, 'the one confirm dialog asks');
     assert.equal(sentBodies.length, 0, 'declining the confirmation deletes nothing');
     await page.locator('#h5-session-menu').waitFor({ state: 'detached' }); // closed by choosing the item, whatever the answer
     await more.tap();
-    page.once('dialog', dialog => dialog.accept());
     await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).tap();
+    await answerConfirm(page, true, { touch: true });
     await page.waitForFunction(() => document.querySelectorAll('#h5-tasks .h5-terminal-main').length === 1);
     assert.deepEqual(sentBodies, [{ action: 'delete', terminal_id: 'h5-second' }]);
     await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
@@ -1748,7 +1748,7 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
     await page.waitForFunction(() => !document.getAnimations().some(animation => animation.playState === 'running' && animation.effect.getComputedTiming().iterations !== Infinity));
     // Logging out goes to the hidden login address the server wrote into the page, and comes back to the phone page afterwards.
     await page.evaluate(() => { const meta = document.createElement('meta'); meta.name = 't-agent-login-path'; meta.content = '/torin/hide/login'; document.head.append(meta); });
-    page.once('dialog', dialog => dialog.accept());
+    // Log out asks nothing.
     await Promise.all([page.waitForURL(`${ORIGIN}/torin/hide/login?return_to=/h5`), page.locator('#h5-logout').tap()]);
     assert.ok(calls.includes('POST /auth/logout'));
     await page.goto(`${ORIGIN}/h5`);

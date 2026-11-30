@@ -359,14 +359,16 @@ async function testEditor(browser, { wide = false } = {}) {
 
   // Unsaved changes: closing asks first (Escape in the text, and Cancel).
   await text.press('Escape');
-  await page.locator('#h5-rule-sync-discard').waitFor();
-  assert.match(await page.locator('#h5-rule-sync-discard').innerText(), /Discard your changes\?/);
-  await tap('#h5-rule-sync-keep-editing');
-  await page.locator('#h5-rule-sync-discard').waitFor({ state: 'hidden' });
+  // The question is the one of the settings cards (unsaved-cards.mjs): the one confirm dialog.
+  await page.locator('#h5-confirm').waitFor();
+  assert.match(await page.locator('#h5-confirm').innerText(), /Discard changes\?/);
+  assert.match(await page.locator('#h5-confirm').innerText(), /Shared rules has edits that are not saved\./);
+  await tap('#h5-confirm-cancel');
+  await page.locator('#h5-confirm').waitFor({ state: 'hidden' });
   assert.equal(await text.inputValue(), 'Sixth edit.\n', 'still editing');
   await tap('#h5-rule-sync-editor-cancel');
-  await page.locator('#h5-rule-sync-discard').waitFor();
-  await tap('#h5-rule-sync-discard-confirm');
+  await page.locator('#h5-confirm').waitFor();
+  await tap('#h5-confirm-accept');
   await page.locator('#h5-rule-sync-editor').waitFor({ state: 'hidden' });
   assert.equal(sharedPuts(model).length, 8, 'discarding sends nothing');
 
@@ -375,7 +377,7 @@ async function testEditor(browser, { wide = false } = {}) {
   await page.waitForFunction(() => document.querySelector('#h5-rule-sync-editor-text') && document.querySelector('#h5-rule-sync-editor-text').value === 'Fifth edit.\n');
   await tap('#h5-rule-sync-editor-cancel');
   await page.locator('#h5-rule-sync-editor').waitFor({ state: 'hidden' });
-  assert.equal(await page.locator('#h5-rule-sync-discard').isVisible(), false);
+  assert.equal(await page.locator('#h5-confirm').isVisible(), false);
   await context.close();
 }
 

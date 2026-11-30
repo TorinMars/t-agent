@@ -88,7 +88,7 @@ async function openPage(browser, server, { device = COMPUTER, chinese = false, s
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(language => {
     if (language) localStorage.setItem('ta-lang', language);
-    window.confirm = () => true;
+    setInterval(() => { const accept = document.getElementById('h5-confirm-accept'); if (accept) accept.click(); }, 20); // the one confirm dialog (Confirm.jsx) is accepted at once
     window.sockets = [];
     window.WebSocket = class FakeSocket {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
@@ -248,6 +248,8 @@ async function settingsShared(browser) {
     assert.ok(details.first, `${group}: the line is at the top of its part, under the heading`);
     assert.equal(details.next, CHARGE, group);
     for (const id of empties) assert.equal(await page.inputValue(`#${id}`), '', `${group}: ${id} starts empty`);
+    assert.equal(await page.locator(`#${save}`).isEnabled(), false, `${group}: Save waits for an edit`);
+    await page.locator(`#${empties[0]}`).fill('typed'); // the form stays usable
     assert.equal(await page.locator(`#${save}`).isEnabled(), true, `${group}: the form stays usable`);
     if (group === 'translate' && process.env.H5_SHOT_DIR) {
       fs.mkdirSync(process.env.H5_SHOT_DIR, { recursive: true });
@@ -256,7 +258,7 @@ async function settingsShared(browser) {
     if (group === 'voice') assert.equal(await page.locator('#h5-vi-effective').count(), 0, 'the address of the linked service is not known here');
     await page.locator(`#${save}`).click();
     await shown.waitFor({ state: 'detached' });
-    await enabled(page, save);
+    await page.waitForFunction(id => !document.getElementById(id).hidden, save.replace('-save', '-feedback'));
     await page.locator(`#${clear}`).click();
     await shown.waitFor();
     await enabled(page, clear);

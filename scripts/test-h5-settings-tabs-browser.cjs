@@ -15,6 +15,7 @@
 // H5_SHOT_DIR=<dir> saves 390px (3x) screenshots of the sheet in each tab.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
+const { answerConfirm } = require('./h5-confirm-helper.cjs');
 const { openGroup: openSettingsGroup, backToList, listedGroups } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -37,7 +38,6 @@ const DEVICES = { devices: [
 // `syncOff`: GET /api/settings-sync answers as a service with SETTINGS_SYNC_ENABLED=false does (routes/settings-sync.js `off()`).
 function mockServer({ scopes, devices, syncOff }) {
   window.calls = [];
-  window.confirm = () => true;
   const skills = home => ({ skills: ['t-attention', 'tcli'].map(name => ({ name, description: `The ${name} skill.`, claude: { installed: false, current: false, conflict: null, path: `${home}/.claude/skills/${name}/SKILL.md` }, codex: { installed: false, current: false, conflict: null, path: `${home}/.codex/skills/${name}/SKILL.md` } })), old_task_tracker: { claude: false, codex: false }, user: null });
   const local = {
     '/auth/me': { work_dir: null, effective_work_dir: '/home/t/tasks', access_mode: 'remote', authenticator_bound: true, listen_host: '0.0.0.0' },
@@ -314,6 +314,64 @@ async function testOpenSettings(browser) {
   await context.close();
 }
 
+// Find a setting across the tabs, the pointer line at the end of a group, and the question before a tab change loses an edit.
+async function testSearchAndPointer(browser) {
+  const { context, page, errors } = await openPage(browser, { stored: 'shared' });
+  await openSheet(page);
+  await backToList(page);
+  const search = page.locator('#h5-settings-search');
+  // A result names its group and its tab; it opens the tab that holds the part, even from another tab.
+  await search.fill('passkey');
+  await page.locator('#h5-settings-result-passkeys').waitFor();
+  assert.equal(await page.locator('#h5-settings-result-passkeys').innerText(), 'Passkeys \u00b7 Account and access \u00b7 T01');
+  await search.fill('bucket');
+  assert.equal(await page.locator('#h5-settings-result-oss').innerText(), 'Image and file upload \u00b7 Tasks and files \u00b7 Shared');
+  await search.fill('passkey');
+  await page.locator('#h5-settings-result-passkeys').tap();
+  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
+  await page.waitForFunction(() => { const node = document.getElementById('h5-set-account'); return node && !node.hidden && document.getElementById('h5-sec-passkeys').getBoundingClientRect().top < 600; });
+  assert.equal(await search.inputValue(), '', 'a choice empties the field');
+  // The pointer line: Shared holds the upload, this device holds the rest of the group.
+  await chooseTab(page, 'shared');
+  await openGroup(page, 'tasks-files');
+  const pointer = page.locator('#h5-set-tasks-files-other-tab');
+  await pointer.waitFor();
+  assert.equal(await pointer.innerText(), 'Also on T01: Working directory, Agent skills, Browser extension');
+  await pointer.tap();
+  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
+  assert.equal(await page.locator('#h5-set-tasks-files-other-tab').innerText(), 'Also on Shared: Image and file upload, Site library');
+  assert.equal((await openGroups(page)).includes('tasks-files'), true, 'the same group stays open');
+  // Linked device K01 points to Shared as well.
+  await chooseTab(page, '2');
+  await openGroup(page, 'tasks-files');
+  assert.match(await page.locator('#h5-set-tasks-files-other-tab').innerText(), /^Also on Shared: /);
+  // An edit that the change of tab would lose is asked about: Keep editing stays, Discard changes the tab.
+  await chooseTab(page, 'shared');
+  await openGroup(page, 'tasks-files');
+  await page.locator('#h5-oss-bucket').waitFor();
+  await page.fill('#h5-oss-bucket', 'edited-bucket');
+  await backToList(page);
+  await page.locator('#h5-settings-tab-local').tap();
+  await page.locator('#h5-confirm').waitFor({ state: 'visible' });
+  const asked = await answerConfirm(page, false, { touch: true });
+  assert.match(asked, /Discard changes\?/);
+  assert.match(asked, /Image and file upload has edits that are not saved\./);
+  assert.equal(await chosenTab(page), 'shared', 'Keep editing stays on the tab');
+  await page.locator('#h5-settings-tab-local').tap();
+  await answerConfirm(page, true, { touch: true });
+  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
+  // A search result in another tab asks as well.
+  await openGroup(page, 'tasks-files');
+  await page.fill('#h5-workdir', '/edited/dir');
+  await backToList(page);
+  await search.fill('bucket');
+  await page.locator('#h5-settings-result-oss').tap();
+  assert.match(await answerConfirm(page, false, { touch: true }), /Working directory has edits that are not saved\./);
+  assert.equal(await chosenTab(page), 'local');
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 // The settings sync turned off on this service, K01 still linked: the tabs are this device, K01 and the others, without Shared.
 const ALL_LOCAL = {
   'tasks-files': { headings: ['Working directory', 'Image and file upload', 'Agent skills', 'Browser extension', 'Site library'], marks: [] },
@@ -418,6 +476,7 @@ async function testNarrow(browser, zh) {
     await testTabs(browser);
     await testRememberedDisabled(browser);
     await testOpenSettings(browser);
+    await testSearchAndPointer(browser);
     await testSyncOff(browser);
     await testNarrow(browser, false);
     await testNarrow(browser, true);

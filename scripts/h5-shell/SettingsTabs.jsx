@@ -5,7 +5,7 @@ import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { tabEntries, tabHint } from './settings-tabs.mjs';
-import { chooseTab, useDeviceTargets } from './DeviceTarget.jsx';
+import { chooseTabChecked, useDeviceTargets } from './DeviceTarget.jsx';
 
 // The device switch of the Settings page, at the top of its group list (Settings.jsx): Shared, this device (its engine name, "This device" under it), then each linked device
 // in the order of the device list ("Settings of a linked device" in docs/design/linked-device-settings.md). Drawn only while a device is linked (DeviceTarget.jsx); Shared only
@@ -34,7 +34,7 @@ export function SettingsTabs({ state }) {
   return (
     <Box id="h5-settings-tabs-row" sx={{ minWidth: 0, borderBottom: 1, borderColor: 'divider' }}>
       <Tabs
-        id="h5-settings-tabs" value={tab} onChange={(_, value) => chooseTab(value)} aria-label={t('Settings for')}
+        id="h5-settings-tabs" value={tab} onChange={(_, value) => chooseTabChecked(value)} aria-label={t('Settings for')}
         variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile
         slots={{ startScrollButtonIcon: ScrollStart, endScrollButtonIcon: ScrollEnd }}
         sx={{ minHeight: 48, '& .MuiTabScrollButton-root': { width: 44, flexShrink: 0, color: 'text.secondary' }, '& .MuiTabScrollButton-root.Mui-disabled': { opacity: 0 } }}

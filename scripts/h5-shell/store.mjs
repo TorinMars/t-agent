@@ -126,6 +126,7 @@ export const initialState = () => ({
   design: null, // { open, status: loading | ready | missing | folder | no-dir | no-task | error, dir, path, link, line, content, message } of the file sheet (DESIGN.md, or a terminal file link)
   files: null, // { open, key, base, dir } of the read-only file tree (FileTree.jsx): base = `<tasksBase>/<task>/files` (null without a task); a new key (task, working directory or Engine) draws a new tree
   taskDialog: null, // { kind: 'delete' | 'workdir' | 'archive' | 'visibility', id, title, workDir, error, busy, status, devices } a confirmation or form of a task; `status` (loading | ready | error) and `devices` belong to 'visibility'
+  confirm: null, // { id, title, body: { text, raw, lead }[], confirmLabel, cancelLabel, destructive } the open question of the one confirm dialog (Confirm.jsx, `ui.confirm`)
   notice: null, // { id, message, type, action, actions } the last floating notice (action: { label, run } or null; actions: all of them)
   // T-Attention (attention-feed.mjs, Attention.jsx): { open, status: idle | loading | ready | error, items, needs (the count of Needs you: waiting for you, in
   // review and reminders that are due, `needsCount`; the badge on #h5-attention), live (the stream is connected), focus (a task id whose edit view opens) }; with several engines also engines, failed, noMove

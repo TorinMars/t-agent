@@ -61,7 +61,8 @@ function SignInPart({ opened, call }) {
 }
 
 // `peer`: { instance_id, name, online, supported, accepting, addresses } of GET /api/sign-in-handover/peers. `onDone(message, error)`: the row's line.
-export function SignInOnButton({ peer, name, pagePath, onDone }) {
+// `short`: only the text button "Sign in", for a row that says the rest (the list after linking, ServiceLinks.jsx).
+export function SignInOnButton({ peer, name, pagePath, onDone, short = false }) {
   const [busy, setBusy] = useState(false);
   if (!peer || peer.supported !== true) return null;
   if (peer.accepting === false) {
@@ -81,9 +82,9 @@ export function SignInOnButton({ peer, name, pagePath, onDone }) {
     } finally { setBusy(false); }
   };
   return (
-    <Box sx={{ display: 'flex', mt: 0.5, ml: -1 }}>
-      <Button className="h5-engine-sign-in" data-engine={peer.instance_id} size="small" disabled={busy || !peer.online || !peer.addresses.length} onClick={() => void run()}>
-        {t(`Sign in on ${name} too`)}
+    <Box sx={short ? { display: 'flex' } : { display: 'flex', mt: 0.5, ml: -1 }}>
+      <Button className="h5-engine-sign-in" data-engine={peer.instance_id} size={short ? 'medium' : 'small'} disabled={busy || !peer.online || !peer.addresses.length} onClick={() => void run()}>
+        {short ? t('Sign in') : t(`Sign in on ${name} too`)}
       </Button>
     </Box>
   );

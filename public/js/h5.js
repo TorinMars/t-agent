@@ -1042,7 +1042,13 @@
   // access, ...); see scripts/h5-shell/settings-target.mjs. Without it the sheet opens with every group folded.
   let settingsSeq = 0;
   ui.actions.openSettings = group => ui.set({ settingsOpen: true, settingsTarget: typeof group === 'string' && group ? { id: group, seq: ++settingsSeq } : null });
-  ui.actions.closeSettings = () => ui.set({ settingsOpen: false, settingsTarget: null });
+  // While a settings card has edits that are not saved, "Discard changes?" is asked first (unsaved-cards.mjs through `ui.settingsLeave`); nothing is asked, and nothing waits, otherwise.
+  // `{ confirmed: true }`: the Settings page asked already (its close button and Escape).
+  ui.actions.closeSettings = options => {
+    const close = () => ui.set({ settingsOpen: false, settingsTarget: null });
+    const leave = options && options.confirmed === true ? true : ui.settingsLeave ? ui.settingsLeave() : true;
+    if (leave === true) close(); else void leave.then(ok => { if (ok) close(); });
+  };
   // The Learn page (scripts/h5-shell/Learn.jsx, a destination of the rail and the bottom navigation; "The Learn page" in docs/design/learn-english-page.md).
   // `view` 'chat' opens it on the English coach (the link /h5?learn=coach of the coach's reminder; "Which chat opens" in docs/design/learn-english-coach-page.md).
   let learnSeq = 0;
@@ -2265,8 +2271,13 @@
   }
   // Is the task of this target the selected one, now?
   const isSelected = target => isShown(target.from, target.taskId);
-  // Under a confirmation: which session it is and, for a task that is not selected, which task (`default` is a terminal id in every older task).
-  const whichSession = target => `\n${target.row.title}${target.taskTitle ? `\n${tr('Task')}: ${target.taskTitle}` : ''}`;
+  // Under a confirmation (the one confirm dialog, `ui.confirm`): which session it is, and "Task <task> · <engine>" for a task that is not selected (`default`
+  // is a terminal id in every older task); the engine only while several are shown.
+  const whichSession = target => {
+    const engine = serviceOf(target.from);
+    const place = target.taskTitle ? { lead: tr('Task'), raw: engine ? `${target.taskTitle} · ${engine}` : target.taskTitle } : engine ? { raw: engine } : null;
+    return [{ raw: target.row.title }, place].filter(Boolean);
+  };
   // After a Restart or Delete under a task that is not selected. `removed` ('terminal'): the row goes at once. That list is read again; a read already on its way
   // was sent before this and could bring the row back, so it stops counting. When the task has become the selected one meanwhile, its own read is waiting for the action (`actionsDone`).
   function showPeekChange(target, removed = null) {
@@ -2296,7 +2307,7 @@
     return wasCurrent;
   }
   async function restartTerminal(target) {
-    if (!window.confirm(`${tr('This ends the terminal, clears its history and reopens it from the task working directory. Continue?')}${target.taskTitle ? whichSession(target) : ''}`)) return;
+    if (!await ui.confirm({ title: tr('Restart this session?'), body: [...whichSession(target), tr('This ends the terminal, clears its history and reopens it from the task working directory.')], confirmLabel: tr('Restart'), destructive: true })) return;
     closeTerminalMenu();
     const selected = isSelected(target);
     try {
@@ -2307,7 +2318,7 @@
   }
   async function deleteTerminal(target) {
     const { row } = target;
-    if (!window.confirm(`${tr('Delete this terminal? It ends the programs in it and removes its history.')}${whichSession(target)}`)) return;
+    if (!await ui.confirm({ title: tr('Delete this session?'), body: [...whichSession(target), tr('It ends the programs in it. Its terminal and the history on this page are removed.')], confirmLabel: tr('Delete'), destructive: true })) return;
     closeTerminalMenu();
     try {
       const wasCurrent = await controlTerminal(target, 'delete');
@@ -2940,7 +2951,7 @@
         activate(event, uri) {
           if (!/^https?:\/\//i.test(uri)) return;
           // Where the person is: the Mac app's default browser, Safari / the default browser from a Home Screen app (open-link.js).
-          if (window.confirm(`${tr('Open this link?')}\n\n${uri}`)) OpenLink.open(uri);
+          void ui.confirm({ title: tr('Open this link?'), body: [{ raw: uri }], confirmLabel: tr('Open') }).then(open => { if (open) OpenLink.open(uri); });
         },
       },
     });

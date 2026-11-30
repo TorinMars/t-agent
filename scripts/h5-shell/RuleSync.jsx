@@ -12,7 +12,8 @@ import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import Typography from '@mui/material/Typography';
 import TextField from './TextField.jsx';
-import { Pill, api, t } from './common.jsx';
+import { Pill, api, confirmAsk, t } from './common.jsx';
+import { discardQuestion } from './unsaved-cards.mjs';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { Actions, Feedback, Hint, MinorHeading, Section, SwitchRow, failure, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
@@ -214,7 +215,6 @@ function SharedRulesDialog({ open, wide, onClose, onSaved, call = api }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [conflict, setConflict] = useState(null); // the source's current { content, content_revision } after a 409
-  const [asking, setAsking] = useState(false); // the unsaved-changes question
   const [feedback, say] = useFeedback();
   const dirty = Boolean(loaded) && text !== loaded.content;
   const name = loaded && loaded.source ? loaded.source.name : '';
@@ -222,7 +222,7 @@ function SharedRulesDialog({ open, wide, onClose, onSaved, call = api }) {
   useEffect(() => {
     if (!open) return undefined;
     let live = true;
-    setLoaded(null); setText(''); setConflict(null); setAsking(false); say('');
+    setLoaded(null); setText(''); setConflict(null); say('');
     setBusy(true);
     call('GET', `${BASE}/shared`)
       .then(data => { if (live) { setLoaded(data); setText(data.content); } })
@@ -252,7 +252,12 @@ function SharedRulesDialog({ open, wide, onClose, onSaved, call = api }) {
     setConflict(null);
     say('The latest version is loaded');
   };
-  const requestClose = () => { if (busy) return; if (dirty) setAsking(true); else onClose(); };
+  // The same question as the settings cards ask (unsaved-cards.mjs): the one confirm dialog.
+  const requestClose = () => {
+    if (busy) return;
+    if (!dirty) { onClose(); return; }
+    void confirmAsk(discardQuestion(['Shared rules'], t)).then(ok => { if (ok) onClose(); });
+  };
   const onKeyDown = event => {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (event.key === 's' || event.key === 'S')) {
       event.preventDefault();
@@ -288,14 +293,6 @@ function SharedRulesDialog({ open, wide, onClose, onSaved, call = api }) {
         <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
           <Button id="h5-rule-sync-editor-cancel" disabled={busy} onClick={requestClose}>{t(dirty ? 'Cancel' : 'Close')}</Button>
           <Button id="h5-rule-sync-editor-save" variant="contained" disabled={busy || !dirty || Boolean(conflict)} onClick={() => void save()}>{t('Save')}</Button>
-        </DialogActions>
-      </Dialog>
-      <Dialog id="h5-rule-sync-discard" open={asking} onClose={() => setAsking(false)} aria-labelledby="h5-rule-sync-discard-title">
-        <DialogTitle id="h5-rule-sync-discard-title">{t('Discard your changes?')}</DialogTitle>
-        <DialogContent><Hint>{t('Your changes to the shared rules are not saved.')}</Hint></DialogContent>
-        <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-          <Button id="h5-rule-sync-keep-editing" onClick={() => setAsking(false)}>{t('Keep editing')}</Button>
-          <Button id="h5-rule-sync-discard-confirm" color="error" onClick={() => { setAsking(false); onClose(); }}>{t('Discard')}</Button>
         </DialogActions>
       </Dialog>
     </>

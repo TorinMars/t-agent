@@ -8,6 +8,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { autoConfirm, confirmSeen } = require('./h5-confirm-helper.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -29,7 +30,7 @@ async function openPage(browser, wide) {
   // slow: the next read of these tasks' terminals answers SLOW_MS late; answered: when each read was answered (in the order they came).
   const state = { rows: startRows(), slow: new Set(), reads: [], answered: [], controls: [], heldControls: [], holdControl: false, errors: [] };
   page.on('pageerror', error => state.errors.push(error.message));
-  page.on('dialog', dialog => dialog.accept());
+  await autoConfirm(page);
   await page.addInitScript(() => {
     localStorage.setItem('h5-source', 'remote:7');
     window.sockets = [];

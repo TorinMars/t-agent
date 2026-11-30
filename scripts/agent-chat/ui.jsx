@@ -980,7 +980,7 @@ export const Chat = React.forwardRef(function Chat({ store, agent, conversation,
   });
 
   const changeMode = async next => {
-    if (next === 'full' && !window.confirm(t('Full access lets the agent act without asking. Continue?'))) return;
+    if (next === 'full' && !(window.H5UI && await window.H5UI.confirm({ title: t('Allow full access?'), body: [t('Full access lets the agent act without asking.')], confirmLabel: t('Allow') }))) return;
     await store.setMode(next);
   };
 

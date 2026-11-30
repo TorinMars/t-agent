@@ -1,0 +1,147 @@
+// Find a setting ("Find a setting" in docs/design/page-files-and-settings.md): the search field at the top of the Settings group list. It reads the title and the
+// hint text of every part of the page (PARTS of settings-tabs.mjs gives each one's group and scope) in every tab, plus a short keyword list where the title
+// alone is not enough ("passkey", "2FA", "OSS", "bucket", "microphone"), in English and, with the Chinese interface language, in Chinese (`t`
+// translates the title, the hint and the keywords; the English words always match too). Pure functions, no React.
+import { GROUPS } from './settings-target.mjs';
+import { PARTS, SHARED_TAB, LOCAL_TAB, tabForTarget, tabEntries } from './settings-tabs.mjs';
+
+// The words of every part: `title` (the heading of its card, or of its switch), `hint` (a line of its text; an existing UI text, so it has a Chinese
+// entry), `keywords` (English words people may type instead of the title). Every id of PARTS has one (test/settings-search.test.js).
+export const PART_INFO = {
+  workdir: { title: 'Working directory', hint: 'Root directory for md files of new tasks; created if missing. Clear it to restore the default.', keywords: ['folder', 'path', 'new task'] },
+  oss: { title: 'Image and file upload', hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.', keywords: ['OSS', 'bucket', 'AccessKey', 'region', 'CORS', 'tcli', 'upload'] },
+  'agent-skills': { title: 'Agent skills', keywords: ['skill', 'Claude', 'Codex', 'tcli', 't-attention'] },
+  'browser-ext': { title: 'Browser extension', keywords: ['Chrome', 'tcli browser', 'extension'] },
+  'browser-sites': { title: 'Site library', keywords: ['site', 'website', 'tcli site', 'browser'] },
+  voice: { title: 'Voice input', hint: 'Applies at once on this device, without Save. When off, the microphone buttons are hidden and the microphone is not used.', keywords: ['voice', 'microphone', 'speech', 'dictation', 'Alibaba Cloud', 'DashScope', 'hot words', 'noise'] },
+  translate: { title: 'Translation', hint: 'One key per provider, stored encrypted on the client and never sent to the browser or remote engines. The selected provider is used after saving. Only input with Chinese is translated; terminals on remote engines work too.', keywords: ['translate', 'API key', 'provider', 'endpoint', 'model'] },
+  'key-haptics': { title: 'Vibration on key taps', keywords: ['haptic', 'vibrate', 'keyboard', 'keys'] },
+  'settings-sync': { title: 'Settings sync', keywords: ['sync', 'shared', 'copy settings', 'linked devices'] },
+  'task-list-devices': { title: 'Show in task list', hint: 'Which devices the task list shows. One choice for all linked devices.', keywords: ['hide device', 'visible', 'task list'] },
+  'engine-name': { title: 'Devices', hint: 'The machines whose tasks and terminals this page shows, by name. To add one, link it below.', keywords: ['device list', 'rename', 'engine', 'restart', 'company computer', 'update'] },
+  link: { title: 'Link a device', hint: 'Linked services see and operate each other’s tasks, terminals and sessions. Generate a code on one and join with it on the other.', keywords: ['pair', 'join', 'code', 'address', 'connect two devices'] },
+  'peer-fs': { title: 'Sessions can read files on linked devices', keywords: ['file access', 'peer', 'read files'] },
+  'sign-in': { title: 'Accept sign-in from linked devices', keywords: ['sign in', 'login', 'hand-over', 'code'] },
+  'rule-sync': { title: 'Rules and skills sync', keywords: ['rules', 'CLAUDE.md', 'AGENTS.md', 'skills', 'sync'] },
+  advanced: { title: 'Advanced', keywords: ['one-way', 'remote', 'connect'] },
+  environment: { title: 'Environment', keywords: ['tools', 'versions', 'node', 'compare machines'] },
+  connect: { title: 'Connect a remote engine', hint: 'Enter the other client’s address and a pairing code made there under “Let other clients connect to this one”. Only this side sees the other.', keywords: ['pairing code', 'token', 'remote', 'one-way'] },
+  remote: { title: 'Let other clients connect to this one', keywords: ['pairing', 'token', 'remote access', 'revoke'] },
+  'attention-guide': { title: 'Setup guide', keywords: ['guide', 'first run', 'T-Attention'] },
+  reminders: { title: 'Reminders on this device', keywords: ['sound', 'notification', 'alert', 'bell'] },
+  listeners: { title: 'Listeners', keywords: ['hooks', 'Claude hooks', 'plugin', 'T-Attention'] },
+  'plugin-market': { title: 'Plugins', keywords: ['market', 'install', 'plugin'] },
+  'notifier-plugins': { title: 'Notifiers', keywords: ['notify', 'message', 'push', 'plugin'] },
+  telegram: { title: 'Telegram', keywords: ['bot', 'chat', 'call', 'notify', 'login'] },
+  'notify-rules': { title: 'Rules for all notifiers', keywords: ['quiet hours', 'delay', 'limit', 'notify'] },
+  'widget-enabled': { title: 'Show the desktop window', keywords: ['widget', 'floating window', 'Mac', 'desktop'] },
+  'widget-language': { title: 'Window language', keywords: ['widget', 'language', 'desktop window'] },
+  'attention-summary': { title: 'AI summary', keywords: ['summary', 'model', 'translate', 'T-Attention'] },
+  'attention-skill': { title: 'Agent skills', keywords: ['t-attention', 'skill'] },
+  'cli-tokens': { title: 'CLI tokens', keywords: ['token', 't-attention command', 'revoke', 'API'] },
+  access: { title: 'Access mode', keywords: ['local only', 'authenticator', 'external access', 'code', 'security'] },
+  authenticator: { title: 'Authenticator', keywords: ['2FA', 'two-factor', 'TOTP', 'code', 'recovery codes', 'replace'] },
+  passkeys: { title: 'Passkeys', keywords: ['passkey', 'Face ID', 'Touch ID', 'WebAuthn', 'security key', 'sign in'] },
+  'access-devices': { title: 'Devices and sign-ins', keywords: ['access log', 'sessions', 'logins', 'IP address', 'security'] },
+  'access-alerts': { title: 'Alert me about new devices', hint: 'A T-Attention task asks you when a new device signs in, a known device signs in from a far address, or a code is entered wrong 5 times in 10 minutes. At most one alert per device per hour.', keywords: ['new device', 'security', 'alert'] },
+  'usage-record': { title: 'Record button use', hint: 'Records which button was pressed, where, and when. Never what you type, task names or terminal text. Nothing is sent to any outside service.', keywords: ['usage', 'buttons', 'privacy', 'statistics'] },
+  'usage-top': { title: 'Most used · last 30 days', keywords: ['buttons', 'usage', 'statistics'] },
+  'usage-unused': { title: 'Not used in 30 days', keywords: ['buttons', 'unused'] },
+  'usage-store': { title: 'Data', keywords: ['export', 'delete', 'usage data', 'storage'] },
+  'usage-time': { title: 'Time', keywords: ['time spent', 'hours', 'chart', 'usage'] },
+  'usage-time-record': { title: 'Record time', hint: 'Kept per day for 2 years, on your own machines.', keywords: ['time', 'tracking', 'privacy'] },
+  'usage-memories': { title: 'Memories', keywords: ['notes', 'remember', 'search memories', 'events'] },
+  'usage-digest': { title: 'Write a weekly digest', keywords: ['summary', 'week', 'translation service'] },
+};
+
+const GROUP_TITLE = Object.fromEntries(GROUPS.map(group => [group.id, group.title]));
+const plain = text => text;
+const fold = text => String(text || '').toLowerCase().normalize('NFKC');
+
+// The words of a part, as they are searched: the translated title, hint, keywords and group title, and the English ones (the Chinese interface also finds
+// "passkey"). Title words count most, then keywords, then the hint and the group.
+function fieldsOf(id, t) {
+  const info = PART_INFO[id];
+  const group = PARTS[id][0];
+  const english = [info.title, info.hint || '', ...(info.keywords || []), GROUP_TITLE[group]];
+  const shown = [t(info.title), info.hint ? t(info.hint) : '', ...(info.keywords || []).map(word => t(word)), t(GROUP_TITLE[group])];
+  const both = (index, weight) => ({ text: fold(`${english[index]}\n${shown[index]}`), weight });
+  return [both(0, 8), ...(info.keywords || []).map((_, index) => both(index + 2, 5)), both(1, 2), both(english.length - 1, 1)];
+}
+
+// The tokens of a query: lower case, split at spaces; every token must be found.
+export const queryTokens = query => fold(query).split(/\s+/).filter(Boolean);
+
+// How well a part fits the tokens: 0 when one token is nowhere in it; else the sum over tokens of the best field's weight (a match at the start of a word
+// in the title counts a little more).
+function scoreOf(id, tokens, t) {
+  const fields = fieldsOf(id, t);
+  let total = 0;
+  for (const token of tokens) {
+    let best = 0;
+    fields.forEach((field, index) => {
+      const at = field.text.indexOf(token);
+      if (at < 0) return;
+      const wordStart = at === 0 || /[^a-z0-9]/.test(field.text[at - 1]);
+      best = Math.max(best, field.weight + (wordStart ? 1 : 0) + (index === 0 && at === 0 ? 1 : 0));
+    });
+    if (!best) return 0;
+    total += best;
+  }
+  return total;
+}
+
+// The title cut into pieces, with the pieces the query matches marked: [{ text, hit }].
+export function highlight(text, tokens) {
+  const lower = fold(text);
+  const mark = new Array(text.length).fill(false);
+  for (const token of tokens) {
+    let from = 0;
+    for (;;) {
+      const at = lower.indexOf(token, from);
+      if (at < 0) break;
+      for (let index = at; index < at + token.length && index < mark.length; index += 1) mark[index] = true;
+      from = at + token.length;
+    }
+  }
+  const pieces = [];
+  for (let index = 0; index < text.length; index += 1) {
+    const last = pieces[pieces.length - 1];
+    if (last && last.hit === mark[index]) last.text += text[index]; else pieces.push({ text: text[index], hit: mark[index] });
+  }
+  return pieces;
+}
+
+// The results for a query, best first (equal scores keep the order of the page: group by group, as PARTS lists them). `tab`: the tab shown now (null without
+// tabs); `shared`: there is a Shared tab; `devices` and `localName` name the tab of a result ("Shared", this device's engine name). Each result:
+// { id, title (translated), pieces (for the highlight), group, groupTitle, section, tab (the tab it opens, null without tabs), tabLabel ('' without tabs) }.
+export function searchSettings(query, { t = plain, tab = null, shared = true, devices = [], localName = '' } = {}) {
+  const tokens = queryTokens(query);
+  if (!tokens.length) return [];
+  const labels = new Map(tabEntries(devices, { localName, t, shared }).map(entry => [entry.value, entry.label]));
+  const found = [];
+  Object.keys(PARTS).forEach((id, order) => {
+    if (!Object.hasOwn(PART_INFO, id)) return;
+    const score = scoreOf(id, tokens, t);
+    if (!score) return;
+    const group = PARTS[id][0];
+    const opens = tabForTarget({ group, section: id }, tab, { shared });
+    const title = t(PART_INFO[id].title);
+    found.push({ score, order, id, title, pieces: highlight(title, tokens), group, groupTitle: t(GROUP_TITLE[group]), section: id, tab: opens, tabLabel: opens === null ? '' : labels.get(opens) || '' });
+  });
+  found.sort((a, b) => b.score - a.score || a.order - b.order);
+  return found.map(({ score, order, ...result }) => result);
+}
+
+// The parts of a group that only another tab draws, for the line at the end of the group ("Also on Shared: Image and file upload"): { tab, label, parts: [id] },
+// or null. In Shared the other tab is this device; in a device tab it is Shared. Parts drawn the same in every tab are not listed.
+export function otherTabParts(group, tab, { shared = true, devices = [], localName = '', t = plain } = {}) {
+  if (tab === null || tab === undefined || !shared) return null;
+  const here = tab === SHARED_TAB ? 'shared' : 'device';
+  const other = tab === SHARED_TAB ? LOCAL_TAB : SHARED_TAB;
+  const wanted = other === SHARED_TAB ? ['shared', 'telegram'] : ['device'];
+  const parts = Object.entries(PARTS).filter(([id, [of, scope]]) => of === group && wanted.includes(scope) && Object.hasOwn(PART_INFO, id) && here !== (scope === 'telegram' ? 'shared' : scope)).map(([id]) => id);
+  if (!parts.length) return null;
+  const label = (tabEntries(devices, { localName, t, shared }).find(entry => entry.value === other) || {}).label || '';
+  return { tab: other, label, parts };
+}

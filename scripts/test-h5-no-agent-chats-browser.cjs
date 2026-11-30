@@ -5,6 +5,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { autoConfirm, confirmSeen } = require('./h5-confirm-helper.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -85,7 +86,7 @@ async function openPage(browser, { wide, remote }) {
     if (tail === 'agent/conversations/open-chat/events') return route.fulfill({ contentType: 'text/event-stream', body: ': ok\n\n' });
     return json({ error: 'not mocked' }, 404);
   });
-  page.on('dialog', dialog => dialog.accept());
+  await autoConfirm(page);
   await page.goto(`${ORIGIN}/h5`);
   return { context, page, server, ids, base };
 }

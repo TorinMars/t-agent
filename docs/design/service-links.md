@@ -61,4 +61,6 @@ A peer that did not hear learns from its token failing: a tunnel 401 or a 401 fr
 
 **One login and failover.** `/v1/info` lists `sign-in:handover`; `GET /v1/sign-in-handover` (link tokens only) answers whether this engine accepts sign-in hand-overs and its web addresses. The hand-over key is derived from the link's two token hashes. See [failover-and-one-login.md](failover-and-one-login.md).
 
+**Joining in the page** is one dialog ("Link a device": Address, Code, Port folded under "More", the full-control warning as text, "Link services"); the address and the code travel as one line `<address> <code>` that the Copy button of the code dialog makes and either field of the dialog understands, and after a join the same dialog lists the next steps ("Settings, Devices and Update" in [page-files-and-settings.md](page-files-and-settings.md)).
+
 **Address of the other service.** `normalizeBaseUrl` (`services/remote-client.js`, used by join, Connect remote service and its edit) reads an address without `://` as `http://`: `192.168.1.20`, `192.168.1.20:14002` and `localhost:3000` work, a full URL keeps its scheme (only http and https pass; `tunnel://`, `file://`, `ftp://` are refused). A filled Port field still overrides a port in the address. A refused address says what is expected ("Enter the address as host, host:port or a full URL, e.g. 192.168.1.20:14002").

@@ -10,6 +10,7 @@
 // H5_SHOT_DIR=<dir> saves screenshots there.
 const { chromium } = require('playwright');
 const { openGroup, backToList, engineAction } = require('./settings-test-helper.cjs');
+const { answerConfirm, autoConfirm } = require('./h5-confirm-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -282,6 +283,11 @@ async function checkEngines(page, label, touch) {
   assert.deepEqual(callsTo('PUT', '/api/remote-servers/7').at(-1).body, { name: 'Cloud box', url: 'http://10.0.0.7', port: '14002' });
   await page.waitForFunction(() => window.H5UI.get().sources.map(o => o.label).includes('Cloud box'));
 
+  // The menu item that was "Check" is "Test connection".
+  await row.locator('.h5-engine-more').click();
+  assert.equal(await page.locator('.h5-engine-menu .h5-engine-check').innerText(), 'Test connection');
+  await page.keyboard.press('Escape');
+  await page.locator('.h5-engine-menu').waitFor({ state: 'detached' });
   // Check: an offline Engine shows the reason and its new state.
   server.checkOffline = true;
   await engineAction(page, 7, 'h5-engine-check');
@@ -298,8 +304,10 @@ async function checkEngines(page, label, touch) {
   assert.equal(await page.locator('#h5-engine-update-install').textContent(), 'Git fast-forward update');
   assert.equal(await page.locator('#h5-engine-update-notes').getAttribute('href'), 'https://github.com/o/r/releases/tag/v2.88.0');
   await shot(page, `${label}-engine-update`);
+  // One step: the warning stands above "Update now", and there is no second "Confirm update".
+  assert.match(await page.locator('#h5-engine-update-warning').innerText(), /Remote terminals disconnect during the update/);
+  assert.equal(await page.locator('#h5-engine-update-confirm').count(), 0);
   await page.locator('#h5-engine-update-apply').click();
-  await page.locator('#h5-engine-update-confirm').click();
   await page.locator('#h5-engine-update-log', { hasText: 'npm ci' }).waitFor({ timeout: 10000 });
   assert.equal(await page.locator('#h5-engine-update-close').isDisabled(), true, `${label}: the update dialog stays open while the Engine updates`);
   await page.locator('#h5-engine-update-state', { hasText: 'Cloud box upgraded to 2.88.0' }).waitFor({ timeout: 15000 });
@@ -308,12 +316,16 @@ async function checkEngines(page, label, touch) {
   await row.locator('.h5-engine-meta', { hasText: 'v2.88.0' }).waitFor();
 
   // Remove: asks first; declining keeps it, accepting removes it from the list and the selector.
-  page.once('dialog', dialog => dialog.dismiss());
   await engineAction(page, 8, 'h5-engine-remove');
+  await answerConfirm(page, false);
   await page.waitForTimeout(200);
   assert.equal(callsTo('DELETE', '/api/remote-servers/8').length, 0);
-  page.once('dialog', dialog => { assert.equal(dialog.message(), 'Remove this remote connection? Remote data is not deleted.'); dialog.accept(); });
   await engineAction(page, 8, 'h5-engine-remove');
+  const asked = await answerConfirm(page, true);
+  assert.match(asked, /Remove this connection\?/);
+  assert.match(asked, /Remote data is not deleted\./);
+  // The result is a snackbar of the page, not a line under the device list.
+  await page.waitForFunction(() => window.H5UI.get().notice && window.H5UI.get().notice.message === 'Removed');
   await page.locator('.h5-engine-row[data-engine="8"]').waitFor({ state: 'detached' });
   await page.waitForFunction(() => !window.H5UI.get().sources.map(o => o.label).includes('10.0.0.9'));
   await backToList(page);
@@ -324,8 +336,8 @@ async function checkEngines(page, label, touch) {
   await page.locator('.h5-task-item', { hasText: 'Task on Cloud box' }).waitFor();
   await openSettingsGroup(page, touch, 'devices');
   await page.locator('.h5-engine-row[data-engine="7"]').waitFor();
-  page.once('dialog', dialog => dialog.accept());
   await engineAction(page, 7, 'h5-engine-remove');
+  await answerConfirm(page, true);
   await page.locator('#h5-engine-empty').waitFor();
   await backToList(page);
   await page.locator('#h5-close-settings').click();

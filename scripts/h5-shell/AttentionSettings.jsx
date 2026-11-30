@@ -5,7 +5,7 @@ import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import { api, errorText, t } from './common.jsx';
+import { api, confirmAsk, errorText, t } from './common.jsx';
 import { Actions, Feedback, Field, Group, Hint, Section, SettingsCard, SubHeading, SwitchRow, failure, useFeedback } from './Form.jsx';
 import TextField from './TextField.jsx';
 import { BASE } from './attention-feed.mjs';
@@ -51,7 +51,7 @@ function TokenList({ opened }) {
     finally { setBusy(false); }
   };
   const revoke = async token => {
-    if (!confirm(t('Revoke this token? Programs that use it stop working at once.'))) return;
+    if (!await confirmAsk({ title: t('Revoke this token?'), body: [{ raw: token.name }, t('Programs that use it stop working at once.')], confirmLabel: t('Revoke'), destructive: true })) return;
     try { await api('DELETE', `${BASE}/tokens/${encodeURIComponent(token.id)}`); say('Token revoked'); await load(); }
     catch (error) { say(failure(error), true); }
   };

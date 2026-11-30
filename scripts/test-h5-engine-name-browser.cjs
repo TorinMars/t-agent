@@ -230,7 +230,9 @@ async function testRenameLocal(browser) {
   await t.closed();
   assert.deepEqual(writesTo(world, '/api/system/engine-name').at(-1)[2], { name: '\u5DE5\u4F5C\u7AD9 Mac' }, 'the trimmed name is sent');
   await page.waitForFunction(() => document.querySelector('.h5-engine-row[data-engine="local"] .h5-engine-name').textContent === '\u5DE5\u4F5C\u7AD9 Mac');
-  await page.locator('#h5-engines-feedback', { hasText: 'Saved' }).waitFor(); // written after the refresh that renames the row
+  await page.waitForFunction(() => { const notice = window.H5UI.get().notice; return Boolean(notice) && notice.message === 'Saved'; }); // a snackbar, written after the refresh that renames the row
+  assert.equal(await page.locator('#h5-engines-feedback').count(), 1, 'nothing is written at the bottom of the list');
+  assert.equal(await page.locator('#h5-engines-feedback').isHidden(), true);
   await t.closeSettings();
   await t.sheet();
   await t.waitHeader('local', '\u5DE5\u4F5C\u7AD9 Mac');

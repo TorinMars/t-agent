@@ -16,7 +16,7 @@ import Switch from '@mui/material/Switch';
 import Collapse from '@mui/material/Collapse';
 import Typography from '@mui/material/Typography';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import { DeviceName, Pill, api, deviceText, errorText, named, t } from './common.jsx';
+import { DeviceName, Pill, api, confirmAsk, deviceText, errorText, named, t } from './common.jsx';
 import { Actions, EngineDialog, Feedback, Field, Group, Hint, INPUT_INSIDE, Section, SubHeading, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { ServiceLinksSection, UnlinkDialog, linkEngineKey, readLinks } from './ServiceLinks.jsx';
@@ -262,7 +262,7 @@ const WAIT_MS = 12 * 60_000; // how long the page waits for the remote Engine to
 
 // The update of a remote Engine: check, the result, a confirmation, then the progress while it installs and restarts.
 function UpdateDialog({ state, server, onClose, onUpdated }) {
-  const [view, setView] = useState({ phase: 'checking' }); // checking | result | error | confirm | updating | failed | done | timeout
+  const [view, setView] = useState({ phase: 'checking' }); // checking | result | error | updating | failed | done | timeout
   const [log, setLog] = useState('');
   const timer = useRef(null);
   const alive = useRef(true);
@@ -318,16 +318,14 @@ function UpdateDialog({ state, server, onClose, onUpdated }) {
   const locked = view.phase === 'updating';
   const releaseUrl = status && status.remote_manifest && status.remote_manifest.release_url;
   const canApply = Boolean(status) && status.status === 'available' && status.install_type !== 'docker';
-  const title = !server ? '' : view.phase === 'confirm' ? `${t('Update')} ${server.name}` : view.phase === 'updating' ? `${t('Updating')} ${server.name}` : `${server.name} · ${t('Engine update')}`;
+  const title = !server ? '' : view.phase === 'updating' ? `${t('Updating')} ${server.name}` : `${server.name} · ${t('Engine update')}`;
   return (
     <EngineDialog
       state={state} id="h5-engine-update" title={title} open={Boolean(server)} onClose={onClose} locked={locked}
       actions={<>
-        {view.phase === 'confirm' ? <Button id="h5-engine-update-cancel" onClick={() => setView({ phase: 'result', status })}>{t('Cancel')}</Button>
-          : <Button id="h5-engine-update-close" disabled={locked} onClick={onClose}>{t('Close')}</Button>}
+        <Button id="h5-engine-update-close" disabled={locked} onClick={onClose}>{t('Close')}</Button>
         {['result', 'error', 'failed', 'timeout'].includes(view.phase) ? <Button id="h5-engine-update-check" onClick={() => void check()}>{t('Check again')}</Button> : null}
-        {view.phase === 'result' && canApply ? <Button id="h5-engine-update-apply" onClick={() => setView({ phase: 'confirm', status })}>{t('Update now')}</Button> : null}
-        {view.phase === 'confirm' ? <Button id="h5-engine-update-confirm" onClick={() => void apply()}>{t('Confirm update')}</Button> : null}
+        {view.phase === 'result' && canApply ? <Button id="h5-engine-update-apply" onClick={() => void apply()}>{t('Update now')}</Button> : null}
       </>}
     >
       {view.phase === 'checking' ? (
@@ -336,6 +334,8 @@ function UpdateDialog({ state, server, onClose, onUpdated }) {
       {view.phase === 'error' ? <Typography id="h5-engine-update-state" role="alert" color="error">{t(view.message)}</Typography> : null}
       {view.phase === 'result' && status ? (
         <Box id="h5-engine-update-result" sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+          {/* The warning stands above "Update now": one step, no second confirmation. */}
+          {canApply ? <Typography id="h5-engine-update-warning" variant="body2" color="warning.main">{t('Remote terminals disconnect during the update. The engine restarts automatically after installing dependencies, and the Client waits for it to come back.')}</Typography> : null}
           <Row label="Current version" id="h5-engine-update-current">{updateVersion(status)}</Row>
           <Row label="Latest version" id="h5-engine-update-latest">{t(updateVersion(status, true))}</Row>
           <Row label="Status" id="h5-engine-update-status">{t(updateStatusLabel(status.status))}</Row>
@@ -344,13 +344,6 @@ function UpdateDialog({ state, server, onClose, onUpdated }) {
           {releaseUrl && /^https?:\/\//.test(releaseUrl) ? <Row label="Release notes"><a id="h5-engine-update-notes" href={releaseUrl} target="_blank" rel="noopener noreferrer">GitHub Release ↗</a></Row> : null}
           {status.install_type === 'docker' && status.status === 'available' ? <Hint>{t('The host update script will pull a new image and recreate the Docker engine container.')}</Hint> : null}
           {status.error ? <Typography id="h5-engine-update-error" variant="body2" color="error">{`${t(errorLabel(status.error))}${status.error_details ? `: ${status.error_details}` : ''}`}</Typography> : null}
-        </Box>
-      ) : null}
-      {view.phase === 'confirm' && status ? (
-        <Box id="h5-engine-update-confirm-box" sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-          <Typography variant="body2" color="warning.main">{t('Remote terminals disconnect during the update. The engine restarts automatically after installing dependencies, and the Client waits for it to come back.')}</Typography>
-          <Row label="Current version">{updateVersion(status)}</Row>
-          <Row label="Target version">{updateVersion(status, true)}</Row>
         </Box>
       ) : null}
       {['updating', 'failed', 'done', 'timeout'].includes(view.phase) ? (
@@ -476,7 +469,7 @@ function DeviceRow({ engine, title, meta, show, tier, menu, children }) {
 function EngineRow({ server, link, busy, show, tier, older, signIn = null, onCheck, onUpdate, onEdit, onRename, onRemove, feedback }) {
   const actions = [
     ...(onRename ? [{ key: 'rename', className: 'h5-engine-rename', label: t('Rename'), onClick: onRename }] : []),
-    { key: 'check', className: 'h5-engine-check', label: t('Check'), onClick: onCheck, disabled: busy },
+    { key: 'check', className: 'h5-engine-check', label: t('Test connection'), onClick: onCheck, disabled: busy },
     { key: 'update', className: 'h5-engine-update', label: t('Check for updates'), onClick: onUpdate },
     ...(link ? [] : [{ key: 'edit', className: 'h5-engine-edit', label: t('Edit connection'), onClick: onEdit }]),
     { key: 'remove', className: 'h5-engine-remove', label: t(!link ? 'Remove connection' : link.state === 'revoked' ? 'Remove' : 'Unlink'), onClick: onRemove, danger: true },
@@ -650,14 +643,14 @@ export function DevicesGroup({ state, ui, request = null }) {
     setRenaming(null);
     if (target.kind === 'remote' && linkOf(target.server)) onLinksChanged();
     await changed(null);
-    say('Saved');
+    ui.notify(t('Saved'), 'success'); // a message of its own, not a line at the bottom of the list
   };
   const restartHere = Boolean(localRestart) && !state.pane; // a pane leaves restarts to the top page, as it does updates
   const remove = async server => {
     const link = linkOf(server);
     if (link) { setUnlinking(link); return; }
-    if (!confirm(t('Remove this remote connection? Remote data is not deleted.'))) return;
-    try { await api('DELETE', `/api/remote-servers/${server.id}`); await changed(`remote:${server.id}`); say('Removed'); }
+    if (!await confirmAsk({ title: t('Remove this connection?'), body: [{ raw: server.name }, t('Remote data is not deleted.')], confirmLabel: t('Remove'), destructive: true })) return;
+    try { await api('DELETE', `/api/remote-servers/${server.id}`); await changed(`remote:${server.id}`); ui.notify(t('Removed'), 'success'); }
     catch (error) { say(failure(error), true); }
   };
   // The remote access list is read when "Advanced" unfolds, and again each time the group opens while it is unfolded.

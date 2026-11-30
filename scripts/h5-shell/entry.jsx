@@ -22,6 +22,7 @@ import { startColumns } from './Columns.jsx';
 import { preloadOnIntent } from './lazy-screens.jsx';
 import { startUsageTracking } from './usage-track.mjs';
 import { startUsageTime } from './usage-time.mjs';
+import { leaveSettings } from './unsaved-cards.mjs';
 
 // One breakpoint for the shell and for h5.js (which reads it from `H5UI.media.wideQuery`), so the two can never disagree.
 const wideQuery = window.matchMedia('(min-width: 900px)');
@@ -62,6 +63,30 @@ ui.notify = (message, type = 'info', { action = null, actions = null, lead = '',
   const more = one && (lead || detail || close) ? { lead: String(lead || ''), detail: String(detail || ''), close: Boolean(close) } : null;
   if (text) ui.set({ notice: { id: ++notices, message: text, type, action: one, actions: list, ms: Number(ms) || 0, ...more } });
 };
+// The one confirm dialog (Confirm.jsx): `await ui.confirm({ title, body, confirmLabel, cancelLabel, destructive })` is true when confirmed and false when
+// cancelled (Cancel, Escape, a press outside). `body`: a string or a list of lines, already translated; a line that is user content (a name, an address)
+// is `{ raw: 'text', lead: 'Task' }`: never translated, with the optional words `lead` before it. A new question answers the open one with false.
+let questions = 0;
+let openQuestion = null;
+ui.confirm = ({ title = '', body = [], confirmLabel = '', cancelLabel = '', destructive = false } = {}) => new Promise(resolve => {
+  if (openQuestion) openQuestion.resolve(false);
+  const id = ++questions;
+  openQuestion = { id, resolve };
+  const lines = (Array.isArray(body) ? body : [body]).map(line => (line && typeof line === 'object'
+    ? { text: String(line.raw === undefined || line.raw === null ? '' : line.raw), raw: true, lead: String(line.lead || '') }
+    : { text: String(line === undefined || line === null ? '' : line), raw: false, lead: '' })).filter(line => line.text);
+  ui.set({ confirm: { id, title: String(title), body: lines, confirmLabel: String(confirmLabel || t('Confirm')), cancelLabel: String(cancelLabel || t('Cancel')), destructive: Boolean(destructive) } });
+});
+ui.answerConfirm = (value, id) => {
+  if (!openQuestion || (id !== undefined && id !== null && id !== openQuestion.id)) return;
+  const { resolve } = openQuestion;
+  openQuestion = null;
+  ui.set({ confirm: null });
+  resolve(Boolean(value));
+};
+// Before the Settings page closes or a tab changes: `true` when no card has unsaved edits, else a promise of the answer to "Discard changes?"
+// (unsaved-cards.mjs). `group` limits it to the cards of one group.
+ui.settingsLeave = (options = {}) => leaveSettings({ ...options, t, confirm: ui.confirm });
 window.H5UI = ui;
 // Voice input turned off (voice-input.js owns the setting, but runs after the first paint can happen): the microphone button must not show and then vanish.
 if (localGet('voice-enabled') === '0') document.documentElement.setAttribute('data-voice-off', ''); // storage blocked: on

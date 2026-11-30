@@ -36,6 +36,11 @@ async function openPage(browser, { width = 390, wide = false, origin = ORIGIN, m
     if (pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(pathname)) return route.fulfill({ contentType: TYPES[path.extname(pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', pathname)) });
     if (pathname === '/api/remote-servers') return json(model.servers);
+    if (pathname === '/api/task-list/hidden-devices') {
+      if (method === 'PUT') model.hidden = request.postDataJSON().hidden;
+      return json({ hidden: model.hidden });
+    }
+    if (pathname === '/api/sign-in-handover/peers') return json({ instance_id: 'me', name: 'Me', accepting: true, peers: model.peers || [] });
     if (pathname === '/api/system/version') return json({ app_version: '2.95.1' });
     if (pathname === '/api/tasks') return json([{ id: 1, title: 'Alpha', status: 'doing' }]);
     if (pathname === '/api/task-groups') return json([{ key: 'doing', name: 'Doing', sort_order: 1 }]);
@@ -51,7 +56,7 @@ async function openPage(browser, { width = 390, wide = false, origin = ORIGIN, m
         if (model.joinError) return json({ error: model.joinError }, 400);
         const made = link('new-join', 'Joined box', { role: 'joiner', peer_url: 'http://10.0.0.9:4000', remote_server_id: 42 });
         model.links.push(made);
-        model.servers.push(server(42, 'Joined box'));
+        model.servers.push(server(42, 'Joined box', { instance_id: 'inst-42' }));
         return json(made, 201);
       }
       const one = pathname.match(/^\/api\/service-links\/([^/]+)$/);
@@ -69,7 +74,7 @@ async function openPage(browser, { width = 390, wide = false, origin = ORIGIN, m
   return { context, page };
 }
 
-const newModel = (fields = {}) => ({ links: [], servers: [], calls: [], expires: 600, unsupported: false, joinError: null, ...fields });
+const newModel = (fields = {}) => ({ links: [], servers: [], calls: [], hidden: [], expires: 600, unsupported: false, joinError: null, ...fields });
 
 function helpers(page, wide) {
   const press = locator => (wide ? locator.click() : locator.tap());
@@ -133,7 +138,7 @@ async function testCode(browser) {
   assert.match(await page.locator('#h5-link-code-dialog').innerText(), /On the other service, open Settings → Devices → Link a device \(Settings → Linked services on older versions\) and enter this address and code\./);
   await tap('#h5-link-copy');
   await page.waitForFunction(() => window.copied.length === 1);
-  assert.deepEqual(await page.evaluate(() => window.copied), ['123456'], 'the copied text has no space');
+  assert.deepEqual(await page.evaluate(() => window.copied), [`${ORIGIN} 123456`], 'Copy gives the address and the code in one line, the code without a space');
   assert.equal((await page.locator('#h5-link-copy').innerText()).toLowerCase(), 'copied');
   // The countdown is live: it moves on by itself.
   const first = await page.locator('#h5-link-countdown').innerText();
@@ -225,8 +230,18 @@ async function testJoin(browser) {
   const code = page.locator('#h5-link-code-input');
   const send = page.locator('#h5-link-join-send');
   assert.deepEqual(await code.evaluate(el => [el.inputMode, el.autocomplete, el.type]), ['numeric', 'one-time-code', 'text']);
+  // One dialog: the title, the address with its helper, the code, "More" with the port folded away, the warning as plain text, Cancel and Link services.
+  assert.equal(await page.locator('#h5-link-join-dialog-title').innerText(), 'Link a device');
+  assert.match(await page.locator('#h5-link-join-dialog').innerText(), /The address shown on the other device/);
+  assert.equal(await page.locator('#h5-link-port').isVisible(), false, 'the port is folded under More');
+  assert.equal(await page.locator('#h5-link-more').getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('#h5-link-warning').innerText(), 'The two devices will be able to open each other’s tasks and terminals.');
+  assert.deepEqual(await page.locator('#h5-link-join-dialog .MuiDialogActions-root button').allInnerTexts(), ['Cancel', 'Link services']);
   assert.equal(await send.isDisabled(), true, 'nothing to send yet');
+  // The address takes host, host:port or a full URL; the port is under More.
   await page.locator('#h5-link-url').fill('http://10.0.0.9');
+  await tap('#h5-link-more');
+  await page.locator('#h5-link-port').waitFor({ state: 'visible' });
   await page.locator('#h5-link-port').fill('4000');
   // The port is a text field (the mouse wheel must not change a number field) that keeps digits only.
   const port = page.locator('#h5-link-port');
@@ -242,40 +257,35 @@ async function testJoin(browser) {
   await paste(' 123 456 ');
   await page.waitForFunction(() => document.querySelector('#h5-link-code-input').value === '123456');
   assert.equal(await send.isDisabled(), false, 'six digits can be sent');
+  // What Copy of the other side made ("<address> <code>") pasted into either field fills both.
+  const pasteLine = async (field, text) => {
+    await page.evaluate(([selector, value]) => {
+      const input = document.querySelector(selector);
+      input.focus();
+      const data = new DataTransfer();
+      data.setData('text/plain', value);
+      input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }, [field, text]);
+  };
+  await pasteLine('#h5-link-url', '192.168.1.20:14002 482916');
+  await page.waitForFunction(() => document.querySelector('#h5-link-url').value === '192.168.1.20:14002' && document.querySelector('#h5-link-code-input').value === '482916');
+  await code.fill('');
+  await pasteLine('#h5-link-code-input', 'http://10.0.0.5:14002 777 888');
+  await page.waitForFunction(() => document.querySelector('#h5-link-url').value === 'http://10.0.0.5:14002' && document.querySelector('#h5-link-code-input').value === '777888');
+  assert.equal(await page.locator('#h5-link-port').inputValue(), '', 'the port is taken from the address');
+  await page.locator('#h5-link-url').fill('http://10.0.0.9');
+  await page.locator('#h5-link-port').fill('4000');
+  await code.fill('123456');
   await shot('join');
   await assertFits(page, 'join form 390', true);
-  // Pressing Link only asks: nothing is sent before the warning is accepted.
-  await press(send);
-  await page.locator('#h5-link-confirm-accept').waitFor();
-  await settled();
-  assert.equal(model.calls.filter(call => call.pathname.endsWith('/join')).length, 0, 'nothing is sent before the confirmation');
-  const warning = await page.locator('#h5-link-confirm').innerText();
-  for (const line of ['Linking gives both services full control of each other, including terminals on both machines.', 'This also applies if this service only allows local access.', 'Only link services you own.']) assert.ok(warning.includes(line), `the confirmation says: ${line}`);
-  await shot('join-confirm');
-  await assertFits(page, 'confirmation 390', true);
-  await page.locator('#h5-link-confirm-cancel').tap();
-  await page.locator('#h5-link-confirm').waitFor({ state: 'detached' });
-  await settled();
-  assert.equal(model.calls.filter(call => call.pathname.endsWith('/join')).length, 0, 'Cancel sends nothing');
-  assert.equal(await code.inputValue(), '123456', 'Cancel keeps the form');
-  // The back gesture closes the confirmation first, then the form.
-  await press(send);
-  await page.locator('#h5-link-confirm-accept').waitFor();
-  await settled();
-  await page.goBack();
-  await page.locator('#h5-link-confirm').waitFor({ state: 'detached', timeout: 3000 });
-  assert.equal(await page.locator('#h5-link-join-dialog').isVisible(), true, 'back closes the confirmation, the form stays');
-  await settled();
+  // Link services sends at once: there is no second warning dialog.
   // Every error has its own text.
   for (const [error, expected] of ERRORS) {
     model.joinError = error;
     if (!(await code.inputValue())) await code.fill('123456');
     await press(send);
-    await page.locator('#h5-link-confirm-accept').waitFor();
-    await settled();
-    await page.locator('#h5-link-confirm-accept').tap();
-    await page.locator('#h5-link-confirm').waitFor({ state: 'detached' });
-    await page.waitForFunction(text => new RegExp(text).test(document.querySelector('#h5-link-join-result').textContent), expected.source);
+    await page.waitForFunction(text => new RegExp(text).test((document.querySelector('#h5-link-join-result') || {}).textContent || ''), expected.source);
+    assert.equal(await page.locator('#h5-link-confirm').count(), 0, 'no second dialog');
     await settled();
     if (error === 'LINK_UNREACHABLE') { await shot('join-error'); }
     if (error === 'INVALID_CODE') {
@@ -286,20 +296,37 @@ async function testJoin(browser) {
   }
   const sent = model.calls.find(call => call.pathname.endsWith('/join'));
   assert.deepEqual(sent.body, { url: 'http://10.0.0.9', port: '4000', code: '123456', confirm: true });
-  // Success: the dialog closes, the list and the engine selector follow.
+  // Success: the same dialog says "Linked: <name>" and lists what to do next; the list and the engine selector follow.
   model.joinError = null;
+  model.peers = [{ instance_id: 'inst-42', name: 'Joined box', online: true, supported: true, accepting: true, addresses: ['http://10.0.0.9:4000'] }];
   await page.locator('#h5-link-port').fill('');
   await page.waitForFunction(() => document.querySelector('#h5-link-port').value === '');
   await press(send);
-  await page.locator('#h5-link-confirm-accept').waitFor();
-  await settled();
-  await page.locator('#h5-link-confirm-accept').tap();
-  await page.locator('#h5-link-join-dialog').waitFor({ state: 'detached' });
-  await page.locator('.h5-link-row[data-link="new-join"]').waitFor();
-  assert.match(await page.locator('#h5-link-feedback').innerText(), /Linked: Joined box/);
-  assert.match(await page.locator('.h5-link-row[data-link="new-join"] .h5-link-direction').innerText(), /Joined using a code/);
+  await page.locator('#h5-link-next').waitFor();
+  assert.equal(await page.locator('#h5-link-join-dialog-title').innerText(), 'Linked: Joined box');
+  await page.locator('#h5-link-next-sign-in').waitFor();
+  assert.match(await page.locator('#h5-link-next-sign-in').innerText(), /^Sign in on Joined box too\s+Sign in$/, 'the row and its text button');
+  assert.equal(await page.locator('#h5-link-next-show-input').isChecked(), true, 'the new device is shown in the task list, as today');
+  await tap('#h5-link-next-show');
+  await page.waitForFunction(() => !document.querySelector('#h5-link-next-show-input').checked);
+  assert.deepEqual(model.hidden, ['remote:42'], 'the switch is the shared setting of the task list');
+  await tap('#h5-link-next-show');
+  await page.waitForFunction(() => document.querySelector('#h5-link-next-show-input').checked);
+  assert.deepEqual(model.hidden, []);
+  assert.match(await page.locator('#h5-link-next-rules').innerText(), /Rules and skills sync/);
+  assert.deepEqual(await page.locator('#h5-link-join-dialog .MuiDialogActions-root button').allInnerTexts(), ['Done']);
   await page.waitForFunction(() => window.H5UI.get().sources.some(item => item.key === 'remote:42'));
+  await shot('join-done');
+  await assertFits(page, 'after linking 390', true);
+  // The switch is the shared "Show in task list" setting (hidden devices); the old line at the bottom of the card is gone.
+  assert.equal(await page.locator('#h5-link-feedback').innerText().catch(() => ''), '');
+  await page.locator('.h5-link-row[data-link="new-join"]').waitFor({ state: 'attached' });
+  assert.match(await page.locator('.h5-link-row[data-link="new-join"] .h5-link-direction').innerText(), /Joined using a code/);
   assert.deepEqual(model.calls.filter(call => call.pathname.endsWith('/join')).at(-1).body, { url: 'http://10.0.0.9', code: '123456', confirm: true }, 'without a port, no port is sent');
+  // "Rules and skills sync" closes the dialog and opens that part of Settings.
+  await tap('#h5-link-next-rules');
+  await page.locator('#h5-link-join-dialog').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'rule-sync');
   await context.close();
 }
 
@@ -323,11 +350,7 @@ async function testDialogSizes(browser, options, label) {
   await assertFits(page, `join form ${label}`, !options.wide);
   const box = await page.locator('#h5-link-join-dialog .MuiDialog-paper').boundingBox();
   if (options.wide) assert.ok(box.width < 1000, `${label}: the form is a normal dialog on a wide screen (${box.width})`);
-  else assert.equal(Math.round(box.width), options.width, `${label}: the form fills a phone`);
-  await press(page.locator('#h5-link-join-send'));
-  await page.locator('#h5-link-confirm-accept').waitFor();
-  await settled();
-  await assertFits(page, `confirmation ${label}`, !options.wide);
+  else assert.equal(Math.round(box.width), options.width - 32, `${label}: the dialog keeps the 16px margins of a phone`);
   await context.close();
 }
 

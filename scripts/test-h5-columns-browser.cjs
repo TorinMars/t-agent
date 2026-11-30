@@ -28,6 +28,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { confirmNext, confirmTexts, autoConfirm } = require('./h5-confirm-helper.cjs');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
@@ -660,14 +661,13 @@ const inbox = (page, id, event) => page.evaluate(([own, kind]) => (window.paneIn
       await page.keyboard.press('Escape');
       await pane1.waitForFunction(() => !document.getElementById('h5-term-rename-input'), null, { timeout: 3000 });
       // Restart: the pane asks first, as the row's menu does; answered with Cancel, nothing is restarted.
-      const asked = [];
-      const onDialog = dialog => { asked.push(dialog.message()); void dialog.dismiss(); };
-      page.on('dialog', onDialog);
+      // The question is the one confirm dialog of the column's own page, answered here with Cancel.
+      await autoConfirm(pane1);
+      await confirmNext(pane1, false);
       await openMenu('c1');
       await pickItem('restart');
-      await page.waitForFunction(() => true);
-      for (let i = 0; i < 40 && !asked.length; i += 1) await page.waitForTimeout(50);
-      page.off('dialog', onDialog);
+      let asked = [];
+      for (let i = 0; i < 40 && !asked.length; i += 1) { await page.waitForTimeout(50); asked = await confirmTexts(pane1); }
       assert.equal(asked.length, 1, `${label}: restart asks first`);
       assert.match(asked[0], /This ends the terminal/);
       // Reload column: only that pane's page loads again.

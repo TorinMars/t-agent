@@ -4,6 +4,8 @@
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
 const { openGroup: openSettingsGroup, listedTitles } = require('./settings-test-helper.cjs');
+const { answerConfirm } = require('./h5-confirm-helper.cjs');
+const { backToList } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -24,8 +26,6 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
       window.makeTr = () => ({ provider: 'deepseek', providers: { deepseek: { label: 'DeepSeek', hasApiKey: true, baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' }, glm: { label: 'GLM', hasApiKey: false, baseUrl: 'https://glm.example/v4', model: 'glm-4' } } });
       window.makeVi = () => ({ keySource: 'none', region: 'cn', regions: { cn: { label: 'China', endpoint: 'wss://cn.example/ws' }, intl: { label: 'International', endpoint: 'wss://intl.example/ws' } }, language: 'zh', languages: { zh: 'Chinese', en: 'English' }, model: 'asr-1', noiseThreshold: null, hotwords: '', vocabularyId: '', endpoint: '' });
       window.state = { tr: makeTr(), vi: makeVi(), work_dir: null, mode: 'remote', oss: { enabled: false, region: 'oss-cn-hangzhou', bucket: 'b1', accessKeyId: 'id1', prefix: 'p/', publicBaseUrl: '', hasAccessKeySecret: true } };
-      window.confirmed = true;
-      window.confirm = () => confirmed;
       window.fetch = async (url, options = {}) => {
         const method = options.method || 'GET';
         const body = options.body ? JSON.parse(options.body) : undefined;
@@ -45,6 +45,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
         if (url === '/api/remote-tokens' && method === 'GET') return reply(state.tokens || [{ id: 5, name: '<img src=x onerror="window.pwned=1">', token_prefix: 'tok_ab', scopes: 'engine' }]);
         if (url === '/api/remote-tokens/pairing') return reply({ code: 'ABCD-1234' });
         if (url === '/api/remote-tokens/5' && method === 'DELETE') { state.tokens = []; return reply({ ok: true }); }
+        if (url === '/auth/logout') return reply({ ok: true });
         if (url === '/auth/mode') return reply(state.modeReply || { error: 'AUTH_CODE_INVALID' }, state.modeReply ? 200 : 400);
         if (url === '/api/remote-servers') return reply([]);
         // Devices and sign-ins (AccessLog.jsx, read when Account and access opens): one device, no events; scripts/test-h5-access-log-browser.cjs tests the part.
@@ -83,19 +84,21 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await openGroup('tasks-files');
     assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Image and file upload', 'Agent skills', 'Browser extension', 'Site library']);
     await page.waitForFunction(() => document.getElementById('h5-workdir').value === '/home/t/tasks');
-    await page.click('#h5-workdir-save');
-    await page.waitForFunction(() => calls.some(call => call.url === '/auth/settings'));
-    assert.deepEqual((await calls()).find(call => call.url === '/auth/settings').body, { work_dir: null }, 'the untouched default is not saved as a fixed path');
-    // Wait until that save is finished (it reads the settings again and refills the field) before typing, as a person would:
-    // typing earlier is overwritten by the refill. With few rendered frames (headless Chromium while the display sleeps) the
-    // fill used to land inside that window.
-    await page.waitForFunction(() => calls.filter(call => call.url === '/auth/me').length === 2 && !document.getElementById('h5-workdir-save').disabled);
+    // Save is disabled until something in its card changed; typing the default back disables it again, so the default is never saved as a fixed path.
+    assert.equal(await page.locator('#h5-workdir-save').isDisabled(), true, 'Save is disabled while nothing changed');
+    await page.fill('#h5-workdir', '/data/tasks');
+    assert.equal(await page.locator('#h5-workdir-save').isDisabled(), false, 'an edit enables Save');
+    await page.fill('#h5-workdir', '/home/t/tasks');
+    assert.equal(await page.locator('#h5-workdir-save').isDisabled(), true, 'the saved value typed back disables it again');
+    assert.equal((await calls()).filter(call => call.url === '/auth/settings').length, 0, 'the untouched default is not saved as a fixed path');
+    // Wait until a save is finished (it reads the settings again and refills the field) before typing, as a person would: typing earlier is overwritten by the refill.
     await page.fill('#h5-workdir', '/data/tasks');
     await page.click('#h5-workdir-save');
-    await page.waitForFunction(() => state.work_dir === '/data/tasks' && !document.getElementById('h5-workdir-save').disabled);
+    await page.waitForFunction(() => state.work_dir === '/data/tasks' && !document.getElementById('h5-workdir-feedback').hidden);
+    assert.equal(await page.locator('#h5-workdir-save').isDisabled(), true, 'Save is disabled again after saving');
     await page.fill('#h5-workdir', '');
     await page.click('#h5-workdir-save');
-    await page.waitForFunction(() => calls.filter(call => call.url === '/auth/settings').length === 3 && !document.getElementById('h5-workdir-save').disabled);
+    await page.waitForFunction(() => calls.filter(call => call.url === '/auth/settings').length === 2 && !document.getElementById('h5-workdir-feedback').hidden);
     assert.equal(await page.inputValue('#h5-workdir'), '/home/t/tasks', 'clearing the path shows the default in effect');
     assert.equal(await page.evaluate(() => state.work_dir), null);
 
@@ -111,6 +114,12 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(put.body.enabled, true);
     assert.equal(put.body.accessKeySecret, '');
     await page.click('#h5-oss-clear');
+    const ossAsked = await answerConfirm(page, false, { touch: true });
+    assert.match(ossAsked, /Delete the upload settings\?/);
+    assert.match(ossAsked, /The bucket and its keys are removed from this device\./);
+    assert.equal(await page.evaluate(() => window.state.oss.hasAccessKeySecret), true, 'Cancel deletes nothing');
+    await page.click('#h5-oss-clear');
+    await answerConfirm(page, true, { touch: true });
     await page.waitForFunction(() => state.oss.hasAccessKeySecret === false && document.getElementById('h5-oss-bucket').value === '');
 
     // Translation (in "Voice and translation", after voice input): one key per provider; unsaved input survives switching providers; the saved key is never shown.
@@ -135,6 +144,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.waitForFunction(() => document.getElementById('h5-tr-key').value === '');
     assert.equal(await page.locator('#h5-tr-provider').inputValue(), 'glm', 'the provider in use is selected after saving');
     await page.click('#h5-tr-clear');
+    assert.match(await answerConfirm(page, true, { touch: true }), /Delete the translation settings\?/);
     await page.waitForFunction(() => state.tr.provider === 'deepseek' && !state.tr.providers.glm.hasApiKey);
 
     // Voice input: the key is never echoed, the address in use follows the region and a custom endpoint, an empty noise filter is the service default.
@@ -155,7 +165,22 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.deepEqual(viPut.body, { apiKey: 'dash-secret', region: 'intl', language: 'en', model: 'asr-1', endpoint: 'wss://mine.example/ws', noiseThreshold: '0.3', hotwords: 'Claude\nCodex', vocabularyId: '' });
     await page.waitForFunction(() => document.getElementById('h5-vi-key').value === '' && document.getElementById('h5-vi-key').placeholder === 'Saved; leave empty to keep it');
     assert.equal(await page.inputValue('#h5-vi-noise'), '0.3');
+    // Delete the voice settings: its own question (title, what is removed and from where); Cancel keeps them, Delete removes them.
     await page.click('#h5-vi-clear');
+    const viAsked = await answerConfirm(page, false, { touch: true });
+    assert.match(viAsked, /Delete the voice settings\?/);
+    assert.match(viAsked, /The key and the region are removed from this device\./);
+    assert.equal(await page.evaluate(() => window.state.vi.keySource), 'saved', 'Cancel deletes nothing');
+    await page.click('#h5-vi-clear');
+    const box = page.locator('#h5-confirm');
+    await box.waitFor({ state: 'visible' });
+    assert.equal(await box.locator('#h5-confirm-accept').evaluate(node => getComputedStyle(node).color !== getComputedStyle(document.querySelector('#h5-confirm-cancel')).color), true, 'the confirming button is in the error colour');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-confirm-cancel', 'a destructive question starts on Cancel');
+    await page.keyboard.press('Escape');
+    await box.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.state.vi.keySource), 'saved', 'Escape cancels');
+    await page.click('#h5-vi-clear');
+    await answerConfirm(page, true, { touch: true });
     await page.waitForFunction(() => state.vi.keySource === 'none' && document.getElementById('h5-vi-region').value === 'cn' && document.getElementById('h5-vi-noise').value === '');
 
     // Unsaved edits survive leaving a group and coming back (a card with edits is not read again); a card without edits is read again; "Saved" goes at the next edit.
@@ -171,6 +196,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await openGroup('voice-translate');
     await page.waitForFunction(() => document.getElementById('h5-vi-model').value === 'asr-9');
     assert.equal(await page.inputValue('#h5-tr-model'), 'draft-model', 'the other card is still edited');
+    await page.fill('#h5-vi-model', 'asr-save');
     await page.click('#h5-vi-save');
     await page.waitForFunction(() => !document.getElementById('h5-vi-feedback').hidden);
     await page.fill('#h5-vi-model', 'asr-10');
@@ -185,13 +211,84 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.fill('#h5-workdir', '/home/t/tasks');
     await openGroup('devices');
     await openGroup('tasks-files');
+    assert.equal(await page.locator('#h5-workdir-save').isDisabled(), true, 'an unmodified default cannot be saved as a fixed path');
+    await page.fill('#h5-workdir', '/y');
     await page.click('#h5-workdir-save');
-    assert.deepEqual((await calls()).filter(call => call.url === '/auth/settings').at(-1).body, { work_dir: null }, 'an unmodified default is still not saved as a fixed path');
-    await page.waitForFunction(() => !document.getElementById('h5-workdir-save').disabled && !document.getElementById('h5-workdir-feedback').hidden);
+    await page.waitForFunction(() => !document.getElementById('h5-workdir-feedback').hidden);
     await page.fill('#h5-workdir', '/x');
     assert.equal(await page.locator('#h5-workdir-feedback').isHidden(), true, 'Saved goes at the next edit (working directory)');
     await page.fill('#h5-workdir', '');
     await page.fill('#h5-oss-bucket', 'b1');
+
+    // Leaving with edits asks first: closing the page with several cards edited, then with one; Keep editing stays, Discard closes and drops the edits.
+    await page.evaluate(() => {
+      let seq = 0;
+      window.H5UI.actions.openSettings = group => window.H5UI.set({ settingsOpen: true, settingsTarget: typeof group === 'string' && group ? { id: group, seq: ++seq } : null });
+      window.H5UI.actions.closeSettings = () => window.H5UI.set({ settingsOpen: false, settingsTarget: null });
+    });
+    await openGroup('voice-translate');
+    await page.fill('#h5-vi-model', 'asr-edit-again');
+    await backToList(page);
+    await page.locator('#h5-close-settings').tap();
+    const severalAsked = await answerConfirm(page, false, { touch: true });
+    assert.match(severalAsked, /Discard changes\?/);
+    assert.match(severalAsked, /\d+ settings cards have edits that are not saved\./);
+    assert.equal(await page.locator('#h5-settings').isVisible(), true, 'Keep editing leaves the page open');
+    await page.locator('#h5-close-settings').tap();
+    await page.locator('#h5-confirm').waitFor({ state: 'visible' });
+    assert.deepEqual(await page.locator('#h5-confirm .MuiDialogActions-root button').allTextContents(), ['Keep editing', 'Discard'], 'the dismissive button first');
+    await page.locator('#h5-confirm-accept').tap();
+    await page.locator('#h5-settings').waitFor({ state: 'hidden' });
+    const ossReads = () => page.evaluate(() => window.calls.filter(call => call.url === '/api/oss/config' && call.method === 'GET').length);
+    const readsBefore = await ossReads();
+    await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
+    await page.locator('#h5-settings').waitFor({ state: 'visible' });
+    await openGroup('tasks-files');
+    await page.waitForFunction(before => window.calls.filter(call => call.url === '/api/oss/config' && call.method === 'GET').length > before, readsBefore); // read again: the discarded edit is gone
+    await page.waitForTimeout(150);
+    await page.fill('#h5-oss-bucket', 'edited-bucket');
+    await backToList(page);
+    await page.locator('#h5-close-settings').tap();
+    assert.match(await answerConfirm(page, false, { touch: true }), /Image and file upload has edits that are not saved\./);
+    await page.locator('#h5-close-settings').tap();
+    await answerConfirm(page, true, { touch: true });
+    await page.locator('#h5-settings').waitFor({ state: 'hidden' });
+    await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
+    await page.locator('#h5-settings').waitFor({ state: 'visible' });
+    // Without edits it closes at once, with no question.
+    await page.locator('#h5-close-settings').tap();
+    await page.locator('#h5-settings').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#h5-confirm').isVisible(), false, 'no question without edits');
+    await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
+    await page.locator('#h5-settings').waitFor({ state: 'visible' });
+
+    // Find a setting: the field is always above the group list; a result names its place and opens the part; Escape (or the clear button) brings the groups back.
+    await backToList(page);
+    const search = page.locator('#h5-settings-search');
+    await search.waitFor({ state: 'visible' });
+    await search.fill('pass');
+    await page.locator('#h5-settings-result-passkeys').waitFor();
+    assert.equal(await page.locator('#h5-settings-groups').count(), 0, 'the results replace the group list');
+    assert.equal(await page.locator('#h5-settings-result-passkeys mark').innerText(), 'Pass', 'the match is marked');
+    assert.equal(await page.locator('#h5-settings-result-passkeys').innerText(), 'Passkeys \u00b7 Account and access', 'no tab name without tabs');
+    await search.fill('2FA');
+    await page.locator('#h5-settings-result-authenticator').waitFor();
+    await search.fill('bucket');
+    await page.locator('#h5-settings-result-oss').waitFor();
+    await search.fill('zzzz');
+    assert.equal(await page.locator('#h5-settings-no-result').innerText(), 'No setting matches');
+    await search.press('Escape');
+    assert.equal(await search.inputValue(), '', 'Escape empties the field');
+    await page.locator('#h5-settings-groups').waitFor();
+    assert.equal(await page.locator('#h5-settings').isVisible(), true, 'Escape in the field does not close the page');
+    await search.fill('access mode');
+    await page.locator('#h5-settings-result-access').tap();
+    await page.waitForFunction(() => { const node = document.getElementById('h5-set-account'); return node && !node.hidden; });
+    assert.equal(await page.locator('#h5-settings-search').inputValue(), '', 'a choice empties the field');
+    await backToList(page);
+    await search.fill('x');
+    await page.locator('#h5-settings-search-clear').tap();
+    assert.equal(await search.inputValue(), '', 'the clear button empties the field');
 
     // Let other clients connect to this one (Devices → Advanced, folded at first; until the sheet was tidied up the group "Remote service"): tokens are
     // drawn as text, a pairing code can be made, a token can be revoked. The list is read only when "Advanced" unfolds.
@@ -208,6 +305,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.waitForSelector('#h5-token-created:not([hidden])');
     assert.equal(await page.locator('#h5-token-code').textContent(), 'ABCD-1234');
     await page.locator('.h5-token-row button').tap();
+    assert.match(await answerConfirm(page, true, { touch: true }), /Revoke this pairing\?/);
     await page.waitForFunction(() => !document.querySelector('.h5-token-row'));
     assert.equal(await page.locator('#h5-token-list').textContent(), 'No tokens created yet');
 
@@ -218,11 +316,13 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.locator('#h5-access-title').textContent(), 'Authenticator + allow external access');
     assert.match(await page.locator('#h5-access-hint').textContent(), /listens only on 127\.0\.0\.1/);
     assert.equal(await page.locator('#h5-access-code-row').isHidden(), true);
-    await page.evaluate(() => { window.confirmed = false; });
     await page.click('#h5-access-switch');
+    const modeAsked = await answerConfirm(page, false, { touch: true });
+    assert.match(modeAsked, /Switch to local access only\?/);
+    assert.match(modeAsked, /Sessions on other devices end immediately\./);
     assert.equal((await calls()).filter(call => call.url === '/auth/mode').length, 0, 'declining the question changes nothing');
-    await page.evaluate(() => { window.confirmed = true; });
     await page.click('#h5-access-switch');
+    await answerConfirm(page, true, { touch: true });
     await page.waitForFunction(() => !document.getElementById('h5-access-feedback').hidden);
     assert.equal(await page.locator('#h5-access-feedback').textContent(), 'The code is invalid or already used. Wait for the next code.');
     assert.deepEqual((await calls()).find(call => call.url === '/auth/mode').body, { mode: 'local' });

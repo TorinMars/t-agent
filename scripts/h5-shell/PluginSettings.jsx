@@ -7,7 +7,7 @@ import Dialog from '@mui/material/Dialog';
 import IconButton from '@mui/material/IconButton';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
-import { Pill, api, errorText, named, t } from './common.jsx';
+import { Pill, api, confirmAsk, errorText, named, t } from './common.jsx';
 import { Feedback, Hint, MinorHeading, SubHeading, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { copyText } from './copy-text.mjs';
@@ -70,7 +70,7 @@ function ListenerActions({ listener, onChanged }) {
   const [feedback, say] = useFeedback();
   const action = installAction(listener);
   const run = async kind => {
-    if (kind === 'uninstall' && !confirm(t('Remove the T-Attention hooks from ~/.claude/settings.json on this machine? The tokens stay; revoke them under CLI tokens.'))) return;
+    if (kind === 'uninstall' && !await confirmAsk({ title: t('Remove the T-Attention hooks?'), body: [t('They are removed from ~/.claude/settings.json on this machine.'), t('The tokens stay; revoke them under CLI tokens.')], confirmLabel: t('Remove'), destructive: true })) return;
     setBusy(true);
     try {
       const result = await api('POST', `${BASE}/plugins/${encodeURIComponent(listener.name)}/${kind}`);

@@ -10,6 +10,7 @@ import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
 import { groupInfo } from './settings-target.mjs';
+import { registerCard } from './unsaved-cards.mjs';
 
 // The small form parts of the Settings page (Settings.jsx) and its groups (Engines.jsx, AttentionSettings.jsx, ...). One look for every group, in
 // Material Design 2: a group is a page of cards (`Group`, `Section`), an option that takes effect at once is a switch row (`SwitchRow`), a field is an
@@ -28,11 +29,15 @@ export function useFeedback() {
 // Whether a form has edits that are not saved: the value it was loaded with is told to `loaded(value)`, and `unsaved()` compares the form (`value`, given on
 // every render) with it. A part that reloads each time its group opens skips that reload while `unsaved()` is true, so an edit survives leaving the group
 // ("Group" below). Typing the loaded values back makes it false again. Plain JSON values only.
-export function useUnsavedGuard(value) {
+// `card` ({ title, group }): the card is known to the question that asks before the Settings page closes, a phone leaves the group or a tab changes
+// (unsaved-cards.mjs); its Save button is disabled while `unsaved()` is false.
+export function useUnsavedGuard(value, card = null) {
   const base = useRef(null);
   const dirty = useRef(false);
   dirty.current = base.current !== null && JSON.stringify(value) !== base.current;
-  return useRef({ loaded: loadedValue => { base.current = JSON.stringify(loadedValue); dirty.current = false; }, unsaved: () => dirty.current }).current;
+  const guard = useRef({ loaded: loadedValue => { base.current = JSON.stringify(loadedValue); dirty.current = false; }, unsaved: () => dirty.current }).current;
+  useEffect(() => (card ? registerCard({ title: card.title, group: card.group, unsaved: guard.unsaved }) : undefined), []); // eslint-disable-line react-hooks/exhaustive-deps -- registered while drawn
+  return guard;
 }
 
 // A one-time code or a port as the person types, pastes or autofills it: digits only (a code copied as "123 456" or "123-456" works), at most `max` of
@@ -110,6 +115,8 @@ export const onAnyGroupOpen = listener => { groupOpened = listener; };
 export const GroupShown = createContext(null);
 // The group the page shows (Settings.jsx): { current: a group id or null (the list on a phone), wide }. Without a provider every group is shown.
 export const SettingsNav = createContext(null);
+// What a group draws at its end (Settings.jsx: the line that points to the other tab): `group id => node`. Without a provider nothing.
+export const GroupFooter = createContext(null);
 
 // One group: a page of cards. Every group is mounted while the page is open and only the chosen one is shown, so an edit that is not saved yet is
 // kept when another group or device is chosen and the person comes back. Its data is read each time it is shown (`onOpen`): a group that is never
@@ -119,6 +126,7 @@ export const SettingsNav = createContext(null);
 export function Group({ id, title, onOpen, request = null, children }) {
   const shown = useContext(GroupShown);
   const nav = useContext(SettingsNav);
+  const footer = useContext(GroupFooter);
   const hidden = Boolean(shown) && !shown(id);
   const selected = !hidden && (!nav || nav.current === id);
   const wide = !nav || nav.wide;
@@ -152,6 +160,7 @@ export function Group({ id, title, onOpen, request = null, children }) {
         </Box>
       ) : info ? <Typography variant="body2" color="text.secondary" className="h5-group-description">{t(info.description)}</Typography> : null}
       {children}
+      {footer && selected ? footer(id) : null}
     </Box>
   );
 }

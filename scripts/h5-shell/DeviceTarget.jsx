@@ -81,6 +81,13 @@ export function chooseTab(tab) {
   emit(settle(snapshot.devices, snapshot.linked, snapshot.loaded));
 }
 
+// The same, as the person's own switch of tab: while a card has edits that are not saved, "Discard changes?" is asked first (unsaved-cards.mjs).
+export function chooseTabChecked(tab) {
+  const leave = window.H5UI && window.H5UI.settingsLeave ? window.H5UI.settingsLeave() : true;
+  if (leave === true) chooseTab(tab);
+  else void leave.then(ok => { if (ok) chooseTab(tab); });
+}
+
 export const useDeviceTargets = () => useSyncExternalStore(subscribe, () => snapshot);
 export const deviceTargets = () => snapshot; // outside React (EnvironmentCompare.jsx reads the device list when it reads the tools)
 export const useDeviceTarget = () => useSyncExternalStore(subscribe, () => snapshot.target);

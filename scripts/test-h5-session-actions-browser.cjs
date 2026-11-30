@@ -5,6 +5,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { autoConfirm, confirmNext, confirmTexts } = require('./h5-confirm-helper.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -80,11 +81,9 @@ async function openPage(browser, { wide, remote, capabilities = ['agent-chat:man
     }
     return json({ error: 'not mocked' }, 404);
   });
-  const dialogs = [];
-  const answers = { next: 'accept' };
-  page.on('dialog', dialog => { dialogs.push(dialog.message()); return answers.next === 'accept' ? dialog.accept() : dialog.dismiss(); });
+  await autoConfirm(page); // the one confirm dialog is answered at once; `confirmNext(page, false)` makes it Cancel
   await page.goto(`${ORIGIN}/h5`);
-  return { context, page, server, ids, base, dialogs, answers };
+  return { context, page, server, ids, base };
 }
 
 function helpers({ page, wide }) {
@@ -141,7 +140,8 @@ async function setup(env, h, { remote }) {
 }
 
 async function checkOtherTask(env, h, { wide, remote, label }) {
-  const { page, server, ids, base, dialogs, answers } = env;
+  const { page, server, ids, base } = env;
+  const lastQuestion = async () => (await confirmTexts(page)).at(-1);
   const { alpha, beta, gamma } = ids;
   const control = `${base}/${beta}/terminal/control`;
   const before = await h.state();
@@ -171,16 +171,17 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   await h.closeMenu();
 
   // ── Cancel in the confirmation sends nothing and names the session and the task ──
-  answers.next = 'dismiss';
-  for (const [title, name, words] of [['Terminal 1', 'Delete session', 'Delete this terminal'], ['Terminal 1', RESTART, 'clears its history']]) {
+  await confirmNext(page, false);
+  for (const [title, name, words] of [['Terminal 1', 'Delete session', 'Delete this session'], ['Terminal 1', RESTART, 'clears its history']]) {
     await h.openMenu('Beta', title);
     await h.press(h.action(name));
-    assert.ok(dialogs.at(-1).includes(words), `${label}: the same question (${dialogs.at(-1)})`);
-    assert.ok(dialogs.at(-1).includes(title) && dialogs.at(-1).includes('Beta'), `${label}: it names the session and the task (${dialogs.at(-1)})`);
+    const asked = await lastQuestion();
+    assert.ok(asked.includes(words), `${label}: the same question (${asked})`);
+    assert.ok(asked.includes(title) && asked.includes('Beta'), `${label}: it names the session and the task (${asked})`);
     await h.actions.first().waitFor({ state: 'detached' }); // the popup closes when an item is chosen, whatever the answer
   }
   assert.deepEqual(server.writes, [], `${label}: Cancel sends nothing`);
-  answers.next = 'accept';
+  await confirmNext(page, true);
   await untouched('cancel');
 
   // ── Restart of Beta's `default`: the request goes to Beta, its warm view is closed, the selected task's `default` is not ──
@@ -264,7 +265,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   await h.press(h.action(RESTART));
   await h.shown(alpha, `t${alpha}-3`);
   assert.deepEqual(server.writes, [['POST', `${base}/${alpha}/terminal/control`, { action: 'restart-workdir', terminal_id: `t${alpha}-3` }]], `${label}: own restart`);
-  assert.ok(!dialogs.at(-1).includes('Alpha'), `${label}: the selected task's question is unchanged (${dialogs.at(-1)})`);
+  assert.ok(!(await lastQuestion()).includes('Alpha'), `${label}: the selected task's question is unchanged (${await lastQuestion()})`);
   server.writes.length = 0;
   await h.openSheet();
   await h.openMenu('Phone terminals', 'Terminal 3');

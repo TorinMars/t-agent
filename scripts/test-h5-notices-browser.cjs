@@ -19,8 +19,9 @@ async function openPage(browser, { viewport, touch, reducedMotion }) {
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
+    window.sockets = []; // every socket the page opened, so a case can drop one and watch the page reconnect
     window.WebSocket = class {
-      constructor() { this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
+      constructor() { window.sockets.push(this); this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
       send() {}
       close() { this.readyState = 3; }
     };
@@ -460,11 +461,108 @@ async function computer(browser) {
   await context.close();
 }
 
+// Notices that go away by themselves (a key names the condition), a capsule under a full-screen layer's bar on a computer, and the notices in the
+// accessibility tree while a dialog is open ("In-app notices" in docs/design/toast.md).
+async function keyed(browser) {
+  const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
+  await page.route(`${ORIGIN}/api/tasks/1/terminals`, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ terminal_id: 'h5-default', title: 'Terminal 1' }, { terminal_id: 'second', title: 'Terminal 2' }]) }));
+  await page.reload();
+  await page.waitForFunction(() => Boolean(window.H5UI && window.H5UI.notify));
+  const dropSocket = () => page.evaluate(() => { const socket = window.sockets[window.sockets.length - 1]; socket.readyState = 3; socket.onclose({ code: 1006 }); return window.sockets.length; });
+  const notices = () => page.evaluate(() => window.H5UI.get().notices.map(entry => ({ message: entry.message, key: entry.key, type: entry.type })));
+  const openTerminal = async name => {
+    if (!(await page.locator('#h5-tasks').isVisible())) await page.locator('#h5-open-tasks').click();
+    const row = page.locator('#h5-tasks .h5-terminal-main', { hasText: name });
+    if (!(await row.count())) await page.locator('.h5-task-item', { hasText: 'Fix login' }).click();
+    await page.locator('#h5-tasks .h5-terminal-main', { hasText: name }).click();
+  };
+  await openTerminal('Terminal 1');
+  await page.waitForFunction(() => window.sockets.length > 0 && window.sockets[window.sockets.length - 1].readyState === 1 && document.querySelector('.h5-xterm:not([hidden]) .xterm-rows'));
+  await page.waitForTimeout(800);
+
+  // "Not sent" goes when the same terminal's socket opens again.
+  let count = await dropSocket();
+  assert.equal(await page.evaluate(() => window.H5UI.actions.insertCommand('ls')), false);
+  let list = await notices();
+  assert.equal(list.length, 1);
+  assert.match(list[0].key, /^terminal-offline:.+\|1\|h5-default$/, 'keyed by engine, task and terminal');
+  assert.equal(list[0].message, 'Not sent: the terminal is not connected');
+  await page.evaluate(() => window.H5UI.actions.insertCommand('ls')); // a second try: one notice, not two
+  assert.equal((await notices()).length, 1, 'the same condition replaces itself');
+  await page.waitForFunction(n => window.sockets.length > n && window.sockets[window.sockets.length - 1].readyState === 1, count, { timeout: 8000 }); // the retry
+  await page.waitForFunction(() => window.H5UI.get().notices.length === 0);
+  await page.locator('.h5-notice-error').waitFor({ state: 'detached' });
+
+  // A failed save is an action of the person: it stays when the terminal comes back.
+  count = await dropSocket();
+  await page.evaluate(() => window.H5UI.actions.insertCommand('ls'));
+  await feedback(page, 'Could not save the task: K01 did not answer in time.', 'error'); // an error replaces the earlier one, as it always did
+  await page.waitForFunction(n => window.sockets.length > n && window.sockets[window.sockets.length - 1].readyState === 1, count, { timeout: 8000 });
+  await page.waitForTimeout(300);
+  list = await notices();
+  assert.deepEqual(list.map(entry => entry.message), ['Could not save the task: K01 did not answer in time.'], 'the failed save stays');
+  await clearAll(page);
+
+  // Showing another session takes it back, though its own terminal is still down.
+  await dropSocket();
+  await page.evaluate(() => window.H5UI.actions.insertCommand('ls'));
+  assert.equal((await notices()).length, 1);
+  await openTerminal('Terminal 2');
+  await page.waitForFunction(() => window.H5UI.get().notices.length === 0, null, { timeout: 4000 });
+
+  // A computer's capsule and cards sit under the bar of a full-screen layer; no frame over the bar when the layer opens after the notice.
+  await clearAll(page);
+  await feedback(page, 'Could not save the task: K01 did not answer in time.', 'error');
+  await event(page, 'Review \u00b7 DOWN CODE MAIN', 'Finished');
+  await page.locator('.h5-notice-error').waitFor();
+  await page.locator('.h5-notice-card').waitFor();
+  await settle(page);
+  assert.ok((await rect(page, '.h5-notice-error')).y < 20, 'at the top without a layer');
+  await page.evaluate(() => {
+    window.frames = [];
+    const bar = () => document.querySelector('#h5-copy .MuiAppBar-root');
+    const watch = () => {
+      const box = bar() && bar().getBoundingClientRect();
+      const notices = [...document.querySelectorAll('.h5-notice-error, .h5-notice-card')];
+      if (box && box.height > 0) for (const node of notices) { const r = node.getBoundingClientRect(); if (r.height > 0 && r.top < box.bottom - 1) window.frames.push({ top: r.top, bar: box.bottom, cls: node.className }); }
+      window.watching = requestAnimationFrame(watch);
+    };
+    watch();
+    window.H5UI.set({ copyText: 'hello' });
+  });
+  await page.locator('#h5-copy .MuiAppBar-root').waitFor();
+  await page.waitForTimeout(600);
+  const barBox = await rect(page, '#h5-copy .MuiAppBar-root');
+  for (const selector of ['.h5-notice-error', '.h5-notice-card']) assert.ok((await rect(page, selector)).y >= barBox.bottom, `${selector} is below the bar of the full-screen layer`);
+  assert.deepEqual(await page.evaluate(() => window.frames), [], 'no frame with a notice over the bar');
+  assert.equal(await page.locator('.h5-notices-capsules').getAttribute('data-below-bar'), 'true');
+
+  // The notices are not inside an aria-hidden subtree while the dialog is open, and an error is an alert.
+  const hidden = await page.evaluate(() => ['.h5-notice-error', '.h5-notice-card'].map(selector => { const node = document.querySelector(selector); return Boolean(node.closest('[aria-hidden="true"]')); }));
+  assert.deepEqual(hidden, [false, false], 'not hidden from assistive technology');
+  assert.equal(await page.evaluate(() => document.getElementById('h5-root').getAttribute('aria-hidden')), 'true', 'the page behind the dialog is hidden, as MUI does');
+  assert.equal(await page.evaluate(() => Boolean(document.querySelector('.h5-notice-error').closest('#h5-root'))), false, 'drawn outside the page root');
+  assert.equal(await page.locator('.h5-notice-error').getAttribute('role'), 'alert');
+  assert.equal(await page.locator('.h5-notice-card').getAttribute('role'), 'status');
+  await feedback(page, 'Another error while the dialog is open', 'error'); // announced when it arrives over the dialog
+  assert.equal(await page.locator('.h5-notice-error').getAttribute('role'), 'alert');
+  assert.equal(await page.evaluate(() => Boolean(document.querySelector('.h5-notice-error').closest('[aria-hidden="true"]'))), false);
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.closest('.h5-notices') !== null), false, 'the notices never take the focus');
+
+  // The layer closes: back at the top.
+  await page.evaluate(() => { cancelAnimationFrame(window.watching); window.H5UI.set({ copyText: null }); });
+  await page.locator('#h5-copy').waitFor({ state: 'detached', timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('.h5-notices-capsules')?.dataset.belowBar !== 'true');
+  assert.ok((await rect(page, '.h5-notice-error')).y < 20, 'back at the top when the layer is closed');
+  assert.equal(await page.evaluate(() => document.getElementById('h5-root').getAttribute('aria-hidden')), null);
+  await context.close();
+}
+
 (async () => {
   if (process.env.H5_SHOT_DIR) fs.mkdirSync(process.env.H5_SHOT_DIR, { recursive: true });
   const browser = await chromium.launch();
   try {
-    for (const [name, run] of [['phone', phone], ['reduced motion', reduced], ['computer', computer]]) {
+    for (const [name, run] of [['phone', phone], ['reduced motion', reduced], ['computer', computer], ['keyed notices and layers', keyed]]) {
       await run(browser);
       console.log(`ok ${name}`);
     }

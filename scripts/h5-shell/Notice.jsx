@@ -4,6 +4,7 @@
 // the list logic and the timers are in notices-model.mjs. It never takes the focus, never closes the on-screen keyboard, and lets every tap beside its own
 // surface through to the page (`pointer-events` only on the notices themselves). A column pane draws none: its notices go to the top page (pane.mjs).
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -50,6 +51,7 @@ const useNow = active => {
   }, [active]);
   return now;
 };
+const BAR = 'var(--h5-notice-bar, 0px)'; // the bottom of the top full-screen layer's bar, set on the container (useLayerBar)
 const HIDDEN = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' };
 const roleOf = notice => (notice.type === 'error' ? 'alert' : 'status');
 
@@ -291,30 +293,103 @@ function layerOpen(ui) {
   return [...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'));
 }
 
-// Where a phone's notices may start: below the app bar of the top open full-screen layer (a full-screen dialog or a top sheet with a bar: Settings, the
-// T-Attention edit view, Learn, the file and picture viewers ...), so that a banner or a capsule that stays (an error) never covers its close button. One rule
-// for every layer, read from the page: the topmost open modal whose paper is a full-screen dialog or a top sheet, and the bottom of its bar (`.MuiAppBar-root`,
-// or a marked bar `[data-layer-bar]`, e.g. the floating close of the picture viewer). 0 when no such layer is open.
-export function layerBarBottom() {
+// Where the notices may start: below the app bar of the top open full-screen layer (a full-screen dialog or a top sheet with a bar: Settings, the
+// T-Attention edit view, Learn, the file and picture viewers, the copy view ...), so that a banner, a card or a capsule that stays (an error) never covers its
+// close button; the same rule on a phone and on a computer. One rule for every layer, read from the page: the topmost open modal whose paper is a full-screen
+// dialog or a top sheet, and the bottom of its bar (`.MuiAppBar-root`, or a marked bar `[data-layer-bar]`, e.g. the floating close of the picture viewer).
+// 0 when no such layer is open.
+export function layerBar() {
   const modals = [...document.body.children].filter(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'));
   for (let index = modals.length - 1; index >= 0; index -= 1) {
     const paper = modals[index].querySelector('.MuiDialog-paperFullScreen, .MuiDrawer-paperAnchorTop');
     if (!paper) continue;
-    const bar = paper.querySelector('.MuiAppBar-root, [data-layer-bar]');
-    const box = bar ? bar.getBoundingClientRect() : null;
-    return box && box.height > 0 ? Math.max(0, Math.round(box.bottom)) : 0;
+    return paper.querySelector('.MuiAppBar-root, [data-layer-bar]') || null;
   }
-  return 0;
+  return null;
 }
+export function layerBarBottom() {
+  const bar = layerBar();
+  const box = bar ? bar.getBoundingClientRect() : null;
+  return box && box.height > 0 ? Math.max(0, Math.round(box.bottom)) : 0;
+}
+
+// The notices are drawn in a container of their own in <body>, not inside #h5-root: MUI marks every other child of <body> `aria-hidden` while a modal is open
+// (ModalManager), which would silence a notice that appears over a dialog. MUI has no "leave this alone" marker, so the container takes the attribute off
+// again at once (a MutationObserver: the tree is never left hidden for longer than the microtask) and the notices stay in the accessibility tree.
+// The container also carries the custom property `--h5-notice-bar` (px: the bottom of the layer bar, 0 when there is none), which the notices use for
+// their top edge, so a bar that opens or closes moves them in the same frame, without waiting for a React render.
+let host = null;
+function noticeHost() {
+  if (host && host.isConnected) return host;
+  host = document.createElement('div');
+  host.id = 'h5-notices-host';
+  host.style.setProperty('--h5-notice-bar', '0px');
+  document.body.appendChild(host);
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver(() => { if (host.hasAttribute('aria-hidden')) host.removeAttribute('aria-hidden'); }).observe(host, { attributes: true, attributeFilter: ['aria-hidden'] });
+  }
+  return host;
+}
+
+// Follows the layer bar by observing instead of polling: the modals the page mounts in <body> (a childList observer on <body>), what changes inside each
+// of them (a layer's content mounts a moment after its root), the size of the bar and its paper (ResizeObserver), the end of a transition or animation
+// (a layer that slides in), and the window size. Every change is measured at once, in the observer callback, before the next paint, and written to the
+// container's custom property. Without these observers the old poll (250 ms) is the fallback. Returns the bar bottom for the `data-below-bar` mark.
 function useLayerBar(active) {
   const [bottom, setBottom] = useState(0);
   useEffect(() => {
     if (!active) { setBottom(0); return undefined; }
-    const measure = () => setBottom(before => { const next = layerBarBottom(); return next === before ? before : next; });
+    const target = noticeHost();
+    const modalObservers = new Map(); // a modal root of <body> -> the observer of what changes inside it
+    let watched = null; // the bar and its paper that the ResizeObserver follows
+    let resizer = null;
+    let last = -1;
+    const measure = () => {
+      const bar = layerBar();
+      const next = bar ? layerBarBottom() : 0;
+      if (resizer && bar !== watched) {
+        resizer.disconnect();
+        watched = bar;
+        if (bar) { resizer.observe(bar); if (bar.parentElement) resizer.observe(bar.parentElement); }
+      }
+      if (next === last) return;
+      last = next;
+      target.style.setProperty('--h5-notice-bar', `${next}px`);
+      setBottom(next);
+    };
+    const watchModal = el => {
+      if (modalObservers.has(el) || typeof MutationObserver !== 'function') return;
+      const inner = new MutationObserver(measure);
+      inner.observe(el, { childList: true, subtree: true });
+      modalObservers.set(el, inner);
+    };
+    const isModal = node => node.nodeType === 1 && node.classList.contains('MuiModal-root');
+    const unwatchGone = () => { for (const [el, inner] of [...modalObservers]) if (!el.isConnected) { inner.disconnect(); modalObservers.delete(el); } };
+    let bodyObserver = null;
+    let timer = 0;
+    const events = ['transitionend', 'animationend', 'transitioncancel'];
+    if (typeof MutationObserver === 'function' && typeof ResizeObserver === 'function') {
+      resizer = new ResizeObserver(measure);
+      bodyObserver = new MutationObserver(records => {
+        for (const record of records) for (const node of record.addedNodes) if (isModal(node)) watchModal(node);
+        unwatchGone();
+        measure();
+      });
+      bodyObserver.observe(document.body, { childList: true });
+      for (const el of document.body.children) if (isModal(el)) watchModal(el);
+      for (const name of events) document.addEventListener(name, measure, true);
+    } else timer = setInterval(measure, 250); // no observers in this browser: a cheap poll, only while the notices exist
     measure();
-    const timer = setInterval(measure, 250); // a layer opens or closes, a keyboard moves a bar: cheap, and only while a notice is shown
     window.addEventListener('resize', measure);
-    return () => { clearInterval(timer); window.removeEventListener('resize', measure); };
+    return () => {
+      if (timer) clearInterval(timer);
+      if (bodyObserver) bodyObserver.disconnect();
+      if (resizer) resizer.disconnect();
+      for (const inner of modalObservers.values()) inner.disconnect();
+      for (const name of events) document.removeEventListener(name, measure, true);
+      window.removeEventListener('resize', measure);
+      target.style.setProperty('--h5-notice-bar', '0px');
+    };
   }, [active]);
   return bottom;
 }
@@ -322,7 +397,7 @@ function useLayerBar(active) {
 export function Notice({ state, ui }) {
   const list = state.notices || [];
   const touch = state.input === 'touch';
-  const barBottom = useLayerBar(touch && list.length > 0 && !state.pane);
+  const barBottom = useLayerBar(!state.pane); // always, so a notice that appears over a layer already starts below its bar
   const mode = touch ? 'touch' : 'pointer';
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -379,10 +454,10 @@ export function Notice({ state, ui }) {
     const top = shape.top;
     const expanded = top && expandedId === top.id ? top : shape.events.find(entry => entry.id === expandedId) || null;
     const dim = expanded || listOpen;
-    return (
+    return createPortal(
       <>
         {dim ? <Box className="h5-notice-dim" onClick={() => { if (expanded) dismiss(expanded.id); else setListOpen(false); }} {...keepFocus} sx={theme => ({ position: 'fixed', inset: 0, zIndex: theme.zIndex.snackbar, bgcolor: theme.notices.dim, pointerEvents: 'auto', animation: `${fade} 0.2s` })} /> : null}
-        <Box className="h5-notices h5-notices-touch" sx={theme => ({ ...root, zIndex: theme.zIndex.snackbar + 1, top: barBottom ? `${barBottom + 8}px` : 'calc(env(safe-area-inset-top) + 8px)', left: 8, right: 8, alignItems: 'center', gap: 1, maxHeight: barBottom ? `calc(100dvh - ${barBottom + 16}px)` : 'calc(100dvh - env(safe-area-inset-top) - 16px)' })} data-below-bar={barBottom ? 'true' : undefined}>
+        <Box className="h5-notices h5-notices-touch" sx={theme => ({ ...root, zIndex: theme.zIndex.snackbar + 1, top: `max(env(safe-area-inset-top) + 8px, ${BAR} + 8px)`, left: 8, right: 8, alignItems: 'center', gap: 1, maxHeight: `calc(100dvh - max(env(safe-area-inset-top), ${BAR}) - 16px)` })} data-below-bar={barBottom ? 'true' : undefined}>
           {listOpen ? (
             <Box className="h5-notice-list" sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 1, overflowY: 'auto', overscrollBehavior: 'contain', pointerEvents: 'none', touchAction: 'pan-y', minHeight: 0 }}>
               <ButtonBase className="h5-notice-less" onClick={() => setListOpen(false)} {...keepFocus} sx={PILL}>{t('Show less')}</ButtonBase>
@@ -402,16 +477,17 @@ export function Notice({ state, ui }) {
           ) : null}
           {!listOpen ? capsules : null}
         </Box>
-      </>
+      </>,
+      noticeHost(),
     );
   }
 
   // A computer: cards at the top right under the header, capsules at the top centre.
   const cards = listOpen ? shape.events : shape.cards;
-  return (
+  return createPortal(
     <>
       <Box className="h5-notices h5-notices-cards" onMouseEnter={() => timers.current.holdAll('pointer')} onMouseLeave={() => timers.current.releaseAll('pointer')} onFocus={() => timers.current.holdAll('focus')} onBlur={() => timers.current.releaseAll('focus')}
-        sx={theme => ({ ...root, top: 64, right: 16, width: theme.notices.cardWidth, maxWidth: 'calc(100vw - 32px)', gap: 1, maxHeight: 'calc(100dvh - 80px)', ...(listOpen ? { overflowY: 'auto', pr: 1, pl: 1, mr: -1, ml: -1, pt: 1, mt: -1, pointerEvents: 'none' } : null) })}>
+        data-below-bar={barBottom ? 'true' : undefined} sx={theme => ({ ...root, top: `max(64px, ${BAR} + 8px)`, right: 16, width: theme.notices.cardWidth, maxWidth: 'calc(100vw - 32px)', gap: 1, maxHeight: `calc(100dvh - max(64px, ${BAR} + 8px) - 16px)`, ...(listOpen ? { overflowY: 'auto', pr: 1, pl: 1, mr: -1, ml: -1, pt: 1, mt: -1, pointerEvents: 'none' } : null) })}>
         {listOpen ? (
           <Box className="h5-notice-listhead" sx={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 1, px: 0.5 }}>
             <Typography variant="subtitle2" sx={{ flex: '1 1 auto', fontWeight: 600 }}>{t('{1} notices').replace('{1}', String(shape.events.length))}</Typography>
@@ -422,8 +498,9 @@ export function Notice({ state, ui }) {
         {cards.map(notice => <CardHost key={notice.id} notice={notice} now={now} leaving={isLeaving(notice.id)} claim={claim} onOpen={open} onDismiss={dismiss} onRun={run} />)}
         {!listOpen && shape.folded > 0 ? <ButtonBase className="h5-notice-more" onClick={() => setListOpen(true)} {...keepFocus} sx={PILL}>{t('{1} notices').replace('{1}', String(shape.events.length))}</ButtonBase> : null}
       </Box>
-      {capsules.length ? <Box className="h5-notices h5-notices-capsules" sx={theme => ({ ...root, top: 12, left: '50%', transform: 'translateX(-50%)', alignItems: 'center', gap: 1, zIndex: theme.zIndex.snackbar + 1 })}>{capsules}</Box> : null}
-    </>
+      {capsules.length ? <Box className="h5-notices h5-notices-capsules" data-below-bar={barBottom ? 'true' : undefined} sx={theme => ({ ...root, top: `max(12px, ${BAR} + 8px)`, left: '50%', transform: 'translateX(-50%)', alignItems: 'center', gap: 1, zIndex: theme.zIndex.snackbar + 1 })}>{capsules}</Box> : null}
+    </>,
+    noticeHost(),
   );
 }
 

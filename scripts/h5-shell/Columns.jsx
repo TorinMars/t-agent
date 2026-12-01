@@ -345,7 +345,7 @@ export function startColumns(ui) {
   const showPaneNotice = (id, notice) => {
     const { labels, event, ...rest } = notice;
     const actions = labels.map((label, index) => ({ label, run: () => postTo(id, { event: 'notice-action', noticeId: notice.id, index }) }));
-    const shown = ui.notify(rest.message, rest.type, { actions, ms: rest.ms, lead: rest.lead, detail: rest.detail, close: rest.close, ...(event ? { event } : null) });
+    const shown = ui.notify(rest.message, rest.type, { actions, ms: rest.ms, lead: rest.lead, detail: rest.detail, close: rest.close, key: rest.key, ...(event ? { event } : null) });
     if (shown) paneNoticeIds.set(`${id}:${notice.id}`, shown);
   };
 

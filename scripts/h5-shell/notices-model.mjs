@@ -11,6 +11,7 @@ export const TYPES = ['info', 'success', 'warning', 'error'];
 export const MAX_EVENTS = 30; // older events beyond this are dropped
 export const MAX_BEHIND = 2; // the edges of other banners drawn behind the newest on a phone
 export const MAX_CARDS = 3; // cards shown at once on a computer; more fold into the stack
+export const KEY_MAX = 200; // the longest key of a notice
 export const LONG_TEXT = 36; // an info capsule with a longer text is two lines and opens on a tap
 
 // How long a notice stays (ms); `null` stays until it is closed. The mode is the input mode of the page ('touch' = phone layout, else computer).
@@ -28,7 +29,8 @@ export function durationFor(notice, mode) {
   return notice.type === 'warning' ? DURATIONS.feedbackWarning : DURATIONS.feedback;
 }
 
-// The record of one notice. `options.event` ({ title, kind, time, open }) makes it an event; `kind` names its icon: 'attention' (default), 'session',
+// The record of one notice. `options.key` (a string, optional) names the CONDITION the notice describes ("terminal-offline:<instance>|<task>|<terminal>"):
+// a new notice with the key of a live one replaces it, and `removeKeys` takes every notice of a key back when the condition has ended. `options.event` ({ title, kind, time, open }) makes it an event; `kind` names its icon: 'attention' (default), 'session',
 // 'link', 'device', 'update'. `time` is a time in ms; `open` a function that opens what the notice is about.
 export function makeNotice(id, message, type, options = {}, now = Date.now()) {
   const text = String(message === undefined || message === null ? '' : message).trim();
@@ -41,6 +43,7 @@ export function makeNotice(id, message, type, options = {}, now = Date.now()) {
     id, shape: event ? EVENT : FEEDBACK, type: TYPES.includes(type) ? type : 'info', message: text,
     action: actions[0] || null, actions, ms: Number(options.ms) || 0, at: now,
     lead: String(options.lead || ''), detail: String(options.detail || ''), close: Boolean(options.close),
+    key: String(options.key || '').slice(0, KEY_MAX),
   };
   if (event) {
     record.title = title;
@@ -57,9 +60,9 @@ export function makeNotice(id, message, type, options = {}, now = Date.now()) {
 // - Events: the same title and text again replaces the earlier one; at most MAX_EVENTS are kept (the oldest go first).
 export function addNotice(list, record) {
   if (!record) return list;
-  let next = list;
-  if (record.shape === FEEDBACK) next = list.filter(entry => entry.shape !== FEEDBACK || (entry.type === 'error') !== (record.type === 'error'));
-  else next = list.filter(entry => !(entry.shape === EVENT && entry.title === record.title && entry.message === record.message && entry.kind === record.kind));
+  let next = record.key ? list.filter(entry => entry.key !== record.key) : list; // the same condition again: one notice, not two
+  if (record.shape === FEEDBACK) next = next.filter(entry => entry.shape !== FEEDBACK || (entry.type === 'error') !== (record.type === 'error'));
+  else next = next.filter(entry => !(entry.shape === EVENT && entry.title === record.title && entry.message === record.message && entry.kind === record.kind));
   next = [...next, record];
   const events = next.filter(entry => entry.shape === EVENT);
   if (events.length > MAX_EVENTS) {
@@ -70,6 +73,10 @@ export function addNotice(list, record) {
 }
 
 export const removeNotice = (list, id) => (list.some(entry => entry.id === id) ? list.filter(entry => entry.id !== id) : list);
+// What `match` names: a string is one key exactly; a function is asked about each key (`key => key.startsWith('terminal-offline:')`). A notice without a key
+// never matches. The same list comes back (the same object) when nothing matched, so a caller can tell.
+export const keyMatcher = match => (typeof match === 'function' ? key => Boolean(key) && Boolean(match(key)) : typeof match === 'string' && match ? key => key === match : () => false);
+export const removeKeys = (list, match) => { const test = keyMatcher(match); return list.some(entry => test(entry.key)) ? list.filter(entry => !test(entry.key)) : list; };
 export const clearEvents = list => list.filter(entry => entry.shape !== EVENT);
 export const newest = list => list.reduce((best, entry) => (!best || entry.id > best.id ? entry : best), null);
 

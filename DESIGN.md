@@ -326,3 +326,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.190.0 Public address setting: links to VS Code in the browser use the address you reach T-Agent through (device setting, Settings > Devices)
 > v2.191.0 t-agent-vscode plugin (proto highlighting, new vscode plugin kind in the marketplace, install into VS Code) and the server side of Claude sessions on DeepSeek
 > v2.192.0 Claude sessions on DeepSeek on the page: a Claude · DeepSeek row in New session, a DeepSeek badge, resume that keeps the backend, and the Claude backends card in Settings
+> v2.193.0 Install into VS Code from the plugin Marketplace: status line, target choice (desktop, browser or both), results and errors, and a VS Code extensions group in Installed

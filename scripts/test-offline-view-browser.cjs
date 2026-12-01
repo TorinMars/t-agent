@@ -126,6 +126,12 @@ function startServer(handler, port = 0) {
     t01.down = 'reset';
     await tab.goto(`${T01}/`);
     await tab.waitForSelector('.offline-button', { timeout: 10000 });
+    // The caption under "Continue on K01", and the line after a try that failed (the button stays usable).
+    assert.equal(await tab.textContent('.offline-caption'), 'K01 may ask for its own code');
+    assert.equal(await tab.isHidden('#offline-checked'), true);
+    await tab.click('#offline-retry');
+    await tab.waitForFunction(() => /^Still not answering \u00b7 checked \d\d:\d\d$/.test(document.getElementById('offline-checked').textContent), null, { timeout: 15000 });
+    assert.equal(await tab.isDisabled('#offline-retry'), false);
     t01.down = null;
     await tab.click('#offline-retry');
     await tab.waitForSelector('#live', { timeout: 5000 });

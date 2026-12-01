@@ -17,6 +17,7 @@ import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import CloseIcon from '@mui/icons-material/Close';
 import { Pill, t } from './common.jsx';
+import { copyText } from './copy-text.mjs';
 import { TOUCH } from './theme.mjs';
 
 // The terminal text as plain text, so the browser's own selection handles work on it.
@@ -142,7 +143,10 @@ export function RetainDialog({ state, ui }) {
         <DialogContentText id="h5-retain-text" variant="body2" sx={{ mb: 2 }}>{t(several ? 'Uploaded; the original terminal was switched or disconnected. Copy the links manually:' : 'Uploaded; the original terminal was switched or disconnected. Copy the link manually:')}</DialogContentText>
         <TextField fullWidth size="small" multiline={several} maxRows={several ? 6 : undefined} value={url || ''} slotProps={{ htmlInput: { readOnly: true, 'aria-label': t(several ? 'Uploaded links' : 'Uploaded link'), onClick: event => event.target.select() } }} />
       </DialogContent>
-      <DialogActions><Button onClick={() => ui.actions.retainClose()}>{t('Close')}</Button></DialogActions>
+      <DialogActions>
+        <Button onClick={() => ui.actions.retainClose()}>{t('Close')}</Button>
+        <Button id="h5-retain-copy" onClick={async () => { const ok = await copyText(url || ''); ui.notify(t(ok ? 'Copied' : 'Could not copy. Select the text and copy it by hand'), ok ? 'success' : 'error'); }}>{t('Copy')}</Button>
+      </DialogActions>
     </Dialog>
   );
 }

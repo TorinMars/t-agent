@@ -6,6 +6,9 @@ import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
+import ListItemText from '@mui/material/ListItemText';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
@@ -18,6 +21,8 @@ import { RAW_KINDS, kindOf, languageOf } from './file-kinds.mjs';
 import { formatJson } from './file-formats.mjs';
 import { CsvTable, HtmlPreview, ImageView, MediaView, PdfView } from './FileViewers.jsx';
 import { buildOutline, currentIndex } from './outline.mjs';
+import { copyText } from './copy-text.mjs';
+import { agentPath, downloadFile, fileMenu } from './file-actions.mjs';
 import { ImageViewer } from './ImageViewer.jsx';
 import { DIALOG_RADIUS } from './theme.mjs';
 
@@ -273,6 +278,7 @@ export function DesignSheet({ state, ui }) {
   const [listOpen, setListOpen] = useState(false); // a narrow screen: the outline drawer is open
   const columnOpen = useShared(OUTLINE_KEY) !== '0'; // a wide screen: the outline column is shown
   const pinned = useRef(null); // the heading the outline scrolled to: it stays marked until the reader scrolls by hand
+  const [moreAnchor, setMoreAnchor] = useState(null); // the header's More menu (Copy path, Insert path into terminal, Download)
   const [viewer, setViewer] = useState(null); // the picture or diagram shown full screen (ImageViewer.jsx)
   const content = design && design.status === 'ready' && typeof design.content === 'string' ? design.content : null; // none for an image, PDF, audio or video file
   const filePathInDir = (design && design.path) || 'DESIGN.md';
@@ -456,6 +462,14 @@ export function DesignSheet({ state, ui }) {
   }
   const loading = design && (design.status === 'loading' || (design.status === 'ready' && plan && render.status === 'rendering'));
   const filePath = dir ? `${dir.replace(/\/+$/, '')}/${filePathInDir}` : filePathInDir;
+  // More: the file's actions where it is read. The path is the one the agent on that engine would use (`filePath`).
+  const menuItems = fileMenu({ design, ready: Boolean(design && design.status === 'ready' && !note), hasSession: Boolean(state.shownTarget) });
+  const runMore = async id => {
+    setMoreAnchor(null);
+    if (id === 'copy') ui.notify(t((await copyText(filePath)) ? 'Copied' : 'Could not copy. Select the text and copy it by hand'), 'success');
+    else if (id === 'insert') { if (!ui.actions.insertIntoDraft(filePath)) ui.notify(t('Not sent: the terminal is not connected'), 'error'); }
+    else if (id === 'download') downloadFile({ name, content, src });
+  };
   const hasOutline = markdown && outline.length > 0 && !note && content !== null;
   const showColumn = wide && hasOutline && columnOpen;
   const ready = Boolean(design && design.status === 'ready' && !note);
@@ -497,6 +511,14 @@ export function DesignSheet({ state, ui }) {
           )
         ) : null}
         {fromTree ? null : <IconButton id="h5-design-files" {...named(t('Files'))} onClick={() => ui.actions.openFiles()}><Icon name="folder" size={22} /></IconButton>}
+        <IconButton id="h5-design-more" {...named(t('More'))} aria-haspopup="menu" aria-expanded={moreAnchor ? 'true' : 'false'} aria-controls={moreAnchor ? 'h5-design-more-menu' : undefined} onClick={event => setMoreAnchor(event.currentTarget)}><Icon name="taskMore" size={22} /></IconButton>
+        <Menu id="h5-design-more-menu" anchorEl={moreAnchor} open={Boolean(moreAnchor)} onClose={() => setMoreAnchor(null)} slotProps={{ list: { 'aria-label': t('More') } }}>
+          {menuItems.map(item => (
+            <MenuItem key={item.id} className="h5-design-more-item" data-item={item.id} disabled={item.disabled} onClick={() => void runMore(item.id)}>
+              <ListItemText primary={t(item.label)} secondary={item.reason ? t(item.reason) : undefined} />
+            </MenuItem>
+          ))}
+        </Menu>
         <IconButton id="h5-design-close" {...named(t('Close'))} onClick={closeAll}><Icon name="close" size={22} /></IconButton>
       </Box>
       {toolbar}

@@ -11,7 +11,7 @@ import { startPlanUsage } from './plan-usage-feed.mjs';
 import { detectPane, paneKeyPrefix, startPane } from './pane.mjs';
 import { api, t } from './common.jsx';
 import { onShared, readShared, writeShared } from './shared-store.mjs';
-import { localGet } from './local-keys.mjs';
+import { localGet, localSet } from './local-keys.mjs';
 import { RAW_KINDS, kindOf } from './file-kinds.mjs';
 import { arrangeTasks, mergeOrder, moveKey, sameOrder, stepTarget } from './task-order.mjs';
 import { orderDevices } from './device-order.mjs';
@@ -189,6 +189,10 @@ startAttentionFeed(ui, { t, api, passive: Boolean(paneId) });
 // Plan usage in the session header (plan-usage-feed.mjs): the readings of the shown engine, polled while the page is visible. A pane has no session
 // header of its own (the top page draws the column headers), so it reads nothing.
 if (!paneId) startPlanUsage(ui, { api });
+// "Sign in faster next time": only after a sign-in with a code (the login page's one-time marker); the part that decides loads on that visit only.
+if (!paneId && localGet('ta-code-login', 'session')) {
+  setTimeout(() => { import('./passkey-hint.mjs').then(hint => hint.offerPasskey({ ui, keys: { get: localGet, set: localSet }, request: api })).catch(() => {}); }, 1500);
+}
 
 // The chunk of an on-demand screen is asked for as soon as the pointer, a finger or the focus reaches the button that opens it.
 preloadOnIntent(document);

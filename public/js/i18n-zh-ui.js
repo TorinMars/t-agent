@@ -177,7 +177,7 @@ I18n.add({
   "Edit": "编辑",
   "Edit connection": "编辑连接",
   "Edit remote connection": "编辑远程连接",
-  "Enable Alibaba Cloud OSS upload in this client’s settings first": "请先在当前客户端的设置中启用阿里云 OSS 上传",
+  "Image and file upload is not set up": "图片和文件上传尚未设置",
   "Enable image and file upload": "启用图片和文件上传",
   "Endpoint": "接口地址",
   "Engine": "所属 Engine",
@@ -3610,4 +3610,27 @@ I18n.add({
 
 I18n.add({
   "time": "时间",
+});
+
+// Files, upload, the offline view and sign-in (docs/design/page-files-and-settings.md, failover-and-one-login.md, passkey-login.md).
+I18n.add({
+  "Set up": "去设置",
+  "Enable": "启用",
+  "Test upload": "测试上传",
+  "Testing…": "正在测试…",
+  "Test file uploaded and read back. The bucket’s CORS rule allows this page.": "测试文件已上传并读回。存储桶的 CORS 规则允许此页面。",
+  "The AccessKey ID or secret was not accepted. Check both, and that the key is enabled.": "AccessKey ID 或密钥未被接受。请检查两者，并确认该密钥已启用。",
+  "The bucket was not found or did not answer. Check that the bucket name and the region belong together.": "找不到存储桶，或它没有应答。请检查存储桶名称与地域是否对应。",
+  "The key works, but writing, reading or deleting a test file failed. The key needs permission to read, write and delete objects under the path prefix.": "密钥可用，但写入、读取或删除测试文件失败。该密钥需要有路径前缀下读取、写入和删除对象的权限。",
+  "This page could not send the test file to the bucket. Add a CORS rule to the bucket that allows POST from {1}.": "此页面无法把测试文件发送到存储桶。请给存储桶添加一条 CORS 规则，允许来自 {1} 的 POST。",
+  "The bucket refused the test file sent from this page ({1}). Check the bucket permissions and the AccessKey.": "存储桶拒绝了从此页面发送的测试文件（{1}）。请检查存储桶权限和 AccessKey。",
+  "The bucket refused the test file sent from this page. Check the bucket permissions and the AccessKey.": "存储桶拒绝了从此页面发送的测试文件。请检查存储桶权限和 AccessKey。",
+  "The test could not be completed. Try again.": "测试未能完成。请重试。",
+  "Copy path": "复制路径",
+  "Insert path into terminal": "把路径放入终端",
+  "No session is shown to insert into": "没有正在显示的会话可放入",
+  "The file is not loaded": "文件尚未加载",
+  "{1} may ask for its own code": "{1} 可能会要求输入它自己的验证码",
+  "Still not answering · checked {1}": "仍然没有应答 · 检查于 {1}",
+  "Sign in faster next time": "下次登录更快",
 });

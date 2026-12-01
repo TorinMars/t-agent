@@ -199,7 +199,7 @@ async function notConfigured(browser, shared) {
   const { context, page, errors } = await openPage(browser, server);
   await openTerminal(page);
   await upload(page);
-  await noticed(page, 'Enable Alibaba Cloud OSS upload in this client’s settings first');
+  await onScreen(page, 'Image and file upload is not set up'); // a notice with the action Set up (it does not go through window.notify)
   assert.ok(!server.requests.includes('upload-policy'), `${label}: no upload is prepared`);
   await page.locator('.h5-upload-overlay').waitFor({ state: 'detached' });
   await translateBar(page);

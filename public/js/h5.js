@@ -4098,6 +4098,20 @@
     session.term.paste(command);
     return true;
   };
+  // "Insert path into terminal" of the file viewer: puts the text into the draft box at the caret (a space is added where it would touch a word), sends nothing,
+  // closes nothing. In a column the box is the column's own. Returns whether it went in: there has to be a session shown.
+  ui.actions.insertIntoDraft = text => {
+    if (!session || session.disposed || !text) return false;
+    const input = translateInput;
+    const from = input.selectionStart == null ? input.value.length : input.selectionStart;
+    const to = input.selectionEnd == null ? from : input.selectionEnd;
+    const before = input.value.slice(0, from);
+    const after = input.value.slice(to);
+    const piece = `${before && !/\s$/.test(before) ? ' ' : ''}${text}${after && !/^\s/.test(after) ? ' ' : ''}`;
+    input.setRangeText(piece, from, to, 'end');
+    input.dispatchEvent(new Event('input', { bubbles: true })); // autosize, the bar's layout and the draft kept across devices follow
+    return true;
+  };
   // A tap on a saved command: types it as the send arrow types text (`sendTyped`: a short line goes in as keys, so a "/command" acts as typed), then one
   // Enter after SUBMIT_DELAY_MS, as translate-and-send does. No confirmation, /clear included (the user's decision). Returns whether it was sent.
   ui.actions.sendCommand = command => {
@@ -4718,14 +4732,21 @@
       try { config = await api('GET', '/api/oss/config'); }
       catch { throw new Error('Could not read OSS settings. Check the connection and retry'); }
       // `shared_from`: not set up here, but a linked service signs the upload.
-      if (!config || (!config.enabled && !config.shared_from)) throw new Error('Enable Alibaba Cloud OSS upload in this client’s settings first');
+      if (!config || (!config.enabled && !config.shared_from)) throw Object.assign(new Error('Image and file upload is not set up'), { setUp: true });
       for (let index = 0; index < list.length; index++) {
         if (errors[index]) continue;
         ui.next(index + 1);
         try { urls.push((await transfer(list[index], ui)).url); }
         catch (error) { errors[index] = (error && error.message) || 'Upload failed'; }
       }
-    } catch (error) { ui.unlock(); tell(error.message, 'error'); return; }
+    } catch (error) {
+      ui.unlock();
+      // A dead end names its next step: the notice opens Settings at the upload card.
+      // (`ui` is the upload's own handle in this function, so the page's store is reached as H5UI.)
+      if (error.setUp) window.H5UI.notify(error.message, 'warning', { action: { label: 'Set up', run: () => window.H5UI.actions.openSettings('oss') } });
+      else tell(error.message, 'error');
+      return;
+    }
     ui.unlock();
     if (!urls.length) { tell(first(), 'error'); return; }
     if (urls.length < list.length) tell(`${urls.length} of ${list.length} files uploaded. ${first()}`, 'error');

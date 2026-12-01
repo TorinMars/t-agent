@@ -50,12 +50,12 @@ const serveFile = (route, p) => route.fulfill({ contentType: TYPES[path.extname(
 
 // ---- The login page ------------------------------------------------------------------------------------------------------------------------------
 
-async function loginPage(browser, viewport, touch, { origin = ORIGIN, passkeys = { count: 1, usable: true }, verify = 'ok', noWebAuthn = false, cancel = false } = {}) {
+async function loginPage(browser, viewport, touch, { origin = ORIGIN, passkeys = { count: 1, usable: true }, verify = 'ok', noWebAuthn = false, cancel = false, login = 'refused', bound = true } = {}) {
   const context = await newContext(browser, viewport, touch);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const server = { posts: [], challenge: b64u(crypto.randomBytes(32)) };
+  const server = { posts: [], logins: [], confirms: [], challenge: b64u(crypto.randomBytes(32)) };
   if (noWebAuthn) await page.addInitScript(() => { delete window.PublicKeyCredential; });
   if (cancel) await page.addInitScript(() => { navigator.credentials.get = () => Promise.reject(new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError')); });
   await page.route(`${origin}/**`, async route => {
@@ -64,7 +64,11 @@ async function loginPage(browser, viewport, touch, { origin = ORIGIN, passkeys =
     const json = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
     if (p === '/auth') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public', 'login.html'), 'utf8') });
     if (/^\/(js|css)\//.test(p)) return serveFile(route, p);
-    if (p === '/auth/status') return json({ mode: 'remote', bound: true, authenticated: false, ...(passkeys ? { passkeys } : {}) });
+    if (p === '/auth/status') return json({ mode: 'remote', bound, authenticated: false, ...(passkeys ? { passkeys } : {}) });
+    // The code form: `login` 'refused' answers a wrong code, 'ok' signs in; the binding of a new authenticator is answered too.
+    if (p === '/auth/login') { server.logins.push(JSON.parse(request.postData() || '{}').code); return login === 'ok' ? json({ success: true, redirect: '/h5' }) : json({ error: 'AUTH_CODE_INVALID' }, 401); }
+    if (p === '/auth/setup/start') return json({ qr: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', secret: 'ABCDEFGH', uri: 'otpauth://totp/T-Agent', replacing: false });
+    if (p === '/auth/setup/confirm') { server.confirms.push(JSON.parse(request.postData() || '{}').code); return json({ recovery_codes: ['aaaa-bbbb'], redirect: '/h5' }); }
     if (p.startsWith('/auth/passkey/')) server.posts.push({ path: p, body: JSON.parse(request.postData() || '{}'), requestedWith: request.headers()['x-requested-with'] });
     if (p === '/auth/passkey/login/options') return json({ publicKey: { challenge: server.challenge, rpId: 'app.test', timeout: 60000, userVerification: 'preferred', allowCredentials: [] } });
     if (p === '/auth/passkey/login/verify') {
@@ -80,7 +84,7 @@ async function loginPage(browser, viewport, touch, { origin = ORIGIN, passkeys =
   const credentialId = crypto.randomBytes(16);
   if (!noWebAuthn && !cancel && origin === ORIGIN) await authenticator(context, page, { id: credentialId, user });
   await page.goto(`${origin}/auth?return_to=%2Fh5`);
-  await page.locator('#login-form').waitFor();
+  await page.locator(bound ? '#login-form' : '#binding-form').waitFor();
   await settled(page);
   return { context, page, errors, server, user, credentialId };
 }
@@ -119,6 +123,75 @@ async function checkLogin(browser, viewport, touch) {
     await page.keyboard.insertText('1 2 3');
     assert.equal(await input.inputValue(), '123', 'back to the code: digits only again');
     assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  // Six digits submit the code form by themselves, once per value (the button stays): typed or pasted digits; five digits do nothing; a refused code is not
+  // sent again until the field changes; a recovery code never submits by itself. A sign-in with a code leaves the one-time marker of the passkey hint,
+  // a recovery code does not. The binding form of a new authenticator does the same.
+  {
+    const { context, page, errors, server } = await loginPage(browser, viewport, touch, { passkeys: null });
+    const input = page.locator('#login-code');
+    await input.focus();
+    await page.keyboard.insertText('12345');
+    await page.waitForTimeout(300);
+    assert.deepEqual(server.logins, [], 'five digits are not sent');
+    await page.keyboard.insertText('6');
+    await wait(() => server.logins.length === 1, 'the sixth digit submits');
+    assert.deepEqual(server.logins, ['123456']);
+    await page.locator('#auth-error:not([hidden])').waitFor();
+    await page.waitForTimeout(400);
+    assert.equal(server.logins.length, 1, 'a refused code is not sent again by itself');
+    await page.keyboard.insertText('654 321'); // the refused code was selected: this replaces it
+    await wait(() => server.logins.length === 2, 'a changed value submits again');
+    assert.equal(server.logins[1], '654321');
+    await page.locator('#auth-error:not([hidden])').waitFor();
+    await input.fill('111111');
+    await wait(() => server.logins.length === 3, 'a pasted value submits');
+    await page.waitForTimeout(300);
+    await page.locator('#toggle-recovery').click();
+    await input.fill('123456');
+    await input.fill('ab12-cd34-ef56');
+    await page.waitForTimeout(400);
+    assert.equal(server.logins.length === 3, true, 'a recovery code never submits by itself');
+    await page.locator('#login-form button[type=submit]').click();
+    await wait(() => server.logins.length === 4, 'the button still submits');
+    assert.equal(server.logins[3], 'ab12-cd34-ef56');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    const { context, page, errors, server } = await loginPage(browser, viewport, touch, { passkeys: null, login: 'ok' });
+    await page.locator('#login-code').focus();
+    await page.keyboard.insertText('424242');
+    await page.locator('#page').waitFor();
+    assert.deepEqual(server.logins, ['424242']);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('ta-code-login')), '1', 'a sign-in with a code leaves the marker of the passkey hint');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    const { context, page, server } = await loginPage(browser, viewport, touch, { passkeys: null, login: 'ok' });
+    await page.locator('#toggle-recovery').click();
+    await page.locator('#login-code').fill('ab12-cd34-ef56');
+    await page.locator('#login-form button[type=submit]').click();
+    await page.locator('#page').waitFor();
+    assert.deepEqual(server.logins, ['ab12-cd34-ef56']);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('ta-code-login')), null, 'a recovery code leaves no marker');
+    await context.close();
+  }
+  {
+    const { context, page, server } = await loginPage(browser, viewport, touch, { passkeys: null, bound: false });
+    const input = page.locator('#binding-code');
+    await input.waitFor();
+    await input.focus();
+    await page.keyboard.insertText('12345');
+    await page.waitForTimeout(300);
+    assert.deepEqual(server.confirms, [], 'five digits are not sent');
+    await page.keyboard.insertText('6');
+    await wait(() => server.confirms.length === 1, 'the binding form submits at six digits');
+    assert.deepEqual(server.confirms, ['123456']);
+    await page.locator('#recovery-codes').waitFor();
     await context.close();
   }
 

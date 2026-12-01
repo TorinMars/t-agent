@@ -214,6 +214,8 @@ function infoHandler(req, res) {
       // oss:files: GET /v1/oss/files/list, /stat, GET|PUT /object and POST /copy, /move, /remove, /sign, the objects of this service's own OSS bucket
       // for `tcli oss` in a linked service's terminals (routes/tcli.js). A linked service without it answers 501 OSS_FILES_UNSUPPORTED to tcli.
       OSS_FILES,
+      // oss:test-upload: POST /api/oss/test and /test/finish, the "Test upload" check of the upload card (this machine's own settings; the page hides the button without it).
+      require('../services/oss-test').CAPABILITY,
       // mindmaps: GET|POST /v1/mindmaps and GET|PUT|DELETE /v1/mindmaps/:id, the same API as /api/mindmaps. A Client proxies another service's maps only when it has this.
       MINDMAPS,
       // attention:remote: GET|POST /v1/attention, GET|PATCH|DELETE /v1/attention/:id, POST /v1/attention/:id/move and /summarize, GET /v1/attention/stream,

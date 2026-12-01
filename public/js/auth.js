@@ -66,6 +66,23 @@
   function keepDigits(input) {
     input.addEventListener('input', () => { const clean = codeDigits(input.value); if (input.value !== clean) input.value = clean; });
   }
+  // The one-time marker of a sign-in with an authenticator code (not a passkey, a recovery code or a hand-over): the page offers a passkey once after it
+  // ("Sign in faster next time", scripts/h5-shell/passkey-hint.mjs). Kept in this tab only, read and removed by the page at start.
+  function markCodeLogin() {
+    try { if (window.TALocalKeys) window.TALocalKeys.set('ta-code-login', '1', 'session'); } catch { /* storage blocked: no hint */ }
+  }
+  // Six digits submit the form by themselves (typed, pasted or autofilled), once per value: a refused code is not sent again until the field changes.
+  // `active()` is false in recovery-code mode, which never submits by itself. The button stays for people who prefer it.
+  function autoSubmit(input, form, active = () => true) {
+    let sent = null;
+    form.addEventListener('submit', () => { sent = codeDigits(input.value); });
+    input.addEventListener('input', () => {
+      if (!active()) return;
+      const digits = codeDigits(input.value);
+      if (digits.length < 6) { sent = null; return; }
+      if (digits !== sent && input.value === digits && !input.disabled && typeof form.requestSubmit === 'function') form.requestSubmit();
+    });
+  }
   // After a wrong code the field takes the focus with its content selected, so the next code replaces it.
   function reselect(field) {
     if (!field) return;
@@ -123,6 +140,7 @@
     const codeInput = document.getElementById('login-code');
     let recoveryMode = false;
     codeInput.addEventListener('input', () => { if (!recoveryMode) { const clean = codeDigits(codeInput.value); if (codeInput.value !== clean) codeInput.value = clean; } });
+    autoSubmit(codeInput, form, () => !recoveryMode);
     document.getElementById('toggle-recovery').addEventListener('click', event => {
       recoveryMode = !recoveryMode;
       const input = document.getElementById('login-code');
@@ -139,6 +157,7 @@
       run(form, async () => {
         const entered = codeInput.value.trim();
         const data = await request(base + '/login', { code: recoveryMode ? entered : codeDigits(entered) || entered, return_to: returnTo });
+        if (!recoveryMode && !reauthenticate) markCodeLogin();
         if (reauthenticate) await startSetup();
         else location.replace(data.redirect);
       }, codeInput);
@@ -178,6 +197,7 @@
     const form = document.getElementById('binding-form');
     const bindingCode = document.getElementById('binding-code');
     keepDigits(bindingCode);
+    autoSubmit(bindingCode, form);
     form.addEventListener('submit', event => {
       event.preventDefault();
       run(form, async () => showRecovery(await request(base + '/setup/confirm', { code: codeDigits(bindingCode.value), return_to: returnTo })), bindingCode);

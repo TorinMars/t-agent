@@ -42,6 +42,7 @@ function Whole({ ui, part: Component }) {
 const TERM_MENU_KEYS = ['menu', 'wide', 'taskList', 'sidebarCollapsed', 'tasksOpen'];
 const COPY_KEYS = ['copyText', 'copyStale', 'terminalWidth'];
 const SHEET_KEYS = ['files', 'design', 'wide'];
+const DESIGN_KEYS = [...SHEET_KEYS, 'shownTarget']; // the file viewer's More menu inserts a path into the shown session (Design.jsx)
 // shownTarget: the row of the shown session is marked (Attention.jsx); sources: what each linked engine can do (`attention:yearly`, `attention:duration`,
 // `attention:runs`; attention-schedule.mjs, attention-runs.mjs).
 const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'shownTarget', 'sources'];
@@ -130,7 +131,7 @@ export function App({ ui }) {
       <Lazy open={open.copy}><Part ui={ui} keys={COPY_KEYS} part={CopyScreen} /></Lazy>
       {/* The file tree comes first: a file opened from it lies over it (a modal sheet opened after it). */}
       <Lazy open={open.files}><Part ui={ui} keys={SHEET_KEYS} part={FileTreeSheet} /></Lazy>
-      <Lazy open={open.design}><Part ui={ui} keys={SHEET_KEYS} part={DesignSheet} /></Lazy>
+      <Lazy open={open.design}><Part ui={ui} keys={DESIGN_KEYS} part={DesignSheet} /></Lazy>
       <Lazy open={open.attention}><Part ui={ui} keys={ATTENTION_KEYS} part={AttentionPanel} /></Lazy>
       <Lazy open={open.later}><Part ui={ui} keys={LATER_KEYS} part={AttentionLaterMenu} /></Lazy>
       <Lazy open={open.upload}><Part ui={ui} keys={UPLOAD_KEYS} part={UploadScreen} /></Lazy>

@@ -14,6 +14,11 @@
 //    the status; tab.opened is a tab a recorded tab opened, handed to the tab care with its opener; tab.replaced { from, to } is the same tab
 //    under a new id; tab.adopted a tab of T-Agent's own window that the extension took back), record.items and
 //    record.stopped (services/browser-recordings.js, which redacts again before it writes);
+//  - sessions and requests ("Wire: sessions and requests" in docs/design/browser-permissions.md): the welcome lists `features` (session.bind, ext.req),
+//    the `engine` and the `own_origins`; a command of a terminal carries a top-level `session` (key `<engine instance id>|<task id>|<terminal id>`,
+//    proven by the hook token and never taken from a request body) for an extension that lists session.bind; the extension may send
+//    `{ type: 'req', id: 'q_<n>', method, params }` and gets `res` (handlers: bridge.onRequest, registered by services/browser-sessions.js);
+//    every well-formed event reaches the listeners of bridge.onEvent, and the last tab.state of each tab is kept;
 //  - the care of T-Agent's tabs (services/browser-tab-care.js): which terminal used which tab, closed when the agent's turn ended, the terminal
 //    closed or the tab sat idle ("Closing T-Agent's tabs" in docs/design/browser-extension.md); only for an extension that lists `close.auto`;
 //  - the extension's own update: a hello from an unpacked extension older than extensions/chrome/manifest.json gets `{ type: 'reload' }`
@@ -52,6 +57,20 @@ const MAX_FRAME_BYTES = 32 * 1024 * 1024;
 const MAX_BROWSERS = 20;
 const RECENT_EVENTS = 20;
 const SEEN_WRITE_MS = 60_000;
+const FEATURE = Object.freeze({ SESSION_BIND: 'session.bind', EXT_REQ: 'ext.req' });
+// The extension's requests ("Requests from the extension" in docs/design/browser-permissions.md): one frame at most 64 KB, 30 per 10 s per connection.
+const REQ_MAX_BYTES = 64 * 1024;
+const REQ_RATE_MAX = 30;
+const REQ_RATE_WINDOW_MS = 10_000;
+// Answers of the server to a `req`; never tcli errors, so they have no hints.
+const REQ_CODES = Object.freeze({ UNKNOWN: 'UNKNOWN_REQUEST', RATE_LIMITED: 'RATE_LIMITED', TOO_LARGE: 'REQUEST_TOO_LARGE', BAD_PARAMS: 'BAD_PARAMS', INTERNAL: 'INTERNAL' });
+const TAB_STATES = new Set(['working', 'idle', 'waiting', 'paused', 'stopped']);
+const MAX_TAB_STATES = 500;
+const MAX_SESSION_TIMES = 500;
+const MAX_OWN_ORIGINS = 10;
+const SESSION_LABEL_MS = 30_000;
+const SESSION_LABEL_CACHE = 200;
+const AGENTS = new Set(['claude', 'codex', 'opencode']);
 const CLOSE = { BAD_HELLO: 4400, UNAUTHORIZED: 4401, SILENT: 4408, REPLACED: 4409, PROTOCOL: 4426 };
 
 // The v1 methods (contract section 3). The server sends exactly these names and nothing else.
@@ -141,6 +160,12 @@ function createBrowserBridge({
   log = message => console.log(message),
   extensionVersion = folderVersion,
   tabCareOptions = {},
+  // The engine this bridge belongs to: () => { instance_id, name } | null. Without it no session is put on a command and the welcome does not list session.bind.
+  engine = () => null,
+  // The origins this T-Agent's page is served from: () => string[] (the welcome's own_origins).
+  ownOrigins = () => [],
+  // The labels of a session: ({ task_id, terminal_id }) => { name, task_title, agent } | null (services/browser-sessions.js), cached per key for 30 s.
+  describeSession = () => null,
 } = {}) {
   if (!db) throw new Error('createBrowserBridge needs db');
   // browser_id -> { version, at, tries }: the reload asked of an extension that reported `version`, at most once per RELOAD_EVERY_MS, and not
@@ -154,6 +179,8 @@ function createBrowserBridge({
   const wss = new WebSocket.Server({ noServer: true, maxPayload: MAX_FRAME_BYTES });
   const connections = new Map(); // browser_id -> connection
   const listeners = new Set();
+  const requestHandlers = new Map(); // method -> async (params, { browserId }) => result
+  const labels = new Map(); // session key -> { at, labels }
   let pairCode = null; // { code, expiresAt }
   let seq = 0;
 
@@ -237,6 +264,8 @@ function createBrowserBridge({
       connected_at: conn ? new Date(conn.connectedAt).toISOString() : null,
       browser: conn ? conn.browser : null, user_agent: (conn && conn.browser.user_agent) || entry.user_agent || null,
       methods: conn && conn.methods ? conn.methods.size : null,
+      // 1.1.0: whether the extension takes sessions on commands (the side panel and permissions), and its features.
+      side_panel: Boolean(conn && conn.features.has(FEATURE.SESSION_BIND)), features: conn ? [...conn.features] : [],
       recent_events: conn ? conn.recentEvents.slice() : [],
     };
   }
@@ -321,6 +350,7 @@ function createBrowserBridge({
         }
       } else if (message.type === 'result') onResult(conn, message);
       else if (message.type === 'event') onEvent(conn, message);
+      else if (message.type === 'req') onRequestMessage(conn, message, Buffer.isBuffer(data) ? data.length : Buffer.byteLength(String(data)));
     });
   }
 
@@ -341,17 +371,120 @@ function createBrowserBridge({
       methods: Array.isArray(message.methods) ? new Set(message.methods.filter(name => typeof name === 'string')) : null,
       features: new Set(Array.isArray(message.features) ? message.features.filter(name => typeof name === 'string').slice(0, 100) : []),
       connectedAt: now(), lastMessageAt: now(), seenWrittenAt: now(), pending: new Map(), recentEvents: [], silenceTimer: null,
+      requestTimes: [], tabStates: new Map(), lastBrowserAt: new Map(),
     };
     connections.set(entry.browser_id, conn);
     if (old) drop(old, CLOSE.REPLACED, 'Replaced by a newer connection', 'The browser connected again; the old connection was closed');
     updateEntry(entry.browser_id, { last_seen_at: new Date(conn.connectedAt).toISOString(), ...(conn.version ? { version: conn.version } : {}) });
     armSilence(conn);
-    send(ws, { type: 'welcome', protocol: PROTOCOL, server_name: serverName(), browser_id: entry.browser_id });
+    send(ws, welcomeMessage(entry.browser_id));
     log(`Browser extension connected: ${entry.name} (${entry.browser_id}, extension ${conn.version || '?'})`);
     conn.installType = cleanText(message.install_type, 32) || null;
     askReload(conn);
     if (conn.features.has('close.auto')) care.connected(entry.browser_id, Array.isArray(message.owned_tabs) ? message.owned_tabs : null);
     return conn;
+  }
+
+  // ── Sessions ──
+  function engineInfo() {
+    try {
+      const found = engine();
+      if (!found || typeof found.instance_id !== 'string' || !found.instance_id || found.instance_id.includes('|')) return null;
+      return { instance_id: found.instance_id, name: cleanText(found.name, 40) || serverName() };
+    } catch { return null; }
+  }
+  function ownOriginList() {
+    const found = [];
+    try {
+      for (const value of ownOrigins() || []) {
+        let url;
+        try { url = new URL(String(value)); } catch { continue; }
+        if ((url.protocol === 'http:' || url.protocol === 'https:') && url.hostname && !found.includes(url.origin)) found.push(url.origin);
+        if (found.length >= MAX_OWN_ORIGINS) break;
+      }
+    } catch { /* an unreadable list is an empty one */ }
+    return found;
+  }
+  function welcomeMessage(browserId) {
+    const info = engineInfo();
+    return {
+      type: 'welcome', protocol: PROTOCOL, server_name: serverName(), browser_id: browserId,
+      features: info ? [FEATURE.SESSION_BIND, FEATURE.EXT_REQ] : [FEATURE.EXT_REQ],
+      ...(info ? { engine: info } : {}),
+      own_origins: ownOriginList(),
+    };
+  }
+  // The identity of a terminal: `<engine instance id>|<task id>|<terminal id>`, or null when the engine is not known or there is no terminal.
+  function sessionKey(context) {
+    const info = engineInfo();
+    if (!info || !context || context.task_id === undefined || context.task_id === null || !context.terminal_id) return null;
+    const task = String(context.task_id);
+    const terminal = String(context.terminal_id);
+    if (!/^\d{1,12}$/.test(task) || !/^[a-zA-Z0-9_-]{1,64}$/.test(terminal)) return null;
+    return `${info.instance_id}|${task}|${terminal}`;
+  }
+  // The `session` object of a command (section 3.2); labels come from describeSession and are kept 30 s per key.
+  function buildSession(context) {
+    const key = sessionKey(context);
+    if (!key) return null;
+    const info = engineInfo();
+    let entry = labels.get(key);
+    if (!entry || now() - entry.at >= SESSION_LABEL_MS) {
+      let found = null;
+      try { found = describeSession({ task_id: String(context.task_id), terminal_id: String(context.terminal_id) }); } catch { found = null; }
+      entry = { at: now(), labels: isPlainObject(found) ? found : {} };
+      labels.delete(key);
+      labels.set(key, entry);
+      while (labels.size > SESSION_LABEL_CACHE) labels.delete(labels.keys().next().value);
+    }
+    const given = entry.labels;
+    return {
+      key, task_id: String(context.task_id), terminal_id: String(context.terminal_id),
+      name: cleanText(given.name, 60) || String(context.terminal_id).slice(0, 60),
+      task_title: cleanText(given.task_title, 80),
+      agent: AGENTS.has(given.agent) ? given.agent : null,
+      engine: info.name,
+    };
+  }
+  function noteSessionUse(conn, key) {
+    conn.lastBrowserAt.delete(key);
+    conn.lastBrowserAt.set(key, now());
+    while (conn.lastBrowserAt.size > MAX_SESSION_TIMES) conn.lastBrowserAt.delete(conn.lastBrowserAt.keys().next().value);
+  }
+
+  // ── Requests from the extension ──
+  const answerRequest = (conn, id, body) => send(conn.ws, { type: 'res', id, ...body });
+  const failRequest = (conn, id, code, message) => answerRequest(conn, id, { ok: false, error: { code, message } });
+  async function onRequestMessage(conn, message, bytes) {
+    const id = message.id;
+    if (typeof id !== 'string' || !/^q_\d{1,12}$/.test(id)) return;
+    if (bytes > REQ_MAX_BYTES) { failRequest(conn, id, REQ_CODES.TOO_LARGE, 'The request is larger than 64 KB'); return; }
+    const at = now();
+    conn.requestTimes = conn.requestTimes.filter(time => at - time < REQ_RATE_WINDOW_MS);
+    if (conn.requestTimes.length >= REQ_RATE_MAX) { failRequest(conn, id, REQ_CODES.RATE_LIMITED, 'At most 30 requests every 10 seconds'); return; }
+    conn.requestTimes.push(at);
+    const handler = typeof message.method === 'string' ? requestHandlers.get(message.method) : null;
+    if (!handler) { failRequest(conn, id, REQ_CODES.UNKNOWN, `There is no request ${cleanText(message.method, 64) || '?'}`); return; }
+    if (message.params !== undefined && !isPlainObject(message.params)) { failRequest(conn, id, REQ_CODES.BAD_PARAMS, 'params must be an object'); return; }
+    try {
+      const result = await handler(message.params || {}, { browserId: conn.browserId });
+      answerRequest(conn, id, { ok: true, result: isPlainObject(result) ? result : {} });
+    } catch (error) {
+      const known = error instanceof BridgeError;
+      failRequest(conn, id, known ? error.code : REQ_CODES.INTERNAL, known ? cleanText(error.message, 500) : 'The request failed');
+    }
+  }
+  function onRequest(method, handler) {
+    if (typeof method !== 'string' || typeof handler !== 'function') throw new TypeError('onRequest needs a method name and a handler');
+    requestHandlers.set(method, handler);
+    return () => { if (requestHandlers.get(method) === handler) requestHandlers.delete(method); };
+  }
+  // A message to a connected browser. False when that browser is not connected.
+  function sendTo(browserId, message) {
+    const conn = typeof browserId === 'string' ? connections.get(browserId) : null;
+    if (!conn || !isPlainObject(message) || typeof message.type !== 'string') return false;
+    send(conn.ws, message);
+    return true;
   }
 
   // An unpacked extension (installType 'development') older than this install's folder is asked to reload itself; the extension reloads only
@@ -389,6 +522,12 @@ function createBrowserBridge({
       } else if (name === 'record.stopped') {
         if (recordings) recordings.stop(data.recording_id, { reason: cleanText(data.reason, 200) || 'stopped' });
       } else if (/^tab\.(handed|released|closed|used|opened|replaced|adopted)$/.test(name)) {
+        // The last state of a tab dies with the tab; a replaced tab keeps it under its new id.
+        if (name === 'tab.closed' && Number.isInteger(data.tab_id)) conn.tabStates.delete(data.tab_id);
+        if (name === 'tab.replaced' && Number.isInteger(data.from) && Number.isInteger(data.to) && conn.tabStates.has(data.from)) {
+          conn.tabStates.set(data.to, { ...conn.tabStates.get(data.from), tab_id: data.to });
+          conn.tabStates.delete(data.from);
+        }
         // tab.replaced { from, to } names the new id as its tab.
         if (name === 'tab.replaced') {
           if (Number.isInteger(data.from) && Number.isInteger(data.to) && conn.features.has('close.auto')) care.replaced(conn.browserId, data.from, data.to);
@@ -404,13 +543,33 @@ function createBrowserBridge({
         if (name === 'tab.opened' && Number.isInteger(data.opener_tab_id)) entry.opener_tab_id = data.opener_tab_id;
         if (typeof data.url === 'string') entry.url = redactUrl(data.url.slice(0, 2000));
         if (typeof data.title === 'string') entry.title = cleanText(data.title, 200);
+        if (name === 'tab.handed') {
+          // 1.1.0: the session, the site and the mode of the handover (null: a handover without a session).
+          entry.session_key = typeof data.session_key === 'string' ? cleanText(data.session_key, 200) || null : null;
+          entry.site = typeof data.site === 'string' ? cleanText(data.site, 200) || null : null;
+          entry.mode = data.mode === 'ask' || data.mode === 'free' ? data.mode : null;
+        }
         conn.recentEvents.push(entry);
         if (conn.recentEvents.length > RECENT_EVENTS) conn.recentEvents.shift();
-      } else return;
+      } else if (name === 'tab.state') {
+        noteTabState(conn, data);
+      } else if (!/^[a-z]+(\.[a-z_]+)+$/.test(name)) return;
     } catch (error) {
       log(`Browser extension event ${name} was not stored: ${error.code || error.message}`);
     }
     for (const listener of listeners) { try { listener(name, data, conn.browserId); } catch { /* a listener's own problem */ } }
+  }
+
+  // tab.state { tab_id, session_key, state, by?, cancelled?, refused? }: kept as the last one per tab, at most MAX_TAB_STATES tabs.
+  function noteTabState(conn, data) {
+    if (!Number.isInteger(data.tab_id) || !TAB_STATES.has(data.state)) return;
+    const entry = { tab_id: data.tab_id, session_key: typeof data.session_key === 'string' ? cleanText(data.session_key, 200) || null : null, state: data.state, at: now() };
+    if (typeof data.by === 'string') entry.by = cleanText(data.by, 20);
+    if (Number.isInteger(data.cancelled)) entry.cancelled = data.cancelled;
+    if (Number.isInteger(data.refused)) entry.refused = data.refused;
+    conn.tabStates.delete(data.tab_id);
+    conn.tabStates.set(data.tab_id, entry);
+    while (conn.tabStates.size > MAX_TAB_STATES) conn.tabStates.delete(conn.tabStates.keys().next().value);
   }
 
   // ── Commands ──
@@ -453,6 +612,14 @@ function createBrowserBridge({
     const prior = implicit && terminal ? care.lastTabOf(conn.browserId, terminal) : null;
     if (prior !== null) rest = { ...rest, tab_id: prior };
     const timeout = timeoutFor(method, rest, timeoutMs);
+    // The session comes from the terminal context the relay proved with the hook token, never from a request body; only for an extension that
+    // takes it, and not for a call without a terminal.
+    let session = null;
+    if (terminal) {
+      try { session = buildSession(terminal); } catch (error) { log(`Browser session labels: ${error.message}`); }
+      if (session) noteSessionUse(conn, session.key);
+      if (!conn.features.has(FEATURE.SESSION_BIND)) session = null;
+    }
     seq += 1;
     const id = `c_${seq}`;
     let entry;
@@ -463,7 +630,7 @@ function createBrowserBridge({
       }, timeout + graceMs);
       entry = { resolve, reject, timer, method, tab: null };
       conn.pending.set(id, entry);
-      try { send(conn.ws, { type: 'cmd', id, method, params: rest, timeout_ms: timeout }); }
+      try { send(conn.ws, { type: 'cmd', id, method, params: rest, timeout_ms: timeout, ...(session ? { session } : {}) }); }
       catch (error) { clearTimeout(timer); conn.pending.delete(id); reject(ERRORS.BROWSER_NOT_CONNECTED()); }
     });
     return sent.then(result => {
@@ -536,17 +703,38 @@ function createBrowserBridge({
   return {
     createPairCode, pair, list, status, rename, remove, command, attach, handleUpgrade, onEvent: onEventListener, closeAll,
     connected: () => connections.size > 0, turnEnded, terminalEnded, tabCare: () => care.snapshot(),
+    // Sessions and requests (services/browser-sessions.js registers its handlers with onRequest).
+    onRequest, send: sendTo, sessionKey, engineInfo,
+    sessionTimes: browserId => { const conn = connections.get(browserId); return conn ? new Map(conn.lastBrowserAt) : new Map(); },
+    tabStates: browserId => { const conn = connections.get(browserId); return conn ? [...conn.tabStates.values()] : []; },
+    // Whether this browser has met the session: a command of it, a tab state or a handover that names its key.
+    knowsSession: (browserId, key) => {
+      const conn = connections.get(browserId);
+      if (!conn || typeof key !== 'string' || !key) return false;
+      return conn.lastBrowserAt.has(key) || [...conn.tabStates.values()].some(entry => entry.session_key === key) || conn.recentEvents.some(entry => entry.session_key === key);
+    },
   };
 }
 
 let shared = null;
+// The addresses this T-Agent is served from, as the app-info publisher knows them (the local URL, the LAN and the published addresses).
+function sharedOwnOrigins() {
+  const publisher = require('./app-info').sharedPublisher();
+  const current = publisher && publisher.current();
+  if (!current) return [];
+  return [current.url, ...(Array.isArray(current.addresses) ? current.addresses.map(address => address && address.url) : [])].filter(Boolean);
+}
 function getBrowserBridge() {
   if (!shared) {
     shared = createBrowserBridge({
       db: require('../db'),
+      engine: () => { const found = require('./engine-identity').getEngineIdentity(); return { instance_id: found.engine_id, name: found.name }; },
+      ownOrigins: sharedOwnOrigins,
+      describeSession: context => require('./browser-sessions').describeSession(context),
       recordings: require('./browser-recordings').getBrowserRecordings(),
       serverName: () => { try { return require('./engine-identity').getEngineIdentity().name || 'T-Agent'; } catch { return 'T-Agent'; } },
     });
+    require('./browser-sessions').register(shared);
   }
   return shared;
 }

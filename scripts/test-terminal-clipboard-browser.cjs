@@ -92,7 +92,7 @@ async function openPage(browser, touch, size) {
   await page.evaluate(() => window.sockets[0].emit(JSON.stringify({ type: 'history', data: '$ ', cols: 60, rows: 20 })));
   await page.evaluate(() => window.sockets[0].emit('hello world from the shell\r\n$ '));
   await page.waitForFunction(() => document.querySelector('.h5-xterm:not([hidden]) .xterm-rows')?.textContent.includes('hello world'));
-  await page.waitForTimeout(400); // the replay pause ends
+  await page.clock.fastForward(400); // the replay pause ends
   // Every notice the page shows, with its type (toast.js `notify`, looked up at call time by h5.js and terminal-clipboard.js).
   await page.evaluate(() => {
     window.notices = [];
@@ -150,7 +150,7 @@ async function run(browser, touch) {
   const select = async (rowStart, word, count = 2) => {
     const point = await where(rowStart, word);
     if (touch) {
-      await page.waitForTimeout(450); // the previous multi-tap is over
+      await page.clock.fastForward(450); // the previous multi-tap is over
       for (let i = 0; i < count; i++) await page.touchscreen.tap(point.x + 3, point.y);
     } else {
       await page.mouse.move(point.x + 1, point.y);
@@ -163,7 +163,7 @@ async function run(browser, touch) {
   await emit('\r\n'.repeat(6) + 'pick a word from the shell\r\n$ ');
   await page.waitForFunction(() => document.querySelector('.h5-xterm:not([hidden]) .xterm-rows')?.textContent.includes('pick'));
   // Wait out the gesture window (1500 ms) of the taps that opened the terminal.
-  await page.waitForTimeout(1600);
+  await page.clock.fastForward(1600); // a time window of the page: its clock jumps (the test clock is installed)
   await notices();
 
   // 1. Page selection copies at once, with the notice and no bar.
@@ -189,7 +189,7 @@ async function run(browser, touch) {
     await gesture();
     await page.waitForTimeout(300);
     assert.equal(await clipboard(), 'kept', `${mode}: a plain click copies nothing`);
-    await page.waitForTimeout(2100); // the merge window is over
+    await page.clock.fastForward(2100); // the merge window is over
     // A double click copies the word, Cmd+C on a fresh selection still copies.
     const point = await where('pick a word', 'pick');
     await page.mouse.dblclick(point.x + 3, point.y);
@@ -197,7 +197,7 @@ async function run(browser, touch) {
     assert.equal(await clipboard(), 'pick', `${mode}: a double click copies the word`);
   }
   await notices();
-  await page.waitForTimeout(1600); // the gesture of the selection is over
+  await page.clock.fastForward(1600); // the gesture of the selection is over
 
   // 2. A program's copy without a gesture: the bar with a one-line preview; nothing is written before Copy; later output cannot replace it.
   await setClipboard('before');
@@ -342,7 +342,7 @@ async function run(browser, touch) {
   }
   assert.equal(await clipboard(), 'Remote program\nhello ✓ 中文', `${mode}: held bars that hid copy nothing`);
   assert.deepEqual(await notices(), []);
-  await page.waitForTimeout(1600);
+  await page.clock.fastForward(1600); // a time window of the page: its clock jumps (the test clock is installed)
 
   // 3. Right after a gesture (Claude Code copies a selection on release): written at once with the identical notice, even split over two writes.
   await gesture();
@@ -362,7 +362,7 @@ async function run(browser, touch) {
   await page.waitForTimeout(300);
   assert.equal(await bar.count(), 0, `${mode}: a duplicate shows no bar`);
   assert.equal(await clipboard(), 'marker', `${mode}: a duplicate is not written again`);
-  await page.waitForTimeout(1600);
+  await page.clock.fastForward(1600); // a time window of the page: its clock jumps (the test clock is installed)
 
   // 4. Duplicate merge across sources: the page copies a selection, the program sends the same text: one write, one notice.
   await select('pick a word', 'shell');
@@ -373,7 +373,7 @@ async function run(browser, touch) {
   assert.equal(await clipboard(), 'marker', `${mode}: the program's copy of the page selection is merged`);
   assert.deepEqual(await notices(), [['Copied 5 characters', 'success']], `${mode}: one notice for both sources`);
   assert.equal(await bar.count(), 0);
-  await page.waitForTimeout(2100);
+  await page.clock.fastForward(2100);
 
   // 5. The browser refuses the write: the same bar ("Press Copy to finish copying") for a page selection and for a program's copy; the tap writes.
   await page.evaluate(() => {
@@ -398,7 +398,7 @@ async function run(browser, touch) {
   await press(page.locator('#h5-clipboard-copy'));
   await bar.waitFor({ state: 'hidden' });
   assert.equal(await clipboard(), 'from', `${mode}: Copy on the bar writes the refused page selection`);
-  await page.waitForTimeout(1600);
+  await page.clock.fastForward(1600); // a time window of the page: its clock jumps (the test clock is installed)
   await refuse();
   await gesture();
   await emit(osc('needs its own tap'));
@@ -410,7 +410,7 @@ async function run(browser, touch) {
   assert.equal(await clipboard(), 'needs its own tap', `${mode}: Copy on the bar writes the refused program copy`);
   await notices();
   // The tap fails too: the bar closes with one error notice.
-  await page.waitForTimeout(2100);
+  await page.clock.fastForward(2100);
   await refuse(2);
   await gesture();
   await emit(osc('nothing works'));
@@ -424,7 +424,7 @@ async function run(browser, touch) {
 
   // Reduced motion: the bar appears without the slide and the pulse; Copy still writes only after the tap, Cancel still dismisses.
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.waitForTimeout(1600);
+  await page.clock.fastForward(1600); // a time window of the page: its clock jumps (the test clock is installed)
   await emit(osc('calm bar'));
   await bar.waitFor({ state: 'visible' });
   const calm = await page.evaluate(() => { const node = document.querySelector('#h5-clipboard-bar'); return [getComputedStyle(node).animationName, getComputedStyle(node, '::after').animationName]; });
@@ -463,7 +463,7 @@ async function narrow(browser) {
   const { page, context, errors } = await openPage(browser, true, { width: 320, height: 568 });
   await page.locator('[data-action="keyboard"]').tap();
   await page.locator('#h5-osk').waitFor({ state: 'visible' });
-  await page.waitForTimeout(1600);
+  await page.clock.fastForward(1600); // a time window of the page: its clock jumps (the test clock is installed)
   await page.evaluate(() => navigator.clipboard.writeText('before'));
   const long = `npm run build && ${'a-very-long-path/'.repeat(12)}end-of-the-request`;
   await page.evaluate(value => window.sockets[0].emit(value), osc(long));

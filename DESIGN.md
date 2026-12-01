@@ -335,3 +335,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.194.0 Installed agent skills follow T-Agent's own copy: updated at start when unchanged by hand, a hand-edited copy is kept and marked, an older copy is backed up first
 > v2.194.1 A notice no longer stays for ever after a card left under the pointer (the "Saved" that never went away)
 > v2.195.0 Claude sessions on DeepSeek reach DeepSeek Pro: the opus tier is deepseek-v4-pro (/model opus), sonnet stays Flash, and the effort level of DeepSeek's own setup is set
+> v2.196.0 Browser extension 1.1.0: a side panel that hands a page to one session and one site, shows its steps, asks before another site and stops it at once (Stop, Resume, Take back, Alt+Shift+S); tcli browser download; recordings no longer miss the first actions on a new page; DeepSeek tags kept in Recent and in earlier sessions

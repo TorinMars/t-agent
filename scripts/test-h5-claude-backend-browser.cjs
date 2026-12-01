@@ -301,7 +301,7 @@ async function cardChecks(browser, wide) {
   assert.equal(await field('h5-backend-model').getAttribute('placeholder'), 'deepseek-flash[1m]', `${size}: the model default is the placeholder`);
   assert.equal(await field('h5-backend-small').getAttribute('placeholder'), 'deepseek-flash', `${size}: the fast model default is the placeholder`);
   assert.equal(await field('h5-backend-model').inputValue(), '');
-  assert.match(await page.locator('#h5-backend-images').textContent(), /Images do not work with deepseek-v4-pro/, `${size}: the note on images`);
+  assert.match(await page.locator('#h5-backend-images').textContent(), /starts on DeepSeek Flash.*\/model opus.*DeepSeek Pro.*\/model sonnet.*Flash.*Pro does not process images.*deepseek-v4-pro\[1m\]/, `${size}: the note on Pro and images`);
   assert.equal(await field('h5-backend-save').isDisabled(), true, `${size}: Save is off until something changes`);
   assert.equal(await field('h5-backend-clear').isDisabled(), true, `${size}: Clear key is off without an own key`);
   await shot(page, `${size}-7-card-translator.png`);

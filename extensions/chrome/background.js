@@ -1257,6 +1257,7 @@ export async function dispatch(method, p = {}, meta = {}) {
       const answered = takeDialogs(id);
       if (answered.length) result.dialogs = answered;
     }
+    gate.nameStep(meta, result);
     await afterAct(method, p, meta);
     gate.endStep(meta, 'done', result);
     return result;

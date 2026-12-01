@@ -551,20 +551,24 @@ export function createGate(deps) {
       refresh(meta.gateTab);
     }
   }
+  // The name of what was clicked is known only afterwards. The worker names the step before the site check that follows an acting
+  // command, so that a question about a page the click led to says which click it was.
+  function nameStep(meta, result) {
+    const s = meta.step;
+    if (!s || !result?.clicked?.name) return;
+    const named = stepOf(meta.stepMethod, meta.stepParams || {}, {
+      name: result.clicked.name
+    });
+    s.key = named.key;
+    s.args = named.args || {};
+    s.text = stepText(named);
+  }
   function endStep(meta, state, result) {
     const s = meta.step;
     if (!s || !['running', 'waiting'].includes(s.state)) return;
     s.state = state;
     const id = meta.gateTab ?? meta.stepTab;
-    if (state === 'done' && result?.clicked?.name) {
-      // The name of what was clicked is known only afterwards.
-      const named = stepOf(meta.stepMethod, meta.stepParams || {}, {
-        name: result.clicked.name
-      });
-      s.key = named.key;
-      s.args = named.args || {};
-      s.text = stepText(named);
-    }
+    if (state === 'done') nameStep(meta, result);
     const t = Number.isInteger(id) ? tabs.get(id) : null;
     if (t) {
       t.lastEnd = now();
@@ -774,6 +778,7 @@ export function createGate(deps) {
     begin,
     startStep,
     endStep,
+    nameStep,
     stateOf,
     refresh,
     view,

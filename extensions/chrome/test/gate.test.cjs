@@ -297,7 +297,7 @@ test('the gate: sessions, sites, Stop, steps, the panel', { timeout: 120000 }, a
     const result = await cmd('tabs.navigate', { tab_id: 11, url: 'https://app.acme.example/redirecting', wait: 'none' }, A);
     redirectTo = null;
     assert.equal(code(result), 'SITE_NOT_ALLOWED');
-    assert.equal((await panel()).tab.crossing.after_step, 'tabs.navigate', 'the question names the step that led there');
+    assert.equal((await panel()).tab.crossing.after_step, 'Going to acme.example', 'the question names the step that led there');
     // While paused, going back to an allowed address passes and resolves the question.
     const home = await cmd('tabs.navigate', { tab_id: 11, url: 'https://app.acme.example/reports', wait: 'none' }, A);
     assert.equal(home.ok, true);
@@ -310,7 +310,7 @@ test('the gate: sessions, sites, Stop, steps, the panel', { timeout: 120000 }, a
     const r = await cmd('input.click', { tab_id: 11, target: { ref: 'e1' }, }, A);
 
     assert.equal(r.ok, true, 'the click itself is answered');
-    assert.equal((await panel()).tab.crossing.after_step, 'input.click');
+    assert.equal((await panel()).tab.crossing.after_step, 'Clicking “Export report”');
     assert.equal(code(await cmd('input.click', { tab_id: 11, target: { ref: 'e1' } }, A)), 'SITE_NOT_ALLOWED');
     await back();
   });
@@ -453,7 +453,7 @@ test('the gate: sessions, sites, Stop, steps, the panel', { timeout: 120000 }, a
     assert.equal(state.tab.current.state, 'done');
     assert(state.tab.step_no >= 1 && state.tab.steps.length <= 10);
     assert.deepEqual(Object.keys(state.tab.steps[0]).sort(), ['at', 'key', 'seq', 'state', 'text']);
-    assert.equal(state.tab.steps[0].key, 'page.snapshot');
+    assert.equal(state.tab.steps[0].key, 'page.read');
     assert.equal(state.counts.working >= 1, true);
     assert.equal(chrome.action.badges.filter(b => b.tab === 11).at(-1).text, 'ON');
     const last = paints.filter(p => p.tab === 11).at(-1);

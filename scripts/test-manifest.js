@@ -90,7 +90,7 @@ module.exports = {
     {
       name: 'settings',
       sources: [H + 'Settings*.jsx', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs',
-        H + 'KeyboardSettings.jsx', H + 'screen-dialogs.jsx', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js'],
+        H + 'KeyboardSettings.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js'],
       tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs'],
     },
     {
@@ -148,7 +148,7 @@ module.exports = {
     },
     {
       name: 'terminal-and-bottom-bar',
-      sources: [H + 'Terminal.jsx', H + 'TermMenu.jsx', H + 'terminal-box.mjs', H + 'Osk.jsx', H + 'commands.mjs', H + 'start-commands.mjs', H + 'command-recency.mjs',
+      sources: [H + 'Terminal.jsx', H + 'upload-model.mjs', H + 'TermMenu.jsx', H + 'terminal-box.mjs', H + 'Osk.jsx', H + 'commands.mjs', H + 'start-commands.mjs', H + 'command-recency.mjs',
         H + 'copy-text.mjs', H + 'shared-draft.mjs', H + 'screen-start-command.jsx', 'public/js/terminal-*.js', 'public/js/restart-recover.js', 'public/js/continue-drafts.js', 'public/js/open-link.js', 'public/js/toast.js',
         'public/js/voice-*.js', 'public/js/word-translate.js', 'scripts/clipboard-shims/**', 'lib/terminal-*.js', 'lib/clipboard-shims.js', 'services/terminal-*.js',
         'routes/terminal.js', 'routes/open-link.js', 'routes/translate.js', 'services/translator.js'],
@@ -164,7 +164,7 @@ module.exports = {
     },
     {
       name: 'task-list',
-      sources: [H + 'ArchivedTasks.jsx', H + 'MoveTask.jsx', H + 'TaskDialogs.jsx', H + 'TaskDrawer.jsx', H + 'task-*.mjs', H + 'RecentList.jsx', H + 'RecentRow.jsx', H + 'recent-*.mjs',
+      sources: [H + 'ArchivedTasks.jsx', H + 'search-nav.mjs', H + 'start-with.mjs', H + 'MoveTask.jsx', H + 'TaskDialogs.jsx', H + 'TaskDrawer.jsx', H + 'task-*.mjs', H + 'RecentList.jsx', H + 'RecentRow.jsx', H + 'recent-*.mjs',
         H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
         'lib/task-*.js', 'lib/agent-sessions.js', 'services/linked-last-tasks.js'],
       tests: ['scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-session-*-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs', 'scripts/test-h5-switcher-browser.cjs',
@@ -179,10 +179,10 @@ module.exports = {
     },
     {
       name: 'viewers-and-files',
-      sources: [H + 'FileTree.jsx', H + 'FileViewers.jsx', H + 'ImageViewer.jsx', H + 'file-*.mjs', H + 'screen-files.jsx', H + 'Design.jsx', H + 'screen-design.jsx', H + 'outline.mjs',
+      sources: [H + 'FileTree.jsx', H + 'scroll-memory.mjs', H + 'viewer-nav.mjs', H + 'FileViewers.jsx', H + 'ImageViewer.jsx', H + 'file-*.mjs', H + 'screen-files.jsx', H + 'Design.jsx', H + 'screen-design.jsx', H + 'outline.mjs',
         'public/js/markdown-view.js', 'scripts/markdown-view-entry.js', 'routes/task-files.js', 'routes/fs-read.js', 'routes/file-sync.js', 'services/file-*.js',
         'services/oss-*.js', 'routes/oss.js', 'public/js/oss-direct.js'],
-      tests: ['scripts/test-h5-file-*-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs', 'scripts/test-oss-direct-browser.cjs', 'scripts/test-h5-assets-browser.cjs'],
+      tests: ['scripts/test-h5-file-*-browser.cjs', 'scripts/test-h5-files-login-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs', 'scripts/test-oss-direct-browser.cjs', 'scripts/test-h5-assets-browser.cjs'],
     },
     {
       name: 'navigation-and-dialogs',

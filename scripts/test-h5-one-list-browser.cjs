@@ -749,7 +749,7 @@ async function testListChoices(browser, wide) {
   const world = makeWorld({ ids: true });
   world.local.terminals[2] = [{ terminal_id: 'b1', title: 'Beta shell' }, { terminal_id: 'b2', title: 'Zeta build' }];
   world.vps.terminals[1] = [{ terminal_id: 'v1', title: 'Remote omega' }];
-  let { context, page } = await open(browser, world, wide);
+  let { context, page } = await open(browser, world, wide, { clock: true });
   let t = tools(page, wide);
   await t.sheet();
   const beta = () => t.row('local', 'Beta').locator('.h5-task-item');
@@ -782,7 +782,7 @@ async function testListChoices(browser, wide) {
   await page.waitForFunction(() => document.querySelector('.h5-task[data-source="local"]:nth-of-type(2) .h5-task-item, .h5-task[data-source="local"] .h5-task-item') !== null);
   await page.locator('.h5-terminal-list[aria-label="Beta"] .h5-terminal-name', { hasText: 'Zeta build' }).waitFor();
   await page.locator('.h5-task-filters [data-filter="pending"]').click();
-  await page.waitForTimeout(1200); // the page state is sent 800 ms after a change; here it stays in this browser's cache
+  await page.clock.runFor(1200); // the page state is sent 800 ms after a change (a timer, run ahead on the page clock); here it stays in this browser's cache
   await page.reload();
   t = tools(page, wide);
   await t.sheet();
@@ -875,7 +875,7 @@ async function testSearchKeys(browser, wide) {
 async function testStartWith(browser, wide) {
   const label = wide ? 'wide' : 'phone';
   const world = makeWorld();
-  const { context, page } = await open(browser, world, wide);
+  const { context, page } = await open(browser, world, wide, { clock: true });
   const t = tools(page, wide);
   const terminalWrites = () => world.writes.filter(([method, pathname]) => method === 'POST' && /\/terminals$/.test(pathname));
   const settle = () => page.waitForFunction(() => !document.getAnimations().some(animation => animation.playState === 'running' && animation.effect.getComputedTiming().iterations !== Infinity));
@@ -927,7 +927,7 @@ async function testStartWith(browser, wide) {
   await page.waitForTimeout(400);
   assert.equal(terminalWrites().length, 3, `${label}: Nothing starts no session`);
   // The choice is kept after a reload; an engine that cannot run it falls back to Claude.
-  await page.waitForTimeout(1000); // the page state is sent 800 ms after a change; here it stays in this browser's cache
+  await page.clock.runFor(1000); // the page state is sent 800 ms after a change (a timer, run ahead on the page clock); here it stays in this browser's cache
   await page.reload();
   await t.sheet();
   await t.press(page.locator('#h5-add-task'));

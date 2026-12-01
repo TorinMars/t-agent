@@ -1176,7 +1176,7 @@
   function sendRecent(before, next) {
     if (!PageState) return;
     const old = new Map(before.map(entry => [ui.recent.key(entry), entry]));
-    const changed = next.filter(entry => { const was = old.get(ui.recent.key(entry)); return !was || was.title !== entry.title || was.agent !== entry.agent || was.lastUsed !== entry.lastUsed; });
+    const changed = next.filter(entry => { const was = old.get(ui.recent.key(entry)); return !was || was.title !== entry.title || was.agent !== entry.agent || was.backend !== entry.backend || was.lastUsed !== entry.lastUsed; });
     PageState.noteRecent(changed.map(sharedEntry).filter(Boolean));
   }
   // The list this browser kept before the shared page state, sent once (its order kept: an entry without a time gets a small one), then removed.

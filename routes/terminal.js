@@ -768,7 +768,8 @@ function listAgentSessions(task, agent) {
   const found = listSessions(agent, task && task.work_dir, sessionHome(agent));
   if (agent !== 'claude') return found;
   // A Claude session that ran on another backend says so (`backend`), so a resume asks for the same one ("Claude backends" in docs/design/claude-backends.md).
-  return found.map(entry => { const backend = recordedBackend(entry.id); return backend ? { ...entry, backend } : entry; });
+  // A terminal row decides (null: it ran on Anthropic); a session no row knows keeps the backend its transcript names (lib/agent-sessions.js `claudeInfo`), when it names one.
+  return found.map(({ backend: hinted, ...entry }) => { const recorded = recordedBackend(entry.id); const backend = recorded === undefined ? hinted : recorded; return backend ? { ...entry, backend } : entry; });
 }
 
 // The live current directory of a terminal's shell, for file links (read-only). `task` has work_dir / md_path. Answers

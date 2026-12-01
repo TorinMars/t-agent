@@ -5,13 +5,12 @@
 A Claude terminal (agent `claude`) can run on another backend: it still starts the Claude Code CLI, but the CLI is pointed at DeepSeek's Anthropic-compatible API
 through environment variables of that terminal's PTY. This file covers the SERVER side and "The page" (2026-12-01): the create-session row, the badge and the settings card.
 
-## What DeepSeek documents (read 2026-12-01)
+## What DeepSeek documents (read 2026-12-01; Pro added 2026-12-02)
 
 - Base URL `https://api.deepseek.com/anthropic` and the model name rules: https://api-docs.deepseek.com/guides/anthropic_api.
 - The variables for Claude Code and the model ids: https://api-docs.deepseek.com/quick_start/agent_integrations/claude_code/ : `ANTHROPIC_BASE_URL`,
   `ANTHROPIC_AUTH_TOKEN` (the key), `ANTHROPIC_MODEL=deepseek-flash[1m]`, `ANTHROPIC_DEFAULT_OPUS_MODEL` / `ANTHROPIC_DEFAULT_SONNET_MODEL=deepseek-flash[1m]`,
-  `ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-flash`, `CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432` (and an effort level, which
-  T-Agent leaves to the person). Ids today: `deepseek-flash` and `deepseek-v4-pro`; a name that starts with `claude-opus` is mapped to `deepseek-v4-pro`, other
+  `ANTHROPIC_DEFAULT_HAIKU_MODEL=deepseek-flash`, `CLAUDE_CODE_SUBAGENT_MODEL=deepseek-flash`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW=786432` and `CLAUDE_CODE_EFFORT_LEVEL=max` (added 2026-12-02; first missed). Ids today: `deepseek-flash` and `deepseek-v4-pro`; a name that starts with `claude-opus` is mapped to `deepseek-v4-pro`, other
   `claude*` names to `deepseek-flash`, a name that does not start with `claude` is a 400.
 - Not on those pages: `ANTHROPIC_SMALL_FAST_MODEL` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`. T-Agent sets both anyway (the first is the older name of the small-model variable
   and is harmless; the second keeps the CLI from sending telemetry and update checks, which a third-party endpoint cannot use).
@@ -19,7 +18,13 @@ through environment variables of that terminal's PTY. This file covers the SERVE
   `deepseek-v4-pro`; client tools work, MCP tool blocks (`mcp_tool_use`, `mcp_tool_result`), `search_result`, `redacted_thinking`, `container_upload` and code-execution results are not supported;
   `top_k`, `cache_control` and `citations` are ignored; `thinking` `budget_tokens` is ignored; web search goes through the DeepSeek API. A person who picks `deepseek-v4-pro` as the main model gives up images.
 
-All of these are constants in `lib/claude-backends.js` (`BACKENDS.deepseek`: base URL, main model `deepseek-flash[1m]`, small model `deepseek-flash`, the compact window). A change of a model id or URL is one line there.
+- Pro (read 2026-12-02): https://api-docs.deepseek.com/quick_start/pricing/ lists two models, `deepseek-flash` (DeepSeek-V4.1-Flash) and `deepseek-v4-pro` (DeepSeek-V4-Pro), both with 1M context and thinking mode; Pro has no vision.
+  The anthropic_api page says "claude-opus" is mapped to `deepseek-v4-pro` (billed at the V4 Pro price) and "claude-haiku" / "claude-sonnet" to `deepseek-flash`; with Pro, images become "[Unsupported Image]" and `defer_loading` of tools is ignored. The Claude Code page has no block for Pro.
+- The three tiers (2026-12-02): `ANTHROPIC_MODEL` and the sonnet tier are the main model (the person's Model, default `deepseek-flash[1m]`); the opus tier is `proModel` = `deepseek-v4-pro[1m]` always;
+  haiku, `ANTHROPIC_SMALL_FAST_MODEL` and the sub-agents are the small model. A session starts on Flash as the official block does, `/model opus` switches to Pro, `/model sonnet` back. This differs on purpose from the block's opus line
+  (`deepseek-flash[1m]`), which leaves no way to reach Pro; the mapping section of the same page says opus is Pro. To start on Pro, set Model to `deepseek-v4-pro[1m]`. The `[1m]` suffix on Pro follows the Flash pattern and is not documented for Pro.
+
+All of these are constants in `lib/claude-backends.js` (`BACKENDS.deepseek`: base URL, main model `deepseek-flash[1m]`, small model `deepseek-flash`, Pro model `deepseek-v4-pro[1m]`, the compact window, effort level `max`). A change of a model id or URL is one line there.
 The person can override the two models in the settings (stored, validated by `MODEL_NAME`).
 
 ## The terminal
@@ -31,7 +36,7 @@ The person can override the two models in the settings (stored, validated by `MO
   If the key is gone at that time the start fails with the same 409 text on the WebSocket ("Terminal failed to start") and, for the restore, one log line "restore of … skipped: the shell could not start: No DeepSeek API key is saved. …".
 - A session continues on the backend it started on. `createTerminal` with a `session_id` that some terminal of this server ran on another backend (or on none) is 409 `BACKEND_MISMATCH`; a session no terminal knows (run by hand) can start on either. `GET …/agent-sessions?agent=claude` adds `backend` to a session that ran on one, so the page can send the same `backend` with the resume.
 - The command typed is unchanged (`claude --session-id <id>` / `claude --resume <id>`, `--name`, `--settings "$TA_CLAUDE_SETTINGS"`, peer flags). The provider is in the PTY environment of that terminal's shell (`terminalLaunch(…, { backend })`):
-  `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` (the key), `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL`, `…_SONNET_MODEL`, `…_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`,
+  `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` (the key), `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_OPUS_MODEL`, `…_SONNET_MODEL`, `…_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `CLAUDE_CODE_EFFORT_LEVEL=max`,
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and the marker `TA_CLAUDE_BACKEND`. The host's conflicting variables are removed from that environment only (`CONFLICTING_ENV`: `ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_BEDROCK` / `VERTEX` / `FOUNDRY`, custom headers, base URLs, …).
   The same variables that are no secret are repeated in the `env` of `TA_CLAUDE_SETTINGS` (never the key), because Claude applies the `env` of the person's own settings files after the process environment and `--settings` outranks them. A person's own `ANTHROPIC_AUTH_TOKEN` in a Claude settings file is the one thing this cannot override.
   The hooks of `TA_CLAUDE_SETTINGS` (session hook, activity hooks), the peer MCP flags and the T-Attention listener are untouched.
@@ -66,7 +71,7 @@ Browser script: `scripts/test-h5-claude-backend-browser.cjs` (fake routes, a mad
   `services/page-state-merge.js` (`backendOn`; an older engine drops the unknown field, so the tag is simply missing there). Anthropic sessions have no tag.
 - **Settings.** "Claude backends" card (`#h5-sec-claude-backends`, part `claude-backends` in Tasks and files, scope shared; found by Settings search): an Anthropic row ("Today's login,
   unchanged") and a DeepSeek block with the key line (own key saved / using the key from Chinese-to-English input / no key yet), the own key field (password; never filled back: the dots of a saved
-  key are a placeholder), Model and Fast model with the server defaults as placeholders, the note that `deepseek-v4-pro` drops images, Clear key (after a question; the error colour when on, off
+  key are a placeholder), Model and Fast model with the server defaults as placeholders, one note (`#h5-backend-images`) on the tiers and on Pro: a session starts on Flash, `/model opus` switches to Pro (billed at the Pro price), `/model sonnet` goes back, Pro drops images, set Model to `deepseek-v4-pro[1m]` to start on Pro, Clear key (after a question; the error colour when on, off
   without an own key) and Save (off until something changes; the key is only sent when typed). `GET/PUT /api/claude-backends/settings`; the value reaches linked engines through the settings sync.
   An older server (404) says it cannot keep the setting. The key is never in the DOM after saving, in browser storage or in a test snapshot.
 - Not done: the New task "Start with" choices (`start-with.mjs`) offer no DeepSeek kind; a new task starts Claude on Anthropic.

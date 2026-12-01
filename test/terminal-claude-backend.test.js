@@ -32,7 +32,7 @@ fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh
 EXPECT=$(cat '${expectFile}')
 printf '%s\\n' "$@" > '${argsDir}'/args-$$.txt
 echo "FAKE-CLAUDE-BEGIN"
-for n in ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_SMALL_FAST_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC TA_CLAUDE_BACKEND; do
+for n in ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_SMALL_FAST_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC TA_CLAUDE_BACKEND; do
   eval "v=\\\${$n-__unset__}"
   echo "FAKE-$n=$v"
 done
@@ -162,7 +162,9 @@ test('a backend terminal runs Claude with the provider, the models and the key, 
   assert.equal(seen(ws, 'TOKEN'), 'match');
   assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), 'https://api.deepseek.com/anthropic');
   assert.equal(seen(ws, 'ANTHROPIC_MODEL'), 'deepseek-v4-pro', 'the person\'s model');
-  assert.equal(seen(ws, 'ANTHROPIC_DEFAULT_OPUS_MODEL'), 'deepseek-v4-pro');
+  assert.equal(seen(ws, 'ANTHROPIC_DEFAULT_OPUS_MODEL'), 'deepseek-v4-pro[1m]', 'the opus tier is Pro');
+  assert.equal(seen(ws, 'ANTHROPIC_DEFAULT_SONNET_MODEL'), 'deepseek-v4-pro', 'the sonnet tier follows the person\'s model');
+  assert.equal(seen(ws, 'CLAUDE_CODE_EFFORT_LEVEL'), 'max');
   assert.equal(seen(ws, 'ANTHROPIC_DEFAULT_HAIKU_MODEL'), 'deepseek-flash');
   assert.equal(seen(ws, 'ANTHROPIC_SMALL_FAST_MODEL'), 'deepseek-flash');
   assert.equal(seen(ws, 'CLAUDE_CODE_SUBAGENT_MODEL'), 'deepseek-flash');
@@ -179,6 +181,8 @@ test('a backend terminal runs Claude with the provider, the models and the key, 
   assert.ok(parsed.hooks.SessionStart.length >= 1, 'the session hook is still there');
   assert.equal(parsed.env.ANTHROPIC_BASE_URL, 'https://api.deepseek.com/anthropic');
   assert.equal(parsed.env.ANTHROPIC_MODEL, 'deepseek-v4-pro');
+  assert.equal(parsed.env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'deepseek-v4-pro[1m]');
+  assert.equal(parsed.env.CLAUDE_CODE_EFFORT_LEVEL, 'max');
   assert.equal(parsed.env.ANTHROPIC_AUTH_TOKEN, undefined);
   assert.equal(args.join('\n').includes(KEY), false);
   assert.ok(args.includes('--session-id'), 'a new session still starts with its own id');
@@ -195,6 +199,8 @@ test('a backend terminal runs Claude with the provider, the models and the key, 
   assert.ok(await until(() => wsOther.output.includes('FAKE-CLAUDE-END')));
   assert.equal(seen(wsOther, 'TOKEN'), 'unset');
   assert.equal(seen(wsOther, 'TA_CLAUDE_BACKEND'), '__unset__');
+  assert.equal(seen(wsOther, 'ANTHROPIC_DEFAULT_OPUS_MODEL'), '__unset__', 'a plain Claude has no Pro tier from us');
+  assert.equal(seen(wsOther, 'CLAUDE_CODE_EFFORT_LEVEL'), '__unset__');
   assert.equal(seen(wsOther, 'ANTHROPIC_BASE_URL'), 'https://host-proxy.example', 'an Anthropic terminal keeps the host\'s own variables');
   assert.equal(seen(wsOther, 'APIKEY'), 'set');
   assert.equal(wsOther.output.includes(KEY), false);

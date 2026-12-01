@@ -31,7 +31,10 @@ test('the environment of a backend terminal: the provider, the models, the key, 
   assert.equal(env.ANTHROPIC_API_KEY, undefined, 'the host\'s Anthropic key does not reach it');
   assert.equal(env.CLAUDE_CODE_USE_BEDROCK, undefined);
   assert.equal(env.ANTHROPIC_MODEL, lib.BACKENDS.deepseek.model);
-  assert.equal(env.ANTHROPIC_DEFAULT_OPUS_MODEL, lib.BACKENDS.deepseek.model);
+  assert.equal(env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'deepseek-v4-pro[1m]', 'the opus tier is Pro');
+  assert.equal(env.CLAUDE_CODE_EFFORT_LEVEL, 'max');
+  assert.equal(settingsEnv.CLAUDE_CODE_EFFORT_LEVEL, 'max', 'the effort level is repeated in the settings env');
+  assert.equal(settingsEnv.ANTHROPIC_DEFAULT_OPUS_MODEL, 'deepseek-v4-pro[1m]');
   assert.equal(env.ANTHROPIC_DEFAULT_SONNET_MODEL, lib.BACKENDS.deepseek.model);
   assert.equal(env.ANTHROPIC_DEFAULT_HAIKU_MODEL, lib.BACKENDS.deepseek.smallModel);
   assert.equal(env.ANTHROPIC_SMALL_FAST_MODEL, lib.BACKENDS.deepseek.smallModel);
@@ -45,6 +48,8 @@ test('the environment of a backend terminal: the provider, the models, the key, 
   // The person's own models win over the constants.
   const custom = lib.applyBackendEnv(host, 'deepseek', { apiKey: KEY, model: 'deepseek-v4-pro', smallModel: 'deepseek-flash' });
   assert.equal(custom.env.ANTHROPIC_MODEL, 'deepseek-v4-pro');
+  assert.equal(custom.env.ANTHROPIC_DEFAULT_SONNET_MODEL, 'deepseek-v4-pro', 'the sonnet tier follows the person\'s model');
+  assert.equal(custom.env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'deepseek-v4-pro[1m]', 'the opus tier stays Pro');
   assert.equal(custom.env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'deepseek-flash');
   assert.throws(() => lib.applyBackendEnv(host, 'nope', { apiKey: KEY }), /INVALID_BACKEND/);
 });
@@ -53,6 +58,7 @@ test('a server started inside a backend terminal passes neither its provider nor
   const inside = lib.applyBackendEnv({ PATH: '/bin' }, 'deepseek', { apiKey: KEY }).env;
   const clean = lib.withoutBackendEnv(inside);
   assert.deepEqual(Object.keys(clean), ['PATH']);
+  assert.equal('CLAUDE_CODE_EFFORT_LEVEL' in clean, false);
   const plain = { PATH: '/bin', ANTHROPIC_API_KEY: 'mine' };
   assert.equal(lib.withoutBackendEnv(plain), plain, 'an environment without the marker is left alone');
 });

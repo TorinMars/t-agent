@@ -216,6 +216,11 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       assert.equal(await page.locator('.h5-market-kind-filter[data-kind="listener"]').getAttribute('aria-pressed'), 'true');
       assert.ok(marketCalls(calls).includes('/api/attention/market?kind=listener'));
       assert.deepEqual(await names(page), ['codex', 'gitty']);
+      // The VS Code kind has its own chip (this fake index lists none, so the list is empty).
+      assert.equal((await page.locator('.h5-market-kind-filter[data-kind="vscode"]').innerText()).trim(), 'VS Code extensions');
+      await page.locator('.h5-market-kind-filter[data-kind="vscode"]').tap();
+      await page.locator('#h5-market-empty', { hasText: 'No plugins match the search' }).waitFor();
+      assert.ok(marketCalls(calls).includes('/api/attention/market?kind=vscode'));
       await page.locator('.h5-market-kind-filter[data-kind=""]').tap();
       await page.waitForFunction(() => document.querySelectorAll('#h5-market .h5-market-card').length === 5);
 

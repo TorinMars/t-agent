@@ -40,6 +40,16 @@
       "author": "T-Agent",
       "homepage": "https://github.com/TorinMars/t-agent/tree/main/plugins/notifiers/widget",
       "tags": ["macos", "desktop", "widget", "bubble", "messages"]
+    },
+    {
+      "name": "t-agent-vscode",
+      "kind": "vscode",
+      "builtIn": true,
+      "version": "0.1.0",
+      "description": "T-Agent extension for VS Code with Protocol Buffers (.proto) syntax highlighting for proto2, proto3 and editions. Declarative only: no code runs inside VS Code.",
+      "author": "T-Agent",
+      "homepage": "https://github.com/TorinMars/t-agent/tree/main/plugins/vscode/t-agent-vscode",
+      "tags": ["vscode", "proto", "protobuf", "grpc", "syntax", "highlighting"]
     }
   ]
 }

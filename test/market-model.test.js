@@ -164,3 +164,16 @@ test('previewModel flattens the prepare answer, flags dependencies and expires a
   assert.equal(isExpiredError(failure('GIT_FAILED', 'clone failed')), false);
   assert.equal(isExpiredError(null), false);
 });
+
+test('the vscode kind has a filter chip, a card label and survives normalizing and filtering', async () => {
+  const { KINDS, KIND_LABELS, normalizeEntry, filterEntries, capabilityText } = await load();
+  assert.deepEqual(KINDS.map(option => option.key), ['', 'listener', 'notifier', 'vscode']);
+  assert.equal(KINDS.find(option => option.key === 'vscode').label, 'VS Code extensions');
+  assert.equal(KIND_LABELS.vscode, 'VS Code extension');
+  const entry = normalizeEntry({ name: 't-agent-vscode', kind: 'vscode', builtIn: true, version: '0.1.0', description: 'proto highlighting' });
+  assert.equal(entry.kind, 'vscode');
+  assert.equal(entry.installed, true);
+  assert.deepEqual(filterEntries([entry, normalizeEntry({ name: 'a', kind: 'listener' })], { kind: 'vscode' }).map(item => item.name), ['t-agent-vscode']);
+  assert.equal(normalizeEntry({ name: 'x', kind: 'theme' }).kind, '');
+  assert.equal(capabilityText({ kind: 'vscode', events: [] }), 'VS Code extension');
+});

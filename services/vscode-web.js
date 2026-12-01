@@ -225,6 +225,34 @@ function createVscodeWeb({
     return out;
   }
 
+  // The folder of VS Code's own data (<data home>/vscode). When the service runs as root and drops to a terminal user who cannot enter the data
+  // home (/root/.tagent), the same layout lives in that user's home.
+  function vscodeHome(user) {
+    let home = path.join(root(), 'vscode');
+    if (user && !canEnterAll(home, user, require('../lib/terminal-user').userCanEnter)) {
+      home = path.join(user.home, '.tagent', 'vscode');
+      log.warn && log.warn(`[vscode] ${user.name} cannot enter the data folder; VS Code keeps its data in ${home}`);
+    }
+    return home;
+  }
+
+  // For the extension installer (services/vscode-extension-install.js): where `code` is, the environment and user it must run with, and the
+  // extensions folder of the VS Code in the browser (`serve-web --server-data-dir <home>/server` keeps its extensions in <that>/extensions).
+  async function cliContext() {
+    const user = runAs();
+    return { cli: await findProgram(), env: childEnv(user), user: user || null };
+  }
+  function webExtensionsDir() {
+    const user = runAs();
+    const home = vscodeHome(user);
+    const server = path.join(home, 'server');
+    const dir = path.join(server, 'extensions');
+    prepareDir(home, user);
+    prepareDir(server, user);
+    prepareDir(dir, user);
+    return dir;
+  }
+
   // ---- The process ----
   let state = 'stopped';
   let error = null;
@@ -288,12 +316,7 @@ function createVscodeWeb({
 
   async function startProcess(cli, { host, proto }) {
     const user = runAs();
-    let home = path.join(root(), 'vscode');
-    if (user && !canEnterAll(home, user, require('../lib/terminal-user').userCanEnter)) {
-      // The service runs as root with a data home the terminal user cannot enter (/root/.tagent): the same layout in that user's home.
-      home = path.join(user.home, '.tagent', 'vscode');
-      log.warn && log.warn(`[vscode] ${user.name} cannot enter the data folder; VS Code keeps its data in ${home}`);
-    }
+    const home = vscodeHome(user);
     prepareDir(home, user);
     const run = path.join(home, 'run');
     prepareDir(run, user);
@@ -653,7 +676,7 @@ function createVscodeWeb({
     CAPABILITY, ERRORS,
     probe, check, ensure, status, stop, shutdown, socketTarget, connectionToken, touch, onStop,
     request, upgrade, openWebSocket,
-    settings: readSettings, setSettings, acceptLicense,
+    settings: readSettings, setSettings, acceptLicense, cliContext, webExtensionsDir,
     basePath, validHost, validProto,
   };
 }

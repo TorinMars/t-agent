@@ -4,6 +4,7 @@ Plugins connect T-Attention (the attention hub: tasks that need you) to other to
 
 - `plugins/listeners/<name>/`: a **listener** watches a tool from outside (hooks, webhooks) and creates or updates tasks through the HTTP API, with `lib/attention-client.js`.
 - `plugins/notifiers/<name>/`: a **notifier** runs inside the server and tells the user when a task changes (see "T-Attention" in `docs/design/architecture-features-and-page.md`).
+- `plugins/vscode/<name>/`: a **vscode** plugin carries a declarative VS Code extension that can be put into VS Code (see "VS Code extension format" below).
 
 ## Listener format
 
@@ -117,13 +118,27 @@ Called with the plugin's stored settings and the user. It returns an object for 
 - `direct: true` (`tcli notify --via widget`), `modes: ["message", "off"]`; a call that still arrives falls back to a message.
 - Target of a click: the item's own `link_url` (a page path `/...` against the address the window talks to), else the notification link, else the T-Agent page on this Mac. Only http(s) without credentials. The notice shape is in "Floating window notices" in `docs/design/attention-desktop-window.md`.
 
+## VS Code extension format
+
+```
+plugins/vscode/<name>/
+  manifest.json   {"name", "version", "kind": "vscode", "description"}
+  package.json    the extension manifest (name, publisher, version, engines.vscode, contributes)
+  ...             grammars, language configuration, themes, snippets, README.md, CHANGELOG.md, LICENSE.md
+```
+
+- The plugin folder is the extension: everything in it is packed into the `.vsix`, except T-Agent's own `manifest.json` (at the root), `.install.json`, `.git`, `node_modules` and `*.vsix`. `package.json` needs `name`, `publisher`, `version` (semver) and `engines.vscode`.
+- **Declarative only**: no `main`, no `browser`, no `extensionDependencies`, no `dependencies`. The marketplace refuses such an extension, because installing it into VS Code would run its code there. Contributes such as `languages`, `grammars`, `themes`, `snippets` are fine.
+- Installing the plugin from the marketplace only copies it (the preview shows what it contains). Putting it into VS Code is a second step: `t-attention plugins install-vscode <name> [--target desktop|web|both]`, or `POST /api/attention/market/plugins/<name>/vscode` (see "Installing into VS Code" in `docs/design/attention-cli-and-listener.md`). It runs the VS Code `code` program with `--install-extension` and the `.vsix` built by `scripts/build-vsix.js` (`node scripts/build-vsix.js <folder> [--out <file or folder>]` builds one by hand).
+- Built in: `t-agent-vscode` (`plugins/vscode/t-agent-vscode/`), Protocol Buffers (`.proto`) highlighting for proto2, proto3 and editions.
+
 ## Publishing a plugin (marketplace)
 
-Anyone can publish a plugin in a Git repository; users install it from Settings -> T-Attention -> Plugins -> Marketplace, or with `t-attention plugins install <name|git-url>`. The server downloads it, shows what it contains and installs it only after the user confirms, pinned to that commit. Installed plugins live in `<data folder>/plugins/{listeners,notifiers}/<name>/` (`~/.tagent` by default); see "Plugin marketplace" in `docs/design/attention-cli-and-listener.md`.
+Anyone can publish a plugin in a Git repository; users install it from Settings -> T-Attention -> Plugins -> Marketplace, or with `t-attention plugins install <name|git-url>`. The server downloads it, shows what it contains and installs it only after the user confirms, pinned to that commit. Installed plugins live in `<data folder>/plugins/{listeners,notifiers,vscode}/<name>/` (`~/.tagent` by default); see "Plugin marketplace" in `docs/design/attention-cli-and-listener.md`.
 
 **Repository layout**: the plugin folder is the repository root, or a subfolder of it (users give it as `https://host/repo.git#<ref>:<subfolder>`, an index entry as `"path"`). It contains `manifest.json` and the files of the format above (a notifier: `index.js`; a listener: its `entry`). Rules:
 
-- `manifest.json` needs `name` (`^[a-z0-9][a-z0-9-]{0,40}$`, not the name of a built-in plugin: `claude`, `telegram`, `email`, `widget`), `version`, `kind` (`listener` or `notifier`) and `description` (at most 500 characters); a notifier's `config` must be valid (see above).
+- `manifest.json` needs `name` (`^[a-z0-9][a-z0-9-]{0,40}$`, not the name of a built-in plugin: `claude`, `telegram`, `email`, `widget`, `t-agent-vscode`), `version`, `kind` (`listener`, `notifier` or `vscode`) and `description` (at most 500 characters); a notifier's `config` must be valid (see above).
 - **No dependencies**: nothing is installed with npm. Use Node built-ins only, or put the dependencies you need inside the folder (a `node_modules` you commit). A `package.json` with dependencies and no `node_modules` shows the warning "needs dependencies; not supported".
 - At most 2000 files and 20 MiB. Symlinks must be relative and stay inside the plugin folder. Submodules, Git LFS files and Git hooks are not used.
 - Tag your releases. Users pin a commit; `t-attention plugins update` (or the Update button) installs the newer commit of the same ref, and the plugin's settings stay.

@@ -18,8 +18,9 @@ export const KINDS = [
   { key: '', label: 'All' },
   { key: 'listener', label: 'Listeners' },
   { key: 'notifier', label: 'Notifiers' },
+  { key: 'vscode', label: 'VS Code extensions' },
 ];
-export const KIND_LABELS = { listener: 'Listener', notifier: 'Notifier' };
+export const KIND_LABELS = { listener: 'Listener', notifier: 'Notifier', vscode: 'VS Code extension' };
 
 // The source of an installed plugin ({ type: 'index'|'git'|'link', url, ref, commit }), or null.
 function sourceOf(value) {
@@ -37,7 +38,7 @@ export function normalizeEntry(raw) {
   const origin = str(entry.origin) || (source ? source.type : '');
   return {
     name: str(entry.name) || '?',
-    kind: entry.kind === 'listener' || entry.kind === 'notifier' ? entry.kind : '',
+    kind: entry.kind === 'listener' || entry.kind === 'notifier' || entry.kind === 'vscode' ? entry.kind : '',
     description: str(entry.description),
     version: str(entry.version),
     installedVersion: str(entry.installedVersion) || str(installedObject && installedObject.version),

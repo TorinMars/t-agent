@@ -402,12 +402,14 @@ test('the index: cached for 10 minutes, the saved copy when a fetch fails, insta
   t.after(() => { s.market.stop(); s.notify.stop(); s.db.close(); });
 
   const first = await s.market.list();
-  assert.deepEqual(first.plugins.map(entry => [entry.name, entry.builtIn, entry.installed]), [['claude', true, true], ['telegram', true, true], ['email', true, true], ['widget', true, true], ['chime', false, false]], 'invalid entries are left out');
-  assert.deepEqual(first.sources, [{ url: 'https://index.example/marketplace.json', official: true, ok: true, stale: false, fetchedAt: '2026-11-08T10:00:00.000Z', error: null, count: 5 }]);
+  assert.deepEqual(first.plugins.map(entry => [entry.name, entry.builtIn, entry.installed]), [['claude', true, true], ['telegram', true, true], ['email', true, true], ['widget', true, true], ['t-agent-vscode', true, true], ['chime', false, false]], 'invalid entries are left out');
+  assert.deepEqual(first.sources, [{ url: 'https://index.example/marketplace.json', official: true, ok: true, stale: false, fetchedAt: '2026-11-08T10:00:00.000Z', error: null, count: 6 }]);
   await s.market.list({ q: 'chime' });
   assert.equal(calls, 1, 'cached');
   assert.deepEqual((await s.market.list({ q: 'SOUND' })).plugins.map(entry => entry.name), ['chime'], 'tags are searched, ignoring case');
   assert.deepEqual((await s.market.list({ kind: 'listener' })).plugins.map(entry => entry.name), ['claude']);
+  assert.deepEqual((await s.market.list({ kind: 'vscode' })).plugins.map(entry => entry.name), ['t-agent-vscode']);
+  assert.deepEqual((await s.market.list({ q: 'protobuf' })).plugins.map(entry => entry.name), ['t-agent-vscode'], 'tags are searched');
   assert.deepEqual((await s.market.list({ q: 'someone' })).plugins.map(entry => entry.name), ['chime'], 'the author is searched');
   await rejectsCode(s.market.prepare({ source: { name: 'telegram' } }), 'BUILT_IN');
   await rejectsCode(s.market.prepare({ source: { name: 'nothing' } }), 'NOT_FOUND');
@@ -423,14 +425,14 @@ test('the index: cached for 10 minutes, the saved copy when a fetch fails, insta
   online = false;
   const stale = await s.market.list();
   assert.equal(calls, 2);
-  assert.deepEqual(stale.plugins.map(entry => entry.name), ['claude', 'telegram', 'email', 'widget', 'chime'], 'the saved copy is shown');
+  assert.deepEqual(stale.plugins.map(entry => entry.name), ['claude', 'telegram', 'email', 'widget', 't-agent-vscode', 'chime'], 'the saved copy is shown');
   assert.deepEqual([stale.sources[0].ok, stale.sources[0].stale, stale.sources[0].error, stale.sources[0].fetchedAt], [false, true, 'offline', '2026-11-08T10:00:00.000Z']);
 
   // A new market (a restart) reads the copy saved on disk when the index cannot be fetched.
   const again = market.createMarket({ dataDir: s.dataDir, allowFileUrls: true, env: GIT_ENV, officialIndexUrl: 'https://index.example/marketplace.json', log: () => {}, fetchIndex: async () => { throw new Error('down'); } });
   t.after(() => again.stop());
   const restarted = await again.list();
-  assert.deepEqual(restarted.plugins.map(entry => entry.name), ['claude', 'telegram', 'email', 'widget', 'chime']);
+  assert.deepEqual(restarted.plugins.map(entry => entry.name), ['claude', 'telegram', 'email', 'widget', 't-agent-vscode', 'chime']);
   assert.equal(restarted.sources[0].stale, true);
 
   // The index moves to a new tag: the listing says an update is there, and the update follows the index ref.
@@ -477,10 +479,68 @@ test('extra index sources: https only, saved in the data folder, merged after th
 
 test('marketplace.json at the repository root lists the built-in plugins only', () => {
   const index = JSON.parse(fs.readFileSync(path.join(ROOT, 'marketplace.json'), 'utf8'));
-  assert.deepEqual(index.plugins.map(entry => [entry.name, entry.kind, entry.builtIn]), [['claude', 'listener', true], ['telegram', 'notifier', true], ['email', 'notifier', true], ['widget', 'notifier', true]]);
+  assert.deepEqual(index.plugins.map(entry => [entry.name, entry.kind, entry.builtIn]), [['claude', 'listener', true], ['telegram', 'notifier', true], ['email', 'notifier', true], ['widget', 'notifier', true], ['t-agent-vscode', 'vscode', true]]);
   const checked = market.checkIndex(index, 'https://x/marketplace.json');
-  assert.equal(checked.plugins.length, 4);
-  for (const entry of index.plugins) assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'plugins', `${entry.kind}s`, entry.name, 'manifest.json'), 'utf8')).name, entry.name);
+  assert.equal(checked.plugins.length, 5);
+  for (const entry of index.plugins) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugins', store.kindFolder(entry.kind), entry.name, 'manifest.json'), 'utf8'));
+    assert.equal(manifest.name, entry.name);
+    assert.equal(manifest.kind, entry.kind);
+  }
+});
+
+// A VS Code extension plugin: manifest.json for T-Agent and the extension next to it.
+const vscodeFiles = (name, { version = '0.2.0', extra = {}, pkg = {} } = {}) => ({
+  'manifest.json': { name, version, kind: 'vscode', description: `The ${name} extension` },
+  'package.json': { name, publisher: 'acme', version, engines: { vscode: '^1.60.0' }, contributes: { languages: [{ id: 'demo', extensions: ['.demo'] }] }, ...pkg },
+  'syntaxes/demo.tmLanguage.json': { scopeName: 'source.demo', patterns: [] },
+  ...extra,
+});
+
+test('a vscode plugin installs like the others: preview, confirm, <data folder>/plugins/vscode/<name>/, no code run, remove', async t => {
+  const repo = makeRepo(vscodeFiles('demo-ext'), { tag: 'v1' });
+  const s = setUp();
+  t.after(() => { s.market.stop(); s.notify.stop(); s.db.close(); });
+
+  const preview = await s.market.prepare({ source: `${repo.url}#v1` });
+  assert.equal(preview.kind, 'vscode');
+  assert.deepEqual(preview.manifest.extension, { id: 'acme.demo-ext', version: '0.2.0', engine: '^1.60.0' });
+  assert.deepEqual(preview.files.list.map(file => file.path), ['manifest.json', 'package.json', 'syntaxes/demo.tmLanguage.json']);
+  assert.ok(preview.warnings.some(text => /VS Code extension is only copied; no code runs/.test(text)), preview.warnings.join(' | '));
+  assert.equal(fs.existsSync(path.join(store.kindDir(s.dataDir, 'vscode'), 'demo-ext')), false, 'nothing is in place before the confirm');
+
+  const done = s.market.install({ prepareId: preview.prepareId, confirm: true });
+  const folder = path.join(s.dataDir, 'plugins', 'vscode', 'demo-ext');
+  assert.equal(done.plugin.kind, 'vscode');
+  assert.equal(done.plugin.folder, folder);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(folder, '.install.json'), 'utf8')).kind, 'vscode');
+  const listed = await s.market.list({ kind: 'vscode' });
+  assert.deepEqual(listed.installed.map(item => [item.name, item.kind, item.origin]), [['demo-ext', 'vscode', 'git']]);
+  assert.deepEqual(store.userFolders(s.dataDir, 'vscode').map(item => item.name), ['demo-ext']);
+  assert.deepEqual(store.userFolders(s.dataDir, 'notifier'), []);
+
+  // The name is taken across kinds; removing deletes the folder.
+  await rejectsCode(s.market.prepare({ source: makeRepo(notifierFiles('demo-ext', { marker: path.join(newDir('m'), 'x') })).url }), 'NAME_TAKEN');
+  const removed = s.market.remove('demo-ext', {});
+  assert.equal(removed.name, 'demo-ext');
+  assert.equal(fs.existsSync(folder), false);
+});
+
+test('a vscode plugin must be a valid, declarative extension', async t => {
+  const s = setUp();
+  t.after(() => { s.market.stop(); s.notify.stop(); s.db.close(); });
+  const manifest = { name: 'ext', version: '1.0.0', kind: 'vscode', description: 'x' };
+  const base = { name: 'ext', publisher: 'acme', version: '1.0.0', engines: { vscode: '^1.60.0' } };
+  const cases = [
+    [{ 'manifest.json': manifest }, /valid extension package\.json/],
+    [{ 'manifest.json': manifest, 'package.json': { ...base, publisher: undefined } }, /publisher/],
+    [{ 'manifest.json': manifest, 'package.json': { ...base, engines: {} } }, /engines\.vscode/],
+    [{ 'manifest.json': manifest, 'package.json': { ...base, main: './extension.js' }, 'extension.js': '' }, /"main": the extension has code/],
+    [{ 'manifest.json': manifest, 'package.json': { ...base, browser: './web.js' } }, /"browser"/],
+    [{ 'manifest.json': manifest, 'package.json': { ...base, extensionDependencies: ['a.b'] } }, /extensionDependencies/],
+    [{ 'manifest.json': manifest, 'package.json': { ...base, dependencies: { x: '1' } } }, /dependencies/],
+  ];
+  for (const [files, message] of cases) await assert.rejects(s.market.prepare({ source: makeRepo(files).url }), message);
 });
 
 // ---------- HTTP and CLI ----------
@@ -567,6 +627,7 @@ test('CLI: plugins search, install (asks; --yes), update --yes, remove, link and
   const all = await runCli(['plugins', 'search', '--kind', 'listener'], { env });
   assert.match(all.stdout, /claude {2}listener · built in/);
   assert.equal((await runCli(['plugins', 'search', '--kind', 'theme'], { env })).code, 1);
+  assert.match((await runCli(['plugins', 'search', '--kind', 'vscode'], { env })).stdout, /^(?:No plugins found\.\n)?$/, 'the vscode kind is accepted (this index has no such plugin)');
 
   const no = await runCli(['plugins', 'install', 'cli-bell'], { env, input: 'n\n' });
   assert.equal(no.code, 0, no.stderr);

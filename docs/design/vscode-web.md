@@ -140,6 +140,23 @@ vscode.settings(); await vscode.setSettings({ enabled, idle_minutes });
 
 The connection token stays in the manager: `request` / `upgrade` / `openWebSocket` add it themselves, and `status()` never has it. One call returns it: `connectionToken()` (the token while ready, else null), used only for the answer of an authenticated start/status call (`vscodeTerminalAnswer` adds `connection_token`), because the browser's VS Code client reads it from its own `vscode-tkn` cookie for its connection handshake (without that cookie the workbench says "Unauthorized client refused: auth mismatch"; found with a real VS Code on 2026-11-27, v2.182.0 stripped the cookie and failed on a phone).
 
+## Extensions (the T-Agent extension install)
+
+A plugin of kind `vscode` (a declarative extension from the plugin marketplace, for example the built-in `t-agent-vscode` with `.proto` highlighting) is
+put into VS Code by `services/vscode-extension-install.js` ("Installing into VS Code" in [attention-cli-and-listener.md](attention-cli-and-listener.md)).
+It builds a `.vsix` into a temp file (`lib/vsix.js`, no dependencies) and runs `code --install-extension <file> --force` with `execFile`.
+
+- **The same `code` as the web VS Code.** The manager of this file gives the installer `cliContext()` (the program found as described under "Finding
+  the CLI", the environment of `childEnv` and the terminal user: the same user and the same environment as `serve-web`) and `webExtensionsDir()`.
+- **Two targets.** `desktop`: the VS Code of the person on this machine, with its own extensions folder (no folder argument). `web`: the VS Code in the
+  browser of this engine; the call adds `--extensions-dir <home>/server/extensions`, `<home>/server` being the `--server-data-dir` that `serve-web` is
+  started with (`<dataHome>/vscode`, or the terminal user's `~/.tagent/vscode` as under "Decisions"; the folders are made with the same owner and mode
+  as the others). A running VS Code in the browser sees a new extension after the person reloads its page.
+- **Declarative only.** An extension with `main`, `browser`, `extensionDependencies` or `dependencies` is refused (`VSCODE_EXTENSION_INVALID`):
+  installing it would run its code inside this VS Code, which has the terminal user's files and terminal.
+- **Not tried with a real VS Code.** The tests use the fake `code` of `test-support/fake-code-extensions.js`. That the extensions folder of a `serve-web`
+  server is `<server-data-dir>/extensions` follows the layout of the VS Code Server and has to be confirmed with a real CLI.
+
 ## Security notes
 
 - **Same origin.** VS Code runs its own scripts, webviews and extensions on the T-Agent page origin, under `/vscode/<engine id>/`. Anything that runs

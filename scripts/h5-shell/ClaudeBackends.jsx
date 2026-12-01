@@ -96,7 +96,7 @@ export function ClaudeBackendsSection({ opened }) {
             />
             <Field id="h5-backend-model" label="Model" value={draft.model} onChange={edit('model')} placeholder={placeholders.model} disabled={busy || !saved} slotProps={RAISED} />
             <Field id="h5-backend-small" label="Fast model" value={draft.small} onChange={edit('small')} placeholder={placeholders.small} disabled={busy || !saved} slotProps={RAISED} helperText={t('Defaults are used while a field is empty. Fast model handles background work.')} />
-            <Hint id="h5-backend-images">{t('Images do not work with deepseek-v4-pro: it replaces them with text.')}</Hint>
+            <Hint id="h5-backend-images">{t('A session starts on DeepSeek Flash. Inside it, /model opus switches to DeepSeek Pro (deepseek-v4-pro, billed at the Pro price) and /model sonnet goes back to Flash. Pro does not process images: it replaces them with text. To start on Pro, set Model to deepseek-v4-pro[1m].')}</Hint>
           </>
         )}
       </Box>

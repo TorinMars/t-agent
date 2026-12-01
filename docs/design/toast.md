@@ -56,6 +56,7 @@ Not keyed because no such notice exists: an engine or a linked device that is of
 
 - Events are cards at the top right under the header (`top: 64px`, lower under the bar of a full-screen layer), 352px wide, 16px corners, the same material, newest on top, at most three shown. With more, a "N notices" pill opens the list: a head with the count, "Show less" and "Clear all", and every card.
 - The pointer over a card shows its close button at the top-left corner and its actions as small buttons (they are always in the page as real `button`s, so Tab reaches them, and focus inside a card shows them too). A click on the card opens what it is about. While the pointer (or the keyboard focus) is over the cards no timer runs. A card leaves after 6 seconds, 10 with actions.
+- The hold of the pointer and of the focus ends with what held it (2026-12-02): a card that leaves while the pointer is over it (its close button or an action was clicked) gets no `mouseleave` from the browser, and a focused button that is removed gets no `blur`. So after every change of the list the page asks what is really under the pointer (`document.elementFromPoint` at the last known position) and where the focus is, and the next move of the pointer outside the cards also ends the hold. Before this a hold could stay for ever and no later notice (a "Saved" capsule too) left by itself.
 - Capsules are as on a phone, at the top centre (`top: 12px`, lower under the bar of a full-screen layer).
 
 ### Keys, reading and motion

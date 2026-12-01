@@ -3690,7 +3690,7 @@ I18n.add({
   "Stored encrypted on the server. Never shown again after saving.": "加密保存在服务器上。保存后不会再显示。",
   "Fast model": "快速模型",
   "Defaults are used while a field is empty. Fast model handles background work.": "留空时使用默认值。快速模型负责后台工作。",
-  "Images do not work with deepseek-v4-pro: it replaces them with text.": "deepseek-v4-pro 不支持图片：它会把图片换成文字。",
+  "A session starts on DeepSeek Flash. Inside it, /model opus switches to DeepSeek Pro (deepseek-v4-pro, billed at the Pro price) and /model sonnet goes back to Flash. Pro does not process images: it replaces them with text. To start on Pro, set Model to deepseek-v4-pro[1m].": "会话从 DeepSeek Flash 开始。在会话里输入 /model opus 会切换到 DeepSeek Pro（deepseek-v4-pro，按 Pro 价格计费），/model sonnet 切回 Flash。Pro 不处理图片：它会把图片换成文字。要直接从 Pro 开始，请把 Model 设为 deepseek-v4-pro[1m]。",
   "Own key saved. It is used before the translator key.": "已保存自己的密钥。它优先于翻译密钥使用。",
   "Using the key from Chinese-to-English input.": "正在使用中译英输入的密钥。",
   "No key yet. Save one here, or save one for the Chinese-to-English input.": "还没有密钥。请在这里保存一个，或为中译英输入保存一个。",

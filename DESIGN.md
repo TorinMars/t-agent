@@ -333,3 +333,5 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.193.0 Install into VS Code from the plugin Marketplace: status line, target choice (desktop, browser or both), results and errors, and a VS Code extensions group in Installed
 > v2.193.1 Browser extension 1.0.9: tab ownership survives a replaced tab id and group changes during navigation, the default tab is per terminal (TAB_AMBIGUOUS instead of a guess), a close is verified (TAB_NOT_CLOSED), lost tabs in T-Agent's window are adopted and others are reported
 > v2.194.0 Installed agent skills follow T-Agent's own copy: updated at start when unchanged by hand, a hand-edited copy is kept and marked, an older copy is backed up first
+> v2.194.1 A notice no longer stays for ever after a card left under the pointer (the "Saved" that never went away)
+> v2.195.0 Claude sessions on DeepSeek reach DeepSeek Pro: the opus tier is deepseek-v4-pro (/model opus), sonnet stays Flash, and the effort level of DeepSeek's own setup is set

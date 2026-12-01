@@ -42,6 +42,7 @@ test('a restored plain shell is live with no page, and answers a command after a
   // As left behind by a service that stopped: remembered, with no shell running.
   db.prepare("INSERT INTO system_state (key, value, updated_at) VALUES ('live_terminals_v1', ?, CURRENT_TIMESTAMP)").run(JSON.stringify({ [`${task.id}:${id}`]: Date.now() - 1000 }));
   terminal.setHookEndpoint('http://127.0.0.1:1/hooks/terminal-activity');
+  const keep = setInterval(() => {}, 1000); // the restore timers are unref'd on purpose; this keeps the loop alive while the test waits
   const summary = terminal.restoreSessions({ intervalMs: 10, log() {} });
   assert.equal(summary.restoring, 1);
   assert.deepEqual(await summary.done, { started: 1, running: 0, failed: 0 });
@@ -53,4 +54,5 @@ test('a restored plain shell is live with no page, and answers a command after a
   ws.emit('message', Buffer.from('echo restored-$((20+22))\r'), false);
   assert.ok(await until(() => ws.output.includes('restored-42')), 'the shell answers');
   terminal.closeTaskTerminals(task.id);
+  clearInterval(keep);
 });

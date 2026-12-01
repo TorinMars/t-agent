@@ -65,7 +65,14 @@ class Socket extends EventEmitter {
   readyState = 1;
   output = '';
   controls = [];
-  send(data) { if (Buffer.isBuffer(data)) this.controls.push(JSON.parse(data.toString())); else this.output += data; }
+  // A page that attaches after the shell has already printed gets that text inside the `history` control (its replay), not as live output;
+  // `output` holds both, as the page's terminal does.
+  send(data) {
+    if (!Buffer.isBuffer(data)) { this.output += data; return; }
+    const message = JSON.parse(data.toString());
+    this.controls.push(message);
+    if (message.type === 'history' && typeof message.data === 'string') this.output += message.data;
+  }
   close() { this.readyState = 3; this.emit('close'); }
 }
 const until = async (check, ms = 10000) => {
@@ -83,6 +90,7 @@ const rowOf = id => db.prepare('SELECT * FROM task_terminals WHERE terminal_id =
 const claudeRows = () => db.prepare("SELECT COUNT(*) AS n FROM task_terminals WHERE agent = 'claude'").get().n;
 
 test.after(() => {
+  clearInterval(globalThis.keepLoop);
   terminal.shutdownTerminals();
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
@@ -102,6 +110,8 @@ test('after a service restart the terminal comes back on the same backend, the k
   assert.equal(JSON.stringify(db.prepare('SELECT * FROM task_terminals').all()).includes(KEY), false);
   db.prepare("INSERT OR REPLACE INTO system_state (key, value, updated_at) VALUES ('live_terminals_v1', ?, CURRENT_TIMESTAMP)")
     .run(JSON.stringify({ [`${withKey.id}:${a.terminal_id}`]: Date.now() - 1000, [`${noKey.id}:${b.terminal_id}`]: Date.now() - 2000 }));
+  // The restore timers are unref'd on purpose (a stopping service is not held); a ref'd handle keeps the loop alive while this test waits for them.
+  globalThis.keepLoop = setInterval(() => {}, 1000);
   const summary = terminal.restoreSessions({ intervalMs: 10, log() {} });
   assert.equal(summary.restoring, 2);
   assert.deepEqual(await summary.done, { started: 1, running: 0, failed: 1 });

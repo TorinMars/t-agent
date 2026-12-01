@@ -17,6 +17,7 @@ import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { api, confirmAsk, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
+import { TEST_SUCCESS, probeCors, stepText } from './oss-test.mjs';
 import { NAV_WIDTH } from './columns.mjs';
 import { DevicesGroup } from './Engines.jsx';
 import { AttentionSettings } from './AttentionSettings.jsx';
@@ -155,6 +156,10 @@ function OssSection({ opened }) {
   const [shared, setShared] = useState(null);
   const [busy, setBusy] = useState(false);
   const [feedback, say, clearSaved] = useFeedback();
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState({ message: '', ok: false });
+  const [testSupported, setTestSupported] = useState(true);
+  const persistRef = useRef(null);
   const [synced, track] = useSyncAfterSave('oss');
   const { shared: syncs } = useSettingsTab();
   const guard = useUnsavedGuard(form, { title: 'Image and file upload', group: 'tasks-files' });
@@ -170,18 +175,43 @@ function OssSection({ opened }) {
       say('');
     } catch (error) { say(failure(error), true); }
   };
-  const persist = async remove => {
+  // "Test upload": the server writes, reads back and deletes one tiny object with the fields as typed (saved or not), then this page sends a small form
+  // POST of the kind a real upload makes, which is the bucket's CORS rule for this page's address ("Test upload" in docs/design/page-files-and-settings.md).
+  // An answer of 404 means a server without the route: the button goes away.
+  const runTest = async () => {
+    setTesting(true);
+    setTestResult({ message: '', ok: false });
+    const show = (message, ok = false) => setTestResult({ message: t(message), ok });
+    try {
+      const payload = { enabled: form.enabled, ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()])) };
+      const answer = await api('POST', '/api/oss/test', payload);
+      if (!answer || !answer.ok) { show(stepText(answer && answer.step)); return; }
+      const probe = await probeCors(answer.cors.host, answer.cors.fields);
+      void api('POST', '/api/oss/test/finish', { token: answer.cors.token }).catch(() => {});
+      if (probe.step) show(stepText(probe.step, { origin: location.origin, code: probe.code }));
+      else show(TEST_SUCCESS, true);
+    } catch (error) {
+      if (error.status === 404) setTestSupported(false);
+      else setTestResult({ message: failure(error), ok: false, error: true });
+    } finally { setTesting(false); }
+  };
+  const persist = async (remove, enableNow = false) => {
     if (remove && !await confirmAsk({ title: t('Delete the upload settings?'), body: [removedText('The bucket and its keys', syncs)], confirmLabel: t('Delete'), destructive: true })) return;
     setBusy(true);
-    const payload = { enabled: form.enabled, ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()])) };
+    const payload = { enabled: form.enabled || enableNow, ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()])) };
     try {
       const saved = remove ? await api('DELETE', '/api/oss/config') : await api('PUT', '/api/oss/config', payload);
       await load();
-      say(!remove && !saved.enabled ? 'Settings saved, but upload is not enabled. Tick “Enable image and file upload” above and save again.' : remove ? 'Deleted' : 'Saved');
+      // Saved with the box unticked: the next step is one tap away, a notice whose action ticks the box and saves (the form is unchanged by the first save).
+      if (!remove && !saved.enabled) {
+        say('');
+        window.H5UI.notify(t('Settings saved, but upload is not enabled. Tick “Enable image and file upload” above and save again.'), 'warning', { action: { label: 'Enable', run: () => void persistRef.current(false, true) } });
+      } else say(remove ? 'Deleted' : 'Saved');
       void track();
     } catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
   };
+  persistRef.current = persist;
   useOnOpen(opened, () => (guard.unsaved() ? undefined : load()));
   return (
     <Section id="oss" title="Image and file upload" aside={<ScopeLabel id="oss" scope="shared" />}>
@@ -195,9 +225,16 @@ function OssSection({ opened }) {
       <Hint>{t('Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.')}</Hint>
       <Actions>
         <Button id="h5-oss-clear" color="error" disabled={busy} onClick={() => void persist(true)}>{t('Delete settings')}</Button>
+        {testSupported ? <Button id="h5-oss-test" disabled={busy || testing} onClick={() => void runTest()}>{t(testing ? 'Testing…' : 'Test upload')}</Button> : null}
         <Button id="h5-oss-save" variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void persist(false)}>{t('Save')}</Button>
       </Actions>
       <Feedback id="h5-oss-feedback" feedback={feedback} />
+      {testResult.message ? (
+        <Box id="h5-oss-test-result" role="status" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, color: testResult.ok ? 'success.main' : testResult.error ? 'error.main' : 'text.secondary' }}>
+          {testResult.ok ? <Icon name="attentionDone" size={20} /> : null}
+          <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{testResult.message}</Typography>
+        </Box>
+      ) : <span id="h5-oss-test-result" hidden />}
       <SyncNote id="h5-oss-sync" note={synced} />
       <OssAgentAccess opened={opened} />
     </Section>

@@ -35,6 +35,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
         if (url === '/auth/settings') { state.work_dir = body.work_dir; return reply({ ok: true }); }
         if (url === '/api/oss/config' && method === 'GET') return reply(state.oss);
         if (url === '/api/oss/config' && method === 'PUT') { state.oss = { ...state.oss, ...body, hasAccessKeySecret: true }; delete state.oss.accessKeySecret; return reply(state.oss); }
+        if (url === '/api/oss/test' && method === 'POST') { if (state.ossTest === 404) return reply({ error: 'NOT_FOUND' }, 404); return reply(state.ossTest); }
+        if (url === '/api/oss/test/finish' && method === 'POST') return reply({ ok: true });
         if (url === '/api/oss/config' && method === 'DELETE') { state.oss = { enabled: false, hasAccessKeySecret: false }; return reply(state.oss); }
         if (url === '/api/translate/config' && method === 'GET') return reply({ provider: state.tr.provider, providers: state.tr.providers });
         if (url === '/api/translate/config' && method === 'PUT') { state.tr.provider = body.provider; Object.assign(state.tr.providers[body.provider], { baseUrl: body.baseUrl, model: body.model, hasApiKey: state.tr.providers[body.provider].hasApiKey || Boolean(body.apiKey) }); return reply({ ok: true }); }
@@ -113,6 +115,52 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     const put = (await calls()).find(call => call.method === 'PUT' && call.url === '/api/oss/config');
     assert.equal(put.body.enabled, true);
     assert.equal(put.body.accessKeySecret, '');
+    // Test upload: the fields as typed go to the server (saved or not); the server names the failing step, and the page then sends one small form POST to
+    // the bucket the way a real upload does, which is the CORS check. Each result has its own sentence under the card.
+    const bucket = 'https://b2.oss-cn-hangzhou.aliyuncs.com/';
+    const cors = { host: bucket, fields: { key: 'p/t-agent-test/x.txt', policy: 'pol' }, token: 'tok' };
+    let bucketMode = 'ok';
+    await page.route(bucket, route => {
+      if (bucketMode === 'blocked') return route.abort();
+      const headers = { 'Access-Control-Allow-Origin': '*' };
+      if (bucketMode === 'refused') return route.fulfill({ status: 403, headers, contentType: 'application/xml', body: '<Error><Code>AccessDenied</Code></Error>' });
+      return route.fulfill({ status: 200, headers, body: '' });
+    });
+    const testIt = async (answer, mode) => {
+      await page.evaluate(({ answer }) => { window.state.ossTest = answer; window.calls.length = 0; }, { answer });
+      bucketMode = mode;
+      await page.fill('#h5-oss-bucket', 'b2'); // typed, not saved: the test uses the form
+      await page.click('#h5-oss-test');
+      await page.waitForFunction(() => document.getElementById('h5-oss-test-result').textContent.length > 0);
+      return page.locator('#h5-oss-test-result').textContent();
+    };
+    assert.equal(await page.locator('#h5-oss-test').textContent(), 'Test upload');
+    assert.equal(await testIt({ ok: true, cors }, 'ok'), 'Test file uploaded and read back. The bucket’s CORS rule allows this page.');
+    const testCall = (await calls()).find(call => call.url === '/api/oss/test');
+    assert.equal(testCall.body.bucket, 'b2', 'the fields as typed are sent');
+    assert.equal(testCall.body.accessKeySecret, '', 'no saved secret is sent back');
+    await page.waitForFunction(() => window.calls.some(call => call.url === '/api/oss/test/finish' && call.body.token === 'tok'));
+    assert.match(await testIt({ ok: false, step: 'credentials' }, 'ok'), /^The AccessKey ID or secret was not accepted\./);
+    assert.match(await testIt({ ok: false, step: 'bucket' }, 'ok'), /^The bucket was not found or did not answer\./);
+    assert.match(await testIt({ ok: false, step: 'object' }, 'ok'), /^The key works, but writing, reading or deleting a test file failed\./);
+    assert.equal(await testIt({ ok: true, cors }, 'blocked'), 'This page could not send the test file to the bucket. Add a CORS rule to the bucket that allows POST from http://app.test.');
+    assert.match(await testIt({ ok: true, cors }, 'refused'), /refused the test file sent from this page \(AccessDenied\)/);
+    // An older server has no route: the button goes away.
+    await page.evaluate(() => { window.state.ossTest = 404; });
+    await page.click('#h5-oss-test');
+    await page.waitForFunction(() => !document.getElementById('h5-oss-test'));
+
+    // First Save with every field but the box ticked: the after-save message is a notice whose Enable action ticks the box and saves.
+    await page.uncheck('#h5-oss-enabled');
+    await page.fill('#h5-oss-bucket', 'b3');
+    await page.click('#h5-oss-save');
+    await page.waitForFunction(() => state.oss.bucket === 'b3' && state.oss.enabled === false);
+    await page.locator('.h5-notice-action-button[data-action="Enable"]').waitFor();
+    assert.match(await page.locator('.h5-notice, [role="status"], [role="alert"]').filter({ hasText: 'upload is not enabled' }).first().textContent(), /Tick “Enable image and file upload”/);
+    await page.locator('.h5-notice-action-button[data-action="Enable"]').click();
+    await page.waitForFunction(() => state.oss.enabled === true);
+    await page.waitForFunction(() => document.getElementById('h5-oss-enabled').checked);
+
     await page.click('#h5-oss-clear');
     const ossAsked = await answerConfirm(page, false, { touch: true });
     assert.match(ossAsked, /Delete the upload settings\?/);

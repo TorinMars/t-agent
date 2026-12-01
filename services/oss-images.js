@@ -64,6 +64,21 @@ function signPolicy(accessKeySecret, day, region, encodedPolicy) {
   const key = ['oss', 'aliyun_v4_request'].reduce((current, part) => hmac(current, part), hmac(hmac(`aliyun_v4${accessKeySecret}`, day), region));
   return crypto.createHmac('sha256', key).update(encodedPolicy).digest('hex');
 }
+// The settings as typed, checked the way Save checks them (the secret kept from `old` when the field is empty). Nothing is stored.
+function normalize(old, body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new OssImageError('Invalid OSS configuration');
+  const next = {
+    enabled: body.enabled === true, region: text(body.region), bucket: text(body.bucket),
+    accessKeyId: text(body.accessKeyId), accessKeySecret: text(body.accessKeySecret) || old.accessKeySecret,
+    prefix: text(body.prefix).replace(/^\/+|\/+$/g, ''), publicBaseUrl: publicUrl(body.publicBaseUrl || ''),
+  };
+  if (!/^oss-[a-z]{2,}(?:-[a-z0-9]+)+$/.test(next.region) || next.region.length > 80) throw new OssImageError('Invalid region format, e.g. oss-cn-hangzhou');
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(next.bucket)) throw new OssImageError('Invalid bucket name');
+  if (!next.accessKeyId || !next.accessKeySecret || controls.test(next.accessKeyId) || controls.test(next.accessKeySecret) || next.accessKeyId.length > 256 || next.accessKeySecret.length > 256) throw new OssImageError('Enter the AccessKey ID and secret');
+  if (next.prefix.length > 256 || !/^[a-zA-Z0-9_\-/]*$/.test(next.prefix) || next.prefix.split('/').some(part => part === '..')) throw new OssImageError('The path prefix only supports letters, digits, underscores, hyphens and slashes');
+  if (next.prefix) next.prefix += '/';
+  return next;
+}
 function createOssImages({ db, sessionSecret, createClient = options => new OSS(options) }) {
   const key = owner => `oss-images:${owner}`;
   function read(owner) {
@@ -87,18 +102,7 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
       return { client, region: config.region, bucket: config.bucket, prefix: config.prefix, publicBaseUrl: config.publicBaseUrl };
     },
     saveConfig(owner, body) {
-      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new OssImageError('Invalid OSS configuration');
-      const old = read(owner);
-      const next = {
-        enabled: body.enabled === true, region: text(body.region), bucket: text(body.bucket),
-        accessKeyId: text(body.accessKeyId), accessKeySecret: text(body.accessKeySecret) || old.accessKeySecret,
-        prefix: text(body.prefix).replace(/^\/+|\/+$/g, ''), publicBaseUrl: publicUrl(body.publicBaseUrl || ''),
-      };
-      if (!/^oss-[a-z]{2,}(?:-[a-z0-9]+)+$/.test(next.region) || next.region.length > 80) throw new OssImageError('Invalid region format, e.g. oss-cn-hangzhou');
-      if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(next.bucket)) throw new OssImageError('Invalid bucket name');
-      if (!next.accessKeyId || !next.accessKeySecret || controls.test(next.accessKeyId) || controls.test(next.accessKeySecret) || next.accessKeyId.length > 256 || next.accessKeySecret.length > 256) throw new OssImageError('Enter the AccessKey ID and secret');
-      if (next.prefix.length > 256 || !/^[a-zA-Z0-9_\-/]*$/.test(next.prefix) || next.prefix.split('/').some(part => part === '..')) throw new OssImageError('The path prefix only supports letters, digits, underscores, hyphens and slashes');
-      if (next.prefix) next.prefix += '/';
+      const next = normalize(read(owner), body);
       db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(key(owner), encryptToken(JSON.stringify(next), sessionSecret));
       syncStore.settingChanged(SYNC_GROUP);
@@ -116,6 +120,14 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
     async signUpload(owner, body) {
       const config = read(owner);
       if (!config.enabled) throw new OssImageError('OSS upload is not enabled yet');
+      return signFor(config, body, {});
+    },
+    // The settings as typed (not stored, the saved secret kept when the field is empty) for the "Test upload" check (services/oss-test.js).
+    settingsForTest(owner, body) { return normalize(read(owner), body); },
+    // The same signing for those settings: `folder` puts the object under `<prefix><folder>`, and no download link is made.
+    signTest(config, body, folder) { return signFor(config, body, { folder, noLink: true }); },
+  };
+  async function signFor(config, body, { folder = '', noLink = false }) {
       const size = body && body.size;
       const isFile = Boolean(body && body.kind === 'file');
       let mime;
@@ -139,7 +151,7 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
       const now = new Date();
       const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); // 20261026T120000Z
       const region = config.region.replace(/^oss-/, '');
-      const objectKey = `${config.prefix}${now.toISOString().slice(0, 10)}/${crypto.randomUUID()}${extension}`;
+      const objectKey = `${config.prefix}${folder}${now.toISOString().slice(0, 10)}/${crypto.randomUUID()}${extension}`;
       const credential = `${config.accessKeyId}/${stamp.slice(0, 8)}/${region}/oss/aliyun_v4_request`;
       const policy = {
         expiration: new Date(now.getTime() + POLICY_SECONDS * 1000).toISOString(),
@@ -156,6 +168,7 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
         'x-oss-signature': signPolicy(config.accessKeySecret, stamp.slice(0, 8), region, encoded),
       };
       const host = `https://${config.bucket}.${config.region}.aliyuncs.com`;
+      if (noLink) return { host, fields, key: objectKey };
       try {
         if (config.publicBaseUrl) return { host, fields, url: `${config.publicBaseUrl}/${objectKey}`, expiresAt: null };
         const client = createClient({ region: config.region, bucket: config.bucket, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret, secure: true, authorizationV4: true });
@@ -163,8 +176,7 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
         if (new URL(url).protocol !== 'https:' || controls.test(url)) throw Error('Invalid download URL');
         return { host, fields, url, expiresAt: new Date(Date.now() + LINK_SECONDS * 1000).toISOString() };
       } catch { throw new OssImageError('Could not prepare the OSS upload; check the configuration', 502); }
-    },
-  };
+  }
 }
 // Settings sync across linked devices (services/settings-sync.js): the whole stored configuration, the AccessKey secret included, or null. Only the
 // sync calls these, and it sends the value encrypted; a page never gets it.

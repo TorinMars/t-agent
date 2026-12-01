@@ -134,6 +134,8 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | `ta-device-id` | local | browser | a random id of this browser: it names this device in the access log of Settings → Account and access, and keeps the "Continue" hint and the drafts from offering this device its own session or text |
 | `terminal-client-id` | session, pane | browser | names this tab as one terminal client |
 | `h5-auto-reloaded-versions` | session | browser | the auto-reload guard of this tab |
+| `ta-code-login` | session | browser | the one-time marker the login page leaves in this tab after a sign-in with an authenticator code; the page reads and removes it at start, to offer a passkey once (a passkey works per browser and address) |
+| `ta-passkey-hint-shown` | local | browser | the "Sign in faster next time" passkey hint was shown on this browser: it is about what this browser can do (its passkeys are its own), so it is offered once per device |
 | `ta-lang-applied` | session | browser | a language from another device is applied once per tab |
 
 Kept on the server only, with no browser copy (read with `TAPageState.get`, written with `TAPageState.set`): `version-skew-closed:<instance id>` = the version for which the banner of an engine on an older version was closed ("When engines run different versions" in [update-check-and-versions.md](update-check-and-versions.md)).

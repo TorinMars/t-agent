@@ -1,5 +1,6 @@
 const express = require('express');
 const clientOrigin = require('../middleware/client-origin');
+const { createOssTester } = require('../services/oss-test');
 const { createOssImages, OssImageError } = require('../services/oss-images');
 const { getLinkedCapabilities, LinkedServiceError, UPLOAD_POLICY_TIMEOUT_MS } = require('../services/linked-capabilities');
 
@@ -15,6 +16,7 @@ function ossErrors(error, req, res, next) {
 function createOssRouter(options = {}) {
   const service = options.service || createOssImages({ db: require('../db'), sessionSecret: require('../config').sessionSecret });
   // A test that hands in its own service runs without links unless it hands in `linked` too.
+  const tester = options.tester || createOssTester({ images: service });
   const linked = options.linked || (options.service ? null : getLinkedCapabilities());
   const router = express.Router();
   router.use(clientOrigin, options.requireAuth || require('../middleware/auth'));
@@ -46,6 +48,14 @@ function createOssRouter(options = {}) {
         local, route: '/oss/upload-policy', body: { kind, type, size, name }, timeoutMs: UPLOAD_POLICY_TIMEOUT_MS,
       }));
     } catch (error) { next(error); }
+  });
+  // "Test upload" (services/oss-test.js, capability oss:test-upload): the settings as typed, never stored; the answer holds no secret. This machine's own
+  // settings only (the card cannot be edited for a linked device: the secret never leaves the machine that holds it).
+  router.post('/test', express.json({ limit: '8kb' }), async (req, res, next) => {
+    try { res.set('Cache-Control', 'no-store').json(await tester.test(owner(req), req.body)); } catch (error) { next(error); }
+  });
+  router.post('/test/finish', express.json({ limit: '1kb' }), async (req, res, next) => {
+    try { res.set('Cache-Control', 'no-store').json(await tester.finish(owner(req), req.body && req.body.token)); } catch (error) { next(error); }
   });
   router.use(ossErrors);
   return router;

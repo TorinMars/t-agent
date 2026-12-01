@@ -7,14 +7,14 @@ const os = require('node:os');
 const path = require('node:path');
 
 process.env.T_AGENT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-offline-view-'));
-const { view, firstAnswering, remembered } = require('../public/js/offline');
+const { view, firstAnswering, remembered, checkedLine } = require('../public/js/offline');
 const { createServiceWorkerSource, OFFLINE_FILES, PLACEHOLDER } = require('../lib/service-worker');
 
 test('the view names the engine that is down and offers each linked engine that answered', () => {
   assert.deepEqual(view({ selfName: 'T01', reachable: [{ name: 'K01', address: 'http://k01:3000' }], probing: false }), {
     title: "T01 can't be reached",
     text: 'Your tasks on K01 are still running. Continue there; this page comes back by itself when T01 answers.',
-    buttons: [{ label: 'Continue on K01', address: 'http://k01:3000', name: 'K01' }],
+    buttons: [{ label: 'Continue on K01', address: 'http://k01:3000', name: 'K01', caption: 'K01 may ask for its own code' }],
   });
   const two = view({ selfName: 'T01', reachable: [{ name: 'K01', address: 'a' }, { name: 'K02', address: 'b' }], probing: false });
   assert.match(two.text, /^Your tasks on K01 and K02 are still running/);
@@ -57,4 +57,9 @@ test('the service worker carries the hash of the offline files, and a change of 
   assert.equal(real.split(PLACEHOLDER).length, 2);
   for (const file of OFFLINE_FILES) assert.ok(real.includes(`'/${file}'`), file);
   assert.ok(!/notificationclick|showNotification/.test(real), 'the worker shows no notifications');
+});
+
+test('the line under Try again names the time of the last look on the device clock, 24 hours', () => {
+  assert.equal(checkedLine(new Date(2026, 11, 1, 14, 32, 9)), 'Still not answering \u00b7 checked 14:32');
+  assert.equal(checkedLine(new Date(2026, 11, 1, 7, 5)), 'Still not answering \u00b7 checked 07:05');
 });

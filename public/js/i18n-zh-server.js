@@ -1206,4 +1206,5 @@ I18n.add({
   "The task changed in the meantime": "任务在此期间已被改动",
   "This device runs an older version without Later; update it first": "这台设备的版本过旧，没有“稍后”功能，请先升级",
   "This device runs an older version without Undo for scheduled tasks; update it first": "这台设备的版本过旧，无法撤销定时任务的操作，请先升级",
+  "Too many upload tests. Wait a minute and try again": "上传测试太频繁。请等一分钟再试",
 });

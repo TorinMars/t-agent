@@ -33,11 +33,15 @@
     const title = selfName ? tr("{1} can't be reached", selfName) : tr("This engine can't be reached");
     if (reachable.length) {
       const names = joinNames(reachable.map(entry => entry.name));
-      return { title, text: tr('Your tasks on {1} are still running. Continue there; this page comes back by itself when {2} answers.', names, self), buttons: reachable.map(entry => ({ label: tr('Continue on {1}', entry.name), address: entry.address, name: entry.name })) };
+      return { title, text: tr('Your tasks on {1} are still running. Continue there; this page comes back by itself when {2} answers.', names, self), buttons: reachable.map(entry => ({ label: tr('Continue on {1}', entry.name), address: entry.address, name: entry.name, caption: tr('{1} may ask for its own code', entry.name) })) };
     }
     if (probing) return { title, text: tr('Looking for your other devices…'), buttons: [] };
     return { title, text: tr('No other device answers either. This page comes back by itself when {1} answers.', self), buttons: [] };
   }
+
+  // "Still not answering · checked 14:32": the device's clock, 24 hours.
+  const two = value => String(value).padStart(2, '0');
+  const checkedLine = date => tr('Still not answering · checked {1}', `${two(date.getHours())}:${two(date.getMinutes())}`);
 
   // One engine's first address that answers, or null. `fetchImpl` answers for any reply (an opaque one too) and fails when nothing answered.
   async function firstAnswering(addresses, fetchImpl, timeoutMs = PROBE_TIMEOUT_MS) {
@@ -52,7 +56,7 @@
     return null;
   }
 
-  const api = { view, firstAnswering, remembered, KEY };
+  const api = { view, firstAnswering, remembered, checkedLine, KEY };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined' || !document.getElementById('offline-view')) return;
 
@@ -62,6 +66,7 @@
   const text = document.getElementById('offline-text');
   const actions = document.getElementById('offline-continue');
   const retry = document.getElementById('offline-retry');
+  const checked = document.getElementById('offline-checked');
   retry.textContent = tr('Try again');
   let reachable = [];
   let probing = false;
@@ -72,13 +77,21 @@
     text.textContent = shown.text;
     document.title = shown.title;
     actions.replaceChildren(...shown.buttons.map(button => {
+      const item = document.createElement('div');
+      item.className = 'offline-continue-item';
       const element = document.createElement('button');
       element.type = 'button';
       element.className = 'offline-button';
       element.dataset.address = button.address;
       element.textContent = button.label;
       element.addEventListener('click', () => { location.href = button.address + pagePath; });
-      return element;
+      // That engine cannot be handed a login from here while this one is down: it may ask for its own code (this page cannot tell whether this
+      // browser is signed in there, a cookie of another address is not readable, so the caption is always shown).
+      const caption = document.createElement('p');
+      caption.className = 'offline-caption';
+      caption.textContent = button.caption;
+      item.append(element, caption);
+      return item;
     }));
   }
 
@@ -109,7 +122,14 @@
 
   retry.addEventListener('click', async () => {
     retry.disabled = true;
-    try { if (!(await check())) await probeLinked(); } finally { retry.disabled = false; }
+    try {
+      if (!(await check())) {
+        await probeLinked();
+        // A failed try says when it looked; the button stays usable.
+        checked.textContent = checkedLine(new Date());
+        checked.hidden = false;
+      }
+    } finally { retry.disabled = false; }
   });
   setInterval(() => { if (document.visibilityState === 'visible') void check(); }, POLL_MS);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void check(); });

@@ -118,7 +118,7 @@ const pasteEvent = (page, selector, { text, file }) => page.evaluate(({ selector
       await page.evaluate(() => { window.clip.mode = 'image'; window.clip.calls = []; });
       const before = counts.ossConfig;
       await tapPaste(page);
-      await page.waitForFunction(() => document.body.textContent.includes('Enable Alibaba Cloud OSS'));
+      await page.waitForFunction(() => document.body.textContent.includes('Image and file upload is not set up'));
       assert.equal(counts.ossConfig, before + 1, `${label}: the clipboard image goes through the upload path`);
       assert.deepEqual(await page.evaluate(() => window.clip.calls.map(call => call.name)), ['read'], `${label}: one read for the image`);
 

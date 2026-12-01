@@ -431,7 +431,8 @@ test('unpacked extension contract in local headless Chromium', {
     assert.equal(b.ok, true);
     assert.deepEqual(b.tab, {
       tab_id: b.result.tab.tab_id,
-      how: 'group'
+      how: 'group',
+      url: `${base}/`
     }, 'the result carries the tab for the bridge');
     const bt = b.result.tab;
     assert.notEqual(a.window_id, personWindow, 'not in the person\'s window');

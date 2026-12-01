@@ -279,6 +279,8 @@ app.use('/api/oss', require('./routes/oss').createOssRouter());
 app.use('/api/browser-sites', require('./routes/browser-sites').createBrowserSitesRouter());
 app.use('/api/environment', require('./routes/environment').createEnvironmentRouter());
 app.use('/api/translate', require('./routes/translate').createTranslateRouter());
+// The backends of Claude terminals (a saved DeepSeek key and the models; status only, docs/design/claude-backends.md).
+app.use('/api/claude-backends', require('./routes/claude-backends').createClaudeBackendsRouter());
 app.use('/api/speech', require('./routes/speech').createSpeechRouter());
 // T-Attention notifiers (made above, next to the attention routes).
 app.use('/api/attention-notify', attentionNotify.createRouter());

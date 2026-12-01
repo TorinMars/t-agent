@@ -701,6 +701,7 @@ const terminalOptions = body => {
   if (body && typeof body.agent === 'string') out.agent = body.agent;
   if (body && typeof body.session_id === 'string') out.session_id = body.session_id;
   if (body && typeof body.title === 'string') out.title = body.title;
+  if (body && body.backend !== undefined && body.backend !== null) out.backend = body.backend; // the Engine checks it (INVALID_BACKEND, ...)
   if (body && body.command !== undefined && body.command !== null) out.command = body.command; // the Engine checks it (INVALID_INITIAL_COMMAND, ...)
   return out;
 };
@@ -725,6 +726,13 @@ for (const method of ['get', 'post']) {
       const supported = await remoteHas({ row, token: decryptToken(row.token_cipher, config.sessionSecret) }, res, 'terminal:opencode');
       if (supported === null) return;
       if (!supported) return res.status(501).json({ error: 'OPENCODE_UNSUPPORTED' });
+    }
+    // A Claude terminal on another backend (DeepSeek) only on an Engine that advertises 'terminal:claude-backend': an older one would ignore `backend` and
+    // quietly start Anthropic's Claude, so it is refused with 501 CLAUDE_BACKEND_UNSUPPORTED before anything is created.
+    if (method === 'post' && req.body && req.body.backend !== undefined && req.body.backend !== null && req.body.backend !== '') {
+      const supported = await remoteHas({ row, token: decryptToken(row.token_cipher, config.sessionSecret) }, res, 'terminal:claude-backend');
+      if (supported === null) return;
+      if (!supported) return res.status(501).json({ error: 'CLAUDE_BACKEND_UNSUPPORTED' });
     }
     // A Shell notebook likewise only on an Engine that advertises 'terminal:notebook' (an older one would make a plain shell).
     if (method === 'post' && req.body && req.body.agent === 'notebook') {

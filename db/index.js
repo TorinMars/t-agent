@@ -111,11 +111,12 @@ if (!pairingColumns.includes('principal_id')) {
 }
 
 // Terminals started as a Claude / Codex session remember the agent, its session id (bound later for Codex) and when they were created.
+// backend: the API a Claude terminal runs on (NULL: Anthropic; 'deepseek'; docs/design/claude-backends.md). Added like the columns of this loop, with no schema version.
 // title_custom (1): the person named the terminal (at creation or by a rename), so that name is shown instead of the agent session's name.
 // work_dir (schema 8): the directory the terminal keeps when the task's working directory changes later. Terminals that exist when the column
 // is added get the task's current directory, in the same transaction, so nothing changes for them; a second start finds the column and does nothing.
 const terminalColumns = db.prepare('PRAGMA table_info(task_terminals)').all().map(column => column.name);
-for (const [column, type] of [['agent', 'TEXT'], ['agent_session_id', 'TEXT'], ['agent_started_at', 'INTEGER'], ['title_custom', 'INTEGER']]) {
+for (const [column, type] of [['agent', 'TEXT'], ['agent_session_id', 'TEXT'], ['agent_started_at', 'INTEGER'], ['title_custom', 'INTEGER'], ['backend', 'TEXT']]) {
   if (!terminalColumns.includes(column)) db.exec(`ALTER TABLE task_terminals ADD COLUMN ${column} ${type}`);
 }
 // Schema 28: a plain terminal keeps its start command. Older terminals start with an empty command.

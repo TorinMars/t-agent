@@ -1,9 +1,14 @@
-import { redact, cut } from './redact.js';
+import { redact, cut, redactUrl } from './redact.js';
 import { pageAction, installRecorder } from './page.js';
 import { captures, dialogs, cdp, attach, detach, setCaptureEmitter, setPageListener, summary, detail, matches, takeDialogs } from './capture.js';
 import { runAction, ACTION_METHODS } from './actions.js';
 import { FRAME, frameWorthy, framePicture } from './frames.js';
 import { DOWNLOAD_METHODS, noteCommand, runDownload, initDownloads } from './downloads.js';
+import { createGate, isRead, isSessionless, stoppedError, labelOf } from './gate.js';
+import { siteOf } from './site.js';
+import { stepOf, stepText } from './steps.js';
+import { paintOverlay } from './overlay.js';
+import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS } from './wire.js';
 // Features beyond the method names, sent in the hello: the bridge refuses a new option that an older extension would silently ignore
 // (PARAM_FEATURES in services/browser-bridge.js). 1.0.4: `tabs.open` with `record`, record type filters and a body size limit, agent
 // actions in recordings (source 'agent' / 'user'), click target context and the texts of what appeared in DOM change items.
@@ -18,10 +23,12 @@ import { DOWNLOAD_METHODS, noteCommand, runDownload, initDownloads } from './dow
 // and `diff`, elements of open shadow roots and same-origin iframes, and refs that stay the same for the same node; page.console with
 // `pattern` and `levels`.
 // record.frames: `frames` / `max_frames` in the record options, a masked picture after each action (frames.js, "Pictures of a recording").
+// 1.1.0 ("The gate: session, site, stop" in docs/design/browser-permissions.md): `session.bind` (a handover is bound to one session and its
+// sites, the commands carry their session), `ext.req` (requests to the server) and `tab.state`; the side panel; `downloads`.
 // 1.0.9 ("Tab ownership" in docs/design/browser-extension.md): tab.replaced (chrome.tabs.onReplaced moves everything a tab id carries to the new id),
 // a group change releases a tab only when it really left the "T-Agent" group, TAB_AMBIGUOUS instead of a guess when no tab is named, a close that is
 // checked (TAB_NOT_CLOSED), tab.adopted (an unmanaged tab in T-Agent's own window is adopted) and `unmanaged` in the tabs.list answer.
-export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
+export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
 export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', ...ACTION_METHODS, ...DOWNLOAD_METHODS];
 const recordings = new Map(),
   owned = new Set(),
@@ -59,7 +66,7 @@ let lastTab,
   reloadWanted = false;
 const RELOAD_STATE_MS = 2 * 60000;
 const ready = (async () => {
-  const s = await chrome.storage.session.get(['handed', 'owned', 'kept', 'joined', 'agent_window', 'own_windows', 'blocked']);
+  const s = await chrome.storage.session.get(['handed', 'owned', 'kept', 'joined', 'agent_window', 'own_windows', 'blocked', 'handovers', 'stops', 'owners', 'activity']);
   // chrome.storage.session is cleared when the extension reloads itself (the bridge's `reload`): the state written just before it comes back.
   let saved = null;
   try {
@@ -74,6 +81,7 @@ const ready = (async () => {
   agentWindowId = Number.isInteger(s.agent_window) ? s.agent_window : Number.isInteger(fresh.agent_window) ? fresh.agent_window : null;
   for (const id of [...(s.own_windows || []), ...(fresh.own_windows || [])]) if (Number.isInteger(id)) ownWindows.add(id);
   blocked = !!s.blocked;
+  gate.restore(s, fresh);
 })();
 const persist = () => chrome.storage.session.set({
   handed: [...handed],
@@ -82,7 +90,8 @@ const persist = () => chrome.storage.session.set({
   joined: [...joined],
   agent_window: agentWindowId,
   own_windows: [...ownWindows],
-  blocked
+  blocked,
+  ...gate.snapshot()
 });
 const quiet = (id, ms = 1500) => quietUntil.set(id, Date.now() + ms);
 const fail = (code, message) => {
@@ -139,6 +148,56 @@ initDownloads({
   ready,
   event
 });
+// The gate ("The gate: session, site, stop" in docs/design/browser-permissions.md). Its events go out unredacted on purpose: they carry the
+// session key, which the redaction rule would take for a secret (the word "session"); the addresses in them are redacted here.
+const gateEvents = {
+  emit(name, data) {
+    const clean = value => value && typeof value === 'object' && typeof value.url === 'string' ? { ...value, url: redactUrl(value.url) } : value;
+    send({
+      type: 'event',
+      event: name,
+      data: name.startsWith('approval.') ? { ...data, from: clean(data.from), to: clean(data.to) } : data
+    }, true);
+  }
+};
+const gate = createGate({
+  siteOf,
+  stepOf,
+  stepText,
+  emit: gateEvents.emit,
+  onState: (id, state, info) => gateState(id, state, info),
+  onChange: () => broadcast(),
+  onMute: (id, muted) => {
+    const s = captures.get(id);
+    if (s) s.muted = muted;
+  },
+  // The idle timer must not keep a test (or anything) alive.
+  setTimer: (fn, ms) => {
+    const h = setTimeout(fn, ms);
+    h?.unref?.();
+    return h;
+  },
+  clearTimer: h => clearTimeout(h)
+});
+// The panel, the overlay, the requests to the server: state of this block is read by the gate's callbacks above (at run time, never at load).
+const painted = new Set(),
+  // Tabs whose overlay is hidden for the moment of a screenshot.
+  hiddenOverlay = new Set(),
+  panelPorts = new Map(),
+  pendingReqs = new Map(),
+  sessions = {
+    status: 'idle',
+    list: [],
+    total: 0,
+    error: null,
+    at: 0
+  };
+let serverName = null,
+  shortcutKeys = 'Alt+Shift+S',
+  reqSeq = 0,
+  lastPost = 0,
+  postTimer = null,
+  persistTimer = null;
 const scriptable = url => /^https?:\/\//i.test(url || '') && !/^https?:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)(\/|$)/i.test(url);
 async function allowed(t) {
   if (!scriptable(t.url || t.pendingUrl)) fail('TAB_NOT_SCRIPTABLE', 'This page cannot be controlled');
@@ -227,23 +286,25 @@ async function closeVerified(id) {
     grouping.delete(id);
   }
 }
-async function getTab(id) {
+async function getTab(id, session = null) {
   await ready;
   if (id === undefined) {
-    if (lastTab !== undefined) id = lastTab;else {
+    // Another session's tab is not a candidate: not the last tab used, not the person's active tab, not the only one.
+    if (lastTab !== undefined && !gate.foreign(lastTab, session)) id = lastTab;else {
       // No tab named and none used before: the person's active tab when it may be used (a handed tab is a clear intent), else the only
       // T-Agent tab there is. With several, a guess could send the command to the wrong page: TAB_AMBIGUOUS.
       for (const t of await chrome.tabs.query({
         active: true,
         lastFocusedWindow: true
       })) try {
+        if (gate.foreign(t.id, session)) continue;
         await allowed(t);
         id = t.id;
         break;
       } catch {/* Not allowed. */}
       if (id === undefined) {
         const candidates = [];
-        for (const t of await chrome.tabs.query({})) if (owned.has(t.id) || handed.has(t.id)) try {
+        for (const t of await chrome.tabs.query({})) if ((owned.has(t.id) || handed.has(t.id)) && !gate.foreign(t.id, session)) try {
           await allowed(t);
           candidates.push(t);
         } catch {/* Not allowed. */}
@@ -278,31 +339,50 @@ async function tabInfo(t) {
     recording_id: recordings.get(t.id)?.id || null
   };
 }
-const page = async (id, method, p = {}) => {
+// One call of the page script. `meta` (a command's) adds what the gate needs: the checkpoint of Stop before the script starts, and the site
+// guard of the tab, which the script checks against its own `location` ("The real target" in the plan, section 4.4).
+const GUARD_FREE = new Set(['invalidate', 'annotate.clear']);
+// The site test the MAIN-world scripts run first: the page's own location is on one of the sites (keys such as https://acme.example; the port counts
+// for IP addresses and single-label hosts only, as in the site key). The same rule is in the guard at the start of pageAction (page.js).
+const GUARD_TEST = `(keys => keys.some(k => { try { const u = new URL(k), h = u.hostname, l = location.hostname; const ip = /^[\\d.]+$/.test(h) || h.includes(':') || !h.includes('.'); return location.protocol === u.protocol && (l === h || l.endsWith('.' + h)) && (!ip || location.port === u.port); } catch { return false; } }))`;
+async function pageCall(id, method, p = {}, meta = null) {
+  meta?.check?.();
   await allowed(await chrome.tabs.get(id));
+  meta?.check?.();
+  const guard = meta && !GUARD_FREE.has(method) ? gate.guardOf(id) : null;
   try {
     const [r] = await chrome.scripting.executeScript({
       target: {
         tabId: id
       },
       func: pageAction,
-      args: [method, p]
+      args: [method, guard ? { ...p, __guard: guard } : p]
     });
     if (!r.result?.ok) throw new Error(r.result?.error || 'INTERNAL: Page script returned no result');
     return r.result.result;
   } catch (e) {
-    if (/^(REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|UNKNOWN_METHOD|BAD_PARAMS):/.test(e.message)) throw e;
+    if (/^(REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|UNKNOWN_METHOD|BAD_PARAMS|SITE_NOT_ALLOWED|STOPPED_BY_USER):/.test(e.message)) throw e;
     throw new Error(`BAD_PARAMS: ${e.message}`);
   }
+}
+const page = (id, method, p = {}) => pageCall(id, method, p);
+// The badge: REC has priority; then, with a server that binds sessions, the tab's state (blue while working, orange ! while waiting for the
+// person, red while stopped); else ON for a handed tab.
+const BADGES = {
+  working: ['ON', '#1e88e5'],
+  paused: ['!', '#ef6c00'],
+  waiting: ['!', '#ef6c00'],
+  stopped: ['STOP', '#c62828']
 };
 async function badge(id) {
+  const [text, color] = recordings.has(id) ? ['REC', '#b3261e'] : gate.conn.on && BADGES[gate.stateOf(id)] || [handed.has(id) ? 'ON' : '', '#40566b'];
   await chrome.action.setBadgeText({
     tabId: id,
-    text: recordings.has(id) ? 'REC' : handed.has(id) ? 'ON' : ''
+    text
   }).catch(() => {});
   await chrome.action.setBadgeBackgroundColor({
     tabId: id,
-    color: recordings.has(id) ? '#b3261e' : '#40566b'
+    color
   }).catch(() => {});
 }
 // The address a recorded tab shows now: r.url for the tab the recording started in, r.tabs for the tabs it opened.
@@ -313,6 +393,8 @@ function setUrl(r, id, url) {
 function item(id, kind, data) {
   const r = recordings.get(id);
   if (!r) return;
+  // A paused tab is at another site than its handover: nothing of it goes into a recording.
+  if (gate.mutes(id)) return;
   if (kind === 'dom' && !r.dom) return;
   const safe = redact(data);
   const seq = ++r.count;
@@ -536,6 +618,7 @@ async function release(id) {
   owned.delete(id);
   joined.delete(id);
   kept.delete(id);
+  gate.forget(id);
   await persist();
   await badge(id);
   event('tab.released', {
@@ -688,6 +771,8 @@ function join(sourceId, id, url) {
   });
   owned.add(id);
   joined.set(id, sourceId);
+  // A tab a handed tab's recorded page opened is bound like it (same session, same sites).
+  gate.inherit(sourceId, id);
   // A popup window takes the focus by itself: that activation is the page's, not the person's.
   quiet(id, 3000);
   item(id, 'tab', {
@@ -905,9 +990,10 @@ function agentItem(id, method, p, target) {
   if (p.modifiers?.length) data.modifiers = p.modifiers;
   item(id, AGENT_KINDS[method], data);
 }
-async function waitLoaded(id, timeout = 15000) {
+async function waitLoaded(id, timeout = 15000, meta = null) {
   const start = Date.now();
   while (Date.now() - start < timeout) {
+    meta?.check?.();
     const t = await chrome.tabs.get(id);
     if (t.status === 'complete') return t;
     await new Promise(r => setTimeout(r, 50));
@@ -920,12 +1006,14 @@ async function waitLoaded(id, timeout = 15000) {
 // page. Then the step is taken inside the page with history.back() / history.forward(), which does not skip, and it
 // counts once the tab starts loading or its URL changes. Nothing within HISTORY_STEP_MS: there is no such page.
 const HISTORY_STEP_MS = 3000;
-async function historyStep(id, action) {
+async function historyStep(id, action, meta = null) {
+  meta?.check?.();
   try {
     if (action === 'back') await chrome.tabs.goBack(id);else await chrome.tabs.goForward(id);
     return;
   } catch {}
   const { url } = await chrome.tabs.get(id);
+  meta?.check?.();
   await chrome.scripting.executeScript({
     target: {
       tabId: id
@@ -938,6 +1026,7 @@ async function historyStep(id, action) {
   });
   const start = Date.now();
   while (Date.now() - start < HISTORY_STEP_MS) {
+    meta?.check?.();
     const t = await chrome.tabs.get(id);
     if (t.status === 'loading' || t.url !== url) return;
     await new Promise(r => setTimeout(r, 50));
@@ -1065,7 +1154,8 @@ function userWatch() {
   globalThis.__tagentUserWatch = true;
   let sent = 0;
   const on = e => {
-    if (!e.isTrusted || Date.now() - sent < 500) return;
+    // The person's click on T-Agent's own pill is not use of the page.
+    if (!e.isTrusted || Date.now() - sent < 500 || e.target?.closest?.('[data-tagent-overlay]')) return;
     sent = Date.now();
     try {
       chrome.runtime.sendMessage({
@@ -1147,7 +1237,8 @@ async function maybeReload() {
       kept: [...kept],
       joined: [...joined],
       agent_window: agentWindowId,
-      own_windows: [...ownWindows]
+      own_windows: [...ownWindows],
+      ...gate.snapshot()
     }
   });
   chrome.runtime.reload();
@@ -1155,15 +1246,26 @@ async function maybeReload() {
 // One command. `meta.tab` gets { tab_id, how, keep } of the tab it used, which the result message carries to the bridge (its per-terminal tab
 // care, "Closing T-Agent's tabs" in docs/design/browser-extension.md); a result gets the page dialogs answered since the tab's last command.
 export async function dispatch(method, p = {}, meta = {}) {
+  gate.armMeta(meta);
+  // The command races its own cancellation: a Stop answers STOPPED_BY_USER at once, and the work (which stops at its next checkpoint) is let go.
+  const work = run(method, p, meta);
+  work.catch(() => {});
   try {
-    const result = await run(method, p, meta);
+    const result = await Promise.race([work, meta.cancel]);
     const id = meta.tab?.tab_id;
     if (Number.isInteger(id) && result && typeof result === 'object') {
       const answered = takeDialogs(id);
       if (answered.length) result.dialogs = answered;
     }
+    await afterAct(method, p, meta);
+    gate.endStep(meta, 'done', result);
     return result;
+  } catch (e) {
+    const code = /^([A-Z_]+):/.exec(String(e?.message))?.[1];
+    gate.endStep(meta, code === 'STOPPED_BY_USER' ? meta.step?.state === 'waiting' ? 'refused' : 'cancelled' : code === 'SITE_NOT_ALLOWED' ? 'refused' : 'failed');
+    throw e;
   } finally {
+    gate.leave(meta);
     // The tab may have been replaced while the command ran (chrome.tabs.onReplaced): the answer names its new id.
     if (Number.isInteger(meta.tab?.tab_id)) meta.tab.tab_id = liveId(meta.tab.tab_id);
     const id = meta.tab?.tab_id;
@@ -1174,6 +1276,36 @@ export async function dispatch(method, p = {}, meta = {}) {
     }
   }
 }
+// After an acting command on a handed tab: did the tab leave its sites? (4.1 step 8) A `tabs.navigate` that ended on another site answers
+// SITE_NOT_ALLOWED instead of the tab's info.
+async function afterAct(method, p, meta) {
+  const id = liveId(meta.gateTab);
+  if (!Number.isInteger(id) || isRead(method, p) || !gate.handoverOf(id)?.session) return;
+  let t;
+  try {
+    t = await chrome.tabs.get(id);
+  } catch {
+    return;
+  }
+  const url = t.url || t.pendingUrl;
+  gate.settle(id, url, {
+    afterStep: meta.step?.text || null
+  });
+  if (method === 'tabs.navigate' && gate.siteDenied(id, url)) fail('SITE_NOT_ALLOWED', `The page is on ${siteOf(url).label}, which this handover does not cover. Waiting for the person to allow it.`);
+}
+// The tab's address, read again right before a trusted input event: the page script cannot be asked there.
+async function siteGuard(id, meta) {
+  meta?.check?.();
+  if (!gate.guardOf(id)) return;
+  const t = await chrome.tabs.get(id);
+  const url = t.url || t.pendingUrl;
+  if (gate.siteDenied(id, url)) fail('SITE_NOT_ALLOWED', `The page is on ${siteOf(url)?.label}, which this handover does not cover. Waiting for the person to allow it.`);
+  meta?.check?.();
+}
+const cdpFor = meta => (...args) => {
+  meta?.check?.();
+  return cdp(...args);
+};
 function using(meta, t) {
   meta.tab = {
     tab_id: t.id,
@@ -1192,6 +1324,14 @@ async function run(method, p, meta) {
   await ready;
   if (!methods.includes(method)) fail('UNKNOWN_METHOD', method);
   if (!p || typeof p !== 'object' || Array.isArray(p)) fail('BAD_PARAMS', 'params must be an object');
+  // With a server that binds sessions every command of a session carries it; one without a session (a call from outside any terminal) may only
+  // do T-Agent's own tab care, show the tabs, or bring T-Agent's page forward.
+  if (gate.conn.on && !meta.session && !isSessionless(method, p)) fail('TAB_NOT_ALLOWED', 'This command comes from no T-Agent session, so it cannot use a browser tab');
+  // The page script and the debugger of this command: each call first asks whether the command was stopped, and the page script gets the
+  // site guard of its tab.
+  const page = (i, m, q) => pageCall(i, m, q, meta);
+  const check = () => meta.check?.();
+  const cdp = cdpFor(meta);
   for (const key of ['max_bytes', 'max_body_bytes', 'limit', 'timeout_ms', 'network_idle_ms']) if (p[key] !== undefined && (!Number.isInteger(p[key]) || p[key] < 0)) fail('BAD_PARAMS', `${key} must be a non-negative integer`);
   if (method === 'input.type' && typeof p.text !== 'string') fail('BAD_PARAMS', 'text must be a string');
   if (method === 'input.press' && (typeof p.key !== 'string' || !p.key)) fail('BAD_PARAMS', 'key is required');
@@ -1259,6 +1399,7 @@ async function run(method, p, meta) {
     // address: the first load's requests are recorded once, with no reload ("Recording from the first load" in docs/design/browser-extension.md).
     // The tab goes into T-Agent's own window, in the background ("Focus and closing"); `active` brings it to the front afterwards. With
     // `window` it gets a new window of its own instead, in front ('front', tcli browser open --record) or behind ('back', --background).
+    check();
     const t = await agentTab(p.record ? 'about:blank' : p.url, p.window || null);
     const ownWindow = p.window ? {
       window: {
@@ -1270,6 +1411,10 @@ async function run(method, p, meta) {
     if (p.keep) kept.add(t.id);
     grouping.add(t.id);
     using(meta, t);
+    // The session that opened the tab owns it (its steps, its Stop); the tab gets a step like any command's.
+    if (meta.session) gate.setOwner(t.id, meta.session);
+    gate.attach(meta, t.id);
+    gate.begin(meta, t.id, method, p, false);
     try {
       await joinGroup(t);
       await persist();
@@ -1380,10 +1525,28 @@ async function run(method, p, meta) {
     };
   }
   const before = lastTab;
-  const t = await getTab(p.tab_id),
+  const t = await getTab(p.tab_id, meta.session),
     id = t.id;
+  // The gate's checks 1 to 3 (4.1) and the registration of the command are one synchronous stretch: a Stop cannot fall between them.
+  gate.preflight(meta, method, p, t);
   using(meta, t);
   noteCommand(id, method, meta.session || null);
+  gate.attach(meta, id);
+  {
+    const queued = gate.conn.on && !isRead(method, p) && !isSessionless(method, p);
+    gate.begin(meta, id, method, p, queued && gate.slotBusy(id));
+    if (queued) {
+      // One acting command at a time per tab, in arrival order; the page may have moved while this one waited.
+      const waited = gate.slotBusy(id);
+      await gate.enter(meta, id);
+      gate.startStep(meta);
+      if (waited) {
+        check();
+        gate.preflight(meta, method, p, await chrome.tabs.get(id));
+        check();
+      }
+    }
+  }
   if (ACTION_METHODS.includes(method)) return runAction(method, id, p, {
     page: (m, q) => page(id, m, q),
     recording: recordings.has(id),
@@ -1440,10 +1603,11 @@ async function run(method, p, meta) {
       });
     }
     try {
-      if (action === 'back' || action === 'forward') await historyStep(id, action);else if (action === 'reload') await chrome.tabs.reload(id);else await chrome.tabs.update(id, {
+      check();
+      if (action === 'back' || action === 'forward') await historyStep(id, action, meta);else if (action === 'reload') await chrome.tabs.reload(id);else await chrome.tabs.update(id, {
         url: p.url
       });
-      const now = p.wait === 'none' ? await chrome.tabs.get(id) : await waitLoaded(id);
+      const now = p.wait === 'none' ? await chrome.tabs.get(id) : await waitLoaded(id, 15000, meta);
       if (r && recordings.get(id) === r && !r.agentNav.quiet && !r.agentNav.seen && p.wait !== 'none') {
         if (now.url !== t.url) await new Promise(done => setTimeout(done, 150));
         // The address did not change (go to the same page): still one item for the command.
@@ -1465,24 +1629,28 @@ async function run(method, p, meta) {
   if (method === 'page.eval') {
     if (typeof p.expression !== 'string') fail('BAD_PARAMS', 'expression is required');
     let value, valueType;
+    // The script runs in the page itself: on a handed tab its first statement checks the page's own `location` against the handover's sites.
+    const guard = gate.guardOf(id);
     try {
       if (captures.has(id)) {
         const r = await cdp(id, 'Runtime.evaluate', {
-          expression: p.expression,
+          expression: guard ? `(function(){if(!(${GUARD_TEST})(${JSON.stringify(guard.keys)}))throw new Error('SITE_NOT_ALLOWED: The page is on another site than this handover covers');return (0,eval)(${JSON.stringify(p.expression)});})()` : p.expression,
           awaitPromise: p.await_promise ?? true,
           returnByValue: true
         });
-        if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
+        if (r.exceptionDetails) throw new Error(guard ? r.exceptionDetails.exception?.description || r.exceptionDetails.text : r.exceptionDetails.text);
         value = r.result.value;
         valueType = r.result.type;
       } else {
+        check();
         const [r] = await chrome.scripting.executeScript({
           target: {
             tabId: id
           },
           world: 'MAIN',
-          func: async (expression, wait) => {
+          func: async (expression, wait, guard, test) => {
             try {
+              if (guard && !(0, eval)(test)(guard)) throw new Error('SITE_NOT_ALLOWED: The page is on another site than this handover covers');
               let v = (0, eval)(expression);
               if (wait) v = await v;
               return {
@@ -1497,7 +1665,7 @@ async function run(method, p, meta) {
               };
             }
           },
-          args: [p.expression, p.await_promise ?? true]
+          args: [p.expression, p.await_promise ?? true, guard ? guard.keys : null, GUARD_TEST]
         });
         if (!r.result?.ok) throw new Error(r.result?.error || 'Evaluation failed');
         value = r.result.value;
@@ -1512,17 +1680,21 @@ async function run(method, p, meta) {
         truncated: c.truncated
       };
     } catch (e) {
+      if (/SITE_NOT_ALLOWED/.test(e.message)) fail('SITE_NOT_ALLOWED', e.message.replace(/^.*?SITE_NOT_ALLOWED:\s*/s, '').replace(/\n[\s\S]*$/, ''));
       fail('EVAL_FAILED', e.message);
     }
   }
   if (method === 'page.fetch') {
+    check();
+    const guard = gate.guardOf(id);
     const [r] = await chrome.scripting.executeScript({
       target: {
         tabId: id
       },
       world: 'MAIN',
-      func: async p => {
+      func: async (p, guard, test) => {
         try {
+          if (guard && !(0, eval)(test)(guard)) throw new Error('SITE_NOT_ALLOWED: The page is on another site than this handover covers');
           const r = await fetch(p.url, {
             method: p.method || 'GET',
             headers: p.headers || {},
@@ -1553,8 +1725,9 @@ async function run(method, p, meta) {
           };
         }
       },
-      args: [p]
+      args: [p, guard ? guard.keys : null, GUARD_TEST]
     });
+    if (/^SITE_NOT_ALLOWED/.test(r.result?.error || '')) fail('SITE_NOT_ALLOWED', r.result.error.replace(/^SITE_NOT_ALLOWED:\s*/, ''));
     if (!r.result?.ok) fail('EVAL_FAILED', r.result?.error || 'Fetch failed');
     const value = redact(r.result.value);
     if (value.body !== undefined) {
@@ -1634,6 +1807,7 @@ async function run(method, p, meta) {
       const start = Date.now(),
         timeout = Math.min(p.timeout_ms ?? 15000, 120000);
       while (Date.now() - start < timeout) {
+        check();
         const matched = await page(id, 'page.wait.check', p);
         if (matched) return {
           matched
@@ -1652,22 +1826,27 @@ async function run(method, p, meta) {
   if (method === 'page.screenshot') {
     // shot --annotate: the refs of the last snapshot are drawn on the page for the moment of the picture.
     const marks = p.annotate ? await page(id, 'annotate') : null;
+    // The overlay is not part of the picture.
+    hiddenOverlay.add(id);
+    await paint(id);
     try {
-      const r = await screenshot(id, t, p);
+      const r = await screenshot(id, t, p, meta);
       return marks ? {
         ...r,
         annotated: marks.annotated
       } : r;
     } finally {
       if (marks) await page(id, 'annotate.clear').catch(() => {});
+      hiddenOverlay.delete(id);
+      await paint(id);
     }
   }
   if (captures.has(id) && ['input.click', 'input.hover', 'input.type', 'input.press', 'input.scroll'].includes(method)) {
     const rec = recordings.has(id);
-    if (!rec) return cdpInput(id, method, p);
+    if (!rec) return cdpInput(id, method, p, false, meta);
     await markAgent(id, 10000);
     try {
-      return await cdpInput(id, method, p, true);
+      return await cdpInput(id, method, p, true, meta);
     } finally {
       await markAgent(id, 150);
     }
@@ -1685,7 +1864,9 @@ async function run(method, p, meta) {
   return page(id, method, p);
 }
 // page.screenshot: the viewport, the whole page, an element (`target`) or a part of the viewport (`zoom`).
-async function screenshot(id, t, p) {
+async function screenshot(id, t, p, meta = null) {
+  const page = (i, m, q) => pageCall(i, m, q, meta);
+  const cdp = cdpFor(meta);
   const format = p.format || 'png';
   if (!['png', 'jpeg'].includes(format)) fail('BAD_PARAMS', 'Unsupported screenshot format');
   if (!p.full_page && !p.target && !p.zoom) {
@@ -1786,8 +1967,11 @@ async function screenshot(id, t, p) {
   }
 }
 // Mouse and keyboard through the debugger (trusted events). `rec`: the tab is recording, so the agent item is written before the input.
-async function cdpInput(id, method, p, rec = false) {
+async function cdpInput(id, method, p, rec = false, meta = null) {
+  const page = (i, m, q) => pageCall(i, m, q, meta);
+  const cdp = cdpFor(meta);
   if (method === 'input.press') {
+    await siteGuard(id, meta);
     if (rec) agentItem(id, method, p);
     await cdp(id, 'Input.dispatchKeyEvent', {
       type: 'keyDown',
@@ -1826,6 +2010,18 @@ async function cdpInput(id, method, p, rec = false) {
   if (rec) agentItem(id, method, p, p.target ? brief(d) : undefined);
   const x = p.target?.x ?? d.rect.x + d.rect.w / 2,
     y = p.target?.y ?? d.rect.y + d.rect.h / 2;
+  // The pill (T-Agent's own control) moves away from a click or a hover on its place, and no input lands on it.
+  const pointer = method === 'input.click' || method === 'input.hover';
+  if (painted.has(id)) {
+    if (pointer) await paint(id, {
+      avoid: d.rect
+    });
+    if (await overlayAt(id, x, y)) {
+      await paint(id);
+      fail('ELEMENT_NOT_INTERACTABLE', 'This is T-Agent\'s own control');
+    }
+  }
+  await siteGuard(id, meta);
   if (method === 'input.type') {
     if (p.clear) await page(id, 'input.type', {
       ...p,
@@ -1839,7 +2035,7 @@ async function cdpInput(id, method, p, rec = false) {
     if (p.submit) await cdpInput(id, 'input.press', {
       tab_id: id,
       key: 'Enter'
-    });
+    }, false, meta);
     return {};
   }
   if (method === 'input.scroll') await cdp(id, 'Input.dispatchMouseEvent', {
@@ -1871,6 +2067,7 @@ async function cdpInput(id, method, p, rec = false) {
       modifiers: modifiers(p)
     });
   }
+  if (pointer && painted.has(id)) await paint(id);
   return method === 'input.click' ? {
     clicked: {
       ref: d.ref,
@@ -1928,7 +2125,11 @@ async function connect() {
         ...(kept.has(id) ? {
           keep: true
         } : {})
-      }))
+      })),
+      // The bound handovers, so a server that restarted knows which session holds which tab.
+      ...(helloHandovers().length ? {
+        handovers: helloHandovers()
+      } : {})
     }, true);
     clearInterval(pingTimer);
     pingTimer = setInterval(() => send({
@@ -1946,6 +2147,18 @@ async function connect() {
     if (m.type === 'welcome') {
       status = 'connected';
       retry = 0;
+      serverName = typeof m.server_name === 'string' ? m.server_name.slice(0, 40) : null;
+      gate.configure(m);
+      sessions.status = gate.conn.on && gate.conn.features.includes(FEATURE.EXT_REQ) ? 'idle' : 'unsupported';
+      sessions.list = [];
+      sessions.total = 0;
+      sessions.error = null;
+      void checkHandovers().catch(() => {});
+      broadcast();
+      return;
+    }
+    if (m.type === MSG.RES) {
+      onResponse(m);
       return;
     }
     if (m.type === 'reload') {
@@ -1955,10 +2168,16 @@ async function connect() {
     if (m.type !== 'cmd') return;
     let timer;
     const meta = { session: m.session || null, cmd_id: m.id };
+    gate.armMeta(meta);
     inflight++;
     try {
       const result = await Promise.race([dispatch(m.method, m.params || {}, meta), new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('TIMEOUT: Command timed out')), Math.max(1, Math.min(m.timeout_ms ?? 30000, 120000)));
+        timer = setTimeout(() => {
+          // A command still waiting in its tab's queue gives up with its answer: it must not run later.
+          const error = new Error('TIMEOUT: Command timed out');
+          gate.dropQueued(meta, error);
+          reject(error);
+        }, Math.max(1, Math.min(m.timeout_ms ?? 30000, 120000)));
       })]);
       send({
         type: 'result',
@@ -1993,6 +2212,8 @@ async function connect() {
     if (socket !== ws) return;
     clearInterval(pingTimer);
     socket = null;
+    failRequests('The connection to T-Agent closed');
+    broadcast();
     if (e.code === 4401) {
       clearTimeout(retryTimer);
       blocked = true;
@@ -2047,6 +2268,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (Number.isInteger(sender.tab?.id)) await userUsed(sender.tab.id, 'input');
       return {};
     }
+    // The pill of the overlay (the page's isolated world, so `sender.tab` is set): only these three, and only for its own tab.
+    if (Object.values(PILL).includes(m.type)) return pillMessage(m, sender);
     if (!sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`) && sender.tab) return {};
     if (m.type === 'status') return {
       status,
@@ -2066,10 +2289,17 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         how,
         status,
         scriptable: scriptable(t?.url),
-        recording: recordings.has(t?.id)
+        recording: recordings.has(t?.id),
+        server_name: serverName,
+        legacy: status === 'connected' && !gate.conn.on,
+        kind: t ? kindOf(t.id) : 'yours',
+        side_panel: true
       };
     }
+    if (m.type?.startsWith('panel.')) return panelMessage(m, sender);
     if (m.type === 'handover') {
+      // With a server that binds sessions a tab is handed to a session from the side panel (panel.handover); this one is the older way.
+      if (gate.conn.on) fail('BAD_PARAMS', 'Choose the session in the T-Agent side panel');
       const t = await chrome.tabs.get(m.tab_id);
       if (!scriptable(t.url)) fail('TAB_NOT_SCRIPTABLE', 'This page cannot be controlled');
       handed.add(t.id);
@@ -2083,6 +2313,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       return {};
     }
     if (m.type === 'takeback') {
+      if (gate.conn.on) await stopTab(m.tab_id, 'panel');
       await release(m.tab_id);
       return {};
     }
@@ -2108,9 +2339,12 @@ chrome.tabs.onRemoved.addListener((id, info) => {
         owned: owned.has(id),
         handed: handed.has(id),
         kept: kept.has(id),
-        opener: joined.get(id)
+        opener: joined.get(id),
+        gate: gate.snapshotTab(id)
       });
     }
+    gate.forget(id, new Error('TAB_NOT_FOUND: Tab no longer exists'));
+    painted.delete(id);
     await stopRecord(id, 'tab closed');
     await detach(id);
     owned.delete(id);
@@ -2159,6 +2393,9 @@ function moveState(from, to) {
   }
   for (const [tab, opener] of joined) if (opener === from) joined.set(tab, to);
   if (grouping.delete(from)) grouping.add(to);
+  if (gate.handoverOf(from) || gate.ownerOf(from)) known = true;
+  gate.move(from, to);
+  if (painted.delete(from)) painted.add(to);
   for (const map of [quietUntil, calmUntil, busy, dialogs]) if (map.has(from)) {
     map.set(to, map.get(from));
     map.delete(from);
@@ -2223,6 +2460,7 @@ async function replaceTab(addedTabId, removedTabId) {
     if (snap.handed) handed.add(addedTabId);
     if (snap.kept) kept.add(addedTabId);
     if (Number.isInteger(snap.opener)) joined.set(addedTabId, snap.opener);
+    gate.restoreTab(addedTabId, snap.gate);
     known = true;
   }
   const r = moveRecording(removedTabId, addedTabId);
@@ -2249,6 +2487,17 @@ async function replaceTab(addedTabId, removedTabId) {
 }
 chrome.tabs.onReplaced?.addListener((addedTabId, removedTabId) => {
   void replaceTab(addedTabId, removedTabId).catch(() => {});
+});
+// A main frame committed a document: an allow-once ends with the next one ("Allow once" in section 4.6 of the plan), and the address is checked.
+chrome.webNavigation?.onCommitted?.addListener(d => {
+  if (d.frameId !== 0) return;
+  void (async () => {
+    await ready;
+    if (!gate.handoverOf(d.tabId)?.session) return;
+    gate.committed(d.tabId, d.url);
+    gate.settle(d.tabId, d.url);
+    await persist();
+  })().catch(() => {});
 });
 // Tabs of a "T-Agent" group that are in none of the sets ("Unmanaged tabs" in docs/design/browser-extension.md): the person's drag took the tab
 // out and back, a restart lost the state, a tab id was replaced unnoticed. In T-Agent's own windows (its shared window, a recording's own window)
@@ -2347,6 +2596,13 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
   void (async () => {
     await ready;
     if (grouping.has(id) || !owned.has(id) && !handed.has(id)) return;
+    // A handed tab that went to another site (a redirect, a followed link, the person typing an address) pauses the session for that tab.
+    if (change.url && gate.handoverOf(id)?.session) {
+      gate.settle(id, change.url);
+      void persist();
+    }
+    // A new document has no overlay yet.
+    if (change.status === 'complete' && gate.conn.on && gate.stateOf(id) !== 'idle') void paint(id);
     // The person took the tab out of the group (or out of T-Agent's window): theirs from now on, like a tab they used. Only the group facts
     // decide ("Tab ownership"): a page that is not scriptable for the moment (it navigates, a chrome:// address) or a failing lookup keeps it.
     if (change.groupId !== undefined && !handed.has(id) && !joined.has(id) && (await leftGroup(id)) && owned.has(id) && !grouping.has(id)) await releaseUngrouped(id);
@@ -2413,7 +2669,530 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   captures.delete(source.tabId);
   if (s) void stopRecord(source.tabId, reason === 'target_closed' ? 'tab closed' : 'debugger detached');
 });
+// ---- The gate's hooks: overlay, requests to the server, the panel ("The gate: session, site, stop" in docs/design/browser-permissions.md) ----
+const OVERLAY_MODES = {
+  working: 'work',
+  paused: 'wait',
+  waiting: 'wait',
+  stopped: 'stopped',
+  idle: 'none'
+};
+// A tab's state changed: its badge and its overlay follow.
+function gateState(id, state, info) {
+  // With an older server there is no state to show: the worker behaves as extension 1.0.9 did.
+  if (!gate.conn.on) return;
+  void badge(id).catch(() => {});
+  void paint(id).catch(() => {});
+  if (info?.changed) persistSoon();
+}
+function persistSoon() {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    try {
+      void persist().catch(() => {});
+    } catch {/* The extension is shutting down. */}
+  }, 300);
+  persistTimer.unref?.();
+}
+// Paints the overlay (frame and pill, overlay.js) into the tab for its state: `extra.avoid` is the rect of a target the pill must move away from.
+// Hidden for the moment of a screenshot. Only with a server that binds sessions (an older one has no state to show).
+async function paint(id, extra = {}) {
+  if (!gate.conn.on) return;
+  const mode = hiddenOverlay.has(id) ? 'none' : OVERLAY_MODES[gate.stateOf(id)] || 'none';
+  if (mode === 'none' && !painted.has(id)) return;
+  try {
+    const t = await chrome.tabs.get(id);
+    if (!scriptable(t.url || t.pendingUrl)) {
+      painted.delete(id);
+      return;
+    }
+    await chrome.scripting.executeScript({
+      target: {
+        tabId: id
+      },
+      func: paintOverlay,
+      args: [{
+        mode,
+        session_name: labelOf(gate.sessionOf(id)),
+        shortcut: shortcutKeys,
+        avoid: extra.avoid || null,
+        ring: null
+      }]
+    });
+    if (mode === 'none') painted.delete(id);else painted.add(id);
+  } catch {/* The page is loading or gone: the next state paints again. */}
+}
+// Whether the point (x, y) of the page is T-Agent's own overlay (the pill): no input of a command lands there.
+async function overlayAt(id, x, y) {
+  try {
+    const [r] = await chrome.scripting.executeScript({
+      target: {
+        tabId: id
+      },
+      func: (x, y) => {
+        const el = document.elementFromPoint(x, y);
+        return !!(el && (el.hasAttribute('data-tagent-overlay') || el.closest?.('[data-tagent-overlay]')));
+      },
+      args: [x, y]
+    });
+    return !!r?.result;
+  } catch {
+    return false;
+  }
+}
+// ---- Requests to the server (`req` / `res`, section 3.3 of the plan) ----
+function request(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    if (socket?.readyState !== WebSocket.OPEN || !gate.conn.features.includes(FEATURE.EXT_REQ)) {
+      reject(new Error('UNSUPPORTED: This server does not answer requests from the browser'));
+      return;
+    }
+    const id = `q_${++reqSeq}`;
+    const timer = setTimeout(() => {
+      pendingReqs.delete(id);
+      reject(new Error('TIMEOUT: The server did not answer in time'));
+    }, 10000);
+    timer.unref?.();
+    pendingReqs.set(id, {
+      resolve,
+      reject,
+      timer
+    });
+    send({
+      type: MSG.REQ,
+      id,
+      method,
+      params
+    }, true);
+  });
+}
+function onResponse(m) {
+  const entry = pendingReqs.get(m?.id);
+  if (!entry) return;
+  pendingReqs.delete(m.id);
+  clearTimeout(entry.timer);
+  if (m.ok) entry.resolve(m.result ?? {});else entry.reject(new Error(`${m.error?.code || 'INTERNAL'}: ${m.error?.message || 'The server refused the request'}`));
+}
+function failRequests(message) {
+  for (const [id, entry] of pendingReqs) {
+    clearTimeout(entry.timer);
+    entry.reject(new Error(`TIMEOUT: ${message}`));
+    pendingReqs.delete(id);
+  }
+}
+const str = (value, n) => typeof value === 'string' ? value.slice(0, n) : null;
+async function loadSessions(force = false) {
+  if (!gate.conn.on || !gate.conn.features.includes(FEATURE.EXT_REQ)) {
+    sessions.status = 'unsupported';
+    return;
+  }
+  if (!force && sessions.status === 'ready' && Date.now() - sessions.at < 5000) return;
+  sessions.status = 'loading';
+  broadcast();
+  try {
+    const r = await request(REQ.SESSIONS_LIST, {});
+    sessions.list = (Array.isArray(r.sessions) ? r.sessions : []).slice(0, 50).filter(x => x && typeof x.key === 'string').map(x => ({
+      key: x.key.slice(0, 200),
+      task_id: str(x.task_id, 40),
+      terminal_id: str(x.terminal_id, 80),
+      name: str(x.name, 60),
+      task_title: str(x.task_title, 80),
+      agent: ['claude', 'codex', 'opencode'].includes(x.agent) ? x.agent : null,
+      engine: str(x.engine, 40),
+      state: ['running', 'waiting', 'done', 'idle'].includes(x.state) ? x.state : 'idle',
+      last_browser_at: Number.isFinite(x.last_browser_at) ? x.last_browser_at : null
+    }));
+    sessions.total = Number.isInteger(r.total) ? r.total : sessions.list.length;
+    sessions.status = 'ready';
+    sessions.error = null;
+  } catch (e) {
+    sessions.status = 'error';
+    sessions.error = String(e.message).slice(0, 200);
+  }
+  sessions.at = Date.now();
+  broadcast();
+}
+const helloHandovers = () => [...handed].filter(id => gate.handoverOf(id)?.session).slice(0, 100).map(id => {
+  const h = gate.handoverOf(id);
+  return {
+    tab_id: id,
+    session_key: h.session.key,
+    site: h.sites[0]?.key || null,
+    mode: h.mode
+  };
+});
+// After a start or a new welcome: a handed tab that is on another site than its handover raises its question again (it is a fact of the tab).
+async function checkHandovers() {
+  await ready;
+  for (const id of [...handed]) {
+    if (!gate.handoverOf(id)?.session) continue;
+    try {
+      const t = await chrome.tabs.get(id);
+      gate.settle(id, t.url || t.pendingUrl);
+    } catch {/* Gone: onRemoved has it. */}
+  }
+}
+// ---- Stop, Resume, Take back ----
+const controlled = id => handed.has(id) || owned.has(id) || gate.tabIds().includes(id);
+async function stopTab(id, by) {
+  await ready;
+  if (!Number.isInteger(id) || !controlled(id)) return {
+    cancelled: 0,
+    refused: 0
+  };
+  // A navigation in flight is stopped in the page too.
+  if (gate.runningOf(id).some(m => m.stepMethod === 'tabs.navigate')) await chrome.scripting.executeScript({
+    target: {
+      tabId: id
+    },
+    func: () => window.stop()
+  }).catch(() => {});
+  const r = gate.stop(id, by);
+  await persist();
+  return r;
+}
+async function stopAll(by) {
+  await ready;
+  let cancelled = 0,
+    refused = 0;
+  for (const id of gate.tabIds()) if (['working', 'waiting'].includes(gate.stateOf(id))) {
+    const r = await stopTab(id, by);
+    cancelled += r.cancelled;
+    refused += r.refused;
+  }
+  return {
+    cancelled,
+    refused
+  };
+}
+async function resumeTab(id) {
+  await ready;
+  gate.resume(id);
+  await persist();
+}
+async function takeBack(id, by) {
+  await stopTab(id, by);
+  await release(id);
+}
+chrome.commands?.onCommand?.addListener(command => {
+  if (command !== 'stop-session') return;
+  void (async () => {
+    await ready;
+    const [t] = await chrome.tabs.query({
+      active: true,
+      lastFocusedWindow: true
+    });
+    // On a tab that has a session: that tab. Anywhere else the key stops everything: a panic key must always do something, and Resume undoes it.
+    if (t && gate.sessionOf(t.id)) await stopTab(t.id, 'shortcut');else await stopAll('shortcut');
+  })().catch(() => {});
+});
+void chrome.commands?.getAll?.().then(list => {
+  const key = (list || []).find(c => c.name === 'stop-session')?.shortcut;
+  if (key) shortcutKeys = key;
+}).catch(() => {});
+try {
+  void chrome.sidePanel?.setPanelBehavior?.({
+    openPanelOnActionClick: false
+  })?.catch?.(() => {});
+} catch {/* No side panel API. */}
+// ---- The pill ----
+async function pillMessage(m, sender) {
+  const id = sender.tab?.id;
+  if (!Number.isInteger(id) || sender.id !== chrome.runtime.id || !controlled(id)) return {};
+  if (m.type === PILL.STOP) await stopTab(id, 'pill');
+  else if (m.type === PILL.RESUME) await resumeTab(id);
+  else if (m.type === PILL.REVIEW) await chrome.sidePanel?.open?.({
+    windowId: sender.tab.windowId
+  })?.catch?.(() => {});
+  return {};
+}
+// ---- The side panel ----
+const kindOf = id => handed.has(id) ? gate.handoverOf(id)?.session ? 'handed' : 'unbound' : owned.has(id) ? 'owned' : 'yours';
+const ownerWindow = windowId => windowId === agentWindowId ? 'agent' : ownWindows.has(windowId) ? 'own' : 'other';
+const shown = (value, n) => cut(redactUrl(String(value || '')), n).text;
+async function tabView(t) {
+  const id = t.id,
+    kind = kindOf(id),
+    v = gate.view(id),
+    url = t.url || t.pendingUrl || '',
+    site = siteOf(url);
+  return {
+    tab_id: id,
+    title: cut(String(t.title || ''), 200).text,
+    url: shown(url, 300),
+    favicon: typeof t.favIconUrl === 'string' && /^https?:/.test(t.favIconUrl) ? t.favIconUrl.slice(0, 300) : null,
+    site: site ? {
+      key: site.key,
+      label: site.label
+    } : null,
+    scriptable: scriptable(url),
+    kind,
+    session: kind === 'yours' ? null : v.session && {
+      key: v.session.key,
+      name: v.session.name,
+      task_title: v.session.task_title,
+      agent: v.session.agent,
+      engine: v.session.engine
+    },
+    handover: kind === 'handed' ? v.handover : null,
+    state: kind === 'yours' ? 'idle' : v.state,
+    idle_since: kind === 'yours' ? null : v.idle_since,
+    step_no: v.step_no,
+    queued: v.queued,
+    current: v.current,
+    steps: v.steps,
+    stop: v.stop,
+    crossing: v.crossing && {
+      ...v.crossing,
+      from: {
+        ...v.crossing.from,
+        url: shown(v.crossing.from.url, 300)
+      },
+      to: {
+        ...v.crossing.to,
+        url: shown(v.crossing.to.url, 300)
+      }
+    },
+    approval: null,
+    decisions: [],
+    owned: kind === 'owned' ? {
+      window: ownerWindow(t.windowId),
+      keep: kept.has(id)
+    } : null
+  };
+}
+async function panelState(windowId) {
+  const [active] = await chrome.tabs.query(Number.isInteger(windowId) ? {
+    active: true,
+    windowId
+  } : {
+    active: true,
+    lastFocusedWindow: true
+  });
+  const rows = [];
+  for (const t of await chrome.tabs.query({})) if (handed.has(t.id) || owned.has(t.id)) {
+    const v = gate.view(t.id),
+      site = siteOf(t.url || t.pendingUrl || '');
+    rows.push({
+      tab_id: t.id,
+      title: cut(String(t.title || ''), 200).text,
+      site_label: site?.label || '',
+      favicon: typeof t.favIconUrl === 'string' && /^https?:/.test(t.favIconUrl) ? t.favIconUrl.slice(0, 300) : null,
+      kind: kindOf(t.id),
+      session: v.session && {
+        name: v.session.name,
+        agent: v.session.agent,
+        engine: v.session.engine
+      },
+      state: v.state
+    });
+  }
+  return {
+    v: 1,
+    connection: {
+      status,
+      server_name: serverName,
+      legacy: status === 'connected' && !gate.conn.on,
+      features: [...gate.conn.features]
+    },
+    tab: active ? await tabView(active) : null,
+    tabs: rows,
+    counts: {
+      tabs: rows.length,
+      working: rows.filter(r => r.state === 'working').length
+    },
+    sessions: {
+      status: sessions.status,
+      list: sessions.list,
+      total: sessions.total,
+      error: sessions.error
+    },
+    prefs: {
+      default_mode: 'ask'
+    },
+    shortcut: shortcutKeys
+  };
+}
+// At most one state per 100 ms to every connected panel.
+function broadcast() {
+  if (!panelPorts.size) return;
+  const wait = lastPost + 100 - Date.now();
+  if (wait > 0) {
+    if (!postTimer) {
+      postTimer = setTimeout(() => {
+        postTimer = null;
+        broadcast();
+      }, wait);
+      postTimer.unref?.();
+    }
+    return;
+  }
+  lastPost = Date.now();
+  for (const [port, windowId] of [...panelPorts]) void panelState(windowId).then(state => port.postMessage({
+    type: PANEL.STATE,
+    state
+  })).catch(() => panelPorts.delete(port));
+}
+chrome.runtime.onConnect?.addListener(port => {
+  if (port.name !== PANEL.PORT) return;
+  const origin = `chrome-extension://${chrome.runtime.id}/`;
+  // Only the extension's own pages: not a page of the web, not another extension.
+  if (port.sender?.id !== undefined && port.sender.id !== chrome.runtime.id || port.sender?.url && !port.sender.url.startsWith(origin)) {
+    port.disconnect?.();
+    return;
+  }
+  panelPorts.set(port, null);
+  port.onDisconnect?.addListener(() => panelPorts.delete(port));
+  port.onMessage?.addListener(m => {
+    if (m?.type !== PANEL.HELLO) return;
+    panelPorts.set(port, Number.isInteger(m.window_id) ? m.window_id : null);
+    lastPost = 0;
+    broadcast();
+    void loadSessions().catch(() => {});
+  });
+});
+async function panelMessage(m, sender) {
+  const origin = `chrome-extension://${chrome.runtime.id}/`;
+  if (sender.url !== undefined && !sender.url.startsWith(origin)) return {};
+  await ready;
+  const id = m.tab_id;
+  const needTab = () => {
+    if (!Number.isInteger(id)) fail('BAD_PARAMS', 'tab_id is required');
+  };
+  switch (m.type) {
+    case PANEL.SESSIONS:
+      await loadSessions(m.refresh === true);
+      return {
+        ok: true
+      };
+    case PANEL.TAB:
+      {
+        needTab();
+        const t = await chrome.tabs.get(id);
+        if (!handed.has(id) && !owned.has(id)) fail('TAB_NOT_ALLOWED', 'Not a T-Agent tab');
+        return {
+          ok: true,
+          tab: await tabView(t)
+        };
+      }
+    case PANEL.HANDOVER:
+      {
+        needTab();
+        if (!gate.conn.on) fail('BAD_PARAMS', 'This server does not bind sessions; use the older handover');
+        const t = await chrome.tabs.get(id);
+        if (!scriptable(t.url)) fail('TAB_NOT_SCRIPTABLE', 'This page cannot be controlled');
+        let session = sessions.list.find(x => x.key === m.session_key);
+        if (!session) {
+          await loadSessions(true);
+          session = sessions.list.find(x => x.key === m.session_key);
+        }
+        if (!session) fail('BAD_PARAMS', 'Unknown session');
+        const h = gate.handOver(t.id, {
+          session,
+          url: t.url,
+          mode: m.mode
+        });
+        handed.add(t.id);
+        await persist();
+        await badge(t.id);
+        gateEvents.emit(EVENT.TAB_HANDED, {
+          tab_id: t.id,
+          url: redactUrl(t.url),
+          title: redact(t.title),
+          session_key: h.session.key,
+          site: h.sites[0].key,
+          mode: h.mode
+        });
+        return {
+          ok: true
+        };
+      }
+    case PANEL.TAKEBACK:
+      needTab();
+      await takeBack(id, 'panel');
+      return {
+        ok: true
+      };
+    case PANEL.STOP:
+      needTab();
+      return {
+        ok: true,
+        ...(await stopTab(id, 'panel'))
+      };
+    case PANEL.RESUME:
+      needTab();
+      await resumeTab(id);
+      return {
+        ok: true
+      };
+    case PANEL.STOP_ALL:
+      return {
+        ok: true,
+        ...(await stopAll('stop_all'))
+      };
+    case PANEL.INTERRUPT:
+      {
+        needTab();
+        const session = gate.sessionOf(id);
+        if (!session || !gate.stoppedTab(id)) fail('BAD_PARAMS', 'The session is not stopped');
+        return {
+          ok: true,
+          ...(await request(REQ.SESSION_INTERRUPT, {
+            session_key: session.key
+          }))
+        };
+      }
+    case PANEL.CROSSING:
+      {
+        needTab();
+        if (!CROSSING_ANSWERS.includes(m.answer)) fail('BAD_PARAMS', 'Unknown answer');
+        const effect = gate.answerCrossing(id, m.answer, 'panel');
+        if (effect.take_back) await takeBack(id, 'panel');
+        else if (effect.go_back) await chrome.tabs.update(id, {
+          url: effect.go_back
+        });
+        await persist();
+        return {
+          ok: true
+        };
+      }
+    case PANEL.CLOSE_TAB:
+      {
+        needTab();
+        if (!owned.has(id) || handed.has(id)) fail('TAB_NOT_ALLOWED', 'Only a tab a session opened can be closed here');
+        await stopTab(id, 'panel');
+        await closeVerified(id);
+        return {
+          ok: true
+        };
+      }
+    case PANEL.SHOW_TAB:
+      {
+        needTab();
+        const t = await chrome.tabs.get(id);
+        await show(id, t.windowId);
+        return {
+          ok: true
+        };
+      }
+    case PANEL.OPEN_TAGENT:
+      {
+        const config = await chrome.storage.local.get(['server_url']);
+        await chrome.tabs.create({
+          url: gate.conn.ownOrigins[0] || config.server_url || 'http://127.0.0.1:3000'
+        });
+        return {
+          ok: true
+        };
+      }
+    default:
+      return {};
+  }
+}
 void connect();
+// A handed tab that is on another site than its handover (a restart in between): the question is raised again.
+void ready.then(checkHandovers).catch(() => {});
 chrome.tabGroups.onUpdated.addListener(group => {
   if (group.title !== 'T-Agent') void (async () => {
     await ready;

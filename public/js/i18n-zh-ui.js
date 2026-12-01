@@ -2877,6 +2877,7 @@ I18n.add({
   "Remove this browser?": "移除这个浏览器？",
   "Its extension is disconnected and can no longer connect. To use it again, pair it again.": "它的扩展会被断开，之后不能再连接。要再次使用，需要重新配对。",
   "Commands go here": "命令发到这里",
+  "Update the browser extension for the side panel and permissions": "请更新浏览器扩展，以使用侧边栏和权限功能",
   "Lets agent sessions use Chrome on this computer with tcli browser: open pages, click, type and read pages and their network traffic. Only tabs T-Agent opened (its “T-Agent” tab group) and tabs you hand over can be used. Cookies, tokens and passwords are hidden.": "让智能体会话通过 tcli browser 使用这台电脑上的 Chrome：打开网页、点击、输入，读取页面及其网络请求。只能使用 T-Agent 自己打开的标签页（“T-Agent”标签组）和你交给它的标签页。Cookie、令牌和密码会被隐藏。",
   "No browser is paired yet.": "还没有配对浏览器。",
   "The extension acts with your logged-in browser. Pair only a browser on this computer that you want T-Agent’s sessions to use.": "扩展会以你已登录的浏览器身份操作。只配对这台电脑上你愿意交给 T-Agent 会话使用的浏览器。",

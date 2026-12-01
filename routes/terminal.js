@@ -1935,6 +1935,39 @@ function liveTerminalActivity() {
   return out;
 }
 
+// Every live agent terminal of this machine, idle ones included, for the browser extension's side panel (services/browser-sessions.js):
+// [{ task_id, task_title, terminal_id, title, agent, state, since }] with agent 'claude' | 'codex' | 'opencode' and state 'running' | 'waiting' | 'done' | 'idle'
+// (the same words and titles as liveTerminalActivity; no notebooks, no plain shells).
+function liveAgentSessions() {
+  sharedClock.wake();
+  const out = [];
+  const names = new Map(); // task id -> the task's current session names, read once per task
+  for (const s of sessions.values()) {
+    if (!s.pty || s.startupError || s.exiting) continue;
+    const task = prepared('SELECT title FROM tasks WHERE id = ?').get(s.taskId);
+    if (!task) continue;
+    let row = null;
+    try { row = listedTerminal(s.taskId, s.terminalId); } catch { row = null; }
+    if (!row || !['claude', 'codex', 'opencode'].includes(row.agent)) continue;
+    const raw = s.activity ? s.activity.state() : 'idle';
+    const state = raw === 'done' && s.activity.awaitingAnswer() ? 'waiting' : raw;
+    if (row.follows && !names.has(s.taskId)) names.set(s.taskId, currentSessionNames(s.taskId));
+    const title = (row.follows && names.get(s.taskId) && names.get(s.taskId).get(s.terminalId)) || row.title;
+    out.push({ task_id: String(s.taskId), task_title: task.title || '', terminal_id: s.terminalId, title: title || '', agent: row.agent, state, since: s.activity ? s.activity.since() : 0 });
+  }
+  return out;
+}
+
+// Writes one Esc to a live terminal's shell, which interrupts the agent's turn. False when the terminal has no live shell.
+function interruptTerminal(taskId, requestedTerminalId) {
+  const s = liveSession(taskId, requestedTerminalId);
+  if (!s) return false;
+  s.activity?.noteInput();
+  noteTerminalInput(`local:${sessionKey(taskId, requestedTerminalId)}`);
+  s.pty.write('\x1b');
+  return true;
+}
+
 // One terminal as the terminal list shows it, without its session: { title, agent, follows }, or null when the list does not have it.
 // `follows`: an agent terminal the person did not name, which shows its session's name when that is known.
 function listedTerminal(taskId, id) {
@@ -2062,4 +2095,4 @@ function shutdownTerminals() {
   try { if (notebookKernels) notebookKernels.shutdown(); } catch {}
 }
 
-module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames };
+module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames };

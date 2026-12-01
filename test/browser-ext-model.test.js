@@ -31,3 +31,14 @@ test('the browser the code just paired, and the normalised answer', async () => 
   const status = normalizeStatus({ browsers: [{ browser_id: 'br_a' }, { nope: 1 }], connected: true, extension_dir: '/opt/t/extensions/chrome', extension_present: true, server_url: 'http://127.0.0.1:3000' });
   assert.deepEqual(status, { browsers: [{ browser_id: 'br_a' }], connected: true, extensionDir: '/opt/t/extensions/chrome', extensionPresent: true, serverUrl: 'http://127.0.0.1:3000' });
 });
+
+test('the note under a connected browser whose extension is older than the side panel', async () => {
+  const { sidePanelNote } = await load();
+  const text = 'Update the browser extension for the side panel and permissions';
+  assert.equal(sidePanelNote({ online: true, side_panel: false }), text);
+  assert.equal(sidePanelNote({ online: true }), text, 'a missing field counts as no side panel');
+  assert.equal(sidePanelNote({ online: true, side_panel: true }), '');
+  assert.equal(sidePanelNote({ online: false, side_panel: false }), '', 'an offline browser says nothing');
+  assert.equal(sidePanelNote({ online: true, side_panel: false }, { t: value => `[${value}]` }), `[${text}]`);
+  assert.equal(sidePanelNote(null), '');
+});

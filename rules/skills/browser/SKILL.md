@@ -160,6 +160,7 @@ The site library is **documentation, shared across the user's devices**. It must
 3. **Keep entries small and honest.** Write what you verified, not guesses. Put the `recording_id` in `sources` so the next session can check.
 4. **One host per entry.** Use the site's real host (`github.com`), not a full URL.
 5. **Never read T-Agent's configuration or credentials**, and never start, stop or restart T-Agent yourself. If a command fails, report the error.
+6. **The side panel.** The user can hand a page to ONE session and one site in the T-Agent side panel, sees your steps there and can press Stop. A page handed to another session (`TAB_HANDED_TO_OTHER`) is not yours: do not use it, ask the user. When the page goes to a site the handover does not cover (`SITE_NOT_ALLOWED`), the user decides in the side panel: wait, do not retry in a loop and do not try another way in. After `STOPPED_BY_USER` do nothing more in that tab until they resume, and say so.
 
 ## Exit codes
 

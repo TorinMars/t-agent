@@ -3,6 +3,7 @@ import { pageAction, installRecorder } from './page.js';
 import { captures, dialogs, cdp, attach, detach, setCaptureEmitter, setPageListener, summary, detail, matches, takeDialogs } from './capture.js';
 import { runAction, ACTION_METHODS } from './actions.js';
 import { FRAME, frameWorthy, framePicture } from './frames.js';
+import { DOWNLOAD_METHODS, noteCommand, runDownload } from './downloads.js';
 // Features beyond the method names, sent in the hello: the bridge refuses a new option that an older extension would silently ignore
 // (PARAM_FEATURES in services/browser-bridge.js). 1.0.4: `tabs.open` with `record`, record type filters and a body size limit, agent
 // actions in recordings (source 'agent' / 'user'), click target context and the texts of what appeared in DOM change items.
@@ -20,8 +21,8 @@ import { FRAME, frameWorthy, framePicture } from './frames.js';
 // 1.0.9 ("Tab ownership" in docs/design/browser-extension.md): tab.replaced (chrome.tabs.onReplaced moves everything a tab id carries to the new id),
 // a group change releases a tab only when it really left the "T-Agent" group, TAB_AMBIGUOUS instead of a guess when no tab is named, a close that is
 // checked (TAB_NOT_CLOSED), tab.adopted (an unmanaged tab in T-Agent's own window is adopted) and `unmanaged` in the tabs.list answer.
-export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified'];
-export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', ...ACTION_METHODS];
+export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
+export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', ...ACTION_METHODS, ...DOWNLOAD_METHODS];
 const recordings = new Map(),
   owned = new Set(),
   handed = new Set(),
@@ -1363,6 +1364,7 @@ async function run(method, p, meta) {
       tab_id: chosen.id
     };
   }
+  if (DOWNLOAD_METHODS.includes(method)) return runDownload(method, p, { session: meta.session || null });
   if (method === 'record.stop' && p.recording_id) {
     const r = [...recordings.values()].find(v => v.id === p.recording_id);
     if (!r) fail('NOT_CAPTURING', 'Recording not found');
@@ -1375,6 +1377,7 @@ async function run(method, p, meta) {
   const t = await getTab(p.tab_id),
     id = t.id;
   using(meta, t);
+  noteCommand(id, method, meta.session || null);
   if (ACTION_METHODS.includes(method)) return runAction(method, id, p, {
     page: (m, q) => page(id, m, q),
     recording: recordings.has(id),
@@ -1945,7 +1948,7 @@ async function connect() {
     }
     if (m.type !== 'cmd') return;
     let timer;
-    const meta = {};
+    const meta = { session: m.session || null, cmd_id: m.id };
     inflight++;
     try {
       const result = await Promise.race([dispatch(m.method, m.params || {}, meta), new Promise((_, reject) => {
@@ -1961,7 +1964,7 @@ async function connect() {
         } : {})
       }, m.method === 'net.get' && m.params?.raw === true);
     } catch (e) {
-      const match = e.message.match(/(TAB_NOT_ALLOWED|TAB_NOT_FOUND|TAB_NOT_SCRIPTABLE|TAB_AMBIGUOUS|TAB_NOT_CLOSED|REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|TIMEOUT|EVAL_FAILED|DEBUGGER_BUSY|NOT_CAPTURING|NO_DIALOG|REQUEST_NOT_FOUND|BAD_PARAMS|UNKNOWN_METHOD|INTERNAL):\s*(.*)/s);
+      const match = e.message.match(/(TAB_NOT_ALLOWED|TAB_HANDED_TO_OTHER|SITE_NOT_ALLOWED|STOPPED_BY_USER|DOWNLOAD_NOT_FOUND|DOWNLOAD_NOT_READY|TAB_NOT_FOUND|TAB_NOT_SCRIPTABLE|TAB_AMBIGUOUS|TAB_NOT_CLOSED|REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|TIMEOUT|EVAL_FAILED|DEBUGGER_BUSY|NOT_CAPTURING|NO_DIALOG|REQUEST_NOT_FOUND|BAD_PARAMS|UNKNOWN_METHOD|INTERNAL):\s*(.*)/s);
       send({
         type: 'result',
         id: m.id,

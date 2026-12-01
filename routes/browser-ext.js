@@ -170,6 +170,9 @@ function createBrowserRelayRouter({
     try { res.json(recordings().remove(req.params.id)); } catch (error) { sendError(res, error); }
   });
 
+  // Downloads of a session ("Downloads" in docs/design/browser-downloads.md).
+  require('./browser-downloads').mountDownloadRoutes(router, { bridge, sendError });
+
   router.use(jsonErrors);
   // An authenticated request for a route tcli does not have is answered here, not passed on to the login gate.
   router.use((req, res) => res.status(404).json({ error: 'UNKNOWN_ROUTE', message: 'tcli browser has no such route; update tcli or T-Agent' }));

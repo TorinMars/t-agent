@@ -1008,7 +1008,10 @@ function createBrowserGroup(h) {
     },
   };
 
-  const SUBGROUPS = { net: NET, record: RECORD };
+  // tcli browser download wait / list / get (scripts/tcli-browser-downloads.js).
+  const DOWNLOAD = require('./tcli-browser-downloads').createDownloadCommands(h, { cmd, request, print, common, timeoutOf, prune });
+
+  const SUBGROUPS = { net: NET, record: RECORD, ...(Object.keys(DOWNLOAD).length ? { download: DOWNLOAD } : {}) };
 
   // tcli browser <command> [...]: called by scripts/tcli.js after it handled `help`.
   async function run(commandName, rest, ctx) {
@@ -1035,7 +1038,7 @@ function createBrowserGroup(h) {
     return error;
   }
 
-  return { help: HELP, run, parse, target, commands: COMMANDS, net: NET, record: RECORD };
+  return { help: HELP, run, parse, target, commands: COMMANDS, net: NET, record: RECORD, download: DOWNLOAD };
 }
 
 module.exports = { createBrowserGroup, HELP };

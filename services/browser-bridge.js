@@ -66,6 +66,8 @@ const METHODS = Object.freeze([
   'tabs.reveal',
   // Added in extension 1.0.8 ("Actions: drag, upload, fill, check, dialogs" in docs/design/browser-extension.md).
   'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog',
+  // Added in extension 1.1.0 ("Downloads" in docs/design/browser-downloads.md): the session's downloads.
+  'downloads.list', 'downloads.wait',
 ]);
 // Options newer than the method itself: param -> [the feature the extension must list in its hello, the tcli flag]. An extension before
 // 1.0.4 sends no `features` and would ignore these params silently, so command() refuses them with UNKNOWN_METHOD and a message to reload
@@ -93,6 +95,8 @@ const REDACT_AGAIN = new Set(['net.list', 'net.get', 'page.fetch']);
 const EXTENSION_STATUS = {
   TAB_NOT_ALLOWED: 403, TAB_NOT_SCRIPTABLE: 403, TAB_NOT_FOUND: 404, REF_NOT_FOUND: 404, ELEMENT_NOT_FOUND: 404, REQUEST_NOT_FOUND: 404,
   TAB_AMBIGUOUS: 400, TAB_NOT_CLOSED: 409,
+  // 1.1.0 ("Wire: sessions and requests" in docs/design/browser-permissions.md, "Downloads" in docs/design/browser-downloads.md).
+  TAB_HANDED_TO_OTHER: 403, SITE_NOT_ALLOWED: 403, STOPPED_BY_USER: 409, DOWNLOAD_NOT_FOUND: 404, DOWNLOAD_NOT_READY: 409,
   ELEMENT_NOT_INTERACTABLE: 409, DEBUGGER_BUSY: 409, NOT_CAPTURING: 409, NO_DIALOG: 409, BAD_PARAMS: 400, UNKNOWN_METHOD: 400, EVAL_FAILED: 422, TIMEOUT: 504, INTERNAL: 502,
 };
 

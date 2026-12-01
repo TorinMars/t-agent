@@ -581,6 +581,36 @@ test('the gate: sessions, sites, Stop, steps, the panel', { timeout: 120000 }, a
     assert.equal((await panel()).connection.legacy, true);
     assert.equal((await panel()).sessions.status, 'unsupported');
   });
+
+  await t.test('a self reload keeps the handovers, the stops and the owners (reload_state), and a restart restores them and asks again about a site', async () => {
+    await welcome(NEW);
+    await settle();
+    if (!tabs.has(11)) tabs.set(11, page(11, 'https://app.acme.example/reports', { active: true }));
+    tabs.get(11).url = 'https://app.acme.example/reports';
+    assert.deepEqual(await send({ type: 'panel.handover', tab_id: 11, session_key: A.key }), { ok: true });
+    await cmd('page.snapshot', { tab_id: 11 }, A);
+    await send({ type: 'panel.stop', tab_id: 11 });
+    const realFetch = global.fetch;
+    global.fetch = async () => ({ json: async () => ({ version: '99.0.0' }) });
+    await socket.message({ type: 'reload' });
+    await settle();
+    global.fetch = realFetch;
+    const saved = local.reload_state;
+    assert(saved, 'the state is saved before the reload');
+    assert.equal(saved.handovers.find(([id]) => id === 11)[1].session.key, A.key);
+    assert.deepEqual(saved.stops.find(([id]) => id === 11), [11, [A.key]]);
+    assert(saved.activity.find(([id]) => id === 11)[1].length >= 1);
+    // The worker starts again on the saved state (a new module instance), with the tab on another site meanwhile.
+    tabs.get(11).url = 'https://partner.example/pay';
+    await import('../background.js?restart');
+    await settle();
+    const again = chrome.runtime.onMessage.listeners.at(-1);
+    const ask = m => new Promise(resolve => again(m, { id: 'fixture-extension', url: `${EXT}sidepanel.html` }, resolve));
+    const view = (await ask({ type: 'panel.tab', tab_id: 11 })).tab;
+    assert.deepEqual([view.kind, view.session.key, view.state], ['handed', A.key, 'stopped']);
+    assert.equal(view.crossing.to.site.label, 'partner.example', 'the site question is raised again');
+    assert(view.steps.length >= 1, 'the steps came back');
+  });
 });
 
 // gate.js alone: Chrome and the clock are injected, so the rules run on a fake clock.
@@ -698,4 +728,53 @@ test('gate.js: states, the idle timer, the queue and its limit, the steps, the a
   gate.configure({});
   gate.handOver(9, { session: A, url: 'https://app.acme.example/x' });
   assert.equal(emitted.length, quiet);
+});
+
+// The guard at the start of pageAction (page.js): the page's own location against the handover's sites, and no input on the overlay.
+test('pageAction guard: the page must still be on one of the sites, and no input lands on the pill', async () => {
+  const { pageAction } = await import('../page.js');
+  const at = (url, overlay = null) => {
+    const u = new URL(url);
+    global.location = { hostname: u.hostname, protocol: u.protocol, port: u.port, href: url };
+    global.document = { elementFromPoint: () => overlay, querySelector: () => overlay };
+  };
+  const tryIt = async (url, keys, method = 'invalidate', extra = {}) => pageAction(method, { __guard: { keys }, ...extra });
+  try {
+    at('https://app.acme.example/x');
+    assert.equal((await tryIt('https://app.acme.example/x', ['https://acme.example'])).ok, true, 'a subdomain of the site');
+    at('https://acme.example/');
+    assert.equal((await tryIt('https://acme.example/', ['https://acme.example'])).ok, true, 'the site itself');
+    for (const [url, keys, why] of [
+      ['https://evilacme.example/', ['https://acme.example'], 'a name that only ends the same'],
+      ['https://partner.example/', ['https://acme.example'], 'another site'],
+      ['http://app.acme.example/', ['https://acme.example'], 'another scheme'],
+      ['http://127.0.0.1:3001/', ['http://127.0.0.1:3000'], 'another port of an IP address'],
+    ]) {
+      at(url);
+      const r = await tryIt(url, keys);
+      assert.equal(r.ok, false, why);
+      assert.match(r.error, /^SITE_NOT_ALLOWED: /, why);
+    }
+    at('http://127.0.0.1:3000/');
+    assert.equal((await tryIt('x', ['http://127.0.0.1:3000'])).ok, true, 'the same port of an IP address');
+    // No guard: the old behaviour.
+    at('https://partner.example/');
+    assert.equal((await pageAction('invalidate', {})).ok, true);
+    // The overlay: a target on it (by point, by selector) is refused for every input command, and for no other method.
+    const pill = { hasAttribute: name => name === 'data-tagent-overlay', closest: () => null };
+    const inside = { hasAttribute: () => false, closest: selector => selector === '[data-tagent-overlay]' ? pill : null };
+    for (const target of [{ x: 10, y: 10 }, { selector: '#pill' }]) {
+      at('https://app.acme.example/', pill);
+      const r = await pageAction('input.click', { target });
+      assert.equal(r.ok, false);
+      assert.match(r.error, /^ELEMENT_NOT_INTERACTABLE: This is T-Agent's own control/);
+      at('https://app.acme.example/', inside);
+      assert.match((await pageAction('input.hover', { target })).error, /ELEMENT_NOT_INTERACTABLE/, 'inside the overlay too');
+    }
+    at('https://app.acme.example/', pill);
+    assert.equal((await pageAction('invalidate', { target: { x: 1, y: 1 } })).ok, true, 'only input commands');
+  } finally {
+    delete global.location;
+    delete global.document;
+  }
 });

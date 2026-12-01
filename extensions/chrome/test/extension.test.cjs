@@ -13,6 +13,24 @@ const {
   chromium
 } = require('playwright');
 const delay = ms => new Promise(r => setTimeout(r, ms));
+const GATE_A = {
+  key: 'eng|21|term-a',
+  task_id: '21',
+  terminal_id: 'term-a',
+  name: 'claude-1',
+  task_title: 'Fix login redirect',
+  agent: 'claude',
+  engine: 'T01'
+};
+const GATE_B = {
+  key: 'eng|22|term-b',
+  task_id: '22',
+  terminal_id: 'term-b',
+  name: 'codex-1',
+  task_title: 'Write the report',
+  agent: 'codex',
+  engine: 'T01'
+};
 test('unpacked extension contract in local headless Chromium', {
   timeout: 120000
 }, async t => {
@@ -55,6 +73,12 @@ test('unpacked extension contract in local headless Chromium', {
       res.end('<!doctype html><title>Popup</title><h1>Popup</h1><script>fetch("/xhr?from=popup-load"); setTimeout(() => fetch("/xhr?from=popup-later"), 800)</script>');
       return;
     }
+    // A page with a link to the same server under another host name: another site ("The gate: session, site, stop").
+    if (req.url === '/hop') {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(`<!doctype html><title>Hop</title><h1>Hop</h1><a id="out" href="http://other.localhost:${server.address().port}/next">Leave</a>`);
+      return;
+    }
     if (req.url === '/next') {
       res.setHeader('Content-Type', 'text/html');
       res.end('<!doctype html><title>Next</title><h1>Next page</h1><button id="after">After navigation</button>');
@@ -86,6 +110,16 @@ test('unpacked extension contract in local headless Chromium', {
         }));
       }
       if (m.type === 'ping') ws.send('{"type":"pong"}');
+      // The requests of the extension (extension 1.1.0): the session list.
+      if (m.type === 'req') ws.send(JSON.stringify({
+        type: 'res',
+        id: m.id,
+        ok: true,
+        result: m.method === 'sessions.list' ? {
+          sessions: [GATE_A, GATE_B].map(x => ({ ...x, state: 'running', last_browser_at: null })),
+          total: 2
+        } : {}
+      }));
       if (m.type === 'result') {
         pending.get(m.id)?.(m);
         pending.delete(m.id);
@@ -141,7 +175,8 @@ test('unpacked extension contract in local headless Chromium', {
   assert(hello.features.includes('close.auto') && hello.features.includes('reload'), 'hello lists the 1.0.5 features');
   assert.equal(hello.install_type, 'development', 'loaded unpacked');
   assert.deepEqual(hello.owned_tabs, []);
-  const cmd = async (method, params = {}) => {
+  // `as`: the session of the command, as the bridge puts it on the message (extension 1.1.0 with a server that binds sessions).
+  const cmd = async (method, params = {}, as = null) => {
     const id = `c_${++seq}`;
     const response = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -157,7 +192,10 @@ test('unpacked extension contract in local headless Chromium', {
         id,
         method,
         params,
-        timeout_ms: 10000
+        timeout_ms: 10000,
+        ...(as ? {
+          session: as
+        } : {})
       }));
     });
     return response;
@@ -593,6 +631,108 @@ test('unpacked extension contract in local headless Chromium', {
       tab_id: x,
       auto: true
     });
+  });
+  await t.test('a handover is for one session and one site: another session is refused, another site is asked about', async () => {
+    assert(hello.features.includes('session.bind') && hello.features.includes('ext.req') && hello.features.includes('tab.state'), 'hello lists the 1.1.0 features');
+    socket.send(JSON.stringify({
+      type: 'welcome',
+      protocol: 1,
+      server_name: 'Fixture',
+      browser_id: 'fixture',
+      features: ['session.bind', 'ext.req'],
+      engine: {
+        instance_id: 'eng',
+        name: 'T01'
+      },
+      own_origins: []
+    }));
+    await delay(150);
+    // Chrome serves any *.localhost name from this machine: app.localhost and other.localhost are two sites of one server.
+    const hopUrl = `http://app.localhost:${new URL(base).port}/hop`;
+    const page = await context.newPage();
+    await page.goto(hopUrl);
+    const tab = (await setup.evaluate(() => chrome.tabs.query({}))).find(x => x.url === hopUrl);
+    const message = m => setup.evaluate(m => chrome.runtime.sendMessage(m), m);
+    // From an extension page, as the side panel sends it.
+    assert.equal((await message({
+      type: 'panel.handover',
+      tab_id: tab.id,
+      session_key: GATE_A.key
+    })).ok, true);
+    const handed = events.filter(e => e.event === 'tab.handed').at(-1).data;
+    assert.deepEqual([handed.tab_id, handed.session_key, handed.mode], [tab.id, GATE_A.key, 'ask']);
+    assert.equal(handed.site, 'http://app.localhost');
+    const mine = await cmd('page.snapshot', {
+      tab_id: tab.id
+    }, GATE_A);
+    assert.equal(mine.ok, true, `the session it was handed to: ${JSON.stringify(mine)}`);
+    const other = await cmd('page.snapshot', {
+      tab_id: tab.id
+    }, GATE_B);
+    assert.equal(other.error?.code, 'TAB_HANDED_TO_OTHER', JSON.stringify(other));
+    assert.equal((await cmd('page.snapshot', {
+      tab_id: tab.id
+    })).error?.code, 'TAB_NOT_ALLOWED', 'no session, and the server binds sessions');
+    // The page links to the same server under another host name: another site.
+    const click = await cmd('input.click', {
+      tab_id: tab.id,
+      target: {
+        selector: '#out'
+      }
+    }, GATE_A);
+    assert.equal(click.ok, true, JSON.stringify(click));
+    await page.waitForURL(`http://other.localhost:${new URL(base).port}/next`);
+    await delay(300);
+    const refused = await cmd('page.snapshot', {
+      tab_id: tab.id
+    }, GATE_A);
+    assert.equal(refused.error?.code, 'SITE_NOT_ALLOWED', JSON.stringify(refused));
+    const view = (await message({
+      type: 'panel.tab',
+      tab_id: tab.id
+    })).tab;
+    assert.deepEqual([view.state, view.crossing?.cause, view.crossing?.to.site.label], ['paused', 'page', 'other.localhost']);
+    assert(events.some(e => e.event === 'tab.state' && e.data.tab_id === tab.id && e.data.state === 'paused' && e.data.session_key === GATE_A.key), 'the server hears the pause');
+    // Allow for this handover: the next command passes.
+    assert.equal((await message({
+      type: 'panel.crossing',
+      tab_id: tab.id,
+      answer: 'allow_handover'
+    })).ok, true);
+    assert.equal((await cmd('page.snapshot', {
+      tab_id: tab.id
+    }, GATE_A)).ok, true);
+    // Stop refuses until Resume.
+    assert.equal((await message({
+      type: 'panel.stop',
+      tab_id: tab.id
+    })).ok, true);
+    assert.equal((await cmd('page.snapshot', {
+      tab_id: tab.id
+    }, GATE_A)).error?.code, 'STOPPED_BY_USER');
+    await message({
+      type: 'panel.resume',
+      tab_id: tab.id
+    });
+    assert.equal((await cmd('page.snapshot', {
+      tab_id: tab.id
+    }, GATE_A)).ok, true);
+    await message({
+      type: 'panel.takeback',
+      tab_id: tab.id
+    });
+    assert.equal((await cmd('page.snapshot', {
+      tab_id: tab.id
+    }, GATE_A)).error?.code, 'TAB_NOT_ALLOWED');
+    await page.close();
+    // An older server again: no session, no gate.
+    socket.send(JSON.stringify({
+      type: 'welcome',
+      protocol: 1,
+      server_name: 'Fixture',
+      browser_id: 'fixture'
+    }));
+    await delay(100);
   });
   await t.test('unpair close halts automatic reconnect', async () => {
     socket.close(4401, 'revoked');

@@ -393,6 +393,8 @@ function setUrl(r, id, url) {
 function item(id, kind, data) {
   const r = recordings.get(id);
   if (!r) return;
+  // A paused tab is at another site than its handover: nothing of it goes into a recording.
+  if (gate.mutes(id)) return;
   if (kind === 'dom' && !r.dom) return;
   const safe = redact(data);
   const seq = ++r.count;
@@ -3189,6 +3191,8 @@ async function panelMessage(m, sender) {
   }
 }
 void connect();
+// A handed tab that is on another site than its handover (a restart in between): the question is raised again.
+void ready.then(checkHandovers).catch(() => {});
 chrome.tabGroups.onUpdated.addListener(group => {
   if (group.title !== 'T-Agent') void (async () => {
     await ready;

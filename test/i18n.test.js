@@ -152,6 +152,8 @@ const CJK_ALLOWED = new Set([
 function sourceFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (['node_modules', '.git', 'data', 'logs', 'tasks', 'vendor'].includes(entry.name)) continue;
+    // Other git worktrees of this repository (agents' checkouts under .claude/worktrees) are copies of other branches, not files of this one.
+    if (entry.name === 'worktrees' && path.basename(dir) === '.claude') continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) sourceFiles(full, out);
     else if (/\.(js|cjs|html|css|sh|py|sql|md|json|yml|yaml|svg|example|swift)$/.test(entry.name) && entry.name !== 'package-lock.json') out.push(full);

@@ -261,7 +261,7 @@ async function computer(browser, base, engine) {
   // New session: Shell notebook after New Terminal, with its flask and its caption.
   await openDialog(t);
   assert.deepEqual(await choiceLabels(page), CHOICES, `${label}: the kinds, Shell notebook last`);
-  const row = page.locator('#h5-new-session #h5-term-menu-actions button').nth(4);
+  const row = page.locator('#h5-new-session #h5-term-menu-actions button').nth(5);
   assert.equal(await row.locator('.h5-choice-mark').getAttribute('data-mark'), 'notebook');
   assert.equal(await row.locator('.h5-choice-mark svg path').getAttribute('stroke-width'), '1.5', `${label}: the self-drawn flask`);
   assert.equal(await row.locator('.h5-choice-note').textContent(), 'Cells of shell commands that share one shell');

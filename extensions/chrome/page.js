@@ -816,7 +816,10 @@ export async function pageAction(method, p) {
 // self-contained (executeScript serialises it) and runs once per document and recording: background.js injects it when a document commits
 // (as early as it can, so the first load is recorded) and again when the page has loaded, and the second call does nothing.
 export function installRecorder(recordingId, options = {}) {
-  if (globalThis.__tagentRecorder?.id === recordingId) return;
+  if (globalThis.__tagentRecorder?.id === recordingId) return {
+    state: 'present',
+    ready_state: document.readyState
+  };
   globalThis.__tagentRecorder?.stop();
   const listeners = [];
   let seq = 0,
@@ -1160,4 +1163,8 @@ export function installRecorder(recordingId, options = {}) {
       via: options.via
     } : {})
   });
+  return {
+    state: 'started',
+    ready_state: document.readyState
+  };
 }

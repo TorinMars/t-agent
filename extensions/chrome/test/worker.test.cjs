@@ -154,6 +154,13 @@ test('worker protocol, tab policy and capture lifecycle without network', {
             }
           }
         }];
+        // The page recorder answers how it started (page.js installRecorder).
+        if (p.func.name === 'installRecorder') return [{
+          result: {
+            state: 'started',
+            ready_state: 'loading'
+          }
+        }];
         return [{
           result: undefined
         }];

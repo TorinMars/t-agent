@@ -558,7 +558,15 @@ setCaptureEmitter((id, kind, data) => {
 setPageListener((id, event, url) => {
   if (!recordings.has(id) || !owned.has(id) && !handed.has(id)) return;
   if (event === 'commit' && !scriptable(url)) return;
-  void install(id, true).catch(() => {});
+  void install(id, true, event === 'commit' ? 'debugger' : 'dom').catch(() => {});
+});
+// Where the debugger is not attached in time (a tab the recorded page opened) or its event is late, the browser's own report of the new document
+// starts the page recorder: a main frame of a recorded tab committed. Named by documentId, so it goes into exactly that document.
+chrome.webNavigation?.onCommitted?.addListener(d => {
+  if (d.frameId !== 0 || !recordings.has(d.tabId) || !owned.has(d.tabId) && !handed.has(d.tabId) || !scriptable(d.url)) return;
+  void ensureRecorder(d.tabId, 'commit', {
+    documentId: d.documentId
+  });
 });
 // One tab leaves its recording: its page recorder stops and the debugger detaches (unless `net start` runs there).
 async function untrack(id) {
@@ -625,20 +633,49 @@ async function release(id) {
     tab_id: id
   });
 }
-async function install(id, immediate = false) {
+// Puts the page recorder into the current document of tab `id` (`documentId`: exactly that document, so a script that comes late never lands
+// in the document that is going away). Answers { state: 'started' | 'present', ready_state } or null when no recording runs there. `via` names the
+// path in the recording's `recorder` item.
+async function install(id, immediate = false, via = null, documentId = null) {
   const r = recordings.get(id);
-  if (r) await chrome.scripting.executeScript({
-    target: {
+  if (!r) return null;
+  const [done] = await chrome.scripting.executeScript({
+    target: documentId ? {
+      tabId: id,
+      documentIds: [documentId]
+    } : {
       tabId: id
     },
     func: installRecorder,
     args: [r.id, {
-      dom: r.dom
+      dom: r.dom,
+      ...(via ? {
+        via
+      } : {})
     }],
     ...(immediate ? {
       injectImmediately: true
     } : {})
   });
+  return done?.result ?? null;
+}
+// The page recorder goes in at once and is checked: executeScript fails while a tab has no document yet or while it swaps its document, so the
+// install is tried again (every `gap` ms, `tries` times) until it answers. Answers what install answers, or null when it never got in
+// ("Early actions" in docs/design/browser-recording.md).
+async function ensureRecorder(id, via, {
+  documentId = null,
+  tries = 8,
+  gap = 100
+} = {}) {
+  for (let n = 0; n < tries; n++) {
+    if (!recordings.has(id)) return null;
+    try {
+      const done = await install(id, true, via, n === 0 ? documentId : null);
+      if (done) return done;
+    } catch {/* No document to script yet, or it went away. */}
+    await new Promise(r => setTimeout(r, gap));
+  }
+  return null;
 }
 // The options of record.start and of tabs.open's `record`, checked. `types` are CDP resource types (Document, XHR, Fetch, Script, ...), any case.
 function recordOptions(p) {
@@ -730,7 +767,8 @@ async function startRecording(id, p, url, {
   watchEarly();
   r.timer = setInterval(() => flush(r), 1000);
   if (inject) try {
-    await install(id);
+    // Immediately: a page that is still loading would otherwise make the recorder wait for its load event.
+    await install(id, true, 'start');
   } catch (e) {
     await stopRecord(id);
     throw e;
@@ -744,6 +782,7 @@ async function startRecording(id, p, url, {
 // debugger attached before its first document commits where Chrome allows it. It stays where Chrome put it, is owned (closed by the same
 // rules, kept when the person uses it) and its items carry its `tab`. At most MAX_RECORDING_TABS tabs per recording, popups of popups included.
 const MAX_RECORDING_TABS = 10;
+const RECORDER_WAIT_MS = 3000;
 const joinable = url => !url || url === 'about:blank' || scriptable(url);
 function join(sourceId, id, url) {
   const r = recordings.get(sourceId);
@@ -789,6 +828,9 @@ function join(sourceId, id, url) {
   });
   for (const [kind, d] of early.get(id) || []) earlyRequest(kind, d);
   early.delete(id);
+  // The first document may be there before the debugger is ("Early actions" in docs/design/browser-recording.md): the page recorder does not wait
+  // for the attach (the browser's report of the commit, onCommitted above, covers every document after this call).
+  void chrome.tabs.get(id).then(t => scriptable(t.url) && ensureRecorder(id, 'join')).catch(() => {});
   void (async () => {
     await persist();
     try {
@@ -811,7 +853,7 @@ function join(sourceId, id, url) {
     await badge(id);
     // The document may have committed before the debugger was there: the recorder goes in now (a no-op when it already runs).
     const t = await chrome.tabs.get(id).catch(() => null);
-    if (t && scriptable(t.url)) await install(id, true).catch(() => {});
+    if (t && scriptable(t.url)) await ensureRecorder(id, 'join');
   })().catch(() => {});
 }
 // The first requests of an opened tab: Chrome often starts its first document (and the fetches of that page) before the debugger can attach,
@@ -1442,6 +1484,11 @@ async function run(method, p, meta) {
       const now = await waitCommitted(t.id);
       setUrl(r, t.id, now.url || p.url);
       r.openingUntil = Date.now() + 3000;
+      // The answer tells the agent (who then tells the person to go ahead) that the page recorder is listening in the page: it waits for that,
+      // at most RECORDER_WAIT_MS, and says when it could not confirm it ("Early actions" in docs/design/browser-recording.md).
+      const listening = await ensureRecorder(t.id, 'open', {
+        tries: Math.ceil(RECORDER_WAIT_MS / 100)
+      });
       let tab;
       try {
         tab = await tabInfo(now);
@@ -1461,6 +1508,13 @@ async function run(method, p, meta) {
         tab,
         recording_id: r.id,
         options: r.options,
+        recorder: listening ? {
+          ready: true,
+          ready_state: listening.ready_state
+        } : {
+          ready: false,
+          reason: 'not confirmed within ' + RECORDER_WAIT_MS + ' ms'
+        },
         ...ownWindow
       };
     } catch (e) {
@@ -2638,7 +2692,7 @@ chrome.tabs.onUpdated.addListener((id, change, tab) => {
     }
     if (change.status === 'complete') try {
       await allowed(tab);
-      await install(id);
+      await install(id, false, 'complete');
       await watchUser(id);
     } catch {/* Protected page or released. */}
   })();

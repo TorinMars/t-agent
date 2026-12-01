@@ -143,7 +143,8 @@ test('a recording opens its own window and follows the tabs its page opens', {
       }
     },
     webNavigation: {
-      onCreatedNavigationTarget: signal()
+      onCreatedNavigationTarget: signal(),
+      onCommitted: signal()
     },
     webRequest: {
       onBeforeRequest: wrSignal(),
@@ -254,6 +255,13 @@ test('a recording opens its own window and follows the tabs its page opens', {
             ok: true,
             value: 1,
             type: 'number'
+          }
+        }];
+        // The page recorder answers how it started (page.js installRecorder).
+        if (p.func.name === 'installRecorder') return [{
+          result: {
+            state: 'started',
+            ready_state: 'loading'
           }
         }];
         return [{
@@ -749,5 +757,85 @@ test('a recording opens its own window and follows the tabs its page opens', {
     });
     await settle();
     assert.deepEqual(session.joined.map(([id]) => id), [p2], 'the joined tab that is left is remembered across a worker restart');
+  });
+  await t.test('early actions: the browser\'s commit report starts the page recorder in exactly that document, with no debugger', async () => {
+    const r2 = await dispatch('tabs.open', {
+      url: 'http://localhost/early',
+      record: {},
+      window: 'back'
+    });
+    assert.deepEqual(r2.recorder, {
+      ready: true,
+      ready_state: 'loading'
+    }, 'the answer says the page recorder is listening');
+    // The debugger cannot attach to the tab the page opens (DevTools is there): only the page recorder records it.
+    busy = true;
+    const id = popup({
+      opener: r2.tab.tab_id,
+      url: 'http://localhost/late',
+      via: 'created',
+      window: 'same'
+    });
+    await settle();
+    assert(!attached.has(id), 'no debugger on it');
+    injections.length = 0;
+    chrome.webNavigation.onCommitted.fire({
+      tabId: id,
+      frameId: 0,
+      url: 'http://localhost/late',
+      documentId: 'DOC-LATE'
+    });
+    await settle();
+    const put = injections.filter(i => i.func.name === 'installRecorder' && i.target.tabId === id);
+    assert.equal(put.length, 1);
+    assert.deepEqual(put[0].target.documentIds, ['DOC-LATE'], 'it goes into the document that committed, not the one going away');
+    assert.equal(put[0].injectImmediately, true);
+    assert.equal(put[0].args[1].via, 'commit');
+    // Nothing goes into a sub frame, a page that cannot be scripted, or a tab that no recording knows.
+    injections.length = 0;
+    chrome.webNavigation.onCommitted.fire({ tabId: id, frameId: 3, url: 'http://localhost/frame', documentId: 'F' });
+    chrome.webNavigation.onCommitted.fire({ tabId: id, frameId: 0, url: 'chrome://settings', documentId: 'G' });
+    chrome.webNavigation.onCommitted.fire({ tabId: 11, frameId: 0, url: 'http://localhost/person', documentId: 'H' });
+    chrome.webNavigation.onCommitted.fire({ tabId: shared.tab_id, frameId: 0, url: 'http://localhost/shared', documentId: 'I' });
+    await settle();
+    assert.equal(injections.filter(i => i.func.name === 'installRecorder').length, 0);
+    // A tab whose document was there before it joined gets the page recorder at once, without waiting for the debugger or the load event.
+    busy = false;
+    const loaded = popup({
+      opener: r2.tab.tab_id,
+      url: 'http://localhost/loaded',
+      via: 'created',
+      window: 'same'
+    });
+    tabs.get(loaded).url = 'http://localhost/loaded';
+    await settle();
+    assert(injections.some(i => i.func.name === 'installRecorder' && i.target.tabId === loaded && i.injectImmediately && i.args[1].via === 'join'));
+    await dispatch('record.stop', {
+      recording_id: r2.recording_id
+    });
+  });
+  await t.test('open --record says when the page recorder could not be confirmed, after a bounded wait', async () => {
+    const exec = chrome.scripting.executeScript;
+    chrome.scripting.executeScript = async p => {
+      if (p.func.name === 'installRecorder') throw new Error('Cannot access contents of the page');
+      return exec(p);
+    };
+    try {
+      const started = Date.now();
+      const r3 = await dispatch('tabs.open', {
+        url: 'http://localhost/never',
+        record: {},
+        window: 'back'
+      });
+      assert.match(r3.recording_id, /^rec_/, 'the recording still runs');
+      assert.equal(r3.recorder.ready, false);
+      assert.match(r3.recorder.reason, /not confirmed within 3000 ms/);
+      assert(Date.now() - started < 8000, 'the wait is bounded');
+      await dispatch('record.stop', {
+        recording_id: r3.recording_id
+      });
+    } finally {
+      chrome.scripting.executeScript = exec;
+    }
   });
 });

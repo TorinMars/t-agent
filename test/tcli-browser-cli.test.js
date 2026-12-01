@@ -253,6 +253,15 @@ test('open --record and the record filters: params, checks, output, the filters 
   assert.match((await run(['record', 'show', 'rec_kzf_abcd'])).out, /filters {3}only document,xhr · bodies cut at /);
 });
 
+test('open --record says when the page recorder was not confirmed', async () => {
+  behaviour['tabs.open'] = params => ({ tab: { tab_id: 16, url: params.url, title: '' }, recording_id: 'rec_kzx_abcd', recorder: { ready: false, reason: 'not confirmed within 3000 ms' }, window: { window_id: 8, focused: true, own: true } });
+  const slow = await run(['open', 'https://shop.test/slow', '--record']);
+  assert.equal(slow.code, 0, slow.err);
+  assert.match(slow.out, /Recording rec_kzx_abcd from the first load[^\n]*\nThe page recorder was not confirmed in the page yet: tell the person to wait a moment/);
+  behaviour['tabs.open'] = params => ({ tab: { tab_id: 16, url: params.url, title: '' }, recording_id: 'rec_kzy_abcd', recorder: { ready: true, ready_state: 'loading' } });
+  assert.doesNotMatch((await run(['open', 'https://shop.test/fast', '--record'])).out, /not confirmed/);
+});
+
 test('open --record opens its own window, in front or with --background behind', async () => {
   assert.match((await run(['help'])).out, /--background/);
   behaviour['tabs.open'] = params => ({ tab: { tab_id: 15, url: params.url, title: '' }, ...(params.record ? { recording_id: 'rec_kzw_abcd' } : {}), ...(params.window ? { window: { window_id: 7, focused: params.window === 'front', own: true } } : {}) });

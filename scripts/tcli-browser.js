@@ -621,6 +621,8 @@ function createBrowserGroup(h) {
           if (window === 'back') lines.push('Opened its own window in the background for the recording.');
           if (flags.keep) lines.push('It stays open after your turn: tell the person it is there (the "T-Agent" group in T-Agent\'s window).');
           if (result && result.recording_id) lines.push(`Recording ${result.recording_id} from the first load. Use the page, then: tcli browser record stop`);
+          // An extension that reports the page recorder (newer extensions): not listening yet means the first actions may be missing.
+          if (result && result.recording_id && result.recorder && result.recorder.ready === false) lines.push('The page recorder was not confirmed in the page yet: tell the person to wait a moment before acting, or their first actions may be missing from the recording (a `recorder` item shows from when each page is covered).');
           return lines.join('\n');
         });
       },

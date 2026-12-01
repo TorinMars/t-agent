@@ -149,6 +149,12 @@ async function scenario(browser, wide) {
   assert.ok(shell.output.length > 0, `${label}: the shell prints to the attached terminal`);
 
   // Delete the last terminal: back to the empty state, no new shell, also after a reload.
+  // An error notice stays until the person closes it ("In-app notices" in docs/design/toast.md): the "Not sent" of the typing above is still up and, on a phone,
+  // sits over the header, so it is closed the way a person does before the Tasks button is pressed.
+  if (await page.locator('.h5-notice-error').count()) {
+    await page.locator('.h5-notice-error .h5-notice-close').first().click();
+    await page.locator('.h5-notice-error').first().waitFor({ state: 'detached', timeout: 3000 });
+  }
   if (!wide) await page.locator('#h5-open-tasks').click();
   const row = page.locator('#h5-tasks .h5-terminal-row').first();
   await row.locator('button').last().click();

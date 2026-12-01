@@ -1197,6 +1197,9 @@
     if (PANE) { noteColumn(target); return; }
     // The session opened at start from the cached Recent list is not noted until the server's list has answered (or the person did something): noted at once, it
     // would stamp it newer than the server's first entry and the page could never switch to it ("Which session opens at start").
+    // A second, different session shown while the first is still held was not the start's choice (a link, a script, another path than a tap): that counts as the
+    // person's own move, so the start is over, the held session is noted and this one too (the held one is never replaced and lost).
+    if (startState === 'waiting' && startHeld && ui.recent.key(startHeld.target) !== ui.recent.key(target)) { startInteracted = true; resolveStart(); }
     if (startState === 'waiting') { startHeld = { target, row }; evaluateStart(); return; }
     const before = recentList[0];
     const same = before && ui.recent.key(before) === ui.recent.key(target);

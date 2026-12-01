@@ -84,7 +84,7 @@ test('the login code field cleans a spaced code and selects a wrong code', async
   let focused = 0;
   let selected = 0;
   const element = id => {
-    if (!elements.has(id)) elements.set(id, { innerHTML: '', textContent: '', hidden: true, value: '', querySelectorAll: () => [], setAttribute() {}, removeAttribute() {}, focus() { focused += 1; }, select() { selected += 1; }, addEventListener: (type, handler) => handlers.set(`${id}:${type}`, handler) });
+    if (!elements.has(id)) elements.set(id, { innerHTML: '', textContent: '', hidden: true, value: '', querySelectorAll: () => [], setAttribute() {}, removeAttribute() {}, focus() { focused += 1; }, select() { selected += 1; }, addEventListener: (type, handler) => { const key = `${id}:${type}`; const before = handlers.get(key); handlers.set(key, before ? (...args) => { before(...args); return handler(...args); } : handler); } }); // a real element runs every listener in order (the digits cleaner, then the auto-submit)
     return elements.get(id);
   };
   const sent = [];

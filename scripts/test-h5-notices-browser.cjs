@@ -299,6 +299,30 @@ async function phone(browser) {
   assert.ok(await noSideScroll(page));
   await clearAll(page);
 
+  // A full-screen layer with an app bar (Settings, Learn): a notice sits below the bar, never over its close button, an error that stays included; back at the
+  // top of the page when the layer closes ("In-app notices" in docs/design/toast.md).
+  await clearAll(page);
+  for (const [open, bar, close] of [['openSettings', '#h5-settings .MuiAppBar-root', '#h5-close-settings'], ['openLearn', '#h5-learn .MuiAppBar-root', '#h5-learn-close']]) {
+    await page.evaluate(name => window.H5UI.actions[name](), open);
+    await page.locator(bar).first().waitFor();
+    await page.waitForTimeout(450);
+    await feedback(page, 'Could not save the task: K01 did not answer in time.', 'error');
+    await event(page, 'Review \u00b7 DOWN CODE MAIN', 'Finished');
+    await page.locator('.h5-notice-error').waitFor();
+    await page.locator(banner).waitFor();
+    await settle(page);
+    await page.waitForFunction(() => document.querySelector('.h5-notices-touch')?.dataset.belowBar === 'true');
+    const barBox = await rect(page, bar);
+    for (const selector of [banner, '.h5-notice-error']) assert.ok((await rect(page, selector)).y >= barBox.bottom, `${open}: ${selector} is below the app bar`);
+    // Nothing covers the close button: the point at its centre belongs to the button.
+    assert.equal(await page.evaluate(selector => { const box = document.querySelector(selector).getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return Boolean(hit && hit.closest(selector)); }, close), true, `${open}: the close button is reachable`);
+    await page.locator(close).tap();
+    await page.locator(bar).first().waitFor({ state: 'detached', timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector('.h5-notices-touch')?.dataset.belowBar !== 'true');
+    assert.ok((await rect(page, banner)).y < 20, `${open}: back at the top when the layer is closed`);
+    await clearAll(page);
+  }
+
   // The same text again replaces the capsule instead of piling up.
   await feedback(page, 'Copied', 'success');
   await feedback(page, 'Copied', 'success');

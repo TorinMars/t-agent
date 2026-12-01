@@ -261,7 +261,7 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
         </Box>
       ) : null}
       <IconButton
-        id="h5-viewer-close" {...named(t('Close'))} onClick={onClose}
+        id="h5-viewer-close" data-layer-bar="" {...named(t('Close'))} onClick={onClose}
         sx={{ position: 'absolute', top: 'calc(env(safe-area-inset-top) + 8px)', right: 'calc(env(safe-area-inset-right) + 8px)', color: 'common.white', bgcolor: 'rgba(0, 0, 0, .55)', '&:hover': { bgcolor: 'rgba(40, 40, 40, .8)' }, zIndex: 1 }}
       >
         <Icon name="close" size={22} />

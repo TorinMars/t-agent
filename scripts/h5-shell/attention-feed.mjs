@@ -230,6 +230,12 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     return actions;
   }
 
+  // The event notice of the shell; where the shell is not there (a test, an older page) a plain notice carries the same words.
+  function notifyEvent(event) {
+    if (typeof ui.notifyEvent === 'function') return ui.notifyEvent(event);
+    return ui.notify(event.message ? `${event.title} \u2014 ${event.message}` : event.title, event.type || 'info', event.actions ? { actions: event.actions, ms: event.ms } : {});
+  }
+
   function remind(change, entry) {
     const note = reminderFor(change);
     // A copy change that is history when it arrives (made more than a minute before: a device back online) is shown without a reminder.
@@ -243,7 +249,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     if (showsNotice(change)) {
       const actions = note.due ? dueActions(change.item, change.copy === true) : [];
       const key = keyOf(change.item);
-      ui.notifyEvent({
+      notifyEvent({
         title: head, message: note.reason, type: note.status === 'failed' ? 'error' : 'info', kind: 'attention', time: Date.now(),
         open: () => ui.actions.openAttention({ item: key }), ...(actions.length ? { actions, ms: DUE_NOTICE_MS } : null),
       });
@@ -267,7 +273,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       return;
     }
     // A change queued here while its owner was offline that the owner had changed meanwhile: the owner's change stays, the page says so.
-    if (Array.isArray(change.dropped_now) && change.dropped_now.length && !passive) ui.notifyEvent({ title: t(`Not sent to ${engineName(engineOf(change.item))}`), message: `${change.item.title} — ${t('it was changed there in the meantime')}`, type: 'warning', kind: 'device', open: () => ui.actions.openAttention({ item: keyOf(change.item) }) });
+    if (Array.isArray(change.dropped_now) && change.dropped_now.length && !passive) notifyEvent({ title: t(`Not sent to ${engineName(engineOf(change.item))}`), message: `${change.item.title} — ${t('it was changed there in the meantime')}`, type: 'warning', kind: 'device', open: () => ui.actions.openAttention({ item: keyOf(change.item) }) });
     // An update sent without `previous` is compared with the copy the page had (so a change of the order alone is never a reminder).
     const known = change.kind === 'updated' && !change.previous ? (current().items || []).find(item => keyOf(item) === keyOf(change.item)) : null;
     patch({ items: applyChange(current().items || [], change) });

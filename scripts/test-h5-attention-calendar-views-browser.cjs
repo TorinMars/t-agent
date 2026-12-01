@@ -433,10 +433,13 @@ async function testComputer(browser) {
 const patches = world => world.calls.filter(call => call.method === 'PATCH');
 const colBox = (page, date) => page.locator(`#h5-cal-time .h5-cal-col[data-date="${date}"]`).boundingBox();
 // A long press and a drag with one finger (CDP touch events): rests `hold` ms on the point, then moves to `to` in steps, and lets go (or not).
-async function touchDrag(page, from, to, { hold = 500, release = true } = {}) {
+// `lifted`: the finger rests until the PAGE has lifted the block (its own long-press timer, whatever the load of the machine) and only then moves; without it the
+// finger rests a fixed time (for a block that must not lift).
+async function touchDrag(page, from, to, { hold = 500, release = true, lifted = false } = {}) {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
-  await page.waitForTimeout(hold);
+  if (lifted) await page.locator('.h5-cal-lifted').waitFor({ timeout: 20000 });
+  else await page.waitForTimeout(hold);
   for (let i = 1; i <= 6; i += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + ((to.x - from.x) * i) / 6, y: from.y + ((to.y - from.y) * i) / 6 }] });
   if (release) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await cdp.detach(); return null; }
   return cdp;
@@ -496,10 +499,13 @@ async function testEditingPhone(browser) {
   assert.equal(await page.locator('.h5-cal-lifted').count(), 0);
   // A long press lifts the block and a drag to another day and time saves at once: one PATCH, the length kept; Undo sends the old time back.
   await scrollHours(page, 9);
+  // The swipe above may still be flinging the grid on a loaded machine: the block is measured once the scroll position has stayed the same for two reads.
+  await page.waitForFunction(() => { const el = document.getElementById('h5-cal-hours'); const same = window.__calTop === el.scrollTop; window.__calTop = el.scrollTop; return same; }, null, { polling: 150, timeout: 10000 });
+  await scrollHours(page, 9);
   const block = await page.locator('.h5-cal-block[data-key="local:1"]').boundingBox();
   const fri = await colBox(page, '2026-11-27');
   const grab = { x: block.x + block.width / 2, y: block.y + 8 };
-  const hold = await touchDrag(page, grab, { x: fri.x + fri.width / 2, y: fri.y + 12 * hour + 8 }, { release: false });
+  const hold = await touchDrag(page, grab, { x: fri.x + fri.width / 2, y: fri.y + 12 * hour + 8 }, { release: false, lifted: true });
   await page.locator('.h5-cal-lifted').waitFor();
   assert.equal(await page.locator('.h5-cal-col[data-date="2026-11-27"] .h5-cal-lifted').count(), 1, 'follows into the other column');
   assert.equal(await page.locator('.h5-cal-lifted-time').textContent(), '12:00', 'in 15-minute steps');

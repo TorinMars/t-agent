@@ -134,8 +134,9 @@ function helpers(page, wide, label) {
   const confirm = async () => { await press(page.locator('#h5-task-dialog-ok')); await dialog.waitFor({ state: 'detached' }); };
   const gone = title => row(title).waitFor({ state: 'detached', timeout: 3000 }).catch(() => assert.fail(`${label}: ${title} leaves the list`));
   const socketState = id => page.evaluate(task => window.taskSockets(task).map(socket => socket.readyState), id);
-  const lastNotice = () => page.evaluate(() => (window.H5UI.get().notice || {}).message || '');
-  const toast = text => page.waitForFunction(wanted => (window.H5UI.get().notice || {}).message === wanted, text, { timeout: 3000 }).catch(() => assert.fail(`${label}: the notice "${text}"`));
+  // An event notice (a banner or a card) has a title and may have no text; feedback has a text only.
+  const lastNotice = () => page.evaluate(() => { const notice = window.H5UI.get().notice || {}; return notice.title || notice.message || ''; });
+  const toast = text => page.waitForFunction(wanted => { const notice = window.H5UI.get().notice || {}; return (notice.title || notice.message) === wanted; }, text, { timeout: 3000 }).catch(() => assert.fail(`${label}: the notice "${text}"`));
   return { press, settled, row, sheet, select, menuItems, menu, dialog, askArchive, closeDialog, confirm, gone, socketState, toast, lastNotice };
 }
 

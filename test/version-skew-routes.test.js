@@ -19,9 +19,9 @@ const fakeUpdates = {
   bootId: 'boot-test',
   runningVersion: '2.145.0',
   readLocalManifest: () => ({ app_version: '2.145.0' }),
-  publicState: () => ({ status: 'current', local_version: '2.145.0', auto_update: { enabled: true, requested: false } }),
+  publicState: () => ({ status: 'current', local_version: '2.145.0', update_when_idle: { requested: false } }),
   check: async () => { calls.check += 1; return fakeUpdates.publicState(); },
-  updateWhenIdle: async () => { calls.whenIdle += 1; return { status: 'available', local_version: '2.145.0', requested: true, auto_update: { requested: true, state: 'waiting' } }; },
+  updateWhenIdle: async () => { calls.whenIdle += 1; return { status: 'available', local_version: '2.145.0', requested: true, update_when_idle: { requested: true, state: 'waiting' } }; },
   restartSupport: () => ({ supported: true, reason: null }),
   restartPending: () => false,
 };
@@ -110,7 +110,7 @@ test('"Update all" on this engine over /v1 and from the page needs the confirmat
   assert.equal((await api('POST', '/system/update-when-idle', {})).status, 400);
   const here = await api('POST', '/system/update-when-idle', { confirm: true });
   assert.equal(here.status, 200);
-  assert.equal(here.body.auto_update.requested, true);
+  assert.equal(here.body.update_when_idle.requested, true);
   assert.equal(calls.whenIdle, before + 2);
 });
 

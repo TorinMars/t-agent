@@ -1,5 +1,5 @@
 // Autosave of the open map: one request at a time, always with the latest revision, debounced after a change, retried after a failure.
-// A failed save never drops edits: while the service restarts (auto update: 20 to 60 seconds of failing requests) the map keeps retrying with a growing delay.
+// A failed save never drops edits: while the service restarts (an update or restart: 20 to 60 seconds of failing requests) the map keeps retrying with a growing delay.
 //
 //   send(body, { keepalive })  -> resolves { status, json } (status 0 / rejection = the network failed)
 //   getSnapshot()              -> { title, data } at the moment of sending

@@ -1,8 +1,9 @@
 // The Update dialog (UpdateButton in Update.jsx opens it; a chunk of its own, screen-update.jsx, loaded by lazy-screens.jsx when it first opens or when
 // the pointer, a finger or the focus reaches an Update button). It uses the /api/system update endpoints: opening it checks for a new version (nothing
 // is installed by the check); "Update now" starts the update and follows it while the service restarts. A forced update is offered only after an update
-// was blocked by local uncommitted changes (WORKTREE_DIRTY). The button keeps the poll, the red dot and the silent reload: `status` / `auto` are its
-// last reads (`setStatus` / `setAuto` write them back), and `manual.current` is true while this dialog follows an update (the silent reload stands aside).
+// was blocked by local uncommitted changes (WORKTREE_DIRTY). The button keeps the poll, the red dot and the silent reload: `status` is its
+// last read (`setStatus` writes it back), `manual.current` is true while this dialog follows an update (the silent reload stands aside), and
+// `reloadAfterRestart.current` is set by "Update all" for this machine (the silent reload runs only then).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -15,7 +16,6 @@ import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import Paper from '@mui/material/Paper';
-import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
 import CloseIcon from '@mui/icons-material/Close';
 import { api, t } from './common.jsx';
@@ -48,7 +48,6 @@ export function errorLabel(code) {
     NPM_INSTALLING_FAILED: 'Dependency install failed. Check the Node/npm environment',
     NPM_BUILDING_FAILED: 'Frontend build failed',
     NODE_PTY_LOAD_FAILED: 'Terminal native module install failed',
-    RESTART_DID_NOT_HELP: 'The service still ran the old code after restarting',
   })[code] || code || '';
 }
 const installLabel = type => ({ archive: 'Package update', git: 'Git fast-forward update' })[type] || 'Unknown';
@@ -59,9 +58,8 @@ function formatTime(value) {
 }
 const errorText = status => `${t(errorLabel(status.error)) || t(status.message || 'Update failed')}${status.error_details ? `: ${status.error_details}` : ''}`;
 const lines = status => (Array.isArray(status.log) ? status.log.map(line => line.text).join('\n') : '');
-// The reasons the switch cannot be used, and what the service is waiting for (the codes of auto_update).
-const AUTO_UNSUPPORTED = { NO_PROCESS_MANAGER: 'Needs a process manager such as PM2 to restart the service', CHECKS_DISABLED: 'Version checks are turned off on this service' };
-// `restart`: the service waits to restart for code already on disk (auto_update.action 'restart'), not to install an update.
+// What the service is waiting for after "Update all" (the codes of update_when_idle).
+// `restart`: the service waits to restart for code already on disk (update_when_idle.action 'restart'), not to install an update.
 function waitingLabel({ code, count }, restart) {
   const lead = restart ? 'Waiting to restart' : 'Waiting';
   if (code === 'terminal_running') {
@@ -76,12 +74,11 @@ const clockTime = value => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 };
-// The one status line under the switch; null when there is nothing to say. The first reason the server lists is the one shown: the next one appears when it clears.
-function autoStateLine(auto) {
+// The one status line of an engine that was asked to update when idle; null when there is nothing to say. The first reason the server lists is the one shown: the next one appears when it clears.
+function idleStateLine(auto) {
   const restart = auto.action === 'restart';
   if (auto.state === 'applying') return t(restart ? 'Restarting the service…' : 'Updating…');
-  if (auto.state === 'gave_up' && restart && auto.last_error === 'RESTART_DID_NOT_HELP') return t('Automatic restart stopped: the service still ran the old code after restarting. Restart it by hand.');
-  if (auto.state === 'gave_up') return `${t(restart ? 'Automatic restart stopped for this code' : 'Automatic update stopped for this version')}${auto.last_error ? `: ${t(errorLabel(auto.last_error))}` : ''}`;
+  if (auto.state === 'gave_up') return `${t(restart ? 'Restart stopped for this code' : 'Update stopped for this version')}${auto.last_error ? `: ${t(errorLabel(auto.last_error))}` : ''}`;
   if (auto.state !== 'waiting' && auto.state !== 'idle') return null;
   const waiting = Array.isArray(auto.waiting_for) ? auto.waiting_for[0] : null;
   if (auto.state === 'waiting' && waiting) return t(waitingLabel(waiting, restart));
@@ -89,11 +86,6 @@ function autoStateLine(auto) {
   if (!time) return null;
   return t(restart ? `Will restart at about ${time}` : `Will update at about ${time}`);
 }
-const lastAutoLine = auto => {
-  const what = auto.last_auto_action === 'restart' ? 'Last automatic restart' : 'Last automatic update';
-  return t(auto.last_auto_at ? `${what}: ${auto.last_auto_version}, ${formatTime(auto.last_auto_at)}` : `${what}: ${auto.last_auto_version}`);
-};
-
 const MONO = { typography: 'caption', fontFamily: 'ui-monospace, Menlo, monospace', wordBreak: 'break-all' };
 const Detail = ({ label, id, children }) => (
   <>
@@ -102,17 +94,15 @@ const Detail = ({ label, id, children }) => (
   </>
 );
 
-export function UpdateDialog({ ui, open, onClose, status, setStatus, auto, setAuto, manual }) {
+export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart, manual }) {
   const [view, setView] = useState({ phase: 'checking' }); // checking | current | available | restart | updating | error
-  const [autoSaving, setAutoSaving] = useState(false);
-  const [autoError, setAutoError] = useState('');
   const [force, setForce] = useState(false);
   const [log, setLog] = useState('');
   const [slow, setSlow] = useState(false); // the restart takes long: offer to reload by hand
   const timer = useRef(null);
   const alive = useRef(true);
   const logNode = useRef(null);
-  const linked = useLinkedUpdates(open, autoStateLine); // the connected services, "Also update" and "Update all" (LinkedUpdates.jsx)
+  const linked = useLinkedUpdates(open, idleStateLine); // the connected services, "Also update" and "Update all" (LinkedUpdates.jsx)
   const [allStarted, setAllStarted] = useState(false); // "Update all" was pressed in this opening
   useEffect(() => () => { alive.current = false; clearInterval(timer.current); }, []);
   useEffect(() => { const node = logNode.current; if (node) node.scrollTop = node.scrollHeight; }, [log]);
@@ -202,24 +192,9 @@ export function UpdateDialog({ ui, open, onClose, status, setStatus, auto, setAu
   // "Update all": every engine with an update, this machine included, updates by itself under its own idle rule; the rows follow each one.
   const updateAll = async () => {
     setAllStarted(true);
+    if (view.phase === 'available' && view.status && view.status.is_update_admin && reloadAfterRestart) reloadAfterRestart.current = true; // this machine restarts by itself later: the page reloads once it may
     const here = view.phase === 'available' && view.status && view.status.is_update_admin ? { target: view.status.remote_version } : null;
     await linked.startAll({ here });
-  };
-
-  // The switch shows what the server answered, never what was pressed.
-  const saveAuto = async enabled => {
-    setAutoSaving(true);
-    setAutoError('');
-    try {
-      const next = await api('POST', '/api/system/auto-update', { enabled });
-      if (!alive.current) return;
-      setStatus(next);
-      if (next.auto_update) setAuto(next.auto_update);
-    } catch (error) {
-      if (alive.current) setAutoError(t(errorLabel(error.message)) || error.message || 'Update failed');
-    } finally {
-      if (alive.current) setAutoSaving(false);
-    }
   };
 
   // Each opening checks again; in a layout effect, so the first frame of the dialog already says "Checking" and never shows the last opening's answer.
@@ -235,16 +210,13 @@ export function UpdateDialog({ ui, open, onClose, status, setStatus, auto, setAu
   const archive = shown && shown.install_type === 'archive';
   const forcing = Boolean(force && view.forceOffered && !archive);
   const noRestart = shown && shown.restart_required === false;
-  const autoAdmin = Boolean(status && status.is_update_admin);
-  const autoWhy = !auto ? null : !auto.supported ? (AUTO_UNSUPPORTED[auto.unsupported_reason] || 'Not available on this service') : !autoAdmin ? 'Only the update administrator can run updates' : null;
-  const autoLine = auto ? autoStateLine(auto) : null;
   const updateHere = view.phase === 'available' && admin;
   // "Update now" updates this machine at once, with the ticked services; the others are updated by "Update all" (each when it is idle).
   const offerNow = updateHere;
   const listed = Boolean(linked.rows && linked.rows.length);
   const offerAll = listed && !busy && !allStarted && (linked.updatable > 0 || updateHere);
   const sources = (ui && ui.get && ui.get().sources) || [];
-  const here = { name: (sources.find(source => source.key === 'local') || {}).name || t('This machine'), status: shown, updating: view.phase === 'updating', describe: autoStateLine };
+  const here = { name: (sources.find(source => source.key === 'local') || {}).name || t('This machine'), status: shown, updating: view.phase === 'updating', describe: idleStateLine };
 
   return (
     <Dialog id="h5-update-dialog" open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby="h5-update-title" aria-describedby="h5-update-body">
@@ -267,20 +239,6 @@ export function UpdateDialog({ ui, open, onClose, status, setStatus, auto, setAu
             {Number.isFinite(Number(shown.check_interval_seconds)) && shown.check_interval_seconds ? <Detail label="Check interval" id="h5-update-interval">{`${Number(shown.check_interval_seconds) / 60} ${t('min')}`}</Detail> : null}
             <Detail label="GitHub version source" id="h5-update-source"><Box component="code" sx={MONO}>{shown.version_url || t('Not configured')}</Box></Detail>
             {published ? <Detail label="Published" id="h5-update-published">{formatTime(published)}</Detail> : null}
-          </Box>
-        ) : null}
-        {auto ? (
-          <Box id="h5-update-auto" sx={{ mb: 2 }}>
-            <FormControlLabel
-              sx={{ ml: 0, mr: 0, width: '100%', justifyContent: 'space-between', '& .MuiFormControlLabel-label': { flex: '1 1 auto' } }}
-              labelPlacement="start"
-              control={<Switch checked={Boolean(auto.enabled)} disabled={Boolean(autoWhy) || autoSaving} onChange={event => void saveAuto(event.target.checked)} slotProps={{ input: { id: 'h5-update-auto-switch' } }} />}
-              label={<Typography variant="body2">{t('Update automatically when idle')}</Typography>}
-            />
-            {autoWhy ? <Typography id="h5-update-auto-why" variant="body2" color="text.secondary">{t(autoWhy)}</Typography> : null}
-            {autoLine ? <Typography id="h5-update-auto-state" role="status" variant="body2">{autoLine}</Typography> : null}
-            {autoError ? <Typography id="h5-update-auto-error" role="alert" variant="body2" color="error">{autoError}</Typography> : null}
-            {auto.last_auto_version ? <Typography id="h5-update-auto-last" variant="body2" color="text.secondary">{lastAutoLine(auto)}</Typography> : null}
           </Box>
         ) : null}
         {notes && /^https?:\/\//.test(notes) ? <Typography variant="body2" sx={{ mb: 1 }}><a id="h5-update-notes" href={notes} target="_blank" rel="noopener noreferrer">{t('View GitHub release notes ↗')}</a></Typography> : null}

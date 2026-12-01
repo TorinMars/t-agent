@@ -387,6 +387,23 @@ test('a guarded database refuses a row with an undeclared key, and keeps working
   db.close();
 });
 
+test('retired keys: their rows are removed when the database opens, and they stay undeclared', () => {
+  assert.ok(registry.RETIRED.some(item => item.key === 'update_auto'), 'the switch of the removed automatic update is retired');
+  for (const { store, key } of registry.RETIRED) assert.equal(registry.declared(store, key), null, `${key} is not declared any more`);
+  const db = new Database(':memory:');
+  db.exec(fs.readFileSync(path.join(ROOT, 'db/schema.sql'), 'utf8'));
+  db.prepare("INSERT INTO system_state (key, value) VALUES ('update_auto', '{\"enabled\":false,\"shared\":true}')").run();
+  db.prepare("INSERT INTO system_state (key, value) VALUES ('update_state', '{}')").run();
+  assert.equal(registry.removeRetired(db), 1);
+  assert.equal(db.prepare("SELECT COUNT(*) FROM system_state WHERE key = 'update_auto'").pluck().get(), 0);
+  assert.equal(db.prepare("SELECT COUNT(*) FROM system_state WHERE key = 'update_state'").pluck().get(), 1, 'other rows stay');
+  assert.equal(registry.removeRetired(db), 0, 'nothing left the second time');
+  assert.doesNotThrow(() => registry.removeRetired(new Database(':memory:'), { log() {} }), 'a database without the table does not stop the start');
+  db.close();
+  const server = require('../db');
+  assert.equal(server.prepare("SELECT COUNT(*) FROM system_state WHERE key = 'update_auto'").pluck().get(), 0, 'the server database opened through db/index.js has none');
+});
+
 test('the database of the server is guarded', () => {
   const db = require('../db');
   assert.throws(() => db.prepare('INSERT INTO system_state (key, value) VALUES (?, ?)').run('my_new_setting_v1', '1'), { code: 'UNDECLARED_STATE_KEY' });

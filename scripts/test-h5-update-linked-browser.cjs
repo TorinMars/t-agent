@@ -48,7 +48,7 @@ async function serve(w, route) {
   if (/^\/(js|css|vendor)\//.test(pathname)) return route.fulfill({ contentType: TYPES[path.extname(pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', pathname)) });
   if (pathname === '/api/system/update-status') return json(route, { ...w.local, version_skew: w.skew });
   if (pathname === '/api/system/version-skew') return json(route, w.skewView || { newest: null, engines: [] });
-  if (pathname === '/api/system/update-when-idle') { w.local = { ...w.local, auto_update: { requested: true, state: 'waiting', waiting_for: [{ code: 'terminal_running', count: 1 }] } }; return json(route, { ...w.local, requested: true }); }
+  if (pathname === '/api/system/update-when-idle') { w.local = { ...w.local, update_when_idle: { requested: true, state: 'waiting', waiting_for: [{ code: 'terminal_running', count: 1 }] } }; return json(route, { ...w.local, requested: true }); }
   if (pathname === '/api/page-state') {
     if (method === 'PUT') { const body = JSON.parse(request.postData() || '{}'); Object.assign(w.pageKeys, body.keys || {}); }
     return json(route, { instance_id: 'self', version: Date.now(), recent: [], keys: w.pageKeys, peers: [] });

@@ -324,7 +324,7 @@ test('the terminal WebSocket refuses a notebook row before any shell starts; the
   await call('POST', `${base}/run`, { ids: [cell] });
   await waitFor(() => terminal.activitySnapshot([task.id])[task.id], 'the running cell in the activity');
   assert.equal(terminal.activitySnapshot([task.id])[task.id][id], 'running');
-  assert.ok(terminal.updateIdleTerminals().some(item => item.state === 'running'), 'a running cell blocks an automatic update');
+  assert.ok(terminal.updateIdleTerminals().some(item => item.state === 'running'), 'a running cell blocks "Update all"');
   await call('POST', `${api(task.id)}/terminal/control`, { action: 'close', terminal_id: id });
   const closed = (await call('GET', base)).body;
   assert.deepEqual([closed.kernel.state, closed.cells[0].state], ['stopped', 'interrupted']);

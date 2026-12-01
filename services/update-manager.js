@@ -16,7 +16,7 @@ const {
 } = require('../lib/version-utils');
 const { copyRelease, stageGithubArchive } = require('./archive-updater');
 const { prepareWorkspace, trackedChanges, dirtyError } = require('../lib/git-update-workspace');
-const { createAutoUpdate, AUTO_RESTART_REQUIRED, DEFAULT_QUIET_MS } = require('./auto-update');
+const { createUpdateWhenIdle, RESTART_REQUIRED, DEFAULT_QUIET_MS } = require('./update-when-idle');
 const { detectSupervisor } = require('../lib/update-supervisor');
 const { createServerRestart } = require('../lib/server-restart');
 
@@ -27,9 +27,6 @@ const runningCommit = (() => {
 })();
 const versionPath = path.join(projectRoot, 'VERSION.json');
 const stateKey = 'update_state';
-// The automatic update has its own row: its setting and history must not be touched by anything that resets or rewrites update_state.
-const autoKey = 'update_auto';
-const AUTO_SYNC_GROUP = 'update-auto';
 const MAX_RESPONSE_BYTES = 16 * 1024;
 const HTTP_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
@@ -79,7 +76,7 @@ function readPersistedState() {
 let state = readPersistedState();
 let checkPromise = null;
 let applyPromise = null;
-// An automatic restart for code already on disk is being prepared (npm ci, node-pty): it holds the update lock like applyPromise.
+// A restart for code already on disk is being prepared (npm ci, node-pty): it holds the update lock like applyPromise.
 let restartPromise = null;
 let timer = null;
 
@@ -261,7 +258,7 @@ async function runCheck({ force = false, quiet = false } = {}) {
 }
 
 // Whether the code on disk needs a restart to take effect, and what a restart would load: the HEAD commit (git) or the version on disk (archive).
-// The automatic restart counts its attempts per target, and does nothing when the target is unknown (HEAD could not be read).
+// A restart for it does nothing when the target is unknown (HEAD could not be read).
 async function pendingRestart(git = execGit) {
   if (installationType() !== 'git') {
     const disk = readLocalManifest().app_version;
@@ -282,7 +279,6 @@ async function check(options) {
     saveState({ status: 'failed', stage: null, error: safeError(error), error_details: error.details || null, last_checked_at: new Date().toISOString(), message: 'Update check failed' });
     throw error;
   }).finally(() => { checkPromise = null; });
-  checkPromise.then(() => autoUpdate.kick(), () => {});
   return checkPromise;
 }
 
@@ -341,8 +337,8 @@ async function runApply({ force = false, expectNoRestart = false } = {}) {
   saveState({ status: 'updating', stage: 'refreshing_version', error: null, message: 'Confirming the remote version' });
   const checked = await runCheck({ force: true });
   if (checked.status !== 'available') throw new Error('NO_UPDATE_AVAILABLE');
-  // The target was re-read just now: an automatic update that was allowed to skip the idle check must not restart because the remote moved meanwhile.
-  if (expectNoRestart && checked.restart_required !== false) throw new Error(AUTO_RESTART_REQUIRED);
+  // The target was re-read just now: an update that was allowed to skip the idle check must not restart because the remote moved meanwhile.
+  if (expectNoRestart && checked.restart_required !== false) throw new Error(RESTART_REQUIRED);
 
   let restartRequired = true;
   if (installationType() === 'archive') await applyArchiveUpdate(checked);
@@ -434,11 +430,11 @@ async function applyArchiveUpdate(checked) {
 
 async function apply(options = {}) {
   if (applyPromise) return applyPromise;
-  // A restart was accepted and the process exits within a second, or an automatic restart is being prepared: an update started now would be cut off halfway.
+  // A restart was accepted and the process exits within a second, or a restart is being prepared: an update started now would be cut off halfway.
   // Nothing is saved, the state stays as it is.
   if (serverRestart.pending() || restartPromise) throw Object.assign(new Error('RESTART_PENDING'), { statusCode: 409 });
   applyPromise = runApply(options).catch(error => {
-    if (error.message === AUTO_RESTART_REQUIRED) throw error; // the state is what the re-check just saved: available
+    if (error.message === RESTART_REQUIRED) throw error; // the state is what the re-check just saved: available
     saveState({
       status: 'blocked',
       stage: null,
@@ -451,7 +447,7 @@ async function apply(options = {}) {
   return applyPromise;
 }
 
-// The automatic restart for code already on disk (status restart_pending). The scheduler has waited for a quiet window; this checks again that
+// The restart for code already on disk (status restart_pending), asked for by "Update all". The idle wait has passed for a quiet window; this checks again that
 // `target` is still what a restart would load, makes sure that code can start (npm ci as in runApply when package-lock.json changed since the running
 // commit, then node-pty), and asks lib/server-restart.js for the exit, so pending() and the page's reload work as for a restart from the page.
 // Resolves { stage: 'stale' } when there is nothing to restart for any more, { stage: 'restarting', version } once the exit is scheduled; throws a code otherwise.
@@ -490,18 +486,6 @@ async function restartForPending({ target } = {}) {
   return run;
 }
 
-function readAutoStore() {
-  const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(autoKey);
-  return row ? row.value : null;
-}
-
-function writeAutoStore(value) {
-  db.prepare(`
-    INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP
-  `).run(autoKey, value);
-}
-
 const supervisor = () => detectSupervisor({ env: process.env, ppid: process.ppid, hasIpc: typeof process.send === 'function', platform: process.platform });
 
 // POST /api/system/restart. The exit and the timer are this module's own, as in runApply, so a test that runs this file in a sandbox sees them.
@@ -514,20 +498,18 @@ const serverRestart = createServerRestart({
   schedule: (fn, ms) => setTimeout(fn, ms).unref(),
 });
 
-const autoUpdate = createAutoUpdate({
-  readStore: readAutoStore,
-  writeStore: writeAutoStore,
+// "Update all" (updateWhenIdle below): the idle wait that updates or restarts this service once a person asked for it. Nothing starts it by itself.
+const idleUpdate = createUpdateWhenIdle({
   updateState: () => state,
   isApplying: () => Boolean(applyPromise || restartPromise),
   restartPending: () => serverRestart.pending(),
   apply,
   restart: restartForPending,
-  bootId,
   log: logUpdate,
   supervisor,
   checksEnabled: config.updateCheckEnabled !== false,
   checkIntervalMs: config.updateCheckIntervalMs,
-  quietMs: config.updateAutoQuietMs || DEFAULT_QUIET_MS,
+  quietMs: config.updateIdleQuietMs || DEFAULT_QUIET_MS,
   setIntervalFn: (fn, ms) => setInterval(fn, ms),
 });
 
@@ -546,7 +528,7 @@ function publicState() {
     update_ref: config.updateRef,
     check_interval_seconds: config.updateCheckIntervalMs / 1000,
     log: recentLog(),
-    auto_update: autoUpdate.publicState(),
+    update_when_idle: idleUpdate.publicState(),
   };
 }
 
@@ -561,30 +543,20 @@ function start() {
   setTimeout(schedule, Math.min(config.updateCheckStartupDelayMs, config.updateCheckIntervalMs)).unref();
   timer = setInterval(schedule, config.updateCheckIntervalMs);
   timer.unref();
-  autoUpdate.start();
 }
 
-const setIdleProbe = fn => autoUpdate.setIdleProbe(fn);
-// The switch from the page (POST /api/system/auto-update): one choice for every linked engine, so the settings sync is told (group update-auto).
-const setAutoUpdateEnabled = enabled => {
-  autoUpdate.setEnabled(enabled);
-  require('./settings-sync-store').settingChanged(AUTO_SYNC_GROUP);
-};
-// The settings sync's adapter (services/settings-sync.js): only the `enabled` switch travels, and only once it was set with this version or later;
-// the attempts, restarts and history of update_auto stay on this machine. It goes through the running scheduler, which keeps the row in memory.
-const exportForSync = () => autoUpdate.syncValue();
-const importFromSync = (deps, owner, value) => autoUpdate.applySync(value);
-// "Update all" of the Update dialog (POST /api/system/update-when-idle and /v1/update/when-idle): check now, then update under the idle rule of the
-// automatic update even when its switch is off. The state says what happens (`auto_update.requested`, `state`, `waiting_for`).
+const setIdleProbe = fn => idleUpdate.setIdleProbe(fn);
+// "Update all" of the Update dialog (POST /api/system/update-when-idle and /v1/update/when-idle): check now, then update under the idle rule when a
+// person asks. The state says what happens (`update_when_idle.requested`, `state`, `waiting_for`).
 async function updateWhenIdle() {
   try { await check({ force: true }); } catch { /* a failed check leaves the last known state, which may still have an update */ }
-  const requested = autoUpdate.request();
+  const requested = idleUpdate.request();
   return { ...publicState(), requested };
 }
 
 const restartSupport = () => serverRestart.support();
 const requestRestart = () => serverRestart.request();
-// True from an accepted restart until the exit, and while an automatic restart is being prepared: POST /api/system/apply-update answers 409 RESTART_PENDING.
+// True from an accepted restart until the exit, and while a restart is being prepared: POST /api/system/apply-update answers 409 RESTART_PENDING.
 const restartPending = () => serverRestart.pending() || Boolean(restartPromise);
 
-module.exports = { apply, check, markNotified, publicState, readLocalManifest, start, npmEnv, bootId, runningVersion, setIdleProbe, setAutoUpdateEnabled, updateWhenIdle, restartSupport, requestRestart, restartPending, exportForSync, importFromSync, AUTO_SYNC_GROUP };
+module.exports = { apply, check, markNotified, publicState, readLocalManifest, start, npmEnv, bootId, runningVersion, setIdleProbe, updateWhenIdle, restartSupport, requestRestart, restartPending };

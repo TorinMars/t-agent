@@ -63,6 +63,8 @@ const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
 db.exec(schema);
 // Every key of system_state and engine_identity is declared with its scope (lib/server-state-keys.js); a row with any other key is refused.
 require('../lib/server-state-keys').guard(db);
+// The rows of keys that were retired with their feature are removed (RETIRED in the same file).
+require('../lib/server-state-keys').removeRetired(db);
 // Schema 29: once, a stored "After the answer" of the sentence audio becomes the default "When the card appears" (services/learn-sync-store.js
 // migrateSentencesAtStart). Only for a database below 29 that existed before (a new one has nothing stored); not on a company computer.
 if (storedSchema > 0 && storedSchema < 29) {

@@ -885,7 +885,7 @@ export function NavRail({ ui }) {
         );
       })}
       <Box sx={{ flex: '1 1 auto' }} />
-      {/* The updater of the page (polling, the dialog, the silent reload after an automatic update): one, here, on every layout (hidden with the rail on a
+      {/* The updater of the page (polling, the dialog, the silent reload after "Update all"): one, here, on every layout (hidden with the rail on a
           narrow screen, where the header's "More" menu opens its dialog through ui.actions.openUpdate). */}
       <Box className="h5-nav-update" sx={{ display: 'flex', '& #h5-update': RAIL_ACTION_SX, '& #h5-update svg': { fontSize: 22 } }}>
         <UpdateButton ui={ui} />

@@ -15,7 +15,7 @@ import { readLinks } from './service-links-read.mjs';
 // only then, because a linked service behind the reverse tunnel cannot be reached once this machine restarts. Each row then follows its service with
 // `update-status` (as the remote update of Engines.jsx does) until it reports the new version, fails, or 12 minutes pass. "Update and restart" in docs/design/page-files-and-settings.md.
 // "Update all" (`startAll`) asks every engine with an update, this machine included, to update by itself under its own idle rule
-// (`POST /api/system/update-when-idle`, `POST /api/remote-servers/:id/update-when-idle`); each row then follows its engine's automatic update while the
+// (`POST /api/system/update-when-idle`, `POST /api/remote-servers/:id/update-when-idle`); each row then follows its engine's wait for idle sessions while the
 // dialog is open ("Update all" in docs/design/update-check-and-versions.md). The list also has this machine's row (`here`), in name order.
 
 const WAIT_MS = 12 * 60_000;
@@ -23,7 +23,7 @@ const POLL_MS = 2000;
 const IDLE_POLL_MS = 5000; // "Update all": an engine may wait for idle terminals for hours, so its row reads less often (and only while the dialog is open)
 const LOCAL = 'local';
 // Why an engine cannot update by itself: the codes of POST .../update-when-idle.
-const AUTO_UNSUPPORTED = { NO_PROCESS_MANAGER: 'Needs a process manager such as PM2 to restart the service', CHECKS_DISABLED: 'Version checks are turned off on this service' };
+const UNSUPPORTED_WHY = { NO_PROCESS_MANAGER: 'Needs a process manager such as PM2 to restart the service', CHECKS_DISABLED: 'Version checks are turned off on this service' };
 const TOO_OLD = 'Too old to update when idle: update it in Settings → Devices';
 // The codes of a service that does not answer (remote-client.js, the service-link tunnel): "Offline" says it better than the technical text.
 const OFFLINE = /^(REMOTE_CONNECTION_FAILED|REMOTE_TIMEOUT|TUNNEL_(CLOSED|CONNECT_FAILED|DROPPED|STOPPED|REPLACED))$/;
@@ -54,22 +54,23 @@ export function classify(status) {
 }
 
 // "Update all": the row of an engine that was asked to update when idle, from its update-status; null when it was not asked (or nothing is left).
-// `describe(auto)` is the Update dialog's line for an automatic update ("Waiting: 1 terminal running", "Will update at about 14:20"), already translated.
+// `describe(idle)` is the Update dialog's line for an engine that waits for idle sessions ("Waiting: 1 terminal running", "Will update at about 14:20"), already translated.
 export function idleProgress(status, target, describe) {
   if (!status) return null;
   if (status.status === 'blocked' || status.status === 'failed') return { phase: 'failed', reason: status.error ? statusError(status) : 'Remote engine update failed' };
   if (target && versionOf(status) === target && status.status !== 'updating') return { phase: 'done', current: target };
-  const auto = status.auto_update || {};
+  // `update_when_idle` of this version; an engine on the previous version still reports the same answer as `auto_update` (its switch is ignored here).
+  const auto = status.update_when_idle || status.auto_update || {};
   if (status.status === 'updating' || auto.state === 'applying') return { phase: 'updating', message: 'Engine updating…' };
   if (!auto.requested) return null;
-  if (auto.state === 'gave_up') return { phase: 'failed', line: describe(auto) || t('Automatic update stopped for this version') };
+  if (auto.state === 'gave_up') return { phase: 'failed', line: describe(auto) || t('Update stopped for this version') };
   return { phase: 'waiting', line: describe(auto) || t('Waiting for the service to be idle') };
 }
 // The row of an engine that refused "Update all".
 function refusedIdle(error) {
   const code = (error && error.message) || '';
   if (code === 'UPDATE_WHEN_IDLE_UNSUPPORTED') return { phase: 'ready', note: TOO_OLD };
-  if (code === 'AUTO_UPDATE_UNSUPPORTED') return { phase: 'failed', reason: AUTO_UNSUPPORTED[error.data && error.data.reason] || 'Not available on this service' };
+  if (code === 'AUTO_UPDATE_UNSUPPORTED') return { phase: 'failed', reason: UNSUPPORTED_WHY[error.data && error.data.reason] || 'Not available on this service' };
   return { phase: 'failed', reason: `${t('Update did not start')}: ${t(failedReason(error))}` };
 }
 

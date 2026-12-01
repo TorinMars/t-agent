@@ -184,6 +184,7 @@ async function openPage(browser, { viewport, touch = false, speech = true }) {
     if (p === '/api/attention' && method === 'GET') return json({ items: [], host: 'T01' });
     return json({ error: 'not mocked' }, 404);
   });
+  await page.clock.install(); // time runs normally; the delays the page counts with timers run ahead on this clock instead of sleeps
   await page.goto(`${ORIGIN}/h5`);
   return { context, page, mock };
 }
@@ -642,7 +643,7 @@ async function toTerminal(page) {
       // Spell the word: a page with a back arrow; the page's letter keyboard instead of the system one, where the system keyboard would be.
       await page.locator('#h5-learn-mode-spell').tap();
       await page.locator('#h5-learn-meaning').waitFor();
-      await page.waitForTimeout(400);
+      await page.clock.runFor(400);
       assert.equal(await text(page, '#h5-learn-mode .h5-learn-subtitle'), '1 / 2');
       assert.equal(await text(page, '#h5-learn-mode .h5-learn-subtitle-note'), 'from words you looked up', 'the source small on the same line');
       const spell = '#h5-learn-spell-input';
@@ -696,7 +697,7 @@ async function toTerminal(page) {
       // Backspace repeats while it is held (400 ms, then every 60 ms).
       const back = page.locator('#h5-learn-keys button[data-key="Backspace"]');
       await back.dispatchEvent('pointerdown', { button: 0, pointerId: 7, pointerType: 'touch', isPrimary: true });
-      await page.waitForTimeout(650);
+      await page.clock.runFor(650);
       await back.dispatchEvent('pointerup', { button: 0, pointerId: 7, pointerType: 'touch', isPrimary: true });
       assert.equal(await value(page, spell), '', 'a held Backspace deleted every letter');
       await tapKeys(page, 'expi');
@@ -751,7 +752,7 @@ async function toTerminal(page) {
       // Dictation.
       await page.locator('#h5-learn-mode-dictation').tap();
       await page.locator('#h5-learn-dictation-input').waitFor();
-      await page.waitForTimeout(400);
+      await page.clock.runFor(400);
       const dictation = '#h5-learn-dictation-input';
       assert.equal(await page.locator(dictation).getAttribute('inputmode'), 'none');
       assert.equal(await active(page), 'h5-learn-dictation-input');
@@ -783,7 +784,7 @@ async function toTerminal(page) {
       // Say it keeps the system keyboard: it does not cover the box or Check.
       await page.locator('#h5-learn-mode-say').tap();
       await page.locator('#h5-learn-say-text').waitFor();
-      await page.waitForTimeout(400);
+      await page.clock.runFor(400);
       assert.equal(await page.locator('#h5-learn-keys').count(), 0, 'no page keyboard in Say it');
       await page.locator('#h5-learn-say-input').focus();
       await page.setViewportSize({ width: 390, height: 480 });
@@ -846,12 +847,12 @@ async function toTerminal(page) {
       const before = (await spokenOf('expire')).length;
       await page.locator('#h5-learn-hear').tap();
       await tapKeys(page, 'e');
-      await page.waitForTimeout(1600);
+      await page.clock.runFor(1600);
       assert.equal((await spokenOf('expire')).length, before + 1, 'typing skipped the repeat');
       // Stop cancels the pending repeat.
       await page.locator('#h5-learn-hear').tap();
       await page.locator('#h5-learn-stop').tap();
-      await page.waitForTimeout(1500);
+      await page.clock.runFor(1500);
       assert.equal((await spokenOf('expire')).length, before + 2, 'Stop: no repeat');
       assert.equal(await page.locator('#h5-learn-stop').isDisabled(), true);
       assert.equal(await active(page), 'h5-learn-spell-input', 'Hear it and Stop leave the focus in the letters');
@@ -885,7 +886,7 @@ async function toTerminal(page) {
       const ticks = await page.evaluate(() => window.vibrations.length);
       const back = page.locator('#h5-learn-keys button[data-key="Backspace"]');
       await back.dispatchEvent('pointerdown', { button: 0, pointerId: 5, pointerType: 'touch', isPrimary: true });
-      await page.waitForTimeout(650);
+      await page.clock.runFor(650);
       assert.equal(await page.locator('.h5-key-bubble').isVisible(), false, 'no bubble for Backspace');
       await back.dispatchEvent('pointerup', { button: 0, pointerId: 5, pointerType: 'touch', isPrimary: true });
       assert.equal(await page.evaluate(() => window.vibrations.length), ticks + 1, 'a held Backspace ticks once');
@@ -893,10 +894,10 @@ async function toTerminal(page) {
       assert.equal(await active(page), 'h5-learn-spell-input', 'the keys never take the focus');
       // Auto-check at the last letter: a short answer waits; Backspace in the pause cancels; the last letter checks by itself after a moment.
       await tapKeys(page, 'expir');
-      await page.waitForTimeout(500);
+      await page.clock.runFor(500);
       assert.equal(await page.locator('#h5-learn-feedback').count(), 0, 'a shorter answer waits for Check');
       await tapKeys(page, 'e{Backspace}');
-      await page.waitForTimeout(500);
+      await page.clock.runFor(500);
       assert.equal(await page.locator('#h5-learn-feedback').count(), 0, 'Backspace in the pause cancels the check');
       assert.equal(await value(page, spell), 'expir');
       const spokenBefore = (await spokenOf('expire')).length;
@@ -906,7 +907,7 @@ async function toTerminal(page) {
       assert.equal(mock.posts(/\/answer$/).length, 0, 'checked, not graded: the grade is still the person\'s');
       assert.equal(await text(page, '#h5-learn-feedback-phonetic'), '/ɪkˈspaɪər/', 'the transcription with the word after the answer');
       await waitFor(async () => (await spokenOf('expire')).length === spokenBefore + 1, 'the word plays once more after the answer');
-      await page.waitForTimeout(1300);
+      await page.clock.runFor(1300);
       assert.equal((await spokenOf('expire')).length, spokenBefore + 1, 'once, not repeated');
       await shot(page, 'learn-phone-spell-answer.png');
       await page.locator('#h5-learn-grade-good').tap();
@@ -921,11 +922,11 @@ async function toTerminal(page) {
       const { gapFor } = await import(path.join(root, 'scripts/h5-shell/learn-model.mjs'));
       await page.locator('#h5-learn-mode-fill').tap();
       await page.locator('#h5-learn-gap-input').waitFor();
-      await page.waitForTimeout(600);
+      await page.clock.runFor(600);
       assert.equal((await spokenOf(sentence)).length, 0, 'Fill the gap: nothing before the answer');
       const gapWord = gapFor(SENTENCES[0]).word;
       await tapKeys(page, gapWord.slice(0, -1));
-      await page.waitForTimeout(450);
+      await page.clock.runFor(450);
       assert.equal(await page.locator('#h5-learn-feedback').count(), 0);
       await tapKeys(page, gapWord.slice(-1));
       await page.locator('#h5-learn-feedback[data-correct="true"]').waitFor({ timeout: 2000 });
@@ -1079,7 +1080,7 @@ async function toTerminal(page) {
       await page.locator('.h5-learn-letters').click();
       await page.keyboard.type('expire');
       await page.keyboard.press('Backspace');
-      await page.waitForTimeout(500);
+      await page.clock.runFor(500);
       assert.equal(await page.locator('#h5-learn-feedback').count(), 0, 'Backspace in the pause cancels');
       await page.keyboard.type('a');
       await page.locator('#h5-learn-feedback[data-correct="false"]').waitFor({ timeout: 2000 });

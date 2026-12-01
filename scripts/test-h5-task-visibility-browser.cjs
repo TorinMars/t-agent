@@ -107,6 +107,7 @@ async function openPage(browser, server, viewport, touch) {
     }
     return json({ error: 'not mocked' }, 404);
   });
+  await page.clock.install(); // time runs normally; the windows of the page's reconnect timers run ahead on this clock instead of sleeping
   await page.goto(`${ORIGIN}/h5`);
   return { context, page };
 }
@@ -371,7 +372,8 @@ async function hiddenElsewhere(browser, wide) {
   const h = helpers(page, server, wide, label);
   await h.ready();
   await h.recordNotices();
-  const noRetry = async (id, count) => { await page.waitForTimeout(1300); assert.equal(await h.sockets(id), count, `${label}: no reconnect to task ${id}`); };
+  // A negative check on the page clock: 1300 ms is longer than the reconnect delay, its timers run, a reconnect would show.
+  const noRetry = async (id, count) => { await page.clock.runFor(1300); assert.equal(await h.sockets(id), count, `${label}: no reconnect to task ${id}`); };
   const others = async () => {
     await h.sheet();
     await h.row('Alpha').waitFor();
@@ -486,7 +488,7 @@ async function warmAndMenu(browser) {
   assert.deepEqual((await h.socketState(70)).at(-1), 3, `${label}: the warm terminal is closed`);
   assert.equal(await page.locator('#h5-task-name').textContent(), 'Remote two', `${label}: the shown task stays`);
   assert.deepEqual(await h.socketState(71), [1], `${label}: its socket stays open`);
-  await page.waitForTimeout(1300);
+  await page.clock.runFor(1300); // longer than the reconnect delay of the page: its timers run, a reconnect would show
   assert.equal(await h.sockets(70), 1, `${label}: no reconnect`);
   assert.deepEqual(await h.notices(), [], `${label}: not a word`);
   assert.deepEqual(server.pageErrors, [], `${label}: no page errors`);

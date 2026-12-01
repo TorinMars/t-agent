@@ -17,7 +17,7 @@ const pageErrors = [];
 const link = (id, name, fields = {}) => ({ id, name, role: 'initiator', peer_url: null, online: true, state: 'online', remote_server_id: null, created_at: '2026-11-10T00:00:00Z', last_seen_at: null, ...fields });
 const server = (id, name, fields = {}) => ({ id, name, base_url: `http://tunnel-${id}.invalid`, status: 'online', remote_version: '2.95.1', last_checked_at: null, last_error: null, ...fields });
 
-async function openPage(browser, { width = 390, wide = false, origin = ORIGIN, model }) {
+async function openPage(browser, { width = 390, wide = false, origin = ORIGIN, model, clock = false }) {
   const context = await browser.newContext({ viewport: wide ? { width: 1440, height: 900 } : { width, height: 844 }, ...(wide ? {} : { isMobile: true, hasTouch: true }), ...(SHOTS ? { deviceScaleFactor: 3 } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -69,6 +69,7 @@ async function openPage(browser, { width = 390, wide = false, origin = ORIGIN, m
     }
     return json({ error: 'not mocked' }, 404);
   });
+  if (clock) await page.clock.install(); // time runs normally; the polling windows run the page's own timers ahead instead of sleeping
   await page.goto(`${origin}/h5`);
   await page.waitForFunction(() => window.H5UI && window.H5UI.actions.enginesChanged && window.H5UI.get().sources.length > 0); // the engine selector has been read
   return { context, page };
@@ -124,7 +125,7 @@ async function testOldServer(browser) {
 
 async function testCode(browser) {
   const model = newModel({ links: [link('old', 'Existing')] });
-  const { context, page } = await openPage(browser, { model });
+  const { context, page } = await openPage(browser, { model, clock: true });
   const { tap, openSettings, openGroup, shot, settled } = helpers(page, false);
   await openSettings();
   await openGroup('service-links');
@@ -152,11 +153,12 @@ async function testCode(browser) {
   // The other service uses the code: an old link does not count, a new one does.
   const reads = () => model.calls.filter(call => call.method === 'GET').length;
   const before = reads();
-  await page.waitForTimeout(3300);
+  await page.clock.runFor(3300); // the page's poll of the list (every 3 s) runs on the page clock
   assert.ok(reads() > before, 'the list is polled while the dialog is open');
   assert.equal(await page.locator('#h5-link-code-done').count(), 0, 'a link that existed before is not a success');
   model.links.push(link('fresh', LONG_NAME, { remote_server_id: 9 }));
   model.servers.push(server(9, LONG_NAME));
+  await page.clock.runFor(3100); // the next poll
   await page.locator('#h5-link-code-done').waitFor({ timeout: 6000 });
   assert.match(await page.locator('#h5-link-code-done').innerText(), new RegExp(`Linked: ${LONG_NAME}`));
   assert.equal(await page.locator('#h5-link-code').count(), 0, 'the code is gone after the success');
@@ -168,7 +170,7 @@ async function testCode(browser) {
   await settled();
   // Closed: no more reads.
   const closed = reads();
-  await page.waitForTimeout(3500);
+  await page.clock.runFor(3500); // longer than a poll: the page clock runs its timers
   assert.equal(reads(), closed, 'nothing is polled after the dialog closed');
   // The code runs out: copy is off and a new code can be made.
   model.expires = 2;

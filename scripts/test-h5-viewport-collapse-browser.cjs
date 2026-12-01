@@ -76,6 +76,7 @@ async function openPage(browser, { chat = false } = {}) {
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     return json({ error: 'not mocked' }, 404);
   });
+  await page.clock.install(); // time runs normally; `settle` runs the page's own timers ahead instead of sleeping
   if (chat) {
     await page.goto(`${ORIGIN}/h5?openChat=1:c1`);
     await page.locator('#h5-agent .agent-chat').waitFor();
@@ -88,7 +89,7 @@ async function openPage(browser, { chat = false } = {}) {
   await page.waitForFunction(() => window.sockets.length > 0 && window.sockets.at(-1).readyState === 1 && document.querySelector('.h5-xterm:not([hidden]) .xterm-rows'));
   await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('"resize"')));
-  await page.waitForTimeout(1200); // closing the task sheet moved the focus: the page's follow-up measurements are over
+  await page.clock.runFor(1200); // closing the task sheet moved the focus: the page's follow-up measurements are over (the page's timers, run ahead)
   return { context, page };
 }
 
@@ -107,7 +108,8 @@ const measure = page => page.evaluate(() => {
     bar: Math.round(parseFloat(getComputedStyle(document.querySelector('.h5-app')).paddingBottom) || 0),
   };
 });
-const settle = (page, ms = 300) => page.waitForTimeout(ms);
+// The page's follow-up measurements run on its own timers, so the wait is a span of the page clock: it runs those timers at once, in order, instead of sleeping.
+const settle = async (page, ms = 300) => { await page.clock.runFor(ms); await page.waitForTimeout(150); }; // (the rest is real work: layout, the terminal's resize observer)
 const setReadings = (page, readings, fire = true) => page.evaluate(([r, f]) => window.setReadings(r, f), [readings, fire]);
 const describe = (name, state) => console.log(`  ${name}: page ${state.app.height}, terminal ${state.terminal.height}, header bottom ${state.header.bottom}, keys ${state.keys.top}-${state.keys.bottom}, last resize ${JSON.stringify(state.lastResize)}, ${state.resizes} sent`);
 // What a healthy full-height page looks like.

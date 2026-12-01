@@ -210,6 +210,32 @@ test('file arguments run exactly those files; an unknown file is a usage error',
   } finally { box.cleanup(); }
 });
 
+test('browser preload: CHROME_PATH reaches chromium.launch of a browser script, through --require and not through NODE_OPTIONS', async () => {
+  const fakePlaywright = "const calls = []; module.exports = { chromium: { launch: async options => { calls.push(options || {}); return { calls }; } } };\n";
+  const script = `
+const test = require('node:test');
+const assert = require('node:assert/strict');
+test('launch', async () => {
+  const { chromium } = require('playwright');
+  assert.equal(process.env.NODE_OPTIONS || '', '', 'NODE_OPTIONS stays clean');
+  assert.equal((await chromium.launch({ headless: true })).calls[0].executablePath, process.env.CHROME_PATH);
+  assert.equal((await chromium.launch({ executablePath: '/own/chrome' })).calls[1].executablePath, '/own/chrome');
+  assert.equal(require('node:child_process').execFileSync(process.execPath, ['-p', "String(process.execArgv.includes('--require'))"], { encoding: 'utf8' }).trim(), 'false', 'a child of the script does not get the preload');
+});
+`;
+  const box = fixture({ 'node_modules/playwright/index.js': fakePlaywright, 'scripts/test-x-browser.cjs': script, 'test/unit.test.js': PASS });
+  const saved = process.env.CHROME_PATH;
+  try {
+    process.env.CHROME_PATH = '/fake/chrome';
+    const withPath = await run(box, ['scripts/test-x-browser.cjs']);
+    assert.equal(withPath.code, 0, withPath.out);
+    delete process.env.CHROME_PATH;
+    // Without CHROME_PATH the preload does nothing: the script's first assertion (executablePath equals CHROME_PATH, undefined) still holds.
+    const without = await run(box, ['scripts/test-x-browser.cjs']);
+    assert.equal(without.code, 0, without.out);
+  } finally { if (saved === undefined) delete process.env.CHROME_PATH; else process.env.CHROME_PATH = saved; box.cleanup(); }
+});
+
 // ---------------------------------------------------------------- the hash skip of the expensive tests
 
 test('expensive tests: a pass records the hash, the same inputs skip, a change or --all runs, a failure records nothing', async () => {

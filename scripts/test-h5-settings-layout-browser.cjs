@@ -65,6 +65,7 @@ async function openPage(browser, { width, height = 800, zh = false, scale = 1, t
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('http://app.test/', route => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.clock.install(); // time runs normally; the page's own delay below (a timer) runs ahead on this clock instead of a sleep
   await page.goto('http://app.test/');
   if (zh) await page.evaluate(() => localStorage.setItem('ta-lang', 'zh'));
   await page.addStyleTag({ content: read('public/css/h5.css') });
@@ -340,7 +341,7 @@ async function testAliases(browser, wide) {
     if (group === 'devices') assert.equal(advanced, ['remote', 'advanced'].includes(id) ? 'true' : 'false', `${label} ${id}: Advanced`);
     if (section) {
       await page.locator(`#h5-sec-${section}`).waitFor();
-      await page.waitForTimeout(450); // the second look of the reveal (Form.jsx Group)
+      await page.clock.runFor(450); // the second look of the reveal (Form.jsx Group: a timer of 400 ms)
       const shown = await page.evaluate(sectionId => {
         const body = [...document.querySelectorAll('.h5-settings-body')].find(el => el.getBoundingClientRect().height > 0).getBoundingClientRect();
         const box = document.getElementById(`h5-sec-${sectionId}`).getBoundingClientRect();

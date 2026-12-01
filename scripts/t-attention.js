@@ -22,7 +22,7 @@ const GROUPS = [
   { label: 'Done & failed', statuses: ['done', 'failed', 'cancelled'] },
 ];
 const STATUS_LABELS = { todo: 'To do', working: 'Working', waiting_user: 'Needs you', review: 'Review', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' };
-const VALUE_FLAGS = new Set(['url', 'token', 'title', 'notes', 'priority', 'due', 'status', 'ref', 'reason', 'link', 'label', 'note', 'q', 'limit', 'timeout', 'name', 'kind', 'parent', 'custom-status', 'result', 'before', 'after', 'source',
+const VALUE_FLAGS = new Set(['target', 'url', 'token', 'title', 'notes', 'priority', 'due', 'status', 'ref', 'reason', 'link', 'label', 'note', 'q', 'limit', 'timeout', 'name', 'kind', 'parent', 'custom-status', 'result', 'before', 'after', 'source',
   'at', 'every', 'time', 'starts', 'ends', 'duration', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min']);
 const BOOL_FLAGS = new Set(['json', 'all', 'help', 'no-check', 'no-hooks', 'yes', 'purge', 'top', 'bottom', 'tree', 'dry-run', 'no-schedule', 'all-day']);
 // Schedules ("Scheduled and recurring tasks" in docs/design/attention-schedules.md): add and update take these; update also --no-schedule.
@@ -219,12 +219,16 @@ Commands
   plugins                 listeners and notifiers of
                           the server, and this machine
   plugins search [text]   the marketplace
-    --kind listener|notifier
+    --kind listener|notifier|vscode
   plugins install <name|git-url> [--yes]
                           download, show what it
                           contains, ask, then install
                           (git-url: https://... or
                           git@host:path, #ref:folder)
+  plugins install-vscode <name> [--target T]
+                          put a vscode plugin into the
+                          VS Code of the server's machine
+                          (T: desktop, web or both)
   plugins update [name] [--yes]
                           install newer commits
   plugins remove <name> [--purge]
@@ -984,7 +988,7 @@ async function pluginsCommand(flags, env, { json, print, printError }) {
 }
 
 // ---------- plugins marketplace (/api/attention/market; a token with "Can manage plugins") ----------
-const MARKET_COMMANDS = new Set(['search', 'install', 'update', 'remove', 'link', 'unlink']);
+const MARKET_COMMANDS = new Set(['search', 'install', 'install-vscode', 'update', 'remove', 'link', 'unlink']);
 
 function marketClient(flags, env) {
   const config = client.resolveConfig({ flags, env });
@@ -1041,7 +1045,7 @@ async function marketCommand(sub, args, flags, env, io) {
   const show = (value, human) => print(json ? JSON.stringify(value, null, 2) : human);
   if (sub === 'search') {
     only(flags, ['kind'], 'plugins search');
-    if (flags.kind !== undefined && !['listener', 'notifier'].includes(flags.kind)) throw new UsageError('--kind must be listener or notifier');
+    if (flags.kind !== undefined && !['listener', 'notifier', 'vscode'].includes(flags.kind)) throw new UsageError('--kind must be listener, notifier or vscode');
     const result = (await marketClient(flags, env).request('GET', '/market', { query: { q: args.join(' ').trim(), kind: flags.kind } })).body;
     if (json) { print(JSON.stringify(result, null, 2)); return EXIT.ok; }
     const plugins = Array.isArray(result.plugins) ? result.plugins : [];
@@ -1057,6 +1061,17 @@ async function marketCommand(sub, args, flags, env, io) {
     const target = args[0];
     const body = isGitUrl(target) ? { source: target } : { source: { name: target } };
     await prepareAndInstall(marketClient(flags, env), body, flags, io);
+    return EXIT.ok;
+  }
+  if (sub === 'install-vscode') {
+    only(flags, ['target'], 'plugins install-vscode');
+    if (args.length !== 1) throw new UsageError('plugins install-vscode needs one plugin name');
+    if (flags.target !== undefined && !['desktop', 'web', 'both'].includes(flags.target)) throw new UsageError('--target must be desktop, web or both');
+    const api = marketClient(flags, env);
+    const route = `/market/plugins/${encodeURIComponent(args[0])}/vscode`;
+    const result = (await api.request('POST', route, { body: flags.target ? { target: flags.target } : {} })).body;
+    const lines = (result.results || []).map(item => `${item.target}: ${item.ok ? `installed${item.version ? ` ${item.version}` : ''}` : `failed (${item.error}${item.detail ? `: ${item.detail}` : ''})`}`);
+    show(result, `Installed ${result.extension.id} ${result.extension.version} into VS Code\n${lines.join('\n')}`);
     return EXIT.ok;
   }
   if (sub === 'update') {

@@ -1,0 +1,6 @@
+{
+  "name": "t-agent-vscode",
+  "version": "0.1.0",
+  "kind": "vscode",
+  "description": "T-Agent extension for VS Code, including Protocol Buffers (.proto) syntax highlighting for proto2, proto3 and editions. Declarative only: no code runs inside VS Code."
+}

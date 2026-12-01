@@ -1,0 +1,29 @@
+{
+  "name": "t-agent-vscode",
+  "displayName": "T-Agent",
+  "description": "T-Agent tools for VS Code: Protocol Buffers (.proto) syntax highlighting for proto2, proto3 and editions.",
+  "version": "0.1.0",
+  "publisher": "t-agent",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages"],
+  "keywords": ["proto", "protobuf", "protocol buffers", "grpc", "syntax", "highlighting"],
+  "repository": { "type": "git", "url": "https://github.com/TorinMars/t-agent.git" },
+  "contributes": {
+    "languages": [
+      {
+        "id": "proto",
+        "aliases": ["Protocol Buffers", "Protobuf", "proto"],
+        "extensions": [".proto"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "proto",
+        "scopeName": "source.proto",
+        "path": "./syntaxes/proto.tmLanguage.json"
+      }
+    ]
+  }
+}

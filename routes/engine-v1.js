@@ -78,6 +78,12 @@ const engineAttention = require('./attention').createEngineAttentionRouter({
 // One Telegram sender for linked devices (services/attention-relay.js): relayed deliveries, the sender switch and the status a peer reads. Link tokens
 // only; before /attention so that its item routes never see these paths.
 router.use('/attention/notify-relay', require('../services/attention-relay').createEngineRouter());
+// attention:vscode-install: GET|POST /v1/attention/market/plugins/:name/vscode, putting a plugin of kind vscode into the VS Code of this engine
+// (services/vscode-extension-install.js, "Installing into VS Code" in docs/design/attention-cli-and-listener.md). Host administration, so the scope is
+// engine:admin like the VS Code settings. server.js keeps the body parsers off /v1/attention, so the body is read here.
+const vscodeInstallHandlers = require('../services/vscode-extension-install').createHandlers();
+router.get('/attention/market/plugins/:name/vscode', requireEngineAuth('engine:admin'), vscodeInstallHandlers.status);
+router.post('/attention/market/plugins/:name/vscode', requireEngineAuth('engine:admin'), express.json({ limit: '4kb' }), vscodeInstallHandlers.install);
 router.use('/attention', engineAttention);
 // Moving a task between linked services (routes/task-move.js): the manifest, the files and the commit, link tokens only; the service checks that the
 // move's task is visible to the asking link. The page routes of a move are under /tasks/:id/move (below), where the visibility guard covers them.
@@ -320,6 +326,8 @@ function infoHandler(req, res) {
       // POST /v1/vscode/stop, GET|PUT /v1/vscode/settings and the proxied VS Code at /v1/vscode/web/<hostB64>/... (HTTP and WebSocket). Listed
       // whether or not the VS Code CLI is installed: the status answers VSCODE_NOT_INSTALLED then.
       require('../services/vscode-web').CAPABILITY,
+      // attention:vscode-install: GET|POST /v1/attention/market/plugins/:name/vscode (engine:admin), a vscode plugin into this engine's VS Code.
+      require('../services/vscode-extension-install').CAPABILITY,
       'engine:update', 'pm2:manage', 'apps:manage', 'agent-config:manage', 'file-sync:manage', 'workspace:manage', 'agent-chat:manage',
     ],
   });

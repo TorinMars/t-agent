@@ -821,6 +821,25 @@ for (const [method, suffix] of [['post', ''], ['get', ''], ['post', '/accept-lic
   });
 }
 
+// A plugin of kind vscode into the VS Code of a linked engine (capability attention:vscode-install, "Installing into VS Code" in
+// docs/design/attention-cli-and-listener.md): that engine's GET|POST /v1/attention/market/plugins/:name/vscode with its token. An engine without
+// the capability answers 501 VSCODE_INSTALL_UNSUPPORTED here.
+for (const method of ['get', 'post']) {
+  router[method]('/:id/attention/market/plugins/:name/vscode', async (req, res) => {
+    const target = remoteTarget(req, res);
+    if (!target) return;
+    if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(req.params.name)) return res.status(404).json({ error: 'VSCODE_PLUGIN_NOT_FOUND' });
+    const supported = await remoteHas(target, res, require('../services/vscode-extension-install').CAPABILITY);
+    if (supported === null) return;
+    if (!supported) return res.status(501).json({ error: 'VSCODE_INSTALL_UNSUPPORTED', message: 'This device runs an older version without VS Code extension install; update it first' });
+    res.set('Cache-Control', 'no-store');
+    try {
+      const body = method === 'get' ? undefined : { target: req.body && typeof req.body.target === 'string' ? req.body.target : undefined };
+      res.json(await request(target.row.base_url, `/v1/attention/market/plugins/${encodeURIComponent(req.params.name)}/vscode`, target.token, { method: method.toUpperCase(), ...(body === undefined ? {} : { body }) }));
+    } catch (error) { res.status(error.statusCode || 502).json({ error: safeError(error) }); }
+  });
+}
+
 router.post('/:id/tasks/:taskId/terminal/control', async (req, res) => {
   const row = getServer(req);
   if (!row) return res.status(404).json({ error: 'REMOTE_NOT_FOUND' });

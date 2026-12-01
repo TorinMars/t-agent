@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const store = require('../lib/plugin-store');
+const vsix = require('../lib/vsix');
 const { checkManifest } = require('./attention-notify');
 
 const MiB = 1024 * 1024;
@@ -100,7 +101,7 @@ function checkPluginManifest(folder) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw invalidPlugin('manifest.json is not an object');
   if (typeof manifest.name !== 'string' || !store.NAME.test(manifest.name)) throw invalidPlugin('manifest.json needs a name of lowercase letters, digits and - (at most 41 characters)');
   if (typeof manifest.version !== 'string' || !manifest.version.trim() || manifest.version.length > 40) throw invalidPlugin('manifest.json needs a version');
-  if (!store.KINDS.includes(manifest.kind)) throw invalidPlugin('manifest.json needs a kind: listener or notifier');
+  if (!store.KINDS.includes(manifest.kind)) throw invalidPlugin('manifest.json needs a kind: listener, notifier or vscode');
   if (typeof manifest.description !== 'string' || !manifest.description.trim() || manifest.description.length > 500) throw invalidPlugin('manifest.json needs a description (at most 500 characters)');
   const clean = { name: manifest.name, version: manifest.version.trim(), kind: manifest.kind, description: manifest.description.trim() };
   if (manifest.kind === 'notifier') {
@@ -110,6 +111,14 @@ function checkPluginManifest(folder) {
     clean.config = checked.config;
     clean.test = checked.test;
     clean.customUi = checked.customUi;
+  } else if (manifest.kind === 'vscode') {
+    // A VS Code extension: the folder is the extension (package.json, grammars, ...). It is only copied here; putting it into VS Code is a
+    // separate step (services/vscode-extension-install.js) and only declarative extensions are accepted.
+    let pkg;
+    try { pkg = vsix.readPackage(folder); } catch (error) { throw invalidPlugin(`a vscode plugin needs a valid extension package.json: ${error.message}`); }
+    const problem = vsix.declarativeProblem(pkg);
+    if (problem) throw invalidPlugin(problem);
+    clean.extension = { id: `${pkg.publisher}.${pkg.name}`, version: pkg.version, engine: pkg.engines.vscode };
   } else {
     const entry = typeof manifest.entry === 'string' ? manifest.entry : '';
     let entryPath = '';
@@ -443,7 +452,7 @@ function createMarket(options = {}) {
   }
 
   // ---- installed plugins ----
-  const userPlugins = () => [...store.userFolders(dataDir, 'listener'), ...store.userFolders(dataDir, 'notifier')];
+  const userPlugins = () => store.KINDS.flatMap(kind => store.userFolders(dataDir, kind));
   const findUser = name => userPlugins().find(item => item.name === name) || null;
   function view(item) {
     let manifest = null;
@@ -569,6 +578,7 @@ function createMarket(options = {}) {
       const warnings = riskyWarnings(staging, walked.entries);
       if (pkg.warning) warnings.unshift(pkg.warning);
       if (manifest.kind === 'listener') warnings.push('A listener is only copied; the tool it watches must be set up to run it (see its README)');
+      if (manifest.kind === 'vscode') warnings.push('A VS Code extension is only copied; no code runs when it is installed. Putting it into VS Code is a separate step (t-attention plugins install-vscode)');
       const hashes = fileHashes(staging, walked.entries);
       let update = null;
       if (existing) {

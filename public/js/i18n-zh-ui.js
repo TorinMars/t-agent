@@ -1741,6 +1741,8 @@ I18n.add({
   "Search plugins": "搜索插件",
   "Listener": "监听器",
   "Notifier": "通知器",
+  "VS Code extensions": "VS Code 扩展",
+  "VS Code extension": "VS Code 扩展",
   "Built-in": "内置",
   "Dev": "开发",
   "Enter a Git URL": "请输入 Git 地址",

@@ -182,6 +182,7 @@ function describeProcesses(list) {
 
 // ---------------------------------------------------------------- one file
 
+const BROWSER_PRELOAD = path.join(__dirname, 'test-browser-preload.cjs');
 const COUNT_KEYS = ['tests', 'pass', 'fail', 'skipped', 'cancelled', 'todo'];
 const ANSI = /\u001b\[[0-9;]*m/g;
 function parseCounts(rawOutput) {
@@ -196,14 +197,16 @@ function parseCounts(rawOutput) {
 
 // Starts `node --test <file>` in its own process group. Resolves (never rejects) with
 //   { file, status: 'passed'|'failed'|'timeout', code, seconds, output, counts, leftovers: [process], timedOutAfter }
-function runFile({ root, file, timeoutSec, graceMs = 3000, drainMs = 1500, env = process.env }) {
+function runFile({ root, file, timeoutSec, graceMs = 3000, drainMs = 1500, env = process.env, preload = null }) {
   return new Promise(resolve => {
     const started = Date.now();
     // The output is read by this runner and by people in logs: no colours, whatever the terminal asked for.
     const childEnv = { ...env, NO_COLOR: '1' };
     delete childEnv.FORCE_COLOR;
     delete childEnv.NODE_TEST_CONTEXT;   // set when this runner itself runs inside `node --test` (its own test): the child must be a top-level run
-    const child = spawn(process.execPath, ['--test', '--test-reporter=spec', file], { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });
+    // `preload` (browser scripts only) goes in as `--require`, not NODE_OPTIONS: NODE_OPTIONS would reach every process the script starts.
+    const nodeArgs = ['--test', '--test-reporter=spec', ...(preload ? ['--require', preload] : []), file];
+    const child = spawn(process.execPath, nodeArgs, { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });
     const pid = child.pid;
     if (!pid) {
       resolve({ file, status: 'failed', code: null, seconds: 0, output: 'could not start the test process\n', counts: parseCounts(''), leftovers: [] });
@@ -488,7 +491,7 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     write(`\n===== ${kind === 'unit' ? 'Unit tests' : 'Browser scripts'}: ${list.length} files, ${jobs[kind]} workers =====\n`);
     const phase = await runPool(orderFiles(list, cache.timings), jobs[kind], async file => {
       running.set(file, Date.now());
-      const result = await runFile({ root, file, timeoutSec: timeoutFor(file) });
+      const result = await runFile({ root, file, timeoutSec: timeoutFor(file), preload: select.isBrowserScript(file) ? BROWSER_PRELOAD : null });
       running.delete(file);
       printResult(result, opts.quiet, write);
       return result;

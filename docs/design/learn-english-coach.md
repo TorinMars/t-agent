@@ -61,6 +61,28 @@ the suggestions now and then. Without tools (a provider that refuses them) the l
 
 After an answer (in the background; `settle()` waits for it), when the messages after the summary no longer fit the window, the oldest of them (whole question-answer pairs) are folded into the summary so the rest fits in 60% of the window, at most 24,000 characters of input per fold (each message cut at 2,000): a longer backlog (a conversation synced in, or many long messages) is folded over the next sends, one batch each, so the model reads everything it folds and `covers_at` never passes a message it did not read. The model writes a summary of at most 3,000 characters at temperature 0.2. It preserves goals, the latest stated learning preferences, progress, questions, conclusions and agreements. Raw text, journal entries and secrets are excluded. At most one fold per send; a failure changes nothing. The messages are never deleted. `POST /coach/summary/reset` voids the summary (`reset_at`); the next send folds again from the start.
 
+## A series you can leave, and a stopped answer
+
+- **The kept series** (`services/learn-series.js`, table `learn_coach_series`, one row per owner): the practice series the person stepped out of, in an
+  engine-neutral form (the plan's steps and items, the answers so far, the position, the start), the cards as `{ kind, en }` (the card ids differ on every
+  engine; an item also keeps the plan's example `context`). `PUT /coach/series { series }` saves it (checked by `cleanSeries`: at most 6 steps, 250 items a step, 1,000
+  answers, 400 KB; a bad one is a 400), `GET /coach/series` answers `{ series: { id, kind, message_uid, proposal_id, updated_at, run } | null, kept }` with the run
+  already mapped to the cards of the engine that answers (`resolveSeries`: `findCards` by kind and text, then `practiceCards`; the page runs it as it is), `DELETE
+  /coach/series?id=` ends it. `POST /coach/practice-result` with `series_id` ends that series once the result is stored (so End it and the last question are one
+  request; another series' id leaves the kept one). `learn:coach-series` in `/v1/info`.
+- **Rules**: at most one. A series that was not touched for 7 days (`MAX_AGE_MS`, from its last save) is dropped when read, silently; one whose word is gone or suspended cannot be
+  mapped and is dropped too. A new series replaces the kept one (the page ends the kept one first, so its result is posted like End it). An ended or dropped
+  series is a tombstone row (`ended = 1`), so every engine drops it.
+- **Merge** (`mergeSeries`, also for a save that arrives behind the kept one: it answers `{ ok: true, kept: false }`): of two different series the one that started later
+  wins; of the same series an ended one wins, else the one that passed more items (`progress`: the items of the steps passed plus the position; newest index wins when two
+  devices answer), then the newer update, then the greater engine id.
+- **Sync**: the row travels between the normal machines in the page of `/v1/learn-sync` as `coach_series` (the pull kind does not change: the table is new and read by change number); a
+  company computer's cards-only pull has none, and it keeps nothing: its page asks the home through `coach-series`, `coach-series-save` and `coach-series-end` and maps the cards to its own
+  (like `plans/start`). An away or older home: `GET` answers `{ series: null, kept: false }` and the page ends a series as before.
+- **Stop an answer**: the page aborts the request. The route aborts the turn (a 499; nothing more is appended for it, the stream ends). What was already streamed is stored
+  as her message after the person's, with `meta.stopped: true` (`keepStopped` in `send` and `practiceResult`), so the next message continues from it and a reload shows it; when nothing was
+  streamed nothing is stored (the question was not answered). A company computer's answer is one JSON, so there is no partial text: its home finishes the answer and stores it.
+
 ## Views
 
 The SQL tool reads only these (owner-scoped; days, hours and weekdays in the engine's time zone, which is the person's):

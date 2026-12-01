@@ -50,6 +50,8 @@ const express = require('express');
 //         {"type":"proposals","proposals"}, then {"done":true,"message","messages","tools","usage"} or {"error","status"}; refusals as JSON.
 //   POST  /api/learn/coach/proposals/:id/run { message_uid } -> { ok, result, undo: { token, expires_at }, proposal }; .../cancel -> { ok, proposal }
 //   POST  /api/learn/coach/undo { token }; POST /api/learn/coach/plans/start { message_uid, proposal_id } -> { plan, stale } | { empty: true }
+//   GET|PUT|DELETE /api/learn/coach/series (the kept practice series: GET -> { series: { id, kind, message_uid, proposal_id, updated_at, run } | null, kept }, PUT { series } the
+//                 engine-neutral form, DELETE ?id=; services/learn-series.js);
 //   GET   /api/learn/coach/notes; PATCH|DELETE /api/learn/coach/notes/:uid; POST /api/learn/coach/summary/reset
 // ("The coach" in docs/design/learn-english-coach.md; services/learn-coach.js. On a company computer its home answers, in one piece.)
 //   GET   /api/learn/speech/status -> { bailian: { ready, reason: null | 'no_key' | 'offline' | 'home_older', has_key, workspace, voices, regions } }
@@ -488,6 +490,31 @@ function createLearnRouter({ service = null, lookupWord = null, sync, analysis, 
     ? coachPost('note-update', { ...chatBody(req), uid: req.params.uid })
     : coacher().updateNote(owner(req), req.params.uid, req.body))));
   router.delete('/coach/notes/:uid', handle(req => (cacheOnly() ? coachPost('note-delete', { uid: req.params.uid }) : coacher().deleteNote(owner(req), req.params.uid))));
+  // The kept practice series ("A series you can leave" in docs/design/learn-english-coach.md): the home keeps it with the cards as references; this engine
+  // maps them to its own cards (a company computer's cache too), so the page runs it with the ids of the engine it talks to. A series whose words are
+  // gone, or that is too old, is dropped here silently.
+  router.get('/coach/series', handle(async req => {
+    const name = owner(req);
+    let stored;
+    try {
+      stored = (cacheOnly() ? await coachPost('series', {}) : coacher().series(name)).series;
+    } catch (error) {
+      // An away or older home: no kept series to show (the page then ends a series as it did before).
+      if (cacheOnly() && (error.statusCode === 503 || error.statusCode === 409)) return { series: null, kept: false };
+      throw error;
+    }
+    if (!stored) return { series: null, kept: true };
+    if (cacheOnly()) await fresh();
+    const resolved = await require('../services/learn-series').resolveSeries(learn(), name, stored);
+    if (!resolved) {
+      try { if (cacheOnly()) await coachPost('series-end', { id: stored.id }); else coacher().endSeries(name, stored.id); } catch { /* dropped on the next read */ }
+      return { series: null, kept: true };
+    }
+    return { series: resolved, kept: true };
+  }));
+  router.put('/coach/series', handle(req => (cacheOnly() ? coachPost('series-save', { series: chatBody(req).series }) : coacher().saveSeries(owner(req), chatBody(req)))));
+  const endId = req => (typeof req.query.id === 'string' && req.query.id ? req.query.id : chatBody(req).id);
+  router.delete('/coach/series', handle(req => (cacheOnly() ? coachPost('series-end', { id: endId(req) }) : coacher().endSeries(owner(req), endId(req)))));
   router.post('/coach/summary/reset', handle(req => (cacheOnly() ? coachPost('summary-reset', {}) : coacher().resetSummary(owner(req)))));
   return router;
 }

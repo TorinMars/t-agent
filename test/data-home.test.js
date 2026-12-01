@@ -801,7 +801,7 @@ test('a schema 23 database gets the coach tables learn_coach_notes and learn_coa
   assert.deepEqual(columns('learn_coach_notes'), ['owner', 'uid', 'text', 'until', 'created_at', 'updated_at', 'deleted', 'by', 'sync_seq']);
   assert.deepEqual(columns('learn_coach_summary'), ['owner', 'text', 'covers_at', 'updated_at', 'reset_at', 'by', 'sync_seq']);
   const indexes = after.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_learn_coach%' ORDER BY name").pluck().all();
-  assert.deepEqual(indexes, ['idx_learn_coach_notes_seq', 'idx_learn_coach_summary_seq']);
+  assert.deepEqual(indexes, ['idx_learn_coach_notes_seq', 'idx_learn_coach_series_seq', 'idx_learn_coach_summary_seq']);
   after.close();
   const copies = fs.readdirSync(path.join(root, 'backups'));
   assert.equal(copies.length, 1);

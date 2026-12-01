@@ -8,6 +8,10 @@ import Card from '@mui/material/Card';
 import CardActionArea from '@mui/material/CardActionArea';
 import Chip from '@mui/material/Chip';
 import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogContentText from '@mui/material/DialogContentText';
+import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -43,7 +47,7 @@ import { dock, useDock } from './listen-dock.mjs';
 import { ChatView, EarlierChats } from './LearnChat.jsx';
 import { CoachSettings, CoachView, useCoachSupport } from './LearnCoach.jsx';
 import { screenView } from './learn-coach.mjs';
-import { createSeries, exerciseCard, seriesAnswer, seriesCurrent, seriesDone, seriesProgress, seriesResult, seriesStudy } from './learn-series.mjs';
+import { createSeries, exerciseCard, newSeriesId, seriesAnswer, seriesCurrent, seriesDone, seriesProgress, seriesResult, seriesStudy, seriesToStored, seriesWorthKeeping } from './learn-series.mjs';
 import { ProgressView } from './LearnProgress.jsx';
 import { gradeIntervals } from './learn-progress.mjs';
 import { PRACTICE_FLASH_MS, PRACTICE_ROUND_MS, practiceChange, practiceClearFlash, practiceNewRound, practiceSlots, practiceStart, practiceText } from './learn-practice.mjs';
@@ -1021,9 +1025,16 @@ function Session({ mode, extra = '', preset, phone, keys, speech, ui, onBack, on
 const SERIES_TITLES = { spell: 'Spell the word', direct_spell: 'Spell the word', study: 'Study the words', review: 'Daily review', fill: 'Fill the gap', dictation: 'Dictation', retest: 'Final retest' };
 function SeriesSession({ series, phone, keys, speech, ui, openTranslator, settings, leaveRef, onEnd, onDone }) {
   const audio = useAudio(settings, speech, ui);
-  const [run, setRun] = useState(() => createSeries(series.plan, { tts: speech.tts }));
+  // `series.resume`: a kept series continued from the coach (its run comes from GET /api/learn/coach/series with the cards of this engine).
+  const [run, setRun] = useState(() => series.resume || createSeries(series.plan, { tts: speech.tts }));
   const runRef = useRef(run);
   runRef.current = run;
+  // The series is kept on the server as the person answers ("A series you can leave" in docs/design/learn-english-coach.md): `kept` is true once the
+  // server has it (a home that cannot keep it, an away one: false, and leaving then ends the series as it did before), `saving` the saves in a row.
+  const seriesId = useRef(series.seriesId || newSeriesId());
+  const kept = useRef(Boolean(series.resume));
+  const saving = useRef(Promise.resolve());
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const register = useRef(null);
@@ -1036,10 +1047,37 @@ function SeriesSession({ series, phone, keys, speech, ui, openTranslator, settin
     const now = runRef.current;
     void onDone();
     // Nothing answered: nothing to tell her.
-    onEnd(now.answers.length ? seriesResult(now, { messageUid: series.messageUid || '', proposalId: series.proposalId || '', kind: series.planKind || '', stopped }) : null);
+    onEnd(now.answers.length ? seriesResult(now, { messageUid: series.messageUid || '', proposalId: series.proposalId || '', kind: series.planKind || '', stopped, seriesId: kept.current ? seriesId.current : '' }) : null);
+  };
+  // Every step forward is saved (one after the other); a failure is remembered, so leaving does not promise what the server does not have.
+  useEffect(() => {
+    if (run === series.resume || ended.current || !seriesWorthKeeping(run)) return;
+    const body = { series: seriesToStored(run, { id: seriesId.current, kind: series.planKind || '', messageUid: series.messageUid || '', proposalId: series.proposalId || '' }) };
+    saving.current = saving.current.then(() => api('PUT', '/api/learn/coach/series', body)).then(() => { kept.current = true; }, () => { kept.current = false; });
+  }, [run]); // eslint-disable-line react-hooks/exhaustive-deps -- the run is the only input
+  // Back, Escape, the back arrow: during a question it asks first (nothing is lost: the series stays); with nothing answered it just leaves, and
+  // when the server could not keep it the series ends with its result, as before.
+  const leave = async () => {
+    if (ended.current) return;
+    const now = runRef.current;
+    if (seriesDone(now)) { end(false); return; }
+    if (!seriesWorthKeeping(now)) { ended.current = true; audio.stop(); onEnd(null); return; }
+    await saving.current;
+    if (ended.current) return;
+    if (!kept.current) { end(true); return; }
+    setAsking(true);
+  };
+  const stepOut = async () => {
+    setAsking(false);
+    await saving.current;
+    if (ended.current) return;
+    ended.current = true;
+    audio.stop();
+    void onDone();
+    onEnd(null);
   };
   useEffect(() => {
-    leaveRef.current = () => end(!seriesDone(runRef.current));
+    leaveRef.current = leave;
     return () => { leaveRef.current = null; };
   });
   const done = seriesDone(run);
@@ -1074,7 +1112,7 @@ function SeriesSession({ series, phone, keys, speech, ui, openTranslator, settin
   const progress = seriesProgress(run);
   const titleMode = series.planKind === 'word_practice' && mode === 'fill' && exercise === 'spell' ? 'spell' : mode;
   const frame = {
-    phone, title: t(SERIES_TITLES[titleMode || 'spell']), onBack: () => end(!seriesDone(runRef.current)), backLabel: t('Back to chat'),
+    phone, title: t(SERIES_TITLES[titleMode || 'spell']), onBack: () => void leave(), backLabel: t('Back to chat'),
     counter: `${progress.at} / ${progress.of}`, step: progress.steps > 1 ? tf('Step {1} of {2}', progress.step, progress.steps) : '',
     source: series.planKind === 'word_practice' ? '' : t('from your chat'), wideSource: true,
     progress: progress.share,
@@ -1083,6 +1121,15 @@ function SeriesSession({ series, phone, keys, speech, ui, openTranslator, settin
   const Exercise = mode === 'direct_spell' || (mode === 'fill' && exercise === 'spell') ? SpellExercise : EXERCISES[exercise];
   return (
     <Box id="h5-learn-series" data-step={current.mode} data-exercise={current.exercise} sx={{ display: 'contents' }}>
+      {/* "Stop here?" (the one dialog pattern: the dismissive button first, both text buttons in the primary colour: nothing is destroyed). */}
+      <Dialog id="h5-learn-series-stop" open={asking} onClose={() => setAsking(false)} fullWidth maxWidth="xs" aria-labelledby="h5-learn-series-stop-title" aria-describedby="h5-learn-series-stop-text">
+        <DialogTitle id="h5-learn-series-stop-title">{t('Stop here?')}</DialogTitle>
+        <DialogContent><DialogContentText id="h5-learn-series-stop-text" variant="body2">{tf('You are at {1} of {2}. You can continue later from the coach.', progress.at, progress.of)}</DialogContentText></DialogContent>
+        <DialogActions>
+          <Button id="h5-learn-series-stop-keep" onClick={() => setAsking(false)}>{t('Keep practising')}</Button>
+          <Button id="h5-learn-series-stop-confirm" onClick={() => void stepOut()}>{t('Stop here')}</Button>
+        </DialogActions>
+      </Dialog>
       {current.mode === 'study'
         ? <StudyWord key={current.at} card={card} frame={frame} audio={audio} tts={speech.tts}
             last={progress.at === progress.of} onNext={() => { audio.stop(); setRun(seriesStudy); }} />

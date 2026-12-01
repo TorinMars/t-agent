@@ -24,9 +24,12 @@ const coachSql = require('./learn-coach-sql');
 const { createLearnPlan, WORD_SOURCES } = require('./learn-plan');
 const { hasPracticeContext } = require('./learn-sentences');
 const claudeEngine = require('./learn-coach-claude');
+const { createSeriesStore } = require('./learn-series');
 
 const COACH = syncStore.COACH_UID;
 const CAPABILITY = 'learn:coach';
+// The kept practice series (services/learn-series.js; /v1/learn-sync/coach-series*): a company computer's page needs a home that has it.
+const SERIES_CAPABILITY = 'learn:coach-series';
 const MAX_ROUNDS = 6;
 const ECONOMY_ROUNDS = 3;
 const TOOL_PHASE_MS = 30_000;
@@ -192,6 +195,7 @@ function createLearnCoach({
   const stamp = () => syncStore.stamp(db, now());
   const seq = () => syncStore.nextSeq(db);
   const changed = () => syncStore.learnChanged(db);
+  const seriesStore = createSeriesStore({ db, stamp, seq, changed, now });
   const toolsKey = owner => { const model = activeModel(owner) || {}; return `${model.provider || ''}|${model.model || ''}`; };
   const settingsOf = owner => learn.settings(owner);
   const coachSettings = current => ({ memory: current.coach_memory, read_answers: current.coach_read_answers, read_text: current.coach_read_text, economy: current.coach_economy, engine: current.coach_engine });
@@ -714,17 +718,40 @@ function createLearnCoach({
     folding = folding.then(() => fold(owner, economy ? ECONOMY_HISTORY : HISTORY)).catch(() => false);
   }
 
+  // The person stopped the answer (the page aborted the request: a 499): what she had written is kept as her message with `stopped: true`, after the
+  // person's own message, so a reload shows the same and the next message continues from it. Nothing was streamed: nothing is kept (the question
+  // stays unanswered, as before). `lead`: the messages to store first when they are not stored yet.
+  function watchPartial(options) {
+    let text = '';
+    const onDelta = options && options.onDelta ? options.onDelta : null;
+    return { options: { ...options, onDelta: onDelta ? piece => { text += piece; onDelta(piece); } : onDelta }, partial: () => text };
+  }
+  function keepStopped(owner, error, partial, lead) {
+    if (!error || error.statusCode !== 499) return;
+    const shown = splitMeta(partial).text.trim().slice(0, merge.MAX_CONVO_ANSWER);
+    if (!shown) return;
+    try {
+      storeMessages(owner, [...lead, ['assistant', shown, merge.cleanCoachMeta({ stopped: true, tools: true }, shown, 'assistant')]]);
+      afterAnswer(owner);
+    } catch { /* the answer is lost, as it was before */ }
+  }
+
   // POST /coach/send { text }: every check before the model (400, 503, 409 busy, 429). Returns { message, messages: [question, answer], tools, usage }.
   async function send(owner, body, options = {}) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new LearnError('Invalid question', 400);
     const text = checkQuestion(body.text);
     begin(owner);
+    // What was streamed so far: when the person stops the answer, it is kept as her message, marked stopped (see `keepStopped`).
+    const { options: watched, partial } = watchPartial(options);
     try {
-      const result = await answer(owner, { content: text }, options);
+      const result = await answer(owner, { content: text }, watched);
       const [question, reply] = storeMessages(owner, [['user', text, null], ['assistant', result.text, result.meta]]);
       afterAnswer(owner);
       const messages = [messageJson(owner, question), messageJson(owner, reply)];
       return { message: messages[1], messages, tools: result.tools, usage: result.usage };
+    } catch (error) {
+      keepStopped(owner, error, partial(), [['user', text, null]]);
+      throw error;
     } finally { running.delete(owner); }
   }
 
@@ -738,15 +765,22 @@ function createLearnCoach({
     const title = found && found.proposal.kind === 'practice' ? found.proposal.plan.title : '';
     if (!practice.kind && found && found.proposal.kind === 'practice') practice.kind = found.proposal.plan.kind;
     begin(owner);
+    // The series ends with its result (the last question, or End it): the kept series goes with it, once the result is stored.
+    const seriesId = typeof body.series_id === 'string' ? body.series_id : '';
+    const { options: watched, partial } = watchPartial(options);
     try {
       const [stored] = storeMessages(owner, [['practice', practiceLine(practice, title), { practice }]]);
+      if (seriesId) seriesStore.end(owner, seriesId);
       // A memory (services/usage-memory-hooks.js): only the counts and the plan's title.
       require('../lib/usage-events').emitUsageEvent('practice-finished', { right: practice.right, total: practice.total, done: practice.done, title });
-      const result = await answer(owner, { ...modelMessage(stored), storedUid: stored.uid }, options);
+      const result = await answer(owner, { ...modelMessage(stored), storedUid: stored.uid }, watched);
       const [reply] = storeMessages(owner, [['assistant', result.text, result.meta]]);
       afterAnswer(owner);
       const messages = [messageJson(owner, stored), messageJson(owner, reply)];
       return { message: messages[1], messages, tools: result.tools, usage: result.usage };
+    } catch (error) {
+      keepStopped(owner, error, partial(), []);
+      throw error;
     } finally { running.delete(owner); }
   }
 
@@ -885,6 +919,11 @@ function createLearnCoach({
     return result;
   }
 
+  // ---- The kept practice series (services/learn-series.js) ----
+  const series = owner => ({ series: seriesStore.get(owner) });
+  const saveSeries = (owner, body) => seriesStore.save(owner, body);
+  const endSeries = (owner, id) => seriesStore.end(owner, typeof id === 'string' ? id : '');
+
   // ---- Notes routes ----
   function notesView(owner) {
     return { notes: liveNotes(owner).map(noteJson), max: MAX_NOTES };
@@ -914,7 +953,7 @@ function createLearnCoach({
   }
 
   const api = {
-    view, look, send, practiceResult, runProposal, cancelProposal, undo, startPlan, notes: notesView, updateNote, deleteNote, resetSummary,
+    view, look, send, practiceResult, runProposal, cancelProposal, undo, startPlan, notes: notesView, updateNote, deleteNote, resetSummary, series, saveSeries, endSeries,
     running: owner => running.has(owner), toolsOff: owner => toolsOff.has(toolsKey(owner)), settle: () => folding,
   };
   // A company computer's page talks to its coach here through the sync (services/learn-sync.js engineHome): the answers as one JSON.
@@ -941,6 +980,6 @@ function getLearnCoach() {
 }
 
 module.exports = {
-  CAPABILITY, createLearnCoach, getLearnCoach, systemPrompt, claudePrompt, fitHistory, practiceLine, resultText, TOOLS, TOOL_DEFS, STATUS, COACH,
+  CAPABILITY, SERIES_CAPABILITY, createLearnCoach, getLearnCoach, systemPrompt, claudePrompt, fitHistory, practiceLine, resultText, TOOLS, TOOL_DEFS, STATUS, COACH,
   MAX_ROUNDS, ECONOMY_ROUNDS, TOOL_PHASE_MS, MAX_RESULT, MAX_RESULTS, ECONOMY_RESULTS, HISTORY, ECONOMY_HISTORY, MAX_NOTES, PROMPT_NOTES, UNDO_MS, ENOUGH, BUSY, LINK, MAX_SCREENS,
 };

@@ -121,7 +121,7 @@ export function seriesAnswer(state, { correct = false, answer = '', skipped = fa
 // cards answered there; `right`: the cards answered there and never wrong there; `missed`: each card answered wrong anywhere in the series, with what
 // was typed the first time; `steps`: per step { mode, total, done, right } in items (the retest too); `stopped`: left before the end. `proposalId` and
 // `kind` name the plan card it came from (the server titles the result by it).
-export function seriesResult(state, { messageUid = '', proposalId = '', kind = '', stopped = false, now = Date.now() } = {}) {
+export function seriesResult(state, { messageUid = '', proposalId = '', kind = '', stopped = false, seriesId = '', now = Date.now() } = {}) {
   const key = card => String(card && card.id);
   const planned = new Set(state.steps.filter(step => step.mode !== 'retest' && step.mode !== 'study').flatMap(step => step.items.filter(one => !one.again).map(one => key(one.card))));
   const first = state.answers.filter(one => one.mode !== 'retest' && !one.again);
@@ -141,6 +141,8 @@ export function seriesResult(state, { messageUid = '', proposalId = '', kind = '
     message_uid: messageUid,
     ...(proposalId ? { proposal_id: String(proposalId) } : {}),
     ...(kind ? { kind: String(kind) } : {}),
+    // The kept series that ends with this result (the server removes it once the result is stored: "A series you can leave" in docs/design/learn-english-coach.md).
+    ...(seriesId ? { series_id: String(seriesId) } : {}),
     steps,
     done: answered.size,
     total: planned.size,
@@ -150,3 +152,33 @@ export function seriesResult(state, { messageUid = '', proposalId = '', kind = '
     ...(stopped ? { stopped: true } : {}),
   };
 }
+
+// ── A series you can leave ("A series you can leave" in docs/design/learn-english-coach.md; the server: services/learn-series.js) ──
+// The series kept on the server is engine-neutral: a card is only { kind, en } (the ids of a card differ on every engine), the rest of the run is
+// as it is here. The server maps the cards back to the ones of the engine the page talks to (GET /api/learn/coach/series answers a run to use).
+const ref = card => ({ kind: card && card.kind === 'sentence' ? 'sentence' : 'word', en: String((card && card.en) || '') });
+export function seriesToStored(state, { id, kind = '', messageUid = '', proposalId = '' }) {
+  return {
+    id: String(id), kind: String(kind || ''), message_uid: String(messageUid || ''), proposal_id: String(proposalId || ''), started_at: state.startedAt,
+    run: {
+      plan_id: state.planId === null || state.planId === undefined ? null : String(state.planId), minutes: state.minutes, step: state.step, at: state.at, startedAt: state.startedAt,
+      steps: state.steps.map(step => ({
+        mode: step.mode,
+        items: step.items.map(one => ({
+          ...ref(one.card), mode: one.mode, exercise: one.exercise, again: Boolean(one.again),
+          ...(one.card.context ? { context: String(one.card.context), context_zh: String(one.card.context_zh || ''), context_source: String(one.card.context_source || '') } : {}),
+        })),
+      })),
+      answers: state.answers.map(one => ({
+        ...ref(one.card), mode: one.mode, exercise: one.exercise, again: Boolean(one.again), step: one.step, correct: Boolean(one.correct), skipped: Boolean(one.skipped), answer: String(one.answer || '').slice(0, 300),
+      })),
+    },
+  };
+}
+// A new id for a series (the identity two devices share when they answer the same one).
+export const newSeriesId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+
+// What the kept series is: its title (the plan's kind), and "9 of 25" (the question the person is at, of the step). A series with nothing answered is not kept.
+const KIND_TITLES = { today_spelling: 'Spelling', more_new_words: 'Spelling', spell: 'Spelling', mistakes_series: 'Mistakes', review: 'Daily review', dictation: 'Dictation', fill_gap: 'Fill the gap', word_practice: 'Word practice' };
+export const seriesTitle = kind => KIND_TITLES[kind] || 'Practice';
+export const seriesWorthKeeping = state => !seriesDone(state) && (state.answers.length > 0 || state.step > 0 || state.at > 0);

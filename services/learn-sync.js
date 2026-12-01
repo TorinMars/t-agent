@@ -17,6 +17,7 @@
 const crypto = require('crypto');
 const syncStore = require('./learn-sync-store');
 const merge = require('./learn-merge');
+const learnSeries = require('./learn-series');
 const { seal, open } = require('./settings-sync');
 const { readState, writeState, isPlainObject } = require('./settings-sync-store');
 const learnModule = require('./learn');
@@ -185,6 +186,8 @@ function createLearnSync(options) {
     // The coach's notes and rolling summary (docs/design/learn-english-coach.md): personal too.
     const notes = reviews ? db.prepare('SELECT * FROM learn_coach_notes WHERE owner = ? AND sync_seq > ? ORDER BY sync_seq LIMIT ?').all(name, after, limit) : [];
     const summaries = reviews ? db.prepare('SELECT * FROM learn_coach_summary WHERE owner = ? AND sync_seq > ?').all(name, after) : [];
+    // The unfinished practice series of the coach (services/learn-series.js): one row, personal too.
+    const seriesRows = reviews ? db.prepare('SELECT * FROM learn_coach_series WHERE owner = ? AND sync_seq > ?').all(name, after) : [];
     const version = settingsVersion(name);
     const settingsValue = version.seq > after ? readState(db, learnModule.settingsKey(name)) : null;
     // The estimated level: a read-only copy for a company computer too, like the settings.
@@ -200,13 +203,14 @@ function createLearnSync(options) {
       ...convoMessages.map(row => ({ type: 'convo_message', seq: row.sync_seq, row })),
       ...notes.map(row => ({ type: 'note', seq: row.sync_seq, row })),
       ...summaries.map(row => ({ type: 'summary', seq: row.sync_seq, row })),
+      ...seriesRows.map(row => ({ type: 'series', seq: row.sync_seq, row })),
       ...(settingsValue !== null ? [{ type: 'settings', seq: version.seq }] : []),
       ...(level ? [{ type: 'level', seq: int(level.seq) }] : []),
     ].sort((a, b) => a.seq - b.seq);
     const taken = rows.slice(0, limit);
     const more = rows.length > limit || [cards, answers, moves, reports, chats, convos, convoMessages, notes].some(list => list.length >= limit);
     const page = {
-      cards: [], reviews: [], moves: [], reports: [], chats: [], convos: [], convo_messages: [], coach_notes: [], coach_summary: null, settings: null, level: null, after,
+      cards: [], reviews: [], moves: [], reports: [], chats: [], convos: [], convo_messages: [], coach_notes: [], coach_summary: null, coach_series: null, settings: null, level: null, after,
       next: more ? taken[taken.length - 1].seq : Math.max(newest, after), more,
     };
     const ids = new Set();
@@ -224,6 +228,7 @@ function createLearnSync(options) {
       else if (entry.type === 'convo_message') page.convo_messages.push(merge.convoMessageToPeer(entry.row, self));
       else if (entry.type === 'note') page.coach_notes.push(merge.noteToPeer(entry.row, self));
       else if (entry.type === 'summary') page.coach_summary = merge.summaryToPeer(entry.row, self);
+      else if (entry.type === 'series') page.coach_series = learnSeries.seriesToPeer(entry.row, self);
       else if (entry.type === 'level') page.level = { value: merge.levelFromPeer(level), at: int(level.at), by: level.by || self };
       else page.settings = { value: settingsValue, at: version.at, by: version.by || self };
     }
@@ -454,6 +459,21 @@ function createLearnSync(options) {
       applied += 1;
     }
 
+    // The unfinished practice series of the coach: services/learn-series.js mergeSeries (a later series, an ended one, the further one wins).
+    function applySeries(raw) {
+      const value = learnSeries.seriesFromPeer(raw, sender);
+      if (!value) return;
+      syncStore.observe(db, value.updated_at);
+      const local = db.prepare('SELECT * FROM learn_coach_series WHERE owner = ?').get(name);
+      const mine = local ? { ...local, ended: Boolean(local.ended), by: local.by || self } : null;
+      if (mine && learnSeries.mergeSeries(mine, value) === mine) return;
+      db.prepare(`INSERT INTO learn_coach_series (owner, series_id, started_at, progress, ended, data, updated_at, by, sync_seq) VALUES (@owner, @series_id, @started_at, @progress,
+        @ended, @data, @updated_at, @by, @sync_seq) ON CONFLICT (owner) DO UPDATE SET series_id = excluded.series_id, started_at = excluded.started_at, progress = excluded.progress,
+        ended = excluded.ended, data = excluded.data, updated_at = excluded.updated_at, by = excluded.by, sync_seq = excluded.sync_seq`)
+        .run({ ...value, ended: value.ended ? 1 : 0, owner: name, by: own(value.by), sync_seq: bump ? syncStore.nextSeq(db) : (local ? local.sync_seq : 0) });
+      applied += 1;
+    }
+
     function applySettings(raw) {
       if (!isPlainObject(raw) || !Number.isSafeInteger(raw.at) || raw.at < 0) return;
       let value;
@@ -537,6 +557,7 @@ function createLearnSync(options) {
       for (const raw of list('convo_messages')) applyConvoMessage(raw);
       for (const raw of list('coach_notes')) applyNote(raw);
       if (payload.coach_summary) applySummary(payload.coach_summary);
+      if (payload.coach_series) applySeries(payload.coach_series);
       // The newest 50 chats that are not journal chats, the same on every engine after the merge.
       if (convosTouched && bump) syncStore.pruneConvos(db, name);
       if (payload.settings) applySettings(payload.settings);
@@ -557,7 +578,8 @@ function createLearnSync(options) {
     const convos = db.prepare('DELETE FROM learn_convo_messages WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes
       + db.prepare('DELETE FROM learn_convos WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes
       + db.prepare('DELETE FROM learn_coach_notes WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes
-      + db.prepare('DELETE FROM learn_coach_summary WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes;
+      + db.prepare('DELETE FROM learn_coach_summary WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes
+      + db.prepare('DELETE FROM learn_coach_series WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes;
     return reports + chats + convos + db.prepare('DELETE FROM learn_reviews WHERE owner = ? AND sync_seq <= ?').run(o(), acked).changes;
   }
   // How many changes of this company computer wait for a normal machine: its answers, and the cards it added or edited and the moves it made that the
@@ -722,6 +744,10 @@ function createLearnSync(options) {
       if (action === 'coach-note-update') { const { uid, ...change } = given; return coach.updateNote(name, uid, change); }
       if (action === 'coach-note-delete') return coach.deleteNote(name, given.uid);
       if (action === 'coach-summary-reset') return coach.resetSummary(name);
+      // The kept practice series (services/learn-series.js): the stored form with the cards as references; the company computer's page maps them to its cards.
+      if (action === 'coach-series') return coach.series(name);
+      if (action === 'coach-series-save') return coach.saveSeries(name, { series: given.series });
+      if (action === 'coach-series-end') return coach.endSeries(name, given.id);
     }
     throw fault('NOT_FOUND', 404);
   }

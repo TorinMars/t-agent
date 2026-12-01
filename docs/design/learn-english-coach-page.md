@@ -98,12 +98,42 @@ shows the translator notice (on load only when `can_answer` is false: with Claud
   from your chat" in caption size and the counter "7 / 9" at the end ("from your chat" alone for a one-step plan), the back arrow named "Back to
   chat" (no separate "Back to chat when done" chip; "Compact practice on a phone" in [learn-spell-practice.md](learn-spell-practice.md)); on a
   computer "Step 2 of 4 · 7 / 9 · from your chat"; the progress bar counts completed preview items and answered exercises.
-- **Leaving** (back arrow, the back button, Escape: `leaveView` in Learn calls the series) asks nothing; the answers are kept. Leaving or the end
-  returns to the coach with `{ kind: 'chat', result, planKind }`; the coach posts `practice-result` once (`seriesResult`: `plan_id`,
-  `message_uid`, `proposal_id` and `kind` of the plan card, `steps: [{ mode, total, done, right }]` in items, `total` / `done` / `right` in different
+- **Leaving** (back arrow, the back button, Escape: `leaveView` in Learn calls `leave` of the series) during a question asks first, in the one dialog
+  pattern: title "Stop here?", body "You are at 9 of 25. You can continue later from the coach.", the text buttons "Keep practising" then "Stop here"
+  (both in the primary colour: nothing is destroyed; `#h5-learn-series-stop`). Keep practising stays; Stop here goes back to the coach with the series
+  kept and sends nothing (no result, no model call). With nothing answered (the first item, no step passed) it leaves at once, with nothing to keep.
+  A reload or a crash needs no question: the series is simply still there. When the server cannot keep it (a company computer whose home is away
+  or older: the save fails) leaving ends the series as it did before (no question, the result posted with `stopped: true`).
+- **The end** (the last question answered, or End it) returns to the coach with `{ kind: 'chat', result, planKind }`; the coach posts `practice-result` once
+  (`seriesResult`: `plan_id`, `message_uid`, `proposal_id` and `kind` of the plan card, `series_id` of the kept series (the server removes it with the
+  result), `steps: [{ mode, total, done, right }]` in items, `total` / `done` / `right` in different
   cards of the items the plan gave (a word asked in Spell and again in Fill the gap is one word; right: answered there and never wrong there),
-  `missed: [{ en, typed }]` with the first wrong typing, `seconds`, `stopped: true` when left early) and shows its divider while her reply streams in. Nothing answered: nothing is
-  posted.
+  `missed: [{ en, typed }]` with the first wrong typing, `seconds`, `stopped: true` for End it) and shows its divider while her reply streams in. Her comment is
+  asked only then: stepping out costs no model call.
+
+## A series you can leave
+
+The running series is kept on the server with the learning data ("A series you can leave" in [learn-english-coach.md](learn-english-coach.md)): `SeriesSession`
+saves it with `PUT /api/learn/coach/series` after every answer and every passed study step (`seriesToStored` in learn-series.mjs: the plan's steps and
+items, the answers so far, the position, the start; the cards as `{ kind, en }`, never an id), one save after the other (`saving`), and removes it by ending
+(the result carries `series_id`). The coach reads `GET /api/learn/coach/series` when it opens (not when it opens with the result of a series: that result
+ends it) and shows, between the Review / Listen row and the conversation (`#h5-learn-coach-series`), a card: "Spelling · 9 of 25" (`seriesTitle`
+of the plan kind and the header's `at` / `of`), a progress line, "You stepped out. Your answers so far are kept.", "End it" (text) and "Continue"
+(contained). Continue opens `{ kind: 'series', resume: run, seriesId, … }` at the next unanswered word; End it posts the result stopped (nothing answered:
+`DELETE /coach/series?id=`). At most ONE unfinished series: Start on a plan card ends the kept one first (its result is sent without waiting for her answer,
+`endDetached`), so the new series replaces it. The typed draft stays in the composer (shared draft). The time of a resumed series counts up to the last answer.
+
+## Review and Listen, and Stop
+
+- **Quick row** (`#h5-learn-coach-quick`, `QuickRow`): right under the app bar, before the conversation and the kept-series card, two outlined buttons:
+  "Review · 18 due" (the due count of `data.summary`, the summary Learn already reads; "Daily review" while there is none) opens the Daily review screen
+  (`screenView('review')`, its back returns to the coach) and "Listen" opens Listen (`open({ kind: 'listen' })`). Neither calls the model. The row does not
+  scroll with the conversation; 44px high for touch. The "Listen" entry of the More menu stays. The Chinese of "Review" cannot be the key of the Learn
+  button ("Review" already means "to be reviewed" elsewhere), so the count-less button reads "Daily review".
+- **Stop** (`#h5-learn-coach-stop`): while an answer streams (or her comment on a result) the composer's Send is replaced by an outlined round button with a square
+  icon, `aria-label` and `title` "Stop". It aborts the request (`abort.current`); what she had written stays as her message with a "Stopped" caption
+  (`meta.stopped`) and the person can write at once. With nothing streamed yet the question goes back into the composer (a moment later, so the tap that
+  stopped does not send it again) and nothing is left in the conversation. The server keeps the same (see "Stop an answer" in learn-english-coach.md).
 
 ## Menu and Earlier chats
 
@@ -131,7 +161,7 @@ learning settings (shared, synced); the first three are on unless false.
 
 ## Tests
 
-`test/h5-learn-coach.test.js` (the series: exercises, steps, the retest, misses at the end, leaving, the result; the stream lines, merging, the
+`test/learn-series.test.js` (the kept series on the server: the check, the merge rule, save / resume / end / replace / the age limit, the cards mapped to the engine's own, the result that ends it, two engines, a stopped answer kept) and the kept series of a company computer in `test/learn-sync.test.js`; `test/h5-learn-coach.test.js` (the series: exercises, steps, the retest, misses at the end, the stored form, the result; the stream lines, merging, the
 cards, the divider, suggestions, Remembered, notes, usage) and `scripts/test-h5-learn-coach-browser.cjs` (390x844 touch; the Model choice, its 44px target, the Claude caption read with `claude=1` and again after choosing Claude, the privacy line, the notice line and "Answered by Claude"; with the checks of the compact layout: no bottom navigation, the message list at
 least 55% of the window, the plan card in one row, the usage line opened by a tap, the chips in one line above the input; and 1440x900 against a
 stub of the contract; Learn as only the coach (no home on either size, her back closes Learn, the coach filling the page at 1440x900); the

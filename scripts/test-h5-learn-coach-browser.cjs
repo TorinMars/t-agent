@@ -47,6 +47,8 @@ function coachMock({ coach = true, away = '' } = {}) {
   mock.messages = Array.from({ length: 60 }, (_, i) => ({ uid: `h${i}`, role: i % 2 ? 'assistant' : 'user', text: `Old message ${i}`, at: new Date(Date.parse('2026-11-20T00:00:00.000Z') + i * 60000).toISOString(), meta: {} }));
   mock.notes = [{ uid: 'n1', text: 'Goal: spoken English for work meetings', until: null, created_at: '2026-11-20T02:00:00.000Z' }, { uid: 'n2', text: 'Prefers short answers', until: null, created_at: '2026-11-22T02:00:00.000Z' }];
   mock.plans = {};
+  mock.series = null;
+  mock.seriesRequests = [];
   const answerOf = (text, meta = {}) => ({ uid: `a${++mock.seq}`, role: 'assistant', text, at: at(), meta });
   const questionOf = text => ({ uid: `q${++mock.seq}`, role: 'user', text, at: at(), meta: {} });
   const plan = (id, kind, title, steps, minutes) => ({ id, kind: 'practice', plan: { kind, title, steps: steps.map(([mode, cards]) => ({ mode, card_ids: cards.map(one => one.id) })), words: new Set(steps.flatMap(([, cards]) => cards.map(one => one.id))).size, minutes, notes: '' }, state: 'open', _cards: steps });
@@ -130,7 +132,28 @@ function coachMock({ coach = true, away = '' } = {}) {
       mock.messages.push(question, reply.answer);
       return mock.stream(reply.lines, { message: reply.answer, user: question, tools: reply.tools !== false, ...(reply.usage ? { usage: reply.usage } : {}) });
     }
+    // The kept practice series (services/learn-series.js): stored as the page sends it (cards as { kind, en }), answered with the cards of this engine.
+    if (p === '/api/learn/coach/series') {
+      mock.seriesRequests.push({ method, body, id: url.searchParams.get('id') });
+      if (method === 'PUT') { mock.series = body.series; return { ok: true, kept: true }; }
+      if (method === 'DELETE') { if (mock.series && mock.series.id === url.searchParams.get('id')) mock.series = null; return { ok: true, ended: true }; }
+      const kept = mock.series;
+      if (!kept) return { series: null, kept: true };
+      const known = en => [...SPELLING, ...MISTAKES, ...LONG].find(one => one.en === en);
+      return {
+        kept: true,
+        series: {
+          id: kept.id, kind: kept.kind, message_uid: kept.message_uid, proposal_id: kept.proposal_id, updated_at: 1,
+          run: {
+            planId: kept.run.plan_id, minutes: kept.run.minutes, step: kept.run.step, at: kept.run.at, startedAt: Date.now() - 60000,
+            steps: kept.run.steps.map(step => ({ mode: step.mode, items: step.items.map(one => ({ card: known(one.en), mode: one.mode, exercise: one.exercise, again: one.again })) })),
+            answers: kept.run.answers.map(one => ({ card: { id: known(one.en).id, kind: 'word', en: one.en }, mode: one.mode, exercise: one.exercise, again: one.again, step: one.step, correct: one.correct, skipped: one.skipped, answer: one.answer })),
+          },
+        },
+      };
+    }
     if (p === '/api/learn/coach/practice-result') {
+      if (body.series_id && mock.series && mock.series.id === body.series_id) mock.series = null; // the server removes the series with its result
       const planned = Object.values(mock.plans).find(one => one.id === String(body.plan_id).replace(/^run-/, ''));
       const practice = { uid: `r${++mock.seq}`, role: 'practice', text: '', at: at(), meta: { practice: { ...body, kind: planned ? planned.plan.kind : '' } } };
       const answer = answerOf(body.stopped ? 'You stopped early. Go on later?' : `Nice work: ${body.right} of ${body.total} right.`, { suggestions: ['Practise the 1 I missed', '5 more new words', "That's enough for today"] });
@@ -445,11 +468,21 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       await page.locator('#h5-learn-series').waitFor();
       await answer(page, mock, LONG[0].en, touch);
       await answer(page, mock, LONG[1].en, touch);
+      const resultsBefore = mock.of('POST', /practice-result$/).length;
       await page.locator('#h5-learn-back').tap();
+      await page.locator('#h5-learn-series-stop').waitFor();
+      await page.locator('#h5-learn-series-stop-confirm').tap(); // Stop here: the series is kept, no model call
+      await page.locator('#h5-learn-coach-series').waitFor();
+      assert.equal(mock.of('POST', /practice-result$/).length, resultsBefore, 'stepping out sends no result');
+      assert.equal(await text(page, '#h5-learn-coach-series-title'), 'Spelling · 3 of 25');
+      // End it: the answers so far are posted as the result, stopped (the server removes the series with it): "Stopped after 2 of 25".
+      await page.locator('#h5-learn-coach-series-end').tap();
       await page.locator('.h5-learn-coach-divider[data-stopped="true"]', { hasText: 'Stopped after 2 of 25' }).waitFor();
       await settled(page);
       const stopped = mock.of('POST', /practice-result$/).at(-1).body;
       assert.deepEqual([stopped.stopped, stopped.done, stopped.total, stopped.right], [true, 2, 25, 2]);
+      assert.ok(stopped.series_id, 'the result names the series it ends');
+      assert.equal(await page.locator('#h5-learn-coach-series').count(), 0, 'the card is gone');
 
       // Frame 3c: settings, cards and reminder cards; nothing changes until a tap; Undo for 10 s.
       await say(page, 'Make it 15 new words a day, and add these words. Remind me at 8 pm every day.', touch);
@@ -648,6 +681,14 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       await answer(page, mock, 'separate', touch);
       await page.locator('#h5-learn-spell-input').blur();
       await page.keyboard.press('Escape');
+      await page.locator('#h5-learn-series-stop').waitFor();
+      await page.keyboard.press('Escape'); // closes the question: Keep practising
+      await page.locator('#h5-learn-series-stop').waitFor({ state: 'detached' });
+      await page.locator('#h5-learn-series').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-learn-series-stop-confirm').click();
+      await page.locator('#h5-learn-coach-series').waitFor();
+      await page.locator('#h5-learn-coach-series-end').click();
       await page.locator('.h5-learn-coach-divider[data-stopped="true"]', { hasText: 'Stopped after 1 of 3' }).waitFor();
       await settled(page);
       // Earlier chats: the read-only list and conversation in the pane; Close returns to the coach.
@@ -687,6 +728,153 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       assert.equal(await page.evaluate(() => location.search), '', 'the link is taken out of the address');
       await page.locator('#h5-learn-back').click();
       await page.locator('#h5-learn[data-coach="only"] #h5-learn-coach').waitFor();
+      await context.close();
+    }
+
+    // ── Review and Listen one tap away, stop an answer, come back to a series (390x844, touch) ──
+    {
+      const touch = true;
+      const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch });
+      await toTerminal(page);
+      await page.locator('#h5-bnav-learn').tap();
+      await page.locator('#h5-learn-coach[data-layout="phone"]').waitFor();
+      await settled(page);
+      const modelCalls = () => mock.of('POST', /coach\/(send|practice-result)$/).length;
+
+      // Frame 1: two outlined buttons right under the app bar, always in view; the due count comes from the summary the page already has.
+      assert.deepEqual(await texts(page, '#h5-learn-coach-quick button'), ['Review · 3 due', 'Listen']);
+      const rows = await page.evaluate(() => ({ bar: document.querySelector('#h5-learn-coach-title').closest('header').getBoundingClientRect().bottom, quick: document.getElementById('h5-learn-coach-quick').getBoundingClientRect(), scroll: document.getElementById('h5-learn-coach-scroll').getBoundingClientRect() }));
+      assert.ok(Math.abs(rows.quick.top - rows.bar) <= 1 && rows.quick.bottom <= rows.scroll.top + 1, 'the row sits under the app bar, above the conversation');
+      for (const id of ['#h5-learn-coach-review', '#h5-learn-coach-listen-open']) assert.ok((await page.locator(id).boundingBox()).height >= 44, `${id} is a 44px target`);
+      await page.locator('#h5-learn-coach-scroll').evaluate(el => { el.scrollTop = 40; });
+      assert.ok((await page.locator('#h5-learn-coach-quick').boundingBox()).y < 120, 'it stays while the conversation scrolls');
+      await page.locator('#h5-learn-coach-review').tap();
+      await waitText(page, '#h5-learn-view-title', 'Daily review');
+      await waitFor(() => mock.of('GET', /\/queue$/).some(one => /mode=review/.test(one.search)), 'the review queue is read');
+      assert.equal(modelCalls(), 0, 'Review calls no model');
+      await page.locator('#h5-learn-back').tap();
+      await page.locator('#h5-learn-coach').waitFor();
+      await page.locator('#h5-learn-coach-listen-open').tap();
+      await page.locator('#h5-learn-listen').waitFor();
+      assert.equal(modelCalls(), 0, 'Listen calls no model');
+      await page.locator('#h5-learn-listen-back').tap();
+      await page.locator('#h5-learn-listen').waitFor({ state: 'detached' });
+      assert.deepEqual(await texts(page, '#h5-learn-coach-menu .MuiMenuItem-root'), [], 'the menu is closed');
+      await page.locator('#h5-learn-coach-more').tap();
+      assert.ok((await texts(page, '#h5-learn-coach-menu .MuiMenuItem-root')).includes('Listen'), 'Listen stays in the More menu');
+      await page.keyboard.press('Escape');
+
+      // Stop while she streams: Send is replaced by Stop, the partial answer stays as her message (marked stopped), the person can write at once.
+      await page.evaluate(() => { window.coachFeed.manual = true; });
+      await say(page, 'Why do I mix up affect and effect?', touch);
+      await waitFor(() => page.evaluate(() => window.coachFeed.bodies.length === 1), 'the question is sent');
+      await page.evaluate(() => window.coachFeed.push({ delta: 'Short rule: ' }));
+      await page.evaluate(() => window.coachFeed.push({ delta: 'affect is usually a verb' }));
+      await page.locator('#h5-learn-coach-stop').waitFor();
+      assert.equal(await page.locator('#h5-learn-coach-send').count(), 0, 'Send is replaced');
+      assert.equal(await page.locator('#h5-learn-coach-stop').getAttribute('aria-label'), 'Stop');
+      assert.equal(await page.locator('#h5-learn-coach-stop').getAttribute('title'), 'Stop');
+      await page.locator('[data-streaming="true"]').waitFor();
+      await page.locator('#h5-learn-coach-stop').tap();
+      await page.locator('#h5-learn-coach-stop').waitFor({ state: 'detached' });
+      await page.locator('#h5-learn-coach-send').waitFor();
+      assert.deepEqual(await page.locator('#h5-learn-coach .h5-learn-chat-msg').evaluateAll(list => list.slice(-2).map(el => [el.dataset.role, el.textContent])),
+        [['user', 'Why do I mix up affect and effect?'], ['assistant', 'Short rule: affect is usually a verb']]);
+      assert.equal(await text(page, '#h5-learn-coach-log .h5-learn-coach-answer:last-child .h5-learn-coach-notice'), 'Stopped');
+      assert.equal(await page.locator('#h5-learn-coach-input').isEnabled(), true);
+      // She wrote it down as the server did: after a reload the stopped answer is still there and the next message works.
+      mock.messages.push({ uid: 'stopq', role: 'user', text: 'Why do I mix up affect and effect?', at: new Date(mock.clock += 1000).toISOString(), meta: {} },
+        { uid: 'stopa', role: 'assistant', text: 'Short rule: affect is usually a verb', at: new Date(mock.clock += 1000).toISOString(), meta: { stopped: true, tools: true } });
+      await page.evaluate(() => { window.coachFeed.manual = false; });
+      await page.reload();
+      await toTerminal(page);
+      await page.locator('#h5-bnav-learn').tap();
+      await page.locator('.h5-learn-coach-answer[data-uid="stopa"]').waitFor();
+      assert.equal(await text(page, '.h5-learn-coach-answer[data-uid="stopa"] .h5-learn-coach-notice'), 'Stopped');
+      await say(page, 'Give me a trick to remember it', touch);
+      await page.locator('#h5-learn-coach .h5-learn-chat-msg', { hasText: 'Sure.' }).last().waitFor();
+      await settled(page);
+      // Stopped before any text: the question goes back into the composer, nothing is left in the conversation.
+      await page.evaluate(() => { window.coachFeed.manual = true; });
+      const count = await page.locator('#h5-learn-coach .h5-learn-chat-msg').count();
+      await say(page, 'Another question', touch);
+      await page.locator('#h5-learn-coach-stop').waitFor();
+      await page.locator('#h5-learn-coach-stop').tap();
+      await page.locator('#h5-learn-coach-send').waitFor();
+      await waitFor(async () => (await page.locator('#h5-learn-coach-input').inputValue()) === 'Another question', 'the question is back in the composer');
+      assert.equal(await page.evaluate(() => window.coachFeed.bodies.length), 1, 'the stopped question was not sent again');
+      assert.equal(await page.locator('#h5-learn-coach .h5-learn-chat-msg').count(), count);
+      await page.evaluate(() => { window.coachFeed.manual = false; });
+      await page.locator('#h5-learn-coach-input').fill('');
+
+      // Frames 2 and 3: a series of 25; Back asks; Keep practising stays; Stop here leaves with the series kept (no result, no model call).
+      await say(page, 'Spell 25 words', touch);
+      await page.locator('.h5-learn-coach-card[data-id="p-long"] .h5-learn-coach-start').last().tap();
+      await page.locator('#h5-learn-series').waitFor();
+      for (let index = 0; index < 8; index += 1) await answer(page, mock, LONG[index].en, touch);
+      await waitFor(() => mock.series && mock.series.run.answers.length === 8, 'the series is kept as the person answers');
+      assert.equal(mock.series.run.at, 8);
+      assert.ok(mock.series.run.steps[0].items.every(one => !('id' in one) && !('card' in one)), 'only references: no card ids');
+      const results = mock.of('POST', /practice-result$/).length;
+      const calls = modelCalls();
+      await page.locator('#h5-learn-back').tap();
+      await page.locator('#h5-learn-series-stop').waitFor();
+      assert.equal(await text(page, '#h5-learn-series-stop-title'), 'Stop here?');
+      assert.equal(await text(page, '#h5-learn-series-stop-text'), 'You are at 9 of 25. You can continue later from the coach.');
+      assert.deepEqual(await texts(page, '#h5-learn-series-stop .MuiDialogActions-root button'), ['Keep practising', 'Stop here']);
+      await page.locator('#h5-learn-series-stop-keep').tap();
+      await page.locator('#h5-learn-series-stop').waitFor({ state: 'detached' });
+      assert.equal(await page.locator('#h5-learn-series').count(), 1, 'Keep practising stays in the question');
+      await page.locator('#h5-learn-back').tap();
+      await page.locator('#h5-learn-series-stop-confirm').tap();
+      await page.locator('#h5-learn-coach-series').waitFor();
+      assert.equal(await text(page, '#h5-learn-coach-series-title'), 'Spelling · 9 of 25');
+      assert.equal(await text(page, '#h5-learn-coach-series'), 'Spelling · 9 of 25You stepped out. Your answers so far are kept.End itContinue');
+      assert.deepEqual(await texts(page, '#h5-learn-coach-series button'), ['End it', 'Continue']);
+      assert.equal(mock.of('POST', /practice-result$/).length, results, 'no result was sent on leaving');
+      assert.equal(modelCalls(), calls, 'no model call on leaving');
+      await shot(page, 'learn-coach-series-card.png');
+
+      // A reload in the middle needs no question: the series is simply still there.
+      await page.reload();
+      await toTerminal(page);
+      await page.locator('#h5-bnav-learn').tap();
+      await page.locator('#h5-learn-coach-series').waitFor();
+      assert.equal(await text(page, '#h5-learn-coach-series-title'), 'Spelling · 9 of 25');
+      // Continue opens it at the next unanswered word (the 9th).
+      await page.locator('#h5-learn-coach-series-continue').tap();
+      await page.locator('#h5-learn-series').waitFor();
+      assert.equal(await subtitle(page, true), '9 / 25');
+      const answersBefore = mock.of('POST', /\/answer$/).length;
+      assert.equal(await answer(page, mock, LONG[8].en, touch), true, 'the 9th word of the series is asked');
+      assert.equal(mock.of('POST', /\/answer$/).at(-1).path, `/api/learn/cards/${LONG[8].id}/answer`);
+      assert.equal(mock.of('POST', /\/answer$/).length, answersBefore + 1);
+      await waitFor(() => mock.series && mock.series.run.answers.length === 9, 'the 9th answer is kept');
+      // Leaving the series by the app's own close (the page is reloaded again): still kept, "10 of 25".
+      await page.reload();
+      await toTerminal(page);
+      await page.locator('#h5-bnav-learn').tap();
+      await page.locator('#h5-learn-coach-series').waitFor();
+      assert.equal(await text(page, '#h5-learn-coach-series-title'), 'Spelling · 10 of 25');
+
+      // Starting a new series ends the kept one first (its result goes to her like End it): at most one unfinished series.
+      const keptId = mock.series.id;
+      await say(page, "Give me today's spelling practice", touch);
+      await page.locator('.h5-learn-coach-card[data-id="p-spell"]').last().waitFor();
+      await settled(page);
+      await page.locator('.h5-learn-coach-card[data-id="p-spell"] .h5-learn-coach-start').last().tap();
+      await page.locator('#h5-learn-series').waitFor();
+      const ended = await waitFor(() => mock.of('POST', /practice-result$/).some(one => one.body.series_id === keptId), 'the kept series ends with its result').then(() => mock.of('POST', /practice-result$/).find(one => one.body.series_id === keptId).body);
+      assert.deepEqual([ended.stopped, ended.done, ended.total], [true, 9, 25]);
+      for (const one of SPELLING) await answer(page, mock, one.en, touch);
+      // The last question answered: the result is posted once with the series' id, her comment comes, and no card is left.
+      await page.locator('.h5-learn-coach-divider', { hasText: 'Spelling finished · 3 words · 1 min' }).waitFor();
+      await settled(page);
+      const finished = mock.of('POST', /practice-result$/).at(-1).body;
+      assert.ok(finished.series_id && finished.series_id !== keptId && !finished.stopped);
+      assert.equal(mock.series, null, 'removed when the series ends');
+      assert.equal(await page.locator('#h5-learn-coach-series').count(), 0);
+      await page.locator('#h5-learn-coach-send').waitFor();
       await context.close();
     }
 

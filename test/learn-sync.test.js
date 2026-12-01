@@ -805,6 +805,36 @@ test('the English coach: a company computer talks to it on its home (one JSON), 
   assert.deepEqual([offline.status, offline.body], [503, { error: 'Your English coach is on a normal computer, which cannot be reached right now' }]);
 });
 
+test('the kept practice series: a company computer keeps it on its home, with its own card ids; away or an older home, it says it is not kept', async t => {
+  const { T, K } = await makeNetwork(t, ['T', 'K'], { links: [['T', 'K']] });
+  await noStarter(T);
+  await noStarter(K);
+  await T.page('POST', '/learn/cards', word('separate', { zh: ZH }));
+  await T.page('POST', '/learn/cards', word('receive', { zh: ZH }));
+  K.tier.setCompany(true);
+  await T.sync.syncAll();
+  await K.sync.syncAll();
+  await K.sync.syncAll();
+  assert.equal(K.sync.cacheOnly(), true);
+  const item = en => ({ kind: 'word', en, mode: 'spell', exercise: 'spell', again: false });
+  const series = { id: 's-company', kind: 'today_spelling', message_uid: 'm-1', proposal_id: 'p-1', started_at: Date.now(), run: { plan_id: 'plan-1', minutes: 1, step: 0, at: 1, startedAt: Date.now(), steps: [{ mode: 'spell', items: [item('separate'), item('receive')] }], answers: [{ ...item('separate'), step: 0, correct: true, skipped: false, answer: 'separate' }] } };
+  assert.deepEqual((await K.page('GET', '/learn/coach/series')).body, { series: null, kept: true });
+  assert.deepEqual((await K.page('PUT', '/learn/coach/series', { series })).body, { ok: true, kept: true });
+  assert.equal(T.db.prepare("SELECT series_id FROM learn_coach_series WHERE owner = 'me' AND ended = 0").pluck().get(), 's-company', 'kept on the home');
+  assert.equal(K.db.prepare('SELECT COUNT(*) FROM learn_coach_series').pluck().get(), 0, 'nothing on the company computer');
+  const read = (await K.page('GET', '/learn/coach/series')).body;
+  const localIds = new Map(K.db.prepare("SELECT en, id FROM learn_cards WHERE owner = 'me'").all().map(row => [row.en, row.id]));
+  assert.deepEqual(read.series.run.steps[0].items.map(one => one.card.id), [localIds.get('separate'), localIds.get('receive')], 'the cards of the company computer');
+  assert.equal(read.series.run.answers[0].card.id, localIds.get('separate'));
+  assert.equal(read.series.run.at, 1);
+  assert.deepEqual((await K.page('DELETE', '/learn/coach/series?id=s-company')).body, { ok: true, ended: true });
+  assert.equal(T.db.prepare("SELECT ended FROM learn_coach_series WHERE owner = 'me'").pluck().get(), 1);
+  assert.deepEqual((await K.page('GET', '/learn/coach/series')).body, { series: null, kept: true });
+
+  setOnline(K, 'T', false);
+  assert.deepEqual((await K.page('GET', '/learn/coach/series')).body, { series: null, kept: false });
+});
+
 test('every machine marked as a company computer: nothing moves and nothing is lost', async t => {
   const { K1, K2 } = await makeNetwork(t, ['K1', 'K2'], { links: [['K1', 'K2']], company: ['K1', 'K2'] });
   await noStarter(K1);

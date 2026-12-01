@@ -321,6 +321,10 @@ I18n.add({
   "Every {1} at {2} ({3} time): \"{4}\".": "每{1} {2}（{3} 时间）：“{4}”。",
   "{1} of {2} notes. Tap a line to edit it, × deletes it (with Undo). Secrets such as passwords are never kept.": "共 {1} / {2} 条记忆。点按一行可编辑，× 删除（可撤销）。密码等机密信息从不保存。",
   "Step {1} of {2}": "第 {1} 步，共 {2} 步",
+  // ---- Learn: the coach, Review and Listen at once, a series you can leave (LearnCoach.jsx, Learn.jsx SeriesSession) ----
+  "Review · {1} due": "复习 · {1} 个待复习",
+  "{1} of {2}": "第 {1} 个，共 {2} 个",
+  "You are at {1} of {2}. You can continue later from the coach.": "你在第 {1} 个，共 {2} 个。之后可以从教练处继续。",
 
   // ---- Settings → Account and access → Devices and sign-ins (AccessLog.jsx) ----
   "{1} addresses": "{1} 个地址",

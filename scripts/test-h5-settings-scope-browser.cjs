@@ -245,7 +245,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'devices', press);
   await page.waitForFunction(() => document.querySelector('.h5-link-row') && document.getElementById('h5-rule-sync-role') && document.getElementById('h5-peer-fs-enabled'));
   const own = await page.evaluate(() => [...document.getElementById('h5-set-devices').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id && !/-other-tab$/.test(id)));
-  assert.deepEqual(own, ['h5-sec-engine-name', 'h5-sec-environment', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-rule-sync', 'h5-sec-advanced']);
+  assert.deepEqual(own, ['h5-sec-engine-name', 'h5-sec-environment', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-public-address', 'h5-sec-rule-sync', 'h5-sec-advanced']);
   assert.deepEqual(await labelsOf(page, 'devices'), []);
   assert.equal(await page.locator('#h5-engine-list .h5-engine-visible').count(), 0, 'the switches are in Shared');
   await assertFits(page, '390 Devices, This device');
@@ -319,7 +319,7 @@ async function testHidden(browser, sync) {
   // The page is as before: the Devices parts in their old order.
   await openSettingsGroup(page, 'devices');
   const parts = await page.evaluate(() => [...document.getElementById('h5-set-devices').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id && !/-other-tab$/.test(id)));
-  assert.deepEqual(parts, ['h5-sec-engine-name', 'h5-sec-environment', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-rule-sync', 'h5-sec-advanced']);
+  assert.deepEqual(parts, ['h5-sec-engine-name', 'h5-sec-environment', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-public-address', 'h5-sec-rule-sync', 'h5-sec-advanced']);
   // A save says Saved and nothing about copying.
   await openSettingsGroup(page, 'voice-translate');
   await page.locator('#h5-tr-model').fill('edited-again');

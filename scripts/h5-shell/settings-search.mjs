@@ -22,6 +22,7 @@ export const PART_INFO = {
   link: { title: 'Link a device', hint: 'Linked services see and operate each other’s tasks, terminals and sessions. Generate a code on one and join with it on the other.', keywords: ['pair', 'join', 'code', 'address', 'connect two devices'] },
   'peer-fs': { title: 'Sessions can read files on linked devices', keywords: ['file access', 'peer', 'read files'] },
   'sign-in': { title: 'Accept sign-in from linked devices', keywords: ['sign in', 'login', 'hand-over', 'code'] },
+  'public-address': { title: 'Public address', hint: 'The address links use when you reach T-Agent through a reverse proxy.', keywords: ['proxy', 'reverse proxy', 'domain', 'url', 'VS Code', 'nginx', 'origin'] },
   'rule-sync': { title: 'Rules and skills sync', keywords: ['rules', 'CLAUDE.md', 'AGENTS.md', 'skills', 'sync'] },
   advanced: { title: 'Advanced', keywords: ['one-way', 'remote', 'connect'] },
   environment: { title: 'Environment', keywords: ['tools', 'versions', 'node', 'compare machines'] },

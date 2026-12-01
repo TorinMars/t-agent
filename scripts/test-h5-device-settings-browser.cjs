@@ -14,6 +14,8 @@
 // - "Company computer" (390): the switch of this machine and of each linked device in the device list, its line, the pill of a marked machine and the
 //   note of its tab, the PUT of this machine (/api/device-tier) and of K01 (/api/device-settings/2/device-tier), a failed save putting the switch back
 //   with the reason on the row, and the disabled switch of a device that is too old or offline.
+// - "Public address" (Settings → Devices): empty, valid, invalid and an older K01 (disabled with the reason), the saved value normalised, K01's through
+//   /api/device-settings/2/public-address/settings, and the Chinese texts.
 // H5_SHOT_DIR=<dir> saves 390px (3x) screenshots of the sheet with K01 chosen.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
@@ -38,6 +40,9 @@ function mockServer({ devices, scopes, brokenStorage, peers, tier }) {
   window.calls = [];
   window.localTier = tier ? tier.local : undefined;
   window.failTier = false;
+  window.publicAddress = '';
+  window.k01Address = '';
+  window.k01Old = false;
   setInterval(() => { const accept = document.getElementById('h5-confirm-accept'); if (accept) accept.click(); }, 20); // the one confirm dialog (Confirm.jsx) is accepted at once
   window.devices = devices;
   if (brokenStorage) {
@@ -85,6 +90,16 @@ function mockServer({ devices, scopes, brokenStorage, peers, tier }) {
     const body = options.body ? JSON.parse(options.body) : undefined;
     window.calls.push({ method, url: pathname, body });
     const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+    // The public address (scripts/h5-shell/PublicAddress.jsx): this device's own value, and K01's through the link (older: the path is not allowed there).
+    if (pathname === '/api/public-address/settings') {
+      if (method === 'PUT') window.publicAddress = body.address;
+      return reply({ address: window.publicAddress });
+    }
+    if (pathname === '/api/device-settings/2/public-address/settings') {
+      if (window.k01Old) return reply({ error: 'DEVICE_SETTING_NOT_ALLOWED' }, 404);
+      if (method === 'PUT') window.k01Address = body.address;
+      return reply({ address: window.k01Address });
+    }
     if (pathname === '/api/device-settings/devices') return window.devices ? reply(window.devices) : reply({ error: 'NOT_FOUND' }, 404);
     if (pathname === '/api/device-tier' && window.localTier !== undefined) {
       if (method === 'PUT' && window.failTier) return reply({ error: 'SAVE_FAILED', message: 'The flag could not be saved' }, 500);
@@ -407,6 +422,102 @@ async function testCompanyComputer(browser) {
   await context.close();
 }
 
+// "Public address" (PublicAddress.jsx, "Public address" in docs/design/vscode-web-proxy.md): the four states of the card, drawn in Settings → Devices.
+async function testPublicAddress(browser) {
+  const { context, page, errors } = await openPage(browser, { stored: 'local' });
+  await openSheet(page);
+  await toggleGroup(page, 'devices');
+  const input = page.locator('#h5-public-address-input');
+  const save = page.locator('#h5-public-address-save');
+  const helper = page.locator('#h5-public-address-helper');
+  await input.waitFor();
+  await page.waitForFunction(() => window.calls.some(call => call.method === 'GET' && call.url === '/api/public-address/settings'));
+  assert.equal(await page.locator('#h5-sec-public-address-title').innerText(), 'Public address');
+  assert.equal(await page.locator('#h5-public-address-input-label').innerText(), 'Public address (optional)');
+  assert.equal(await input.getAttribute('placeholder'), 'https://t01.example.com');
+
+  // Empty: today's behaviour. The helper says what links use now (the page's own address), Save is off.
+  assert.equal(await input.inputValue(), '');
+  assert.match(await helper.innerText(), /^Links open as http:\/\/app\.test\/vscode\/.+\/… \(this page’s own address\)\. Set an address when you reach T-Agent through a proxy\.$/);
+  assert.equal(await save.isDisabled(), true);
+  assert.equal(await page.locator('.h5-public-address-error').count(), 0);
+  await assertFits(page, 'Public address, empty');
+  await shot(page, 'public-address-empty');
+
+  // A valid value: the helper switches as it is typed, Save turns on and sends the normalised address.
+  await input.fill('https://t01.example.com/');
+  assert.match(await helper.innerText(), /^Links open as https:\/\/t01\.example\.com\/vscode\/.+\/… in the browser, also from the Mac app\.$/);
+  assert.equal(await save.isDisabled(), false);
+  assert.ok((await save.evaluate(el => el.offsetHeight)) >= 44, 'a 44px Save');
+  await shot(page, 'public-address-valid');
+  await save.tap();
+  await page.waitForFunction(() => window.publicAddress === 'https://t01.example.com');
+  assert.deepEqual(await page.evaluate(() => window.calls.filter(call => call.method === 'PUT' && call.url === '/api/public-address/settings').map(call => call.body)), [{ address: 'https://t01.example.com' }]);
+  await page.waitForFunction(() => document.getElementById('h5-public-address-input').value === 'https://t01.example.com');
+  assert.equal(await save.isDisabled(), true, 'saved: nothing to save');
+
+  // Invalid: red field, the reason, Save off, the helper keeps the saved address.
+  await input.fill('t01.example.com/app');
+  assert.equal(await input.getAttribute('aria-invalid'), 'true');
+  assert.equal(await page.locator('.h5-public-address-error').innerText(), 'Use http:// or https:// and the address only: no path, no user name or password.');
+  assert.match(await helper.innerText(), /^Links still open as https:\/\/t01\.example\.com\/vscode\/.+\/… until a valid address is saved\.$/);
+  assert.equal(await save.isDisabled(), true);
+  await shot(page, 'public-address-invalid');
+  for (const bad of ['https://user:pw@t01.example.com', 'ftp://t01.example.com', 'https://t01.example.com?x=1']) {
+    await input.fill(bad);
+    assert.equal(await save.isDisabled(), true, bad);
+  }
+  assert.equal(await page.evaluate(() => window.calls.filter(call => call.method === 'PUT' && call.url === '/api/public-address/settings').length), 1, 'nothing invalid is sent');
+
+  // Clearing goes back to the page's own address.
+  await input.fill('');
+  assert.equal(await save.isDisabled(), false);
+  assert.match(await helper.innerText(), /^Links open as http:\/\/app\.test\/vscode\//);
+  await save.tap();
+  await page.waitForFunction(() => window.publicAddress === '');
+
+  // K01 runs an older version: the field and Save are disabled with the reason, nothing is hidden.
+  await page.evaluate(() => { window.k01Old = true; });
+  await chooseTab(page, '2');
+  await openSettingsGroup(page, 'devices');
+  const older = page.locator('#h5-public-address-older');
+  await older.waitFor();
+  assert.equal((await older.innerText()).trim(), 'K01 runs an older version that cannot keep this setting. Update K01, then set its address here.');
+  assert.equal(await input.isDisabled(), true);
+  assert.equal(await save.isDisabled(), true);
+  assert.equal(await page.locator('#h5-sec-public-address').isVisible(), true, 'the card stays');
+  await assertFits(page, 'Public address, older K01');
+  await shot(page, 'public-address-older');
+
+  // K01 with the capability: its address is read and saved through the link.
+  await page.evaluate(() => { window.k01Old = false; });
+  await chooseTab(page, 'local');
+  await chooseTab(page, '2');
+  await openSettingsGroup(page, 'devices');
+  await page.waitForFunction(() => { const node = document.getElementById('h5-public-address-input'); return node && !node.disabled; });
+  assert.equal(await page.locator('#h5-public-address-older').count(), 0);
+  assert.equal((await helper.innerText()).trim(), 'Not set: links use the address of the page they are opened from.');
+  await input.fill('https://k01.example.com');
+  await save.tap();
+  await page.waitForFunction(() => window.k01Address === 'https://k01.example.com');
+  assert.deepEqual(await page.evaluate(() => window.calls.filter(call => call.method === 'PUT' && call.url === '/api/device-settings/2/public-address/settings').map(call => call.body)), [{ address: 'https://k01.example.com' }]);
+  assert.equal(await page.evaluate(() => window.publicAddress), '', 'this device’s own address is not touched');
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  // Chinese.
+  const zh = await openPage(browser, { stored: 'local', zh: true });
+  await openSheet(zh.page);
+  await toggleGroup(zh.page, 'devices');
+  await zh.page.locator('#h5-public-address-input').waitFor();
+  assert.equal(await zh.page.locator('#h5-sec-public-address-title').innerText(), '\u516c\u5f00\u5730\u5740');
+  assert.match(await zh.page.locator('#h5-public-address-helper').innerText(), /^\u94fe\u63a5\u5c06\u6253\u5f00\u4e3a http:\/\/app\.test\/vscode\//);
+  await zh.page.locator('#h5-public-address-input').fill('t01.example.com/app');
+  assert.equal(await zh.page.locator('.h5-public-address-error').innerText(), '\u8bf7\u4f7f\u7528 http:// \u6216 https://\uff0c\u5e76\u4e14\u53ea\u5199\u5730\u5740\uff1a\u4e0d\u8981\u8def\u5f84\u3001\u7528\u6237\u540d\u6216\u5bc6\u7801\u3002');
+  assert.deepEqual(zh.errors, []);
+  await zh.context.close();
+}
+
 async function testChinese(browser) {
   const { context, page, errors } = await openPage(browser, { zh: true, stored: '2' });
   await openSheet(page);
@@ -435,6 +546,7 @@ async function testChinese(browser) {
     await testHidden(browser, { peers: null, devices: null }, 'an older server');
     await testWithoutSyncPeers(browser);
     await testCompanyComputer(browser);
+    await testPublicAddress(browser);
     await testChinese(browser);
     console.log('h5 device settings browser test passed');
   } finally {

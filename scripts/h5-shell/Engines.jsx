@@ -23,6 +23,7 @@ import { ServiceLinksSection, UnlinkDialog, linkEngineKey, readLinks } from './S
 import { RestartButton, restartInfo } from './Restart.jsx';
 import { PeerFsSwitch } from './PeerFs.jsx';
 import { SignInOnButton, SignInSwitch } from './SignInHandover.jsx';
+import { PublicAddress } from './PublicAddress.jsx';
 import { RuleSyncSection } from './RuleSync.jsx';
 import { RemoteAccessSection } from './RemoteAccess.jsx';
 import { MacAppSection, compareVersions } from './MacApp.jsx';
@@ -725,6 +726,7 @@ export function DevicesGroup({ state, ui, request = null }) {
           <ServiceLinksSection state={state} ui={ui} version={linksVersion} opened={opened} onChanged={onLinksChanged} />
           <PeerFsSwitch opened={opened} />
           <SignInSwitch opened={opened} />
+          <PublicAddress opened={opened} name={sourceName} />
           <RuleSyncSection state={state} opened={opened} />
           <Advanced open={advanced} onToggle={toggleAdvanced}>
             <LocalOnly id="h5-devices-advanced-remote">

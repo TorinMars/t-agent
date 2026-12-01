@@ -302,6 +302,59 @@ test('the public origin follows the forwarded headers of one proxy hop and refus
   assert.equal(publicOrigin({ headers: { host: 'evil.example/x' }, socket: {} }), null);
 });
 
+test('a public address replaces the host and protocol of the request, still validated', () => {
+  const req = { headers: { host: '127.0.0.1:3001' }, socket: {} };
+  assert.deepEqual(publicOrigin(req, { configured: { host: 't01.example.com', proto: 'https' } }), { host: 't01.example.com', proto: 'https' });
+  assert.deepEqual(publicOrigin(req, { configured: { host: 't01.example.com:8443', proto: 'http' } }), { host: 't01.example.com:8443', proto: 'http' });
+  // Not set: the request decides, as before. A bad stored host is not used either.
+  assert.deepEqual(publicOrigin(req, { configured: { host: '', proto: '' } }), { host: '127.0.0.1:3001', proto: 'http' });
+  assert.deepEqual(publicOrigin(req, { configured: { host: 'evil.example/x', proto: 'https' } }), { host: '127.0.0.1:3001', proto: 'http' });
+  assert.deepEqual(publicOrigin(req, { configured: { host: 't01.example.com', proto: 'ftp' } }), { host: '127.0.0.1:3001', proto: 'http' });
+});
+
+test('with a public address the launch answer names it, the manager gets its host, and the cookie is Secure', async () => {
+  const configured = { address: 'https://t01.example.com', host: 't01.example.com', proto: 'https' };
+  const proxy = createVscodeProxy({ sessionActive: () => true, sweepMs: 0, publicAddress: () => configured });
+  assert.deepEqual(proxy.publicOrigin({ headers: { host: '127.0.0.1:3001' }, socket: {} }), { host: 't01.example.com', proto: 'https' });
+  const ready = proxy.launchAnswer(readyAnswer('eng-1'), { sessionId: 's', owner: 'o', target: { kind: 'local' } });
+  assert.equal(ready.public_origin, 'https://t01.example.com');
+  const none = createVscodeProxy({ sessionActive: () => true, sweepMs: 0, publicAddress: () => ({ address: '', host: '', proto: '' }) });
+  assert.equal(none.launchAnswer(readyAnswer('eng-1'), { sessionId: 's', owner: 'o', target: { kind: 'local' } }).public_origin, undefined);
+  assert.equal(none.launchAnswer({ ...readyAnswer('eng-1'), state: 'starting' }, { sessionId: 's', owner: 'o', target: { kind: 'local' } }).public_origin, undefined);
+  proxy.stop();
+  none.stop();
+});
+
+test('a WebSocket Origin is the request host or exactly the public address, never anything else', async () => {
+  const configured = { address: 'https://t01.example.com', host: 't01.example.com', proto: 'https' };
+  const proxy = createVscodeProxy({
+    hub: env.hub, sessionActive: sid => env.active.has(sid), sessionExpiry: () => null,
+    resolveRemote: serverId => env.servers[serverId], sweepMs: 0, publicAddress: () => configured,
+  });
+  const page = await startPage(proxy);
+  try {
+    const answer = proxy.launchAnswer(readyAnswer(DIRECT), { sessionId: 'sid-1', owner: 'owner', target: TARGETS[DIRECT] });
+    const first = await call(answer.open_url, { port: page.port });
+    const cookie = first.headers['set-cookie'][0].split(';')[0];
+    assert.match(first.headers['set-cookie'][0], /; Secure/, 'the browser is on https, whatever the proxy passes on');
+    const attempt = origin => {
+      const ws = new WebSocket(`ws://127.0.0.1:${page.port}/vscode/${DIRECT}/ws`, { headers: { cookie, ...(origin ? { origin } : {}) }, perMessageDeflate: false });
+      ws.on('error', () => {});
+      return new Promise(resolve => { ws.on('open', () => { ws.close(); resolve('open'); }); ws.on('unexpected-response', (req, res) => { res.resume(); resolve(res.statusCode); }); });
+    };
+    assert.equal(await attempt('https://t01.example.com'), 'open', 'the browser at the public address, behind a proxy that passes a Host of its own');
+    assert.equal(await attempt(`http://127.0.0.1:${page.port}`), 'open', 'the request host still works');
+    assert.equal(await attempt('https://t01.example.com.evil.example'), 403);
+    assert.equal(await attempt('http://t01.example.com'), 403, 'another scheme is another origin');
+    assert.equal(await attempt('http://evil.example'), 403);
+    assert.equal(await attempt(null), 403);
+  } finally {
+    proxy.stop();
+    for (const ws of page.wss.clients) ws.terminate();
+    await closeServer(page.server);
+  }
+});
+
 test('the limiter runs at most its size at once and lets waiting jobs leave', async () => {
   const limiter = createLimiter(2);
   const started = [];

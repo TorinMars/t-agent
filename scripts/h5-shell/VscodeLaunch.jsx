@@ -5,7 +5,7 @@
 //   GET every 1.5 s while the state is `starting`, for at most 5 minutes (the first start downloads VS Code's server). Meanwhile the page's notice says
 //   "Starting VS Code on <engine>…" and stays.
 // - Ready: the blank tab goes to `open_url` (a path on this origin with a single-use launch ticket of 30 s, so at once) and the notice goes. Without a
-//   tab, the Mac app opens the address in the default browser itself (OpenLink), and elsewhere (a Home Screen app on an iPhone, a blocked popup) a
+//   tab, the Mac app opens the address in the default browser itself (OpenLink, at the public address when one is set), and elsewhere (a Home Screen app on an iPhone, a blocked popup) a
 //   notice "VS Code is ready on <engine>" offers Open, whose tap is the click a browser needs.
 // - VSCODE_LICENSE_REQUIRED: the tab is closed and the licence dialog asks once per engine (the server remembers the answer). Accept opens a new
 //   blank tab inside its click, POSTs accept-license and starts again.
@@ -34,6 +34,17 @@ export function vscodePath(target) {
   const ids = `${encodeURIComponent(target.taskId)}/terminals/${encodeURIComponent(target.terminalId)}/vscode`;
   const remote = /^remote:(.+)$/.exec(String(target.sourceKey));
   return remote ? `/api/remote-servers/${encodeURIComponent(remote[1])}/tasks/${ids}` : `/api/tasks/${ids}`;
+}
+
+// The origin a launch opens at: the public address of the engine that serves this page (`public_origin` of the answer, set in Settings → Devices →
+// Public address; "Public address" in docs/design/vscode-web-proxy.md), else this page's own origin. Only an http(s) origin is taken; the ticket in
+// `open_url` is bound to the page server that answered, so this is always an address of that server.
+export function launchBase(publicOrigin, own = (typeof location === 'undefined' ? 'http://localhost' : location.origin)) {
+  try {
+    const url = new URL(String(publicOrigin || ''));
+    if ((url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password) return url.origin;
+  } catch { /* not an address: the page's own */ }
+  return own;
 }
 
 // The end of the CLI's output (up to 2 KB from the engine) is too long for a notice: its last line, cut.
@@ -130,7 +141,7 @@ export async function runVscode(ui, target, tab, openTab) {
   if (!answer || answer.state !== 'ready' || typeof answer.open_url !== 'string' || !answer.open_url.startsWith('/vscode/')) {
     return fail({ code: code || 'VSCODE_START_FAILED', detail: (answer && answer.detail) || '' });
   }
-  const href = new URL(answer.open_url, location.origin).href;
+  const href = new URL(answer.open_url, launchBase(answer.public_origin)).href;
   if (tab && !tab.closed) {
     try { tab.opener = null; } catch { /* not ours to change */ }
     tab.location.href = href;

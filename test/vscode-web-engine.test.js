@@ -108,6 +108,11 @@ test('/v1/info lists vscode:web', async () => {
   assert.ok(info.body.capabilities.includes('vscode:web'));
 });
 
+test('/v1/info lists public-address:links, the capability of the Public address setting', async () => {
+  const info = await call('GET', '/v1/info');
+  assert.ok(info.body.capabilities.includes('public-address:links'));
+});
+
 test('the parsing of /v1/vscode/web/<hostB64>/<rest>', () => {
   assert.deepEqual(parseWebTarget(`/${HOST_B64}/static/a.txt?x=1`), { host: PUBLIC_HOST, rest: '/static/a.txt?x=1' });
   assert.deepEqual(parseWebTarget(`/${HOST_B64}`), { host: PUBLIC_HOST, rest: '/' });

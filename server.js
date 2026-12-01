@@ -338,6 +338,8 @@ app.use('/api/access', require('./routes/access').createAccessRouter({ service: 
 app.use('/api/service-links', require('./routes/service-links'));
 // One login for linked engines (routes/sign-in-handover.js): the switch, the linked engines' addresses and the hand-over a page asks for.
 app.use('/api/sign-in-handover', require('./routes/sign-in-handover').createSignInHandoverRouter());
+// The public address of this engine (routes/public-address.js): the web address links use behind a reverse proxy.
+app.use('/api/public-address', require('./routes/public-address').createPublicAddressRouter());
 app.use('/api/remote/v1', require('./routes/remote-api'));
 // Standard Engine API. The Client package bundles it by default and exposes the same protocol as a standalone Engine.
 app.use('/v1', require('./routes/engine-v1'));

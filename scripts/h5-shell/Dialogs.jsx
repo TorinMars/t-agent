@@ -1,4 +1,4 @@
-// The dialogs of the terminal: the copy view, the upload progress, the Paste sheet and the uploaded link. They are a chunk of their own
+// The dialogs of the terminal: the copy view, the Paste sheet and the uploaded link. They are a chunk of their own
 // (screen-dialogs.jsx, lazy-screens.jsx), loaded the first time one opens, or earlier when the pointer, a finger or the focus reaches what opens them;
 // the floating notice is in Notice.jsx, drawn at start.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -11,7 +11,6 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
-import LinearProgress from '@mui/material/LinearProgress';
 import TextField from './TextField.jsx';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
@@ -65,24 +64,6 @@ export function CopyDialog({ state, ui }) {
         ) : null}
       </AppBar>
       <div className="h5-copy-text" id="h5-copy-text" ref={attach} onScroll={onScroll} tabIndex={0}>{text}</div>
-    </Dialog>
-  );
-}
-
-// While images or files go up the page is locked and says how far it is: the status and progress of the file going up, and with several files
-// which one it is ("File 2 of 3", `upload.count`).
-export function UploadDialog({ state }) {
-  const upload = state.upload;
-  const count = upload && upload.count;
-  return (
-    <Dialog className="h5-upload-overlay" open={Boolean(upload)} aria-label={t('Uploading file')} disableEscapeKeyDown transitionDuration={0}>
-      {upload ? (
-        <DialogContent sx={{ minWidth: 260 }}>
-          {count && count.total > 1 ? <DialogContentText id="h5-upload-count" sx={{ mb: 0.5 }}>{t(`File ${count.index} of ${count.total}`)}</DialogContentText> : null}
-          <DialogContentText role="status" sx={{ mb: 2 }}>{t(upload.status)}</DialogContentText>
-          <LinearProgress aria-label={t('Upload progress')} variant={upload.progress === null ? 'indeterminate' : 'determinate'} value={upload.progress === null ? undefined : upload.progress} />
-        </DialogContent>
-      ) : null}
     </Dialog>
   );
 }

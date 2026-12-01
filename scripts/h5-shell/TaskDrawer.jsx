@@ -35,6 +35,8 @@ import { DRAG_SX, useListDrag } from './list-drag.jsx';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { menuDetail } from './usage-track.mjs';
+import { START_KEY, offeredStarts, resolveStart, startToStore } from './start-with.mjs';
+import { SEARCH_CAPTION, hitKey, hotIndex, keepTask, moveHot, searchHits, showCaption } from './search-nav.mjs';
 
 const GLYPHS = { shell: '>_', claude: '✳', codex: 'GPT' };
 const CLAUDE_COLOR = '#d97757'; // Claude's own colour for its sparkle, on the session tiles and in the New session dialog
@@ -337,7 +339,7 @@ export function RenameRow({ menu, ui, row }) {
 // service saves the order and the task has two or more terminals) a terminal row is held to drag it among the task's own rows (`SESSION_DRAG`); while a
 // row of the list is being renamed, none of them moves. The rows never select text or show the touch callout, so a long press is only the drag.
 const HELD_ROW_SX = { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' };
-function Sessions({ ui, taskId, sessions, menu, drag }) {
+function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
   const renaming = Boolean(menu && menu.rename && menu.rename.task === taskId);
   const movable = row => Boolean(sessions.movable && !renaming && row.kind === 'terminal');
   return (
@@ -347,8 +349,8 @@ function Sessions({ ui, taskId, sessions, menu, drag }) {
         <React.Fragment key={`${row.kind}:${row.id}`}>
         {row.more && menu && menu.rename && menu.rename.task === taskId && menu.rename.kind === row.kind && menu.rename.id === row.id ? <RenameRow menu={menu} ui={ui} row={row} /> : (
         <Box
-          className="h5-terminal-row" data-session={row.kind === 'terminal' ? row.id : undefined} data-status={row.status || undefined} data-waiting={row.waiting || undefined} data-movable={movable(row) ? 'true' : undefined} {...(movable(row) && drag ? drag.hold() : {})}
-          sx={theme => ({ display: 'flex', alignItems: 'center', gap: 0.5, pr: 0.5, [TOUCH]: { gap: 1, pr: 0 }, borderRadius: 2, ...(row.current ? SELECTED_SX(theme) : HOVER_SX), ...REVEAL_SX, ...HELD_ROW_SX })}
+          className="h5-terminal-row" data-hot={hot && hot === hitKey(taskId, row) ? 'true' : undefined} data-session={row.kind === 'terminal' ? row.id : undefined} data-status={row.status || undefined} data-waiting={row.waiting || undefined} data-movable={movable(row) ? 'true' : undefined} {...(movable(row) && drag ? drag.hold() : {})}
+          sx={theme => ({ display: 'flex', alignItems: 'center', gap: 0.5, pr: 0.5, [TOUCH]: { gap: 1, pr: 0 }, borderRadius: 2, ...(row.current || (hot && hot === hitKey(taskId, row)) ? SELECTED_SX(theme) : HOVER_SX), ...REVEAL_SX, ...HELD_ROW_SX })}
         >
           <ListItemButton
             component="button" className="h5-terminal-main" aria-current={row.current ? 'true' : undefined}
@@ -536,7 +538,7 @@ function OfflineNotes({ names }) {
   ));
 }
 
-function Tasks({ taskList, rename, searching, ui, query, filter, drag, sessionDrag }) {
+function Tasks({ taskList, rename, searching, ui, query, filter, drag, sessionDrag, hot }) {
   const { note, tasks } = taskList;
   if (note) return <Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{t(note)}</Typography>;
   const notes = <OfflineNotes key="offline-notes" names={taskList.offline} />;
@@ -544,12 +546,7 @@ function Tasks({ taskList, rename, searching, ui, query, filter, drag, sessionDr
   const filtering = Boolean(needle) || filter !== 'all';
   // A search keeps the tasks whose name matches, or that have a matching session: h5.js reads the sessions of every task for it and opens the ones that match
   // (`searchTasks`), so a task that was closed shows with its matching session. Running and Pending keep the tasks that have such a session, known from the feeds.
-  const keep = task => {
-    if (!filtering) return true;
-    if (filter !== 'all' && !task[filter]) return false;
-    const rows = (task.sessions && task.sessions.rows) || [];
-    return !needle || task.title.toLowerCase().includes(needle) || rows.some(row => row.title.toLowerCase().includes(needle));
-  };
+  const keep = task => keepTask(task, needle, filter);
   // One flat list in the shared order (h5.js `renderTasks`): no section per device and no group titles; a search or a filter keeps that order.
   const shown = (tasks || []).filter(keep);
   // While the sessions are still being read, the answer is not known yet: it does not say that nothing matches.
@@ -559,7 +556,7 @@ function Tasks({ taskList, rename, searching, ui, query, filter, drag, sessionDr
   // there the row keeps its chevron, so whether a task is open still shows.
   return [notes, ...shown.map(task => (
     <TaskRow
-      key={task.ref} task={task} ui={ui} drag={drag} sessionDrag={sessionDrag}
+      key={task.ref} task={task} ui={ui} drag={drag} sessionDrag={sessionDrag} hot={hot && hot.task === task.ref ? hot.key : null}
       // The rename field of a session row: only the task it is under gets the menu.
       menu={rename && rename.rename.task === task.ref ? rename : null}
     />
@@ -580,7 +577,7 @@ const taskState = task => (task.pending ? 'waiting' : task.running ? 'running' :
 // On a computer the row's "+" (New session) and "⋯" appear while the pointer is over its line or the focus is inside it, in a space kept for them (where
 // the status dot is shown otherwise); on a touch screen there is one "⋯" (44px), whose menu starts with New session (h5.js `taskMore`). Both "⋯" open a
 // menu under the button, as a session row's does.
-const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu }) {
+const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu, hot }) {
   countRender('TaskRow');
   const state = taskState(task);
   // The selected look goes to the shown session when it is listed under the row, else to the task itself.
@@ -624,7 +621,7 @@ const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu 
           </Box>
         ) : null}
       </Box>
-      {task.expanded && task.sessions ? <Sessions ui={ui} taskId={task.ref} sessions={task.sessions} menu={menu} drag={sessionDrag} /> : null}
+      {task.expanded && task.sessions ? <Sessions ui={ui} taskId={task.ref} sessions={task.sessions} menu={menu} drag={sessionDrag} hot={hot} /> : null}
     </Box>
   );
 });
@@ -648,8 +645,11 @@ export function NewTaskDialog({ state, ui }) {
   const [base, setBase] = useState(null); // the folder new tasks of this machine go under (the user's setting, TASKS_BASE_DIR, else ~/tasks)
   const [on, setOn] = useState(null); // "Create on": the service chosen in this dialog; null: the one chosen last time
   const last = useShared(CREATE_ON_KEY);
+  const lastStart = useShared(START_KEY); // "Start with": the kind chosen last, shared like "Create on"
+  const [startOn, setStartOn] = useState(null); // the kind chosen in this dialog; null: the one chosen last time
+  const [infoSeen, setInfoSeen] = useState(0); // counts the answers of an engine's info (its capabilities decide which kinds it offers)
   useFocusedInView(open);
-  useEffect(() => { if (open) { setTitle(''); setWorkDir(''); setDirError(''); setFailed(false); setOn(null); } }, [open]);
+  useEffect(() => { if (open) { setTitle(''); setWorkDir(''); setDirError(''); setFailed(false); setOn(null); setStartOn(null); } }, [open]);
   // The services a task can be made on: online and in the list, in the one order of devices (h5.js). A choice that went offline or was hidden meanwhile
   // falls back to the first that is left.
   const targets = state.sources.filter(source => !source.offline && !source.hidden);
@@ -657,6 +657,15 @@ export function NewTaskDialog({ state, ui }) {
   const picked = targets.find(source => source.key === on) || remembered || targets[0];
   const onKey = picked ? picked.key : 'local';
   const target = ui.actions.newTaskTarget ? ui.actions.newTaskTarget(onKey) : { local: true };
+  // The kinds this engine offers (one that cannot run OpenCode does not offer it); an engine that has not said yet is asked once.
+  useEffect(() => {
+    if (!open || !ui.actions.loadTargetInfo) return;
+    let live = true;
+    ui.actions.loadTargetInfo(onKey).then(() => { if (live) setInfoSeen(count => count + 1); }).catch(() => {});
+    return () => { live = false; };
+  }, [open, onKey]);
+  const offered = offeredStarts(agent => (target.runsAgent ? target.runsAgent(agent) : true));
+  const chosenStart = resolveStart(startOn === null ? lastStart : startOn, offered);
   useEffect(() => {
     if (!open || !target.local) return;
     let live = true;
@@ -673,7 +682,7 @@ export function NewTaskDialog({ state, ui }) {
     if (dir && ui.actions.isAbsolutePath && !ui.actions.isAbsolutePath(dir)) { setDirError('Enter an absolute path'); return; }
     setDirError('');
     setFailed(false);
-    if (await ui.actions.createTask(value, dir, onKey)) { if (state.sources.length > 1) writeShared(CREATE_ON_KEY, onKey); } // the start of the next "Create on", here and on every other device
+    if (await ui.actions.createTask(value, dir, onKey, chosenStart)) { writeShared(START_KEY, startToStore(chosenStart)); if (state.sources.length > 1) writeShared(CREATE_ON_KEY, onKey); } // the start of the next "Create on", here and on every other device
     else if (dir) setDirError('The task was not created. Check the working directory.'); else setFailed(true);
   };
   const busy = state.creatingTask;
@@ -706,6 +715,13 @@ export function NewTaskDialog({ state, ui }) {
               : t('Absolute path on the remote engine. Leave empty to use a folder named after the task under that engine’s tasks folder.')}</span>}
             slotProps={{ inputLabel: { shrink: true }, htmlInput: { autoCapitalize: 'off', spellCheck: false, 'aria-label': t('Working directory') } }}
           />
+          <TextField
+            id="h5-new-task-start" select size="small" fullWidth label={t('Start with')} value={chosenStart} onChange={event => setStartOn(event.target.value)}
+            helperText={<span id="h5-new-task-start-help">{t('Remembered for next time')}</span>} data-seen={infoSeen}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': t('Start with') } }}
+          >
+            {offered.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+          </TextField>
           {failed ? <DialogError id="h5-new-task-error" sx={{ mt: 0 }}>{t('The task was not created.')}</DialogError> : null}
         </DialogContent>
         <DialogActions sx={phone ? { pb: 'max(8px, env(safe-area-inset-bottom))' } : null}>
@@ -793,6 +809,30 @@ function Panel({ ui, wide }) {
   const drag = useListDrag(listRef, floatRef, liveRef, ui, TASK_DRAG);
   const sessionDrag = useListDrag(listRef, floatRef, liveRef, ui, SESSION_DRAG);
   const tasks = state.taskList && state.taskList.tasks;
+  // The keyboard of the search ("Quick switcher" in docs/design/page-task-list.md): the matching session rows in the order drawn, one highlighted.
+  const [hotKey, setHotKey] = useState(null);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const hits = needle ? searchHits(tasks, needle.toLowerCase(), filter) : [];
+  const hotAt = hotIndex(hits, hotKey);
+  const hot = hotAt >= 0 ? { task: hits[hotAt].task, key: hits[hotAt].key } : null;
+  useEffect(() => { setHotKey(null); }, [needle]);
+  useEffect(() => {
+    const row = hot && listRef.current ? [...listRef.current.querySelectorAll('.h5-terminal-row[data-hot="true"]')][0] : null;
+    if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+  }, [hot && hot.key]);
+  const searchKey = event => {
+    if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); setQuery(''); return; }
+    if (recent || !needle) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      setHotKey(moveHot(hits, hot && hot.key, event.key === 'ArrowDown' ? 1 : -1));
+    } else if (event.key === 'Enter' && hot && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      const hit = hits[hotAt];
+      setQuery('');
+      ui.actions.openRow(hit.task, hit.row);
+    }
+  };
   const option = run => () => { setOptions(null); run(); };
   return (
     <Box sx={theme => ({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, ...DRAG_SX(theme) })}>
@@ -807,7 +847,7 @@ function Panel({ ui, wide }) {
       <Box className="h5-task-search" sx={{ px: 1.5, pt: 0.5, pb: 1 }}>
         <TextField
           size="small" fullWidth type="search" placeholder={t('Search sessions')} value={query} onChange={event => setQuery(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); setQuery(''); } }}
+          onKeyDown={searchKey} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)}
           slotProps={{
             input: {
               inputRef: searchRef,
@@ -825,6 +865,9 @@ function Panel({ ui, wide }) {
             htmlInput: { id: 'h5-task-search-input', 'aria-label': t('Search sessions') },
           }}
         />
+        {!recent && showCaption({ wide, focused: searchFocused, text: query }) ? (
+          <Typography id="h5-task-search-keys" variant="caption" component="p" color="text.secondary" sx={{ mt: 0.5, px: 0.5 }}>{t(SEARCH_CAPTION)}</Typography>
+        ) : null}
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 1.5, pr: 1, pb: 1, [TOUCH]: { gap: 0, pr: 0.5 } }}>
         <Box className="h5-task-filters" role="group" aria-label={t('Filter')} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, flex: '1 1 auto', minWidth: 0, [TOUCH]: { columnGap: 0.75, rowGap: 1.5 } }}>
@@ -862,7 +905,7 @@ function Panel({ ui, wide }) {
         </Box>
       ) : (
         <List id="h5-task-list" ref={listRef} className="h5-task-list" role="tabpanel" aria-labelledby="h5-tab-tasks" disablePadding sx={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', px: 0.5, pb: 0.5 }}>
-          <Tasks taskList={state.taskList} rename={state.rename} searching={state.searching} ui={ui} query={query} filter={filter} drag={drag} sessionDrag={sessionDrag} />
+          <Tasks taskList={state.taskList} rename={state.rename} searching={state.searching} ui={ui} query={query} filter={filter} drag={drag} sessionDrag={sessionDrag} hot={hot} />
           {/* Archived tasks are not searched: the entry goes away while a search or a filter is on. */}
           {query.trim() || filter !== 'all' ? null : <ArchivedTasks archived={state.archived} ui={ui} />}
         </List>

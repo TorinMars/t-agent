@@ -120,7 +120,7 @@ export const initialState = () => ({
   // The link bar (h5.js, docs/design/open-links.md): a web link a program in the shown terminal opened, waiting for Open.
   // { id, url, program ('Claude' | 'Codex' | 'OpenCode' | ''), more (links queued behind it), ttl, holding, round }
   openLink: null,
-  upload: null, // { status, progress, count } while images or files go up (progress of the current file: 0-100, or null when it is not known; count: { index, total } of the batch)
+  upload: null, // { name, progress, loaded, size, count, waiting } while images or files go up (the row above the draft box; progress of the current file: 0-100, or null when it is not known; loaded / size: its bytes; count: { index, total } of the batch; waiting: batches queued behind it)
   retainUrl: null, // the link (several joined with spaces) of what was uploaded after its terminal went away
   pasteSheet: null, // { open } the Paste sheet (Dialogs.jsx `PasteDialog`) after the browser refused to read the clipboard (h5.js `paste`)
   design: null, // { open, status: loading | ready | missing | folder | no-dir | no-task | error, dir, path, link, line, content, message } of the file sheet (DESIGN.md, or a terminal file link)

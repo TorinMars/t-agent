@@ -327,6 +327,7 @@ const CASES = [
     assert.deepEqual(await t.page.locator('#h5-new-task-on option').allTextContents(), ['This machine', 'VPS'], 'the online services');
     assert.equal(await t.page.locator('#h5-new-task-on').inputValue(), 'local', 'this machine by default');
     await t.page.fill('#h5-new-task-title', 'My task');
+    await t.page.locator('#h5-new-task-start').selectOption('none'); // "Start with: Nothing" keeps this case to the task alone ("Start with" has its own case below)
     await t.page.waitForFunction(() => document.getElementById('h5-new-task-dir').placeholder === '/home/t/tasks/My-task');
     assert.match(await t.page.locator('#h5-new-task-dir-help').textContent(), /Leave empty to use the default: \/home\/t\/tasks\/My-task/);
     await t.page.fill('#h5-new-task-dir', 'not/absolute');
@@ -343,6 +344,20 @@ const CASES = [
     await t.sheetClosed();
     await t.page.locator('#h5-empty-new').waitFor(); // a new task has no terminal
   }],
+  ['New task: "Start with" opens the new task with a session (Claude by default), the choice is remembered', async t => {
+    await t.press(t.page.locator('#h5-add-task'));
+    await t.page.locator('#h5-new-task-start').waitFor();
+    assert.equal(await t.page.locator('#h5-new-task-start').inputValue(), 'claude', 'Claude session by default');
+    assert.equal((await t.page.locator('#h5-new-task-start-help').textContent()).trim(), 'Remembered for next time');
+    await t.page.fill('#h5-new-task-title', 'With a session');
+    await t.press(t.page.locator('#h5-new-task-create'));
+    await t.page.locator('#h5-new-task-dialog').waitFor({ state: 'detached', ...SHORT });
+    await t.shown('With a session');
+    await t.page.waitForFunction(() => true);
+    for (let i = 0; i < 100 && t.server.posts.length < 2; i += 1) await t.page.waitForTimeout(50);
+    assert.deepEqual(t.server.posts.map(([path, body]) => [path.replace(/\/\d+\/terminals$/, '/N/terminals'), body]), [['/api/tasks', { title: 'With a session' }], ['/api/tasks/N/terminals', { agent: 'claude' }]], 'the task, then its Claude session');
+    await t.page.locator('#h5-empty-new').waitFor({ state: 'detached', ...SHORT });
+  }],
   ['New task: busy, an error keeps the dialog, Cancel / Escape / back close it and it opens empty', async t => {
     const form = t.page.locator('#h5-new-task-dialog');
     await t.press(t.page.locator('#h5-add-task'));
@@ -358,7 +373,8 @@ const CASES = [
     assert.equal(await form.count(), 1, 'Escape does not close a busy dialog');
     held.release(500, { error: 'DISK_FULL' });
     await t.page.locator('#h5-new-task-dir-help', { hasText: 'The task was not created. Check the working directory.' }).waitFor();
-    await t.page.locator('[role="status"]', { hasText: 'Could not create the task: DISK_FULL' }).first().waitFor();
+    await t.page.locator('.h5-notice', { hasText: 'Could not create the task: DISK_FULL' }).first().waitFor();
+    await t.page.locator('.h5-notice-close').first().click(); // an error notice stays until it is closed, and it covers the phone's buttons
     assert.equal(await t.page.locator('#h5-new-task-title').inputValue(), 'Second', 'what was typed stays');
     assert.equal(await t.page.locator('#h5-new-task-create').isDisabled(), false, 'no longer busy');
     await t.press(t.page.locator('#h5-new-task-cancel'));

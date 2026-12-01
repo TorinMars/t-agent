@@ -44,6 +44,7 @@ async function openPage(browser, { viewport, touch }) {
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
+    try { localStorage.setItem('h5-create-start', 'none'); } catch { /* ignore */ } // "Start with: Nothing": these mocks make no terminals
     window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() { this.readyState = 3; } };
     window.WebSocket.OPEN = 1;
   });

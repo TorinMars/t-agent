@@ -3611,3 +3611,11 @@ I18n.add({
 I18n.add({
   "time": "时间",
 });
+
+I18n.add({
+  "Nothing": "不启动",
+  "Column closed": "列已关闭",
+  "Start with": "启动方式",
+  "Remembered for next time": "下次会沿用这个选择",
+  "↑ ↓ to move · Enter to open · Esc to close": "↑ ↓ 移动 · Enter 打开 · Esc 关闭",
+});

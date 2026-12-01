@@ -83,10 +83,9 @@ export const StartCommand = screen(startCommand, 'StartCommand', () => true, () 
 export const StartCommandDialog = screen(startCommand, 'StartCommandDialog', state => Boolean(state.startCommandDialog), ui => ui.set({ startCommandDialog: null }));
 // The banner of an engine on an older version (VersionSkew.jsx): TaskDrawer.jsx draws it only while the update status names one; nothing to close.
 export const VersionSkewBanner = screen(() => import('./screen-skew.jsx'), 'VersionSkewBanner', () => true, () => {});
-// The terminal's dialogs (Dialogs.jsx), one chunk. An upload that cannot show its progress goes on (h5.js unlocks the page when it ends).
+// The terminal's dialogs (Dialogs.jsx), one chunk. An upload that cannot show its progress goes on (h5.js ends the row when it is over).
 const dialogs = () => import('./screen-dialogs.jsx');
 export const CopyScreen = screen(dialogs, 'CopyDialog', state => state.copyText !== null, ui => ui.actions.copyClose && ui.actions.copyClose());
-export const UploadScreen = screen(dialogs, 'UploadDialog', state => Boolean(state.upload), () => {});
 export const PasteScreen = screen(dialogs, 'PasteDialog', state => Boolean(state.pasteSheet && state.pasteSheet.open), ui => ui.actions.pasteSheetClose && ui.actions.pasteSheetClose());
 export const RetainScreen = screen(dialogs, 'RetainDialog', state => state.retainUrl !== null, ui => ui.actions.retainClose && ui.actions.retainClose());
 // The mouse handle and the mouse ball over the terminal (MouseBall.jsx; the handle scrolls and the ball comes out of it): loaded in both input modes,
@@ -124,7 +123,7 @@ const OPENERS = [
   ['#h5-tab-recent', RecentScreen],
   ['#h5-nav-learn, #h5-bnav-learn', LearnScreen],
   ['#h5-update, #h5-header-update', UpdateDialogScreen],
-  ['.h5-xterm, #h5-image, #h5-commands, #h5-more-commands, #h5-session-menu, #h5-term-menu', CopyScreen, UploadScreen, PasteScreen, RetainScreen],
+  ['.h5-xterm, #h5-image, #h5-commands, #h5-more-commands, #h5-session-menu, #h5-term-menu', CopyScreen, PasteScreen, RetainScreen],
 ];
 export function preloadOnIntent(root = document) {
   const handle = event => {

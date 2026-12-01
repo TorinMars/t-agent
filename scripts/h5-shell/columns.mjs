@@ -237,6 +237,40 @@ export function hiddenEdges({ scrollLeft, scrollWidth, clientWidth }) {
   return { left: scrollLeft > 1, right: scrollLeft + clientWidth < scrollWidth - 1 };
 }
 export const forgetMessage = () => ({ type: MESSAGE_TYPE, event: 'forget' });
+
+// Closing a column can be undone ("Column closed" with Undo, `closeColumn` in Columns.jsx). The close is written to the layout at once (so a reload or another device
+// sees the column gone), while what the column keeps (its session, `h5-column:<id>`, and the pane's own keys) is forgotten only when the notice has gone without
+// Undo (`commit`), or at once when the page is closed or reloaded meanwhile (`flush`). `undo` returns whether the close was still waiting.
+export const UNDO_MS = 8000;
+export function pendingCloses({ setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  const waiting = new Map(); // id -> { timer, commit }
+  const finish = (id, forced) => {
+    const entry = waiting.get(id);
+    if (!entry) return false;
+    waiting.delete(id);
+    clearTimer(entry.timer);
+    entry.commit(forced);
+    return true;
+  };
+  return {
+    start(id, ms, commit) {
+      finish(id, false); // the same column closed twice: the earlier one is committed first
+      waiting.set(id, { timer: setTimer(() => finish(id, false), ms), commit });
+    },
+    undo(id) {
+      const entry = waiting.get(id);
+      if (!entry) return false;
+      waiting.delete(id);
+      clearTimer(entry.timer);
+      return true;
+    },
+    commitNow: id => finish(id, false),
+    flush() { for (const id of [...waiting.keys()]) finish(id, true); },
+    commitAll() { for (const id of [...waiting.keys()]) finish(id, false); },
+    has: id => waiting.has(id),
+    get size() { return waiting.size; },
+  };
+}
 // The actions of a column's header that work inside its pane (the header is the top page's, the page it acts on is the pane's): { type, event, ... }.
 // 'tasks': show the task sheet (`toggle`: close it when it is shown, the header's "Project · session" button); 'width': the terminal width (`mode`
 // 'fit' or 'wide' with `cols`, or nothing: switch Fit <-> Wide, as the normal header's button); 'rename' and 'restart': the session shown, as its row's

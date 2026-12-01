@@ -803,6 +803,155 @@ async function testListChoices(browser, wide) {
   await context.close();
 }
 
+// The keyboard of the search ("Quick switcher" in docs/design/page-task-list.md): the first matching session is highlighted, Down / Up move through the matches and
+// wrap, Enter opens the highlighted session (also of a task that was closed) and clears the search, Escape clears first; the caption is on the wide layout only.
+async function testSearchKeys(browser, wide) {
+  const label = wide ? 'wide' : 'phone';
+  const world = makeWorld();
+  world.local.terminals[2] = [{ terminal_id: 'b1', title: 'Beta shell' }, { terminal_id: 'b2', title: 'Zeta build' }, { terminal_id: 'b3', title: 'Zeta tests' }];
+  world.vps.terminals[1] = [{ terminal_id: 'v1', title: 'Remote zeta' }];
+  const { context, page } = await open(browser, world, wide);
+  const t = tools(page, wide);
+  await t.sheet();
+  await t.row('local', 'Beta').waitFor();
+  const search = page.locator('#h5-task-search-input');
+  const hot = () => page.locator('.h5-terminal-row[data-hot="true"] .h5-terminal-name').allTextContents();
+  const typed = async text => { await search.focus(); await search.fill(text); await page.locator('#h5-task-list .h5-terminal-name', { hasText: 'Remote zeta' }).waitFor(); };
+  if (wide) {
+    // Cmd/Ctrl+K puts the cursor in the field.
+    await page.locator('body').click({ position: { x: 900, y: 400 } });
+    await page.keyboard.press('ControlOrMeta+k');
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-task-search-input', `${label}: Ctrl+K focuses the search`);
+  }
+  assert.equal(await page.locator('#h5-task-search-keys').count(), 0, `${label}: no caption without text`);
+  await typed('zeta');
+  assert.deepEqual(await hot(), ['Zeta build'], `${label}: the first match is highlighted, in a task that was closed`);
+  assert.equal(await page.locator('#h5-task-search-keys').count(), wide ? 1 : 0, `${label}: the caption is on the wide layout only`);
+  if (wide) assert.equal((await page.locator('#h5-task-search-keys').textContent()).trim(), '\u2191 \u2193 to move \u00B7 Enter to open \u00B7 Esc to close');
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual(await hot(), ['Zeta tests'], `${label}: Down moves to the next match`);
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual(await hot(), ['Remote zeta'], `${label}: Down goes on into the next task`);
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual(await hot(), ['Zeta build'], `${label}: Down wraps to the first`);
+  await page.keyboard.press('ArrowUp');
+  assert.deepEqual(await hot(), ['Remote zeta'], `${label}: Up wraps to the last`);
+  await page.keyboard.press('ArrowUp');
+  // Enter opens the highlighted session and clears the search.
+  await page.keyboard.press('Enter');
+  assert.equal(await search.inputValue().catch(() => ''), '', `${label}: the search is cleared`);
+  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Beta');
+  if (wide) {
+    await page.locator('.h5-terminal-main[aria-current="true"] .h5-terminal-name', { hasText: 'Zeta tests' }).waitFor();
+    // Escape: the first press clears the text, the field keeps the focus.
+    await search.focus();
+    await search.fill('zeta');
+    await page.keyboard.press('Escape');
+    assert.equal(await search.inputValue(), '', `${label}: Escape clears the text first`);
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-task-search-input', `${label}: the field keeps the focus`);
+    // No result: the existing message, and Enter does nothing.
+    await search.fill('no such session');
+    await page.locator('#h5-task-list .h5-list-note', { hasText: 'No matching sessions' }).waitFor();
+    await page.keyboard.press('Enter');
+    assert.equal(await search.inputValue(), 'no such session', `${label}: Enter with no result does nothing`);
+  } else {
+    // A phone: the field works as before, without a caption; Enter on a hardware keyboard opens the first result.
+    await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
+    await t.sheet();
+    await search.fill('zeta');
+    await page.locator('#h5-task-list .h5-terminal-name', { hasText: 'Remote zeta' }).waitFor();
+    await search.focus();
+    assert.equal(await page.locator('#h5-task-search-keys').count(), 0, `${label}: no caption on a phone`);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Beta');
+  }
+  assert.deepEqual(world.pageErrors, [], `${label}: no page errors`);
+  await context.close();
+}
+
+// "Start with" of the New task dialog ("New task starts with a session" in docs/design/page-task-list.md): the task opens with that session; the choice is remembered
+// (the shared key `h5-create-start`); a kind the chosen service cannot run is not offered and falls back to Claude; Nothing starts no session.
+async function testStartWith(browser, wide) {
+  const label = wide ? 'wide' : 'phone';
+  const world = makeWorld();
+  const { context, page } = await open(browser, world, wide);
+  const t = tools(page, wide);
+  const terminalWrites = () => world.writes.filter(([method, pathname]) => method === 'POST' && /\/terminals$/.test(pathname));
+  const settle = () => page.waitForFunction(() => !document.getAnimations().some(animation => animation.playState === 'running' && animation.effect.getComputedTiming().iterations !== Infinity));
+  const create = async (title, start, on = 'local') => {
+    await settle();
+    await t.sheet();
+    await t.press(page.locator('#h5-add-task'));
+    await page.locator('#h5-new-task-start').waitFor();
+    if (on !== 'local') await page.locator('#h5-new-task-on').selectOption(on);
+    if (start) await page.locator('#h5-new-task-start').selectOption(start);
+    await page.fill('#h5-new-task-title', title);
+    await t.press(page.locator('#h5-new-task button[type="submit"]'));
+    await page.locator('#h5-new-task-dialog').waitFor({ state: 'detached' });
+    await page.waitForFunction(name => document.getElementById('h5-task-name').textContent === name, title);
+  };
+  await t.sheet();
+  await t.press(page.locator('#h5-add-task'));
+  await page.locator('#h5-new-task-start').waitFor();
+  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude session', 'Codex session', 'OpenCode session', 'Terminal', 'Nothing'], `${label}: the kinds of this machine`);
+  assert.equal(await page.locator('#h5-new-task-start').inputValue(), 'claude', `${label}: Claude session by default`);
+  assert.equal((await page.locator('#h5-new-task-start-help').textContent()).trim(), 'Remembered for next time');
+  // A service without OpenCode does not offer it.
+  await page.locator('#h5-new-task-on').selectOption('remote:7');
+  await page.waitForFunction(() => document.querySelectorAll('#h5-new-task-start option').length === 4);
+  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude session', 'Codex session', 'Terminal', 'Nothing'], `${label}: no OpenCode on an older service`);
+  await t.press(page.locator('#h5-new-task-cancel'));
+  await page.locator('#h5-new-task-dialog').waitFor({ state: 'detached' });
+  // The default starts a Claude session at once.
+  await create('Task one', null);
+  await page.waitForFunction(() => true);
+  await pollTerminal(world, terminalWrites, 1);
+  assert.deepEqual(terminalWrites().at(-1)[2], { agent: 'claude' }, `${label}: the default starts a Claude session`);
+  // Codex: remembered for next time.
+  await create('Task two', 'codex');
+  await pollTerminal(world, terminalWrites, 2);
+  assert.deepEqual(terminalWrites().at(-1)[2], { agent: 'codex' }, `${label}: Codex session`);
+  await t.sheet();
+  await t.press(page.locator('#h5-add-task'));
+  await page.locator('#h5-new-task-start').waitFor();
+  assert.equal(await page.locator('#h5-new-task-start').inputValue(), 'codex', `${label}: the choice is remembered`);
+  await t.press(page.locator('#h5-new-task-cancel'));
+  await page.locator('#h5-new-task-dialog').waitFor({ state: 'detached' });
+  // Terminal.
+  await create('Task three', 'terminal');
+  await pollTerminal(world, terminalWrites, 3);
+  assert.deepEqual(terminalWrites().at(-1)[2], {}, `${label}: a plain terminal`);
+  // Nothing: no session is started.
+  await create('Task four', 'none');
+  await page.waitForTimeout(400);
+  assert.equal(terminalWrites().length, 3, `${label}: Nothing starts no session`);
+  // The choice is kept after a reload; an engine that cannot run it falls back to Claude.
+  await page.waitForTimeout(1000); // the page state is sent 800 ms after a change; here it stays in this browser's cache
+  await page.reload();
+  await t.sheet();
+  await t.press(page.locator('#h5-add-task'));
+  await page.locator('#h5-new-task-start').waitFor();
+  assert.equal(await page.locator('#h5-new-task-start').inputValue(), 'none', `${label}: remembered after a reload`);
+  await t.press(page.locator('#h5-new-task-cancel'));
+  await page.locator('#h5-new-task-dialog').waitFor({ state: 'detached' });
+  assert.deepEqual(world.pageErrors, [], `${label}: no page errors`);
+  await context.close();
+
+  const old = await open(browser, makeWorld(), wide, { storage: { 'h5-create-start': 'opencode' } });
+  const u = tools(old.page, wide);
+  await u.sheet();
+  await u.press(old.page.locator('#h5-add-task'));
+  await old.page.locator('#h5-new-task-start').waitFor();
+  assert.equal(await old.page.locator('#h5-new-task-start').inputValue(), 'opencode', `${label}: OpenCode on this machine`);
+  await old.page.locator('#h5-new-task-on').selectOption('remote:7');
+  await old.page.waitForFunction(() => document.getElementById('h5-new-task-start').value === 'claude');
+  await old.context.close();
+}
+async function pollTerminal(world, writes, n) {
+  for (let i = 0; i < 100 && writes().length < n; i += 1) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.ok(writes().length >= n, 'the session was started');
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
@@ -818,6 +967,8 @@ async function testListChoices(browser, wide) {
       await testOlderServer(browser, wide);
       await testOfflineAndReturn(browser, wide);
       await testListChoices(browser, wide);
+      await testSearchKeys(browser, wide);
+      await testStartWith(browser, wide);
     }
     await testHeaderTag(browser);
     console.log('h5 one list: ok');

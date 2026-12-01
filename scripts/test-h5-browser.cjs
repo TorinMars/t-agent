@@ -145,7 +145,7 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
     assert.ok(body.includes('name="key"') && body.indexOf('name="key"') < body.indexOf('name="file"'), 'the file is the last field');
     ossUploads.push(body);
     if (body.includes('terminal-images/slow.png')) await new Promise(resolve => { releaseSlow = resolve; });
-    await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' });
+    await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' }).catch(() => {}); // the request may have been cancelled
   });
   page.on('pageerror', e => console.log('PAGEERR', e.message));
   await page.goto(`${ORIGIN}/h5`);
@@ -586,7 +586,7 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const instant = await page.evaluate(() => {
         document.getElementById('h5-translate-input').focus();
-        return { animations: document.getAnimations().length, moving: !!document.querySelector('.h5-bar-moving'),
+        return { animations: document.getAnimations().filter(a => !(a.effect && a.effect.target && a.effect.target.closest && a.effect.target.closest('.h5-notice'))).length, moving: !!document.querySelector('.h5-bar-moving'),
           top: document.querySelector('.h5-xterm:not([hidden])').getBoundingClientRect().top, form: document.getElementById('h5-translate').getBoundingClientRect().top };
       });
       assert.equal(instant.animations, 0, 'reduced motion: no animation');
@@ -1109,8 +1109,8 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
         await multi.setFiles(files);
       };
       // The floating notice with exactly this text (an earlier notice may contain the same words).
-      const notice = text => page.waitForFunction(want => [...document.querySelectorAll('.MuiSnackbar-root .MuiAlert-message')].some(el => el.textContent.trim() === want), text);
-      const done = () => page.locator('.h5-upload-overlay').waitFor({ state: 'detached' });
+      const notice = text => page.waitForFunction(want => [...document.querySelectorAll('.h5-notice')].some(el => el.textContent.includes(want)), text);
+      const done = () => page.locator('#h5-upload-row').waitFor({ state: 'detached' });
 
       assert.equal(await page.locator('#h5-image-picker').getAttribute('multiple'), '', 'the picker has the multiple attribute');
 
@@ -1161,18 +1161,52 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
       assert.equal(ossPolicies.length, before.policies, 'no policy for empty files');
       assert.equal((await sent()).length, before.sent, 'nothing typed when every file failed');
 
-      // While several go up, the dialog says which one: "File 2 of 3" while the second (slow) one is on its way to OSS.
+      // While several go up, the row says which one: "2 of 3 · slow.png" while the second (slow) one is on its way to OSS. There is no modal: the page is not locked.
       await pick([{ name: 'a.png', mimeType: 'image/png', buffer: png(9) }, { name: 'slow.png', mimeType: 'image/png', buffer: png(12) }, { name: 'c.png', mimeType: 'image/png', buffer: png(11) }]);
       await pollUntil(() => releaseSlow);
-      assert.equal((await page.locator('#h5-upload-count').textContent()).trim(), 'File 2 of 3');
-      assert.ok((await page.locator('.h5-upload-overlay').textContent()).includes('File 2 of 3'), 'the count is in the upload dialog');
+      await page.locator('#h5-upload-row').waitFor({ state: 'visible' });
+      assert.equal((await page.locator('#h5-upload-row .h5-upload-name').textContent()).trim(), '2 of 3 \u00B7 slow.png');
+      assert.equal(await page.locator('.h5-upload-overlay').count(), 0, 'no upload dialog: the page is not locked');
+      assert.equal(await page.locator('#h5-upload-row [role="progressbar"]').count(), 1);
+      assert.ok(await page.locator('#h5-upload-cancel').isVisible(), 'the row has Cancel');
+      // The draft box stays usable while the file goes up.
+      await page.locator('[data-action="draft"]').tap();
+      await page.locator('#h5-translate-input').fill('typing while the upload runs');
+      assert.equal(await page.locator('#h5-translate-input').inputValue(), 'typing while the upload runs');
+      await page.locator('#h5-translate-input').fill('');
+      await page.locator('#h5-translate-input').blur();
       releaseSlow(); releaseSlow = null;
       await page.waitForFunction(() => window.sockets[0].sent.includes('https://img.test/a.png https://img.test/slow.png https://img.test/c.png '));
-      await done();
+      await page.locator('#h5-upload-row').waitFor({ state: 'detached' });
+      // A second upload started while one runs is queued behind it: the row says one is waiting, then it goes up after the first.
+      {
+        const before = { sent: (await sent()).length, uploads: ossUploads.length };
+        await pick([{ name: 'slow.png', mimeType: 'image/png', buffer: png(12) }]);
+        await pollUntil(() => releaseSlow);
+        await pick([{ name: 'b.png', mimeType: 'image/png', buffer: png(10) }]);
+        await page.locator('#h5-upload-row .h5-upload-waiting').waitFor({ state: 'visible' });
+        assert.equal(ossUploads.length, before.uploads + 1, 'the second upload has not started');
+        releaseSlow(); releaseSlow = null;
+        await page.waitForFunction(() => window.sockets[0].sent.includes('https://img.test/b.png '));
+        assert.deepEqual((await sent()).slice(before.sent), ['https://img.test/slow.png ', 'https://img.test/b.png '], 'in the order they were started');
+        await page.locator('#h5-upload-row').waitFor({ state: 'detached' });
+      }
+      // Cancel aborts the request: nothing is typed, and the capsule says so.
+      {
+        const before = { sent: (await sent()).length };
+        await pick([{ name: 'slow.png', mimeType: 'image/png', buffer: png(12) }]);
+        await pollUntil(() => releaseSlow);
+        await page.locator('#h5-upload-cancel').click();
+        await page.locator('#h5-upload-row').waitFor({ state: 'detached' });
+        await notice('Upload cancelled');
+        releaseSlow(); releaseSlow = null;
+        await page.waitForTimeout(300);
+        assert.equal((await sent()).length, before.sent, 'a cancelled upload types no link');
+      }
       // One file: no count line.
       await pick([{ name: 'slow.png', mimeType: 'image/png', buffer: png(12) }]);
       await pollUntil(() => releaseSlow);
-      assert.equal(await page.locator('#h5-upload-count').count(), 0, 'no count line for one file');
+      assert.equal((await page.locator('#h5-upload-row .h5-upload-name').textContent()).trim(), 'slow.png', 'no count for one file');
       releaseSlow(); releaseSlow = null;
       await page.waitForFunction(() => window.sockets[0].sent.filter(item => item === 'https://img.test/slow.png ').length === 1);
       await done();

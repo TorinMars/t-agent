@@ -319,7 +319,7 @@ function PluginSlot({ ui, opened }) {
     <>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, my: -0.5 }}>
         <SubHeading>{t('Plugins')}</SubHeading>
-        <IconButton id="h5-plugins-refresh" size="small" disabled={loading || !opened} onClick={() => { void load(); setMarketRefresh(n => n + 1); }} {...named(t('Refresh'))} sx={{ mr: -0.5 }}><Icon name="reload" size={20} /></IconButton>
+        <IconButton id="h5-plugins-refresh" size="small" disabled={loading || !opened} onClick={() => { void load(); if (market) void loadVscode(); setMarketRefresh(n => n + 1); }} {...named(t('Refresh'))} sx={{ mr: -0.5 }}><Icon name="reload" size={20} /></IconButton>
       </Box>
       {market ? <Tabs tab={tab} onTab={key => { setTab(key); if (key === 'market') setMarketShown(true); }} /> : null}
       <Box id="h5-plugins-panel-installed" role={market ? 'tabpanel' : undefined} aria-labelledby={market ? 'h5-plugins-tab-installed' : undefined} hidden={market && tab !== 'installed'} sx={{ display: !market || tab === 'installed' ? 'flex' : 'none', flexDirection: 'column', gap: 1.5 }}>

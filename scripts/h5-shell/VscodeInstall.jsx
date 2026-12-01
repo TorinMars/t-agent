@@ -165,7 +165,7 @@ function VscodeDialog({ open, entry, engine, status, onClose, onRecheck, onFinis
             <RadioGroup id="h5-vscode-choices" aria-labelledby="h5-vscode-into" value={choice} onChange={event => setChoice(event.target.value)} sx={{ gap: 1 }}>
               {choices.map(item => (
                 <FormControlLabel
-                  key={item.value} value={item.value} control={<Radio size="small" inputProps={{ 'data-value': item.value }} />}
+                  key={item.value} value={item.value} control={<Radio size="small" />}
                   sx={{ alignItems: 'flex-start', mx: 0, '& .MuiRadio-root': { mt: -0.75, ml: -1 } }}
                   label={<Box><Box sx={{ typography: 'body1' }}>{t(item.label)}</Box>
                     {item.caption ? <Box className="h5-vscode-caption" sx={{ typography: 'caption', color: 'text.secondary' }}>{t(item.caption)}</Box> : null}</Box>}

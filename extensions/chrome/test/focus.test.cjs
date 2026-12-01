@@ -497,7 +497,8 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     });
     assert.deepEqual(socket.messages.at(-1).tab, {
       tab_id: id,
-      how: 'group'
+      how: 'group',
+      url: tabs.get(id).url
     });
     await dispatch('net.stop', {
       tab_id: id

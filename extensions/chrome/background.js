@@ -1,6 +1,6 @@
 import { redact, cut } from './redact.js';
 import { pageAction, installRecorder } from './page.js';
-import { captures, cdp, attach, detach, setCaptureEmitter, setPageListener, summary, detail, matches, takeDialogs } from './capture.js';
+import { captures, dialogs, cdp, attach, detach, setCaptureEmitter, setPageListener, summary, detail, matches, takeDialogs } from './capture.js';
 import { runAction, ACTION_METHODS } from './actions.js';
 import { FRAME, frameWorthy, framePicture } from './frames.js';
 // Features beyond the method names, sent in the hello: the bridge refuses a new option that an older extension would silently ignore
@@ -17,7 +17,10 @@ import { FRAME, frameWorthy, framePicture } from './frames.js';
 // and `diff`, elements of open shadow roots and same-origin iframes, and refs that stay the same for the same node; page.console with
 // `pattern` and `levels`.
 // record.frames: `frames` / `max_frames` in the record options, a masked picture after each action (frames.js, "Pictures of a recording").
-export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames'];
+// 1.0.9 ("Tab ownership" in docs/design/browser-extension.md): tab.replaced (chrome.tabs.onReplaced moves everything a tab id carries to the new id),
+// a group change releases a tab only when it really left the "T-Agent" group, TAB_AMBIGUOUS instead of a guess when no tab is named, a close that is
+// checked (TAB_NOT_CLOSED), tab.adopted (an unmanaged tab in T-Agent's own window is adopted) and `unmanaged` in the tabs.list answer.
+export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified'];
 export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', ...ACTION_METHODS];
 const recordings = new Map(),
   owned = new Set(),
@@ -34,7 +37,13 @@ const recordings = new Map(),
   busy = new Map(),
   calmUntil = new Map(),
   // Window id -> when a tab of it was closed or moved out last: Chrome then activates a neighbour by itself.
-  removedAt = new Map();
+  removedAt = new Map(),
+  // Windows T-Agent made just for a recording (tabs.open with `window`): T-Agent's own, like agentWindowId, for the adoption of "Unmanaged tabs".
+  ownWindows = new Set(),
+  // Tab id -> { to, at }: the tab was replaced by another id (chrome.tabs.onReplaced) a moment ago, so a later onRemoved of the old id is no close.
+  replacedTo = new Map(),
+  // Tab id -> what T-Agent knew of a tab that onRemoved dropped a moment ago, for an onReplaced that arrives after it.
+  gone = new Map();
 let lastTab,
   socket,
   retry = 0,
@@ -49,7 +58,7 @@ let lastTab,
   reloadWanted = false;
 const RELOAD_STATE_MS = 2 * 60000;
 const ready = (async () => {
-  const s = await chrome.storage.session.get(['handed', 'owned', 'kept', 'joined', 'agent_window', 'blocked']);
+  const s = await chrome.storage.session.get(['handed', 'owned', 'kept', 'joined', 'agent_window', 'own_windows', 'blocked']);
   // chrome.storage.session is cleared when the extension reloads itself (the bridge's `reload`): the state written just before it comes back.
   let saved = null;
   try {
@@ -62,6 +71,7 @@ const ready = (async () => {
   for (const id of [...(s.kept || []), ...(fresh.kept || [])]) kept.add(id);
   for (const [id, opener] of [...(s.joined || []), ...(fresh.joined || [])]) if (owned.has(id)) joined.set(id, opener);
   agentWindowId = Number.isInteger(s.agent_window) ? s.agent_window : Number.isInteger(fresh.agent_window) ? fresh.agent_window : null;
+  for (const id of [...(s.own_windows || []), ...(fresh.own_windows || [])]) if (Number.isInteger(id)) ownWindows.add(id);
   blocked = !!s.blocked;
 })();
 const persist = () => chrome.storage.session.set({
@@ -70,6 +80,7 @@ const persist = () => chrome.storage.session.set({
   kept: [...kept],
   joined: [...joined],
   agent_window: agentWindowId,
+  own_windows: [...ownWindows],
   blocked
 });
 const quiet = (id, ms = 1500) => quietUntil.set(id, Date.now() + ms);
@@ -141,21 +152,97 @@ async function closeTab(id) {
   } catch {/* Not grouped, or already closed. */}
   await chrome.tabs.remove(id);
 }
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+// A close is checked ("Tab ownership" in docs/design/browser-extension.md): chrome.tabs.remove answers before the tab is gone, and a page can keep
+// it open (a beforeunload prompt asking to confirm leaving). The tab is polled for CLOSE_CHECK_MS; a tab that stays gets its beforeunload dialog
+// accepted through the debugger (the way page dialogs are answered, "Page dialogs" in "Focus and closing") and is polled again; one that still
+// stays goes back into the "T-Agent" group (it was ungrouped for the close) and the answer is TAB_NOT_CLOSED. `grouping` keeps the group changes
+// of all this from releasing the tab.
+const CLOSE_CHECK_MS = 1500,
+  CLOSE_POLL_MS = 50;
+async function stillOpen(id, ms) {
+  for (const end = Date.now() + ms;;) {
+    try {
+      await chrome.tabs.get(id);
+    } catch {
+      return false;
+    }
+    if (Date.now() >= end) return true;
+    await sleep(CLOSE_POLL_MS);
+  }
+}
+// Puts a tab into the "T-Agent" group of its own window (made if there is none). A tab of a window the person made (a joined popup) has no group.
+async function joinGroup(t) {
+  const groups = await chrome.tabGroups.query({
+    title: 'T-Agent',
+    windowId: t.windowId
+  });
+  // A new group needs its window named: without createProperties.windowId Chrome makes it in the "current" window and moves the tab
+  // there, out of T-Agent's window into the person's.
+  const gid = await chrome.tabs.group({
+    tabIds: [t.id],
+    ...(groups[0] ? {
+      groupId: groups[0].id
+    } : {
+      createProperties: {
+        windowId: t.windowId
+      }
+    })
+  });
+  await chrome.tabGroups.update(gid, {
+    title: 'T-Agent',
+    color: 'blue'
+  });
+  return gid;
+}
+async function closeVerified(id) {
+  let before = null;
+  try {
+    before = await chrome.tabs.get(id);
+  } catch {/* Gone already. */}
+  const wasGrouped = !!before && before.groupId >= 0 && !joined.has(id);
+  grouping.add(id);
+  try {
+    await closeTab(id);
+    if (!(await stillOpen(id, CLOSE_CHECK_MS))) return;
+    let accepted = false;
+    if (!captures.has(id)) try {
+      // Chrome tells a debugger about a dialog only when it opens, so an open beforeunload prompt is answered directly (page.dialog accept).
+      await runAction('page.dialog', id, {
+        action: 'accept'
+      });
+      accepted = true;
+    } catch {/* DevTools holds the debugger, or no dialog can be answered. */}
+    if (accepted && !(await stillOpen(id, CLOSE_CHECK_MS))) return;
+    if (wasGrouped && owned.has(id)) await joinGroup(await chrome.tabs.get(id)).catch(() => {});
+    fail('TAB_NOT_CLOSED', 'The page did not close (it may be asking to confirm leaving). Close it in Chrome, or answer the dialog with tcli browser dialog accept');
+  } finally {
+    grouping.delete(id);
+  }
+}
 async function getTab(id) {
   await ready;
   if (id === undefined) {
     if (lastTab !== undefined) id = lastTab;else {
-      // The active tab of the person's window when it may be used, else the T-Agent tab used last (they live in a window behind).
-      const tabs = await chrome.tabs.query({
+      // No tab named and none used before: the person's active tab when it may be used (a handed tab is a clear intent), else the only
+      // T-Agent tab there is. With several, a guess could send the command to the wrong page: TAB_AMBIGUOUS.
+      for (const t of await chrome.tabs.query({
         active: true,
         lastFocusedWindow: true
-      });
-      const others = (await chrome.tabs.query({})).filter(t => owned.has(t.id) || handed.has(t.id)).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
-      for (const t of [...tabs, ...others]) try {
+      })) try {
         await allowed(t);
         id = t.id;
         break;
       } catch {/* Not allowed. */}
+      if (id === undefined) {
+        const candidates = [];
+        for (const t of await chrome.tabs.query({})) if (owned.has(t.id) || handed.has(t.id)) try {
+          await allowed(t);
+          candidates.push(t);
+        } catch {/* Not allowed. */}
+        if (candidates.length > 1) fail('TAB_AMBIGUOUS', 'Several T-Agent tabs are open. Pass --tab (see tcli browser tabs)');
+        if (candidates.length === 1) id = candidates[0].id;
+      }
     }
   }
   if (!Number.isInteger(id)) fail('TAB_NOT_FOUND', 'No controllable tab');
@@ -896,6 +983,7 @@ function agentTab(url, own = null) {
         windowId: w.id
       }))[0];
       if (!t) fail('INTERNAL', 'The new window has no tab');
+      ownWindows.add(w.id);
     } else if (windowId !== null) t = await chrome.tabs.create({
       windowId,
       url,
@@ -1051,7 +1139,8 @@ async function maybeReload() {
       owned: [...owned],
       kept: [...kept],
       joined: [...joined],
-      agent_window: agentWindowId
+      agent_window: agentWindowId,
+      own_windows: [...ownWindows]
     }
   });
   chrome.runtime.reload();
@@ -1068,6 +1157,8 @@ export async function dispatch(method, p = {}, meta = {}) {
     }
     return result;
   } finally {
+    // The tab may have been replaced while the command ran (chrome.tabs.onReplaced): the answer names its new id.
+    if (Number.isInteger(meta.tab?.tab_id)) meta.tab.tab_id = liveId(meta.tab.tab_id);
     const id = meta.tab?.tab_id;
     if (Number.isInteger(id)) {
       const n = (busy.get(id) || 1) - 1;
@@ -1082,6 +1173,10 @@ function using(meta, t) {
     how: handed.has(t.id) ? 'handed' : 'group',
     ...(kept.has(t.id) ? {
       keep: true
+    } : {}),
+    // The address, for tcli's "Using tab <id> · <url>" line when a command without --tab went to another tab than the one before.
+    ...(t.url || t.pendingUrl ? {
+      url: String(t.url || t.pendingUrl).slice(0, 300)
     } : {})
   };
   busy.set(t.id, (busy.get(t.id) || 0) + 1);
@@ -1126,12 +1221,24 @@ async function run(method, p, meta) {
     if (p.annotate !== undefined && typeof p.annotate !== 'boolean') fail('BAD_PARAMS', 'annotate must be true or false');
   }
   if (method === 'tabs.list') {
+    // Tabs of a "T-Agent" group that T-Agent lost track of: those in its own windows are adopted first, the rest are only listed.
+    const {
+      unmanaged
+    } = await adoptUnmanaged().catch(() => ({
+      unmanaged: []
+    }));
     const tabs = [];
     for (const t of await chrome.tabs.query({})) try {
       tabs.push(await tabInfo(t));
     } catch {/* Only allowed tabs. */}
     return {
-      tabs
+      tabs,
+      unmanaged: unmanaged.slice(0, UNMANAGED_MAX).map(t => ({
+        tab_id: t.id,
+        url: cut(String(t.url || t.pendingUrl || ''), 300).text,
+        title: cut(String(t.title || ''), 120).text,
+        window_id: t.windowId
+      }))
     };
   }
   if (method === 'tabs.open') {
@@ -1157,26 +1264,7 @@ async function run(method, p, meta) {
     grouping.add(t.id);
     using(meta, t);
     try {
-      const groups = await chrome.tabGroups.query({
-        title: 'T-Agent',
-        windowId: t.windowId
-      });
-      // A new group needs its window named: without createProperties.windowId Chrome makes it in the "current" window and moves the tab
-      // there, out of T-Agent's window into the person's.
-      const gid = await chrome.tabs.group({
-        tabIds: [t.id],
-        ...(groups[0] ? {
-          groupId: groups[0].id
-        } : {
-          createProperties: {
-            windowId: t.windowId
-          }
-        })
-      });
-      await chrome.tabGroups.update(gid, {
-        title: 'T-Agent',
-        color: 'blue'
-      });
+      await joinGroup(t);
       await persist();
       lastTab = t.id;
       if (p.active) await show(t.id, t.windowId);
@@ -1309,8 +1397,10 @@ async function run(method, p, meta) {
         released: true
       };
     }
-    await closeTab(id);
-    return {};
+    await closeVerified(id);
+    return {
+      closed: true
+    };
   }
   if (method === 'tabs.activate') {
     await show(id, t.windowId);
@@ -1791,6 +1881,8 @@ async function installType() {
 async function connect() {
   await ready;
   if (blocked || socket?.readyState === 0 || socket?.readyState === 1) return;
+  // Tabs in T-Agent's own window that lost their ownership are taken back before the hello, so `owned_tabs` lists them.
+  await adoptUnmanaged().catch(() => {});
   const config = await chrome.storage.local.get(['server_url', 'token', 'name']);
   const install = await installType();
   if (!config.token) {
@@ -1869,7 +1961,7 @@ async function connect() {
         } : {})
       }, m.method === 'net.get' && m.params?.raw === true);
     } catch (e) {
-      const match = e.message.match(/(TAB_NOT_ALLOWED|TAB_NOT_FOUND|TAB_NOT_SCRIPTABLE|REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|TIMEOUT|EVAL_FAILED|DEBUGGER_BUSY|NOT_CAPTURING|NO_DIALOG|REQUEST_NOT_FOUND|BAD_PARAMS|UNKNOWN_METHOD|INTERNAL):\s*(.*)/s);
+      const match = e.message.match(/(TAB_NOT_ALLOWED|TAB_NOT_FOUND|TAB_NOT_SCRIPTABLE|TAB_AMBIGUOUS|TAB_NOT_CLOSED|REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|TIMEOUT|EVAL_FAILED|DEBUGGER_BUSY|NOT_CAPTURING|NO_DIALOG|REQUEST_NOT_FOUND|BAD_PARAMS|UNKNOWN_METHOD|INTERNAL):\s*(.*)/s);
       send({
         type: 'result',
         id: m.id,
@@ -1996,7 +2088,20 @@ chrome.tabs.onRemoved.addListener((id, info) => {
   if (info?.windowId !== undefined) removedAt.set(info.windowId, Date.now());
   void (async () => {
     await ready;
+    // The tab was replaced by another id (onReplaced came first): everything moved already, nothing closed.
+    if (recent(replacedTo, id)) return;
     const was = owned.has(id) || handed.has(id);
+    // Remembered for a moment: an onReplaced that arrives after this takes the ownership over to the new id.
+    if (was) {
+      for (const key of [...gone.keys()]) recent(gone, key);
+      gone.set(id, {
+        at: Date.now(),
+        owned: owned.has(id),
+        handed: handed.has(id),
+        kept: kept.has(id),
+        opener: joined.get(id)
+      });
+    }
     await stopRecord(id, 'tab closed');
     await detach(id);
     owned.delete(id);
@@ -2012,25 +2117,230 @@ chrome.tabs.onRemoved.addListener((id, info) => {
     });
   })();
 });
+// Chrome gives a tab a new id when it replaces its page (a prerendered page that is activated, a discarded tab that comes back, some process
+// swaps) and fires onReplaced(added, removed). Everything a tab id carries moves to the new id ("Tab ownership" in docs/design/browser-extension.md).
+const REPLACE_MEMORY_MS = 10000;
+function recent(map, id) {
+  const entry = map.get(id);
+  if (entry && Date.now() - entry.at > REPLACE_MEMORY_MS) {
+    map.delete(id);
+    return undefined;
+  }
+  return entry;
+}
+// The id a tab has now (a command that started on the old id answers with the new one).
+function liveId(id) {
+  for (let n = 0; n < 8; n++) {
+    const entry = recent(replacedTo, id);
+    if (!entry) break;
+    id = entry.to;
+  }
+  return id;
+}
+// Synchronous: sets and maps keyed by the tab id. Returns whether T-Agent owned or held the tab.
+function moveState(from, to) {
+  let known = false;
+  for (const set of [owned, handed, kept]) if (set.delete(from)) {
+    set.add(to);
+    known = true;
+  }
+  if (joined.has(from)) {
+    joined.set(to, joined.get(from));
+    joined.delete(from);
+  }
+  for (const [tab, opener] of joined) if (opener === from) joined.set(tab, to);
+  if (grouping.delete(from)) grouping.add(to);
+  for (const map of [quietUntil, calmUntil, busy, dialogs]) if (map.has(from)) {
+    map.set(to, map.get(from));
+    map.delete(from);
+  }
+  if (lastTab === from) lastTab = to;
+  return known;
+}
+// The recording the tab is in: its map key, its main tab, the tabs it opened (and their openers) and the picture waiting for the old id.
+function moveRecording(from, to) {
+  const r = recordings.get(from);
+  if (!r) return null;
+  recordings.delete(from);
+  recordings.set(to, r);
+  if (r.main === from) r.main = to;
+  if (r.tabs.has(from)) {
+    r.tabs.set(to, r.tabs.get(from));
+    r.tabs.delete(from);
+  }
+  for (const state of r.tabs.values()) if (state.opener === from) state.opener = to;
+  const pending = r.frames?.pending.get(from);
+  if (pending) {
+    clearTimeout(pending.timer);
+    r.frames.pending.delete(from);
+  }
+  return r;
+}
+// The debugger session of the old id is gone: the capture (its requests and console lines too) is attached again on the new id. When that is not
+// possible (DevTools holds it), a recording that started in the tab ends with that reason; a joined tab only leaves the recording.
+async function moveCapture(from, to, r) {
+  const old = captures.get(from);
+  if (!old) return;
+  captures.delete(from);
+  try {
+    await chrome.debugger.detach({
+      tabId: from
+    });
+  } catch {/* The session went with the old tab. */}
+  try {
+    const next = await attach(to, {
+      ...old.options
+    });
+    next.requests = old.requests;
+    next.console = old.console;
+    next.manual = old.manual;
+  } catch (e) {
+    if (r && recordings.get(to) === r) await stopRecord(to, `tab replaced and the debugger could not attach (${String(e.message).split(':')[0]})`);
+  }
+}
+async function replaceTab(addedTabId, removedTabId) {
+  await ready;
+  if (!Number.isInteger(addedTabId) || !Number.isInteger(removedTabId) || addedTabId === removedTabId) return;
+  replacedTo.set(removedTabId, {
+    to: addedTabId,
+    at: Date.now()
+  });
+  const snap = recent(gone, removedTabId);
+  gone.delete(removedTabId);
+  let known = moveState(removedTabId, addedTabId);
+  if (!known && snap) {
+    // onRemoved of the old id was handled first: the ownership it dropped comes back (the recording of that tab has ended).
+    if (snap.owned) owned.add(addedTabId);
+    if (snap.handed) handed.add(addedTabId);
+    if (snap.kept) kept.add(addedTabId);
+    if (Number.isInteger(snap.opener)) joined.set(addedTabId, snap.opener);
+    known = true;
+  }
+  const r = moveRecording(removedTabId, addedTabId);
+  if (!known && !r) {
+    // Not a tab T-Agent knew: it may still be an unmanaged tab of T-Agent's own window.
+    await adoptUnmanaged().catch(() => {});
+    return;
+  }
+  await persist();
+  event('tab.replaced', {
+    from: removedTabId,
+    to: addedTabId
+  });
+  if (r) item(addedTabId, 'tab', {
+    action: 'replaced',
+    tab: addedTabId,
+    from: removedTabId
+  });
+  await moveCapture(removedTabId, addedTabId, r);
+  await badge(addedTabId);
+  // The new document has no page recorder and no input watcher yet.
+  if (r && recordings.get(addedTabId) === r) await install(addedTabId, true).catch(() => {});
+  void watchUser(addedTabId);
+}
+chrome.tabs.onReplaced?.addListener((addedTabId, removedTabId) => {
+  void replaceTab(addedTabId, removedTabId).catch(() => {});
+});
+// Tabs of a "T-Agent" group that are in none of the sets ("Unmanaged tabs" in docs/design/browser-extension.md): the person's drag took the tab
+// out and back, a restart lost the state, a tab id was replaced unnoticed. In T-Agent's own windows (its shared window, a recording's own window)
+// nothing but T-Agent puts a tab into the group, so such a tab is adopted (owned, not kept; the bridge hears `tab.adopted` and its 30 minutes
+// apply). In any other window the person may have moved the tab there on purpose: it is only listed (`unmanaged` of tabs.list), never closed.
+const UNMANAGED_MAX = 50;
+async function personLooksAt(t) {
+  if (!t.active) return false;
+  try {
+    return !!(await chrome.windows.get(t.windowId)).focused;
+  } catch {
+    return false;
+  }
+}
+export async function adoptUnmanaged() {
+  await ready;
+  let groups;
+  try {
+    groups = await chrome.tabGroups.query({
+      title: 'T-Agent'
+    });
+  } catch {
+    return {
+      adopted: [],
+      unmanaged: []
+    };
+  }
+  const mine = new Set([...(Number.isInteger(agentWindowId) ? [agentWindowId] : []), ...ownWindows]);
+  const adopted = [],
+    unmanaged = [];
+  for (const g of groups) {
+    let list;
+    try {
+      list = await chrome.tabs.query({
+        groupId: g.id
+      });
+    } catch {
+      continue;
+    }
+    for (const t of list) {
+      if (!Number.isInteger(t.id) || owned.has(t.id) || handed.has(t.id) || grouping.has(t.id)) continue;
+      if (mine.has(t.windowId ?? g.windowId) && !(await personLooksAt(t))) {
+        owned.add(t.id);
+        adopted.push(t.id);
+      } else unmanaged.push(t);
+    }
+  }
+  if (adopted.length) {
+    await persist();
+    for (const id of adopted) {
+      event('tab.adopted', {
+        tab_id: id
+      });
+      void watchUser(id);
+    }
+  }
+  return {
+    adopted,
+    unmanaged
+  };
+}
+// Whether tab `id` is really outside the "T-Agent" group now (re-read, the event's tab can be stale): ungrouped, or in a group with another title.
+// A tab that is gone is onRemoved's; a group that cannot be read is tried once more after a moment, and when it still cannot be read the tab
+// keeps its ownership.
+const GROUP_RETRY_MS = 300;
+async function leftGroup(id) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let t;
+    try {
+      t = await chrome.tabs.get(id);
+    } catch {
+      return false;
+    }
+    if (!(t.groupId >= 0)) return true;
+    try {
+      return (await chrome.tabGroups.get(t.groupId)).title !== 'T-Agent';
+    } catch {
+      if (attempt === 0) await sleep(GROUP_RETRY_MS);
+    }
+  }
+  return false;
+}
+async function releaseUngrouped(id) {
+  await stopRecord(id, 'tab released');
+  await detach(id);
+  owned.delete(id);
+  joined.delete(id);
+  kept.delete(id);
+  await persist();
+  event('tab.used', {
+    tab_id: id,
+    how: 'ungrouped'
+  });
+}
 chrome.tabs.onUpdated.addListener((id, change, tab) => {
   void (async () => {
     await ready;
     if (grouping.has(id) || !owned.has(id) && !handed.has(id)) return;
-    if (change.groupId !== undefined) try {
-      await allowed(tab);
-    } catch {
-      // The person took the tab out of the group (or out of T-Agent's window): theirs from now on, like a tab they used.
-      await stopRecord(id, 'tab released');
-      await detach(id);
-      owned.delete(id);
-      joined.delete(id);
-      kept.delete(id);
-      await persist();
-      event('tab.used', {
-        tab_id: id,
-        how: 'ungrouped'
-      });
-    }
+    // The person took the tab out of the group (or out of T-Agent's window): theirs from now on, like a tab they used. Only the group facts
+    // decide ("Tab ownership"): a page that is not scriptable for the moment (it navigates, a chrome:// address) or a failing lookup keeps it.
+    if (change.groupId !== undefined && !handed.has(id) && !joined.has(id) && (await leftGroup(id)) && owned.has(id) && !grouping.has(id)) await releaseUngrouped(id);
     if (change.url) {
       const r = recordings.get(id);
       // tabs.open with `record`: Chrome may still report the about:blank the tab started on.
@@ -2097,19 +2407,16 @@ chrome.debugger.onDetach.addListener((source, reason) => {
 void connect();
 chrome.tabGroups.onUpdated.addListener(group => {
   if (group.title !== 'T-Agent') void (async () => {
+    await ready;
+    // The group is read again (the event can be stale) and a group that cannot be read releases nothing; a tab of it that a recorded page
+    // opened (joined) keeps its ownership, like a handed one.
+    try {
+      if ((await chrome.tabGroups.get(group.id)).title === 'T-Agent') return;
+    } catch {
+      return;
+    }
     for (const t of await chrome.tabs.query({
       groupId: group.id
-    })) if (owned.has(t.id) && !handed.has(t.id) && !grouping.has(t.id)) {
-      await stopRecord(t.id, 'tab released');
-      await detach(t.id);
-      owned.delete(t.id);
-      joined.delete(t.id);
-      kept.delete(t.id);
-      event('tab.used', {
-        tab_id: t.id,
-        how: 'ungrouped'
-      });
-    }
-    await persist();
-  })();
+    })) if (owned.has(t.id) && !handed.has(t.id) && !joined.has(t.id) && !grouping.has(t.id)) await releaseUngrouped(t.id);
+  })().catch(() => {});
 });

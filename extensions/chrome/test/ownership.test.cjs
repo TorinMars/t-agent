@@ -1,0 +1,415 @@
+// Tab ownership with mocked Chrome APIs ("Tab ownership" in docs/design/browser-extension.md, extension 1.0.9): chrome.tabs.onReplaced moves
+// everything a tab id carries to the new id (in either order with onRemoved, with a recording running), a group change releases a tab only
+// when it really left the "T-Agent" group, a command without a tab is ambiguous instead of a guess, a close is checked (blocked, accepted
+// beforeunload), and unmanaged tabs of a "T-Agent" group are adopted in T-Agent's own window and only listed elsewhere.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const tick = () => new Promise(r => setImmediate(r));
+const delay = ms => new Promise(r => setTimeout(r, ms));
+function signal() {
+  const listeners = [];
+  return { addListener: f => listeners.push(f), fire: (...args) => listeners.forEach(f => f(...args)), listeners };
+}
+function wrSignal() {
+  const listeners = [];
+  return { addListener: f => listeners.push(f), removeListener: f => listeners.includes(f) && listeners.splice(listeners.indexOf(f), 1), fire: (...args) => [...listeners].forEach(f => f(...args)), listeners };
+}
+
+test('tab ownership: replaced ids, group changes, ambiguity, verified close, unmanaged tabs', { timeout: 60000 }, async t => {
+  const session = {};
+  const local = { token: 'tab_fixture', server_url: 'http://127.0.0.1:3000', name: 'Fixture' };
+  // The person's window 1 with their tab 11 (active, focused); T-Agent's window 100 already holds an unmanaged tab 31 in a "T-Agent" group;
+  // the person's window 2 holds one more tab (41) in a "T-Agent" group.
+  const page = (id, windowId, extra = {}) => ({ id, windowId, url: `http://localhost/${id}`, title: `T${id}`, groupId: -1, active: false, status: 'complete', ...extra });
+  const tabs = new Map([[11, page(11, 1, { active: true, url: 'http://localhost/person' })], [31, page(31, 100, { groupId: 600 })], [41, page(41, 2, { groupId: 700 })]]);
+  const windows = new Map([[1, { id: 1, type: 'normal', focused: true }], [2, { id: 2, type: 'normal', focused: false }], [100, { id: 100, type: 'normal', focused: false }]]);
+  const groups = new Map([[600, { id: 600, windowId: 100, title: 'T-Agent' }], [700, { id: 700, windowId: 2, title: 'T-Agent' }]]);
+  session.agent_window = 100;
+  let nextTab = 200, nextWindow = 300, groupGetFails = false, debuggerBusy = false;
+  const attached = new Set(), commands = [], ungrouped = [], blocked = new Set(), dialogTabs = new Set(), pendingClose = new Set();
+  const onEvent = signal(), onDetach = signal();
+  global.fetch = async () => ({ json: async () => ({ version: null }) });
+  const dropTab = id => { const x = tabs.get(id); tabs.delete(id); chrome.tabs.onRemoved.fire(id, { windowId: x?.windowId }); };
+  global.chrome = {
+    storage: {
+      session: { get: async () => session, set: async v => Object.assign(session, v) },
+      local: { get: async keys => Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter(k => k in local).map(k => [k, local[k]])), set: async v => Object.assign(local, v), remove: async k => delete local[k] },
+      onChanged: signal(),
+    },
+    runtime: { id: 'fixture-extension', getManifest: () => require('../manifest.json'), getURL: p => `chrome-extension://fixture-extension/${p}`, reload: () => {}, onMessage: signal() },
+    management: { getSelf: async () => ({ installType: 'development' }) },
+    alarms: { create: () => {}, onAlarm: signal() },
+    action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
+    windows: {
+      create: async p => {
+        const id = nextWindow++;
+        windows.set(id, { id, type: 'normal', focused: p.focused !== false });
+        const tab = await chrome.tabs.create({ url: p.url, windowId: id, active: true }, true);
+        return { id, type: 'normal', focused: p.focused !== false, tabs: [tab] };
+      },
+      get: async (id, p) => { const w = windows.get(id); if (!w) throw Error('No window'); return { ...w, ...(p?.populate ? { tabs: [...tabs.values()].filter(x => x.windowId === id) } : {}) }; },
+      update: async (id, p) => { if (p.focused) for (const w of windows.values()) w.focused = w.id === id; },
+    },
+    webNavigation: { onCreatedNavigationTarget: signal() },
+    webRequest: { onBeforeRequest: wrSignal(), onCompleted: wrSignal(), onErrorOccurred: wrSignal() },
+    tabs: {
+      onCreated: signal(), onRemoved: signal(), onUpdated: signal(), onActivated: signal(), onDetached: signal(), onReplaced: signal(),
+      query: async p => [...tabs.values()].filter(x => (!p.active || x.active) && (!p.lastFocusedWindow || windows.get(x.windowId)?.focused) && (p.groupId === undefined || x.groupId === p.groupId) && (p.windowId === undefined || x.windowId === p.windowId)),
+      get: async id => { if (!tabs.has(id)) throw Error('missing'); return tabs.get(id); },
+      create: async (p, internal) => {
+        const x = { id: nextTab++, windowId: 1, title: 'New', groupId: -1, status: 'complete', active: false, ...p };
+        if (!x.url) x.url = 'about:blank';
+        tabs.set(x.id, x);
+        return x;
+      },
+      group: async p => {
+        const windowId = p.groupId === undefined ? p.createProperties?.windowId ?? 1 : groups.get(p.groupId).windowId;
+        for (const id of p.tabIds) tabs.get(id).windowId = windowId;
+        const gid = p.groupId ?? 800 + windowId;
+        groups.set(gid, { id: gid, windowId, title: groups.get(gid)?.title || '' });
+        for (const id of p.tabIds) tabs.get(id).groupId = gid;
+        return gid;
+      },
+      ungroup: async id => { ungrouped.push(id); tabs.get(id).groupId = -1; },
+      update: async (id, p) => Object.assign(tabs.get(id), p),
+      // A blocked tab stays (a page that asks to confirm leaving); with dialogTabs the dialog can be accepted through the debugger.
+      remove: async id => {
+        if (blocked.has(id)) { if (dialogTabs.has(id)) pendingClose.add(id); return; }
+        dropTab(id);
+      },
+    },
+    tabGroups: {
+      get: async id => { if (groupGetFails) throw Error('Group lookup failed'); if (!groups.has(id)) throw Error('No group'); return groups.get(id); },
+      query: async p => [...groups.values()].filter(g => (p.title === undefined || g.title === p.title) && (p.windowId === undefined || g.windowId === p.windowId)),
+      update: async (id, p) => Object.assign(groups.get(id), p),
+      onUpdated: signal(),
+    },
+    scripting: {
+      executeScript: async p => {
+        if (p.func.name === 'pageAction') {
+          const [method] = p.args;
+          const result = method === 'viewport' ? { width: 800, height: 600, device_scale_factor: 2 } : { ref: 'e1', tag: 'button', name: 'Go', rect: { x: 0, y: 0, w: 10, h: 10 }, title: 'T', url: 'http://localhost/x', elements: [] };
+          return [{ result: { ok: true, result } }];
+        }
+        return [{ result: undefined }];
+      },
+    },
+    debugger: {
+      onEvent, onDetach,
+      attach: async source => { if (debuggerBusy) throw Error('already attached'); attached.add(source.tabId); },
+      detach: async source => { attached.delete(source.tabId); },
+      sendCommand: async (source, method, p) => {
+        commands.push({ tab: source.tabId, method, p });
+        if (method === 'Page.enable' && pendingClose.has(source.tabId)) setImmediate(() => onEvent.fire({ tabId: source.tabId }, 'Page.javascriptDialogOpening', { type: 'beforeunload', message: 'Leave?', url: 'http://localhost/x' }));
+        if (method === 'Page.handleJavaScriptDialog') {
+          if (!pendingClose.has(source.tabId)) throw Error('No dialog is showing');
+          pendingClose.delete(source.tabId);
+          blocked.delete(source.tabId);
+          dropTab(source.tabId);
+        }
+        return {};
+      },
+    },
+  };
+  class Socket {
+    static OPEN = 1;
+    constructor(url) { this.url = url; this.readyState = 0; this.messages = []; Socket.latest = this; }
+    send(s) { this.messages.push(JSON.parse(s)); }
+    close() { this.readyState = 3; }
+    open() { this.readyState = 1; this.onopen(); }
+    async message(m) { await this.onmessage({ data: JSON.stringify(m) }); }
+  }
+  const previousSocket = global.WebSocket;
+  global.WebSocket = Socket;
+  const realInterval = global.setInterval;
+  global.setInterval = (fn, ms) => realInterval(fn, ms).unref();
+  t.after(() => { global.setInterval = realInterval; global.WebSocket = previousSocket; delete global.chrome; delete global.fetch; });
+  const { dispatch } = await import('../background.js');
+  for (let i = 0; i < 40 && !Socket.latest; i++) await tick();
+  const socket = Socket.latest;
+  socket.open();
+  const settle = async () => { for (let i = 0; i < 30; i++) await tick(); };
+  const events = name => socket.messages.filter(m => m.type === 'event' && m.event === name).map(m => m.data);
+  const open = async (url, extra = {}) => (await dispatch('tabs.open', { url, ...extra })).tab;
+  // What Chrome does for a replaced tab: a new id with the same window, group and address; the old id is gone.
+  const replace = (oldId, patch = {}) => {
+    const old = tabs.get(oldId);
+    const next = { ...old, id: nextTab++, ...patch };
+    tabs.delete(oldId);
+    tabs.set(next.id, next);
+    return next.id;
+  };
+  const tabsOf = async () => (await dispatch('tabs.list')).tabs.map(x => x.tab_id);
+
+  await t.test('the hello lists the new features and the tab T-Agent lost in its own window (adopted at start)', async () => {
+    const hello = socket.messages[0];
+    for (const f of ['tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified']) assert(hello.features.includes(f), f);
+    assert.equal(require('../manifest.json').version, '1.0.9');
+    assert.deepEqual(hello.owned_tabs, [{ tab_id: 31 }], 'the unmanaged tab of T-Agent\'s own window is owned before the hello');
+    assert.deepEqual(session.owned, [31]);
+  });
+
+  await t.test('tabs.list adopts in T-Agent\'s own window and only reports a person\'s window', async () => {
+    const late = tabs.set(32, page(32, 100, { groupId: 600 })).get(32);
+    const listed = await dispatch('tabs.list');
+    assert(listed.tabs.some(x => x.tab_id === 32 && x.how === 'group'), 'adopted and listed');
+    assert.deepEqual(events('tab.adopted').map(e => e.tab_id), [32]);
+    assert(session.owned.includes(32) && !(session.kept || []).includes(32), 'owned, not kept');
+    assert.deepEqual(listed.unmanaged, [{ tab_id: 41, url: 'http://localhost/41', title: 'T41', window_id: 2 }], 'the person\'s window: reported only');
+    assert(!session.owned.includes(41), 'never owned, so never closed');
+    await assert.rejects(dispatch('tabs.close', { tab_id: 41, auto: true }), /TAB_NOT_ALLOWED/);
+    // At most 50 are listed.
+    for (let i = 0; i < 60; i++) tabs.set(1000 + i, page(1000 + i, 2, { groupId: 700 }));
+    assert.equal((await dispatch('tabs.list')).unmanaged.length, 50);
+    for (let i = 0; i < 60; i++) tabs.delete(1000 + i);
+    assert.equal(late.id, 32);
+    // A tab of that group the person is looking at right now (active in a focused window) is not adopted either.
+    windows.get(100).focused = true;
+    tabs.set(33, page(33, 100, { groupId: 600, active: true }));
+    const again = await dispatch('tabs.list');
+    assert(!session.owned.includes(33) && again.unmanaged.some(x => x.tab_id === 33));
+    windows.get(100).focused = false;
+    tabs.delete(33);
+    tabs.delete(32);
+    dropTab(32);
+  });
+
+  let a, b;
+  await t.test('onReplaced moves ownership, keep, lastTab and the group, tells the bridge, and a late onRemoved of the old id changes nothing', async () => {
+    a = await open('http://localhost/a', { keep: true });
+    const old = a.tab_id;
+    assert(session.kept.includes(old));
+    const next = replace(old);
+    chrome.tabs.onReplaced.fire(next, old);
+    await settle();
+    assert.deepEqual(events('tab.replaced'), [{ from: old, to: next }]);
+    assert(session.owned.includes(next) && !session.owned.includes(old));
+    assert(session.kept.includes(next) && !session.kept.includes(old));
+    // lastTab followed: a command without a tab goes to the new id and the answer names it.
+    await socket.message({ type: 'cmd', id: 'c_1', method: 'page.snapshot', params: {} });
+    assert.equal(socket.messages.at(-1).tab.tab_id, next);
+    assert.equal(socket.messages.at(-1).tab.how, 'group');
+    assert(await tabsOf().then(ids => ids.includes(next) && !ids.includes(old)));
+    const closedBefore = events('tab.closed').length;
+    chrome.tabs.onRemoved.fire(old, { windowId: 100 });
+    await settle();
+    assert.equal(events('tab.closed').length, closedBefore, 'no tab.closed for a replaced id');
+    assert(session.owned.includes(next), 'still owned');
+    a = { ...a, tab_id: next };
+  });
+
+  await t.test('onRemoved of the old id first, then onReplaced: the ownership comes back', async () => {
+    b = await open('http://localhost/b');
+    const old = b.tab_id;
+    const next = replace(old);
+    chrome.tabs.onRemoved.fire(old, { windowId: 100 });
+    await settle();
+    assert(events('tab.closed').some(e => e.tab_id === old));
+    assert(!session.owned.includes(old));
+    chrome.tabs.onReplaced.fire(next, old);
+    await settle();
+    assert(session.owned.includes(next), 'owned again under the new id');
+    assert(events('tab.replaced').some(e => e.from === old && e.to === next));
+    b = { ...b, tab_id: next };
+    assert(await tabsOf().then(ids => ids.includes(next)));
+  });
+
+  await t.test('the owner (the tab\'s own) moves with joined tabs: key and opener, a recording, its debugger and the capture', async () => {
+    const r = await dispatch('tabs.open', { url: 'http://localhost/rec', record: {}, window: 'back' });
+    const main = r.tab.tab_id;
+    // A popup of the recorded page joins the recording.
+    const pop = nextTab++;
+    tabs.set(pop, page(pop, 400, { groupId: -1, url: '', pendingUrl: 'http://localhost/pop', status: 'loading' }));
+    chrome.tabs.onCreated.fire({ ...tabs.get(pop), openerTabId: main });
+    await settle();
+    assert(session.joined.some(([id, opener]) => id === pop && opener === main));
+    await dispatch('net.start', { tab_id: main });
+    // The main tab is replaced: the debugger session of the old id is gone.
+    attached.delete(main);
+    commands.length = 0;
+    const next = replace(main);
+    chrome.tabs.onReplaced.fire(next, main);
+    await settle();
+    assert(session.owned.includes(next) && !session.owned.includes(main));
+    assert(session.joined.some(([id, opener]) => id === pop && opener === next), 'the opener value moved');
+    assert(attached.has(next) && !attached.has(main), 'the debugger is attached to the new id');
+    assert(commands.some(c => c.tab === next && c.method === 'Network.enable'));
+    assert.equal((await dispatch('tabs.list')).tabs.find(x => x.tab_id === next).recording_id, r.recording_id);
+    assert.equal((await dispatch('tabs.list')).tabs.find(x => x.tab_id === next).capturing, true);
+    // The recording follows: its items name the new tab, and stopping by the new id works.
+    const items = () => socket.messages.filter(m => m.type === 'event' && m.event === 'record.items').flatMap(m => m.data.items);
+    // The popup is replaced too: the key moves.
+    const pop2 = replace(pop, { url: 'http://localhost/pop' });
+    chrome.tabs.onReplaced.fire(pop2, pop);
+    await settle();
+    assert(session.joined.some(([id, opener]) => id === pop2 && opener === next) && !session.joined.some(([id]) => id === pop));
+    assert(session.owned.includes(pop2));
+    const stopped = await dispatch('record.stop', { tab_id: next });
+    assert.equal(stopped.recording_id, r.recording_id);
+    assert(items().some(i => i.kind === 'tab' && i.action === 'replaced' && i.tab === next && i.from === main));
+    await dispatch('net.stop', { tab_id: next }).catch(() => {});
+    assert(!attached.has(next) && !attached.has(pop2), 'stopping detaches every tab');
+    await dispatch('tabs.close', { tab_id: next });
+  });
+
+  await t.test('a recording whose new tab cannot get the debugger ends with a clear reason', async () => {
+    const r = await dispatch('tabs.open', { url: 'http://localhost/rec2', record: {}, window: 'back' });
+    const main = r.tab.tab_id;
+    debuggerBusy = true;
+    const next = replace(main);
+    chrome.tabs.onReplaced.fire(next, main);
+    await settle();
+    debuggerBusy = false;
+    const stopped = events('record.stopped').find(e => e.recording_id === r.recording_id);
+    assert.match(stopped.reason, /tab replaced and the debugger could not attach/);
+    assert(session.owned.includes(next), 'the tab itself stays owned');
+    assert(!attached.has(main), 'no capture under the dead id');
+    await dispatch('tabs.close', { tab_id: next });
+  });
+
+  await t.test('an onReplaced for a tab T-Agent did not know adopts the new tab when it sits in the group of T-Agent\'s window', async () => {
+    const id = nextTab++;
+    tabs.set(id, page(id, 100, { groupId: 600 }));
+    chrome.tabs.onReplaced.fire(id, 9999);
+    await settle();
+    assert(session.owned.includes(id));
+    assert(events('tab.adopted').some(e => e.tab_id === id));
+    assert(!events('tab.replaced').some(e => e.from === 9999), 'nothing was replaced for the bridge');
+    await dispatch('tabs.close', { tab_id: id });
+  });
+
+  await t.test('a group change while the page navigates keeps ownership; a real ungroup or another group releases it', async () => {
+    const x = await open('http://localhost/g1');
+    const id = x.tab_id;
+    const gid = tabs.get(id).groupId;
+    const used = () => events('tab.used').filter(e => e.how === 'ungrouped').map(e => e.tab_id);
+    // Empty url, a chrome:// url (not scriptable for the moment): the group facts say it is still in T-Agent's group.
+    for (const url of ['', 'chrome://newtab/', 'about:blank']) {
+      Object.assign(tabs.get(id), { url, pendingUrl: url });
+      chrome.tabs.onUpdated.fire(id, { groupId: gid }, { ...tabs.get(id), url: '', groupId: gid });
+      await settle();
+      assert(session.owned.includes(id), `owned while the url is "${url}"`);
+    }
+    Object.assign(tabs.get(id), { url: 'http://localhost/g1', pendingUrl: undefined });
+    // The group lookup fails: re-read once after a moment; still failing, so it stays.
+    groupGetFails = true;
+    chrome.tabs.onUpdated.fire(id, { groupId: gid }, tabs.get(id));
+    await delay(700);
+    groupGetFails = false;
+    assert(session.owned.includes(id), 'a failing lookup keeps the tab');
+    assert(!used().includes(id));
+    // The tab itself is gone: left to onRemoved.
+    // Taken out of the group: released.
+    tabs.get(id).groupId = -1;
+    chrome.tabs.onUpdated.fire(id, { groupId: -1 }, { ...tabs.get(id), url: '' });
+    await settle();
+    assert(!session.owned.includes(id));
+    assert(used().includes(id));
+    // Moved into a group with another title: released as well.
+    const y = await open('http://localhost/g2');
+    groups.set(900, { id: 900, windowId: 100, title: 'Mine' });
+    tabs.get(y.tab_id).groupId = 900;
+    chrome.tabs.onUpdated.fire(y.tab_id, { groupId: 900 }, tabs.get(y.tab_id));
+    await settle();
+    assert(!session.owned.includes(y.tab_id));
+    assert(used().includes(y.tab_id));
+    // A handed tab is never released by a group change.
+    await new Promise(resolve => chrome.runtime.onMessage.listeners[0]({ type: 'handover', tab_id: 11 }, { id: chrome.runtime.id }, resolve));
+    chrome.tabs.onUpdated.fire(11, { groupId: -1 }, tabs.get(11));
+    await settle();
+    assert(session.handed.includes(11));
+    await new Promise(resolve => chrome.runtime.onMessage.listeners[0]({ type: 'takeback', tab_id: 11 }, { id: chrome.runtime.id }, resolve));
+    // A tab whose group lookup fails in tabGroups.onUpdated is not released; a renamed group releases its owned tabs, not a joined one.
+    const z = await open('http://localhost/g3');
+    const zg = tabs.get(z.tab_id).groupId;
+    groups.get(zg).title = 'Renamed';
+    groupGetFails = true;
+    chrome.tabGroups.onUpdated.fire({ id: zg, title: 'Renamed' });
+    await settle();
+    groupGetFails = false;
+    assert(session.owned.includes(z.tab_id), 'unreadable group: nothing released');
+    chrome.tabGroups.onUpdated.fire({ id: zg, title: 'Renamed' });
+    await settle();
+    assert(!session.owned.includes(z.tab_id), 'the group is no longer T-Agent\'s');
+    groups.get(zg).title = 'T-Agent';
+  });
+
+  await t.test('a command without a tab: the person\'s active tab if allowed, the one tab, or TAB_AMBIGUOUS', async () => {
+    // Close every tab of T-Agent but two, and make lastTab undefined by closing the tab a command just used.
+    for (const id of [...session.owned]) await dispatch('tabs.close', { tab_id: id }).catch(() => {});
+    const one = await open('http://localhost/one');
+    const two = await open('http://localhost/two');
+    const three = await open('http://localhost/three');
+    await dispatch('tabs.close', { tab_id: three.tab_id });
+    await settle();
+    await socket.message({ type: 'cmd', id: 'c_amb', method: 'page.snapshot', params: {} }).catch(() => {});
+    // lastTab was cleared by the close of the tab it pointed at.
+    let answer = socket.messages.at(-1);
+    assert.equal(answer.ok, false);
+    assert.equal(answer.error.code, 'TAB_AMBIGUOUS');
+    assert.match(answer.error.message, /Several T-Agent tabs are open\. Pass --tab/);
+    await dispatch('tabs.close', { tab_id: two.tab_id });
+    await settle();
+    await socket.message({ type: 'cmd', id: 'c_one', method: 'page.snapshot', params: {} });
+    answer = socket.messages.at(-1);
+    assert.equal(answer.ok, true, 'exactly one candidate is used');
+    assert.equal(answer.tab.tab_id, one.tab_id);
+    // The person's active tab, when it was handed over, wins over any number of other tabs; lastTab cleared again by a close.
+    const four = await open('http://localhost/four');
+    await new Promise(resolve => chrome.runtime.onMessage.listeners[0]({ type: 'handover', tab_id: 11 }, { id: chrome.runtime.id }, resolve));
+    const five = await open('http://localhost/five');
+    await dispatch('tabs.close', { tab_id: five.tab_id });
+    await settle();
+    await socket.message({ type: 'cmd', id: 'c_handed', method: 'page.snapshot', params: {} });
+    answer = socket.messages.at(-1);
+    assert.equal(answer.ok, true);
+    assert.equal(answer.tab.tab_id, 11);
+    assert.equal(answer.tab.how, 'handed');
+    await new Promise(resolve => chrome.runtime.onMessage.listeners[0]({ type: 'takeback', tab_id: 11 }, { id: chrome.runtime.id }, resolve));
+    await dispatch('tabs.close', { tab_id: four.tab_id });
+    await dispatch('tabs.close', { tab_id: one.tab_id });
+  });
+
+  await t.test('close: a closed tab is verified; a tab that stays is put back in the group and the answer is TAB_NOT_CLOSED', async () => {
+    const ok = await open('http://localhost/c1');
+    assert.deepEqual(await dispatch('tabs.close', { tab_id: ok.tab_id }), { closed: true });
+    assert(!tabs.has(ok.tab_id));
+    // A page that stays (no dialog to answer: the debugger is held by DevTools).
+    const stay = await open('http://localhost/c2');
+    const gid = tabs.get(stay.tab_id).groupId;
+    blocked.add(stay.tab_id);
+    debuggerBusy = true;
+    ungrouped.length = 0;
+    const usedBefore = events('tab.used').length;
+    const started = Date.now();
+    await assert.rejects(dispatch('tabs.close', { tab_id: stay.tab_id }), /TAB_NOT_CLOSED: The page did not close \(it may be asking to confirm leaving\)\. Close it in Chrome, or answer the dialog with tcli browser dialog accept/);
+    assert(Date.now() - started >= 1400, 'polled for about 1.5 s');
+    debuggerBusy = false;
+    assert(ungrouped.includes(stay.tab_id), 'it was ungrouped for the close');
+    assert.equal(tabs.get(stay.tab_id).groupId, gid, 'and is back in the T-Agent group');
+    assert(session.owned.includes(stay.tab_id), 'still owned');
+    assert.equal(events('tab.used').length, usedBefore, 'the group changes of the close released nothing');
+    assert(!events('tab.closed').some(e => e.tab_id === stay.tab_id));
+    // The same through the socket, with `auto`: the bridge gets the code.
+    await socket.message({ type: 'cmd', id: 'c_auto', method: 'tabs.close', params: { tab_id: stay.tab_id, auto: true } });
+    const answer = socket.messages.at(-1);
+    assert.equal(answer.ok, false);
+    assert.equal(answer.error.code, 'TAB_NOT_CLOSED');
+    assert.equal(answer.tab.tab_id, stay.tab_id);
+    // Left alone, the tab can be closed later.
+    blocked.delete(stay.tab_id);
+    assert.deepEqual(await dispatch('tabs.close', { tab_id: stay.tab_id }), { closed: true });
+  });
+
+  await t.test('close: a beforeunload prompt is accepted through the debugger and the tab then goes', async () => {
+    const x = await open('http://localhost/c3');
+    blocked.add(x.tab_id);
+    dialogTabs.add(x.tab_id);
+    commands.length = 0;
+    assert.deepEqual(await dispatch('tabs.close', { tab_id: x.tab_id }), { closed: true });
+    assert(commands.some(c => c.tab === x.tab_id && c.method === 'Page.handleJavaScriptDialog' && c.p.accept === true));
+    assert(!tabs.has(x.tab_id));
+    assert(!attached.has(x.tab_id), 'the debugger left again');
+    assert(events('tab.closed').some(e => e.tab_id === x.tab_id));
+  });
+});

@@ -24,7 +24,11 @@ Tabs (only tabs T-Agent opened, in the
 over with the extension button)
   status                 the connected browser
     --verbose            + methods, recent events
-  tabs                   tabs T-Agent may use
+  tabs                   tabs T-Agent may use; then
+                         tabs in a "T-Agent" group
+                         that T-Agent lost track of
+                         (the person may have moved
+                         them): it never closes those
   open <url>             new tab in the group, in
                          T-Agent's own window
                          behind the person's: it
@@ -193,9 +197,15 @@ your commands have source "agent", the person's
   record rm <id> --yes
 
 Options (every command)
-  --tab T                the tab (else the last
-                         one used, else the active
-                         one)
+  --tab T                the tab (else the last one
+                         this terminal used, else
+                         the person's active tab, else
+                         the only T-Agent tab; with
+                         several you get TAB_AMBIGUOUS:
+                         pass --tab). A line "Using tab
+                         N" on stderr says when a
+                         command without --tab went to
+                         another tab than the one before
   --browser B            a paired browser's id
   --timeout MS           how long to wait (30000)
   --json                 print the JSON answer
@@ -345,6 +355,13 @@ function createBrowserGroup(h) {
       body: prune({ method, params, timeout_ms: timeoutMs }),
       timeoutMs: Math.max(wait, inner) + HTTP_EXTRA_MS,
     });
+    // A command without --tab that went to another tab than this terminal's last one: say which, so a switch is never silent. The field is
+    // taken out of the answer, so --json prints what it always printed ("Tab ownership" in docs/design/browser-extension.md).
+    const used = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer.used_tab : undefined;
+    if (used !== undefined) {
+      delete answer.used_tab;
+      if (used && used.switched === true && Number.isInteger(used.tab_id)) ctx.stderr.write(`Using tab ${used.tab_id}${used.url ? ` · ${oneLine(used.url, 160)}` : ''}\n`);
+    }
     for (const dialog of (answer && Array.isArray(answer.dialogs) ? answer.dialogs : [])) {
       ctx.stderr.write(`dialog: ${dialog.type} ${quote(oneLine(dialog.message, 200))} (${dialog.handled || 'answered'})\n`);
     }
@@ -370,6 +387,15 @@ function createBrowserGroup(h) {
     if (tab.capturing) marks.push('net');
     if (tab.recording_id) marks.push(`rec ${tab.recording_id}`);
     return `${String(tab.tab_id).padStart(5)}${tab.active ? '*' : ' '} [${marks.join(', ')}] ${oneLine(tab.title, 60) || '(no title)'}  ${tab.url || ''}`;
+  }
+
+  // Tabs of a "T-Agent" group in a window of the person's that T-Agent does not control: shown, never closed ("Unmanaged tabs" in
+  // docs/design/browser-extension.md).
+  function unmanagedLines(list) {
+    if (!Array.isArray(list) || !list.length) return [];
+    const shown = list.slice(0, 10).map(tab => `${tab.tab_id} ${oneLine(tab.url, 80)}`).join(', ');
+    const n = list.length;
+    return [`${n} more tab${n === 1 ? '' : 's'} in a T-Agent group ${n === 1 ? 'is' : 'are'} not under T-Agent's control (the person may have moved ${n === 1 ? 'it' : 'them'}): ${shown}${n > 10 ? ` … and ${n - 10} more` : ''}`];
   }
 
   function elementLine(element) {
@@ -559,8 +585,8 @@ function createBrowserGroup(h) {
     },
     tabs: simple('tabs.list', (flags, positional) => { none(positional, 'tcli browser tabs'); return {}; }, answer => {
       const tabs = (answer && answer.tabs) || [];
-      if (!tabs.length) return 'No tabs T-Agent may use. Open one with: tcli browser open <url> (or the person hands one over with the extension button).';
-      return [' tab  [how] title  url  (* = active)', ...tabs.map(tabLine)].join('\n');
+      const lines = tabs.length ? [' tab  [how] title  url  (* = active)', ...tabs.map(tabLine)] : ['No tabs T-Agent may use. Open one with: tcli browser open <url> (or the person hands one over with the extension button).'];
+      return [...lines, ...unmanagedLines(answer && answer.unmanaged)].join('\n');
     }),
     open: {
       values: RECORD_VALUES, bools: ['active', 'keep', 'record', 'background', ...RECORD_BOOLS],

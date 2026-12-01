@@ -178,8 +178,8 @@ async function main() {
     assert.ok(sheet.some(item => item.key === keyOf(deep)), 'the sheet lists the DeepSeek session');
 
     // The shared page state of the server.
-    const shared = JSON.stringify((await api(page, 'GET', '/api/page-state')).body);
-    assert.ok(shared.includes(deep.terminal_id), `the server's page state holds the DeepSeek session: ${shared.slice(0, 600)}`);
+    // The page sends its changes a moment after it made them (public/js/page-state.js), so the server is asked until it has them.
+    const shared = await until(async () => { const text = JSON.stringify((await api(page, 'GET', '/api/page-state')).body); return text.includes(deep.terminal_id) && text; }, "the server's page state holds the DeepSeek session");
     assert.ok(/"backend":"deepseek"/.test(shared), `and its backend: ${shared.slice(0, 800)}`);
 
     // After a reload.

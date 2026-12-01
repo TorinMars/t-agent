@@ -405,6 +405,105 @@ test('open --keep, dialogs on stderr, the help on focus and closing, an older ex
   assert.match(status.out, new RegExp(`T-Agent has extension ${require('../extensions/chrome/manifest.json').version.replace(/\./g, '\\.')}: .*reload it once in chrome://extensions if it stays at 1\\.0\\.0`));
 });
 
+// ── Tab ownership (extension 1.0.9, "Tab ownership" in docs/design/browser-extension.md) ──
+
+// A second browser (the newest connection is the one commands go to) that answers like extension 1.0.9: the result envelope's `tab`, so the
+// bridge's tab care knows which tab each command used. `guess` is the tab it picks itself when a command names none.
+async function envelopeBrowser(guess = 99) {
+  const { token, browser_id: browserId } = env.bridge.pair({ code: env.bridge.createPairCode().code, name: 'Second Chrome' });
+  const second = await fakeExtension(env.wsUrl, token, { features: [...FEATURES, 'close.auto', 'tab.replaced'], version: '1.0.9' });
+  second.ws.removeAllListeners('message');
+  second.ws.on('message', data => {
+    const message = JSON.parse(data.toString());
+    if (message.type !== 'cmd') return;
+    second.commands.push(message);
+    const id = message.params.tab_id ?? guess;
+    const tab = { tab_id: id, how: 'group', url: `https://t${id}.test/` };
+    if (behaviour[message.method]) {
+      try { return second.send({ type: 'result', id: message.id, ok: true, result: behaviour[message.method](message.params) }); } catch (error) { return second.send({ type: 'result', id: message.id, ok: false, error: { code: error.code, message: error.message }, tab }); }
+    }
+    if (message.method === 'tabs.list') return second.send({ type: 'result', id: message.id, ok: true, result: { tabs: [] } });
+    return second.send({ type: 'result', id: message.id, ok: true, result: message.method === 'page.eval' ? { value: 1, type: 'number', truncated: false } : {}, tab });
+  });
+  return { second, browserId };
+}
+
+test('Using tab: one line on stderr when a command without --tab went to another tab than the terminal\'s last one, never on stdout or with --json or --tab', async () => {
+  const { second, browserId } = await envelopeBrowser(99);
+  try {
+    // The terminal has no tab yet: the extension picks one, and the line says which.
+    const first = await run(['eval', '1']);
+    assert.equal(first.code, 0);
+    assert.equal(first.err, 'Using tab 99 · https://t99.test/\n');
+    assert.ok(!/Using tab/.test(first.out), 'stdout is untouched');
+    assert.equal(second.commands.at(-1).params.tab_id, undefined);
+    // The next command names that tab itself (the bridge fills it in): the same tab, nothing printed.
+    const again = await run(['eval', '1']);
+    assert.equal(again.err, '');
+    assert.equal(second.commands.at(-1).params.tab_id, 99);
+    // An explicit --tab: nothing printed.
+    const explicit = await run(['eval', '1', '--tab', '71']);
+    assert.equal(explicit.err, '');
+    assert.equal(second.commands.at(-1).params.tab_id, 71);
+    // The tab the terminal used last is gone: the next command without --tab is a switch again, and --json stays valid JSON without the field.
+    second.event('tab.closed', { tab_id: 71 });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const json = await run(['eval', '1', '--json']);
+    assert.equal(json.err, 'Using tab 99 · https://t99.test/\n');
+    const answer = JSON.parse(json.out);
+    assert.deepEqual(Object.keys(answer).sort(), ['truncated', 'type', 'value']);
+    assert.equal(answer.used_tab, undefined);
+    const plain = await run(['eval', '1', '--json', '--tab', '99']);
+    assert.equal(plain.err, '');
+    assert.deepEqual(JSON.parse(plain.out), answer);
+  } finally {
+    second.close();
+    env.bridge.remove(browserId);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+});
+
+test('tabs: the tabs a person may have moved out of T-Agent\'s control are listed after the tabs, in --json too', async () => {
+  behaviour['tabs.list'] = () => ({
+    tabs: [{ tab_id: 11, window_id: 1, url: 'https://shop.test/', title: 'Shop', active: true, how: 'group' }],
+    unmanaged: [{ tab_id: 41, url: 'https://a.test/x', title: 'A', window_id: 2 }, { tab_id: 42, url: 'https://b.test/', title: 'B', window_id: 2 }],
+  });
+  const text = (await run(['tabs'])).out.trim().split('\n');
+  assert.match(text[1], /^ +11\* \[group\] Shop/);
+  assert.equal(text[2], '2 more tabs in a T-Agent group are not under T-Agent\'s control (the person may have moved them): 41 https://a.test/x, 42 https://b.test/');
+  const json = JSON.parse((await run(['tabs', '--json'])).out);
+  assert.deepEqual(json.unmanaged.map(tab => tab.tab_id), [41, 42]);
+  behaviour['tabs.list'] = () => ({ tabs: [], unmanaged: [{ tab_id: 43, url: 'https://c.test/', title: '', window_id: 2 }] });
+  const one = (await run(['tabs'])).out.trim().split('\n');
+  assert.match(one[0], /^No tabs T-Agent may use/);
+  assert.equal(one[1], '1 more tab in a T-Agent group is not under T-Agent\'s control (the person may have moved it): 43 https://c.test/');
+  behaviour['tabs.list'] = () => ({ tabs: [{ tab_id: 11, url: 'https://shop.test/', title: 'Shop', active: true, how: 'group' }], unmanaged: [] });
+  assert.doesNotMatch((await run(['tabs'])).out, /not under T-Agent's control/);
+});
+
+test('TAB_AMBIGUOUS and TAB_NOT_CLOSED: usage-class exit code, a hint, and "Closed the tab" only for a verified close', async () => {
+  const fail = (code, message) => () => { throw Object.assign(new Error(message), { code }); };
+  behaviour['page.snapshot'] = fail('TAB_AMBIGUOUS', 'Several T-Agent tabs are open. Pass --tab (see tcli browser tabs)');
+  const ambiguous = await run(['snapshot']);
+  assert.equal(ambiguous.code, 1);
+  assert.match(ambiguous.err, /Several T-Agent tabs are open\. Pass --tab \(see tcli browser tabs\) \(TAB_AMBIGUOUS\)/);
+  assert.match(ambiguous.err, /hint: Several T-Agent tabs are open and no tab was named: .*--tab/);
+  const asJson = await run(['snapshot', '--json']);
+  assert.equal(asJson.code, 1);
+  assert.equal(JSON.parse(asJson.err).hint.slice(0, 20), 'Several T-Agent tabs');
+  behaviour['tabs.close'] = fail('TAB_NOT_CLOSED', 'The page did not close (it may be asking to confirm leaving). Close it in Chrome, or answer the dialog with tcli browser dialog accept');
+  const stuck = await run(['close', '11']);
+  assert.equal(stuck.code, 1);
+  assert.doesNotMatch(stuck.out, /Closed the tab/);
+  assert.match(stuck.err, /\(TAB_NOT_CLOSED\)/);
+  assert.match(stuck.err, /hint: The page stayed open .*tcli browser dialog accept/);
+  behaviour['tabs.close'] = () => ({ closed: true });
+  const done = await run(['close', '11']);
+  assert.equal(done.code, 0);
+  assert.equal(done.out.trim(), 'Closed the tab');
+});
+
+
 test('status when nothing is connected: exit 4 and how to pair', async () => {
   ext.close();
   await new Promise(resolve => setTimeout(resolve, 100));

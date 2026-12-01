@@ -180,14 +180,14 @@ The extension may only use two kinds of tabs:
 
 Every other tab answers `TAB_NOT_ALLOWED` (exit `2`); `chrome://` pages, the Chrome Web Store and other extension pages answer `TAB_NOT_SCRIPTABLE`. Do not try to get around this. If you need a page the user has open, ask them to hand that tab over, or open the same address in a new tab. `close` on a handed tab only releases it; it is never closed.
 
-`--tab T` picks a tab by its number from `browser tabs`. Without it, a command uses the tab the last command used, else the active T-Agent tab.
+`--tab T` picks a tab by its number from `browser tabs`. Without it, a command uses the tab your terminal used last (each terminal has its own), else the user's active tab when it may be used (a handed one), else the only T-Agent tab there is. With several T-Agent tabs and none used yet the answer is `TAB_AMBIGUOUS`: pass `--tab`. When a command without `--tab` goes to another tab than your previous command used, tcli prints one line `Using tab 12 · https://example.com/` on stderr; read it, and pass `--tab` from then on if it is not the tab you meant. `browser tabs` can end with a line "N more tabs in a T-Agent group are not under T-Agent's control": the user moved them; leave them alone, T-Agent never closes them.
 
 ### Your tabs and the user's focus
 
 - `browser open` puts the tab into T-Agent's own Chrome window, behind the user's windows, in the "T-Agent" group. The user keeps working undisturbed; nothing you do takes their focus.
 - No need to activate a tab before `shot`, `snapshot` or any other command: they all work on a tab in the background. Use `activate` (or `open --active`) only when the user asked to see the page.
 - Your tabs close by themselves 2 minutes after your turn ends (if you did not use them since), when your terminal closes, or after 30 minutes unused. To leave a page open for the user, open it with `browser open <url> --keep` and tell them it is there (the "T-Agent" group in T-Agent's window).
-- A tab the user clicks, types in or brings to the front becomes theirs: it leaves the group, and you can no longer use it (`TAB_NOT_ALLOWED`). Open the page again, or ask them to hand that tab over.
+- A tab the user clicks, types in or brings to the front becomes theirs: it leaves the group, and you can no longer use it (`TAB_NOT_ALLOWED`). Open the page again, or ask them to hand that tab over. If Chrome replaces a tab's number (a prerendered page, a discarded tab coming back), T-Agent follows it: the tab stays yours under its new number, so take it from `browser tabs` when `--tab T` says `TAB_NOT_FOUND`.
 - Page dialogs (alert, confirm, prompt, "leave this page?") are answered for you while network capture, a recording, `shot` or `wait --idle` runs: an alert and "leave" are accepted, a confirm and a prompt are dismissed. Each one is printed as `dialog: confirm "Delete all?" (dismissed)` on stderr. If you needed to agree to a confirm, tell the user and let them do that step.
 - Otherwise a dialog blocks the page and commands time out: `browser dialog` says whether one is open, `dialog dismiss` closes it, and `dialog accept --text T` answers a prompt. Accepting a confirm agrees to something for the user: ask them first, as for any change.
 - `upload` sends only files the user named or you made for this task; T-Agent refuses credentials (SSH keys, `.env` files) and files over 100 MiB.
@@ -302,6 +302,8 @@ Every error prints a `hint:` line under it with the next step for that code (`hi
 | `BROWSER_NOT_CONNECTED` (exit `4`) | No paired Chrome is connected | Ask the user to open Chrome, or to pair it in Settings → Tasks and files → Browser extension. |
 | `BROWSER_TIMEOUT` (exit `4`) | The browser did not answer in time | Try once more; pass `--timeout` for slow pages. |
 | `TAB_NOT_ALLOWED` (exit `2`) | Not a T-Agent tab | See "The tab rule". |
+| `TAB_AMBIGUOUS` (exit `1`) | Several T-Agent tabs are open and no tab was named | `browser tabs`, then pass `--tab T`. |
+| `TAB_NOT_CLOSED` (exit `1`) | The page stayed open after `close` (it may ask to confirm leaving) | `browser dialog` shows the prompt; `browser dialog accept` answers it (ask the user first if it matters), or ask the user to close it in Chrome. The tab is still yours. |
 | `TAB_NOT_FOUND`, `REF_NOT_FOUND`, `ELEMENT_NOT_FOUND`, `REQUEST_NOT_FOUND` (exit `3`) | Gone or stale | `browser tabs` or a new `snapshot`, then try again. |
 | `UNKNOWN_METHOD` | The extension is older than this command | Ask the user to update the extension (reload it in `chrome://extensions`). |
 

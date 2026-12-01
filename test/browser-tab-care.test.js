@@ -4,7 +4,7 @@
 // reconnect, tabs adopted from the hello, an old extension left alone, and the reload request for an older unpacked extension only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createTabCare, TURN_END_IDLE_MS, IDLE_MS } = require('../services/browser-tab-care');
+const { createTabCare, TURN_END_IDLE_MS, IDLE_MS, CLOSE_RETRY_MS, MAX_CLOSE_TRIES } = require('../services/browser-tab-care');
 const { bridgeServer, fakeExtension, openSocket, waitFor, FEATURES } = require('./helpers/fake-browser-ext');
 const { newerVersion, folderVersion } = require('../services/browser-bridge');
 
@@ -295,4 +295,261 @@ test('reload request: only for an unpacked extension older than the folder, at m
   assert.equal(newerVersion('1.0.5', '1.0.5'), false);
   assert.equal(newerVersion('x', '1.0.0'), false);
   assert.equal(folderVersion(), require('../extensions/chrome/manifest.json').version);
+});
+
+// ── Tab ownership (extension 1.0.9, "Tab ownership" in docs/design/browser-extension.md) ──
+
+test('tab.replaced moves the entry to the new id with its terminal, keep, turn state, pending close and last tab; a tab that closed a moment ago too', async () => {
+  const { clock, closed, care } = careWith();
+  care.noteTab('br', 1, { context: A });
+  care.noteTab('br', 3, { context: A, keep: true });
+  clock.advance(30_000);
+  care.turnEnded(A);
+  care.replaced('br', 1, 2);
+  care.replaced('br', 3, 4);
+  assert.deepEqual(care.snapshot().tabs.map(tab => [tab.tab_id, tab.terminal, tab.keep, tab.turn_ended]).sort(), [[2, '7:default', false, true], [4, '7:default', true, false]]);
+  assert.equal(care.lastTabOf('br', A), 4, 'the terminal\'s last tab follows');
+  clock.advance(TURN_END_IDLE_MS - 30_000);
+  await flush();
+  assert.deepEqual(closed, ['br:2'], 'the timer of the old entry moved: the new id closes on the turn end, the kept one never');
+  care.replaced('br', 99, 100); // unknown: nothing happens
+  assert.equal(care.snapshot().tabs.length, 1);
+
+  // A close waiting for the browser moves with the id.
+  let offline = true;
+  const second = careWith({ fail: () => offline });
+  second.care.noteTab('br', 1, { context: A });
+  second.care.terminalEnded(A);
+  await flush();
+  assert.deepEqual(second.care.snapshot().pending.br, [1]);
+  second.care.replaced('br', 1, 2);
+  assert.deepEqual(second.care.snapshot().pending.br, [2]);
+  offline = false;
+  second.care.connected('br', null);
+  await flush();
+  assert.deepEqual(second.closed, ['br:2']);
+
+  // onRemoved first: tab.closed forgot the entry, tab.replaced a moment later brings it back; a plain forget (the person used it) does not.
+  const third = careWith();
+  third.care.noteTab('br', 5, { context: B });
+  third.care.forget('br', 5, { closed: true });
+  assert.equal(third.care.snapshot().tabs.length, 0);
+  third.care.replaced('br', 5, 6);
+  assert.deepEqual(third.care.snapshot().tabs.map(tab => [tab.tab_id, tab.terminal]), [[6, '7:t2']]);
+  third.care.noteTab('br', 7, { context: B });
+  third.care.forget('br', 7);
+  third.care.replaced('br', 7, 8);
+  assert.ok(!third.care.snapshot().tabs.some(tab => tab.tab_id === 8), 'a tab the person used stays theirs');
+  third.care.noteTab('br', 9, { context: B });
+  third.care.forget('br', 9, { closed: true });
+  third.clock.advance(11_000);
+  third.care.replaced('br', 9, 10);
+  assert.ok(!third.care.snapshot().tabs.some(tab => tab.tab_id === 10), 'too late: the tomb is gone');
+});
+
+test('lastTabOf: per terminal and browser, only a tab the care still has (a handed one counts), gone with forget and the terminal', () => {
+  const { care } = careWith();
+  care.noteTab('br', 1, { context: A });
+  care.noteTab('br', 2, { context: B });
+  care.noteTab('other', 3, { context: A });
+  assert.equal(care.lastTabOf('br', A), 1);
+  assert.equal(care.lastTabOf('br', B), 2, 'no cross-talk between terminals');
+  assert.equal(care.lastTabOf('other', A), 3, 'per browser');
+  assert.equal(care.lastTabOf('br', { task_id: 7, terminal_id: 't3' }), null, 'a terminal without a tab has none');
+  assert.equal(care.lastTabOf('br', {}), null);
+  assert.equal(care.lastTabOf('br', null), null);
+  care.noteTab('br', 4, { context: A, how: 'handed' });
+  assert.equal(care.lastTabOf('br', A), 4);
+  care.noteTab('br', 5, { context: A });
+  assert.equal(care.lastTabOf('br', A), 5, 'the latest');
+  care.forget('br', 5);
+  assert.equal(care.lastTabOf('br', A), null, 'a tab the care no longer has is not offered');
+  care.noteTab('br', 6, { context: A });
+  care.terminalEnded(A);
+  assert.equal(care.lastTabOf('br', A), null);
+  assert.equal(care.lastTabOf('br', B), 2);
+});
+
+test('a close the page refused (TAB_NOT_CLOSED) keeps the entry and is tried again a bounded number of times; a command resets it; adopted tabs have no terminal', async () => {
+  const clock = fakeClock();
+  const attempts = [];
+  let refuse = 2;
+  const care = createTabCare({
+    now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer,
+    close: async (browserId, tabId) => {
+      attempts.push(`${browserId}:${tabId}`);
+      if (refuse-- > 0) throw Object.assign(new Error('The page did not close'), { code: 'TAB_NOT_CLOSED' });
+    },
+  });
+  care.noteTab('br', 1, { context: A });
+  care.terminalEnded(A);
+  await flush();
+  assert.deepEqual(attempts, ['br:1']);
+  const kept = care.snapshot().tabs.find(tab => tab.tab_id === 1);
+  assert.ok(kept && kept.close_tries === 1 && kept.retry_at, 'the entry is kept with its retry');
+  assert.equal(kept.terminal, '7:default');
+  clock.advance(CLOSE_RETRY_MS - 1);
+  await flush();
+  assert.equal(attempts.length, 1, 'not before the retry time');
+  clock.advance(1);
+  await flush();
+  assert.equal(attempts.length, 2);
+  clock.advance(CLOSE_RETRY_MS);
+  await flush();
+  assert.equal(attempts.length, 3);
+  assert.ok(!care.snapshot().tabs.some(tab => tab.tab_id === 1), 'closed on the third try');
+
+  // Never ending refusals: at most MAX_CLOSE_TRIES tries, then the tab is left alone.
+  refuse = Infinity;
+  attempts.length = 0;
+  care.noteTab('br', 2, { context: A });
+  care.terminalEnded(A);
+  for (let i = 0; i < MAX_CLOSE_TRIES + 3; i += 1) { await flush(); clock.advance(CLOSE_RETRY_MS); }
+  await flush();
+  assert.equal(attempts.length, MAX_CLOSE_TRIES);
+  assert.ok(!care.snapshot().tabs.some(tab => tab.tab_id === 2));
+
+  // A new command on the tab while it waits for the retry: the usual rules apply again.
+  attempts.length = 0;
+  care.noteTab('br', 3, { context: A });
+  care.terminalEnded(A);
+  await flush();
+  assert.ok(care.snapshot().tabs.find(tab => tab.tab_id === 3).retry_at);
+  care.noteTab('br', 3, { context: A });
+  const entry = care.snapshot().tabs.find(tab => tab.tab_id === 3);
+  assert.ok(entry && !entry.retry_at && !entry.close_tries);
+  clock.advance(CLOSE_RETRY_MS);
+  await flush();
+  assert.equal(attempts.length, 1, 'no retry after a command');
+
+  // tab.adopted: cared for without a terminal, closed after the idle time; a tab the care already has is left as it is.
+  care.noteTab('br', 20, { context: B });
+  care.adopted('br', 20);
+  care.adopted('br', 21);
+  const rows = Object.fromEntries(care.snapshot().tabs.map(tab => [tab.tab_id, tab.terminal]));
+  assert.equal(rows[20], '7:t2');
+  assert.equal(rows[21], null);
+  attempts.length = 0;
+  refuse = 0;
+  clock.advance(IDLE_MS);
+  await flush();
+  assert.ok(attempts.includes('br:21'));
+});
+
+// A hand-written extension that answers with the result envelope's `tab`, as background.js does. `guess` is the tab it picks itself when the
+// command names none (the person's active tab, or the only one).
+function envelopeExtension(ext, { guess = 99, refuseClose = () => false } = {}) {
+  ext.ws.removeAllListeners('message');
+  ext.ws.on('message', data => {
+    const message = JSON.parse(data.toString());
+    if (message.type !== 'cmd') return;
+    ext.commands.push(message);
+    const tab = { tab_id: message.params.tab_id ?? guess, how: 'group', url: `https://t${message.params.tab_id ?? guess}.test/` };
+    if (message.method === 'tabs.close' && refuseClose(message.params)) return ext.send({ type: 'result', id: message.id, ok: false, error: { code: 'TAB_NOT_CLOSED', message: 'The page did not close' }, tab });
+    if (message.method === 'tabs.list') return ext.send({ type: 'result', id: message.id, ok: true, result: { tabs: [] } });
+    if (message.method === 'tabs.open') {
+      const opened = { ...tab, tab_id: 60 + ext.commands.length };
+      return ext.send({ type: 'result', id: message.id, ok: true, result: { tab: opened }, tab: opened });
+    }
+    return ext.send({ type: 'result', id: message.id, ok: true, result: {}, tab });
+  });
+}
+
+test('through the bridge: tab.replaced moves the care entry, tab.adopted adds one, a refused close is retried', async () => {
+  const clock = fakeClock();
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: { tabCareOptions: { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer } } });
+  try {
+    const { token } = bridge.pair({ code: bridge.createPairCode().code, name: 'Chrome' });
+    let refusals = 2;
+    const ext = await fakeExtension(wsUrl, token, { features: [...FEATURES, 'close.auto', 'tab.replaced', 'tab.adopted'], version: '1.0.9' });
+    envelopeExtension(ext, { refuseClose: () => refusals-- > 0 });
+    await bridge.command('input.click', { tab_id: 70 }, { context: A });
+    ext.event('tab.replaced', { from: 70, to: 80 });
+    await waitFor(() => bridge.tabCare().tabs.some(tab => tab.tab_id === 80));
+    assert.deepEqual(bridge.tabCare().tabs.map(tab => [tab.tab_id, tab.terminal]), [[80, '7:default']]);
+    assert.ok(bridge.status().browsers[0].recent_events.some(event => event.event === 'tab.replaced' && event.tab_id === 80 && event.from === 70));
+    // The next command without a tab goes to the new id.
+    await bridge.command('page.snapshot', {}, { context: A });
+    assert.equal(ext.commands.at(-1).params.tab_id, 80);
+
+    // The turn ends: the close names the new id; the page refuses it twice (a beforeunload prompt) and the entry stays until it works.
+    bridge.turnEnded(A);
+    clock.advance(TURN_END_IDLE_MS);
+    await waitFor(() => ext.commands.filter(cmd => cmd.method === 'tabs.close').length === 1);
+    assert.deepEqual(ext.commands.filter(cmd => cmd.method === 'tabs.close')[0].params, { tab_id: 80, auto: true });
+    await waitFor(() => bridge.tabCare().tabs.some(tab => tab.tab_id === 80 && tab.close_tries === 1));
+    clock.advance(CLOSE_RETRY_MS);
+    await waitFor(() => ext.commands.filter(cmd => cmd.method === 'tabs.close').length === 2);
+    await waitFor(() => bridge.tabCare().tabs.some(tab => tab.tab_id === 80 && tab.close_tries === 2));
+    clock.advance(CLOSE_RETRY_MS);
+    await waitFor(() => ext.commands.filter(cmd => cmd.method === 'tabs.close').length === 3);
+    await waitFor(() => !bridge.tabCare().tabs.some(tab => tab.tab_id === 80));
+
+    // An adopted tab closes after 30 minutes without a command.
+    ext.event('tab.adopted', { tab_id: 90 });
+    await waitFor(() => bridge.tabCare().tabs.some(tab => tab.tab_id === 90 && tab.terminal === null));
+    clock.advance(IDLE_MS);
+    await waitFor(() => ext.commands.some(cmd => cmd.method === 'tabs.close' && cmd.params.tab_id === 90));
+    ext.close();
+  } finally { await close(); }
+});
+
+test('through the bridge: a command without a tab goes to the terminal\'s last tab; used_tab says when it was not the one before; tabs.list and tabs.open get none', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer();
+  try {
+    const { token } = bridge.pair({ code: bridge.createPairCode().code, name: 'Chrome' });
+    const ext = await fakeExtension(wsUrl, token, { features: [...FEATURES, 'close.auto'], version: '1.0.9' });
+    envelopeExtension(ext, { guess: 99 });
+    const C = { task_id: 7, terminal_id: 't3' };
+    await bridge.command('input.click', { tab_id: 70 }, { context: A });
+    await bridge.command('input.click', { tab_id: 71 }, { context: B });
+    const lastParams = () => ext.commands.at(-1).params;
+    const sameA = await bridge.command('page.snapshot', {}, { context: A });
+    assert.equal(lastParams().tab_id, 70, 'terminal A goes to its own tab');
+    assert.deepEqual(sameA.used_tab, { tab_id: 70, implicit: true, switched: false, url: 'https://t70.test/' });
+    const sameB = await bridge.command('page.snapshot', {}, { context: B });
+    assert.equal(lastParams().tab_id, 71, 'terminal B goes to its own: no cross-talk');
+    assert.equal(sameB.used_tab.switched, false);
+    // A terminal without a tab sends none: the extension picks, and the answer says it was a switch.
+    const fresh = await bridge.command('page.snapshot', {}, { context: C });
+    assert.equal(lastParams().tab_id, undefined);
+    assert.deepEqual(fresh.used_tab, { tab_id: 99, implicit: true, switched: true, url: 'https://t99.test/' });
+    // That tab is now this terminal's: the next command without one names it.
+    await bridge.command('page.snapshot', {}, { context: C });
+    assert.equal(lastParams().tab_id, 99);
+    // An explicit tab is used as given and carries no used_tab.
+    const named = await bridge.command('page.snapshot', { tab_id: 71 }, { context: A });
+    assert.equal(lastParams().tab_id, 71);
+    assert.equal(named.used_tab, undefined);
+    // Methods without a tab never get one; neither does record.stop by recording id.
+    await bridge.command('tabs.list', {}, { context: A });
+    assert.equal(lastParams().tab_id, undefined);
+    await bridge.command('record.stop', { recording_id: 'rec_x' }, { context: A }).catch(() => {});
+    assert.equal(lastParams().tab_id, undefined);
+    const opened = await bridge.command('tabs.open', { url: 'https://x.test/' }, { context: A });
+    assert.equal(lastParams().tab_id, undefined);
+    assert.equal(opened.used_tab, undefined);
+    // The tab the terminal opened is its last one now.
+    await bridge.command('page.snapshot', {}, { context: A });
+    assert.equal(lastParams().tab_id, opened.tab.tab_id);
+    // A tab that closed is not offered any more.
+    ext.event('tab.closed', { tab_id: opened.tab.tab_id });
+    await waitFor(() => !bridge.tabCare().tabs.some(tab => tab.tab_id === opened.tab.tab_id));
+    const after = await bridge.command('page.snapshot', {}, { context: A });
+    assert.equal(lastParams().tab_id, undefined);
+    assert.equal(after.used_tab.switched, true);
+    // No terminal (a caller of the bridge itself): nothing filled, nothing added.
+    const bare = await bridge.command('page.snapshot', {}, {});
+    assert.equal(lastParams().tab_id, undefined);
+    assert.equal(bare.used_tab, undefined);
+    // An extension before 1.0.5 is not cared for: no tab is filled in.
+    ext.close();
+    await waitFor(() => !bridge.connected());
+    const old = await fakeExtension(wsUrl, token, { features: FEATURES, version: '1.0.4' });
+    envelopeExtension(old, { guess: 5 });
+    const answer = await bridge.command('page.snapshot', {}, { context: A });
+    assert.equal(old.commands.at(-1).params.tab_id, undefined);
+    assert.equal(answer.used_tab, undefined);
+    old.close();
+  } finally { await close(); }
 });

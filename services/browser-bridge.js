@@ -10,8 +10,9 @@
 //    (BROWSER_TIMEOUT) a little after the one we gave it; only the methods of METHODS are sent (METHOD_NOT_ALLOWED), to the browser
 //    named by params.browser_id or else to the one that connected last (BROWSER_NOT_CONNECTED when there is none); a method or a newer
 //    option (PARAM_FEATURES) the extension's hello does not list is refused with UNKNOWN_METHOD;
-//  - events: tab.handed / tab.released / tab.closed / tab.used / tab.opened (kept as the last few per browser for the status; tab.opened is a
-//    tab a recorded tab opened, handed to the tab care with its opener), record.items and
+//  - events: tab.handed / tab.released / tab.closed / tab.used / tab.opened / tab.replaced / tab.adopted (kept as the last few per browser for
+//    the status; tab.opened is a tab a recorded tab opened, handed to the tab care with its opener; tab.replaced { from, to } is the same tab
+//    under a new id; tab.adopted a tab of T-Agent's own window that the extension took back), record.items and
 //    record.stopped (services/browser-recordings.js, which redacts again before it writes);
 //  - the care of T-Agent's tabs (services/browser-tab-care.js): which terminal used which tab, closed when the agent's turn ended, the terminal
 //    closed or the tab sat idle ("Closing T-Agent's tabs" in docs/design/browser-extension.md); only for an extension that lists `close.auto`;
@@ -83,12 +84,15 @@ const PARAM_FEATURES = Object.freeze({
   'page.screenshot': { zoom: ['shot.zoom', 'shot --zoom'], scale: ['shot.zoom', 'shot --scale'], annotate: ['shot.annotate', 'shot --annotate'] },
   'page.console': { pattern: ['console.filter', 'console --pattern'], levels: ['console.filter', 'console --level'] },
 });
+// Methods that take no tab (or make one): a terminal's last tab is never put into them.
+const NO_TAB_METHODS = new Set(['tabs.list', 'tabs.open', 'tabs.reveal']);
 // Answers that the server redacts again unless the caller asked for `raw: true` (they carry headers, URLs and bodies).
 const REDACT_AGAIN = new Set(['net.list', 'net.get', 'page.fetch']);
 
 // HTTP statuses of the extension's error codes, for the relay (routes/browser-ext.js).
 const EXTENSION_STATUS = {
   TAB_NOT_ALLOWED: 403, TAB_NOT_SCRIPTABLE: 403, TAB_NOT_FOUND: 404, REF_NOT_FOUND: 404, ELEMENT_NOT_FOUND: 404, REQUEST_NOT_FOUND: 404,
+  TAB_AMBIGUOUS: 400, TAB_NOT_CLOSED: 409,
   ELEMENT_NOT_INTERACTABLE: 409, DEBUGGER_BUSY: 409, NOT_CAPTURING: 409, NO_DIALOG: 409, BAD_PARAMS: 400, UNKNOWN_METHOD: 400, EVAL_FAILED: 422, TIMEOUT: 504, INTERNAL: 502,
 };
 
@@ -380,13 +384,19 @@ function createBrowserBridge({
         if (recordings) recordings.append(data.recording_id, Array.isArray(data.items) ? data.items : [], { browser_id: conn.browserId });
       } else if (name === 'record.stopped') {
         if (recordings) recordings.stop(data.recording_id, { reason: cleanText(data.reason, 200) || 'stopped' });
-      } else if (/^tab\.(handed|released|closed|used|opened)$/.test(name)) {
-        if (Number.isInteger(data.tab_id)) {
+      } else if (/^tab\.(handed|released|closed|used|opened|replaced|adopted)$/.test(name)) {
+        // tab.replaced { from, to } names the new id as its tab.
+        if (name === 'tab.replaced') {
+          if (Number.isInteger(data.from) && Number.isInteger(data.to) && conn.features.has('close.auto')) care.replaced(conn.browserId, data.from, data.to);
+        } else if (Number.isInteger(data.tab_id)) {
           if (name === 'tab.opened') { if (conn.features.has('close.auto')) care.opened(conn.browserId, data.tab_id, data.opener_tab_id); }
+          else if (name === 'tab.adopted') { if (conn.features.has('close.auto')) care.adopted(conn.browserId, data.tab_id); }
           else if (name === 'tab.used' && data.kept === true) care.keep(conn.browserId, data.tab_id);
-          else care.forget(conn.browserId, data.tab_id);
+          else care.forget(conn.browserId, data.tab_id, { closed: name === 'tab.closed' });
         }
-        const entry = { at: new Date(now()).toISOString(), event: name, tab_id: Number.isInteger(data.tab_id) ? data.tab_id : null };
+        const tabId = name === 'tab.replaced' ? data.to : data.tab_id;
+        const entry = { at: new Date(now()).toISOString(), event: name, tab_id: Number.isInteger(tabId) ? tabId : null };
+        if (name === 'tab.replaced' && Number.isInteger(data.from)) entry.from = data.from;
         if (name === 'tab.opened' && Number.isInteger(data.opener_tab_id)) entry.opener_tab_id = data.opener_tab_id;
         if (typeof data.url === 'string') entry.url = redactUrl(data.url.slice(0, 2000));
         if (typeof data.title === 'string') entry.title = cleanText(data.title, 200);
@@ -411,7 +421,8 @@ function createBrowserBridge({
     if (typeof method !== 'string' || !METHODS.includes(method)) return Promise.reject(ERRORS.METHOD_NOT_ALLOWED(method));
     if (params === null || params === undefined) params = {};
     if (!isPlainObject(params)) return Promise.reject(ERRORS.BAD_PARAMS('params must be an object'));
-    const { browser_id: wanted, ...rest } = params;
+    const { browser_id: wanted, ...firstRest } = params;
+    let rest = firstRest;
     let conn;
     if (wanted !== undefined) {
       conn = typeof wanted === 'string' ? connections.get(wanted) : null;
@@ -431,6 +442,12 @@ function createBrowserBridge({
     if (method === 'input.upload') {
       try { rest.files = checkUploadFiles(rest.files); } catch (error) { return Promise.reject(ERRORS.BAD_PARAMS(error.message)); }
     }
+    // A command of a terminal that names no tab goes to the tab that terminal used last (that the care still has), not to whatever the extension
+    // would pick ("Tab ownership" in docs/design/browser-extension.md). Only when the terminal has none is no tab sent.
+    const terminal = context && context.task_id !== undefined && context.task_id !== null && context.terminal_id ? context : null;
+    const implicit = !NO_TAB_METHODS.has(method) && rest.tab_id === undefined && !(method === 'record.stop' && rest.recording_id !== undefined) && conn.features.has('close.auto');
+    const prior = implicit && terminal ? care.lastTabOf(conn.browserId, terminal) : null;
+    if (prior !== null) rest = { ...rest, tab_id: prior };
     const timeout = timeoutFor(method, rest, timeoutMs);
     seq += 1;
     const id = `c_${seq}`;
@@ -445,7 +462,15 @@ function createBrowserBridge({
       try { send(conn.ws, { type: 'cmd', id, method, params: rest, timeout_ms: timeout }); }
       catch (error) { clearTimeout(timer); conn.pending.delete(id); reject(ERRORS.BROWSER_NOT_CONNECTED()); }
     });
-    return sent.then(result => afterResult(method, rest, result, conn, context, entry.tab), error => {
+    return sent.then(result => {
+      const used = entry.tab;
+      const answer = afterResult(method, rest, result, conn, context, used);
+      // The tab a command without --tab went to, and whether it differs from the terminal's last one: tcli prints "Using tab <id> · <url>" then.
+      if (implicit && terminal && used && Number.isInteger(used.tab_id) && isPlainObject(answer)) {
+        return { ...answer, used_tab: { tab_id: used.tab_id, implicit: true, switched: used.tab_id !== prior, ...(typeof used.url === 'string' ? { url: redactUrl(used.url.slice(0, 300)) } : {}) } };
+      }
+      return answer;
+    }, error => {
       try { noteCare(method, rest, null, conn, context, entry.tab, error); } catch (problem) { log(`Browser tab care: ${problem.message}`); }
       throw error;
     });

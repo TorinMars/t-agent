@@ -2741,7 +2741,13 @@
 
   const connected = s => Boolean(s && s === session && !s.paused && s.ws && s.ws.readyState === WebSocket.OPEN);
   // A send that cannot go ("Lost connection" in docs/design/page-terminal-and-bottom-bar.md): the notice offers Reconnect; the draft stays as it was.
-  const notSent = () => ui.notify('Not sent: the terminal is not connected', 'error', { action: { label: 'Reconnect', run: () => ui.actions.reconnectNow() } });
+  // It describes a state that ends, so it is keyed by the terminal ("Notices that go away by themselves" in docs/design/toast.md): the notice is taken back
+  // when that terminal's socket opens again (`ws.onopen`) and when another session is shown (`hideShown`, `disposeSession`).
+  const OFFLINE_KEY = 'terminal-offline:';
+  const offlineKey = s => `${OFFLINE_KEY}${s.source.instanceId || s.source.key}|${s.task.id}|${s.terminalId}`;
+  const dropOffline = s => ui.dismissNotices(s ? offlineKey(s) : key => key.startsWith(OFFLINE_KEY));
+  const notSent = (message = 'Not sent: the terminal is not connected') => ui.notify(message, 'error', { key: session ? offlineKey(session) : `${OFFLINE_KEY}none`, action: { label: 'Reconnect', run: () => ui.actions.reconnectNow() } });
+  ui.actions.notSent = () => notSent();
   // The lost connection of the shown session for its banner (Terminal.jsx `LostBanner`): `s.lost` = { retryAt } while it is down (null: no retry planned).
   // Nothing is written into the terminal output.
   function syncLink() {
@@ -2827,6 +2833,7 @@
   function hideShown() {
     const s = session;
     session = null;
+    dropOffline(); // a notice about the terminal that was shown does not apply to the next one
     if (!s) return;
     s.el.hidden = true;
     s.term.blur();
@@ -3121,6 +3128,7 @@
       s.lost = null;
       s.trying = false;
       s.closedBy = null;
+      dropOffline(s); // the terminal is back: "Not sent" is no longer true
       syncLink();
       refit(s);
       sendResize(s);
@@ -3222,7 +3230,7 @@
   });
   function disposeSession(s) {
     if (s.disposed) return;
-    if (session === s) session = null;
+    if (session === s) { session = null; dropOffline(); }
     warm = warm.filter(item => item !== s);
     clearOwnerPrompt(s);
     s.disposed = true;
@@ -4471,7 +4479,7 @@
   // web app above all) ignores a script click() on a hidden file input from another button's handler. The checks run on the input's click and cancel it.
   let pickedFor = null;
   picker.addEventListener('click', event => {
-    if (!connected(session)) { event.preventDefault(); tell('The original terminal is not connected. Reconnect and retry', 'error'); return; }
+    if (!connected(session)) { event.preventDefault(); notSent('The original terminal is not connected. Reconnect and retry'); return; }
     pickedFor = session;
     picker.value = '';
   });
@@ -4742,8 +4750,8 @@
     const urls = [];
     try {
       let config;
-      try { config = await api('GET', '/api/oss/config'); }
-      catch { throw new Error('Could not read OSS settings. Check the connection and retry'); }
+      try { config = await api('GET', '/api/oss/config'); ui.dismissNotices('upload-oss-config'); } // read again: the earlier "Could not read" no longer applies
+      catch { throw Object.assign(new Error('Could not read OSS settings. Check the connection and retry'), { temporary: true }); }
       // `shared_from`: not set up here, but a linked service signs the upload.
       if (!config || (!config.enabled && !config.shared_from)) throw Object.assign(new Error('Image and file upload is not set up'), { setUp: true });
       for (let index = 0; index < list.length; index++) {
@@ -4756,6 +4764,7 @@
     } catch (error) {
       // A dead end names its next step: the notice opens Settings at the upload card.
       if (error.setUp) ui.notify(error.message, 'warning', { action: { label: 'Set up', run: () => ui.actions.openSettings('oss') } });
+      else if (error.temporary) ui.notify(error.message, 'error', { key: 'upload-oss-config' });
       else tell(error.message, 'error');
       return;
     }

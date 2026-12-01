@@ -15,14 +15,35 @@ The messages of the page (`ui.notify`, `ui.notifyEvent`) follow the platform's n
 
 ### The store
 
-- `ui.get().notices`: every live notice, oldest first; `ui.get().notice`: the newest (for readers of the old single notice). A record: `{ id, shape: 'event' | 'feedback', type: 'info' | 'success' | 'warning' | 'error', message, actions: [{ label, run }], action (the first), ms, at, lead, detail, close }` and for an event `title`, `kind`, `time`, `open`. `ui.notify` returns the id; `ui.dismissNotice(id)` takes one back (the VS Code launcher's "Starting…"); `ui.clearNotices()`.
+- `ui.get().notices`: every live notice, oldest first; `ui.get().notice`: the newest (for readers of the old single notice). A record: `{ id, shape: 'event' | 'feedback', type: 'info' | 'success' | 'warning' | 'error', message, actions: [{ label, run }], action (the first), ms, at, lead, detail, close }` and for an event `title`, `kind`, `time`, `open`. `ui.notify` returns the id; `ui.dismissNotice(id)` takes one back (the VS Code launcher's "Starting…"); `ui.clearNotices()`. A record also has `key` (see "Notices that go away by themselves").
 - Joining the list (`addNotice`): a newer feedback replaces an older one (so the same text restarts its timer); an error is replaced only by a newer error, and another feedback never takes an error away; an event with the same title, text and kind replaces the earlier one; at most 30 events are kept.
 - `window.notify` and `window.Toast` (older scripts) call `ui.notify` and are feedback. `public/js/toast.js` is only the fallback before the shell has drawn (it is loaded by `h5.html` alone and has no styles of its own); it was left as it is.
 - A column pane draws no notice: its `ui.notify` posts `notice` (and `notice-gone`) to the top page, which draws it (one place); a tap on an action posts `notice-action` back and runs the function in the pane (`pane.mjs`, `columns.mjs` `readNotice`, `Columns.jsx`). An event with `open` from a pane is shown without `open`.
 
+### Notices that go away by themselves
+
+An error stays until the person closes it, which is right for the error of an action they took (a failed save). A notice that describes a STATE that then ends ("Not sent: the terminal is not connected") must not outlive it. A call may carry `key` (a string, at most 200 characters, naming the condition: `terminal-offline:<engine instance id>|<task>|<terminal>`):
+
+- A new notice with the key of a live one replaces it (any shape or type), so a repeated condition is one notice.
+- `ui.dismissNotices(match)` takes back every live notice whose key matches and returns how many went; `match` is a key (exact) or a function of the key (`key => key.startsWith('terminal-offline:')`). A notice without a key never matches. It is immediate (no exit animation). In a column pane it posts `notice-gone` for each matching id it sent (`notice` carries the key too, `columns.mjs` `readNotice`), so the top page takes them back.
+- Pure logic: `removeKeys` / `keyMatcher` in `notices-model.mjs`, tested in `test/notices-model.test.js`.
+- Never key the error of an action the person took.
+
+Keyed notices and when each is taken back:
+
+| Key | Notice | Taken back |
+| --- | --- | --- |
+| `terminal-offline:<instance>\|<task>\|<terminal>` | "Not sent: the terminal is not connected" (a send, Insert command, Insert path), "The original terminal is not connected. Reconnect and retry" (`h5.js` `notSent`) | when that terminal's socket opens again (`ws.onopen`), when another session is shown (`hideShown`) or the shown one is disposed (`disposeSession`) |
+| `upload-oss-config` | "Could not read OSS settings. Check the connection and retry" (`h5.js` `runUpload`) | when the next upload reads them |
+| `attention-runs:<item key>` | "Could not read the runs" of a background refresh of a task's run list (`AttentionRuns.jsx`) | when a later read of that list succeeds, the task goes offline, or its panel closes |
+
+Not keyed because no such notice exists: an engine or a linked device that is offline and the T-Attention stream are shown inline (the list state, the device tag, the lost-connection banner of the terminal), not as a floating notice. "Could not read the runs" after "Show more" is an action of the person and stays.
+
 ### Phone (touch input)
 
-**Below the app bar of a full-screen layer** (`layerBarBottom` and `useLayerBar` in `Notice.jsx`): while a full-screen dialog or a top sheet with an app bar is open on a phone (Settings, the T-Attention edit view, Learn, the viewers), the banners and capsules start 8px below the bottom of that bar instead of at the top of the window, so an error that stays never covers the close button. One rule for every layer, read from the page: the topmost open modal whose paper is `.MuiDialog-paperFullScreen` or `.MuiDrawer-paperAnchorTop`, and its `.MuiAppBar-root` or an element marked `data-layer-bar` (the floating close of the picture viewer). It is measured every 250 ms while a notice is shown and on a resize; the list carries `data-below-bar="true"` meanwhile. Test: `scripts/test-h5-notices-browser.cjs` (Settings and Learn).
+**Below the app bar of a full-screen layer** (`layerBar` and `useLayerBar` in `Notice.jsx`; the same rule on a computer): while a full-screen dialog or a top sheet with an app bar is open (Settings, the T-Attention edit view, Learn, the viewers, the copy view), the banners, the cards and the capsules start 8px below the bottom of that bar instead of at their usual place (a card never goes above its usual 64px), so an error that stays never covers the close button. One rule for every layer, read from the page: the topmost open modal whose paper is `.MuiDialog-paperFullScreen` or `.MuiDrawer-paperAnchorTop`, and its `.MuiAppBar-root` or an element marked `data-layer-bar` (the floating close of the picture viewer). It is observed, not polled: a MutationObserver on `<body>` (a modal root is added or removed) and on each modal root (its content mounts a moment later), a ResizeObserver on the bar and its parent, `transitionend` / `animationend`, and the window resize. Each change is measured in the observer callback, before the next paint, and written to the custom property `--h5-notice-bar` of the notices container, which the notices' `top` uses (`max(usual, var(--h5-notice-bar) + 8px)`), so a layer that opens after a notice never shows a frame of the notice over its bar. The observers run whenever the top page is shown, so a notice that arrives over a layer starts below its bar. Without MutationObserver or ResizeObserver a 250 ms poll is the fallback. The containers carry `data-below-bar="true"` meanwhile. Test: `scripts/test-h5-notices-browser.cjs` (Settings and Learn on a phone; the copy view on a computer, with a per-frame watcher).
+
+**The container** (`noticeHost` in `Notice.jsx`): the notices are drawn into `<div id="h5-notices-host">` appended to `<body>`, outside `#h5-root`, through a portal (the React context and theme go with it). MUI marks every other child of `<body>` `aria-hidden="true"` while a modal is open (`ModalManager`), which silenced a notice that appeared over a dialog; MUI has no marker for "leave this alone", so the container removes the attribute again in a MutationObserver callback (a microtask), and the notices stay in the accessibility tree: `role="alert"` for an error and `role="status"` for the rest, announced once, focus never taken. Its z-index (the snackbar level) is above the dialogs.
 
 - Banner: slides down from the top under the safe area, 8px side margins, 22px corners, the blurred material (a translucent surface with `backdrop-filter`, a solid fallback where blur is not supported), a 38px icon tile, the title in semibold, up to two lines of body, the time at the right.
 - A tap opens what it is about. A swipe up dismisses. A pull down or a long press (450 ms) expands it: the whole text (about 6 lines, then it scrolls) and the actions as a grouped list of rows (46px each, `.h5-notice-rows`; an event with `open` and no action gets an "Open" row), with a dimming layer behind that closes it on a tap. The banner follows the finger and springs back when it did not go far enough. After 5 seconds it leaves, 8 with actions; an expanded one stays until closed.
@@ -33,9 +54,9 @@ The messages of the page (`ui.notify`, `ui.notifyEvent`) follow the platform's n
 
 ### Computer (pointer input)
 
-- Events are cards at the top right under the header (`top: 64px`), 352px wide, 16px corners, the same material, newest on top, at most three shown. With more, a "N notices" pill opens the list: a head with the count, "Show less" and "Clear all", and every card.
+- Events are cards at the top right under the header (`top: 64px`, lower under the bar of a full-screen layer), 352px wide, 16px corners, the same material, newest on top, at most three shown. With more, a "N notices" pill opens the list: a head with the count, "Show less" and "Clear all", and every card.
 - The pointer over a card shows its close button at the top-left corner and its actions as small buttons (they are always in the page as real `button`s, so Tab reaches them, and focus inside a card shows them too). A click on the card opens what it is about. While the pointer (or the keyboard focus) is over the cards no timer runs. A card leaves after 6 seconds, 10 with actions.
-- Capsules are as on a phone, at the top centre.
+- Capsules are as on a phone, at the top centre (`top: 12px`, lower under the bar of a full-screen layer).
 
 ### Keys, reading and motion
 

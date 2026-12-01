@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.jsx';
 import { createStore, initialState } from './store.mjs';
-import { addNotice, makeNotice, newest, removeNotice } from './notices-model.mjs';
+import { addNotice, keyMatcher, makeNotice, newest, removeKeys, removeNotice } from './notices-model.mjs';
 import { createBackLayers } from './back.mjs';
 import { startAttentionFeed } from './attention-feed.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
@@ -53,6 +53,7 @@ ui.orderDevices = orderDevices; // the one order of devices on every page (devic
 ui.waiting = { track: trackWaiting }; // when each waiting session was first seen waiting (h5.js `publishActivity`)
 ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent }; // parse: the old per-browser list, imported once (h5.js)
 let notices = 0;
+const paneNoticeKeys = new Map(); // a pane's keyed notices that the top page shows: id -> key (`ui.dismissNotices` in a pane)
 const paneNotices = new Map(); // a pane's notices that the top page shows: id -> the actions to run when the top page asks
 // A notice of the page ("In-app notices" in docs/design/toast.md). `ui.notify(message, type, options)` is FEEDBACK by default (the answer to what the person
 // just did): a capsule. With `options.event` ({ title, kind, time, open }) it is an EVENT (something that happened elsewhere): a banner on a phone, a
@@ -60,6 +61,10 @@ const paneNotices = new Map(); // a pane's notices that the top page shows: id -
 // Options: `action` ({ label, run }, an English label, a function) or `actions` (several, in that order); `lead` (English words before the message, which is
 // then a name in bold, never translated), `detail` (a second line), `close` (a close button) for the "Continue <session>" hint; `ms`: how long it stays.
 // A notice a caller takes back with `ui.dismissNotice(id)` (the VS Code launcher's "Starting…").
+// `key`: a string naming the CONDITION the notice describes (a state that can end, e.g. `terminal-offline:<instance>|<task>|<terminal>`). A new notice with the key
+// of a live one replaces it (one copy, its timer restarted), and `ui.dismissNotices(match)` takes back every live notice whose key matches: `match` is a key
+// (exact) or a function of the key (`key => key.startsWith('terminal-offline:')`); it returns how many went. Use it when the condition has ended, never for
+// the error of an action the person took. In a pane both go through the top page (the same ids as `ui.dismissNotice`).
 ui.notify = (message, type = 'info', options = {}) => {
   const record = makeNotice(++notices, message, type, options);
   if (!record) return 0;
@@ -74,12 +79,26 @@ ui.dismissNotice = id => {
   const list = removeNotice(ui.get().notices || [], id);
   if (list !== (ui.get().notices || [])) ui.set({ notices: list, notice: newest(list) });
 };
+ui.dismissNotices = match => {
+  if (paneId) {
+    const test = keyMatcher(match);
+    const gone = [...paneNoticeKeys].filter(([, key]) => test(key)).map(([id]) => id);
+    for (const id of gone) { paneNoticeKeys.delete(id); paneNotices.delete(id); window.H5Pane.post('notice-gone', { noticeId: id }); }
+    return gone.length;
+  }
+  const before = ui.get().notices || [];
+  const list = removeKeys(before, match);
+  if (list === before) return 0;
+  ui.set({ notices: list, notice: newest(list) });
+  return before.length - list.length;
+};
 ui.clearNotices = () => ui.set({ notices: [], notice: null });
 // In a column the notice is sent to the top page (pane.mjs `notice`), which shows it; a tap on one of its actions comes back as `notice-action`.
 function forwardNotice(record) {
   if (record.actions.length) { paneNotices.set(record.id, record.actions); if (paneNotices.size > 40) paneNotices.delete(paneNotices.keys().next().value); }
-  const { id, message, type, ms, lead, detail, close } = record;
-  window.H5Pane.post('notice', { notice: { id, message, type, ms, lead, detail, close, labels: record.actions.map(action => action.label), ...(record.shape === 'event' ? { event: { title: record.title, kind: record.kind } } : null) } });
+  if (record.key) { paneNoticeKeys.set(record.id, record.key); if (paneNoticeKeys.size > 40) paneNoticeKeys.delete(paneNoticeKeys.keys().next().value); }
+  const { id, message, type, ms, lead, detail, close, key } = record;
+  window.H5Pane.post('notice', { notice: { id, message, type, ms, lead, detail, close, key, labels: record.actions.map(action => action.label), ...(record.shape === 'event' ? { event: { title: record.title, kind: record.kind } } : null) } });
 }
 ui.paneNoticeAction = (id, index) => { const actions = paneNotices.get(id); const action = actions && actions[index]; if (action) action.run(); };
 // The one confirm dialog (Confirm.jsx): `await ui.confirm({ title, body, confirmLabel, cancelLabel, destructive })` is true when confirmed and false when

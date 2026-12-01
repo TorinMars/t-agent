@@ -117,13 +117,16 @@ export function AttentionRuns({ item, itemKey, base, offline, ui }) {
   const seq = useRef(0);
   const id = item.id;
   // The newest page, merged into what is shown (a record that ended since replaces its row; older pages stay).
+  const noticeKey = `attention-runs:${itemKey}`; // the notice of a failed background read ("Notices that go away by themselves" in docs/design/toast.md)
+  useEffect(() => () => { ui.dismissNotices(noticeKey); }, [noticeKey]); // the panel of the task closed: it no longer applies
   const load = useCallback(async ({ quiet = false } = {}) => {
-    if (offline) { setList({ status: 'offline', runs: [], hasMore: false }); return; }
+    if (offline) { ui.dismissNotices(noticeKey); setList({ status: 'offline', runs: [], hasMore: false }); return; }
     const mine = ++seq.current;
     if (!quiet) setRefreshing(true);
     try {
       const page = await fetchRuns(api, base, id);
       if (mine !== seq.current) return;
+      ui.dismissNotices(noticeKey); // read again: the earlier "Could not read the runs" of this task no longer applies
       setList(current => {
         const runs = current.status === 'ready' ? mergeRuns(current.runs, page.runs) : page.runs;
         return { status: 'ready', runs, hasMore: current.status === 'ready' ? moreAfterRefresh(current.runs.length, page, current.hasMore) : page.hasMore };
@@ -132,7 +135,7 @@ export function AttentionRuns({ item, itemKey, base, offline, ui }) {
       if (mine !== seq.current) return;
       const failure = failureOf(error);
       setList(current => (failure === 'error' && current.status === 'ready' ? current : { status: failure, runs: [], hasMore: false, message: errorText(error) }));
-      if (failure === 'error' && listRef.current.status === 'ready') ui.notify(`${t('Could not read the runs')}: ${errorText(error)}`, 'error');
+      if (failure === 'error' && listRef.current.status === 'ready') ui.notify(`${t('Could not read the runs')}: ${errorText(error)}`, 'error', { key: noticeKey }); // a refresh of the list the person did not ask for: it goes with the next good read
     } finally {
       if (mine === seq.current) setRefreshing(false);
     }

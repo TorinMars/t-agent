@@ -203,10 +203,50 @@ test('a notice of a column pane is read for the top page: text, labels, no funct
   const columns = await import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h5-shell', 'columns.mjs')).href);
   const read = notice => columns.readPaneMessage({ type: 't-agent-pane', paneId: 'a1', event: 'notice', notice });
   const ok = read({ id: 4, message: 'Undo me', type: 'success', ms: 8000, labels: ['Undo', '', 7], run: () => {}, event: { title: 'T', kind: 'link' } });
-  assert.deepEqual(ok.notice, { id: 4, message: 'Undo me', type: 'success', ms: 8000, lead: '', detail: '', close: false, labels: ['Undo'], event: { title: 'T', kind: 'link' } });
+  assert.deepEqual(ok.notice, { id: 4, message: 'Undo me', type: 'success', ms: 8000, lead: '', detail: '', close: false, key: '', labels: ['Undo'], event: { title: 'T', kind: 'link' } });
   assert.equal(read({ message: 'no id' }), null);
   assert.equal(read({ id: 1, message: 5 }), null);
   assert.equal(read({ id: 1, message: 'x', type: 'weird' }).notice.type, 'info');
   assert.equal(columns.readPaneMessage({ type: 't-agent-pane', paneId: 'a1', event: 'notice-gone', noticeId: 3 }).noticeId, 3);
   assert.equal(columns.readPaneMessage({ type: 't-agent-pane', paneId: 'a1', event: 'notice-gone', noticeId: 'x' }), null);
+});
+
+test('a notice may carry a key; the same key again replaces the live notice, whatever its type or shape', async () => {
+  const { makeNotice, addNotice } = await model();
+  assert.equal(makeNotice(1, 'x', 'error').key, '');
+  assert.equal(makeNotice(1, 'x', 'error', { key: 'terminal-offline:a|1|2' }).key, 'terminal-offline:a|1|2');
+  let list = addNotice([], makeNotice(1, 'Not sent', 'error', { key: 'k' }));
+  list = addNotice(list, makeNotice(2, 'Saved', 'success')); // feedback, no key: the error stays beside it
+  list = addNotice(list, makeNotice(3, 'Not sent', 'error', { key: 'k' }));
+  assert.deepEqual(list.map(entry => entry.id), [2, 3], 'one copy of the condition');
+  list = addNotice(list, makeNotice(4, 'Another', 'error', { key: 'other' })); // another key: the error rule (one error at a time) still applies
+  assert.deepEqual(list.map(entry => entry.id), [2, 4]);
+  const keyed = addNotice([], makeNotice(5, 'Warn', 'warning', { key: 'e', event: { title: 'Device offline' } }));
+  assert.deepEqual(addNotice(keyed, makeNotice(6, 'Warn again', 'warning', { key: 'e', event: { title: 'Device offline' } })).map(entry => entry.id), [6]);
+});
+
+test('removeKeys takes back the notices of a key, a prefix function, and never one without a key', async () => {
+  const { makeNotice, addNotice, removeKeys, keyMatcher } = await model();
+  let list = [];
+  list = addNotice(list, makeNotice(1, 'a', 'error', { key: 'terminal-offline:i|1|1' }));
+  list = addNotice(list, makeNotice(2, 'b', 'info', { event: { title: 'T' }, key: 'terminal-offline:i|2|1' }));
+  list = addNotice(list, makeNotice(3, 'c', 'info', { event: { title: 'U' } }));
+  assert.equal(removeKeys(list, 'nothing'), list, 'the same list when nothing matched');
+  assert.equal(removeKeys(list, ''), list);
+  assert.equal(removeKeys(list, undefined), list);
+  assert.deepEqual(removeKeys(list, 'terminal-offline:i|1|1').map(entry => entry.id), [2, 3]);
+  assert.deepEqual(removeKeys(list, key => key.startsWith('terminal-offline:')).map(entry => entry.id), [3]);
+  assert.deepEqual(removeKeys(list, () => true).map(entry => entry.id), [3], 'a notice without a key is never matched');
+  assert.equal(keyMatcher('a')('a'), true);
+  assert.equal(keyMatcher('a')(''), false);
+});
+
+test('the key goes through the pane forwarding message and is cut to a safe length', async () => {
+  const { readNotice } = await import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h5-shell', 'columns.mjs')).href);
+  assert.equal(readNotice({ id: 1, message: 'x', type: 'error', key: 'terminal-offline:i|1|1' }).key, 'terminal-offline:i|1|1');
+  assert.equal(readNotice({ id: 1, message: 'x', key: 5 }).key, '');
+  assert.equal(readNotice({ id: 1, message: 'x' }).key, '');
+  assert.equal(readNotice({ id: 1, message: 'x', key: 'k'.repeat(500) }).key.length, 200);
+  const { makeNotice, KEY_MAX } = await model();
+  assert.equal(makeNotice(1, 'x', 'error', { key: 'k'.repeat(500) }).key.length, KEY_MAX);
 });

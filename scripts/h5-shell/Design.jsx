@@ -518,7 +518,7 @@ export function DesignSheet({ state, ui }) {
   const runMore = async id => {
     setMoreAnchor(null);
     if (id === 'copy') ui.notify(t((await copyText(filePath)) ? 'Copied' : 'Could not copy. Select the text and copy it by hand'), 'success');
-    else if (id === 'insert') { if (!ui.actions.insertIntoDraft(filePath)) ui.notify(t('Not sent: the terminal is not connected'), 'error'); }
+    else if (id === 'insert') { if (!ui.actions.insertIntoDraft(filePath)) { if (ui.actions.notSent) ui.actions.notSent(); else ui.notify(t('Not sent: the terminal is not connected'), 'error'); } }
     else if (id === 'download') downloadFile({ name, content, src });
   };
   const hasOutline = markdown && outline.length > 0 && !note && content !== null;

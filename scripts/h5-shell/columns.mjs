@@ -167,7 +167,7 @@ export function readNotice(value) {
   const text = (item, max = 600) => (typeof item === 'string' ? item.slice(0, max) : '');
   const notice = {
     id: value.id, message: text(value.message), type: ['info', 'success', 'warning', 'error'].includes(value.type) ? value.type : 'info',
-    ms: Number.isFinite(value.ms) && value.ms > 0 ? Math.min(value.ms, 600000) : 0, lead: text(value.lead, 80), detail: text(value.detail), close: value.close === true,
+    ms: Number.isFinite(value.ms) && value.ms > 0 ? Math.min(value.ms, 600000) : 0, lead: text(value.lead, 80), detail: text(value.detail), close: value.close === true, key: text(value.key, 200),
     labels: (Array.isArray(value.labels) ? value.labels : []).filter(label => typeof label === 'string' && label).slice(0, 4).map(label => label.slice(0, 80)),
   };
   if (value.event && typeof value.event === 'object') notice.event = { title: text(value.event.title, 200), kind: text(value.event.kind, 20) };

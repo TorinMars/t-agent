@@ -1145,4 +1145,19 @@ export function installRecorder(recordingId, options = {}) {
       delete globalThis.__tagentRecorder;
     }
   };
+  // From this item on, this document's actions are covered: `document_at` is when the document's response started (the time origin plus
+  // responseStart, the nearest the page can tell to its commit), `at` is when the recorder was listening. What the person did in the
+  // document before `at` is not in the recording. `ready_state` is the document's state at that moment.
+  let documentAt = null;
+  try {
+    const nav = performance.getEntriesByType('navigation')[0];
+    documentAt = Math.round(performance.timeOrigin + (nav?.responseStart || 0));
+  } catch {/* No timing. */}
+  send('recorder', {
+    ready_state: document.readyState,
+    document_at: documentAt,
+    ...(options.via ? {
+      via: options.via
+    } : {})
+  });
 }

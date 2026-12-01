@@ -328,3 +328,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.192.0 Claude sessions on DeepSeek on the page: a Claude · DeepSeek row in New session, a DeepSeek badge, resume that keeps the backend, and the Claude backends card in Settings
 > v2.193.0 Install into VS Code from the plugin Marketplace: status line, target choice (desktop, browser or both), results and errors, and a VS Code extensions group in Installed
 > v2.193.1 Browser extension 1.0.9: tab ownership survives a replaced tab id and group changes during navigation, the default tab is per terminal (TAB_AMBIGUOUS instead of a guess), a close is verified (TAB_NOT_CLOSED), lost tabs in T-Agent's window are adopted and others are reported
+> v2.194.0 Installed agent skills follow T-Agent's own copy: updated at start when unchanged by hand, a hand-edited copy is kept and marked, an older copy is backed up first

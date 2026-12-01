@@ -691,7 +691,7 @@ test('unpacked extension contract in local headless Chromium', {
       type: 'panel.tab',
       tab_id: tab.id
     })).tab;
-    assert.deepEqual([view.state, view.crossing?.cause, view.crossing?.to.site.label], ['paused', 'page', 'other.localhost']);
+    assert.deepEqual([view.state, view.crossing?.cause, view.crossing?.to.site.label], ['paused', 'page', 'http://other.localhost']);
     assert(events.some(e => e.event === 'tab.state' && e.data.tab_id === tab.id && e.data.state === 'paused' && e.data.session_key === GATE_A.key), 'the server hears the pause');
     // Allow for this handover: the next command passes.
     assert.equal((await message({

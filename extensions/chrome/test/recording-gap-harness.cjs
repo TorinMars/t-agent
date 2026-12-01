@@ -144,6 +144,7 @@ async function launch(t) {
     if (!spot) return null;
     const out = { seen_at: Date.now(), ready_state: spot.state };
     try {
+      out.clicked_from = Date.now();
       await page.mouse.click(...spot.b);
       out.clicked_at = Date.now();
       // A person needs a moment between two actions; the first click is the fastest a person could be (as soon as the button exists).
@@ -173,7 +174,7 @@ function early(items, tab, acted, match) {
       at_ms: recorder.at,
       ready_state: recorder.ready_state,
       delay_ms: recorder.document_at ? recorder.at - recorder.document_at : null,
-      before_click_ms: acted?.clicked_at ? acted.clicked_at - recorder.at : null,
+      before_click_ms: acted?.clicked_from ? acted.clicked_from - recorder.at : null,
       via: recorder.via || null
     }
   };

@@ -129,7 +129,8 @@ function tools(page, wide) {
   const section = key => page.locator(`#h5-task-list .h5-task[data-source="${key}"]`); // the rows of one service (the list has no sections)
   const row = (key, title) => section(key).locator('.h5-task-row').filter({ has: page.locator('.h5-task-title', { hasText: title }) });
   const sheet = async () => {
-    if (!wide && !await page.locator('#h5-tasks').isVisible()) await page.locator('#h5-open-tasks').tap();
+    // The page's own state decides, not the DOM: a sheet that is closing (a task was just opened) is still visible for a moment.
+    if (!wide && !await page.evaluate(() => window.H5UI.get().tasksOpen)) await page.locator('#h5-open-tasks').tap();
     await page.locator('#h5-tasks').waitFor({ state: 'visible' });
     await page.waitForFunction(() => !document.getAnimations().some(animation => animation.playState === 'running' && animation.effect.getComputedTiming().iterations !== Infinity));
   };

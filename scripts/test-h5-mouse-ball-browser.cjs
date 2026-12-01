@@ -438,6 +438,17 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await states();
 
     // ── The edge fade: the cursor reaches the last column ──
+    // The rows are those of the screen at the bottom of the history: on a loaded machine the scrolling of the step before can still be settling, so the
+    // viewport is brought to the bottom and held there for two reads in a row before the grid is used.
+    await toBottom();
+    await page.waitForFunction(() => {
+      const view = document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport');
+      const bottom = view.scrollTop + view.clientHeight >= view.scrollHeight - 1;
+      const same = window.__lastTop === view.scrollTop;
+      window.__lastTop = view.scrollTop;
+      if (!bottom) view.scrollTop = 1e9;
+      return bottom && same;
+    }, null, { polling: 200, timeout: 10000 });
     const press2 = at(g, 3, 4);
     await enter(fingerFor(press2));
     await page.waitForTimeout(800);

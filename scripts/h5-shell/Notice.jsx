@@ -291,9 +291,38 @@ function layerOpen(ui) {
   return [...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'));
 }
 
+// Where a phone's notices may start: below the app bar of the top open full-screen layer (a full-screen dialog or a top sheet with a bar: Settings, the
+// T-Attention edit view, Learn, the file and picture viewers ...), so that a banner or a capsule that stays (an error) never covers its close button. One rule
+// for every layer, read from the page: the topmost open modal whose paper is a full-screen dialog or a top sheet, and the bottom of its bar (`.MuiAppBar-root`,
+// or a marked bar `[data-layer-bar]`, e.g. the floating close of the picture viewer). 0 when no such layer is open.
+export function layerBarBottom() {
+  const modals = [...document.body.children].filter(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'));
+  for (let index = modals.length - 1; index >= 0; index -= 1) {
+    const paper = modals[index].querySelector('.MuiDialog-paperFullScreen, .MuiDrawer-paperAnchorTop');
+    if (!paper) continue;
+    const bar = paper.querySelector('.MuiAppBar-root, [data-layer-bar]');
+    const box = bar ? bar.getBoundingClientRect() : null;
+    return box && box.height > 0 ? Math.max(0, Math.round(box.bottom)) : 0;
+  }
+  return 0;
+}
+function useLayerBar(active) {
+  const [bottom, setBottom] = useState(0);
+  useEffect(() => {
+    if (!active) { setBottom(0); return undefined; }
+    const measure = () => setBottom(before => { const next = layerBarBottom(); return next === before ? before : next; });
+    measure();
+    const timer = setInterval(measure, 250); // a layer opens or closes, a keyboard moves a bar: cheap, and only while a notice is shown
+    window.addEventListener('resize', measure);
+    return () => { clearInterval(timer); window.removeEventListener('resize', measure); };
+  }, [active]);
+  return bottom;
+}
+
 export function Notice({ state, ui }) {
   const list = state.notices || [];
   const touch = state.input === 'touch';
+  const barBottom = useLayerBar(touch && list.length > 0 && !state.pane);
   const mode = touch ? 'touch' : 'pointer';
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -353,7 +382,7 @@ export function Notice({ state, ui }) {
     return (
       <>
         {dim ? <Box className="h5-notice-dim" onClick={() => { if (expanded) dismiss(expanded.id); else setListOpen(false); }} {...keepFocus} sx={theme => ({ position: 'fixed', inset: 0, zIndex: theme.zIndex.snackbar, bgcolor: theme.notices.dim, pointerEvents: 'auto', animation: `${fade} 0.2s` })} /> : null}
-        <Box className="h5-notices h5-notices-touch" sx={theme => ({ ...root, zIndex: theme.zIndex.snackbar + 1, top: 'calc(env(safe-area-inset-top) + 8px)', left: 8, right: 8, alignItems: 'center', gap: 1, maxHeight: 'calc(100dvh - env(safe-area-inset-top) - 16px)' })}>
+        <Box className="h5-notices h5-notices-touch" sx={theme => ({ ...root, zIndex: theme.zIndex.snackbar + 1, top: barBottom ? `${barBottom + 8}px` : 'calc(env(safe-area-inset-top) + 8px)', left: 8, right: 8, alignItems: 'center', gap: 1, maxHeight: barBottom ? `calc(100dvh - ${barBottom + 16}px)` : 'calc(100dvh - env(safe-area-inset-top) - 16px)' })} data-below-bar={barBottom ? 'true' : undefined}>
           {listOpen ? (
             <Box className="h5-notice-list" sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 1, overflowY: 'auto', overscrollBehavior: 'contain', pointerEvents: 'none', touchAction: 'pan-y', minHeight: 0 }}>
               <ButtonBase className="h5-notice-less" onClick={() => setListOpen(false)} {...keepFocus} sx={PILL}>{t('Show less')}</ButtonBase>

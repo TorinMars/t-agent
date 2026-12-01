@@ -245,7 +245,7 @@ test('fallback: signed out or out of quota, the translation service answers with
   assert.equal(half.translator.calls.length, 0);
 });
 
-test('abort: the page goes away, the query is aborted and closed, nothing is stored; timeout: 504 and closed', async t => {
+test('abort: the page goes away, the query is aborted and closed, what was streamed is kept as a stopped answer; timeout: 504 and closed', async t => {
   const controller = new AbortController();
   const ctx = setup(t, {
     script: async function* run(record) {
@@ -259,7 +259,10 @@ test('abort: the page goes away, the query is aborted and closed, nothing is sto
   await assert.rejects(ctx.coach.send('me', { text: 'Hello' }, { ...collect(), signal: controller.signal }), { statusCode: 499 });
   assert.equal(ctx.mock.calls[0].options.abortController.signal.aborted, true);
   assert.equal(ctx.mock.calls[0].closed, true);
-  assert.equal(ctx.db.prepare("SELECT COUNT(*) AS n FROM learn_convo_messages WHERE owner = 'me'").get().n, 0);
+  // Text had been streamed: the person's question and her partial answer are kept, the answer marked stopped ("A series you can leave, and a stopped answer").
+  const kept = ctx.db.prepare("SELECT role, text, meta FROM learn_convo_messages WHERE owner = 'me' ORDER BY at, sync_seq").all();
+  assert.deepEqual(kept.map(row => [row.role, row.text]), [['user', 'Hello'], ['assistant', 'Thinking']]);
+  assert.equal(JSON.parse(kept[1].meta).stopped, true);
   assert.equal(ctx.translator.calls.length, 0);
   assert.equal(ctx.coach.running('me'), false);
 

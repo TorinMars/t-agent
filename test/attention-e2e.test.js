@@ -304,6 +304,7 @@ test('real change events reach the page feed: no notice for a plain turn end, a 
     subscribe() {},
     actions: {},
     notify: (text, kind) => notices.push([text, kind]),
+    notifyEvent: ({ title, message, type }) => notices.push([`${title} \u2014 ${message}`, type]), // the event notice of the shell
   };
   let onChange = null;
   class FakeEventSource { addEventListener(name, fn) { if (name === 'change') onChange = fn; } close() {} }
@@ -316,7 +317,7 @@ test('real change events reach the page feed: no notice for a plain turn end, a 
   }
   assert.deepEqual(statuses, changes.map(change => change.item.status), 'the status still changes at every event, also at the plain turn end');
   assert.deepEqual(notices, [
-    ['Review: Ship the page \u2014 The sub-agent finished', 'info'],
-    ['Review: Ship the page \u2014 The sub-agent finished', 'info'],
+    ['Review \u00b7 Ship the page \u2014 The sub-agent finished', 'info'],
+    ['Review \u00b7 Ship the page \u2014 The sub-agent finished', 'info'],
   ], 'one notice after the sub-agents and one for the API change; none for the plain turn end');
 });

@@ -37,7 +37,7 @@ function pushAll() {
   }, 50);
 }
 
-async function openPage(browser, { origin, own, other, otherId, otherName, viewport, phone }) {
+async function openPage(browser, { origin, own, other, otherId, otherName, viewport, phone, search = '' }) {
   const context = await browser.newContext({ viewport, ...(phone ? { isMobile: true, hasTouch: true, userAgent: IPHONE, deviceScaleFactor: 3 } : {}) });
   const page = await context.newPage();
   const errors = [];
@@ -86,13 +86,16 @@ async function openPage(browser, { origin, own, other, otherId, otherName, viewp
     if (/\/agent\/conversations$/.test(p)) return json([]);
     return json({ error: 'not mocked' }, 404);
   });
-  await page.goto(`${origin}/h5`);
+  await page.goto(`${origin}/h5${search}`);
   await page.waitForFunction(() => (window.H5UI.get().taskList.tasks || []).length === 3, null, { timeout: 15000 });
   const entry = { context, page, errors, own };
   pages.push(entry);
   return entry;
 }
-const openPhone = browser => openPage(browser, { origin: 'http://k01.test', own: K, other: T, otherId: 3, otherName: 'T01', viewport: { width: 390, height: 844 }, phone: true });
+// A page that starts on its own session by a link (`?openTerminal=`, K01's Notes shell): since 2026-12-01 a page without a link opens the session last looked at
+// on any device by itself ("Which session opens at start" in docs/design/shared-page-state.md), so there is nothing left to offer; a link keeps its target and the
+// hint offers the other device's session.
+const openPhone = (browser, search = '?openTerminal=local:5:k1') => openPage(browser, { origin: 'http://k01.test', own: K, other: T, otherId: 3, otherName: 'T01', viewport: { width: 390, height: 844 }, phone: true, search });
 async function close(entry) {
   assert.deepEqual(entry.errors, [], 'no page errors');
   pages.splice(pages.indexOf(entry), 1);
@@ -136,7 +139,7 @@ async function typeInBox(page, text, { blur = true } = {}) {
     const hintText = await hint(phone.page).innerText();
     assert.match(hintText, /Continue · SELF AGENT DEV/);
     assert.match(hintText, /Last viewed on your computer · just now/);
-    assert.equal(await phone.page.evaluate(() => document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId || null) === 'c1', false, 'it never switches by itself');
+    assert.equal(await phone.page.evaluate(() => document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId || null) === 'c1', false, 'it never switches by itself (the link chose k1)');
     await phone.page.waitForTimeout(500); // the banner's enter transition
     await shot(phone.page, 'continue-hint-390.png');
     await hint(phone.page).tap(); // a tap on the banner opens what it offers
@@ -223,7 +226,8 @@ async function typeInBox(page, text, { blur = true } = {}) {
     await hint(second.page).waitFor({ state: 'detached', timeout: 3000 });
     assert.notEqual(await second.page.evaluate(() => document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId || null), 'd1', 'closed: no switch');
     await close(second);
-    const third = await openPhone(browser);
+    // The second phone's link noted K01's Notes shell as the latest session, so this third phone starts on the computer's session by a link and is offered that one.
+    const third = await openPhone(browser, '?openTerminal=remote:3:1:c1');
     await hint(third.page).waitFor({ timeout: 8000 });
     since = Date.now();
     await hint(third.page).waitFor({ state: 'detached', timeout: 12000 });

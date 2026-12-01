@@ -126,6 +126,19 @@ test('the listing of Claude sessions names the backend a session ran on, so a re
   // The resume without the backend is refused; with it, it is made.
   assert.deepEqual(await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'claude', session_id: sessionId }, auth), { status: 409, body: { error: 'BACKEND_MISMATCH' } });
   assert.equal((await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'claude', session_id: sessionId, backend: 'deepseek' }, auth)).status, 201);
+
+  // A session whose terminal row is gone still says deepseek when its answers name a DeepSeek model (the transcript is all that is left); a row that
+  // recorded Anthropic for the session decides over the transcript.
+  const answer = model => `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', model, content: [] } })}\n`;
+  const orphan = 'cccccccc-1111-2222-3333-444444444444';
+  const anthropic = 'dddddddd-1111-2222-3333-444444444444';
+  fs.writeFileSync(path.join(folder, `${orphan}.jsonl`), `${JSON.stringify({ type: 'user', message: { content: 'ran on deepseek' } })}\n${answer('deepseek-flash')}`);
+  fs.writeFileSync(path.join(folder, `${anthropic}.jsonl`), `${JSON.stringify({ type: 'user', message: { content: 'row says anthropic' } })}\n${answer('deepseek-flash')}`);
+  db.prepare("INSERT INTO task_terminals (task_id, terminal_id, title, agent, agent_session_id, backend) VALUES (?, 'row-anthropic', 'Claude', 'claude', ?, NULL)").run(task.id, anthropic);
+  sessionFiles.clear();
+  const again = (await call('GET', `${engine}/v1/tasks/${task.id}/agent-sessions?agent=claude`, undefined, auth)).body;
+  assert.equal(again.find(entry => entry.id === orphan).backend, 'deepseek', 'no terminal row: the transcript says where it ran');
+  assert.equal(again.find(entry => entry.id === anthropic).backend, undefined, 'a row that recorded Anthropic decides over the transcript');
 });
 
 test('the proxy forwards the backend to an Engine that has it and refuses an older one without making anything', async () => {

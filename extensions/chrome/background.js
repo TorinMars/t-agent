@@ -2836,6 +2836,26 @@ async function checkHandovers() {
 }
 // ---- Stop, Resume, Take back ----
 const controlled = id => handed.has(id) || owned.has(id) || gate.tabIds().includes(id);
+async function stopLoading(id) {
+  try {
+    if (captures.has(id)) {
+      await cdp(id, 'Page.stopLoading');
+      return;
+    }
+    await chrome.debugger.attach({
+      tabId: id
+    }, '1.3');
+    try {
+      await chrome.debugger.sendCommand({
+        tabId: id
+      }, 'Page.stopLoading');
+    } finally {
+      await chrome.debugger.detach({
+        tabId: id
+      }).catch(() => {});
+    }
+  } catch {/* Another debugger is attached, or the tab is gone: the Stop still holds the session. */}
+}
 async function stopTab(id, by) {
   await ready;
   if (!Number.isInteger(id) || !controlled(id)) return {
@@ -2849,6 +2869,8 @@ async function stopTab(id, by) {
     },
     func: () => window.stop()
   }).catch(() => {});
+  // window.stop() does not end a navigation the browser started (tabs.update): Chrome's own "stop loading" does, through the debugger.
+  if (gate.runningOf(id).some(m => m.stepMethod === 'tabs.navigate')) await stopLoading(id);
   const r = gate.stop(id, by);
   await persist();
   return r;

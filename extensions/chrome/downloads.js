@@ -7,5 +7,6 @@ export function noteCommand(tabId, method, session) {}
 export async function runDownload(method, p, ctx) {
   throw new Error('UNKNOWN_METHOD: ' + method);
 }
-// Hooks (for example { persist }) from the worker once it needs them.
+// Called once by the worker at start with { ready, event }: `ready` is the promise of the worker's restored state, `event(name, data)` sends an
+// event to the bridge. The module registers its own chrome.downloads and chrome.tabs listeners here and keeps its state in chrome.storage.session.
 export function initDownloads(hooks) {}

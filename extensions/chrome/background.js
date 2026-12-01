@@ -3,7 +3,7 @@ import { pageAction, installRecorder } from './page.js';
 import { captures, dialogs, cdp, attach, detach, setCaptureEmitter, setPageListener, summary, detail, matches, takeDialogs } from './capture.js';
 import { runAction, ACTION_METHODS } from './actions.js';
 import { FRAME, frameWorthy, framePicture } from './frames.js';
-import { DOWNLOAD_METHODS, noteCommand, runDownload } from './downloads.js';
+import { DOWNLOAD_METHODS, noteCommand, runDownload, initDownloads } from './downloads.js';
 // Features beyond the method names, sent in the hello: the bridge refuses a new option that an older extension would silently ignore
 // (PARAM_FEATURES in services/browser-bridge.js). 1.0.4: `tabs.open` with `record`, record type filters and a body size limit, agent
 // actions in recordings (source 'agent' / 'user'), click target context and the texts of what appeared in DOM change items.
@@ -132,6 +132,12 @@ const event = (name, data) => send({
   type: 'event',
   event: name,
   data
+});
+// A base line of extension 1.1.0 (kept verbatim by the other packages): the downloads module gets what it needs from the worker once. It
+// registers its own chrome.downloads and chrome.tabs listeners and keeps its own state in chrome.storage.session.
+initDownloads({
+  ready,
+  event
 });
 const scriptable = url => /^https?:\/\//i.test(url || '') && !/^https?:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)(\/|$)/i.test(url);
 async function allowed(t) {

@@ -106,7 +106,7 @@ const PARAM_FEATURES = Object.freeze({
   'page.console': { pattern: ['console.filter', 'console --pattern'], levels: ['console.filter', 'console --level'] },
 });
 // Methods that take no tab (or make one): a terminal's last tab is never put into them.
-const NO_TAB_METHODS = new Set(['tabs.list', 'tabs.open', 'tabs.reveal']);
+const NO_TAB_METHODS = new Set(['tabs.list', 'tabs.open', 'tabs.reveal', 'downloads.list', 'downloads.wait']);
 // Answers that the server redacts again unless the caller asked for `raw: true` (they carry headers, URLs and bodies).
 const REDACT_AGAIN = new Set(['net.list', 'net.get', 'page.fetch']);
 

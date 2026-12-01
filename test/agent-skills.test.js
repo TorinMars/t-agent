@@ -293,9 +293,9 @@ const FLAGS = new Set(['recursive', 'all', 'max', 'json', 'force', 'prefix', 'co
 const SHORT_FLAGS = new Set(['o', 'H', 'X', 'd']);
 // `tcli browser` (scripts/tcli-browser.js): its commands, its sub-commands of net and record, and every flag they take.
 const BROWSER = require('../scripts/tcli.js').GROUPS.browser;
-const BROWSER_COMMANDS = new Set([...Object.keys(BROWSER.commands), 'net', 'record', 'help']);
-const BROWSER_SUBCOMMANDS = { net: new Set(Object.keys(BROWSER.net)), record: new Set(Object.keys(BROWSER.record)) };
-for (const command of [...Object.values(BROWSER.commands), ...Object.values(BROWSER.net), ...Object.values(BROWSER.record)]) {
+const BROWSER_COMMANDS = new Set([...Object.keys(BROWSER.commands), 'net', 'record', 'download', 'help']);
+const BROWSER_SUBCOMMANDS = { net: new Set(Object.keys(BROWSER.net)), record: new Set(Object.keys(BROWSER.record)), download: new Set(Object.keys(BROWSER.download)) };
+for (const command of [...Object.values(BROWSER.commands), ...Object.values(BROWSER.net), ...Object.values(BROWSER.record), ...Object.values(BROWSER.download)]) {
   for (const flag of [...(command.values || []), ...(command.bools || []), ...(command.multi || [])]) FLAGS.add(flag);
 }
 for (const flag of ['tab', 'browser', 'timeout']) FLAGS.add(flag);

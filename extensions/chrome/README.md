@@ -75,6 +75,15 @@ The whole rule is "The recording's own window" and "A recording follows the wind
 - `tabs.open` with `record` and `window: 'front'` (`tcli browser open --record`) opens a new focused, normal window just for that recording; `window: 'back'` (`--background`) opens it unfocused. It is never the shared T-Agent window, and no later open reuses it. The answer has `window { window_id, focused, own: true }`.
 - A tab a recorded tab opens (popup window, `target="_blank"`, `window.open`; `chrome.tabs.onCreated` with `openerTabId` and `chrome.webNavigation.onCreatedNavigationTarget`) joins the same recording, at most 10 tabs: it is owned, stays where Chrome put it, gets the debugger and the page recorder, and its items carry `tab` (the first is `{ kind: 'tab', action: 'opened', tab, opener, url }`). Until its debugger is attached, `chrome.webRequest` records its first requests (`via: 'webRequest'`, no bodies); those listeners exist only while a recording runs. Stopping the recording detaches from all its tabs; the extension sends `tab.opened` so T-Agent closes the tab by the usual rules.
 
+## Side panel, popup and pill (1.1.0)
+
+The whole rule is in `docs/design/browser-side-panel.md`. In short:
+
+- `sidepanel.html` / `sidepanel.js` / `sidepanel.css` draw the state the worker posts on the port `tagent-panel` (a session list as a radio group, the working and stopped views, the list of all T-Agent tabs with Stop all, the question when a page crosses to another site, the older-server and not-paired states) and send the person's choices as `panel.*` messages. Text from a page is always inserted with `textContent`.
+- The popup opens the panel on a server that has it ("Open side panel"); on an older server it shows an amber note and hands over as before. The options page shows the Stop shortcut (`stop-session`, Alt+Shift+S) with "Change in Chrome".
+- `overlay.js` `paintOverlay(state)` draws the 3px frame and the pill (Stop, Review, Resume) in the tab, in a closed shadow root; its button acts only on a trusted click. `ui.css` holds the shared tokens.
+- Tests: `node --test extensions/chrome/test/sidepanel.test.cjs extensions/chrome/test/overlay.test.cjs` (headless Chromium; `TA_PANEL_SHOTS=<folder>` writes one screenshot per frame).
+
 ## Tests
 
 From the repository root, using the repository's existing Playwright/Chromium and `ws` dependencies:

@@ -98,7 +98,7 @@ server runs; closing the page does not stop it.
   when it ends. Hook activity reports from a cell (an agent run inside a cell) answer 404: a notebook has no activity tracker.
 - Activity: a notebook that runs a cell is `running` for its terminal id in `activitySnapshot` (so in `GET …/terminal-activity`, the activity
   streams and the task list), in `liveTerminalActivity` (the desktop window, `agent: 'notebook'`) and in `updateIdleTerminals` (a running cell
-  blocks an automatic update, an idle shell does not); `liveTerminalIds` includes a notebook whose shell runs (no folder rename under it). The
+  blocks "Update all", an idle shell does not); `liveTerminalIds` includes a notebook whose shell runs (no folder rename under it). The
   service registers itself with `routes/terminal.js` (`setNotebookKernels`) when it is first used and calls `notifyActivity()` when a cell starts
   or ends.
 - Memory: a notebook stays loaded while it is followed or its shell runs, and leaves memory 10 minutes after the last of these.

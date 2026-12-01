@@ -7,9 +7,8 @@
 // - `flag()` is what GET /api/system/update-status carries (`version_skew`): from the cache only, never waiting for a peer; a stale entry is read again
 //   in the background. `view()` is GET /api/system/version-skew: every engine with its version, `older` and `missing`.
 // - Nudge: when this engine sees an online linked engine on an older version that lists `update:nudge`, it asks that engine once to check for updates
-//   now (POST /v1/update/nudge). That only starts the peer's own check: its "Update automatically when idle" switch and its idle rule still decide
-//   whether and when it restarts. An engine that updated restarts, its links come back, it reads its peers again and nudges the ones left behind, so
-//   they follow within minutes instead of at their next hourly check. An older peer without the capability is skipped.
+//   now (POST /v1/update/nudge). That only starts the peer's own check, so its red dot and the Update dialog show the new version at once; nothing updates by itself, a person
+//   decides (Update, Update all). An older peer without the capability is skipped.
 // - Nothing is stored: the cache and the nudges sent live in memory (a restart reads and nudges again, at most once per peer and version).
 const { compareSemver, parseSemver } = require('../lib/version-utils');
 
@@ -153,7 +152,7 @@ function createVersionSkew({
   return { refresh, snapshot, flag, view, start, stop, nudge };
 }
 
-// The receiving side of a nudge: a forced check, at most once a minute; the automatic update follows the check by itself.
+// The receiving side of a nudge: a forced check, at most once a minute; the person sees the new version in the Update dialog.
 function createNudgeReceiver({ check, now = Date.now, gapMs = NUDGE_CHECK_GAP_MS }) {
   let last = null;
   return function receive() {

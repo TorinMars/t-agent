@@ -1,9 +1,7 @@
 // The settings that moved from "this machine" to the settings sync ("scope-fixes", docs/design/server-state-keys.md): the agent config defaults
-// (group agent-config), the T-Attention first-run guide's closed / "This page only" flags (attention-guide) and the switch "Update automatically
-// when idle" (update-auto). Two engines with their own databases and their real adapters, joined by one fake link that carries the sealed requests
-// of services/settings-sync.js. What must hold: a configured engine is never wiped when it first meets an unconfigured one, the per-machine parts of
-// each row stay where they are, and the first sync after the update never turns automatic updates off (nor on) anywhere; only a choice made with
-// this version travels.
+// (group agent-config) and the T-Attention first-run guide's closed / "This page only" flags (attention-guide). Two engines with their own databases and their real adapters, joined by one fake link that carries the sealed requests
+// of services/settings-sync.js. What must hold: a configured engine is never wiped when it first meets an unconfigured one, and the per-machine parts of
+// each row stay where they are.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -18,7 +16,6 @@ const Database = require('better-sqlite3');
 const { createSettingsSync, CAPABILITY, SCOPES } = require('../services/settings-sync');
 const agentConfig = require('../services/agent-config');
 const attentionGuide = require('../services/attention-guide');
-const { createAutoUpdate } = require('../services/auto-update');
 
 const OWNER = 'owner';
 const LINK = '0b9a2f7c-1d2e-4f3a-8b4c-5d6e7f8a9b0c';
@@ -27,7 +24,7 @@ const ID_B = '22222222-2222-4222-8222-222222222222'; // the greater id: it wins 
 const TOKEN_TO_B = `tae_${'a'.repeat(43)}`;
 const TOKEN_TO_A = `tae_${'b'.repeat(43)}`;
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
-const GROUPS = ['agent-config', 'attention-guide', 'update-auto'];
+const GROUPS = ['agent-config', 'attention-guide'];
 
 function memoryDb() {
   const memory = new Database(':memory:');
@@ -35,30 +32,15 @@ function memoryDb() {
   return memory;
 }
 
-// One engine: its database, its scheduler of automatic updates (as services/update-manager.js makes it) and its settings sync over the real adapters.
-function engine(name, instanceId, { autoStore = null } = {}) {
+// One engine: its database and its settings sync over the real adapters.
+function engine(name, instanceId) {
   const db = memoryDb();
-  const side = { name, instanceId, db, clock: { now: 1000 }, autoStore, kicks: 0, logs: [] };
-  side.auto = createAutoUpdate({
-    readStore: () => side.autoStore,
-    writeStore: value => { side.autoStore = value; },
-    updateState: () => ({ status: 'current' }),
-    isApplying: () => false,
-    apply: async () => ({}),
-    log: (scope, message) => side.logs.push(message),
-    supervisor: () => 'pm2',
-    checksEnabled: true,
-    checkIntervalMs: 60_000,
-    now: () => side.clock.now,
-    setIntervalFn: () => ({ unref() {} }),
-  });
+  const side = { name, instanceId, db, clock: { now: 1000 }, logs: [] };
   side.store = agentConfig.createAgentConfigStore(db);
   side.guide = attentionGuide.createAttentionGuide({ db, now: () => new Date(side.clock.now) });
   const registry = [
     { key: 'agent-config', read: owner => agentConfig.exportForSync({ db }, owner), write: (owner, value) => agentConfig.importFromSync({ db }, owner, value) },
     { key: 'attention-guide', read: owner => attentionGuide.exportForSync({ db }, owner), write: (owner, value) => attentionGuide.importFromSync({ db }, owner, value) },
-    // services/update-manager.js exportForSync / importFromSync, over this engine's own scheduler.
-    { key: 'update-auto', read: () => side.auto.syncValue(), write: (owner, value) => side.auto.applySync(value) },
   ];
   side.registry = registry;
   return side;
@@ -109,7 +91,7 @@ async function settle(...sides) {
   for (const side of sides) await side.service.syncAll();
 }
 
-test('the three groups are shared groups of the settings sync', () => {
+test('the groups are shared groups of the settings sync', () => {
   for (const group of GROUPS) assert.equal(SCOPES[group], 'shared', group);
 });
 
@@ -187,76 +169,4 @@ test('attention-guide: a closed guide stays closed on every engine; paired and t
   await settle(b);
   assert.deepEqual(a.service.meta()['attention-guide'], changes);
   assert.equal(a.guide.get(OWNER).tested, false);
-});
-
-test('update-auto: the first sync after the update changes no engine; a value from before never travels', async () => {
-  const stored = enabled => JSON.stringify({ enabled, attempts: { '2.0.0': { count: 1 } }, last_auto_version: '2.1.0' });
-  // Every mix of "on by default" (no row), on and off from before, with either side starting the round.
-  for (const [before, label] of [[[null, stored(false)], 'A on by default, B off'], [[stored(false), null], 'A off, B on by default'], [[stored(true), stored(false)], 'A on, B off'], [[stored(false), stored(true)], 'A off, B on']]) {
-    for (const starter of ['A', 'B']) {
-      const a = engine('A', ID_A, { autoStore: before[0] });
-      const b = engine('B', ID_B, { autoStore: before[1] });
-      const was = [a.auto.publicState().enabled, b.auto.publicState().enabled];
-      const { moved } = link(a, b);
-      firstStart(a, b);
-      await (starter === 'A' ? a : b).service.syncAll();
-      await (starter === 'A' ? b : a).service.syncAll();
-      assert.deepEqual([a.auto.publicState().enabled, b.auto.publicState().enabled], was, `${label}, ${starter} starts: nothing changed`);
-      assert.equal(moved('update-auto').length, 0, `${label}: nothing travelled`);
-    }
-  }
-});
-
-test('update-auto: a switch set with this version reaches every engine, the newer choice wins, and the history stays on each machine', async () => {
-  // B was turned off before the update, A is on by default. The person turns automatic updates off on A, after the update: B stays off, A off.
-  // Then on, on B: both on.
-  const a = engine('A', ID_A);
-  const b = engine('B', ID_B, { autoStore: JSON.stringify({ enabled: false, attempts: { '2.0.0': { count: 2, last_at: 5 } } }) });
-  link(a, b);
-  firstStart(a, b);
-  await a.service.syncAll();
-  a.clock.now = 4000;
-  a.auto.setEnabled(false); // what POST /api/system/auto-update does (update-manager also calls the save hook)
-  a.service.noteLocalChange('update-auto');
-  await settle(a);
-  assert.equal(b.auto.publicState().enabled, false);
-  assert.deepEqual(b.auto.syncValue(), { enabled: false }, 'B holds the shared value now');
-  b.clock.now = 6000;
-  b.auto.setEnabled(true);
-  b.service.noteLocalChange('update-auto');
-  await settle(b);
-  assert.equal(a.auto.publicState().enabled, true, 'turned on again from B');
-  assert.deepEqual(JSON.parse(b.autoStore).attempts, { '2.0.0': { count: 2, last_at: 5 } }, 'B keeps its own attempts');
-  assert.equal(JSON.parse(a.autoStore).attempts, null, 'which never travel');
-  assert.ok(a.logs.includes('Auto update turned on (from a linked device)'), 'the log says where the change came from');
-
-});
-
-test('update-auto: a new engine that never had the switch set takes the shared choice, whichever side starts', async () => {
-  for (const starter of ['old', 'new']) {
-    const home = engine('A', ID_B);
-    const fresh = engine('C', ID_A); // the smaller id, and on by default
-    link(home, fresh);
-    firstStart(home);
-    home.clock.now = 8000;
-    home.auto.setEnabled(false);
-    home.service.reconcile();
-    firstStart(fresh);
-    await (starter === 'old' ? home : fresh).service.syncAll();
-    assert.equal(fresh.auto.publicState().enabled, false, `${starter} starts: the new engine is off too`);
-    assert.equal(home.auto.publicState().enabled, false, 'and the engine that had it keeps it');
-  }
-});
-
-test('update-auto: a value from a linked engine is checked; null only stops sharing the switch', () => {
-  const a = engine('A', ID_A, { autoStore: JSON.stringify({ enabled: false }) });
-  assert.equal(a.auto.syncValue(), null, 'a value from before is not shared');
-  for (const bad of ['on', { enabled: 'yes' }, { enabled: true, attempts: {} }, []]) assert.throws(() => a.auto.applySync(bad), /INVALID_SYNC_VALUE/);
-  assert.equal(a.auto.publicState().enabled, false, 'a refused value changes nothing');
-  a.auto.applySync({ enabled: true });
-  assert.equal(a.auto.publicState().enabled, true);
-  assert.deepEqual(a.auto.syncValue(), { enabled: true });
-  a.auto.applySync(null);
-  assert.equal(a.auto.syncValue(), null, 'null only stops sharing it');
-  assert.equal(a.auto.publicState().enabled, true, 'and keeps the switch as it is');
 });

@@ -33,7 +33,6 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `attention-notify:<owner>` | system_state | shared | settings sync, group notify-rules (encrypted) | `services/attention-notify.js` |
 | `attention-plugin:<plugin>:<owner>` | system_state | shared | settings sync, group notifier-plugins (encrypted) | `services/attention-notify.js` |
 | `task_list_hidden_instances_v1` | system_state | shared | settings sync, group task-list-devices (as engine instance ids) | `routes/task-list-prefs.js` |
-| `update_auto` | system_state | shared | settings sync, group update-auto: the `enabled` switch, once set with this version or later; the attempts, restarts and history in the same row stay here (each engine updates itself under its own idle rule) | `services/update-manager.js` |
 | `browser_site_v1:<host>` | system_state | shared | settings sync, group browser-sites (merged per site) | `services/browser-sites.js` |
 | `browser_sites_tombstones_v1` | system_state | shared | settings sync, group browser-sites (the deleted sites) | `services/browser-sites.js` |
 | `ui_usage_v1` | system_state | shared | settings sync, group usage-record: the "Record button use" switch of the usage data | `services/ui-events.js` |
@@ -112,7 +111,9 @@ Found by the audit that made the registry (2026-11-20). They keep their scope un
 | Key | Scope today | Why it looks wrong for the rule |
 | --- | --- | --- |
 
-Moved since: `ui_usage_v1` (the "Record button use" switch) is shared through the settings sync group `usage-record` ("usage-data-merged", 2026-11-20). Moved with "scope-fixes" (2026-11-20): `agent-config:<owner>` (its defaults), `attention-guide:<owner>` (`dismissed`, `pageOnly`) and `update_auto` (`enabled`, once set with this version) are shared through the settings sync, groups `agent-config`, `attention-guide` and `update-auto` ([settings-sync.md](settings-sync.md)). Each keeps its per-machine fields in the same row: the agent-config overrides and push results (keyed by this machine's `remote_servers` rows: re-keying them by engine instance id would only matter for a page that edits them, and none does now), the guide's `paired` / `tested`, and the update attempts and history.
+Moved since: `ui_usage_v1` (the "Record button use" switch) is shared through the settings sync group `usage-record` ("usage-data-merged", 2026-11-20). Moved with "scope-fixes" (2026-11-20): `agent-config:<owner>` (its defaults), `attention-guide:<owner>` (`dismissed`, `pageOnly`) are shared through the settings sync, groups `agent-config` and `attention-guide` ([settings-sync.md](settings-sync.md)). Each keeps its per-machine fields in the same row: the agent-config overrides and push results (keyed by this machine's `remote_servers` rows: re-keying them by engine instance id would only matter for a page that edits them, and none does now) and the guide's `paired` / `tested`. `update_auto` (the switch of the automatic update, shared through the group `update-auto`) is retired: the automatic update was removed (2026-12-01).
+
+**Retired keys.** A key that is no longer declared and whose feature is gone goes into `RETIRED` of `lib/server-state-keys.js`; `removeRetired(db)` (called by `db/index.js` when the database opens) deletes its rows, so an older version's leftovers do not stay for ever. Today: `update_auto`.
 
 ## Other stores
 

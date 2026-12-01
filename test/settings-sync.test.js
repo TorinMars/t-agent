@@ -66,13 +66,13 @@ const ID_B = '22222222-2222-4222-8222-222222222222';
 const TOKEN_TO_B = `tae_${'a'.repeat(43)}`; // A calls B with it (B issued it)
 const TOKEN_TO_A = `tae_${'b'.repeat(43)}`;
 
-function pairOf({ keys = ['translate', 'oss', 'notify-rules'], capabilitiesB = [CAPABILITY], debounceMs = 20, idA = ID_A, idB = ID_B, wrongHashOnB = false, tamper = null } = {}) {
+function pairOf({ keys = ['translate', 'oss', 'notify-rules'], keysB = keys, capabilitiesB = [CAPABILITY], debounceMs = 20, idA = ID_A, idB = ID_B, wrongHashOnB = false, tamper = null } = {}) {
   const wire = [];
   const logs = [];
   const log = { warn: message => logs.push(String(message)), error: message => logs.push(String(message)), info: message => logs.push(String(message)) };
-  const make = (name, instanceId, peerName, token, ownHash, capabilities) => {
+  const make = (name, instanceId, peerName, token, ownHash, capabilities, ownKeys = keys) => {
     const values = {};
-    const registry = keys.map(key => ({
+    const registry = ownKeys.map(key => ({
       key,
       read: () => (Object.hasOwn(values, key) ? values[key] : null),
       write: (owner, value) => { if (value === 'REFUSED') throw Object.assign(new Error('INVALID_SYNC_VALUE'), { statusCode: 400 }); values[key] = value; },
@@ -95,7 +95,7 @@ function pairOf({ keys = ['translate', 'oss', 'notify-rules'], capabilitiesB = [
     return side;
   };
   const a = make('A', idA, 'B', TOKEN_TO_B, sha(TOKEN_TO_A), [CAPABILITY]);
-  const b = make('B', idB, 'A', TOKEN_TO_A, wrongHashOnB ? sha('tae_something_else') : sha(TOKEN_TO_B), capabilitiesB);
+  const b = make('B', idB, 'A', TOKEN_TO_A, wrongHashOnB ? sha('tae_something_else') : sha(TOKEN_TO_B), capabilitiesB, keysB);
   a.other = b; b.other = a;
   async function dispatch(from, baseUrl, route, token, opts = {}) {
     const target = from.other;
@@ -288,6 +288,27 @@ test('a value the receiver refuses is ignored and logged by code only', async ()
   assert.deepEqual(a.service.view().keys.find(entry => entry.key === 'translate').pending_peers, ['B'], 'still pending');
 });
 
+test('a group this version no longer has (update-auto of a previous version) is ignored without an error, and the rest still syncs', async () => {
+  const { a, b, logs } = pairOf({ keys: ['translate', 'update-auto'], keysB: ['translate'] });
+  assert.equal(SCOPES['update-auto'], undefined, 'the page is not told about it any more');
+  a.values['update-auto'] = { enabled: false };
+  changeOn(a, 'update-auto', { enabled: false }, 100);
+  changeOn(a, 'translate', { provider: 'x' }, 200);
+  await a.service.syncAll();
+  await b.service.syncAll();
+  assert.deepEqual(b.values.translate, { provider: 'x' }, 'the groups this version has still travel');
+  assert.equal(Object.hasOwn(b.values, 'update-auto'), false, 'nothing is stored for the retired group');
+  assert.deepEqual(b.service.keys(), ['translate']);
+  assert.ok(!b.service.view().keys.some(entry => entry.key === 'update-auto'));
+  assert.deepEqual(logs.filter(line => /update-auto|refused|error/i.test(line)), [], 'no error and no warning');
+  // The other direction: this version asks for a group the previous one lacks, and the previous one's key list is just a longer one.
+  changeOn(b, 'translate', { provider: 'y' }, 300);
+  await b.service.syncAll();
+  await a.service.syncAll();
+  assert.deepEqual(a.values.translate, { provider: 'y' });
+  assert.deepEqual(a.values['update-auto'], { enabled: false }, 'the previous engine keeps its own value');
+});
+
 // One service with one linked peer whose answers the test decides; `logs` collects what it logs.
 function loggedService({ answer, db: database = memoryDb(), intervalMs = 0 }) {
   const logs = [];
@@ -392,7 +413,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'update-auto', 'browser-sites', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-voice']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-voice']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart', 'rule-sync']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -436,15 +457,13 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     agentConfig.setOverride(owner, '7', 'claude', { model: 'sonnet' });
     const guide = require('../services/attention-guide').createAttentionGuide({ db });
     guide.save(owner, { dismissed: true, paired: true });
-    const updates = require('../services/update-manager');
-    updates.setAutoUpdateEnabled(false);
     require('../services/ui-events').createUiEvents({ db, now: () => 0 }).setEnabled(false);
     require('../services/usage-time').createUsageTime({ db, now: () => 0 }).setSettings({ usage_time_record: false, usage_memories_digest: true });
     require('../services/access-log').createAccessLog({ db, now: () => 0 }).setAlertsEnabled(false);
     const voiceKeys = require('../services/learn-voice-keys').createVoiceKeys({ db, sessionSecret: SECRET });
     voiceKeys.saveBailian(owner, { api_key: 'sk-bailian-REGISTRY-6', workspace: 'llm-registry' });
 
-    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'attention-guide', 'attention-summary', 'browser-sites', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'update-auto', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-voice'].sort(), 'every save path calls the hook');
+    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'attention-guide', 'attention-summary', 'browser-sites', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-voice'].sort(), 'every save path calls the hook');
 
     const registry = defaultRegistry({ db, sessionSecret: SECRET });
     const saved = Object.fromEntries(registry.map(entry => [entry.key, entry.read(owner)]));
@@ -461,7 +480,6 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     assert.deepEqual(saved['task-list-devices'], [ID_B]);
     assert.deepEqual(saved['agent-config'], { claude: { model: 'opus', permission: 'plan' }, codex: {} }, 'the defaults only, never the overrides');
     assert.deepEqual(saved['attention-guide'], { dismissed: true, pageOnly: false }, 'paired stays on this machine');
-    assert.deepEqual(saved['update-auto'], { enabled: false });
     assert.deepEqual(saved['usage-record'], { enabled: false });
     assert.deepEqual(saved['usage-time-record'], { enabled: false });
     assert.deepEqual(saved['usage-memories-digest'], { enabled: true });
@@ -480,7 +498,6 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     assert.equal(widget.read().language, 'auto');
     assert.deepEqual(agentConfig.get(owner).servers, { 7: { claude: { model: 'sonnet' } } }, 'clearing the defaults keeps the overrides of this machine');
     assert.equal(guide.get(owner).paired, true, 'clearing the guide flags keeps paired');
-    assert.equal(updates.publicState().auto_update.enabled, false, 'no shared value any more: the switch itself stays as it was');
     for (const entry of replaceEntries) entry.write(owner, saved[entry.key]);
     for (const entry of replaceEntries) assert.deepEqual(entry.read(owner), saved[entry.key], `${entry.key} round-trips`);
     // browser-sites: an incoming set merges per site; a newer peer entry wins, and the whole value round-trips.
@@ -503,7 +520,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     // A malformed value is refused before anything is written.
     for (const [key, bad] of [['translate', 'text'], ['oss-agent-access', { enabled: 'yes' }], ['widget-language', 'fr'], ['notifier-plugins', { webhook: { enabled: true } }], ['task-list-devices', ['not an id!']],
       ['agent-config', { claude: { bogus: '1' } }], ['agent-config', { zsh: {} }], ['attention-guide', { dismissed: 'yes', pageOnly: false }], ['attention-guide', { dismissed: true, pageOnly: false, paired: true }],
-      ['update-auto', { enabled: 'no' }], ['update-auto', { enabled: true, attempts: {} }], ['access-alerts', { enabled: 'off' }], ['learn-voice', 'sk-plain']]) {
+      ['access-alerts', { enabled: 'off' }], ['learn-voice', 'sk-plain']]) {
       assert.throws(() => registry.find(entry => entry.key === key).write(owner, bad), /INVALID_SYNC_VALUE/, key);
     }
     assert.deepEqual(registry.find(entry => entry.key === 'translate').read(owner), saved.translate);

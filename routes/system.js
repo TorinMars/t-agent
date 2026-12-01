@@ -63,7 +63,7 @@ router.post('/check-update', async (req, res) => {
   catch (error) { res.status(502).json({ error: error.message || 'UPDATE_CHECK_FAILED', status: updates.publicState() }); }
 });
 
-// "Update all" (the Update dialog): check, then update under this machine's idle rule even with its automatic update off.
+// "Update all" (the Update dialog): check, then update under this machine's idle rule (nothing updates by itself: only a person's request starts the wait).
 router.post('/update-when-idle', async (req, res) => {
   if (!isAdmin(req)) return res.status(403).json({ error: 'UPDATE_ADMIN_REQUIRED' });
   if (!req.body || req.body.confirm !== true) return res.status(400).json({ error: 'UPDATE_CONFIRMATION_REQUIRED' });
@@ -94,13 +94,6 @@ router.post('/restart', (req, res) => {
     console.error('[restart]', error.message);
     res.status(500).json({ error: 'RESTART_FAILED' });
   }
-});
-
-router.post('/auto-update', (req, res) => {
-  if (!isAdmin(req)) return res.status(403).json({ error: 'UPDATE_ADMIN_REQUIRED' });
-  if (!req.body || typeof req.body.enabled !== 'boolean') return res.status(400).json({ error: 'INVALID_AUTO_UPDATE' });
-  updates.setAutoUpdateEnabled(req.body.enabled);
-  res.json({ ...updates.publicState(), is_update_admin: isAdmin(req) });
 });
 
 // For the "Mac app" card of Settings: this server's web addresses (the ones app.json lists, services/app-info.js) and the T-Agent

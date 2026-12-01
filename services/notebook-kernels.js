@@ -825,7 +825,7 @@ function createNotebookKernels({
       for (const nb of notebooks.values()) if (nb.kernel && nb.kernel.run) out.push({ task_id: nb.taskId, terminal_id: nb.terminalId, since: nb.kernel.run.startedAt });
       return out;
     },
-    // What every live kernel is doing, in the shape of lib/update-idle.js (a running cell blocks an automatic update; an idle shell does not).
+    // What every live kernel is doing, in the shape of lib/update-idle.js (a running cell blocks "Update all"; an idle shell does not).
     idleTerminals() {
       const out = [];
       for (const nb of notebooks.values()) {

@@ -12,8 +12,8 @@ export const needsAttention = status => Boolean(status) && (status.status === 'a
 const POLL_MS = 60_000; // how often the red dot reads the update state
 const DOWN_POLL_MS = 3000; // a read failed (the service may be restarting): read this often until it answers again
 const DOWN_POLL_FOR_MS = 5 * 60_000; // ... but not for longer than this; a service that stays away is back to the minute poll
-const RELOAD_CHECK_MS = 1000; // an automatic update is waiting to be loaded: how often to see whether the person has finished
-const AUTO_RELOADED_KEY = 'h5-auto-reloaded-versions'; // sessionStorage, this tab only: the guard against reloading twice for one version
+const RELOAD_CHECK_MS = 1000; // the restart that "Update all" asked for happened: how often to see whether the person has finished
+const AUTO_RELOADED_KEY = 'h5-auto-reloaded-versions'; // sessionStorage, this tab only: the guard against reloading twice for one process
 
 // A silent reload must not take anything away from the person: text not sent yet, a dialog or sheet, a chat that is open, or a page they are not looking at.
 const TEXT_FIELD = 'textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=range], [type=file])';
@@ -33,7 +33,7 @@ function pageBusy(ui) {
   if (!active || active.closest('.xterm')) return false; // the terminal's own hidden textarea is not a draft
   return Boolean(active.matches(TEXT_FIELD) ? active.value : active.isContentEditable && active.textContent);
 }
-// Once per version (or per process started by an automatic restart, `boot:<id>`) for each tab, kept across the reload. Nothing can be remembered (private mode): no reload, because a loop is worse than an old page.
+// Once per process (`boot:<id>`) for each tab, kept across the reload. Nothing can be remembered (private mode): no reload, because a loop is worse than an old page.
 function claimReload(version) {
   let done = [];
   try { done = JSON.parse(localGet(AUTO_RELOADED_KEY, 'session') || '[]'); } catch { return false; }
@@ -45,12 +45,12 @@ const alreadyReloaded = version => {
 };
 
 // The "Update" button of the rail (and the updater of the page): a red dot says that an update is available or that the service must be restarted. It
-// reads the update state every minute, reloads the page silently after an automatic update, and opens the Update dialog (UpdateDialog.jsx), which
+// reads the update state every minute, reloads the page silently after the restart that "Update all" asked for, and opens the Update dialog (UpdateDialog.jsx), which
 // checks for a new version and runs the update.
 export function UpdateButton({ ui }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState(null); // the last state read, for the dot and the details
-  const [auto, setAuto] = useState(null); // auto_update of the last update-status; null on a server without the feature
+  const reloadAfterRestart = useRef(false); // "Update all" asked this machine to update by itself: when its process is replaced, the page reloads once it may
   const manual = useRef(false); // the Update dialog is following an update (monitor): it does its own reload, and the silent one stands aside
   const returnFocus = useRef(null); // the button that opened the dialog when it is not this one (the multi-column bar's): the focus goes back there
   const showRef = useRef(null);
@@ -71,12 +71,11 @@ export function UpdateButton({ ui }) {
   }, [open]);
 
   // The red dot: read the state now and every minute; a state that was never checked (or whose last check failed) is checked once.
-  // The same reads notice that the service restarted into an automatic update, and reload this page silently ("Automatic refresh after an update" in docs/design/update-check-and-versions.md).
+  // The same reads notice that the service restarted after "Update all", and reload this page silently ("Refresh after an update" in docs/design/update-check-and-versions.md).
   useEffect(() => {
     let stop = false;
     let baseline = null; // boot_id and local_version of the first answer: the code this page was loaded from
-    let lastBoot = null; // the boot_id of the last answer: the process this page last talked to
-    let target = null; // what this page should load once it may: the automatically installed version, or `boot:<id>` after an automatic restart
+    let target = null; // what this page should load once it may: `boot:<id>` of the process that replaced the one this page talked to
     let reloading = false;
     let reloadCheck = 0;
     let downSince = null;
@@ -90,18 +89,11 @@ export function UpdateButton({ ui }) {
       if (ui.actions.refresh) void ui.actions.refresh(); else location.reload();
     };
     const observe = next => {
-      if (!baseline) { baseline = { boot: next.boot_id, version: next.local_version }; lastBoot = next.boot_id; return; }
-      const previousBoot = lastBoot;
-      if (next.boot_id) lastBoot = next.boot_id;
-      const autoUpdate = next.auto_update;
-      if (target || manual.current || !autoUpdate || !next.boot_id || !baseline.boot || next.boot_id === baseline.boot) return;
-      // A new process AND a new version AND the server says it installed that version by itself: a manual update or a plain restart never gets here.
-      const updated = Boolean(next.local_version) && next.local_version !== baseline.version && autoUpdate.last_auto_version === next.local_version;
-      // Or the process this page last talked to restarted itself automatically to load newer code on disk; the version may be the same.
-      // A manual restart (pm2 restart, the Restart button) leaves last_auto_boot naming an older process, so it never matches.
-      const restarted = Boolean(autoUpdate.last_auto_boot) && autoUpdate.last_auto_boot === previousBoot && next.boot_id !== previousBoot;
-      const key = updated ? next.local_version : restarted ? `boot:${next.boot_id}` : null;
-      if (!key || alreadyReloaded(key)) return;
+      if (!baseline) { baseline = { boot: next.boot_id, version: next.local_version }; return; }
+      // Only after the person pressed "Update all" for this machine: a manual update has its own reload (the dialog), and a plain restart changes nothing here.
+      if (target || manual.current || !reloadAfterRestart.current || !next.boot_id || !baseline.boot || next.boot_id === baseline.boot) return;
+      const key = `boot:${next.boot_id}`;
+      if (alreadyReloaded(key)) return;
       target = key;
       tryReload();
       if (target && !reloading) reloadCheck = setInterval(tryReload, RELOAD_CHECK_MS);
@@ -117,7 +109,6 @@ export function UpdateButton({ ui }) {
         if (stop) return next;
         downSince = null;
         setStatus(next);
-        setAuto(next.auto_update || null);
         observe(next);
         // An engine on an older version that lacks something shared: the task list's banner ("When engines run different versions").
         if ((ui.get().versionSkew || null) !== (next.version_skew || null)) ui.set({ versionSkew: next.version_skew || null });
@@ -159,7 +150,7 @@ export function UpdateButton({ ui }) {
           <SystemUpdateAltIcon />
         </Badge>
       </IconButton>
-      <UpdateDialogScreen ui={ui} open={open} onClose={() => setOpen(false)} status={status} setStatus={setStatus} auto={auto} setAuto={setAuto} manual={manual} />
+      <UpdateDialogScreen ui={ui} open={open} onClose={() => setOpen(false)} setStatus={setStatus} reloadAfterRestart={reloadAfterRestart} manual={manual} />
     </>
   );
 }

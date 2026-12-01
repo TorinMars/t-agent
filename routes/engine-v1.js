@@ -348,7 +348,7 @@ router.post('/update/check', requireEngineAuth('engine:admin'), async (req, res)
 });
 
 // A linked engine on a newer version asks this one to check for updates now (services/version-skew.js). Link tokens only. It only starts the check
-// (at most one a minute); the automatic update and its idle rule decide the rest.
+// (at most one a minute); the person decides the rest (red dot, Update, Update all).
 const receiveNudge = versionSkew.createNudgeReceiver({ check: () => updates.check({ force: true }) });
 router.post('/update/nudge', requireEngineAuth(), (req, res) => {
   const link = getServiceLinks().linkForToken(req.engineAuth.tokenId);
@@ -356,7 +356,7 @@ router.post('/update/nudge', requireEngineAuth(), (req, res) => {
   res.status(202).json(receiveNudge());
 });
 
-// "Update all" (the Update dialog): check, then update under this engine's own idle rule, even with its automatic update switched off.
+// "Update all" (the Update dialog): check, then update under this engine's own idle rule.
 router.post('/update/when-idle', requireEngineAuth('engine:admin'), async (req, res) => {
   if (!req.body || req.body.confirm !== true) return res.status(400).json({ error: 'UPDATE_CONFIRMATION_REQUIRED' });
   try { res.json(await updates.updateWhenIdle()); }

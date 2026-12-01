@@ -1,4 +1,4 @@
-// The terminal side of the automatic update's idle check: routes/terminal.js reports what lib/update-idle.js needs, and a binding counts only when a new
+// The terminal side of the idle check of "Update all": routes/terminal.js reports what lib/update-idle.js needs, and a binding counts only when a new
 // shell would really find the session. node-pty is mocked; the data folder and HOME are temporary.
 const test = require('node:test');
 const assert = require('node:assert/strict');

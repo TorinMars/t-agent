@@ -151,18 +151,18 @@ test('a confirmed request answers 202 with the boot_id, logs once, and exits onc
   assert.equal(RESTART_EXIT_CODE, 75);
 });
 
-// The real update manager in a sandbox (as in auto-update.test.js): its git, database and process are fakes, so process.exit is only recorded.
+// The real update manager in a sandbox (as in update-when-idle.test.js): its git, database and process are fakes, so process.exit is only recorded.
 const managerFile = require.resolve('../services/update-manager');
 const realRequire = createRequire(managerFile);
 function loadManager(env) {
-  const sandbox = { exits: [], timers: [], fetches: 0, autoOptions: null };
-  const realAuto = realRequire('./auto-update');
+  const sandbox = { exits: [], timers: [], fetches: 0, idleOptions: null };
+  const realIdle = realRequire('./update-when-idle');
   const mocks = {
-    // The real scheduler, with the options the manager gives it kept for the test.
-    './auto-update': { ...realAuto, createAutoUpdate: options => { sandbox.autoOptions = options; return realAuto.createAutoUpdate(options); } },
+    // The real idle wait of "Update all", with the options the manager gives it kept for the test.
+    './update-when-idle': { ...realIdle, createUpdateWhenIdle: options => { sandbox.idleOptions = options; return realIdle.createUpdateWhenIdle(options); } },
     child_process: { execFileSync: () => 'running' },
     '../db': { prepare: () => ({ get: () => undefined, run() {} }), backup: async () => {} },
-    '../config': { gitRemote: 'origin', gitBranch: 'main', updateCheckEnabled: true, updateCheckIntervalMs: 60_000, updateCheckStartupDelayMs: 1000, updateAutoQuietMs: 1000 },
+    '../config': { gitRemote: 'origin', gitBranch: 'main', updateCheckEnabled: true, updateCheckIntervalMs: 60_000, updateCheckStartupDelayMs: 1000, updateIdleQuietMs: 1000 },
     '../lib/update-command': {
       logUpdate() {}, recentLog: () => [], clearLog() {}, runWithProgress: (label, run) => run(() => {}),
       // The first git command of an update never ends, so the update stays in progress.
@@ -196,13 +196,13 @@ test('update manager: restartSupport follows detectSupervisor, and requestRestar
   assert.deepEqual(sandbox.exits, [75]);
 });
 
-test('update manager: after an accepted restart apply() refuses with RESTART_PENDING and the scheduler is told a restart is pending', async () => {
+test('update manager: after an accepted restart apply() refuses with RESTART_PENDING and the idle wait is told a restart is pending', async () => {
   const { manager, sandbox } = loadManager({ pm_id: '0' });
   assert.equal(manager.restartPending(), false);
-  assert.equal(sandbox.autoOptions.restartPending(), false);
+  assert.equal(sandbox.idleOptions.restartPending(), false);
   manager.requestRestart();
   assert.equal(manager.restartPending(), true);
-  assert.equal(sandbox.autoOptions.restartPending(), true, 'the automatic update skips its ticks');
+  assert.equal(sandbox.idleOptions.restartPending(), true, '"Update all" skips its looks');
   await assert.rejects(manager.apply(), error => error.message === 'RESTART_PENDING' && error.statusCode === 409);
   await assert.rejects(manager.apply({ force: true }), /RESTART_PENDING/);
   assert.equal(sandbox.fetches, 0, 'no git command ran');

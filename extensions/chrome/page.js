@@ -474,7 +474,8 @@ export async function pageAction(method, p) {
     // shot --annotate: the refs of the last snapshot drawn on the page as numbered boxes for the moment of the screenshot (an overlay that
     // takes no clicks; `annotate.clear` removes it). The recorder leaves the overlay out of its DOM items.
     if (method === 'annotate' || method === 'annotate.clear') {
-      document.querySelectorAll('[data-tagent-overlay]').forEach(n => n.remove());
+      // Only the annotation boxes (an empty value): the pill and frame of overlay.js carry data-tagent-overlay="pill" and stay.
+      document.querySelectorAll('[data-tagent-overlay=""]').forEach(n => n.remove());
       if (method === 'annotate.clear') return {};
       const box = document.createElement('div');
       box.setAttribute('data-tagent-overlay', '');
@@ -959,6 +960,8 @@ export function installRecorder(recordingId, options = {}) {
     const fn = event => {
       const e = event.target;
       if (!(e instanceof Element) || safe(e) || agentActing()) return;
+      // T-Agent's own pill and annotation boxes are not the page: a click on Stop is not something the person did on the site.
+      if (e.hasAttribute('data-tagent-overlay') || e.closest('[data-tagent-overlay]')) return;
       const source = {
         source: 'user',
         ...(event.isTrusted ? {} : {

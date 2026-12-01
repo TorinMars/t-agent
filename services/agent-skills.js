@@ -13,6 +13,9 @@
 // is a symlinked folder or a file at that name. These skills are never shared by the sync (SKILL_NAMES); a receiver replaces a copy it received before
 // with this install (see "T-Agent's own skills" in docs/design/rules-and-skills-sync.md). The old skill of the earlier tracker (`task-tracker`) can be moved into
 // <data folder>/backups/task-tracker-<time>/ once t-attention is in place; it is moved, never deleted.
+// Automatic update: an installed skill is replaced by the new rendering when T-Agent's copy changes (autoUpdate, once at server start). The installer records the hash
+// of every text it writes (STATE_KEY); a copy whose hash differs from the record was edited by hand and is kept (`modified`). See "Automatic update" in
+// docs/design/attention-cli-and-listener.md.
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -24,6 +27,28 @@ const OLD_SKILL_NAME = 'task-tracker';
 // The marker file of the rules and skills sync (services/rule-sync.js MARKER), named here so that loading this module never loads the sync.
 const SYNC_MARKER = '.t-agent-sync.json';
 const AGENTS = Object.freeze(['claude', 'codex']);
+// What the installer wrote, per agent and skill: { <agent>: { <skill>: { hash, at, auto } } } (device scope: it describes files of this machine).
+const STATE_KEY = 'agent_skills_v1';
+const sha = text => crypto.createHash('sha256').update(text).digest('hex');
+
+// The record store: memory by default (tests, and creating the installer opens no database); the shared installer uses the database.
+function memoryStore() {
+  let value = {};
+  return { read: () => value, write: next => { value = next; } };
+}
+function databaseStore() {
+  const db = () => require('../db');
+  return {
+    read() {
+      const row = db().prepare('SELECT value FROM system_state WHERE key = ?').get(STATE_KEY);
+      try { const value = row ? JSON.parse(row.value) : {}; return value && typeof value === 'object' ? value : {}; } catch { return {}; }
+    },
+    write(next) {
+      db().prepare(`INSERT INTO system_state (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(STATE_KEY, JSON.stringify(next));
+    },
+  };
+}
 
 class AgentSkillError extends Error {
   constructor(code, message, statusCode = 400) { super(message); this.name = 'AgentSkillError'; this.code = code; this.statusCode = statusCode; }
@@ -149,8 +174,9 @@ function moveTree(from, to) {
 }
 
 // options: env, homedir, terminalUser() -> { user }, dataDir (the server's data folder; default lib/data-home.js), now() -> Date, and
-// skills: { <name>: { sourceFile, cliPath } } to read another source file or write another CLI path for a skill (tests).
-function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUser = () => resolveTerminalUser({ env }), dataDir = null, skills = {}, now = () => new Date() } = {}) {
+// skills: { <name>: { sourceFile, cliPath } } to read another source file or write another CLI path for a skill (tests), store: { read(), write(value) } for the
+// records of what was written, log: { info, warn }.
+function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUser = () => resolveTerminalUser({ env }), dataDir = null, skills = {}, now = () => new Date(), store = memoryStore(), log = console } = {}) {
   const dirs = () => agentDirs({ env, homedir, terminalUser });
   const backupRoot = () => path.join(dataDir || require('../lib/data-home').paths({ env }).root, 'backups');
   const settingsOf = name => {
@@ -167,18 +193,38 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     return renderSkill(name, source, skill.cliPath);
   }
 
+  const recordOf = (agent, name) => {
+    const all = store.read();
+    const record = all[agent] && all[agent][name];
+    return record && typeof record.hash === 'string' ? record : null;
+  };
+  const writeRecord = (agent, name, text, auto) => {
+    const all = store.read();
+    store.write({ ...all, [agent]: { ...(all[agent] || {}), [name]: { hash: sha(text), at: now().toISOString(), auto } } });
+  };
+  // inspect() adds the text and the record for the callers inside this module; the answers leave them out.
+  const publicState = ({ text, record, ...state }) => state; // eslint-disable-line no-unused-vars
+
   // One agent's install state. conflict: 'rule-sync' (the sync owns the folder), 'symlink' (the folder is a link), 'not-a-directory'.
-  function inspect(root, name, content) {
+  function inspect(root, name, content, agent = null) {
     const dir = path.join(root, 'skills', name);
     const file = path.join(dir, 'SKILL.md');
     const stat = lstatOrNull(dir);
-    const state = { installed: false, path: file, current: false, conflict: null };
+    const state = { installed: false, path: file, current: false, conflict: null, modified: false, auto_updated_at: null };
     if (!stat) return state;
     if (stat.isSymbolicLink()) state.conflict = 'symlink';
     else if (!stat.isDirectory()) return { ...state, conflict: 'not-a-directory' };
     const text = readTextOrNull(file);
     state.installed = text !== null;
     state.current = text !== null && text === content;
+    state.text = text;
+    if (agent) {
+      const record = recordOf(agent, name);
+      state.record = record;
+      // Edited by hand: there is a record of what was written, and the text now is neither that nor the new rendering.
+      state.modified = Boolean(record && text !== null && !state.current && sha(text) !== record.hash);
+      state.auto_updated_at = record && record.auto && text !== null && sha(text) === record.hash ? record.at : null;
+    }
     if (!state.conflict) {
       const owner = syncOwner(dir);
       if (owner) { state.conflict = 'rule-sync'; state.sync_source = owner.source; }
@@ -194,7 +240,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     const skill = settingsOf(name);
     const content = wanted(name);
     const out = { name, description: skill.description };
-    for (const agent of AGENTS) out[agent] = inspect(where[agent], name, content);
+    for (const agent of AGENTS) out[agent] = publicState(inspect(where[agent], name, content, agent));
     out.cli = { path: skill.cliPath, found: Boolean(skill.cliPath && lstatOrNull(skill.cliPath)) };
     return out;
   }
@@ -204,7 +250,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
   function broken(name, where, error) {
     const skill = settingsOf(name);
     const out = { name, description: skill.description, error: error.message };
-    for (const agent of AGENTS) out[agent] = inspect(where[agent], name, null);
+    for (const agent of AGENTS) out[agent] = publicState(inspect(where[agent], name, null, agent));
     out.cli = { path: skill.cliPath, found: Boolean(skill.cliPath && lstatOrNull(skill.cliPath)) };
     return out;
   }
@@ -222,16 +268,63 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     const where = dirs();
     const results = {};
     for (const agent of AGENTS) {
-      const before = inspect(where[agent], name, content);
+      const before = inspect(where[agent], name, content, agent);
       if (before.conflict) { results[agent] = { action: 'refused', path: before.path, conflict: before.conflict, sync_source: before.sync_source || null }; continue; }
-      if (before.current) { results[agent] = { action: 'unchanged', path: before.path }; continue; }
+      if (before.current) {
+        // Already the new text: keep the record in step, so a later automatic update knows this copy is unmodified.
+        if (!before.record || before.record.hash !== sha(content)) writeRecord(agent, name, content, false);
+        results[agent] = { action: 'unchanged', path: before.path };
+        continue;
+      }
       makeDirs(path.dirname(before.path), where.user);
       writeAtomic(before.path, content, where.user);
+      writeRecord(agent, name, content, false); // also the manual Update of a hand-edited copy: it is replaced and recorded
       results[agent] = { action: before.installed ? 'updated' : 'installed', path: before.path };
     }
     return { ok: AGENTS.every(agent => results[agent].action !== 'refused'), name, results };
   }
   const install = name => ({ ...installSkill(name), status: list() });
+
+  // The automatic update (once at server start): per skill and agent, only a copy that is already installed is touched.
+  //   unmodified (its hash is the recorded one)  -> replaced by the new rendering, recorded as automatic
+  //   hand-edited (another hash than the record)  -> kept; the status says `modified`
+  //   no record (installed before this feature)  -> the old file is copied to <data folder>/backups/skills-<UTC time>/<agent>/<name>/SKILL.md, then replaced
+  // Folders owned by the sync, symlinks and files at that name are never written. One log line per skill updated; a failure is one line and never thrown.
+  function autoUpdate() {
+    const updated = [];
+    let where;
+    try { where = dirs(); } catch (error) { log.warn(`[agent-skills] automatic update skipped: ${error.message}`); return { updated, backup: null }; }
+    const stamp = now().toISOString().replace(/[:.]/g, '-');
+    let backup = null;
+    for (const name of SKILL_NAMES) {
+      let content;
+      try { content = wanted(name); } catch (error) { log.warn(`[agent-skills] automatic update of ${name} skipped: ${error.message}`); continue; }
+      for (const agent of AGENTS) {
+        try {
+          const state = inspect(where[agent], name, content, agent);
+          if (state.conflict || !state.installed) continue;
+          if (state.current) {
+            if (!state.record || state.record.hash !== sha(content)) writeRecord(agent, name, content, false);
+            continue;
+          }
+          if (state.modified) continue;
+          if (!state.record) {
+            if (!backup) { backup = path.join(backupRoot(), `skills-${stamp}`); for (let n = 2; lstatOrNull(backup); n += 1) backup = path.join(backupRoot(), `skills-${stamp}-${n}`); }
+            const to = path.join(backup, agent, name, 'SKILL.md');
+            fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });
+            fs.writeFileSync(to, state.text, { mode: 0o600 });
+          }
+          writeAtomic(state.path, content, where.user);
+          writeRecord(agent, name, content, true);
+          updated.push({ name, agent, from: sha(state.text).slice(0, 8), to: sha(content).slice(0, 8) });
+          log.info(`[agent-skills] updated ${name} for ${agent}: ${sha(state.text).slice(0, 8)} -> ${sha(content).slice(0, 8)}`);
+        } catch (error) {
+          log.warn(`[agent-skills] automatic update of ${name} for ${agent} failed: ${error.message}`);
+        }
+      }
+    }
+    return { updated, backup };
+  }
 
   // Moves <agent>/skills/task-tracker into <data folder>/backups/task-tracker-<time>/<agent>/task-tracker. Skipped per agent: 'missing', 'not-installed'
   // (t-attention is not in place there, so the agent would be left without one), 'rule-sync' (the sync owns it and would only bring it back).
@@ -247,7 +340,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
       const from = oldDir(where[agent]);
       const stat = lstatOrNull(from);
       if (!stat) { skipped.push({ agent, path: from, reason: 'missing' }); continue; }
-      if (!inspect(where[agent], 't-attention', content).installed) { skipped.push({ agent, path: from, reason: 'not-installed' }); continue; }
+      if (!inspect(where[agent], 't-attention', content, agent).installed) { skipped.push({ agent, path: from, reason: 'not-installed' }); continue; }
       if (!stat.isSymbolicLink() && stat.isDirectory() && syncOwner(from)) { skipped.push({ agent, path: from, reason: 'rule-sync' }); continue; }
       const to = path.join(backup, agent, OLD_SKILL_NAME);
       fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });
@@ -262,18 +355,20 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
   function attentionStatus() {
     const where = dirs();
     const { claude, codex, cli } = skillStatus('t-attention', where);
-    return { claude, codex, old_task_tracker: oldTaskTracker(where), cli, user: where.user ? where.user.name : null };
+    // The first installer's shape has no `modified` or `auto_updated_at`.
+    const old = ({ modified, auto_updated_at: autoUpdatedAt, ...state }) => state; // eslint-disable-line no-unused-vars
+    return { claude: old(claude), codex: old(codex), old_task_tracker: oldTaskTracker(where), cli, user: where.user ? where.user.name : null };
   }
 
-  return { list, skillStatus, install, installSkill, removeOld, moveOld, attentionStatus };
+  return { list, skillStatus, install, installSkill, autoUpdate, removeOld, moveOld, attentionStatus };
 }
 
 let shared = null;
 function getAgentSkills() {
-  if (!shared) shared = createAgentSkills();
+  if (!shared) shared = createAgentSkills({ store: databaseStore() });
   return shared;
 }
 
 module.exports = {
-  createAgentSkills, getAgentSkills, renderSkill, agentDirs, AgentSkillError, SKILLS, SKILL_NAMES, ATTENTION_TOKEN, TCLI_TOKEN, OLD_SKILL_NAME, SYNC_MARKER, AGENTS,
+  createAgentSkills, getAgentSkills, renderSkill, agentDirs, AgentSkillError, SKILLS, SKILL_NAMES, STATE_KEY, ATTENTION_TOKEN, TCLI_TOKEN, OLD_SKILL_NAME, SYNC_MARKER, AGENTS,
 };

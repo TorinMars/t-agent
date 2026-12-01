@@ -2,7 +2,7 @@
 //
 // A state is { recent: { <id>: entry }, keys: { <name>: { value, at, by } } }.
 // - A recent entry names a terminal session by its engine-neutral identity: `instance` (the engine's instance id), `task` and `terminal`; with the
-//   session's `title` and `agent` as last shown, `used` (when it was last used, ms of the page's clock, the sort key) and its version `at` / `by` (the
+//   session's `title` and `agent` (and, for a Claude session on another backend, `backend`) as last shown, `used` (when it was last used, ms of the page's clock, the sort key) and its version `at` / `by` (the
 //   hybrid clock of the engine that took the change, and that engine's instance id). A removed entry is a tombstone (`gone: true`), so a delete travels.
 //   Optional: `client` (the kind of client that noted it: phone, computer, mac, home) and `device` (a random id of that browser), so another device
 //   can offer "Continue <session>, last viewed on your <client>" ("The continue hint" in docs/design/continue-and-drafts.md). Left out when unknown,
@@ -32,6 +32,7 @@ const INSTANCE = /^[A-Za-z0-9-]{1,64}$/;
 const TASK = /^[1-9]\d{0,11}$/;
 const TERMINAL = /^[A-Za-z0-9_-]{1,64}$/;
 const KEY_NAME = /^[a-z][a-z0-9._:-]{0,95}$/;
+const { isBackend } = require('../lib/claude-backends');
 const AGENTS = new Set(['claude', 'codex', 'opencode', 'notebook']);
 const CLIENTS = new Set(['phone', 'computer', 'mac', 'home']);
 const DEVICE = /^[a-z0-9]{8,32}$/;
@@ -79,8 +80,12 @@ function cleanRecentChange(raw) {
   const used = time(raw.used);
   return {
     ...id, title: typeof raw.title === 'string' ? raw.title.slice(0, TITLE_MAX) : '', agent: AGENTS.has(raw.agent) ? raw.agent : null,
-    used: used === null ? 0 : used, gone: false, ...seenOn(raw),
+    used: used === null ? 0 : used, gone: false, ...backendOn(raw), ...seenOn(raw),
   };
+}
+// The backend a Claude session runs on (the blue "DeepSeek" tag of the Recent list; docs/design/claude-backends.md): kept only for agent claude and a known backend.
+function backendOn(raw) {
+  return raw.agent === 'claude' && typeof raw.backend === 'string' && isBackend(raw.backend) ? { backend: raw.backend } : {};
 }
 // Where an entry was noted ({ client, device }, each only when well-formed).
 function seenOn(raw) {
@@ -401,7 +406,7 @@ function moveState(move, { at, by }) {
 function pageView(state) {
   const clean = cleanState(state);
   const recent = Object.values(clean.recent).filter(entry => !entry.gone).sort((x, y) => (y.used - x.used) || (recentId(x) < recentId(y) ? -1 : 1))
-    .map(({ instance, task, terminal, title, agent, used, ...rest }) => ({ instance, task, terminal, title, agent, used, ...seenOn(rest) }));
+    .map(({ instance, task, terminal, title, agent, used, ...rest }) => ({ instance, task, terminal, title, agent, used, ...backendOn({ agent, backend: rest.backend }), ...seenOn(rest) }));
   const keys = {};
   for (const name of Object.keys(clean.keys).sort()) keys[name] = clean.keys[name].value;
   // The moves, newest first, so the page can re-point what it keeps in this browser only (the session this device opens at start).

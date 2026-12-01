@@ -477,3 +477,21 @@ test('the engine routes: link tokens only, a bad key or envelope is refused, not
   assert.equal((await A.page('PUT', { recent: [{ instance: 'bad id!', task: 1, terminal: 'a' }] })).status, 400);
   assert.equal((await A.page('PUT', { recent: [{ instance: 'bad id!', task: 1, terminal: 'a' }] })).body.error, 'INVALID_PAGE_STATE');
 });
+
+test('a Claude session on DeepSeek keeps its backend in the shared recent list, on the page and between engines; unknown backends and other agents drop it', () => {
+  const change = merge.changeState({ recent: [
+    { instance: T, task: 3, terminal: 'c1', title: 'CLAUDE-DS', agent: 'claude', backend: 'deepseek', used: 70 },
+    { instance: T, task: 3, terminal: 'c2', title: 'x', agent: 'claude', backend: 'nope', used: 69 },
+    { instance: T, task: 3, terminal: 'x1', title: 'y', agent: 'codex', backend: 'deepseek', used: 68 },
+  ] }, { at: 50, by: T });
+  const view = merge.pageView(change.state || change);
+  const byTerminal = Object.fromEntries(view.recent.map(entry => [entry.terminal, entry]));
+  assert.equal(byTerminal.c1.backend, 'deepseek');
+  assert.equal(byTerminal.c2.backend, undefined);
+  assert.equal(byTerminal.x1.backend, undefined);
+  const sources = [{ key: 'local', instanceId: T }];
+  const shared = pageSide.toShared({ sourceKey: 'local', taskId: 3, terminalId: 'c1', title: 'CLAUDE-DS', agent: 'claude', backend: 'deepseek' }, sources);
+  assert.equal(shared.backend, 'deepseek');
+  assert.equal(pageSide.toPage(shared, sources).backend, 'deepseek');
+  assert.equal(pageSide.toShared({ sourceKey: 'local', taskId: 3, terminalId: 'c1', agent: 'claude' }, sources).backend, undefined);
+});

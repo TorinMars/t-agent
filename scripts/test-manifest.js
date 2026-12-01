@@ -89,7 +89,7 @@ module.exports = {
     },
     {
       name: 'settings',
-      sources: [H + 'Settings*.jsx', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs',
+      sources: [H + 'Settings*.jsx', H + 'ClaudeBackends.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs',
         H + 'KeyboardSettings.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js'],
       tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs'],
     },
@@ -155,7 +155,7 @@ module.exports = {
       tests: ['scripts/test-terminal-*-browser.cjs', 'scripts/test-h5-terminal-gestures-browser.cjs', 'scripts/test-h5-osk-browser.cjs',
         'scripts/test-h5-enter-keys-browser.cjs', 'scripts/test-h5-ime-pairs-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',
         'scripts/test-h5-space-key-browser.cjs', 'scripts/test-h5-paste-browser.cjs', 'scripts/test-h5-tui-wheel-browser.cjs', 'scripts/test-h5-wheel-stuck-browser.cjs',
-        'scripts/test-h5-warm-terminals-browser.cjs', 'scripts/test-h5-compact-draft-browser.cjs', 'scripts/test-h5-continue-drafts-browser.cjs',
+        'scripts/test-h5-warm-terminals-browser.cjs', 'scripts/test-h5-compact-draft-browser.cjs', 'scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-continue-drafts-browser.cjs',
         'scripts/test-h5-initial-command-browser.cjs', 'scripts/test-h5-translate-append-browser.cjs', 'scripts/test-h5-peek-after-switch-browser.cjs',
         'scripts/test-h5-viewport-collapse-browser.cjs', 'scripts/test-h5-open-link-browser.cjs', 'scripts/test-h5-open-terminal-link-browser.cjs',
         'scripts/test-h5-file-links-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-h5-pane-composer-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs',
@@ -164,7 +164,7 @@ module.exports = {
     },
     {
       name: 'task-list',
-      sources: [H + 'ArchivedTasks.jsx', H + 'search-nav.mjs', H + 'start-with.mjs', H + 'MoveTask.jsx', H + 'TaskDialogs.jsx', H + 'TaskDrawer.jsx', H + 'task-*.mjs', H + 'RecentList.jsx', H + 'RecentRow.jsx', H + 'recent-*.mjs',
+      sources: [H + 'ArchivedTasks.jsx', H + 'search-nav.mjs', H + 'start-with.mjs', H + 'claude-backend.mjs', H + 'BackendBadge.jsx', H + 'MoveTask.jsx', H + 'TaskDialogs.jsx', H + 'TaskDrawer.jsx', H + 'task-*.mjs', H + 'RecentList.jsx', H + 'RecentRow.jsx', H + 'recent-*.mjs',
         H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
         'lib/task-*.js', 'lib/agent-sessions.js', 'services/linked-last-tasks.js'],
       tests: ['scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-session-*-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs', 'scripts/test-h5-switcher-browser.cjs',

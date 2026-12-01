@@ -107,7 +107,8 @@ export function startPane(ui, id, { win = window, doc = document } = {}) {
     const width = state.terminalWidth ? { mode: state.terminalWidth.mode === 'wide' ? 'wide' : 'fit', cols: state.terminalWidth.cols || 0 } : null;
     const target = state.shownTarget || null;
     const agent = state.terminalAgent || '';
-    const next = { title: state.taskName || '', session: state.sessionName || '', ...(device ? { device } : {}), ...(target ? { target } : {}), ...(agent ? { agent } : {}), ...(sheet ? { sheet } : {}), ...(width ? { width } : {}) };
+    const backend = state.terminalBackend || '';
+    const next = { title: state.taskName || '', session: state.sessionName || '', ...(device ? { device } : {}), ...(target ? { target } : {}), ...(agent ? { agent } : {}), ...(backend ? { backend } : {}), ...(sheet ? { sheet } : {}), ...(width ? { width } : {}) };
     const key = JSON.stringify(next);
     if (title === key) return;
     title = key;

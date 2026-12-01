@@ -22,7 +22,7 @@ const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.SCREENSHOTS || '';
 const WAIT = { timeout: 10000 };
 const ESC = '\u001b';
-const CHOICES = ['Claude session', 'Codex session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude session', 'Claude · DeepSeek', 'Codex session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
 const AT_1 = new Date(2026, 10, 23, 14, 21).getTime();
 const AT_2 = new Date(2026, 10, 20, 9, 5).getTime();
 

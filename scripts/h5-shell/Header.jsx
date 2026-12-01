@@ -24,6 +24,7 @@ import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { openVscode } from './lazy-screens.jsx';
+import { BackendBadge } from './BackendBadge.jsx';
 
 // The device of the shown task, as the task list tags it: its row's own engine tag (h5.js tags the rows whenever the order can be changed or more than one
 // device is listed), drawn by the same DeviceTag in its closed look. Without a tag (one device and no sorting, or a task its list does not show) the
@@ -34,7 +35,7 @@ const HEADER = state => {
   return {
     wide: state.wide, sidebarCollapsed: state.sidebarCollapsed, tasksOpen: state.tasksOpen, taskName: state.taskName, sourceLabel: state.sourceLabel,
     sessionName: state.sessionName, terminalWidth: state.terminalWidth, pane: state.pane, tag: shown ? shown.device : null,
-    hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', updateDot: Boolean(state.updateDot), notebook: state.notebook,
+    hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook,
     waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch', vscodeOff: vscodeKnownOff(state),
   };
 };
@@ -107,6 +108,7 @@ export function Header({ ui }) {
           >
             {state.hasTarget ? <StateDot ui={ui} /> : null}
             {device}
+            <BackendBadge backend={state.backend} />
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="span" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500 }}>{taskName}</Typography>
             {state.sessionName ? (
@@ -132,6 +134,7 @@ export function Header({ ui }) {
             <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20 }}>
               {state.hasTarget ? <StateDot ui={ui} /> : null}
               {device}
+              <BackendBadge backend={state.backend} />
               <Typography id="h5-session-name" className="h5-session-name" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ flex: '0 1 auto', minWidth: 0 }}>{state.sessionName || ' '}</Typography>
               {state.hasTarget ? <StateWord ui={ui} /> : null}
             </Box>

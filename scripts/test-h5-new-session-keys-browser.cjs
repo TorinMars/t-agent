@@ -17,7 +17,7 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
-const CHOICES = ['Claude session', 'Codex session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude session', 'Claude · DeepSeek', 'Codex session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
 const TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title: 'Beta', status: 'doing' }];
 const SHORT = { timeout: 2000 };
 

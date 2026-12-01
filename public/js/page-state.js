@@ -57,18 +57,20 @@
   // Where an entry was noted, `client` (phone, computer, mac, home) and `device` (that browser's random id), carried both ways when present: another
   // device offers "Continue <session>" from them (docs/design/continue-and-drafts.md).
   const seenOn = entry => ({ ...(entry.client ? { client: entry.client } : {}), ...(entry.device ? { device: entry.device } : {}) });
+  // The backend a Claude session runs on ('deepseek'; the blue tag of the Recent list), carried both ways when present.
+  const backendOn = entry => (entry.backend === 'deepseek' ? { backend: entry.backend } : {});
   // A page entry { sourceKey, taskId, terminalId, title, agent, lastUsed } as a shared one { instance, task, terminal, title, agent, used }.
   function toShared(entry, sources, now = Date.now()) {
     if (!entry) return null;
     const from = (Array.isArray(sources) ? sources : []).find(item => item.key === entry.sourceKey);
     if (!from) return null;
-    return { instance: idOf(from), task: String(entry.taskId), terminal: String(entry.terminalId), title: entry.title || '', agent: entry.agent || null, used: Number(entry.lastUsed) > 0 ? Number(entry.lastUsed) : now, ...seenOn(entry) };
+    return { instance: idOf(from), task: String(entry.taskId), terminal: String(entry.terminalId), title: entry.title || '', agent: entry.agent || null, used: Number(entry.lastUsed) > 0 ? Number(entry.lastUsed) : now, ...backendOn(entry), ...seenOn(entry) };
   }
   // A shared entry as this page's, or null for a device this page does not list.
   function toPage(entry, sources) {
     const sourceKey = entry && sourceOf(entry.instance, sources);
     if (!sourceKey) return null;
-    const out = { sourceKey, taskId: String(entry.task), terminalId: String(entry.terminal), title: entry.title || '', agent: entry.agent || null, ...seenOn(entry) };
+    const out = { sourceKey, taskId: String(entry.task), terminalId: String(entry.terminal), title: entry.title || '', agent: entry.agent || null, ...backendOn(entry), ...seenOn(entry) };
     if (Number(entry.used) > 0) out.lastUsed = Number(entry.used);
     return out;
   }

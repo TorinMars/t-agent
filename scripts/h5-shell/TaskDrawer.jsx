@@ -29,6 +29,7 @@ import { shortName, tagColor } from './task-order.mjs';
 import { stateWord } from './columns.mjs';
 import { TOUCH } from './theme.mjs';
 import { Icon } from './Icons.jsx';
+import { BackendBadge } from './BackendBadge.jsx';
 import { ArchivedTasks } from './ArchivedTasks.jsx';
 import { RecentScreen, StartCommand, VersionSkewBanner } from './lazy-screens.jsx';
 import { DRAG_SX, useListDrag } from './list-drag.jsx';
@@ -196,6 +197,7 @@ export function NewSessionDialog({ state, ui }) {
     }
   };
   return (
+    <>
     <Dialog id="h5-new-session" open={open} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-new-session-title" sx={CREATE_DIALOG_SX}>
       {view ? (
         <Box component="form" id="h5-new-name" className="h5-menu-name" autoComplete="off" sx={DIALOG_FORM_SX} onSubmit={event => { event.preventDefault(); create(active); }}>
@@ -273,6 +275,26 @@ export function NewSessionDialog({ state, ui }) {
           </DialogActions>
         </Box>
       ) : null}
+    </Dialog>
+    <KeyMissingDialog open={Boolean(menu && menu.keyMissing)} ui={ui} />
+    </>
+  );
+}
+
+// "DeepSeek key missing" over the New session dialog: the server refused Claude · DeepSeek (409 DEEPSEEK_KEY_MISSING) and nothing was created. Cancel leaves the New
+// session dialog as it was; Open settings goes to Settings, Shared, Claude backends ("Claude backends" in docs/design/claude-backends.md). The one dialog pattern.
+function KeyMissingDialog({ open, ui }) {
+  return (
+    <Dialog id="h5-key-missing" open={open} onClose={() => ui.actions.menuKeyDismiss()} fullWidth maxWidth="xs" aria-labelledby="h5-key-missing-title" aria-describedby="h5-key-missing-text">
+      <DialogTitle id="h5-key-missing-title">{t('DeepSeek key missing')}</DialogTitle>
+      <DialogContent>
+        <DialogContentText id="h5-key-missing-text" variant="body2" color="text.primary">{t('Claude with DeepSeek needs a DeepSeek key. Add it in Settings under Claude backends, or save one for the Chinese-to-English input. Then start the session again.')}</DialogContentText>
+        <Typography variant="caption" component="p" color="text.secondary" sx={{ mt: 1 }}>{t('Nothing was created.')}</Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button id="h5-key-missing-cancel" onClick={() => ui.actions.menuKeyDismiss()}>{t('Cancel')}</Button>
+        <Button id="h5-key-missing-settings" onClick={() => ui.actions.menuKeySettings()}>{t('Open settings')}</Button>
+      </DialogActions>
     </Dialog>
   );
 }
@@ -362,7 +384,11 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
               {row.status ? <Box component="span" className="h5-terminal-dot" sx={{ ...DOT_SX, position: 'absolute', right: -3, bottom: -3, width: 10, height: 10, bgcolor: STATE_DOT[row.status], boxShadow: theme => `0 0 0 2px ${theme.palette.background.paper}` }} /> : null}
             </SessionKindIcon>
             <Box component="span" sx={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-              <Box component="span" className="h5-terminal-name" sx={{ typography: 'body2', fontWeight: row.current ? 500 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.title}</Box>
+              <Box component="span" sx={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                <Box component="span" className="h5-terminal-name" sx={{ flex: '0 1 auto', minWidth: 0, typography: 'body2', fontWeight: row.current ? 500 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.title}</Box>
+                {/* The blue tag of a Claude session on another backend (DeepSeek), after its name. */}
+                <BackendBadge backend={row.backend} />
+              </Box>
               {subtitle(row) ? (
                 <Box component="span" className="h5-terminal-sub" title={row.otherDir ? `${t('Directory')}: ${row.otherDir}` : undefined} sx={{ typography: 'caption', lineHeight: 1.35, color: row.status ? STATE_TEXT[row.status] : 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {/* What the session is, for screen readers (the tile shows it as a glyph) when the line names its state. */}

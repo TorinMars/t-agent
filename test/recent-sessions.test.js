@@ -142,3 +142,16 @@ test('editRecent renames or forgets one entry and keeps the same list when nothi
   assert.equal(editRecent(list, 'local|9|z', 'X'), list, 'no such entry');
   assert.deepEqual(editRecent(list, recentKey(list[0]), null).map(item => item.sourceKey), ['remote:7'], 'forgotten');
 });
+
+test('a Claude session on another backend keeps its backend in the list; a change of backend is a change; other agents and unknown backends have none', async () => {
+  const { noteRecent, cleanEntry } = await load();
+  const ds = entry('local', 1, 'c1', { title: 'CLAUDE-DS', agent: 'claude', backend: 'deepseek' });
+  assert.equal(cleanEntry(ds).backend, 'deepseek');
+  assert.equal(cleanEntry({ ...ds, backend: 'other' }).backend, undefined, 'an unknown backend is dropped');
+  assert.equal(cleanEntry({ ...ds, agent: 'codex' }).backend, undefined, 'only a Claude session has one');
+  const plain = noteRecent([], entry('local', 1, 'c1', { title: 'CLAUDE-DS', agent: 'claude' }));
+  const tagged = noteRecent(plain, ds);
+  assert.notEqual(tagged, plain, 'the tag arriving is a change of the first entry');
+  assert.equal(tagged[0].backend, 'deepseek');
+  assert.equal(noteRecent(tagged, ds), tagged, 'the same entry again changes nothing');
+});

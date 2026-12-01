@@ -3,8 +3,7 @@
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
 A Claude terminal (agent `claude`) can run on another backend: it still starts the Claude Code CLI, but the CLI is pointed at DeepSeek's Anthropic-compatible API
-through environment variables of that terminal's PTY. This file is the SERVER side (2026-12-01). The page needs three controls that wait for a confirmed mockup:
-the create-session choice, the badge, and the settings card (see "What the page needs").
+through environment variables of that terminal's PTY. This file covers the SERVER side and "The page" (2026-12-01): the create-session row, the badge and the settings card.
 
 ## What DeepSeek documents (read 2026-12-01)
 
@@ -46,11 +45,31 @@ The person can override the two models in the settings (stored, validated by `MO
 - Capability `terminal:claude-backend` in `/v1/info` (`routes/engine-v1.js`): the Engine takes `backend` on the create, lists it and names it in `agent-sessions`. The Client's remote proxy (`routes/remote-servers.js`) refuses a create with a `backend` for an Engine without it with 501 `CLAUDE_BACKEND_UNSUPPORTED` before anything is sent, so an older engine never quietly starts Anthropic's Claude. The proxy forwards `backend` to an Engine that has it.
 - Errors (codes, with Chinese in `public/js/i18n-zh-server.js`): `INVALID_BACKEND` 400, `DEEPSEEK_KEY_MISSING` 409 (with `message`), `BACKEND_MISMATCH` 409, `CLAUDE_BACKEND_UNSUPPORTED` 501.
 
-## What the page needs (not built; needs a mockup first)
+## The page (2026-12-01, board DeepSeekClaude confirmed by the owner)
 
-1. Create a session: in the new-Claude-session choice, a way to pick the backend (Anthropic or DeepSeek), shown only when the engine has `terminal:claude-backend`, disabled with the reason when `keySet` is false (link to the settings card). Send `backend: 'deepseek'`; show the 409 `DEEPSEEK_KEY_MISSING` text; resume from the Recent list or the session menu sends the `backend` of the listed session (`agent-sessions` entry) and shows `BACKEND_MISMATCH` if refused.
-2. A badge on a terminal whose listing row has `backend` (for example "DeepSeek"), in the terminal list, the columns header and the Recent list.
-3. A settings card (Settings, shared part, "Claude backends"): the DeepSeek key (password field, "saved" status, "using the Chinese-to-English key" when `keySource` is `translator`, a clear action), the two model fields with their defaults as placeholders, and a note on the model limits above (images do not work with `deepseek-v4-pro`).
+Code: `scripts/h5-shell/claude-backend.mjs` (pure rules: the backend of a row, the create and resume bodies, the refusals, the capability, the card state; `test/h5-claude-backend.test.js`),
+`BackendBadge.jsx`, `ClaudeBackends.jsx`, `h5.js` (`showSessionKinds`, `startSession`, `openAgentSessions`), `TaskDrawer.jsx` (`NewSessionDialog`, `KeyMissingDialog`).
+Browser script: `scripts/test-h5-claude-backend-browser.cjs` (fake routes, a made-up key; never a real DeepSeek).
+
+- **New session row.** "Claude · DeepSeek" (caption "Claude Code through the DeepSeek API") is the second row of the New session list, right under Claude session, with Claude's mark
+  and no "Earlier sessions" chevron. One tap starts it, and Down + Enter on a computer (the typed name is used): `POST …/terminals { agent: 'claude', backend: 'deepseek' }`. There is no
+  pre-warning on the row about a missing key. The row is greyed with "<engine> needs an update first" (the OpenCode wording and pattern, `backendRuns`) while the engine's `/info` lacks
+  `terminal:claude-backend`; it is not a keyboard choice then. A linked engine goes through the existing proxy route (`/api/remote-servers/<id>/tasks/<task>/terminals`), which carries `backend`.
+- **No key.** 409 `DEEPSEEK_KEY_MISSING` (read from `error.data.error`, `keyMissingBackend`) shows the dialog "DeepSeek key missing" over the New session dialog (the one dialog pattern: Cancel,
+  Open settings), not the generic "Could not create the terminal". Cancel returns to the list; Open settings closes the dialog and opens Settings at `claude-backends` (Tasks and files, Shared tab).
+  `BACKEND_MISMATCH` and `CLAUDE_BACKEND_UNSUPPORTED` have their own failure lines under the choices.
+- **Resume.** The earlier Claude sessions (`agent-sessions`) include DeepSeek ones; their rows say "DeepSeek · <time>" and a tap sends `session_id` with the listed `backend`
+  (`resumeOptions`); an Anthropic session sends none. A terminal that is opened again from the task list, the Recent list or the switcher is the same terminal row, so the server keeps its backend.
+- **The blue tag.** `BackendBadge` ("DeepSeek", the theme's `info` colours) after the engine tag in the session header (phone and computer), the column header (the pane sends `backend` in its
+  `title` message, `columns.mjs`), the session rows of the task list, the Recent tab rows and the Recent sessions sheet. It is read from the terminal's `backend` (`sessionRow`, state key
+  `terminalBackend`). The Recent entries carry it too (`backend`, only for agent `claude` and a known backend): `recent-sessions.mjs`, `public/js/page-state.js`, and on the server
+  `services/page-state-merge.js` (`backendOn`; an older engine drops the unknown field, so the tag is simply missing there). Anthropic sessions have no tag.
+- **Settings.** "Claude backends" card (`#h5-sec-claude-backends`, part `claude-backends` in Tasks and files, scope shared; found by Settings search): an Anthropic row ("Today's login,
+  unchanged") and a DeepSeek block with the key line (own key saved / using the key from Chinese-to-English input / no key yet), the own key field (password; never filled back: the dots of a saved
+  key are a placeholder), Model and Fast model with the server defaults as placeholders, the note that `deepseek-v4-pro` drops images, Clear key (after a question; the error colour when on, off
+  without an own key) and Save (off until something changes; the key is only sent when typed). `GET/PUT /api/claude-backends/settings`; the value reaches linked engines through the settings sync.
+  An older server (404) says it cannot keep the setting. The key is never in the DOM after saving, in browser storage or in a test snapshot.
+- Not done: the New task "Start with" choices (`start-with.mjs`) offer no DeepSeek kind; a new task starts Claude on Anthropic.
 
 ## Tests
 

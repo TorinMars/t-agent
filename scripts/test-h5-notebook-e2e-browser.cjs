@@ -120,7 +120,11 @@ async function main() {
     const two = await openPage(browser, server.base);
     await two.page.locator(row).waitFor(WAIT);
     const listed = two.page.locator('#h5-tasks .h5-terminal-row', { hasText: 'Notebook' }).first();
-    if (!(await listed.isVisible())) await two.page.locator(`${row} .h5-task-title`).click();
+    // A fresh page opens the first session of the shared Recent list at start (the notebook this test made on page one), and that opens its task
+    // as well. Wait for that to settle: a tap on the task's title while it is still opening would close it again (the title toggles the list).
+    // Only when the start did not open the notebook is the task opened by hand.
+    const opened = await two.page.locator('#h5-notebook .nb-root').waitFor({ timeout: 8000 }).then(() => true, () => false);
+    if (!opened && !(await listed.isVisible())) await two.page.locator(`${row} .h5-task-title`).click();
     await listed.click(WAIT);
     await two.page.locator('#h5-notebook .nb-root').waitFor(WAIT);
     await waitOutput(codeCell(two.page, 1), /hello-from-cell-1/, 'the second page shows the outputs');

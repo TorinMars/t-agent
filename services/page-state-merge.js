@@ -94,6 +94,13 @@ function seenOn(raw) {
   if (typeof raw.device === 'string' && DEVICE.test(raw.device)) out.device = raw.device;
   return out;
 }
+// The backend belongs to the session, not to one version of its entry: a Claude session that ran on DeepSeek keeps it when the entry that wins has none
+// (an equal-version echo or a newer entry from a peer or page that does not know the field and dropped it). Deterministic and the same from both sides,
+// so the merge stays commutative and an echo changes nothing. A tombstone, another agent or a loser without a backend leaves the winner as it is.
+function keepBackend(winner, loser) {
+  if (!winner || winner.gone || winner.agent !== 'claude' || winner.backend || !loser || loser.gone || loser.agent !== 'claude' || !loser.backend) return winner;
+  return { ...winner, backend: loser.backend };
+}
 // A stored or peer entry with its version, or null.
 function cleanRecent(raw) {
   const change = cleanRecentChange(raw);
@@ -348,7 +355,10 @@ function merge(local, incoming, now) {
   const theirs = cleanState(incoming);
   const next = { recent: { ...mine.recent }, keys: { ...mine.keys }, moves: { ...(mine.moves || {}) } };
   for (const [id, move] of Object.entries(theirs.moves || {})) if (later(move, next.moves[id])) next.moves[id] = move;
-  for (const [id, entry] of Object.entries(theirs.recent)) if (later(entry, next.recent[id])) next.recent[id] = entry;
+  for (const [id, entry] of Object.entries(theirs.recent)) {
+    const mineNow = next.recent[id];
+    next.recent[id] = later(entry, mineNow) ? keepBackend(entry, mineNow) : keepBackend(mineNow, entry);
+  }
   const cleared = theirs.cleared && (!mine.cleared || later(theirs.cleared, mine.cleared)) ? theirs.cleared : mine.cleared || null;
   for (const [name, entry] of Object.entries(theirs.keys)) {
     const mineNow = next.keys[name];

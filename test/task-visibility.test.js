@@ -198,6 +198,8 @@ const REVIEWED_ROUTES = new Set([
   'GET /workspace/unmanaged', 'POST /workspace/import',
   // VS Code of this engine (docs/design/vscode-web.md): one process for all tasks; its start route is under /tasks/:id and guarded.
   'POST /vscode/stop', 'GET /vscode/settings', 'PUT /vscode/settings',
+  // The VS Code extension of a marketplace plugin (docs/design/vscode-extension-plugin.md): the state and the install of an extension, no task in the answer.
+  'GET /attention/market/plugins/:name/vscode', 'POST /attention/market/plugins/:name/vscode',
   // Filtered with visibleTo / hiddenFrom / withVisibleCounts.
   'GET /tasks', 'GET /task-groups', 'PUT /task-groups/:id', 'GET /terminal-activity', 'GET /terminal-activity/stream', 'GET /terminal-subagents',
   'GET /workspace/cleanup', 'POST /workspace/cleanup', 'POST /workspace/restore',

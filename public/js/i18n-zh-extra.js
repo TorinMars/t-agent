@@ -386,4 +386,13 @@ I18n.add({
   'lunar day 28': '廿八',
   'lunar day 29': '廿九',
   'lunar day 30': '三十',
+  "Installed {1}": "已安装 {1}",
+  "Installed {1} · update available": "已安装 {1} · 有可用更新",
+  "Installed {1} in VS Code": "已在 VS Code 中安装 {1}",
+  "Installed in {1} of {2}": "已安装 {1}/{2}",
+  "Failed: {1}": "失败：{1}",
+  "{1}’s VS Code": "{1} 的 VS Code",
+  "VS Code in the browser ({1})": "浏览器中的 VS Code（{1}）",
+  "On {1} · the engine of this Marketplace": "在 {1} 上 · 这个插件市场所在的引擎",
+  "What to do on {1}": "需要在 {1} 上处理：",
 });

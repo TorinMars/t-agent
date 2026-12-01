@@ -7,15 +7,16 @@ import Typography from '@mui/material/Typography';
 import { Pill, api, errorText, t } from './common.jsx';
 import { Feedback, Field, Hint, useFeedback } from './Form.jsx';
 import { BASE } from './attention-feed.mjs';
+import VscodeInstall from './VscodeInstall.jsx';
 import { ConfirmInstallDialog, GitUrlDialog, LinkDialog, RemoveDialog, SourcesDialog } from './MarketDialogs.jsx';
 import { KINDS, KIND_LABELS, SEARCH_DEBOUNCE_MS, applyUpdates, entryActions, entryBadges, filterEntries, marketQuery, normalizeMarket, updatesSummary, versionText } from './market-model.mjs';
 
 // The "Marketplace" tab of Settings → T-Attention → Plugins (PluginSettings.jsx): the plugins of the official index and the extra sources,
 // merged with what is installed (GET /api/attention/market?q=&kind=), a search box (asked again 300 ms after the last key), the kind filter,
-// and the Install / Update / Remove actions. Install and Update always go through ConfirmInstallDialog (MarketDialogs.jsx). Plugin names,
+// and the Install / Update / Remove actions; a plugin of kind `vscode` that is in place also has the status line and "Install into VS Code" (VscodeInstall.jsx). Install and Update always go through ConfirmInstallDialog (MarketDialogs.jsx). Plugin names,
 // versions, descriptions, authors and tags are plugin content: not translated. `onChanged` reads the Installed tab again.
 
-function MarketCard({ entry, onInstall, onUpdate, onRemove }) {
+function MarketCard({ entry, engine, stamp, onInstall, onUpdate, onRemove }) {
   const badges = entryBadges(entry);
   const actions = entryActions(entry);
   return (
@@ -39,6 +40,7 @@ function MarketCard({ entry, onInstall, onUpdate, onRemove }) {
           {entry.homepage ? <>{entry.author || entry.tags.length ? ' · ' : null}<Link href={entry.homepage} target="_blank" rel="noopener noreferrer">{t('Homepage')}</Link></> : null}
         </Typography>
       ) : null}
+      {entry.kind === 'vscode' && entry.installed ? <VscodeInstall entry={entry} engine={engine} stamp={stamp} /> : null}
       {actions.install || actions.update || actions.remove ? (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           {actions.install ? <Button size="small" variant="contained" className="h5-market-install" onClick={() => onInstall(entry)}>{t('Install')}</Button> : null}
@@ -50,7 +52,7 @@ function MarketCard({ entry, onInstall, onUpdate, onRemove }) {
   );
 }
 
-export default function PluginMarket({ refresh = 0, onChanged }) {
+export default function PluginMarket({ refresh = 0, engine, onChanged }) {
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
   const [data, setData] = useState(null);
@@ -130,7 +132,7 @@ export default function PluginMarket({ refresh = 0, onChanged }) {
       {data ? (
         <Box id="h5-market-list" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
           {shown.map(entry => (
-            <MarketCard key={`${entry.name}:${entry.inIndex}`} entry={entry}
+            <MarketCard key={`${entry.name}:${entry.inIndex}`} entry={entry} engine={engine} stamp={data}
               onInstall={item => setConfirming({ mode: 'install', name: item.name })}
               onUpdate={item => setConfirming({ mode: 'update', name: item.name })}
               onRemove={item => setRemoving(item)} />

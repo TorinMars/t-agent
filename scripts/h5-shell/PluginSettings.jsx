@@ -15,7 +15,10 @@ import { BASE } from './attention-feed.mjs';
 import { registerAttentionSettings, setAttentionPluginPageOpener } from './attention-slots.mjs';
 import PluginConfigForm from './PluginConfigForm.jsx';
 import { NotifierRules, TelegramSetup } from './NotifierSettings.jsx';
-import { KIND_LABELS } from './market-model.mjs';
+import { KIND_LABELS, entryBadges, normalizeMarket, versionText } from './market-model.mjs';
+import { installedVscode } from './vscode-install-model.mjs';
+import VscodeInstall, { VscodeRowLine } from './VscodeInstall.jsx';
+import { RemoveDialog } from './MarketDialogs.jsx';
 import { RULES_PAGE, findPlugin, listenerActivity, listenerChips, loginCommand, modesSummary, normalizePlugins, notifierChips, pageKey, pluginRow, setupSteps } from './plugins-model.mjs';
 import { canUninstall, installAction, installSummary, showManualSteps } from './plugins-model.mjs';
 import { PairingDialog } from './PairingDialog.jsx';
@@ -145,9 +148,11 @@ function NotifierPage({ notifier, onChanged, onLogin, onRules }) {
 
 // The second level, drawn over the Settings page: full screen on a phone (like a group's page), a dialog on a computer. It is its own modal (see the
 // top of this file); without an animation, so leaving ends what the page runs (the Telegram QR polling) at once. A tap beside the dialog goes back.
-function PluginPage({ wide, page, data, onBack, onChanged, onLogin, onRules }) {
+function PluginPage({ wide, page, data, vscode, stamp, onBack, onChanged, onLogin, onRules, onRemove }) {
   const titleId = `h5-plugin-page-title-${pageKey(page)}`;
-  const plugin = findPlugin(data, page);
+  const isVscode = page.kind === 'vscode';
+  const plugin = isVscode ? null : findPlugin(data, page);
+  const extension = isVscode ? (vscode || []).find(entry => entry.name === page.name) : null;
   const rules = page.kind === RULES_PAGE.kind;
   return (
     <Dialog
@@ -163,12 +168,35 @@ function PluginPage({ wide, page, data, onBack, onChanged, onLogin, onRules }) {
       <Box className="h5-plugin-page-body" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1.5, p: 2 }}>
         <PageScope page={page} />
         {rules ? <NotifierRules onChanged={onChanged} /> : null}
-        {!rules && !data ? <Hint>{t('Loading…')}</Hint> : null}
-        {!rules && data && !plugin ? <Hint>{t('This plugin was not found on this Client.')}</Hint> : null}
+        {!rules && !isVscode && !data ? <Hint>{t('Loading…')}</Hint> : null}
+        {isVscode && extension ? <VscodePage entry={extension} stamp={stamp} onRemove={onRemove} onChanged={onChanged} /> : null}
+        {isVscode && !extension ? <Hint>{t('This plugin was not found on this Client.')}</Hint> : null}
+        {!rules && !isVscode && data && !plugin ? <Hint>{t('This plugin was not found on this Client.')}</Hint> : null}
         {plugin && page.kind === 'listener' ? <ListenerPage listener={plugin} onChanged={onChanged} /> : null}
         {plugin && page.kind === 'notifier' ? <NotifierPage notifier={plugin} onChanged={onChanged} onLogin={onLogin} onRules={onRules} /> : null}
       </Box>
     </Dialog>
+  );
+}
+
+// The page of a plugin of kind `vscode`: its description, the VS Code block (the same status line, button and dialog as the Marketplace card) and, for a
+// plugin that came from an index, Git or a linked folder, Remove (Unlink). A built-in one has no Remove.
+function VscodePage({ entry, stamp, onRemove, onChanged }) {
+  return (
+    <>
+      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
+        <Box component="strong" translate="no" sx={{ overflowWrap: 'anywhere' }}>{entry.name}</Box>
+        <Typography variant="caption" component="span" color="text.secondary" translate="no">{versionText(entry)}</Typography>
+        <ScopeLabel sx={{ alignSelf: 'flex-start' }} />
+      </Box>
+      <Chips chips={entryBadges(entry)} />
+      {entry.description ? <Typography variant="body2" color="text.secondary" translate="no" sx={{ overflowWrap: 'anywhere' }}>{entry.description}</Typography> : null}
+      <MinorHeading>{t('VS Code')}</MinorHeading>
+      <Box className="h5-vscode-block" sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.25 }}>
+        <VscodeInstall entry={entry} stamp={stamp} row onChanged={onChanged} />
+      </Box>
+      {!entry.builtIn ? <Box><Button color="error" className="h5-vscode-remove" onClick={() => onRemove(entry)}>{entry.dev ? t('Unlink') : t('Remove')}</Button></Box> : null}
+    </>
   );
 }
 
@@ -203,6 +231,23 @@ function PluginRow({ kind, plugin, loggingIn, onOpen }) {
         <Chips chips={row.chips} />
         {row.error ? <RowLine color="error" className="h5-plugin-error">{t(row.error)}</RowLine> : null}
         {!row.error && row.line ? <RowLine className={kind === 'listener' ? 'h5-plugin-activity' : 'h5-plugin-summary'} translate={kind === 'listener' ? undefined : 'no'}>{row.line}</RowLine> : null}
+      </RowText>
+      <Chevron />
+    </ButtonBase>
+  );
+}
+
+// One row of the "VS Code extensions" group: name, kind, badges and the status of the extension in VS Code.
+function VscodeRow({ entry, stamp, onOpen }) {
+  return (
+    <ButtonBase className="h5-plugin h5-plugin-vscode" data-name={entry.name} onClick={onOpen} sx={ROW_LOOK}>
+      <RowText>
+        <Box component="span" sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, flexWrap: 'wrap' }}>
+          <Box component="strong" translate="no" sx={{ overflowWrap: 'anywhere' }}>{entry.name}</Box>
+          <Typography variant="caption" component="span" color="text.secondary" className="h5-plugin-kind">{t(KIND_LABELS.vscode)}</Typography>
+        </Box>
+        <Chips chips={entryBadges(entry)} />
+        <VscodeRowLine entry={entry} stamp={stamp} />
       </RowText>
       <Chevron />
     </ButtonBase>
@@ -248,6 +293,8 @@ function PluginSlot({ ui, opened }) {
   const [marketShown, setMarketShown] = useState(false);
   const [marketRefresh, setMarketRefresh] = useState(0);
   const [data, setData] = useState(null);
+  const [vscode, setVscode] = useState(null); // the VS Code extensions in place (the market listing of kind vscode), null until read
+  const [removing, setRemoving] = useState(null);
   const [loading, setLoading] = useState(false);
   const [feedback, say] = useFeedback();
   const load = async () => {
@@ -256,18 +303,23 @@ function PluginSlot({ ui, opened }) {
     catch (error) { say(`${t('Failed')}: ${errorText(error)}`, true); }
     finally { setLoading(false); }
   };
-  useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- read each time the group is opened
+  // The VS Code extensions group of the Installed tab: the market listing of that kind, the ones in place. An older server (no kind vscode) lists none.
+  const loadVscode = async () => {
+    try { setVscode(installedVscode(normalizeMarket(await api('GET', `${BASE}/market?kind=vscode`), { kind: 'vscode' }).plugins)); }
+    catch { setVscode(current => current || []); }
+  };
+  useEffect(() => { if (opened) { void load(); if (market) void loadVscode(); } }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- read each time the group is opened
   // The first-run guide opens a plugin's page directly (attention-slots.mjs).
   useEffect(() => setAttentionPluginPageOpener(page => { setPages([page]); return true; }), []);
   // A page lives on top of the sheet: it cannot stay behind when the sheet closes by itself.
   useEffect(() => ui.subscribe(() => { if (!ui.get().settingsOpen) setPages(current => (current.length ? [] : current)); }), [ui]);
   const open = page => setPages(current => [...current, page]);
-  const back = () => { setPages(current => current.slice(0, -1)); void load(); };
+  const back = () => { setPages(current => current.slice(0, -1)); void load(); if (market) void loadVscode(); };
   return (
     <>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, my: -0.5 }}>
         <SubHeading>{t('Plugins')}</SubHeading>
-        <IconButton id="h5-plugins-refresh" size="small" disabled={loading || !opened} onClick={() => { void load(); setMarketRefresh(n => n + 1); }} {...named(t('Refresh'))} sx={{ mr: -0.5 }}><Icon name="reload" size={20} /></IconButton>
+        <IconButton id="h5-plugins-refresh" size="small" disabled={loading || !opened} onClick={() => { void load(); if (market) void loadVscode(); setMarketRefresh(n => n + 1); }} {...named(t('Refresh'))} sx={{ mr: -0.5 }}><Icon name="reload" size={20} /></IconButton>
       </Box>
       {market ? <Tabs tab={tab} onTab={key => { setTab(key); if (key === 'market') setMarketShown(true); }} /> : null}
       <Box id="h5-plugins-panel-installed" role={market ? 'tabpanel' : undefined} aria-labelledby={market ? 'h5-plugins-tab-installed' : undefined} hidden={market && tab !== 'installed'} sx={{ display: !market || tab === 'installed' ? 'flex' : 'none', flexDirection: 'column', gap: 1.5 }}>
@@ -299,6 +351,11 @@ function PluginSlot({ ui, opened }) {
                 </ButtonBase>
               </Box>
             ) : null}
+            {market && vscode ? (
+              <PluginList id="h5-plugins-vscode" title="VS Code extensions" empty="No VS Code extensions found" label={<ScopeLabel />}>
+                {vscode.map(entry => <VscodeRow key={entry.name} entry={entry} stamp={vscode} onOpen={() => open({ kind: 'vscode', name: entry.name })} />)}
+              </PluginList>
+            ) : null}
           </>
         ) : null}
       </Box>
@@ -306,10 +363,11 @@ function PluginSlot({ ui, opened }) {
       </Box>
       {market ? (
         <Box id="h5-plugins-panel-market" role="tabpanel" aria-labelledby="h5-plugins-tab-market" hidden={tab !== 'market'} sx={{ display: tab === 'market' ? 'block' : 'none' }}>
-          {marketShown && opened ? <PluginMarket refresh={marketRefresh} onChanged={() => void load()} /> : null}
+          {marketShown && opened ? <PluginMarket refresh={marketRefresh} onChanged={() => { void load(); void loadVscode(); }} /> : null}
         </Box>
       ) : null}
-      {pages.map(page => <PluginPage key={pageKey(page)} wide={Boolean(ui.get().wide)} page={page} data={data} onBack={back} onChanged={load} onLogin={setLoggingIn} onRules={() => open(RULES_PAGE)} />)}
+      {pages.map(page => <PluginPage key={pageKey(page)} wide={Boolean(ui.get().wide)} page={page} data={data} vscode={vscode} stamp={vscode} onBack={back} onChanged={load} onLogin={setLoggingIn} onRules={() => open(RULES_PAGE)} onRemove={setRemoving} />)}
+      <RemoveDialog entry={removing} onClose={() => setRemoving(null)} onRemoved={(_, entry) => { setRemoving(null); setPages(current => current.filter(page => !(page.kind === 'vscode' && page.name === entry.name))); say(`${entry.dev ? t('Unlinked') : t('Removed')}: ${entry.name}`); void load(); void loadVscode(); setMarketRefresh(n => n + 1); }} />
     </>
   );
 }

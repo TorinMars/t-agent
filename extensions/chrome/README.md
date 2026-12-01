@@ -58,6 +58,16 @@ The whole rule is "Focus and closing" in `docs/design/browser-extension.md`. In 
 - When you activate a T-Agent tab in a window you are in, or click or type in it, it is yours: it leaves the group and T-Agent no longer uses or closes it (a recorded tab stays T-Agent's, but is kept open). `tabs.open` with `keep` marks a tab that T-Agent never closes by itself; `tabs.close` with `auto` (T-Agent's own closing when an agent's turn ended) closes only an owned tab that is not kept.
 - The bridge's `{ type: 'reload' }` makes the extension read its folder's `manifest.json` and, when it is newer than the running version (and not tried for that version in the last 10 minutes), reload itself once no command or recording runs. The tabs it owns come back after the reload.
 
+## Tab ownership (1.0.9)
+
+The whole rule is "Tab ownership" in `docs/design/browser-extension.md`. In short:
+
+- `chrome.tabs.onReplaced` moves everything a tab id carries (owned, handed, kept, joined, the recording, the debugger capture) to the new id and sends `tab.replaced { from, to }`.
+- A group change releases a tab only when it is really outside the "T-Agent" group (re-read from Chrome); a page that navigates, or a failing group lookup, keeps it.
+- A command without a tab never guesses: the person's active tab if it may be used, the only T-Agent tab, else `TAB_AMBIGUOUS`. The bridge fills in each terminal's last used tab first.
+- `tabs.close` checks that the tab is gone (it accepts a `beforeunload` prompt through the debugger); a tab that stays is put back into the group and the answer is `TAB_NOT_CLOSED`.
+- A tab in a "T-Agent" group that is in none of the sets is adopted when it is in T-Agent's own window (`tab.adopted`) and only listed (`unmanaged` of `tabs.list`) elsewhere.
+
 ## Recording windows (1.0.6)
 
 The whole rule is "The recording's own window" and "A recording follows the windows the page opens" in `docs/design/browser-extension.md`. In short:

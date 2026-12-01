@@ -45,8 +45,8 @@ test('the list has both skills in order, each with a description and the state f
   assert.deepEqual(view.skills.map(skill => skill.name), ['t-attention', 'tcli', 'browser']);
   for (const skill of view.skills) {
     assert.ok(skill.description.length > 40 && !skill.description.includes('\n'), `${skill.name}: one line`);
-    assert.deepEqual(skill.claude, { installed: false, path: box.file(box.claude, skill.name), current: false, conflict: null });
-    assert.deepEqual(skill.codex, { installed: false, path: box.file(box.codex, skill.name), current: false, conflict: null });
+    assert.deepEqual(skill.claude, { installed: false, path: box.file(box.claude, skill.name), current: false, conflict: null, modified: false, auto_updated_at: null });
+    assert.deepEqual(skill.codex, { installed: false, path: box.file(box.codex, skill.name), current: false, conflict: null, modified: false, auto_updated_at: null });
     assert.equal(skill.cli.path, box.own[skill.name].cliPath);
   }
   assert.deepEqual(view.old_task_tracker, { claude: false, codex: false });
@@ -361,4 +361,117 @@ test('every bundled skill has a source file whose name matches its folder', () =
     assert.ok(source.includes(skill.token), `${skill.name} uses its command token`);
   }
   assert.equal(ATTENTION.token, attentionSkill.CLI_TOKEN);
+});
+
+// ---- Automatic update ("Automatic update" in docs/design/attention-cli-and-listener.md) ----
+const sha = text => require('node:crypto').createHash('sha256').update(text).digest('hex');
+function autoBox() {
+  const box = sandbox({ tcliSource: 'tcli skill v1\n' });
+  let value = {};
+  const store = { read: () => value, write: next => { value = next; }, peek: () => value };
+  const lines = [];
+  const log = { info: line => lines.push(['info', line]), warn: line => lines.push(['warn', line]) };
+  const make = (extra = {}) => skills.createAgentSkills({ env: box.env, homedir: () => box.home, terminalUser: () => ({ user: null }), dataDir: box.dataDir, skills: box.own, now: () => new Date('2026-12-02T01:02:03.456Z'), store, log, ...extra });
+  const backups = () => (fs.existsSync(path.join(box.dataDir, 'backups')) ? fs.readdirSync(path.join(box.dataDir, 'backups')).filter(name => name.startsWith('skills-')) : []);
+  const source = text => fs.writeFileSync(box.own.tcli.sourceFile, text);
+  return { ...box, store, lines, make, backups, source };
+}
+
+test('automatic update: an unmodified installed copy is replaced at start, with one log line and the time in the status', () => {
+  const box = autoBox();
+  box.make().install('tcli');
+  box.source('tcli skill v2\n');
+  assert.equal(box.make().list().skills[1].claude.current, false);
+  const result = box.make().autoUpdate();
+  assert.deepEqual(result.updated.map(item => `${item.name}:${item.agent}`), ['tcli:claude', 'tcli:codex']);
+  assert.equal(fs.readFileSync(box.file(box.claude, 'tcli'), 'utf8'), 'tcli skill v2\n');
+  assert.equal(fs.readFileSync(box.file(box.codex, 'tcli'), 'utf8'), 'tcli skill v2\n');
+  assert.equal(box.lines.length, 2);
+  assert.match(box.lines[0][1], /^\[agent-skills\] updated tcli for claude: [0-9a-f]{8} -> [0-9a-f]{8}$/);
+  assert.equal(box.backups().length, 0, 'a recorded copy needs no backup');
+  const status = box.make().list().skills[1];
+  assert.equal(status.claude.current, true);
+  assert.equal(status.claude.modified, false);
+  assert.equal(status.claude.auto_updated_at, '2026-12-02T01:02:03.456Z');
+  assert.deepEqual(Object.keys(box.make().attentionStatus().claude).sort(), ['conflict', 'current', 'installed', 'path'], 'the alias keeps its first shape');
+  // A manual install later clears the "automatic" mark: the last change is not automatic any more.
+  box.source('tcli skill v3\n');
+  box.make().install('tcli');
+  assert.equal(box.make().list().skills[1].claude.auto_updated_at, null);
+});
+
+test('automatic update: a hand-edited copy is kept and reported as modified; the manual Update replaces it and records the hash', () => {
+  const box = autoBox();
+  box.make().install('tcli');
+  fs.writeFileSync(box.file(box.claude, 'tcli'), 'my own words\n');
+  box.source('tcli skill v2\n');
+  const result = box.make().autoUpdate();
+  assert.deepEqual(result.updated.map(item => item.agent), ['codex']);
+  assert.equal(fs.readFileSync(box.file(box.claude, 'tcli'), 'utf8'), 'my own words\n');
+  const status = box.make().list().skills[1];
+  assert.equal(status.claude.modified, true);
+  assert.equal(status.claude.current, false);
+  assert.equal(status.codex.modified, false);
+  assert.deepEqual(box.make().autoUpdate().updated, [], 'still kept at the next start');
+  assert.equal(fs.readFileSync(box.file(box.claude, 'tcli'), 'utf8'), 'my own words\n');
+  const manual = box.make().install('tcli');
+  assert.equal(manual.results.claude.action, 'updated');
+  assert.equal(fs.readFileSync(box.file(box.claude, 'tcli'), 'utf8'), 'tcli skill v2\n');
+  assert.equal(box.store.peek().claude.tcli.hash, sha('tcli skill v2\n'));
+  assert.equal(manual.status.skills[1].claude.modified, false);
+});
+
+test('automatic update: a legacy copy without a record is backed up and replaced; a second start changes nothing', () => {
+  const box = autoBox();
+  fs.mkdirSync(path.dirname(box.file(box.claude, 'tcli')), { recursive: true });
+  fs.writeFileSync(box.file(box.claude, 'tcli'), 'an old tcli skill\n');
+  const first = box.make().autoUpdate();
+  assert.deepEqual(first.updated.map(item => item.agent), ['claude']);
+  assert.equal(fs.readFileSync(box.file(box.claude, 'tcli'), 'utf8'), 'tcli skill v1\n');
+  assert.deepEqual(box.backups(), ['skills-2026-12-02T01-02-03-456Z']);
+  assert.equal(fs.readFileSync(path.join(box.dataDir, 'backups', box.backups()[0], 'claude', 'tcli', 'SKILL.md'), 'utf8'), 'an old tcli skill\n');
+  assert.equal(box.store.peek().claude.tcli.hash, sha('tcli skill v1\n'));
+  const lines = box.lines.length;
+  assert.deepEqual(box.make().autoUpdate().updated, []);
+  assert.equal(box.lines.length, lines, 'nothing logged when all are current');
+  assert.equal(box.backups().length, 1, 'no new backup');
+});
+
+test('automatic update: a skill that is not installed stays not installed; the sync marker, a symlink and a file are never written', () => {
+  const box = autoBox();
+  assert.deepEqual(box.make().autoUpdate().updated, []);
+  assert.ok(!fs.existsSync(path.join(box.claude, 'skills')) && !fs.existsSync(path.join(box.codex, 'skills')));
+  // The sync owns the Claude folder, the Codex folder is a link, and another skill's place is a file.
+  const owned = path.dirname(box.file(box.claude, 'tcli'));
+  fs.mkdirSync(owned, { recursive: true });
+  fs.writeFileSync(path.join(owned, 'SKILL.md'), 'received\n');
+  fs.writeFileSync(path.join(owned, '.t-agent-sync.json'), JSON.stringify({ source: { name: 'Studio' } }));
+  const elsewhere = path.join(box.root, 'elsewhere');
+  fs.mkdirSync(elsewhere);
+  fs.writeFileSync(path.join(elsewhere, 'SKILL.md'), 'linked\n');
+  fs.mkdirSync(path.join(box.codex, 'skills'), { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(box.codex, 'skills', 'tcli'));
+  fs.writeFileSync(path.join(box.claude, 'skills', 'browser'), 'a file');
+  assert.deepEqual(box.make().autoUpdate().updated, []);
+  assert.equal(fs.readFileSync(path.join(owned, 'SKILL.md'), 'utf8'), 'received\n');
+  assert.equal(fs.readFileSync(path.join(elsewhere, 'SKILL.md'), 'utf8'), 'linked\n');
+  assert.equal(fs.readFileSync(path.join(box.claude, 'skills', 'browser'), 'utf8'), 'a file');
+  assert.equal(box.backups().length, 0);
+  assert.deepEqual(box.store.peek(), {});
+});
+
+test('automatic update: a missing source file is one warning line and never throws', () => {
+  const box = autoBox();
+  box.make().install('tcli');
+  fs.rmSync(box.own.tcli.sourceFile);
+  assert.doesNotThrow(() => box.make().autoUpdate());
+  const warning = box.lines.find(([level]) => level === 'warn');
+  assert.match(warning[1], /^\[agent-skills\] automatic update of tcli skipped/);
+  assert.equal(fs.readFileSync(box.file(box.claude, 'tcli'), 'utf8'), 'tcli skill v1\n');
+});
+
+test('the record has a declared device key and server.js runs the update after the listeners are up', () => {
+  assert.equal(skills.STATE_KEY, 'agent_skills_v1');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'lib', 'server-state-keys.js'), 'utf8'), /'agent_skills_v1', 'device'/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8'), /getAgentSkills\(\)\.autoUpdate\(\)/);
 });

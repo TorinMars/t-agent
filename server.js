@@ -818,6 +818,10 @@ server.listen(config.port, config.host, () => {
   require('./services/task-move').getTaskMove().startService().catch(error => console.warn('[task-move] start:', error.message));
   // The rules and skills sync watches the shared layer and the links from here on (services/rule-sync.js).
   require('./services/rule-sync').getRuleSync().start();
+  // Installed agent skills follow T-Agent's own copy (services/agent-skills.js autoUpdate): after the start, never blocking it, a failure is one log line.
+  setImmediate(() => {
+    try { require('./services/agent-skills').getAgentSkills().autoUpdate(); } catch (error) { console.warn('[agent-skills] automatic update failed:', error && error.message); }
+  });
   // The Telegram sender choice follows the links from here on (services/attention-relay.js).
   attentionRelay.start();
   // Linked engines on other versions: read as their links come up, and an older one is asked to check for updates (services/version-skew.js).

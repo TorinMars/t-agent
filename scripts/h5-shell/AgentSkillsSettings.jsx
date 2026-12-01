@@ -22,6 +22,7 @@ export function skillChip(state) {
   if (state.conflict === 'rule-sync') return { label: 'Managed by the rules and skills sync', tone: 'warning' };
   if (state.conflict) return { label: 'Not a plain folder', tone: 'warning' };
   if (!state.installed) return { label: 'Not installed', tone: 'default' };
+  if (state.modified && !state.current) return { label: 'Changed by hand', tone: 'warning' };
   if (!state.current) return { label: 'Update available', tone: 'warning' };
   return { label: 'Installed', tone: 'success' };
 }
@@ -56,6 +57,12 @@ function AgentRow({ agent, state }) {
         <Pill className="h5-skill-chip" data-state={chip.label} label={t(chip.label)} tone={chip.tone} sx={{ whiteSpace: 'normal', height: 'auto', minHeight: 24, py: 0.25, textAlign: 'center' }} />
       </Box>
       {state && state.path ? <Typography variant="caption" color="text.secondary" className="h5-skill-path" translate="no" sx={{ overflowWrap: 'anywhere' }}>{state.path}</Typography> : null}
+      {state && state.modified && !state.conflict && !state.current ? (
+        <Typography variant="caption" color="text.secondary" className="h5-skill-modified" sx={{ overflowWrap: 'anywhere' }}>{t('This copy was changed by hand, so it is not updated automatically. Update replaces it with the version that comes with T-Agent.')}</Typography>
+      ) : null}
+      {state && state.auto_updated_at && state.current && !state.conflict && Number.isFinite(Date.parse(state.auto_updated_at)) ? (
+        <Typography variant="caption" color="text.secondary" className="h5-skill-auto" sx={{ overflowWrap: 'anywhere' }}>{`${t('Updated automatically')} ${new Date(state.auto_updated_at).toLocaleString()}`}</Typography>
+      ) : null}
     </Box>
   );
 }

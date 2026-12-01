@@ -53,6 +53,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `attention_widget_settings_v1` | system_state | device | the desktop window of this Mac: its switch and window preferences; its `language` field alone is shared (settings sync, group widget-language) | `services/attention-widget.js` |
 | `task_list_hidden_devices_v1` | system_state | device | hidden devices named by page-relative keys (`local`, `remote:<row id>`) whose engine instance id is not known: they mean something only here | `routes/task-list-prefs.js` |
 | `attention-notify:<plugin>:<owner>` | system_state | device | a notifier plugin's own state, such as the Telegram session: one login per device (settings sync group telegram) | `services/attention-notify.js` |
+| `agent_skills_v1` | system_state | device | what the agent skills installer wrote on this machine (a hash and time per agent and skill), so a hand-edited skill file is not replaced by the automatic update: it describes files of this machine | `services/agent-skills.js` |
 | `service_links_v1` | system_state | device | the service links of this machine and their tokens | `services/service-links.js` |
 | `settings_sync_keypair_v1` | system_state | device | this machine's key pair for the sync envelopes (the private key encrypted) | `services/settings-sync.js` |
 | `device_tier_v1` | system_state | device | the "Company computer" flag of this machine | `services/device-tier.js` |

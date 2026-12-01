@@ -27,6 +27,8 @@ const state = (agent, name, fields = {}) => ({ installed: false, path: where(age
 const skill = (name, claude = {}, codex = {}) => ({ name, description: DESCRIPTIONS[name], claude: state('claude', name, claude), codex: state('codex', name, codex), cli: { path: `/opt/t-agent/scripts/${name}.js`, found: true } });
 const view = (skills, old = { claude: false, codex: false }) => ({ skills, old_task_tracker: old, user: null });
 const done = { installed: true, current: true };
+const AUTO_AT = '2026-12-02T01:02:03.456Z';
+const auto = { installed: true, current: true, modified: false, auto_updated_at: AUTO_AT };
 
 async function openPage(browser, { width = 390, height = 844, wide = false, chinese = false, model }) {
   const context = await browser.newContext({ viewport: wide ? { width: 1440, height: 900 } : { width, height }, ...(wide ? {} : { isMobile: true, hasTouch: true }), ...(SHOTS && !wide ? { deviceScaleFactor: 3 } : {}) });
@@ -200,7 +202,7 @@ async function assertFits(page, label) {
       const model = {
         calls: [],
         access: null,
-        view: view([skill('t-attention', done, done), skill('tcli', { installed: true, current: false }, { installed: true, current: false, conflict: 'rule-sync', sync_source: 'Studio' })]),
+        view: view([skill('t-attention', auto, done), skill('tcli', { installed: true, current: false, modified: true }, { installed: true, current: false, conflict: 'rule-sync', sync_source: 'Studio' })]),
         install: name => ({ ok: false, name, results: { claude: { action: 'updated', path: where('claude', name) }, codex: { action: 'refused', path: where('codex', name), conflict: 'rule-sync', sync_source: 'Studio' } }, status: after }),
         removeOld: () => { throw new Error('not expected'); },
       };
@@ -221,7 +223,14 @@ async function assertFits(page, label) {
       });
       assert.ok(shown, 'the part Agent skills is scrolled into view');
 
-      assert.equal(await chip(page, 'tcli', 'claude'), 'Update available');
+      // A copy changed by hand: its own chip and one sentence; Update (enabled) replaces it. A copy updated automatically: a quiet caption with the time.
+      assert.equal(await chip(page, 'tcli', 'claude'), 'Changed by hand');
+      assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-agent[data-agent="claude"] .h5-skill-modified').innerText(), 'This copy was changed by hand, so it is not updated automatically. Update replaces it with the version that comes with T-Agent.');
+      assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-modified').count(), 1, 'only the hand-edited copy says so');
+      assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-auto').count(), 0);
+      assert.equal(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-agent[data-agent="claude"] .h5-skill-auto').innerText(), `Updated automatically ${await page.evaluate(at => new Date(at).toLocaleString(), AUTO_AT)}`);
+      assert.equal(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-agent[data-agent="codex"] .h5-skill-auto').count(), 0, 'no caption where the last change was not automatic');
+      assert.equal(await page.locator(button('tcli')).isDisabled(), false);
       assert.equal(await chip(page, 'tcli', 'codex'), 'Managed by the rules and skills sync');
       assert.equal(await page.locator('#h5-skill-old').count(), 0, 'no old skill, no note');
       assert.equal(await page.locator(button('t-attention')).innerText(), 'Up to date');
@@ -243,7 +252,7 @@ async function assertFits(page, label) {
 
     // ── Phone 390x844 in Chinese ──
     {
-      const model = { calls: [], access: { enabled: true }, view: view([skill('t-attention', done, done), skill('tcli')], { claude: true, codex: false }), install: name => ({ ok: true, name, results: { claude: { action: 'installed', path: where('claude', name) }, codex: { action: 'installed', path: where('codex', name) } }, status: view([skill('t-attention', done, done), skill('tcli', done, done)], { claude: true, codex: false }) }), removeOld: () => { throw new Error('not expected'); } };
+      const model = { calls: [], access: { enabled: true }, view: view([skill('t-attention', auto, done), skill('tcli', { installed: true, current: false, modified: true })], { claude: true, codex: false }), install: name => ({ ok: true, name, results: { claude: { action: 'installed', path: where('claude', name) }, codex: { action: 'installed', path: where('codex', name) } }, status: view([skill('t-attention', done, done), skill('tcli', done, done)], { claude: true, codex: false }) }), removeOld: () => { throw new Error('not expected'); } };
       const { context, page, errors, tap, shot, openGroup } = await openPage(browser, { chinese: true, model });
       await openGroup('tasks-files');
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
@@ -251,9 +260,11 @@ async function assertFits(page, label) {
       const part = await page.locator('#h5-sec-agent-skills').innerText();
       assert.ok(part.includes('\u667a\u80fd\u4f53\u6280\u80fd'), 'the heading is translated');
       assert.equal(await chip(page, 't-attention', 'claude'), '\u5df2\u5b89\u88c5');
+      assert.equal(await chip(page, 'tcli', 'claude'), '\u5df2\u624b\u52a8\u4fee\u6539');
+      assert.ok(part.includes('\u5df2\u81ea\u52a8\u66f4\u65b0') && part.includes('\u8fd9\u4efd\u6280\u80fd\u88ab\u624b\u52a8\u6539\u8fc7'), 'the two new texts are translated');
       assert.ok(part.includes('\u66ff\u6362\u65e7\u7684 task-tracker \u6280\u80fd'), 'the replace button is translated');
       assert.ok(part.includes('tcli') && part.includes('t-attention') && part.includes('Claude Code'), 'names stay as they are');
-      assert.ok(!/Teaches|Skills teach|old task-tracker skill is still|Agent skills|Not installed|Up to date|Install\b/.test(part), `no English left: ${part}`);
+      assert.ok(!/Teaches|Skills teach|old task-tracker skill is still|Agent skills|Not installed|Up to date|Install\b|changed by hand|Updated automatically/.test(part), `no English left: ${part}`);
       const access = await page.locator('#h5-oss-agent').innerText();
       assert.ok(access.includes('\u5141\u8bb8\u667a\u80fd\u4f53\u4f1a\u8bdd\u7ba1\u7406 OSS \u6587\u4ef6\uff08tcli\uff09'), `the switch is translated: ${access}`);
       assert.ok(!/Let agent sessions|The access key never/.test(access), access);

@@ -187,6 +187,25 @@ test('the newest mix of a range is found among those of any day; "From ..." says
   assert.equal(m.isToday(day(29, 23), now), false);
 });
 
+test('line moves asked for before the cues arrived are kept and resolved at the real line starts', async () => {
+  const m = await load();
+  assert.equal(m.resolveLineWish(CUES, 0, []), null);
+  assert.equal(m.resolveLineWish(CUES, 0, undefined), null);
+  const one = m.addLineWish([], { kind: 'step', step: 1 });
+  assert.deepEqual(m.resolveLineWish(CUES, 0.2, one), { time: 2.2 }, 'Right from the first line: the real start of the second');
+  const two = m.addLineWish(one, { kind: 'step', step: 1 });
+  assert.deepEqual(m.resolveLineWish(CUES, 0.2, two), { time: 4.4 }, 'two presses: the net two lines');
+  assert.deepEqual(m.resolveLineWish(CUES, 0.2, m.addLineWish(two, { kind: 'step', step: -1 })), { time: 2.2 }, 'back and forth nets out');
+  assert.deepEqual(m.resolveLineWish(CUES, 3, [{ kind: 'replay' }]), { time: 2.2 }, 'replay: the start of the line being read');
+  assert.deepEqual(m.resolveLineWish(CUES, 3.5, [{ kind: 'back' }]), { time: 2.2 });
+  assert.deepEqual(m.resolveLineWish(CUES, 2.5, [{ kind: 'back' }]), { time: 0 }, 'near the start: the line before');
+  assert.deepEqual(m.resolveLineWish(CUES, 0, [{ kind: 'line', line: 2 }]), { time: 4.4 });
+  assert.deepEqual(m.resolveLineWish(CUES, 5, [{ kind: 'step', step: 1 }]), { next: true }, 'past the last line: the next track');
+  assert.deepEqual(m.resolveLineWish(CUES, 0.5, [{ kind: 'step', step: -1 }]), { time: 0 });
+  const many = Array.from({ length: 40 }, () => ({ kind: 'step', step: 1 })).reduce((ops, op) => m.addLineWish(ops, op), []);
+  assert.equal(many.length, m.WISH_MAX);
+});
+
 test('line seeks: back goes to the start of the line, then the line before; forward and the keys step by line', async () => {
   const m = await load();
   assert.equal(m.lineBack(CUES, 3.5), 1, 'well into a line: its start');

@@ -42,8 +42,9 @@ let wheels = 0; let last = '-'; let moves = 0; let rest = '';
 const out = text => process.stdout.write(text);
 const draw = () => {
   const cols = process.stdout.columns; const rows = process.stdout.rows;
-  out('\\x1b[2J\\x1b[1;1HTUI ready ' + cols + 'x' + rows + '\\x1b[1;' + (cols - 7) + 'HSIDEBAR');
-  out('\\x1b[2;1Hwheel ' + wheels + ': ' + last + '\\x1b[3;1Hmoves ' + moves + '\\x1b[' + rows + ';1H> \\x1b[' + rows + ';3H');
+  // One write: the page can never read the screen between the clear and the lines.
+  out('\\x1b[2J\\x1b[1;1HTUI ready ' + cols + 'x' + rows + '\\x1b[1;' + (cols - 7) + 'HSIDEBAR'
+    + '\\x1b[2;1Hwheel ' + wheels + ': ' + last + '\\x1b[3;1Hmoves ' + moves + '\\x1b[' + rows + ';1H> \\x1b[' + rows + ';3H');
 };
 out('\\x1b[?1049h\\x1b[?1000h\\x1b[?1002h\\x1b[?1003h\\x1b[?1006h');
 draw();
@@ -106,7 +107,10 @@ const tuiShown = frame => frame.waitForFunction(() => {
   return term && term.buffer.active.type === 'alternate' && term.modes.mouseTrackingMode === 'any' && window.__screenLine(0).startsWith(`TUI ready ${term.cols}x${term.rows}`);
 }, null, { timeout: 60000 });
 // The TUI's status: wheel count and last report, motion count, and the page's geometry (the visible box, the moved screen, the cell size).
-const status = frame => frame.evaluate(() => {
+const status = async frame => {
+  // The screen is read only when the TUI has drawn all of it (its ready line and the wheel line), not while it is drawing again after a resize or a report.
+  await frame.waitForFunction(() => /^TUI ready \d+x\d+/.test(window.__screenLine(0)) && /^wheel \d+:/.test(window.__screenLine(1)) && /^moves \d+/.test(window.__screenLine(2)), null, { timeout: 15000 });
+  return frame.evaluate(() => {
   const term = window.__testTerms.at(-1);
   const line = window.__screenLine;
   const wheel = /^wheel (\d+): (\d+);(\d+);(\d+)/.exec(line(1));
@@ -118,7 +122,8 @@ const status = frame => frame.evaluate(() => {
     box: { left: box.left, top: box.top, width: box.width, height: box.height }, screen: { left: screen.left, top: screen.top },
     cell: { width: screen.width / term.cols, height: screen.height / term.rows }, offset: Math.round(box.left - screen.left),
   };
-});
+  });
+};
 // The point (in the frame's own coordinates) at the centre of the cell at 1-based `col`, `row`.
 const cellPoint = (st, col, row) => ({ x: st.screen.left + (col - 0.5) * st.cell.width, y: st.screen.top + (row - 0.5) * st.cell.height });
 // The 1-based cell under the point x, y of the frame (what xterm reports).

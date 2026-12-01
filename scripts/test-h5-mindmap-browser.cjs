@@ -22,7 +22,7 @@ function createServer() {
   let nextId = 1;
   const maps = new Map();
   const log = [];
-  const control = { failPut: 0, conflictNext: false, bundleRequests: 0, inflight: 0, maxInflight: 0, putDelayMs: 0 };
+  const control = { failPut: 0, conflictNext: false, bundleRequests: 0, versionAsks: 0, inflight: 0, maxInflight: 0, putDelayMs: 0 };
   const stamp = () => new Date().toISOString();
   const make = (title, data) => { const id = `m${nextId++}`; const map = { id, title: title || 'Untitled map', data: data ?? null, revision: 1, created_at: stamp(), updated_at: stamp() }; maps.set(id, map); return map; };
   async function handle(route, request, pathname, json) {
@@ -97,6 +97,7 @@ async function openPage(browser, { touch }) {
       return route.fulfill({ contentType: TYPES[path.extname(pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', pathname)) });
     }
     if (pathname.startsWith('/api/mindmaps')) { const answered = await server.handle(route, request, pathname, json); if (answered !== null) return answered; return json({ error: 'not mocked' }, 404); }
+    if (pathname === '/api/system/version') server.control.versionAsks += 1;
     if (pathname === '/api/system/version') return json({ instance_id: 'inst-T' }); // this engine's instance id names the map kept as the last one
     if (pathname === '/api/remote-servers') return json([]);
     if (pathname === '/api/tasks') return json(TASKS);
@@ -123,7 +124,15 @@ const openView = async (page, touch) => {
     // test-h5-columns-rail-browser.cjs; this view is what a page without the columns view shows).
     await page.evaluate(() => window.H5UI.actions.openMindmaps());
   }
-  await page.locator('#mm-new').waitFor();
+  // The list shows #mm-new; a map that is reopened (the last one, see "Mind maps reopens the map left open") shows its editor instead, and the
+  // list toolbar is hidden: either one means the view is open.
+  await page.waitForFunction(() => { const button = document.querySelector('#mm-new'); return (button && button.getClientRects().length > 0) || Boolean(document.querySelector('.mm-canvas .me-tpc')); });
+};
+// This engine's instance id is known to the page once its version answer arrived (`since`: the number of answers before the wait), and the page used it.
+const instanceKnown = async (page, server, since = 0) => {
+  for (let i = 0; i < 600 && server.control.versionAsks <= since; i += 1) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.ok(server.control.versionAsks > since, 'the page asked for the engine version');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 };
 const createMap = async (page, touch) => {
   const button = page.locator('#mm-new');
@@ -344,7 +353,7 @@ const CASES = {
     const near = (a, b) => a && b && Math.abs(a.x - b.x) < 1.5 && Math.abs(a.y - b.y) < 1.5 && Math.abs(a.s - b.s) < 0.001;
     const lastKey = () => page.evaluate(() => TAPageState.get('h5-mindmap-last'));
     await page.waitForFunction(() => window.TAPageState);
-    await page.waitForTimeout(500); // this engine's instance id is known
+    await instanceKnown(page, server);
     await openView(page, false);
     check((await page.locator('.mm-row').count()) === 2 && (await page.locator('.me-tpc').count()) === 0, 'nothing was open before: the list');
     await page.locator('.mm-row-open', { hasText: 'Box' }).click();
@@ -368,9 +377,10 @@ const CASES = {
     check(near(await view(), left), `reopened at its zoom and position ${JSON.stringify(left)}, got ${JSON.stringify(await view())}`);
     check((await page.locator('.mm-title').inputValue()) === 'Box', 'the map that was open last');
     // A reload comes back the same way (the position is kept in this browser).
+    const asked = server.control.versionAsks;
     await page.reload();
     await page.waitForFunction(() => window.sockets.length > 0 && window.sockets[0].readyState === 1);
-    await page.waitForTimeout(500);
+    await instanceKnown(page, server, asked);
     await page.evaluate(() => window.H5UI.actions.openMindmaps());
     await page.locator('.me-tpc').nth(6).waitFor();
     await settled(page);
@@ -714,9 +724,11 @@ const CASES = {
     await page.keyboard.press('Tab');
     await newTopic(page, 'Only in the draft');
     await page.waitForFunction(id => Boolean(localStorage.getItem(`h5-mindmap-draft:${id}`)), map.id);
+    const asked = server.control.versionAsks;
     await page.reload();
     server.control.failPut = 0;
     await page.waitForFunction(() => window.sockets.length > 0);
+    await instanceKnown(page, server, asked);
     await openView(page, false); // Mind maps reopens the map that was open (with its draft): no row to press
     await page.locator('.me-tpc', { hasText: 'Only in the draft' }).waitFor({ timeout: 8000 });
     await waitSaved(page);

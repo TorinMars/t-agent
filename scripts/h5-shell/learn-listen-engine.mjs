@@ -10,7 +10,7 @@ import { api, t } from './common.jsx';
 import { readShared, writeShared } from './shared-store.mjs';
 import { audioUrl, createListenApi } from './learn-listen-api.mjs';
 import {
-  POSITION_KEY, afterEnd, cleanCues, cueAt, cueStart, decodePosition, encodePosition, estimateCues, lineBack, lineLoopTo, lineStep, nextIndex, nextRepeat,
+  POSITION_KEY, addLineWish, afterEnd, cleanCues, cueAt, cueStart, decodePosition, encodePosition, estimateCues, lineBack, lineLoopTo, lineStep, nextIndex, nextRepeat, resolveLineWish,
   prevIndex, restorePosition, trackSeconds,
 } from './learn-listen.mjs';
 import { dock } from './listen-dock.mjs';
@@ -30,6 +30,7 @@ let session = null;
 let lastPosition = 0;
 let lastRemembered = 0;
 let lineTimer = null;
+let wish = null; // { key, ops }: line moves asked for before the real cues of the loaded track arrived
 
 const emit = change => {
   const was = snap.playing;
@@ -73,6 +74,26 @@ function ensureCues(track, at) {
   }, () => { cues.delete(key); return null; });
   cues.set(key, asked);
   return asked;
+}
+
+// A line move needs the exact start of a line: while the real cues of the loaded track are being asked for it is kept (see addLineWish) and applied
+// when they arrive (applyWish); true when it was kept.
+function deferLine(op) {
+  if (!loaded) return false;
+  const value = cues.get(loaded);
+  if (!value || !value.then) return false;
+  wish = { key: loaded, ops: addLineWish(wish && wish.key === loaded ? wish.ops : [], op) };
+  return true;
+}
+function applyWish() {
+  const mine = wish;
+  if (!mine || mine.key !== loaded || !el) return;
+  wish = null;
+  const result = resolveLineWish(startsNow(), el.currentTime || 0, mine.ops);
+  if (!result) return;
+  if (result.next) { act.next(); return; }
+  act.seek(result.time);
+  if (el.paused) playNow();
 }
 
 // The audio session: 'playback' while Listen plays (music-like listening, not mixed), the previous type back when the player is closed.
@@ -232,6 +253,7 @@ function start(to, { at = snap.speed, play = true, line = null, ratio = 0, time 
   if (!ensureElement() || !track) return;
   mediaOn();
   pending = line !== null || ratio > 0 || time > 0 ? { line, ratio, time } : null;
+  wish = null;
   snap = { ...snap, index: to, speed: at };
   loaded = keyOf(track, at);
   emit({ index: to, speed: at, time: 0, length: 0, started: true });
@@ -239,7 +261,7 @@ function start(to, { at = snap.speed, play = true, line = null, ratio = 0, time 
   el.preload = 'auto';
   el.src = audioUrl(set.id, track.id, at);
   if (play) playNow();
-  void ensureCues(track, at).then(() => applyPending());
+  void ensureCues(track, at).then(() => { applyPending(); applyWish(); });
   const after = nextIndex(to, set.tracks.length, 'all');
   if (after >= 0 && after !== to) void ensureCues(set.tracks[after], at);
   lastRemembered = 0;
@@ -252,6 +274,7 @@ function unload() {
   watchLines(false);
   loaded = '';
   pending = null;
+  wish = null;
   cues.clear();
 }
 
@@ -304,13 +327,14 @@ export const act = {
   seekLine(line) {
     if (!snap.set || !currentTrack()) return;
     if (!loaded) { start(snap.index, { line }); return; }
+    if (deferLine({ kind: 'line', line })) return;
     const at = cueStart(startsNow(), line);
     if (at !== null) act.seek(at);
     if (el.paused) playNow();
   },
   // Replay line: back to the start of the line being read.
   replayLine() {
-    if (!el || !loaded) return;
+    if (!el || !loaded || deferLine({ kind: 'replay' })) return;
     const list = startsNow();
     const at = list.length ? cueStart(list, cueAt(list, el.currentTime || 0)) : null;
     act.seek(at === null ? 0 : at);
@@ -318,13 +342,13 @@ export const act = {
   },
   // The headset's back key: the start of this line, or the line before when within about a second of it.
   lineBack() {
-    if (!el || !loaded) return;
+    if (!el || !loaded || deferLine({ kind: 'back' })) return;
     const line = lineBack(startsNow(), el.currentTime || 0);
     act.seek(line === null ? 0 : cueStart(startsNow(), line) || 0);
   },
   // `step` lines on (1 / -1): the next line, or the next track after the last one; the first line stays at the start.
   lineStep(step) {
-    if (!el || !loaded) return;
+    if (!el || !loaded || deferLine({ kind: 'step', step })) return;
     const list = startsNow();
     const line = lineStep(list, el.currentTime || 0, step);
     if (line === null) { if (step > 0) act.next(); else act.seek(0); return; }

@@ -196,6 +196,21 @@ your commands have source "agent", the person's
                          (works offline; no GIF)
   record rm <id> --yes
 
+Downloads (files your actions made the browser
+download, kept for your session only; a download
+the person starts is never listed)
+  download wait          until the newest one is
+                         done, then: Downloaded
+                         q3.pdf (209 KB) · d_17
+                         (Still downloading: run it
+                         again; --tab T)
+    --timeout MS         at most 110000 (30000)
+  download list          one line per download
+  download get <id>      copy the file into your
+                         working folder (the
+                         downloaded name; -o file)
+    --force              replace an existing file
+
 Options (every command)
   --tab T                the tab (else the last one
                          this terminal used, else

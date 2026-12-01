@@ -1,7 +1,57 @@
-body { margin: 0; min-width: 280px; font: 14px system-ui, sans-serif; color: #243444; background: #f5f7fa; }
+/* Shared by the popup, the options page and the side panel: Material Design 2 on a light surface (8px grid, 8px corners, sentence-case
+   buttons, the dismissive button first). "Look and tokens" in docs/design/browser-side-panel.md. */
+:root {
+  --bg: #f5f7fa; --surface: #ffffff; --text: #243444; --text2: #506070; --line: #dde3ea;
+  --primary: #1565c0; --primary-bg: #e3f0fc; --primary-line: #a8cbf0;
+  --error: #c62828; --error-bg: #fdecea; --error-line: #efb0ad;
+  --warn: #8a4b00; --warn-bg: #fff3dc; --warn-line: #f0b45a;
+  --ok: #2e7d32; --ok-bg: #e6f4e7; --ok-line: #a5d6a7; --grey: #eef1f5;
+  --outline: #9fc3ec; --outline-error: #e3a3a0; --field-line: #b8c2cc; --disabled-bg: #e3e7ec; --disabled-text: #6b7785;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-width: 280px; font: 14px/20px Roboto, system-ui, sans-serif; color: var(--text); background: var(--bg); }
 main { max-width: 520px; padding: 24px; }
-h1 { font-size: 20px; }
+h1 { font-size: 20px; line-height: 28px; font-weight: 500; margin: 0 0 12px; }
 label { display: block; margin: 16px 0; }
-input { display: block; box-sizing: border-box; width: 100%; padding: 9px; margin-top: 5px; }
-button { padding: 9px 14px; margin: 4px 0; cursor: pointer; }
+input { display: block; width: 100%; padding: 9px; margin-top: 5px; font: inherit; color: inherit; background: #fff; border: 1px solid var(--field-line); border-radius: 8px; }
 #status { overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* Buttons: sentence case, no elevation, 8px corners, at least 36px high. */
+button { font: 500 14px/20px Roboto, system-ui, sans-serif; min-height: 36px; padding: 0 14px; margin: 4px 0; border-radius: 8px; border: 1px solid transparent;
+  background: none; color: var(--primary); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }
+button.primary { background: var(--primary); color: #fff; }
+button.danger { background: var(--error); color: #fff; }
+button.outline { border-color: var(--outline); }
+button.outline-danger { border-color: var(--outline-error); color: var(--error); }
+button.text-danger { color: var(--error); }
+button.block { width: 100%; }
+button.big { min-height: 44px; font-size: 15px; }
+button.small { min-height: 28px; padding: 0 8px; }
+button.link { min-height: 28px; font-size: 13px; }
+button:disabled { background: var(--disabled-bg); color: var(--disabled-text); border-color: transparent; cursor: default; }
+button.text:disabled, button.link:disabled { background: none; }
+button svg, .icon { flex: 0 0 auto; }
+.icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.icon.s14 { width: 14px; height: 14px; } .icon.s16 { width: 16px; height: 16px; } .icon.s18 { width: 18px; height: 18px; }
+.icon.s22 { width: 22px; height: 22px; } .icon.s28 { width: 28px; height: 28px; }
+.spin { animation: spin 1s linear infinite; transform-origin: 50% 50%; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* Chips, notes, keys. */
+.chip { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 12px; font-weight: 500; white-space: nowrap; background: var(--grey); color: var(--text2); }
+.chip.blue { background: var(--primary-bg); color: var(--primary); } .chip.amber { background: var(--warn-bg); color: var(--warn); }
+.chip.red { background: var(--error-bg); color: var(--error); } .chip.green { background: var(--ok-bg); color: var(--ok); }
+.note { display: flex; gap: 10px; border: 1px solid; border-radius: 8px; padding: 12px; color: var(--text); font-size: 14px; line-height: 20px; }
+.note > .icon { padding-top: 1px; margin-top: 0; }
+.note > div { min-width: 0; }
+.note.amber { background: var(--warn-bg); border-color: var(--warn-line); } .note.amber > .icon { color: var(--warn); }
+.note.red { background: var(--error-bg); border-color: var(--error-line); } .note.red > .icon { color: var(--error); }
+.note.blue { background: var(--primary-bg); border-color: var(--primary-line); } .note.blue > .icon { color: var(--primary); }
+.note.green { background: var(--ok-bg); border-color: var(--ok-line); } .note.green > .icon { color: var(--ok); }
+.note .muted { color: var(--text2); }
+kbd { display: inline-block; border: 1px solid var(--field-line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font: 11px/16px Roboto, system-ui, sans-serif; color: var(--text); background: #fff; }
+.shortcut { font-size: 12px; color: var(--text2); display: flex; align-items: center; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.muted { color: var(--text2); }

@@ -44,3 +44,13 @@ document.querySelector('#pair').addEventListener('submit', async e => {
     button.disabled = false;
   }
 });
+
+// The Stop shortcut (command `stop-session`): shown as keys, changed on Chrome's own page.
+try {
+  const command = (await chrome.commands.getAll()).find(c => c.name === 'stop-session');
+  const keys = String((command && command.shortcut) || '').split(/[+\s]+/).filter(Boolean);
+  const holder = document.querySelector('#keys');
+  if (keys.length) keys.forEach(k => { const el = document.createElement('kbd'); el.textContent = k; holder.append(el, ' '); });
+  else holder.textContent = 'not set';
+} catch { /* commands are not available */ }
+document.querySelector('#change').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));

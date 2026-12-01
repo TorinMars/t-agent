@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { bridgeServer, openSocket, fakeExtension, waitFor, SILENT, FEATURES } = require('./helpers/fake-browser-ext');
 const { createBrowserRecordings } = require('../services/browser-recordings');
-const { PAIR_ALPHABET, CLOSE } = require('../services/browser-bridge');
+const { PAIR_ALPHABET, CLOSE, BridgeError } = require('../services/browser-bridge');
 
 const pairOnce = (bridge, name = 'Chrome on Mac') => bridge.pair({ code: bridge.createPairCode().code, name, version: '1.0.0', user_agent: 'UA' });
 
@@ -306,5 +306,233 @@ test('net.get, net.list and page.fetch answers are redacted again unless raw: tr
     assert.equal((await bridge.command('page.fetch', { url: '/x' })).request.headers.Cookie, '<redacted:5>');
     assert.deepEqual((await bridge.command('page.eval', { expression: 'x' })).value, { token: 'kept' }, 'page.eval is the caller\'s own code');
     ext.close();
+  } finally { await close(); }
+});
+
+// ---- Sessions and requests ("Wire: sessions and requests" in docs/design/browser-permissions.md) ----
+const SESSION_FEATURES = ['session.bind', 'ext.req', 'tab.state'];
+const ENGINE = { instance_id: 'inst-9f2c', name: 'T01' };
+const sessionOptions = (extra = {}) => ({
+  engine: () => ENGINE,
+  ownOrigins: () => ['http://127.0.0.1:3000/path?x=1', 'https://t01.example.net', 'http://127.0.0.1:3000', 'ftp://nope.test', 'not a url'],
+  describeSession: ({ terminal_id: terminalId }) => (terminalId === 'term-b' ? { name: 'claude-1', task_title: 'Fix login redirect', agent: 'claude' } : null),
+  ...extra,
+});
+const nextOf = (ext, type, from = 0) => waitFor(() => ext.messages.slice(from).find(message => message.type === type));
+const reply = (ext, id) => waitFor(() => ext.messages.find(message => message.type === 'res' && message.id === id));
+
+test('the welcome lists the features, the engine and the own origins; without an engine it does not offer session.bind', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions() });
+  const plain = await bridgeServer();
+  try {
+    const ext = await fakeExtension(wsUrl, pairOnce(bridge).token, { features: SESSION_FEATURES });
+    assert.deepEqual(ext.welcome.features, ['session.bind', 'ext.req']);
+    assert.deepEqual(ext.welcome.engine, ENGINE);
+    assert.deepEqual(ext.welcome.own_origins, ['http://127.0.0.1:3000', 'https://t01.example.net'], 'origins only, once each, http and https');
+    assert.equal(ext.welcome.server_name, 'T01');
+    const older = await fakeExtension(plain.wsUrl, pairOnce(plain.bridge).token);
+    assert.deepEqual(older.welcome.features, ['ext.req']);
+    assert.equal('engine' in older.welcome, false);
+    assert.deepEqual(older.welcome.own_origins, []);
+  } finally { await close(); await plain.close(); }
+});
+
+test('a command of a terminal carries the session of the hook context; none without a terminal; params cannot set it', async () => {
+  let clock = 1_000_000;
+  let described = 0;
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions({ now: () => clock, describeSession: context => { described += 1; return sessionOptions().describeSession(context); } }) });
+  try {
+    const ext = await fakeExtension(wsUrl, pairOnce(bridge).token, { features: SESSION_FEATURES });
+    await bridge.command('page.snapshot', { tab_id: 5 }, { context: { task_id: 21, terminal_id: 'term-b' } });
+    assert.deepEqual(ext.commands[0].session, {
+      key: 'inst-9f2c|21|term-b', task_id: '21', terminal_id: 'term-b', name: 'claude-1', task_title: 'Fix login redirect', agent: 'claude', engine: 'T01',
+    });
+    assert.equal('session' in ext.commands[0].params, false, 'never inside params');
+    await bridge.command('page.snapshot', { tab_id: 5, session: { key: 'forged|1|x' } }, { context: { task_id: 21, terminal_id: 'term-b' } });
+    assert.equal(ext.commands[1].session.key, 'inst-9f2c|21|term-b');
+    // The labels are kept 30 s per key, then read again.
+    assert.equal(described, 1);
+    clock += 31_000;
+    await bridge.command('page.snapshot', { tab_id: 5 }, { context: { task_id: 21, terminal_id: 'term-b' } });
+    assert.equal(described, 2);
+    // A terminal without labels is named by its id.
+    await bridge.command('page.snapshot', { tab_id: 5 }, { context: { task_id: 22, terminal_id: 'term-z' } });
+    assert.deepEqual([ext.commands[3].session.name, ext.commands[3].session.task_title, ext.commands[3].session.agent], ['term-z', '', null]);
+    // No terminal: no session.
+    await bridge.command('tabs.list');
+    await bridge.command('tabs.list', {}, { context: {} });
+    assert.equal('session' in ext.commands[4], false);
+    assert.equal('session' in ext.commands[5], false);
+    // A hostile terminal id cannot make a key.
+    await bridge.command('tabs.list', {}, { context: { task_id: 21, terminal_id: 'a|b' } });
+    assert.equal('session' in ext.commands[6], false);
+  } finally { await close(); }
+});
+
+test('an extension without session.bind gets no session', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions() });
+  try {
+    const ext = await fakeExtension(wsUrl, pairOnce(bridge).token, { features: FEATURES });
+    await bridge.command('tabs.list', {}, { context: { task_id: 21, terminal_id: 'term-b' } });
+    assert.equal('session' in ext.commands[0], false);
+    assert.equal(bridge.status().browsers[0].side_panel, false);
+  } finally { await close(); }
+});
+
+test('the relay never takes a session from the HTTP body', async () => {
+  const express = require('express');
+  const { createBrowserRelayRouter } = require('../routes/browser-ext');
+  const { memoryDb } = require('./helpers/fake-browser-ext');
+  const db = memoryDb();
+  db.prepare("INSERT INTO tasks (id, user_id) VALUES (21, 'owner')").run();
+  const holder = {};
+  const app = express();
+  app.use('/api/tcli/browser', createBrowserRelayRouter({ bridge: () => holder.bridge, db, isLocal: () => true, verifyToken: (task, terminal, token) => task === 21 && terminal === 'term-b' && token === 'tok' }));
+  const { bridge, wsUrl, base, close } = await bridgeServer({ app, db, bridgeOptions: sessionOptions() });
+  holder.bridge = bridge;
+  try {
+    const ext = await fakeExtension(wsUrl, pairOnce(bridge).token, { features: SESSION_FEATURES });
+    const post = (headers, body) => fetch(`${base}/api/tcli/browser/cmd`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    const mine = { 'x-t-agent-task': '21', 'x-t-agent-terminal': 'term-b', 'x-t-agent-token': 'tok' };
+    assert.equal((await post(mine, { method: 'tabs.list', params: {}, session: { key: 'forged|9|x', name: 'boss' } })).status, 200);
+    assert.equal(ext.commands[0].session.key, 'inst-9f2c|21|term-b');
+    assert.equal(ext.commands[0].session.name, 'claude-1');
+  } finally { await close(); }
+});
+
+test('last_browser_at, side_panel and features per browser', async () => {
+  let clock = 5_000;
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions({ now: () => clock }) });
+  try {
+    const paired = pairOnce(bridge);
+    assert.deepEqual([bridge.status().browsers[0].side_panel, bridge.status().browsers[0].features], [false, []], 'an offline browser');
+    await fakeExtension(wsUrl, paired.token, { features: SESSION_FEATURES });
+    assert.equal(bridge.status().browsers[0].side_panel, true);
+    assert.deepEqual(bridge.status().browsers[0].features, SESSION_FEATURES);
+    await bridge.command('tabs.list', {}, { context: { task_id: 21, terminal_id: 'term-b' } });
+    clock += 100;
+    await bridge.command('tabs.list', {}, { context: { task_id: 22, terminal_id: 'term-c' } });
+    assert.deepEqual([...bridge.sessionTimes(paired.browser_id)], [['inst-9f2c|21|term-b', 5000], ['inst-9f2c|22|term-c', 5100]]);
+    assert.equal(bridge.knowsSession(paired.browser_id, 'inst-9f2c|21|term-b'), true);
+    assert.equal(bridge.knowsSession(paired.browser_id, 'inst-9f2c|23|term-d'), false);
+  } finally { await close(); }
+});
+
+test('the handovers of the hello tell a restarted server which sessions the browser holds', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions() });
+  try {
+    const paired = pairOnce(bridge);
+    await fakeExtension(wsUrl, paired.token, { features: SESSION_FEATURES, helloExtra: { handovers: [{ tab_id: 7, session_key: 'inst-9f2c|21|term-b', site: 'https://acme.example', mode: 'ask' }, { tab_id: 8 }, 'junk'] } });
+    assert.equal(bridge.knowsSession(paired.browser_id, 'inst-9f2c|21|term-b'), true, 'a stopped session of such a tab can be interrupted');
+    assert.equal(bridge.knowsSession(paired.browser_id, 'inst-9f2c|22|term-c'), false);
+  } finally { await close(); }
+});
+
+test('req: answered by a handler; unknown method, bad params, a failing handler and a bad id', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions() });
+  try {
+    const paired = pairOnce(bridge);
+    const ext = await fakeExtension(wsUrl, paired.token, { features: SESSION_FEATURES });
+    const seen = [];
+    bridge.onRequest('echo.test', async (params, { browserId }) => { seen.push([params, browserId]); return { got: params.n }; });
+    bridge.onRequest('boom.test', () => { throw new BridgeError('NOPE_CODE', 'Nope', 404); });
+    bridge.onRequest('crash.test', () => { throw new Error('secret internals'); });
+    ext.send({ type: 'req', id: 'q_1', method: 'echo.test', params: { n: 7 } });
+    assert.deepEqual(await reply(ext, 'q_1'), { type: 'res', id: 'q_1', ok: true, result: { got: 7 } });
+    assert.deepEqual(seen, [[{ n: 7 }, paired.browser_id]]);
+    ext.send({ type: 'req', id: 'q_2', method: 'nothing.here', params: {} });
+    const unknown = await reply(ext, 'q_2');
+    assert.deepEqual([unknown.ok, unknown.error.code], [false, 'UNKNOWN_REQUEST']);
+    ext.send({ type: 'req', id: 'q_3', method: 'echo.test', params: [1] });
+    assert.equal((await reply(ext, 'q_3')).error.code, 'BAD_PARAMS');
+    ext.send({ type: 'req', id: 'q_4', method: 'boom.test' });
+    assert.deepEqual((await reply(ext, 'q_4')).error, { code: 'NOPE_CODE', message: 'Nope' });
+    ext.send({ type: 'req', id: 'q_5', method: 'crash.test' });
+    const crashed = (await reply(ext, 'q_5')).error;
+    assert.equal(crashed.code, 'INTERNAL');
+    assert.ok(!JSON.stringify(crashed).includes('secret'), 'no internals in the answer');
+    const before = ext.messages.length;
+    ext.send({ type: 'req', id: 'bad id', method: 'echo.test' });
+    ext.send({ type: 'req', method: 'echo.test' });
+    ext.send({ type: 'ping' });
+    await nextOf(ext, 'pong', before);
+    assert.equal(ext.messages.slice(before).filter(message => message.type === 'res').length, 0);
+  } finally { await close(); }
+});
+
+test('req: at most 30 in 10 seconds per connection, and a frame of at most 64 KB', async () => {
+  let clock = 10_000;
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions({ now: () => clock }) });
+  try {
+    const ext = await fakeExtension(wsUrl, pairOnce(bridge).token, { features: SESSION_FEATURES });
+    bridge.onRequest('echo.test', params => ({ got: params.n }));
+    for (let n = 1; n <= 31; n += 1) ext.send({ type: 'req', id: `q_${n}`, method: 'echo.test', params: { n } });
+    const last = await reply(ext, 'q_31');
+    assert.deepEqual([last.ok, last.error.code], [false, 'RATE_LIMITED']);
+    assert.equal(ext.messages.filter(message => message.type === 'res' && message.ok).length, 30);
+    clock += 10_001;
+    ext.send({ type: 'req', id: 'q_32', method: 'echo.test', params: { n: 32 } });
+    assert.equal((await reply(ext, 'q_32')).ok, true, 'the window moves on');
+    ext.send({ type: 'req', id: 'q_33', method: 'echo.test', params: { n: 'x'.repeat(70 * 1024) } });
+    assert.equal((await reply(ext, 'q_33')).error.code, 'REQUEST_TOO_LARGE');
+  } finally { await close(); }
+});
+
+test('bridge.send reaches a connected browser only', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions() });
+  try {
+    const paired = pairOnce(bridge);
+    const ext = await fakeExtension(wsUrl, paired.token, { features: SESSION_FEATURES });
+    assert.equal(bridge.send(paired.browser_id, { type: 'rules.changed' }), true);
+    assert.deepEqual(await nextOf(ext, 'rules.changed'), { type: 'rules.changed' });
+    assert.equal(bridge.send('br_000000000000', { type: 'rules.changed' }), false);
+    assert.equal(bridge.send(paired.browser_id, 'no'), false);
+    assert.equal(bridge.send(paired.browser_id, { nope: 1 }), false);
+  } finally { await close(); }
+});
+
+test('every well-formed event reaches the listeners; tab.state is kept per tab, tab.handed keeps its new fields', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions() });
+  try {
+    const paired = pairOnce(bridge);
+    const ext = await fakeExtension(wsUrl, paired.token, { features: SESSION_FEATURES });
+    const got = [];
+    const off = bridge.onEvent((name, data, browserId) => got.push([name, data, browserId]));
+    ext.event('tab.state', { tab_id: 7, session_key: 'inst-9f2c|21|term-b', state: 'working' });
+    ext.event('approval.requested', { id: 'ap_1' });
+    ext.event('Not.Well Formed', { x: 1 });
+    ext.event('plain', { x: 1 });
+    ext.event('tab.handed', { tab_id: 7, url: 'https://shop.test/', title: 'Shop', session_key: 'inst-9f2c|21|term-b', site: 'shop.test', mode: 'free' });
+    ext.event('tab.handed', { tab_id: 8, url: 'https://a.test/', title: 'A', session_key: null, site: null, mode: null });
+    ext.event('tab.state', { tab_id: 7, session_key: 'inst-9f2c|21|term-b', state: 'stopped', by: 'panel', cancelled: 2, refused: 1 });
+    ext.event('tab.state', { tab_id: 9, session_key: null, state: 'sleeping' });
+    await waitFor(() => got.length >= 6);
+    assert.deepEqual(got.map(item => item[0]), ['tab.state', 'approval.requested', 'tab.handed', 'tab.handed', 'tab.state', 'tab.state']);
+    assert.equal(got.every(item => item[2] === paired.browser_id), true);
+    assert.deepEqual(got[1][1], { id: 'ap_1' });
+    const states = bridge.tabStates(paired.browser_id);
+    assert.deepEqual(states.map(item => [item.tab_id, item.state, item.by, item.cancelled, item.refused]), [[7, 'stopped', 'panel', 2, 1]], 'the last one per tab; an unknown state is not kept');
+    const handed = bridge.status().browsers[0].recent_events.filter(item => item.event === 'tab.handed');
+    assert.deepEqual(handed.map(item => [item.tab_id, item.session_key, item.site, item.mode]), [[7, 'inst-9f2c|21|term-b', 'shop.test', 'free'], [8, null, null, null]]);
+    // tab.replaced moves the state, tab.closed drops it.
+    ext.event('tab.replaced', { from: 7, to: 70 });
+    await waitFor(() => bridge.tabStates(paired.browser_id).some(item => item.tab_id === 70));
+    assert.equal(bridge.tabStates(paired.browser_id).some(item => item.tab_id === 7), false);
+    ext.event('tab.closed', { tab_id: 70 });
+    await waitFor(() => bridge.tabStates(paired.browser_id).length === 0);
+    off();
+  } finally { await close(); }
+});
+
+test('tab.state keeps at most 500 tabs', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions() });
+  try {
+    const paired = pairOnce(bridge);
+    const ext = await fakeExtension(wsUrl, paired.token, { features: SESSION_FEATURES });
+    for (let tab = 1; tab <= 505; tab += 1) ext.event('tab.state', { tab_id: tab, session_key: null, state: 'idle' });
+    await waitFor(() => bridge.tabStates(paired.browser_id).some(item => item.tab_id === 505));
+    const states = bridge.tabStates(paired.browser_id);
+    assert.equal(states.length, 500);
+    assert.equal(states[0].tab_id, 6);
   } finally { await close(); }
 });

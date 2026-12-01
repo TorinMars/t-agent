@@ -20,6 +20,13 @@ export function browserDetail(browser, { t = text => text } = {}) {
   return parts.join(' · ');
 }
 
+// The note under a connected browser whose extension is older than the side panel (its hello lists no `session.bind`; `side_panel` of the browser in
+// GET /api/browser-ext), or '' ("Older peers" in docs/design/browser-permissions.md). An offline browser says nothing: its extension is not known.
+export function sidePanelNote(browser, { t = text => text } = {}) {
+  if (!browser || !browser.online || browser.side_panel === true) return '';
+  return t('Update the browser extension for the side panel and permissions');
+}
+
 // The browser that was not in `before` (a list of browser ids): the one the code just paired, or null.
 export function newlyPaired(before, browsers) {
   const known = new Set(before || []);

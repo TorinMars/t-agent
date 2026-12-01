@@ -34,6 +34,20 @@ test('lists Claude sessions of the directory with the first prompt as title', ()
   assert.deepEqual(listSessions('claude', path.join(home, 'other'), home), []);
 });
 
+test('a Claude session whose answers name a DeepSeek model is listed with backend deepseek; others, synthetic rows and an unanswered session have none', () => {
+  const { home, dir } = setup();
+  const folder = path.join(home, '.claude', 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(folder, { recursive: true });
+  const user = { type: 'user', message: { content: 'hello' } };
+  const answer = model => ({ type: 'assistant', message: { role: 'assistant', model, content: [] } });
+  fs.writeFileSync(path.join(folder, 'dddddddd-1111.jsonl'), jsonl([user, answer('deepseek-flash'), answer('<synthetic>')]));
+  fs.writeFileSync(path.join(folder, 'dddddddd-2222.jsonl'), jsonl([user, answer('claude-sonnet-4-5')]));
+  fs.writeFileSync(path.join(folder, 'dddddddd-3333.jsonl'), jsonl([user]));
+  fs.writeFileSync(path.join(folder, 'dddddddd-4444.jsonl'), jsonl([user, answer('deepseek-v4-pro'), answer('claude-sonnet-4-5')]));
+  const byId = Object.fromEntries(listSessions('claude', dir, home).map(row => [row.id, row.backend]));
+  assert.deepEqual(byId, { 'dddddddd-1111': 'deepseek', 'dddddddd-2222': undefined, 'dddddddd-3333': undefined, 'dddddddd-4444': undefined });
+});
+
 test('lists only Codex sessions whose cwd matches', () => {
   const { home, dir } = setup();
   const day = path.join(home, '.codex', 'sessions', '2026', '10', '25');

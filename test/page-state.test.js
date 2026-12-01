@@ -495,3 +495,26 @@ test('a Claude session on DeepSeek keeps its backend in the shared recent list, 
   assert.equal(pageSide.toPage(shared, sources).backend, 'deepseek');
   assert.equal(pageSide.toShared({ sourceKey: 'local', taskId: 3, terminalId: 'c1', agent: 'claude' }, sources).backend, undefined);
 });
+
+test('an entry keeps its backend when an equal-version echo or a newer entry comes from a side that does not know the field', () => {
+  const mine = merge.changeState({ recent: [{ instance: T, task: 3, terminal: 'c1', title: 'CLAUDE-DS', agent: 'claude', backend: 'deepseek', used: 70 }] }, { at: 50, by: T });
+  // A peer that does not know `backend` stores the entry without it and echoes it back with the same version (an older engine).
+  const echo = JSON.parse(JSON.stringify(mine));
+  for (const entry of Object.values(echo.recent)) delete entry.backend;
+  const backendOf = state => Object.values(state.recent).map(entry => entry.backend);
+  for (const [local, incoming] of [[mine, echo], [echo, mine]]) {
+    assert.deepEqual(backendOf(merge.merge(local, incoming, 100).state), ['deepseek'], 'the equal-version echo does not take the tag away, whichever side is local');
+  }
+  assert.equal(merge.merge(mine, echo, 100).changed, false, 'and it is no change on the side that had it (nothing loops)');
+  // A newer entry from a side without the field (a rename or a new time from an older page) wins with its own title and time and keeps the tag.
+  const newer = JSON.parse(JSON.stringify(echo));
+  for (const entry of Object.values(newer.recent)) { entry.at = 90; entry.title = 'renamed'; entry.used = 95; }
+  const kept = merge.merge(mine, newer, 100).state;
+  assert.deepEqual(Object.values(kept.recent).map(entry => [entry.title, entry.used, entry.backend]), [['renamed', 95, 'deepseek']]);
+  assert.deepEqual(merge.merge(newer, mine, 100).state, kept, 'the same from the other side');
+  // Not for a tombstone, and not for an entry that never had one.
+  const gone = merge.changeState({ recent: [{ instance: T, task: 3, terminal: 'c1', gone: true }] }, { at: 99, by: T });
+  assert.deepEqual(backendOf(merge.merge(mine, gone, 100).state), [undefined], 'a forgotten session stays forgotten, without a tag');
+  const plain = merge.changeState({ recent: [{ instance: T, task: 3, terminal: 'p1', title: 'plain', agent: 'claude', used: 70 }] }, { at: 50, by: T });
+  assert.deepEqual(backendOf(merge.merge(plain, plain, 100).state), [undefined]);
+});

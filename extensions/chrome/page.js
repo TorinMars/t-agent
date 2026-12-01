@@ -1,5 +1,37 @@
 // This self-contained function executes in the isolated world, only on allowed tabs.
 export async function pageAction(method, p) {
+  // The gate's guard ("The gate: session, site, stop" in docs/design/browser-permissions.md), checked first, in the same task as the action:
+  // on a handed tab the page must still be on one of the handover's sites (`p.__guard.keys`, site keys such as https://acme.example; the port
+  // counts for IP addresses and single-label hosts only), and no input command targets T-Agent's own overlay (the pill).
+  const refusal = (() => {
+    const guard = p && p.__guard;
+    if (guard && Array.isArray(guard.keys)) {
+      const here = location.hostname;
+      const inside = guard.keys.some(key => {
+        try {
+          const u = new URL(key),
+            host = u.hostname;
+          const exact = /^[\d.]+$/.test(host) || host.includes(':') || !host.includes('.');
+          return location.protocol === u.protocol && (here === host || here.endsWith('.' + host)) && (!exact || location.port === u.port);
+        } catch {
+          return false;
+        }
+      });
+      if (!inside) return 'SITE_NOT_ALLOWED: The page is on another site than this handover covers';
+    }
+    if (typeof method === 'string' && method.startsWith('input.') && p && p.target) {
+      try {
+        const t = p.target;
+        const el = Number.isFinite(t.x) && Number.isFinite(t.y) ? document.elementFromPoint(t.x, t.y) : typeof t.selector === 'string' ? document.querySelector(t.selector) : typeof t.ref === 'string' ? globalThis.__tagentPage?.refs?.get(t.ref) : null;
+        if (el && (el.hasAttribute?.('data-tagent-overlay') || el.closest?.('[data-tagent-overlay]'))) return 'ELEMENT_NOT_INTERACTABLE: This is T-Agent\'s own control';
+      } catch {/* An invalid selector is the action's own error. */}
+    }
+    return null;
+  })();
+  if (refusal) return {
+    ok: false,
+    error: refusal
+  };
   // The events an input command dispatches here are the command's own: a running page recorder (installRecorder) leaves them out, because
   // background.js records the command once, with source 'agent'.
   const acting = typeof method === 'string' && (method.startsWith('input.') || method.startsWith('drag.'));
@@ -442,7 +474,8 @@ export async function pageAction(method, p) {
     // shot --annotate: the refs of the last snapshot drawn on the page as numbered boxes for the moment of the screenshot (an overlay that
     // takes no clicks; `annotate.clear` removes it). The recorder leaves the overlay out of its DOM items.
     if (method === 'annotate' || method === 'annotate.clear') {
-      document.querySelectorAll('[data-tagent-overlay]').forEach(n => n.remove());
+      // Only the annotation boxes (an empty value): the pill and frame of overlay.js carry data-tagent-overlay="pill" and stay.
+      document.querySelectorAll('[data-tagent-overlay=""]').forEach(n => n.remove());
       if (method === 'annotate.clear') return {};
       const box = document.createElement('div');
       box.setAttribute('data-tagent-overlay', '');
@@ -783,7 +816,10 @@ export async function pageAction(method, p) {
 // self-contained (executeScript serialises it) and runs once per document and recording: background.js injects it when a document commits
 // (as early as it can, so the first load is recorded) and again when the page has loaded, and the second call does nothing.
 export function installRecorder(recordingId, options = {}) {
-  if (globalThis.__tagentRecorder?.id === recordingId) return;
+  if (globalThis.__tagentRecorder?.id === recordingId) return {
+    state: 'present',
+    ready_state: document.readyState
+  };
   globalThis.__tagentRecorder?.stop();
   const listeners = [];
   let seq = 0,
@@ -927,6 +963,8 @@ export function installRecorder(recordingId, options = {}) {
     const fn = event => {
       const e = event.target;
       if (!(e instanceof Element) || safe(e) || agentActing()) return;
+      // T-Agent's own pill and annotation boxes are not the page: a click on Stop is not something the person did on the site.
+      if (e.hasAttribute('data-tagent-overlay') || e.closest('[data-tagent-overlay]')) return;
       const source = {
         source: 'user',
         ...(event.isTrusted ? {} : {
@@ -1109,5 +1147,24 @@ export function installRecorder(recordingId, options = {}) {
       for (const [t, f] of listeners) document.removeEventListener(t, f, true);
       delete globalThis.__tagentRecorder;
     }
+  };
+  // From this item on, this document's actions are covered: `document_at` is when the document's response started (the time origin plus
+  // responseStart, the nearest the page can tell to its commit), `at` is when the recorder was listening. What the person did in the
+  // document before `at` is not in the recording. `ready_state` is the document's state at that moment.
+  let documentAt = null;
+  try {
+    const nav = performance.getEntriesByType('navigation')[0];
+    documentAt = Math.round(performance.timeOrigin + (nav?.responseStart || 0));
+  } catch {/* No timing. */}
+  send('recorder', {
+    ready_state: document.readyState,
+    document_at: documentAt,
+    ...(options.via ? {
+      via: options.via
+    } : {})
+  });
+  return {
+    state: 'started',
+    ready_state: document.readyState
   };
 }

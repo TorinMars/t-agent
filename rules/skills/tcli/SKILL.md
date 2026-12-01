@@ -228,6 +228,16 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser console --level error,warn --pattern
 
 A `<target>` is a ref from the last snapshot (`e12`), `css:<selector>`, `text:<visible text>` (the first match) or `x,y` in viewport pixels. Refs are best. The snapshot includes elements inside open shadow DOM and same-origin iframes (marked `(in frame)` / `(in shadow DOM)`), and their refs work like any other.
 
+### Downloads
+
+When a click on a page starts a download, the browser saves the file in its own download folder. Wait for it with `browser download wait` (30 seconds; if it says "Still downloading", run it again), then copy it into your working folder with `browser download get <id>`. Only downloads that follow one of your own browser actions are listed, and only yours. `get` refuses to overwrite an existing file unless you add `--force`, and T-Agent does not hand over files that look like credentials.
+
+```bash
+${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser download wait                      # the download your last action started (--tab T, --timeout MS)
+${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser download list                      # your downloads and their state
+${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser download get d_17 -o report.pdf    # copy the finished file into the working folder (--force)
+```
+
 ### How to work on a page
 
 1. `snapshot` to see the page; act on refs (`click e12`, `type e7 ...`).
@@ -293,6 +303,10 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser record items rec_... --kind dom,cons
 3. Close the tabs you opened when you are done (`browser close`); the rest close by themselves after your turn. Open a page with `--keep` only when the user wants to keep it, and say so.
 4. When a page shows a login, a CAPTCHA or a two-factor prompt, ask the user to complete it in Chrome (`activate` the tab for them), then go on. Once they have used the tab it is theirs: open the page again in a new tab (the login is shared) or ask them to hand that tab over.
 
+### The side panel: pages the user hands over
+
+The user can hand a page to ONE session and to one site in the T-Agent side panel of Chrome. They see the steps you take there and can press Stop at any time. A page handed to your session is for your session and its site only. When the user stops you, or the page goes to a site the handover does not cover, do not retry and do not look for another way (another tab, a script, a direct request): say what you wanted to do and wait.
+
 ### Browser errors
 
 Every error prints a `hint:` line under it with the next step for that code (`hint` in the `--json` error); follow it first.
@@ -306,6 +320,11 @@ Every error prints a `hint:` line under it with the next step for that code (`hi
 | `TAB_NOT_CLOSED` (exit `1`) | The page stayed open after `close` (it may ask to confirm leaving) | `browser dialog` shows the prompt; `browser dialog accept` answers it (ask the user first if it matters), or ask the user to close it in Chrome. The tab is still yours. |
 | `TAB_NOT_FOUND`, `REF_NOT_FOUND`, `ELEMENT_NOT_FOUND`, `REQUEST_NOT_FOUND` (exit `3`) | Gone or stale | `browser tabs` or a new `snapshot`, then try again. |
 | `UNKNOWN_METHOD` | The extension is older than this command | Ask the user to update the extension (reload it in `chrome://extensions`). |
+| `TAB_HANDED_TO_OTHER` (exit `2`) | The user handed this page to another session | Do not use the page. Open a tab of your own, or ask the user to hand the page to your session in the T-Agent side panel. |
+| `SITE_NOT_ALLOWED` (exit `2`) | The page went to a site the handover does not cover | The user decides in the side panel. Tell them and wait. Do not retry in a loop and do not try another way in. |
+| `STOPPED_BY_USER` (exit `1`) | The user pressed Stop for your session | Do nothing more in that tab until they resume. Say what you were doing and ask what to do next. |
+| `DOWNLOAD_NOT_FOUND` (exit `3`) | No such download of your session | `browser download list`. |
+| `DOWNLOAD_NOT_READY` (exit `1`) | The download is not complete (still in progress, or it failed) | `browser download wait`, then `get` again. |
 
 ## Exit codes and what to tell the user
 

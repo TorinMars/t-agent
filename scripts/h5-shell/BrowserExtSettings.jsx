@@ -12,7 +12,7 @@ import { ScopeLabel } from './ScopeLabel.jsx';
 import { LocalOnly } from './DeviceTarget.jsx';
 import { copyText } from './copy-text.mjs';
 import { countdownText, secondsLeft } from './plugins-model.mjs';
-import { browserDetail, newlyPaired, normalizeStatus, pairCodeText } from './browser-ext-model.mjs';
+import { browserDetail, newlyPaired, normalizeStatus, pairCodeText, sidePanelNote } from './browser-ext-model.mjs';
 
 // "Browser extension", a part of the Settings group "Tasks and files" (`#h5-sec-browser-ext`; "Browser extension" in docs/design/browser-extension.md): the browsers
 // paired with this T-Agent (GET /api/browser-ext, read each time the group opens), "Pair a browser" (POST /pair-code: a one-time code with a
@@ -196,6 +196,7 @@ function BrowserRow({ browser, onRename, onRemove }) {
         {browser.active ? <Pill className="h5-browser-active" label={t('Commands go here')} tone="primary" /> : null}
       </Box>
       <Typography variant="caption" color="text.secondary" className="h5-browser-detail" sx={{ overflowWrap: 'anywhere' }}>{browserDetail(browser, { t })}</Typography>
+      {sidePanelNote(browser, { t }) ? <Typography variant="caption" color="warning.main" className="h5-browser-update-note" role="status" sx={{ overflowWrap: 'anywhere' }}>{sidePanelNote(browser, { t })}</Typography> : null}
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
         <Button className="h5-browser-rename" size="small" onClick={onRename}>{t('Rename')}</Button>
         <Button className="h5-browser-remove" color="error" size="small" onClick={onRemove}>{t('Remove')}</Button>

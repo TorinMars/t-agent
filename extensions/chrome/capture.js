@@ -137,6 +137,9 @@ chrome.debugger.onEvent.addListener((source, method, p) => {
 async function handle(id, method, p) {
   const s = captures.get(id);
   if (!s) return;
+  // A handed tab that is paused at another site: what the page does there is not recorded, so going back hands over nothing of it
+  // ("What a paused tab must not leak" in docs/design/browser-permissions.md). Dialogs are still answered, navigations still reported.
+  if (s.muted && (method.startsWith('Network.') || method === 'Runtime.consoleAPICalled' || method === 'Runtime.exceptionThrown')) return;
   const at = Date.now();
   if (method === 'Page.javascriptDialogOpening') {
     const accept = dialogAnswer(p.type);

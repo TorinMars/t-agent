@@ -196,6 +196,21 @@ your commands have source "agent", the person's
                          (works offline; no GIF)
   record rm <id> --yes
 
+Downloads (files your actions made the browser
+download, kept for your session only; a download
+the person starts is never listed)
+  download wait          until the newest one is
+                         done, then: Downloaded
+                         q3.pdf (209 KB) · d_17
+                         (Still downloading: run it
+                         again; --tab T)
+    --timeout MS         at most 110000 (30000)
+  download list          one line per download
+  download get <id>      copy the file into your
+                         working folder (the
+                         downloaded name; -o file)
+    --force              replace an existing file
+
 Options (every command)
   --tab T                the tab (else the last one
                          this terminal used, else
@@ -606,6 +621,8 @@ function createBrowserGroup(h) {
           if (window === 'back') lines.push('Opened its own window in the background for the recording.');
           if (flags.keep) lines.push('It stays open after your turn: tell the person it is there (the "T-Agent" group in T-Agent\'s window).');
           if (result && result.recording_id) lines.push(`Recording ${result.recording_id} from the first load. Use the page, then: tcli browser record stop`);
+          // An extension that reports the page recorder (newer extensions): not listening yet means the first actions may be missing.
+          if (result && result.recording_id && result.recorder && result.recorder.ready === false) lines.push('The page recorder was not confirmed in the page yet: tell the person to wait a moment before acting, or their first actions may be missing from the recording (a `recorder` item shows from when each page is covered).');
           return lines.join('\n');
         });
       },
@@ -1008,7 +1025,10 @@ function createBrowserGroup(h) {
     },
   };
 
-  const SUBGROUPS = { net: NET, record: RECORD };
+  // tcli browser download wait / list / get (scripts/tcli-browser-downloads.js).
+  const DOWNLOAD = require('./tcli-browser-downloads').createDownloadCommands(h, { cmd, request, print, common, timeoutOf, prune });
+
+  const SUBGROUPS = { net: NET, record: RECORD, ...(Object.keys(DOWNLOAD).length ? { download: DOWNLOAD } : {}) };
 
   // tcli browser <command> [...]: called by scripts/tcli.js after it handled `help`.
   async function run(commandName, rest, ctx) {
@@ -1035,7 +1055,7 @@ function createBrowserGroup(h) {
     return error;
   }
 
-  return { help: HELP, run, parse, target, commands: COMMANDS, net: NET, record: RECORD };
+  return { help: HELP, run, parse, target, commands: COMMANDS, net: NET, record: RECORD, download: DOWNLOAD };
 }
 
 module.exports = { createBrowserGroup, HELP };

@@ -111,7 +111,7 @@ module.exports = {
     },
     {
       name: 'plugins-and-tools',
-      sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
+      sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'VscodeInstall.jsx', H + 'vscode-install-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
         H + 'browser-ext-model.mjs', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'SharedClaudeSettings.jsx', H + 'MacApp.jsx', H + 'VscodeLaunch.jsx',
         H + 'screen-vscode.jsx', H + 'MouseBall.jsx', H + 'mouse-ball-model.mjs', H + 'screen-mouse-ball.jsx', 'services/browser-*.js', 'routes/browser-*.js', 'services/agent-skills.js',
         'routes/agent-skills.js', 'services/vscode-*.js', 'routes/vscode-*.js', 'services/mac-app-autobuild.js', 'plugins/**', 'apps/macos/**'],

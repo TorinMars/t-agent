@@ -281,3 +281,38 @@ test('the Claude engine on the page: the notice line, "Answered by Claude" in th
   assert.equal(claudeState({ offline: true }).state, 'away');
   assert.equal(claudeState({ claude_ready: null, claude_reason: 'away' }).state, 'away');
 });
+
+test('a series you can leave: the stored form has references instead of cards, keeps a plan example, and the result names the series it ends', async () => {
+  const { createSeries, seriesAnswer, seriesStudy, seriesToStored, seriesResult, seriesWorthKeeping, seriesTitle, seriesProgress, newSeriesId } = await series();
+  const plan = { id: 'plan-1', minutes: 2, steps: [{ mode: 'study', cards: [word(1, 'separate')] }, { mode: 'spell', cards: [word(1, 'separate', { context: 'A separate room.', context_zh: 'z', context_source: 'generated' }), word(2, 'receive')] }] };
+  let state = createSeries(plan, { tts: false, now: 1000 });
+  assert.equal(seriesWorthKeeping(state), false, 'nothing answered, at the first item: nothing to keep');
+  state = seriesStudy(state);
+  assert.equal(seriesWorthKeeping(state), true, 'a step was passed');
+  state = seriesAnswer(state, { correct: false, answer: 'seperate' });
+  assert.equal(seriesWorthKeeping(state), true);
+  const id = newSeriesId();
+  assert.match(id, /^[A-Za-z0-9_.:-]{1,128}$/);
+  const stored = seriesToStored(state, { id, kind: 'today_spelling', messageUid: 'm-1', proposalId: 'p-1' });
+  assert.deepEqual([stored.id, stored.kind, stored.message_uid, stored.proposal_id, stored.started_at], [id, 'today_spelling', 'm-1', 'p-1', 1000]);
+  assert.deepEqual([stored.run.step, stored.run.at], [state.step, state.at]);
+  assert.deepEqual(stored.run.steps[1].items[0], { kind: 'word', en: 'separate', mode: 'spell', exercise: 'spell', again: false, context: 'A separate room.', context_zh: 'z', context_source: 'generated' });
+  assert.deepEqual(stored.run.steps[1].items[1], { kind: 'word', en: 'receive', mode: 'spell', exercise: 'spell', again: false });
+  assert.ok(stored.run.steps.every(step => step.items.every(one => !('card' in one) && !('id' in one))), 'no card ids: they differ on every engine');
+  assert.deepEqual(stored.run.answers, [{ kind: 'word', en: 'separate', mode: 'spell', exercise: 'spell', again: false, step: 1, correct: false, skipped: false, answer: 'seperate' }]);
+  assert.equal(JSON.parse(JSON.stringify(stored)).run.steps.length, 2, 'plain JSON');
+
+  const result = seriesResult(state, { messageUid: 'm-1', stopped: true, seriesId: id, now: 61_000 });
+  assert.deepEqual([result.series_id, result.stopped, result.seconds, result.done], [id, true, 60, 1]);
+  assert.equal('series_id' in seriesResult(state, { messageUid: 'm-1' }), false);
+
+  assert.equal(seriesTitle('today_spelling'), 'Spelling');
+  assert.equal(seriesTitle('mistakes_series'), 'Mistakes');
+  assert.equal(seriesTitle('anything'), 'Practice');
+  // "9 of 25": the question the person is at, of the step (the header's numbers).
+  const long = createSeries({ id: 'p', steps: [{ mode: 'spell', cards: Array.from({ length: 25 }, (_, i) => word(100 + i, `w${i}`)) }] }, { tts: false });
+  let at9 = long;
+  for (let i = 0; i < 8; i += 1) at9 = seriesAnswer(at9, { correct: true, answer: 'x' });
+  const progress = seriesProgress(at9);
+  assert.deepEqual([progress.at, progress.of], [9, 25]);
+});

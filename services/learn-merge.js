@@ -496,6 +496,8 @@ function cleanCoachMeta(raw, text, role = 'assistant') {
     .map(note => ({ uid: note.uid, text: oneLine(note.text, MAX_NOTE), until: noteUntil(note.until) }));
   out.screens = [...new Set((Array.isArray(value.screens) ? value.screens : []).filter(screen => READABLE_SCREENS.includes(screen)))].slice(0, 3);
   out.tools = value.tools !== false;
+  // The person stopped the answer: what she had written so far was kept (services/learn-coach.js keepStopped).
+  if (value.stopped === true) out.stopped = true;
   if (value.usage && typeof value.usage === 'object') {
     const usage = {};
     for (const key of ['calls', 'tool_rounds', 'prompt_tokens', 'completion_tokens']) if (count(value.usage[key])) usage[key] = value.usage[key];

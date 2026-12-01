@@ -572,6 +572,20 @@ CREATE TABLE IF NOT EXISTS learn_coach_summary (
   sync_seq   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_learn_coach_summary_seq ON learn_coach_summary (owner, sync_seq);
+-- The unfinished practice series of the coach ("A series you can leave" in docs/design/learn-english-coach.md; services/learn-series.js): one row per owner,
+-- the series in an engine-neutral form (cards as kind + text), a tombstone (ended = 1) when it ended or was dropped. Synced between the normal machines.
+CREATE TABLE IF NOT EXISTS learn_coach_series (
+  owner      TEXT    NOT NULL PRIMARY KEY,
+  series_id  TEXT    NOT NULL DEFAULT '',        -- made when the series starts: two devices on one series share it
+  started_at INTEGER NOT NULL DEFAULT 0,         -- when the series started (a later series wins over an earlier one)
+  progress   INTEGER NOT NULL DEFAULT 0,         -- the items passed (the further device wins)
+  ended      INTEGER NOT NULL DEFAULT 1,         -- 1: ended or dropped (data is empty)
+  data       TEXT    NOT NULL DEFAULT '',        -- the series as JSON (services/learn-series.js cleanSeries)
+  updated_at INTEGER NOT NULL DEFAULT 0,         -- the hybrid clock of the last change (a series untouched for 7 days is dropped)
+  by         TEXT    NOT NULL DEFAULT '',
+  sync_seq   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_learn_coach_series_seq ON learn_coach_series (owner, sync_seq);
 
 -- Schema 26: usage time and memories ("Usage time and memories" in docs/design/usage-time.md; services/usage-time.js, services/usage-memories.js).
 -- usage_time: seconds, never text. One row per key (the UTC day and hour, surface, kind, task, session, client) of one origin engine; only the origin

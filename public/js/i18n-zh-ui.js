@@ -1191,6 +1191,12 @@ I18n.add({
   "Current": "当前",
   // The "Continue <session>" hint on entry (h5.js, continue-drafts.js)
   "Continue": "继续",
+  // Learn: the coach's kept practice series and its leave question (LearnCoach.jsx, Learn.jsx)
+  "Stop here?": "在这里停下？",
+  "Keep practising": "继续练习",
+  "Stop here": "在这里停下",
+  "End it": "结束",
+  "You stepped out. Your answers so far are kept.": "你中途离开了。已回答的内容都保留着。",
   "Last viewed on your phone": "上次在你的手机上查看",
   "Last viewed on your computer": "上次在你的电脑上查看",
   "Last viewed on your Mac app": "上次在你的 Mac 应用上查看",

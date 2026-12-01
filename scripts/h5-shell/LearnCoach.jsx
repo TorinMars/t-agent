@@ -21,12 +21,13 @@ import { alpha } from '@mui/material/styles';
 import { api, errorText, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { SwitchRow } from './Form.jsx';
-import { Fmt, TranslatorNotice, shortDate } from './Learn.jsx';
+import LinearProgress from '@mui/material/LinearProgress';
+import { Fmt, TranslatorNotice, shortDate, tf } from './Learn.jsx';
 import { Bubble, CardChips, ChatView, HEADERS, readJson } from './LearnChat.jsx';
 import { NewReportLine } from './LearnMistakes.jsx';
 import { ndjsonLines } from './learn-model.mjs';
 import { cardContext, cardKey, enterSends } from './learn-chat.mjs';
-import { createSeries } from './learn-series.mjs';
+import { createSeries, seriesProgress, seriesResult, seriesTitle } from './learn-series.mjs';
 import { COACH_DRAFT, useSharedDraft } from './shared-draft.mjs';
 import {
   COACH_PAGE, COACH_STARTERS, COACH_TEXT_MAX, NOTES_MAX, NOTE_MAX, NO_TOOLS, STATUS_TEXT, STEP_LABELS, UNDO_MS, cardSections, cardsAction, chipList, cleanNote,
@@ -149,7 +150,12 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
   const [added, setAdded] = useState(() => new Set());
   const [adding, setAdding] = useState(() => new Set());
   const [cardError, setCardError] = useState(null);
+  // The unfinished practice series, kept on the server ("A series you can leave" in docs/design/learn-english-coach.md): GET /coach/series gives the run
+  // with the cards of this engine; the card at the top offers Continue and End it. `view.result` (a series that just ended) has none.
+  const [kept, setKept] = useState(null);
   const abort = useRef(null);
+  const pendingRef = useRef(null);
+  const draftRef = useRef('');
   const scroller = useRef(null);
   const input = useRef(null);
   const keep = useRef(null); // { height, top } before older messages are put in front
@@ -180,6 +186,12 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
     }, failure => { if (live) setLoaded({ state: 'error', error: errorText(failure) || t('Operation failed') }); });
     return () => { live = false; };
   }, [reloads]); // eslint-disable-line react-hooks/exhaustive-deps -- read again on Try again
+  useEffect(() => {
+    if (view.result) return undefined; // the result being posted ends the series; no card for it
+    let live = true;
+    api('GET', `${COACH_URL}/series`).then(data => { if (live) setKept(data && data.series ? data.series : null); }, () => {});
+    return () => { live = false; };
+  }, [reloads]); // eslint-disable-line react-hooks/exhaustive-deps -- read when the coach opens and on Try again
   useEffect(() => { if (keys && input.current) input.current.focus({ preventScroll: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- on open
   // On a phone the bottom navigation steps aside while the chat is open (BottomNav.jsx `state.learnCoach`): the input sits at the bottom and the
   // header's back arrow returns ("The conversation" in docs/design/learn-english-coach-page.md). A screen she opened over her (`covered`, a phone)
@@ -234,13 +246,34 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
       if (proposal.auto === true && (proposal.state || 'open') === 'open' && !autoRan.current.has(proposal.id)) { autoRan.current.add(proposal.id); void actRef.current(answer, proposal, 'run'); }
     }
   };
+  // Stop: the request is aborted (the server ends the stream of that turn and keeps what she had written, marked stopped); here what was streamed stays
+  // as her message, marked the same, and the person can write at once. Nothing streamed yet: the question goes back into the composer.
+  const stop = () => {
+    const control = abort.current;
+    const now = pendingRef.current;
+    if (!control || !now) return;
+    control.abort();
+    abort.current = null;
+    const stamp = Date.now();
+    const restored = [];
+    if (now.question) {
+      if (now.text.trim()) restored.push({ uid: `local-q-${stamp}`, role: 'user', text: now.question, at: new Date(stamp - 1).toISOString(), meta: {} });
+      // A moment later: the Send button takes the place of Stop under the finger, and a tap must not send the question again.
+      else later(() => { if (!draftRef.current.trim()) setDraft(now.question.slice(0, COACH_TEXT_MAX)); }, 400);
+    }
+    if (now.practice && now.localMessage) restored.push(now.localMessage);
+    if (now.text.trim()) restored.push({ uid: `local-a-${stamp}`, role: 'assistant', text: now.text, at: new Date(stamp).toISOString(), meta: { stopped: true, tools: true } });
+    if (restored.length) setMessages(list => mergeCoach(list, restored));
+    setPending(null);
+    setFailed(null);
+  };
   const run = async (url, body, local) => {
     if (abort.current) return;
     const control = new AbortController();
     abort.current = control;
     setFailed(null);
     const streamed = { proposals: [], remembered: [] };
-    setPending({ ...(local.role === 'user' ? { question: local.text } : { practice: practiceOf(local) }), text: '', status: '', proposals: [] });
+    setPending({ ...(local.role === 'user' ? { question: local.text } : { practice: practiceOf(local), localMessage: local }), text: '', status: '', proposals: [] });
     try {
       const done = await streamCoach(url, body, {
         signal: control.signal,
@@ -287,6 +320,8 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the view opens with a result
 
   const busy = Boolean(pending);
+  pendingRef.current = pending;
+  draftRef.current = draft;
   const summary = data && data.summary;
   const newReport = summary && summary.new_report && summary.new_report.uid ? summary.new_report : null;
   const blocked = busy || !translator || Boolean(away);
@@ -350,12 +385,36 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
         setEmpty(now => ({ ...now, [id]: true }));
         return;
       }
+      // Starting a new series ends the kept one first (its result goes to her like End it; at most one unfinished series).
+      if (kept) { endDetached(kept); setKept(null); }
       open({ kind: 'series', plan, messageUid: message.uid, proposalId: id, planKind: planOf(proposal).kind });
     } catch (failure) {
       setErrors(now => ({ ...now, [id]: errorText(failure) || t('Operation failed') }));
     } finally {
       mark(id, false);
     }
+  };
+  // The result of a kept series that ends now ("End it", or a new series replacing it): the answers so far, stopped; the server removes the series with it.
+  const resultOf = series => seriesResult(series.run, { messageUid: series.message_uid, proposalId: series.proposal_id, kind: series.kind, stopped: true, seriesId: series.id });
+  const endDetached = series => {
+    // Not tied to this view (it goes away when the new series opens): the stream is read to its end and the answer is on the page when it is back.
+    if (series.run.answers.length) streamCoach(`${COACH_URL}/practice-result`, resultOf(series), { onLine: () => {} }).catch(() => {});
+    else api('DELETE', `${COACH_URL}/series?id=${encodeURIComponent(series.id)}`).catch(() => {});
+  };
+  const continueKept = () => {
+    if (!kept) return;
+    open({ kind: 'series', resume: kept.run, seriesId: kept.id, messageUid: kept.message_uid, proposalId: kept.proposal_id, planKind: kept.kind });
+  };
+  const endKept = async () => {
+    if (!kept || abort.current) return;
+    const series = kept;
+    setKept(null);
+    if (series.run.answers.length) {
+      const result = resultOf(series);
+      void run(`${COACH_URL}/practice-result`, result, { uid: `local-p-${Date.now()}`, role: 'practice', text: '', at: new Date().toISOString(), meta: { practice: { ...result, kind: series.kind || '' } } });
+      return;
+    }
+    try { await api('DELETE', `${COACH_URL}/series?id=${encodeURIComponent(series.id)}`); } catch (failure) { setKept(series); ui.notify(errorText(failure) || t('Operation failed'), 'error'); }
   };
   const forget = async note => {
     setFresh(now => ({ ...now, [note.uid]: { note, undo: false, busy: true } }));
@@ -395,6 +454,9 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
   const learnSettings = () => { setMenu(null); open({ kind: 'settings', parent: { kind: 'chat' } }); };
   // Listen, the recent-words radio (LearnListen.jsx): the coach's page has no home, so her menu opens it.
   const listenOpen = () => { setMenu(null); open({ kind: 'listen' }); };
+  // The two buttons under the app bar: Review and Listen at once, no model call.
+  const reviewOpen = () => { const next = screenView('review', speech || {}); if (next) open({ ...next, parent: { kind: 'chat' } }); };
+  const due = data && data.summary && Number.isFinite(Number(data.summary.due)) && data.summary.due !== null ? Math.max(0, Math.floor(Number(data.summary.due))) : null;
   // A button of open_screen: the screen's view, whose back returns to the coach.
   const openScreen = name => { const next = screenView(name, speech || {}); if (next) open({ ...next, parent: { kind: 'chat' } }); };
 
@@ -412,6 +474,8 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
 
   const conversation = (
     <>
+      <QuickRow due={due} touch={!keys} phone={phone} onReview={reviewOpen} onListen={listenOpen} />
+      {kept ? <KeptSeries series={kept} phone={phone} busy={busy} onContinue={continueKept} onEnd={() => void endKept()} /> : null}
       <Box ref={scroller} onScroll={onScroll} className="h5-learn-chat-scroll" id="h5-learn-coach-scroll"
         sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: phone ? 2 : 3, py: 2 }}>
         <Box sx={{ maxWidth: phone ? 'none' : 760, mx: 'auto', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -447,6 +511,7 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
                 <Box key={item.uid} className="h5-learn-coach-answer" data-uid={item.uid} sx={{ display: 'contents' }}>
                   {meta.notice && meta.notice !== NO_TOOLS ? <NoticeLine text={meta.notice} /> : null}
                   {item.text ? <Bubble role="assistant" text={item.text} /> : null}
+                  {meta.stopped ? <NoticeLine text="Stopped" /> : null}
                   <UsageLine usage={usageOf(item)} />
                   <CardChips message={{ ...item, cards: meta.cards }} added={added} adding={adding} error={cardError && cardError.uid === item.uid ? cardError.message : ''} onAdd={addCard} />
                   {proposalsOf(item, states).map(proposal => <ProposalCard key={proposal.id} proposal={proposal} {...cardProps(item)} />)}
@@ -489,9 +554,15 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
             onKeyDown={event => { if (enterSends(event, { keys })) { event.preventDefault(); send(draft); } }}
             inputProps={{ id: 'h5-learn-coach-input', 'aria-label': t('Reply or write more'), maxLength: COACH_TEXT_MAX, enterKeyHint: keys ? 'send' : 'enter' }}
             sx={{ typography: 'body2', borderRadius: '22px' }} />
-          <IconButton id="h5-learn-coach-send" type="submit" color="primary" onMouseDown={event => event.preventDefault()} disabled={blocked || !draft.trim()} {...named(t('Send'))}>
-            <Icon name="send" size={22} />
-          </IconButton>
+          {busy ? (
+            <IconButton id="h5-learn-coach-stop" type="button" color="primary" onMouseDown={event => event.preventDefault()} onClick={stop} {...named(t('Stop'))} sx={{ border: 1, borderColor: 'primary.main' }}>
+              <Icon name="stopSquare" size={18} />
+            </IconButton>
+          ) : (
+            <IconButton id="h5-learn-coach-send" type="submit" color="primary" onMouseDown={event => event.preventDefault()} disabled={blocked || !draft.trim()} {...named(t('Send'))}>
+              <Icon name="send" size={22} />
+            </IconButton>
+          )}
         </Box>
       </Box>
     </>
@@ -534,6 +605,37 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
       {conversation}
       {menuNode}
     </Box>
+  );
+}
+
+// Review and Listen under the app bar, always in view while the conversation scrolls: two outlined buttons that open Daily review and Listen at once
+// (no model call). "Review · 18 due" with the due count of the summary the page already has, else "Daily review".
+function QuickRow({ due, touch, phone, onReview, onListen }) {
+  const sx = { minHeight: touch ? 44 : 36 };
+  return (
+    <Box id="h5-learn-coach-quick" sx={{ flex: '0 0 auto', display: 'flex', gap: 1, px: phone ? 2 : 3, py: 1, borderBottom: 1, borderColor: 'divider' }}>
+      <Button id="h5-learn-coach-review" variant="outlined" startIcon={<Icon name="learnHistory" size={18} />} onClick={onReview} sx={sx}>
+        {due === null ? t('Daily review') : tf('Review · {1} due', due)}
+      </Button>
+      <Button id="h5-learn-coach-listen-open" variant="outlined" startIcon={<Icon name="learnListen" size={18} />} onClick={onListen} sx={sx}>{t('Listen')}</Button>
+    </Box>
+  );
+}
+
+// The unfinished practice series at the top of the conversation: "Spelling · 9 of 25", its progress line, "You stepped out. Your answers so far are kept.",
+// End it (text) and Continue (contained, the one action that goes on).
+function KeptSeries({ series, phone, busy, onContinue, onEnd }) {
+  const progress = seriesProgress(series.run);
+  return (
+    <Card id="h5-learn-coach-series" data-series={series.id} variant="outlined" sx={{ flex: '0 0 auto', mx: phone ? 2 : 3, mt: 1.5, px: 2, py: 1.5, display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Typography id="h5-learn-coach-series-title" variant="subtitle2" component="p" translate="no">{`${t(seriesTitle(series.kind))} · ${tf('{1} of {2}', progress.at, progress.of)}`}</Typography>
+      <LinearProgress variant="determinate" value={Math.round(progress.share * 100)} aria-label={t('Progress')} sx={{ height: 4, borderRadius: 2 }} />
+      <Typography variant="caption" component="p" color="text.secondary">{t('You stepped out. Your answers so far are kept.')}</Typography>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+        <Button id="h5-learn-coach-series-end" disabled={busy} onClick={onEnd}>{t('End it')}</Button>
+        <Button id="h5-learn-coach-series-continue" variant="contained" disabled={busy} onClick={onContinue}>{t('Continue')}</Button>
+      </Box>
+    </Card>
   );
 }
 

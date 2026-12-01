@@ -117,6 +117,7 @@
 | Shell notebook: Run, run button of a cell | caret-right | not looked up | `play` (Ant Design CaretRightOutlined) |
 | Shell notebook: Run all | forward | not looked up | `runAll` (Ant Design ForwardOutlined) |
 | Shell notebook: Stop, stop button of a running cell, Stop shell | border | not looked up | `stopSquare` (Ant Design BorderOutlined) |
+| The English coach: Stop (the composer's button while she answers, 18px in an outlined round button) / Review (the quick row, 18px) / Listen (the quick row, 18px) | border / history / the Listen headphones | not looked up / the Learn icon of Daily review / the Learn icon of Listen | `stopSquare` (as Stop of the shell notebook) / `learnHistory` / `learnListen` |
 | Shell notebook: a cell that ended with exit 0 | check | not looked up | `check` (Ant Design CheckOutlined), 14px in the success colour |
 | Shell notebook: Restart shell, menu items Rename / Download .ipynb / Clear outputs | reload, edit, download, close | as listed above | the existing `reload`, `edit`, `download`, `close`; + Code, + Text, + Cell and Clear outputs are text labels |
 | Mouse handle while it scrolls: up / down chevrons | self-drawn `chevronUp`, `chevronDown` | none | self-drawn: open chevrons above and below the handle's bar, 14px, the one of the pull's direction in the primary colour (direction marks, not buttons) |

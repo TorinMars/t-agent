@@ -369,8 +369,17 @@ async function phoneRun(browser, server, fake) {
   const distinct = new Set(mistakesPlan.steps.filter(step => step.mode !== 'retest' && step.mode !== 'dictation').flatMap(step => step.cards.map(card => card.id))).size;
   const first = mistakesPlan.steps[0].cards[0];
   assert.equal(await answerCard(page, one, first.en, touch), true);
-  fake.queue.push({ content: answerText('Stopped early, that is fine.') });
+  // Back asks first; Stop here leaves with the series kept on the server (no result, no model call); End it ends it with her comment.
+  const modelBefore = fake.requests.length;
+  const resultsBefore = one.of('POST', /practice-result$/).length;
   await press(page, '#h5-learn-back', touch);
+  await page.locator('#h5-learn-series-stop').waitFor(WAIT);
+  await press(page, '#h5-learn-series-stop-confirm', touch);
+  await page.locator('#h5-learn-coach-series').waitFor(WAIT);
+  assert.equal(one.of('POST', /practice-result$/).length, resultsBefore, 'leaving posted no result');
+  assert.equal(fake.requests.length, modelBefore, 'leaving called no model');
+  fake.queue.push({ content: answerText('Stopped early, that is fine.') });
+  await press(page, '#h5-learn-coach-series-end', touch);
   await page.locator('.h5-learn-coach-divider[data-stopped="true"]', { hasText: `Stopped after 1 of ${distinct}` }).waitFor(WAIT);
   await page.locator('.h5-learn-chat-msg[data-role="assistant"]', { hasText: 'Stopped early' }).waitFor(WAIT);
   const stoppedBody = one.of('POST', /practice-result$/).at(-1).body;

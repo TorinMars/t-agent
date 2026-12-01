@@ -94,6 +94,11 @@ function ensureSyncSchema(db) {
       owner TEXT NOT NULL PRIMARY KEY, text TEXT NOT NULL DEFAULT '', covers_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0,
       reset_at INTEGER NOT NULL DEFAULT 0, by TEXT NOT NULL DEFAULT '', sync_seq INTEGER NOT NULL DEFAULT 0)`);
     db.exec('CREATE INDEX IF NOT EXISTS idx_learn_coach_summary_seq ON learn_coach_summary (owner, sync_seq)');
+    // The unfinished practice series of the coach (db/schema.sql has the comments).
+    db.exec(`CREATE TABLE IF NOT EXISTS learn_coach_series (
+      owner TEXT NOT NULL PRIMARY KEY, series_id TEXT NOT NULL DEFAULT '', started_at INTEGER NOT NULL DEFAULT 0, progress INTEGER NOT NULL DEFAULT 0,
+      ended INTEGER NOT NULL DEFAULT 1, data TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0, by TEXT NOT NULL DEFAULT '', sync_seq INTEGER NOT NULL DEFAULT 0)`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_learn_coach_series_seq ON learn_coach_series (owner, sync_seq)');
     // Schema 22: every card's state from the replay of its answers, a changed one with a new review-state clock and change number after every one
     // stored (also those of the settings and the level in system_state), so the linked engines get it.
     if (!cards.includes('fsrs_stability')) {
@@ -110,10 +115,10 @@ function newestClock(db) {
   return Math.max(newestOf(db, 'SELECT MAX(MAX(content_at), MAX(state_at)) FROM learn_cards'), newestOf(db, 'SELECT MAX(at) FROM learn_card_moves'),
     newestOf(db, 'SELECT MAX(at) FROM learn_chats'), newestOf(db, 'SELECT MAX(MAX(title_at), MAX(journal_at), MAX(deleted_at), MAX(updated_at)) FROM learn_convos'),
     newestOf(db, 'SELECT MAX(at) FROM learn_convo_messages'), newestOf(db, 'SELECT MAX(updated_at) FROM learn_coach_notes'),
-    newestOf(db, 'SELECT MAX(MAX(updated_at), MAX(reset_at)) FROM learn_coach_summary'));
+    newestOf(db, 'SELECT MAX(MAX(updated_at), MAX(reset_at)) FROM learn_coach_summary'), newestOf(db, 'SELECT MAX(updated_at) FROM learn_coach_series'));
 }
 function newestSeq(db) {
-  return Math.max(...['learn_cards', 'learn_reviews', 'learn_card_moves', 'learn_reports', 'learn_chats', 'learn_convos', 'learn_convo_messages', 'learn_coach_notes', 'learn_coach_summary']
+  return Math.max(...['learn_cards', 'learn_reviews', 'learn_card_moves', 'learn_reports', 'learn_chats', 'learn_convos', 'learn_convo_messages', 'learn_coach_notes', 'learn_coach_summary', 'learn_coach_series']
     .map(table => newestOf(db, `SELECT MAX(sync_seq) FROM ${table}`)));
 }
 // The change numbers kept in system_state (the version of the learning settings and the level of each owner), which services/learn-sync.js

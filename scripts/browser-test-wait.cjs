@@ -13,29 +13,4 @@ async function settled(page, { timeout = 10000 } = {}) {
   }), null, { timeout });
 }
 
-// N animation frames have been drawn: what an action started in this frame (a class change, a transition, a scroll) has begun. Use it before `settled`.
-async function frames(page, count = 2) {
-  await page.evaluate(n => new Promise(resolve => { const tick = () => (--n > 0 ? requestAnimationFrame(tick) : resolve()); requestAnimationFrame(tick); }), count);
-}
-
-// What a short fixed sleep after an action stood for: the page has drawn the result and every finite animation or transition has ended (a list that
-// slid, a sheet that closed, a menu that grew). A sleep for a time WINDOW of the page (a gesture window, a merge window) is not this: wait for that
-// window by its own clock. A check that something does NOT happen keeps its fixed wait.
-async function settledAfter(page, options) {
-  await frames(page, 2);
-  await settled(page, options);
-}
-
-// An element has stopped scrolling (a smooth scroll ended): its scroll position is the same on three frames in a row.
-async function scrollRest(page, selector, { timeout = 10000 } = {}) {
-  await page.waitForFunction(selector => {
-    const el = document.querySelector(selector);
-    if (!el) return false;
-    const now = `${el.scrollLeft},${el.scrollTop}`;
-    el.__taScrollRun = el.__taScrollSeen === now ? (el.__taScrollRun || 0) + 1 : 0;   // three frames at the same place
-    el.__taScrollSeen = now;
-    return el.__taScrollRun >= 2;
-  }, selector, { timeout, polling: 'raf' });
-}
-
-module.exports = { settled, frames, settledAfter, scrollRest };
+module.exports = { settled };

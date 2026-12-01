@@ -44,7 +44,8 @@ const SET = {
     { id: 't3', kind: 'story', title: 'Old keys', zh_gist: '', lines: [{ text: 'The key expires today.' }, { text: 'Make a new one.' }, { text: 'Done.' }], words_used: [2] },
   ],
 };
-const YESTERDAY = new Date(Date.now() - 30 * 3600000).toISOString();
+// Noon of the calendar day before today (local time): "30 hours ago" is two days ago when the script runs between midnight and 06:00.
+const YESTERDAY = (() => { const at = new Date(); at.setDate(at.getDate() - 1); at.setHours(12, 0, 0, 0); return at.toISOString(); })();
 const SETS = { s1: SET, s0: { ...SET, id: 's0', created_at: YESTERDAY, tracks: SET.tracks.map(track => ({ ...track, id: `y${track.id}` })) } };
 const DURATION = { normal: 4, slow: 6 };
 const cuesFor = speed => ({ duration: DURATION[speed], cues: [0, 1, 2].map(i => ({ i, start: (i * DURATION[speed]) / 3, end: ((i + 1) * DURATION[speed]) / 3 - 0.2 })) });

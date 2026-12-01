@@ -405,6 +405,22 @@ async function computer(browser) {
   await gone(page, card);
   assert.ok((await page.evaluate(() => window.ran)).includes('Review · UP CODE:Done'));
   assert.ok((await page.evaluate(() => window.opened)).every(name => name !== 'Review · UP CODE'), 'an action does not also open the card');
+  // A card that leaves while the pointer is over it (its action or its close button was clicked) gets no "mouse left" event from the browser:
+  // the hold of the pointer must not outlive the card, or every later notice would stay for ever (the "Saved" that never went away).
+  await feedback(page, 'Saved', 'success');
+  await page.locator('.h5-notice-capsule').waitFor();
+  await page.clock.fastForward(3500);
+  await gone(page, '.h5-notice-capsule');
+  await event(page, 'Review · CLOSE ME', 'Finished');
+  await page.locator(card).waitFor();
+  await page.locator(card).hover();
+  await page.locator(`${card} .h5-notice-close`).click();
+  await gone(page, card);
+  await feedback(page, 'Saved', 'success');
+  await page.locator('.h5-notice-capsule').waitFor();
+  await page.clock.fastForward(3500);
+  await gone(page, '.h5-notice-capsule');
+  await page.mouse.move(300, 500);
 
   // The stack: three cards, then "N notices", which opens to the list with Show less and Clear all. The roles are not announced again.
   for (const n of [1, 2, 3, 4, 5]) await event(page, `Event ${n}`, `text ${n}`, { type: n === 5 ? 'error' : 'info' });

@@ -425,6 +425,30 @@ export function Notice({ state, ui }) {
   // An open banner or list holds the timers; so does the pointer over the cards of a computer.
   useEffect(() => { if (expandedId !== null) { timers.current.hold(expandedId, 'expanded'); return () => timers.current.release(expandedId, 'expanded'); } return undefined; }, [expandedId]);
   useEffect(() => { if (listOpen) { timers.current.holdAll('list'); return () => timers.current.releaseAll('list'); } return undefined; }, [listOpen]);
+  // The holds of the pointer and of the focus end with what held them. A card that leaves while the pointer is over it (its close button or an
+  // action was clicked) gets no mouseleave from the browser, and a focused button that is removed gets no blur: without this check the hold
+  // would stay and no later notice would ever leave by itself. Checked after every change of the list, and on the next move of the pointer.
+  const cardsRef = useRef(null);
+  const pointerAt = useRef(null);
+  const settleHolds = useRef(null);
+  settleHolds.current = () => {
+    const node = cardsRef.current;
+    const at = pointerAt.current;
+    const under = node && at ? document.elementFromPoint(at.x, at.y) : null;
+    if (!under || !node.contains(under)) { pointerAt.current = null; timers.current.releaseAll('pointer'); }
+    if (!node || !node.contains(document.activeElement)) timers.current.releaseAll('focus');
+  };
+  useEffect(() => { settleHolds.current(); }, [list, leaving, listOpen]);
+  useEffect(() => {
+    const onMove = event => {
+      if (!pointerAt.current) return;
+      const node = cardsRef.current;
+      if (node && event.target instanceof Node && node.contains(event.target)) pointerAt.current = { x: event.clientX, y: event.clientY };
+      else { pointerAt.current = null; timers.current.releaseAll('pointer'); }
+    };
+    document.addEventListener('mousemove', onMove, true);
+    return () => document.removeEventListener('mousemove', onMove, true);
+  }, []);
 
   const dismiss = id => { if (expandedId === id) setExpandedId(null); leave.current(id); };
   const open = notice => { if (notice.open) { dismiss(notice.id); notice.open(); } else if (touch) setExpandedId(notice.id); else dismiss(notice.id); };
@@ -486,7 +510,7 @@ export function Notice({ state, ui }) {
   const cards = listOpen ? shape.events : shape.cards;
   return createPortal(
     <>
-      <Box className="h5-notices h5-notices-cards" onMouseEnter={() => timers.current.holdAll('pointer')} onMouseLeave={() => timers.current.releaseAll('pointer')} onFocus={() => timers.current.holdAll('focus')} onBlur={() => timers.current.releaseAll('focus')}
+      <Box ref={cardsRef} className="h5-notices h5-notices-cards" onMouseEnter={event => { pointerAt.current = { x: event.clientX, y: event.clientY }; timers.current.holdAll('pointer'); }} onMouseLeave={() => { pointerAt.current = null; timers.current.releaseAll('pointer'); }} onFocus={() => timers.current.holdAll('focus')} onBlur={() => timers.current.releaseAll('focus')}
         data-below-bar={barBottom ? 'true' : undefined} sx={theme => ({ ...root, top: `max(64px, ${BAR} + 8px)`, right: 16, width: theme.notices.cardWidth, maxWidth: 'calc(100vw - 32px)', gap: 1, maxHeight: `calc(100dvh - max(64px, ${BAR} + 8px) - 16px)`, ...(listOpen ? { overflowY: 'auto', pr: 1, pl: 1, mr: -1, ml: -1, pt: 1, mt: -1, pointerEvents: 'none' } : null) })}>
         {listOpen ? (
           <Box className="h5-notice-listhead" sx={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 1, px: 0.5 }}>

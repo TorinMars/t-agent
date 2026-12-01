@@ -83,7 +83,13 @@ function parseBrowserTarget(rawUrl) {
 
 // The host and protocol the browser used, the way Express reads them with `trust proxy` set to one hop (server.js), for Express requests and raw upgrade
 // requests alike. Null when the host is not a plain host name.
-function publicOrigin(req, { trustProxy = true } = {}) {
+// `configured`: the public address of this engine when one is set ({ host, proto }, services/public-address.js): the person told T-Agent which address
+// the browser uses, so it replaces what the request says (a reverse proxy may pass neither X-Forwarded-Host nor the browser's Host). It is validated like
+// a host read from a header.
+function publicOrigin(req, { trustProxy = true, configured = null } = {}) {
+  if (configured && configured.host && PUBLIC_HOST.test(configured.host) && (configured.proto === 'http' || configured.proto === 'https')) {
+    return { host: configured.host, proto: configured.proto };
+  }
   const headers = req.headers || {};
   const first = value => String(Array.isArray(value) ? value[0] : value || '').split(',')[0].trim();
   const host = (trustProxy && headers['x-forwarded-host'] ? first(headers['x-forwarded-host']) : first(headers.host));
@@ -180,6 +186,11 @@ function createVscodeProxy(options = {}) {
   const sessionExpiry = options.sessionExpiry || defaultSessionExpiry;
   const hub = () => options.hub || getHub();
   const now = options.now || Date.now;
+  // The public address of this engine ({ address, host, proto }, all empty when not set): tests pass `publicAddress`.
+  const configuredAddress = () => {
+    try { return (options.publicAddress || (() => require('./public-address').getPublicAddress().read()))() || {}; } catch { return {}; }
+  };
+  const originOf = req => publicOrigin(req, { configured: configuredAddress() });
 
   const tickets = new Map(); // ticket -> { sessionId, owner, engineId, target, expiresAt }
   const cookies = new Map(); // cookie value -> { sessionId, owner, engineId, target }
@@ -221,6 +232,9 @@ function createVscodeProxy(options = {}) {
     const connectionToken = typeof answer.connection_token === 'string' && /^[A-Za-z0-9_-]{16,256}$/.test(answer.connection_token) ? answer.connection_token : '';
     const ticket = issueTicket({ sessionId, owner, engineId, target, connectionToken });
     out.open_url = `${openPath}${openPath.includes('?') ? '&' : '?'}${TICKET_PARAM}=${ticket}`;
+    // The address the browser opens it at, when the person set one for this engine; without it the page uses its own origin.
+    const configured = configuredAddress();
+    if (configured.address) out.public_origin = configured.address;
     return out;
   }
 
@@ -290,7 +304,7 @@ function createVscodeProxy(options = {}) {
     const parts = [`${COOKIE_NAME}=${value}`, `Path=${target.basePath}/`, 'HttpOnly', 'SameSite=Lax'];
     const expires = sessionExpiry(ticket.sessionId);
     if (expires) parts.push(`Expires=${new Date(expires).toUTCString()}`);
-    const origin = publicOrigin(req);
+    const origin = originOf(req);
     if (req.secure || (origin && origin.proto === 'https')) parts.push('Secure');
     res.statusCode = 302;
     const cookiesOut = [parts.join('; ')];
@@ -332,7 +346,7 @@ function createVscodeProxy(options = {}) {
     if (target.launch !== null) return exchange(req, res, target);
     const record = authenticate(req.headers.cookie, target.engineId);
     if (!record) return notFound(req, res);
-    const origin = publicOrigin(req);
+    const origin = originOf(req);
     const transport = origin && transportFor(record);
     if (!transport) return notFound(req, res);
     if (compress) return compress(req, res, () => forward(req, res, target, origin, transport));
@@ -425,9 +439,14 @@ function createVscodeProxy(options = {}) {
     if (!target || target.launch !== null) { rejectUpgrade(socket, 404, 'Not Found'); return true; }
     // The same origin check as the terminals (server.js browserUpgrade): a page of another site cannot open these sockets with the cookie.
     const originHeader = req.headers.origin;
-    if (!originHeader || ![`http://${req.headers.host}`, `https://${req.headers.host}`].includes(originHeader)) { rejectUpgrade(socket, 403, 'Forbidden'); return true; }
+    // The browser's real origin is accepted when it is the host this request came to, or exactly the public address the person set for this engine
+    // (a reverse proxy may pass a Host of its own, such as 127.0.0.1:3001, while the browser is at https://t01.example.com). Nothing else is added.
+    const allowedOrigins = [`http://${req.headers.host}`, `https://${req.headers.host}`];
+    const configured = configuredAddress();
+    if (configured.address) allowedOrigins.push(configured.address);
+    if (!originHeader || !allowedOrigins.includes(originHeader)) { rejectUpgrade(socket, 403, 'Forbidden'); return true; }
     const record = authenticate(req.headers.cookie, target.engineId);
-    const origin = publicOrigin(req);
+    const origin = originOf(req);
     const transport = record && origin && transportFor(record);
     if (!transport) { rejectUpgrade(socket, 404, 'Not Found'); return true; }
 
@@ -529,7 +548,7 @@ function createVscodeProxy(options = {}) {
     forgetSession,
     forgetAll,
     sweep,
-    publicOrigin: req => publicOrigin(req),
+    publicOrigin: req => originOf(req),
     stop() { if (sweepTimer) clearInterval(sweepTimer); },
     // For tests and diagnostics: sizes only, never values.
     stats: () => ({ tickets: tickets.size, cookies: cookies.size, sockets: sockets.size, tunnel: Object.fromEntries([...limiters].map(([id, limiter]) => [id, { active: limiter.active, waiting: limiter.waiting }])) }),

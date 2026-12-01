@@ -36,6 +36,7 @@ export const PARTS = {
   link: ['devices', 'device'],
   'peer-fs': ['devices', 'device'],
   'sign-in': ['devices', 'device'], // whether this device accepts sign-in hand-overs from its linked devices (SignInHandover.jsx)
+  'public-address': ['devices', 'device'], // the web address of this device behind a reverse proxy (PublicAddress.jsx)
   'rule-sync': ['devices', 'device'],
   advanced: ['devices', 'device'],
   environment: ['devices', 'all'], // a table of every machine (EnvironmentCompare.jsx): the same whichever tab is chosen

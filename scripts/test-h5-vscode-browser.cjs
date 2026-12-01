@@ -8,6 +8,7 @@
 //   inside its click, POSTs accept-license and starts again.
 // - Every error text, with the tab closed; a second tap while it starts does nothing; a remote session uses the remote engine's route.
 // - The Mac app (computer only): no tab; the ready address goes to its `tagentOpen` handler.
+// - A public address: a ready answer with `public_origin` sends the tab and the Mac app there (a non-http(s) value is ignored).
 // Runs at 1440x900 with a mouse and 390x844 touch. H5_SHOT_DIR=<dir> saves the menu, the notice and the dialog.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -309,6 +310,30 @@ async function macApp(browser) {
   assert.deepEqual(await t.page.evaluate(() => window.appOpened), [`${ORIGIN}${open}`], 'the Mac app opens the address itself');
   assert.equal((await t.page.evaluate(() => window.openCalls)).length, 0, 'no blank tab in the Mac app');
   assert.equal(t.popups.length, 0);
+  // With a public address (Settings → Devices → Public address) the app opens that address, not the page's own origin.
+  vscode.reply = () => ({ state: 'ready', open_url: open, engine_id: LOCAL_ID, public_origin: 'https://t01.example.com' });
+  await chooseVscode(t);
+  await t.page.waitForFunction(() => window.appOpened.length === 2, null, WAIT);
+  assert.equal((await t.page.evaluate(() => window.appOpened))[1], `https://t01.example.com${open}`, 'the Mac app opens the public address');
+  // Anything that is not an http(s) address is ignored: the page's own origin is used.
+  vscode.reply = () => ({ state: 'ready', open_url: open, engine_id: LOCAL_ID, public_origin: 'javascript:alert(1)' });
+  await chooseVscode(t);
+  await t.page.waitForFunction(() => window.appOpened.length === 3, null, WAIT);
+  assert.equal((await t.page.evaluate(() => window.appOpened))[2], `${ORIGIN}${open}`);
+  await t.context.close();
+}
+
+// The blank tab goes to the public address too.
+async function publicTab(browser) {
+  const t = await openPage(browser, { viewport: { width: 1440, height: 900 } });
+  await t.context.route('https://t01.example.com/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>VS Code stand-in</title>' }));
+  await showSession(t, 'local');
+  const open = openPath(LOCAL_ID);
+  vscode.reply = () => ({ state: 'ready', open_url: open, engine_id: LOCAL_ID, public_origin: 'https://t01.example.com' });
+  const before = t.popups.length;
+  await chooseVscode(t);
+  await until(() => t.popups.length === before + 1, 'the blank tab');
+  await lastPopup(t).waitForURL(`https://t01.example.com${open}`, WAIT);
   await t.context.close();
 }
 
@@ -330,6 +355,8 @@ async function macApp(browser) {
     }
     await macApp(browser);
     console.log('Mac app: ok');
+    await publicTab(browser);
+    console.log('public address: ok');
   } finally {
     await browser.close();
   }

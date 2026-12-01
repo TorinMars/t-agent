@@ -68,6 +68,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `task_link_visibility_v1` | system_state | device | which links may see which task of this machine (its own tasks and links) | `services/task-visibility.js` |
 | `live_terminals_v1` | system_state | device | the terminals of this machine whose shell was live, with when each was last used, so a service restart brings them back; shells exist on this machine only | `routes/terminal.js` |
 | `terminal_order_v1:<task>` | system_state | device | the order of the terminals of a task of this machine; other engines read it through the link with the task | `routes/terminal.js` |
+| `public_address_v1` | system_state | device | the web address people reach this engine at behind a reverse proxy (Settings → Devices → Public address): every engine sits behind its own name, so it is set per engine and never copied to another | `services/public-address.js` |
 | `vscode_web_enabled` | system_state | device | whether "Open in VS Code" may start the VS Code CLI on this machine: a choice about a program of this machine, set per engine | `services/vscode-web.js` |
 | `vscode_web_idle_minutes` | system_state | device | after how many idle minutes this machine's VS Code process stops: about the processes of this machine, set per engine | `services/vscode-web.js` |
 | `vscode_license_accepted` | system_state | device | the one-time confirmation of the VS Code Server license for the CLI of this machine (the license is accepted for each machine that runs it) | `services/vscode-web.js` |

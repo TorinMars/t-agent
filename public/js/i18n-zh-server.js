@@ -38,6 +38,7 @@ I18n.add({
   "VSCODE_PATH_INVALID": "VS Code 地址无效",
   "INVALID_VSCODE_HOST": "页面地址无效，无法打开 VS Code",
   "INVALID_VSCODE_SETTINGS": "VS Code 设置无效",
+  "INVALID_PUBLIC_ADDRESS": "公开地址无效：请使用 http:// 或 https:// 加上地址，不要路径、用户名或密码",
   "The program": "该程序",
   "CONFIRM_REQUIRED": "需要确认后才能继续",
   "CONFIRMATION_REQUIRED": "需要确认后才能重启服务",

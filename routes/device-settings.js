@@ -47,6 +47,9 @@ const ALLOWLIST = Object.freeze([
   // Whether this device accepts sign-in hand-overs from its linked devices (routes/sign-in-handover.js).
   { method: 'GET', path: /^\/sign-in-handover\/settings$/, body: null },
   { method: 'PUT', path: /^\/sign-in-handover\/settings$/, body: ['accept'] },
+  // The public address links use (routes/public-address.js; capability `public-address:links`).
+  { method: 'GET', path: /^\/public-address\/settings$/, body: null },
+  { method: 'PUT', path: /^\/public-address\/settings$/, body: ['address'] },
   { method: 'GET', path: /^\/environment\/tools$/, body: null, timeoutMs: 30_000 },
   { method: 'POST', path: /^\/environment\/tools$/, body: [], timeoutMs: 30_000 },
 ]);
@@ -86,6 +89,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
     deviceTier = () => require('./device-tier').createDeviceTierRouter(),
     environment = () => require('./environment').createEnvironmentToolsRouter(),
     signIn = () => require('./sign-in-handover').createSettingsRouter(),
+    publicAddress = () => require('./public-address').createPublicAddressRouter(),
   } = options;
   const { effectiveWorkDir, saveWorkDir } = require('../services/work-dir');
   const router = express.Router();
@@ -115,6 +119,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
   router.use('/device-tier', deviceTier());
   router.use('/environment', environment());
   router.use('/sign-in-handover', signIn());
+  router.use('/public-address', publicAddress());
   router.use('/attention/widget/settings', (req, res, next) => {
     const target = widget();
     if (!target) return res.status(404).json({ error: 'WIDGET_UNAVAILABLE' });

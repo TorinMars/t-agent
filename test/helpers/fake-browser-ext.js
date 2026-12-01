@@ -62,7 +62,7 @@ const waitFor = async (check, { timeoutMs = 3000, stepMs = 10 } = {}) => {
 const SILENT = Symbol('silent');
 // The features extension 1.0.4 lists in its hello (extensions/chrome/background.js `features`); pass `features: FEATURES` to act as it.
 const FEATURES = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text'];
-async function fakeExtension(wsUrl, token, { handler = () => ({}), methods = METHODS, features, protocol = 1, version = '1.0.0', origin } = {}) {
+async function fakeExtension(wsUrl, token, { handler = () => ({}), methods = METHODS, features, protocol = 1, version = '1.0.0', origin, helloExtra = {} } = {}) {
   const socket = await openSocket(wsUrl, { origin });
   const commands = [];
   socket.ws.on('message', async data => {
@@ -77,7 +77,7 @@ async function fakeExtension(wsUrl, token, { handler = () => ({}), methods = MET
       socket.ws.send(JSON.stringify({ type: 'result', id: message.id, ok: false, error: { code: error.code || 'INTERNAL', message: error.message } }));
     }
   });
-  socket.ws.send(JSON.stringify({ type: 'hello', token, version, protocol, browser: { name: 'Chrome', user_agent: 'Mozilla/5.0 Test' }, methods, ...(features ? { features } : {}) }));
+  socket.ws.send(JSON.stringify({ type: 'hello', token, version, protocol, browser: { name: 'Chrome', user_agent: 'Mozilla/5.0 Test' }, methods, ...(features ? { features } : {}), ...helloExtra }));
   const first = await Promise.race([waitFor(() => socket.messages[0], { timeoutMs: 3000 }), socket.closed.then(close => ({ type: 'closed', ...close }))]);
   return {
     ...socket, commands, welcome: first,

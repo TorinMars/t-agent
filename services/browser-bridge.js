@@ -372,6 +372,9 @@ function createBrowserBridge({
       features: new Set(Array.isArray(message.features) ? message.features.filter(name => typeof name === 'string').slice(0, 100) : []),
       connectedAt: now(), lastMessageAt: now(), seenWrittenAt: now(), pending: new Map(), recentEvents: [], silenceTimer: null,
       requestTimes: [], tabStates: new Map(), lastBrowserAt: new Map(),
+      // The session keys of the handovers the extension still holds (its hello lists them after a restart of this server): a stopped
+      // session of such a tab can be interrupted although this server has seen no event of it since.
+      handedKeys: new Set(Array.isArray(message.handovers) ? message.handovers.slice(0, 100).map(item => (isPlainObject(item) && typeof item.session_key === 'string' ? cleanText(item.session_key, 200) : '')).filter(Boolean) : []),
     };
     connections.set(entry.browser_id, conn);
     if (old) drop(old, CLOSE.REPLACED, 'Replaced by a newer connection', 'The browser connected again; the old connection was closed');
@@ -711,7 +714,7 @@ function createBrowserBridge({
     knowsSession: (browserId, key) => {
       const conn = connections.get(browserId);
       if (!conn || typeof key !== 'string' || !key) return false;
-      return conn.lastBrowserAt.has(key) || [...conn.tabStates.values()].some(entry => entry.session_key === key) || conn.recentEvents.some(entry => entry.session_key === key);
+      return conn.lastBrowserAt.has(key) || conn.handedKeys.has(key) || [...conn.tabStates.values()].some(entry => entry.session_key === key) || conn.recentEvents.some(entry => entry.session_key === key);
     },
   };
 }

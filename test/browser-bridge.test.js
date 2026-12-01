@@ -418,6 +418,16 @@ test('last_browser_at, side_panel and features per browser', async () => {
   } finally { await close(); }
 });
 
+test('the handovers of the hello tell a restarted server which sessions the browser holds', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions() });
+  try {
+    const paired = pairOnce(bridge);
+    await fakeExtension(wsUrl, paired.token, { features: SESSION_FEATURES, helloExtra: { handovers: [{ tab_id: 7, session_key: 'inst-9f2c|21|term-b', site: 'https://acme.example', mode: 'ask' }, { tab_id: 8 }, 'junk'] } });
+    assert.equal(bridge.knowsSession(paired.browser_id, 'inst-9f2c|21|term-b'), true, 'a stopped session of such a tab can be interrupted');
+    assert.equal(bridge.knowsSession(paired.browser_id, 'inst-9f2c|22|term-c'), false);
+  } finally { await close(); }
+});
+
 test('req: answered by a handler; unknown method, bad params, a failing handler and a bad id', async () => {
   const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions() });
   try {

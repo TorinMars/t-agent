@@ -362,3 +362,112 @@ test('the url is cut and an unknown method is refused', async () => {
   assert.equal((await list(mod, SESSION_A)).downloads[0].url.length, 300);
   await assert.rejects(mod.runDownload('downloads.nope', {}, { session: SESSION_A }), /UNKNOWN_METHOD/);
 });
+
+// ── Real headless Chromium: one click on an a[download], then downloads.wait ──
+test('real Chromium: a click on a download link is tracked and downloads.wait reaches complete with a readable path', { timeout: 120000 }, async t => {
+  const http = require('node:http');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const os = require('node:os');
+  const { WebSocketServer } = require('ws');
+  const { chromium } = require('playwright');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tagent-downloads-'));
+  const profile = path.join(root, 'profile');
+  const downloads = path.join(root, 'downloads'); // a temporary download folder: the person's own folder is never used
+  await fs.mkdir(path.join(profile, 'Default'), { recursive: true });
+  await fs.mkdir(downloads);
+  // Headless Chromium downloads only into a folder it is told about, and without asking where to save.
+  await fs.writeFile(path.join(profile, 'Default', 'Preferences'), JSON.stringify({ download: { default_directory: downloads, prompt_for_download: false, directory_upgrade: true }, savefile: { default_directory: downloads } }));
+  const body = Buffer.from('report line\n'.repeat(5000));
+  const server = http.createServer((req, res) => {
+    if (req.url === '/files/report.txt') {
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Length', String(body.length));
+      res.end(body);
+      return;
+    }
+    res.setHeader('Content-Type', 'text/html');
+    res.end('<!doctype html><title>Downloads</title><a id="get" href="/files/report.txt" download="report.txt">Get the report</a>');
+  });
+  const wss = new WebSocketServer({ server, path: '/api/browser-ext/ws' });
+  let socket, hello, seq = 0;
+  const pending = new Map();
+  wss.on('connection', ws => {
+    socket = ws;
+    ws.on('message', data => {
+      const m = JSON.parse(data);
+      if (m.type === 'hello') { hello = m; ws.send(JSON.stringify({ type: 'welcome', protocol: 1, server_name: 'Fixture', browser_id: 'fixture' })); }
+      if (m.type === 'ping') ws.send('{"type":"pong"}');
+      if (m.type === 'result') { pending.get(m.id)?.(m); pending.delete(m.id); }
+    });
+  });
+  wss.on('error', () => {});
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const ext = path.resolve(__dirname, '..');
+  let context;
+  t.after(async () => {
+    await context?.close();
+    for (const c of wss.clients) c.terminate();
+    await new Promise(r => wss.close(r));
+    await new Promise(r => server.close(r));
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  context = await chromium.launchPersistentContext(profile, { headless: true, channel: 'chromium', downloadsPath: downloads, args: ['--headless=new', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`] });
+  const worker = context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker'));
+  const extensionId = new URL(worker.url()).host;
+  const setup = await context.newPage();
+  // Playwright takes over downloads and names the files by a GUID; Chrome's own naming (the name the page asked for) is what the extension
+  // reports in real use, so the behaviour is set back to plain "allow" into the temporary folder (the browser's own setting, no Playwright copy).
+  const browserSession = await context.newCDPSession(setup);
+  await browserSession.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+  await setup.goto(`chrome-extension://${extensionId}/options.html`);
+  await setup.evaluate(async url => chrome.storage.local.set({ token: 'tab_local-fixture-only', server_url: url, name: 'Fixture' }), base);
+  for (let n = 0; n < 100 && !hello; n++) await new Promise(r => setTimeout(r, 50));
+  assert.ok(hello, 'the extension said hello');
+  assert.ok(hello.features.includes('downloads'));
+  assert.ok(hello.methods.includes('downloads.list') && hello.methods.includes('downloads.wait'));
+  const cmd = (method, params, session) => new Promise((resolve, reject) => {
+    const id = `c_${++seq}`;
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Timeout: ${method}`)); }, 40000);
+    pending.set(id, m => { clearTimeout(timer); resolve(m); });
+    socket.send(JSON.stringify({ type: 'cmd', id, method, params, timeout_ms: 35000, ...(session ? { session } : {}) }));
+  });
+  const ok = async (method, params, session) => {
+    const r = await cmd(method, params, session);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return r.result;
+  };
+  const mine = { key: 'engine|21|term-a', task_id: '21', terminal_id: 'term-a', name: 'claude-1' };
+  const other = { key: 'engine|21|term-b', task_id: '21', terminal_id: 'term-b', name: 'claude-2' };
+  const tabId = (await ok('tabs.open', { url: `${base}/page`, active: true }, mine)).tab.tab_id;
+  await ok('page.wait', { tab_id: tabId, selector: '#get' }, mine);
+  assert.deepEqual((await ok('downloads.list', {}, mine)).downloads, []);
+  assert.equal((await cmd('downloads.wait', { timeout_ms: 300 }, mine)).error.code, 'TIMEOUT', 'nothing started');
+  await ok('input.click', { tab_id: tabId, target: { selector: '#get' } }, mine);
+  const answer = await ok('downloads.wait', { timeout_ms: 30000 }, mine);
+  assert.equal(answer.done, true, JSON.stringify(answer));
+  const entry = answer.download;
+  assert.equal(entry.state, 'complete', JSON.stringify(entry));
+  // The worker's redaction (lib/browser-redact.js) hides any value under a key with the word "session" in it, `session_key` included.
+  assert.equal(typeof entry.session_key, 'string');
+  assert.equal(entry.tab_id, tabId);
+  assert.equal(entry.filename, 'report.txt');
+  assert.equal(entry.bytes_total, body.length);
+  assert.ok(path.isAbsolute(entry.path), entry.path);
+  assert.ok(entry.url.startsWith(`${base}/files/report.txt`));
+  assert.ok(Buffer.from(await fs.readFile(entry.path)).equals(body), 'the path is readable and holds the file');
+  assert.equal(path.dirname(await fs.realpath(entry.path)), await fs.realpath(downloads), 'it went into the temporary folder');
+  // The same session lists it; another session sees nothing and cannot name it.
+  assert.deepEqual((await ok('downloads.list', {}, mine)).downloads.map(e => e.download_id), [entry.download_id]);
+  assert.deepEqual((await ok('downloads.list', {}, other)).downloads, []);
+  assert.equal((await cmd('downloads.list', { download_id: entry.download_id }, other)).error.code, 'DOWNLOAD_NOT_FOUND');
+  // A download the person starts themselves (no command) is not tracked.
+  await new Promise(r => setTimeout(r, 11000)); // the 10 s window of the click above has passed
+  const own = await context.newPage();
+  await own.goto(`${base}/page`);
+  await own.evaluate(() => document.getElementById('get').click());
+  await new Promise(r => setTimeout(r, 3000));
+  assert.equal((await ok('downloads.list', {}, mine)).downloads.length, 1, "the person's own download is not listed");
+  assert.equal((await ok('downloads.list', {}, other)).downloads.length, 0);
+});

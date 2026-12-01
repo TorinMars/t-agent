@@ -22,7 +22,7 @@ const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.SCREENSHOTS || '';
 const WAIT = { timeout: 10000 };
 const ESC = '\u001b';
-const CHOICES = ['Claude session', 'Codex session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude session', 'Claude · DeepSeek', 'Codex session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
 const AT_1 = new Date(2026, 10, 23, 14, 21).getTime();
 const AT_2 = new Date(2026, 10, 20, 9, 5).getTime();
 
@@ -261,7 +261,7 @@ async function computer(browser, base, engine) {
   // New session: Shell notebook after New Terminal, with its flask and its caption.
   await openDialog(t);
   assert.deepEqual(await choiceLabels(page), CHOICES, `${label}: the kinds, Shell notebook last`);
-  const row = page.locator('#h5-new-session #h5-term-menu-actions button').nth(4);
+  const row = page.locator('#h5-new-session #h5-term-menu-actions button').nth(5);
   assert.equal(await row.locator('.h5-choice-mark').getAttribute('data-mark'), 'notebook');
   assert.equal(await row.locator('.h5-choice-mark svg path').getAttribute('stroke-width'), '1.5', `${label}: the self-drawn flask`);
   assert.equal(await row.locator('.h5-choice-note').textContent(), 'Cells of shell commands that share one shell');

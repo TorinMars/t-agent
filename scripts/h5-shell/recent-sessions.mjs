@@ -2,10 +2,12 @@
 // most recently shown first, the same on every device and engine (kept in the shared page state, public/js/page-state.js; docs/design/shared-page-state.md).
 // Pure functions: h5.js keeps the list (it sees every change of the shown terminal, by any path) and sends what changed to the shared page state;
 // Switcher.jsx draws it as a list in a sheet that rises from the bottom. An entry is
-// { sourceKey, taskId, terminalId, title, agent, lastUsed? }: the device (source key), the task and the terminal, plus the session's name and agent kind
+// { sourceKey, taskId, terminalId, title, agent, backend?, lastUsed? }: the device (source key), the task and the terminal, plus the session's name and agent kind
 // as they were when it was last shown (a task that is not selected has no terminal list in the page, so its row shows what was seen then), and when it
 // was last used (ms; lists stored before 2026-11-19 have no time, and an entry gets one the next time it is shown or left). The "Recent" tab of the task
 // list draws the same list as rows (recent-rows.mjs, RecentList.jsx; "Recent tab" in docs/design/page-task-list.md).
+
+import { backendOf } from './claude-backend.mjs';
 
 export const RECENT_MAX = 12;
 const AGENTS = new Set(['claude', 'codex', 'opencode', 'notebook']);
@@ -27,7 +29,8 @@ export function cleanEntry(entry) {
   const agent = AGENTS.has(entry.agent) ? entry.agent : null;
   const lastUsed = Number(entry.lastUsed);
   // Where it was noted (`client`, `device`; "The continue hint" in docs/design/continue-and-drafts.md), kept only when present.
-  const seen = { ...(CLIENTS.has(entry.client) ? { client: entry.client } : {}), ...(typeof entry.device === 'string' && DEVICE.test(entry.device) ? { device: entry.device } : {}) };
+  // The backend a Claude session runs on (`deepseek`), kept only when there is one: its blue tag in the Recent list (claude-backend.mjs).
+  const seen = { ...(agent === 'claude' && backendOf(entry) ? { backend: entry.backend } : {}), ...(CLIENTS.has(entry.client) ? { client: entry.client } : {}), ...(typeof entry.device === 'string' && DEVICE.test(entry.device) ? { device: entry.device } : {}) };
   return Number.isFinite(lastUsed) && lastUsed > 0 ? { sourceKey, taskId, terminalId, title, agent, lastUsed, ...seen } : { sourceKey, taskId, terminalId, title, agent, ...seen };
 }
 
@@ -43,7 +46,7 @@ export function noteRecent(list, entry, max = RECENT_MAX, { now = null, leave = 
   const same = first && recentKey(first) === key;
   // Shown here while another device noted it last: noted again (stamped), so the hint on a third device names this one.
   const moved = same && Boolean(clean.device) && first.device !== clean.device;
-  if (same && !moved && first.title === clean.title && first.agent === clean.agent && before.length <= max) return before;
+  if (same && !moved && first.title === clean.title && first.agent === clean.agent && first.backend === clean.backend && before.length <= max) return before;
   const stamp = (item, at) => (now ? { ...item, lastUsed: at } : item);
   const top = same && !moved ? (first.lastUsed ? { ...clean, lastUsed: first.lastUsed } : clean) : stamp(clean, now);
   // The one left was in use until just before (1 ms), so the order by time (the shared list's, docs/design/shared-page-state.md) is this order.

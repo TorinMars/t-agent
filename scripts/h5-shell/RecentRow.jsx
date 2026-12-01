@@ -11,6 +11,7 @@ import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
 import { stateWord } from './columns.mjs';
 import { Icon } from './Icons.jsx';
+import { BackendBadge } from './BackendBadge.jsx';
 import { recentWhen } from './recent-rows.mjs';
 import { shallowEqual } from './store.mjs';
 import { TOUCH } from './theme.mjs';
@@ -38,7 +39,7 @@ export function useMinute() {
   return now;
 }
 
-const ROW_KEYS = ['key', 'ref', 'terminalId', 'agent', 'name', 'named', 'taskTitle', 'status', 'waiting', 'current'];
+const ROW_KEYS = ['key', 'ref', 'terminalId', 'agent', 'backend', 'name', 'named', 'taskTitle', 'status', 'waiting', 'current'];
 const sameRow = (a, b) => a.ui === b.ui && a.when === b.when && a.rename === b.rename && a.sheet === b.sheet && a.selected === b.selected
   && ROW_KEYS.every(key => a.row[key] === b.row[key]) && (a.row.device === b.row.device || shallowEqual(a.row.device, b.row.device));
 
@@ -79,6 +80,7 @@ export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, 
           <Box component="span" className="h5-recent-sub" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, typography: 'caption', color: 'text.secondary', whiteSpace: 'nowrap' }}>
             <Box component="span" sx={VISUALLY_HIDDEN}>{`${t(KIND_NAMES[row.agent] || 'Terminal')}, `}</Box>
             {row.device ? <DeviceTag device={row.device} /> : null}
+            <BackendBadge backend={row.backend} />
             {row.taskTitle ? <Box component="span" className="h5-recent-task" translate="no" title={row.taskTitle} sx={{ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.taskTitle}</Box> : null}
             <Box component="span" className="h5-recent-state" sx={{ flex: '0 0 auto', color: STATE_TEXT[row.status] }}>{`· ${state}`}</Box>
           </Box>

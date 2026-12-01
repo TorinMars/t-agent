@@ -499,7 +499,7 @@
   // shown here, from its view; "Notebook · Running" / "Notebook · Idle" from the activity feed otherwise: the feed knows only whether a cell runs).
   function sessionRow(from, item, row, current) {
     const status = sessionState(from, item.id, row.terminal_id);
-    const entry = { kind: 'terminal', id: row.terminal_id, title: row.title, agent: row.agent || null, otherDir: otherDir(row, item), current, more: true, status, waiting: sessionKind(from, item.id, row.terminal_id) };
+    const entry = { kind: 'terminal', id: row.terminal_id, title: row.title, agent: row.agent || null, backend: ui.backend.backendOf(row), otherDir: otherDir(row, item), current, more: true, status, waiting: sessionKind(from, item.id, row.terminal_id) };
     if (row.agent !== 'notebook') return entry;
     const live = notebook && notebook.key === warmKey(from, item.id, row.terminal_id) && notebook.status ? notebook.status : null;
     const running = live ? live.running : status === 'running';
@@ -1208,7 +1208,7 @@
     const fresh = recentShownKey !== ui.recent.key(target);
     if (fresh && !notedHere.has(ui.recent.key(target))) notedHere.set(ui.recent.key(target), recentList.find(entry => ui.recent.key(entry) === ui.recent.key(target)) || null);
     const seen = drafts && (fresh || !same) ? { client: drafts.kind, device: drafts.device } : same ? { client: before.client, device: before.device } : {};
-    const next = ui.recent.note(recentList, { ...target, title: row ? row.title || '' : same ? before.title : '', agent: row ? row.agent || null : same ? before.agent : null, ...seen }, undefined, { now: Date.now(), leave });
+    const next = ui.recent.note(recentList, { ...target, title: row ? row.title || '' : same ? before.title : '', agent: row ? row.agent || null : same ? before.agent : null, ...(row ? (ui.backend.backendOf(row) ? { backend: row.backend } : {}) : same && before.backend ? { backend: before.backend } : {}), ...seen }, undefined, { now: Date.now(), leave });
     recentShownKey = ui.recent.key(target);
     if (!same && ui.get().switcher) ui.actions.closeSwitcher(); // shown another way (the task list, T-Attention): the switcher is out of date
     if (next === recentList) return;
@@ -2325,6 +2325,10 @@
   }
   ui.actions.menuRun = index => { const run = menuRuns[index]; if (run && !(ui.get().menu || {}).busy) run(); }; // nothing more while a new terminal is being made
   ui.actions.menuCancel = closeTerminalMenu;
+  // The dialog "DeepSeek key missing" over the New session dialog (`menu.keyMissing`, NewSessionDialog): Cancel leaves the list as it was; Open settings goes to
+  // Settings, Shared, Claude backends (the New session dialog closes; nothing was created).
+  ui.actions.menuKeyDismiss = () => ui.set(state => ({ menu: state.menu && { ...state.menu, keyMissing: null } }));
+  ui.actions.menuKeySettings = () => { closeTerminalMenu(); closeTasks(); ui.actions.openSettings('claude-backends'); };
   ui.actions.menuName = value => { newName = String(value || ''); };
   ui.actions.menuCommand = value => { newCommand = String(value || ''); };
   ui.actions.menuNameSubmit = () => { const run = menuRuns[menuCreate]; if (run) run(); };
@@ -2350,6 +2354,8 @@
     const current = terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
     const agent = (current && current.agent) || null; // the kind of the current terminal, as the task list shows it: picks the saved commands presets
     if (ui.get().terminalAgent !== agent) ui.set({ terminalAgent: agent });
+    const backend = (current && ui.backend.backendOf(current)) || null; // the API a Claude terminal runs on: the header's blue tag
+    if (ui.get().terminalBackend !== backend) ui.set({ terminalBackend: backend });
     // The terminal shown (none under a chat): a pane of the multi-column view tells the top page, whose column header, rail tile and badge show its state.
     const target = task && terminalId && !agentChat ? { sourceKey: source.key, taskId: task.id, terminalId: String(terminalId) } : null;
     const shownBefore = ui.get().shownTarget || null;
@@ -2413,8 +2419,16 @@
     const kind = ([agent, label]) => (runsAgent(from, agent)
       ? [label, () => void openAgentSessions(agent, label), null, false, () => void startSession({ agent }), false, { icon: agent, note: KIND_NOTES[agent] ? tr(KIND_NOTES[agent]) : '', more: true }]
       : [label, null, null, false, null, true, { icon: agent, note: known ? tr(`${sourceName(from)} needs an update first`) : KIND_NOTES[agent] ? tr(KIND_NOTES[agent]) : '' }]);
+    // Claude · DeepSeek: the second row, right under Claude session ("Claude backends" in docs/design/claude-backends.md). One tap starts it; it has no earlier
+    // sessions of its own (they are listed under Claude session, with a DeepSeek tag). Greyed like OpenCode on an engine without `terminal:claude-backend`.
+    const backend = ui.backend.BACKENDS.deepseek;
+    const backendStart = () => void startSession(ui.backend.createOptions('deepseek'));
+    const backendRow = ui.backend.backendRuns(from)
+      ? [backend.row, backendStart, null, false, backendStart, false, { icon: 'claude', note: tr(backend.note) }]
+      : [backend.row, null, null, false, null, true, { icon: 'claude', note: known ? tr(`${sourceName(from)} needs an update first`) : tr(backend.note) }];
+    const agents = SESSION_KINDS.filter(([agent]) => !AFTER_TERMINAL.has(agent)).map(kind);
     showSessionMenu(null, [
-      ...SESSION_KINDS.filter(([agent]) => !AFTER_TERMINAL.has(agent)).map(kind),
+      agents[0], backendRow, ...agents.slice(1),
       ['New Terminal', () => void startSession({}), null, false, () => void startSession({}), false, { icon: 'shell' }],
       ...SESSION_KINDS.filter(([agent]) => AFTER_TERMINAL.has(agent)).map(kind),
     ]);
@@ -2437,7 +2451,9 @@
     let failure = null;
     try { made = await createTerminal({ ...options, ...(title ? { title } : {}), ...(command ? { command } : {}) }); } catch (error) { failure = error; }
     if (run !== creating) return; // the dialog was closed meanwhile (another task was selected, the task left the list)
-    if (failure) { patchMenu({ busy: false, error: tr(`Could not create the terminal: ${failure.message}`) }); return; }
+    // No key for the backend: the drawn dialog "DeepSeek key missing" instead of the generic failure (409 DEEPSEEK_KEY_MISSING); nothing was created.
+    if (failure && ui.backend.keyMissingBackend(failure)) { patchMenu({ busy: false, error: '', keyMissing: ui.backend.keyMissingBackend(failure) }); return; }
+    if (failure) { patchMenu({ busy: false, error: tr(ui.backend.failureText(failure) || `Could not create the terminal: ${failure.message}`) }); return; }
     if (made && command && typeof ui.actions.startCommandUsed === 'function') ui.actions.startCommandUsed(command); // the Recent menu (start-commands.mjs)
     closeTerminalMenu();
     if (made) closeTasks();
@@ -2700,15 +2716,17 @@
     try { rows = await api('GET', `${from.tasksBase}/${current.id}/agent-sessions?agent=${agent}`); }
     catch (error) { if (current === task) tell(`Could not load sessions: ${error.message}`, 'error'); }
     if (current !== task || ui.get().menu !== loading) return;
-    const start = sessionId => () => void startSession({ agent, session_id: sessionId });
+    // A session that ran on another backend (DeepSeek) is resumed on it: the listed row's `backend` goes with the request (the server refuses another one, BACKEND_MISMATCH).
+    const start = (sessionId, backend) => () => void startSession(sessionId ? ui.backend.resumeOptions(agent, { id: sessionId, backend }) : { agent });
     // A notebook's row says its file and when it last changed ("release-check.ipynb · 11-23 14:21"); New notebook makes notebooks/<name>.ipynb.
+    const withBackend = (row, text) => { const name = ui.backend.backendOf(row) && ui.backend.BACKENDS[row.backend].badge; return name ? [name, text].filter(Boolean).join(' \u00b7 ') : text; };
     const note = row => (agent === 'notebook' ? [String(row.id || '').split('/').pop(), sessionTime(row.updated_at)].filter(Boolean).join(' \u00b7 ') : sessionTime(row.updated_at));
     showSessionMenu(label, [
       [agent === 'notebook' ? 'New notebook' : `New ${label}`, start(undefined), null, true, null, false, { icon: agent }],
       // An OpenCode session still on its default title comes `untitled` (its title is then a piece of its id): it reads "Untitled session".
       ...(Array.isArray(rows) ? rows : []).map(row => (row.untitled
-        ? ['Untitled session', start(row.id), null, false, null, false, { icon: agent, note: note(row) }]
-        : [row.title, start(row.id), 'raw', false, null, false, { icon: agent, note: note(row) }])),
+        ? ['Untitled session', start(row.id, row.backend), null, false, null, false, { icon: agent, note: withBackend(row, note(row)) }]
+        : [row.title, start(row.id, row.backend), 'raw', false, null, false, { icon: agent, note: withBackend(row, note(row)) }])),
       ['Back', openSessionMenu, null, false, null, false, { icon: 'back' }],
     ]);
   }

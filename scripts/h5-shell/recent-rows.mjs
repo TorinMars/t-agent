@@ -14,7 +14,7 @@ export function recentRows(list, { shown = null, tasks = [], statusOf = () => 'i
     const ref = recentTaskRef(entry);
     const task = byRef.get(ref);
     return {
-      key: recentKey(entry), ref, sourceKey: entry.sourceKey, taskId: entry.taskId, terminalId: entry.terminalId, agent: entry.agent,
+      key: recentKey(entry), ref, sourceKey: entry.sourceKey, taskId: entry.taskId, terminalId: entry.terminalId, agent: entry.agent, backend: entry.backend || null,
       name: entry.title || KINDS[entry.agent] || 'Terminal', named: Boolean(entry.title), taskTitle: (task && task.title) || '', device: (task && task.device) || null,
       status: statusOf(entry) || 'idle', waiting: kindOf(entry) || null, current: entry.current, lastUsed: entry.lastUsed || null,
     };

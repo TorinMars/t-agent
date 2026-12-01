@@ -17,6 +17,7 @@ import { arrangeTasks, mergeOrder, moveKey, sameOrder, stepTarget } from './task
 import { orderDevices } from './device-order.mjs';
 import { trackWaiting } from './waiting.mjs';
 import { createUploadQueue } from './upload-model.mjs';
+import { BACKENDS, backendOf, backendRuns, createOptions, failureText, keyMissingBackend, resumeOptions } from './claude-backend.mjs';
 import { RECENT_MAX, editRecent, noteRecent, parseRecent, pruneRecent, recentKey } from './recent-sessions.mjs';
 import { startColumns } from './Columns.jsx';
 // T-Attention settings slots: the modules of other T-Attention parts that register Settings content (attention-slots.mjs) are imported by the Settings
@@ -52,6 +53,8 @@ ui.orderDevices = orderDevices; // the one order of devices on every page (devic
 // The recent sessions of the session switcher (recent-sessions.mjs), for h5.js, which notes every session it shows.
 ui.waiting = { track: trackWaiting }; // when each waiting session was first seen waiting (h5.js `publishActivity`)
 ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent }; // parse: the old per-browser list, imported once (h5.js)
+// Claude sessions on another backend (claude-backend.mjs; "Claude backends" in docs/design/claude-backends.md), for h5.js: the New session row, the create and resume bodies, the refusals.
+ui.backend = { BACKENDS, backendOf, backendRuns, createOptions, failureText, keyMissingBackend, resumeOptions };
 let notices = 0;
 const paneNoticeKeys = new Map(); // a pane's keyed notices that the top page shows: id -> key (`ui.dismissNotices` in a pane)
 const paneNotices = new Map(); // a pane's notices that the top page shows: id -> the actions to run when the top page asks

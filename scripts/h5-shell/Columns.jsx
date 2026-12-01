@@ -16,6 +16,7 @@ import { Pill, named, t } from './common.jsx';
 import { TOUCH } from './theme.mjs';
 import { Icon } from './Icons.jsx';
 import { DeviceTag } from './TaskDrawer.jsx';
+import { BackendBadge } from './BackendBadge.jsx';
 import { UpdateButton } from './Update.jsx';
 import { SETTLE_MS } from './list-drag.jsx';
 import { useFlipX, useTabDrag } from './tab-drag.jsx';
@@ -367,7 +368,7 @@ export function startColumns(ui) {
     else if (message.event === 'notice') showPaneNotice(id, message.notice);
     else if (message.event === 'notice-gone') { const shown = paneNoticeIds.get(`${id}:${message.noticeId}`); if (shown) { paneNoticeIds.delete(`${id}:${message.noticeId}`); ui.dismissNotice(shown); } }
     else {
-      const info = { title: message.title, session: message.session, device: message.device || null, target: message.target || null, agent: message.agent || '', sheet: message.sheet === true, width: message.width || null };
+      const info = { title: message.title, session: message.session, device: message.device || null, target: message.target || null, agent: message.agent || '', backend: message.backend || null, sheet: message.sheet === true, width: message.width || null };
       put({ titles: { ...get().titles, [id]: info } });
     }
   });
@@ -505,6 +506,7 @@ function ColumnHeader({ id, index, columns, closable, touch, ui, drag, onMenu, o
       )}
       <Dot state={status.state} className="h5-column-dot" />
       {name.tag ? <DeviceTag device={name.tag} /> : null}
+      <BackendBadge backend={info ? info.backend : null} />
       <ButtonBase className="h5-column-switch" aria-haspopup="dialog" aria-expanded={Boolean(info && info.sheet)} title={sheetLabel}
         aria-label={`${[name.title || name.shown, name.session].filter(Boolean).join(' · ')}, ${sheetLabel}`}
         onClick={() => ui.actions.columnAction(id, 'tasks', { toggle: true })}

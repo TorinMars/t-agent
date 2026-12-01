@@ -25,7 +25,7 @@ test('the rows follow the switcher: the shown session first, then the most recen
   assert.deepEqual(rows.map(row => row.terminalId), ['m', 'c1', 'x1', 't']);
   assert.deepEqual(rows.map(row => row.current), [true, false, false, false]);
   assert.deepEqual(rows[0], {
-    key: 'remote:7|3|m', ref: 'remote:7|3', sourceKey: 'remote:7', taskId: '3', terminalId: 'm', agent: 'claude', name: 'MAIN', named: true,
+    key: 'remote:7|3|m', ref: 'remote:7|3', sourceKey: 'remote:7', taskId: '3', terminalId: 'm', agent: 'claude', backend: null, name: 'MAIN', named: true,
     taskTitle: 'Search popup', device, status: 'waiting', waiting: null, current: true, lastUsed: 80,
   });
   const asking = recentRows(LIST, { tasks: TASKS, statusOf, kindOf: item => (item.terminalId === 'm' ? 'select' : null) });

@@ -9,6 +9,7 @@ import { blankDoc, countTopics, sanitizeDoc, DocError } from './doc.mjs';
 import { buildXmind, describeLost, XmindError, XMIND_LIMITS } from './xmind.mjs';
 import { FormatError, docFromNodes, importFile, parseOutline, toFreeMind, toMarkdown, toOpml, toOutlineText } from './formats.mjs';
 import { PasteError, topicsFromClipboard } from './clipboard.mjs';
+import { LAST_KEY, VIEWS_KEY, formatLast, parseLast, parseViews, rememberView, resolveLast, viewOf } from './view-memory.mjs';
 
 const tr = text => (typeof I18n !== 'undefined' ? I18n.t(text) : text);
 // The services whose maps are listed (`sources` of the mount options, in the one order of devices, by name): { key, label, base, online, instanceId }.
@@ -219,6 +220,9 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   // waiting }. With the sync every map is in this engine's own list; a linked engine is read itself only when it is too old to keep a copy (`older`).
   let syncInfo;
   let loadSeq = 0;
+  // The map that was open last (the shared page state, the same on every device): opened once the lists have answered, unless the person opened or made
+  // another map first. `null` once it was used, or it is gone. "Mind maps come back as you left them" in docs/design/mind-maps.md.
+  let pendingLast = parseLast(readShared(LAST_KEY));
   let createOn = null; // "Create on": the service chosen in this view; null: the one chosen last time (CREATE_ON_KEY), else the first
   let importTarget = null;
   let dialog = null; // the open dialog: { close }
@@ -440,6 +444,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     lists.set(src.key, { ...next, seq, base: src.base });
     if (src.local) noteSync(next.status === 'ready' ? sync : (syncInfo || null));
     renderList();
+    tryRestore();
   }
   // This engine said where it keeps the maps: the services listed follow (an older engine that came into view is read).
   function noteSync(sync) {
@@ -447,6 +452,15 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     syncInfo = sync;
     if (JSON.stringify(listedSources().map(src => src.key)) === before) return;
     for (const src of listedSources()) if (!src.local && !lists.has(src.key)) void loadSource(src);
+  }
+  // Opens the map that was open last, when the lists say where it is; the list stays when it is gone (its engine offline, or deleted).
+  function tryRestore() {
+    if (!pendingLast || disposed || screen !== 'list' || current) return;
+    const result = resolveLast(pendingLast, listedSources(), lists);
+    if (result.state === 'wait') return;
+    const ref = pendingLast;
+    pendingLast = null;
+    if (result.state === 'open') void openMap(result.src, ref.id);
   }
   function loadList() {
     renderList();
@@ -552,6 +566,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     sources = next;
     for (const key of [...lists.keys()]) if (!sourceByKey(key)) lists.delete(key);
     if (!sourceByKey(createOn)) createOn = null;
+    tryRestore();
     for (const src of listedSources()) {
       const old = before.get(src.key);
       const back = old && !old.online && src.online;
@@ -827,6 +842,17 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     } catch { /* storage full or blocked: the retry still has the edits in memory */ }
   }
 
+  // The zoom and position of each map, kept in this browser (they depend on the size of this screen): written when a map is left, read when it opens.
+  const readViews = () => parseViews(localGet(VIEWS_KEY));
+  function rememberCurrentView() {
+    const state = current;
+    const view = state && state.editor && state.editor.getView ? state.editor.getView() : null;
+    if (!view) return;
+    try { localSet(VIEWS_KEY, JSON.stringify(rememberView(readViews(), state.id, view, Date.now()))); } catch { /* storage full or blocked: the map is fitted next time */ }
+  }
+  // The map open now is the one to come back to (every device); only a service whose instance id is known can be named.
+  const noteLast = (src, id) => { const value = formatLast(src.instanceId, id); if (value) writeShared(LAST_KEY, value); };
+
   // `src`: the service the map is on. Everything the editor sends goes there: saves, the check after a conflict, reload, save as a new copy.
   function showEditor(map, src, { doc: given, restored = false, draftConflict = null } = {}) {
     newerBar.hidden = true;
@@ -835,6 +861,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       if (!doc) doc = map.data ? sanitizeDoc(map.data) : blankDoc(map.title);
     } catch (error) { say(messageFor(error), 'error'); return; }
     screen = 'editor';
+    pendingLast = null;
+    noteLast(src, map.id);
     titleField.value = map.title || '';
     setStatus('saved');
     pushLayers();
@@ -850,6 +878,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     try {
       editor = await createEditor(canvas, doc, {
         t: tr,
+        view: viewOf(readViews(), state.id),
         onChange: () => markChanged(state),
         onSelection: () => { if (state === current) updateBar(); },
         onSaveNow: () => { if (state.saver) void state.saver.flush(); },
@@ -1049,6 +1078,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   // Saves what is pending (a short wait only) and shows the list. `silent`: a replacing open follows at once.
   async function returnToList(silent = false) {
     const state = current;
+    rememberCurrentView();
     if (state && state.editor) {
       if (state.saver) state.saver.dispose();
       state.editor.destroy();
@@ -1058,6 +1088,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     screen = 'list';
     layout();
     if (silent) return;
+    writeShared(LAST_KEY, null); // left for the list on purpose: it opens on the list next time
     pushLayers();
     void loadList();
     const row = rows.querySelector('button, [tabindex]');
@@ -1082,6 +1113,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
 
   // Opens a map on its own service, with this device's draft of that map on that service if there is one.
   async function openMap(src, id) {
+    pendingLast = null; // the person's own choice wins over the map remembered
     try {
       const map = await call('GET', `${src.base}/${encodeURIComponent(id)}`);
       const draft = readDraft(src, id);
@@ -1096,9 +1128,10 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   // ── Page events ──
   const onVisibility = () => {
     if (document.visibilityState !== 'hidden') { if (current && current.saver) current.saver.wake(); void checkNewer().catch(() => {}); return; }
+    rememberCurrentView();
     if (current && current.saver) { current.editor && current.editor.finishEdit(); void current.saver.flush({ keepalive: true }); }
   };
-  const onPageHide = () => { if (current && current.saver) void current.saver.flush({ keepalive: true }); };
+  const onPageHide = () => { rememberCurrentView(); if (current && current.saver) void current.saver.flush({ keepalive: true }); };
   const onOnline = () => { if (current && current.saver) current.saver.wake(); };
   const onListKey = e => {
     if (split || dialog || screen !== 'list') return; // the tab has no Close: its rail is the way out
@@ -1122,6 +1155,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     setActive: on => {
       active = Boolean(on);
       if (active || !current) return;
+      rememberCurrentView();
       if (current.editor) current.editor.finishEdit();
       if (current.saver) void current.saver.flush();
     },
@@ -1133,6 +1167,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       window.removeEventListener('online', onOnline);
       document.removeEventListener('keydown', onListKey, true);
       if (dialog) { const { close } = dialog; close(); }
+      rememberCurrentView();
       if (current && current.saver) current.saver.dispose();
       if (current && current.editor) current.editor.destroy();
       current = null;

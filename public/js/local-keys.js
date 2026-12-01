@@ -40,6 +40,8 @@
     ['h5-create-start', 'local', 'cache-of-shared-state', 'the kind of session "Start with" of the New task dialog starts with (claude, codex, opencode, terminal, none): the one chosen last', false],
     ['ta-saved-commands-used', 'local', 'cache-of-shared-state', 'the recency of saved commands', false],
     ['ta-start-commands', 'local', 'cache-of-shared-state', 'the recent initial commands of a new terminal (the Recent menu of the New session dialog)', false],
+    ['h5-mindmap-last', 'local', 'cache-of-shared-state', 'the map that was open last (`<engine instance id>|<map id>`): Mind maps reopens it', false],
+    ['h5-mindmap-views', 'local', 'hardware', "each map's zoom and position (`{ <map id>: { s, x, y, at } }`, the 60 newest): they depend on the size of this screen", false],
     ['h5-mindmap-list-folded', 'local', 'cache-of-shared-state', 'the folded list of the Mind maps tab', false],
     ['word-translate', 'local', 'cache-of-shared-state', 'tap to translate on or off', false],
     ['ta-lang', 'local', 'cache-of-shared-state', 'the language, read before the first paint (its cookie tells the server)', false],

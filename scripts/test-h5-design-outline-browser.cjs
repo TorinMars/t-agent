@@ -347,6 +347,97 @@ async function checkIds(page) {
       await page.touchscreen.tap(24, 800); // the background beside the toolbar
       await viewer.waitFor({ state: 'detached' });
       assert.equal(await page.locator('.h5-design-panel').isVisible(), true);
+
+      // Previous and next: the document has a picture and then a diagram, so the viewer steps through two items ("1 / 2"); each opens at fit.
+      const count = () => page.locator('#h5-viewer-count').textContent();
+      const stageSwipe = (dx, dy) => page.evaluate(([mx, my]) => {
+        const stage = document.querySelector('.h5-viewer-stage');
+        const r = stage.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        const fire = (type, px, py) => stage.dispatchEvent(new PointerEvent(type, { pointerId: 41, pointerType: 'touch', isPrimary: true, clientX: px, clientY: py, bubbles: true, cancelable: true }));
+        fire('pointerdown', x, y);
+        for (let i = 1; i <= 4; i++) fire('pointermove', x + mx * i / 4, y + my * i / 4);
+        fire('pointerup', x + mx, y + my);
+      }, [dx, dy]);
+      // A tap at a point of the black area above the picture (in-page pointers, like the other gestures here).
+      const blackTap = (times = 1) => page.evaluate(n => {
+        const stage = document.querySelector('.h5-viewer-stage');
+        const r = stage.getBoundingClientRect();
+        for (let i = 0; i < n; i++) for (const type of ['pointerdown', 'pointerup']) stage.dispatchEvent(new PointerEvent(type, { pointerId: 51 + i, pointerType: 'touch', isPrimary: true, clientX: r.left + r.width / 2, clientY: r.top + 70, bubbles: true, cancelable: true }));
+      }, times);
+      await img.scrollIntoViewIfNeeded();
+      await img.tap();
+      await viewer.waitFor();
+      assert.equal(await count(), '1 / 2');
+      assert.equal(await page.locator('#h5-viewer-prev').count(), 0, 'no previous on the first item (it stops at the ends)');
+      assert.equal(await page.locator('#h5-viewer-next').getAttribute('aria-label'), 'Next picture');
+      await page.locator('#h5-viewer-next').tap();
+      await page.locator('#h5-viewer-content svg').waitFor();
+      assert.equal(await count(), '2 / 2');
+      assert.equal(await page.locator('#h5-viewer-next').count(), 0, 'no next on the last item');
+      assert.equal(await page.locator('#h5-viewer-prev').getAttribute('aria-label'), 'Previous picture');
+      await waitScale(page, 's === 1');
+      await page.keyboard.press('ArrowLeft');
+      await page.waitForFunction(() => document.getElementById('h5-viewer-content').tagName === 'IMG');
+      assert.equal(await count(), '1 / 2', 'the Left key steps back at the fit size');
+      await page.keyboard.press('ArrowLeft');
+      assert.equal(await count(), '1 / 2', 'and stops at the first');
+      await stageSwipe(-150, 6);
+      await page.locator('#h5-viewer-content svg').waitFor();
+      assert.equal(await count(), '2 / 2', 'a swipe left shows the next');
+      await stageSwipe(150, -6);
+      await page.waitForFunction(() => document.getElementById('h5-viewer-content').tagName === 'IMG');
+      assert.equal(await count(), '1 / 2', 'a swipe right shows the previous');
+      // Zoomed in, one finger pans (it does not step) and the arrow keys pan.
+      await pinchOn(page, 100, 300);
+      await waitScale(page, 's > 2.5');
+      await stageSwipe(-150, 0);
+      assert.equal(await count(), '1 / 2', 'zoomed in: a one-finger drag pans, it does not step');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await count(), '1 / 2', 'zoomed in: the arrow keys pan');
+      await doubleTap(page);
+      await waitScale(page, 's === 1');
+      // A double tap on the black area zooms and does not close; a single tap closes after the double-tap time.
+      await blackTap(2);
+      await waitScale(page, 's > 1.5');
+      await page.waitForTimeout(700);
+      assert.equal(await viewer.isVisible(), true, 'a double tap on the black area zooms, the viewer stays');
+      await doubleTap(page);
+      await waitScale(page, 's === 1');
+      await blackTap(1);
+      await page.waitForTimeout(120);
+      assert.equal(await viewer.isVisible(), true, 'a single tap on the black area waits for a second tap');
+      await viewer.waitFor({ state: 'detached', timeout: 3000 });
+      assert.equal(await page.locator('.h5-design-panel').isVisible(), true, 'the tap closed only the viewer');
+      // A swipe down at the fit size closes.
+      await img.tap();
+      await viewer.waitFor();
+      await stageSwipe(4, 180);
+      await viewer.waitFor({ state: 'detached', timeout: 3000 });
+      assert.equal(await page.locator('.h5-design-panel').isVisible(), true, 'a swipe down closed only the viewer');
+      // The sheet opens where it was left: the scroll position is kept per file while the page is open, and a reload starts at the top.
+      const bodyTop = () => page.evaluate(() => document.getElementById('h5-design-body').scrollTop);
+      await page.locator('#h5-design-body').evaluate(node => { node.scrollTop = 1500; });
+      await page.waitForFunction(() => document.getElementById('h5-design-body').scrollTop > 1000);
+      await page.waitForTimeout(400);
+      const left = await bodyTop();
+      assert.ok(left > 1000, `scrolled down (${left})`);
+      await page.locator('#h5-design-close').tap();
+      await page.locator('.h5-design-panel').waitFor({ state: 'hidden' });
+      await page.locator('#h5-design').tap();
+      await page.locator('#h5-design-body h1').waitFor();
+      await page.waitForFunction(target => Math.abs(document.getElementById('h5-design-body').scrollTop - target) < 3, left, { timeout: 5000 });
+      assert.ok(Math.abs((await bodyTop()) - left) < 3, 'the document opens where it was left');
+      await page.locator('#h5-design-close').tap();
+      await page.locator('.h5-design-panel').waitFor({ state: 'hidden' });
+      await page.reload();
+      await page.locator('#h5-design').waitFor({ timeout: 15000 });
+      await page.locator('#h5-design').tap();
+      await page.locator('#h5-design-body h1').waitFor();
+      await page.waitForTimeout(400);
+      assert.equal(await bodyTop(), 0, 'after a reload the document starts at the top');
+      // One item only (a picture opened from the file viewer of an image) shows no counter: see the file viewers script.
       await page.locator('#h5-design-close').tap();
       await page.locator('.h5-design-panel').waitFor({ state: 'hidden' });
 

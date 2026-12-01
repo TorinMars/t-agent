@@ -3640,4 +3640,9 @@ I18n.add({
   "{1} may ask for its own code": "{1} 可能会要求输入它自己的验证码",
   "Still not answering · checked {1}": "仍然没有应答 · 检查于 {1}",
   "Sign in faster next time": "下次登录更快",
+  "Previous picture": "上一张",
+  "Next picture": "下一张",
+  "Picture position": "图片位置",
+  "Jump to latest": "跳到最新",
+  "Tell the agent why (optional)": "告诉智能体原因（可选）",
 });

@@ -9,6 +9,7 @@
   --ac-accent: var(--h5-accent, var(--text-link, #0969da));
   --ac-danger: var(--h5-danger, var(--danger, #cf222e));
   --ac-ok: var(--accent, #3fb950);
+  --ac-notice: var(--h5-notice, #1565c0); /* the theme's `notice` colour (blue 800, theme.mjs): a request that waits for the person */
   --ac-spark: #d97757;
   --ac-width: 760px;
   container-type: inline-size;
@@ -332,3 +333,19 @@ body.wt-on .agent-chat .ac-text, body.wt-on .agent-chat .ac-user { cursor: point
 .ac-asked-text { font-size: 13px; color: var(--ac-muted); }
 .ac-asked-answer { margin-top: 2px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .ac-asked-answer em { font-weight: 400; color: var(--ac-muted); }
+
+/* Approval with keys: the card takes the focus, Enter allows, Esc denies; the keycaps show it on every device. */
+.ac-request.approval:focus { outline: 2px solid var(--ac-accent); outline-offset: 1px; }
+.ac-keycap { margin-left: 8px; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font: 11px/16px Menlo, Monaco, Consolas, monospace; opacity: .75; }
+.ac-request.approval .ac-request-actions .ac-deny { background: none; border-color: transparent; color: var(--ac-accent); }
+.ac-deny-reason { box-sizing: border-box; width: 100%; margin-top: 8px; }
+/* The footer while a request waits for the person: a pill in the notice colour in the timer's place, and a small Stop beside it. */
+.ac-run.ac-waiting { background: var(--ac-notice); border-color: var(--ac-notice); color: #fff; font-weight: 600; }
+.ac-run.ac-waiting .ac-run-light { background: #fff; opacity: 1; }
+.ac-stop.ac-stop-beside { width: 30px; height: 30px; margin-left: 4px; }
+.ac-stop.ac-stop-beside svg { width: 12px; height: 12px; }
+/* Jump to latest: a round button above the composer at the right while the list is not scrolled to its end. */
+.ac-thread { position: relative; }
+.ac-jump { position: absolute; right: 16px; bottom: 12px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--ac-border); border-radius: 50%; background: var(--ac-key); color: var(--ac-text); box-shadow: 0 2px 8px rgba(0,0,0,.3); cursor: pointer; }
+.ac-jump:disabled { display: none; }
+.ac-jump-badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 9px; background: var(--ac-danger); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }

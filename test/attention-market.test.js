@@ -347,9 +347,14 @@ test('size and file-count limits', async t => {
   t.after(() => { s.market.stop(); s.notify.stop(); s.db.close(); });
   const marker = path.join(newDir('marker'), 'ran.txt');
   await assert.rejects(s.market.prepare({ source: makeRepo(notifierFiles('big', { marker, extra: { 'blob.bin': Buffer.alloc(12 * 1024, 7) } })).url }), /larger than|download is larger/);
+  // The file-count case has its own byte limit, far above what git itself writes into the download folder (hooks, config, index, objects): the
+  // download watcher counts the whole folder, and on a busy machine it can fire while git is still working, so a tiny byte limit would win here.
+  const counted = setUp({ limits: { maxBytes: 4 * 1024 * 1024, maxFiles: 5 } });
+  t.after(() => { counted.market.stop(); counted.notify.stop(); counted.db.close(); });
   const many = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`f${i}.txt`, `${i}`]));
-  await assert.rejects(s.market.prepare({ source: makeRepo(notifierFiles('many', { marker, extra: many })).url }), /more than 5 files/);
+  await assert.rejects(counted.market.prepare({ source: makeRepo(notifierFiles('many', { marker, extra: many })).url }), /more than 5 files/);
   assert.deepEqual(fs.readdirSync(store.tmpDir(s.dataDir)), [], 'a refused download is deleted');
+  assert.deepEqual(fs.readdirSync(store.tmpDir(counted.dataDir)), [], 'a refused download is deleted');
 });
 
 test('bad manifests are refused with a reason', async t => {

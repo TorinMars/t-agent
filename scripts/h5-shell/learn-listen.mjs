@@ -84,6 +84,27 @@ export function lineLoopTo(cues, time) {
   return time >= cues[at].end - 0.03 && time >= cues[at].start ? cues[at].start : null;
 }
 
+// Line moves asked for before the real cues of the track arrived: they are kept and applied once, from the position at that moment, instead of
+// seeking by an estimated start. An op is { kind: 'step', step } (keys Left / Right, seekforward), { kind: 'replay' }, { kind: 'back' } (seekbackward)
+// or { kind: 'line', line }. At most WISH_MAX are kept.
+export const WISH_MAX = 16;
+export const addLineWish = (ops, op) => [...(Array.isArray(ops) ? ops : []), op].slice(-WISH_MAX);
+// Where the kept ops end from `time`: { time } the start to seek to, or { next: true } when a step went past the last line (the next track).
+// null when there are no ops. Without any cue the position stays (a step back goes to 0, as the live keys do).
+export function resolveLineWish(cues, time, ops) {
+  if (!Array.isArray(ops) || !ops.length) return null;
+  let cursor = Number(time) || 0;
+  for (const op of ops) {
+    if (op.kind === 'line') { const at = cueStart(cues, op.line); if (at !== null) cursor = at; continue; }
+    if (op.kind === 'replay') { const at = cueStart(cues, cueAt(cues, cursor)); if (at !== null) cursor = at; continue; }
+    if (op.kind === 'back') { const line = lineBack(cues, cursor); cursor = line === null ? 0 : cueStart(cues, line) || 0; continue; }
+    const line = lineStep(cues, cursor, op.step);
+    if (line === null) { if (op.step > 0) return { next: true }; cursor = 0; continue; }
+    cursor = cueStart(cues, line) || 0;
+  }
+  return { time: cursor };
+}
+
 // Cues guessed from the lengths of the lines when the server gave none: each line its share of the duration.
 export function estimateCues(lines, duration) {
   const list = Array.isArray(lines) ? lines : [];

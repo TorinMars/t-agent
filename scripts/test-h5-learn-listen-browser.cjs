@@ -75,7 +75,10 @@ function learnMock(options = {}) {
       if (mock.makeError) return mock.makeError;
       return { set: { ...SET, days: body.days, id: 's1' }, missing: [3] };
     }
-    if (p === '/api/learn/listen/cues') return cuesFor(url.searchParams.get('speed') === 'slow' ? 'slow' : 'normal');
+    if (p === '/api/learn/listen/cues') {
+      if (mock.cuesGate) await mock.cuesGate.promise;
+      return cuesFor(url.searchParams.get('speed') === 'slow' ? 'slow' : 'normal');
+    }
     if (p === '/api/learn/summary') return { ...SUMMARY };
     if (p === '/api/learn/settings' && method === 'GET') return mock.settings;
     if (p === '/api/learn/settings' && method === 'PUT') { mock.settings = { ...mock.settings, ...body }; return mock.settings; }
@@ -90,6 +93,8 @@ function learnMock(options = {}) {
     if (p === '/api/learn/speech/bailian-key' && method === 'PUT') { mock.keySaved = true; mock.ready = { voice: true, model: true }; return { bailian: { ready: true, reason: null, has_key: true, workspace: body.workspace, voices: [], regions: ['beijing', 'singapore'] } }; }
     return [404, { error: 'not mocked' }];
   };
+  // Holds every answer of the cues route until release() is called (the cues arrive late).
+  mock.holdCues = () => { let release; const promise = new Promise(resolve => { release = resolve; }); mock.cuesGate = { promise }; return () => { mock.cuesGate = null; release(); }; };
   mock.asked = suffix => mock.requests.filter(item => item.path === `/api/learn/listen/${suffix}`);
   return mock;
 }
@@ -711,9 +716,19 @@ const termReady = async page => {
       const learn = await page.locator('#h5-learn').boundingBox();
       assert.equal(learn.x + learn.width, 1040, 'the Learn page narrows beside the panel');
       // The keys: Space play / pause, Left / Right the line, Shift the track, R the repeat mode.
+      // The first Right comes before the cues of the track: it is kept, not turned into a seek by estimate, and applied at the real line start.
+      const releaseCues = mock.holdCues();
       await page.keyboard.press('Space');
       await waitFor(async () => (await audioState(page)).paused === false, 'Space plays');
       assert.ok((await lastSrc(page)).includes('track=t1'));
+      await waitFor(() => mock.asked('cues').some(item => item.search.includes('track=t1')), 'the cues of track 1 are asked for');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await page.evaluate(() => 1), 1);
+      assert.equal(await lastSeek(page), null, 'no seek by an estimated start before the cues arrived');
+      releaseCues();
+      await waitFor(async () => Math.abs((await lastSeek(page)) - 4 / 3) < 0.01, 'Right before the cues: the next line at its real start');
+      await page.keyboard.press('ArrowLeft');
+      await waitFor(async () => Math.abs((await lastSeek(page)) - 0) < 0.01, 'Left: back to the first line');
       await page.keyboard.press('ArrowRight');
       await waitFor(async () => Math.abs((await lastSeek(page)) - 4 / 3) < 0.01, 'Right: the next line');
       await page.keyboard.press('ArrowRight');

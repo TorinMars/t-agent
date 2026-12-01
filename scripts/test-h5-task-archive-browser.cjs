@@ -93,6 +93,7 @@ async function openPage(browser, server, viewport, touch) {
     if (method === 'DELETE') { store.archived = store.archived.filter(entry => entry.id !== id); store.tasks = store.tasks.filter(entry => entry.id !== id); return json({ success: true }); }
     return json({ error: 'not mocked' }, 404);
   });
+  await page.clock.install(); // time runs normally; the windows of the page's reconnect timers run ahead on this clock instead of sleeping
   await page.goto(`${ORIGIN}/h5`);
   return { context, page };
 }
@@ -279,7 +280,8 @@ async function stale(browser) {
   const server = makeServer();
   const { context, page } = await openPage(browser, server, { width: 1440, height: 900 }, false);
   const h = helpers(page, true, label);
-  const stillWaits = async (id, sockets) => { await page.waitForTimeout(1300); assert.equal(await page.evaluate(task => window.taskSockets(task).length, id), sockets, `${label}: no reconnect to task ${id}`); };
+  // A negative check on the page clock: 1300 ms is longer than the reconnect delay, its timers run, a reconnect would show.
+  const stillWaits = async (id, sockets) => { await page.clock.runFor(1300); assert.equal(await page.evaluate(task => window.taskSockets(task).length, id), sockets, `${label}: no reconnect to task ${id}`); };
   const archiveOnServer = id => { const store = server.bases['/api/tasks']; const row = store.tasks.find(entry => entry.id === id); store.tasks = store.tasks.filter(entry => entry.id !== id); store.archived.push({ ...row, archived_at: ARCHIVED_AT }); };
 
   // The socket is refused with the reason: a clean message, the list read again, no reconnect.

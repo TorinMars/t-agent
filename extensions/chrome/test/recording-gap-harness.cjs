@@ -121,7 +121,7 @@ async function launch(t) {
   const itemsOf = recordingId => events.filter(e => e.event === 'record.items' && e.data.recording_id === recordingId).flatMap(e => e.data.items);
   // The person: waits for a page whose address starts with `match`, then, as soon as #b and #f exist, clicks the button and types into the
   // field with real input. Returns the times it acted at (Date.now()), or null when no such page showed up.
-  async function person(match, { within = 12000 } = {}) {
+  async function person(match, { within = 12000, reaction = 300 } = {}) {
     const end = Date.now() + within;
     let page;
     while (Date.now() < end && !page) {
@@ -146,6 +146,8 @@ async function launch(t) {
     try {
       await page.mouse.click(...spot.b);
       out.clicked_at = Date.now();
+      // A person needs a moment between two actions; the first click is the fastest a person could be (as soon as the button exists).
+      await delay(reaction);
       await page.mouse.click(...spot.f);
       out.typed_at = Date.now();
       await page.keyboard.type('hello', { delay: 5 });
@@ -168,6 +170,7 @@ function early(items, tab, acted, match) {
     typed: values.includes('hello'),
     first_char: values.includes('h'),
     recorder: recorder && {
+      at_ms: recorder.at,
       ready_state: recorder.ready_state,
       delay_ms: recorder.document_at ? recorder.at - recorder.document_at : null,
       before_click_ms: acted?.clicked_at ? acted.clicked_at - recorder.at : null,

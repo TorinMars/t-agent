@@ -325,3 +325,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.189.0 The automatic update is removed (no background self-update and no switch; Update now, Restart and Update all stay, and Update all still waits for idle sessions); notices that no longer apply go away by themselves, sit under a full-screen layer's bar on a computer and are heard while a dialog is open; the browser tests start by CHROME_PATH alone and several run faster
 > v2.190.0 Public address setting: links to VS Code in the browser use the address you reach T-Agent through (device setting, Settings > Devices)
 > v2.191.0 t-agent-vscode plugin (proto highlighting, new vscode plugin kind in the marketplace, install into VS Code) and the server side of Claude sessions on DeepSeek
+> v2.192.0 Claude sessions on DeepSeek on the page: a Claude · DeepSeek row in New session, a DeepSeek badge, resume that keeps the backend, and the Claude backends card in Settings

@@ -13,6 +13,7 @@ const AgentChat = (() => {
   const AGENTS = {
     claude: {
       label: 'Claude',
+      denyReason: true, // a denial carries the person's reason to the agent (Claude's canUseTool `message`); Codex's decline cannot, so its card has no reason field
       modes: [['ask', 'Ask before changes'], ['edits', 'Accept edits'], ['plan', 'Plan only'], ['full', 'Full access (no prompts)']],
     },
     codex: {

@@ -19,6 +19,8 @@ import { formatJson } from './file-formats.mjs';
 import { CsvTable, HtmlPreview, ImageView, MediaView, PdfView } from './FileViewers.jsx';
 import { buildOutline, currentIndex } from './outline.mjs';
 import { ImageViewer } from './ImageViewer.jsx';
+import { collectItems, indexOfElement } from './viewer-nav.mjs';
+import { scrollKey, scrollMemory } from './scroll-memory.mjs';
 import { DIALOG_RADIUS } from './theme.mjs';
 
 // The Markdown renderer the app ships (the /share/:token pages use the same files). They are loaded the first time the sheet shows a
@@ -273,7 +275,9 @@ export function DesignSheet({ state, ui }) {
   const [listOpen, setListOpen] = useState(false); // a narrow screen: the outline drawer is open
   const columnOpen = useShared(OUTLINE_KEY) !== '0'; // a wide screen: the outline column is shown
   const pinned = useRef(null); // the heading the outline scrolled to: it stays marked until the reader scrolls by hand
-  const [viewer, setViewer] = useState(null); // the picture or diagram shown full screen (ImageViewer.jsx)
+  const [viewer, setViewer] = useState(null); // the pictures and diagrams of the document shown full screen, and the one opened: { items, index } (ImageViewer.jsx)
+  const saving = useRef(null); // the memory key the scrolling is saved under, once the document is drawn
+  const restoring = useRef(null); // the scroll position put back after a render: { top }, kept until the reader scrolls by hand (the content above may still grow)
   const content = design && design.status === 'ready' && typeof design.content === 'string' ? design.content : null; // none for an image, PDF, audio or video file
   const filePathInDir = (design && design.path) || 'DESIGN.md';
   const fromLink = Boolean(design && design.link);
@@ -309,6 +313,17 @@ export function DesignSheet({ state, ui }) {
     let view = null; // the plain-text view, which listens to the scrolling of the box
     setRender({ status: 'rendering' });
     setOutline([]);
+    const memoryKey = scrollKey(design);
+    restoring.current = null;
+    saving.current = null; // nothing is saved until the document is drawn and the position is put back
+    // Opens where the person left it (memory of this page only); a link to a line (a search hit) and an outline jump win.
+    const restore = () => {
+      const top = line || pinned.current ? 0 : scrollMemory.get(memoryKey);
+      if (!(top > 0)) return;
+      node.style.overflowAnchor = 'none'; // the browser's scroll anchoring would move the view while a picture above loads, away from where it is held
+      node.scrollTop = top;
+      restoring.current = { top, key: memoryKey };
+    };
     (async () => {
       try {
         if (plan.type === 'text') {
@@ -323,6 +338,8 @@ export function DesignSheet({ state, ui }) {
           }
           if (cancelled) return;
           view = renderText(node, plan.text, plan.line, { html });
+          restore();
+          saving.current = memoryKey;
           setRender({ status: 'done' });
           return;
         }
@@ -334,6 +351,8 @@ export function DesignSheet({ state, ui }) {
         enhance(node);
         node.scrollTop = 0;
         pinned.current = null;
+        restore();
+        saving.current = memoryKey;
         setOutline(buildOutline(node));
         setRender({ status: 'done' });
         const diagrams = [...node.querySelectorAll('.mermaid')];
@@ -354,6 +373,30 @@ export function DesignSheet({ state, ui }) {
     })();
     return () => { cancelled = true; if (view) view.dispose(); };
   }, [plan, content, node, filePathInDir, imageBase]);
+
+  // The scroll position of the document is remembered per file (scroll-memory.mjs), and kept in place while the content above it still grows (a picture or a
+  // diagram that loads) until the reader scrolls by hand.
+  useEffect(() => {
+    if (!node || render.status !== 'done') return undefined;
+    const onScroll = () => { if (saving.current && !restoring.current) scrollMemory.set(saving.current, node.scrollTop); };
+    const stop = () => { restoring.current = null; node.style.overflowAnchor = ''; };
+    const byHand = stop;
+    const hold = () => {
+      const r = restoring.current;
+      if (r && Math.abs(node.scrollTop - r.top) > 1) node.scrollTop = r.top;
+    };
+    const resized = typeof ResizeObserver === 'function' ? new ResizeObserver(hold) : null;
+    if (resized) for (const child of node.children) resized.observe(child);
+    const timer = setTimeout(stop, 4000);
+    node.addEventListener('scroll', onScroll, { passive: true });
+    for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) node.addEventListener(type, byHand, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      if (resized) resized.disconnect();
+      node.removeEventListener('scroll', onScroll);
+      for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown']) node.removeEventListener(type, byHand);
+    };
+  }, [node, render.status]);
 
   // The section being read follows the scrolling of the document (once per frame).
   useEffect(() => {
@@ -391,13 +434,21 @@ export function DesignSheet({ state, ui }) {
   // diagram as a clone of its SVG.
   useEffect(() => {
     if (!node) return undefined;
+    const describe = element => {
+      if (element.matches('img')) return { kind: 'img', src: element.getAttribute('src') || element.currentSrc, alt: element.alt };
+      const svg = element.querySelector('svg');
+      return svg ? { kind: 'svg', svg } : null;
+    };
+    // The element a tap opened and, with it, every picture and diagram of the document in document order (the viewer steps through them).
     const pick = target => {
       if (!target || !target.closest) return null;
       const img = target.closest('img');
-      if (img && node.contains(img)) return { kind: 'img', src: img.getAttribute('src') || img.currentSrc, alt: img.alt };
       const diagram = target.closest('.mermaid');
-      const svg = diagram && node.contains(diagram) ? diagram.querySelector('svg') : null;
-      return svg ? { kind: 'svg', svg } : null;
+      const element = img && node.contains(img) ? img : diagram && node.contains(diagram) && diagram.querySelector('svg') ? diagram : null;
+      if (!element) return null;
+      const { items, elements } = collectItems(node, describe);
+      const index = indexOfElement(elements, element);
+      return items.length ? { items, index } : null;
     };
     const onClick = event => {
       const item = pick(event.target);
@@ -462,7 +513,7 @@ export function DesignSheet({ state, ui }) {
   const onFailed = code => setFailed({ token: fileToken, code });
   let viewerBox = null; // a file shown by a viewer of FileViewers.jsx
   if (ready && !plan) {
-    if (kind === 'image' && src) viewerBox = <ImageView src={src} name={name} onView={setViewer} onFailed={onFailed} />;
+    if (kind === 'image' && src) viewerBox = <ImageView src={src} name={name} onView={item => setViewer({ items: [item], index: 0 })} onFailed={onFailed} />;
     else if (kind === 'pdf' && src) viewerBox = <PdfView src={src} name={name} />;
     else if ((kind === 'audio' || kind === 'video') && src) viewerBox = <MediaView kind={kind} src={src} name={name} onFailed={onFailed} />;
     else if (kind === 'csv' && content !== null) viewerBox = <CsvTable content={content} path={filePathInDir} />;
@@ -529,7 +580,7 @@ export function DesignSheet({ state, ui }) {
           <OutlineList outline={outline} current={current} onPick={jump} sx={{ flex: '1 1 auto', minHeight: 0 }} />
         </Drawer>
       ) : null}
-      <ImageViewer item={viewer} onClose={() => setViewer(null)} />
+      <ImageViewer items={viewer ? viewer.items : null} index={viewer ? viewer.index : 0} onIndex={index => setViewer(current => (current ? { ...current, index } : current))} onClose={() => setViewer(null)} />
     </>
   );
   return (

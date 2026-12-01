@@ -3611,3 +3611,11 @@ I18n.add({
 I18n.add({
   "time": "时间",
 });
+
+I18n.add({
+  "Previous picture": "上一张",
+  "Next picture": "下一张",
+  "Picture position": "图片位置",
+  "Jump to latest": "跳到最新",
+  "Tell the agent why (optional)": "告诉智能体原因（可选）",
+});

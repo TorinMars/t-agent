@@ -5,12 +5,14 @@ import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
 import { named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
+import { counterText, createTapCloser, stepIndex, swipeAction } from './viewer-nav.mjs';
 import { FIT, actualScale, clampFree, clampView, detailScale, maxScale, pinch, stepScale, zoomAt, zoomPercent } from './zoom.mjs';
 
 const PAD = 16; // px around a diagram at fit size
 const TAP_MOVE = 10; // px a finger may move and still tap
 const TAP_TIME = 350; // ms: the longest tap, and the longest gap between the two taps of a double tap
 const DOUBLE_DISTANCE = 40; // px between the two taps of a double tap
+const HINT_TIME = 2500; // ms the chevrons show on a touch screen after the viewer opens or the item changes
 const PAN_STEP = 0.15; // an arrow key pans a zoomed view by this part of the stage
 
 const BAR_BUTTON = { width: 44, height: 44, color: 'common.white', borderRadius: '22px', '&.Mui-disabled': { color: 'rgba(255, 255, 255, .35)' } };
@@ -19,7 +21,10 @@ const BAR_TEXT = { ...BAR_BUTTON, typography: 'button', textTransform: 'none', l
 // The natural width of `item.natural` (a number, or { w } / { width }), or 0.
 const naturalWidth = natural => (typeof natural === 'number' ? natural : (natural && (natural.w || natural.width)) || 0);
 
-// The full-screen viewer of a picture or a diagram of the design document sheet (Design.jsx). `item` is { kind: 'img', src, alt, natural, download, name }
+// The full-screen viewer of a picture or a diagram of the design document sheet (Design.jsx). `items` is the list of the pictures and diagrams of the document
+// (document order) and `index` the one shown; `onIndex(i)` steps to another. With more than one, the top bar shows "3 / 7", a swipe left or right at the fit size,
+// the Left and Right keys at the fit size, and the chevrons at the edges step through them (they stop at the ends); each opens at fit. A swipe down at the fit
+// size closes. Each item is { kind: 'img', src, alt, natural, download, name }
 // or { kind: 'svg', svg } (a clone of a rendered mermaid diagram: vector, so it stays sharp at any zoom). `natural` (optional) is the picture's natural
 // width (or { w, h }) until the picture has loaded; `download` (optional, a URL: a file, not a picture of a Markdown document) adds a Download button,
 // `name` its file name. A bottom toolbar has Zoom out, the zoom in percent (of the actual pixels when known, else of the fit size; a tap fits), Zoom in,
@@ -28,14 +33,21 @@ const naturalWidth = natural => (typeof natural === 'number' ? natural : (natura
 // and a CSS transform, never by the browser (the Home Screen app may not allow page zoom): two fingers pinch and move, one finger pans a zoomed view,
 // a double tap (or double click) switches between fit and detail, the wheel or a trackpad pinch zooms at the pointer, a mouse drags. A tap on the black
 // background closes it while it is not zoomed; so do the close button, Escape and the back button (it is a MUI modal: back.mjs sees it).
-export function ImageViewer({ item, onClose }) {
+export function ImageViewer({ items, index = 0, onIndex, onClose }) {
+  const count = items ? items.length : 0;
+  const item = count ? items[Math.min(index, count - 1)] : null;
   const open = Boolean(item);
+  const [hint, setHint] = useState(false); // touch: the chevrons are shown for a moment
   const [stage, setStage] = useState(null);
   const content = useRef(null);
   const [view, setView] = useState(FIT);
   const viewRef = useRef(FIT);
   const [svgFit, setSvgFit] = useState(null); // the fit size of a diagram: { w, h }
-  const gesture = useRef({ pointers: new Map(), pinch: null, tap: null, lastTap: null, multi: false });
+  const gesture = useRef({ pointers: new Map(), pinch: null, tap: null, lastTap: null, multi: false, swipe: null });
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const closer = useRef(null);
+  if (!closer.current) closer.current = createTapCloser({ delay: TAP_TIME, onClose: () => closeRef.current() });
   const [size, setSize] = useState({ natural: 0, shown: 0 }); // a picture: its natural width and its width at fit
   const [smooth, setSmooth] = useState(false); // a button or key zoom animates; a gesture follows the fingers at once
   const natural = size.natural || (item && item.kind === 'img' ? naturalWidth(item.natural) : 0);
@@ -60,7 +72,19 @@ export function ImageViewer({ item, onClose }) {
     return { x: event.clientX - r.left - r.width / 2, y: event.clientY - r.top - r.height / 2 };
   };
 
-  useEffect(() => { viewRef.current = FIT; setView(FIT); setSize({ natural: 0, shown: 0 }); setSmooth(false); gesture.current = { pointers: new Map(), pinch: null, tap: null, lastTap: null, multi: false }; }, [item]);
+  useEffect(() => { closer.current.cancel(); viewRef.current = FIT; setView(FIT); setSize({ natural: 0, shown: 0 }); setSmooth(false); gesture.current = { pointers: new Map(), pinch: null, tap: null, lastTap: null, multi: false, swipe: null }; }, [item]);
+  useEffect(() => () => closer.current.cancel(), []);
+  // On a touch screen the chevrons show for a moment after the viewer opens and after each step (a pointer device shows them faintly all the time, in CSS).
+  useEffect(() => {
+    if (!item || count < 2) { setHint(false); return undefined; }
+    setHint(true);
+    const timer = setTimeout(() => setHint(false), HINT_TIME);
+    return () => clearTimeout(timer);
+  }, [item, count]);
+  const step = direction => {
+    const next = stepIndex(index, direction, count);
+    if (next !== index && onIndex) onIndex(next);
+  };
 
   // A picture: its natural width and its width at fit (the layout width, not changed by the transform), read when it loads and on resize.
   const measure = () => {
@@ -138,7 +162,7 @@ export function ImageViewer({ item, onClose }) {
       if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) return;
       const act = {
         '+': () => zoomStep(1), '=': () => zoomStep(1), '-': () => zoomStep(-1), _: () => zoomStep(-1), 0: fit, 1: actualSize,
-        ArrowLeft: () => pan(1, 0), ArrowRight: () => pan(-1, 0), ArrowUp: () => pan(0, 1), ArrowDown: () => pan(0, -1), // the arrow shows more on that side
+        ArrowLeft: () => (viewRef.current.s > 1.001 ? pan(1, 0) : step(-1)), ArrowRight: () => (viewRef.current.s > 1.001 ? pan(-1, 0) : step(1)), ArrowUp: () => pan(0, 1), ArrowDown: () => pan(0, -1), // the arrow shows more on that side
       }[event.key];
       if (!act) return;
       event.preventDefault();
@@ -150,16 +174,19 @@ export function ImageViewer({ item, onClose }) {
 
   const onPointerDown = event => {
     if (event.target.closest && event.target.closest('button, a')) return;
+    closer.current.cancel(); // another touch within the double-tap time: the pending close is off (a second tap zooms)
     setSmooth(false);
     const g = gesture.current;
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* a synthetic pointer */ }
     g.pointers.set(event.pointerId, point(event));
     if (g.pointers.size === 1) {
       g.multi = false;
+      g.swipe = { start: point(event), t: performance.now(), from: viewRef.current.s };
       g.tap = { id: event.pointerId, start: point(event), t: performance.now(), onContent: Boolean(content.current && content.current.contains(event.target)), from: viewRef.current };
     } else {
       g.multi = true;
       g.tap = null;
+      g.swipe = null;
       const [a, b] = [...g.pointers.values()];
       g.pinch = { start: viewRef.current, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, distance: Math.hypot(a.x - b.x, a.y - b.y) };
     }
@@ -188,18 +215,27 @@ export function ImageViewer({ item, onClose }) {
       g.tap = null;
       return;
     }
+    const swipe = g.swipe;
+    g.swipe = null;
+    if (event.type === 'pointerup' && !g.pointers.size && !g.multi && swipe && swipe.from <= 1.001 && viewRef.current.s <= 1.001) { // at the fit size one finger swipes
+      const end = point(event);
+      const action = swipeAction(end.x - swipe.start.x, end.y - swipe.start.y, performance.now() - swipe.t);
+      if (action === 'next') { g.tap = null; step(1); return; }
+      if (action === 'previous') { g.tap = null; step(-1); return; }
+      if (action === 'close') { g.tap = null; onClose(); return; }
+    }
     const tap = g.tap;
     g.tap = null;
     if (event.type !== 'pointerup' || g.multi || !tap || tap.id !== event.pointerId || performance.now() - tap.t > TAP_TIME) return;
     const now = performance.now();
     const last = g.lastTap;
-    if (last && now - last.t < TAP_TIME && Math.hypot(tap.start.x - last.x, tap.start.y - last.y) < DOUBLE_DISTANCE) {
+    if (last && tap.t - last.t < TAP_TIME && Math.hypot(tap.start.x - last.x, tap.start.y - last.y) < DOUBLE_DISTANCE) {
       g.lastTap = null;
       toggle(tap.start);
       return;
     }
     g.lastTap = { t: now, x: tap.start.x, y: tap.start.y };
-    if (!tap.onContent && tap.from.s <= 1.001) onClose();
+    if (!tap.onContent && tap.from.s <= 1.001) closer.current.schedule(); // a double tap here zooms: the close waits for the double-tap time
   };
 
   const transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
@@ -230,6 +266,23 @@ export function ImageViewer({ item, onClose }) {
       >
         <Icon name="close" size={22} />
       </IconButton>
+      {counterText(index, count) ? (
+        <Box
+          id="h5-viewer-count" role="status" aria-live="polite" aria-label={t('Picture position')}
+          sx={{ position: 'absolute', top: 'calc(env(safe-area-inset-top) + 8px)', left: '50%', transform: 'translateX(-50%)', height: 44, display: 'flex', alignItems: 'center', px: 1.5, zIndex: 1, color: 'common.white', typography: 'subtitle2', fontVariantNumeric: 'tabular-nums', pointerEvents: 'none', textShadow: '0 1px 2px rgba(0, 0, 0, .6)' }}
+        >{counterText(index, count)}</Box>
+      ) : null}
+      {count > 1 ? [-1, 1].map(direction => {
+        const edge = direction < 0 ? 0 : count - 1;
+        return index === edge ? null : (
+          <IconButton
+            key={direction} id={direction < 0 ? 'h5-viewer-prev' : 'h5-viewer-next'} {...named(t(direction < 0 ? 'Previous picture' : 'Next picture'))} onClick={() => step(direction)}
+            sx={{ position: 'absolute', top: '50%', mt: '-22px', [direction < 0 ? 'left' : 'right']: 'calc(env(safe-area-inset-left) + 4px)', zIndex: 1, ...BAR_BUTTON, opacity: hint ? 0.7 : 0, transition: 'opacity .3s', '&:focus-visible': { opacity: 1 }, '@media (hover: hover) and (pointer: fine)': { opacity: 0.45, '&:hover': { opacity: 1 } } }}
+          >
+            <Icon name={direction < 0 ? 'chevronLeft' : 'treeChevron'} size={22} />
+          </IconButton>
+        );
+      }) : null}
       {item ? (
         <Box
           id="h5-viewer-bar" role="toolbar" aria-label={t('Zoom')}

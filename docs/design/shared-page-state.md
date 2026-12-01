@@ -113,6 +113,8 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | `ta-saved-commands-used` | local | cache-of-shared-state | the recency of saved commands (merged per command on the server) |
 | `ta-start-commands` | local | cache-of-shared-state | the recent initial commands of a new terminal (the Recent menu of the New session dialog) |
 | `h5-mindmap-list-folded` | local | cache-of-shared-state | the folded list of the Mind maps tab |
+| `h5-mindmap-last` | local | cache-of-shared-state | the map that was open last (`<engine instance id>|<map id>`): Mind maps reopens it ("Mind maps come back as you left them" in [mind-maps.md](mind-maps.md)) |
+| `h5-mindmap-views` | local | hardware | each map's zoom and position (`{ <map id>: { s, x, y, at } }`, the 60 newest): they depend on the size of this screen |
 | `word-translate` | local | cache-of-shared-state | tap to translate |
 | `ta-lang` | local | cache-of-shared-state | the language, read before the first paint; its cookie tells the server |
 | `ta-page-state` | local | cache-of-shared-state | the copy of the shared page state and the changes not sent yet |

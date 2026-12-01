@@ -5,6 +5,7 @@ import { pickDirectional } from './nav.mjs';
 import { attachTouch } from './touch.js';
 import { RIGHT_ONLY, escapeHtml, plainDoc, safeLink, sanitizeDoc } from './doc.mjs';
 import { CLIPBOARD_TYPE, clipboardPayload, topicsFromClipboard } from './clipboard.mjs';
+import { parseTransform, transformOf } from './view-memory.mjs';
 
 const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]';
@@ -49,6 +50,16 @@ export async function createEditor(host, doc, handlers) {
     mind.move((c.left + c.right) / 2 - (n.left + n.right) / 2, (c.top + c.bottom) / 2 - (n.top + n.bottom) / 2);
   }
   fitMap();
+  // A map opened before on this device comes back at its zoom and position ("Mind maps come back as you left them" in docs/design/mind-maps.md); the first
+  // time it was fitted just above. The library keeps both in the transform of its map element.
+  const getView = () => parseTransform(mind.map.style.transform);
+  const setView = view => {
+    if (!view) return;
+    mind.map.style.transform = transformOf(view);
+    mind.scaleVal = view.s;
+    mind.bus.fire('scale', view.s);
+  };
+  if (handlers.view) setView(handlers.view);
   // The root is at the left end of the map, so centring a map wider than the canvas would push it off the screen: such a map starts at the left edge instead.
   function actualSize() {
     mind.scale(1);
@@ -319,6 +330,7 @@ export async function createEditor(host, doc, handlers) {
     isEditing,
     finishEdit,
     focus() { mind.container.focus({ preventScroll: true }); },
+    getView,
     getDoc() { return plainDoc(JSON.parse(mind.getDataString())); },
     selected: current,
     canUndo: () => Boolean(mind.historyStack && mind.historyStack.canUndo),

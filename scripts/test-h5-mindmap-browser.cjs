@@ -97,6 +97,7 @@ async function openPage(browser, { touch }) {
       return route.fulfill({ contentType: TYPES[path.extname(pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', pathname)) });
     }
     if (pathname.startsWith('/api/mindmaps')) { const answered = await server.handle(route, request, pathname, json); if (answered !== null) return answered; return json({ error: 'not mocked' }, 404); }
+    if (pathname === '/api/system/version') return json({ instance_id: 'inst-T' }); // this engine's instance id names the map kept as the last one
     if (pathname === '/api/remote-servers') return json([]);
     if (pathname === '/api/tasks') return json(TASKS);
     if (pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
@@ -330,6 +331,79 @@ const CASES = {
       await page.locator('.mm-row').first().waitFor();
     }
     check([...server.maps.values()].every(map => map.revision === 1), 'no revision was raised');
+    await context.close();
+  },
+
+  async 'computer: Mind maps reopens the map left open, at its zoom and position; Fit the first time; the list when it was left or is gone'(browser) {
+    const { context, page, server } = await openPage(browser, { touch: false });
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    server.make('Other', bothSidesMap(1));
+    const box = server.make('Box', bothSidesMap(1));
+    await page.waitForFunction(() => window.H5UI && window.H5UI.actions.openMindmaps);
+    const view = () => page.evaluate(() => { const m = document.querySelector('.mm-canvas .map-canvas').style.transform.match(/translate3d\((-?[\d.e+-]+)px, (-?[\d.e+-]+)px, 0(?:px)?\) scale\(([^)]+)\)/); return m ? { x: Number(m[1]), y: Number(m[2]), s: Number(m[3]) } : null; });
+    const near = (a, b) => a && b && Math.abs(a.x - b.x) < 1.5 && Math.abs(a.y - b.y) < 1.5 && Math.abs(a.s - b.s) < 0.001;
+    const lastKey = () => page.evaluate(() => TAPageState.get('h5-mindmap-last'));
+    await page.waitForFunction(() => window.TAPageState);
+    await page.waitForTimeout(500); // this engine's instance id is known
+    await openView(page, false);
+    check((await page.locator('.mm-row').count()) === 2 && (await page.locator('.me-tpc').count()) === 0, 'nothing was open before: the list');
+    await page.locator('.mm-row-open', { hasText: 'Box' }).click();
+    await page.locator('.me-tpc').nth(6).waitFor();
+    await settled(page);
+    const fitted = await view();
+    check(await lastKey() === `inst-T|${box.id}`, `the open map is kept in the shared state as engine and map (${await lastKey()})`);
+    await page.keyboard.press(`${mod}+=`);
+    await page.keyboard.press(`${mod}+=`);
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, 0);
+    await page.evaluate(() => { const mind = document.querySelector('.mm-canvas .map-canvas'); const m = mind.style.transform.match(/translate3d\((-?[\d.e+-]+)px, (-?[\d.e+-]+)px, 0(?:px)?\) scale\(([^)]+)\)/); mind.style.transform = `translate3d(${Number(m[1]) + 37}px, ${Number(m[2]) - 21}px, 0) scale(${m[3]})`; });
+    const left = await view();
+    check(left.s > fitted.s, 'zoomed in');
+    // The view is closed with the map open (another destination): Mind maps comes back with the map, as it was left.
+    await page.evaluate(() => window.H5UI.actions.closeMindmaps());
+    await page.locator('#h5-mindmap').waitFor({ state: 'hidden' });
+    await page.evaluate(() => window.H5UI.actions.openMindmaps());
+    await page.locator('.me-tpc').nth(6).waitFor();
+    await settled(page);
+    check(near(await view(), left), `reopened at its zoom and position ${JSON.stringify(left)}, got ${JSON.stringify(await view())}`);
+    check((await page.locator('.mm-title').inputValue()) === 'Box', 'the map that was open last');
+    // A reload comes back the same way (the position is kept in this browser).
+    await page.reload();
+    await page.waitForFunction(() => window.sockets.length > 0 && window.sockets[0].readyState === 1);
+    await page.waitForTimeout(500);
+    await page.evaluate(() => window.H5UI.actions.openMindmaps());
+    await page.locator('.me-tpc').nth(6).waitFor();
+    await settled(page);
+    check(near(await view(), left), `after a reload at its zoom and position, got ${JSON.stringify(await view())}`);
+    // Fit stays a button: it fits, and the fit is not what the map opens at next time.
+    await page.keyboard.press(`${mod}+9`);
+    await settled(page);
+    check(near(await view(), fitted), 'Fit fits the map');
+    // Another map, never opened here, starts fitted.
+    await page.keyboard.press('Escape');
+    await page.locator('.mm-row-open').first().waitFor();
+    check(await lastKey() === null || await lastKey() === '', 'left for the list on purpose: nothing is kept as the last map');
+    await page.locator('.mm-row-open', { hasText: 'Other' }).click();
+    await page.locator('.me-tpc').nth(6).waitFor();
+    await settled(page);
+    check(near(await view(), fitted), 'a map not opened before on this device starts at Fit');
+    // Left for the list: Mind maps opens on the list.
+    await page.keyboard.press('Escape');
+    await page.locator('.mm-row-open').first().waitFor();
+    await page.evaluate(() => window.H5UI.actions.closeMindmaps());
+    await page.evaluate(() => window.H5UI.actions.openMindmaps());
+    await page.locator('.mm-row-open').first().waitFor();
+    await page.waitForTimeout(500);
+    check((await page.locator('.me-tpc').count()) === 0, 'left on the list: it opens on the list');
+    // A map that is gone: the list as today.
+    await page.locator('.mm-row-open', { hasText: 'Box' }).click();
+    await page.locator('.me-tpc').nth(6).waitFor();
+    await page.evaluate(() => window.H5UI.actions.closeMindmaps());
+    server.maps.delete(box.id);
+    await page.evaluate(() => window.H5UI.actions.openMindmaps());
+    await page.locator('.mm-row-open').first().waitFor();
+    await page.waitForTimeout(500);
+    check((await page.locator('.me-tpc').count()) === 0 && (await page.locator('.mm-row').count()) === 1, 'a deleted map falls back to the list');
     await context.close();
   },
 
@@ -643,8 +717,7 @@ const CASES = {
     await page.reload();
     server.control.failPut = 0;
     await page.waitForFunction(() => window.sockets.length > 0);
-    await openView(page, false);
-    await page.locator('.mm-row-open').first().click();
+    await openView(page, false); // Mind maps reopens the map that was open (with its draft): no row to press
     await page.locator('.me-tpc', { hasText: 'Only in the draft' }).waitFor({ timeout: 8000 });
     await waitSaved(page);
     check(JSON.stringify(server.maps.get(map.id).data).includes('Only in the draft'), 'the restored draft is saved');

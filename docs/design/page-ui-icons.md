@@ -69,6 +69,7 @@
 | Files (the file viewer header; it was also a row 2 button until T-Attention) | folder | 4766846 | `folder` in `Icons.jsx`; also a closed folder in the file tree |
 | Open folder (file tree) | folder-open | 4766847 | `folderOpen` |
 | File (file tree) | file | 4766478 | `file` |
+| Viewer: previous / next picture (`#h5-viewer-prev`, `#h5-viewer-next`, 22px) | left (Ant Design LeftOutlined) and right (4767011) | 4767011 | `chevronLeft` and `treeChevron`, white on the black stage, faint |
 | Folder chevron (file tree) | right | 4767011 | `treeChevron`, 14px, turned 90 degrees when the folder is open |
 | Previous / next month (T-Attention calendar) | right | 4767011 | `treeChevron`, 18px, turned 180 degrees for previous |
 | New event (T-Attention calendar, the phone's floating button) | plus | (as Add) | `add`, 24px, in an MD2 `Fab` |

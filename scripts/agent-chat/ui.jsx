@@ -9,6 +9,7 @@ import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
 import { toMessages } from './convert.mjs';
 import { useSharedDraft } from '../h5-shell/shared-draft.mjs';
+import { approvalKey, badgeText, isWaiting, takesFocus, typesText, waitingCount } from './approval-keys.mjs';
 import ReactMarkdown from 'react-markdown';
 import { callBrief, questionAnswers, capitalize, diffLines, groupLabel, isSubAgentCall, limitBars, limitText, modelName, subAgents, tokens, viewItems, visibleLimits } from './format.mjs';
 
@@ -29,7 +30,7 @@ const Icon = ({ d, fill }) => (
 );
 const ICONS = {
   sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6', shield: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z', list: 'M5 6h14M5 12h14M5 18h9', lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z', bolt: 'M13 2L5 14h6l-1 8 8-12h-6z', model: 'M8 8h8v8H8zM4 4h16v16H4zM9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3',
-  copy: 'M9 9h11v11H9zM5 15V5h10', fork: 'M6 3v6a3 3 0 0 0 3 3h6a3 3 0 0 1 3 3v6M6 3v18M18 21v0', chat: 'M4 5h16v11H9l-5 4V5zM12 8v5M9.5 10.5h5', check: 'M5 12l5 5 9-10', plus: 'M12 5v14M5 12h14', chevron: 'M6 9l6 6 6-6', up: 'M12 19V5M5 12l7-7 7 7', stop: 'M6 6h12v12H6z',
+  copy: 'M9 9h11v11H9zM5 15V5h10', fork: 'M6 3v6a3 3 0 0 0 3 3h6a3 3 0 0 1 3 3v6M6 3v18M18 21v0', chat: 'M4 5h16v11H9l-5 4V5zM12 8v5M9.5 10.5h5', check: 'M5 12l5 5 9-10', plus: 'M12 5v14M5 12h14', chevron: 'M6 9l6 6 6-6', up: 'M12 19V5M5 12l7-7 7 7', stop: 'M6 6h12v12H6z', down: 'M12 5v14M5 12l7 7 7-7',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3', close: 'M6 6l12 12M18 6L6 18', edit: 'M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4', expand: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7', collapse: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7', enter: 'M20 5v7a3 3 0 0 1-3 3H5m0 0l4-4m-4 4l4 4',
 };
 
@@ -318,7 +319,7 @@ function PlanReview({ request, reply, busy, agent }) {
   );
 }
 
-function Request({ request, store, agent }) {
+function Request({ request, store, agent, composer }) {
   const questions = request.kind === 'question' && request.questions && request.questions.length ? request.questions : null;
   const [answers, setAnswers] = useState(() => Object.fromEntries((questions || []).map(question => [question.id, question.multiSelect ? [] : ''])));
   const [busy, setBusy] = useState(false);
@@ -329,8 +330,36 @@ function Request({ request, store, agent }) {
   };
   const changes = !questions && request.kind !== 'plan' ? diffLines(request.input) : null;
   const ready = questions ? questions.every(question => answered(question, answers[question.id])) : true;
+  // An approval (not a question or a plan) takes the keys: it gets the focus when it appears (see takesFocus), Enter allows and Escape denies while the card
+  // itself has the focus. The reason field under Deny is part of the card but has its own Enter (deny with the reason) and Escape (clear it first).
+  const approval = !questions && request.kind !== 'plan';
+  const card = useRef(null);
+  const [reason, setReason] = useState('');
+  const field = useRef(null);
+  const reasons = approval && Boolean(agent.denyReason); // an agent whose denial cannot carry a reason has no field
+  useEffect(() => {
+    const node = card.current;
+    if (!approval || !node) return;
+    const box = composer && composer();
+    if (takesFocus({ composerText: box ? box.text : '', active: document.activeElement, composer: box && box.node })) node.focus({ preventScroll: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const onKeyDown = event => {
+    if (!approval || busy) return;
+    const onField = event.target === field.current;
+    if (!onField && event.target !== card.current) return; // a button has its own Enter; nothing else is ours
+    if (!onField && typesText(event)) { const box = composer && composer(); if (box) box.node.focus(); return; } // the character goes into the composer
+    const action = approvalKey({ key: event.key, onField, reason, composing: imeKey(event), modified: event.ctrlKey || event.metaKey || event.altKey || event.shiftKey });
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.nativeEvent.stopImmediatePropagation();
+    if (action === 'allow') void reply({ allow: true });
+    else if (action === 'deny') void reply({ allow: false, message: reason.trim() || undefined });
+    else if (action === 'clear') setReason('');
+    else if (action === 'leave' && card.current) card.current.focus();
+  };
   return (
-    <div className={`ac-request ${request.kind || 'approval'}`} data-id={request.id}>
+    <div className={`ac-request ${request.kind || 'approval'}`} data-id={request.id} ref={card} tabIndex={approval ? -1 : undefined} onKeyDown={approval ? onKeyDown : undefined}>
       <div className="ac-request-title">{t(request.title) || `${t('Allow')} ${request.tool}?`}</div>
       {request.kind === 'plan' ? <PlanReview request={request} reply={reply} busy={busy} agent={agent} /> : (
         <>
@@ -345,12 +374,13 @@ function Request({ request, store, agent }) {
               </>
             ) : (
               <>
-                <button type="button" className="ac-allow" disabled={busy} onClick={() => reply({ allow: true })}>{t('Allow')}</button>
+                <button type="button" className="ac-deny" disabled={busy} onClick={() => reply({ allow: false, message: reason.trim() || undefined })}>{t('Deny')}<kbd className="ac-keycap" aria-hidden="true">Esc</kbd></button>
                 {request.canRemember ? <button type="button" className="ac-allow ac-remember" disabled={busy} onClick={() => reply({ allow: true, remember: true })}>{t('Allow for this session')}</button> : null}
-                <button type="button" className="ac-deny" disabled={busy} onClick={() => reply({ allow: false })}>{t('Deny')}</button>
+                <button type="button" className="ac-allow" disabled={busy} onClick={() => reply({ allow: true })}>{t('Allow')}<kbd className="ac-keycap" aria-hidden="true">Enter</kbd></button>
               </>
             )}
           </div>
+          {reasons ? <input ref={field} className="ac-question-input ac-deny-reason" type="text" translate="no" aria-label={t('Tell the agent why (optional)')} placeholder={t('Tell the agent why (optional)')} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /> : null}
         </>
       )}
     </div>
@@ -395,6 +425,15 @@ function RunButton({ state, store }) {
     document.addEventListener('keydown', clear);
     return () => { document.removeEventListener('pointerdown', clear); document.removeEventListener('keydown', clear); };
   }, [done]);
+  if (isWaiting(state)) {
+    // A request waits for the person: the pill says so in the timer's place, and Stop stays one tap away beside it.
+    return (
+      <>
+        <span className="ac-run ac-waiting" role="status"><span className="ac-run-light" aria-hidden="true" />{t('Waiting for you')}</span>
+        <button type="button" className="ac-stop ac-stop-beside" aria-label={t('Stop')} title={t('Stop')} onClick={() => void store.stop()}><Icon d={ICONS.stop} fill /></button>
+      </>
+    );
+  }
   if (running) {
     const label = formatElapsed(state.runningSince ? now - state.runningSince : 0);
     return (
@@ -996,8 +1035,18 @@ export const Chat = React.forwardRef(function Chat({ store, agent, conversation,
         <ThreadPrimitive.Root className="ac-thread">
           <ThreadPrimitive.Viewport className="ac-messages" role="log" aria-live="polite" scrollToBottomOnInitialize>
             <div className="ac-list"><ThreadPrimitive.Messages components={MESSAGES} /></div>
-            <div className="ac-requests">{state.pending.map(request => <Request key={request.id} request={request} store={store} agent={agent} />)}</div>
+            <div className="ac-requests">{state.pending.map(request => <Request key={request.id} request={request} store={store} agent={agent} composer={() => {
+              // The text in the box, except while it is being sent (it is cleared only when the server has answered, and the card may come first).
+              const node = inputRef.current;
+              const form = node && node.closest('form');
+              return node ? { node, text: form && form.getAttribute('aria-busy') === 'true' ? '' : node.value } : null;
+            }} />)}</div>
           </ThreadPrimitive.Viewport>
+          {/* Shown (not disabled) while the list is not scrolled to its end; the count is what waits for the person below. */}
+          <ThreadPrimitive.ScrollToBottom className="ac-jump" aria-label={t('Jump to latest')} title={t('Jump to latest')}>
+            <Icon d={ICONS.down} />
+            {waitingCount(state.pending) ? <span className="ac-jump-badge" aria-label={t(`${waitingCount(state.pending)} waiting for you`)}>{badgeText(waitingCount(state.pending))}</span> : null}
+          </ThreadPrimitive.ScrollToBottom>
         </ThreadPrimitive.Root>
       </FooterContext.Provider></SubAgentContext.Provider></AssistantRuntimeProvider>
       {current ? (

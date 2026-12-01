@@ -94,6 +94,7 @@ async function openPage(browser) {
     if (pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(pathname)) return route.fulfill({ contentType: TYPES[path.extname(pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', pathname)) });
     if (pathname.startsWith('/api/mindmaps')) return server.handle(route, method, pathname, request.postData() ? JSON.parse(request.postData()) : undefined, json);
+    if (pathname === '/api/system/version') return json({ instance_id: 'inst-T' });
     if (pathname === '/api/attention' && method === 'GET') return json({ items: ATTENTION, host: 'mac' });
     if (pathname === '/api/remote-servers') return json([]);
     if (pathname === '/api/tasks' && method === 'GET') return json(TASKS);
@@ -338,6 +339,10 @@ async function run() {
     assert.ok(await page.evaluate(() => { const c = document.querySelector('#h5-columns-maps .mm-canvas').getBoundingClientRect(); const t = document.querySelector('#h5-columns-maps .me-tpc').getBoundingClientRect(); return t.width > 0 && t.left >= c.left && t.right <= c.right && t.top >= c.top && t.bottom <= c.bottom; }), 'its topics are on the canvas');
     assert.equal(await page.evaluate(() => localStorage.getItem('h5-mindmap-list-folded')), '1');
     await shot(page, 'rail-mindmap-folded.png');
+    // The tab comes back with the map that was open, like the full-window view ("Mind maps come back as you left them" in docs/design/mind-maps.md).
+    assert.equal(await page.evaluate(() => TAPageState.get('h5-mindmap-last')), 'inst-T|m1', 'the open map is the last one, by engine instance id and map id');
+    await page.evaluate(() => { window.H5UI.actions.unmountMindmapTab(); window.H5UI.actions.mountMindmapTab(document.getElementById('h5-columns-maps-view'), true); });
+    await page.locator('#h5-columns-maps .me-tpc', { hasText: 'Rail topic' }).waitFor({ timeout: 10000 });
 
     // An open request (a ?openChat= link) goes to a column: the Columns tab is shown for it.
     assert.equal(await page.evaluate(() => window.H5UI.actions.openInColumn({ sourceKey: 'local', taskId: 1, terminalId: 'default' })), true);

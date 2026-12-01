@@ -19,6 +19,8 @@ const { createAgentChatRouter } = require('../routes/agent-chat');
 const task = tasks.createTask('owner', { title: 'chat' });
 const received = [];
 const reviewSeen = [];
+const keySeen = [];
+const nap = ms => new Promise(resolve => setTimeout(resolve, ms));
 const adapter = {
   MODES: { ask: {}, edits: {}, plan: {}, full: {} }, DEFAULT_MODE: 'ask', CAPABILITIES: { models: true, commands: true },
   listCommands: async () => [
@@ -38,6 +40,19 @@ const adapter = {
       ctx.upsert({ id: 'sub1', kind: 'text', text: 'Inside the sub-agent', parentToolUseId: 'task1' });
       ctx.upsert({ id: 'task1', kind: 'tool', name: 'Task', input: { description: 'Scan the repo' }, output: 'all scanned', status: 'done' });
       ctx.upsert({ id: 'sm1', kind: 'text', text: 'Main agent is back.' });
+      return { ok: true };
+    }
+    if (/^keys/.test(prompt.text)) { // an approval answered with the keys; `keys late` asks a little later (the person may be typing by then)
+      if (/late/.test(prompt.text)) await nap(900);
+      const answer = await requestPermission({ tool: 'Bash', input: { command: 'rm -rf node_modules && npm ci' }, title: 'Allow Bash?', description: 'rm -rf node_modules && npm ci' });
+      keySeen.push(answer);
+      ctx.upsert({ id: `key${keySeen.length}`, kind: 'text', text: answer.allow ? 'Allowed.' : 'Denied.' });
+      return { ok: true };
+    }
+    if (/^scrollrun/.test(prompt.text)) { // a long conversation, a request at its end, and more text streaming in after the answer
+      for (let i = 0; i < 40; i += 1) ctx.upsert({ id: `line${i}`, kind: 'text', text: `Line ${i + 1} of a long answer.` });
+      await requestPermission({ tool: 'Bash', input: { command: 'npm test' }, title: 'Allow Bash?', description: 'npm test' });
+      for (let i = 0; i < 8; i += 1) { ctx.upsert({ id: `late${i}`, kind: 'text', text: `Late line ${i + 1}.` }); await nap(80); }
       return { ok: true };
     }
     if (/review/.test(prompt.text)) {
@@ -194,7 +209,11 @@ const server = http.createServer(app);
     assert.equal(await page.locator('.ac-stop').isVisible(), true, 'Stop is there while the turn runs');
     assert.equal(await page.locator('.ac-send').count(), 0, 'and Send only when there is something to send');
     // The turn shows how long it has run, the session start folds away, and the model is next to the composer.
-    assert.match(await page.locator('.ac-run .ac-elapsed').textContent(), /^\d+s$/);
+    // A request waits for the person: the footer says so in the notice colour, in the timer's place, and Stop stays beside it.
+    assert.equal((await page.locator('.ac-run.ac-waiting').textContent()).trim(), 'Waiting for you');
+    assert.equal(await page.locator('.ac-run.ac-waiting').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(21, 101, 192)', 'the notice colour (blue 800)');
+    assert.equal(await page.locator('.ac-elapsed').count(), 0, 'no running timer while a request waits');
+    assert.equal(await page.locator('.ac-stop-beside').getAttribute('aria-label'), 'Stop');
     assert.equal(await page.locator('.ac-init summary').textContent(), 'Initialized session');
     assert.equal(await page.locator('.ac-init').evaluate(node => node.open), false);
     await page.locator('.ac-init summary').click();
@@ -547,7 +566,8 @@ const server = http.createServer(app);
     await page.click('.ac-request .ac-allow');
     await page.waitForFunction(() => document.querySelector('.ac-request-title') && document.querySelector('.ac-request-title').textContent === 'Run touch x');
     assert.deepEqual(codexSeen.answers.map(answer => [answer.allow, answer.answers]), [[true, { color: 'green' }]]);
-    assert.deepEqual(await page.locator('.ac-request-actions button').allTextContents(), ['Allow', 'Allow for this session', 'Deny']);
+    assert.deepEqual(await page.locator('.ac-request-actions button').allTextContents(), ['DenyEsc', 'Allow for this session', 'AllowEnter']);
+    assert.equal(await page.locator('.ac-deny-reason').count(), 0, 'Codex cannot carry a reason with a refusal: no field');
     await page.click('.ac-remember');
     await page.waitForFunction(() => !document.querySelector('.ac-request'));
     assert.deepEqual(codexSeen.approvals.map(answer => [answer.allow, answer.remember]), [[true, true]]);
@@ -608,6 +628,80 @@ const server = http.createServer(app);
     assert.equal(await page.locator('.ac-toolgroup > summary').textContent(), 'Ran 2 commands· 1 failed');
     assert.equal(await page.locator('.ac-failed').textContent(), '· 1 failed');
     assert.equal(await page.locator('.ac-steps .ac-step-icon.error').count(), 1);
+    // Approval with keys: the card takes the focus, Enter allows, Escape denies, the keycaps are always shown, and a reason goes with a denial.
+    const send = async text => { await page.fill('.ac-input', text); await page.keyboard.press('Enter'); await page.waitForSelector('.ac-request'); };
+    const cardFocused = () => page.waitForFunction(() => document.activeElement && document.activeElement.classList.contains('ac-request'), null, { timeout: 3000 });
+    const settled = count => page.waitForFunction(n => !document.querySelector('.ac-request') && document.querySelectorAll('.ac-text').length >= n, count, { timeout: 5000 });
+    await send('keys allow');
+    await cardFocused();
+    assert.deepEqual(await page.locator('.ac-request .ac-keycap').allTextContents(), ['Esc', 'Enter'], 'the key hints are shown on every device');
+    assert.equal(await page.locator('.ac-deny-reason').getAttribute('placeholder'), 'Tell the agent why (optional)');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.ac-request', { state: 'detached' });
+    assert.equal(keySeen[0].allow, true, 'Enter on the card allows');
+    await send('keys deny');
+    await cardFocused();
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ac-request', { state: 'detached' });
+    assert.deepEqual([keySeen[1].allow, keySeen[1].message], [false, undefined], 'Escape on the card denies');
+    await send('keys reason');
+    await cardFocused();
+    await page.locator('.ac-deny-reason').click();
+    await page.keyboard.type('wrong folder');
+    assert.equal(await page.locator('.ac-request').count(), 1, 'typing in the field does not answer the card');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.ac-request', { state: 'detached' });
+    assert.deepEqual([keySeen[2].allow, keySeen[2].message], [false, 'wrong folder'], 'Enter in the field denies with the reason');
+    await send('keys field');
+    await cardFocused();
+    await page.locator('.ac-deny-reason').fill('not this');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.ac-deny-reason').inputValue(), '', 'Escape in the field clears it first');
+    assert.equal(await page.locator('.ac-request').count(), 1, 'and does not deny');
+    await page.keyboard.press('Escape');
+    await cardFocused();
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.ac-request', { state: 'detached' });
+    assert.deepEqual([keySeen[3].allow, keySeen[3].message], [false, undefined]);
+    // The person typing: a card that appears does not take the focus, and the composer's Enter and Escape are not the card's.
+    await page.fill('.ac-input', 'keys late');
+    await page.keyboard.press('Enter');
+    await page.fill('.ac-input', 'still typing');
+    await page.waitForSelector('.ac-request');
+    assert.equal(await page.evaluate(() => document.activeElement.classList.contains('ac-input')), true, 'the composer keeps the focus while text is typed in it');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.ac-request').count(), 1, 'Escape in the composer does not deny');
+    assert.equal(keySeen.length, 4);
+    // Typing a character while the card has the focus sends the focus back to the composer, so the text is not lost.
+    await page.fill('.ac-input', '');
+    await page.locator('.ac-request').focus();
+    await page.keyboard.type('ok');
+    assert.equal(await page.inputValue('.ac-input'), 'ok');
+    await page.fill('.ac-input', '');
+    // Stop stays reachable while the request waits.
+    const [stopped] = await Promise.all([page.waitForRequest(request => request.url().endsWith('/interrupt')), page.click('.ac-stop-beside')]);
+    assert.equal(stopped.method(), 'POST');
+    await page.waitForFunction(() => !document.querySelector('.ac-stop'), null, { timeout: 5000 });
+    // Jump to latest: it appears when the list is scrolled up, with a badge for the requests that wait; the place is kept while text streams in.
+    const messages = page.locator('.ac-messages');
+    const atEnd = () => messages.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight < 4);
+    await send('scrollrun');
+    await page.waitForFunction(() => { const node = document.querySelector('.ac-messages'); return node.scrollHeight > node.clientHeight * 2; });
+    await page.waitForFunction(() => { const node = document.querySelector('.ac-messages'); return node.scrollHeight - node.scrollTop - node.clientHeight < 4; });
+    assert.equal(await page.locator('.ac-jump').isVisible(), false, 'at the end there is no Jump to latest');
+    await messages.evaluate(node => { node.scrollTop = 0; });
+    await page.locator('.ac-jump').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('.ac-jump').getAttribute('aria-label'), 'Jump to latest');
+    assert.equal(await page.locator('.ac-jump-badge').textContent(), '1', 'the badge counts the requests that wait for the person');
+    assert.equal(await page.locator('.ac-jump-badge').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(244, 67, 54)', 'in the error colour');
+    await page.locator('.ac-allow').dispatchEvent('click'); // answers without scrolling; text streams in below
+    await page.waitForFunction(() => document.querySelectorAll('.ac-text').length >= 48, null, { timeout: 8000 });
+    assert.equal(await messages.evaluate(node => node.scrollTop), 0, 'the view keeps its place while new text streams in');
+    assert.equal(await page.locator('.ac-jump-badge').count(), 0, 'nothing waits any more: no badge');
+    await page.locator('.ac-jump').click();
+    await page.waitForFunction(() => { const node = document.querySelector('.ac-messages'); return node.scrollHeight - node.scrollTop - node.clientHeight < 4; });
+    assert.equal(await atEnd(), true, 'Jump to latest scrolls to the end');
+    await page.locator('.ac-jump').waitFor({ state: 'hidden' });
     // Dictation uses the page's speech model, not the browser's recognizer: a tap starts recording, the next tap stops it, and the recognized
     // text lands in the chat box after what was typed. The page is told nothing is typed yet, then something is.
     const mic = page.locator('.ac-mic');

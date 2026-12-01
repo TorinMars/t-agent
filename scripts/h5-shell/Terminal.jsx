@@ -15,7 +15,10 @@ import ToggleButton from '@mui/material/ToggleButton';
 import { Pill, named, t } from './common.jsx';
 import CircularProgress from '@mui/material/CircularProgress';
 import { Icon } from './Icons.jsx';
+import LinearProgress from '@mui/material/LinearProgress';
+import Typography from '@mui/material/Typography';
 import { overlay } from './Columns.jsx';
+import { rowLabel, sizeText } from './upload-model.mjs';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
 import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './Osk.jsx';
@@ -188,6 +191,33 @@ const BOTTOM = state => ({
   attentionNeeds: Number(state.attention && state.attention.needs) || 0, attentionOpen: Boolean(state.attention && state.attention.open),
   designOpen: Boolean(state.design && state.design.open), switcherOpen: Boolean(state.switcher),
 });
+// The upload row (the page is not locked while a file goes up: "Upload without locking the page" in docs/design/upload-oss.md): a slim row above the draft
+// box with a file icon, the name (cut in the middle), a progress bar, "3.1 of 7.4 MB" and Cancel, which aborts the request (h5.js `ui.actions.cancelUpload`).
+// It floats over the top edge of the bottom area (so the terminal is not resized), above a draft that has grown (`--h5-bar-extra`). With several files it is
+// one row: "2 of 3 · name"; batches queued behind it say "1 waiting".
+const UPLOAD = state => state.upload;
+function UploadRow({ ui }) {
+  const upload = useStore(ui, UPLOAD);
+  if (!upload) return null;
+  const size = sizeText(upload.loaded, upload.size);
+  return (
+    <Box
+      id="h5-upload-row" className="h5-upload-row" role="status" aria-label={t('Uploading file')}
+      sx={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(100% + var(--h5-bar-extra, 0px))', minHeight: 40, display: 'flex', alignItems: 'center', gap: 1, px: 1.5, bgcolor: 'background.paper', borderTop: 1, borderColor: 'divider', [TOUCH]: { minHeight: 48 } }}
+    >
+      <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', flex: '0 0 auto' }}><Icon name="file" size={18} /></Box>
+      <Typography className="h5-upload-name" variant="body2" translate="no" title={upload.name} noWrap sx={{ flex: '0 1 auto', minWidth: 0, maxWidth: '40%' }}>{rowLabel(upload)}</Typography>
+      <LinearProgress
+        className="h5-upload-bar" aria-label={t('Upload progress')} variant={upload.progress === null ? 'indeterminate' : 'determinate'} value={upload.progress === null ? undefined : upload.progress}
+        sx={{ flex: '1 1 80px', minWidth: 48 }}
+      />
+      {size ? <Typography className="h5-upload-size" variant="caption" color="text.secondary" noWrap sx={{ flex: '0 0 auto' }}>{size}</Typography> : null}
+      {upload.waiting ? <Typography className="h5-upload-waiting" variant="caption" color="text.secondary" noWrap sx={{ flex: '0 0 auto' }}>{t(`${upload.waiting} waiting`)}</Typography> : null}
+      <Button id="h5-upload-cancel" size="small" onClick={() => ui.actions.cancelUpload()} sx={{ flex: '0 0 auto', [TOUCH]: { minHeight: 44, minWidth: 44 } }}>{t('Cancel')}</Button>
+    </Box>
+  );
+}
+
 // The surface of the single view's bottom area: an MD2 bar (Paper at elevation 1, without its shadow) with a divider above it.
 const BAR_SURFACE = { flex: '0 0 auto', position: 'relative', zIndex: 3, borderTop: 1, borderColor: 'divider', boxShadow: 'none' };
 // The computer row: 56px (plus the divider), the controls on its bottom line, so a draft of several lines grows upward out of it over the terminal.
@@ -255,6 +285,7 @@ export function BottomArea({ ui }) {
       sx={pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
     >
       {list}
+      <UploadRow ui={ui} />
       <TranslateBar state={state} pointer={pointer} single={pointer} ui={ui} />
       {pointer ? null : <KeyBar state={state} ui={ui} />}
       <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} />
@@ -352,6 +383,7 @@ function CompactBottom({ state, ui, list, onMenu, pointer }) {
       sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'var(--h5-bg)', borderTop: 1, borderColor: 'divider', ...COMPACT_TOOLS_ON }}
     >
       {list}
+      <UploadRow ui={ui} />
       {keys ? <KeyBar state={state} ui={ui} /> : null}
       <Box
         className="h5-row" id="h5-row"

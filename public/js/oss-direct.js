@@ -25,15 +25,19 @@ const OssDirect = (() => {
     try { return await response.json(); } catch { return {}; }
   }
 
-  async function policyFor(request) {
+  // A cancelled upload (the row's Cancel, `signal` of `upload`): its error carries `cancelled`, so the page tells it from a failure.
+  const cancelled = () => Object.assign(new Error('Upload cancelled'), { cancelled: true });
+
+  async function policyFor(request, signal) {
     let response;
     try {
       response = await fetch('/api/oss/upload-policy', {
+        signal,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
         body: JSON.stringify(request),
       });
-    } catch { throw new Error('Could not reach the client to prepare the upload. Check your network and retry'); }
+    } catch { if (signal && signal.aborted) throw cancelled(); throw new Error('Could not reach the client to prepare the upload. Check your network and retry'); }
     const body = await readJson(response);
     if (!response.ok) throw new Error((typeof I18n !== 'undefined' ? I18n.errorOf(body) : body.error) || 'Could not prepare the upload');
     const safe = value => typeof value === 'string' && value.startsWith('https://') && !/[\s\x00-\x1f\x7f]/.test(value);
@@ -47,8 +51,9 @@ const OssDirect = (() => {
     return new Error(code ? `OSS rejected the upload (${code[1]}). Check the bucket permissions and the AccessKey` : `OSS rejected the upload (HTTP ${xhr.status})`);
   }
 
-  function post(policy, file, ui, noun) {
+  function post(policy, file, ui, noun, signal) {
     return new Promise((resolve, reject) => {
+      if (signal && signal.aborted) { reject(cancelled()); return; }
       const form = new FormData();
       for (const [name, value] of Object.entries(policy.fields)) form.append(name, String(value));
       form.append('file', file); // OSS requires the file to be the last field
@@ -59,6 +64,7 @@ const OssDirect = (() => {
         if (!event.lengthComputable) { ui.progress(null); return; }
         const percent = Math.min(100, Math.round(event.loaded / event.total * 100));
         ui.progress(percent);
+        if (ui.bytes) ui.bytes(event.loaded, event.total);
         ui.status(noun === 'image' ? `Uploading image to OSS: ${percent}%` : `Uploading file to OSS: ${percent}%`);
       };
       xhr.upload.onload = () => { ui.progress(null); ui.status(noun === 'image' ? 'OSS is processing the image…' : 'OSS is processing the file…'); };
@@ -66,13 +72,15 @@ const OssDirect = (() => {
       // A blocked cross-origin request and a lost connection look the same to the page.
       xhr.onerror = () => reject(new Error(`Could not upload to OSS. Check your network, and that the bucket's CORS rules allow POST from ${location.origin}`));
       xhr.ontimeout = () => reject(new Error('Upload timed out. Please retry'));
-      xhr.onabort = () => reject(new Error('Upload cancelled'));
+      xhr.onabort = () => reject(cancelled());
+      if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true }); // the request stops, and nothing is linked
       xhr.send(form);
     });
   }
 
-  // ui: { status(text), progress(percent | null) }. Resolves { url, expiresAt, image } once the object is in the bucket.
-  async function upload(file, ui) {
+  // ui: { status(text), progress(percent | null), bytes?(loaded, total) }. `signal` (an AbortSignal) stops the upload: the promise rejects with an error whose
+  // `cancelled` is true. Resolves { url, expiresAt, image } once the object is in the bucket.
+  async function upload(file, ui, { signal } = {}) {
     if (!file || file.size <= 0) throw new Error('The file is empty');
     const type = await sniff(file);
     if (type && file.size > MAX_BYTES) throw new Error('The image cannot exceed 10 MiB');
@@ -82,11 +90,12 @@ const OssDirect = (() => {
     // An image keeps the request it always had; a file says so and sends the browser's type and its name (the server checks both).
     const request = type ? { type, size: file.size }
       : { kind: 'file', type: typeof file.type === 'string' ? file.type : '', size: file.size, name: [...String(file.name || '')].slice(-NAME_CHARS).join('') };
-    const policy = await policyFor(request);
+    const policy = await policyFor(request, signal);
+    if (signal && signal.aborted) throw cancelled();
     const noun = type ? 'image' : 'file';
     ui.progress(0);
     ui.status(type ? 'Uploading image to OSS…' : 'Uploading file to OSS…');
-    await post(policy, file, ui, noun);
+    await post(policy, file, ui, noun, signal);
     return { url: policy.url, expiresAt: policy.expiresAt || null, image: Boolean(type) };
   }
 

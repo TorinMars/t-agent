@@ -180,10 +180,12 @@ const actOf = (id, action) => `${headOf(id)} [data-action="${action}"]`;
 // Which of a header's action buttons are drawn (display is not none).
 const shownActs = (page, id) => page.evaluate(sel => [...document.querySelectorAll(`${sel} .h5-column-act`)].filter(el => getComputedStyle(el).display !== 'none').map(el => el.dataset.action), headOf(id));
 // A column closed from its header: the pointer goes over the header (its actions show on hover), then on its close button.
-async function closeFromHeader(page, id) {
+// Closing shows "Column closed" with Undo; what the column keeps is forgotten when that notice is over (`finish`: now, instead of waiting 8 s).
+async function closeFromHeader(page, id, { finish = true } = {}) {
   await page.locator(headOf(id)).scrollIntoViewIfNeeded();
   await page.locator(`${headOf(id)} .h5-column-dot`).hover();
   await page.locator(actOf(id, 'close')).click();
+  if (finish) await page.evaluate(() => window.H5UI.actions.finishColumnCloses());
 }
 // A mark in each pane's window and a count of iframe loads: a pane that was reloaded (its iframe moved in the DOM, or loaded again) loses its mark.
 const markPanes = page => page.evaluate(() => {
@@ -392,6 +394,35 @@ const inbox = (page, id, event) => page.evaluate(([own, kind]) => (window.paneIn
       assert.deepEqual(await page.evaluate(() => window.forgets.filter(([, event]) => event !== 'focused')), [[six[1], 'forget', ORIGIN]], `${label}: the closed pane got 'forget' from this origin`);
       assert.equal(await page.evaluate(() => [...document.querySelectorAll('#h5-columns iframe')].every(el => el.marker === el.dataset.paneId)), true, `${label}: the other columns were not reloaded`);
       assert.deepEqual((await stored(page)).ids, six.filter(id => id !== six[1]), `${label}: the closed id is forgotten`);
+      // Closing can be undone: "Column closed" with Undo. The layout is written without the column at once; the pane is told to forget only when the notice is over.
+      {
+        const before = await frameIds(page);
+        const target = before[2];
+        await page.evaluate(() => { window.forgets = []; });
+        await closeFromHeader(page, target, { finish: false });
+        assert.equal(await page.locator('.h5-notice', { hasText: 'Column closed' }).count(), 1, `${label}: the notice says the column is closed`);
+        assert.deepEqual((await stored(page)).ids, before.filter(id => id !== target), `${label}: the layout is written without the column at once`);
+        assert.equal(await page.evaluate(() => window.forgets.filter(([, event]) => event === 'forget').length), 0, `${label}: the pane is not told to forget yet`);
+        assert.equal(await page.locator(`#h5-columns .h5-column[data-pane-id="${target}"]`).evaluate(el => getComputedStyle(el).display), 'none');
+        await page.locator('.h5-notice [data-action="Undo"]').click();
+        await waitFrames(page, before.length);
+        assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-columns .h5-column')].sort((a, b) => a.style.order - b.style.order).map(el => el.dataset.paneId)), before, `${label}: Undo puts the column back at its place`);
+        assert.deepEqual((await stored(page)).ids, before, `${label}: and in the layout`);
+        await page.evaluate(() => window.H5UI.actions.finishColumnCloses());
+        assert.equal(await page.evaluate(() => window.forgets.filter(([, event]) => event === 'forget').length), 0, `${label}: an undone close forgets nothing`);
+        // Without Undo the column is gone once the notice is over, and the pane forgets.
+        await closeFromHeader(page, target, { finish: false });
+        await page.evaluate(() => window.H5UI.actions.finishColumnCloses());
+        await waitFrames(page, before.length - 1);
+        assert.deepEqual(await page.evaluate(() => window.forgets.filter(([, event]) => event === 'forget').map(([id]) => id)), [target], `${label}: the pane forgets when the notice is over`);
+        // A reload within the notice time ends with the column closed: no ghost column.
+        const again = await frameIds(page);
+        const last = again.at(-1);
+        await closeFromHeader(page, last, { finish: false });
+        await page.reload();
+        await waitFrames(page, again.length - 1);
+        assert.deepEqual(await frameIds(page), again.filter(id => id !== last), `${label}: a reload within the notice leaves the column closed`);
+      }
       // Close down to one: the last one cannot be closed.
       while ((await frameIds(page)).length > 1) {
         const left = await frameIds(page);

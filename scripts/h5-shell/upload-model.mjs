@@ -1,0 +1,53 @@
+// The upload row above the draft box ("Upload row" in docs/design/upload-oss.md): the texts of the row and the queue that keeps one upload going at a time.
+// Pure, so test/h5-upload-model.test.js can run it.
+
+// "3.1 of 7.4 MB": the bytes sent and the total, in the unit of the total (KB below 1 MB). null while the size is not known.
+export function sizeText(loaded, total) {
+  const all = Number(total);
+  if (!(all > 0)) return '';
+  const sent = Math.max(0, Math.min(all, Number(loaded) || 0));
+  const mb = all >= 1024 * 1024;
+  const unit = mb ? 1024 * 1024 : 1024;
+  const show = value => (mb ? (value / unit).toFixed(1) : String(Math.round(value / unit)));
+  return `${show(sent)} of ${show(all)} ${mb ? 'MB' : 'KB'}`;
+}
+
+// A file name cut in the middle when it is longer than `max` characters, keeping the start and the end (the extension): "screenshot-1…432.png".
+export function middleCut(name, max = 28) {
+  const chars = [...String(name || '')];
+  if (chars.length <= max || max < 5) return chars.join('');
+  const keep = max - 1;
+  const tail = Math.ceil(keep / 2);
+  const head = keep - tail;
+  return `${chars.slice(0, head).join('')}…${chars.slice(chars.length - tail).join('')}`;
+}
+
+// The line of the row: the name, with "2 of 3 · " before it when several files go up together (one row for the batch, not one per file).
+export function rowLabel({ name, count }) {
+  const cut = middleCut(name);
+  return count && count.total > 1 ? `${count.index} of ${count.total} · ${cut}` : cut;
+}
+
+// One upload at a time: a batch started while another runs waits behind it. `run(job, signal)` does one job and may throw; `onChange({ running, waiting })` is called when
+// the picture changes. `cancel()` aborts the running job only (the waiting ones start after it).
+export function createUploadQueue({ run, onChange = () => {}, controller = () => new AbortController() }) {
+  const waiting = [];
+  let running = null;
+  const tell = () => onChange({ running: running ? running.job : null, waiting: waiting.length });
+  async function pump() {
+    if (running) return;
+    const job = waiting.shift();
+    if (!job) { tell(); return; }
+    running = { job, abort: controller() };
+    tell();
+    try { await run(job, running.abort.signal); } catch { /* the job reports its own failure */ }
+    running = null;
+    await pump();
+  }
+  return {
+    add(job) { waiting.push(job); if (!running) void pump(); else tell(); },
+    cancel() { if (!running) return false; running.abort.abort(); return true; },
+    get busy() { return Boolean(running) || waiting.length > 0; },
+    get waiting() { return waiting.length; },
+  };
+}

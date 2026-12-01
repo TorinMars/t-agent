@@ -30,7 +30,7 @@ import {
   moveColumn, openMessage, paneUrl, readLayout, readPaneMessage, revealLeft, shiftColumn, sidewaysDelta, stepTarget, tagOf, targetColumn, writeLayout,
   AGENT_NAMES, MESSAGE_TYPE, RAIL_WIDTH, STATE_WORDS, canMaximize, columnName, columnStatus, keptMaximized, maximizeKey,
   railColumns, toggleMaximize, LIST_WORDS, WAITING_WORDS, actionMessage, headerLabel, headerName, listState, stateWord, summarize,
-  NAV_WIDTH, dropMapColumns, legacyMapKeyOf, needsCount, railKey, readTab, stripWidthOf, railDestinations, railView,
+  NAV_WIDTH, UNDO_MS, pendingCloses, dropMapColumns, legacyMapKeyOf, needsCount, railKey, readTab, stripWidthOf, railDestinations, railView,
 } from './columns.mjs';
 
 // The multi-column view of a wide screen: the top page shows a row of iframes of itself in pane mode (`/h5?pane=<id>`), each a whole copy of the page
@@ -190,20 +190,45 @@ export function startColumns(ui) {
   };
   // The peek card of a tile asks that pane for the last lines of its terminal (answered with 'peek', kept in `tails`).
   ui.actions.peekColumn = id => { if (get() && get().maximized && openOf(get()).includes(id)) postTo(id, { event: 'peek' }); };
-  ui.actions.closeColumn = id => {
-    const now = get();
-    const open = now.ids.filter(item => !now.closing.includes(item));
-    if (!open.includes(id) || !canClose(open)) return;
+  // Closing a column can be undone ("Column closed" · Undo; `pendingCloses` in columns.mjs). The layout without the column is written at once (a reload, or
+  // another device, sees it closed); the column's frame stays mounted and hidden, so Undo puts it back at its place with the session it showed. The pane is told
+  // to forget, and the session it showed is removed from the shared state, only when the notice has gone without Undo, or at once when the page is closed
+  // or reloaded meanwhile.
+  const closes = pendingCloses();
+  const forgetColumn = (id, forced) => {
     const frame = frameOf(id);
     try { frame?.contentWindow?.postMessage(forgetMessage(), location.origin); } catch { /* already gone */ }
+    if (forced) forgetPaneKeys(id); // the page is going away: the pane may not read the message any more, so its keys are removed here too
     writeShared(`h5-column:${id}`, null); // the session it showed, on every device
-    put({ closing: [...now.closing, id], focus: now.focus === id ? null : now.focus });
+    if (forced) return;
+    // The frame stays mounted a moment longer, so the pane reads the message before its iframe goes away.
     setTimeout(() => {
       const later = get();
+      if (!later || !later.ids.includes(id) || !later.closing.includes(id)) return;
       const { [id]: _title, ...titles } = later.titles;
       const { [id]: _ready, ...ready } = later.ready;
       put({ ids: later.ids.filter(item => item !== id), closing: later.closing.filter(item => item !== id), titles, ready });
     }, CLOSE_DELAY_MS);
+  };
+  window.addEventListener('pagehide', () => closes.flush());
+  ui.actions.closeColumn = id => {
+    const now = get();
+    const open = now.ids.filter(item => !now.closing.includes(item));
+    if (!open.includes(id) || !canClose(open)) return;
+    put({ closing: [...now.closing, id], focus: now.focus === id ? null : now.focus });
+    closes.start(id, UNDO_MS, forced => forgetColumn(id, forced));
+    ui.notify('Column closed', 'info', { ms: UNDO_MS, action: { label: 'Undo', run: () => ui.actions.undoCloseColumn(id) } });
+  };
+  // Every close that still waits is done now (the notice was dismissed, or a test does not want to wait for the time).
+  ui.actions.finishColumnCloses = () => closes.commitAll();
+  ui.actions.undoCloseColumn = id => {
+    const now = get();
+    if (!now || !closes.has(id)) return;
+    const open = now.ids.filter(item => !now.closing.includes(item));
+    if (!now.ids.includes(id) || !canAdd(open)) { closes.commitNow(id); return; } // no room, or the layout changed meanwhile: it stays closed
+    closes.undo(id);
+    put({ closing: now.closing.filter(item => item !== id) });
+    revealColumn(id);
   };
   ui.actions.focusColumn = id => { if (get().focus !== id && get().ids.includes(id)) put({ focus: id }); };
   // Ctrl+Alt+Left / Right (from the top page or forwarded by a pane): the focus moves to the previous / next column, into its iframe (the person asked

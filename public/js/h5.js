@@ -207,7 +207,6 @@
   // The shell notebook shown instead of a terminal ({ key, source, taskId, terminalId, view, status }), see `showNotebook`; null when none is.
   let notebook = null;
   let mods = {};
-  let uploading = false;
 
   const terminalHost = $('h5-terminal');
   const translateForm = $('h5-translate');
@@ -1378,7 +1377,9 @@
   // Resolves to whether the task was made (the shell then empties its input).
   // workDir: an absolute path, or empty for the default rule (a folder named after the task under the tasks folder); the default is never sent.
   // on: the key of the service it is made on ("Create on" in the form); without one, this machine.
-  ui.actions.createTask = async (title, workDir = '', on = null) => {
+  // start: the kind of session the new task opens with ("Start with" in the form: claude, codex, opencode, terminal or none); a kind this service cannot run
+  // falls back to Claude.
+  ui.actions.createTask = async (title, workDir = '', on = null, start = 'none') => {
     const current = sources.find(item => item.key === on) || LOCAL;
     ui.set({ creatingTask: true });
     try {
@@ -1387,6 +1388,8 @@
       if (!sources.includes(current)) return true;
       await loadSource(current);
       selectTask(current, findTask(current, created.id) || created);
+      const kind = start === 'none' || start === 'terminal' || runsAgent(current, start) ? start : 'claude';
+      if (kind !== 'none') void createTerminal(kind === 'terminal' ? {} : { agent: kind }).catch(error => tell(`Could not create the terminal: ${error.message}`, 'error')); // the task is open: its first session starts at once
       return true;
     } catch (error) {
       tell(`Could not create the task: ${error.message}`, 'error');
@@ -1399,7 +1402,12 @@
   // The service a new task is made on, for the new-task form: its default folder rule is shown only for this machine (a remote one keeps its own).
   ui.actions.newTaskTarget = (key = 'local') => {
     const from = sources.find(item => item.key === key) || LOCAL;
-    return { local: from.key === 'local', label: from.label };
+    return { local: from.key === 'local', label: from.label, runsAgent: agent => runsAgent(from, agent) };
+  };
+  // The capabilities of the service a new task goes to (they decide which kinds "Start with" offers); resolves when they are known.
+  ui.actions.loadTargetInfo = key => {
+    const from = sources.find(item => item.key === key) || LOCAL;
+    return from.key === 'local' || Array.isArray(from.capabilities) ? Promise.resolve() : readInfo(from).then(() => {});
   };
 
   // ── Task actions (the "⋯" of a task): move to another group, change the working directory, delete (optionally with the directory) ──
@@ -2751,7 +2759,7 @@
     open(s);
   };
   function send(s, data) {
-    if (uploading || !connected(s)) return false;
+    if (!connected(s)) return false;
     s.imePairs?.observe(data); // an Enter, Ctrl+C or Ctrl+U from any path: the next auto-paired quote opens again
     s.ws.send(data);
     // Input (typed, a key of the key bar or the on-screen keyboard, a paste) brings the cursor of a wide terminal back into view. A mouse report (a
@@ -2764,7 +2772,7 @@
   }
   // Typed input. While the saved screen is replayed it is kept (modifiers stay latched until the text is really sent).
   function typed(s, data) {
-    if (uploading || s !== session || !s.ws || s.ws.readyState !== WebSocket.OPEN) return;
+    if (s !== session || !s.ws || s.ws.readyState !== WebSocket.OPEN) return;
     if (s.paused) { if (!s.queued || s.queued.length < 4096) s.queued = (s.queued || '') + withModifiers(data); return; }
     send(s, withModifiers(data));
   }
@@ -2959,7 +2967,7 @@
       if (!files.length) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!uploading) void upload(s, files.map(entry => entry.getAsFile()));
+      void upload(s, files.map(entry => entry.getAsFile()));
     }, true);
     // An input method's auto-paired “” or 【】 followed by its Left key becomes one character (terminal-ime-pairs.js); all of xterm's data goes through it.
     s.imePairs = TerminalImePairs.attach(term, data => typed(s, data));
@@ -3778,14 +3786,14 @@
   }
   function pasteInto(target, text) {
     if (!text) return false;
-    if (uploading || !connected(target)) { notSent(); return false; }
+    if (!connected(target)) { notSent(); return false; }
     target.clipboard?.gesture();
     target.term.paste(text);
     return true;
   }
   // `files`: one File or an array of them (a paste can carry several); upload takes them all in order.
   function pasteImage(target, files) {
-    if (!uploading && target && !target.disposed) void upload(target, files);
+    if (target && !target.disposed) void upload(target, files);
   }
   // The Paste sheet (Dialogs.jsx `PasteDialog`, `state.pasteSheet`). The element that had the focus (usually the terminal's textarea) gets it back on close.
   let pasteSheet = null; // { target, focus }
@@ -4093,7 +4101,7 @@
   // "Edit before sending" (the pencil of a saved command): types the command into the terminal like a paste, WITHOUT Enter, so the user can add to it.
   // Returns whether it was typed (the list counts it as a use only then).
   ui.actions.insertCommand = command => {
-    if (uploading || !connected(session)) { notSent(); return false; }
+    if (!connected(session)) { notSent(); return false; }
     session.clipboard?.gesture();
     session.term.paste(command);
     return true;
@@ -4102,7 +4110,7 @@
   // Enter after SUBMIT_DELAY_MS, as translate-and-send does. No confirmation, /clear included (the user's decision). Returns whether it was sent.
   ui.actions.sendCommand = command => {
     const target = session;
-    if (uploading || !connected(target)) { notSent(); return false; }
+    if (!connected(target)) { notSent(); return false; }
     target.clipboard?.gesture();
     if (!sendTyped(target, command)) return false;
     setTimeout(() => send(target, '\r'), SUBMIT_DELAY_MS);
@@ -4231,7 +4239,7 @@
     const text = typed.trim();
     if (translating || !text) return;
     const target = session;
-    if (uploading || !connected(target)) { notSent(); return; }
+    if (!connected(target)) { notSent(); return; }
     const draftId = drafts ? drafts.id : '';
     translating = true;
     ui.set({ translating: true });
@@ -4446,7 +4454,6 @@
   // web app above all) ignores a script click() on a hidden file input from another button's handler. The checks run on the input's click and cancel it.
   let pickedFor = null;
   picker.addEventListener('click', event => {
-    if (uploading) { event.preventDefault(); return; }
     if (!connected(session)) { event.preventDefault(); tell('The original terminal is not connected. Reconnect and retry', 'error'); return; }
     pickedFor = session;
     picker.value = '';
@@ -4462,25 +4469,26 @@
     if (files.length && target) void upload(target, files);
   });
 
-  // The page stays locked for the whole batch. `count` ({ index, total }) says which file goes up; UploadDialog shows it when there are several.
-  function lock(total) {
-    uploading = true;
-    document.activeElement?.blur();
-    ui.set({ upload: { status: 'Reading OSS settings…', progress: 0, count: { index: 1, total } } });
-    const change = patch => ui.set(state => ({ upload: state.upload && { ...state.upload, ...patch } }));
-    return {
-      status: text => change({ status: text }),
-      progress: value => change({ progress: value }),
-      next: index => change({ progress: 0, count: { index, total } }),
-      unlock() { ui.set({ upload: null }); uploading = false; },
-    };
-  }
+  // The upload row above the draft box (Terminal.jsx `UploadRow`, `state.upload`): the page is not locked. `name` is the file going up now, `count` ({ index, total })
+  // which file of the batch it is, `loaded` / `size` the bytes sent, `waiting` the batches queued behind it. The row's Cancel aborts the running batch.
+  function showUpload(patch) { ui.set(state => ({ upload: state.upload && { ...state.upload, ...patch } })); }
+  // One batch at a time (upload-model.mjs `createUploadQueue`): a batch started while another runs waits behind it.
+  const uploads = ui.uploads.createQueue({
+    run: (job, signal) => runUpload(job, signal),
+    onChange: ({ running, waiting }) => {
+      if (!running) { if (ui.get().upload) ui.set({ upload: null }); return; }
+      if (!ui.get().upload) ui.set({ upload: { name: '', progress: 0, loaded: 0, size: 0, count: { index: 1, total: running.list.length }, waiting } });
+      else showUpload({ waiting });
+    },
+  });
+  ui.actions.cancelUpload = () => { uploads.cancel(); };
 
   // The image or file goes from this browser straight to OSS (oss-direct.js); the Client only signs the upload.
-  const transfer = (file, ui2) => OssDirect.upload(file, {
-    status: text => ui2.status(text),
-    progress: value => ui2.progress(value),
-  });
+  const transfer = (file, signal) => OssDirect.upload(file, {
+    status: () => {},
+    progress: value => showUpload({ progress: value }),
+    bytes: (loaded, size) => showUpload({ loaded, size }),
+  }, { signal });
 
   // When the terminal went away during the upload, keep the link (or the links, joined with spaces) on screen so it is not lost.
   function retain(url) { ui.set({ retainUrl: url }); }
@@ -4704,14 +4712,16 @@
   // Uploads one File or several (an array, in order): the picker, a paste into the terminal and the Paste sheet all come here. More than
   // UPLOAD_MAX_FILES are refused before anything is read. The OSS settings are read once for the batch; the files then go up one after another,
   // and an empty or failed file does not stop the others. The links of the files that went up are typed with one paste at the end.
-  async function upload(target, files) {
+  function upload(target, files) {
     const list = Array.isArray(files) ? files : [files];
     if (list.length > UPLOAD_MAX_FILES) { tell(`Upload at most ${UPLOAD_MAX_FILES} files at a time`, 'error'); return; }
     // The type and size limits (images 10 MiB, other files 100 MiB) are checked by OssDirect, which reads the first bytes.
     const errors = list.map(file => (!file || file.size <= 0 ? 'The file is empty' : null));
+    if (!list.length || errors.every(Boolean)) { tell(errors.find(Boolean) || 'The file is empty', 'error'); return; }
+    uploads.add({ target, list, errors });
+  }
+  async function runUpload({ target, list, errors }, signal) {
     const first = () => errors.find(Boolean);
-    if (!list.length || errors.every(Boolean)) { tell(first() || 'The file is empty', 'error'); return; }
-    const ui = lock(list.length);
     const urls = [];
     try {
       let config;
@@ -4721,12 +4731,13 @@
       if (!config || (!config.enabled && !config.shared_from)) throw new Error('Enable Alibaba Cloud OSS upload in this client’s settings first');
       for (let index = 0; index < list.length; index++) {
         if (errors[index]) continue;
-        ui.next(index + 1);
-        try { urls.push((await transfer(list[index], ui)).url); }
-        catch (error) { errors[index] = (error && error.message) || 'Upload failed'; }
+        if (signal.aborted) break;
+        showUpload({ name: list[index].name || '', progress: 0, loaded: 0, size: list[index].size || 0, count: { index: index + 1, total: list.length } });
+        try { urls.push((await transfer(list[index], signal)).url); }
+        catch (error) { if (error && error.cancelled) break; errors[index] = (error && error.message) || 'Upload failed'; }
       }
-    } catch (error) { ui.unlock(); tell(error.message, 'error'); return; }
-    ui.unlock();
+    } catch (error) { tell(error.message, 'error'); return; }
+    if (signal.aborted) { tell('Upload cancelled', 'info'); return; } // nothing is linked
     if (!urls.length) { tell(first(), 'error'); return; }
     if (urls.length < list.length) tell(`${urls.length} of ${list.length} files uploaded. ${first()}`, 'error');
     // xterm's paste keeps bracketed-paste semantics; one paste carries every link, a trailing space lets typing continue, and no Enter is sent.

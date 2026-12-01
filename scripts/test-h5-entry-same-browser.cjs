@@ -125,6 +125,7 @@ async function openPage(browser, name) {
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(activityStreamMock);
   await page.addInitScript(() => {
+    try { localStorage.setItem('h5-create-start', 'none'); } catch { /* ignore */ } // "Start with: Nothing": these mocks make no terminals
     window.WebSocket = class { constructor(url) { this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); } send() {} close() { this.readyState = 3; } };
     window.WebSocket.OPEN = 1;
     window.WebSocket.CONNECTING = 0;

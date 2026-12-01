@@ -71,8 +71,8 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       await page.locator('#h5-copy-text', { hasText: 'hello from the terminal' }).waitFor({ state: 'visible' });
       await page.evaluate(() => window.H5UI.actions.copyClose());
       await page.locator('#h5-copy').waitFor({ state: 'hidden' });
-      await page.evaluate(() => window.H5UI.set({ upload: { status: 'Uploading…', progress: 40 } }));
-      await page.locator('.h5-upload-overlay [role="progressbar"]').waitFor({ state: 'visible' });
+      await page.evaluate(() => window.H5UI.set({ upload: { name: 'shot.png', progress: 40, loaded: 3000, size: 7500, count: { index: 1, total: 1 }, waiting: 0 } }));
+      await page.locator('#h5-upload-row [role="progressbar"]').waitFor({ state: 'visible' }); // the upload row is not a dialog and needs no chunk
       await page.evaluate(() => window.H5UI.set({ upload: null }));
       assert.equal(chunks.filter(name => name === 'screen-dialogs').length, 1, 'one chunk for every dialog of the terminal');
       assert.deepEqual(errors, []);
@@ -133,31 +133,8 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       await again.context.close();
     }
 
-    // 4. The upload progress cannot be closed by the page (the upload goes on): a dialogs chunk that cannot be loaded says so once, and is not asked
-    // for again while that upload lasts; the next upload asks again.
-    {
-      const { context, page, errors } = await openPage(browser, { viewport: { width: 390, height: 800 }, touch: true });
-      await page.route('**/js/chunks/screen-dialogs-*.js', route => route.abort('internetdisconnected'));
-      await page.evaluate(() => {
-        const ui = window.H5UI;
-        const notify = ui.notify;
-        window.failures = 0;
-        ui.notify = (message, type, options) => { if (type === 'error') window.failures += 1; return notify(message, type, options); };
-        ui.set({ upload: { status: 'Uploading…', progress: 10 } });
-      });
-      await page.waitForFunction(() => window.failures === 1);
-      await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 400))); // time for a retry loop to show, if there were one
-      assert.equal(await page.evaluate(() => window.failures), 1, 'one notice, no retry while the same upload lasts');
-      await page.evaluate(() => window.H5UI.set({ upload: { status: 'Uploading…', progress: 50 } }));
-      await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 100)));
-      assert.equal(await page.evaluate(() => window.failures), 1, 'its progress is no new opening');
-      await page.evaluate(() => window.H5UI.set({ upload: null }));
-      await page.evaluate(() => window.H5UI.set({ upload: { status: 'Uploading…', progress: 0 } }));
-      await page.waitForFunction(() => window.failures === 2);
-      assert.deepEqual(errors, []);
-      await context.close();
-    }
-    console.log('Lazy screens: chunks on first open or hover (Settings, T-Attention, the Update dialog, the terminal dialogs), every Settings group and slot, a failed chunk retried, an open upload not retried: passed.');
+    // (The upload progress used to be a dialog of this chunk that the page could not close; it is the row above the draft box now, in the first screen.)
+    console.log('Lazy screens: chunks on first open or hover (Settings, T-Attention, the Update dialog, the terminal dialogs), every Settings group and slot, a failed chunk retried: passed.');
   } finally {
     await browser.close();
   }

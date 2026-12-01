@@ -92,7 +92,7 @@ const pairingAttempts = new Map();
 
 function errorResponse(res, error) {
   const code = /^[A-Z0-9_]+$/.test(error.message || '') ? error.message : 'ENGINE_REQUEST_FAILED';
-  res.status(error.statusCode || 400).json({ error: code, ...(error.reason ? { reason: error.reason } : {}) });
+  res.status(error.statusCode || 400).json({ error: code, ...(error.reason ? { reason: error.reason } : {}), ...(error.detail ? { message: error.detail } : {}) });
 }
 
 function principal(req) {
@@ -196,6 +196,10 @@ function infoHandler(req, res) {
       // terminal:notebook: POST /v1/tasks/:id/terminals takes agent 'notebook' (a Shell notebook), GET /v1/tasks/:id/agent-sessions?agent=notebook lists
       // the task folder's .ipynb files, and /v1/tasks/:id/notebooks/:tid/... runs it (routes/notebooks.js, docs/design/shell-notebook.md).
       'terminal:notebook',
+      // terminal:claude-backend: POST /v1/tasks/:id/terminals takes `backend: 'deepseek'` for agent 'claude' (a Claude terminal that runs the Claude Code CLI on DeepSeek's
+      // Anthropic-compatible API), GET /v1/tasks/:id/terminals lists it as `backend`, and agent-sessions of claude name the backend of a session. An older Engine ignores
+      // the field and would start Anthropic's Claude, so a Client refuses the create for it (docs/design/claude-backends.md).
+      'terminal:claude-backend',
       'terminal:initial-command', // older clients use this to detect the POST command field
       // terminal:restore: after a service restart this engine starts the shells of the terminals that were live again by itself, with no page open
       // ("Sessions after a service restart" in docs/design/terminals.md); the terminal WebSocket's `history` message carries `boot_id` and `restored`.

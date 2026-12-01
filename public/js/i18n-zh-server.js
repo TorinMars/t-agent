@@ -7,6 +7,14 @@ I18n.add({
   "INVALID_TERMINAL_ORDER": "会话顺序无效，请刷新页面后再试",
   "TERMINAL_ORDER_UNSUPPORTED": "这个服务的版本过旧，无法调整会话顺序，请先升级",
   "OPENCODE_UNSUPPORTED": "这个服务的版本过旧，无法启动 OpenCode 会话，请先升级",
+  // Claude terminals on another backend (routes/terminal.js, routes/remote-servers.js, services/claude-backends.js; docs/design/claude-backends.md)
+  "CLAUDE_BACKEND_UNSUPPORTED": "这个服务的版本过旧，无法用 DeepSeek 启动 Claude 会话，请先升级",
+  "INVALID_BACKEND": "不支持这个后端",
+  "DEEPSEEK_KEY_MISSING": "还没有保存 DeepSeek API Key，请先在设置的 Claude 后端里填写",
+  "BACKEND_MISMATCH": "这个会话最初使用的后端和现在选的不同，请用原来的后端继续",
+  "No {1} API key is saved. Set it in Settings, Claude backends (or save it for the Chinese-to-English input), then try again.": "还没有保存 {1} API Key。请先在设置的 Claude 后端里填写（或在中译英输入里保存），再重试。",
+  "The {1} API key contains invalid characters such as spaces or line breaks": "{1} API Key 含有空格或换行等无效字符",
+  "Unknown backend": "不支持这个后端",
   // The initial command of a new terminal (routes/terminal.js cleanInitialCommand, routes/remote-servers.js)
   "INVALID_INITIAL_COMMAND": "启动命令无效",
   "INITIAL_COMMAND_TOO_LONG": "启动命令太长（最多 4000 个字符）",

@@ -241,7 +241,7 @@ router.post('/:id/terminals', (req, res) => {
   const task = db.prepare('SELECT id FROM tasks WHERE id = ? AND user_id = ?').get(req.params.id, ownerFilter(req));
   if (!task) return res.status(404).json({ error: 'TASK_NOT_FOUND' });
   try { res.status(201).json(terminal.createTerminal(task.id, req.body)); }
-  catch (error) { res.status(error.statusCode || 400).json({ error: error.message || 'TERMINAL_CREATE_FAILED' }); }
+  catch (error) { res.status(error.statusCode || 400).json({ error: error.message || 'TERMINAL_CREATE_FAILED', ...(error.detail ? { message: error.detail } : {}) }); }
 });
 
 // The order of the task's terminals, shared by every device: `{ order: [terminal id, ...] }` -> `{ order }` (routes/terminal.js setTerminalOrder).

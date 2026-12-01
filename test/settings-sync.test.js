@@ -413,7 +413,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-voice']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-voice', 'claude-backends']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart', 'rule-sync']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -462,8 +462,9 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     require('../services/access-log').createAccessLog({ db, now: () => 0 }).setAlertsEnabled(false);
     const voiceKeys = require('../services/learn-voice-keys').createVoiceKeys({ db, sessionSecret: SECRET });
     voiceKeys.saveBailian(owner, { api_key: 'sk-bailian-REGISTRY-6', workspace: 'llm-registry' });
+    require('../services/claude-backends').createClaudeBackends({ db, sessionSecret: SECRET }).save(owner, { api_key: 'sk-claude-backends-REGISTRY-7', model: 'deepseek-v4-pro' });
 
-    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'attention-guide', 'attention-summary', 'browser-sites', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-voice'].sort(), 'every save path calls the hook');
+    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'attention-guide', 'attention-summary', 'browser-sites', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-voice', 'claude-backends'].sort(), 'every save path calls the hook');
 
     const registry = defaultRegistry({ db, sessionSecret: SECRET });
     const saved = Object.fromEntries(registry.map(entry => [entry.key, entry.read(owner)]));
@@ -516,11 +517,12 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     assert.equal(widget.read().enabled, false);
     assert.equal(widget.read().language, 'zh');
     assert.deepEqual(voiceKeys.view(owner), { has_key: true, workspace: 'llm-registry' }, 'the Bailian key is back, and never in the view');
+    assert.equal(require('../services/claude-backends').createClaudeBackends({ db, sessionSecret: SECRET }).resolve(owner, 'deepseek').apiKey, 'sk-claude-backends-REGISTRY-7', 'the DeepSeek key of the Claude terminals is back');
 
     // A malformed value is refused before anything is written.
     for (const [key, bad] of [['translate', 'text'], ['oss-agent-access', { enabled: 'yes' }], ['widget-language', 'fr'], ['notifier-plugins', { webhook: { enabled: true } }], ['task-list-devices', ['not an id!']],
       ['agent-config', { claude: { bogus: '1' } }], ['agent-config', { zsh: {} }], ['attention-guide', { dismissed: 'yes', pageOnly: false }], ['attention-guide', { dismissed: true, pageOnly: false, paired: true }],
-      ['access-alerts', { enabled: 'off' }], ['learn-voice', 'sk-plain']]) {
+      ['access-alerts', { enabled: 'off' }], ['learn-voice', 'sk-plain'], ['claude-backends', 'sk-plain']]) {
       assert.throws(() => registry.find(entry => entry.key === key).write(owner, bad), /INVALID_SYNC_VALUE/, key);
     }
     assert.deepEqual(registry.find(entry => entry.key === 'translate').read(owner), saved.translate);

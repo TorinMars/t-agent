@@ -305,10 +305,40 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       // A short screen: the sheet is at most 60% of it and the list scrolls; the header stays.
       await page.setViewportSize({ width: 390, height: 520 });
       await page.waitForTimeout(300);
+      // The rise is watched frame by frame: the sheet comes up from below to its place and never passes it, and the box that holds it is never scrolled.
+      // (The selected row used to be scrolled into view with `scrollIntoView` while the sheet was still below its place: that scrolled the holding box, so
+      // the sheet rose past its place and jumped back when the motion ended; seen on a phone, 2026-12-02.)
+      await page.evaluate(() => {
+        window.__rise = [];
+        const start = performance.now();
+        const tick = () => {
+          const root = document.getElementById('h5-switcher');
+          const sheet = document.querySelector('#h5-switcher .h5-switcher-sheet');
+          if (root && sheet) window.__rise.push({ scroll: root.scrollTop, top: Math.round(sheet.getBoundingClientRect().top) });
+          if (performance.now() - start < 1500) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
       await page.locator('#h5-cycle').tap();
       await switcher(page).waitFor();
       await settled(page);
       const small = await sheetBox(page);
+      const rise = await page.evaluate(() => window.__rise);
+      assert.ok(rise.length > 3, `the rise was watched: ${rise.length} frames`);
+      assert.deepEqual(rise.filter(frame => frame.scroll !== 0), [], 'the box that holds the sheet is never scrolled while it rises');
+      assert.deepEqual(rise.filter(frame => frame.top < Math.round(small.top) - 1), [], `the sheet never rises past its place (${Math.round(small.top)})`);
+      assert.ok(rise[0].top > small.top + 20, `it starts below its place: ${rise[0].top} > ${small.top}`);
+      assert.ok(rise.every((frame, index) => index === 0 || frame.top <= rise[index - 1].top + 1), 'and only moves up');
+      // The selected row is in view inside the list, also after the keys moved the selection to the last row (only the list scrolls).
+      const rowInList = () => page.evaluate(() => {
+        const list = document.querySelector('#h5-switcher .h5-switcher-list').getBoundingClientRect();
+        const row = document.querySelector('#h5-switcher [data-selected="true"]').closest('li').getBoundingClientRect();
+        return { inside: row.top >= list.top - 1 && row.bottom <= list.bottom + 1, root: document.getElementById('h5-switcher').scrollTop };
+      });
+      assert.deepEqual(await rowInList(), { inside: true, root: 0 }, 'the selected row is in view when the sheet opens');
+      for (let index = 0; index < 2; index += 1) await page.keyboard.press('ArrowDown');
+      await page.waitForTimeout(100);
+      assert.deepEqual(await rowInList(), { inside: true, root: 0 }, 'the last row scrolls into view inside the list');
       assert.ok(small.height <= 520 * 0.6 + 1, `at most 60% of a short screen: ${small.height}`);
       const scroll = await page.evaluate(() => { const l = document.querySelector('#h5-switcher .h5-switcher-list'); return { more: l.scrollHeight > l.clientHeight, overflow: getComputedStyle(l).overflowY }; });
       assert.deepEqual(scroll, { more: true, overflow: 'auto' }, 'the list scrolls');

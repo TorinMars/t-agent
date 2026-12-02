@@ -43,6 +43,13 @@ remove and the card that grew into the page. A column of the multi-column view k
   when a session waits, the list, and on a computer (input mode `pointer`) a line at the bottom: "↑ ↓ to move · Enter to open · Delete removes from the
   list · Esc to close". Behind it the scrim (`.h5-switcher-scrim`) is the drawer's 32% black over the area. The sheet rises with MUI's standard sheet
   motion (`Slide` up, 225ms); with `prefers-reduced-motion` it only fades in (no transform). Closing is at once.
+  **The sheet rises without a jump.** While it rises the sheet is still below its place (the `Slide` transform), and a box with `overflow: hidden` can
+  still be scrolled. The selected row used to be brought into view with `scrollIntoView`, which scrolls every box around the row: the box that holds the
+  sheet (`#h5-switcher`) was scrolled to reach the row below it, so the sheet rose past its place (on a phone it appeared in the upper half of the screen
+  and moved up) and jumped back when the motion ended and the scroll position was taken away (the owner's screen recording, 2026-12-02). Now only the list
+  scrolls (`showRow` in `Switcher.jsx`: the row's and the list's boxes compared, so the sheet's own motion does not count), and the holding box is
+  `overflow: clip` where the browser has it (no scroll position at all), `hidden` otherwise. The phone part of `scripts/test-h5-switcher-browser.cjs`
+  watches the rise frame by frame: the holding box is never scrolled, the sheet starts below its place, only moves up and never passes it.
 - **Rows** (`RecentRow.jsx`, shared with the Recent tab: `RecentList.jsx` draws the same `RecentRow`): kind tile with the state dot, the name, when ("Current",
   "1 min ago"), and a line with the device tag, the task and the state with its colour ("Needs you" in the warning colour); the rows are `recentRows`
   (recent-rows.mjs) of the opened list in the Recent tab's order and rules (`columnStatus`), so the state follows the activity feed with no polling. The

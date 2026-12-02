@@ -34,6 +34,16 @@ const CLOSE_PULL = 80; // a swipe down this far closes it (or a quick flick, FLI
 const FLICK_V = 0.6;
 const NO_TASKS = [];
 
+// The row `li` in view inside the list `list`, moved as little as possible: only the list scrolls. Both boxes are read the same way, so the sheet's own
+// motion (it is still on its way up when it opens) does not count.
+export function showRow(list, li) {
+  if (!list || !li) return;
+  const box = list.getBoundingClientRect();
+  const row = li.getBoundingClientRect();
+  if (row.top < box.top) list.scrollTop -= box.top - row.top;
+  else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+}
+
 // Drawn by App.jsx from the lazy chunk (lazy-screens.jsx) with the `switcher` key only: closed, it draws nothing and reads nothing else.
 export function Switcher({ state, ui }) {
   if (!state.switcher) return null;
@@ -126,15 +136,16 @@ function OpenSwitcher({ ui, switcher }) {
     choose(selectedRef.current);
   });
   // The focus: onto the selected row when it opens and as the selection moves; back to the switch button when it closes (unless something else, the
-  // terminal after a switch, has taken it already). The selected row scrolls into view.
+  // terminal after a switch, has taken it already). The selected row scrolls into view inside the list only (`showRow`): `scrollIntoView` scrolls every
+  // box around the row, and while the sheet rises it is still below its place, so the box that holds the sheet was scrolled to reach the row; the sheet
+  // then rose past its place and jumped back when the motion ended ("The sheet rises without a jump" in docs/design/session-switcher.md).
   useEffect(() => {
     const root = rootRef.current;
     if (!root || leaving.current) return;
     const button = root.querySelector('[data-selected="true"] .h5-recent-main');
     const active = document.activeElement;
     if (!active || active === document.body || root.contains(active)) (button || root).focus({ preventScroll: true });
-    const li = button && button.closest('li');
-    if (li && li.scrollIntoView) li.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+    showRow(listRef.current, button && button.closest('li'));
   }, [selected, count, area]);
   useLayoutEffect(() => () => {
     const active = document.activeElement;
@@ -236,7 +247,9 @@ function OpenSwitcher({ ui, switcher }) {
     <Box
       ref={rootRef} id="h5-switcher" className="h5-switcher" role="dialog" aria-modal="true" aria-label={t('Recent sessions')} tabIndex={-1}
       data-layout={touch ? 'touch' : 'pointer'} onKeyDown={onKeyDown}
-      sx={{ position: 'fixed', left: area.left, top: area.top, width: area.width, height: area.height, zIndex: 1100, overflow: 'hidden', outline: 'none', color: 'text.primary' }}
+      // `clip`, not only `hidden`: a hidden box can still be scrolled (a focus, a scroll into view), and the sheet below its place while it rises gives it
+      // something to scroll to; a clipped box has no scroll position at all.
+      sx={{ position: 'fixed', left: area.left, top: area.top, width: area.width, height: area.height, zIndex: 1100, overflow: 'hidden', '@supports (overflow: clip)': { overflow: 'clip' }, outline: 'none', color: 'text.primary' }}
     >
       {/* The scrim: the drawer's 32% black over the terminal area; a tap on it closes the sheet. */}
       <Fade in appear timeout={motion}>

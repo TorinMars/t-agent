@@ -147,7 +147,7 @@ async function testPhone(browser, width) {
   // The cards of each group, in order, each on its own page.
   await openGroup(page, 'tasks-files');
   assert.equal(await page.locator('#h5-settings-page-title').textContent(), 'Tasks and files', 'the app bar names the group');
-  assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Image and file upload', 'Agent skills', 'Browser extension', 'Site library', 'Claude backends']);
+  assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Image and file upload', 'Agent skills', 'Browser extension', 'Browser workflows', 'Site library', 'Claude backends']);
   await page.waitForFunction(() => document.querySelectorAll('#h5-agent-skills .h5-agent-skill').length === 2 && document.getElementById('h5-oss-agent-enabled') && document.querySelector('.h5-browser-row'));
   await assertSwitches(page, ['h5-oss-agent-enabled'], 'Tasks and files');
   assert.deepEqual((await checkboxesOf(page, 'tasks-files')).filter(id => !CHECKBOXES_ALLOWED.includes(id)), [], 'no checkbox for an option that takes effect at once');
@@ -280,7 +280,7 @@ async function testWide(browser) {
   assert.equal(await page.getAttribute('#h5-settings-group-attention', 'aria-selected'), 'true');
   // Each group shows its cards, at most 720px wide, as elevated cards.
   const expected = {
-    'tasks-files': ['Working directory', 'Image and file upload', 'Agent skills', 'Browser extension', 'Site library', 'Claude backends'],
+    'tasks-files': ['Working directory', 'Image and file upload', 'Agent skills', 'Browser extension', 'Browser workflows', 'Site library', 'Claude backends'],
     'voice-translate': ['Voice input', 'Translation'],
     keyboard: ['Vibration on key taps'],
     devices: ['Environment', 'Link a device', 'Public address', 'Rules and skills sync', 'Advanced'],

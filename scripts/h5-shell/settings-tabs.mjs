@@ -24,6 +24,7 @@ export const PARTS = {
   oss: ['tasks-files', 'shared'], // with the tcli switch (oss-agent-access)
   'agent-skills': ['tasks-files', 'device'],
   'browser-ext': ['tasks-files', 'device'],
+  'browser-workflows': ['tasks-files', 'shared'], // the steps an agent session runs again (BrowserWorkflows.jsx)
   'browser-sites': ['tasks-files', 'shared'],
   'claude-backends': ['tasks-files', 'shared'], // where a Claude session sends its requests: the DeepSeek key and models (ClaudeBackends.jsx)
   voice: ['voice-translate', 'shared'], // its "Enable voice input" checkbox is this browser's, labelled so, and stays with the part

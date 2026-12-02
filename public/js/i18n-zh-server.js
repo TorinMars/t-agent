@@ -1227,4 +1227,10 @@ I18n.add({
   "VSCODE_LIST_FAILED": "无法读取 VS Code 的扩展列表",
   "VSCODE_INSTALL_TIMEOUT": "VS Code 安装超时",
   // Browser workflows (services/browser-workflows.js, lib/browser-workflow-text.js)
+  "No such workflow": "没有这个工作流",
+  "No such run of this terminal": "这个终端没有这次运行",
+  "Workflow ids look like wf_...": "工作流编号的形式是 wf_...",
+  "The workflow is larger than 32 KiB": "这个工作流超过了 32 KiB",
+  "There are 50 workflows already": "已经有 50 个工作流了",
+  "The run did not report its end": "这次运行没有报告结束",
 });

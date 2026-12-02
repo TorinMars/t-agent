@@ -450,6 +450,8 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     widget.save({ enabled: false, language: 'zh' });
     const browserSites = require('../services/browser-sites').sitesFor(db);
     browserSites.save('github.com', { title: 'GitHub', summary: 'Code hosting' });
+    const browserWorkflows = require('../services/browser-workflows').workflowsFor(db);
+    browserWorkflows.save({ name: 'Open the home page', site: 'acme.example', start_url: 'https://acme.example/', steps: [{ id: 's1', do: 'go', url: 'https://acme.example/' }] });
     db.prepare("INSERT OR REPLACE INTO engine_identity (key, value) VALUES ('instance_id', ?)").run(ID_A);
     require('../routes/task-list-prefs').importFromSync({ db }, owner, [ID_B]);
     const agentConfig = require('../services/agent-config').createAgentConfigStore(db);
@@ -464,12 +466,11 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     voiceKeys.saveBailian(owner, { api_key: 'sk-bailian-REGISTRY-6', workspace: 'llm-registry' });
     require('../services/claude-backends').createClaudeBackends({ db, sessionSecret: SECRET }).save(owner, { api_key: 'sk-claude-backends-REGISTRY-7', model: 'deepseek-v4-pro' });
 
-    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'attention-guide', 'attention-summary', 'browser-sites', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-voice', 'claude-backends'].sort(), 'every save path calls the hook');
+    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-voice', 'claude-backends'].sort(), 'every save path calls the hook');
 
     const registry = defaultRegistry({ db, sessionSecret: SECRET });
     const saved = Object.fromEntries(registry.map(entry => [entry.key, entry.read(owner)]));
-    // browser-workflows is a stub in the base branch (it exports null); package S saves a workflow above and takes it out of this exception.
-    for (const [key, value] of Object.entries(saved)) if (key !== 'browser-workflows') assert.notEqual(value, null, `${key} has a value`);
+    for (const [key, value] of Object.entries(saved)) assert.notEqual(value, null, `${key} has a value`);
     assert.equal(saved.translate.providers.deepseek.apiKey, 'sk-translate-REGISTRY-1');
     assert.equal(saved.voice.apiKey, 'sk-voice-REGISTRY-2');
     assert.equal(saved.oss.accessKeySecret, 'oss-REGISTRY-3');
@@ -489,12 +490,13 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     assert.deepEqual(saved['learn-voice'], { bailian: { apiKey: 'sk-bailian-REGISTRY-6', workspace: 'llm-registry' } });
 
     changed.length = 0;
-    // browser-sites has merge (CRDT) semantics, not replace: write(null) is a no-op (deletions travel as per-site tombstones inside the value), so it
-    // is handled on its own below and left out of the generic clear / round-trip loops that assume replace semantics.
-    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows'); // browser-workflows: package S handles it like browser-sites
+    // browser-sites and browser-workflows have merge (CRDT) semantics, not replace: write(null) is a no-op (deletions travel as tombstones inside the
+    // value), so they are handled on their own below and left out of the generic clear / round-trip loops that assume replace semantics.
+    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows');
     for (const entry of replaceEntries) entry.write(owner, null);
     for (const entry of replaceEntries) assert.equal(entry.read(owner), null, `${entry.key} cleared`);
     assert.equal(require('../services/browser-sites').exportForSync({ db }, owner).sites['github.com'].title, 'GitHub', 'browser-sites: write(null) by a peer never wipes it');
+    assert.equal(Object.keys(require('../services/browser-workflows').exportForSync({ db }, owner).workflows).length, 1, 'browser-workflows: write(null) by a peer never wipes it');
     assert.equal(notify.getPluginConfig('telegram', owner).values.token.set, true, 'clearing the plugins leaves Telegram alone');
     assert.equal(widget.read().enabled, false, 'the window switch stays');
     assert.equal(widget.read().language, 'auto');
@@ -505,6 +507,11 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     // browser-sites: an incoming set merges per site; a newer peer entry wins, and the whole value round-trips.
     require('../services/browser-sites').importFromSync({ db }, owner, { sites: { 'news.com': { site: 'news.com', title: 'News', updated_at: Date.now() + 1000, updated_by: 'peer' } }, tombstones: {} });
     assert.equal(browserSites.get('news.com').title, 'News', 'browser-sites: a peer entry merges in');
+    // browser-workflows: an incoming set merges per workflow; the whole value round-trips and a write by the sync never calls the hook.
+    const workflowSet = require('../services/browser-workflows').exportForSync({ db }, owner);
+    const peerId = 'wf_peer000001';
+    require('../services/browser-workflows').importFromSync({ db }, owner, { workflows: { [peerId]: { ...Object.values(workflowSet.workflows)[0], id: peerId, name: 'From a peer', updated_at: Date.now() + 1000, updated_by: 'peer' } }, tombstones: {}, runs: {} });
+    assert.equal(browserWorkflows.get(peerId).name, 'From a peer', 'browser-workflows: a peer workflow merges in');
     assert.deepEqual(changed, [], 'a write by the sync never calls the hook');
 
     assert.equal(translator.isConfigured(owner), true);

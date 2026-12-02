@@ -285,10 +285,22 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
   }
   const install = name => ({ ...installSkill(name), status: list() });
 
+  // Did this install write `text`? The installer puts the path of this install's command into every copy (`replace`), so a copy that holds exactly that
+  // was rendered here. A copy with another path, with the bare token, or a command path that cannot be written safely proves nothing: false.
+  function writtenByThisInstall(name, text) {
+    const skill = settingsOf(name);
+    return typeof text === 'string' && safePath(skill.cliPath) && text.includes(skill.replace(skill.cliPath));
+  }
+
   // The automatic update (once at server start): per skill and agent, only a copy that is already installed is touched.
   //   unmodified (its hash is the recorded one)  -> replaced by the new rendering, recorded as automatic
   //   hand-edited (another hash than the record)  -> kept; the status says `modified`
-  //   no record (installed before this feature)  -> the old file is copied to <data folder>/backups/skills-<UTC time>/<agent>/<name>/SKILL.md, then replaced
+  //   no record, and the copy names this install's command (installed by this install before the records existed)
+  //                                               -> the old file is copied to <data folder>/backups/skills-<UTC time>/<agent>/<name>/SKILL.md, then replaced
+  //   no record, any other copy                   -> kept: it was written by another install (another checkout on this machine, a server started from
+  //                                                  a development copy or by a test with an empty database) or by hand, so it is not this install's to
+  //                                                  replace. Before 2026-12-02 every copy without a record was replaced, and a test server took over the
+  //                                                  person's installed skills, with the development checkout's command in them.
   // Folders owned by the sync, symlinks and files at that name are never written. One log line per skill updated; a failure is one line and never thrown.
   function autoUpdate() {
     const updated = [];
@@ -308,6 +320,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
             continue;
           }
           if (state.modified) continue;
+          if (!state.record && !writtenByThisInstall(name, state.text)) continue;
           if (!state.record) {
             if (!backup) { backup = path.join(backupRoot(), `skills-${stamp}`); for (let n = 2; lstatOrNull(backup); n += 1) backup = path.join(backupRoot(), `skills-${stamp}-${n}`); }
             const to = path.join(backup, agent, name, 'SKILL.md');

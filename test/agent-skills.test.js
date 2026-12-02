@@ -457,20 +457,48 @@ test('automatic update: a hand-edited copy is kept and reported as modified; the
   assert.equal(manual.status.skills[1].claude.modified, false);
 });
 
-test('automatic update: a legacy copy without a record is backed up and replaced; a second start changes nothing', () => {
+test('automatic update: a legacy copy without a record that names this install\'s command is backed up and replaced; a second start changes nothing', () => {
   const box = autoBox();
+  // What this install wrote before the records existed: its own command path is in the text.
+  const legacy = 'an old tcli skill: node "${TA_TCLI:-/opt/t agent/scripts/tcli.js}" help\n';
   fs.mkdirSync(path.dirname(box.file(box.claude, 'tcli')), { recursive: true });
-  fs.writeFileSync(box.file(box.claude, 'tcli'), 'an old tcli skill\n');
+  fs.writeFileSync(box.file(box.claude, 'tcli'), legacy);
   const first = box.make().autoUpdate();
   assert.deepEqual(first.updated.map(item => item.agent), ['claude']);
   assert.equal(fs.readFileSync(box.file(box.claude, 'tcli'), 'utf8'), 'tcli skill v1\n');
   assert.deepEqual(box.backups(), ['skills-2026-12-02T01-02-03-456Z']);
-  assert.equal(fs.readFileSync(path.join(box.dataDir, 'backups', box.backups()[0], 'claude', 'tcli', 'SKILL.md'), 'utf8'), 'an old tcli skill\n');
+  assert.equal(fs.readFileSync(path.join(box.dataDir, 'backups', box.backups()[0], 'claude', 'tcli', 'SKILL.md'), 'utf8'), legacy);
   assert.equal(box.store.peek().claude.tcli.hash, sha('tcli skill v1\n'));
   const lines = box.lines.length;
   assert.deepEqual(box.make().autoUpdate().updated, []);
   assert.equal(box.lines.length, lines, 'nothing logged when all are current');
   assert.equal(box.backups().length, 1, 'no new backup');
+});
+
+test('automatic update: a copy without a record that another install wrote is never replaced (a test server, another checkout, a hand-made file)', () => {
+  // Found 2026-12-02: a server started by a test (an empty database, the person's real home folder) had no record of the installed skills, took
+  // them for its own legacy copies and replaced them with the development checkout's rendering. A copy is ours only when it names our command.
+  const box = autoBox();
+  const copies = {
+    claude: 'the skill of the live install: node "${TA_TCLI:-/Users/someone/t-agent/scripts/tcli.js}" help\n',
+    codex: 'a hand-made skill with no path: ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help\n',
+  };
+  for (const [agent, text] of Object.entries(copies)) {
+    fs.mkdirSync(path.dirname(box.file(box[agent], 'tcli')), { recursive: true });
+    fs.writeFileSync(box.file(box[agent], 'tcli'), text);
+  }
+  for (let start = 0; start < 2; start += 1) {
+    assert.deepEqual(box.make().autoUpdate().updated, [], 'nothing is updated');
+    for (const [agent, text] of Object.entries(copies)) assert.equal(fs.readFileSync(box.file(box[agent], 'tcli'), 'utf8'), text, `${agent}: the copy is as it was`);
+  }
+  assert.equal(box.backups().length, 0, 'and nothing is backed up');
+  assert.deepEqual(box.store.peek(), {}, 'no record is written for a copy that is not ours');
+  // The person installs it here on purpose: from then on it is this install's and follows it.
+  box.make().installSkill('tcli');
+  box.source('tcli skill v2\n');
+  assert.deepEqual(box.make().autoUpdate().updated.map(item => item.agent).sort(), ['claude', 'codex']);
+  // A server started under test never runs the automatic update at all.
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8'), /if \(process\.env\.NODE_ENV !== 'test'\) setImmediate\(\(\) => \{\n\s+try \{ require\('\.\/services\/agent-skills'\)\.getAgentSkills\(\)\.autoUpdate\(\)/);
 });
 
 test('automatic update: a skill that is not installed stays not installed; the sync marker, a symlink and a file are never written', () => {

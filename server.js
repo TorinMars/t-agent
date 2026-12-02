@@ -819,7 +819,8 @@ server.listen(config.port, config.host, () => {
   // The rules and skills sync watches the shared layer and the links from here on (services/rule-sync.js).
   require('./services/rule-sync').getRuleSync().start();
   // Installed agent skills follow T-Agent's own copy (services/agent-skills.js autoUpdate): after the start, never blocking it, a failure is one log line.
-  setImmediate(() => {
+  // Never in a test run: a test server shares the person's home folder unless the test moves it, and their installed skills are not a test's to write.
+  if (process.env.NODE_ENV !== 'test') setImmediate(() => {
     try { require('./services/agent-skills').getAgentSkills().autoUpdate(); } catch (error) { console.warn('[agent-skills] automatic update failed:', error && error.message); }
   });
   // The Telegram sender choice follows the links from here on (services/attention-relay.js).

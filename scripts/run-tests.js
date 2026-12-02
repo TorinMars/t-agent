@@ -117,6 +117,29 @@ function loadCache(dir) {
     timings: readJson(path.join(dir, 'timings.json')), passed: readJson(path.join(dir, 'passed.json')), loads: readJson(path.join(dir, 'loads.json')) };
 }
 
+// ---------------------------------------------------------------- the guard of the person's own agent folders
+
+// The skills installed for the person's agents (`<home>/.claude/skills/*/SKILL.md`, `<home>/.codex/skills/*/SKILL.md`) as { file: "<mtime>:<size>" }.
+// A test must never write there: on 2026-12-02 test servers were found to have replaced the person's installed skills for a day and a half without
+// anyone noticing (services/agent-skills.js autoUpdate, fixed since). The runner looks before and after a run and fails the run when one changed.
+function agentFolders(home) {
+  const seen = {};
+  for (const agent of ['.claude', '.codex']) {
+    const root = path.join(home, agent, 'skills');
+    let names = [];
+    try { names = fs.readdirSync(root); } catch { continue; }
+    for (const name of names) {
+      const file = path.join(root, name, 'SKILL.md');
+      try { const stat = fs.statSync(file); seen[file] = `${stat.mtimeMs}:${stat.size}`; } catch { /* not a skill folder */ }
+    }
+  }
+  return seen;
+}
+// The files that differ between two looks (changed, added or removed), sorted.
+function changedAgentFiles(before, after) {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(file => before[file] !== after[file]).sort();
+}
+
 // ---------------------------------------------------------------- load records (which bundle sources a browser script loaded)
 
 // The in-memory build of the page bundles of `root` (scripts/build-page-bundles.js): { metafile, files: Map(repository path -> Buffer) }.
@@ -476,7 +499,7 @@ function usage() {
   return fs.readFileSync(__filename, 'utf8').split('\n').filter(l => l.startsWith('//')).map(l => l.slice(3)).join('\n') + '\n';
 }
 
-async function main(argv, { write = s => process.stdout.write(s), manifest = require('./test-manifest'), handleSignals = false, buildBundlesFor = buildBundles } = {}) {
+async function main(argv, { write = s => process.stdout.write(s), manifest = require('./test-manifest'), handleSignals = false, buildBundlesFor = buildBundles, guardHome = os.homedir() } = {}) {
   let opts;
   try { opts = parseArgs(argv); } catch (err) { process.stderr.write(`${err.message}\n`); return 2; }
   if (opts.help) { write(usage()); return 0; }
@@ -529,6 +552,7 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     return select.isBrowserScript(file) ? manifest.timeouts.browser : manifest.timeouts.unit;
   };
 
+  const agentFilesBefore = guardHome ? agentFolders(guardHome) : null;
   let loadsDir = null;
   let loadsCount = 0;
   if (bundles) { try { loadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-test-loads-')); } catch { bundles = null; } }
@@ -610,6 +634,13 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     if (loadsChanged) writeJson(cache.loadsFile, cache.loads);
   }
   if (loadsDir) fs.rmSync(loadsDir, { recursive: true, force: true });
+  // The person's installed skills must be as they were ("the guard of the person's own agent folders" above).
+  const touched = agentFilesBefore ? changedAgentFiles(agentFilesBefore, agentFolders(guardHome)) : [];
+  if (touched.length) {
+    write(`\nFAILED: the installed agent skills changed during this run. A test (or a server it started) wrote into the person's own folders, which no test may do:\n${touched.map(file => `  ${file}\n`).join('')}`
+      + '(If T-Agent itself was updated or restarted during the run, that is the cause: run again.)\n');
+    return 1;
+  }
   return summary.failed ? 1 : 0;
 }
 
@@ -619,5 +650,5 @@ if (require.main === module) {
 
 module.exports = {
   parseArgs, defaultJobs, loadWarning, loadCache, readJson, writeJson, orderFiles, hashInputs, snapshotProcesses, parseCounts, runFile, runPool,
-  buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile,
+  buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile, agentFolders, changedAgentFiles,
 };

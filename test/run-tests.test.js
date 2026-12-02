@@ -36,6 +36,31 @@ async function run(box, args, manifest = emptyManifest()) {
   return { code, out };
 }
 
+test('a run fails when a test changed the installed agent skills of the home folder, and names the file', async () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ta-run-tests-home-')));
+  const skill = path.join(home, '.claude', 'skills', 'tcli', 'SKILL.md');
+  fs.mkdirSync(path.dirname(skill), { recursive: true });
+  fs.writeFileSync(skill, 'the installed skill\n');
+  const writes = `require('node:test')('writes into the home folder', () => { require('node:fs').writeFileSync(${JSON.stringify(skill)}, 'replaced by a test, longer than before\\n'); });\n`;
+  const box = fixture({ 'test/a.test.js': PASS, 'test/b.test.js': writes });
+  try {
+    const guarded = async args => {
+      let out = '';
+      const code = await runner.main(['--root', box.dir, '--cache-dir', box.cache, ...args], { write: s => { out += s; }, manifest: emptyManifest(), guardHome: home });
+      return { code, out };
+    };
+    const clean = await guarded(['test/a.test.js']);
+    assert.equal(clean.code, 0, clean.out);
+    assert.doesNotMatch(clean.out, /installed agent skills changed/);
+    const dirty = await guarded(['test/a.test.js', 'test/b.test.js']);
+    assert.equal(dirty.code, 1, 'every file passed, and the run still fails');
+    assert.match(dirty.out, /files: 2 run, 2 passed/);
+    assert.match(dirty.out, /FAILED: the installed agent skills changed during this run/);
+    assert.ok(dirty.out.includes(`  ${skill}\n`), 'the file is named');
+    assert.deepEqual(runner.changedAgentFiles({ a: '1:1', b: '1:1' }, { a: '1:1', b: '2:1', c: '1:1' }), ['b', 'c']);
+  } finally { box.cleanup(); fs.rmSync(home, { recursive: true, force: true }); }
+});
+
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const waitDead = async pid => { for (let i = 0; i < 50 && alive(pid); i++) await new Promise(r => setTimeout(r, 100)); return !alive(pid); };
 

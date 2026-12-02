@@ -413,7 +413,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-voice', 'claude-backends']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-voice', 'claude-backends']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart', 'rule-sync']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -468,7 +468,8 @@ test('every registry adapter round-trips its setting with the secrets, and the s
 
     const registry = defaultRegistry({ db, sessionSecret: SECRET });
     const saved = Object.fromEntries(registry.map(entry => [entry.key, entry.read(owner)]));
-    for (const [key, value] of Object.entries(saved)) assert.notEqual(value, null, `${key} has a value`);
+    // browser-workflows is a stub in the base branch (it exports null); package S saves a workflow above and takes it out of this exception.
+    for (const [key, value] of Object.entries(saved)) if (key !== 'browser-workflows') assert.notEqual(value, null, `${key} has a value`);
     assert.equal(saved.translate.providers.deepseek.apiKey, 'sk-translate-REGISTRY-1');
     assert.equal(saved.voice.apiKey, 'sk-voice-REGISTRY-2');
     assert.equal(saved.oss.accessKeySecret, 'oss-REGISTRY-3');
@@ -490,7 +491,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     changed.length = 0;
     // browser-sites has merge (CRDT) semantics, not replace: write(null) is a no-op (deletions travel as per-site tombstones inside the value), so it
     // is handled on its own below and left out of the generic clear / round-trip loops that assume replace semantics.
-    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites');
+    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows'); // browser-workflows: package S handles it like browser-sites
     for (const entry of replaceEntries) entry.write(owner, null);
     for (const entry of replaceEntries) assert.equal(entry.read(owner), null, `${entry.key} cleared`);
     assert.equal(require('../services/browser-sites').exportForSync({ db }, owner).sites['github.com'].title, 'GitHub', 'browser-sites: write(null) by a peer never wipes it');

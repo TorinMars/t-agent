@@ -1226,4 +1226,5 @@ I18n.add({
   "VSCODE_PLUGIN_KIND": "这不是 VS Code 扩展插件",
   "VSCODE_LIST_FAILED": "无法读取 VS Code 的扩展列表",
   "VSCODE_INSTALL_TIMEOUT": "VS Code 安装超时",
+  // Browser workflows (services/browser-workflows.js, lib/browser-workflow-text.js)
 });

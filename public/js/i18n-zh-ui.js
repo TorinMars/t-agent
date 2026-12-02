@@ -767,6 +767,7 @@ I18n.add({
   "No match": "没有匹配",
   "Nothing to copy": "没有可复制的内容",
   "Could not copy. Select the text and copy it by hand": "复制失败,请手动选中文本后复制",
+  // Browser workflows: Run (WorkflowRun.jsx)
   "Terminal keyboard": "终端键盘",
   "Draft keyboard": "输入框键盘",
   "Terminal on-screen keyboard": "终端屏幕键盘",
@@ -2718,6 +2719,7 @@ I18n.add({
   "Auth": "鉴权",
   "actions": "个操作",
   "Edit entries from an agent session with the tcli site command.": "在智能体会话里用 tcli site 命令编辑条目。",
+  // Browser workflows: the Settings part (BrowserWorkflows.jsx)
   "Teaches Claude Code and Codex to drive the user’s browser with tcli browser, learn how a site works, and build up a reusable site entry with tcli site (the site capability library).": "教 Claude Code 和 Codex 用 tcli browser 驱动用户的浏览器，了解一个网站如何工作，并用 tcli site 积累可复用的站点条目（站点能力库）。",
   // The settings sheet after it was tidied up (scripts/h5-shell/Settings.jsx, Engines.jsx, RemoteAccess.jsx).
   "Tasks and files": "任务和文件",

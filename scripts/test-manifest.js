@@ -133,6 +133,12 @@ module.exports = {
         'scripts/test-h5-telegram-relay-browser.cjs'],
     },
     {
+      name: 'browser-workflows',
+      sources: [H + 'BrowserWorkflows.jsx', H + 'browser-workflows-model.mjs', H + 'WorkflowRun.jsx', H + 'screen-workflow-run.jsx', H + 'workflow-run-model.mjs',
+        'lib/browser-workflow-*.js', 'services/browser-workflows.js', 'routes/browser-workflows.js'],
+      tests: ['scripts/test-h5-browser-workflows-browser.cjs', 'scripts/test-h5-workflow-run-browser.cjs'],
+    },
+    {
       name: 'usage',
       sources: [H + 'Usage*.jsx', H + 'usage-*.mjs', H + 'PlanUsage.jsx', H + 'plan-usage*.mjs', 'services/usage-*.js', 'routes/usage-*.js', 'routes/agent-usage.js',
         'services/agent-usage.js', 'lib/usage-events.js', 'routes/ui-events*.js', 'services/ui-events*.js'],

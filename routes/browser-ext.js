@@ -172,6 +172,7 @@ function createBrowserRelayRouter({
 
   // Downloads of a session ("Downloads" in docs/design/browser-downloads.md).
   require('./browser-downloads').mountDownloadRoutes(router, { bridge, sendError });
+  require('./browser-workflows').mountWorkflowRelay(router, { bridge, recordings, sendError });
 
   router.use(jsonErrors);
   // An authenticated request for a route tcli does not have is answered here, not passed on to the login gate.

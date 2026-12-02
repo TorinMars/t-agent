@@ -43,7 +43,7 @@ const NEVER = Object.freeze({ updated_at: 0, updated_by: '', hash: null });
 const SCOPES = Object.freeze({
   translate: 'shared', voice: 'shared', oss: 'shared', 'oss-agent-access': 'shared', 'agent-config': 'shared',
   'attention-summary': 'shared', 'attention-guide': 'shared', 'notify-rules': 'shared',
-  'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'usage-record': 'shared',
+  'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'usage-record': 'shared',
   'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared',
   workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device',
   restart: 'device', 'rule-sync': 'device',
@@ -582,6 +582,9 @@ function defaultRegistry({ db, sessionSecret }) {
     // tombstones), so two devices that each edit a different site keep both. It holds no raw secrets, so syncing it is safe. Merge semantics, not
     // replace: a null from a peer is a no-op (deletions travel as per-site tombstones inside the value), so it is not cleared by write(null).
     entry('browser-sites', () => require('./browser-sites')),
+    // The browser workflows (services/browser-workflows.js): the workflows, their tombstones and the run records travel as one value and are merged
+    // per workflow on import (newest wins, a deletion beats an older edit); a null from a peer is a no-op.
+    entry('browser-workflows', () => require('./browser-workflows')),
     // The switch "Record button use" of the usage data (services/ui-events.js): one choice for every linked engine.
     entry('usage-record', () => require('./ui-events')),
     // The switches "Record time" and "Write a weekly digest" of the usage time and memories (services/usage-time.js); the rows have their own sync.

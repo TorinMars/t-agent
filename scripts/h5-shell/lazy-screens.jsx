@@ -111,6 +111,9 @@ export function openVscode(ui) {
     .finally(() => vscodeRuns.delete(key));
 }
 
+// The Run dialog of a browser workflow (package G2 fills it in the way openVscode loads screen-vscode.jsx; package G1 calls it). STUB.
+export function openWorkflowRun(ui, options) {} // eslint-disable-line no-unused-vars
+
 // The buttons that open each screen (by id, so their components need not know about chunks). `pointerover` covers a mouse resting on it,
 // `pointerdown` a finger (about 100 ms before the click), `focusin` the keyboard. The terminal's dialogs open from the terminal itself (a long press
 // opens the copy view, a pasted or dropped file the upload), the image button, the saved commands (Paste text) and the session menus (Copy text).

@@ -26,7 +26,7 @@ const SHOTS = process.env.H5_SHOT_DIR || '';
 const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
-const SHARED = ['translate', 'voice', 'oss', 'oss-agent-access', 'attention-summary', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'claude-backends'];
+const SHARED = ['translate', 'voice', 'oss', 'oss-agent-access', 'attention-summary', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'agent-backends'];
 const DEVICE = ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart', 'rule-sync'];
 const DEVICES = { devices: [
   { id: 2, name: 'K01', online: true, supported: true },
@@ -173,7 +173,7 @@ async function partsOfTab(page) {
 
 const EXPECTED = {
   shared: {
-    'tasks-files': { headings: ['Image and file upload', 'Site library', 'Claude backends'], marks: [] },
+    'tasks-files': { headings: ['Image and file upload', 'Site library', 'Agent backends'], marks: [] },
     'voice-translate': { headings: ['Voice input', 'Translation'], marks: [] },
     devices: { headings: ['Settings sync', 'Show in task list', 'Environment'], marks: ['#h5-shown-devices', '#h5-settings-sync'] },
     attention: { headings: ['Plugins', 'Desktop window (macOS)', 'AI summary'], marks: ['#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-attention-widget-language'] },
@@ -339,7 +339,7 @@ async function testSearchAndPointer(browser) {
   assert.equal(await pointer.innerText(), 'Also on T01: Working directory, Agent skills, Browser extension');
   await pointer.tap();
   await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
-  assert.equal(await page.locator('#h5-set-tasks-files-other-tab').innerText(), 'Also on Shared: Image and file upload, Site library, Claude backends');
+  assert.equal(await page.locator('#h5-set-tasks-files-other-tab').innerText(), 'Also on Shared: Image and file upload, Site library, Agent backends');
   assert.equal((await openGroups(page)).includes('tasks-files'), true, 'the same group stays open');
   // Linked device K01 points to Shared as well.
   await chooseTab(page, '2');
@@ -374,7 +374,7 @@ async function testSearchAndPointer(browser) {
 
 // The settings sync turned off on this service, K01 still linked: the tabs are this device, K01 and the others, without Shared.
 const ALL_LOCAL = {
-  'tasks-files': { headings: ['Working directory', 'Image and file upload', 'Agent skills', 'Browser extension', 'Site library', 'Claude backends'], marks: [] },
+  'tasks-files': { headings: ['Working directory', 'Image and file upload', 'Agent skills', 'Browser extension', 'Site library', 'Agent backends'], marks: [] },
   'voice-translate': { headings: ['Voice input', 'Translation'], marks: [] },
   keyboard: { headings: ['Vibration on key taps'], marks: [] },
   devices: { headings: ['Environment', 'Link a device', 'Public address', 'Rules and skills sync', 'Advanced'], marks: ['#h5-engine-list'] },

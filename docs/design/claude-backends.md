@@ -55,7 +55,7 @@ The person can override the two models in the settings (stored, validated by `MO
 ## The page (2026-12-01, board DeepSeekClaude confirmed by the owner)
 
 Code: `scripts/h5-shell/claude-backend.mjs` (pure rules: the backend of a row, the create and resume bodies, the refusals, the capability, the card state; `test/h5-claude-backend.test.js`),
-`BackendBadge.jsx`, `ClaudeBackends.jsx`, `h5.js` (`showSessionKinds`, `startSession`, `openAgentSessions`), `TaskDrawer.jsx` (`NewSessionDialog`, `KeyMissingDialog`).
+`BackendBadge.jsx`, `AgentBackends.jsx` (was `ClaudeBackends.jsx`), `h5.js` (`showSessionKinds`, `startSession`, `openAgentSessions`), `TaskDrawer.jsx` (`NewSessionDialog`, `KeyMissingDialog`).
 Browser script: `scripts/test-h5-claude-backend-browser.cjs` (fake routes, a made-up key; never a real DeepSeek).
 End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server and page, a fake `claude` that runs the SessionStart hook and writes a transcript; a plain and a DeepSeek session made in the New session dialog are checked in the Recent sheet and tab, on a second browser, after a reload, with the shell closed, in Earlier sessions and with the terminal rows deleted).
 
@@ -72,7 +72,7 @@ End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server a
   `title` message, `columns.mjs`), the session rows of the task list, the Recent tab rows and the Recent sessions sheet. It is read from the terminal's `backend` (`sessionRow`, state key
   `terminalBackend`). The Recent entries carry it too (`backend`, only for agent `claude` and a known backend): `recent-sessions.mjs`, `public/js/page-state.js`, and on the server
   `services/page-state-merge.js` (`backendOn`; an older engine drops the unknown field, so the tag is simply missing there). Anthropic sessions have no tag.
-- **Settings.** "Claude backends" card (`#h5-sec-claude-backends`, part `claude-backends` in Tasks and files, scope shared; found by Settings search): an Anthropic row ("Today's login,
+- **Settings.** (Replaced by the card "Agent backends", `#h5-sec-agent-backends`; see "Settings page" in agent-backends.md. What follows is the older card.) "Claude backends" card (`#h5-sec-claude-backends`, part `claude-backends` in Tasks and files, scope shared; found by Settings search): an Anthropic row ("Today's login,
   unchanged") and a DeepSeek block with the key line (own key saved / using the key from Chinese-to-English input / no key yet), the own key field (password; never filled back: the dots of a saved
   key are a placeholder), Model and Fast model with the server defaults as placeholders, one note (`#h5-backend-images`) on the tiers and on Pro: a session starts on Flash, `/model opus` switches to Pro (billed at the Pro price), `/model sonnet` goes back, Pro drops images, set Model to `deepseek-v4-pro[1m]` to start on Pro, Clear key (after a question; the error colour when on, off
   without an own key) and Save (off until something changes; the key is only sent when typed). `GET/PUT /api/claude-backends/settings`; the value reaches linked engines through the settings sync.

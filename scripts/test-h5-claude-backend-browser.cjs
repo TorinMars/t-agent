@@ -4,11 +4,9 @@
 //   creates { agent: 'claude', backend: 'deepseek' } (and the typed name); on an engine without 'terminal:claude-backend' the row is greyed with
 //   "<engine> needs an update first" and is not a choice; an engine that lists the capability sends the create through its proxy route.
 // - No key: the create is refused with 409 DEEPSEEK_KEY_MISSING and the page shows the dialog "DeepSeek key missing" instead of the generic failure (nothing created);
-//   Cancel leaves the New session dialog, Open settings opens Settings at the card "Claude backends".
+//   Cancel leaves the New session dialog, Open settings opens Settings at the card "Agent backends" (the settings card itself: test-h5-agent-backends-settings-browser.cjs).
 // - The blue "DeepSeek" tag after the engine tag: the session header, the task row, the Recent tab; none on an Anthropic session.
 // - An earlier DeepSeek session is resumed with `backend` (an Anthropic one without it); 409 BACKEND_MISMATCH says so in the dialog.
-// - The settings card: the translator key line, Save and Clear key states, the key sent once and never shown back (not in the page, not in browser storage),
-//   the models with their defaults as placeholders, Clear key after a question, and an older server that cannot keep the setting.
 // SCREENSHOTS=<dir> saves the dialogs and the card.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -209,8 +207,8 @@ async function keyChecks(t) {
   await page.locator('#h5-key-missing').waitFor(SHORT);
   await t.press(page.locator('#h5-key-missing-settings'));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
-  await page.locator('#h5-sec-claude-backends').waitFor(SHORT);
-  assert.equal(await page.locator('#h5-sec-claude-backends-title').textContent(), 'Claude backends', `${size}: Open settings shows the card`);
+  await page.locator('#h5-sec-agent-backends').waitFor(SHORT);
+  assert.equal(await page.locator('#h5-sec-agent-backends-title').textContent(), 'Agent backends', `${size}: Open settings shows the card`);
   assert.equal(await page.locator('#h5-key-missing').count(), 0, `${size}: the dialog is gone`);
 }
 
@@ -277,83 +275,6 @@ async function tagChecks(t) {
   await t.closeDialog();
 }
 
-// The settings card.
-async function cardChecks(browser, wide) {
-  const size = wide ? 'computer' : 'phone';
-  const t = await openPage(browser, wide, { keySet: true, keySource: 'translator' });
-  const { page, server } = t;
-  const open = () => page.evaluate(() => window.H5UI.actions.openSettings('claude-backends'));
-  const field = id => page.locator(`#${id}`);
-  await open();
-  await page.locator('#h5-sec-claude-backends').waitFor(SHORT);
-  await page.waitForFunction(() => document.getElementById('h5-backend-key-line')?.dataset.source, null, SHORT);
-  const card = page.locator('#h5-sec-claude-backends');
-  await card.scrollIntoViewIfNeeded();
-  await settled(page);
-  assert.equal(await page.locator('#h5-sec-claude-backends-title').textContent(), 'Claude backends', `${size}: the card is named`);
-  assert.match(await card.textContent(), /Where a Claude session sends its requests\. Choose it in New session\./);
-  assert.match(await card.locator('.h5-backend-anthropic').textContent(), /AnthropicToday’s login, unchanged/, `${size}: Anthropic has nothing to set`);
-  assert.equal(await page.locator('#h5-backend-key-line').getAttribute('data-source'), 'translator', `${size}: the translator key is in use`);
-  assert.equal((await page.locator('#h5-backend-key-line').textContent()).trim(), 'Using the key from Chinese-to-English input.');
-  assert.equal(await field('h5-backend-key').inputValue(), '', `${size}: the key field is empty`);
-  assert.equal(await field('h5-backend-key').getAttribute('placeholder'), 'Paste a key to use another one');
-  assert.equal(await field('h5-backend-key').getAttribute('type'), 'password', `${size}: the key is a password field`);
-  assert.equal(await field('h5-backend-model').getAttribute('placeholder'), 'deepseek-flash[1m]', `${size}: the model default is the placeholder`);
-  assert.equal(await field('h5-backend-small').getAttribute('placeholder'), 'deepseek-flash', `${size}: the fast model default is the placeholder`);
-  assert.equal(await field('h5-backend-model').inputValue(), '');
-  assert.match(await page.locator('#h5-backend-images').textContent(), /starts on DeepSeek Flash.*\/model opus.*DeepSeek Pro.*\/model sonnet.*Flash.*Pro does not process images.*deepseek-v4-pro\[1m\]/, `${size}: the note on Pro and images`);
-  assert.equal(await field('h5-backend-save').isDisabled(), true, `${size}: Save is off until something changes`);
-  assert.equal(await field('h5-backend-clear').isDisabled(), true, `${size}: Clear key is off without an own key`);
-  await shot(page, `${size}-7-card-translator.png`);
-  // Typing a key turns Save on; the key goes out once and is never shown back.
-  await field('h5-backend-key').fill(FAKE_KEY);
-  assert.equal(await field('h5-backend-save').isDisabled(), false, `${size}: a typed key turns Save on`);
-  await press(t, field('h5-backend-save'));
-  await page.waitForFunction(() => document.getElementById('h5-backend-key-line')?.dataset.source === 'own', null, SHORT);
-  assert.deepEqual(server.puts.at(-1), { backend: 'deepseek', api_key: FAKE_KEY, model: '', small_model: '' }, `${size}: the key, and the empty models, are sent`);
-  assert.equal((await page.locator('#h5-backend-key-line').textContent()).trim(), 'Own key saved. It is used before the translator key.');
-  assert.equal(await field('h5-backend-key').inputValue(), '', `${size}: the key is not filled back`);
-  assert.match(await field('h5-backend-key').getAttribute('placeholder'), /^•+$/, `${size}: dots stand for a saved key`);
-  assert.match(await card.textContent(), /Type a new key to replace it\. The saved one is never shown\./);
-  const leaked = await page.evaluate(key => ({
-    html: document.documentElement.outerHTML.includes(key),
-    values: [...document.querySelectorAll('input, textarea')].some(node => node.value.includes(key) || (node.getAttribute('placeholder') || '').includes(key)),
-    storage: JSON.stringify({ ...localStorage }).includes(key) || JSON.stringify({ ...sessionStorage }).includes(key),
-  }), FAKE_KEY);
-  assert.deepEqual(leaked, { html: false, values: false, storage: false }, `${size}: the key is not in the page, its fields or the browser's storage`);
-  assert.equal(await field('h5-backend-save').isDisabled(), true, `${size}: Save is off again after saving`);
-  assert.equal(await field('h5-backend-clear').isDisabled(), false, `${size}: Clear key is on with an own key`);
-  await shot(page, `${size}-8-card-own.png`);
-  // A model changes: Save sends it and keeps the key (none sent).
-  await field('h5-backend-model').fill('deepseek-v4-pro');
-  await press(t, field('h5-backend-save'));
-  await page.waitForFunction(() => document.getElementById('h5-backend-save')?.disabled, null, SHORT);
-  assert.deepEqual(server.puts.at(-1), { backend: 'deepseek', model: 'deepseek-v4-pro', small_model: '' }, `${size}: a model alone does not resend the key`);
-  assert.equal(await field('h5-backend-model').inputValue(), 'deepseek-v4-pro', `${size}: the model comes back as saved`);
-  // Clear key asks first, then removes the own key (the translator key, if any, is used again).
-  await press(t, field('h5-backend-clear'));
-  await page.locator('#h5-confirm').waitFor(SHORT);
-  assert.equal(await page.locator('#h5-confirm-title').textContent(), 'Clear the DeepSeek key?');
-  await press(t, page.locator('#h5-confirm-cancel'));
-  await page.locator('#h5-confirm').waitFor({ state: 'detached', ...SHORT });
-  assert.equal(server.puts.at(-1).clear, undefined, `${size}: Cancel clears nothing`);
-  await press(t, field('h5-backend-clear'));
-  await page.locator('#h5-confirm').waitFor(SHORT);
-  await press(t, page.locator('#h5-confirm-accept'));
-  await page.waitForFunction(() => document.getElementById('h5-backend-key-line')?.dataset.source === 'translator', null, SHORT);
-  assert.deepEqual(server.puts.at(-1), { backend: 'deepseek', clear: true }, `${size}: Clear key asks the server to remove the key`);
-  assert.equal(await field('h5-backend-clear').isDisabled(), true, `${size}: nothing more to clear`);
-  assert.deepEqual(t.pageErrors, [], `${size}: no browser runtime errors`);
-  await t.context.close();
-  // An older server has no such route: the card says so and cannot save.
-  const old = await openPage(browser, wide, { older: true });
-  await old.page.evaluate(() => window.H5UI.actions.openSettings('claude-backends'));
-  await old.page.locator('#h5-backend-older').waitFor(SHORT);
-  assert.match(await old.page.locator('#h5-backend-older').textContent(), /older version that cannot keep this setting/, `${size}: an older server is named`);
-  assert.equal(await old.page.locator('#h5-backend-save').isDisabled(), true, `${size}: Save is off on an older server`);
-  assert.deepEqual(old.pageErrors, [], `${size}: no browser runtime errors on an older server`);
-  await old.context.close();
-}
 const press = (t, locator) => (t.wide ? locator.click() : locator.tap());
 
 (async () => {
@@ -369,9 +290,8 @@ const press = (t, locator) => (t.wide ? locator.click() : locator.tap());
       await tagChecks(u);
       assert.deepEqual(u.pageErrors, [], `${wide ? 'computer' : 'phone'}: no browser runtime errors`);
       await u.context.close();
-      await cardChecks(browser, wide);
     }
-    console.log('Claude sessions on DeepSeek in the page passed: the New session row, the missing-key dialog, the tags, the resume with its backend and the settings card.');
+    console.log('Claude sessions on DeepSeek in the page passed: the New session row, the missing-key dialog, the tags, the resume with its backend.');
   } finally {
     await browser.close();
     fs.rmSync(TEMP, { recursive: true, force: true });

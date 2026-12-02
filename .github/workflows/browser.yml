@@ -13,7 +13,8 @@ permissions:
 jobs:
   browser:
     name: browser shard ${{ matrix.shard }}/6
-    runs-on: ubuntu-latest
+    # ubuntu-24.04, not ubuntu-latest: latest is Ubuntu 26.04 now, which Playwright 1.58.2 cannot install its dependencies on.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -31,6 +32,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Check the native modules
+        run: node -v && npm -v && node -e "require('node-pty'); require('better-sqlite3'); console.log('native modules load')"
 
       # The scripts launch Playwright's own Chromium (chromium.launch() without an executable path; CHROME_PATH is not set here).
       - name: Install the browser and its system libraries

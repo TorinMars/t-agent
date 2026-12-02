@@ -40,16 +40,28 @@ sleep 60
 `, { mode: 0o755 });
 fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh
 case "$1" in --version) echo "codex-cli 0.172.0"; exit 0;; esac
+# The model catalog dump the launch asks for once ("Codex model catalog" in docs/design/agent-backends.md).
+case "$1" in debug) echo '{"models":[{"slug":"gpt-fake","priority":1,"input_modalities":["text"],"supported_reasoning_levels":[]}]}'; exit 0;; esac
 echo "FAKE-BEGIN codex"
 echo "FAKE-ARGS=$*"
 echo "FAKE-BACKEND=\${TA_AGENT_BACKEND-__unset__}"
 echo "FAKE-BASE=\${TA_CODEX_BASE_URL-__unset__}"
 ${kind('TA_CODEX_API_KEY')}
-if [ "$1" != "resume" ]; then
-  id=$(uuidgen | tr 'A-Z' 'a-z')
+# Like Codex 0.172: a thread keeps the model provider it began under, so a resume under another provider is refused; a fork copies the history into a new thread.
+provider=$(printf %s "$*" | sed -n 's/.*model_provider=\\(ta-[a-z]*\\).*/\\1/p'); [ -z "$provider" ] && provider=openai
+newid() { uuidgen | tr 'A-Z' 'a-z'; }
+write() {
   dir="$HOME/.codex/sessions/2026/12/02"; mkdir -p "$dir"
-  printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","timestamp":"%s"}}\\n' "$id" "$PWD" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$dir/rollout-2026-12-02T00-00-00-$id.jsonl"
-fi
+  printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","timestamp":"%s","model_provider":"%s"%s}}\\n' "$1" "$PWD" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$provider" "$2" > "$dir/rollout-2026-12-02T00-00-00-$1.jsonl"
+}
+case "$1" in
+  resume|fork)
+    old=$(find "$HOME/.codex/sessions" -name "*-$2.jsonl" | head -1)
+    was=$(grep -o '"model_provider":"[^"]*"' "$old" | head -1 | cut -d'"' -f4)
+    if [ "$1" = resume ] && [ "$was" != "$provider" ]; then echo "Cannot change this thread's model provider from $was to $provider on resume"; exit 1; fi
+    if [ "$1" = fork ]; then write "$(newid)" ",\\"forked_from_id\\":\\"$2\\""; fi;;
+  *) write "$(newid)" "";;
+esac
 echo "FAKE-END"
 sleep 60
 `, { mode: 0o755 });
@@ -115,6 +127,16 @@ const call = async (method, url, body) => {
   const response = await fetch(`${base}${url}`, { method, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   return { status: response.status, body: await response.json() };
 };
+// The fake CLI draws its first lines at once, which the activity tracker reads as work for a moment: a switch waits until the shell is quiet, as a person would.
+const settled = async (taskId, id) => {
+  const end = Date.now() + 15000;
+  while (Date.now() < end) {
+    const state = (await call('GET', `/${taskId}/terminals/${id}/backends`)).body.state;
+    if (state !== 'running' && state !== 'waiting') return state;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error('the fake shell never became quiet');
+};
 const rowOf = id => db.prepare('SELECT * FROM task_terminals WHERE terminal_id = ?').get(id);
 
 // What each backend must show in the CLI's own output.
@@ -141,20 +163,28 @@ for (const agent of ['claude', 'codex']) {
     assert.deepEqual(options.body.options.map(option => option.id), [null, 'deepseek', 'glm']);
     assert.ok(options.body.options.every(option => option.available), JSON.stringify(options.body.options));
     assert.deepEqual(options.body.options.map(option => option.key_set).slice(1), [true, true]);
-    const sessionId = rowOf(id).agent_session_id;
-    assert.match(sessionId, /^[0-9a-f-]{36}$/);
+    const firstId = rowOf(id).agent_session_id;
+    assert.match(firstId, /^[0-9a-f-]{36}$/);
+    // What each choice does with the conversation, said before the switch: Claude resumes everywhere; Codex forks onto a provider and starts fresh on Official.
+    assert.deepEqual(options.body.options.map(option => option.session), agent === 'claude' ? ['resume', 'resume', 'resume'] : ['resume', 'fork', 'fork']);
+    let sessionId = firstId; // the conversation the row is bound to now: a Codex fork binds a new thread each time
     const order = () => terminal.listTerminals(task.id).map(row => [row.terminal_id, row.title]);
     const before = order();
     assert.deepEqual(before.map(row => row[0]), [id, other.terminal_id]);
 
     let from = 'official';
+    const earlier = [];
     for (const to of ['deepseek', 'glm', 'official']) {
+      await settled(task.id, id);
       const oldWs = ws;
+      const listed = (await call('GET', `/${task.id}/terminals/${id}/backends`)).body.options.find(option => (option.id || 'official') === to).session;
       const answer = await call('POST', `/${task.id}/terminals/${id}/backend`, { backend: to === 'official' ? null : to });
       assert.equal(answer.status, 200, JSON.stringify(answer.body));
-      assert.deepEqual(answer.body, { terminal_id: id, agent, backend: to === 'official' ? null : to, changed: true, resumed: true });
+      // Claude: the same session resumes each time. Codex: a fork onto a provider (a new thread, the answer says so), a fresh conversation back on Official.
+      const verb = agent === 'claude' ? 'resume' : to === 'official' ? 'fresh' : 'fork';
+      assert.equal(listed, verb, 'the options said it beforehand');
+      assert.deepEqual(answer.body, { terminal_id: id, agent, backend: to === 'official' ? null : to, changed: true, resumed: verb !== 'fresh', ...(verb === 'fork' ? { forked: true } : {}) });
       assert.equal(rowOf(id).backend, to === 'official' ? null : to);
-      assert.equal(rowOf(id).agent_session_id, sessionId, 'the same conversation');
       assert.equal(oldWs.readyState, 3, 'the page of the old shell was closed');
       assert.deepEqual(order(), before.map(([tid, title]) => [tid, tid === id ? 'Keep me' : title]), 'the same id, title and place');
       assert.equal(terminal.listTerminals(task.id).find(row => row.terminal_id === id).backend, to === 'official' ? undefined : to);
@@ -166,11 +196,36 @@ for (const agent of ['claude', 'codex']) {
       assert.equal(seen(ws, 'KEY'), wanted.key, `only the key of ${to} is there (not ${from})`);
       if (wanted.base) assert.equal(seen(ws, 'BASE'), wanted.base);
       const args = seen(ws, 'ARGS');
-      assert.ok(agent === 'claude' ? args.includes(`--resume ${sessionId}`) : args.startsWith(`resume ${sessionId}`), `the resume of the same session: ${args.slice(0, 200)}`);
-      if (agent === 'codex' && to !== 'official') assert.ok(args.includes(`model_provider=ta-${to}`), args.slice(0, 300));
-      if (agent === 'codex' && to === 'official') assert.equal(args.includes('model_provider'), false);
+      if (agent === 'claude') {
+        assert.equal(rowOf(id).agent_session_id, sessionId, 'the same conversation');
+        assert.ok(args.includes(`--resume ${sessionId}`), `the resume of the same session: ${args.slice(0, 200)}`);
+      } else if (verb === 'fork') {
+        assert.ok(args.startsWith(`fork ${sessionId} `), `a fork of the current thread, no resume: ${args.slice(0, 200)}`);
+        assert.ok(args.includes(`model_provider=ta-${to}`), args.slice(0, 300));
+        assert.ok(await until(() => rowOf(id).agent_session_id && rowOf(id).agent_session_id !== sessionId), 'the row follows the new thread');
+        earlier.push(sessionId);
+        sessionId = rowOf(id).agent_session_id;
+        assert.match(sessionId, /^[0-9a-f-]{36}$/);
+      } else {
+        assert.equal(/^(resume|fork)\b/.test(args), false, `a fresh start, no resume and no fork: ${args.slice(0, 200)}`);
+        assert.equal(args.includes('model_provider'), false);
+        assert.equal(rowOf(id).agent_session_id === null || !earlier.includes(rowOf(id).agent_session_id), true, 'the row left the old thread');
+        earlier.push(sessionId);
+        // The new conversation is bound as soon as it is listed.
+        assert.ok(await until(() => { terminal.listTerminals(task.id); const bound = rowOf(id).agent_session_id; return bound && !earlier.includes(bound); }), 'the row binds the new conversation');
+        sessionId = rowOf(id).agent_session_id;
+      }
       for (const key of Object.values(KEYS)) assert.equal(ws.output.includes(key), false, 'no key on the screen');
       from = to;
+    }
+    if (agent === 'codex') {
+      // Every earlier thread is still on disk and listed (a real earlier conversation), none of them bound to the row any more.
+      const listed = terminal.listAgentSessions(task, 'codex').map(entry => entry.id);
+      for (const old of earlier) assert.ok(listed.includes(old), `the earlier thread ${old} is listed`);
+      assert.ok(listed.includes(sessionId), 'the new conversation is listed too');
+      assert.equal(earlier.includes(sessionId), false);
+      assert.equal(terminal.listAgentSessions(task, 'codex').every(entry => !('provider' in entry) && !('forked_from' in entry)), true, 'the listing keeps its own shape');
+      assert.equal(earlier.length, 3);
     }
 
     // The same backend: nothing restarts.

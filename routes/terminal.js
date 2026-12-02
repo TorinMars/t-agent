@@ -11,7 +11,7 @@ const { createActivityStream } = require('../lib/terminal-activity-stream');
 const { repairSpawnHelperPermissions } = require('../lib/node-pty-runtime');
 const { utf8LocaleEnv } = require('../lib/terminal-locale');
 const { clipboardShimEnv } = require('../lib/clipboard-shims');
-const { listSessions, startupCommand, newClaudeCommand, runningSubagents, SESSION_ID, officialModelFlag, sessionFile } = require('../lib/agent-sessions');
+const { listSessions, startupCommand, newClaudeCommand, runningSubagents, SESSION_ID, officialModelFlag, sessionFile, forkCommand, codexMeta } = require('../lib/agent-sessions');
 const { resolveTerminalUser, userCanEnter, terminalEnvFor } = require('../lib/terminal-user');
 const { processCwd, cwdInRoot } = require('../lib/terminal-cwd');
 const { peerFsSettings } = require('../services/peer-fs-settings');
@@ -472,6 +472,9 @@ const MAX_TERMINAL_TITLE = 40;
 // session of the terminal's own directory that started after the terminal did. Sessions are read per directory: each terminal keeps the
 // directory it was started in (terminalWorkDir), which may differ from the task's current one.
 // `names` (a Map, optional) gets terminal id -> session name for every terminal that shows its session's name.
+// Codex threads a row has left (a fork copy took over, or a fresh conversation began on Official): the next unbound row must not pick one of them up as its own, which
+// the 2 s tolerance of the binding below would allow right after a switch. Not stored: after a service restart the gap in time is long enough.
+const departedThreads = new Set();
 function withAgentSessions(taskId, rows, names) {
   const meta = prepared("SELECT t.terminal_id, t.agent, t.backend, t.agent_session_id, t.agent_started_at, t.title_custom, COALESCE(t.work_dir, k.work_dir) AS work_dir FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.agent IS NOT NULL AND t.agent != 'notebook' ORDER BY t.rowid").all(taskId);
   if (!meta.length) return rows;
@@ -485,11 +488,25 @@ function withAgentSessions(taskId, rows, names) {
   const info = new Map(meta.map(item => [item.terminal_id, item]));
   for (const item of meta) {
     if (item.agent_session_id || item.agent !== 'codex') continue;
-    const found = sessionsOf('codex', item.work_dir).filter(row => !claimed.has(row.id) && row.started_at >= item.agent_started_at - 2000).sort((x, y) => x.started_at - y.started_at)[0];
+    const found = sessionsOf('codex', item.work_dir).filter(row => !claimed.has(row.id) && !departedThreads.has(row.id) && row.started_at >= item.agent_started_at - 2000).sort((x, y) => x.started_at - y.started_at)[0];
     if (!found) continue;
     claimed.add(found.id);
     item.agent_session_id = found.id;
     db.prepare('UPDATE task_terminals SET agent_session_id = ? WHERE task_id = ? AND terminal_id = ?').run(found.id, taskId, item.terminal_id);
+  }
+  // A Codex row whose thread began under another provider than the row's backend was continued by a fork (the switch of the backend): it follows to the newest
+  // unclaimed copy of its thread made under the row's provider. The old thread stays as an earlier session.
+  for (const item of meta) {
+    if (item.agent !== 'codex' || !item.agent_session_id || !agentBackends.isBackend(item.backend)) continue;
+    const list = sessionsOf('codex', item.work_dir);
+    const own = list.find(entry => entry.id === item.agent_session_id);
+    if (!own || !own.provider || own.provider === `ta-${item.backend}`) continue;
+    const copy = list.filter(entry => entry.forked_from === own.id && entry.provider === `ta-${item.backend}` && !claimed.has(entry.id)).sort((x, y) => y.started_at - x.started_at)[0];
+    if (!copy) continue;
+    claimed.add(copy.id);
+    departedThreads.add(own.id);
+    item.agent_session_id = copy.id;
+    db.prepare('UPDATE task_terminals SET agent_session_id = ? WHERE task_id = ? AND terminal_id = ?').run(copy.id, taskId, item.terminal_id);
   }
   return rows.map(row => {
     const item = info.get(row.terminal_id);
@@ -686,7 +703,7 @@ function createTerminal(taskId, options = {}) {
   if (agent === 'notebook') return createNotebook(taskId, id, named, options);
   let sessionId = options && options.session_id ? String(options.session_id) : null;
   const resumeId = sessionId; // an earlier session to continue (a new Claude session gets its id below)
-  let command = startupCommand(agent, sessionId);
+  let command = continueCommand(agent, sessionId, backend);
   if (backend) {
     // The key and the pair are checked now, so a terminal that could not start is not made. A resumed session may start on any backend: moving it is allowed.
     backendConfig(taskId, backend);
@@ -754,6 +771,20 @@ function resumeModelFlag(agent, sessionId, workDir, backend) {
   return officialModelFlag(agent, sessionFile(agent, workDir, sessionHome(agent), sessionId));
 }
 
+// Codex keeps a thread under the provider it began on and refuses a resume under another ("Codex across providers" in docs/design/agent-backends.md). A session that
+// began under another provider than `backend`'s (T-Agent's `ta-deepseek` / `ta-glm`; a thread made on Official says `openai`) is therefore continued by `codex fork`
+// (a copy of the history in a new thread). A session that names no provider (an older Codex) is resumed as before.
+function codexNeedsFork(sessionId, backend) {
+  if (!backend || !sessionId) return false;
+  try {
+    const file = sessionFile('codex', null, sessionHome('codex'), sessionId);
+    const meta = file && codexMeta(file);
+    return Boolean(meta && meta.provider && meta.provider !== `ta-${backend}`);
+  } catch { return false; }
+}
+// The command that starts the session `sessionId` of `agent` on `backend`: a resume, or for Codex across providers a fork.
+const continueCommand = (agent, sessionId, backend) => (agent === 'codex' && codexNeedsFork(sessionId, backend) ? forkCommand(agent, sessionId) : startupCommand(agent, sessionId));
+
 // `flags`: the Codex provider flags of this start when the caller has them already (terminalLaunch gives them); else they are made from the row's backend.
 function reopenCommand(taskId, id, workDir, peer = peerFsOn(), flags) {
   const row = id === 'default' ? null : db.prepare('SELECT agent, agent_session_id, backend FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
@@ -769,7 +800,7 @@ function reopenCommand(taskId, id, workDir, peer = peerFsOn(), flags) {
   const typed = command => withSessionHook(row.agent, withSessionName(row.agent, withBackendFlags(row.agent, command, providerFlags), name), peer);
   if (!row.agent_session_id) return typed(startupCommand(row.agent));
   const exists = listSessions(row.agent, workDir, sessionHome(row.agent), 200).some(entry => entry.id === row.agent_session_id);
-  if (exists) return typed(`${startupCommand(row.agent, row.agent_session_id)}${resumeModelFlag(row.agent, row.agent_session_id, workDir, backend)}`);
+  if (exists) return typed(`${continueCommand(row.agent, row.agent_session_id, backend)}${resumeModelFlag(row.agent, row.agent_session_id, workDir, backend)}`);
   return typed(row.agent === 'claude' ? newClaudeCommand(row.agent_session_id) : startupCommand(row.agent));
 }
 
@@ -785,7 +816,7 @@ function listAgentSessions(task, agent) {
   if (!agentBackends.AGENTS_WITH_BACKENDS.includes(agent)) return found;
   // A Claude or Codex session that ran on a backend says so (`backend`), so a resume starts on the same one ("Agent backends" in docs/design/agent-backends.md).
   // A terminal row decides (null: it ran on Official); a session no row knows keeps the backend its transcript names (lib/agent-sessions.js), when it names one.
-  return found.map(({ backend: hinted, ...entry }) => { const recorded = recordedBackend(agent, entry.id); const backend = recorded === undefined ? hinted : recorded; return backend ? { ...entry, backend } : entry; });
+  return found.map(({ backend: hinted, provider, forked_from: forkedFrom, ...entry }) => { const recorded = recordedBackend(agent, entry.id); const backend = recorded === undefined ? hinted : recorded; return backend ? { ...entry, backend } : entry; });
 }
 
 // The live current directory of a terminal's shell, for file links (read-only). `task` has work_dir / md_path. Answers
@@ -1030,6 +1061,23 @@ function backendSwitch() {
       return listSessions(bound.agent, dir, sessionHome(bound.agent), 200).some(entry => entry.id === bound.agent_session_id);
     },
     startDir: taskId => ({ task: taskOf(taskId) }),
+    // Codex back to Official: the row starts a fresh conversation (the old thread stays on disk as an earlier session); a failed start puts it back.
+    forget: (taskId, id) => {
+      const before = db.prepare('SELECT agent_session_id, agent_started_at FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), id);
+      if (before && before.agent_session_id) departedThreads.add(before.agent_session_id);
+      db.prepare('UPDATE task_terminals SET agent_session_id = NULL, agent_started_at = ? WHERE task_id = ? AND terminal_id = ?').run(Date.now(), Number(taskId), id);
+      return before || null;
+    },
+    restore: (taskId, id, before) => { departedThreads.delete(before.agent_session_id); db.prepare('UPDATE task_terminals SET agent_session_id = ?, agent_started_at = ? WHERE task_id = ? AND terminal_id = ?').run(before.agent_session_id, before.agent_started_at, Number(taskId), id); },
+    // Codex fork: the copy is bound as soon as Codex has written it (a few seconds at most); otherwise the next listing binds it (withAgentSessions).
+    follow: async (taskId, id) => {
+      const was = rowOf(taskId, id).agent_session_id;
+      for (let tries = 0; tries < 20; tries += 1) {
+        withAgentSessions(Number(taskId), [{ terminal_id: id, title: '' }]);
+        if (rowOf(taskId, id).agent_session_id !== was) return;
+        await new Promise(resolve => setTimeout(resolve, 150));
+      }
+    },
     setBackend: (taskId, id, backend) => { db.prepare('UPDATE task_terminals SET backend = ? WHERE task_id = ? AND terminal_id = ?').run(backend, Number(taskId), id); },
     dropPending: (taskId, id) => { pendingStartup.delete(sessionKey(taskId, id)); },
     detach: (taskId, id, reason) => detachSession(Number(taskId), id, reason),

@@ -2,7 +2,7 @@
 // `start` that can be told to fail. No shell, no CLI, no provider.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createBackendSwitch, errorBody } = require('../lib/backend-switch');
+const { createBackendSwitch, errorBody, carryOf } = require('../lib/backend-switch');
 
 function world({ agent = 'claude', backend = null, sessionId = 'sess-1', exists = true, live = { state: 'idle', awaiting: false }, keys = ['deepseek', 'glm'], unavailable = {}, failStarts = [] } = {}) {
   const log = [];
@@ -21,6 +21,9 @@ function world({ agent = 'claude', backend = null, sessionId = 'sess-1', exists 
     detach: () => { if (!liveNow) return null; log.push('detach'); const old = { old: true }; liveNow = null; return old; },
     endShells: list => log.push(`end:${list.length}`),
     ended: async () => log.push('ended'),
+    forget: () => { log.push('forget'); const before = { agent_session_id: row.agent_session_id }; row.agent_session_id = null; return before; },
+    restore: (t, id, before) => { log.push('restore'); row.agent_session_id = before.agent_session_id; },
+    follow: async () => { log.push('follow'); },
     start: () => { starts += 1; const fail = failStarts.includes(starts); log.push(`start:${row.backend}${fail ? ':fail' : ''}`); if (!fail) liveNow = { state: 'idle', awaiting: false }; return fail ? { startupError: new Error('spawn failed') } : {}; },
   };
   return { sw: createBackendSwitch(deps), row, log };
@@ -31,9 +34,9 @@ test('the options: Official first, both providers with model, key state and regi
   const { sw } = world({ keys: ['glm'], unavailable: { 'claude:deepseek': { reason: 'CODEX_TOO_OLD', message: 'too old' } } });
   const answer = await sw.options(1, 't1');
   assert.deepEqual({ agent: answer.agent, current: answer.current, state: answer.state, session: answer.session }, { agent: 'claude', current: null, state: 'idle', session: 'resume' });
-  assert.deepEqual(answer.options[0], { id: null, label: 'Official', available: true });
-  assert.deepEqual(answer.options[1], { id: 'deepseek', label: 'DeepSeek', model: 'deepseek-flash[1m]', key_set: false, available: false, reason: 'CODEX_TOO_OLD', message: 'too old' });
-  assert.deepEqual(answer.options[2], { id: 'glm', label: 'GLM', model: 'glm-x', key_set: true, region: 'intl', available: true });
+  assert.deepEqual(answer.options[0], { id: null, label: 'Official', available: true, session: 'resume' });
+  assert.deepEqual(answer.options[1], { id: 'deepseek', label: 'DeepSeek', model: 'deepseek-flash[1m]', key_set: false, available: false, reason: 'CODEX_TOO_OLD', message: 'too old', session: 'resume' });
+  assert.deepEqual(answer.options[2], { id: 'glm', label: 'GLM', model: 'glm-x', key_set: true, region: 'intl', available: true, session: 'resume' });
 });
 
 test('the options for Codex name the Codex model; the state follows the live shell; a session without a file is fresh', async () => {
@@ -155,4 +158,50 @@ test('a terminal with no live shell only changes its row (the next connection st
   assert.deepEqual(await sw.run(1, 't1', { backend: 'glm' }), { terminal_id: 't1', agent: 'claude', backend: 'glm', changed: true, resumed: true });
   assert.equal(row.backend, 'glm');
   assert.deepEqual(log.filter(entry => /^(detach|end|start)/.test(entry)), []);
+});
+
+test('how the conversation goes on: Claude resumes, Codex forks onto a provider and starts fresh on Official, no session starts fresh', () => {
+  assert.equal(carryOf('claude', null, 'glm', true), 'resume');
+  assert.equal(carryOf('claude', 'glm', null, true), 'resume');
+  assert.equal(carryOf('codex', null, 'deepseek', true), 'fork');
+  assert.equal(carryOf('codex', 'deepseek', 'glm', true), 'fork');
+  assert.equal(carryOf('codex', 'glm', null, true), 'fresh');
+  assert.equal(carryOf('codex', null, 'glm', false), 'fresh');
+});
+
+test('Codex options say what each choice does with the conversation, before the switch', async () => {
+  const onGlm = (await world({ agent: 'codex', backend: 'glm' }).sw.options(1, 't1')).options.map(option => option.session);
+  assert.deepEqual(onGlm, ['fresh', 'fork', 'resume'], 'Official starts fresh, DeepSeek forks, GLM is the current one');
+  const official = (await world({ agent: 'codex' }).sw.options(1, 't1')).options.map(option => option.session);
+  assert.deepEqual(official, ['resume', 'fork', 'fork']);
+  const none = (await world({ agent: 'codex', exists: false }).sw.options(1, 't1')).options.map(option => option.session);
+  assert.deepEqual(none, ['fresh', 'fresh', 'fresh'], 'no conversation yet: everything starts fresh');
+});
+
+test('Codex onto a provider forks: the row keeps its id until the copy is bound, the answer says forked; the shell restarts and the row is followed', async () => {
+  const { sw, row, log } = world({ agent: 'codex' });
+  const answer = await sw.run(1, 't1', { backend: 'glm' });
+  assert.deepEqual(answer, { terminal_id: 't1', agent: 'codex', backend: 'glm', changed: true, resumed: true, forked: true });
+  assert.equal(row.agent_session_id, 'sess-1');
+  assert.equal(log.includes('forget'), false);
+  assert.ok(log.indexOf('start:glm') < log.indexOf('follow'), 'the copy is followed after the new shell started');
+});
+
+test('Codex back to Official starts a fresh conversation: the session id is forgotten before the new shell; a failed start puts it back', async () => {
+  const { sw, row, log } = world({ agent: 'codex', backend: 'glm' });
+  const answer = await sw.run(1, 't1', { backend: null });
+  assert.deepEqual(answer, { terminal_id: 't1', agent: 'codex', backend: null, changed: true, resumed: false });
+  assert.equal(row.agent_session_id, null);
+  assert.ok(log.indexOf('forget') < log.indexOf('detach') && log.indexOf('detach') < log.indexOf('start:null'));
+  assert.equal(log.includes('follow'), false);
+
+  const failing = world({ agent: 'codex', backend: 'glm', failStarts: [1] });
+  await refused(failing.sw.run(1, 't1', { backend: null }), 'BACKEND_SWITCH_FAILED', 500);
+  assert.equal(failing.row.agent_session_id, 'sess-1', 'the old thread is the row\'s again');
+  assert.equal(failing.row.backend, 'glm');
+});
+
+test('Claude answers keep their shape: no forked key', async () => {
+  const { sw } = world();
+  assert.deepEqual(await sw.run(1, 't1', { backend: 'glm' }), { terminal_id: 't1', agent: 'claude', backend: 'glm', changed: true, resumed: true });
 });

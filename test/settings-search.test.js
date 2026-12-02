@@ -82,7 +82,7 @@ test('a group that has parts only in the other tab points to it', async () => {
   const fromDevice = otherTabParts('tasks-files', 'local', options);
   assert.equal(fromDevice.tab, 'shared');
   assert.equal(fromDevice.label, 'Shared');
-  assert.deepEqual(fromDevice.parts, ['oss', 'browser-sites', 'claude-backends']);
+  assert.deepEqual(fromDevice.parts, ['oss', 'browser-sites', 'agent-backends']);
   assert.equal(otherTabParts('tasks-files', '7', options).tab, 'shared', 'a linked device tab points to Shared too');
   assert.equal(otherTabParts('keyboard', 'shared', options).parts[0], 'key-haptics');
   assert.equal(otherTabParts('tasks-files', null, options), null, 'no tabs, no pointer');

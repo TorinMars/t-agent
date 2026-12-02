@@ -135,7 +135,7 @@ test('h5 shell: every text the Material UI shell shows has a Chinese translation
     for (const match of attention.matchAll(/\b(?:\w+|label):\s*'([A-Z][^']*)'/g)) found.add(unescape(match[1]));
     for (const match of attention.matchAll(/\bt\('([^']*)'\)/g)) found.add(unescape(match[1]));
   }
-  const SAME = /^(Tasks|T-Attention|Esc|Tab|Ctrl|Alt|Shift|Enter|Paste|Image|English|\^C|Anthropic|DeepSeek|VS Code)$/; // product names are the same in Chinese
+  const SAME = /^(Tasks|T-Attention|Esc|Tab|Ctrl|Alt|Shift|Enter|Paste|Image|English|\^C|Anthropic|DeepSeek|GLM|VS Code)$/; // product names are the same in Chinese
   const missing = [...found].filter(text => /[A-Za-z]{3}/.test(text) && !text.includes('${') && !SAME.test(text) && I18n.t(text) === text);
   assert.ok(found.size > 60, `found ${found.size} texts to look at`);
   assert.deepEqual(missing, []);

@@ -25,7 +25,7 @@ export const PARTS = {
   'agent-skills': ['tasks-files', 'device'],
   'browser-ext': ['tasks-files', 'device'],
   'browser-sites': ['tasks-files', 'shared'],
-  'claude-backends': ['tasks-files', 'shared'], // where a Claude session sends its requests: the DeepSeek key and models (ClaudeBackends.jsx)
+  'agent-backends': ['tasks-files', 'shared'], // where Claude and Codex sessions send their requests: the DeepSeek and GLM keys and models (AgentBackends.jsx)
   voice: ['voice-translate', 'shared'], // its "Enable voice input" checkbox is this browser's, labelled so, and stays with the part
   translate: ['voice-translate', 'shared'],
   // Vibration on key taps (KeyboardSettings.jsx): kept in this browser, so it is drawn in every device tab as this device's own (its label stays

@@ -918,6 +918,21 @@ function terminalBackend(taskId, id) {
   return row && claudeBackends.isBackend(row.backend) ? row.backend : null;
 }
 
+// Agent backends ("Agent backends" in docs/design/agent-backends.md). STUBS of the base branch: package B (bk-b-terminal) fills `agentBackendSettings`, package C
+// (bk-c-switch) the two switch functions (they call lib/backend-switch.js). The contracts are "Settings" and "Terminal routes" in that document.
+let agentSettings = null;
+// The saved settings of the agent backends (services/agent-backends.js; `resolve(owner, backend)` -> config | null). `claudeBackendSettings` above stays.
+function agentBackendSettings() {
+  if (!agentSettings) agentSettings = require('../services/agent-backends').createAgentBackends({ db, sessionSecret: require('../config').sessionSecret });
+  return agentSettings;
+}
+let backendSwitchService = null;
+const backendSwitch = () => backendSwitchService || (backendSwitchService = require('../lib/backend-switch').createBackendSwitch({}));
+// GET …/terminals/:terminalId/backends: { agent, current, state, session, options }.
+function terminalBackends(taskId, terminalId) { return backendSwitch().options(taskId, terminalId); }
+// POST …/terminals/:terminalId/backend { backend, force? }: { terminal_id, agent, backend, changed, resumed }.
+function switchBackend(taskId, terminalId, body) { return backendSwitch().run(taskId, terminalId, body); }
+
 // How a shell of terminal `id` of a task is started: { shell, cwd, runAs, env }. Shared by the terminals (getOrCreateSession) and the kernels of Shell
 // notebooks (services/notebook-kernels.js), so both get the same environment: the PATH additions, the terminal user drop of a root service, the clipboard
 // shims, a UTF-8 locale, the hook / tcli variables and a T-Attention token for this task and terminal (attentionEnv issues it: whoever starts the
@@ -2096,4 +2111,4 @@ function shutdownTerminals() {
   try { if (notebookKernels) notebookKernels.shutdown(); } catch {}
 }
 
-module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames };
+module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };

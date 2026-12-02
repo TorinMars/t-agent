@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+> Claude and Codex sessions on DeepSeek and GLM, and the switch of a running session, are in [agent-backends.md](agent-backends.md); this file keeps the Claude on DeepSeek part, which is unchanged.
+
 A Claude terminal (agent `claude`) can run on another backend: it still starts the Claude Code CLI, but the CLI is pointed at DeepSeek's Anthropic-compatible API
 through environment variables of that terminal's PTY. This file covers the SERVER side and "The page" (2026-12-01): the create-session row, the badge and the settings card.
 

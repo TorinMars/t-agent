@@ -114,7 +114,7 @@ test('help topics: listed in the summary, each prints, an unknown one is a usage
   const group = require('../scripts/tcli').GROUPS.browser;
   const summary = (await run(['help'])).out;
   const texts = { summary };
-  assert.deepEqual(TOPIC_NAMES, ['tabs', 'actions', 'read', 'network', 'record', 'downloads', 'panel', 'secrets', 'errors', 'site']);
+  assert.deepEqual(TOPIC_NAMES, ['tabs', 'actions', 'read', 'network', 'record', 'downloads', 'workflow', 'panel', 'secrets', 'errors', 'site']);
   for (const name of TOPIC_NAMES) {
     assert.match(summary, new RegExp(`^  ${name} +\\S`, 'm'), `${name} is listed in the summary`);
     const topic = await run(['help', name]);
@@ -126,7 +126,7 @@ test('help topics: listed in the summary, each prints, an unknown one is a usage
   for (const bad of [['help', 'nope'], ['help', 'tabs', 'actions']]) {
     const answer = await run(bad);
     assert.equal(answer.code, 1);
-    assert.match(answer.err, /Unknown help topic .*the topics are tabs, actions, read, network, record, downloads, panel, secrets, errors, site/);
+    assert.match(answer.err, /Unknown help topic .*the topics are tabs, actions, read, network, record, downloads, workflow, panel, secrets, errors, site/);
   }
   assert.equal((await run(['help', 'tabs', '--json'])).code, 1, 'a second word is not a topic');
   assert.equal((await run(['click', '--help'])).out, summary, '--help after a command prints the summary');
@@ -135,12 +135,12 @@ test('help topics: listed in the summary, each prints, an unknown one is a usage
   // Every command and sub-command, and every option, is named in the summary or in a topic.
   const word = name => new RegExp(`(?<![\\w-])${name}(?![\\w-])`);
   for (const name of Object.keys(group.commands)) assert.match(all, word(name), `command ${name}`);
-  for (const [name, subs] of [['net', group.net], ['record', group.record], ['download', group.download]]) {
+  for (const [name, subs] of [['net', group.net], ['record', group.record], ['download', group.download], ['workflow', group.workflow]]) {
     for (const sub of Object.keys(subs)) assert.match(all, new RegExp(`${name} (?:[a-z]+ \\| )*${sub}(?![\\w-])`), `${name} ${sub}`);
   }
   const named = { method: '-X', header: '-H', data: '-d', output: '-o', gif: 'GIF' }; // options with a short name only, and --gif, which is refused
   const flags = new Set(['tab', 'browser', 'timeout', 'json']);
-  for (const spec of [...Object.values(group.commands), ...Object.values(group.net), ...Object.values(group.record), ...Object.values(group.download)]) {
+  for (const spec of [...Object.values(group.commands), ...Object.values(group.net), ...Object.values(group.record), ...Object.values(group.download), ...Object.values(group.workflow)]) {
     for (const flag of [...(spec.values || []), ...(spec.bools || []), ...(spec.multi || [])]) flags.add(flag);
   }
   for (const flag of flags) assert.ok(named[flag] ? all.includes(named[flag]) : all.includes(`--${flag}`), `option --${flag}`);

@@ -228,9 +228,11 @@ const REVIEWED_ROUTES = new Set([
 // /vscode/web: the proxied VS Code of this engine (routes/vscode-web-engine.js). Its start route under /tasks/:id is guarded, but VS Code itself
 // opens any folder by path (?folder=), like /fs: the same known limit ("Per-task visibility" in docs/design/service-links.md).
 // /agent-usage: the plan windows of this engine's Claude and Codex logins with a hash of the account (routes/agent-usage.js), never a task.
+// /browser/workflows: the run targets of this engine and "run this workflow in a session" (routes/browser-workflows.js `createWorkflowEngineRouter`).
+// Package R builds it: it lists and sends to only the tasks the link may see (a task it may not see is 404 SESSION_NOT_FOUND), and link tokens only.
 // /updated-notice: this service's "Updated to v…" notice (versions, a time and release notes from DESIGN.md; routes/updated-notice.js), never a task,
 // and link tokens only.
-const REVIEWED_MOUNTS = new Set(['/file-sync', '/linked-services', '/task-order', '/settings-sync', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/mindmaps', '/rule-sync', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/vscode/web']);
+const REVIEWED_MOUNTS = new Set(['/file-sync', '/linked-services', '/task-order', '/settings-sync', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/mindmaps', '/rule-sync', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/vscode/web', '/browser/workflows']);
 const GUARDED = /^\/(tasks|terminal-sessions)\/:id(\/|$)/;
 
 test('every /v1 route has been reviewed, and the guard runs before all of them', () => {

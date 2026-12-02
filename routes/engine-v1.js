@@ -243,6 +243,8 @@ function infoHandler(req, res) {
       // attention:runs: GET /v1/attention/:id/runs and /v1/attention/:id/runs/:runId/log (the run records of scheduled tasks, a script's output log),
       // and `run` in the answer of run now. The proxy answers 501 ATTENTION_RUNS_UNSUPPORTED for an engine without it.
       require('../services/attention-runs').CAPABILITY,
+      // browser:workflows: the browser workflows (services/browser-workflows.js); GET /v1/browser/workflows/targets and POST /v1/browser/workflows/:id/run.
+      require('../services/browser-workflows').CAPABILITY,
       // attention:delete-children: DELETE /v1/attention/:id?children=lift|delete (move the sub-tasks up a level, or delete them too; without it a task with
       // sub-tasks is refused, 409 HAS_CHILDREN). A page offers the choice only on an engine that lists this.
       require('../services/attention').DELETE_CHILDREN_CAPABILITY,
@@ -451,6 +453,9 @@ router.use('/tasks/:id/notebooks', require('./notebooks').createNotebookRouter({
 
 // The plan usage bars (docs/design/plan-usage.md): this engine's Claude and Codex plan windows, for any token that can read tasks.
 router.use('/agent-usage', require('./agent-usage').createAgentUsageRouter({ authenticate: requireEngineAuth('tasks:read') }));
+
+// Browser workflows (docs/design/browser-workflows.md): the run targets of this engine and "run this workflow in a session".
+router.use('/browser/workflows', require('./browser-workflows').createWorkflowEngineRouter({ requireEngineAuth }));
 
 router.get('/tasks', requireEngineAuth('tasks:read'), (req, res) => {
   try { res.json(visibleTo(req, tasks.listTasks(principal(req), req.query.status, { archived: req.query.archived === '1' }), task => task.id)); }

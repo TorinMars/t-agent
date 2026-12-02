@@ -287,6 +287,51 @@ Never store real secrets
   Other errors: INVALID_SITE and SITE_TOO_LARGE list every problem (exit 1); a missing entry is exit 3.
 `;
 
+const WORKFLOW = `tcli browser help workflow: run again what was recorded
+
+A workflow is a recorded task kept as numbered steps (go, click, type, select, check, press, wait, manual) with named
+inputs. It is shared by the person's linked devices. A run is your own commands: the side panel, Stop, the site
+question and the person's questions all apply to every step. A workflow holds no secret and no permission.
+
+Make and keep
+  workflow make <recording id> --name N   steps from a recording (record start ... record stop; help record)
+    --description D        a sentence for people
+    --source user|agent|all   whose actions to use (all)
+    --dry-run              show what would be made, save nothing
+  workflow list [--site S]   one line per workflow
+  workflow show <id>       the steps in words, the inputs, the last runs; --json is the stored document
+  workflow save <file.json>   save a document (an id that exists replaces it); workflow schema prints the format
+  workflow rm <id> --yes   delete it on every linked device (ask the person first)
+  workflow runs <id>       the last runs: when, where, the result
+  After make: tell the person what it does and what its inputs are. Never put a secret into a workflow or a --var: a
+  password field becomes a manual step the person does (WORKFLOW_HAS_SECRET).
+
+Run
+  workflow run <id>        opens a new tab at the first address and runs every step; one line per step
+    --var name=value       an input (repeat it); an input without a default must be given (WORKFLOW_VAR_MISSING)
+    --vars file.json       the inputs as an object of name: value
+    --dry-run              look for every step's element and act on nothing (give --tab to look on that page)
+    --from N, --until N    run only these steps
+    --tab T                use this tab (one you may use) instead of opening a new one
+    --keep                 keep the new tab open afterwards
+    --timeout MS           how long each step may take (8000)
+  Before the first run of a new workflow use --dry-run. A step finds its element by what the page shows (name, role,
+  place); it never guesses: no match, several matches or only a position (for a click) stop the run.
+  Done: exit 0 and "Done: 7 steps in 21 s (run wr_...)". --json prints one object (steps, failed, page, remaining).
+
+When a run stops
+  The last step line says FAILED, then come the page as it is (address, title, the first elements with their refs),
+  "Left to do" and the command to continue (--from N --tab T). The error line names the cause: WORKFLOW_TARGET_NOT_FOUND,
+  WORKFLOW_TARGET_AMBIGUOUS, WORKFLOW_TARGET_UNSURE, WORKFLOW_PAGE_CHANGED, WORKFLOW_WAIT_TIMEOUT, WORKFLOW_NEEDS_PERSON, or
+  the code of the command that failed (help errors).
+  - Read the page. Finish the steps left by hand only when you are sure what they mean, then tell the person what changed.
+  - The person's Stop, No or silence (STOPPED_BY_USER, ACTION_DENIED, ACTION_TIMEOUT, SITE_NOT_ALLOWED): stop, say what you
+    wanted to do and wait. Do not look for another way to the same result.
+  - A manual step (a code, a password): ask the person to do it in the page, then continue with --from <next step>.
+  - Offer to fix the workflow: workflow show <id> --json > w.json, edit the step, workflow save w.json.
+  Do not make a scheduled task for a workflow unless the person asks (the Run dialog has Copy run prompt for T-Attention).
+`;
+
 const TOPIC_LIST = [
   ['tabs', 'which tabs you may use, open / close / go, focus and lifetime', TABS],
   ['actions', 'click, type, press, select, fill, check, drag, upload, wait, dialogs, targets and refs', ACTIONS],
@@ -294,6 +339,7 @@ const TOPIC_LIST = [
   ['network', 'net capture, fetch in the page, finding a site\'s API', NETWORK],
   ['record', 'recordings: start, options, reading them, export', RECORD],
   ['downloads', 'files a page makes the browser download', DOWNLOADS],
+  ['workflow', 'run again what was recorded: make, run, dry run, when a step fails', WORKFLOW],
   ['panel', 'pages the person hands over, sites, Stop, Take back', PANEL],
   ['secrets', 'redaction, --raw, passwords and logins', SECRETS],
   ['errors', 'every error code with its meaning, exit code and next step', null],
@@ -346,6 +392,21 @@ const MEANINGS = {
   BAD_JSON: [1, 'T-Agent could not read the request'],
   INTERNAL_ERROR: [4, 'T-Agent failed'],
   NETWORK: [4, 'T-Agent cannot be reached'],
+  WORKFLOW_NOT_FOUND: [3, 'No workflow has that id'],
+  BAD_WORKFLOW_ID: [1, 'Not a workflow id'],
+  INVALID_WORKFLOW: [1, 'The workflow document is not valid'],
+  WORKFLOW_TOO_LARGE: [1, 'The workflow is over a size limit'],
+  WORKFLOW_HAS_SECRET: [1, 'A value looks like a token or password'],
+  WORKFLOW_LIMIT: [1, 'The limit of workflows is reached'],
+  WORKFLOW_RECORDING_EMPTY: [1, 'The recording has no usable action'],
+  WORKFLOW_VAR_MISSING: [1, 'An input without a default was not given'],
+  WORKFLOW_TARGET_NOT_FOUND: [3, 'A step\'s element is not on the page'],
+  WORKFLOW_TARGET_AMBIGUOUS: [1, 'Several elements match a step'],
+  WORKFLOW_TARGET_UNSURE: [1, 'A step\'s element matches by position only'],
+  WORKFLOW_PAGE_CHANGED: [1, 'The page is not where a step should lead'],
+  WORKFLOW_WAIT_TIMEOUT: [1, 'A wait step did not come true'],
+  WORKFLOW_NEEDS_PERSON: [1, 'A step only the person may do'],
+  WORKFLOW_RUN_NOT_FOUND: [3, 'The run record is not this terminal\'s'],
 };
 
 function errorsText() {

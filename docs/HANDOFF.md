@@ -4,6 +4,18 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 
 The design document is split (2026-11-18): `DESIGN.md` is a small index (topic table, cross-cutting rules, development notes, "Recent versions"), and the text of each area is in its own file under `docs/design/` (for example `terminals.md`, `page-task-list.md`, `attention-notifiers.md`). Open only the files of your area; never read them all.
 
+## Browser workflows (integration branch, not released yet)
+
+Design: `docs/design/browser-workflows.md`. Checked end to end with the real server, the real tcli and the real page, against a fake extension and a fake `claude` (`scripts/test-h5-workflows-e2e-browser.cjs`). Not verified, because it needs a real Chrome and a real person:
+
+- A whole round on a real site: record with `open --record`, make, run with another input; how often the names of the recorder and of the snapshot differ on real pages, and how many targets are found only by position.
+- Pages that replace an element after every keystroke (the ref goes stale between finding and typing), custom selects and date pickers, content that loads late, single-page apps whose address changes without a load (the `expect_url` wait).
+- Release 2's held step inside a run (the "Waiting for the person" line in the middle of the steps, an answer after minutes, "Always allow" making the next run quiet); Stop in the side panel during a run, and whether the session then really waits instead of going on by hand.
+- The typed prompt in Claude Code, Codex and OpenCode: that each takes the pasted line with Enter while idle, and what each does with it. The fake `claude` of the end-to-end script only reads the line.
+- The side panel line on a real run, and the `checked` state of real checkboxes, radios and ARIA switches (wave B, package E).
+- Two engines: a workflow made on one run from the page of another through the proxy; the settings sync after a run; a company computer receiving the defaults.
+- A scheduled run through a T-Attention recurring task at night (the session idle, a risky step with nobody there).
+
 ## Sentences at the start for everyone (schema 29, branch fix/audio-start-migration, not released yet)
 
 - The 28 → 29 migration turns a stored `audio_sentences_at` 'after' into 'start' once, with a new settings version for the Learn sync (`migrateSentencesAtStart` in `services/learn-sync-store.js`); skipped on a company computer. "Tap to play" on a phone now scrolls into sight above the pinned actions and the page keyboard (it was hidden behind them at 375 x 667).

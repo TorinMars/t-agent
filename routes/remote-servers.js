@@ -535,6 +535,39 @@ async function proxyAgentUsage(req, res, suffix) {
 router.get('/:id/agent-usage', (req, res) => proxyAgentUsage(req, res, ''));
 router.post('/:id/agent-usage/refresh', (req, res) => proxyAgentUsage(req, res, '/refresh'));
 
+// The browser workflows (docs/design/browser-workflows.md "Routes") of an Engine that advertises 'browser:workflows': its run targets and "run this
+// workflow in one of its sessions". An older Engine: 501 BROWSER_WORKFLOWS_UNSUPPORTED before anything is sent. A refusal of the Engine keeps its
+// status, code and message. The run adds this engine's `updated_at` of the workflow, so the Engine can tell that it does not have this version yet.
+async function proxyWorkflows(req, res, suffix, method) {
+  const target = remoteTarget(req, res);
+  if (!target) return;
+  const { CAPABILITY } = require('../services/browser-workflows');
+  const { WORKFLOW_ID, WorkflowError, ERRORS } = require('../lib/browser-workflow-schema');
+  const fail = (status, code, message) => res.status(status).json({ error: code, message });
+  res.set('Cache-Control', 'no-store');
+  let body;
+  if (method === 'POST') {
+    if (!WORKFLOW_ID.test(String(req.params.workflowId))) return fail(400, 'BAD_WORKFLOW_ID', ERRORS.BAD_WORKFLOW_ID.message);
+    let workflow;
+    try { workflow = require('../services/browser-workflows').getBrowserWorkflows().get(req.params.workflowId); } catch (error) {
+      return error instanceof WorkflowError ? fail(error.status, error.code, error.message) : fail(500, 'INTERNAL_ERROR', 'Internal error');
+    }
+    const given = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    body = { task_id: given.task_id, terminal_id: given.terminal_id, vars: given.vars, updated_at: workflow.updated_at };
+  }
+  const supported = await remoteHas(target, res, CAPABILITY);
+  if (supported === null) return;
+  if (!supported) return fail(501, 'BROWSER_WORKFLOWS_UNSUPPORTED', ERRORS.BROWSER_WORKFLOWS_UNSUPPORTED.message);
+  try { res.json(await request(target.row.base_url, `/v1/browser/workflows${suffix}`, target.token, { method, ...(body ? { body, timeoutMs: 30_000 } : {}) })); }
+  catch (error) {
+    const peer = error.peerBody || {};
+    if (typeof peer.error === 'string' && /^[A-Z][A-Z0-9_]+$/.test(peer.error)) return fail(error.statusCode || 502, peer.error, typeof peer.message === 'string' ? peer.message.slice(0, 300) : peer.error);
+    return res.status(error.statusCode || 502).json({ error: safeError(error) });
+  }
+}
+router.get('/:id/browser-workflows/targets', (req, res) => proxyWorkflows(req, res, '/targets', 'GET'));
+router.post('/:id/browser-workflows/:workflowId/run', (req, res) => proxyWorkflows(req, res, `/${req.params.workflowId}/run`, 'POST'));
+
 // Rename a task's folder on an Engine that advertises 'tasks:rename-folder' (an older one answers 501 RENAME_FOLDER_UNSUPPORTED before anything is sent).
 // A refusal keeps its status and code, and the reason, the live terminal ids and the clashing path that the Engine gave, so the page can offer to close them.
 router.post('/:id/tasks/:taskId/rename-folder', async (req, res) => {

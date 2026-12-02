@@ -135,7 +135,7 @@ test('the Engine routes call the terminal functions and answer with the codes of
   const busy = await call('POST', `${base}/backend`, { backend: 'official' }, auth);
   assert.deepEqual([busy.status, busy.body], [409, { error: 'AGENT_BUSY', state: 'waiting', message: 'The agent is working.' }]);
   const odd = await call('POST', `${base}/backend`, { backend: 'bad' }, auth);
-  assert.deepEqual([odd.status, odd.body], [500, { error: 'ENGINE_REQUEST_FAILED' }], 'a message that is no code is not passed on');
+  assert.deepEqual([odd.status, odd.body], [500, { error: 'BACKEND_SWITCH_FAILED' }], 'a message that is no code is not passed on');
 
   assert.equal((await call('GET', `${engine}/v1/tasks/nope/terminals/t1/backends`, undefined, auth)).status, 404);
   assert.equal((await call('POST', `${base}/backend`, { backend: null })).status, 401, 'needs the Engine token');

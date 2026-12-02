@@ -657,16 +657,8 @@ router.patch('/tasks/:id/terminals/:terminalId', requireEngineAuth('terminal:exe
 
 // The backend of a running Claude or Codex session (capability terminal:backend-switch): the options, and the switch. The answer is { error, message?,
 // reason?, state? }; the message of a refusal comes from `detail`, as for a missing key at create.
-const localErrorBody = error => ({
-  error: /^[A-Z0-9_]+$/.test(error.message || '') ? error.message : 'ENGINE_REQUEST_FAILED',
-  ...(error.detail ? { message: error.detail } : {}),
-  ...(error.reason ? { reason: error.reason } : {}),
-  ...(error.state ? { state: error.state } : {}),
-});
-// `errorBody` of lib/backend-switch.js (package C) when it has one; the same shape otherwise.
 const backendError = (res, error) => {
-  const { errorBody } = require('../lib/backend-switch');
-  res.status(error.statusCode || 400).json(typeof errorBody === 'function' ? errorBody(error) : localErrorBody(error));
+  res.status(error.statusCode || 400).json(require('../lib/backend-switch').errorBody(error));
 };
 
 router.get('/tasks/:id/terminals/:terminalId/backends', requireEngineAuth('terminal:execute'), async (req, res) => {

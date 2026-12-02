@@ -1012,10 +1012,26 @@ function assertPairAvailable(agent, backend) {
 
 // The Codex launch of a terminal on a provider: { env, flags } (lib/agent-backends.js codexLaunch). The model catalog file (lib/codex-catalog.js) is passed when it can
 // be made; without it Codex uses its fallback metadata and the session still runs.
+// A terminal that drops to another user (the service runs as root) cannot read the data folder (mode 0700), where the catalog is made by default. The file holds no secret
+// (registry values and Codex's own text), so for that case it goes to a folder of the temporary directory that only this service user may write: made here, a symbolic
+// link or a folder of someone else is refused (then the catalog flag is left out).
+function readableCatalogDir() {
+  const dir = path.join(os.tmpdir(), `t-agent-codex-backends-${typeof process.getuid === 'function' ? process.getuid() : 'x'}`);
+  try { fs.mkdirSync(dir, { mode: 0o755 }); } catch (error) { if (error.code !== 'EEXIST') return null; }
+  try {
+    const stat = fs.lstatSync(dir);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || (typeof process.getuid === 'function' && stat.uid !== process.getuid()) || (stat.mode & 0o022) !== 0) return null;
+  } catch { return null; }
+  return dir;
+}
 function codexBackendLaunch(taskId, backend) {
   const config = backendConfig(taskId, backend);
   let catalog = null;
-  try { catalog = codexCatalog.catalogPath(backend, config); } catch (error) { console.warn(`[terminal] no model catalog for ${backend}: ${error.message}`); }
+  try {
+    const dropped = Boolean(resolveTerminalUser().user);
+    const dir = dropped ? readableCatalogDir() : undefined;
+    if (!dropped || dir) catalog = codexCatalog.catalogPath(backend, config, dropped ? { dir } : undefined);
+  } catch (error) { console.warn(`[terminal] no model catalog for ${backend}: ${error.message}`); }
   return agentBackends.codexLaunch(backend, config, { catalog });
 }
 // The provider flags of a Codex terminal (what a reopen types); '' for any other agent.

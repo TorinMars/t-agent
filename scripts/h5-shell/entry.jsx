@@ -27,7 +27,7 @@ import { preloadOnIntent } from './lazy-screens.jsx';
 import { startUsageTracking } from './usage-track.mjs';
 import { startUsageTime } from './usage-time.mjs';
 import { leaveSettings } from './unsaved-cards.mjs';
-import { errorCode as backendErrorCode, failureText as backendFailure, keyMissingBackend as backendKeyMissing, pairRuns, switchRuns } from './agent-backend.mjs';
+import { errorCode as backendErrorCode, failureText as backendFailure, keyMissingBackend as backendKeyMissing, switchRuns } from './agent-backend.mjs';
 import { switchView } from './backend-switch.mjs';
 
 // One breakpoint for the shell and for h5.js (which reads it from `H5UI.media.wideQuery`), so the two can never disagree.

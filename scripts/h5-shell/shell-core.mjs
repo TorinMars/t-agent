@@ -25,4 +25,4 @@ import './lazy-screens.jsx';
 import './usage-track.mjs';
 import './usage-time.mjs';
 import './unsaved-cards.mjs';
-import './claude-backend.mjs';
+import './agent-backend.mjs';

@@ -118,9 +118,14 @@ function changedFiles(root, base) {
 }
 
 // The selection. `changed` are repository paths (they may no longer exist). Returns
-//   { unit: Map(file -> reasons), browser: Map(file -> reasons), full: { unit: reason|null, browser: reason|null }, notes: [string] }
+//   { unit: Map(file -> reasons), browser: Map(file -> reasons), full: { unit: reason|null, browser: reason|null }, notes: [string], loadStats }
 // where a full run has put every file of that kind into the map.
-function selectChanged({ files, changed, manifest, readText }) {
+//
+// `loads` is `{ sources: Set(repository paths of the inputs of the current bundles), records: { browser script: { sources: [path] } } }`, or null.
+// With it (and `manifest.bundle`) the bundles are derived files ("Load records" in "Test runner" in docs/design/page-bundles-and-tests.md): a build
+// output selects the freshness test and no browser script, and a changed bundle source selects the browser scripts whose record lists it and those
+// without a record. Without it (null) every build output is shell-wide, as it was before the records existed.
+function selectChanged({ files, changed, manifest, readText, loads = null }) {
   const { unit, browser } = testFiles(files);
   const fileSet = new Set(files);
   const selection = { unit: new Map(), browser: new Map(), full: { unit: null, browser: null }, notes: [] };
@@ -130,6 +135,10 @@ function selectChanged({ files, changed, manifest, readText }) {
     if (!map.get(file).includes(reason)) map.get(file).push(reason);
   };
   const kindOf = file => (isBrowserScript(file) ? 'browser' : 'unit');
+  const bundle = manifest.bundle || null;
+  const recorded = bundle && loads ? new Set(Object.values(loads.records || {}).flatMap(record => (record && record.sources) || [])) : null;
+  const hasRecord = script => Boolean(loads && loads.records && loads.records[script] && Array.isArray(loads.records[script].sources));
+  if (bundle && loads) selection.loadStats = { withRecord: browser.filter(hasRecord).length, withoutRecord: browser.filter(script => !hasRecord(script)).length };
   const fullRun = (kind, reason) => {
     if (!selection.full[kind]) selection.full[kind] = reason;
     for (const file of kind === 'unit' ? unit : browser) add(kind, file, `full run: ${reason}`);
@@ -157,7 +166,25 @@ function selectChanged({ files, changed, manifest, readText }) {
     if (!isDoc && matchesAny(file, manifest.ignore)) { selection.notes.push(`${file}: no test depends on it (ignored by the manifest)`); continue; }
 
     let covered = false;
-    const hit = (kind, test, reason) => { add(kind, test, reason); covered = true; };
+    // A build output (records mode) selects no browser script; a bundle source selects them by their load records.
+    const isOutput = Boolean(bundle) && matchesAny(file, bundle.outputs);
+    const isBundleSource = Boolean(recorded) && !isOutput && !isDoc && (loads.sources.has(file) || recorded.has(file));
+    const byRecords = Boolean(recorded) && (isOutput || isBundleSource);
+    const hit = (kind, test, reason) => { if (isOutput && recorded && kind === 'browser') return; add(kind, test, reason); covered = true; };
+    if (byRecords) {
+      covered = true;
+      if (bundle.freshTest && fileSet.has(bundle.freshTest)) add('unit', bundle.freshTest, isOutput ? `the build output ${file} changed` : `its bundle source ${file} changed`);
+    }
+    if (isBundleSource) {
+      for (const script of browser) {
+        if (!hasRecord(script)) add('browser', script, `no load record yet (${file} changed)`);
+        else if (loads.records[script].sources.includes(file)) add('browser', script, `loaded ${file} in its last passing run`);
+      }
+    }
+    if (isOutput && !recorded) {
+      covered = true;
+      for (const script of browser) add('browser', script, `shell-wide: ${file} (the build outputs are shell-wide without load records)`);
+    }
     // Tests that name the file by its path or its base name in a string (they read it with fs or load it with vm).
     for (const test of [...unit, ...browser]) if (namesFile(text(test), file)) hit(kindOf(test), test, `names ${file}`);
     if (!isDoc) {
@@ -165,12 +192,12 @@ function selectChanged({ files, changed, manifest, readText }) {
       if (fileSet.has(file)) {
         for (const test of [...unit, ...browser]) if (graph.closure(test).has(file)) hit(kindOf(test), test, `requires ${file}`);
       }
-      for (const area of manifest.areas) {
+      for (const area of byRecords ? [] : manifest.areas) {
         if (!matchesAny(file, area.sources)) continue;
         covered = true;
         for (const test of browser) if (matchesAny(test, area.tests)) add('browser', test, `area ${area.name}: ${file}`);
       }
-      if (matchesAny(file, manifest.shellWide)) {
+      if (!byRecords && matchesAny(file, manifest.shellWide)) {
         covered = true;
         for (const test of browser) add('browser', test, `shell-wide: ${file}`);
       }

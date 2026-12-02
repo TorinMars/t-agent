@@ -48,6 +48,7 @@ test('options: files, flags, values with = and the environment', () => {
   assert.deepEqual([e.jobs, e.browserJobs], [5, 1]);
   assert.equal(runner.parseArgs(['--jobs', '2'], { TA_TEST_JOBS: '5' }).jobs, 2, 'the option beats the environment');
   assert.equal(runner.parseArgs(['--changed-files', 'a.js,b.js'], {}).changed, true);
+  assert.equal(runner.parseArgs(['--no-loads'], {}).noLoads, true);
   assert.throws(() => runner.parseArgs(['--jobs', '0'], {}), /positive/);
   assert.throws(() => runner.parseArgs(['--nope'], {}), /unknown option/);
 });
@@ -469,6 +470,240 @@ test('selection: expensive tests follow their hash in the changed run', async ()
     await run(box, ['--quiet', 'test/heavy.test.js'], manifest);
     res = await run(box, ['--dry-run', '--changed-files', 'in/a.txt'], manifest);
     assert.match(res.out, /skipped: test\/heavy\.test\.js: inputs unchanged/);
+  } finally { box.cleanup(); }
+});
+
+// ---------------------------------------------------------------- load records: what a browser script loaded decides what a bundle source selects
+
+const bundleManifest = (extra = {}) => ({
+  ...emptyManifest(),
+  bundle: { outputs: ['public/js/h5-shell.js', 'public/js/chunks/**'], urlRoot: 'public', freshTest: 'test/page-bundles-fresh.test.js' },
+  shellWide: ['public/css/h5.css'],
+  areas: [{ name: 'switcher', sources: ['scripts/h5-shell/Switcher.jsx'], tests: ['scripts/test-h5-attention-browser.cjs'] }],
+  ...extra,
+});
+const SHELL = 'scripts/h5-shell/Shell.jsx';
+const LEARN = 'scripts/h5-shell/Learn.jsx';
+const SWITCHER = 'scripts/h5-shell/Switcher.jsx';
+const recordsFixture = () => ({
+  'scripts/test-h5-learn-browser.cjs': { at: 'x', sources: [LEARN, SHELL, SWITCHER].sort() },
+  'scripts/test-h5-attention-browser.cjs': { at: 'x', sources: [SHELL] },
+  'scripts/test-h5-other-browser.cjs': { at: 'x', sources: [SHELL, 'scripts/h5-shell/Gone.jsx'] },
+});
+function pickWithLoads(changed, { loads, manifest = bundleManifest() } = {}) {
+  const names = [
+    'test/page-bundles-fresh.test.js', 'test/names-switcher.test.js', 'scripts/test-h5-learn-browser.cjs', 'scripts/test-h5-attention-browser.cjs',
+    'scripts/test-h5-other-browser.cjs', 'scripts/test-h5-fresh-browser.cjs',
+    SHELL, LEARN, SWITCHER, 'public/js/h5-shell.js', 'public/js/chunks/chunk-A.js', 'public/css/h5.css', 'lib/orphan.js',
+  ];
+  const texts = { 'test/names-switcher.test.js': "readFileSync('scripts/h5-shell/Switcher.jsx')\n" };
+  const loadsInput = loads === undefined ? { sources: new Set([SHELL, LEARN, SWITCHER]), records: recordsFixture() } : loads;
+  const s = select.selectChanged({ files: names.slice().sort(), changed, manifest, readText: f => texts[f] || '', loads: loadsInput });
+  return { unit: [...s.unit.keys()].sort(), browser: [...s.browser.keys()].sort(), full: s.full, s };
+}
+
+test('load records: a lazy-screen source selects the scripts that loaded it and the scripts without a record, not its area', () => {
+  const r = pickWithLoads([LEARN]);
+  assert.deepEqual(r.browser, ['scripts/test-h5-fresh-browser.cjs', 'scripts/test-h5-learn-browser.cjs']);
+  assert.match(r.s.browser.get('scripts/test-h5-learn-browser.cjs')[0], /loaded scripts\/h5-shell\/Learn\.jsx in its last passing run/);
+  assert.match(r.s.browser.get('scripts/test-h5-fresh-browser.cjs')[0], /no load record yet/);
+  assert.deepEqual(r.s.loadStats, { withRecord: 3, withoutRecord: 1 });
+  assert.deepEqual([r.full.unit, r.full.browser], [null, null], 'a bundle source is covered');
+  assert.ok(r.unit.includes('test/page-bundles-fresh.test.js'), 'the freshness test goes with a bundle source');
+  // The area of the Switcher names the attention script, which never loaded it: the records replace the area for a bundle source.
+  const sw = pickWithLoads([SWITCHER]);
+  assert.deepEqual(sw.browser, ['scripts/test-h5-fresh-browser.cjs', 'scripts/test-h5-learn-browser.cjs']);
+  assert.deepEqual(sw.unit, ['test/names-switcher.test.js', 'test/page-bundles-fresh.test.js'], 'the names rule still selects unit tests');
+});
+
+test('load records: a first-screen source selects every script that has it in its record, plus the scripts without a record', () => {
+  const r = pickWithLoads([SHELL]);
+  assert.deepEqual(r.browser, ['scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-fresh-browser.cjs', 'scripts/test-h5-learn-browser.cjs', 'scripts/test-h5-other-browser.cjs']);
+});
+
+test('load records: a deleted source that only the records know still selects its scripts', () => {
+  const r = pickWithLoads(['scripts/h5-shell/Gone.jsx']);
+  assert.deepEqual(r.browser, ['scripts/test-h5-fresh-browser.cjs', 'scripts/test-h5-other-browser.cjs']);
+  assert.deepEqual([r.full.unit, r.full.browser], [null, null]);
+  assert.deepEqual(r.unit, ['test/page-bundles-fresh.test.js']);
+});
+
+test('load records: a build output alone selects no browser script but the freshness test; other page files keep areas and shell-wide', () => {
+  const out = pickWithLoads(['public/js/h5-shell.js', 'public/js/chunks/chunk-A.js', 'public/js/chunks/chunk-GONE.js']);
+  assert.deepEqual([out.browser, out.unit, out.full.unit, out.full.browser], [[], ['test/page-bundles-fresh.test.js'], null, null]);
+  assert.match(out.s.unit.get('test/page-bundles-fresh.test.js')[0], /build output/);
+  const css = pickWithLoads(['public/css/h5.css']);
+  assert.equal(css.browser.length, 4, 'a file of the page that is not a bundle source stays shell-wide');
+  assert.match(css.s.browser.get('scripts/test-h5-learn-browser.cjs')[0], /shell-wide/);
+  assert.ok(!css.unit.includes('test/page-bundles-fresh.test.js'));
+  const orphan = pickWithLoads(['lib/orphan.js']);
+  assert.ok(orphan.full.unit, 'an unknown file is a full run as before');
+});
+
+test('load records: without records (null) every build output is shell-wide and a source follows its area', () => {
+  const out = pickWithLoads(['public/js/chunks/chunk-A.js'], { loads: null });
+  assert.equal(out.browser.length, 4);
+  assert.match(out.s.browser.get('scripts/test-h5-learn-browser.cjs')[0], /shell-wide: public\/js\/chunks\/chunk-A\.js/);
+  assert.deepEqual([out.full.unit, out.full.browser], [null, null]);
+  const sw = pickWithLoads([SWITCHER], { loads: null });
+  assert.deepEqual(sw.browser, ['scripts/test-h5-attention-browser.cjs'], 'the area applies again');
+  assert.equal(sw.s.loadStats, undefined);
+});
+
+// A fixture with five browser scripts, each writing the file the preload would write (TA_TEST_LOADS_FILE), and a fake in-memory build.
+const loadsScript = (paths, exit = 0) => `require('fs').writeFileSync(process.env.TA_TEST_LOADS_FILE, JSON.stringify({ paths: ${JSON.stringify(paths)}, contexts: 1 })); process.exit(${exit});\n`;
+function recordsBox(extra = {}) {
+  return fixture({
+    'scripts/test-a-browser.cjs': loadsScript(['/js/h5-shell.js', '/js/chunks/c1.js', '/api/x']),
+    'scripts/test-b-browser.cjs': loadsScript(['/js/h5-shell.js'], 1),
+    'scripts/test-c-browser.cjs': loadsScript(['/js/chunks/old.js']),
+    'scripts/test-d-browser.cjs': loadsScript(['/api/x', '/css/h5.css']),
+    'scripts/test-e-browser.cjs': 'process.exit(0);\n',
+    'scripts/h5-shell/entry.jsx': '', 'scripts/h5-shell/Learn.jsx': '', 'public/js/h5-shell.js': 'entry', 'public/js/chunks/c1.js': 'chunk',
+    ...extra,
+  });
+}
+const fakeBundles = (files) => async () => ({
+  metafile: { outputs: {
+    'public/js/h5-shell.js': { inputs: { 'scripts/h5-shell/entry.jsx': {}, 'node_modules/react/index.js': {} } },
+    'public/js/chunks/c1.js': { inputs: { 'scripts/h5-shell/Learn.jsx': {}, 'node_modules/@mui/x/index.js': {} } },
+  } },
+  files,
+});
+async function runWith(box, args, { manifest = bundleManifest({ areas: [] }), bundles = fakeBundles(null) } = {}) {
+  let out = '';
+  const code = await runner.main(['--root', box.dir, '--cache-dir', box.cache, ...args], { write: s => { out += s; }, manifest, buildBundlesFor: bundles });
+  return { code, out };
+}
+const readLoads = box => JSON.parse(fs.readFileSync(path.join(box.cache, 'loads.json'), 'utf8')).files;
+
+test('load records: a pass writes the sources of the outputs it loaded; a failure, a stale output path or no file removes the record; no bundle gives an empty one', async () => {
+  const box = recordsBox();
+  try {
+    fs.mkdirSync(box.cache, { recursive: true });
+    const old = { at: 'old', sources: ['scripts/h5-shell/Old.jsx'] };
+    fs.writeFileSync(path.join(box.cache, 'loads.json'), JSON.stringify({ version: 1, files: { 'scripts/test-b-browser.cjs': old, 'scripts/test-c-browser.cjs': old, 'scripts/test-e-browser.cjs': old } }));
+    const res = await runWith(box, ['--quiet', '--browser']);
+    assert.equal(res.code, 1, 'b fails');
+    const records = readLoads(box);
+    assert.deepEqual(Object.keys(records).sort(), ['scripts/test-a-browser.cjs', 'scripts/test-d-browser.cjs']);
+    assert.deepEqual(records['scripts/test-a-browser.cjs'].sources, ['scripts/h5-shell/Learn.jsx', 'scripts/h5-shell/entry.jsx'], 'sorted, no node_modules');
+    assert.match(records['scripts/test-a-browser.cjs'].at, /^\d{4}-\d\d-\d\dT/);
+    assert.deepEqual(records['scripts/test-d-browser.cjs'].sources, [], 'a script that loaded no bundle output has an empty record');
+    assert.ok(!records['scripts/test-b-browser.cjs'] && !records['scripts/test-c-browser.cjs'] && !records['scripts/test-e-browser.cjs']);
+  } finally { box.cleanup(); }
+});
+
+test('load records: bundles on disk that are not the in-memory build give no record; --no-loads and a failing build leave the records alone', async () => {
+  const box = recordsBox();
+  try {
+    const stale = await runWith(box, ['--quiet', 'scripts/test-a-browser.cjs', 'scripts/test-d-browser.cjs'], { bundles: fakeBundles(new Map([['public/js/h5-shell.js', Buffer.from('entry')], ['public/js/chunks/c1.js', Buffer.from('NEWER')]])) });
+    assert.equal(stale.code, 0, stale.out);
+    assert.deepEqual(Object.keys(readLoads(box)), ['scripts/test-d-browser.cjs'], 'a is stale (c1.js differs from the build), d loaded no bundle');
+    const fine = await runWith(box, ['--quiet', 'scripts/test-a-browser.cjs'], { bundles: fakeBundles(new Map([['public/js/h5-shell.js', Buffer.from('entry')], ['public/js/chunks/c1.js', Buffer.from('chunk')]])) });
+    assert.equal(fine.code, 0, fine.out);
+    assert.ok(readLoads(box)['scripts/test-a-browser.cjs']);
+    const before = fs.readFileSync(path.join(box.cache, 'loads.json'), 'utf8');
+    assert.equal((await runWith(box, ['--quiet', '--no-loads', 'scripts/test-a-browser.cjs'])).code, 1, 'with --no-loads TA_TEST_LOADS_FILE is not set, so the fake script cannot write its file');
+    assert.equal(fs.readFileSync(path.join(box.cache, 'loads.json'), 'utf8'), before);
+    const broken = await runWith(box, ['--quiet', 'scripts/test-e-browser.cjs'], { bundles: async () => { throw new Error('esbuild exploded'); } });
+    assert.equal(broken.code, 0, broken.out);
+    assert.equal(fs.readFileSync(path.join(box.cache, 'loads.json'), 'utf8'), before, 'the records of a run without a build are not touched');
+  } finally { box.cleanup(); }
+});
+
+test('--changed-list replays a list of changed files, and the output tells which mode the selection used', async () => {
+  const box = recordsBox({ 'changed.txt': 'scripts/h5-shell/Learn.jsx\npublic/js/h5-shell.js\n\n  public/js/chunks/c1.js  \n' });
+  try {
+    const manifest = bundleManifest({ areas: [] });
+    assert.deepEqual(runner.parseArgs(['--changed-list', path.join(box.dir, 'changed.txt')], {}).changedFiles, ['scripts/h5-shell/Learn.jsx', 'public/js/h5-shell.js', 'public/js/chunks/c1.js']);
+    assert.equal(runner.parseArgs(['--changed-list', path.join(box.dir, 'changed.txt')], {}).changed, true);
+    assert.throws(() => runner.parseArgs(['--changed-list', path.join(box.dir, 'missing.txt')], {}), /cannot read/);
+    fs.mkdirSync(box.cache, { recursive: true });
+    fs.writeFileSync(path.join(box.cache, 'loads.json'), JSON.stringify({ version: 1, files: {
+      'scripts/test-a-browser.cjs': { at: 'x', sources: ['scripts/h5-shell/Learn.jsx'] },
+      'scripts/test-b-browser.cjs': { at: 'x', sources: ['scripts/h5-shell/entry.jsx'] },
+      'scripts/test-c-browser.cjs': { at: 'x', sources: [] },
+    } }));
+    let res = await runWith(box, ['--dry-run', '--changed-list', path.join(box.dir, 'changed.txt')], { manifest });
+    assert.equal(res.code, 0, res.out);
+    assert.match(res.out, /Changed files \(3\)/);
+    assert.match(res.out, /note: load records are used: .*3 browser scripts have a record, 2 have none/);
+    assert.match(res.out, /Browser scripts selected: 3\n/);
+    assert.match(res.out, /scripts\/test-a-browser\.cjs {2}<- loaded scripts\/h5-shell\/Learn\.jsx in its last passing run/);
+    assert.match(res.out, /scripts\/test-d-browser\.cjs {2}<- no load record yet/);
+    assert.ok(!res.out.includes('test-b-browser.cjs  <-') && !res.out.includes('test-c-browser.cjs  <-'));
+
+    res = await runWith(box, ['--dry-run', '--no-loads', '--changed-list', path.join(box.dir, 'changed.txt')], { manifest });
+    assert.match(res.out, /note: conservative mode: --no-loads was given; every build output selects every browser script/);
+    assert.match(res.out, /Browser scripts selected: 5\n/);
+    res = await runWith(box, ['--dry-run', '--changed-list', path.join(box.dir, 'changed.txt')], { manifest, bundles: async () => { throw new Error('esbuild exploded\nmore'); } });
+    assert.match(res.out, /note: conservative mode: the bundles could not be built \(esbuild exploded\)/);
+    assert.match(res.out, /Browser scripts selected: 5\n/);
+  } finally { box.cleanup(); }
+});
+
+// ---------------------------------------------------------------- the browser preload records the requests
+
+test('browser preload: TA_TEST_LOADS_FILE gets the pathnames of every request of every context, with and without CHROME_PATH, also after process.exit', () => {
+  const stub = `
+const requests = (urls) => urls.map(u => ({ url: () => u }));
+const make = () => { const handlers = []; return { on: (name, fn) => { if (name === 'request') handlers.push(fn); }, emit: url => handlers.forEach(fn => fn({ url: () => url })), page() { return { context: () => this }; } }; };
+const launches = [];
+module.exports = { chromium: {
+  launch: async options => { launches.push(options || {}); const browser = { newContext: async () => make(), newPage: async () => make().page() }; browser.launches = launches; return browser; },
+  launchPersistentContext: async () => make(),
+} };
+`;
+  const script = `
+const { chromium } = require('playwright');
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  const one = await browser.newContext();
+  one.emit('http://127.0.0.1:1/js/h5-shell.js?v=3');
+  one.emit('http://127.0.0.1:1/js/chunks/chunk-A.js');
+  const page = await browser.newPage();
+  page.context().emit('http://127.0.0.1:1/api/tasks');
+  const persistent = await chromium.launchPersistentContext('/nowhere');
+  persistent.emit('http://127.0.0.1:1/js/chunks/chunk-B.js');
+  persistent.emit('not a url');
+  require('fs').writeFileSync(process.env.TEST_REPORT, JSON.stringify(browser.launches));
+  if (process.env.TEST_EXIT) process.exit(0);
+})();
+`;
+  const box = fixture({ 'node_modules/playwright/index.js': stub, 'script.cjs': script });
+  const preload = path.join(ROOT, 'scripts', 'test-browser-preload.cjs');
+  const runChild = env => {
+    const loads = path.join(box.dir, 'loads-' + Math.random().toString(36).slice(2) + '.json');
+    const report = path.join(box.dir, 'report.json');
+    const baseEnv = { ...process.env, TA_TEST_LOADS_FILE: '', CHROME_PATH: '' };
+    delete baseEnv.TA_TEST_LOADS_FILE; delete baseEnv.CHROME_PATH;
+    const result = spawnSync(process.execPath, ['--require', preload, 'script.cjs'], { cwd: box.dir, encoding: 'utf8', env: { ...baseEnv, TEST_REPORT: report, ...env(loads) } });
+    assert.equal(result.status, 0, result.stderr);
+    return { loads, launches: JSON.parse(fs.readFileSync(report, 'utf8')) };
+  };
+  try {
+    const expected = ['/api/tasks', '/js/chunks/chunk-A.js', '/js/chunks/chunk-B.js', '/js/h5-shell.js'];
+    for (const exit of ['', '1']) {
+      const plain = runChild(loads => ({ TA_TEST_LOADS_FILE: loads, TEST_EXIT: exit }));
+      const data = JSON.parse(fs.readFileSync(plain.loads, 'utf8'));
+      assert.deepEqual(data.paths, expected);
+      assert.equal(data.contexts, 3);
+      assert.equal(plain.launches[0].executablePath, undefined, 'without CHROME_PATH the launch is left alone');
+      const both = runChild(loads => ({ TA_TEST_LOADS_FILE: loads, CHROME_PATH: '/fake/chrome', TEST_EXIT: exit }));
+      assert.deepEqual(JSON.parse(fs.readFileSync(both.loads, 'utf8')).paths, expected);
+      assert.equal(both.launches[0].executablePath, '/fake/chrome');
+      const chromeOnly = runChild(() => ({ CHROME_PATH: '/fake/chrome', TEST_EXIT: exit }));
+      assert.equal(chromeOnly.launches[0].executablePath, '/fake/chrome');
+      assert.ok(!fs.existsSync(chromeOnly.loads), 'no file without TA_TEST_LOADS_FILE');
+    }
+    // A process that never starts a browser writes no file (the runner makes no record of it, and `node --test`'s parent must not overwrite its child's).
+    const idle = path.join(box.dir, 'idle.json');
+    fs.writeFileSync(path.join(box.dir, 'idle.cjs'), "require('playwright');\n");
+    const r = spawnSync(process.execPath, ['--require', preload, 'idle.cjs'], { cwd: box.dir, encoding: 'utf8', env: { ...process.env, TA_TEST_LOADS_FILE: idle } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(!fs.existsSync(idle));
+    assert.equal(runner.readLoadsFile(idle), null);
   } finally { box.cleanup(); }
 });
 

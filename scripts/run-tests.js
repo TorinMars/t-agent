@@ -10,6 +10,8 @@
 //     --changed           only the tests the change can affect (see --base, --dry-run)
 //     --base <ref>        the base of --changed (default origin/main)
 //     --changed-files a,b use this list instead of git (what-if; implies --changed)
+//     --changed-list <f>  read the changed files from the file <f>, one repository path per line, instead of git (replay; implies --changed)
+//     --no-loads          do not use or refresh the load records (every build output is shell-wide, as before the records existed)
 //     --dry-run           print what would run and why; run nothing
 //     --all               ignore the input-hash skip of the expensive tests
 //     --quiet             one line per passed file
@@ -31,7 +33,7 @@ const SECURITY_SCAN_NOTE = "on macOS a freshly written executable may be waiting
 function parseArgs(argv, env = process.env) {
   const opts = {
     files: [], unit: false, browser: false, changed: false, base: 'origin/main', dryRun: false, all: false, quiet: false,
-    changedFiles: null, timeout: null, jobs: null, browserJobs: null, root: null, cacheDir: null, help: false,
+    changedFiles: null, noLoads: false, timeout: null, jobs: null, browserJobs: null, root: null, cacheDir: null, help: false,
   };
   const number = (name, value) => {
     const n = Number(value);
@@ -57,6 +59,13 @@ function parseArgs(argv, env = process.env) {
     else if (arg === '--help' || arg === '-h') opts.help = true;
     else if (arg === '--base') opts.base = value();
     else if (arg === '--changed-files') { opts.changedFiles = value().split(',').map(x => x.trim()).filter(Boolean); opts.changed = true; }
+    else if (arg === '--changed-list') {
+      const file = value();
+      let text;
+      try { text = fs.readFileSync(path.resolve(file), 'utf8'); } catch (err) { throw new Error(`--changed-list: cannot read ${file}: ${err.code || err.message}`); }
+      opts.changedFiles = text.split('\n').map(x => x.trim()).filter(Boolean);
+      opts.changed = true;
+    } else if (arg === '--no-loads') opts.noLoads = true;
     else if (arg === '--timeout') opts.timeout = number(arg, value());
     else if (arg === '--jobs') opts.jobs = Math.floor(number(arg, value()));
     else if (arg === '--browser-jobs') opts.browserJobs = Math.floor(number(arg, value()));
@@ -104,8 +113,54 @@ function writeJson(file, data) {
 }
 
 function loadCache(dir) {
-  return { dir, timingsFile: path.join(dir, 'timings.json'), passedFile: path.join(dir, 'passed.json'),
-    timings: readJson(path.join(dir, 'timings.json')), passed: readJson(path.join(dir, 'passed.json')) };
+  return { dir, timingsFile: path.join(dir, 'timings.json'), passedFile: path.join(dir, 'passed.json'), loadsFile: path.join(dir, 'loads.json'),
+    timings: readJson(path.join(dir, 'timings.json')), passed: readJson(path.join(dir, 'passed.json')), loads: readJson(path.join(dir, 'loads.json')) };
+}
+
+// ---------------------------------------------------------------- load records (which bundle sources a browser script loaded)
+
+// The in-memory build of the page bundles of `root` (scripts/build-page-bundles.js): { metafile, files: Map(repository path -> Buffer) }.
+function buildBundles(root) {
+  const script = path.join(root, 'scripts', 'build-page-bundles.js');
+  if (!fs.existsSync(script)) throw new Error('scripts/build-page-bundles.js does not exist');
+  return require(script).buildInMemory();
+}
+
+// The repository paths of the sources of the current bundles: the inputs of every output, without the dependencies (a dependency change is a full run
+// through package-lock.json).
+function bundleSources(metafile) {
+  const sources = new Set();
+  for (const output of Object.values(metafile.outputs || {})) for (const input of Object.keys(output.inputs || {})) if (!isDependency(input)) sources.add(input);
+  return sources;
+}
+const isDependency = rel => rel.startsWith('node_modules/') || rel.includes('/node_modules/');
+
+// The load record of one script from the URL pathnames it requested: the sorted sources of every bundle output it loaded, or null when a loaded
+// bundle path is not an output of the current build, or the file on disk is not that output (the bundles on disk are stale): then nothing is known.
+function recordFromLoads(root, paths, bundles, bundle) {
+  const sources = new Set();
+  for (const urlPath of paths) {
+    const rel = path.posix.join(bundle.urlRoot, urlPath);
+    if (!select.matchesAny(rel, bundle.outputs)) continue;
+    const output = bundles.metafile.outputs[rel];
+    if (!output) return null;
+    const built = bundles.files && bundles.files.get(rel);
+    if (built) {
+      let disk = null;
+      try { disk = fs.readFileSync(path.join(root, rel)); } catch { /* reported as stale below */ }
+      if (!disk || !disk.equals(built)) return null;
+    }
+    for (const input of Object.keys(output.inputs || {})) if (!isDependency(input)) sources.add(input);
+  }
+  return [...sources].sort();
+}
+
+function readLoadsFile(file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!data || !Array.isArray(data.paths) || !(data.contexts > 0)) return null;
+    return data.paths.filter(p => typeof p === 'string');
+  } catch { return null; }
 }
 
 // The files in the order they should start: slowest known first; files with no timing count as the median of the known ones.
@@ -305,7 +360,7 @@ function normalizeArg(root, arg) {
 }
 
 // What to run: { unit: [{file, reasons}], browser: [...], skipped: [{file, at}], notes: [], full }
-function buildPlan(opts, { root, manifest, cache, files }) {
+function buildPlan(opts, { root, manifest, cache, files, bundles = null, bundleError = null }) {
   const all = select.testFiles(files);
   const expensive = new Map(manifest.expensive.map(e => [e.file, e]));
   const plan = { unit: [], browser: [], skipped: [], notes: [], full: { unit: null, browser: null }, changed: null };
@@ -324,7 +379,12 @@ function buildPlan(opts, { root, manifest, cache, files }) {
     plan.changed = changed;
     const cache2 = new Map();
     const readText = rel => { if (!cache2.has(rel)) { try { cache2.set(rel, fs.readFileSync(path.join(root, rel), 'utf8')); } catch { cache2.set(rel, ''); } } return cache2.get(rel); };
-    const selection = select.selectChanged({ files, changed, manifest, readText });
+    const loads = bundles ? { sources: bundleSources(bundles.metafile), records: cache.loads.files } : null;
+    const selection = select.selectChanged({ files, changed, manifest, readText, loads });
+    if (manifest.bundle) {
+      if (loads) plan.notes.push(`load records are used: the build outputs select no browser script; ${selection.loadStats.withRecord} browser scripts have a record, ${selection.loadStats.withoutRecord} have none (they are selected when a bundle source changes)`);
+      else plan.notes.push(`conservative mode: ${opts.noLoads ? '--no-loads was given' : bundleError ? `the bundles could not be built (${bundleError})` : 'no bundle build'}; every build output selects every browser script`);
+    }
     plan.notes.push(...selection.notes);
     plan.full = selection.full;
     for (const kind of ['unit', 'browser']) for (const [file, reasons] of selection[kind]) for (const r of reasons) put(kind, file, r);
@@ -416,7 +476,7 @@ function usage() {
   return fs.readFileSync(__filename, 'utf8').split('\n').filter(l => l.startsWith('//')).map(l => l.slice(3)).join('\n') + '\n';
 }
 
-async function main(argv, { write = s => process.stdout.write(s), manifest = require('./test-manifest'), handleSignals = false } = {}) {
+async function main(argv, { write = s => process.stdout.write(s), manifest = require('./test-manifest'), handleSignals = false, buildBundlesFor = buildBundles } = {}) {
   let opts;
   try { opts = parseArgs(argv); } catch (err) { process.stderr.write(`${err.message}\n`); return 2; }
   if (opts.help) { write(usage()); return 0; }
@@ -424,7 +484,17 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
   const cache = loadCache(cacheDirFor(root, opts));
   let plan;
   const files = select.listFiles(root);
-  try { plan = buildPlan(opts, { root, manifest, cache, files }); } catch (err) { process.stderr.write(`${err.message}\n`); return 2; }
+  // The in-memory build of the bundles (once per run): the load records map what a script loaded to sources with it. Needed to select with the
+  // records (--changed) and to write them (a browser script runs). Without it the run is conservative.
+  let bundles = null;
+  let bundleError = null;
+  const browserArg = opts.files.some(arg => /-browser\.cjs$/.test(arg));
+  const wantsBrowser = opts.files.length ? browserArg : !opts.unit || opts.browser;
+  if (manifest.bundle && !opts.noLoads && (opts.changed || (wantsBrowser && !opts.dryRun))) {
+    try { bundles = await buildBundlesFor(root); } catch (err) { bundleError = String(err && err.message || err).split('\n')[0].slice(0, 200); }
+  }
+  try { plan = buildPlan(opts, { root, manifest, cache, files, bundles, bundleError }); } catch (err) { process.stderr.write(`${err.message}\n`); return 2; }
+  if (bundleError && !opts.changed) plan.notes.push(`the bundles could not be built (${bundleError}); no load records are written`);
 
   const mode = opts.files.length ? 'named files' : opts.changed ? `changed since ${opts.base}` : opts.unit ? 'unit tests' : opts.browser ? 'browser scripts' : 'all tests';
   if (opts.dryRun) {
@@ -447,6 +517,7 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
   const warning = loadWarning();
   if (warning) write(`${warning}\n`);
   for (const s of plan.skipped) write(`skipped: ${s.file}: inputs unchanged since it last passed (${s.at})\n`);
+  if (opts.changed) for (const note of plan.notes.filter(n => /^(load records|conservative mode)/.test(n))) write(`note: ${note}\n`);
   if (!plan.unit.length && !plan.browser.length) { write(`Nothing to run (${mode}).\n`); return 0; }
 
   const fresh = new Set(manifest.execsFreshFiles.files);
@@ -458,6 +529,9 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     return select.isBrowserScript(file) ? manifest.timeouts.browser : manifest.timeouts.unit;
   };
 
+  let loadsDir = null;
+  let loadsCount = 0;
+  if (bundles) { try { loadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-test-loads-')); } catch { bundles = null; } }
   const started = Date.now();
   const results = [];
   const running = new Map();
@@ -491,7 +565,11 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     write(`\n===== ${kind === 'unit' ? 'Unit tests' : 'Browser scripts'}: ${list.length} files, ${jobs[kind]} workers =====\n`);
     const phase = await runPool(orderFiles(list, cache.timings), jobs[kind], async file => {
       running.set(file, Date.now());
-      const result = await runFile({ root, file, timeoutSec: timeoutFor(file), preload: select.isBrowserScript(file) ? BROWSER_PRELOAD : null });
+      const browserScript = select.isBrowserScript(file);
+      const loadsFile = browserScript && bundles ? path.join(loadsDir, `${loadsCount++}.json`) : null;
+      const result = await runFile({ root, file, timeoutSec: timeoutFor(file), preload: browserScript ? BROWSER_PRELOAD : null,
+        env: loadsFile ? { ...process.env, TA_TEST_LOADS_FILE: loadsFile } : process.env });
+      if (loadsFile) { result.loadedPaths = result.status === 'passed' ? readLoadsFile(loadsFile) : null; fs.rmSync(loadsFile, { force: true }); }
       running.delete(file);
       printResult(result, opts.quiet, write);
       return result;
@@ -499,7 +577,7 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     results.push(...phase);
   }
   clearInterval(heartbeat);
-  if (interrupted) return 130;
+  if (interrupted) { if (loadsDir) fs.rmSync(loadsDir, { recursive: true, force: true }); return 130; }
 
   const summary = summarize(results, plan.skipped, (Date.now() - started) / 1000);
   write(summary.text);
@@ -513,6 +591,25 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
     if (r.status === 'passed' && plan.expensive.has(r.file)) { cache.passed.files[r.file] = { hash: plan.hashOf(r.file), at: now }; passedChanged = true; }
   }
   if (passedChanged) writeJson(cache.passedFile, cache.passed);
+
+  // Load records: a script that passed gets the sources of the bundle outputs it loaded; anything else (failed, timed out, no file, stale bundles,
+  // no browser context seen) keeps no record. A run without the in-memory build (--no-loads, a failed build) leaves the records alone, except
+  // that a file that did not pass loses its record.
+  if (manifest.bundle && !opts.noLoads) {
+    let loadsChanged = false;
+    for (const r of results) {
+      if (!select.isBrowserScript(r.file)) continue;
+      let record = null;
+      if (r.status === 'passed' && bundles && r.loadedPaths) {
+        const sources = recordFromLoads(root, r.loadedPaths, bundles, manifest.bundle);
+        if (sources) record = { at: now, sources };
+      }
+      if (record) { cache.loads.files[r.file] = record; loadsChanged = true; }
+      else if (cache.loads.files[r.file] && (bundles || r.status !== 'passed')) { delete cache.loads.files[r.file]; loadsChanged = true; }
+    }
+    if (loadsChanged) writeJson(cache.loadsFile, cache.loads);
+  }
+  if (loadsDir) fs.rmSync(loadsDir, { recursive: true, force: true });
   return summary.failed ? 1 : 0;
 }
 
@@ -522,5 +619,5 @@ if (require.main === module) {
 
 module.exports = {
   parseArgs, defaultJobs, loadWarning, loadCache, readJson, writeJson, orderFiles, hashInputs, snapshotProcesses, parseCounts, runFile, runPool,
-  buildPlan, summarize, main,
+  buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile,
 };

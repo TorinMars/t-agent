@@ -55,6 +55,8 @@ sleep 60
 `, { mode: 0o755 });
 // The fake Codex: the rollout file Codex writes (session_meta, then a turn_context with the model it was asked for), so the terminal's session binds.
 fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh
+# The model catalog dump the launch asks for once ("Codex model catalog" in docs/design/agent-backends.md).
+case "$1" in debug) echo '{"models":[{"slug":"gpt-fake","priority":1,"input_modalities":["text"],"supported_reasoning_levels":[]}]}'; exit 0;; esac
 ${checks}
 if [ $# -gt 0 ]; then printf '%s\\n' "$@" > '${argsDir}'/codex-$$.txt; else : > '${argsDir}'/codex-$$.txt; fi
 echo "FAKE-ARGFILE=codex-$$.txt"
@@ -198,12 +200,14 @@ for (const pair of PAIRS) {
         : { provider: 'ta-deepseek', label: 'DeepSeek', url: '"https://api.deepseek.com/"', model: 'deepseek-flash', effort: 'high', window: 'model_context_window=1048576' };
       assert.equal(seen(ws, 'TA_CODEX_BASE_URL'), spec.url);
       assert.equal(seen(ws, 'TA_CODEX_MODEL'), spec.model);
-      assert.equal(seen(ws, 'TA_CODEX_CATALOG'), '__unset__', 'no catalog file until lib/codex-catalog.js builds one');
+      const catalog = seen(ws, 'TA_CODEX_CATALOG');
+      assert.match(catalog, new RegExp(`^"/.*/codex-backends/${pair.backend}(-[a-z]+)?\\.json"$`), 'the catalog file lib/codex-catalog.js made, as a TOML string');
+      assert.ok(fs.existsSync(JSON.parse(catalog)), 'the catalog file exists');
       assert.equal(seen(ws, 'TA_CLAUDE_BACKEND'), '__unset__');
       assert.equal(seen(ws, 'OPENAIKEY'), 'set', 'the host\'s own OpenAI variable is left alone: Codex reads the key named by env_key');
       assert.deepEqual(args, ['-c', `model_provider=${spec.provider}`, '-c', `model_providers.${spec.provider}.name=${spec.label}`,
         '-c', `model_providers.${spec.provider}.base_url=${spec.url}`, '-c', `model_providers.${spec.provider}.env_key=TA_CODEX_API_KEY`,
-        '-c', `model_providers.${spec.provider}.wire_api=responses`, '-c', `model_reasoning_effort=${spec.effort}`, '-c', spec.window,
+        '-c', `model_providers.${spec.provider}.wire_api=responses`, '-c', `model_catalog_json=${catalog}`, '-c', `model_reasoning_effort=${spec.effort}`, '-c', spec.window,
         '-c', 'web_search=disabled', '-m', spec.model], 'the arguments the shell expanded');
     }
     assert.equal(ws.output.includes(pair.key), false, 'the screen never shows the key');
@@ -427,4 +431,32 @@ test('a server started inside a provider terminal passes neither marker nor key 
     const inside = terminal.terminalLaunch(made.id, 'default', root, { peer: false });
     for (const name of Object.keys(polluted).filter(key => key !== 'PATH')) assert.equal(Object.hasOwn(inside.env, name), false, `${name} is stripped`);
   } finally { for (const [name, value] of Object.entries(old)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } }
+});
+
+test('a Codex session that began under another provider is continued by `codex fork`, one that began under the same provider by `codex resume`', async () => {
+  keysOf('owner', 'glm', { apiKey: KEY_GLM, region: 'cn' });
+  const made = task('fork across providers');
+  const dir = path.join(root, 'tasks', 'fork-across');
+  fs.mkdirSync(dir, { recursive: true });
+  db.prepare('UPDATE tasks SET work_dir = ? WHERE id = ?').run(dir, made.id);
+  const day = path.join(home, '.codex', 'sessions', '2026', '12', '02');
+  fs.mkdirSync(day, { recursive: true });
+  const write = (id, provider) => fs.writeFileSync(path.join(day, `rollout-2026-12-02T10-00-00-${id}.jsonl`), jsonl([{ type: 'session_meta', payload: { id, cwd: dir, timestamp: '2026-12-02T10:00:00.000Z', model_provider: provider } }]));
+  const official = 'c0dec0de-2222-4000-8000-000000000001';
+  const onGlm = 'c0dec0de-2222-4000-8000-000000000002';
+  write(official, 'openai');
+  write(onGlm, 'ta-glm');
+
+  const forked = terminal.createTerminal(made.id, { agent: 'codex', backend: 'glm', session_id: official });
+  const wsFork = attach(made.id, forked.terminal_id);
+  await ran('codex', wsFork);
+  assert.deepEqual(argsOf(wsFork).slice(0, 3), ['fork', official, '-c'], 'a thread of Official cannot be resumed under GLM: it is forked');
+  assert.equal(rowOf(forked.terminal_id).backend, 'glm');
+
+  const same = terminal.createTerminal(made.id, { agent: 'codex', backend: 'glm', session_id: onGlm });
+  const wsSame = attach(made.id, same.terminal_id);
+  await ran('codex', wsSame);
+  assert.deepEqual(argsOf(wsSame).slice(0, 3), ['resume', onGlm, '-c'], 'a thread of GLM resumes on GLM');
+  assert.equal(terminal.reopenCommand(made.id, same.terminal_id, dir, false).startsWith(`codex resume ${onGlm} `), true);
+  assert.equal(terminal.reopenCommand(made.id, forked.terminal_id, dir, false).startsWith(`codex fork ${official} `), true, 'a restart before the copy is bound forks again');
 });

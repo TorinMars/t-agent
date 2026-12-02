@@ -40,6 +40,8 @@ Commands                                   help topic
   record start|stop|list|show|items        record
   record requests|export|rm                record
   download wait|list|get                   downloads
+  workflow list|show|make|save|rm          workflow
+  workflow run|runs|schema                 workflow
 
   <target> is e12 (a ref of the last snapshot),
   css:<selector>, text:<visible text> or x,y.

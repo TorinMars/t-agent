@@ -21,16 +21,20 @@ function collectCodes() {
     for (const group of all(text, /e\.message\.match\(\/\(([A-Z_|]+)\)/g)) for (const code of group.split('|')) codes.add(code);
   }
   // The server: BridgeError / RecordingError codes, `error: 'CODE'` answers, the relay's TCLI_ codes, the filter errors, tcli's own.
-  for (const file of ['services/browser-bridge.js', 'services/browser-recordings.js', 'routes/browser-ext.js', 'lib/browser-recording-query.js', 'scripts/tcli.js', 'scripts/tcli-browser.js', 'scripts/tcli-browser-records.js']) {
+  for (const file of ['services/browser-bridge.js', 'services/browser-recordings.js', 'routes/browser-ext.js', 'lib/browser-recording-query.js', 'scripts/tcli.js', 'scripts/tcli-browser.js', 'scripts/tcli-browser-records.js',
+    'routes/browser-workflows.js', 'scripts/tcli-browser-workflows.js', 'lib/browser-workflow-schema.js', 'lib/browser-workflow-run.js', 'lib/browser-workflow-locate.js', 'services/browser-workflows.js']) {
     const text = read(file);
-    for (const code of all(text, /(?:BridgeError|RecordingError)\('([A-Z][A-Z0-9_]+)'/g)) codes.add(code);
+    for (const code of all(text, /(?:BridgeError|RecordingError|WorkflowError)\('([A-Z][A-Z0-9_]+)'/g)) codes.add(code);
     for (const code of all(text, /\berror: '([A-Z][A-Z0-9_]+)'/g)) codes.add(code);
+    for (const code of all(text, /'(WORKFLOW_[A-Z_]+)'/g)) codes.add(code); // the runner names its own codes as strings
     for (const code of all(text, /this\.code = '([A-Z][A-Z0-9_]+)'/g)) codes.add(code);
     for (const code of all(text, /\? [^:;\n]+ : '([A-Z][A-Z0-9]*_[A-Z0-9_]+)'/g)) codes.add(code); // a fallback code: `... ? error.code : 'EXTENSION_ERROR'`
   }
   for (const key of all(read('routes/browser-ext.js'), /^\s+([A-Z_]+): \[\d{3}, /gm)) codes.add(`TCLI_${key}`);
   // Not reachable from tcli browser: the pairing route's own refusal of a web page, and the OSS download of scripts/tcli.js.
   for (const code of ['ORIGIN_NOT_ALLOWED', 'INCOMPLETE_DOWNLOAD']) codes.delete(code);
+  // Answered only to the page (the Run dialog of the browser workflows), never to tcli: they have no hint and no meaning line.
+  for (const code of ['WORKFLOW_NOT_SYNCED', 'BROWSER_WORKFLOWS_UNSUPPORTED', 'WORKFLOW_RUN_LOST', 'SESSION_BUSY', 'SESSION_NOT_RUNNING', 'SESSION_NOT_FOUND', 'VALIDATION_FAILED']) codes.delete(code);
   return codes;
 }
 

@@ -107,6 +107,56 @@ test('help, usage errors and outside a terminal', async () => {
   assert.equal(ext.commands.length, 0, 'nothing reached the browser');
 });
 
+test('help topics: listed in the summary, each prints, an unknown one is a usage error, every command, option and error code is described', async () => {
+  const { TOPIC_NAMES, MEANINGS } = require('../scripts/tcli-browser-help');
+  const { HINTS } = require('../lib/browser-error-hints');
+  const { EXTENSION_STATUS } = require('../services/browser-bridge');
+  const group = require('../scripts/tcli').GROUPS.browser;
+  const summary = (await run(['help'])).out;
+  const texts = { summary };
+  assert.deepEqual(TOPIC_NAMES, ['tabs', 'actions', 'read', 'network', 'record', 'downloads', 'panel', 'secrets', 'errors', 'site']);
+  for (const name of TOPIC_NAMES) {
+    assert.match(summary, new RegExp(`^  ${name} +\\S`, 'm'), `${name} is listed in the summary`);
+    const topic = await run(['help', name]);
+    assert.equal(topic.code, 0, name);
+    assert.ok(topic.out.length > 500 && topic.out.startsWith(`tcli browser help ${name}`), name);
+    texts[name] = topic.out;
+  }
+  assert.equal((await run(['help', 'ERRORS'])).code, 0, 'the topic name is not case sensitive');
+  for (const bad of [['help', 'nope'], ['help', 'tabs', 'actions']]) {
+    const answer = await run(bad);
+    assert.equal(answer.code, 1);
+    assert.match(answer.err, /Unknown help topic .*the topics are tabs, actions, read, network, record, downloads, panel, secrets, errors, site/);
+  }
+  assert.equal((await run(['help', 'tabs', '--json'])).code, 1, 'a second word is not a topic');
+  assert.equal((await run(['click', '--help'])).out, summary, '--help after a command prints the summary');
+  const all = Object.values(texts).join('\n');
+
+  // Every command and sub-command, and every option, is named in the summary or in a topic.
+  const word = name => new RegExp(`(?<![\\w-])${name}(?![\\w-])`);
+  for (const name of Object.keys(group.commands)) assert.match(all, word(name), `command ${name}`);
+  for (const [name, subs] of [['net', group.net], ['record', group.record], ['download', group.download]]) {
+    for (const sub of Object.keys(subs)) assert.match(all, new RegExp(`${name} (?:[a-z]+ \\| )*${sub}(?![\\w-])`), `${name} ${sub}`);
+  }
+  const named = { method: '-X', header: '-H', data: '-d', output: '-o', gif: 'GIF' }; // options with a short name only, and --gif, which is refused
+  const flags = new Set(['tab', 'browser', 'timeout', 'json']);
+  for (const spec of [...Object.values(group.commands), ...Object.values(group.net), ...Object.values(group.record), ...Object.values(group.download)]) {
+    for (const flag of [...(spec.values || []), ...(spec.bools || []), ...(spec.multi || [])]) flags.add(flag);
+  }
+  for (const flag of flags) assert.ok(named[flag] ? all.includes(named[flag]) : all.includes(`--${flag}`), `option --${flag}`);
+
+  // Every error code that has a hint is in the errors topic with its hint; the exit codes follow the HTTP status of the extension's codes.
+  for (const [code, hint] of Object.entries(HINTS)) {
+    assert.ok(texts.errors.includes(`${code}`) && texts.errors.includes(hint), code);
+  }
+  for (const [code, [exit]] of Object.entries(MEANINGS)) {
+    assert.ok(HINTS[code], `${code} has a hint`);
+    const status = EXTENSION_STATUS[code];
+    if (status && exit !== null) assert.equal(exit, status === 403 || status === 401 ? 2 : status === 404 ? 3 : status >= 500 ? 4 : 1, code);
+  }
+  for (const code of ['TAB_HANDED_TO_OTHER', 'SITE_NOT_ALLOWED', 'STOPPED_BY_USER', 'TAB_NOT_SCRIPTABLE']) assert.ok(MEANINGS[code], code);
+});
+
 test('status, tabs, open, go, back, close', async () => {
   const status = await run(['status']);
   assert.equal(status.code, 0);
@@ -223,7 +273,7 @@ test('net list / get (raw warns), fetch with -X -H -d, errors with exit codes', 
 });
 
 test('open --record and the record filters: params, checks, output, the filters in record show', async () => {
-  const help = await run(['help']);
+  const help = await run(['help', 'record']);
   assert.match(help.out, /--record/);
   assert.match(help.out, /--types T/);
   assert.match(help.out, /--max-body N/);
@@ -263,7 +313,7 @@ test('open --record says when the page recorder was not confirmed', async () => 
 });
 
 test('open --record opens its own window, in front or with --background behind', async () => {
-  assert.match((await run(['help'])).out, /--background/);
+  assert.match((await run(['help', 'record'])).out, /--background/);
   behaviour['tabs.open'] = params => ({ tab: { tab_id: 15, url: params.url, title: '' }, ...(params.record ? { recording_id: 'rec_kzw_abcd' } : {}), ...(params.window ? { window: { window_id: 7, focused: params.window === 'front', own: true } } : {}) });
   const front = await run(['open', 'https://shop.test/act', '--record']);
   assert.equal(front.code, 0, front.err);
@@ -388,15 +438,15 @@ test('record items filters and record requests, the same against an older T-Agen
   assert.deepEqual([bad.code, /--status takes codes like 200, 4xx/.test(bad.err)], [1, true]);
   assert.equal((await run(['record', 'items', 'rec_rd_abcd', '--source', 'robot'])).code, 1);
   assert.equal((await run(['record', 'requests', 'rec_none_0000'])).code, 3);
-  assert.match((await run(['help'])).out, /record requests <id>/);
+  assert.match((await run(['help', 'record'])).out, /record requests <id>/);
 });
 
 test('open --keep, dialogs on stderr, the help on focus and closing, an older extension in status', async () => {
-  const help = await run(['help']);
+  const help = await run(['help', 'tabs']);
   assert.match(help.out, /--keep +keep it open after your/);
   assert.match(help.out, /T-Agent's own window/);
   assert.match(help.out, /close by themselves 2 minutes after/);
-  assert.match(help.out, /the tab need\s+not be active/);
+  assert.match((await run(['help', 'read'])).out, /the tab need\s+not be active/);
   const kept = await run(['open', 'https://shop.test/keep', '--keep']);
   assert.equal(kept.code, 0);
   assert.deepEqual(last().params, { url: 'https://shop.test/keep', keep: true });

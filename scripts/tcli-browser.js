@@ -13,224 +13,60 @@ const UPLOAD_MAX_BYTES = 100 * 1024 * 1024; // the limit of services/browser-upl
 const SINCE_EPOCH = 1e11; // console --since below this is a duration (ms back from now), above an epoch time
 const CONSOLE_LEVELS = ['error', 'warn', 'warning', 'log', 'info', 'debug', 'dialog'];
 
+const { TOPICS, TOPIC_NAMES, topicLines } = require('./tcli-browser-help');
+
+// The summary: every command in one line. The detail (options, rules, every error) is in the topics of scripts/tcli-browser-help.js: `tcli browser help <topic>`.
 const HELP = `tcli browser: drive this computer's browser
 through the T-Agent extension (pair it in
 Settings > Tasks and files > Browser extension)
 
 Usage: tcli browser <command> [options]
+       tcli browser help <topic>
 
-Tabs (only tabs T-Agent opened, in the
-"T-Agent" tab group, or tabs the person handed
-over with the extension button)
-  status                 the connected browser
-    --verbose            + methods, recent events
-  tabs                   tabs T-Agent may use; then
-                         tabs in a "T-Agent" group
-                         that T-Agent lost track of
-                         (the person may have moved
-                         them): it never closes those
-  open <url>             new tab in the group, in
-                         T-Agent's own window
-                         behind the person's: it
-                         never takes their focus
-    --active             show it to the person
-    --keep               keep it open after your
-                         turn (tell the person)
-    --record             record from the first
-                         load (takes the record
-                         start options), in a
-                         new window in front, for
-                         the person to use; the
-                         tabs the page opens
-                         join the recording
-    --background         with --record: its own
-                         window behind (you
-                         drive the page)
-  close [tab]            close (a handed tab is
-                         released, never closed)
-  go [tab] <url>         navigate (--no-wait)
-  back | forward | reload
-  activate <tab>         bring a tab to the front
-                         (only when the person
-                         asked to see it)
-
-  Your tabs close by themselves 2 minutes after
-  your turn ends, when the terminal closes, or
-  after 30 minutes unused. A tab the person
-  clicks or types in becomes theirs. Page
-  dialogs are answered while the debugger runs
-  (alert accepted, confirm and prompt dismissed)
-  and reported as "dialog: <type> <message>";
-  else a dialog blocks the page: see dialog.
-
-Page
-  snapshot               one line per element:
-                         e12 button "Sign in"
-                         (with open shadow DOM and
-                         same-origin iframes; a
-                         node keeps its ref until
-                         the address changes)
-    --text | --html      text or HTML instead
-    --selector S         only inside S
-    --filter interactive only what you can click
-                         or type in
-    --diff               only what was added (+),
-                         removed (-) or changed (~)
-                         since the last snapshot
-    --max-bytes N        (200000)
-  query <selector>       elements matching S
-    --all [--limit N]    every match (50)
-  click <target>         --right --middle
-                         --double --modifiers M
-  type <target> <text>   --clear --submit
-  press <key>            Enter, Tab, ArrowDown, a
-                         (--modifiers Shift,Meta)
-  hover <target>
-  scroll [target]        --dy N (600) --dx N
-  select <target> <value...>
-  fill <target>=<value>...  several fields at once:
-                         text, select (value or
-                         label), checkbox / radio
-                         (true|false), date
-                         (2026-01-31), time (09:30)
-    --json '{"e3":"Ann"}'  the fields as JSON (also
-                         --fields; then --json is
-                         the output)
-  check <target>         tick a checkbox or radio
-    --off                untick it
-  drag <target> <to>     to a target or x,y
-    --steps N (10)       mouse moves on the way
-    --html5 | --mouse    force the kind of drag
-  upload <target> <file...>  files for an
-                         input type=file (at most
-                         20, 100 MiB each)
-  dialog [status]        is an alert / confirm /
-                         prompt blocking the page?
-  dialog accept [--text T] | dialog dismiss
-  eval <js>              run JS in the page
-    --file f.js          from a file
-    --no-await           do not await a promise
-  wait                   until one of these:
-    --selector S | --text T | --url U |
-    --idle MS (network idle)  [--timeout MS]
-  shot [-o file.png]     screenshot (--full,
-                         --target T, --jpeg,
-                         --quality N; -o - for
-                         stdout); the tab need
-                         not be active
-    --zoom x,y,w,h       a part of the viewport,
-                         enlarged (--scale N, 2)
-    --annotate           the refs of the last
-                         snapshot drawn on it
-  console                console lines and errors
-    --level error,warn,log,info  only these
-    --pattern RE         matching text (any case)
-    --since MS           the last MS milliseconds
-                         (or since an epoch time)
-    --limit N
+Commands                                   help topic
+  status [--verbose]                       tabs
+  tabs                                     tabs
+  open <url> [--active] [--keep]           tabs
+       [--record [--background]]           tabs, record
+  close [tab] | go [tab] <url>             tabs
+  back | forward | reload | activate <tab> tabs
+  snapshot | query <selector>              read
+  eval <js> | shot | console               read
+  click | type | press | hover | scroll    actions
+  select | fill | check | drag | upload    actions
+  wait | dialog                            actions
+  net start|stop|list|get                  network
+  fetch <url>                              network
+  record start|stop|list|show|items        record
+  record requests|export|rm                record
+  download wait|list|get                   downloads
 
   <target> is e12 (a ref of the last snapshot),
   css:<selector>, text:<visible text> or x,y.
 
-Network (uses Chrome's debugger: a yellow bar
-shows while it runs)
-  net start              start capturing
-    --filter U --type XHR,Fetch --no-bodies
-    --max-body N
-  net stop
-  net list               --filter U --type T
-                         --since MS --limit N
-  net get <req_id>       one request in full
-    --raw                real secret values (only
-                         to you; never stored)
-    --no-body | --body-out file
-  fetch <url>            fetch inside the page
-                         (its cookies are sent)
-    -X M  -H 'K: V'...  -d body  --raw
-    --no-credentials  --body-out file
-
-Recordings (clicks, input, navigation, network,
-DOM changes; kept 14 days in T-Agent; actions of
-your commands have source "agent", the person's
-"user")
-  record start           --no-network --no-dom
-                         --no-bodies
-    --types T            bodies only for these
-                         types: XHR,Fetch,Document
-    --drop-other-types   and no items for others
-    --max-body N         cut bodies at N bytes
-    --frames             a small picture after
-                         each action and each
-                         click or page change of
-                         the person (secret
-                         fields masked)
-    --max-frames N       at most N pictures (200)
-  record stop [id]
-  record list
-  record show <id>
-  record items <id>      JSON lines (-o file)
-    --kind net,click,..  request response ws
-                         click input change
-                         submit key nav dom
-                         console (net = the 3
-                         network kinds)
-    --type XHR,Fetch     resource type
-    --source agent|user  who did it
-    --tab T              one tab of it
-    --url U | /regex/    --status 4xx,500
-    --limit N --offset N
-  record requests <id>   request + response as
-                         one line per request;
-                         no Script, Stylesheet,
-                         Image, Font, Media
-    --all | --type T     keep them / only T
-    --url U --status S --limit N --offset N
-    --tab T              one tab (a tab column
-                         shows when the lines
-                         come from several tabs)
-    --json | -o file     JSON lines with headers
-                         and bodies
-  record export <id> --html file.html
-                         a replay page of the
-                         pictures with each step
-                         (works offline; no GIF)
-  record rm <id> --yes
-
-Downloads (files your actions made the browser
-download, kept for your session only; a download
-the person starts is never listed)
-  download wait          until the newest one is
-                         done, then: Downloaded
-                         q3.pdf (209 KB) · d_17
-                         (Still downloading: run it
-                         again; --tab T)
-    --timeout MS         at most 110000 (30000)
-  download list          one line per download
-  download get <id>      copy the file into your
-                         working folder (the
-                         downloaded name; -o file)
-    --force              replace an existing file
-
 Options (every command)
-  --tab T                the tab (else the last one
-                         this terminal used, else
-                         the person's active tab, else
-                         the only T-Agent tab; with
-                         several you get TAB_AMBIGUOUS:
-                         pass --tab). A line "Using tab
-                         N" on stderr says when a
-                         command without --tab went to
-                         another tab than the one before
+  --tab T                the tab (help tabs)
   --browser B            a paired browser's id
   --timeout MS           how long to wait (30000)
   --json                 print the JSON answer
 
-Secrets (cookies, tokens, passwords) are shown
-as <redacted:N> unless --raw is given.
+Only tabs T-Agent opened (group "T-Agent") or tabs the
+person handed over can be used. Secrets are shown as
+<redacted:N> unless --raw is given.
+
+Help topics: tcli browser help <topic>
+${topicLines()}
 `;
 
 function createBrowserGroup(h) {
   const { send, readJson, failureOf, networkFailure, CliError, usage, EXIT, humanSize } = h;
+  // tcli browser help <topic>: called by scripts/tcli.js; an unknown topic is a usage error that names them.
+  function helpTopic(names, { stdout }) {
+    const name = String(names[0]).toLowerCase();
+    if (names.length > 1 || !Object.prototype.hasOwnProperty.call(TOPICS, name)) throw usage(`Unknown help topic "${names.join(' ')}"; the topics are ${TOPIC_NAMES.join(', ')}`);
+    stdout.write(TOPICS[name].text);
+    return EXIT.ok;
+  }
   // record items / record requests (scripts/tcli-browser-records.js): reading a recording with filters.
   const records = require('./tcli-browser-records').createRecordCommands(h);
 
@@ -1055,7 +891,7 @@ function createBrowserGroup(h) {
     return error;
   }
 
-  return { help: HELP, run, parse, target, commands: COMMANDS, net: NET, record: RECORD, download: DOWNLOAD };
+  return { help: HELP, helpTopic, run, parse, target, commands: COMMANDS, net: NET, record: RECORD, download: DOWNLOAD };
 }
 
 module.exports = { createBrowserGroup, HELP };

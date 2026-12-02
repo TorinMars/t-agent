@@ -467,7 +467,11 @@ async function main(argv = process.argv.slice(2), { env = process.env, stdin = p
     const group = GROUPS[groupName];
     if (!group) throw usage(`Unknown group "${groupName}"; see tcli help`);
     if (!commandName) { stderr.write(group.help); return EXIT.usage; }
-    if (commandName === 'help' || commandName === '--help' || commandName === '-h') { stdout.write(group.help); return EXIT.ok; }
+    if (commandName === 'help' || commandName === '--help' || commandName === '-h') {
+      if (commandName === 'help' && rest.length && group.helpTopic) return group.helpTopic(rest, { stdout }); // tcli browser help <topic>
+      stdout.write(group.help);
+      return EXIT.ok;
+    }
     if (group.run) return await group.run(commandName, rest, { relay: () => relayFromEnv(env), env, out, stdin, stdout, stderr, cwd });
     const command = group.commands[commandName];
     if (!command) throw usage(`Unknown command "${groupName} ${commandName}"; see tcli ${groupName} help`);

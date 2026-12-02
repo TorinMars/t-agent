@@ -179,8 +179,8 @@ test('tcli: record start --frames, the pictures in record show, record export --
     child.on('close', code => resolve({ code, out: Buffer.concat(out).toString(), err: Buffer.concat(err).toString() }));
   });
 
-  assert.match((await run(['help'])).out, /--frames/);
-  assert.match((await run(['help'])).out, /record export <id> --html file\.html/);
+  assert.match((await run(['help', 'record'])).out, /--frames/);
+  assert.match((await run(['help', 'record'])).out, /record export <id> --html file\.html/);
   const started = await run(['record', 'start', '--frames', '--max-frames', '50']);
   assert.equal(started.code, 0, started.err);
   assert.deepEqual(ext.commands.at(-1).params, { frames: true, max_frames: 50 });

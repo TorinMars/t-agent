@@ -304,8 +304,8 @@ const NOTIFY = require('../scripts/tcli.js').GROUPS.notify;
 for (const flag of NOTIFY.values) FLAGS.add(flag);
 
 test('tcli SKILL.md: valid frontmatter, only commands and flags of the CLI contract, short enough', () => {
-  const lines = TCLI_SOURCE.split('\n');
-  assert.ok(lines.length <= 380, `${lines.length} lines`);
+  // The skill is loaded whole into the agent's context each time it triggers, so its size is a limit ("Help topics and the two skills" in docs/design/tcli.md).
+  assert.ok(Buffer.byteLength(TCLI_SOURCE) <= 9 * 1024, `${Buffer.byteLength(TCLI_SOURCE)} bytes`);
   const match = /^---\n([\s\S]*?)\n---\n/.exec(TCLI_SOURCE);
   assert.ok(match, 'frontmatter between --- lines at the top');
   const fields = Object.fromEntries(match[1].split('\n').map(line => { const at = line.indexOf(':'); return [line.slice(0, at).trim(), line.slice(at + 1).trim()]; }));
@@ -348,9 +348,45 @@ test('tcli SKILL.md: valid frontmatter, only commands and flags of the CLI contr
   for (const text of ['## Notify the user', 'NOTIFY_NOT_CONFIGURED', 'NOTIFY_AGENT_ACCESS_OFF', 'Never put secrets', 'do not try again', 'Let agent sessions send messages (tcli notify)', 'at most a few messages per task']) {
     assert.ok(TCLI_SOURCE.includes(text), text);
   }
-  for (const text of ['## Browser', 'TAB_NOT_ALLOWED', '"T-Agent"', '<redacted:N>', '--raw', 'Settings → Tasks and files → Browser extension', '`snapshot` again', 'Ask before anything that changes something']) {
-    assert.ok(TCLI_SOURCE.includes(text), text);
+  // The browser part is short: what it is, that the browser skill comes first, and the help command (the rules moved to the browser skill, the detail to `tcli browser help`).
+  for (const text of ['## Browser', 'Load the `browser` skill before', '"${TA_TCLI:-tcli}" browser help']) assert.ok(TCLI_SOURCE.includes(text), text);
+  assert.ok(!TCLI_SOURCE.includes('TAB_NOT_ALLOWED'), 'the browser rules are in the browser skill');
+  for (const word of ['storage', 'Chrome', 'Telegram']) assert.ok(TCLI_SOURCE.slice(0, TCLI_SOURCE.indexOf('\n---\n', 4)).includes(word), `the description names ${word}`);
+});
+
+const BROWSER_SKILL = skills.SKILLS.find(skill => skill.name === 'browser');
+const BROWSER_SOURCE = fs.readFileSync(BROWSER_SKILL.sourceFile, 'utf8');
+
+test('browser SKILL.md: front matter, short, English only, the rules before the first command, the table of help topics', async () => {
+  assert.ok(Buffer.byteLength(BROWSER_SOURCE) <= 8 * 1024, `${Buffer.byteLength(BROWSER_SOURCE)} bytes`);
+  assert.ok(!/[\u4e00-\u9fff]/.test(BROWSER_SOURCE), 'English only');
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(BROWSER_SOURCE);
+  assert.ok(match, 'frontmatter');
+  const fields = Object.fromEntries(match[1].split('\n').map(line => { const at = line.indexOf(':'); return [line.slice(0, at).trim(), line.slice(at + 1).trim()]; }));
+  assert.deepEqual(Object.keys(fields).sort(), ['description', 'name']);
+  assert.equal(fields.name, 'browser');
+  assert.ok(fields.description.length >= 100 && fields.description.length <= 500, `${fields.description.length} characters`);
+  for (const word of ['browser', 'site entry', 'tcli site']) assert.ok(fields.description.includes(word), word);
+  assert.ok(BROWSER_SOURCE.includes(skills.TCLI_TOKEN));
+  // The rules that must never be lost.
+  for (const text of ['browser status', 'No browser is connected', 'Settings → Tasks and files → Browser extension', 'TAB_NOT_ALLOWED', 'TAB_NOT_SCRIPTABLE', 'TAB_AMBIGUOUS', '"T-Agent"', 'TAB_HANDED_TO_OTHER', 'SITE_NOT_ALLOWED', 'STOPPED_BY_USER', 'Never retry', '<redacted:N>', '--raw', 'Ask before anything that changes something', 'CAPTCHA', 'Never store real secrets', 'SITE_HAS_SECRET', 'snapshot', 'instead of sleeping', '--keep', 'tcli browser help <topic>']) {
+    assert.ok(BROWSER_SOURCE.includes(text), text);
   }
+  // Every help topic of the command is in the table, and the skill names only commands that exist.
+  const { TOPIC_NAMES } = require('../scripts/tcli-browser-help');
+  for (const topic of TOPIC_NAMES) assert.match(BROWSER_SOURCE, new RegExp(`^\\| \`${topic}\` \\|`, 'm'), `table row for ${topic}`);
+  for (const [, command, sub] of BROWSER_SOURCE.matchAll(/"\$\{TA_TCLI:-tcli\}" browser ([a-z]+)(?: ([a-z]+))?/g)) {
+    assert.ok(BROWSER_COMMANDS.has(command), command);
+    if (BROWSER_SUBCOMMANDS[command] && sub) assert.ok(BROWSER_SUBCOMMANDS[command].has(sub), `${command} ${sub}`);
+  }
+  for (const flag of new Set([...BROWSER_SOURCE.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map(found => found[1]))) assert.ok(FLAGS.has(flag), `--${flag}`);
+  // The overview names every command of the CLI.
+  for (const name of Object.keys(BROWSER.commands)) assert.match(BROWSER_SOURCE, new RegExp(`\`${name}[\`|,]`), `overview names ${name}`);
+  for (const name of ['net', 'record', 'download']) assert.ok(BROWSER_SOURCE.includes(`\`${name} `), name);
+  // The two skills point to each other.
+  assert.ok(TCLI_SOURCE.includes('`browser` skill'));
+  assert.ok(BROWSER_SOURCE.includes('tcli browser help'));
+  assert.ok(!/pm2 (?:restart|stop|delete|reload)|systemctl|launchctl/.test(BROWSER_SOURCE));
 });
 
 test('every bundled skill has a source file whose name matches its folder', () => {

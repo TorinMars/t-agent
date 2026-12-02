@@ -13,6 +13,7 @@ export const PART_INFO = {
   'agent-skills': { title: 'Agent skills', keywords: ['skill', 'Claude', 'Codex', 'tcli', 't-attention'] },
   'browser-ext': { title: 'Browser extension', keywords: ['Chrome', 'tcli browser', 'extension'] },
   'claude-backends': { title: 'Claude backends', hint: 'Where a Claude session sends its requests. Choose it in New session.', keywords: ['DeepSeek', 'Anthropic', 'API key', 'model', 'Claude Code', 'backend', 'provider'] },
+  'browser-workflows': { title: 'Browser workflows', keywords: ['workflow', 'recording', 'tcli browser workflow', 'browser'] },
   'browser-sites': { title: 'Site library', keywords: ['site', 'website', 'tcli site', 'browser'] },
   voice: { title: 'Voice input', hint: 'Applies at once on this device, without Save. When off, the microphone buttons are hidden and the microphone is not used.', keywords: ['voice', 'microphone', 'speech', 'dictation', 'Alibaba Cloud', 'DashScope', 'hot words', 'noise'] },
   translate: { title: 'Translation', hint: 'One key per provider, stored encrypted on the client and never sent to the browser or remote engines. The selected provider is used after saving. Only input with Chinese is translated; terminals on remote engines work too.', keywords: ['translate', 'API key', 'provider', 'endpoint', 'model'] },

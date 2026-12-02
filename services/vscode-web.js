@@ -10,6 +10,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
@@ -114,6 +115,24 @@ function pick(headers, names) {
   }
   return out;
 }
+
+// The connection of one proxied request. After the body, Node's http client writes an empty chunk to end the request, queued behind the body
+// write. A VS Code that answers and closes as soon as it has the whole body can win that race: the empty write then fails with EPIPE, Node drops
+// the answer that is already on its way, and the proxy would turn a good answer into a 502 (seen on Node 20 as a flaky test). An empty write
+// carries no data, so it is acknowledged without touching the socket; a real failure of the socket still reaches the request.
+function connectUpstream(options) {
+  const socket = net.createConnection(options);
+  // `_write`, not `write`: once the peer has closed, net replaces `write` on the instance.
+  const write = socket._write;
+  socket._write = function writeSkippingEmpty(chunk, encoding, callback) {
+    if (chunk !== undefined && chunk !== null && chunk.length === 0) return callback();
+    return write.call(this, chunk, encoding, callback);
+  };
+  return socket;
+}
+// A new connection for every request (no keep-alive, `Connection: close`), like `agent: false`, which ignores `createConnection`.
+const upstreamAgent = new http.Agent({ keepAlive: false });
+upstreamAgent.createConnection = connectUpstream;
 
 function createVscodeWeb({
   db = null,
@@ -584,7 +603,7 @@ function createVscodeWeb({
     touch();
     let released = false;
     const release = () => { if (!released) { released = true; active -= 1; touch(); } };
-    const req = http.request({ ...current.target, method, path: pathWithQuery, headers: outgoing, agent: false }, res => {
+    const req = http.request({ ...current.target, method, path: pathWithQuery, headers: outgoing, agent: upstreamAgent }, res => {
       const filtered = filterResponseHeaders(res.headers);
       res.headers = filtered;
       res.rawHeaders = Object.entries(filtered).flatMap(([name, value]) => (Array.isArray(value) ? value.flatMap(item => [name, item]) : [name, String(value)]));
@@ -693,5 +712,5 @@ function shutdownShared() {
 
 module.exports = {
   CAPABILITY, ERRORS, ENABLED_KEY, IDLE_KEY, LICENSE_KEY, DEFAULT_IDLE_MINUTES, HOST_PATTERN,
-  createVscodeWeb, getVscodeWeb, shutdownShared, cleanLocation, filterResponseHeaders, redactor,
+  createVscodeWeb, connectUpstream, getVscodeWeb, shutdownShared, cleanLocation, filterResponseHeaders, redactor,
 };

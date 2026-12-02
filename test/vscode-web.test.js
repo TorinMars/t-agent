@@ -5,6 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 
@@ -15,7 +16,7 @@ test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 const Database = require('better-sqlite3');
 const WebSocket = require('ws');
 const { writeCodeShim } = require('../test-support/fake-vscode-cli');
-const { createVscodeWeb, cleanLocation, filterResponseHeaders, redactor, ENABLED_KEY, IDLE_KEY, LICENSE_KEY } = require('../services/vscode-web');
+const { createVscodeWeb, connectUpstream, cleanLocation, filterResponseHeaders, redactor, ENABLED_KEY, IDLE_KEY, LICENSE_KEY } = require('../services/vscode-web');
 
 const SCHEMA = fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8');
 const shim = writeCodeShim(path.join(root, 'bin'));
@@ -372,4 +373,37 @@ test('connectionToken(): only while ready, never in status(), and it is the toke
   assert.ok(!argv.join(' ').includes(token), 'not on the command line');
   await manager.stop();
   assert.equal(manager.connectionToken(), null, 'stopped again');
+});
+
+// Node ends a request with an empty write behind the body. A VS Code that answers and closes at once (the fake CLI does, as the request says
+// `Connection: close`) can close first; that write then failed with EPIPE and the proxy answered 502 for a good answer (a flaky run on Node 20).
+test('the connection of a proxied request skips the empty write that ends the request, so a closed peer cannot fail it', async t => {
+  const server = await new Promise(resolve => {
+    const listening = net.createServer(socket => socket.destroy());
+    listening.listen(0, '127.0.0.1', () => resolve(listening));
+  });
+  t.after(() => server.close());
+  const socket = connectUpstream({ host: '127.0.0.1', port: server.address().port });
+  socket.on('error', () => {});
+  await new Promise(resolve => socket.once('close', resolve));
+  const results = [];
+  socket._write('', 'latin1', error => results.push(['empty string', error || null]));
+  socket._write(Buffer.alloc(0), 'buffer', error => results.push(['empty buffer', error || null]));
+  assert.deepEqual(results, [['empty string', null], ['empty buffer', null]], 'an empty write is acknowledged and never sent');
+  // A write with data still goes to the socket, so a peer that really died is still an error.
+  const failed = await new Promise(resolve => socket._write('x', 'latin1', error => resolve(error || null)));
+  assert.ok(failed, 'a write with data to a closed socket fails');
+});
+
+test('manager.request() uses that connection', async t => {
+  const { manager } = fixture(t);
+  await manager.ensure(HOST);
+  await ready(manager);
+  const name = await new Promise((resolve, reject) => {
+    const req = manager.request({ path: `/vscode/${ENGINE}/`, host: HOST.host }, res => res.resume());
+    req.on('socket', socket => resolve(socket._write.name));
+    req.on('error', reject);
+    req.end();
+  });
+  assert.equal(name, 'writeSkippingEmpty');
 });

@@ -469,6 +469,8 @@ test('req: at most 30 in 10 seconds per connection, and a frame of at most 64 KB
     for (let n = 1; n <= 31; n += 1) ext.send({ type: 'req', id: `q_${n}`, method: 'echo.test', params: { n } });
     const last = await reply(ext, 'q_31');
     assert.deepEqual([last.ok, last.error.code], [false, 'RATE_LIMITED']);
+    // The refusal is sent at once, the answers of the handler a moment later: wait for every one of them before counting (a CI run saw 29 of 30).
+    await Promise.all(Array.from({ length: 30 }, (_, index) => reply(ext, `q_${index + 1}`)));
     assert.equal(ext.messages.filter(message => message.type === 'res' && message.ok).length, 30);
     clock += 10_001;
     ext.send({ type: 'req', id: 'q_32', method: 'echo.test', params: { n: 32 } });

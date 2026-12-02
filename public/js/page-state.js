@@ -57,8 +57,10 @@
   // Where an entry was noted, `client` (phone, computer, mac, home) and `device` (that browser's random id), carried both ways when present: another
   // device offers "Continue <session>" from them (docs/design/continue-and-drafts.md).
   const seenOn = entry => ({ ...(entry.client ? { client: entry.client } : {}), ...(entry.device ? { device: entry.device } : {}) });
-  // The backend a Claude session runs on ('deepseek'; the blue tag of the Recent list), carried both ways when present.
-  const backendOn = entry => (entry.backend === 'deepseek' ? { backend: entry.backend } : {});
+  // The backend a Claude or Codex session runs on ('deepseek', 'glm'; the blue tag of the Recent list), carried both ways when present, and the explicit
+  // 'official' (stored, never drawn: a session that went back to Official loses its tag on every device).
+  const BACKEND_IDS = ['deepseek', 'glm', 'official'];
+  const backendOn = entry => ((entry.agent === 'claude' || entry.agent === 'codex') && BACKEND_IDS.includes(entry.backend) ? { backend: entry.backend } : {});
   // A page entry { sourceKey, taskId, terminalId, title, agent, lastUsed } as a shared one { instance, task, terminal, title, agent, used }.
   function toShared(entry, sources, now = Date.now()) {
     if (!entry) return null;

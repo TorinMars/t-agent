@@ -7,7 +7,7 @@
 // was last used (ms; lists stored before 2026-11-19 have no time, and an entry gets one the next time it is shown or left). The "Recent" tab of the task
 // list draws the same list as rows (recent-rows.mjs, RecentList.jsx; "Recent tab" in docs/design/page-task-list.md).
 
-import { backendOf } from './claude-backend.mjs';
+import { backendOf } from './agent-backend.mjs';
 
 export const RECENT_MAX = 12;
 const AGENTS = new Set(['claude', 'codex', 'opencode', 'notebook']);
@@ -29,8 +29,9 @@ export function cleanEntry(entry) {
   const agent = AGENTS.has(entry.agent) ? entry.agent : null;
   const lastUsed = Number(entry.lastUsed);
   // Where it was noted (`client`, `device`; "The continue hint" in docs/design/continue-and-drafts.md), kept only when present.
-  // The backend a Claude session runs on (`deepseek`), kept only when there is one: its blue tag in the Recent list (claude-backend.mjs).
-  const seen = { ...(agent === 'claude' && backendOf(entry) ? { backend: entry.backend } : {}), ...(CLIENTS.has(entry.client) ? { client: entry.client } : {}), ...(typeof entry.device === 'string' && DEVICE.test(entry.device) ? { device: entry.device } : {}) };
+  // The backend a Claude or Codex session runs on (`deepseek`, `glm`), kept only when there is one: its blue tag in the Recent list (agent-backend.mjs). The explicit
+  // `official` is kept too: a session that went back to Official must lose its tag on every device (the merge fills a missing field from an older entry, never this one).
+  const seen = { ...((agent === 'claude' || agent === 'codex') && (backendOf(entry) || entry.backend === 'official') ? { backend: entry.backend } : {}), ...(CLIENTS.has(entry.client) ? { client: entry.client } : {}), ...(typeof entry.device === 'string' && DEVICE.test(entry.device) ? { device: entry.device } : {}) };
   return Number.isFinite(lastUsed) && lastUsed > 0 ? { sourceKey, taskId, terminalId, title, agent, lastUsed, ...seen } : { sourceKey, taskId, terminalId, title, agent, ...seen };
 }
 

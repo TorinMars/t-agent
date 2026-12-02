@@ -2,6 +2,7 @@
 // (recent-sessions.mjs) with their task, device, state and the time they were last used, and what the search field and the filter chips keep. Pure
 // functions, used only by the tab's lazy chunk (RecentList.jsx), so the first screen does not carry them.
 import { recentKey, recentTaskRef, switcherCards } from './recent-sessions.mjs';
+import { backendOf } from './agent-backend.mjs';
 
 const KINDS = { claude: 'Claude session', codex: 'Codex session', opencode: 'OpenCode session', notebook: 'Shell notebook' };
 // The rows of the tab: the switcher's cards in their order (the shown session first, then the others, most recently used first), each with what the
@@ -14,7 +15,7 @@ export function recentRows(list, { shown = null, tasks = [], statusOf = () => 'i
     const ref = recentTaskRef(entry);
     const task = byRef.get(ref);
     return {
-      key: recentKey(entry), ref, sourceKey: entry.sourceKey, taskId: entry.taskId, terminalId: entry.terminalId, agent: entry.agent, backend: entry.backend || null,
+      key: recentKey(entry), ref, sourceKey: entry.sourceKey, taskId: entry.taskId, terminalId: entry.terminalId, agent: entry.agent, backend: backendOf(entry), // 'deepseek' or 'glm' (the blue tag); the stored 'official' is never drawn
       name: entry.title || KINDS[entry.agent] || 'Terminal', named: Boolean(entry.title), taskTitle: (task && task.title) || '', device: (task && task.device) || null,
       status: statusOf(entry) || 'idle', waiting: kindOf(entry) || null, current: entry.current, lastUsed: entry.lastUsed || null,
     };

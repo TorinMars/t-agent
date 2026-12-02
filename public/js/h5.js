@@ -2145,6 +2145,10 @@
   // highlighted choice makes a NEW session of that kind at once, where a press on a session kind opens its sub-list (`menuPick`, `NewSessionDialog`). null: not a choice.
   let menuQuick = [];
   let menuTask = null; // the ref (`taskRef`) of the task whose "+" opened the New session dialog (or whose "⋯" opened its sheet)
+  // The backend chip of the New session dialog ('official', 'deepseek', 'glm'; "New session" in docs/design/agent-backends.md): null until the dialog opens, then the
+  // shared choice of last time; changed by a press on a chip, written to the shared page state only when a session was created from a chip row (`startSession`).
+  let newBackend = null;
+  let menuList = 0; // counts the lists the New session dialog showed: a redraw of the same list (a chip, the Engine's `/info`) keeps the highlighted choice
   let creating = 0; // counts the terminals asked for from the New session dialog; closing the dialog counts too, so an answer for a dialog that was closed is dropped
 
   function closeTerminalMenu() {
@@ -2156,6 +2160,7 @@
     menuTask = null;
     newName = '';
     newCommand = '';
+    newBackend = null;
     creating += 1;
     ui.set({ menu: null });
   }
@@ -2178,7 +2183,7 @@
     menuRuns = items.map(item => (item[5] ? null : item[1])); // item[5]: disabled
     menuCreate = items.findIndex(item => item[3]);
     menuQuick = items.map(item => item[4] || null);
-    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '', more: Boolean(look && look.more) })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
+    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '', more: Boolean(look && look.more), backend: (look && look.backend) || null })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
   }
   // The rename field takes the place of the row in the task list ({ kind, id, task } of the row, `task` being its ref: `default` is a terminal id in every task); the sheet of
   // actions goes away.
@@ -2377,10 +2382,10 @@
   }
   ui.actions.menuRun = index => { const run = menuRuns[index]; if (run && !(ui.get().menu || {}).busy) run(); }; // nothing more while a new terminal is being made
   ui.actions.menuCancel = closeTerminalMenu;
-  // The dialog "DeepSeek key missing" over the New session dialog (`menu.keyMissing`, NewSessionDialog): Cancel leaves the list as it was; Open settings goes to
-  // Settings, Shared, Claude backends (the New session dialog closes; nothing was created).
+  // The dialog "<Backend> key missing" over the New session dialog (`menu.keyMissing`: the backend id, NewSessionDialog): Cancel leaves the list as it was; Open settings
+  // goes to Settings, Agent backends (the New session dialog closes; nothing was created).
   ui.actions.menuKeyDismiss = () => ui.set(state => ({ menu: state.menu && { ...state.menu, keyMissing: null } }));
-  ui.actions.menuKeySettings = () => { closeTerminalMenu(); closeTasks(); ui.actions.openSettings('claude-backends'); };
+  ui.actions.menuKeySettings = () => { closeTerminalMenu(); closeTasks(); ui.actions.openSettings('agent-backends'); };
   ui.actions.menuName = value => { newName = String(value || ''); };
   ui.actions.menuCommand = value => { newCommand = String(value || ''); };
   ui.actions.menuNameSubmit = () => { const run = menuRuns[menuCreate]; if (run) run(); };
@@ -2443,9 +2448,10 @@
   };
   // The New session dialog (`NewSessionDialog` in TaskDrawer.jsx). sub: null for the first list (Claude session, Codex session, OpenCode session, New Terminal), else the
   // label of the sub-list shown (Claude session: New Claude session, the earlier sessions, Back). The dialog names the task and, when it is not on this machine, its service.
-  function showSessionMenu(sub, items) {
+  function showSessionMenu(sub, items, { same = false, chips = false } = {}) {
     const hit = resolveRef(menuTask);
-    const extra = { sub, taskTitle: hit ? hit.item.title : '', service: hit ? serviceOf(hit.from) : null, busy: false, error: '', startCommand: startCommandState(hit ? hit.from : source) };
+    if (!same) menuList += 1;
+    const extra = { sub, taskTitle: hit ? hit.item.title : '', service: hit ? serviceOf(hit.from) : null, busy: false, error: '', startCommand: startCommandState(hit ? hit.from : source), list: menuList, backend: chips ? chosenBackend() : null };
     showMenu(tr(sub || 'New session'), items, { naming: true, extra });
   }
   // Whether the task's Engine can persist a start command (capability `terminal:start-command`; this machine always can): { on, note }. An older Engine
@@ -2463,31 +2469,41 @@
   // A kind the task's Engine cannot run (`runsAgent`) is a greyed row that is not a choice. While a remote Engine has not said what it can do, its `/info` is
   // read once and the list drawn again (still the same list: not after Back, a sub-list or closing).
   function openSessionMenu() { showSessionKinds(true); }
-  function showSessionKinds(ask) {
+  const chosenBackend = () => { if (newBackend === null) newBackend = ui.backend.readChoice(); return newBackend; };
+  // The first list under the chip chosen (`newBackend`): the Claude and Codex rows carry the backend's tag and caption, and are greyed on an engine that cannot run the pair
+  // (`pairRuns`); OpenCode says it has its own provider settings while a provider chip is chosen. `same`: a redraw of the list on screen (a chip was pressed, the engine's
+  // `/info` came) that keeps the highlighted choice.
+  function showSessionKinds(ask, same = false) {
     menuRow = null;
     const hit = resolveRef(menuTask);
     const from = hit ? hit.from : source;
     const known = from.key === 'local' || Array.isArray(from.capabilities);
-    const kind = ([agent, label]) => (runsAgent(from, agent)
-      ? [label, () => void openAgentSessions(agent, label), null, false, () => void startSession({ agent }), false, { icon: agent, note: KIND_NOTES[agent] ? tr(KIND_NOTES[agent]) : '', more: true }]
-      : [label, null, null, false, null, true, { icon: agent, note: known ? tr(`${sourceName(from)} needs an update first`) : KIND_NOTES[agent] ? tr(KIND_NOTES[agent]) : '' }]);
-    // Claude · DeepSeek: the second row, right under Claude session ("Claude backends" in docs/design/claude-backends.md). One tap starts it; it has no earlier
-    // sessions of its own (they are listed under Claude session, with a DeepSeek tag). Greyed like OpenCode on an engine without `terminal:claude-backend`.
-    const backend = ui.backend.BACKENDS.deepseek;
-    const backendStart = () => void startSession(ui.backend.createOptions('deepseek'));
-    const backendRow = ui.backend.backendRuns(from)
-      ? [backend.row, backendStart, null, false, backendStart, false, { icon: 'claude', note: tr(backend.note) }]
-      : [backend.row, null, null, false, null, true, { icon: 'claude', note: known ? tr(`${sourceName(from)} needs an update first`) : tr(backend.note) }];
-    const agents = SESSION_KINDS.filter(([agent]) => !AFTER_TERMINAL.has(agent)).map(kind);
+    const choice = chosenBackend();
+    const provider = choice !== 'official';
+    const kind = ([agent, label]) => {
+      const backend = ui.backend.rowBackend(agent, choice);
+      const caption = backend ? tr(ui.backend.rowCaption(agent, choice)) : agent === 'opencode' && provider ? tr(ui.backend.OPENCODE_NOTE) : KIND_NOTES[agent] ? tr(KIND_NOTES[agent]) : '';
+      const mark = { icon: agent, ...(backend ? { backend } : {}) };
+      if (!runsAgent(from, agent)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
+      if (!ui.backend.rowRuns(from, agent, choice)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
+      return [label, () => void openAgentSessions(agent, label), null, false, () => void startSession(ui.backend.createOptions(agent, choice)), false, { ...mark, note: caption, more: true }];
+    };
     showSessionMenu(null, [
-      agents[0], backendRow, ...agents.slice(1),
+      ...SESSION_KINDS.filter(([agent]) => !AFTER_TERMINAL.has(agent)).map(kind),
       ['New Terminal', () => void startSession({}), null, false, () => void startSession({}), false, { icon: 'shell' }],
       ...SESSION_KINDS.filter(([agent]) => AFTER_TERMINAL.has(agent)).map(kind),
-    ]);
+    ], { same, chips: true });
     if (known || !ask) return;
     const shown = ui.get().menu;
-    readInfo(from).catch(() => { /* an offline Engine: the row stays greyed */ }).finally(() => { if (ui.get().menu === shown) showSessionKinds(false); });
+    readInfo(from).catch(() => { /* an offline Engine: the rows stay greyed */ }).finally(() => { if (ui.get().menu === shown) showSessionKinds(false, true); });
   }
+  // A press on a chip (or ←→ in the dialog): the first list is drawn again under that backend. Nothing is remembered until a session is created.
+  ui.actions.menuBackend = choice => {
+    const menu = ui.get().menu;
+    if (!menu || !menu.naming || menu.busy || menu.sub || !ui.backend.CHOICES.includes(choice)) return;
+    newBackend = choice;
+    showSessionKinds(false, true);
+  };
   ui.actions.openSessionMenu = openSessionMenu;
   // A choice of the New session dialog. The dialog stays while the terminal is made (busy: nothing in it can be pressed and it cannot be closed), shows a failure in
   // place, and closes when the terminal is there; the new terminal opens and the phone's task sheet closes, as before.
@@ -2507,6 +2523,8 @@
     if (failure && ui.backend.keyMissingBackend(failure)) { patchMenu({ busy: false, error: '', keyMissing: ui.backend.keyMissingBackend(failure) }); return; }
     if (failure) { patchMenu({ busy: false, error: tr(ui.backend.failureText(failure) || `Could not create the terminal: ${failure.message}`) }); return; }
     if (made && command && typeof ui.actions.startCommandUsed === 'function') ui.actions.startCommandUsed(command); // the Recent menu (start-commands.mjs)
+    // A Claude or Codex session made from a chip row (not an earlier session): its chip is the one the dialog opens on next time, on every device.
+    if (made && ui.backend.AGENTS.includes(options.agent) && !options.session_id && newBackend !== null) ui.backend.writeChoice(newBackend);
     closeTerminalMenu();
     if (made) closeTasks();
   }
@@ -2768,17 +2786,24 @@
     try { rows = await api('GET', `${from.tasksBase}/${current.id}/agent-sessions?agent=${agent}`); }
     catch (error) { if (current === task) tell(`Could not load sessions: ${error.message}`, 'error'); }
     if (current !== task || ui.get().menu !== loading) return;
-    // A session that ran on another backend (DeepSeek) is resumed on it: the listed row's `backend` goes with the request (the server refuses another one, BACKEND_MISMATCH).
-    const start = (sessionId, backend) => () => void startSession(sessionId ? ui.backend.resumeOptions(agent, { id: sessionId, backend }) : { agent });
+    // An earlier session continues on the backend it last ran on (its tag; `resumeOptions`), whatever chip is chosen; "New <agent> session" uses the chip. A row whose
+    // backend the engine cannot run is greyed ("<engine> needs an update first"), as in the first list.
+    const choice = chosenBackend();
+    const start = (sessionId, backend) => () => void startSession(sessionId ? ui.backend.resumeOptions(agent, { id: sessionId, backend }, from) : ui.backend.createOptions(agent, choice));
+    const known = from.key === 'local' || Array.isArray(from.capabilities);
+    const rowLook = (row, text) => ({ icon: agent, note: text });
+    const resume = (title, row, kindName, text) => (ui.backend.resumeRuns(from, agent, row)
+      ? [title, start(row.id, row.backend), kindName, false, null, false, rowLook(row, text)]
+      : [title, null, kindName, false, null, true, rowLook(row, known ? tr(`${sourceName(from)} needs an update first`) : text)]);
     // A notebook's row says its file and when it last changed ("release-check.ipynb · 11-23 14:21"); New notebook makes notebooks/<name>.ipynb.
     const withBackend = (row, text) => { const name = ui.backend.backendOf(row) && ui.backend.BACKENDS[row.backend].badge; return name ? [name, text].filter(Boolean).join(' \u00b7 ') : text; };
     const note = row => (agent === 'notebook' ? [String(row.id || '').split('/').pop(), sessionTime(row.updated_at)].filter(Boolean).join(' \u00b7 ') : sessionTime(row.updated_at));
     showSessionMenu(label, [
-      [agent === 'notebook' ? 'New notebook' : `New ${label}`, start(undefined), null, true, null, false, { icon: agent }],
+      [agent === 'notebook' ? 'New notebook' : `New ${label}`, start(undefined), null, true, null, ui.backend.rowRuns(from, agent, choice) ? false : true, { icon: agent, ...(ui.backend.rowBackend(agent, choice) ? { backend: ui.backend.rowBackend(agent, choice), note: tr(ui.backend.rowCaption(agent, choice)) } : {}) }],
       // An OpenCode session still on its default title comes `untitled` (its title is then a piece of its id): it reads "Untitled session".
       ...(Array.isArray(rows) ? rows : []).map(row => (row.untitled
-        ? ['Untitled session', start(row.id, row.backend), null, false, null, false, { icon: agent, note: withBackend(row, note(row)) }]
-        : [row.title, start(row.id, row.backend), 'raw', false, null, false, { icon: agent, note: withBackend(row, note(row)) }])),
+        ? resume('Untitled session', row, null, withBackend(row, note(row)))
+        : resume(row.title, row, 'raw', withBackend(row, note(row))))),
       ['Back', openSessionMenu, null, false, null, false, { icon: 'back' }],
     ]);
   }

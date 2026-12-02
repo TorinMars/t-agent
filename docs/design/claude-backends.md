@@ -59,7 +59,7 @@ Code: `scripts/h5-shell/claude-backend.mjs` (pure rules: the backend of a row, t
 Browser script: `scripts/test-h5-claude-backend-browser.cjs` (fake routes, a made-up key; never a real DeepSeek).
 End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server and page, a fake `claude` that runs the SessionStart hook and writes a transcript; a plain and a DeepSeek session made in the New session dialog are checked in the Recent sheet and tab, on a second browser, after a reload, with the shell closed, in Earlier sessions and with the terminal rows deleted).
 
-- **New session row.** "Claude · DeepSeek" (caption "Claude Code through the DeepSeek API") is the second row of the New session list, right under Claude session, with Claude's mark
+- **New session row.** Replaced by the backend chips (Official, DeepSeek, GLM): the DeepSeek chip puts the tag and the caption on the Claude row ("New session: backend chips" in docs/design/agent-backends.md). The row "Claude · DeepSeek" no longer exists.
   and no "Earlier sessions" chevron. One tap starts it, and Down + Enter on a computer (the typed name is used): `POST …/terminals { agent: 'claude', backend: 'deepseek' }`. There is no
   pre-warning on the row about a missing key. The row is greyed with "<engine> needs an update first" (the OpenCode wording and pattern, `backendRuns`) while the engine's `/info` lacks
   `terminal:claude-backend`; it is not a keyboard choice then. A linked engine goes through the existing proxy route (`/api/remote-servers/<id>/tasks/<task>/terminals`), which carries `backend`.

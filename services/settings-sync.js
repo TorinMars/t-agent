@@ -44,7 +44,7 @@ const SCOPES = Object.freeze({
   translate: 'shared', voice: 'shared', oss: 'shared', 'oss-agent-access': 'shared', 'agent-config': 'shared',
   'attention-summary': 'shared', 'attention-guide': 'shared', 'notify-rules': 'shared',
   'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'usage-record': 'shared',
-  'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared',
+  'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
   workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device',
   restart: 'device', 'rule-sync': 'device',
   telegram: 'telegram',
@@ -593,6 +593,8 @@ function defaultRegistry({ db, sessionSecret }) {
     entry('learn-voice', () => require('./learn-voice-keys'), { secret: true }),
     // The DeepSeek key and the models of the Claude terminals that run on another backend (services/claude-backends.js), encrypted like the translator's keys.
     entry('claude-backends', () => require('./claude-backends'), { secret: true }),
+    // The key, region and models of GLM and the Codex model of DeepSeek (services/agent-backends.js); the DeepSeek key stays in the group above.
+    entry('agent-backends', () => require('./agent-backends'), { secret: true }),
   ];
 }
 

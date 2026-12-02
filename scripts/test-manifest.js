@@ -210,6 +210,10 @@ module.exports = {
     },
     { name: 'misc-pages', sources: ['routes/system.js', 'routes/apps.js', 'services/apps-*.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
-    { name: 'agent-backends', sources: [H + 'agent-backend.mjs'], tests: ['scripts/test-h5-claude-backend-browser.cjs'] },
+    {
+      name: 'agent-backends',
+      sources: [H + 'agent-backend.mjs', 'lib/agent-backends.js', 'services/agent-backends.js', 'routes/agent-backends.js', 'lib/codex-catalog.js', 'lib/backend-switch.js'],
+      tests: ['scripts/test-h5-claude-backend-browser.cjs'],
+    },
   ],
 };

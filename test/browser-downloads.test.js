@@ -273,7 +273,7 @@ test('download wait: the three answers, the options sent, exit codes and --json'
   assert.equal((await tcli(['download', 'wait', 'extra'])).code, 1);
   assert.equal((await tcli(['download'])).code, 1);
   assert.equal((await tcli(['download', 'fly'])).code, 1);
-  const help = await tcli(['help']);
+  const help = await tcli(['help', 'downloads']);
   assert.match(help.out, /Downloads \(files your actions made the browser/);
   assert.match(help.out, /download get <id>/);
 });

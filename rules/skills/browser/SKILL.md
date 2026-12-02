@@ -5,169 +5,77 @@ description: Explore a website in the user's own browser with T-Agent's tcli bro
 
 # browser
 
-T-Agent can drive the user's own browser through a paired Chrome extension, and it keeps a **site library**: one entry per website with what has been learnt about it, shared across the user's linked devices. Two command groups of `tcli` work together:
+`tcli browser` drives the user's own Chrome through the T-Agent extension, logged in to their accounts: what you do there, you do as the user. `tcli site` keeps the **site library**, one entry per website with what has been learnt about it, shared across the user's devices. The loop: **explore with `tcli browser`, then write down what you learnt with `tcli site`.** Talk to the user in their language.
 
-- `tcli browser ...` — look at and act on a page in the user's browser (open tabs, read a page, click and type, watch the network, record a session). This is the live exploration.
-- `tcli site ...` — read and write the site library: the accumulated knowledge (summary, pages, actions, APIs) for a host like `github.com`.
-
-The loop this skill teaches: **explore with `tcli browser`, then write down what you learnt with `tcli site`, so the next session does not start from zero.**
-
-Talk to the user in the user's language.
+This skill holds the rules to know before the first command. The detail of every command, option and error is in the command: `tcli browser help <topic>`.
 
 ## The command
 
 In this file `tcli` stands for this command. Use it exactly like this in every shell call, with the quotes:
 
 ```bash
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
+${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser help
 ```
 
-- Inside a T-Agent terminal `TA_TCLI` is set and the command works with no setup.
-- Outside a T-Agent terminal the server refuses with exit code `2`: then tell the user it only works in a T-Agent terminal.
-- Shell variables do not survive between tool calls, so write the full command each time. `127` means the command was not found: say so once and do not guess.
+- Inside a T-Agent terminal `TA_TCLI` is set. Outside one the call is refused with exit `2`: tell the user it only works in a T-Agent terminal.
+- Shell variables do not survive between tool calls: write the full command each time. `127` means the command was not found: say so once and do not guess.
 
-## Before you explore: does a site entry already exist?
+## Before the first command
 
-Always check the library first; it may already hold what you need.
+1. **Is a browser connected?** Run `browser status`. Exit `4` with "No browser is connected": tell the user to pair Chrome in T-Agent (Settings → Tasks and files → Browser extension), or to open Chrome if it is paired but offline. Do not try to start a browser yourself.
+2. **Is there a site entry already?** `site list`, `site show <host>`, `site search "<what you need>"`. If an entry describes the action, follow its steps instead of exploring again.
 
-```bash
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" site list                 # every known site
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" site show github.com      # the full entry for one host
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" site search "download invoice"   # find a known action or API
-```
+## Rules you never break
 
-If an entry already describes the action, follow its steps with `tcli browser` instead of exploring again. If it is wrong or incomplete, explore and update it (below).
+**Tabs.** You may use only tabs T-Agent opened itself (`browser open`, in a Chrome tab group named "T-Agent", in T-Agent's own window behind the user's) and tabs the user handed over. Every other tab answers `TAB_NOT_ALLOWED`; `chrome://` pages and extension pages answer `TAB_NOT_SCRIPTABLE`. Never get around this: ask the user to hand the page over, or open the same address in a new tab. A tab the user clicks or types in becomes theirs and leaves your control. With several tabs pass `--tab T` (`TAB_AMBIGUOUS`); when stderr says `Using tab 12 · <url>`, check it is the page you meant.
 
-## Explore with `tcli browser`
+**The user's focus.** Nothing you do takes their focus. Work on background tabs; do not `activate` a tab unless the user asked to see the page. Your tabs close by themselves 2 minutes after your turn ends; use `open --keep` when the user should find the page afterwards, and tell them. Close your tabs when done.
 
-Only tabs T-Agent opened, or tabs the user handed over with the extension button, can be driven. Tabs you open go into T-Agent's own Chrome window behind the user's windows, so you never take their focus: do not `activate` a tab unless the user asked to see the page (`shot` and every other command work on a tab in the background). Your tabs close by themselves 2 minutes after your turn ends; open a page with `--keep` when the user should find it afterwards, and tell them. A tab the user clicks or types in becomes theirs and leaves your control. Typical flow:
+**The side panel (extension 1.1.0).** The user can hand a page to ONE session and ONE site in the T-Agent side panel. They see your steps and can press Stop at any time.
+- A page handed to another session answers `TAB_HANDED_TO_OTHER`: do not use it; open a tab of your own or ask the user.
+- A move to another site pauses the page and asks the person: `SITE_NOT_ALLOWED`. Wait.
+- Stop or Take back ends your work there: `STOPPED_BY_USER`. Do nothing more in that tab until they resume.
+- In every one of these cases: stop, tell the user what you wanted to do, ask what next. **Never retry, loop, or look for another way in** (another tab, a script, a direct request).
 
-```bash
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser status            # is a browser paired and online?
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser open https://github.com
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser snapshot          # the page as a list of elements (e1 button "Sign in" ...)
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser click e12         # click an element by its ref
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser type css:#search "invoices" --submit
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser snapshot --diff   # after an action: only what appeared, went or changed
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser fill e3=Ann e5=a@b.c e7=true   # a whole form in one call
-```
+**Secrets.** Cookies, tokens, passwords and API keys are shown as `<redacted:N>`; that is on purpose. Use `--raw` (on `net get` and `fetch`) only when the task cannot be done without the real value, and never repeat it to the user, write it into a file, note, code, commit or site entry, or let it leave this conversation. Never read the browser's saved passwords, never send the user's data to another site, never type passwords or payment details unless the user gave them for this exact step.
 
-Also `check`, `drag`, `upload`, `dialog`, `snapshot --filter interactive` and `shot --annotate` (the refs drawn on the picture); see `tcli browser help`.
+**Safe practice.** Reading and looking around need no confirmation. **Ask before anything that changes something for the user**: sending, posting, buying, paying, booking, deleting, changing settings, accepting terms, accepting a confirm dialog. Show what you will do; wait for a yes. A login, a CAPTCHA or a two-factor prompt goes to the user: ask them to complete it in Chrome, then go on (once they used the tab it is theirs: open the page again in a new tab, the login is shared). Stay on the sites the task is about. `upload` only files the user named or you made.
 
-A command without `--tab` goes to the tab your terminal used last. When it goes to another tab than your previous command, stderr shows `Using tab 12 · <url>`: check it is the page you meant, and pass `--tab T` when there are several tabs (`TAB_AMBIGUOUS` asks for it). `close` answers `TAB_NOT_CLOSED` when the page stays open (a "leave this page?" prompt): `browser dialog accept`, or ask the user. `browser tabs` may list "tabs in a T-Agent group that are not under T-Agent's control": the user moved them, never touch them.
+## How to work on a page
 
-To discover the **requests and APIs** a page uses, capture the network or record the whole interaction. To see the first load too, open the page with `--record` instead of reloading it after `record start`. `open --record` opens a new window in front for the user, who usually acts in the page while it records (tell them it is there); add `--background` when you record only your own actions. A recording follows the windows the page opens: popups (sign-in, payment), `target="_blank"` links and new tabs join the same recording, their items carry `tab`, and `--tab T` reads one of them. If `open --record` says the page recorder was not confirmed, tell the user to wait a moment before acting; a `recorder` item (`--kind recorder`) shows from when each page was covered, and what the user did before it is not in the recording. `--types` and `--max-body` keep a recording small (scripts and styles are most of its size); in the items, your own actions have `source: "agent"` and the user's `source: "user"`, click targets have a `nearest` element with its name and text, and `dom` items list what `appeared` (dialogs, alerts, toasts, headings, buttons).
+1. `browser snapshot` (one line per element: `e12 button "Sign in"`), then act on refs: `click e12`, `type e7 'red shoes' --submit`.
+2. After anything that changes the page, `snapshot` again (`--diff` shows only what changed). `REF_NOT_FOUND` means the ref is stale: take a new snapshot.
+3. When content loads late, `wait` (`--text`, `--selector`, `--idle 1000`) instead of sleeping.
+4. Prefer `snapshot --text` or `--selector` over `--html`: HTML is large and costs context. `shot` when layout matters.
+5. To learn a site's API, capture or record while the task is done once in the page, read the XHR / Fetch requests, then call them with `fetch` from the page (it carries the user's cookies). Read a recording in parts (`record requests`, `record items --kind ...`), never all of it.
 
-```bash
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser net start
-#  ... do the action in the page ...
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser net list --type XHR,Fetch
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser net get <req_id>          # one request's method, URL, headers (redacted), shape
+## Write it down: the site entry
 
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser open https://github.com --record --types XHR,Fetch,Document   # record from the first load; bodies only for API calls
-#  or, on a tab that is already open:
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser record start             # a full recording (navigations, clicks, inputs, requests)
-#  ... do the action ...
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser record stop
-```
+When you have learnt how something works, write it with `tcli site`: `site save <host> --file entry.json` (the whole entry), `site edit <host> ...` (a part), `site schema` (every field and limit). The entry is authored content from what you verified, not a dump of the recording: `title`, `summary`, `pages`, `actions` (steps as plain text or `tcli browser` commands), `apis`, `notes`, `sources` (the recording id). One host per entry (`github.com`). **Never store real secrets** in it: no tokens, cookies, session IDs, API keys, passwords or `Authorization` values; describe the auth (`"page cookies"`) and use placeholders such as `<TOKEN>`. The server refuses a value that looks like a token (`SITE_HAS_SECRET`): replace it, never get around it. Ask before `site rm`. Full workflow: `help site`.
 
-`tcli browser help` lists every command. Read a request's shape (method, URL template, which parameters it takes) rather than its exact values.
+## Help topics: `tcli browser help <topic>`
 
-Read a recording in parts, never all of it:
+| Topic | Read it when |
+|---|---|
+| `tabs` | you open, close or switch tabs, or `--tab` gives trouble |
+| `actions` | you click, type, press, select, fill, check, drag, upload, wait or meet a page dialog; targets and refs |
+| `read` | you snapshot, query, `eval`, take a `shot` or read the `console` |
+| `network` | you capture requests (`net`), call `fetch`, or look for a site's API |
+| `record` | you record a session (`--record`, `--frames`), read or export one |
+| `downloads` | a click starts a download |
+| `panel` | the user hands pages over, or you meet Stop, Take back or a site question |
+| `secrets` | you consider `--raw`, or a login or CAPTCHA appears |
+| `errors` | a command fails: every error code, its exit code and next step (each error also prints a `hint:` line: follow it first) |
+| `site` | you write or update a site entry |
 
-```bash
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser record requests <rec_id>              # the API calls, request and response together, one line each
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser record requests <rec_id> --url /api/ --json   # with headers and bodies, for the apis of the entry
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser record items <rec_id> --kind click,input,submit,nav --source user   # the steps the user took
-```
+## Commands at a glance
 
-- Use `record requests` for the `apis` of the entry: static files (scripts, styles, images, fonts, media) are left out (`--all` keeps them), and `--type`, `--url`, `--status` narrow it further.
-- Use `record items` with `--kind` (`net`, `click`, `input`, `submit`, `nav`, `dom`, `console`, ...) for the `actions` of the entry. `--source agent` shows what your own commands did, `--source user` what the user did.
+- `status`, `tabs`, `open`, `close`, `go`, `back`, `forward`, `reload`, `activate`: tabs.
+- `snapshot`, `query`, `eval`, `shot`, `console`: read the page.
+- `click`, `type`, `press`, `hover`, `scroll`, `select`, `fill`, `check`, `drag`, `upload`, `wait`, `dialog`: act on it.
+- `net start|stop|list|get`, `fetch`: requests. `record start|stop|list|show|items|requests|export|rm`: recordings.
+- `download wait|list|get`: downloaded files. `tcli site list|show|save|edit|rm|search|schema`: the library.
 
-## Write it down with `tcli site`
+A `<target>` is a ref (`e12`), `css:<selector>`, `text:<visible text>` or `x,y`. Every command takes `--tab T`, `--browser B`, `--timeout MS` and `--json`.
 
-Turn what you learnt into a site entry. The entry is **authored content you write**, from what you saw — not a dump of the recording. Keep it short and useful for next time.
-
-An entry (one host) has:
-
-- `title`, `summary` (Markdown: what the site is and how to use it),
-- `pages`: `{ pattern, purpose }` — the useful URLs,
-- `actions`: `{ name, description, steps, selectors }` — how to do a thing, as plain steps or as `tcli browser` commands,
-- `apis`: `{ name, method, url (a template with {param}), description, auth, params, request_example, response_shape }`,
-- `notes`, `sources` (the `recording_id` you learnt from).
-
-The exact format (every field, its type, which are required, the limits, and an example) is printed by:
-
-```bash
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" site schema            # --json for the machine form
-```
-
-It is the same description the server checks a save against. A save that is not valid fails with exit `1` and lists **every** problem at once, one `field: problem` line each (for example `apis[0].params: must be a list`, `sources[0]: must be an object`): fix them all, then save once more.
-
-Write the whole entry as a JSON file and save it, or save a Markdown summary and add the rest with `edit`:
-
-```bash
-#  Whole entry from a JSON file (replaces the entry):
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" site save github.com --file github.json
-
-#  Just a Markdown summary (the file becomes the entry's summary):
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" site save github.com --file github.md
-
-#  Change simple fields on an existing entry:
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" site edit github.com title="GitHub" notes="2FA is required to sign in"
-${TA_TCLI:+node} "${TA_TCLI:-tcli}" site edit github.com --file more.json        # merge a JSON partial
-```
-
-Example `github.json`:
-
-```json
-{
-  "title": "GitHub",
-  "summary": "# GitHub\nCode hosting. Sign in is required for private repos.",
-  "pages": [{ "pattern": "https://github.com/{owner}/{repo}", "purpose": "A repository" }],
-  "actions": [{
-    "name": "search repositories",
-    "description": "Search the whole site",
-    "steps": [
-      "tcli browser open https://github.com",
-      "tcli browser type css:#query-builder-test \"QUERY\" --submit"
-    ]
-  }],
-  "apis": [{
-    "name": "list repos",
-    "method": "GET",
-    "url": "https://api.github.com/users/{user}/repos",
-    "auth": "page cookies",
-    "description": "The user's public repositories"
-  }]
-}
-```
-
-The host is lowercased and loses a leading `www.` automatically, so `github.com`, `www.github.com` and `https://github.com/x` all mean the same entry. Saving replaces the entry; use `edit` to keep most of it and change a part. `tcli site rm <host> --yes` deletes one.
-
-## Never store real secrets
-
-The site library is **documentation, shared across the user's devices**. It must never hold real credentials.
-
-- Do not put tokens, cookies, session IDs, API keys, passwords or `Authorization` header values into an entry. Describe the auth instead: `"auth": "page cookies"` or `"auth": "header X-Api-Key (the user's own key, not stored)"`.
-- `tcli browser net get` and recordings already redact secrets. Keep it that way: in `request_example` and `response_shape`, replace any real value that looks like a token with a placeholder such as `<TOKEN>`.
-- The server runs the redaction rule over every saved entry and **refuses it with `SITE_HAS_SECRET`** if a value still looks like a token (a long opaque key, a JWT, a bearer token). If you see that error, find the value named in the message and replace it with a placeholder, then save again. Do not try to get around it.
-
-## Safe practice
-
-1. **Read before you write.** `site list`, `site show`, `site search`, `browser status`, `browser snapshot`, `browser net list` change nothing. Use them first.
-2. **Ask before you act in the user's browser** when the action has an effect they cannot undo (buying, sending, deleting, posting). Exploring and reading are fine; acting on the user's behalf needs their yes in this conversation.
-3. **Keep entries small and honest.** Write what you verified, not guesses. Put the `recording_id` in `sources` so the next session can check.
-4. **One host per entry.** Use the site's real host (`github.com`), not a full URL.
-5. **Never read T-Agent's configuration or credentials**, and never start, stop or restart T-Agent yourself. If a command fails, report the error.
-6. **The side panel.** The user can hand a page to ONE session and one site in the T-Agent side panel, sees your steps there and can press Stop. A page handed to another session (`TAB_HANDED_TO_OTHER`) is not yours: do not use it, ask the user. When the page goes to a site the handover does not cover (`SITE_NOT_ALLOWED`), the user decides in the side panel: wait, do not retry in a loop and do not try another way in. After `STOPPED_BY_USER` do nothing more in that tab until they resume, and say so.
-
-## Exit codes
-
-| Code | Meaning | What to do |
-|---|---|---|
-| `0` | Done | Report the result. |
-| `1` | Wrong usage, or the server refused (bad entry: `INVALID_SITE` / `SITE_TOO_LARGE` with every problem listed, `SITE_HAS_SECRET`, a bad filter) | Read the message, fix every problem it lists, try once more. |
-| `2` | Not in a T-Agent terminal, or access is off | Tell the user to run the session in a T-Agent terminal. |
-| `3` | Not found (no such site entry, tab or request) | Tell the user what was not found. |
-| `4` | Server or network failed (the browser may be offline) | Check `browser status`; tell the user if the browser is not reachable. |
+Exit codes: `0` done; `1` wrong usage or refused; `2` not in a T-Agent terminal, or the tab or site is not yours; `3` not found; `4` the server or the browser is not reachable (check `browser status`). Never read T-Agent's configuration or credentials; never start, stop or restart T-Agent.

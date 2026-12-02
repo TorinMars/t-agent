@@ -51,7 +51,7 @@ test('slug makes valid input names', () => {
   assert.equal(slug('  Period  '), 'period');
   assert.equal(slug('2nd try'), 'f_2nd_try');
   assert.equal(slug(''), 'input');
-  assert.equal(slug('报告'), 'input');
+  assert.equal(slug('\u62A5\u544A'), 'input');
   assert.equal(slug('Café'), 'cafe');
   assert.ok(/^[a-z][a-z0-9_]{0,31}$/.test(slug('A very long field name that goes on and on and on')));
   assert.ok(slug('A very long field name that goes on and on and on').length <= 32);

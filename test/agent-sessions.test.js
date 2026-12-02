@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { listSessions, startupCommand } = require('../lib/agent-sessions');
+const { listSessions, startupCommand, officialModelFlag, sessionFile, claudeInfo } = require('../lib/agent-sessions');
 
 function setup() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-sessions-'));
@@ -276,4 +276,86 @@ test('the file cache: bounded, least recently used first, never pushing out what
   for (const name of many) get(name, stat(1));
   assert.equal(reads, 2, 'three of the five are served from the cache on every listing (a plain LRU would read all five again)');
   assert.equal(cache.size(), 3);
+});
+
+// Agent backends ("Resume on Official" and "Resuming an earlier session" in docs/design/agent-backends.md).
+const claudeFolder = (home, dir) => path.join(home, '.claude', 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
+const answer = model => ({ type: 'assistant', message: { role: 'assistant', model, content: [] } });
+const turn = model => ({ type: 'turn_context', payload: { model } });
+
+test('a Claude session names GLM like DeepSeek, and claudeInfo gives the newest model and the newest claude model', () => {
+  const { home, dir } = setup();
+  const folder = claudeFolder(home, dir);
+  fs.mkdirSync(folder, { recursive: true });
+  const user = { type: 'user', message: { content: 'hello' } };
+  fs.writeFileSync(path.join(folder, 'eeeeeeee-1111.jsonl'), jsonl([user, answer('claude-opus-4-8'), answer('glm-5.4[1m]')]));
+  fs.writeFileSync(path.join(folder, 'eeeeeeee-2222.jsonl'), jsonl([user, answer('GLM-5.3-flash')]));
+  const byId = Object.fromEntries(listSessions('claude', dir, home).map(row => [row.id, row.backend]));
+  assert.deepEqual(byId, { 'eeeeeeee-1111': 'glm', 'eeeeeeee-2222': 'glm' });
+  const info = claudeInfo(path.join(folder, 'eeeeeeee-1111.jsonl'));
+  assert.equal(info.model, 'glm-5.4[1m]');
+  assert.equal(info.claudeModel, 'claude-opus-4-8');
+  assert.equal(claudeInfo(path.join(folder, 'eeeeeeee-2222.jsonl')).claudeModel, '');
+});
+
+test('a Codex session names its backend by the newest turn model, else by the provider of its session_meta', () => {
+  const { home, dir } = setup();
+  const day = path.join(home, '.codex', 'sessions', '2026', '12', '01');
+  fs.mkdirSync(day, { recursive: true });
+  const meta = (id, provider) => ({ type: 'session_meta', payload: { id, cwd: dir, timestamp: '2026-12-01T10:00:00.000Z', ...(provider ? { model_provider: provider } : {}) } });
+  const write = (name, rows) => fs.writeFileSync(path.join(day, `rollout-2026-12-01T10-00-00-${name}.jsonl`), jsonl(rows));
+  write('ffffffff-0001', [meta('ffffffff-0001', 'ta-deepseek'), turn('deepseek-flash')]);
+  write('ffffffff-0002', [meta('ffffffff-0002', 'ta-glm'), turn('glm-5.4'), turn('gpt-5.5')]); // moved back to Official: the newest turn decides
+  write('ffffffff-0003', [meta('ffffffff-0003', 'ta-glm')]); // no turn yet: the provider decides
+  write('ffffffff-0004', [meta('ffffffff-0004', 'openai'), turn('gpt-5.5')]);
+  write('ffffffff-0005', [meta('ffffffff-0005'), turn('glm-5.4')]);
+  const byId = Object.fromEntries(listSessions('codex', dir, home).map(row => [row.id, row.backend]));
+  assert.deepEqual(byId, { 'ffffffff-0001': 'deepseek', 'ffffffff-0002': undefined, 'ffffffff-0003': 'glm', 'ffffffff-0004': undefined, 'ffffffff-0005': 'glm' });
+});
+
+test('a Codex turn model far from the head is found through the tail', () => {
+  const { home, dir } = setup();
+  const day = path.join(home, '.codex', 'sessions', '2026', '12', '01');
+  fs.mkdirSync(day, { recursive: true });
+  const filler = { type: 'response_item', payload: { role: 'assistant', content: [{ type: 'output_text', text: 'x'.repeat(4000) }] } };
+  const rows = [{ type: 'session_meta', payload: { id: 'ffffffff-0009', cwd: dir, timestamp: '2026-12-01T10:00:00.000Z' } }, turn('gpt-5.5')];
+  for (let n = 0; n < 200; n += 1) rows.push(filler); // more than the 256 KiB head
+  rows.push(turn('deepseek-flash'), filler);
+  const file = path.join(day, 'rollout-2026-12-01T10-00-00-ffffffff-0009.jsonl');
+  fs.writeFileSync(file, jsonl(rows));
+  assert.equal(listSessions('codex', dir, home)[0].backend, 'deepseek');
+  assert.equal(officialModelFlag('codex', file), ' -m gpt-5.5', 'the other model is found in the head when the tail has none');
+});
+
+test('officialModelFlag: Claude asks for the newest claude model, else default, and only when the newest model is not a claude one', () => {
+  const { home, dir } = setup();
+  const folder = claudeFolder(home, dir);
+  fs.mkdirSync(folder, { recursive: true });
+  const user = { type: 'user', message: { content: 'hello' } };
+  const write = (id, rows) => { fs.writeFileSync(path.join(folder, `${id}.jsonl`), jsonl(rows)); return sessionFile('claude', dir, home, id); };
+  assert.equal(officialModelFlag('claude', write('aaaaaaaa-0001', [user, answer('claude-sonnet-4-5'), answer('deepseek-flash[1m]')])), ' --model claude-sonnet-4-5');
+  assert.equal(officialModelFlag('claude', write('aaaaaaaa-0002', [user, answer('deepseek-flash[1m]'), answer('<synthetic>')])), ' --model default');
+  assert.equal(officialModelFlag('claude', write('aaaaaaaa-0003', [user, answer('deepseek-flash'), answer('claude-opus-4-8')])), '', 'newest is Claude: nothing');
+  assert.equal(officialModelFlag('claude', write('aaaaaaaa-0004', [user])), '', 'no answer yet');
+  assert.equal(officialModelFlag('claude', write('aaaaaaaa-0005', [user, answer('claude-x y;rm'), answer('glm-5.4')])), ' --model default', 'a name that is not a model name is never typed');
+  assert.equal(officialModelFlag('claude', null), '');
+  assert.equal(officialModelFlag('opencode', path.join(folder, 'aaaaaaaa-0001.jsonl')), '');
+  assert.equal(sessionFile('claude', dir, home, 'missing-session'), null);
+  assert.equal(sessionFile('claude', dir, home, 'x; rm'), null);
+});
+
+test('officialModelFlag: Codex asks for the newest model that is no provider\'s, and only after a provider turn', () => {
+  const { home, dir } = setup();
+  const day = path.join(home, '.codex', 'sessions', '2026', '12', '01');
+  fs.mkdirSync(day, { recursive: true });
+  const write = (id, rows) => {
+    fs.writeFileSync(path.join(day, `rollout-2026-12-01T10-00-00-${id}.jsonl`), jsonl([{ type: 'session_meta', payload: { id, cwd: dir } }, ...rows]));
+    return sessionFile('codex', dir, home, id);
+  };
+  assert.equal(officialModelFlag('codex', write('bbbbbbbb-0001', [turn('gpt-5.5'), turn('gpt-5.4'), turn('glm-5.4')])), ' -m gpt-5.4');
+  assert.equal(officialModelFlag('codex', write('bbbbbbbb-0002', [turn('deepseek-flash'), turn('glm-5.4')])), '', 'only providers: Codex uses the person\'s own default');
+  assert.equal(officialModelFlag('codex', write('bbbbbbbb-0003', [turn('glm-5.4'), turn('gpt-5.5')])), '', 'newest is not a provider');
+  assert.equal(officialModelFlag('codex', write('bbbbbbbb-0004', [])), '');
+  assert.equal(sessionFile('codex', dir, home, 'bbbbbbbb-0001').endsWith('-bbbbbbbb-0001.jsonl'), true);
+  assert.equal(sessionFile('codex', dir, home, 'bbbbbbbb-9999'), null);
 });

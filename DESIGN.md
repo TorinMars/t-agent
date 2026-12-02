@@ -341,3 +341,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.196.3 Terminal mouse handle: three horizontal lines inside the bar instead of the corner
 > v2.196.4 Tests: npm run test:changed selects browser scripts by the bundle sources each one loaded in its last passing run, so a change of a lazy screen runs a few scripts instead of all 145; a new test proves the committed bundles are the build of the sources
 > v2.197.0 Skills: the tcli skill keeps storage and notify (9 KB), the browser skill keeps the rules to know before the first command (8 KB), and the detail moved into tcli browser help <topic>; the automatic skill update no longer replaces a copy another install wrote (a test server had taken over the installed skills)
+> v2.197.1 VS Code in the browser: a request through the proxy no longer loses VS Code's answer to an EPIPE on the last empty write (a 502 VSCODE_PROXY_FAILED that came now and then)

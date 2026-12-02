@@ -1,54 +1,26 @@
-// The page side of "Claude backends" ("Claude backends" in docs/design/claude-backends.md): a Claude terminal that runs on DeepSeek. Pure functions, so
-// test/h5-claude-backend.test.js can run them. The server is lib/claude-backends.js; the words of its errors are the codes below.
+// The old names of "Claude backends" (docs/design/claude-backends.md), kept so every importer and test of them keeps working until its package moves to
+// agent-backend.mjs ("Agent backends" in docs/design/agent-backends.md). The rules live there; this file only keeps the shapes the old callers know:
+// one backend (DeepSeek), Claude only, and the settings card of one backend with two models.
+import * as agent from './agent-backend.mjs';
 
-// The backends a Claude terminal can run on besides Anthropic. `badge` is the tag drawn on a session of it, `row` the label of its New session row.
+// The old shape of a backend: `row` is the label of its New session row, `note` its caption.
 export const BACKENDS = Object.freeze({
-  deepseek: Object.freeze({ badge: 'DeepSeek', row: 'Claude · DeepSeek', note: 'Claude Code through the DeepSeek API' }),
+  deepseek: Object.freeze({ badge: agent.BACKENDS.deepseek.badge, row: 'Claude · DeepSeek', note: agent.BACKENDS.deepseek.via.claude }),
 });
-// The capability of an Engine that takes `backend` on the create and lists it (routes/engine-v1.js); an older one would start Anthropic's Claude.
-export const CAPABILITY = 'terminal:claude-backend';
+export const CAPABILITY = agent.capabilityOf('claude', 'deepseek');
 
-// The backend a terminal row (or a Recent entry, or an agent-sessions row) names, else null (Anthropic, and every other kind of session).
-export const backendOf = row => (row && typeof row.backend === 'string' && Object.hasOwn(BACKENDS, row.backend) ? row.backend : null);
-export const badgeOf = row => { const backend = backendOf(row); return backend ? BACKENDS[backend].badge : ''; };
+export const { backendOf, badgeOf, keyMissingBackend, isBackendMismatch, MISMATCH_TEXT, UNSUPPORTED_TEXT, failureText } = agent;
 
-// The request body of a new session on a backend, and of a resume that keeps the backend of the session it continues.
-export const createOptions = backend => ({ agent: 'claude', backend });
-export const resumeOptions = (agent, row) => ({ agent, session_id: row.id, ...(agent === 'claude' && backendOf(row) ? { backend: backendOf(row) } : {}) });
+// `createOptions('deepseek')` (one argument: the old call) is a Claude session on that backend; `createOptions(agent, choice)` is the new one.
+export const createOptions = (first, choice) => (choice === undefined && Object.hasOwn(agent.BACKENDS, first) ? agent.createOptions('claude', first) : agent.createOptions(first, choice));
+// The old rule: only a Claude session carries its backend, and only DeepSeek.
+export const resumeOptions = (name, row) => (name === 'claude' && backendOf(row) === 'deepseek' ? agent.resumeOptions(name, row) : { agent: name, session_id: row.id });
+export const backendRuns = from => agent.pairRuns(from, 'claude', 'deepseek');
 
-// What the server answers on a refused create: the code is in the body (`error`), 409 for both.
-const errorCode = error => (error && error.data && typeof error.data.error === 'string' ? error.data.error : error && typeof error.message === 'string' ? error.message : '');
-// A create refused because no key is saved: the backend it was for, or null.
-export function keyMissingBackend(error) {
-  const code = errorCode(error);
-  const found = /^([A-Z]+)_KEY_MISSING$/.exec(code);
-  const backend = found ? found[1].toLowerCase() : '';
-  return backend && Object.hasOwn(BACKENDS, backend) ? backend : null;
-}
-export const isBackendMismatch = error => errorCode(error) === 'BACKEND_MISMATCH';
-export const MISMATCH_TEXT = 'This session ran on another backend and can only continue there.';
-export const UNSUPPORTED_TEXT = 'This engine needs an update before it can run Claude on another backend.';
-// The text of the failure line of the New session dialog for an error that is not the missing key.
-export function failureText(error) {
-  if (isBackendMismatch(error)) return MISMATCH_TEXT;
-  if (errorCode(error) === 'CLAUDE_BACKEND_UNSUPPORTED') return UNSUPPORTED_TEXT;
-  return null;
-}
-
-// The row of the New session list: whether the engine can run it (this machine always; a linked one when its `/info` lists the capability).
-export const backendRuns = from => Boolean(from && (from.key === 'local' || (Array.isArray(from.capabilities) && from.capabilities.includes(CAPABILITY))));
-
-// ── The settings card ──
-// `saved`: GET /api/claude-backends/settings `.deepseek` ({ keySet, keySource, model, small_model, default_model, default_small_model }); `draft`: { key, model, small }.
-export const emptyDraft = saved => ({ key: '', model: (saved && saved.model !== saved.default_model ? saved.model : '') || '', small: (saved && saved.small_model !== saved.default_small_model ? saved.small_model : '') || '' });
-// The text a model field shows when empty is the server's default; the value kept is '' (the default again).
-export const cardState = (saved, draft) => {
-  const own = Boolean(saved && saved.keySet && saved.keySource === 'own');
-  const translator = Boolean(saved && saved.keySet && saved.keySource === 'translator');
-  const base = emptyDraft(saved);
-  const changed = draft.key.trim() !== '' || draft.model.trim() !== base.model || draft.small.trim() !== base.small;
-  // line: 'own' (an own key is saved), 'translator' (the Chinese-to-English key is used), 'none' (no key anywhere).
-  return { own, translator, line: own ? 'own' : translator ? 'translator' : 'none', changed, canClear: own };
-};
-// The body of the PUT: the key only when typed (an empty one keeps the saved key), both models always (empty is the default).
+// The settings card of the DeepSeek key: the flat shape of GET /api/claude-backends/settings `.deepseek` ({ keySet, keySource, model, small_model, default_model,
+// default_small_model }) and the draft { key, model, small }, mapped onto the card rules of agent-backend.mjs.
+const adapt = saved => (saved ? { keySet: saved.keySet, keySource: saved.keySource, claude: { model: saved.model, small_model: saved.small_model, default_model: saved.default_model, default_small_model: saved.default_small_model } } : saved);
+const toDraft = draft => ({ key: draft.key, region: '', claudeModel: draft.model, claudeSmall: draft.small, codexModel: '' });
+export const emptyDraft = saved => { const next = agent.emptyDraft(adapt(saved)); return { key: next.key, model: next.claudeModel, small: next.claudeSmall }; };
+export const cardState = (saved, draft) => agent.cardState(adapt(saved), toDraft(draft));
 export const saveBody = draft => ({ backend: 'deepseek', ...(draft.key.trim() ? { api_key: draft.key.trim() } : {}), model: draft.model.trim(), small_model: draft.small.trim() });

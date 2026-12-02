@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+> Claude and Codex sessions on DeepSeek and GLM, and the switch of a running session, are in [agent-backends.md](agent-backends.md); this file keeps the Claude on DeepSeek part, which is unchanged.
+
 A Claude terminal (agent `claude`) can run on another backend: it still starts the Claude Code CLI, but the CLI is pointed at DeepSeek's Anthropic-compatible API
 through environment variables of that terminal's PTY. This file covers the SERVER side and "The page" (2026-12-01): the create-session row, the badge and the settings card.
 
@@ -53,11 +55,11 @@ The person can override the two models in the settings (stored, validated by `MO
 ## The page (2026-12-01, board DeepSeekClaude confirmed by the owner)
 
 Code: `scripts/h5-shell/claude-backend.mjs` (pure rules: the backend of a row, the create and resume bodies, the refusals, the capability, the card state; `test/h5-claude-backend.test.js`),
-`BackendBadge.jsx`, `ClaudeBackends.jsx`, `h5.js` (`showSessionKinds`, `startSession`, `openAgentSessions`), `TaskDrawer.jsx` (`NewSessionDialog`, `KeyMissingDialog`).
+`BackendBadge.jsx`, `AgentBackends.jsx` (was `ClaudeBackends.jsx`), `h5.js` (`showSessionKinds`, `startSession`, `openAgentSessions`), `TaskDrawer.jsx` (`NewSessionDialog`, `KeyMissingDialog`).
 Browser script: `scripts/test-h5-claude-backend-browser.cjs` (fake routes, a made-up key; never a real DeepSeek).
 End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server and page, a fake `claude` that runs the SessionStart hook and writes a transcript; a plain and a DeepSeek session made in the New session dialog are checked in the Recent sheet and tab, on a second browser, after a reload, with the shell closed, in Earlier sessions and with the terminal rows deleted).
 
-- **New session row.** "Claude · DeepSeek" (caption "Claude Code through the DeepSeek API") is the second row of the New session list, right under Claude session, with Claude's mark
+- **New session row.** Replaced by the backend chips (Official, DeepSeek, GLM): the DeepSeek chip puts the tag and the caption on the Claude row ("New session: backend chips" in docs/design/agent-backends.md). The row "Claude · DeepSeek" no longer exists.
   and no "Earlier sessions" chevron. One tap starts it, and Down + Enter on a computer (the typed name is used): `POST …/terminals { agent: 'claude', backend: 'deepseek' }`. There is no
   pre-warning on the row about a missing key. The row is greyed with "<engine> needs an update first" (the OpenCode wording and pattern, `backendRuns`) while the engine's `/info` lacks
   `terminal:claude-backend`; it is not a keyboard choice then. A linked engine goes through the existing proxy route (`/api/remote-servers/<id>/tasks/<task>/terminals`), which carries `backend`.
@@ -70,7 +72,7 @@ End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server a
   `title` message, `columns.mjs`), the session rows of the task list, the Recent tab rows and the Recent sessions sheet. It is read from the terminal's `backend` (`sessionRow`, state key
   `terminalBackend`). The Recent entries carry it too (`backend`, only for agent `claude` and a known backend): `recent-sessions.mjs`, `public/js/page-state.js`, and on the server
   `services/page-state-merge.js` (`backendOn`; an older engine drops the unknown field, so the tag is simply missing there). Anthropic sessions have no tag.
-- **Settings.** "Claude backends" card (`#h5-sec-claude-backends`, part `claude-backends` in Tasks and files, scope shared; found by Settings search): an Anthropic row ("Today's login,
+- **Settings.** (Replaced by the card "Agent backends", `#h5-sec-agent-backends`; see "Settings page" in agent-backends.md. What follows is the older card.) "Claude backends" card (`#h5-sec-claude-backends`, part `claude-backends` in Tasks and files, scope shared; found by Settings search): an Anthropic row ("Today's login,
   unchanged") and a DeepSeek block with the key line (own key saved / using the key from Chinese-to-English input / no key yet), the own key field (password; never filled back: the dots of a saved
   key are a placeholder), Model and Fast model with the server defaults as placeholders, one note (`#h5-backend-images`) on the tiers and on Pro: a session starts on Flash, `/model opus` switches to Pro (billed at the Pro price), `/model sonnet` goes back, Pro drops images, set Model to `deepseek-v4-pro[1m]` to start on Pro, Clear key (after a question; the error colour when on, off
   without an own key) and Save (off until something changes; the key is only sent when typed). `GET/PUT /api/claude-backends/settings`; the value reaches linked engines through the settings sync.
@@ -80,3 +82,14 @@ End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server a
 ## Tests
 
 `test/claude-backends.test.js` (environment building, the marker, validation, the key store and the translator fallback, the settings routes, the sync value), `test/terminal-claude-backend.test.js` (real shells and a fake `claude`: validation and 409, the environment of the backend terminal and only of it, the key absent from commands, `ps`, rows, listings, state and logs, the settings JSON, resume mismatch, restore), `test/claude-backends-engine.test.js` (the capability, the codes, the listings, the proxy refusal), and the registry cases of `test/settings-sync.test.js`. The fake `claude` prints the variable names and values that are no secret and only whether the token equals the test key. Not verifiable without a real key: that DeepSeek accepts the token as `ANTHROPIC_AUTH_TOKEN` (documented), that the real Claude Code CLI honours the `env` of `--settings` and ignores an empty `ANTHROPIC_API_KEY` of the host (we remove it), and the behaviour of tools and images on the real model.
+
+## Terminals on any backend (agent backends, `routes/terminal.js`)
+
+Part of "Agent backends" in `agent-backends.md`. What the terminal routes do now, for Claude and Codex alike:
+
+- `createTerminal` takes `backend` `deepseek` or `glm` for both agents (`INVALID_BACKEND` for OpenCode, a notebook or a plain terminal). The key is read through `agentBackendSettings().resolve(owner, backend)` and the pair is checked (`pairAvailable`) before any row is made. A resume (`session_id`) may start on any backend: there is no `BACKEND_MISMATCH` any more; the row records the backend asked for.
+- `terminalLaunch` puts a Claude terminal's provider into its environment (`applyClaudeEnv`) and a Codex terminal's variables into it (`codexLaunch().env`); the Codex flags (`codexLaunch().flags`, no secret) are typed by `withBackendFlags` after `codex` / `codex resume <id>` and before the peer flags, at the first start and at every reopen (`reopenCommand`, restart, restore).
+- A resume on Official after a provider adds the model of the transcript (`officialModelFlag` in `lib/agent-sessions.js`: `--model <M>` for Claude, `-m <M>` for Codex), so the provider's model name is never sent to Anthropic or OpenAI.
+- `pairAvailable(agent, backend)` answers `true` or `{ reason, message }` (`CODEX_TOO_OLD`: Codex on DeepSeek needs 0.164.0). The version is read once per Codex binary through a probe (`setCodexVersionProbe` replaces it in tests); an unreadable version does not block. A refused create answers 409 `BACKEND_UNAVAILABLE` with `reason` and `message`.
+- The listings (`withAgentSessions`, `listAgentSessions`) name `backend` for both agents: a terminal row decides, else the transcript (the newest model of a Claude answer or a Codex `turn_context`, else the `session_meta` provider `ta-deepseek` / `ta-glm`).
+- `withoutInheritedHookEnv` strips both markers (`TA_AGENT_BACKEND`, `TA_CLAUDE_BACKEND`) and every variable a backend terminal sets.

@@ -4,6 +4,12 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 
 The design document is split (2026-11-18): `DESIGN.md` is a small index (topic table, cross-cutting rules, development notes, "Recent versions"), and the text of each area is in its own file under `docs/design/` (for example `terminals.md`, `page-task-list.md`, `attention-notifiers.md`). Open only the files of your area; never read them all.
 
+## Agent backends: Codex catalog and the real-CLI check (branch bk-h, not released yet)
+
+- `lib/codex-catalog.js` builds the model catalog file for Codex on a provider (from `codex debug models --bundled`, cached per binary); `scripts/check-codex-provider.cjs` drives the real Codex against fake local Responses servers (no key, temporary HOME and CODEX_HOME). Both are described in `docs/design/agent-backends.md` ("Codex model catalog", "The local check with the real Codex").
+- Finding on Codex 0.172.0: `codex resume <id>` refuses to continue a thread under another model provider ("Cannot change this thread's model provider"), also from and to Official, also interactively. `codex fork <id>` onto another provider works and keeps the history (new thread id). The plan's Codex switch as designed (resume) therefore cannot work; fallback or fork decision is open for the coordinator.
+- Not verified: fork back to Official sent the old provider's model name whatever `-m` said; the fork in the interactive TUI was checked for a provider only; nothing with a real key (history with another provider's reasoning items, tool settings of the OpenAI template on DeepSeek or GLM). Run the check again after a Codex update.
+
 ## Browser workflows (integration branch, not released yet)
 
 Design: `docs/design/browser-workflows.md`. Checked end to end with the real server, the real tcli and the real page, against a fake extension and a fake `claude` (`scripts/test-h5-workflows-e2e-browser.cjs`). Not verified, because it needs a real Chrome and a real person:

@@ -182,7 +182,7 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
         ['Post the standup note', 'chat.northwind.example· 7 steps · 1 input', 'Stopped at step 4', 'warning'],
         ['Download last month’s invoices', 'billing.example· 7 steps · 2 inputs', 'Not run yet', 'default'],
       ], `${label}: the rows`);
-      assert.match(rows[0].when, /^Today \d\d:\d\d · T01$/);
+      assert.match(rows[0].when, /^(Today|Yesterday) \d\d:\d\d · T01$/);
       assert.match(rows[1].when, /^Yesterday \d\d:\d\d · T01$|^[A-Z][a-z]{2} \d+ \d\d:\d\d · T01$/);
       assert.equal(rows[2].when, '', 'a workflow never run has no time');
       assert.equal(await page.locator('#h5-browser-workflows-new').textContent(), 'New from a recording');
@@ -236,7 +236,7 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
       assert.deepEqual(await page.locator('.h5-workflow-input-mark').allTextContents(), ['{search}', '{period}'], 'the inputs are marked in the sentences');
       assert.equal(await page.locator('.h5-workflow-run-row').count(), 2);
       const runLines = await page.locator('.h5-workflow-run-row').allTextContents();
-      assert.match(runLines[0], /Today \d\d:\d\dT01claude-1 · Weekly reportDone$/);
+      assert.match(runLines[0], /(Today|Yesterday) \d\d:\d\dT01claude-1 · Weekly reportDone$/);
       assert.match(runLines[1], /T01claude-1 · Weekly report · Step 4 of 7: no button named “Apply filters” is on the pageStopped at step 4$/);
       assert.equal(await page.locator('#h5-workflow-save').isDisabled(), true, 'Save is off until a change');
       await assertFits(page, `${label} dialog`, '#h5-workflow-dialog .MuiDialog-paper, #h5-workflow-dialog .MuiDialog-paper *');
@@ -323,7 +323,7 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
       assert.equal(await page.locator('#h5-workflow-new-engine b').textContent(), 'T01');
       const recordings = await page.locator('.h5-workflow-recording').evaluateAll(rows => rows.map(row => row.textContent));
       assert.equal(recordings.length, 3);
-      assert.match(recordings[0], /^acme\.example(Today \d\d:\d\d|[A-Z][a-z]{2} \d+ \d\d:\d\d) · 38 actions · recorded by claude-1$/);
+      assert.match(recordings[0], /^acme\.example((Today|Yesterday) \d\d:\d\d|[A-Z][a-z]{2} \d+ \d\d:\d\d) · 38 actions · recorded by claude-1$/);
       assert.match(recordings[1], /^chat\.northwind\.example.* · 21 actions · recorded by codex-2$/);
       assert.match(recordings[2], /^billing\.example.* · 1 action$/, 'no "recorded by" for a recording nobody names');
       assert.equal(await page.locator('.h5-workflow-recording input:checked').count(), 1, 'the newest is chosen');

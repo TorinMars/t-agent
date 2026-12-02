@@ -24,8 +24,8 @@ import { AttentionSettings } from './AttentionSettings.jsx';
 import { AgentSkillsSection } from './AgentSkillsSettings.jsx';
 import { BrowserExtSection } from './BrowserExtSettings.jsx';
 import { BrowserSitesSection } from './BrowserSites.jsx';
+import { AgentBackendsSection } from './AgentBackends.jsx';
 import { BrowserWorkflowsSection } from './BrowserWorkflows.jsx';
-import { ClaudeBackendsSection } from './ClaudeBackends.jsx';
 import { Actions, Feedback, Field, Group, GroupFooter, GroupShown, Hint, Section, SettingsNav, SwitchRow, digitsOnly, failure, useFeedback, useUnsavedGuard } from './Form.jsx';
 import { GROUPS, groupInfo, settingsTarget } from './settings-target.mjs';
 import { groupShown, tabForTarget } from './settings-tabs.mjs';
@@ -481,7 +481,7 @@ function TasksFilesGroup({ request }) {
       <InTab part="browser-ext"><BrowserExtSection opened={opened} /></InTab>
       <InTab part="browser-workflows"><BrowserWorkflowsSection opened={opened} /></InTab>
       <InTab part="browser-sites"><BrowserSitesSection opened={opened} /></InTab>
-      <InTab part="claude-backends"><ClaudeBackendsSection opened={opened} /></InTab>
+      <InTab part="agent-backends"><AgentBackendsSection opened={opened} /></InTab>
     </Group>
   );
 }

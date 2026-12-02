@@ -84,7 +84,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // Working directory: the effective default is shown; an unchanged default stays inherited, a new path is saved, clearing restores the default.
     // Its group "Tasks and files" reads both of its parts when it opens.
     await openGroup('tasks-files');
-    assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Image and file upload', 'Agent skills', 'Browser extension', 'Browser workflows', 'Site library', 'Claude backends']);
+    assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Image and file upload', 'Agent skills', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends']);
     await page.waitForFunction(() => document.getElementById('h5-workdir').value === '/home/t/tasks');
     // Save is disabled until something in its card changed; typing the default back disables it again, so the default is never saved as a fixed path.
     assert.equal(await page.locator('#h5-workdir-save').isDisabled(), true, 'Save is disabled while nothing changed');

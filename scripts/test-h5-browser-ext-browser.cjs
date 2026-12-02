@@ -79,7 +79,7 @@ async function assertFits(page, label) {
       assert.match(await page.locator('#h5-sec-browser-ext').textContent(), /tcli browser/);
       assert.match(await page.locator('#h5-sec-browser-ext').textContent(), /Cookies, tokens and passwords are hidden/);
       const headings = await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents();
-      assert.deepEqual(headings.slice(-5), ['Agent skills', 'Browser extension', 'Browser workflows', 'Site library', 'Claude backends'], 'the last parts of Tasks and files');
+      assert.deepEqual(headings.slice(-5), ['Agent skills', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends'], 'the last parts of Tasks and files');
       await assertFits(page, 'empty');
 
       await page.click('#h5-browser-pair');

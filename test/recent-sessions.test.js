@@ -156,15 +156,26 @@ test('editRecent renames or forgets one entry and keeps the same list when nothi
   assert.deepEqual(editRecent(list, recentKey(list[0]), null).map(item => item.sourceKey), ['remote:7'], 'forgotten');
 });
 
-test('a Claude session on another backend keeps its backend in the list; a change of backend is a change; other agents and unknown backends have none', async () => {
+test('a Claude or Codex session on another backend keeps its backend in the list; a change of backend is a change; other agents and unknown backends have none', async () => {
   const { noteRecent, cleanEntry } = await load();
   const ds = entry('local', 1, 'c1', { title: 'CLAUDE-DS', agent: 'claude', backend: 'deepseek' });
   assert.equal(cleanEntry(ds).backend, 'deepseek');
   assert.equal(cleanEntry({ ...ds, backend: 'other' }).backend, undefined, 'an unknown backend is dropped');
-  assert.equal(cleanEntry({ ...ds, agent: 'codex' }).backend, undefined, 'only a Claude session has one');
+  assert.equal(cleanEntry({ ...ds, agent: 'codex' }).backend, 'deepseek', 'a Codex session has one too');
+  assert.equal(cleanEntry({ ...ds, agent: 'codex', backend: 'glm' }).backend, 'glm');
+  assert.equal(cleanEntry({ ...ds, agent: 'opencode' }).backend, undefined, 'OpenCode has none');
+  assert.equal(cleanEntry({ ...ds, backend: 'official' }).backend, 'official', 'the explicit official is kept (never drawn)');
   const plain = noteRecent([], entry('local', 1, 'c1', { title: 'CLAUDE-DS', agent: 'claude' }));
   const tagged = noteRecent(plain, ds);
   assert.notEqual(tagged, plain, 'the tag arriving is a change of the first entry');
   assert.equal(tagged[0].backend, 'deepseek');
   assert.equal(noteRecent(tagged, ds), tagged, 'the same entry again changes nothing');
+});
+
+test('going back to Official is a change of the entry, so the tag goes away', async () => {
+  const { noteRecent } = await load();
+  const glm = noteRecent([], entry('local', 1, 'x1', { title: 'Codex 1', agent: 'codex', backend: 'glm' }));
+  const back = noteRecent(glm, entry('local', 1, 'x1', { title: 'Codex 1', agent: 'codex', backend: 'official' }));
+  assert.notEqual(back, glm);
+  assert.equal(back[0].backend, 'official');
 });

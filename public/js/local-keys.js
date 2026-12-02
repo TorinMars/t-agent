@@ -38,6 +38,7 @@
     ['h5-attention-cal-view', 'local', 'cache-of-shared-state', 'the view of the T-Attention calendar: year, month, week or day', false],
     ['h5-create-on', 'local', 'cache-of-shared-state', 'the machine "Create on" starts with (new task, new mind map): the one chosen last', false],
     ['h5-create-start', 'local', 'cache-of-shared-state', 'the kind of session "Start with" of the New task dialog starts with (claude, codex, opencode, terminal, none): the one chosen last', false],
+    ['new-session-backend', 'local', 'cache-of-shared-state', 'the backend chip of the New session dialog (official, deepseek, glm): the one a session was created on last, here and on every device', false],
     ['ta-saved-commands-used', 'local', 'cache-of-shared-state', 'the recency of saved commands', false],
     ['ta-start-commands', 'local', 'cache-of-shared-state', 'the recent initial commands of a new terminal (the Recent menu of the New session dialog)', false],
     ['h5-mindmap-last', 'local', 'cache-of-shared-state', 'the map that was open last (`<engine instance id>|<map id>`): Mind maps reopens it', false],

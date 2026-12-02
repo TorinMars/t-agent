@@ -74,3 +74,12 @@ test('the words for when a session was last used', async () => {
   assert.deepEqual(recentWhen(ago(24 * 60), now), { count: 0, word: 'yesterday' });
   assert.deepEqual(recentWhen(ago(2 * 24 * 60), now), { count: 2, word: 'days ago' });
 });
+
+test('a row carries the backend tag of Claude and Codex entries; the stored official is never a tag', async () => {
+  const { recentRows } = await load();
+  const rows = recentRows([
+    { sourceKey: 'local', taskId: '1', terminalId: 'a', title: 'A', agent: 'codex', backend: 'glm', lastUsed: 9 },
+    { sourceKey: 'local', taskId: '1', terminalId: 'b', title: 'B', agent: 'claude', backend: 'official', lastUsed: 8 },
+  ], { tasks: [{ source: 'local', id: '1', title: 'T' }] });
+  assert.deepEqual(rows.map(row => row.backend), ['glm', null]);
+});

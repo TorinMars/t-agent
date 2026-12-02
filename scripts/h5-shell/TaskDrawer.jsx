@@ -37,6 +37,8 @@ import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { menuDetail } from './usage-track.mjs';
 import { START_KEY, offeredStarts, resolveStart, startToStore } from './start-with.mjs';
+import { choiceStep, chipsOf, stepChoice } from './new-session-backend.mjs';
+import { BACKENDS as AGENT_BACKENDS, CHOICE_LABELS } from './agent-backend.mjs';
 import { SEARCH_CAPTION, hitKey, hotIndex, keepTask, moveHot, searchHits, showCaption } from './search-nav.mjs';
 
 const GLYPHS = { shell: '>_', claude: '✳', codex: 'GPT' };
@@ -156,7 +158,7 @@ export function NewSessionDialog({ state, ui }) {
   const view = menu || shown;
   useFocusedInView(open);
   // The highlighted choice, for the list it was chosen in: a new list (another opening, a sub-list, Back) starts on its first choice again.
-  const [highlight, setHighlight] = useState({ items: null, at: 0 });
+  const [highlight, setHighlight] = useState({ list: null, at: 0 });
   // The initial command: { expanded, value }, empty and folded at every opening (h5.js clears its copy too).
   const [command, setCommand] = useState({ expanded: false, value: '' });
   useEffect(() => { if (open) setCommand({ expanded: false, value: '' }); }, [open]);
@@ -172,15 +174,23 @@ export function NewSessionDialog({ state, ui }) {
   const busy = Boolean(view && view.busy);
   const close = () => { if (!busy) ui.actions.menuCancel(); };
   const picks = view ? view.items.map((item, index) => (item.pick && !kindOff(item) ? index : -1)).filter(index => index >= 0) : [];
-  const at = view && highlight.items === view.items && highlight.at < picks.length ? highlight.at : 0;
+  const at = view && highlight.list === view.list && highlight.at < picks.length ? highlight.at : 0;
   const active = picks.length ? picks[at] : -1;
-  const setAt = next => setHighlight({ items: view.items, at: next });
+  const setAt = next => setHighlight({ list: view.list, at: next });
   const step = delta => (at + delta + picks.length) % picks.length;
   const create = index => { if (!busy) { if (index >= 0) ui.actions.menuPick(index); else ui.actions.menuNameSubmit(); } };
   const plainKey = event => !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !composing(event);
   const arrow = event => (event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0);
+  // The backend chips (first list only): ←→ in the empty name field, or on a chip, choose the next one; nothing is remembered until a session is created.
+  const chipsShown = Boolean(view && !view.sub && view.backend);
+  const chooseChip = (next, focus) => {
+    if (busy || !chipsShown) return;
+    ui.actions.menuBackend(next);
+    if (focus) { const node = document.getElementById(`h5-new-backend-${next}`); if (node) node.focus(); }
+  };
   const fieldKey = event => {
     if (!plainKey(event)) return;
+    if (chipsShown && choiceStep(event) && event.currentTarget.value === '') { event.preventDefault(); chooseChip(stepChoice(view.backend, choiceStep(event))); return; }
     if (event.key === 'Enter') { event.preventDefault(); create(active); return; }
     if (arrow(event) && picks.length) { event.preventDefault(); setAt(step(arrow(event))); }
   };
@@ -219,6 +229,29 @@ export function NewSessionDialog({ state, ui }) {
                 run={() => { const index = view.items.findIndex(item => item.icon === 'shell' && item.pick); if (index >= 0) create(index); }}
               />
             ) : null}
+            {chipsShown ? (
+              <Box sx={{ mt: 2 }}>
+                <Typography id="h5-new-backend-label" variant="caption" component="p" color="text.secondary">{t('Backend for Claude and Codex')}</Typography>
+                <Box id="h5-new-backend" role="radiogroup" aria-labelledby="h5-new-backend-label" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minHeight: 36, [TOUCH]: { minHeight: 44 } }}>
+                  {chipsOf(view.backend).map(chip => (
+                    <Chip
+                      key={chip.id} id={`h5-new-backend-${chip.id}`} data-backend={chip.id} role="radio" aria-checked={chip.on ? 'true' : 'false'} tabIndex={chip.on ? 0 : -1} disabled={busy}
+                      label={chip.id === 'official' ? t(CHOICE_LABELS[chip.id]) : CHOICE_LABELS[chip.id]} translate={chip.id === 'official' ? undefined : 'no'}
+                      icon={chip.on ? <Icon name="check" size={16} /> : undefined} variant={chip.on ? 'filled' : 'outlined'}
+                      onClick={() => chooseChip(chip.id)}
+                      onKeyDown={event => {
+                        if (!plainKey(event)) return;
+                        if (choiceStep(event)) { event.preventDefault(); chooseChip(stepChoice(view.backend, choiceStep(event)), true); }
+                        else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); chooseChip(chip.id); }
+                      }}
+                      sx={theme => (chip.on
+                        ? { bgcolor: alpha(theme.palette.primary.main, 0.24), color: 'primary.light', fontWeight: 500, '& .MuiChip-icon': { color: 'primary.light', ml: 0.75, mr: -0.5 }, '&:hover, &.Mui-focusVisible': { bgcolor: alpha(theme.palette.primary.main, 0.32) } }
+                        : { color: 'text.primary', borderColor: 'divider' })}
+                    />
+                  ))}
+                </Box>
+              </Box>
+            ) : null}
             {view.sub ? <Typography id="h5-new-session-sub" variant="overline" component="h3" color="text.secondary" sx={{ display: 'block', mt: 2, mb: -1 }}>{t(view.sub)}</Typography> : null}
             {/* The choices: an MD2 simple-dialog list, edge to edge; the highlighted one is the selected row. */}
             <Box id="h5-term-menu-actions" className="h5-menu-actions" role={active >= 0 ? 'listbox' : 'group'} aria-label={t(view.sub || 'New session')} sx={{ display: 'flex', flexDirection: 'column', mt: 1, mx: -3 }}>
@@ -246,7 +279,7 @@ export function NewSessionDialog({ state, ui }) {
                     {item.icon ? <ChoiceMark icon={item.icon} /> : null}
                     <ListItemText
                       className="h5-choice-text" sx={{ my: 0.5 }}
-                      primary={<span className="h5-choice-label">{item.kind === 'raw' ? item.label : t(item.label)}</span>}
+                      primary={<span className="h5-choice-label">{item.kind === 'raw' ? item.label : t(item.label)}{item.backend ? <BackendBadge backend={item.backend} sx={{ ml: 1, verticalAlign: 'middle' }} /> : null}</span>}
                       secondary={kindOff(item) ? <span className="h5-choice-note">{t('Only a terminal runs a start command')}</span> : item.note ? <span className="h5-choice-note" translate="no">{item.note}</span> : null}
                       slotProps={{ primary: { variant: 'body1' }, secondary: { variant: 'caption', color: 'text.secondary' } }}
                     />
@@ -266,7 +299,7 @@ export function NewSessionDialog({ state, ui }) {
                 );
               })}
             </Box>
-            {active >= 0 ? <Typography id="h5-new-session-keys" variant="caption" component="p" color="text.secondary" sx={{ mt: 1, [TOUCH]: { display: 'none' } }}>{t('Enter to create · ↑↓ to choose')}</Typography> : null}
+            {active >= 0 ? <Typography id="h5-new-session-keys" variant="caption" component="p" color="text.secondary" sx={{ mt: 1, [TOUCH]: { display: 'none' } }}>{t(chipsShown ? 'Enter to create · ↑↓ to choose · ←→ backend' : 'Enter to create · ↑↓ to choose')}</Typography> : null}
             {busy ? <Typography id="h5-new-session-busy" role="status" variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('Creating…')}</Typography> : null}
             {view.error ? <DialogError id="h5-new-session-error">{view.error}</DialogError> : null}
           </DialogContent>
@@ -276,19 +309,27 @@ export function NewSessionDialog({ state, ui }) {
         </Box>
       ) : null}
     </Dialog>
-    <KeyMissingDialog open={Boolean(menu && menu.keyMissing)} ui={ui} />
+    <KeyMissingDialog backend={menu && menu.keyMissing ? menu.keyMissing : null} ui={ui} />
     </>
   );
 }
 
-// "DeepSeek key missing" over the New session dialog: the server refused Claude · DeepSeek (409 DEEPSEEK_KEY_MISSING) and nothing was created. Cancel leaves the New
-// session dialog as it was; Open settings goes to Settings, Shared, Claude backends ("Claude backends" in docs/design/claude-backends.md). The one dialog pattern.
-function KeyMissingDialog({ open, ui }) {
+// "<Backend> key missing" over the New session dialog: the server refused a session on a backend that has no key (409 DEEPSEEK_KEY_MISSING / GLM_KEY_MISSING) and nothing
+// was created. Cancel leaves the New session dialog as it was; Open settings goes to Settings, Agent backends ("New session" in docs/design/agent-backends.md). The one dialog pattern.
+const KEY_MISSING_TEXT = {
+  deepseek: 'Sessions on DeepSeek need a DeepSeek key. Add it in Settings under Agent backends, or save one for the Chinese-to-English input. Then start the session again.',
+  glm: 'Sessions on GLM need a GLM key. Add it in Settings under Agent backends, then start the session again.',
+};
+function KeyMissingDialog({ backend, ui }) {
+  const [last, setLast] = useState(backend); // kept while the dialog fades out
+  if (backend && backend !== last) setLast(backend);
+  const name = AGENT_BACKENDS[backend || last] ? AGENT_BACKENDS[backend || last].badge : '';
+  const text = KEY_MISSING_TEXT[backend || last] || '';
   return (
-    <Dialog id="h5-key-missing" open={open} onClose={() => ui.actions.menuKeyDismiss()} fullWidth maxWidth="xs" aria-labelledby="h5-key-missing-title" aria-describedby="h5-key-missing-text">
-      <DialogTitle id="h5-key-missing-title">{t('DeepSeek key missing')}</DialogTitle>
+    <Dialog id="h5-key-missing" open={Boolean(backend)} onClose={() => ui.actions.menuKeyDismiss()} fullWidth maxWidth="xs" aria-labelledby="h5-key-missing-title" aria-describedby="h5-key-missing-text">
+      <DialogTitle id="h5-key-missing-title">{t(`${name} key missing`)}</DialogTitle>
       <DialogContent>
-        <DialogContentText id="h5-key-missing-text" variant="body2" color="text.primary">{t('Claude with DeepSeek needs a DeepSeek key. Add it in Settings under Claude backends, or save one for the Chinese-to-English input. Then start the session again.')}</DialogContentText>
+        <DialogContentText id="h5-key-missing-text" variant="body2" color="text.primary">{t(text)}</DialogContentText>
         <Typography variant="caption" component="p" color="text.secondary" sx={{ mt: 1 }}>{t('Nothing was created.')}</Typography>
       </DialogContent>
       <DialogActions>

@@ -19,7 +19,7 @@ test('the old group ids open the group and part that took their place', async ()
     workdir: ['tasks-files', 'workdir'], oss: ['tasks-files', 'oss'],
     voice: ['voice-translate', 'voice'], translate: ['voice-translate', 'translate'],
     engines: ['devices', ''], 'service-links': ['devices', 'link'], 'rule-sync': ['devices', 'rule-sync'], remote: ['devices', 'remote'],
-    access: ['account', 'access'], 'attention-skill': ['tasks-files', 'agent-skills'],
+    access: ['account', 'access'], 'attention-skill': ['tasks-files', 'agent-skills'], 'claude-backends': ['tasks-files', 'agent-backends'], 'agent-backends': ['tasks-files', 'agent-backends'],
     'key-haptics': ['keyboard', 'key-haptics'],
   };
   for (const [id, [group, section]] of Object.entries(cases)) assert.deepEqual(settingsTarget(id), { group, section }, id);

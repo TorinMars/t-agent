@@ -339,3 +339,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.196.1 Recent sessions: a session made on one device is no longer removed from Recent by another open device whose session or task list was read before it existed (seen with a new DeepSeek session on a linked engine); that device reads the list again instead
 > v2.196.2 Recent sessions sheet: it rises from the bottom without a jump (the selected row was scrolled into view while the sheet was still below its place, which scrolled the box that holds it; now only the list scrolls)
 > v2.196.3 Terminal mouse handle: three horizontal lines inside the bar instead of the corner
+> v2.196.4 Tests: npm run test:changed selects browser scripts by the bundle sources each one loaded in its last passing run, so a change of a lazy screen runs a few scripts instead of all 145; a new test proves the committed bundles are the build of the sources

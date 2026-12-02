@@ -53,7 +53,8 @@ echo "FAKE-ARGS=$KEY_IN_ARGS"
 echo "FAKE-CLAUDE-END"
 sleep 60
 `, { mode: 0o755 });
-// The fake Codex: the rollout file Codex writes (session_meta, then a turn_context with the model it was asked for), so the terminal's session binds.
+// The fake Codex: the rollout file Codex writes (session_meta, then a turn_context with the model it was asked for), so the terminal's session binds. The
+// session_meta carries the current time: a new terminal binds only a session that started after it did (withAgentSessions), so a fixed date fails a day later.
 fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh
 # The model catalog dump the launch asks for once ("Codex model catalog" in docs/design/agent-backends.md).
 case "$1" in debug) echo '{"models":[{"slug":"gpt-fake","priority":1,"input_modalities":["text"],"supported_reasoning_levels":[]}]}'; exit 0;; esac
@@ -67,7 +68,7 @@ mkdir -p "$DAY"
 MODEL="\${TA_CODEX_MODEL:-gpt-5.5}"
 FILE=$(ls "$HOME"/.codex/sessions/*/*/*/rollout-*-$ID.jsonl 2>/dev/null | head -1)
 [ -n "$FILE" ] || FILE="$DAY/rollout-2026-12-02T10-00-00-$ID.jsonl"
-if [ ! -f "$FILE" ]; then printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","timestamp":"2026-12-02T10:00:00.000Z"}}\\n{"type":"response_item","payload":{"role":"user","content":[{"type":"input_text","text":"hello"}]}}\\n' "$ID" "$(pwd -P)" > "$FILE"; fi
+if [ ! -f "$FILE" ]; then printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","timestamp":"%s"}}\\n{"type":"response_item","payload":{"role":"user","content":[{"type":"input_text","text":"hello"}]}}\\n' "$ID" "$(pwd -P)" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$FILE"; fi
 printf '{"type":"turn_context","payload":{"model":"%s"}}\\n' "$MODEL" >> "$FILE"
 echo "FAKE-CODEX-BEGIN"
 show TA_CODEX_BASE_URL TA_CODEX_MODEL TA_CODEX_CATALOG TA_AGENT_BACKEND TA_CLAUDE_BACKEND ANTHROPIC_BASE_URL

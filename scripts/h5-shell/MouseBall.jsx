@@ -811,7 +811,7 @@ const MOVE_PILL = theme => ({
   position: 'fixed', zIndex: theme.zIndex.speedDial, minHeight: 44, boxSizing: 'border-box', display: 'none', alignItems: 'center',
   justifyContent: 'center', px: 2, borderRadius: '22px', pointerEvents: 'none', textAlign: 'center', ...theme.typography.body2,
 });
-const HANDLE_GLYPH = 'M1 8 L1 1 L6 1'; // the small corner cursor in the handle
+const HANDLE_GLYPH = 'M1 1.5H6M1 4.5H6M1 7.5H6'; // the grip in the handle: three horizontal lines, 5px long and 3px apart (the owner's choice, 2026-12-02; a corner cursor before)
 // The handle's name. It stays role="img": it has no keyboard action (keyboard users scroll with the keys and select with the copy view), so it is
 // not announced as a button; the name says what a finger or a mouse can do with it.
 const HANDLE_LABEL = 'Mouse handle, drag to scroll';

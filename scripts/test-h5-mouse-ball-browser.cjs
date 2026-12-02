@@ -206,6 +206,20 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.equal(hd.display, 'block', 'the mouse handle is drawn with the terminal');
     assert.deepEqual([hd.role, hd.label, hd.edge, hd.state], ['img', 'Mouse handle, drag to scroll', 'right', 'idle']);
     assert.deepEqual([hd.bar.w, hd.bar.h], [11, 64], 'an 11 x 64 bar');
+    // The mark inside the bar: three horizontal lines, 5px long and 3px apart, in a 7 x 9px box at the bar's centre (a corner cursor until 2026-12-02).
+    const grip = await page.evaluate(() => {
+      const bar = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar');
+      const svg = bar.querySelector(':scope > svg');
+      const b = bar.getBoundingClientRect();
+      const g = svg.getBoundingClientRect();
+      const path = svg.querySelector('path');
+      // Each sub-path of the mark as [x1, y1, x2, y2] in the 7 x 9 box.
+      const lines = path.getAttribute('d').split('M').filter(Boolean).map(part => { const [from, to] = part.split('H'); const [x, y] = from.trim().split(/\s+/).map(Number); return [x, y, Number(to), y]; });
+      return { box: [Math.round(g.width), Math.round(g.height)], dx: Math.abs((g.left + g.width / 2) - (b.left + b.width / 2)), dy: Math.abs((g.top + g.height / 2) - (b.top + b.height / 2)), lines, width: path.getAttribute('stroke-width'), hidden: svg.getAttribute('aria-hidden') };
+    });
+    assert.deepEqual(grip.lines, [[1, 1.5, 6, 1.5], [1, 4.5, 6, 4.5], [1, 7.5, 6, 7.5]], 'the handle shows three horizontal lines, 5px long and 3px apart');
+    assert.deepEqual([grip.box, grip.width, grip.hidden], [[7, 9], '1.5', 'true'], 'in a 7 x 9px box, 1.5px thick, decorative');
+    assert.ok(grip.dx <= 1 && grip.dy <= 1, `at the centre of the bar: ${JSON.stringify(grip)}`);
     assert.equal(hd.bar.bg, 'rgba(255, 255, 255, 0.55)', 'white 55% at rest');
     assert.ok(hd.chevrons.length === 2 && hd.chevrons.every(c => c.display === 'none'), 'no chevrons at rest');
     assert.ok(hd.hit.w >= 44 && hd.hit.h >= 64 && hd.hit.x <= hd.bar.x - 5.5 && hd.hit.x + hd.hit.w >= hd.bar.x + 5.5 && hd.hit.y <= hd.bar.y - 32 && hd.hit.y + hd.hit.h >= hd.bar.y + 32, `a touch box of at least 44px around the bar (${JSON.stringify(hd)})`);

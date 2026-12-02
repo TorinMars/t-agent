@@ -15,6 +15,13 @@ I18n.add({
   "No {1} API key is saved. Set it in Settings, Claude backends (or save it for the Chinese-to-English input), then try again.": "还没有保存 {1} API Key。请先在设置的 Claude 后端里填写（或在中译英输入里保存），再重试。",
   "The {1} API key contains invalid characters such as spaces or line breaks": "{1} API Key 含有空格或换行等无效字符",
   "Unknown backend": "不支持这个后端",
+  // Agent backends: codes of the engine and proxy routes (routes/engine-v1.js, routes/remote-servers.js; docs/design/agent-backends.md)
+  "GLM_KEY_MISSING": "还没有保存 GLM API Key，请先在设置的 Agent 后端里填写",
+  "BACKEND_UNAVAILABLE": "这台电脑暂时无法用这个后端运行这个会话",
+  "AGENT_BUSY": "智能体正在工作，切换会中断当前这一轮",
+  "BACKEND_SWITCH_FAILED": "会话无法在新的后端上启动，已回到原来的后端",
+  "BACKEND_UNSUPPORTED": "这个服务的版本过旧，无法用这个后端启动会话，请先升级",
+  "BACKEND_SWITCH_UNSUPPORTED": "这个服务的版本过旧，无法切换会话的后端，请先升级",
   // The initial command of a new terminal (routes/terminal.js cleanInitialCommand, routes/remote-servers.js)
   "INVALID_INITIAL_COMMAND": "启动命令无效",
   "INITIAL_COMMAND_TOO_LONG": "启动命令太长（最多 4000 个字符）",

@@ -67,6 +67,10 @@ The browser and T-Agent are on one computer, so the file is already on the engin
 - Names from the page are shown on one line without control characters (a terminal escape in a file name does nothing).
 - Exit codes follow the status: `DOWNLOAD_NOT_FOUND` 404 is 3, `DOWNLOAD_NOT_READY` 409 is 1; both come with their hint (`lib/browser-error-hints.js`).
 
+## Asking before a download
+
+_Written by package X3d._
+
 ## Known limits
 
 - The redaction of the worker (`lib/browser-redact.js`) hides any value under a key whose name has the word `session` in it, so `session_key` of an entry reaches the server as `<redacted:N>`. Nothing depends on it: the extension filters by session itself, and the route needs only the id and the file.

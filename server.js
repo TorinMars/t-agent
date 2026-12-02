@@ -262,6 +262,8 @@ app.use('/api/peer-fs', peerFsRoutes.createPeerFsSettingsRouter());
 app.use('/api/device-tier', require('./routes/device-tier').createDeviceTierRouter());
 // Settings → Tasks and files → Browser extension: paired browsers, pairing codes, rename and remove.
 app.use('/api/browser-ext', browserExtRoutes.createBrowserPageRouter({ bridge: () => browserBridge, localUrl: () => attentionLocalUrl }));
+// A base line of Release 2 (browser requests).
+app.use('/api/browser-approvals', require('./routes/browser-approvals').createBrowserApprovalsPageRouter());
 app.use('/api/task-groups', require('./routes/task-groups'));
 app.use('/api/bookmarks', require('./routes/bookmarks'));
 // The agent skills installer (routes/agent-skills.js: t-attention and tcli), and its first routes for t-attention only (routes/attention-skill.js, for

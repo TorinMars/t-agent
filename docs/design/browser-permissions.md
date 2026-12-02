@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-Which session may use which tab and site of the browser extension (extension 1.1.0): the wire between the bridge and the extension, the sites, and the gate in the worker. Each heading below is written by one package.
+Which session may use which tab and site of the browser extension (extension 1.1.0; risky actions, rules and modes from 1.2.0): the wire between the bridge and the extension, the sites, and the gate in the worker. Each heading below is written by one package.
 
 ## Wire: sessions and requests
 
@@ -73,3 +73,23 @@ The gate is the part of the extension worker that decides, before a command runs
 **What is kept where.** `handovers`, `stops`, `owners` and `activity` are written to `chrome.storage.session` with the other sets, and to `reload_state` before a self reload. The queue, the allow-once, the open question and the session list are memory only: the question is recomputed from the tab's address at the next check and after a start.
 
 **Not covered.** A page script or a CDP call that already started finishes after a Stop. `actions.js` (drag, upload) has no checkpoints of its own: a drag's mouse moves go on for their own short time. The overlay's pill and ring painting belong to `overlay.js`; the recorder of `page.js` (`installRecorder`) is not told to ignore the person's click on the pill.
+
+## Wire: approvals
+
+_Written by package X1._
+
+## Approvals on the server: requests, rules, the page API
+
+_Written by package X2._
+
+## Risky actions: the classifier
+
+_Written by package X3a._
+
+## The gate: questions, rules, modes
+
+_Written by package X3b._
+
+## Holding a command
+
+_Written by package X3c._

@@ -464,6 +464,8 @@ router.get('/:id/terminal-activity/stream', (req, res) => {
   streamRemote(req, res, target.row.base_url, target.token, '/v1/terminal-activity/stream', { sse: true });
 });
 router.post('/:id/tasks/:taskId/terminal/ack', forwardJson('POST', req => `${taskPath(req)}/terminal/ack`));
+// A base line of Release 2 (browser requests).
+require('./browser-approvals').mountProxyRoutes(router, { remoteTarget, remoteHas, request, safeError });
 
 // Relative files referenced from documents (images etc.) and the document change event stream: not buffered, forwarded directly.
 router.get('/:id/tasks/:taskId/file', (req, res) => {

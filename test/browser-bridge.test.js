@@ -114,6 +114,29 @@ test('a newer socket of the same browser replaces the old one (4409); pings get 
   } finally { await close(); }
 });
 
+test('onConnection tells when a browser connects, is replaced and leaves; hasFeature reads the hello', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer();
+  try {
+    const { token, browser_id: browserId } = pairOnce(bridge);
+    const changes = [];
+    const off = bridge.onConnection((change, id) => changes.push([change, id]));
+    const first = await fakeExtension(wsUrl, token, { features: ['approval'] });
+    assert.deepEqual(changes, [['connected', browserId]]);
+    assert.equal(bridge.hasFeature(browserId, 'approval'), true);
+    assert.equal(bridge.hasFeature(browserId, 'nope'), false);
+    const second = await fakeExtension(wsUrl, token, { features: ['approval'] });
+    assert.deepEqual(changes.slice(1), [['disconnected', browserId], ['connected', browserId]]);
+    await first.closed;
+    assert.equal(changes.length, 3, 'the replaced socket closing tells nothing more');
+    second.close();
+    await second.closed;
+    await waitFor(() => changes.length === 4);
+    assert.deepEqual(changes[3], ['disconnected', browserId]);
+    assert.equal(bridge.hasFeature(browserId, 'approval'), false);
+    off();
+  } finally { await close(); }
+});
+
 test('commands: round trip, error codes, allowlist, unsupported method, timeout, not connected, disconnect while waiting', async () => {
   const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: { graceMs: 50 } });
   try {

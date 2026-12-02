@@ -16,6 +16,9 @@ jobs:
     # ubuntu-24.04, not ubuntu-latest: latest is Ubuntu 26.04 now, which Playwright 1.58.2 cannot install its dependencies on.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      # Two scripts name a macOS folder (~/Library/Caches/ms-playwright) when this variable is not set; this is where `playwright install` puts the browser.
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
     strategy:
       fail-fast: false
       matrix:
@@ -38,11 +41,15 @@ jobs:
 
       # The scripts launch Playwright's own Chromium (chromium.launch() without an executable path; CHROME_PATH is not set here).
       - name: Install the browser and its system libraries
+        timeout-minutes: 10
         run: npx playwright install --with-deps chromium
 
       # zsh: 8 scripts start a real zsh. Fonts: Chinese user content is rendered in screenshots and measured text.
       - name: Install zsh and fonts
-        run: sudo apt-get install -y --no-install-recommends zsh fonts-noto-cjk fonts-noto-color-emoji
+        timeout-minutes: 10
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh fonts-noto-cjk fonts-noto-color-emoji
 
       - name: Run the browser scripts of this shard
         run: |

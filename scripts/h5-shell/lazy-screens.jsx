@@ -111,8 +111,12 @@ export function openVscode(ui) {
     .finally(() => vscodeRuns.delete(key));
 }
 
-// The Run dialog of a browser workflow (package G2 fills it in the way openVscode loads screen-vscode.jsx; package G1 calls it). STUB.
-export function openWorkflowRun(ui, options) {} // eslint-disable-line no-unused-vars
+// The Run dialog of a browser workflow ("Run from the page" in docs/design/browser-workflows.md): Settings opens it with `{ workflow }` (a workflow or its
+// id; the session is chosen), the session header's More with `{ session }` (`ui.get().shownTarget`; the workflow is chosen). Its own chunk
+// (screen-workflow-run.jsx, loaded the first time it opens); one dialog at a time.
+export function openWorkflowRun(ui, options) {
+  import('./screen-workflow-run.jsx').then(module => module.runWorkflowDialog(ui, options), () => ui.notify(t(FAILED), 'error'));
+}
 
 // The buttons that open each screen (by id, so their components need not know about chunks). `pointerover` covers a mouse resting on it,
 // `pointerdown` a finger (about 100 ms before the click), `focusin` the keyboard. The terminal's dialogs open from the terminal itself (a long press

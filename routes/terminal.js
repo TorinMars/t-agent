@@ -11,7 +11,7 @@ const { createActivityStream } = require('../lib/terminal-activity-stream');
 const { repairSpawnHelperPermissions } = require('../lib/node-pty-runtime');
 const { utf8LocaleEnv } = require('../lib/terminal-locale');
 const { clipboardShimEnv } = require('../lib/clipboard-shims');
-const { listSessions, startupCommand, newClaudeCommand, runningSubagents, SESSION_ID } = require('../lib/agent-sessions');
+const { listSessions, startupCommand, newClaudeCommand, runningSubagents, SESSION_ID, officialModelFlag, sessionFile } = require('../lib/agent-sessions');
 const { resolveTerminalUser, userCanEnter, terminalEnvFor } = require('../lib/terminal-user');
 const { processCwd, cwdInRoot } = require('../lib/terminal-cwd');
 const { peerFsSettings } = require('../services/peer-fs-settings');
@@ -24,7 +24,8 @@ const notebookFormat = require('../lib/notebook-format');
 const { createRunLog } = require('../lib/attention-run-log');
 const { bootId } = require('../lib/boot-id');
 const terminalRestore = require('../lib/terminal-restore');
-const claudeBackends = require('../lib/claude-backends');
+const agentBackends = require('../lib/agent-backends');
+const codexCatalog = require('../lib/codex-catalog');
 
 // Shell notebooks (docs/design/shell-notebook.md): a task_terminals row with agent 'notebook' is a notebook, not a terminal. Its shell (the kernel) is
 // run by services/notebook-kernels.js, which registers itself here when it is first used; the feeds below then include running cells. Nothing in
@@ -279,6 +280,13 @@ function withSessionHook(agent, command, peer = peerFsOn()) {
   return command;
 }
 
+// A Codex terminal on a backend ("Agent backends" in docs/design/agent-backends.md): the provider overrides (lib/agent-backends.js `codexLaunch().flags`, no secret in
+// them) go right after `codex` / `codex resume <id>`, before the peer flags that withSessionHook adds. Claude and Official need none: a Claude terminal's backend is
+// its environment and its --settings.
+function withBackendFlags(agent, command, flags) {
+  return command && flags && agent === 'codex' ? `${command} ${flags}` : command;
+}
+
 // A Claude terminal the person named (at creation or by a rename: title_custom) starts Claude with that name as the session's display name
 // ("Agent terminals" in docs/design/terminals.md): `--name "$TA_SESSION_NAME"`, the name itself only in the PTY environment, so quotes, `$` or backticks in it are
 // never parsed by the shell. Claude writes it to the session file as its custom-title (a resume with a new name appends one), so the name shows in
@@ -298,11 +306,11 @@ function withSessionName(agent, command, name) {
 }
 
 const HOOK_ENV_KEYS = ['TA_HOOK_URL', 'TA_HOOK_TOKEN', 'TA_CLAUDE_SETTINGS', 'TA_OPENCODE_CONFIG', 'TA_ATTENTION_URL', 'TA_ATTENTION_TOKEN', 'TA_ATTENTION_HOOK', 'TA_ATTENTION_CLI',
-  'TA_PEER_URL', 'TA_PEER_TASK', 'TA_PEER_TERMINAL', 'TA_MCP_CONFIG', 'TA_PEER_MCP_COMMAND', 'TA_PEER_MCP_ARGS', 'TA_TCLI', 'TA_SESSION_NAME', claudeBackends.MARKER];
+  'TA_PEER_URL', 'TA_PEER_TASK', 'TA_PEER_TERMINAL', 'TA_MCP_CONFIG', 'TA_PEER_MCP_COMMAND', 'TA_PEER_MCP_ARGS', 'TA_TCLI', 'TA_SESSION_NAME', agentBackends.MARKER, agentBackends.CLAUDE_MARKER];
 // The server's own environment may already hold these (a server started from inside a t-agent terminal): they belong to
 // that outer terminal and are never passed on.
 function withoutInheritedHookEnv(env) {
-  const next = { ...claudeBackends.withoutBackendEnv(env) }; // a server started inside a backend terminal passes neither its provider nor its key on
+  const next = { ...agentBackends.withoutBackendEnv(env) }; // a server started inside a backend terminal passes neither its provider nor its key on
   for (const key of HOOK_ENV_KEYS) delete next[key];
   return next;
 }
@@ -486,7 +494,7 @@ function withAgentSessions(taskId, rows, names) {
   return rows.map(row => {
     const item = info.get(row.terminal_id);
     if (!item) return row;
-    const backend = claudeBackends.isBackend(item.backend) ? { backend: item.backend } : {}; // the API a Claude terminal runs on, for the page's badge
+    const backend = agentBackends.isBackend(item.backend) ? { backend: item.backend } : {}; // the backend a Claude or Codex terminal runs on, for the page's badge
     if (item.title_custom) return { ...row, agent: item.agent, ...backend }; // a name the person gave (at creation or by a rename) wins over the session's name
     // An OpenCode session that still has opencode's default title is no name: the terminal keeps its own ("OpenCode 2").
     const found = item.agent_session_id && sessionsOf(item.agent, item.work_dir).find(entry => entry.id === item.agent_session_id);
@@ -655,17 +663,14 @@ function typeWhenReady(key, s, lines) {
   s.initialOutput = () => { clearTimeout(quiet); quiet = unref(setTimeout(fire, INITIAL_QUIET_MS)); };
 }
 
-// The backend recorded for a Claude session some terminal ran it on (null: Anthropic), or undefined when no terminal of this server knows the session.
-function recordedBackend(sessionId) {
-  const rows = db.prepare("SELECT backend FROM task_terminals WHERE agent = 'claude' AND agent_session_id = ?").all(String(sessionId));
+// The backend recorded for a session of `agent` (Claude or Codex) some terminal ran it on (null: Official), or undefined when no terminal of this server knows
+// the session. A session may start on any backend ("Resuming an earlier session" in docs/design/agent-backends.md): this only names where it last ran, for the
+// listing's tag.
+function recordedBackend(agent, sessionId) {
+  const rows = db.prepare('SELECT backend FROM task_terminals WHERE agent = ? AND agent_session_id = ?').all(agent, String(sessionId));
   if (!rows.length) return undefined;
-  return rows.some(row => claudeBackends.isBackend(row.backend)) ? rows.find(row => claudeBackends.isBackend(row.backend)).backend : null;
-}
-// A session continues on the backend it started on: a request for another one (or for none) is refused, never a silent switch.
-function assertSessionBackend(sessionId, backend) {
-  if (!sessionId) return;
-  const recorded = recordedBackend(sessionId);
-  if (recorded !== undefined && recorded !== backend) throw Object.assign(new Error('BACKEND_MISMATCH'), { statusCode: 409 });
+  const found = rows.find(row => agentBackends.isBackend(row.backend));
+  return found ? found.backend : null;
 }
 
 // options.title: an optional name, validated like a rename and kept like one (title_custom); empty keeps the default "Terminal N" / "Claude N".
@@ -677,15 +682,16 @@ function createTerminal(taskId, options = {}) {
   const named = cleanTitle(options && typeof options.title === 'string' ? options.title : '');
   const initial = cleanInitialCommand(options?.command ?? '');
   if (initial && (agent === 'notebook' || Object.hasOwn(AGENT_LABELS, agent))) throw Object.assign(new Error('INITIAL_COMMAND_NOT_A_TERMINAL'), { statusCode: 400 });
+  const backend = agentBackends.cleanBackend(agent, options && options.backend); // INVALID_BACKEND for an agent without backends (OpenCode, a notebook, a plain terminal)
   if (agent === 'notebook') return createNotebook(taskId, id, named, options);
   let sessionId = options && options.session_id ? String(options.session_id) : null;
-  const backend = claudeBackends.cleanBackend(agent, options && options.backend);
+  const resumeId = sessionId; // an earlier session to continue (a new Claude session gets its id below)
   let command = startupCommand(agent, sessionId);
   if (backend) {
-    // The key is checked now, so a terminal that could not start is not made; a resumed session keeps the backend it was made with.
+    // The key and the pair are checked now, so a terminal that could not start is not made. A resumed session may start on any backend: moving it is allowed.
     backendConfig(taskId, backend);
-    assertSessionBackend(sessionId, backend);
-  } else if (sessionId && agent === 'claude') assertSessionBackend(sessionId, null);
+    assertPairAvailable(agent, backend);
+  }
   if (command && !sessionId && agent === 'claude') {
     sessionId = crypto.randomUUID();
     command = newClaudeCommand(sessionId);
@@ -693,7 +699,7 @@ function createTerminal(taskId, options = {}) {
   const count = listTerminals(taskId).length + 1;
   const title = named || (command ? `${AGENT_LABELS[agent]} ${count}` : `Terminal ${count}`);
   // The agent's options are added when the shell starts (getOrCreateSession), from the same switch reading as its environment.
-  if (command) pendingStartup.set(sessionKey(taskId, id), { agent, command });
+  if (command) pendingStartup.set(sessionKey(taskId, id), { agent, command, resumeId });
   // The terminal keeps the task's working directory of this moment, whatever the task's directory becomes later.
   const task = db.prepare('SELECT work_dir FROM tasks WHERE id = ?').get(taskId);
   const workDir = (task && task.work_dir) || null;
@@ -741,8 +747,16 @@ function createNotebook(taskId, id, named, options) {
 // `workDir` is the directory the new shell starts in (the terminal's own directory), where the agent looks for the session.
 // A Claude terminal the person named passes that name again (so a rename done in T-Agent reaches Claude at the next start; the shell's
 // TA_SESSION_NAME holds the same sessionName() value).
-function reopenCommand(taskId, id, workDir, peer = peerFsOn()) {
-  const row = id === 'default' ? null : db.prepare('SELECT agent, agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
+// A resume on Official after a provider names the model of the session's own transcript ("Resume on Official" in docs/design/agent-backends.md): the flag, or ''.
+// Only a resume on Official needs it; a provider terminal gets its model from its environment (Claude) or its flags (Codex).
+function resumeModelFlag(agent, sessionId, workDir, backend) {
+  if (backend || !sessionId) return '';
+  return officialModelFlag(agent, sessionFile(agent, workDir, sessionHome(agent), sessionId));
+}
+
+// `flags`: the Codex provider flags of this start when the caller has them already (terminalLaunch gives them); else they are made from the row's backend.
+function reopenCommand(taskId, id, workDir, peer = peerFsOn(), flags) {
+  const row = id === 'default' ? null : db.prepare('SELECT agent, agent_session_id, backend FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
   if (!row || !row.agent) return null;
   if (!row.agent_session_id) {
     withAgentSessions(taskId, [{ terminal_id: id, title: '' }]); // binds a Codex session that has appeared since
@@ -750,10 +764,12 @@ function reopenCommand(taskId, id, workDir, peer = peerFsOn()) {
     row.agent_session_id = bound && bound.agent_session_id;
   }
   const name = sessionName(taskId, id);
-  const typed = command => withSessionHook(row.agent, withSessionName(row.agent, command, name), peer);
+  const backend = agentBackends.isBackend(row.backend) ? row.backend : null;
+  const providerFlags = flags === undefined ? (backend ? backendFlags(taskId, row.agent, backend) : '') : flags;
+  const typed = command => withSessionHook(row.agent, withSessionName(row.agent, withBackendFlags(row.agent, command, providerFlags), name), peer);
   if (!row.agent_session_id) return typed(startupCommand(row.agent));
   const exists = listSessions(row.agent, workDir, sessionHome(row.agent), 200).some(entry => entry.id === row.agent_session_id);
-  if (exists) return typed(startupCommand(row.agent, row.agent_session_id));
+  if (exists) return typed(`${startupCommand(row.agent, row.agent_session_id)}${resumeModelFlag(row.agent, row.agent_session_id, workDir, backend)}`);
   return typed(row.agent === 'claude' ? newClaudeCommand(row.agent_session_id) : startupCommand(row.agent));
 }
 
@@ -766,10 +782,10 @@ function listAgentSessions(task, agent) {
     return folder ? notebookFormat.listNotebookFiles(folder) : [];
   }
   const found = listSessions(agent, task && task.work_dir, sessionHome(agent));
-  if (agent !== 'claude') return found;
-  // A Claude session that ran on another backend says so (`backend`), so a resume asks for the same one ("Claude backends" in docs/design/claude-backends.md).
-  // A terminal row decides (null: it ran on Anthropic); a session no row knows keeps the backend its transcript names (lib/agent-sessions.js `claudeInfo`), when it names one.
-  return found.map(({ backend: hinted, ...entry }) => { const recorded = recordedBackend(entry.id); const backend = recorded === undefined ? hinted : recorded; return backend ? { ...entry, backend } : entry; });
+  if (!agentBackends.AGENTS_WITH_BACKENDS.includes(agent)) return found;
+  // A Claude or Codex session that ran on a backend says so (`backend`), so a resume starts on the same one ("Agent backends" in docs/design/agent-backends.md).
+  // A terminal row decides (null: it ran on Official); a session no row knows keeps the backend its transcript names (lib/agent-sessions.js), when it names one.
+  return found.map(({ backend: hinted, ...entry }) => { const recorded = recordedBackend(agent, entry.id); const backend = recorded === undefined ? hinted : recorded; return backend ? { ...entry, backend } : entry; });
 }
 
 // The live current directory of a terminal's shell, for file links (read-only). `task` has work_dir / md_path. Answers
@@ -894,28 +910,86 @@ function terminalShell() {
   return shell;
 }
 
-// Claude backends ("Claude backends" in docs/design/claude-backends.md): the saved settings of the person who owns the task. The key is read here, at the
-// start of the shell, and only handed to terminalLaunch; a backend without a key refuses with 409 <BACKEND>_KEY_MISSING (DEEPSEEK_KEY_MISSING).
+// Agent backends ("Agent backends" in docs/design/agent-backends.md): the saved settings of the person who owns the task. The key is read here, at the start of
+// the shell, and only handed to terminalLaunch; a backend without a key refuses with 409 <BACKEND>_KEY_MISSING (DEEPSEEK_KEY_MISSING, GLM_KEY_MISSING).
+// `claudeBackendSettings` is the older store of the DeepSeek key (services/claude-backends.js); `agentBackendSettings` below is the view over both stores.
 let backendSettings = null;
 function claudeBackendSettings() {
   if (!backendSettings) backendSettings = require('../services/claude-backends').createClaudeBackends({ db, sessionSecret: require('../config').sessionSecret });
   return backendSettings;
 }
+// Where the person sets the key: DeepSeek's key is also the one of the Chinese-to-English input, so its message says so (the text the older pages translate).
+const KEY_HELP = { deepseek: 'Settings, Claude backends (or save it for the Chinese-to-English input)', glm: 'Settings, Agent backends' };
 const keyMissing = backend => Object.assign(new Error(`${String(backend).toUpperCase()}_KEY_MISSING`), {
   statusCode: 409,
-  detail: `No ${claudeBackends.BACKENDS[backend].label} API key is saved. Set it in Settings, Claude backends (or save it for the Chinese-to-English input), then try again.`,
+  detail: `No ${agentBackends.BACKENDS[backend].label} API key is saved. Set it in ${KEY_HELP[backend] || 'Settings, Agent backends'}, then try again.`,
 });
 function backendConfig(taskId, backend) {
   const task = db.prepare('SELECT user_id FROM tasks WHERE id = ?').get(Number(taskId));
-  const config = task ? claudeBackendSettings().resolve(task.user_id, backend) : null;
+  const config = task ? agentBackendSettings().resolve(task.user_id, backend) : null;
   if (!config) throw keyMissing(backend);
   return config;
 }
-// The backend a terminal's row names (null: Anthropic, and for every terminal that is no Claude terminal).
+// The backend a terminal's row names (null: Official, and for every terminal that is no Claude or Codex terminal).
 function terminalBackend(taskId, id) {
   if (id === 'default') return null;
-  const row = db.prepare("SELECT backend FROM task_terminals WHERE task_id = ? AND terminal_id = ? AND agent = 'claude'").get(Number(taskId), id);
-  return row && claudeBackends.isBackend(row.backend) ? row.backend : null;
+  const row = db.prepare("SELECT backend FROM task_terminals WHERE task_id = ? AND terminal_id = ? AND agent IN ('claude', 'codex')").get(Number(taskId), id);
+  return row && agentBackends.isBackend(row.backend) ? row.backend : null;
+}
+
+// Whether `agent` can run on `backend` on this machine now ("Availability" in docs/design/agent-backends.md): { available: true } or { available: false, reason, message }.
+// Only Codex on DeepSeek has a condition: Codex must be 0.164.0 or newer (DeepSeek's catalog names that client version). The version is read once per Codex binary
+// (its path, size and modification time) by `codexVersionProbe(binaryPath) -> '0.172.0' | null` (replaceable for tests: setCodexVersionProbe); a version that
+// cannot be read does not block.
+const codexVersions = new Map();
+let codexVersionProbe = binary => {
+  try { return require('child_process').execFileSync(binary, ['--version'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; }
+};
+function setCodexVersionProbe(probe) { codexVersionProbe = typeof probe === 'function' ? probe : null; codexVersions.clear(); }
+function codexBinary() {
+  for (const dir of [...new Set(String(process.env.PATH || '').split(':').concat(['/usr/local/bin', '/opt/homebrew/bin']).filter(Boolean))]) {
+    const file = path.join(dir, 'codex');
+    try { fs.accessSync(file, fs.constants.X_OK); if (fs.statSync(file).isFile()) return file; } catch { /* not here */ }
+  }
+  return null;
+}
+const versionParts = text => { const found = /(\d+)\.(\d+)\.(\d+)/.exec(String(text || '')); return found ? found.slice(1, 4).map(Number) : null; };
+function codexVersion() {
+  const binary = codexBinary();
+  if (!binary || !codexVersionProbe) return null;
+  let key = binary;
+  try { const stat = fs.statSync(binary); key = `${binary}\0${stat.size}\0${stat.mtimeMs}`; } catch { return null; }
+  if (!codexVersions.has(key)) codexVersions.set(key, versionParts(codexVersionProbe(binary)));
+  return codexVersions.get(key);
+}
+function pairAvailable(agent, backend) {
+  const need = agent === 'codex' && agentBackends.isBackend(backend) ? agentBackends.BACKENDS[backend].codex.minVersion : null;
+  if (!need) return { available: true };
+  const have = codexVersion();
+  const want = versionParts(need);
+  if (!have || !want) return { available: true };
+  for (let index = 0; index < 3; index += 1) {
+    if (have[index] > want[index]) return { available: true };
+    if (have[index] < want[index]) return { available: false, reason: 'CODEX_TOO_OLD', message: `Codex ${have.join('.')} is too old for ${agentBackends.BACKENDS[backend].label}. Update Codex to ${need} or newer.` };
+  }
+  return { available: true };
+}
+function assertPairAvailable(agent, backend) {
+  const answer = pairAvailable(agent, backend);
+  if (!answer.available) throw Object.assign(new Error('BACKEND_UNAVAILABLE'), { statusCode: 409, reason: answer.reason, detail: answer.message });
+}
+
+// The Codex launch of a terminal on a provider: { env, flags } (lib/agent-backends.js codexLaunch). The model catalog file (lib/codex-catalog.js) is passed when it can
+// be made; without it Codex uses its fallback metadata and the session still runs.
+function codexBackendLaunch(taskId, backend) {
+  const config = backendConfig(taskId, backend);
+  let catalog = null;
+  try { catalog = codexCatalog.catalogPath(backend, config); } catch (error) { console.warn(`[terminal] no model catalog for ${backend}: ${error.message}`); }
+  return agentBackends.codexLaunch(backend, config, { catalog });
+}
+// The provider flags of a Codex terminal (what a reopen types); '' for any other agent.
+function backendFlags(taskId, agent, backend) {
+  return agent === 'codex' && backend ? codexBackendLaunch(taskId, backend).flags : '';
 }
 
 // Agent backends ("Agent backends" in docs/design/agent-backends.md). STUBS of the base branch: package B (bk-b-terminal) fills `agentBackendSettings`, package C
@@ -937,7 +1011,7 @@ function switchBackend(taskId, terminalId, body) { return backendSwitch().run(ta
 // notebooks (services/notebook-kernels.js), so both get the same environment: the PATH additions, the terminal user drop of a root service, the clipboard
 // shims, a UTF-8 locale, the hook / tcli variables and a T-Attention token for this task and terminal (attentionEnv issues it: whoever starts the
 // shell ends it with endAttentionToken). `peer`: the peer file access reading (peerFsOn); `name`: TA_SESSION_NAME, or null.
-function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = null, backend = null } = {}) {
+function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = null, backend = null, agent = 'claude' } = {}) {
   // A LaunchAgent starts with a slim PATH, so add the common paths by hand to make sure node/brew/tools are available
   const fullPath = [
     '/usr/local/bin',
@@ -963,11 +1037,17 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
     cwd = runAs.home;
   }
   let baseEnv = withoutInheritedHookEnv(runAs ? { ...terminalEnvFor(runAs, process.env), SHELL: shell } : process.env);
-  // A Claude terminal on another backend ("Claude backends" in docs/design/claude-backends.md): the provider's variables and key go into this shell's
-  // environment only, read again from the saved settings at every start (nothing of it is in the row, the command line or the restore record).
+  // A Claude or Codex terminal on a backend ("Agent backends" in docs/design/agent-backends.md): the provider's variables and key go into this shell's environment
+  // only, read again from the saved settings at every start (nothing of it is in the row, the command line or the restore record). Claude reads its provider from
+  // the environment; Codex gets its flags (`codexFlags`, typed by the caller, no secret in them) and reads the key and the URL from the variables.
   let settingsEnv = null;
-  if (backend) {
-    const applied = claudeBackends.applyBackendEnv(baseEnv, backend, backendConfig(ownerTaskId, backend));
+  let codexFlags = '';
+  if (backend && agent === 'codex') {
+    const launched = codexBackendLaunch(ownerTaskId, backend);
+    baseEnv = { ...baseEnv, ...launched.env };
+    codexFlags = launched.flags;
+  } else if (backend) {
+    const applied = agentBackends.applyClaudeEnv(baseEnv, backend, backendConfig(ownerTaskId, backend));
     baseEnv = applied.env;
     settingsEnv = applied.settingsEnv;
   }
@@ -985,7 +1065,7 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
     ...attentionEnv(ownerTaskId, id, baseEnv),
     ...(name ? { TA_SESSION_NAME: name } : {}),
   };
-  return { shell, cwd, runAs, env };
+  return { shell, cwd, runAs, env, codexFlags };
 }
 
 // The terminals whose shell is live, kept in system_state `live_terminals_v1` ({ "<task>:<terminal>": last used, ms }) so a service restart can bring them
@@ -1068,12 +1148,15 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
 
   let pty;
   let shell;
+  let launch = null;
   const peer = peerFsOn(); // one reading for the shell's environment and its startup command
   const name = sessionName(ownerTaskId, id); // the same for the environment and the command (reopenCommand reads it again, in the same tick)
   try {
     repairSpawnHelperPermissions(path.resolve(__dirname, '..'));
     const nodePty = require('node-pty');
-    const launch = terminalLaunch(ownerTaskId, id, workDir, { peer, name, backend: terminalBackend(ownerTaskId, id) });
+    const row = id === 'default' ? null : prepared("SELECT agent, backend FROM task_terminals WHERE task_id = ? AND terminal_id = ? AND agent IN ('claude', 'codex')").get(Number(ownerTaskId), id);
+    const backend = row && agentBackends.isBackend(row.backend) ? row.backend : null;
+    launch = terminalLaunch(ownerTaskId, id, workDir, { peer, name, backend, agent: row ? row.agent : 'claude' });
     shell = launch.shell;
     pty = nodePty.spawn(shell, [], {
       name: 'xterm-256color',
@@ -1090,7 +1173,11 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
   }
 
   const pending = pendingStartup.get(taskId);
-  const startup = pending ? withSessionHook(pending.agent, withSessionName(pending.agent, pending.command, name), peer) : reopenCommand(ownerTaskId, id, workDir, peer);
+  // The first start of a new terminal types the command made at creation, with the Codex provider flags or the Official model flag of a resumed session; a later
+  // start (a restart, the restore) types what reopenCommand makes from the row.
+  const startup = pending
+    ? withSessionHook(pending.agent, withSessionName(pending.agent, withBackendFlags(pending.agent, `${pending.command}${pending.resumeId ? resumeModelFlag(pending.agent, pending.resumeId, workDir, terminalBackend(ownerTaskId, id)) : ''}`, launch.codexFlags), name), peer)
+    : reopenCommand(ownerTaskId, id, workDir, peer, launch.codexFlags);
   pendingStartup.delete(taskId);
   if (startup) pty.write(`${startup}\r`);
 
@@ -2111,4 +2198,4 @@ function shutdownTerminals() {
   try { if (notebookKernels) notebookKernels.shutdown(); } catch {}
 }
 
-module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };
+module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend, pairAvailable, setCodexVersionProbe };

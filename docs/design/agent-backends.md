@@ -129,6 +129,18 @@ Proxy: `/api/remote-servers/:id/tasks/:taskId/terminals/:terminalId/backends` an
 
 Exports of `routes/terminal.js` (stubs in the base): `terminalBackends(taskId, terminalId)`, `switchBackend(taskId, terminalId, body)`, and `agentBackendSettings()` (the service; `claudeBackendSettings` stays exported).
 
+## The switch
+
+`lib/backend-switch.js` holds the logic (`createBackendSwitch(deps)` gives async `options(taskId, id)` and `run(taskId, id, body)`; `errorBody(error)` is the JSON of a failed route, `{ error, message?, reason?, state? }`);
+`routes/terminal.js` `backendSwitch()` builds the dependencies from the file's internals, and `routes/tasks.js` has the two routes (the Engine routes use the same two functions and `errorBody`).
+Both functions are async: `run` waits (at most 3 s) until the old shell has really ended before it starts the new one, so a CLI that keeps its session while it ends never meets its twin.
+The order of `run`: the row must be Claude or Codex (`INVALID_BACKEND`; an unknown row is 404); a body without `backend` is `INVALID_BACKEND`; the same backend answers `changed: false` and touches nothing; then, before anything is stopped, the key
+(`backendConfig` throws `<ID>_KEY_MISSING`), the pair (`pairAvailable(agent, backend)`: nothing or `true` when it runs, else `{ reason, message }` which becomes `BACKEND_UNAVAILABLE`) and the task; then the busy check
+(a live shell that is `running`, or waits for an answer, is `AGENT_BUSY` with `state` `running` / `waiting`, unless `force: true`); then `resumed` (the row names a session whose file exists; a Codex row is bound first); then the row is
+written, a first-start command that was never typed is dropped, the old shell is detached and ended, and the new shell is started at once (`getOrCreateSession`, which reads the row's new backend through `terminalLaunch` and `reopenCommand`).
+A terminal with no live shell only changes its row; its next connection starts on the new backend. If the new shell cannot start, the row goes back, a shell is started on the old backend and the answer is `BACKEND_SWITCH_FAILED` 500 with
+"The session could not start on GLM. It is back on DeepSeek.". The options answer lists Official, DeepSeek and GLM with `model` (the person's model for this agent, else the default), `key_set`, GLM's `region`, and `available` with `reason` / `message`.
+
 ## Capabilities
 
 `/v1/info` lists every entry of `CAPABILITIES` (1.1). The proxy:

@@ -266,6 +266,24 @@ router.patch('/:id/terminals/:terminalId', (req, res) => {
   catch (error) { res.status(error.statusCode || 400).json({ error: error.message || 'TERMINAL_RENAME_FAILED' }); }
 });
 
+// The backend of an agent session ("Switch" in docs/design/agent-backends.md): what it can switch to, and the switch itself (the same conversation
+// continues on Official, DeepSeek or GLM). Errors answer { error, message?, reason?, state? }.
+const { errorBody: backendErrorBody } = require('../lib/backend-switch');
+router.get('/:id/terminals/:terminalId/backends', async (req, res) => {
+  const task = db.prepare('SELECT id FROM tasks WHERE id = ? AND user_id = ?').get(req.params.id, ownerFilter(req));
+  if (!task) return res.status(404).json({ error: 'TASK_NOT_FOUND' });
+  res.set('Cache-Control', 'no-store');
+  try { res.json(await terminal.terminalBackends(task.id, req.params.terminalId)); }
+  catch (error) { res.status(error.statusCode || 400).json(backendErrorBody(error)); }
+});
+
+router.post('/:id/terminals/:terminalId/backend', async (req, res) => {
+  const task = db.prepare('SELECT id FROM tasks WHERE id = ? AND user_id = ?').get(req.params.id, ownerFilter(req));
+  if (!task) return res.status(404).json({ error: 'TASK_NOT_FOUND' });
+  try { res.json(await terminal.switchBackend(task.id, req.params.terminalId, req.body)); }
+  catch (error) { res.status(error.statusCode || 500).json(backendErrorBody(error)); }
+});
+
 router.get('/:id/terminals/:terminalId/start-command', (req, res) => {
   const task = db.prepare('SELECT id FROM tasks WHERE id = ? AND user_id = ?').get(req.params.id, ownerFilter(req));
   if (!task) return res.status(404).json({ error: 'TASK_NOT_FOUND' });

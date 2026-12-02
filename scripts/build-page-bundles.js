@@ -19,13 +19,10 @@ const esbuild = require('esbuild');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'public', 'js');
 const CHUNKS = path.join(OUT, 'chunks');
-const args = process.argv.slice(2);
-const metafileArg = args.find(arg => arg.startsWith('--metafile='));
-const quiet = args.includes('--quiet');
-
-async function build() {
-  fs.rmSync(CHUNKS, { recursive: true, force: true });
-  const result = await esbuild.build({
+// The esbuild options of the real build, once: the freshness test (test/page-bundles-fresh.test.js) and the test runner (scripts/run-tests.js, the
+// load records) build with the same options in memory and compare with the files on disk.
+function buildOptions(extra = {}) {
+  return {
     absWorkingDir: ROOT,
     entryPoints: { 'h5-shell': 'scripts/h5-shell/entry.jsx', 'agent-chat-ui': 'scripts/agent-chat/entry.jsx' },
     bundle: true,
@@ -39,8 +36,29 @@ async function build() {
     chunkNames: 'chunks/[name]-[hash]',
     publicPath: '/js/',
     metafile: true,
-    logLevel: quiet ? 'error' : 'warning',
-  });
+    // The content hash of a chunk covers the path of every input relative to the working directory. A git worktree links node_modules to the main
+    // checkout, and without this option esbuild resolves each dependency to that real path (../../../node_modules/...), so the same sources would
+    // build to other chunk names there. With it the paths stay node_modules/..., and every checkout builds the same bytes.
+    preserveSymlinks: true,
+    ...extra,
+  };
+}
+
+// Builds the bundles without writing a file. Resolves { metafile, files: Map(repository path -> Buffer) } (the paths are the keys of
+// metafile.outputs, for example "public/js/chunks/chunk-ABC.js").
+async function buildInMemory() {
+  const result = await esbuild.build(buildOptions({ write: false, logLevel: 'silent' }));
+  const files = new Map();
+  for (const file of result.outputFiles) files.set(path.relative(ROOT, file.path).split(path.sep).join('/'), Buffer.from(file.contents));
+  return { metafile: result.metafile, files };
+}
+
+async function build() {
+  const args = process.argv.slice(2);
+  const metafileArg = args.find(arg => arg.startsWith('--metafile='));
+  const quiet = args.includes('--quiet');
+  fs.rmSync(CHUNKS, { recursive: true, force: true });
+  const result = await esbuild.build(buildOptions({ logLevel: quiet ? 'error' : 'warning' }));
   if (metafileArg) fs.writeFileSync(metafileArg.slice('--metafile='.length), JSON.stringify(result.metafile));
   if (!quiet) report(result.metafile);
 }
@@ -61,4 +79,6 @@ function report(metafile) {
   console.log(`${lazy.length} chunk(s) in ${name(CHUNKS)}`);
 }
 
-build().catch(error => { console.error(error.message || error); process.exit(1); });
+if (require.main === module) build().catch(error => { console.error(error.message || error); process.exit(1); });
+
+module.exports = { buildOptions, buildInMemory, ROOT, OUT, CHUNKS };

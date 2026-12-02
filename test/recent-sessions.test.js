@@ -54,6 +54,19 @@ test('sessions that are gone are dropped: a task not in the list, a terminal not
   assert.deepEqual(pruneRecent(list, [], {}), [], 'an empty task list keeps nothing');
 });
 
+test('a list read before the entry was known does not drop it: only a list that proves it does', async () => {
+  const { pruneRecent } = await load();
+  // `fresh` was made on another device after this page read the sessions of task 1; `old` is missing from a list read after the page knew it.
+  const list = [entry('local', 1, 'default'), entry('local', 1, 'fresh'), entry('local', 1, 'old'), entry('local', 9, 'y')];
+  const tasks = [{ source: 'local', id: 1 }];
+  const asked = [];
+  const kept = pruneRecent(list, tasks, { 'local|1': ['default'] }, item => { asked.push(item.terminalId); return item.terminalId === 'old'; });
+  assert.deepEqual(kept.map(item => item.terminalId), ['default', 'fresh'], 'the unproven one stays, the proven one goes, a task that is not listed goes as before');
+  assert.deepEqual(asked, ['fresh', 'old'], 'the proof is asked only for an entry that is missing from a known list');
+  const all = [entry('local', 1, 'default'), entry('local', 1, 'fresh')];
+  assert.equal(pruneRecent(all, tasks, { 'local|1': ['default'] }, () => false), all, 'nothing proven gone: the same list');
+});
+
 test('the stored form survives a round trip; bad data reads as an empty list, duplicates and extra entries are dropped', async () => {
   const { noteRecent, parseRecent, serializeRecent, RECENT_MAX } = await load();
   let list = noteRecent([], entry('local', 1, 'default', { title: 'Terminal 1' }));

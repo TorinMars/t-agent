@@ -68,14 +68,17 @@ export function editRecent(list, key, title) {
 
 // The entries whose session still exists: its task is in the task list (`tasks`: the rows of `state.taskList.tasks`, each with `source` and `id`), and
 // when the terminals of that task are known (`terminals`: { '<sourceKey>|<taskId>': [terminal ids] }), the terminal is one of them. Order is kept.
-export function pruneRecent(list, tasks, terminals = {}) {
+// `proves(entry)`: is the known list of the entry's task newer than what the page knows of the entry? A list read before the page learned of the entry
+// cannot say that its session is gone (the session may have been made on another device since that read), so such an entry stays. Without `proves`
+// every known list counts ("A session is gone only by a list read after it was known" in docs/design/shared-page-state.md).
+export function pruneRecent(list, tasks, terminals = {}, proves = null) {
   const before = Array.isArray(list) ? list : [];
   const listed = new Set((Array.isArray(tasks) ? tasks : []).map(row => `${row.source}|${row.id}`));
   const out = before.filter(entry => {
     const ref = recentTaskRef(entry);
     if (!listed.has(ref)) return false;
     const known = terminals && terminals[ref];
-    return !Array.isArray(known) || known.map(String).includes(entry.terminalId);
+    return !Array.isArray(known) || known.map(String).includes(entry.terminalId) || (typeof proves === 'function' && !proves(entry));
   });
   return out.length === before.length ? before : out;
 }

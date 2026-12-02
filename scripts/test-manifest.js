@@ -170,7 +170,7 @@ module.exports = {
       tests: ['scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-session-*-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs', 'scripts/test-h5-switcher-browser.cjs',
         'scripts/test-h5-one-list-browser.cjs', 'scripts/test-h5-new-session-*-browser.cjs', 'scripts/test-h5-no-default-terminal-browser.cjs', 'scripts/test-h5-cycle-browser.cjs',
         'scripts/test-h5-continue-drafts-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs', 'scripts/test-h5-offline-rows-browser.cjs',
-        'scripts/test-h5-shared-state-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs'],
+        'scripts/test-h5-shared-state-browser.cjs', 'scripts/test-h5-recent-stale-list-e2e-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs'],
     },
     {
       name: 'columns',

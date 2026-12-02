@@ -100,7 +100,7 @@
   // `tasks`, `groups`, `status` ('new' until its first answer, 'ready', or 'offline' when its last read failed) and `failure` (what that read said).
   // `instanceId`: the device's own id (`instance_id` of /api/system/version for this machine, of its /api/remote-servers row for a service), which names its tasks in
   // the shared order (`<instance id>:<task id>`, see "Task order" below); null until known, and on an older Engine.
-  const withList = from => Object.assign(from, { tasks: [], groups: DEFAULT_GROUPS, status: 'new', failure: '', loadSeq: 0, checkedAt: 0, instanceId: null });
+  const withList = from => Object.assign(from, { tasks: [], groups: DEFAULT_GROUPS, status: 'new', failure: '', loadSeq: 0, checkedAt: 0, tasksAt: 0, instanceId: null });
   // `label` stays the "This machine" text the shell translates; `name` is this machine's engine name ('' until known, and on an older server; `readLocalName`).
   const LOCAL = withList({ key: 'local', label: 'This machine', name: '', tasksBase: '/api/tasks', groupsBase: '/api/task-groups', wsPath: '/terminal/ws', activityBase: '/api/tasks', mindmapBase: '/api/mindmaps' });
   const remoteSource = (id, name) => withList({
@@ -172,6 +172,7 @@
   const isShown = (from, taskId) => from === source && Boolean(task) && String(task.id) === String(taskId);
   let terminals = [];
   let terminalsState = 'none'; // what `terminals` is for the selected task: 'loading', 'ready' or 'error'
+  let terminalsAt = 0; // when the read that gave `terminals` was asked (this page's clock; 0: not read by this page, e.g. rows handed over): see `publishRecent`
   let terminalsSeq = 0; // the newest `loadTerminals`: an older one is ignored when it answers, also when the same task was selected again
   // The session order ("Session order" below). `dragging`: a session row is being dragged, and the list is not drawn again until the drop (`later`: it was
   // asked to be). `saves`: by task ref, the order last saved from here, { order, end }, `end` being the `clock` when the save settled (null while it runs);
@@ -406,7 +407,7 @@
   async function loadSource(from) {
     const seq = (from.loadSeq += 1);
     const stale = () => seq !== from.loadSeq || !sources.includes(from);
-    from.checkedAt = Date.now();
+    const askedAt = (from.checkedAt = Date.now());
     try {
       const [list, groupRows] = await Promise.all([
         api('GET', from.tasksBase),
@@ -417,6 +418,7 @@
       // A task that was in the list and is not any more: deleted, archived, or hidden from this machine by the machine that owns it (only a real list says so).
       const gone = Array.isArray(list) ? from.tasks.filter(row => !list.some(next => next.id === row.id)) : [];
       from.tasks = Array.isArray(list) ? list : [];
+      from.tasksAt = Array.isArray(list) ? askedAt : 0; // when this list was asked: a Recent entry learned later is not judged by it (`publishRecent`)
       from.lastKnown = null;
       from.status = 'ready';
       from.failure = '';
@@ -829,7 +831,7 @@
     const leftFrom = source;
     const left = task && !(item && isShown(next, item.id)) && expanded.has(taskRef(leftFrom, task.id)) ? task : null;
     // The task being left is listed from `peeks` from now on, and nothing else would read it until the next `openTasks`: it keeps what is known at once and is read again.
-    if (left && terminalsState === 'ready') peeks.set(taskRef(leftFrom, left.id), { source: leftFrom, taskId: left.id, status: 'ready', terminals: [...terminals], seq: (peekSeq += 1) });
+    if (left && terminalsState === 'ready') peeks.set(taskRef(leftFrom, left.id), { source: leftFrom, taskId: left.id, status: 'ready', terminals: [...terminals], at: terminalsAt, seq: (peekSeq += 1) });
     if (!item && leftFrom !== next) store.set(`task:${leftFrom.key}`, null);
     source = next;
     task = item;
@@ -839,6 +841,7 @@
     // What is already listed under its row (a task that was expanded, or selected before) is carried over to `terminals`, so its sessions and count stay on screen.
     const peek = item ? peeks.get(ref) : null;
     const known = target && Array.isArray(target.known) ? target.known : peek && peek.status === 'ready' ? peek.terminals : null;
+    const knownAt = peek && known === peek.terminals ? peek.at || 0 : 0; // when the carried list was read (rows handed over by a caller: not known)
     if (item) { peeks.delete(ref); expanded.add(ref); } // the other open lists stay open
     // The New session dialog acts on the selected task, so it cannot stay open for another one (the "+" of a task lands here too, and then opens its own).
     const menu = ui.get().menu;
@@ -851,7 +854,7 @@
     syncFeeds(); // the service of the shown task comes first for a live stream
     syncFiles();
     if (!stay) closeTasks();
-    terminalsLoaded = loadTerminals(known);
+    terminalsLoaded = loadTerminals(known, knownAt);
     if (target && target.chat) mountAgent(target.chat);
   }
 
@@ -941,7 +944,7 @@
   // The terminals of a task that is not the selected one, read when its list is opened. `from` is the service of the row.
   async function loadPeek(from, item) {
     const ref = taskRef(from, item.id);
-    const mine = { source: from, taskId: item.id, status: 'loading', terminals: [], seq: (peekSeq += 1) };
+    const mine = { source: from, taskId: item.id, status: 'loading', terminals: [], at: 0, seq: (peekSeq += 1) };
     const before = peeks.get(ref);
     if (!before) peeks.set(ref, mine); // a list that is already shown stays until the new one is read
     const noAnswer = setTimeout(() => {
@@ -951,6 +954,7 @@
     }, PEEK_WAIT_MS);
     await actionsDone(from, item.id);
     const asked = sessionOrder.clock;
+    const askedAt = Date.now();
     const [rows] = await Promise.all([
       api('GET', `${from.tasksBase}/${item.id}/terminals`).catch(error => { if (error.status === 404) void recheckSource(from); return null; }),
       // What the Engine can do decides the actions of these rows (`controlsTerminals`). An Engine that does not answer must not hold the list back.
@@ -961,6 +965,7 @@
     peeks.set(ref, mine);
     mine.status = Array.isArray(rows) ? 'ready' : 'error';
     mine.terminals = Array.isArray(rows) ? inSavedOrder(ref, rows, asked) : [];
+    mine.at = Array.isArray(rows) ? askedAt : 0;
     renderTasks();
   }
   // A wide screen (a computer, a landscape tablet) shows the task list as a permanent sidebar next to the terminal: it is never closed,
@@ -1141,31 +1146,74 @@
   // sessions that are gone (their task left the list, or the terminal is not among the task's known terminals). A pane keeps none: the switcher is
   // the single view's.
   let switcherSeq = 0;
+  // The sessions of the tasks whose list this page holds, with when that list was asked: { '<source key>|<task id>': { ids, at } }.
   function knownTerminals() {
     const out = {};
-    if (task && terminalsState === 'ready') out[taskRef(source, task.id)] = terminals.map(row => String(row.terminal_id));
-    for (const [ref, peek] of peeks) if (peek.status === 'ready') out[ref] = peek.terminals.map(row => String(row.terminal_id));
+    if (task && terminalsState === 'ready') out[taskRef(source, task.id)] = { ids: terminals.map(row => String(row.terminal_id)), at: terminalsAt };
+    for (const [ref, peek] of peeks) if (peek.status === 'ready') out[ref] = { ids: peek.terminals.map(row => String(row.terminal_id)), at: peek.at || 0 };
     return out;
+  }
+  // A session is gone only by a list read after it was known ("A session is gone only by a list read after it was known" in docs/design/shared-page-state.md).
+  // The lists this page holds (the sessions of the shown task and of the open lists, the tasks of each service) are as old as their last read: a session or a task
+  // made on another device since then is not in them. So each entry keeps the moment this page first had it (`recentSeen`, this page's clock), a list counts
+  // against an entry only when it was asked after that moment, and a list that cannot say is read again (`recheckRecent`, one read per list in RECHECK_MS).
+  const recentSeen = new Map(); // this page's key of an entry -> when this page first had it
+  const recentChecks = new Map(); // a task ref or a source key -> when its list was last read again for an entry
+  const RECHECK_MS = 10000;
+  let recheckLater = null;
+  function recheckRecent(name, read) {
+    const now = Date.now();
+    const wait = RECHECK_MS - (now - (recentChecks.get(name) || 0));
+    // Read a moment ago: looked at again when that time is over (a second new session of the same task, noted right after the first).
+    if (wait > 0) { if (!recheckLater) recheckLater = setTimeout(() => { recheckLater = null; publishRecent(true); }, wait + 50); return; }
+    recentChecks.set(name, now);
+    void Promise.resolve().then(read).catch(() => { /* the list stays as it is; the entry is not judged */ }).then(() => publishRecent(true));
   }
   const sharedEntry = entry => (PageState ? PageState.toShared(entry, pageSources()) : null);
   // `listChanged`: called because the task list was drawn again, so it matches what the devices answered (only then is anything forgotten).
   function publishRecent(listChanged = false) {
     if (PANE) return;
     if (PageState) recentList = PageState.recentForPage(PageState.recent(), pageSources());
+    const have = new Set(recentList.map(ui.recent.key));
+    for (const key of [...recentSeen.keys()]) if (!have.has(key)) recentSeen.delete(key);
+    for (const key of have) if (!recentSeen.has(key)) recentSeen.set(key, Date.now());
+    const seenAt = entry => recentSeen.get(ui.recent.key(entry)) || 0;
     const list = ui.get().taskList;
-    const shown = listReady && list && Array.isArray(list.tasks) ? ui.recent.prune(recentList, list.tasks, knownTerminals()) : [];
+    const ready = Boolean(listReady && list && Array.isArray(list.tasks));
+    const known = knownTerminals();
+    const ids = Object.fromEntries(Object.entries(known).map(([ref, value]) => [ref, value.ids]));
+    const proves = entry => { const value = known[`${entry.sourceKey}|${entry.taskId}`]; return Boolean(value) && value.at > seenAt(entry); };
+    const shown = ready ? ui.recent.prune(recentList, list.tasks, ids, proves) : [];
+    // What the lists cannot say yet is read again: the sessions of a task whose list is older than the entry, the tasks of a service whose list is.
+    if (ready) {
+      const listed = new Set(list.tasks.map(row => `${row.source}|${row.id}`));
+      for (const entry of recentList) {
+        const ref = `${entry.sourceKey}|${entry.taskId}`;
+        if (listed.has(ref)) {
+          if (!known[ref] || known[ref].ids.includes(entry.terminalId) || proves(entry)) continue;
+          recheckRecent(ref, () => {
+            if (task && taskRef(source, task.id) === ref) return refreshShownRows();
+            const hit = resolveRef(ref);
+            return hit && peeks.has(ref) ? loadPeek(hit.from, hit.item) : null;
+          });
+        } else {
+          const from = listedSources().find(item => item.key === entry.sourceKey);
+          if (from && from.status === 'ready' && !(from.tasksAt > seenAt(entry))) recheckRecent(`source:${from.key}`, () => loadSource(from));
+        }
+      }
+    }
     // A session that is gone for sure leaves the shared list (a tombstone, so every device forgets it): its task is listed here with its sessions
     // known and it is not among them, or it is a task of this machine that left the list (once that list answered, while it is listed). A task of
     // another engine that is not in the list is only left out here: this page may not see all its tasks (per-task visibility).
-    if (PageState && listChanged && shown !== recentList && listReady && list && Array.isArray(list.tasks)) {
+    if (PageState && listChanged && shown !== recentList && ready) {
       const kept = new Set(shown.map(ui.recent.key));
-      const known = knownTerminals();
       const listed = new Set(list.tasks.map(row => `${row.source}|${row.id}`));
       const ownGone = LOCAL.status === 'ready' && listedSources().includes(LOCAL);
       const gone = recentList.filter(entry => {
         const ref = `${entry.sourceKey}|${entry.taskId}`;
         if (kept.has(ui.recent.key(entry))) return false;
-        return (listed.has(ref) && Array.isArray(known[ref])) || (entry.sourceKey === LOCAL.key && ownGone);
+        // Left out for its session: `prune` only does that with a list asked after the entry was known. Left out for its task: the same rule for the task list.
+        return (listed.has(ref) && Boolean(known[ref])) || (entry.sourceKey === LOCAL.key && ownGone && LOCAL.tasksAt > seenAt(entry));
       }).map(sharedEntry).filter(Boolean);
       if (gone.length) PageState.noteRecent(gone.map(entry => ({ ...entry, gone: true }))); // it publishes again (the list without them)
     }
@@ -1992,11 +2040,12 @@
   // connected at once instead of after that read: a remote service answers in hundreds of milliseconds. The answer then reconciles: rows, names and count are
   // the server's, and a terminal that is gone meanwhile is closed and the same rules choose another. Nothing connects early while a Restart or Delete of that task
   // is on its way (the terminal may be the one going away). Without known terminals the list is read first, as for a task never expanded ("Loading…").
-  async function loadTerminals(known = null) {
+  async function loadTerminals(known = null, knownAt = 0) {
     hideShown(); // another task: the terminal shown so far stays warm (WARM_MAX)
     if (notebook && !(task && notebook.source === source && String(notebook.taskId) === String(task.id))) closeNotebook(); // a notebook is not kept warm
     const carried = task && Array.isArray(known) && known.length ? [...known] : null;
     terminals = carried || [];
+    terminalsAt = carried ? knownAt : 0;
     terminalsState = carried ? 'ready' : 'loading';
     const seq = (terminalsSeq += 1);
     if (!task) { renderTabs(); showEmpty('Choose a task to open its phone terminal'); return; }
@@ -2015,12 +2064,14 @@
       showEmpty('Loading…');
     }
     let rows;
+    let askedAt = 0;
     try {
       for (;;) {
         await actionsDone(from, current.id); // a Restart or Delete started from its row before it was selected, or from a carried row since
         if (seq !== terminalsSeq) return;
         const started = actionsStarted(from, current.id);
         const asked = sessionOrder.clock;
+        askedAt = Date.now();
         rows = inSavedOrder(taskRef(from, current.id), await api('GET', `${from.tasksBase}/${current.id}/terminals`), asked);
         if (seq !== terminalsSeq) return;
         if (actionsStarted(from, current.id) === started) break; // else this list may be older than that action: read again once it is done
@@ -2040,6 +2091,7 @@
     }
     terminalsState = 'ready';
     terminals = Array.isArray(rows) ? rows : [];
+    terminalsAt = askedAt;
     const listed = id => terminals.some(row => row.terminal_id === id);
     // A terminal of this task that is no longer listed was ended elsewhere: its views here go too (the shown one included, so its socket does not linger).
     closeWarm(item => item.source === from && String(item.task.id) === String(current.id) && !listed(item.terminalId));
@@ -3351,10 +3403,12 @@
     if (!current || terminalsState !== 'ready') return;
     const seq = terminalsSeq;
     const asked = sessionOrder.clock;
+    const askedAt = Date.now();
     let rows;
     try { rows = await api('GET', `${from.tasksBase}/${current.id}/terminals`); } catch { return; }
     if (task !== current || seq !== terminalsSeq || !Array.isArray(rows)) return;
     terminals = inSavedOrder(taskRef(from, current.id), rows, asked);
+    terminalsAt = askedAt;
     if (terminalId && !terminals.some(row => row.terminal_id === terminalId)) { terminalsLoaded = loadTerminals(); return; } // the shown one did not survive
     renderTabs();
   }

@@ -6,7 +6,7 @@ import { FRAME, frameWorthy, framePicture } from './frames.js';
 import { DOWNLOAD_METHODS, noteCommand, runDownload, initDownloads } from './downloads.js';
 import { createGate, isRead, isSessionless, stoppedError, labelOf } from './gate.js';
 import { siteOf } from './site.js';
-import { stepOf, stepText } from './steps.js';
+import { stepOf, stepText, stepImperative } from './steps.js';
 import { paintOverlay } from './overlay.js';
 import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS } from './wire.js';
 // Features beyond the method names, sent in the hello: the bridge refuses a new option that an older extension would silently ignore
@@ -25,6 +25,7 @@ import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS } from './wire.
 // record.frames: `frames` / `max_frames` in the record options, a masked picture after each action (frames.js, "Pictures of a recording").
 // 1.1.0 ("The gate: session, site, stop" in docs/design/browser-permissions.md): `session.bind` (a handover is bound to one session and its
 // sites, the commands carry their session), `ext.req` (requests to the server) and `tab.state`; the side panel; `downloads`.
+// 1.2.0 ("The gate: questions, rules, modes" in docs/design/browser-permissions.md): `approval` (risky actions wait for the person), listed once package X3c has built the hold.
 // 1.0.9 ("Tab ownership" in docs/design/browser-extension.md): tab.replaced (chrome.tabs.onReplaced moves everything a tab id carries to the new id),
 // a group change releases a tab only when it really left the "T-Agent" group, TAB_AMBIGUOUS instead of a guess when no tab is named, a close that is
 // checked (TAB_NOT_CLOSED), tab.adopted (an unmanaged tab in T-Agent's own window is adopted) and `unmanaged` in the tabs.list answer.
@@ -146,7 +147,9 @@ const event = (name, data) => send({
 // registers its own chrome.downloads and chrome.tabs listeners and keeps its own state in chrome.storage.session.
 initDownloads({
   ready,
-  event
+  event,
+  // A base line of extension 1.2.0 (kept verbatim): a download a command started is paused and the person is asked (gate.askDownload).
+  ask: info => (typeof gate.askDownload === 'function' ? gate.askDownload(info) : Promise.resolve('allowed'))
 });
 // The gate ("The gate: session, site, stop" in docs/design/browser-permissions.md). Its events go out unredacted on purpose: they carry the
 // session key, which the redaction rule would take for a secret (the word "session"); the addresses in them are redacted here.
@@ -164,6 +167,7 @@ const gate = createGate({
   siteOf,
   stepOf,
   stepText,
+  stepImperative, // a base line of 1.2.0: the text of a decision
   emit: gateEvents.emit,
   onState: (id, state, info) => gateState(id, state, info),
   onChange: () => broadcast(),
@@ -361,7 +365,7 @@ async function pageCall(id, method, p = {}, meta = null) {
     if (!r.result?.ok) throw new Error(r.result?.error || 'INTERNAL: Page script returned no result');
     return r.result.result;
   } catch (e) {
-    if (/^(REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|UNKNOWN_METHOD|BAD_PARAMS|SITE_NOT_ALLOWED|STOPPED_BY_USER):/.test(e.message)) throw e;
+    if (/^(REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|UNKNOWN_METHOD|BAD_PARAMS|SITE_NOT_ALLOWED|STOPPED_BY_USER|TARGET_CHANGED):/.test(e.message)) throw e;
     throw new Error(`BAD_PARAMS: ${e.message}`);
   }
 }
@@ -2244,7 +2248,7 @@ async function connect() {
         } : {})
       }, m.method === 'net.get' && m.params?.raw === true);
     } catch (e) {
-      const match = e.message.match(/(TAB_NOT_ALLOWED|TAB_HANDED_TO_OTHER|SITE_NOT_ALLOWED|STOPPED_BY_USER|DOWNLOAD_NOT_FOUND|DOWNLOAD_NOT_READY|TAB_NOT_FOUND|TAB_NOT_SCRIPTABLE|TAB_AMBIGUOUS|TAB_NOT_CLOSED|REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|TIMEOUT|EVAL_FAILED|DEBUGGER_BUSY|NOT_CAPTURING|NO_DIALOG|REQUEST_NOT_FOUND|BAD_PARAMS|UNKNOWN_METHOD|INTERNAL):\s*(.*)/s);
+      const match = e.message.match(/(TAB_NOT_ALLOWED|TAB_HANDED_TO_OTHER|SITE_NOT_ALLOWED|STOPPED_BY_USER|ACTION_DENIED|ACTION_TIMEOUT|WAITING_FOR_USER|TARGET_CHANGED|DOWNLOAD_NOT_FOUND|DOWNLOAD_NOT_READY|TAB_NOT_FOUND|TAB_NOT_SCRIPTABLE|TAB_AMBIGUOUS|TAB_NOT_CLOSED|REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|TIMEOUT|EVAL_FAILED|DEBUGGER_BUSY|NOT_CAPTURING|NO_DIALOG|REQUEST_NOT_FOUND|BAD_PARAMS|UNKNOWN_METHOD|INTERNAL):\s*(.*)/s);
       send({
         type: 'result',
         id: m.id,

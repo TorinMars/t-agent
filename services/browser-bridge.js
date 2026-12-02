@@ -57,7 +57,7 @@ const MAX_FRAME_BYTES = 32 * 1024 * 1024;
 const MAX_BROWSERS = 20;
 const RECENT_EVENTS = 20;
 const SEEN_WRITE_MS = 60_000;
-const FEATURE = Object.freeze({ SESSION_BIND: 'session.bind', EXT_REQ: 'ext.req' });
+const FEATURE = Object.freeze({ SESSION_BIND: 'session.bind', EXT_REQ: 'ext.req', APPROVAL: 'approval' });
 // The extension's requests ("Requests from the extension" in docs/design/browser-permissions.md): one frame at most 64 KB, 30 per 10 s per connection.
 const REQ_MAX_BYTES = 64 * 1024;
 const REQ_RATE_MAX = 30;
@@ -116,6 +116,8 @@ const EXTENSION_STATUS = {
   TAB_AMBIGUOUS: 400, TAB_NOT_CLOSED: 409,
   // 1.1.0 ("Wire: sessions and requests" in docs/design/browser-permissions.md, "Downloads" in docs/design/browser-downloads.md).
   TAB_HANDED_TO_OTHER: 403, SITE_NOT_ALLOWED: 403, STOPPED_BY_USER: 409, DOWNLOAD_NOT_FOUND: 404, DOWNLOAD_NOT_READY: 409,
+  // 1.2.0 ("Wire: approvals" in docs/design/browser-permissions.md): a risky action the person refused, did not answer, or that could not wait.
+  ACTION_DENIED: 403, ACTION_TIMEOUT: 408, WAITING_FOR_USER: 409, TARGET_CHANGED: 409,
   ELEMENT_NOT_INTERACTABLE: 409, DEBUGGER_BUSY: 409, NOT_CAPTURING: 409, NO_DIALOG: 409, BAD_PARAMS: 400, UNKNOWN_METHOD: 400, EVAL_FAILED: 422, TIMEOUT: 504, INTERNAL: 502,
 };
 
@@ -166,6 +168,9 @@ function createBrowserBridge({
   ownOrigins = () => [],
   // The labels of a session: ({ task_id, terminal_id }) => { name, task_title, agent } | null (services/browser-sessions.js), cached per key for 30 s.
   describeSession = () => null,
+  // 1.2.0: the saved "Always allow" rules of a session: (sessionKey) => [{ site, kinds }] (services/browser-approvals.js). When it is a function the
+  // welcome lists `approval` and every command of a session carries its rules (package X1 builds that; the base only takes the option).
+  rulesFor = null,
 } = {}) {
   if (!db) throw new Error('createBrowserBridge needs db');
   // browser_id -> { version, at, tries }: the reload asked of an extension that reported `version`, at most once per RELOAD_EVERY_MS, and not
@@ -179,6 +184,7 @@ function createBrowserBridge({
   const wss = new WebSocket.Server({ noServer: true, maxPayload: MAX_FRAME_BYTES });
   const connections = new Map(); // browser_id -> connection
   const listeners = new Set();
+  const connectionListeners = new Set(); // (change: 'connected' | 'disconnected', browserId)
   const requestHandlers = new Map(); // method -> async (params, { browserId }) => result
   const labels = new Map(); // session key -> { at, labels }
   let pairCode = null; // { code, expiresAt }
@@ -300,6 +306,10 @@ function createBrowserBridge({
   function send(ws, message) {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
   }
+  // 1.2.0: tells the listeners of onConnection that a browser connected or that its connection ended (a replaced connection ends too).
+  function tellConnection(change, browserId) {
+    for (const listener of connectionListeners) { try { listener(change, browserId); } catch { /* a listener's own problem */ } }
+  }
   function rejectPending(conn, error) {
     for (const [id, pending] of conn.pending) {
       clearTimeout(pending.timer);
@@ -309,7 +319,10 @@ function createBrowserBridge({
   }
   // Ends a connection: its commands fail with BROWSER_NOT_CONNECTED, and it is no longer the one commands go to.
   function drop(conn, code, reason, message = 'The browser disconnected') {
-    if (connections.get(conn.browserId) === conn) connections.delete(conn.browserId);
+    if (connections.get(conn.browserId) === conn) {
+      connections.delete(conn.browserId);
+      tellConnection('disconnected', conn.browserId);
+    }
     clearTimeout(conn.silenceTimer);
     rejectPending(conn, ERRORS.BROWSER_NOT_CONNECTED(message));
     if (conn.ws.readyState === WebSocket.OPEN || conn.ws.readyState === WebSocket.CONNECTING) conn.ws.close(code, reason);
@@ -325,6 +338,7 @@ function createBrowserBridge({
       clearTimeout(conn.silenceTimer);
       if (connections.get(conn.browserId) === conn) {
         connections.delete(conn.browserId);
+        tellConnection('disconnected', conn.browserId);
         updateEntry(conn.browserId, { last_seen_at: new Date(conn.lastMessageAt).toISOString() });
         log(`Browser extension disconnected: ${conn.browserId}`);
       }
@@ -377,10 +391,14 @@ function createBrowserBridge({
       handedKeys: new Set(Array.isArray(message.handovers) ? message.handovers.slice(0, 100).map(item => (isPlainObject(item) && typeof item.session_key === 'string' ? cleanText(item.session_key, 200) : '')).filter(Boolean) : []),
     };
     connections.set(entry.browser_id, conn);
-    if (old) drop(old, CLOSE.REPLACED, 'Replaced by a newer connection', 'The browser connected again; the old connection was closed');
+    if (old) {
+      drop(old, CLOSE.REPLACED, 'Replaced by a newer connection', 'The browser connected again; the old connection was closed');
+      tellConnection('disconnected', entry.browser_id);
+    }
     updateEntry(entry.browser_id, { last_seen_at: new Date(conn.connectedAt).toISOString(), ...(conn.version ? { version: conn.version } : {}) });
     armSilence(conn);
     send(ws, welcomeMessage(entry.browser_id));
+    tellConnection('connected', entry.browser_id);
     log(`Browser extension connected: ${entry.name} (${entry.browser_id}, extension ${conn.version || '?'})`);
     conn.installType = cleanText(message.install_type, 32) || null;
     askReload(conn);
@@ -708,6 +726,9 @@ function createBrowserBridge({
     connected: () => connections.size > 0, turnEnded, terminalEnded, tabCare: () => care.snapshot(),
     // Sessions and requests (services/browser-sessions.js registers its handlers with onRequest).
     onRequest, send: sendTo, sessionKey, engineInfo,
+    // 1.2.0 (base lines): connection changes, and whether a connected browser's hello lists a feature.
+    onConnection: listener => { connectionListeners.add(listener); return () => connectionListeners.delete(listener); },
+    hasFeature: (browserId, name) => { const conn = connections.get(browserId); return Boolean(conn && conn.features.has(name)); },
     sessionTimes: browserId => { const conn = connections.get(browserId); return conn ? new Map(conn.lastBrowserAt) : new Map(); },
     tabStates: browserId => { const conn = connections.get(browserId); return conn ? [...conn.tabStates.values()] : []; },
     // Whether this browser has met the session: a command of it, a tab state or a handover that names its key.
@@ -734,10 +755,12 @@ function getBrowserBridge() {
       engine: () => { const found = require('./engine-identity').getEngineIdentity(); return { instance_id: found.engine_id, name: found.name }; },
       ownOrigins: sharedOwnOrigins,
       describeSession: context => require('./browser-sessions').describeSession(context),
+      rulesFor: key => require('./browser-approvals').getBrowserApprovals().rulesFor(key),
       recordings: require('./browser-recordings').getBrowserRecordings(),
       serverName: () => { try { return require('./engine-identity').getEngineIdentity().name || 'T-Agent'; } catch { return 'T-Agent'; } },
     });
     require('./browser-sessions').register(shared);
+    require('./browser-approvals').getBrowserApprovals().attach(shared);
   }
   return shared;
 }

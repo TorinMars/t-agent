@@ -927,10 +927,56 @@ function agentBackendSettings() {
   return agentSettings;
 }
 let backendSwitchService = null;
-const backendSwitch = () => backendSwitchService || (backendSwitchService = require('../lib/backend-switch').createBackendSwitch({}));
-// GET …/terminals/:terminalId/backends: { agent, current, state, session, options }.
+// The switch ("Switch" in docs/design/agent-backends.md, lib/backend-switch.js): the logic is plain, this builds its dependencies from the internals of this file.
+function backendSwitch() {
+  if (backendSwitchService) return backendSwitchService;
+  const rowOf = (taskId, id) => (id === 'default' ? { agent: null, backend: null, agent_session_id: null } : db.prepare('SELECT agent, backend, agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), id) || null);
+  const taskOf = taskId => {
+    const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(taskId));
+    if (!task) throw Object.assign(new Error('TASK_NOT_FOUND'), { statusCode: 404 });
+    return task;
+  };
+  backendSwitchService = require('../lib/backend-switch').createBackendSwitch({
+    row: rowOf,
+    backendConfig: (taskId, backend) => backendConfig(taskId, backend),
+    // package B's check of the pair (the Codex version); until it exists every pair runs
+    pairAvailable: (agent, backend) => (typeof pairAvailable === 'function' ? pairAvailable(agent, backend) : null),
+    live: (taskId, id) => {
+      const s = liveSession(taskId, id);
+      return s ? { state: s.activity ? s.activity.state() : 'idle', awaiting: Boolean(s.activity && s.activity.awaitingAnswer()) } : null;
+    },
+    // The row names a session whose file exists. A Codex session is bound first (withAgentSessions), as reopenCommand does.
+    resumable: (taskId, id) => {
+      const row = rowOf(taskId, id);
+      if (!row) return false;
+      if (!row.agent_session_id) withAgentSessions(Number(taskId), [{ terminal_id: id, title: '' }]);
+      const bound = rowOf(taskId, id);
+      if (!bound || !bound.agent_session_id) return false;
+      const dir = terminalWorkDir(taskOf(taskId), id) || os.homedir();
+      return listSessions(bound.agent, dir, sessionHome(bound.agent), 200).some(entry => entry.id === bound.agent_session_id);
+    },
+    startDir: taskId => ({ task: taskOf(taskId) }),
+    setBackend: (taskId, id, backend) => { db.prepare('UPDATE task_terminals SET backend = ? WHERE task_id = ? AND terminal_id = ?').run(backend, Number(taskId), id); },
+    dropPending: (taskId, id) => { pendingStartup.delete(sessionKey(taskId, id)); },
+    detach: (taskId, id, reason) => detachSession(Number(taskId), id, reason),
+    endShells,
+    // Until the old shell has gone (a Codex that is still ending keeps its session), at most 3 s.
+    ended: session => new Promise(resolve => {
+      const timer = setTimeout(resolve, 3000);
+      if (timer.unref) timer.unref();
+      try { session.pty.onExit(() => { clearTimeout(timer); resolve(); }); } catch { clearTimeout(timer); resolve(); }
+    }),
+    // The directory is read after the old shell left the map, so a missing directory falls back and warns as a restart does.
+    start: (taskId, id, { task }) => {
+      const { actualDir, dirWarning } = resolveStartDir(task, id, sessionKey(taskId, id));
+      return getOrCreateSession(Number(taskId), actualDir, dirWarning, id);
+    },
+  });
+  return backendSwitchService;
+}
+// GET …/terminals/:terminalId/backends: { agent, current, state, session, options } (async).
 function terminalBackends(taskId, terminalId) { return backendSwitch().options(taskId, terminalId); }
-// POST …/terminals/:terminalId/backend { backend, force? }: { terminal_id, agent, backend, changed, resumed }.
+// POST …/terminals/:terminalId/backend { backend, force? }: { terminal_id, agent, backend, changed, resumed } (async: it waits for the old shell to end).
 function switchBackend(taskId, terminalId, body) { return backendSwitch().run(taskId, terminalId, body); }
 
 // How a shell of terminal `id` of a task is started: { shell, cwd, runAs, env }. Shared by the terminals (getOrCreateSession) and the kernels of Shell

@@ -455,7 +455,7 @@ HOOK
 
   # ---------- Step: PM2 (install Node.js into the user directory first when missing) ----------
   NODE_HOME="$HOME/.local/node"
-  NODE_MAJOR="22"
+  NODE_MAJOR="24"
 
   # Write ~/.local/node/bin into the shell config (appended only once)
   ensure_node_path() {

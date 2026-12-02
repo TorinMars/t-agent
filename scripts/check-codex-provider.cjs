@@ -77,7 +77,8 @@ function providerFlags(id, label, fake, { catalog, model, key = 'TA_TEST_KEY' })
     '-c', `model_providers.${id}.wire_api=responses`,
   ];
   if (catalog) f.push('-c', `model_catalog_json=${JSON.stringify(catalog)}`);
-  f.push('-c', 'model_reasoning_effort=high', '-c', 'web_search=disabled');
+  // The check's own sandbox: no plugin sync (Codex would clone a plugin repository over the network into the temporary CODEX_HOME).
+  f.push('--disable', 'plugins', '--disable', 'remote_plugin', '-c', 'model_reasoning_effort=high', '-c', 'web_search=disabled');
   if (model) f.push('-m', model);
   return f;
 }
@@ -117,7 +118,9 @@ async function main() {
   const codexHome = path.join(tmp, 'codex-home');
   const work = path.join(tmp, 'work');
   for (const d of [home, codexHome, work]) fs.mkdirSync(d, { recursive: true });
-  const env = { PATH: process.env.PATH, HOME: home, CODEX_HOME: codexHome, TA_TEST_KEY: TEST_KEY, TA_OFFICIAL_KEY: 'sk-test-official-0002', NO_COLOR: '1', TERM: 'dumb' };
+  const env = { PATH: process.env.PATH, HOME: home, CODEX_HOME: codexHome, TA_TEST_KEY: TEST_KEY, TA_OFFICIAL_KEY: 'sk-test-official-0002', NO_COLOR: '1', TERM: 'dumb',
+    // Codex clones a plugin repository in the background at start; a dead proxy makes that fail at once instead of reaching the network. The fakes are on 127.0.0.1.
+    HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost', GIT_TERMINAL_PROMPT: '0' };
   const results = [];
   const add = (step, check, value, ok) => results.push({ step, check, value: String(value), ok: ok === undefined || ok === null ? null : !!ok });
 
@@ -294,6 +297,11 @@ async function main() {
     const forkOk = found('5a', '`codex exec fork <id>` on ta-glm') && found('5a', '`codex exec fork <id>` on ta-glm').ok;
     console.log('');
     console.log(`Conclusion: resume across providers is ${refused ? 'REFUSED by this Codex (a thread keeps its provider)' : 'not refused in every case: read the table'}; fork onto another provider ${forkOk ? 'WORKS and keeps the history' : 'does not work'}.`);
+  }
+  // Leave nothing running: a background process of Codex (the plugin clone) that still has the temporary folder in its command line is stopped.
+  for (const line of spawnSync('ps', ['-eo', 'pid,command'], { encoding: 'utf8' }).stdout.split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(.*)$/);
+    if (m && m[2].includes(tmp) && Number(m[1]) !== process.pid) { try { process.kill(Number(m[1]), 'SIGKILL'); } catch (_) { /* gone */ } }
   }
   fs.rmSync(tmp, { recursive: true, force: true });
   process.exit(results.some((r) => r.ok === false) ? 1 : 0);

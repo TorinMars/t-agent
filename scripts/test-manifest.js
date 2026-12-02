@@ -60,9 +60,22 @@ module.exports = {
   // Sources of the page. A file here that no area claims selects a full run of the browser scripts, as does any file of "shellWide".
   pageRoots: ['public/', 'scripts/h5-shell/', 'scripts/agent-chat/', 'scripts/mindmap/', 'scripts/notebook/'],
 
+  // The built page bundles ("Page bundles and chunks" in docs/design/page-bundles-and-tests.md). They are derived files: a change of an output selects no
+  // browser script by itself. The browser scripts that a changed SOURCE of the bundles can affect are the ones whose last passing run loaded an output that
+  // contains it (the load records of the runner, "Load records" in "Test runner"); `freshTest` proves that the outputs on disk are the build of the sources, and
+  // is selected whenever an output or a source of the bundles changed. Without the records (`--no-loads`, or the build failed) every output is shell-wide.
+  //   outputs   globs of the build outputs
+  //   urlRoot   the folder that serves them: the URL /js/h5-shell.js is the file <urlRoot>/js/h5-shell.js
+  //   freshTest the unit test that builds the bundles in memory and requires the files on disk to be exactly that
+  bundle: {
+    outputs: ['public/js/h5-shell.js', 'public/js/agent-chat-ui.js', 'public/js/chunks/**'],
+    urlRoot: 'public',
+    freshTest: 'test/page-bundles-fresh.test.js',
+  },
+
   // Everything that every page of the shell depends on: a change here selects every browser script.
   shellWide: [
-    'public/js/h5.js', 'public/js/h5-shell.js', 'public/js/chunks/**', 'public/h5.html', 'public/css/h5.css', 'public/css/markdown.css',
+    'public/js/h5.js', 'public/h5.html', 'public/css/h5.css', 'public/css/markdown.css',
     'public/js/i18n.js', 'public/js/i18n-zh-*.js', 'public/js/local-keys.js', 'public/js/page-state.js', 'public/sw.js', 'public/manifest-h5.json',
     'public/vendor/**', 'lib/static-assets.js', 'lib/service-worker.js',
     'scripts/build-page-bundles.js', 'scripts/h5-shell-test-script.cjs', 'scripts/settings-test-helper.cjs', 'scripts/browser-test-wait.cjs',

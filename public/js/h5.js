@@ -999,7 +999,10 @@
     let changed = false;
     for (const row of terminals) {
       const next = fresh.get(row.terminal_id);
-      if (next && (next.title !== row.title || next.agent !== row.agent)) { row.title = next.title; row.agent = next.agent; changed = true; }
+      if (next && (next.title !== row.title || next.agent !== row.agent || (next.backend || null) !== (row.backend || null))) {
+        row.title = next.title; row.agent = next.agent; changed = true;
+        if (next.backend) row.backend = next.backend; else delete row.backend; // a switch made on another device or engine: the tag follows
+      }
     }
     if (changed) renderTabs();
   }
@@ -1237,6 +1240,9 @@
   if (PageState && !PANE) PageState.subscribe(what => { if (!what || what.includes('recent') || what.includes('sources')) publishRecent(); });
   let recentTaskList = null;
   ui.subscribe(() => { const list = ui.get().taskList; if (list !== recentTaskList) { recentTaskList = list; publishRecent(true); } });
+  // The `backend` of the Recent entry of a session shown by its row: the tag it has, else (it went back to Official: its entry still names a backend) the explicit
+  // 'official', stored and never drawn, so the tag goes away on every device; a session that never had one keeps no field.
+  const noteBackend = (row, prior) => (ui.backend.backendOf(row) ? { backend: row.backend } : prior && prior.backend && (row.agent === 'claude' || row.agent === 'codex') ? { backend: 'official' } : {});
   let recentShownKey = null; // the entry this page showed last: when it is still the first, leaving it stamps the time it was last used (`leave`)
   let notedHere = new Map(); // the sessions this page came to since it opened (or came back), with their entry before that: the "Continue" hint reads those
   function noteShown(target, row) {
@@ -1256,7 +1262,7 @@
     const fresh = recentShownKey !== ui.recent.key(target);
     if (fresh && !notedHere.has(ui.recent.key(target))) notedHere.set(ui.recent.key(target), recentList.find(entry => ui.recent.key(entry) === ui.recent.key(target)) || null);
     const seen = drafts && (fresh || !same) ? { client: drafts.kind, device: drafts.device } : same ? { client: before.client, device: before.device } : {};
-    const next = ui.recent.note(recentList, { ...target, title: row ? row.title || '' : same ? before.title : '', agent: row ? row.agent || null : same ? before.agent : null, ...(row ? (ui.backend.backendOf(row) ? { backend: row.backend } : {}) : same && before.backend ? { backend: before.backend } : {}), ...seen }, undefined, { now: Date.now(), leave });
+    const next = ui.recent.note(recentList, { ...target, title: row ? row.title || '' : same ? before.title : '', agent: row ? row.agent || null : same ? before.agent : null, ...(row ? noteBackend(row, recentList.find(entry => ui.recent.key(entry) === ui.recent.key(target))) : same && before.backend ? { backend: before.backend } : {}), ...seen }, undefined, { now: Date.now(), leave });
     recentShownKey = ui.recent.key(target);
     if (!same && ui.get().switcher) ui.actions.closeSwitcher(); // shown another way (the task list, T-Attention): the switcher is out of date
     if (next === recentList) return;
@@ -2220,6 +2226,7 @@
       ['Reopen', () => { closeTerminalMenu(); closeTasks(); switchTerminal(row); }],
       ...sessionSteps(source, task, row.terminal_id),
       ...(recent ? removeStep(source, task.id, row.terminal_id) : []),
+      ...switchBackendStep(source, task, row),
       ['Restart in the working directory', () => void restartTerminal(target), 'danger'],
       ['Delete session', () => void deleteTerminal(target), 'danger'],
     ], { anchor });
@@ -2239,6 +2246,7 @@
       ['Open', () => { closeTerminalMenu(); ui.actions.openRow(taskRef(from, item.id), { kind: row.kind, id: row.id }); }],
       ...sessionSteps(from, item, entry.terminal_id),
       ...(recent ? removeStep(from, item.id, entry.terminal_id) : []),
+      ...switchBackendStep(from, item, entry),
       ...(controlsTerminals(from) ? [
         ['Restart in the working directory', () => void restartTerminal(target), 'danger'],
         ['Delete session', () => void deleteTerminal(target), 'danger'],
@@ -2386,6 +2394,117 @@
   // goes to Settings, Agent backends (the New session dialog closes; nothing was created).
   ui.actions.menuKeyDismiss = () => ui.set(state => ({ menu: state.menu && { ...state.menu, keyMissing: null } }));
   ui.actions.menuKeySettings = () => { closeTerminalMenu(); closeTasks(); ui.actions.openSettings('agent-backends'); };
+  // ── Switch backend ("Switch backend" in docs/design/agent-backends.md): a running Claude or Codex session continues on Official, DeepSeek or GLM ──
+  // The dialog is `state.backendSwitch` (BackendSwitch.jsx, App.jsx); its rules are `ui.backendSwitch` (entry.jsx: agent-backend.mjs and backend-switch.mjs). Four ways
+  // in: the session header's More menu, its blue tag, and the menu of a session row (this task's or another task's). The routes are the terminal's own
+  // (`GET …/terminals/:id/backends`, `POST …/backend`, through the proxy for a linked engine); the server starts the new shell itself, so after an answer this page
+  // only reads the list again and connects.
+  const BACKEND_NAMES = { official: 'Official', deepseek: 'DeepSeek', glm: 'GLM' };
+  let backendSwitchSeq = 0;
+  const hasBackends = row => Boolean(row) && (row.agent === 'claude' || row.agent === 'codex');
+  // The menu entry of a session row: only a Claude or Codex session; off when the engine's `/info` was read and lists no `terminal:backend-switch`.
+  const switchBackendStep = (from, item, row) => (hasBackends(row)
+    ? [['Switch backend…', () => openBackendSwitch(from, item, row), null, false, null, Array.isArray(from.capabilities) && !ui.backendSwitch.switchRuns(from)]]
+    : []);
+  const patchBackendSwitch = (seq, patch) => {
+    const now = ui.get().backendSwitch;
+    if (now && now.seq === seq) ui.set({ backendSwitch: { ...now, ...(typeof patch === 'function' ? patch(now) : patch) } });
+  };
+  function openBackendSwitch(from, item, row) {
+    if (!hasBackends(row) || !item) return;
+    closeTerminalMenu();
+    const rules = ui.backendSwitch;
+    const seq = (backendSwitchSeq += 1);
+    const base = `${from.tasksBase}/${item.id}/terminals/${encodeURIComponent(row.terminal_id)}`;
+    ui.set({ backendSwitch: {
+      seq, sourceKey: from.key, taskId: String(item.id), terminalId: String(row.terminal_id), base, agent: row.agent, name: row.title || '', taskTitle: item.title || '',
+      engine: from.key === 'local' ? '' : from.label || '', blocked: [], info: null, loadError: '', picked: undefined, busy: '', error: '', busyState: '',
+    } });
+    void (async () => {
+      try {
+        if (from.key !== 'local' && !Array.isArray(from.capabilities)) await readInfo(from).catch(() => {}); // an engine not read yet: its capabilities decide the rows
+        if (Array.isArray(from.capabilities) && !rules.switchRuns(from)) throw Object.assign(new Error('Unsupported'), { data: { error: 'BACKEND_SWITCH_UNSUPPORTED' } });
+        const info = await api('GET', `${base}/backends`);
+        if (!info || !Array.isArray(info.options)) throw new Error('The engine sent no backends');
+        const known = Array.isArray(from.capabilities);
+        patchBackendSwitch(seq, { info, blocked: known ? ['deepseek', 'glm'].filter(id => !rules.pairRuns(from, row.agent, id)) : [], picked: info.current || 'official' });
+      } catch (error) {
+        patchBackendSwitch(seq, { loadError: rules.failureText(error) ? tr(rules.failureText(error)) : `${tr('Could not load the backends')}: ${tr(error.message)}` });
+      }
+    })();
+  }
+  ui.actions.openBackendSwitch = () => {
+    const row = task && terminalId && !agentChat ? terminals.find(entry => entry.terminal_id === terminalId) : null;
+    if (row) openBackendSwitch(source, task, row);
+  };
+  ui.actions.backendSwitchPick = id => {
+    const now = ui.get().backendSwitch;
+    if (!now || now.busy || !now.info) return;
+    ui.set({ backendSwitch: { ...now, picked: id ? String(id) : 'official', error: '' } });
+  };
+  ui.actions.backendSwitchClose = () => { const now = ui.get().backendSwitch; if (now && !now.busy) ui.set({ backendSwitch: null }); };
+  // "Add key": a provider with no key (Settings, Agent backends). Nothing was changed on the session.
+  ui.actions.backendSwitchAddKey = () => { const now = ui.get().backendSwitch; if (!now || now.busy) return; ui.set({ backendSwitch: null }); closeTasks(); ui.actions.openSettings('agent-backends'); };
+  // The tag of the session in the Recent list follows the switch (the explicit 'official' clears it on every device); the session's own entry only.
+  function changeRecentBackend(target, terminal, backend) {
+    if (PANE) return;
+    const key = ui.recent.key({ sourceKey: target.from.key, taskId: String(target.taskId), terminalId: String(terminal) });
+    const old = recentList.find(entry => ui.recent.key(entry) === key);
+    const value = backend || 'official';
+    if (!old || old.backend === value || (!old.backend && !backend)) return;
+    const updated = { ...old, backend: value };
+    recentList = recentList.map(entry => (entry === old ? updated : entry));
+    const shared = sharedEntry(updated);
+    if (shared && PageState) PageState.noteRecent([shared]);
+    publishRecent();
+  }
+  ui.actions.backendSwitchGo = async () => {
+    const dialog = ui.get().backendSwitch;
+    if (!dialog || dialog.busy || !dialog.info) return;
+    const { decision, options } = ui.backendSwitch.switchView(dialog, ui.get().terminalActivity);
+    if (!decision.canSwitch) return;
+    const from = sources.find(item => item.key === dialog.sourceKey) || (dialog.sourceKey === 'local' ? LOCAL : null);
+    if (!from) return;
+    const seq = dialog.seq;
+    const chosen = options.find(option => (option.id || 'official') === (decision.body.backend || 'official'));
+    const label = (chosen && chosen.label) || BACKEND_NAMES[decision.body.backend || 'official'];
+    patchBackendSwitch(seq, { busy: label, error: '' });
+    const { taskId, terminalId: id } = dialog;
+    const target = { from, taskId, row: { terminal_id: id } };
+    // Every view of that terminal ends first (as Restart does), so the old shell closing is not shown as a lost connection and nothing reconnects into the shell the
+    // server is about to start; a refused or failed switch connects it again.
+    const wasCurrent = isShown(from, taskId) && String(terminalId) === id && !agentChat;
+    if (wasCurrent) disconnect();
+    closeWarm(item => item.key === warmKey(from, taskId, id));
+    if (earlySocket && earlySocket.source === from && String(earlySocket.taskId) === taskId && earlySocket.terminalId === id) dropEarlySocket();
+    const back = () => { if (wasCurrent && isShown(from, taskId) && String(terminalId) === id) connect(); };
+    let answer;
+    try {
+      answer = await trackAction(target, api('POST', `${dialog.base}/backend`, decision.body));
+    } catch (error) {
+      back();
+      const code = ui.backendSwitch.errorCode(error);
+      if (code === 'AGENT_BUSY') { patchBackendSwitch(seq, { busy: '', error: '', busyState: error.data && error.data.state === 'waiting' ? 'waiting' : 'running' }); return; }
+      const text = ui.backendSwitch.failureText(error) || (error.data && typeof error.data.message === 'string' && error.data.message) || error.message;
+      patchBackendSwitch(seq, { busy: '', error: `${tr('Could not switch')}: ${tr(text)}` });
+      if (code === 'BACKEND_SWITCH_FAILED') { if (isShown(from, taskId)) void refreshTerminals(); } // the server put the row back on its old backend
+      return;
+    }
+    const next = answer && answer.backend ? answer.backend : null;
+    const setBackend = rows => { const row = (rows || []).find(entry => entry.terminal_id === id); if (row) { if (next) row.backend = next; else delete row.backend; } };
+    if (isShown(from, taskId)) setBackend(terminals);
+    const peek = peeks.get(taskRef(from, taskId));
+    if (peek) setBackend(peek.terminals);
+    changeRecentBackend(target, id, next);
+    const now = ui.get().backendSwitch;
+    if (now && now.seq === seq) ui.set({ backendSwitch: null });
+    tell(tr(`Now on ${BACKEND_NAMES[next || 'official']}`), 'success');
+    if (isShown(from, taskId)) {
+      renderTabs();
+      back();
+      void refreshTerminals(); // the list is read again: the row, its tag and its name as the server has them now
+    } else showPeekChange(target);
+  };
   ui.actions.menuName = value => { newName = String(value || ''); };
   ui.actions.menuCommand = value => { newCommand = String(value || ''); };
   ui.actions.menuNameSubmit = () => { const run = menuRuns[menuCreate]; if (run) run(); };
@@ -2411,7 +2530,7 @@
     const current = terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
     const agent = (current && current.agent) || null; // the kind of the current terminal, as the task list shows it: picks the saved commands presets
     if (ui.get().terminalAgent !== agent) ui.set({ terminalAgent: agent });
-    const backend = (current && ui.backend.backendOf(current)) || null; // the API a Claude terminal runs on: the header's blue tag
+    const backend = (current && ui.backend.backendOf(current)) || null; // the API a Claude or Codex terminal runs on ('deepseek' or 'glm'): the header's blue tag, a button that opens Switch backend
     if (ui.get().terminalBackend !== backend) ui.set({ terminalBackend: backend });
     // The terminal shown (none under a chat): a pane of the multi-column view tells the top page, whose column header, rail tile and badge show its state.
     const target = task && terminalId && !agentChat ? { sourceKey: source.key, taskId: task.id, terminalId: String(terminalId) } : null;

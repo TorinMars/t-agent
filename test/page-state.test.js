@@ -478,17 +478,21 @@ test('the engine routes: link tokens only, a bad key or envelope is refused, not
   assert.equal((await A.page('PUT', { recent: [{ instance: 'bad id!', task: 1, terminal: 'a' }] })).body.error, 'INVALID_PAGE_STATE');
 });
 
-test('a Claude session on DeepSeek keeps its backend in the shared recent list, on the page and between engines; unknown backends and other agents drop it', () => {
+test('a Claude session on DeepSeek keeps its backend in the shared recent list, on the page and between engines; unknown backends and agents without backends drop it', () => {
   const change = merge.changeState({ recent: [
     { instance: T, task: 3, terminal: 'c1', title: 'CLAUDE-DS', agent: 'claude', backend: 'deepseek', used: 70 },
     { instance: T, task: 3, terminal: 'c2', title: 'x', agent: 'claude', backend: 'nope', used: 69 },
-    { instance: T, task: 3, terminal: 'x1', title: 'y', agent: 'codex', backend: 'deepseek', used: 68 },
+    { instance: T, task: 3, terminal: 'x1', title: 'y', agent: 'codex', backend: 'glm', used: 68 },
+    { instance: T, task: 3, terminal: 'o1', title: 'z', agent: 'opencode', backend: 'deepseek', used: 67 },
+    { instance: T, task: 3, terminal: 'f1', title: 'w', agent: 'claude', backend: 'official', used: 66 },
   ] }, { at: 50, by: T });
   const view = merge.pageView(change.state || change);
   const byTerminal = Object.fromEntries(view.recent.map(entry => [entry.terminal, entry]));
   assert.equal(byTerminal.c1.backend, 'deepseek');
   assert.equal(byTerminal.c2.backend, undefined);
-  assert.equal(byTerminal.x1.backend, undefined);
+  assert.equal(byTerminal.x1.backend, 'glm', 'a Codex session has one too');
+  assert.equal(byTerminal.o1.backend, undefined);
+  assert.equal(byTerminal.f1.backend, 'official', 'the explicit official is stored');
   const sources = [{ key: 'local', instanceId: T }];
   const shared = pageSide.toShared({ sourceKey: 'local', taskId: 3, terminalId: 'c1', title: 'CLAUDE-DS', agent: 'claude', backend: 'deepseek' }, sources);
   assert.equal(shared.backend, 'deepseek');
@@ -517,4 +521,17 @@ test('an entry keeps its backend when an equal-version echo or a newer entry com
   assert.deepEqual(backendOf(merge.merge(mine, gone, 100).state), [undefined], 'a forgotten session stays forgotten, without a tag');
   const plain = merge.changeState({ recent: [{ instance: T, task: 3, terminal: 'p1', title: 'plain', agent: 'claude', used: 70 }] }, { at: 50, by: T });
   assert.deepEqual(backendOf(merge.merge(plain, plain, 100).state), [undefined]);
+});
+
+test('a session that went back to Official loses its tag on every side, and an entry without the field is still filled from the loser', () => {
+  const tagged = merge.changeState({ recent: [{ instance: T, task: 3, terminal: 'x1', title: 'Codex 1', agent: 'codex', backend: 'glm', used: 70 }] }, { at: 50, by: T });
+  const back = merge.changeState({ recent: [{ instance: T, task: 3, terminal: 'x1', title: 'Codex 1', agent: 'codex', backend: 'official', used: 80 }] }, { at: 90, by: T });
+  const backendOf = state => Object.values(state.recent).map(entry => entry.backend);
+  assert.deepEqual(backendOf(merge.merge(tagged, back, 100).state), ['official']);
+  assert.deepEqual(backendOf(merge.merge(back, tagged, 100).state), ['official'], 'whichever side is local');
+  assert.deepEqual(merge.pageView(merge.merge(tagged, back, 100).state).recent.map(entry => entry.backend), ['official']);
+  // A newer entry from a side that does not know the field is still filled from the older one (Codex too).
+  const bare = JSON.parse(JSON.stringify(back));
+  for (const entry of Object.values(bare.recent)) { delete entry.backend; entry.at = 95; }
+  assert.deepEqual(backendOf(merge.merge(tagged, bare, 100).state), ['glm']);
 });

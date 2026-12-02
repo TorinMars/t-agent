@@ -27,6 +27,8 @@ import { preloadOnIntent } from './lazy-screens.jsx';
 import { startUsageTracking } from './usage-track.mjs';
 import { startUsageTime } from './usage-time.mjs';
 import { leaveSettings } from './unsaved-cards.mjs';
+import { errorCode as backendErrorCode, failureText as backendFailure, keyMissingBackend as backendKeyMissing, pairRuns, switchRuns } from './agent-backend.mjs';
+import { switchView } from './backend-switch.mjs';
 
 // One breakpoint for the shell and for h5.js (which reads it from `H5UI.media.wideQuery`), so the two can never disagree.
 const wideQuery = window.matchMedia('(min-width: 900px)');
@@ -53,6 +55,8 @@ ui.uploads = { createQueue: createUploadQueue }; // one upload at a time, the ne
 ui.orderDevices = orderDevices; // the one order of devices on every page (device-order.mjs): h5.js sorts its services with it
 // The recent sessions of the session switcher (recent-sessions.mjs), for h5.js, which notes every session it shows.
 ui.waiting = { track: trackWaiting }; // when each waiting session was first seen waiting (h5.js `publishActivity`)
+// The rules of the Switch backend dialog (agent-backend.mjs; "Switch backend" in docs/design/agent-backends.md), for h5.js `openBackendSwitch` and `backendSwitchGo`.
+ui.backendSwitch = { errorCode: backendErrorCode, failureText: backendFailure, keyMissingBackend: backendKeyMissing, pairRuns, switchRuns, switchView };
 ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent }; // parse: the old per-browser list, imported once (h5.js)
 // Claude and Codex sessions on another backend (agent-backend.mjs, new-session-backend.mjs; "Agent backends" in docs/design/agent-backends.md), for h5.js: the New session chips and rows,
 // the create and resume bodies, the refusals.

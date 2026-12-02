@@ -212,8 +212,8 @@ module.exports = {
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {
       name: 'agent-backends',
-      sources: [H + 'agent-backend.mjs', H + 'new-session-backend.mjs', H + 'AgentBackends.jsx', 'lib/agent-backends.js', 'services/agent-backends.js', 'routes/agent-backends.js', 'lib/codex-catalog.js', 'lib/backend-switch.js'],
-      tests: ['scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-agent-backends-settings-browser.cjs', 'scripts/test-h5-agent-backend-browser.cjs'],
+      sources: [H + 'agent-backend.mjs', H + 'new-session-backend.mjs', H + 'AgentBackends.jsx', 'lib/agent-backends.js', 'services/agent-backends.js', 'routes/agent-backends.js', 'lib/codex-catalog.js', 'lib/backend-switch.js', H + 'backend-switch.mjs', H + 'BackendSwitch.jsx', H + 'BackendBadge.jsx'],
+      tests: ['scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-agent-backends-settings-browser.cjs', 'scripts/test-h5-agent-backend-browser.cjs', 'scripts/test-h5-backend-switch-browser.cjs'],
     },
   ],
 };

@@ -32,7 +32,7 @@ const INSTANCE = /^[A-Za-z0-9-]{1,64}$/;
 const TASK = /^[1-9]\d{0,11}$/;
 const TERMINAL = /^[A-Za-z0-9_-]{1,64}$/;
 const KEY_NAME = /^[a-z][a-z0-9._:-]{0,95}$/;
-const { isBackend } = require('../lib/claude-backends');
+const { isBackend } = require('../lib/agent-backends');
 const AGENTS = new Set(['claude', 'codex', 'opencode', 'notebook']);
 const CLIENTS = new Set(['phone', 'computer', 'mac', 'home']);
 const DEVICE = /^[a-z0-9]{8,32}$/;
@@ -83,9 +83,11 @@ function cleanRecentChange(raw) {
     used: used === null ? 0 : used, gone: false, ...backendOn(raw), ...seenOn(raw),
   };
 }
-// The backend a Claude session runs on (the blue "DeepSeek" tag of the Recent list; docs/design/claude-backends.md): kept only for agent claude and a known backend.
+// The backend a Claude or Codex session runs on (the blue "DeepSeek" or "GLM" tag of the Recent list; "Tags" in docs/design/agent-backends.md): kept only for agent
+// claude or codex and a known backend, or the explicit 'official' (stored, never drawn: a session that went back to Official loses its tag on every device).
+const BACKEND_AGENTS = new Set(['claude', 'codex']);
 function backendOn(raw) {
-  return raw.agent === 'claude' && typeof raw.backend === 'string' && isBackend(raw.backend) ? { backend: raw.backend } : {};
+  return BACKEND_AGENTS.has(raw.agent) && typeof raw.backend === 'string' && (raw.backend === 'official' || isBackend(raw.backend)) ? { backend: raw.backend } : {};
 }
 // Where an entry was noted ({ client, device }, each only when well-formed).
 function seenOn(raw) {
@@ -94,11 +96,11 @@ function seenOn(raw) {
   if (typeof raw.device === 'string' && DEVICE.test(raw.device)) out.device = raw.device;
   return out;
 }
-// The backend belongs to the session, not to one version of its entry: a Claude session that ran on DeepSeek keeps it when the entry that wins has none
+// The backend belongs to the session, not to one version of its entry: a Claude or Codex session that ran on DeepSeek or GLM keeps it when the entry that wins has none
 // (an equal-version echo or a newer entry from a peer or page that does not know the field and dropped it). Deterministic and the same from both sides,
-// so the merge stays commutative and an echo changes nothing. A tombstone, another agent or a loser without a backend leaves the winner as it is.
+// so the merge stays commutative and an echo changes nothing. A tombstone, another agent or a loser without a backend leaves the winner as it is; a winner that says 'official' (it went back) keeps saying so.
 function keepBackend(winner, loser) {
-  if (!winner || winner.gone || winner.agent !== 'claude' || winner.backend || !loser || loser.gone || loser.agent !== 'claude' || !loser.backend) return winner;
+  if (!winner || winner.gone || !BACKEND_AGENTS.has(winner.agent) || winner.backend || !loser || loser.gone || loser.agent !== winner.agent || !loser.backend) return winner;
   return { ...winner, backend: loser.backend };
 }
 // A stored or peer entry with its version, or null.

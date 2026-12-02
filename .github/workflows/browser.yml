@@ -1,0 +1,53 @@
+name: Browser scripts
+
+# A trial: the headless browser scripts (scripts/test-*-browser.cjs) in parallel shards on ubuntu. Not part of the regular checks, so it runs only by
+# hand and on pushes to the trial branch. Measured results: the report of the trial.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci-browser-shards]
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: browser shard ${{ matrix.shard }}/6
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The scripts launch Playwright's own Chromium (chromium.launch() without an executable path; CHROME_PATH is not set here).
+      - name: Install the browser and its system libraries
+        run: npx playwright install --with-deps chromium
+
+      # zsh: 8 scripts start a real zsh. Fonts: Chinese user content is rendered in screenshots and measured text.
+      - name: Install zsh and fonts
+        run: sudo apt-get install -y --no-install-recommends zsh fonts-noto-cjk fonts-noto-color-emoji
+
+      - name: Run the browser scripts of this shard
+        run: |
+          set -o pipefail
+          node scripts/run-tests.js --browser --shard ${{ matrix.shard }}/6 --no-loads --browser-jobs 2 --quiet 2>&1 | tee browser-shard-${{ matrix.shard }}.log
+
+      - name: Upload the runner output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-shard-${{ matrix.shard }}-log
+          path: browser-shard-${{ matrix.shard }}.log

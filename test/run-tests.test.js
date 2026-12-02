@@ -746,3 +746,38 @@ test('the installer tests are decided by the manifest, not by name', () => {
   for (const file of select.listFiles(ROOT).filter(f => /^test\/install-.*\.test\.js$/.test(f))) assert.ok(names.includes(file), `${file} is not in the manifest's expensive list`);
   for (const file of ['test/mac-app-build.test.js', 'test/mac-app-swift.test.js', 'test/attention-widget-swift.test.js']) assert.ok(names.includes(file), file);
 });
+
+test('--shard i/n: the shards together are exactly the selection, no file is in two, and bad values are usage errors', async () => {
+  const files = {};
+  for (let i = 0; i < 7; i++) { files[`test/t${i}.test.js`] = PASS; files[`scripts/test-s${i}-browser.cjs`] = PASS; }
+  const box = fixture(files);
+  try {
+    const manifest = emptyManifest();
+    const all = await run(box, ['--dry-run'], manifest);
+    const names = text => text.split('\n').map(l => l.match(/^ {2}(\S+) {2}<-/)).filter(Boolean).map(m => m[1]);
+    const whole = names(all.out);
+    assert.equal(whole.length, 14);
+    const seen = [];
+    for (let i = 1; i <= 3; i++) {
+      const r = await run(box, ['--dry-run', '--shard', `${i}/3`], manifest);
+      assert.equal(r.code, 0);
+      assert.match(r.out, new RegExp(`Shard ${i}/3: `));
+      seen.push(...names(r.out));
+    }
+    assert.equal(new Set(seen).size, seen.length, 'no file is in two shards');
+    assert.deepEqual(seen.slice().sort(), whole.slice().sort());
+    // file k of the sorted browser list belongs to shard (k % n) + 1
+    const second = names((await run(box, ['--dry-run', '--browser', '--shard', '2/3'], manifest)).out);
+    assert.deepEqual(second, ['scripts/test-s1-browser.cjs', 'scripts/test-s4-browser.cjs']);
+    // a real run runs only the shard
+    const real = await run(box, ['--quiet', '--unit', '--shard', '3/3'], manifest);
+    assert.match(real.out, /files: 2 run, 2 passed/);
+    // a shard may be empty
+    assert.equal((await run(box, ['--unit', '--shard', '9/9'], manifest)).code, 0);
+    for (const bad of ['0/3', '4/3', '1/0', 'x', '1', '1/2/3', '-1/2']) {
+      assert.equal((await run(box, ['--shard', bad], manifest)).code, 2, bad);
+    }
+    assert.equal((await run(box, ['--shard', '1/2', 'test/t0.test.js'], manifest)).code, 2, 'files and a shard');
+    assert.throws(() => runner.parseArgs(['--shard'], {}), /needs a value/);
+  } finally { box.cleanup(); }
+});

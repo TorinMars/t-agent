@@ -15,6 +15,8 @@
 //     --dry-run           print what would run and why; run nothing
 //     --all               ignore the input-hash skip of the expensive tests
 //     --quiet             one line per passed file
+//     --shard <i>/<n>     run only shard i of n (1-based): of the selected files of each kind, sorted by path, file k (0-based) belongs to shard (k % n) + 1,
+//                         so the n shards together are exactly the selection and no file is in two; not with files named on the command line
 //     --timeout <s>       one time limit for every file
 //     --jobs <n>          workers for the unit tests      (TA_TEST_JOBS;         default min(CPUs, 8), min(CPUs, 6) on macOS)
 //     --browser-jobs <n>  workers for the browser scripts (TA_TEST_BROWSER_JOBS; default 4)
@@ -33,7 +35,7 @@ const SECURITY_SCAN_NOTE = "on macOS a freshly written executable may be waiting
 function parseArgs(argv, env = process.env) {
   const opts = {
     files: [], unit: false, browser: false, changed: false, base: 'origin/main', dryRun: false, all: false, quiet: false,
-    changedFiles: null, noLoads: false, timeout: null, jobs: null, browserJobs: null, root: null, cacheDir: null, help: false,
+    changedFiles: null, noLoads: false, shard: null, timeout: null, jobs: null, browserJobs: null, root: null, cacheDir: null, help: false,
   };
   const number = (name, value) => {
     const n = Number(value);
@@ -69,11 +71,17 @@ function parseArgs(argv, env = process.env) {
     else if (arg === '--timeout') opts.timeout = number(arg, value());
     else if (arg === '--jobs') opts.jobs = Math.floor(number(arg, value()));
     else if (arg === '--browser-jobs') opts.browserJobs = Math.floor(number(arg, value()));
-    else if (arg === '--root') opts.root = path.resolve(value());
+    else if (arg === '--shard') {
+      const v = value();
+      const m = /^(\d+)\/(\d+)$/.exec(v);
+      if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > Number(m[2])) throw new Error(`--shard needs <i>/<n> with 1 <= i <= n, got "${v}"`);
+      opts.shard = { index: Number(m[1]), count: Number(m[2]) };
+    } else if (arg === '--root') opts.root = path.resolve(value());
     else if (arg === '--cache-dir') opts.cacheDir = path.resolve(value());
     else if (arg.startsWith('-')) throw new Error(`unknown option ${arg}`);
     else opts.files.push(arg);
   }
+  if (opts.shard && opts.files.length) throw new Error('--shard cannot be combined with files named on the command line');
   if (opts.jobs === null && env.TA_TEST_JOBS) opts.jobs = Math.floor(number('TA_TEST_JOBS', env.TA_TEST_JOBS));
   if (opts.browserJobs === null && env.TA_TEST_BROWSER_JOBS) opts.browserJobs = Math.floor(number('TA_TEST_BROWSER_JOBS', env.TA_TEST_BROWSER_JOBS));
   return opts;
@@ -425,6 +433,12 @@ function buildPlan(opts, { root, manifest, cache, files, bundles = null, bundleE
   return plan;
 }
 
+// Keeps the files of shard `shard` ({ index, count }, 1-based) of a list sorted by path: file k (0-based) belongs to shard (k % count) + 1.
+function shardOf(list, shard) {
+  const sorted = list.slice().sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  return sorted.filter((_, k) => (k % shard.count) + 1 === shard.index);
+}
+
 // ---------------------------------------------------------------- output
 
 const rerunCommand = file => `node scripts/run-tests.js ${file}`;
@@ -496,6 +510,10 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
   try { plan = buildPlan(opts, { root, manifest, cache, files, bundles, bundleError }); } catch (err) { process.stderr.write(`${err.message}\n`); return 2; }
   if (bundleError && !opts.changed) plan.notes.push(`the bundles could not be built (${bundleError}); no load records are written`);
 
+  if (opts.shard) {
+    for (const kind of ['unit', 'browser']) plan[kind] = shardOf(plan[kind], opts.shard);
+    write(`Shard ${opts.shard.index}/${opts.shard.count}: ${plan.unit.length} unit tests and ${plan.browser.length} browser scripts.\n`);
+  }
   const mode = opts.files.length ? 'named files' : opts.changed ? `changed since ${opts.base}` : opts.unit ? 'unit tests' : opts.browser ? 'browser scripts' : 'all tests';
   if (opts.dryRun) {
     write(`Dry run (${mode}): nothing is run.\n`);
@@ -619,5 +637,5 @@ if (require.main === module) {
 
 module.exports = {
   parseArgs, defaultJobs, loadWarning, loadCache, readJson, writeJson, orderFiles, hashInputs, snapshotProcesses, parseCounts, runFile, runPool,
-  buildPlan, summarize, main, recordFromLoads, bundleSources, readLoadsFile,
+  buildPlan, shardOf, summarize, main, recordFromLoads, bundleSources, readLoadsFile,
 };

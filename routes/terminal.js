@@ -937,7 +937,7 @@ function terminalBackend(taskId, id) {
   return row && agentBackends.isBackend(row.backend) ? row.backend : null;
 }
 
-// Whether `agent` can run on `backend` on this machine now ("Availability" in docs/design/agent-backends.md): { available: true } or { available: false, reason, message }.
+// Whether `agent` can run on `backend` on this machine now ("Availability" in docs/design/agent-backends.md): `true`, or { reason, message } when it cannot.
 // Only Codex on DeepSeek has a condition: Codex must be 0.164.0 or newer (DeepSeek's catalog names that client version). The version is read once per Codex binary
 // (its path, size and modification time) by `codexVersionProbe(binaryPath) -> '0.172.0' | null` (replaceable for tests: setCodexVersionProbe); a version that
 // cannot be read does not block.
@@ -964,19 +964,19 @@ function codexVersion() {
 }
 function pairAvailable(agent, backend) {
   const need = agent === 'codex' && agentBackends.isBackend(backend) ? agentBackends.BACKENDS[backend].codex.minVersion : null;
-  if (!need) return { available: true };
+  if (!need) return true;
   const have = codexVersion();
   const want = versionParts(need);
-  if (!have || !want) return { available: true };
+  if (!have || !want) return true;
   for (let index = 0; index < 3; index += 1) {
-    if (have[index] > want[index]) return { available: true };
-    if (have[index] < want[index]) return { available: false, reason: 'CODEX_TOO_OLD', message: `Codex ${have.join('.')} is too old for ${agentBackends.BACKENDS[backend].label}. Update Codex to ${need} or newer.` };
+    if (have[index] > want[index]) return true;
+    if (have[index] < want[index]) return { reason: 'CODEX_TOO_OLD', message: `Codex ${have.join('.')} is too old for ${agentBackends.BACKENDS[backend].label}. Update Codex to ${need} or newer.` };
   }
-  return { available: true };
+  return true;
 }
 function assertPairAvailable(agent, backend) {
   const answer = pairAvailable(agent, backend);
-  if (!answer.available) throw Object.assign(new Error('BACKEND_UNAVAILABLE'), { statusCode: 409, reason: answer.reason, detail: answer.message });
+  if (answer !== true) throw Object.assign(new Error('BACKEND_UNAVAILABLE'), { statusCode: 409, reason: answer.reason, detail: answer.message });
 }
 
 // The Codex launch of a terminal on a provider: { env, flags } (lib/agent-backends.js codexLaunch). The model catalog file (lib/codex-catalog.js) is passed when it can

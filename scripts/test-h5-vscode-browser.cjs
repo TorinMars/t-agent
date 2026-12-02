@@ -136,7 +136,7 @@ async function checkRow(t, label) {
   await openMore(t);
   const ids = await menuIds(page);
   const own = ['h5-session-rename', 'h5-session-copy', 'h5-session-restart']; // this session's actions come first, Delete session last
-  const want = t.touch ? [...own, 'h5-term-width', 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-remember', 'h5-refresh', 'h5-header-update', 'h5-session-delete'] : [...own, 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-remember', 'h5-refresh', 'h5-session-delete'];
+  const want = t.touch ? [...own, 'h5-term-width', 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-workflow', 'h5-header-remember', 'h5-refresh', 'h5-header-update', 'h5-session-delete'] : [...own, 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-workflow', 'h5-header-remember', 'h5-refresh', 'h5-session-delete'];
   assert.deepEqual(ids, want, `${label}: Open in VS Code after the mouse ball switch, before Remember this`);
   const row = page.locator('#h5-header-vscode');
   assert.equal(await row.textContent(), 'Open in VS Code');

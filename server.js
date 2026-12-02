@@ -277,6 +277,7 @@ app.use('/api/system', require('./routes/system'));
 app.use('/api/oss', require('./routes/oss').createOssRouter());
 // The site capability library the Settings "Site library" viewer reads (routes/browser-sites.js); the session check is the /api gate above.
 app.use('/api/browser-sites', require('./routes/browser-sites').createBrowserSitesRouter());
+app.use('/api/browser-workflows', require('./routes/browser-workflows').createBrowserWorkflowsRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
 app.use('/api/environment', require('./routes/environment').createEnvironmentRouter());
 app.use('/api/translate', require('./routes/translate').createTranslateRouter());
 // The backends of Claude terminals (a saved DeepSeek key and the models; status only, docs/design/claude-backends.md).

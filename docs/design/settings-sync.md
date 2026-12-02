@@ -20,6 +20,7 @@ The devices joined by service links keep one set of settings: a change on any of
 | `widget-language` | shared | `language` of `attention_widget_settings_v1` ('auto' is no value) |
 | `task-list-devices` | shared | `task_list_hidden_instances_v1`, as instance ids (below) |
 | `browser-sites` | shared | `browser_site_v1:<host>` and `browser_sites_tombstones_v1` (the site library, merged per site) |
+| `browser-workflows` | shared | `browser_workflow_v1:<workflow>`, `browser_workflows_tombstones_v1` and `browser_workflow_runs_v1` (the browser workflows and their run records, merged per workflow; [browser-workflows.md](browser-workflows.md)) |
 | `usage-record` | shared | `ui_usage_v1` (the "Record button use" switch of the usage data; the presses have their own sync, [usage-data.md](usage-data.md)) |
 | `usage-time-record` | shared | `usage_time_record_v1` (the "Record time" switch of the usage time; the rows have their own sync, [usage-time.md](usage-time.md)) |
 | `usage-memories-digest` | shared | `usage_memories_digest_v1` (the "Write a weekly digest" switch of the memories, [usage-time.md](usage-time.md)) |

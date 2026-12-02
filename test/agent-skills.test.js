@@ -293,9 +293,9 @@ const FLAGS = new Set(['recursive', 'all', 'max', 'json', 'force', 'prefix', 'co
 const SHORT_FLAGS = new Set(['o', 'H', 'X', 'd']);
 // `tcli browser` (scripts/tcli-browser.js): its commands, its sub-commands of net and record, and every flag they take.
 const BROWSER = require('../scripts/tcli.js').GROUPS.browser;
-const BROWSER_COMMANDS = new Set([...Object.keys(BROWSER.commands), 'net', 'record', 'download', 'help']);
-const BROWSER_SUBCOMMANDS = { net: new Set(Object.keys(BROWSER.net)), record: new Set(Object.keys(BROWSER.record)), download: new Set(Object.keys(BROWSER.download)) };
-for (const command of [...Object.values(BROWSER.commands), ...Object.values(BROWSER.net), ...Object.values(BROWSER.record), ...Object.values(BROWSER.download)]) {
+const BROWSER_COMMANDS = new Set([...Object.keys(BROWSER.commands), 'net', 'record', 'download', 'workflow', 'help']);
+const BROWSER_SUBCOMMANDS = { net: new Set(Object.keys(BROWSER.net)), record: new Set(Object.keys(BROWSER.record)), download: new Set(Object.keys(BROWSER.download)), workflow: new Set(Object.keys(BROWSER.workflow)) };
+for (const command of [...Object.values(BROWSER.commands), ...Object.values(BROWSER.net), ...Object.values(BROWSER.record), ...Object.values(BROWSER.download), ...Object.values(BROWSER.workflow)]) {
   for (const flag of [...(command.values || []), ...(command.bools || []), ...(command.multi || [])]) FLAGS.add(flag);
 }
 for (const flag of ['tab', 'browser', 'timeout']) FLAGS.add(flag);
@@ -382,7 +382,7 @@ test('browser SKILL.md: front matter, short, English only, the rules before the 
   for (const flag of new Set([...BROWSER_SOURCE.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map(found => found[1]))) assert.ok(FLAGS.has(flag), `--${flag}`);
   // The overview names every command of the CLI.
   for (const name of Object.keys(BROWSER.commands)) assert.match(BROWSER_SOURCE, new RegExp(`\`${name}[\`|,]`), `overview names ${name}`);
-  for (const name of ['net', 'record', 'download']) assert.ok(BROWSER_SOURCE.includes(`\`${name} `), name);
+  for (const name of ['net', 'record', 'download', 'workflow']) assert.ok(BROWSER_SOURCE.includes(`\`${name} `), name);
   // The two skills point to each other.
   assert.ok(TCLI_SOURCE.includes('`browser` skill'));
   assert.ok(BROWSER_SOURCE.includes('tcli browser help'));

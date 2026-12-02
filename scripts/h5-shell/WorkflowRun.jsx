@@ -98,9 +98,12 @@ export function WorkflowRunDialog({ ui, options = {}, onExited }) {
   const [checking, setChecking] = useState(false);
   const [workflows, setWorkflows] = useState(null);
   const [workflowId, setWorkflowId] = useState(given ? given.id : null);
-  const [details, setDetails] = useState({});
+  // Settings hands in the whole document with the defaults the person edited and has not saved yet: the dialog starts from that, and reads the engine's own
+  // copy only for a workflow it was given by id (or by name and id, as the session menu's list does).
+  const complete = Boolean(given && Array.isArray(given.vars) && Array.isArray(given.steps));
+  const [details, setDetails] = useState(() => (complete ? { [given.id]: given } : {}));
   const [loadError, setLoadError] = useState('');
-  const [values, setValues] = useState({});
+  const [values, setValues] = useState(() => (complete ? { [given.id]: initialValues(given) } : {}));
   const [chosen, setChosen] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);

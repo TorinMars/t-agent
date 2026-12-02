@@ -136,7 +136,7 @@ module.exports = {
       name: 'browser-workflows',
       sources: [H + 'BrowserWorkflows.jsx', H + 'browser-workflows-model.mjs', H + 'WorkflowRun.jsx', H + 'screen-workflow-run.jsx', H + 'workflow-run-model.mjs',
         'lib/browser-workflow-*.js', 'services/browser-workflows.js', 'routes/browser-workflows.js'],
-      tests: ['scripts/test-h5-browser-workflows-browser.cjs', 'scripts/test-h5-workflow-run-browser.cjs'],
+      tests: ['scripts/test-h5-browser-workflows-browser.cjs', 'scripts/test-h5-workflow-run-browser.cjs', 'scripts/test-h5-workflows-e2e-browser.cjs'],
     },
     {
       name: 'usage',

@@ -198,7 +198,7 @@ function WorkflowDialog({ id, engine, onClose, onChanged }) {
         <Button id="h5-workflow-delete" color="error" onClick={remove} disabled={!workflow || busy}>{t('Delete')}</Button>
         <Box sx={{ flex: 1 }} />
         <Button id="h5-workflow-copy" onClick={copy} disabled={!workflow || busy}>{t('Copy run prompt')}</Button>
-        <Button id="h5-workflow-run" variant={wide ? 'text' : 'outlined'} onClick={run} disabled={!workflow || busy}>{t('Run')}</Button>
+        <Button id="h5-workflow-dialog-run" variant={wide ? 'text' : 'outlined'} onClick={run} disabled={!workflow || busy}>{t('Run')}</Button>
         {wide ? <Button id="h5-workflow-cancel" onClick={onClose} disabled={busy}>{t('Cancel')}</Button> : null}
         {wide ? saveButton : null}
       </DialogActions>

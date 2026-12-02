@@ -20,6 +20,11 @@ I18n.add({
   "No {1} API key is saved. Set it in Settings, Agent backends, then try again.": "还没有保存 {1} API Key。请先在设置的智能体后端里填写，再重试。",
   "BACKEND_UNAVAILABLE": "这个后端现在无法在这台电脑上使用",
   "Codex {1} is too old for {2}. Update Codex to {3} or newer.": "Codex {1} 版本过旧，无法使用 {2}。请把 Codex 更新到 {3} 或更新版本。",
+  // Agent backends: codes of the engine and proxy routes (routes/engine-v1.js, routes/remote-servers.js; docs/design/agent-backends.md)
+  "AGENT_BUSY": "智能体正在工作，切换会中断当前这一轮",
+  "BACKEND_SWITCH_FAILED": "会话无法在新的后端上启动，已回到原来的后端",
+  "BACKEND_UNSUPPORTED": "这个服务的版本过旧，无法用这个后端启动会话，请先升级",
+  "BACKEND_SWITCH_UNSUPPORTED": "这个服务的版本过旧，无法切换会话的后端，请先升级",
   // The initial command of a new terminal (routes/terminal.js cleanInitialCommand, routes/remote-servers.js)
   "INVALID_INITIAL_COMMAND": "启动命令无效",
   "INITIAL_COMMAND_TOO_LONG": "启动命令太长（最多 4000 个字符）",

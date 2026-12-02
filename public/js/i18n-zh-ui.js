@@ -3690,6 +3690,8 @@ I18n.add({
   "{1} is working. Switching stops the current turn; what it has written to files so far stays.": "{1} 正在工作。切换会停止当前这一轮；它已写入文件的内容会保留。",
   "{1} is waiting for an answer. Switching ends that question; what it has written to files so far stays.": "{1} 正在等你回答。切换会结束这个问题；它已写入文件的内容会保留。",
   "The session restarts and continues this conversation on the new backend. The text of this terminal is cleared; the conversation is not.": "会话会重新启动，并在新的后端上继续这段对话。这个终端里的文字会被清空，对话不会丢。",
+  "Codex continues this conversation as a copy on the new backend. The current conversation stays in Earlier sessions. The text of this terminal is cleared.": "Codex 会在新的后端上以副本的方式继续这段对话。当前的对话会留在“更早的会话”里。这个终端里的文字会被清空。",
+  "Codex cannot carry this conversation back to Official: a new conversation starts here; the current one stays in Earlier sessions.": "Codex 无法把这段对话带回官方：这里会开始一段新的对话；当前这段会留在“更早的会话”里。",
   "No message has been sent in this session yet, so it starts new on the new backend.": "这个会话还没有发过消息，所以会在新的后端上全新开始。",
   "Add key opens Settings, Agent backends. Nothing changes until you choose Switch.": "“添加密钥”会打开设置里的 Agent 后端。在你点“切换”之前不会有任何变化。",
   "A backend that cannot run on this engine stays in the list with its reason. Keys are shared by all your engines.": "这台引擎不能运行的后端会留在列表里并写明原因。密钥由你所有的引擎共用。",

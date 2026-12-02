@@ -44,6 +44,9 @@ const REMOTES = [
 function optionsOf(server, row) {
   const codex = row.agent === 'codex';
   const model = id => (id === 'deepseek' ? 'deepseek-flash' : codex ? 'glm-5.4' : 'glm-5.4[1m]');
+  // What each choice does with the conversation: Claude resumes; Codex forks onto a provider and starts a new conversation back on Official.
+  const session = id => (id === (row.backend || null) ? 'resume' : !codex ? 'resume' : id ? 'fork' : 'fresh');
+  const withSession = option => ({ ...option, session: session(option.id) });
   return {
     agent: row.agent, current: row.backend || null, state: server.state, session: 'resume',
     options: [
@@ -52,7 +55,7 @@ function optionsOf(server, row) {
         ? { id: 'deepseek', label: 'DeepSeek', model: model('deepseek'), key_set: true, available: false, reason: 'CODEX_TOO_OLD', message: TOO_OLD }
         : { id: 'deepseek', label: 'DeepSeek', model: model('deepseek'), key_set: server.keys.deepseek, available: true },
       { id: 'glm', label: 'GLM', model: model('glm'), key_set: server.keys.glm, region: 'cn', available: true },
-    ],
+    ].map(withSession),
   };
 }
 
@@ -270,6 +273,7 @@ async function stateChecks(t) {
   assert.match(await page.locator('#h5-backend-switch-working').textContent(), /^Codex is working\. Switching stops the current turn; what it has written to files so far stays\./, `${size}: the warning names the agent`);
   await page.locator('input[data-backend="glm"]').check({ force: true }).catch(async () => press(page.locator('#h5-backend-switch input[data-backend="glm"]')));
   assert.equal(await page.locator('#h5-backend-switch-go').textContent(), 'Stop and switch', `${size}: the button says what it does`);
+  assert.equal(await page.locator('#h5-backend-switch-note').textContent(), 'Codex continues this conversation as a copy on the new backend. The current conversation stays in Earlier sessions. The text of this terminal is cleared.', `${size}: Codex onto a provider says it forks`);
   assert.equal(await page.locator('#h5-backend-switch-go').evaluate(node => getComputedStyle(node).color !== getComputedStyle(document.querySelector('#h5-backend-switch-cancel')).color), true, `${size}: it is in the error colour, not the cancel colour`);
   await shot(page, `${size}-3-working.png`);
   // The request holds: the busy line and the off buttons.
@@ -311,6 +315,12 @@ async function stateChecks(t) {
   assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals/cx1/backend', { backend: 'deepseek', force: true }], `${size}: then it is sent with force`);
   await tag().waitFor(SHORT);
   assert.equal(await tag().textContent(), 'DeepSeek');
+  // Back on Official a Codex conversation cannot go on: the dialog says a new one starts, before the person switches.
+  server.state = 'idle';
+  await openDialog();
+  await press(page.locator('#h5-backend-switch input[data-backend="official"]'));
+  assert.equal(await page.locator('#h5-backend-switch-note').textContent(), 'Codex cannot carry this conversation back to Official: a new conversation starts here; the current one stays in Earlier sessions.', `${size}: Codex back to Official says it starts new`);
+  await closeDialog();
   // An option the engine says is unavailable keeps its reason and cannot be chosen.
   server.state = 'idle';
   server.tooOld = true;

@@ -52,3 +52,19 @@ test('a provider the engine does not list is unavailable and cannot be switched 
   assert.equal(INFO.options[1].available, true, 'the answer is not changed');
   assert.deepEqual(switchView(null, {}).options, []);
 });
+
+test('codexCarry: what the picked choice does with a Codex conversation, from the answer of the engine', async () => {
+  const { codexCarry } = await load();
+  const codex = (current, sessions) => ({
+    agent: 'codex', current, state: 'idle', session: 'resume',
+    options: [{ id: null, session: sessions[0] }, { id: 'deepseek', session: sessions[1] }, { id: 'glm', session: sessions[2] }],
+  });
+  assert.equal(codexCarry(codex(null, ['resume', 'fork', 'fork']), 'glm'), 'fork');
+  assert.equal(codexCarry(codex('glm', ['fresh', 'fork', 'resume']), 'official'), 'fresh');
+  assert.equal(codexCarry(codex('glm', ['fresh', 'fork', 'resume']), null), 'fresh');
+  assert.equal(codexCarry(codex('glm', ['fresh', 'fork', 'resume']), 'glm'), null, 'the current backend changes nothing');
+  assert.equal(codexCarry(codex('glm', ['fresh', 'fork', 'resume']), undefined), null, 'no choice yet');
+  assert.equal(codexCarry({ ...codex(null, ['resume', 'resume', 'resume']), agent: 'claude' }, 'glm'), null, 'Claude resumes everywhere');
+  assert.equal(codexCarry({ agent: 'codex', current: null, options: [{ id: 'glm' }] }, 'glm'), null, 'an engine that does not say');
+  assert.equal(codexCarry(null, 'glm'), null);
+});

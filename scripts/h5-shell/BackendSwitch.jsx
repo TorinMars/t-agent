@@ -17,7 +17,7 @@ import { Icon } from './Icons.jsx';
 import { shallowEqual } from './store.mjs';
 import { useStore } from './use-store.mjs';
 import { AGENTS, switchRuns } from './agent-backend.mjs';
-import { switchView } from './backend-switch.mjs';
+import { switchView, codexCarry } from './backend-switch.mjs';
 
 // "Switch backend" ("Switch backend" in docs/design/page-dialogs.md; the rules in docs/design/agent-backends.md): a running Claude or Codex session continues on
 // Official, DeepSeek or GLM. Two parts. The row `#h5-session-backend` of the session header's More menu (`BackendMenuItem`; the session row's menu in the task list has
@@ -53,6 +53,9 @@ export function BackendMenuItem({ ui, onClose }) {
 const AGENT_NAMES = { claude: 'Claude', codex: 'Codex' };
 const KEEP_TEXT = 'The session restarts and continues this conversation on the new backend. The text of this terminal is cleared; the conversation is not.';
 const FRESH_TEXT = 'No message has been sent in this session yet, so it starts new on the new backend.';
+// Codex keeps a thread under the provider it began on: a fork onto DeepSeek or GLM, a new conversation back on Official ("Codex across providers" in docs/design/agent-backends.md).
+const FORK_TEXT = 'Codex continues this conversation as a copy on the new backend. The current conversation stays in Earlier sessions. The text of this terminal is cleared.';
+const CODEX_FRESH_TEXT = 'Codex cannot carry this conversation back to Official: a new conversation starts here; the current one stays in Earlier sessions.';
 const KEY_TEXT = 'Add key opens Settings, Agent backends. Nothing changes until you choose Switch.';
 const UNAVAILABLE_TEXT = 'A backend that cannot run on this engine stays in the list with its reason. Keys are shared by all your engines.';
 
@@ -96,6 +99,7 @@ export function BackendSwitchDialog({ state, ui }) {
   const needsKey = options.some(option => (option.id || null) && option.available !== false && option.key_set === false);
   const unavailable = options.some(option => option.available === false);
   const close = () => { if (!busy) ui.actions.backendSwitchClose(); };
+  const carry = codexCarry(info, picked);
   const waitingAnswer = decision.working && activity === 'waiting';
   return (
     <Dialog id="h5-backend-switch" open={Boolean(dialog)} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-backend-switch-title" aria-busy={busy || undefined}>
@@ -151,7 +155,11 @@ export function BackendSwitchDialog({ state, ui }) {
             : t(`${name} is working. Switching stops the current turn; what it has written to files so far stays.`)}
         </Note>
       ) : null}
-      {info ? <Note icon="infoCircle">{t(needsKey ? KEY_TEXT : unavailable ? UNAVAILABLE_TEXT : info.session === 'fresh' ? FRESH_TEXT : KEEP_TEXT)}</Note> : null}
+      {info ? (
+        <Note id="h5-backend-switch-note" icon="infoCircle">
+          {t(carry === 'fork' ? FORK_TEXT : carry === 'fresh' ? CODEX_FRESH_TEXT : needsKey ? KEY_TEXT : unavailable ? UNAVAILABLE_TEXT : info.session === 'fresh' ? FRESH_TEXT : KEEP_TEXT)}
+        </Note>
+      ) : null}
       {busy ? (
         <Box id="h5-backend-switch-busy" role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 3, pt: 1.5, color: 'text.primary' }}>
           <CircularProgress size={20} /><Typography variant="body2">{t(`Restarting on ${shown.busy}…`)}</Typography>

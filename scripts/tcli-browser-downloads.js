@@ -26,6 +26,7 @@ function createDownloadCommands(h, { cmd, print, common, timeoutOf, prune }) {
     const entry = answer.download;
     if (answer.done && entry.state === 'complete') return `Downloaded ${nameOf(entry)} (${humanSize(entry.bytes_total ?? entry.bytes_received)}) · ${entry.download_id}`;
     if (answer.done) return `Download failed: ${nameOf(entry)} (${clean(entry.error, 60) || 'UNKNOWN'}) · ${entry.download_id}`;
+    if (entry.asking) return `Waiting for the person to allow the download of ${nameOf(entry)} · ${entry.download_id}; run it again`;
     const done = percent(entry);
     return `Still downloading ${nameOf(entry)} (${done === null ? `${humanSize(entry.bytes_received || 0)} so far` : `${done}%`}) · ${entry.download_id}; run it again`;
   };

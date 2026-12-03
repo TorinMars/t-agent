@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-Files a session downloads in the browser (extension 1.1.0): tracking in the extension, the file route on the tcli relay and `tcli browser download`. The agent clicks a download link with `tcli browser click`; the browser saves the file in its own download folder; the agent then gets the file into its task with `tcli browser download get`. This is feature C of the side panel work (the wire contract is section 3.13 of the plan; the sessions and the gate are in `docs/design/browser-permissions.md`).
+Files a session downloads in the browser (extension 1.1.0): tracking in the extension, the file route on the tcli relay and `tcli browser download`. The agent clicks a download link with `tcli browser click`; the browser saves the file in its own download folder; the agent then gets the file into its task with `tcli browser download get`. This is feature C of the side panel work (the wire contract is "Methods" below; the sessions and the gate are in `docs/design/browser-permissions.md`).
 
 ## What is tracked
 
@@ -67,12 +67,20 @@ The browser and T-Agent are on one computer, so the file is already on the engin
 - Names from the page are shown on one line without control characters (a terminal escape in a file name does nothing).
 - Exit codes follow the status: `DOWNLOAD_NOT_FOUND` 404 is 3, `DOWNLOAD_NOT_READY` 409 is 1; both come with their hint (`lib/browser-error-hints.js`).
 
+## Asking before a download
+
+A tracked download of a session is paused at once and the person is asked whether it may start (extension 1.2.0). The worker gives the downloads module the hook `ask: info => gate.askDownload(info)`; the module calls it with `{ tab_id, session_key, filename, bytes, url, site_url }`, where `url` is the download's address and `site_url` the address of the tab the download is attributed to (the site of the question and of a rule). The gate answers `'allowed'` at once when nothing needs asking: an older server, an entry without a session, a handover in mode `free`, a `download` rule for that session and site, or a download question allowed on that tab in the last 10 seconds. Else it opens a question without a held command (`cmd_id: null`, `action.verb: 'download'`, the file name and size, the tab's site), which waits up to 5 minutes for an answer `'allowed' | 'denied' | 'expired' | 'cancelled'`.
+
+- The person sees the question in the Chrome side panel and on the T-Agent page, like the other questions of the tab; `Always allow downloads on {site}` adds the rule for that session and site. While it is open the tab is `waiting` and other commands on it are refused; `downloads.list` and `downloads.wait` do not take a tab and pass.
+- While the question is open the entry has `asking: true` and stays `in_progress`. An allowed download resumes. A `tcli browser download wait` that finds it not done prints `Waiting for the person to allow the download of q3.pdf · d_17; run it again` (exit 0, like "Still downloading"); `--json` prints the entry with `asking: true`.
+- A denied or cancelled download is cancelled and erased from Chrome's list; its entry becomes `failed` with `ACTION_DENIED`, and `ended_at` is set. An expired question gives `ACTION_TIMEOUT`. The Chrome events for that cancel and erase do not change the answer.
+- Limits: the pause follows Chrome's `onCreated`, so a small file can complete first; a pause Chrome refuses (the file is done, or the download cannot be paused) leaves the entry as it was and nothing is asked. With "Ask where to save each file before downloading", Chrome's own dialog appears as well; the file starts only after both the place is chosen and the question is answered. A download Chrome blocks or holds as dangerous may never reach a pausable state; it is left as Chrome leaves it, not asked.
+
 ## Known limits
 
 - The redaction of the worker (`lib/browser-redact.js`) hides any value under a key whose name has the word `session` in it, so `session_key` of an entry reaches the server as `<redacted:N>`. Nothing depends on it: the extension filters by session itself, and the route needs only the id and the file.
 - The 10 s window is the only evidence of "T-Agent started this"; a download started by a script a command ran earlier (more than 10 s before) is not tracked. A page that opens its download in a new tab acts through the opener tab, which is the one attributed.
 - A download Chrome holds as dangerous never becomes `complete` until the person accepts it; `wait` ends with `done: false`.
-- Release 2 adds the question before a download starts (section 4.2 of the plan); it will pause the download in this module.
 
 ## Tests
 

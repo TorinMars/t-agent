@@ -11,6 +11,24 @@ const run = () => {};
 const event = (id, title, extra = {}) => ({ id, shape: 'event', type: 'info', message: extra.message || '', title, kind: 'attention', actions: extra.actions || [], ms: extra.ms || 0 });
 const feedback = (id, message, type = 'info', extra = {}) => ({ id, shape: 'feedback', type, message, actions: extra.actions || [], ms: extra.ms || 0 });
 
+test('an action keeps its tone and its raw label; an unknown tone is dropped', async () => {
+  const { makeNotice } = await model();
+  const made = makeNotice(1, 'Settings changed', 'info', {
+    actions: [
+      { label: 'Deny', run, tone: 'danger' },
+      { label: 'Allow once', run, tone: 'primary' },
+      { label: 'Always allow on acme.example', run, raw: true },
+      { label: 'Other', run, tone: 'success', raw: 'yes' },
+    ],
+  });
+  assert.deepEqual(made.actions.map(action => [action.label, action.tone || null, action.raw === true]), [
+    ['Deny', 'danger', false],
+    ['Allow once', 'primary', false],
+    ['Always allow on acme.example', null, true],
+    ['Other', null, false],
+  ]);
+});
+
 test('a call is feedback by default and an event with options.event', async () => {
   const { makeNotice } = await model();
   const plain = makeNotice(1, ' Saved ', 'success', {}, 1000);

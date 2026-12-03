@@ -340,6 +340,9 @@ function infoHandler(req, res) {
       require('../services/vscode-web').CAPABILITY,
       // attention:vscode-install: GET|POST /v1/attention/market/plugins/:name/vscode (engine:admin), a vscode plugin into this engine's VS Code.
       require('../services/vscode-extension-install').CAPABILITY,
+      // browser:approvals: the activity snapshot carries `browser_requests`, and GET /v1/browser/approvals and POST /v1/browser/approvals/:id/answer exist
+      // (services/browser-approvals.js). A page shows and answers the browser requests of an engine only when it lists this.
+      require('../services/browser-approvals').CAPABILITY,
       'engine:update', 'pm2:manage', 'apps:manage', 'agent-config:manage', 'file-sync:manage', 'workspace:manage', 'agent-chat:manage',
     ],
   });
@@ -735,7 +738,7 @@ router.use('/vscode/web', vscodeWebEngine.createVscodeWebEngineRouter());
 router.get('/terminal-activity', requireEngineAuth('terminal:execute'), (req, res) => {
   // `?kinds=1`: { activity, waiting_kind } ("Two waiting kinds" in docs/design/terminals.md); without it the bare activity, as older Clients read it.
   const ids = visibleTo(req, taskArchive.activeTaskIds(db, principal(req)));
-  res.json(req.query.kinds === '1' ? { activity: terminal.activitySnapshot(ids), waiting_kind: terminal.waitingKindSnapshot(ids) } : terminal.activitySnapshot(ids));
+  res.json(req.query.kinds === '1' ? { activity: terminal.activitySnapshot(ids), waiting_kind: terminal.waitingKindSnapshot(ids), ...terminal.activityExtra(ids) } : terminal.activitySnapshot(ids));
 });
 
 router.get('/terminal-activity/stream', requireEngineAuth('terminal:execute'), (req, res) => {
@@ -750,6 +753,8 @@ router.get('/terminal-activity/stream', requireEngineAuth('terminal:execute'), (
 router.get('/terminal-subagents', requireEngineAuth('terminal:execute'), (req, res) => {
   res.json(terminal.subagentSnapshot(visibleTo(req, taskArchive.activeTaskIds(db, principal(req)))));
 });
+// A base line of Release 2 (browser requests).
+require('./browser-approvals').mountEngineRoutes(router, { requireEngineAuth, visibleTo, activeTaskIds: req => taskArchive.activeTaskIds(db, principal(req)) });
 
 router.post('/tasks/:id/terminal/ack', requireEngineAuth('terminal:execute'), (req, res) => {
   const task = tasks.ownedTask(principal(req), req.params.id);

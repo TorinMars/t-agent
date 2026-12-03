@@ -21,6 +21,7 @@ let env;
 let ext;
 let behaviour = {};
 let olderServer = false; // the relay answers like a T-Agent from before the recording filters
+const postBodies = []; // every POST /cmd body as the relay parsed it (accept_pending)
 
 const ELEMENTS = [
   { ref: 'e1', tag: 'a', role: 'link', name: 'Docs', href: 'https://shop.test/docs', rect: { x: 0, y: 0, w: 10, h: 10 }, in_viewport: true },
@@ -28,8 +29,8 @@ const ELEMENTS = [
   { ref: 'e3', tag: 'button', role: 'button', name: 'Sign in', disabled: true, rect: { x: 0, y: 900, w: 10, h: 10 }, in_viewport: false },
 ];
 
-function handler(method, params) {
-  if (behaviour[method]) return behaviour[method](params);
+function handler(method, params, cmd) {
+  if (behaviour[method]) return behaviour[method](params, cmd);
   switch (method) {
     case 'tabs.list': return { tabs: [{ tab_id: 11, window_id: 1, url: 'https://shop.test/', title: 'Shop', active: true, how: 'group', capturing: true, recording_id: null }, { tab_id: 12, window_id: 1, url: 'https://mail.test/', title: 'Mail', active: false, how: 'handed', capturing: false, recording_id: 'rec_a_b' }] };
     case 'tabs.open': return { tab: { tab_id: 13, url: params.url, title: '' } };
@@ -61,7 +62,16 @@ test.before(async () => {
     req.query = {};
     return next();
   });
-  app.use('/api/tcli/browser', createBrowserRelayRouter({ bridge: () => holder.bridge, recordings: () => recordings, db, isLocal: () => true, verifyToken: (task, terminal, token) => task === 21 && terminal === 'term-b' && token === TOKEN }));
+  // The route's own parser sees req._body and skips; this copy records the body for the accept_pending check.
+  app.use('/api/tcli/browser', (req, res, next) => {
+    if (req.method !== 'POST' || req.path !== '/cmd') return next();
+    express.json({ limit: '8mb' })(req, res, error => {
+      if (error) return next(error);
+      postBodies.push(req.body);
+      return next();
+    });
+  });
+  app.use('/api/tcli/browser', createBrowserRelayRouter({ bridge: () => holder.bridge, recordings: () => recordings, db, isLocal: () => true, verifyToken: (task, terminal, token) => task === 21 && ['term-b', 'term-c'].includes(terminal) && token === TOKEN }));
   env = await bridgeServer({ app, db, bridgeOptions: { recordings } });
   holder.bridge = env.bridge;
   const { token } = env.bridge.pair({ code: env.bridge.createPairCode().code, name: 'Work Chrome' });
@@ -72,7 +82,7 @@ test.after(async () => {
   await env.close();
   fs.rmSync(work, { recursive: true, force: true });
 });
-test.beforeEach(() => { behaviour = {}; ext.commands.length = 0; });
+test.beforeEach(() => { behaviour = {}; ext.commands.length = 0; postBodies.length = 0; });
 
 const terminalEnv = (overrides = {}) => ({ PATH: process.env.PATH, HOME: work, TA_HOOK_URL: `${env.base}/hooks/terminal-activity?task=21&terminal=term-b`, TA_HOOK_TOKEN: TOKEN, ...overrides });
 function run(args, { envVars = terminalEnv(), cwd = work } = {}) {
@@ -562,6 +572,135 @@ test('TAB_AMBIGUOUS and TAB_NOT_CLOSED: usage-class exit code, a hint, and "Clos
   assert.equal(done.out.trim(), 'Closed the tab');
 });
 
+
+// ── Waiting for the person (extension 1.2.0, "Wire: approvals" in docs/design/browser-permissions.md) ──
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const HELD_BRIEF = { verb: 'click', name: 'Send invoice', n: null, http_method: null, site: 'acme.example' };
+// The shared handler holds the command: cmd.held, a short wait, cmd.resumed, then the result (or the error `finish` throws).
+const holdThen = ({ holdMs = 60, brief = HELD_BRIEF, finish = () => ({ clicked: { ref: 'e1', tag: 'button', name: 'Send invoice' } }) } = {}) => async (params, cmd) => {
+  ext.event('cmd.held', { id: cmd.id, approval_id: 'ap_abcdefghij', expires_at: Date.now() + 300_000, brief });
+  await sleep(holdMs);
+  ext.event('cmd.resumed', { id: cmd.id });
+  return finish();
+};
+
+test('a held click: exit 0, the normal answer on stdout, the waiting line on stderr', async () => {
+  behaviour['input.click'] = holdThen({ holdMs: 80 });
+  const answer = await run(['click', 'e1']);
+  assert.equal(answer.code, 0, answer.err);
+  assert.equal(answer.out, 'Clicked e1 button "Send invoice"\n');
+  assert.match(answer.err, /^Waiting for the person to allow clicking “Send invoice” on acme\.example \(\d+:\d\d left\)\.\.\.\n$/);
+});
+
+test('a held command that fails when it ends: each code reaches tcli with its exit code and hint', async () => {
+  const cases = [
+    ['ACTION_DENIED', 'The person did not allow clicking “Send invoice”', 2],
+    ['ACTION_TIMEOUT', 'No answer in 5 minutes; the click was not done.', 1],
+    ['TARGET_CHANGED', 'The page changed while the person was deciding; nothing was done', 1],
+    ['STOPPED_BY_USER', 'The person pressed Stop for your session', 1],
+  ];
+  for (const [code, message, exit] of cases) {
+    behaviour['input.click'] = holdThen({ holdMs: 40, finish: () => { throw Object.assign(new Error(message), { code }); } });
+    const answer = await run(['click', 'e1']);
+    assert.equal(answer.code, exit, code);
+    assert.equal(answer.out, '', code);
+    assert.match(answer.err, new RegExp(`\\(${code}\\)`), code);
+    assert.match(answer.err, /hint: /, `${code} has a hint`);
+    assert.match(answer.err, /^Waiting for the person to allow clicking “Send invoice”/, code);
+  }
+});
+
+test('--json of a held command: only the final answer or the error with its hint; the waiting lines stay on stderr', async () => {
+  behaviour['input.click'] = holdThen({ holdMs: 40 });
+  const ok = await run(['click', 'e1', '--json']);
+  assert.equal(ok.code, 0);
+  assert.deepEqual(JSON.parse(ok.out), { clicked: { ref: 'e1', tag: 'button', name: 'Send invoice' } });
+  assert.match(ok.err, /^Waiting for the person to allow clicking/);
+  behaviour['input.click'] = holdThen({ holdMs: 40, finish: () => { throw Object.assign(new Error('The person did not allow clicking “Send invoice”'), { code: 'ACTION_DENIED' }); } });
+  const refused = await run(['click', 'e1', '--json']);
+  assert.equal(refused.code, 2);
+  assert.equal(refused.out, '');
+  const body = JSON.parse(refused.err.trim().split('\n').pop());
+  assert.equal(body.error, 'ACTION_DENIED');
+  assert.equal(body.exit, 2);
+  assert.ok(body.hint, 'the hint is in the JSON error');
+  assert.match(refused.err, /^Waiting for the person to allow clicking/);
+});
+
+test('GET /cmd/:wait_id of another terminal answers 404 WAIT_NOT_FOUND; the terminal that sent it gets the result; wait_ms is checked', async () => {
+  behaviour['input.click'] = holdThen({ holdMs: 250 });
+  const headers = { 'content-type': 'application/json', 'x-t-agent-task': '21', 'x-t-agent-terminal': 'term-b', 'x-t-agent-token': TOKEN };
+  const response = await fetch(`${env.base}/api/tcli/browser/cmd`, { method: 'POST', headers, body: JSON.stringify({ method: 'input.click', params: { target: { ref: 'e1' } }, accept_pending: true }) });
+  assert.equal(response.status, 202);
+  const { pending } = await response.json();
+  assert.match(pending.wait_id, /^w_[0-9a-f]{16}$/);
+  assert.deepEqual([pending.approval.id, pending.approval.verb, pending.approval.name, pending.approval.site], ['ap_abcdefghij', 'click', 'Send invoice', 'acme.example']);
+  assert.ok(Number.isInteger(pending.approval.seconds_left) && pending.approval.seconds_left > 0);
+  const other = await fetch(`${env.base}/api/tcli/browser/cmd/${pending.wait_id}?wait_ms=0`, { headers: { ...headers, 'x-t-agent-terminal': 'term-c' } });
+  assert.equal(other.status, 404);
+  assert.deepEqual(await other.json(), { error: 'WAIT_NOT_FOUND', message: 'There is no such waiting command of this terminal' });
+  const mine = await fetch(`${env.base}/api/tcli/browser/cmd/${pending.wait_id}?wait_ms=2000`, { headers });
+  assert.equal(mine.status, 200);
+  assert.deepEqual(await mine.json(), { clicked: { ref: 'e1', tag: 'button', name: 'Send invoice' } });
+  for (const waitMs of ['30001', '-1', 'x', '']) {
+    const bad = await fetch(`${env.base}/api/tcli/browser/cmd/${pending.wait_id}?wait_ms=${waitMs}`, { headers });
+    assert.equal(bad.status, 400, waitMs);
+    assert.equal((await bad.json()).error, 'BAD_PARAMS');
+  }
+});
+
+test('the POST of tcli carries accept_pending; without it a held command answers 200 only at the end', async () => {
+  behaviour['input.click'] = holdThen({ holdMs: 40 });
+  await run(['click', 'e1']);
+  assert.equal(postBodies.at(-1).accept_pending, true);
+  assert.deepEqual([postBodies.at(-1).method, postBodies.at(-1).params], ['input.click', { target: { ref: 'e1' } }]);
+  behaviour['input.click'] = holdThen({ holdMs: 300 });
+  const started = Date.now();
+  const response = await fetch(`${env.base}/api/tcli/browser/cmd`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-t-agent-task': '21', 'x-t-agent-terminal': 'term-b', 'x-t-agent-token': TOKEN },
+    body: JSON.stringify({ method: 'input.click', params: { target: { ref: 'e1' } } }),
+  });
+  assert.equal(response.status, 200, 'no 202 without accept_pending');
+  assert.ok(Date.now() - started >= 250, `${Date.now() - started} ms`);
+  assert.deepEqual(await response.json(), { clicked: { ref: 'e1', tag: 'button', name: 'Send invoice' } });
+  assert.equal(postBodies.at(-1).accept_pending, undefined);
+});
+
+test('the waiting lines: every phrase, the site and the remaining time; "Still waiting" once a minute', () => {
+  const { waitingLine } = require('../scripts/tcli-browser');
+  const approval = (extra = {}) => ({ verb: 'click', name: 'Send invoice', n: null, http_method: null, site: 'acme.example', seconds_left: 298, ...extra });
+  const line = (extra, lastAt = 0, at = 1_000_000) => waitingLine(approval(extra), lastAt, at);
+  assert.equal(line({}), 'Waiting for the person to allow clicking “Send invoice” on acme.example (4:58 left)...');
+  assert.equal(line({ site: null }), 'Waiting for the person to allow clicking “Send invoice” (4:58 left)...');
+  assert.equal(line({ name: null }), 'Waiting for the person to allow a click on the page on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'type' }), 'Waiting for the person to allow typing into “Send invoice” on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'type', name: null }), 'Waiting for the person to allow typing into a field on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'press' }), 'Waiting for the person to allow pressing Enter in “Send invoice” on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'press', name: null }), 'Waiting for the person to allow pressing Enter on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'check' }), 'Waiting for the person to allow changing “Send invoice” on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'check', name: null }), 'Waiting for the person to allow changing a setting on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'select' }), 'Waiting for the person to allow choosing in “Send invoice” on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'select', name: null }), 'Waiting for the person to allow choosing an option on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'drag' }), 'Waiting for the person to allow dragging to “Send invoice” on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'drag', name: null }), 'Waiting for the person to allow a drag on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'fill', n: 1 }), 'Waiting for the person to allow filling 1 field on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'fill', n: 3, name: null }), 'Waiting for the person to allow filling 3 fields on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'upload', n: 1 }), 'Waiting for the person to allow uploading 1 file on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'upload', n: 2 }), 'Waiting for the person to allow uploading 2 files on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'request', http_method: 'POST' }), 'Waiting for the person to allow a POST request on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'request' }), 'Waiting for the person to allow a request on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'script' }), 'Waiting for the person to allow running a script in the page on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'dialog' }), 'Waiting for the person to allow accepting a page dialog on acme.example (4:58 left)...');
+  assert.equal(line({ verb: 'nope' }), 'Waiting for the person to allow this action on acme.example (4:58 left)...');
+  assert.equal(line({ seconds_left: 7 }), 'Waiting for the person to allow clicking “Send invoice” on acme.example (0:07 left)...');
+  assert.equal(line({ seconds_left: 0 }), 'Waiting for the person to allow clicking “Send invoice” on acme.example (0:00 left)...');
+  assert.equal(waitingLine(null, 0, 1_000_000), null, 'no approval: nothing to say');
+  assert.equal(waitingLine(approval(), 1_000_000, 1_059_999), null, 'less than a minute since the last line');
+  assert.equal(waitingLine(approval(), 1_000_000, 1_060_000), 'Still waiting (4:58 left)...');
+  assert.equal(waitingLine(approval({ seconds_left: 7 }), 1_000_000, 1_060_000), 'Still waiting (0:07 left)...');
+});
 
 test('status when nothing is connected: exit 4 and how to pair', async () => {
   ext.close();

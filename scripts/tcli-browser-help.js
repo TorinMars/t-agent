@@ -215,12 +215,13 @@ is never listed)
     --force                replace an existing file
 
 When a click starts a download the browser saves the file in its own download folder. Wait for it with download
-wait, then copy it with download get. get refuses to overwrite an existing file unless you add --force, and T-Agent
-does not hand over files that look like credentials. DOWNLOAD_NOT_FOUND: download list. DOWNLOAD_NOT_READY (still in
-progress, or failed): download wait, then get again.
+wait, then copy it with download get. A download of your session can wait for the person to allow it in the T-Agent
+side panel; a refused one is failed with ACTION_DENIED (or ACTION_TIMEOUT when the question expired). get refuses to
+overwrite an existing file unless you add --force, and T-Agent does not hand over files that look like credentials.
+DOWNLOAD_NOT_FOUND: download list. DOWNLOAD_NOT_READY (still in progress, or failed): download wait, then get again.
 `;
 
-const PANEL = `tcli browser help panel: pages the person hands over, sites, Stop and Take back (extension 1.1.0)
+const PANEL = `tcli browser help panel: pages the person hands over, sites, Stop and Take back (extension 1.2.0)
 
   In the T-Agent side panel of Chrome the person hands a page to ONE session and to one site. A handed page is for
   your session and for the site it was on when it was handed; the person sees your steps there and can press Stop at
@@ -230,6 +231,17 @@ const PANEL = `tcli browser help panel: pages the person hands over, sites, Stop
     direct request): tell the person and wait.
   - Stop ends your work in that tab: commands answer STOPPED_BY_USER (exit 1) until the person resumes. A running
     command stops at its next checkpoint. Take back releases the tab to the person.
+  - A risky action waits for the person for up to 5 minutes: send, delete, pay, submit, upload, a request that is
+    not GET, typing into a password, card or code field, accepting a page dialog, a download; on a handed page
+    also eval.
+    While it waits tcli prints "Waiting for the person to allow ... (4:58 left)..." on stderr, and the command
+    simply takes longer: let it wait, do not send it again.
+  - ACTION_DENIED (exit 2) and ACTION_TIMEOUT (exit 1): it was not done. Say what you wanted and why; do not look
+    for another way to the same result.
+  - WAITING_FOR_USER (exit 1): another command of yours is waiting for the person on that tab; send nothing more to
+    it until it has answered.
+  - TARGET_CHANGED (exit 1): the page changed while the person decided; take a new snapshot, then decide again.
+  - Do not move work to a tab of your own to avoid a question.
   What to do: stop, say what you wanted to do, ask what next. Never retry around it.
   - TAB_HANDED_TO_OTHER: use a tab of your own (open <url>) or ask the person to hand the page to your session.
   A page script or a request that already started finishes after a Stop. close on a handed tab only releases it.
@@ -377,6 +389,10 @@ const MEANINGS = {
   TAB_HANDED_TO_OTHER: [2, 'The person handed this page to another session (help panel)'],
   SITE_NOT_ALLOWED: [2, 'The page went to a site the handover does not cover: the person decides in the side panel'],
   STOPPED_BY_USER: [1, 'The person pressed Stop for your session'],
+  ACTION_DENIED: [2, 'The person did not allow the risky action (help panel)'],
+  ACTION_TIMEOUT: [1, 'The person did not answer in 5 minutes; nothing was done (help panel)'],
+  WAITING_FOR_USER: [1, 'A question to the person is open for this tab'],
+  TARGET_CHANGED: [1, 'The page changed while the person was deciding; nothing was done'],
   UNSUPPORTED: [null, 'The side panel\'s own message when this T-Agent is older than the extension'],
   DOWNLOAD_NOT_FOUND: [3, 'No such download of your session'],
   DOWNLOAD_NOT_READY: [1, 'The download is not complete (still in progress, or it failed)'],
@@ -388,6 +404,7 @@ const MEANINGS = {
   TCLI_AUTH_REQUIRED: [2, 'tcli was not run in a T-Agent terminal'],
   TCLI_AUTH_INVALID: [2, 'The terminal token is not valid'],
   UNKNOWN_ROUTE: [3, 'This T-Agent is older than tcli'],
+  WAIT_NOT_FOUND: [3, 'No such waiting command of this terminal'],
   TOO_LARGE: [1, 'The request was too large'],
   BAD_JSON: [1, 'T-Agent could not read the request'],
   INTERNAL_ERROR: [4, 'T-Agent failed'],

@@ -268,6 +268,70 @@ test('paintOverlay: states, positions, print, button messages, trusted clicks on
     assert.equal((await hostInfo(page)).count, 0);
   });
 
+  await t.test('ring: around the node of its ref, orange 3px with the tag; follows a scroll; falls back to the rect; only while waiting', async () => {
+    const page = await fixture('<main style="height:2000px"><button id="send" style="position:absolute;left:300px;top:200px;width:120px;height:40px">Send invoice</button></main>');
+    await page.evaluate(() => { window.__tagentPage = { refs: new Map([['e1', document.getElementById('send')]]) }; });
+    const ringLook = () => page.evaluate(() => {
+      const root = window.__roots[window.__roots.length - 1], el = root.querySelector('.ring'), tag = root.querySelector('.ring .tag');
+      const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      return { x: r.x, y: r.y, w: r.width, h: r.height, display: cs.display, border: cs.borderTopColor, width: cs.borderTopWidth, radius: cs.borderTopLeftRadius, pointer: cs.pointerEvents, text: tag.textContent };
+    });
+    const RING = { ...WORK, mode: 'wait', ring: { ref: 'e1', rect: { x: 0, y: 0, w: 10, h: 10 }, label: 'Waiting for you' } };
+    await paint(page, RING);
+    const btn = await page.evaluate(() => { const r = document.getElementById('send').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+    let v = await ringLook();
+    assert.equal(v.display, 'block');
+    assert.ok(Math.abs(v.x - btn.x) < 1 && Math.abs(v.y - btn.y) < 1 && Math.abs(v.w - btn.w) < 1 && Math.abs(v.h - btn.h) < 1, 'around the node, not its fallback rectangle');
+    assert.equal(v.border, 'rgb(239, 108, 0)');
+    assert.equal(v.width, '3px');
+    assert.equal(v.radius, '8px');
+    assert.equal(v.pointer, 'none', 'the ring takes no clicks');
+    assert.equal(v.text, 'Waiting for you');
+    await shot(page, 'ring');
+    // it follows the node after a scroll
+    await page.evaluate(() => scrollTo(0, 100));
+    await page.waitForFunction(() => {
+      const r = document.getElementById('send').getBoundingClientRect(), ring = window.__roots[window.__roots.length - 1].querySelector('.ring').getBoundingClientRect();
+      return Math.abs(ring.top - r.top) < 1 && Math.abs(ring.left - r.left) < 1;
+    });
+    // an unknown ref falls back to the rectangle
+    await paint(page, { ...RING, ring: { ref: 'gone', rect: { x: 10, y: 20, w: 30, h: 40 } } });
+    v = await ringLook();
+    assert.ok(Math.abs(v.x - 10) < 1 && Math.abs(v.y - 20) < 1 && Math.abs(v.w - 30) < 1 && Math.abs(v.h - 40) < 1, 'the fallback rectangle');
+    // only in the wait mode and only with a ring
+    await paint(page, { ...WORK, ring: RING.ring });
+    assert.equal((await ringLook()).display, 'none', 'work');
+    await paint(page, { ...WORK, mode: 'stopped', ring: RING.ring });
+    assert.equal((await ringLook()).display, 'none', 'stopped');
+    await paint(page, { ...WORK, mode: 'wait', ring: null });
+    assert.equal((await ringLook()).display, 'none', 'ring null');
+    await paint(page, RING);
+    assert.equal((await ringLook()).display, 'block');
+    // hidden for print and for the moment of a screenshot
+    await page.emulateMedia({ media: 'print' });
+    assert.equal((await hostInfo(page)).display, 'none');
+    assert.equal((await ringLook()).w, 0);
+    await page.emulateMedia({ media: 'screen' });
+    await paint(page, { ...RING, hidden: true });
+    assert.equal((await hostInfo(page)).display, 'none');
+    assert.equal((await ringLook()).w, 0);
+    await paint(page, RING);
+    assert.equal((await ringLook()).display, 'block');
+    // a repeated call changes nothing
+    await page.evaluate(() => { window.__ringRecords = []; new MutationObserver(r => window.__ringRecords.push(...r)).observe(window.__roots[0], { subtree: true, childList: true, attributes: true, characterData: true }); });
+    await paint(page, RING);
+    await paint(page, { ...RING });
+    await delay(50);
+    assert.equal(await page.evaluate(() => window.__ringRecords.length), 0, 'the same ring touches nothing');
+    // the page's own element receives the pointer at the ring's border
+    const hit = await page.evaluate(() => {
+      const ring = window.__roots[0].querySelector('.ring').getBoundingClientRect();
+      const el = document.elementFromPoint(ring.left + 1, ring.top + ring.height / 2);
+      return el ? el.id || el.tagName : null;
+    });
+    assert.equal(hit, 'send');
+  });
+
   await t.test('a long session name is cut and shown as text', async () => {
     const page = await fixture();
     const evil = '<img src=x onerror="window.__pwned=1">'.repeat(5);

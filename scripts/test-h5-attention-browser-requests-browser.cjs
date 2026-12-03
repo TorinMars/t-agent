@@ -220,9 +220,10 @@ async function phone(browser) {
   await page.waitForFunction(() => [...document.querySelectorAll('.h5-notice-capsule .h5-notice-message')].some(node => node.textContent.trim() === 'Allowed'), null, { timeout: 5000 });
   assert.deepEqual(answers.at(-1), { path: '/api/browser-approvals/ap_action_1/answer', body: { answer: 'allow_once' } });
 
-  // ── The next snapshot without the request takes the cards and the count back ──
+  // ── The next snapshot without the request takes the cards, the notice and the count back ──
   await pushEmpty(page, STREAM);
   await page.waitForFunction(() => !document.querySelector('.h5-browser-request'), null, { timeout: 5000 });
+  await page.waitForFunction(() => !document.querySelector('.h5-notice-banner'), null, { timeout: 5000 });
   await waitBadge(page, '#h5-attention', null);
   assert.equal(await page.locator('.h5-attention-requests').count(), 0);
   await page.evaluate(() => window.H5UI.clearNotices());

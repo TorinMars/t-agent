@@ -63,7 +63,8 @@ function log(message) {
 
 // ---------- older hook entry ----------
 // The current listener entry of rules/claude/settings.json runs `TA_ATTENTION_ENTRY=2 node <hook>` (it also accepts $TA_ATTENTION_HOOK).
-// `ta` merges it into ~/.claude/settings.json next to an older entry synced before, and Claude Code then runs both for one event. A run
+// The install (`t-attention login`, pair, `ta`) merges it into the Claude settings file (`$CLAUDE_CONFIG_DIR/settings.json`, the
+// managed home of a T-Agent session, else ~/.claude) next to an older entry synced before, and Claude Code then runs both for one event. A run
 // without the mark is the older entry: it does nothing when the same event in the user's Claude settings also has the current entry.
 function supersededEntry(eventName) {
   if (process.env.TA_ATTENTION_ENTRY === '2') return false;

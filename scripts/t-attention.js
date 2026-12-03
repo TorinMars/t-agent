@@ -50,6 +50,14 @@ const MARKET_TIMEOUT_MS = 120000; // a download may take up to 60 s on the serve
 const FIELD_FLAGS = { title: 'title', notes: 'notes', priority: 'priority', due: 'due_date', status: 'status', reason: 'attention_reason', link: 'link_url', label: 'link_label', 'custom-status': 'custom_status', result: 'result' };
 const ITEM_FLAGS = ['title', 'notes', 'priority', 'due', 'status', 'ref', 'reason', 'link', 'label', 'parent', 'custom-status', 'result'];
 const LISTENER_HOOK = path.resolve(__dirname, '..', 'plugins', 'listeners', 'claude', 'hook.js');
+// The home of the user this command runs as: the terminal user's home in a T-Agent terminal (HOME), else this process's.
+// The listener hooks go into that user's managed Claude home, the same one the overview and the sessions use.
+const homeDirOf = env => String(env.HOME || '').trim() || os.homedir();
+// The data folder of lib/attention-client.js, with `~` expanded from the same home (env may be a caller's environment).
+const dataDirOf = env => client.dataHome({ env, homedir: () => homeDirOf(env) });
+// The saved config of lib/attention-client.js, resolved from the same home.
+const resolveConfigOf = (flags, env) => client.resolveConfig({ flags, env, homedir: () => homeDirOf(env) });
+const writeConfigOf = (values, env) => client.writeConfig(values, { env, homedir: () => homeDirOf(env) });
 
 // --at, --every, --time, --starts, --ends, --duration, --all-day, --prompt, --session, --script / --script-file, --task and --timeout-min -> the schedule and then_action of
 // the body (the server checks them again and adds its time zone). --no-schedule clears the schedule; --prompt '' or --script '' goes back to a reminder.
@@ -278,7 +286,7 @@ Options
   --timeout <seconds>     default 10
   --no-check              login: save without testing
   --no-hooks              login, pair: leave
-                          ~/.claude/settings.json alone
+                          the Claude settings file alone
 
 Config: flags > env TA_ATTENTION_URL, TA_ATTENTION_TOKEN
   > <data folder>/attention-client.json (~/.tagent;
@@ -580,7 +588,7 @@ function formatItem(item, events) {
 
 // ---------- commands ----------
 function connect(flags, env) {
-  const config = client.resolveConfig({ flags, env });
+  const config = resolveConfigOf(flags, env);
   if (!config.url || !config.token) {
     throw new client.AttentionClientError('config', `Not logged in: run t-attention login --url <server> --token <token> (or set TA_ATTENTION_URL and TA_ATTENTION_TOKEN)`);
   }
@@ -824,14 +832,14 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
 
   if (command === 'login') {
     only(flags, ['no-check', 'no-hooks'], 'login');
-    const config = client.resolveConfig({ flags, env });
+    const config = resolveConfigOf(flags, env);
     if (!config.url || !config.token) throw new UsageError('login needs --url <server> and --token <token>');
     const url = client.normalizeUrl(config.url);
     if (!url) throw new UsageError(`The server URL is not a valid http(s) URL: ${config.url}`);
     if (!flags['no-check']) {
       await client.createClient({ url, token: config.token, timeoutMs: timeoutOf(flags) }).list({ limit: 1 });
     }
-    const file = client.writeConfig({ url, token: config.token }, { env });
+    const file = writeConfigOf({ url, token: config.token }, env);
     const hooks = syncHooks(flags, env);
     const result = { config: file, url, checked: !flags['no-check'], claude_hook: hooks.pointer, hooks: hooks.result };
     show(result, [
@@ -853,7 +861,7 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     const claimed = await claimPairing(url, { code, name }, timeoutOf(flags));
     // The address given here reached the server, so it is the one saved.
     await client.createClient({ url, token: claimed.token, timeoutMs: timeoutOf(flags) }).list({ limit: 1 });
-    const file = client.writeConfig({ url, token: claimed.token }, { env });
+    const file = writeConfigOf({ url, token: claimed.token }, env);
     const hooks = syncHooks(flags, env);
     const result = { config: file, url, token_name: claimed.name || null, claude_hook: hooks.pointer, hooks: hooks.result };
     show(result, [
@@ -907,10 +915,10 @@ function formatImportSummary(file, summary) {
 // ---------- plugins ----------
 // This machine (where the CLI runs; it may not be the server's machine): each listener of this install, checked like the server does.
 function localPlugins(env, serverUrl) {
-  const homedir = () => (String(env.HOME || '').trim() || os.homedir());
-  const dataDir = client.dataHome({ env, homedir });
+  const home = homeDirOf(env);
+  const dataDir = dataDirOf(env);
   const listeners = pluginsLocal.readListeners().map(listener => {
-    const check = listener.error ? { hookPath: false, loggedIn: false, toolHooks: null } : pluginsLocal.checkListener(listener.name, { dataDir, home: homedir() });
+    const check = listener.error ? { hookPath: false, loggedIn: false, toolHooks: null } : pluginsLocal.checkListener(listener.name, { dataDir, home });
     const hints = [];
     if (!listener.error && (!check.hookPath || !check.loggedIn)) hints.push(`run: t-attention login --url ${serverUrl || '<server>'} --token <token>`);
     if (!listener.error && check.toolHooks === false) hints.push('run ta once to sync the hooks');
@@ -963,7 +971,7 @@ function formatPlugins(server, localState, now = Date.now()) {
 
 // The server part needs the config and the network; the local part always runs. Without the server: exit 4 (2 for a refused token).
 async function pluginsCommand(flags, env, { json, print, printError }) {
-  const config = client.resolveConfig({ flags, env });
+  const config = resolveConfigOf(flags, env);
   const serverUrl = client.normalizeUrl(config.url) || '';
   const localState = localPlugins(env, serverUrl);
   let server = null;
@@ -991,7 +999,7 @@ async function pluginsCommand(flags, env, { json, print, printError }) {
 const MARKET_COMMANDS = new Set(['search', 'install', 'install-vscode', 'update', 'remove', 'link', 'unlink']);
 
 function marketClient(flags, env) {
-  const config = client.resolveConfig({ flags, env });
+  const config = resolveConfigOf(flags, env);
   if (!config.url || !config.token) throw new client.AttentionClientError('config', 'Not logged in: run t-attention login --url <server> --token <token>');
   if (!client.normalizeUrl(config.url)) throw new UsageError(`The server URL is not a valid http(s) URL: ${config.url}`);
   return client.createClient({ url: config.url, token: config.token, timeoutMs: flags.timeout === undefined ? MARKET_TIMEOUT_MS : timeoutOf(flags) });
@@ -1127,15 +1135,16 @@ function defaultAsk(question) {
 }
 
 // After login / pair: the hook path and the Claude Code hooks (lib/listener-install.js), or only the hook path with --no-hooks.
-// A ~/.claude/settings.json that cannot be merged is left alone and reported; the login itself has succeeded.
+// The hooks go into the terminal user's managed Claude home (the one the sessions use); a settings file that cannot be
+// merged is left alone and reported, and the login itself has succeeded.
 function syncHooks(flags, env) {
   if (flags['no-hooks']) {
     const pointer = writeHookPointer(env);
     return { pointer, result: null, lines: [pointer ? `Claude listener: ${LISTENER_HOOK}` : 'Claude listener: could not record its path', 'Claude Code hooks: skipped (--no-hooks)'] };
   }
-  const home = String(env.HOME || '').trim() || os.homedir();
+  const home = homeDirOf(env);
   try {
-    const result = listenerInstall.installClaudeHooks({ dataDir: client.dataHome({ env }), home, hookPath: LISTENER_HOOK });
+    const result = listenerInstall.installClaudeHooks({ dataDir: dataDirOf(env), home, hookPath: LISTENER_HOOK });
     const what = !result.changed ? 'already in place'
       : [result.added ? `added ${result.added} ${result.added === 1 ? 'entry' : 'entries'}` : '', result.updated ? `updated ${result.updated}` : ''].filter(Boolean).join(', ');
     const lines = [`Claude listener: ${LISTENER_HOOK}`, `Claude Code hooks: ${what} in ${result.settingsFile}`];
@@ -1177,7 +1186,7 @@ function claimPairing(url, body, timeoutMs) {
 // script through <data folder>/listeners/claude-hook.path, written here.
 function writeHookPointer(env) {
   try {
-    const dir = path.join(client.dataHome({ env }), 'listeners');
+    const dir = path.join(dataDirOf(env), 'listeners');
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const file = path.join(dir, 'claude-hook.path');
     fs.writeFileSync(file, `${LISTENER_HOOK}\n`, { mode: 0o600 });

@@ -215,9 +215,10 @@ is never listed)
     --force                replace an existing file
 
 When a click starts a download the browser saves the file in its own download folder. Wait for it with download
-wait, then copy it with download get. get refuses to overwrite an existing file unless you add --force, and T-Agent
-does not hand over files that look like credentials. DOWNLOAD_NOT_FOUND: download list. DOWNLOAD_NOT_READY (still in
-progress, or failed): download wait, then get again.
+wait, then copy it with download get. A download of your session can wait for the person to allow it in the T-Agent
+side panel; a refused one is failed with ACTION_DENIED (or ACTION_TIMEOUT when the question expired). get refuses to
+overwrite an existing file unless you add --force, and T-Agent does not hand over files that look like credentials.
+DOWNLOAD_NOT_FOUND: download list. DOWNLOAD_NOT_READY (still in progress, or failed): download wait, then get again.
 `;
 
 const PANEL = `tcli browser help panel: pages the person hands over, sites, Stop and Take back (extension 1.2.0)

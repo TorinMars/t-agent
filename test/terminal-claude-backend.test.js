@@ -18,9 +18,11 @@ const bin = path.join(root, 'bin');
 fs.mkdirSync(home);
 fs.mkdirSync(bin);
 process.env.HOME = home;
+// A test run from inside a T-Agent backend terminal inherits the provider's variables and markers; every one of them is cleared first,
+// so the host's own variables are exactly the two set here.
+for (const name of Object.keys(process.env)) if (/^(ANTHROPIC_|CLAUDE_|TA_AGENT_BACKEND|TA_CLAUDE_BACKEND|TA_CODEX_)/.test(name)) delete process.env[name];
 process.env.ANTHROPIC_API_KEY = 'host-anthropic-key-not-for-deepseek';
 process.env.ANTHROPIC_BASE_URL = 'https://host-proxy.example';
-for (const name of ['TA_CLAUDE_BACKEND', 'ANTHROPIC_AUTH_TOKEN']) delete process.env[name];
 
 const KEY = 'sk-test-deepseek-PTY-KEY-7f3a9c1d';
 const expectFile = path.join(root, 'expected-token');

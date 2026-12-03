@@ -9,6 +9,7 @@ import './store.mjs';
 import './back.mjs';
 import './notices-model.mjs';
 import './attention-feed.mjs';
+import './attention-browser-requests.mjs';
 import './plan-usage-feed.mjs';
 import './pane.mjs';
 import './common.jsx';

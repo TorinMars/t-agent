@@ -20,7 +20,9 @@ fs.mkdirSync(bin);
 process.env.HOME = home;
 process.env.ANTHROPIC_API_KEY = 'host-anthropic-key-not-for-deepseek';
 process.env.ANTHROPIC_BASE_URL = 'https://host-proxy.example';
-for (const name of ['TA_CLAUDE_BACKEND', 'ANTHROPIC_AUTH_TOKEN']) delete process.env[name];
+// A test run from inside a backend terminal carries its markers: drop them (withoutBackendEnv would strip the host variables this test sets and
+// the test would fail for the wrong reason), and name no Claude home of the service.
+for (const name of ['TA_CLAUDE_BACKEND', 'TA_AGENT_BACKEND', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CONFIG_DIR', 'TA_CODEX_API_KEY']) delete process.env[name];
 
 const KEY = 'sk-test-deepseek-PTY-KEY-7f3a9c1d';
 const expectFile = path.join(root, 'expected-token');
@@ -32,7 +34,7 @@ fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh
 EXPECT=$(cat '${expectFile}')
 printf '%s\\n' "$@" > '${argsDir}'/args-$$.txt
 echo "FAKE-CLAUDE-BEGIN"
-for n in ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_SMALL_FAST_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC TA_CLAUDE_BACKEND; do
+for n in ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_SMALL_FAST_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC TA_CLAUDE_BACKEND CLAUDE_CONFIG_DIR; do
   eval "v=\\\${$n-__unset__}"
   echo "FAKE-$n=$v"
 done
@@ -180,6 +182,7 @@ test('a backend terminal runs Claude with the provider, the models and the key, 
   assert.equal(seen(ws, 'CLAUDE_CODE_SUBAGENT_MODEL'), 'deepseek-flash');
   assert.equal(seen(ws, 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'), '1');
   assert.equal(seen(ws, 'TA_CLAUDE_BACKEND'), 'deepseek');
+  assert.equal(seen(ws, 'CLAUDE_CONFIG_DIR'), path.join(home, '.config', 't-agent', 'claude'), 'the managed home of the session');
   assert.equal(seen(ws, 'APIKEY'), 'unset', 'the host\'s Anthropic key does not reach it');
   assert.equal(seen(ws, 'ARGS'), 'clean', 'the key is not an argument');
 
@@ -211,8 +214,9 @@ test('a backend terminal runs Claude with the provider, the models and the key, 
   assert.equal(seen(wsOther, 'TA_CLAUDE_BACKEND'), '__unset__');
   assert.equal(seen(wsOther, 'ANTHROPIC_DEFAULT_OPUS_MODEL'), '__unset__', 'a plain Claude has no Pro tier from us');
   assert.equal(seen(wsOther, 'CLAUDE_CODE_EFFORT_LEVEL'), '__unset__');
-  assert.equal(seen(wsOther, 'ANTHROPIC_BASE_URL'), 'https://host-proxy.example', 'an Anthropic terminal keeps the host\'s own variables');
-  assert.equal(seen(wsOther, 'APIKEY'), 'set');
+  assert.equal(seen(wsOther, 'ANTHROPIC_BASE_URL'), '__unset__', 'an Anthropic Claude terminal no longer inherits the host\'s Anthropic variables');
+  assert.equal(seen(wsOther, 'APIKEY'), 'unset');
+  assert.equal(seen(wsOther, 'CLAUDE_CONFIG_DIR'), path.join(home, '.config', 't-agent', 'claude'), 'Official runs on the managed home too');
   assert.equal(wsOther.output.includes(KEY), false);
   const shell = terminal.createTerminal(task.id);
   const wsShell = attach(task.id, shell.terminal_id);

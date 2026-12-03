@@ -17,6 +17,7 @@ const home = path.join(root, 'home');
 fs.mkdirSync(home, { recursive: true });
 fs.mkdirSync(process.env.TASKS_BASE_DIR, { recursive: true });
 process.env.HOME = home;
+delete process.env.CLAUDE_CONFIG_DIR; // the managed Claude home is <home>/.config/t-agent/claude here
 
 const db = require('../db');
 const tasks = require('../services/engine-tasks');
@@ -77,7 +78,7 @@ function fsCalls(run) {
 
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n') + '\n';
 const task = tasks.createTask(OWNER, { title: 'Snapshot task' });
-const claudeFolder = path.join(home, '.claude', 'projects', task.work_dir.replace(/[^A-Za-z0-9]/g, '-'));
+const claudeFolder = path.join(home, '.config', 't-agent', 'claude', 'projects', task.work_dir.replace(/[^A-Za-z0-9]/g, '-'));
 fs.mkdirSync(claudeFolder, { recursive: true });
 // Session files of other conversations in the same folder: the old snapshot read each of them on every call.
 for (let n = 0; n < 20; n += 1) fs.writeFileSync(path.join(claudeFolder, `aaaaaaaa-00${String(n).padStart(2, '0')}.jsonl`), jsonl([{ type: 'user', message: { content: `other ${n}` } }]));

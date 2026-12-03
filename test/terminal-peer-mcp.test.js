@@ -15,6 +15,7 @@ process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
 const home = path.join(root, 'home');
 fs.mkdirSync(home);
 process.env.HOME = home;
+delete process.env.CLAUDE_CONFIG_DIR; // the managed Claude home is <home>/.config/t-agent/claude here
 const db = require('../db');
 const tasks = require('../services/engine-tasks');
 const { peerFsSettings } = require('../services/peer-fs-settings');
@@ -139,7 +140,7 @@ test('reopened and resumed Claude terminals keep the server', () => {
   open(task.id, row.terminal_id);
   const sessionId = boundSession(row.terminal_id);
   assert.equal(terminal.reopenCommand(task.id, row.terminal_id, task.work_dir), `claude --session-id ${sessionId} ${SETTINGS} ${MCP}`, 'no session file yet');
-  const folder = path.join(home, '.claude', 'projects', path.resolve(task.work_dir).replace(/[^A-Za-z0-9]/g, '-'));
+  const folder = path.join(home, '.config', 't-agent', 'claude', 'projects', path.resolve(task.work_dir).replace(/[^A-Za-z0-9]/g, '-'));
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, `${sessionId}.jsonl`), jsonl([{ type: 'user', message: { content: 'hello' } }]));
   terminal.controlSession(task.id, 'restart-workdir', row.terminal_id);

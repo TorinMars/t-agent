@@ -14,7 +14,9 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-rena
 const home = path.join(root, 'home');
 fs.mkdirSync(home, { recursive: true });
 process.env.HOME = home; // os.homedir(): the sessions of the terminals and of the rename are read here, never in the real home
-delete process.env.CLAUDE_CONFIG_DIR;
+// The Claude sessions live in T-Agent's managed home ("The Claude home of a session" in docs/design/agent-homes.md); CLAUDE_CONFIG_DIR tells the
+// rename service the same folder the terminal routes read through lib/claude-home.js.
+process.env.CLAUDE_CONFIG_DIR = path.join(home, '.config', 't-agent', 'claude');
 delete process.env.CODEX_HOME;
 process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
 process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
@@ -103,7 +105,7 @@ async function call(method, url, body, headers = {}) {
 }
 const row = id => db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
 const jsonl = rows => rows.map(item => JSON.stringify(item)).join('\n') + '\n';
-const claudeDir = path.join(home, '.claude');
+const claudeDir = process.env.CLAUDE_CONFIG_DIR;
 const codexDir = path.join(home, '.codex');
 const projectFolder = dir => path.join(claudeDir, 'projects', claudeProjectName(dir));
 let serial = 0;

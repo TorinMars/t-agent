@@ -24,7 +24,7 @@ process.env.HOME = home;
 process.env.ANTHROPIC_API_KEY = 'host-anthropic-key-not-for-providers';
 process.env.ANTHROPIC_BASE_URL = 'https://host-proxy.example';
 process.env.OPENAI_API_KEY = 'host-openai-key-not-for-providers';
-for (const name of ['TA_CLAUDE_BACKEND', 'TA_AGENT_BACKEND', 'ANTHROPIC_AUTH_TOKEN', 'TA_CODEX_API_KEY']) delete process.env[name];
+for (const name of ['TA_CLAUDE_BACKEND', 'TA_AGENT_BACKEND', 'ANTHROPIC_AUTH_TOKEN', 'TA_CODEX_API_KEY', 'CLAUDE_CONFIG_DIR']) delete process.env[name];
 
 const KEY_DEEPSEEK = 'sk-test-deepseek-PAIR-KEY-3c91aa07';
 const KEY_GLM = 'sk-test-glm-PAIR-KEY-b7d2e154';
@@ -46,7 +46,7 @@ ${checks}
 if [ $# -gt 0 ]; then printf '%s\\n' "$@" > '${argsDir}'/claude-$$.txt; else : > '${argsDir}'/claude-$$.txt; fi
 echo "FAKE-ARGFILE=claude-$$.txt"
 echo "FAKE-CLAUDE-BEGIN"
-show ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_SMALL_FAST_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_MAX_CONTEXT_TOKENS API_TIMEOUT_MS TA_AGENT_BACKEND TA_CLAUDE_BACKEND TA_CODEX_BASE_URL
+show ANTHROPIC_BASE_URL ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_SMALL_FAST_MODEL CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_CODE_MAX_CONTEXT_TOKENS API_TIMEOUT_MS TA_AGENT_BACKEND TA_CLAUDE_BACKEND TA_CODEX_BASE_URL CLAUDE_CONFIG_DIR
 echo "FAKE-TOKEN=$(which "\${ANTHROPIC_AUTH_TOKEN+$ANTHROPIC_AUTH_TOKEN}")"
 if [ -z "\${ANTHROPIC_API_KEY+x}" ]; then echo "FAKE-APIKEY=unset"; else echo "FAKE-APIKEY=set"; fi
 echo "FAKE-ARGS=$KEY_IN_ARGS"
@@ -71,7 +71,7 @@ FILE=$(ls "$HOME"/.codex/sessions/*/*/*/rollout-*-$ID.jsonl 2>/dev/null | head -
 if [ ! -f "$FILE" ]; then printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","timestamp":"%s"}}\\n{"type":"response_item","payload":{"role":"user","content":[{"type":"input_text","text":"hello"}]}}\\n' "$ID" "$(pwd -P)" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$FILE"; fi
 printf '{"type":"turn_context","payload":{"model":"%s"}}\\n' "$MODEL" >> "$FILE"
 echo "FAKE-CODEX-BEGIN"
-show TA_CODEX_BASE_URL TA_CODEX_MODEL TA_CODEX_CATALOG TA_AGENT_BACKEND TA_CLAUDE_BACKEND ANTHROPIC_BASE_URL
+show TA_CODEX_BASE_URL TA_CODEX_MODEL TA_CODEX_CATALOG TA_AGENT_BACKEND TA_CLAUDE_BACKEND ANTHROPIC_BASE_URL CLAUDE_CONFIG_DIR
 echo "FAKE-TOKEN=$(which "\${TA_CODEX_API_KEY+$TA_CODEX_API_KEY}")"
 if [ -z "\${OPENAI_API_KEY+x}" ]; then echo "FAKE-OPENAIKEY=unset"; else echo "FAKE-OPENAIKEY=set"; fi
 echo "FAKE-ARGS=$KEY_IN_ARGS"
@@ -187,6 +187,7 @@ for (const pair of PAIRS) {
     const args = argsOf(ws);
     if (pair.agent === 'claude') {
       assert.equal(seen(ws, 'TA_CLAUDE_BACKEND'), pair.backend);
+      assert.equal(seen(ws, 'CLAUDE_CONFIG_DIR'), path.join(home, '.config', 't-agent', 'claude'), 'the managed home, with the provider on top of it');
       assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), pair.backend === 'glm' ? 'https://open.bigmodel.cn/api/anthropic' : 'http://127.0.0.1:1/api/deepseek-compat');
       assert.equal(seen(ws, 'ANTHROPIC_MODEL'), pair.backend === 'glm' ? 'glm-5.4[1m]' : 'deepseek-flash[1m]');
       assert.equal(seen(ws, 'ANTHROPIC_DEFAULT_OPUS_MODEL'), pair.backend === 'glm' ? 'glm-5.4[1m]' : 'deepseek-v4-pro[1m]');
@@ -205,6 +206,7 @@ for (const pair of PAIRS) {
       assert.match(catalog, new RegExp(`^"/.*/codex-backends/${pair.backend}(-[a-z]+)?\\.json"$`), 'the catalog file lib/codex-catalog.js made, as a TOML string');
       assert.ok(fs.existsSync(JSON.parse(catalog)), 'the catalog file exists');
       assert.equal(seen(ws, 'TA_CLAUDE_BACKEND'), '__unset__');
+      assert.equal(seen(ws, 'CLAUDE_CONFIG_DIR'), '__unset__', 'a Codex terminal is not moved to the managed Claude home');
       assert.equal(seen(ws, 'OPENAIKEY'), 'set', 'the host\'s own OpenAI variable is left alone: Codex reads the key named by env_key');
       assert.deepEqual(args, ['-c', `model_provider=${spec.provider}`, '-c', `model_providers.${spec.provider}.name=${spec.label}`,
         '-c', `model_providers.${spec.provider}.base_url=${spec.url}`, '-c', `model_providers.${spec.provider}.env_key=TA_CODEX_API_KEY`,
@@ -223,6 +225,9 @@ for (const pair of PAIRS) {
     assert.equal(seen(wsOther, 'TA_AGENT_BACKEND'), '__unset__');
     assert.equal(seen(wsOther, 'TA_CLAUDE_BACKEND'), '__unset__');
     assert.equal(seen(wsOther, 'TA_CODEX_BASE_URL'), '__unset__');
+    // An Official Claude terminal still runs on the managed home, without the host's Anthropic variables; Codex and a plain shell are untouched.
+    assert.equal(seen(wsOther, 'CLAUDE_CONFIG_DIR'), pair.agent === 'claude' ? path.join(home, '.config', 't-agent', 'claude') : '__unset__');
+    assert.equal(seen(wsOther, 'ANTHROPIC_BASE_URL'), pair.agent === 'claude' ? '__unset__' : 'https://host-proxy.example');
     assert.equal(terminal.listTerminals(made.id).find(row => row.terminal_id === other.terminal_id).backend, undefined);
     const otherArgs = argsOf(wsOther);
     assert.equal(otherArgs.some(arg => /model_provider|ta-glm|ta-deepseek/.test(arg)), false);
@@ -231,8 +236,8 @@ for (const pair of PAIRS) {
     const shell = terminal.createTerminal(made.id);
     const wsShell = attach(made.id, shell.terminal_id);
     assert.ok(await until(() => wsShell.controls.some(message => message.type === 'history')));
-    wsShell.emit('message', Buffer.from('echo "plain:${TA_CODEX_API_KEY-unset}:${ANTHROPIC_AUTH_TOKEN-unset}:${TA_AGENT_BACKEND-unset}"\r'), false);
-    assert.ok(await until(() => /plain:unset:unset:unset\r?\n/.test(wsShell.output)), `the plain shell sees no backend: ${wsShell.output.slice(-200)}`);
+    wsShell.emit('message', Buffer.from('echo "plain:${TA_CODEX_API_KEY-unset}:${ANTHROPIC_AUTH_TOKEN-unset}:${TA_AGENT_BACKEND-unset}:${CLAUDE_CONFIG_DIR-unset}"\r'), false);
+    assert.ok(await until(() => /plain:unset:unset:unset:unset\r?\n/.test(wsShell.output)), `the plain shell sees no backend and no Claude home: ${wsShell.output.slice(-200)}`);
 
     // Nothing stored or printed holds a key: rows, the listings, the shared state and the log.
     const dump = JSON.stringify({
@@ -247,14 +252,15 @@ for (const pair of PAIRS) {
   });
 }
 
-test('Official is unchanged for both agents: no provider flag, and a new terminal types exactly the command it did before', async () => {
+test('Official adds no provider flag and types the same command; its Claude shell no longer inherits the host\'s Anthropic variables', async () => {
   const made = task('official unchanged');
   const claude = terminal.createTerminal(made.id, { agent: 'claude' });
   const wsClaude = attach(made.id, claude.terminal_id);
   await ran('claude', wsClaude);
   const claudeArgs = argsOf(wsClaude);
   assert.deepEqual(claudeArgs.filter((arg, index) => index !== claudeArgs.indexOf('--settings') + 1), ['--session-id', rowOf(claude.terminal_id).agent_session_id, '--settings']);
-  assert.equal(seen(wsClaude, 'ANTHROPIC_BASE_URL'), 'https://host-proxy.example');
+  assert.equal(seen(wsClaude, 'ANTHROPIC_BASE_URL'), '__unset__', 'the service\'s base URL does not reach an Official Claude terminal either');
+  assert.equal(seen(wsClaude, 'CLAUDE_CONFIG_DIR'), path.join(home, '.config', 't-agent', 'claude'));
   const codex = terminal.createTerminal(made.id, { agent: 'codex' });
   const wsCodex = attach(made.id, codex.terminal_id);
   await ran('codex', wsCodex);
@@ -334,7 +340,7 @@ test('a resume on a provider types the Codex flags after `codex resume <id>`; on
   assert.equal(terminal.reopenCommand(made.id, onOfficial.terminal_id, dir, false), `codex resume ${codexId}`);
 
   // Claude: the model flag right after --resume <id>, before --settings.
-  const folder = path.join(home, '.claude', 'projects', claudeProjectName(dir));
+  const folder = path.join(home, '.config', 't-agent', 'claude', 'projects', claudeProjectName(dir));
   fs.mkdirSync(folder, { recursive: true });
   const claudeId = 'c1a0de00-1111-4000-8000-000000000002';
   const answer = model => ({ type: 'assistant', message: { role: 'assistant', model, content: [] } });
@@ -364,7 +370,7 @@ test('the listings name the backend of Claude and Codex sessions: a row decides,
   fs.mkdirSync(dir, { recursive: true });
   db.prepare('UPDATE tasks SET work_dir = ? WHERE id = ?').run(dir, made.id);
   const record = db.prepare('SELECT id, work_dir, md_path FROM tasks WHERE id = ?').get(made.id);
-  const folder = path.join(home, '.claude', 'projects', claudeProjectName(dir));
+  const folder = path.join(home, '.config', 't-agent', 'claude', 'projects', claudeProjectName(dir));
   fs.mkdirSync(folder, { recursive: true });
   const day = path.join(home, '.codex', 'sessions', '2026', '12', '03');
   fs.mkdirSync(day, { recursive: true });

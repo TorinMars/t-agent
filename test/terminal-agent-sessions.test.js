@@ -10,13 +10,18 @@ process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
 const home = path.join(root, 'home');
 fs.mkdirSync(home);
 process.env.HOME = home;
+// The managed Claude home depends on the service environment ("The Claude home of a session" in docs/design/agent-homes.md): no other one here.
+delete process.env.CLAUDE_CONFIG_DIR;
+delete process.env.TA_AGENT_BACKEND;
+delete process.env.TA_CLAUDE_BACKEND;
 const db = require('../db');
 const tasks = require('../test-support/older-tasks').olderTasks(require('../services/engine-tasks'), db);
 const terminal = require('../routes/terminal');
 
 const task = tasks.createTask('owner', { title: 'agents' });
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n') + '\n';
-const claudeFolder = path.join(home, '.claude', 'projects', task.work_dir.replace(/[^A-Za-z0-9]/g, '-'));
+const claudeRoot = path.join(home, '.config', 't-agent', 'claude');
+const claudeFolder = path.join(claudeRoot, 'projects', task.work_dir.replace(/[^A-Za-z0-9]/g, '-'));
 const titles = () => Object.fromEntries(terminal.listTerminals(task.id).map(row => [row.terminal_id, [row.agent || null, row.title]]));
 
 test.after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -89,4 +94,63 @@ test('a reopened agent terminal resumes its bound session', () => {
   fs.rmSync(path.join(claudeFolder, `${claude.agent_session_id}.jsonl`));
   assert.equal(terminal.reopenCommand(task.id, claude.terminal_id, task.work_dir), `claude --session-id ${claude.agent_session_id}`, 'no file yet: start it again');
   assert.equal(terminal.reopenCommand(task.id, 'default', task.work_dir), null);
+});
+
+// "The environment of a Claude terminal" in docs/design/agent-homes.md: the service's Claude and Anthropic variables never reach a Claude shell.
+test('a Claude terminal gets the managed CLAUDE_CONFIG_DIR and none of the service\'s Claude variables; a plain terminal keeps them', () => {
+  const host = { ANTHROPIC_API_KEY: 'host-key', ANTHROPIC_BASE_URL: 'https://host-proxy.example', ANTHROPIC_MODEL: 'host-model', CLAUDE_CODE_OAUTH_TOKEN: 'host-token' };
+  const before = Object.fromEntries(Object.keys(host).map(name => [name, process.env[name]]));
+  Object.assign(process.env, host);
+  try {
+    const claude = terminal.terminalLaunch(task.id, 'env-claude', task.work_dir, { peer: false, agent: 'claude' });
+    assert.equal(claude.env.CLAUDE_CONFIG_DIR, claudeRoot, 'the managed home of the terminal user');
+    assert.equal(fs.statSync(claudeRoot).isDirectory(), true, 'and it exists before the shell starts');
+    for (const name of Object.keys(host)) assert.equal(Object.hasOwn(claude.env, name), false, `${name} does not reach a Claude terminal`);
+    assert.ok(!Object.keys(claude.env).some(name => /^(ANTHROPIC_|CLAUDE_)/.test(name) && name !== 'CLAUDE_CONFIG_DIR'), 'only CLAUDE_CONFIG_DIR itself');
+
+    const plain = terminal.terminalLaunch(task.id, 'env-plain', task.work_dir, { peer: false });
+    assert.equal(Object.hasOwn(plain.env, 'CLAUDE_CONFIG_DIR'), false, 'a plain terminal is not moved to the managed home');
+    assert.equal(plain.env.ANTHROPIC_BASE_URL, host.ANTHROPIC_BASE_URL, 'and keeps the service\'s own environment');
+    const codex = terminal.terminalLaunch(task.id, 'env-codex', task.work_dir, { peer: false, agent: 'codex' });
+    assert.equal(Object.hasOwn(codex.env, 'CLAUDE_CONFIG_DIR'), false, 'Codex is unchanged');
+    assert.equal(codex.env.ANTHROPIC_BASE_URL, host.ANTHROPIC_BASE_URL, 'and keeps the service\'s own environment');
+  } finally {
+    for (const [name, value] of Object.entries(before)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  }
+});
+
+test('a Claude terminal on a backend still gets its provider variables on top of the managed home', () => {
+  const key = 'sk-test-deepseek-managed-home';
+  const service = require('../services/agent-backends');
+  const original = service.createAgentBackends;
+  service.createAgentBackends = () => ({ resolve: (owner, backend) => (backend === 'deepseek' ? { apiKey: key, keySource: 'own', region: '', claudeModel: '', claudeSmallModel: '', codexModel: '' } : null) });
+  try {
+    const launch = terminal.terminalLaunch(task.id, 'env-backend', task.work_dir, { peer: false, agent: 'claude', backend: 'deepseek' });
+    assert.equal(launch.env.CLAUDE_CONFIG_DIR, claudeRoot);
+    assert.equal(launch.env.ANTHROPIC_AUTH_TOKEN, key);
+    assert.equal(launch.env.ANTHROPIC_BASE_URL, 'https://api.deepseek.com/anthropic');
+    assert.equal(launch.env.TA_CLAUDE_BACKEND, 'deepseek');
+    assert.equal(launch.env.ANTHROPIC_MODEL, 'deepseek-flash[1m]');
+  } finally {
+    service.createAgentBackends = original;
+  }
+});
+
+test('a terminal row bound to a session from before the change resumes it; the legacy file is imported and left', () => {
+  const sessionId = 'a11e9e00-0000-4000-8000-000000000001';
+  const legacyFolder = path.join(home, '.claude', 'projects', task.work_dir.replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(legacyFolder, { recursive: true });
+  const text = jsonl([{ type: 'user', message: { content: 'before the change' } }]);
+  fs.writeFileSync(path.join(legacyFolder, `${sessionId}.jsonl`), text);
+  assert.equal(terminal.listAgentSessions(task, 'claude').some(row => row.id === sessionId), false, 'the legacy home is not listed');
+  const row = terminal.createTerminal(task.id, { agent: 'claude', session_id: sessionId });
+  assert.equal(terminal.reopenCommand(task.id, row.terminal_id, task.work_dir), `claude --resume ${sessionId}`, 'a resume, not a new session with that id');
+  const managed = path.join(claudeFolder, `${sessionId}.jsonl`);
+  assert.equal(fs.readFileSync(managed, 'utf8'), text, 'the transcript is in the managed home');
+  assert.equal(fs.statSync(managed).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(path.join(legacyFolder, `${sessionId}.jsonl`), 'utf8'), text, 'the legacy file is left where it is');
+  assert.deepEqual(terminal.listAgentSessions(task, 'claude').map(item => item.id), [sessionId], 'listed from now on');
+  fs.rmSync(managed);
+  db.prepare('DELETE FROM task_terminals WHERE terminal_id = ?').run(row.terminal_id);
+  fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
 });

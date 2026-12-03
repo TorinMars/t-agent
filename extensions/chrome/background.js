@@ -5,10 +5,12 @@ import { runAction, ACTION_METHODS } from './actions.js';
 import { FRAME, frameWorthy, framePicture } from './frames.js';
 import { DOWNLOAD_METHODS, noteCommand, runDownload, initDownloads } from './downloads.js';
 import { createGate, isRead, isSessionless, stoppedError, labelOf } from './gate.js';
+import { classify, INSPECTED } from './risk.js';
+import { inspectTarget } from './risk-page.js';
 import { siteOf } from './site.js';
 import { stepOf, stepText, stepImperative } from './steps.js';
 import { paintOverlay } from './overlay.js';
-import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS } from './wire.js';
+import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS, APPROVAL_ANSWERS } from './wire.js';
 // Features beyond the method names, sent in the hello: the bridge refuses a new option that an older extension would silently ignore
 // (PARAM_FEATURES in services/browser-bridge.js). 1.0.4: `tabs.open` with `record`, record type filters and a body size limit, agent
 // actions in recordings (source 'agent' / 'user'), click target context and the texts of what appeared in DOM change items.
@@ -29,7 +31,7 @@ import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS } from './wire.
 // 1.0.9 ("Tab ownership" in docs/design/browser-extension.md): tab.replaced (chrome.tabs.onReplaced moves everything a tab id carries to the new id),
 // a group change releases a tab only when it really left the "T-Agent" group, TAB_AMBIGUOUS instead of a guess when no tab is named, a close that is
 // checked (TAB_NOT_CLOSED), tab.adopted (an unmanaged tab in T-Agent's own window is adopted) and `unmanaged` in the tabs.list answer.
-export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
+export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, FEATURE.APPROVAL, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
 export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', ...ACTION_METHODS, ...DOWNLOAD_METHODS];
 const recordings = new Map(),
   owned = new Set(),
@@ -353,7 +355,9 @@ async function pageCall(id, method, p = {}, meta = null) {
   meta?.check?.();
   await allowed(await chrome.tabs.get(id));
   meta?.check?.();
-  const guard = meta && !GUARD_FREE.has(method) ? gate.guardOf(id) : null;
+  const guardKeys = meta && !GUARD_FREE.has(method) ? gate.guardOf(id) : null;
+  const boundGuard = meta && !GUARD_FREE.has(method) ? meta.guard : null;
+  const guard = guardKeys || boundGuard ? { ...(guardKeys || {}), ...(boundGuard || {}) } : null;
   try {
     const [r] = await chrome.scripting.executeScript({
       target: {
@@ -1273,7 +1277,8 @@ export async function reloadRequest() {
   };
 }
 async function maybeReload() {
-  if (!reloadWanted || recordings.size || inflight) return;
+  // A question to the person also waits (a download question holds no command): the overlay and the panel must not vanish under it.
+  if (!reloadWanted || recordings.size || inflight || gate.openCount() > 0) return;
   reloadWanted = false;
   await chrome.storage.local.set({
     reload_state: {
@@ -1309,7 +1314,9 @@ export async function dispatch(method, p = {}, meta = {}) {
     return result;
   } catch (e) {
     const code = /^([A-Z_]+):/.exec(String(e?.message))?.[1];
-    gate.endStep(meta, code === 'STOPPED_BY_USER' ? meta.step?.state === 'waiting' ? 'refused' : 'cancelled' : code === 'SITE_NOT_ALLOWED' ? 'refused' : 'failed');
+    // A refusal is not a failure of the action: the person said no, did not answer in time, or the page changed (D.1).
+    const refused = ['SITE_NOT_ALLOWED', 'ACTION_DENIED', 'ACTION_TIMEOUT', 'WAITING_FOR_USER', 'TARGET_CHANGED'].includes(code);
+    gate.endStep(meta, code === 'STOPPED_BY_USER' ? meta.step?.state === 'waiting' ? 'refused' : 'cancelled' : refused ? 'refused' : 'failed');
     throw e;
   } finally {
     gate.leave(meta);
@@ -1348,6 +1355,106 @@ async function siteGuard(id, meta) {
   const url = t.url || t.pendingUrl;
   if (gate.siteDenied(id, url)) fail('SITE_NOT_ALLOWED', `The page is on ${siteOf(url)?.label}, which this handover does not cover. Waiting for the person to allow it.`);
   meta?.check?.();
+}
+// ---- The question about a risky action ("Holding a command" in docs/design/browser-permissions.md) ----
+// The commands whose element is bound to the question by a fingerprint (gate.js keeps the guard; page.js checks it before acting).
+const BOUND = ['input.click', 'input.type', 'input.check', 'input.select', 'input.upload', 'input.press'];
+// The page inspector of risk-page.js, run in the page's isolated world. `{ found: false }` when it cannot run: the command then fails by itself.
+async function inspect(id, method, p, meta) {
+  meta?.check?.();
+  try {
+    const [r] = await chrome.scripting.executeScript({
+      target: {
+        tabId: id
+      },
+      func: inspectTarget,
+      args: [method, p]
+    });
+    return r.result && typeof r.result === 'object' ? r.result : {
+      found: false
+    };
+  } catch {
+    return {
+      found: false
+    };
+  }
+}
+// The type of an open page dialog, from the debugger: only `accept` is judged by it, and a dialog that cannot be read asks.
+async function dialogStatus(id) {
+  try {
+    return await runAction('page.dialog', id, {
+      action: 'status'
+    }, {});
+  } catch {
+    return null;
+  }
+}
+// What the person's question carries of the action: page text is shown, never sent as markup; addresses are redacted and cut, a script is
+// redacted and cut to 600 characters (the events themselves carry no redaction by the gate).
+const cleanTarget = target => {
+  const clean = {
+    ...target
+  };
+  if (typeof clean.href === 'string') clean.href = shown(clean.href, 300);
+  if (clean.request && typeof clean.request === 'object' && typeof clean.request.url === 'string') clean.request = {
+    ...clean.request,
+    url: shown(clean.request.url, 300)
+  };
+  if (clean.script && typeof clean.script === 'object' && typeof clean.script.text === 'string') clean.script = {
+    ...clean.script,
+    text: cut(String(redact(clean.script.text)), 600).text
+  };
+  return clean;
+};
+// The noun of "No answer in 5 minutes; … was not done." by the verb of the step ("Hold a command…" in browser-permissions.md).
+const TIMEOUT_NOUNS = {
+  click: 'the click',
+  type: 'the typing',
+  press: 'the key press',
+  fill: 'the fill',
+  check: 'the change',
+  select: 'the choice',
+  upload: 'the upload',
+  drag: 'the drag',
+  request: 'the request',
+  script: 'the script',
+  dialog: 'the dialog answer'
+};
+const stepVerb = step => {
+  const key = String(step?.key || '');
+  if (key.startsWith('input.click')) return 'click';
+  if (key.startsWith('input.type')) return 'type';
+  if (key.startsWith('input.press')) return 'press';
+  if (key === 'input.fill') return 'fill';
+  if (key.startsWith('input.check') || key.startsWith('input.uncheck')) return 'check';
+  if (key.startsWith('input.select')) return 'select';
+  if (key === 'input.upload') return 'upload';
+  if (key.startsWith('input.drag')) return 'drag';
+  if (key.startsWith('page.fetch')) return 'request';
+  if (key === 'page.eval') return 'script';
+  if (key.startsWith('page.dialog')) return 'dialog';
+  return null;
+};
+// The error a question that did not end with `allowed` answers, for the held command: denied, expired (the five minutes), or cancelled for
+// one of the five reasons the gate gives (stop, take back, a closed tab, a new document, the socket).
+export function refusalOf(answer, step) {
+  if (answer && answer.outcome === 'denied') {
+    const text = stepText(step || {});
+    return new Error(`ACTION_DENIED: The person did not allow ${text.charAt(0).toLowerCase()}${text.slice(1)}`);
+  }
+  if (answer && answer.outcome === 'expired') return new Error(`ACTION_TIMEOUT: No answer in 5 minutes; ${TIMEOUT_NOUNS[stepVerb(step)] || 'the action'} was not done.`);
+  switch (answer && answer.reason) {
+    case 'stopped':
+      return stoppedError();
+    case 'taken_back':
+      return new Error('TAB_NOT_ALLOWED: The person took this tab back');
+    case 'tab_closed':
+      return new Error('TAB_NOT_FOUND: Tab no longer exists');
+    case 'page_changed':
+      return new Error('TARGET_CHANGED: The page changed while the person was deciding; nothing was done');
+    default:
+      return new Error('INTERNAL: The connection to T-Agent closed while the person was deciding');
+  }
 }
 const cdpFor = meta => (...args) => {
   meta?.check?.();
@@ -1604,6 +1711,68 @@ async function run(method, p, meta) {
         gate.preflight(meta, method, p, await chrome.tabs.get(id));
         check();
       }
+    }
+  }
+  // A risky action waits for the person ("Holding a command" in docs/design/browser-permissions.md): inspect the target, classify the
+  // command, name its step, bind the element, ask. The command holds here until the person answers; Stop cancels the race.
+  if (gate.conn.approval && meta.session && !isRead(method, p) && !isSessionless(method, p)) {
+    const url = t.url || t.pendingUrl;
+    const seen = INSPECTED.includes(method) ? await inspect(id, method, p, meta) : null;
+    const dialog = method === 'page.dialog' && p.action === 'accept' ? await dialogStatus(id) : null;
+    const risk = classify(method, p, seen, {
+      url,
+      ownOrigins: gate.conn.ownOrigins,
+      dialog
+    });
+    if (seen?.name) gate.nameStep(meta, {
+      clicked: {
+        name: seen.name
+      }
+    });
+    if (seen?.found && seen.ref && BOUND.includes(method)) {
+      meta.guard = {
+        ref: seen.ref,
+        fp: seen.fp,
+        asked: false,
+        ...(method === 'input.press' ? {
+          focus: true
+        } : {})
+      };
+      // The target is the inspected element itself (the click point does not move); an x,y target stays and is checked against the node.
+      if (p.target && !Number.isFinite(p.target.x)) p = {
+        ...p,
+        target: {
+          ref: seen.ref
+        }
+      };
+    }
+    const site = siteOf(url);
+    if (risk && site && gate.asks(id, meta.session, risk, {
+      handed: handed.has(id) || !!gate.handoverOf(id),
+      siteKey: site.key
+    })) {
+      const {
+        done
+      } = gate.openApproval(id, meta, {
+        risk: risk.kind,
+        method,
+        action: risk.action,
+        target: cleanTarget(risk.target),
+        site: {
+          key: site.key,
+          label: site.label
+        },
+        url: shown(url, 300),
+        can_always: risk.can_always,
+        ring: seen?.rect ? {
+          ref: seen.ref,
+          rect: seen.rect
+        } : null
+      });
+      const answer = await Promise.race([done, meta.cancel]); // Stop rejects meta.cancel
+      check();
+      if (answer.outcome !== 'allowed') throw refusalOf(answer, meta.step);
+      if (meta.guard) meta.guard.asked = true;
     }
   }
   if (ACTION_METHODS.includes(method)) return runAction(method, id, p, {
@@ -2030,6 +2199,8 @@ async function cdpInput(id, method, p, rec = false, meta = null) {
   const page = (i, m, q) => pageCall(i, m, q, meta);
   const cdp = cdpFor(meta);
   if (method === 'input.press') {
+    // The key goes to the focused element: the guard checks the focus in the page before any key event (C.5 of "Holding a command").
+    if (meta?.guard?.fp) await pageCall(id, 'viewport', {}, meta);
     await siteGuard(id, meta);
     if (rec) agentItem(id, method, p);
     await cdp(id, 'Input.dispatchKeyEvent', {
@@ -2078,6 +2249,22 @@ async function cdpInput(id, method, p, rec = false, meta = null) {
     if (await overlayAt(id, x, y)) {
       await paint(id);
       fail('ELEMENT_NOT_INTERACTABLE', 'This is T-Agent\'s own control');
+    }
+  }
+  // The click point is checked in the page right before the mouse events: another element may have covered the target while the person
+  // was deciding (check 4 of the fingerprint, page.js).
+  if (method === 'input.click' && meta?.guard?.fp) {
+    meta.guard = {
+      ...meta.guard,
+      point: {
+        x,
+        y
+      }
+    };
+    try {
+      await pageCall(id, 'viewport', {}, meta);
+    } finally {
+      delete meta.guard.point;
     }
   }
   await siteGuard(id, meta);
@@ -2208,6 +2395,8 @@ async function connect() {
       retry = 0;
       serverName = typeof m.server_name === 'string' ? m.server_name.slice(0, 40) : null;
       gate.configure(m);
+      // A server that restarted knows nothing of the site questions that are still open: they are announced again under their ids (C.9).
+      gate.announce();
       sessions.status = gate.conn.on && gate.conn.features.includes(FEATURE.EXT_REQ) ? 'idle' : 'unsupported';
       sessions.list = [];
       sessions.total = 0;
@@ -2224,19 +2413,68 @@ async function connect() {
       void reloadRequest().catch(() => {});
       return;
     }
+    // The person answered on the T-Agent page ("The page answers" in docs/design/browser-permissions.md): the same gates as a panel answer.
+    if (m.type === MSG.APPROVAL_ANSWER) {
+      const found = gate.findApproval(m.id);
+      if (found?.kind === 'action') {
+        // An answer the question does not offer changes nothing (the server sends only the answers it was given).
+        try {
+          gate.answerApproval(m.id, m.answer, 'page');
+        } catch {/* Refused: nothing was open for that answer any more. */}
+        return;
+      }
+      if (found?.kind === 'site') {
+        // A page answers a site question with taking the tab back or allowing the site once; nothing else is accepted from it.
+        if (m.answer !== 'take_back' && m.answer !== 'allow_once') return;
+        const effect = gate.answerCrossing(found.tab_id, m.answer, 'page');
+        if (effect.take_back) await takeBack(found.tab_id, 'panel');
+        await persist();
+        return;
+      }
+      // A question this worker does not have (the server restarted, or it was answered here): the server gets its confirmation (C.11).
+      gateEvents.emit('approval.resolved', {
+        id: String(m.id).slice(0, 40),
+        outcome: 'cancelled',
+        scope: null,
+        by: 'system',
+        reason: 'offline',
+        resolved_at: Date.now()
+      });
+      return;
+    }
+    // The server removed a rule: the local additions of "always" answers no longer stand alone (C.8).
+    if (m.type === MSG.RULES_CHANGED) {
+      gate.dropLocalRules();
+      return;
+    }
     if (m.type !== 'cmd') return;
-    let timer;
-    const meta = { session: m.session || null, cmd_id: m.id };
+    let timer,
+      rejectCommand = null;
+    const meta = {
+      session: m.session || null,
+      cmd_id: m.id
+    };
     gate.armMeta(meta);
+    // A command for a server that asks the person carries the rules of its session (section C.8): the gate keeps the last list per session.
+    if (meta.session && Array.isArray(m.rules)) gate.noteRules(meta.session, m.rules);
     inflight++;
+    const limit = Math.max(1, Math.min(m.timeout_ms ?? 30000, 120000));
+    const timedOut = () => {
+      // A command still waiting in its tab's queue gives up with its answer: it must not run later.
+      const error = new Error('TIMEOUT: Command timed out');
+      gate.dropQueued(meta, error);
+      rejectCommand?.(error);
+    };
+    // A question to the person pauses the command's timer; an allowed answer starts it again with its full value (section C.3).
+    meta.hold = () => clearTimeout(timer);
+    meta.unhold = () => {
+      clearTimeout(timer);
+      timer = setTimeout(timedOut, limit);
+    };
     try {
       const result = await Promise.race([dispatch(m.method, m.params || {}, meta), new Promise((_, reject) => {
-        timer = setTimeout(() => {
-          // A command still waiting in its tab's queue gives up with its answer: it must not run later.
-          const error = new Error('TIMEOUT: Command timed out');
-          gate.dropQueued(meta, error);
-          reject(error);
-        }, Math.max(1, Math.min(m.timeout_ms ?? 30000, 120000)));
+        rejectCommand = reject;
+        timer = setTimeout(timedOut, limit);
       })]);
       send({
         type: 'result',
@@ -2272,6 +2510,8 @@ async function connect() {
     clearInterval(pingTimer);
     socket = null;
     failRequests('The connection to T-Agent closed');
+    // The person cannot answer any more and the commands are gone: every open question is cancelled as offline (C.3).
+    gate.cancelAll('offline');
     broadcast();
     if (e.code === 4401) {
       clearTimeout(retryTimer);
@@ -2552,6 +2792,8 @@ chrome.webNavigation?.onCommitted?.addListener(d => {
   if (d.frameId !== 0) return;
   void (async () => {
     await ready;
+    // A new document has no fingerprint to keep: a question about the old one is cancelled as a changed page (own tabs' questions too).
+    gate.pageChanged(d.tabId);
     if (!gate.handoverOf(d.tabId)?.session) return;
     gate.committed(d.tabId, d.url);
     gate.settle(d.tabId, d.url);
@@ -2776,7 +3018,12 @@ async function paint(id, extra = {}) {
         session_name: labelOf(gate.sessionOf(id)),
         shortcut: shortcutKeys,
         avoid: extra.avoid || null,
-        ring: null
+        // The ring of an open question ("The ring" in docs/design/browser-permissions.md): around the element the question is about.
+        ring: (a => a && a.ring ? {
+          ref: a.ring.ref,
+          rect: a.ring.rect,
+          label: 'Waiting for you'
+        } : null)(gate.approvalOf(id))
       }]
     });
     if (mode === 'none') painted.delete(id);else painted.add(id);
@@ -2953,7 +3200,10 @@ async function resumeTab(id) {
   await persist();
 }
 async function takeBack(id, by) {
-  await stopTab(id, by);
+  // A question open on the tab ends as taken back, not as a Stop: the release alone ends its held command, which answers "the person took
+  // this tab back" (D.1). Without a question a Take back is a Stop and then a release, as it always was.
+  const question = gate.closeApproval(id, 'cancelled', 'taken_back', null, by);
+  if (!question) await stopTab(id, by);
   await release(id);
 }
 chrome.commands?.onCommand?.addListener(command => {
@@ -3035,8 +3285,8 @@ async function tabView(t) {
         url: shown(v.crossing.to.url, 300)
       }
     },
-    approval: null,
-    decisions: [],
+    approval: v.approval,
+    decisions: v.decisions,
     owned: kind === 'owned' ? {
       window: ownerWindow(t.windowId),
       keep: kept.has(id)
@@ -3212,6 +3462,41 @@ async function panelMessage(m, sender) {
         ok: true,
         ...(await stopAll('stop_all'))
       };
+    case PANEL.ANSWER:
+      {
+        if (typeof m.approval_id !== 'string' || !APPROVAL_ANSWERS.includes(m.answer)) fail('BAD_PARAMS', 'Unknown answer');
+        const r = gate.answerApproval(m.approval_id, m.answer, 'panel');
+        await persist();
+        return {
+          ok: true,
+          won: r.won
+        };
+      }
+    case PANEL.REVEAL:
+      {
+        const found = gate.findApproval(m.approval_id);
+        if (found?.kind !== 'action') fail('BAD_PARAMS', 'No question is open');
+        const t = await chrome.tabs.get(found.tab_id);
+        await show(found.tab_id, t.windowId);
+        // The page's own node, when the ref still names one: scrolling the ring's rectangle would be a guess after the page moved.
+        const ring = gate.approvalOf(found.tab_id)?.ring;
+        if (ring?.ref) try {
+          await chrome.scripting.executeScript({
+            target: {
+              tabId: found.tab_id
+            },
+            func: ref => globalThis.__tagentPage?.refs?.get(ref)?.scrollIntoView({
+              block: 'center',
+              inline: 'nearest'
+            }),
+            args: [ring.ref]
+          });
+        } catch {/* The document changed: the overlay paints the ring's last rectangle. */}
+        await paint(found.tab_id);
+        return {
+          ok: true
+        };
+      }
     case PANEL.INTERRUPT:
       {
         needTab();

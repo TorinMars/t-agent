@@ -119,13 +119,14 @@ function loadCache(dir) {
 
 // ---------------------------------------------------------------- the guard of the person's own agent folders
 
-// The skills installed for the person's agents (`<home>/.claude/skills/*/SKILL.md`, `<home>/.codex/skills/*/SKILL.md`) as { file: "<mtime>:<size>" }.
+// The skills installed for the person's agents (`<home>/.claude/skills/*/SKILL.md`, the managed Claude home's skills
+// `<home>/.config/t-agent/claude/skills/*/SKILL.md`, `<home>/.codex/skills/*/SKILL.md`) as { file: "<mtime>:<size>" }.
 // A test must never write there: on 2026-12-02 test servers were found to have replaced the person's installed skills for a day and a half without
 // anyone noticing (services/agent-skills.js autoUpdate, fixed since). The runner looks before and after a run and fails the run when one changed.
 function agentFolders(home) {
   const seen = {};
-  for (const agent of ['.claude', '.codex']) {
-    const root = path.join(home, agent, 'skills');
+  for (const folder of [path.join('.claude', 'skills'), path.join('.config', 't-agent', 'claude', 'skills'), path.join('.codex', 'skills')]) {
+    const root = path.join(home, folder);
     let names = [];
     try { names = fs.readdirSync(root); } catch { continue; }
     for (const name of names) {

@@ -11,6 +11,7 @@ const os = require('os');
 const path = require('path');
 const { makeFinder } = require('../lib/find-program');
 const { resolveTerminalUser, terminalEnvFor } = require('../lib/terminal-user');
+const { claudeHome } = require('../lib/claude-home');
 
 const CAPABILITY = 'agent-usage:read';
 const AGENTS = ['claude', 'codex'];
@@ -43,15 +44,15 @@ const hashAccount = id => (id ? crypto.createHash('sha256').update(String(id)).d
 const text = value => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
 // Where the agents of the terminals keep their login: the home of the user the shells run as (a root service drops to TERMINAL_USER, like the
-// OpenCode session home in routes/terminal.js), with CLAUDE_CONFIG_DIR / CODEX_HOME when they are set.
+// OpenCode session home in routes/terminal.js), with CODEX_HOME when set. Claude's account file is inside its managed home, the home its sessions
+// run on (lib/claude-home.js; "Reading and resuming sessions" in docs/design/agent-homes.md); the person's own ~/.claude.json is never read.
 function accountFiles({ env = process.env, homedir = os.homedir, terminalUser = () => resolveTerminalUser({ env }) } = {}) {
   let user = null;
   try { user = terminalUser().user || null; } catch { user = null; }
   const where = user ? { env: terminalEnvFor(user, env), home: user.home } : { env, home: homedir() };
   const absolute = value => (value && path.isAbsolute(value) ? path.resolve(value) : null);
-  const claudeDir = absolute(where.env.CLAUDE_CONFIG_DIR);
   return {
-    claude: claudeDir ? path.join(claudeDir, '.claude.json') : path.join(where.home, '.claude.json'),
+    claude: path.join(claudeHome(where), '.claude.json'),
     codex: path.join(absolute(where.env.CODEX_HOME) || path.join(where.home, '.codex'), 'auth.json'),
   };
 }

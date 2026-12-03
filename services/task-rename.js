@@ -15,6 +15,7 @@ const path = require('path');
 const workspaceTools = require('./workspace-tools');
 const sessionMove = require('../lib/agent-session-move');
 const { resolveTerminalUser } = require('../lib/terminal-user');
+const { claudeHome } = require('../lib/claude-home');
 
 const MAX_NAME_BYTES = 255;
 
@@ -77,17 +78,19 @@ function worktreeReason(dir) {
   return null;
 }
 
-// The agent homes whose sessions move: the terminal user's (the terminals run as that user when the service drops privileges, lib/terminal-user.js) and
-// the service's own, plus CLAUDE_CONFIG_DIR and CODEX_HOME when the service has them (the terminals inherit them).
+// The agent homes whose sessions move: Claude's is the managed home its sessions run on (lib/claude-home.js; the terminal user's when the service
+// drops privileges, "Task rename" in docs/design/architecture-data.md), so the person's own ~/.claude is never rewritten; Codex keeps the terminal
+// user's and the service's homes. CLAUDE_CONFIG_DIR and CODEX_HOME of the service are used when they are absolute.
 function defaultAgentDirs({ env = process.env, homedir = os.homedir, terminalUser = () => resolveTerminalUser().user } = {}) {
   const homes = [];
   let user = null;
   try { user = terminalUser(); } catch { user = null; }
   if (user && user.home) homes.push(user.home);
   homes.push(homedir());
-  const claude = new Set(homes.map(home => path.join(home, '.claude')));
+  const shellHome = user && user.home ? user.home : homedir();
+  // claudeHome() answers the service's absolute CLAUDE_CONFIG_DIR when it has one, else the managed home of the shell user.
+  const claude = new Set([claudeHome({ env, home: shellHome })]);
   const codex = new Set(homes.map(home => path.join(home, '.codex')));
-  if (env.CLAUDE_CONFIG_DIR && path.isAbsolute(env.CLAUDE_CONFIG_DIR)) claude.add(path.resolve(env.CLAUDE_CONFIG_DIR));
   if (env.CODEX_HOME && path.isAbsolute(env.CODEX_HOME)) codex.add(path.resolve(env.CODEX_HOME));
   return { claude: [...claude], codex: [...codex] };
 }

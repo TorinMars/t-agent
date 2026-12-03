@@ -112,24 +112,41 @@ const refusedWith = (fn, code, status) => assert.throws(fn, error => error.code 
 
 // ---- Paths, the import line and the Codex block ----
 
-test('the import line uses ~/.claude by default and the absolute path for a custom CLAUDE_CONFIG_DIR', t => {
+test('the default Claude folder is the managed home; ~/.claude is used for the import line only when it is the folder; a custom CLAUDE_CONFIG_DIR gets the absolute path', t => {
   const home = tempHome(t);
-  assert.equal(layout({ env: {}, home }).importLine, '@~/.claude/shared/CLAUDE.shared.md');
-  assert.equal(layout({ env: {}, home }).sharedRules, path.join(home, '.claude', 'shared', 'CLAUDE.shared.md'));
+  const managed = path.join(home, '.config', 't-agent', 'claude');
+  assert.equal(layout({ env: {}, home }).claudeDir, managed, 'the managed home of the sessions (lib/claude-home.js)');
+  assert.equal(layout({ env: {}, home }).importLine, `@${path.join(managed, 'shared', 'CLAUDE.shared.md')}`);
+  assert.equal(layout({ env: {}, home }).sharedRules, path.join(managed, 'shared', 'CLAUDE.shared.md'));
+  assert.equal(layout({ env: {}, home }).claudeMd, path.join(managed, 'CLAUDE.md'));
+  assert.equal(layout({ env: {}, home }).skillsDir, path.join(managed, 'skills'));
+  assert.equal(layout({ env: {}, home }).codexAgents, path.join(home, '.codex', 'AGENTS.md'));
+  assert.equal(layout({ env: { CLAUDE_CONFIG_DIR: path.join(home, '.claude') }, home }).importLine, '@~/.claude/shared/CLAUDE.shared.md', 'an operator home at ~/.claude keeps the ~ form');
   const custom = path.join(home, 'elsewhere', 'claude');
   const paths = layout({ env: { CLAUDE_CONFIG_DIR: custom, CODEX_HOME: path.join(home, 'cx') }, home });
+  assert.equal(paths.claudeDir, custom);
   assert.equal(paths.importLine, `@${path.join(custom, 'shared', 'CLAUDE.shared.md')}`);
   assert.equal(paths.claudeMd, path.join(custom, 'CLAUDE.md'));
   assert.equal(paths.codexAgents, path.join(home, 'cx', 'AGENTS.md'));
-  assert.equal(layout({ env: { CLAUDE_CONFIG_DIR: 'relative' }, home }).claudeDir, path.join(home, '.claude'), 'a relative value is ignored');
+  assert.equal(layout({ env: { CLAUDE_CONFIG_DIR: 'relative' }, home }).claudeDir, managed, 'a relative value is ignored');
+});
+
+test('without CLAUDE_CONFIG_DIR the sync writes the managed home, never <home>/.claude', t => {
+  const b = machine(t, { id: RECEIVER_ID });
+  b.service.update({ role: 'receive' });
+  b.service.receive(sourceBundle(tempHome(t)).bundle);
+  assert.ok(exists(path.join(b.home, '.config', 't-agent', 'claude', 'CLAUDE.md')));
+  assert.ok(exists(path.join(b.home, '.config', 't-agent', 'claude', 'shared', 'CLAUDE.shared.md')));
+  assert.equal(exists(path.join(b.home, '.claude')), false, 'the person\'s own Claude is not written');
 });
 
 test('the import line goes on top once, creates a missing CLAUDE.md, leaves the rest alone and comes out cleanly', t => {
   const a = machine(t, { id: RECEIVER_ID });
+  const line = `@${a.paths.sharedRules}`;
   a.service.update({ role: 'receive' });
-  assert.equal(read(a.paths.claudeMd), `${IMPORT_COMMENT}\n@~/.claude/shared/CLAUDE.shared.md\n`, 'created when missing');
+  assert.equal(read(a.paths.claudeMd), `${IMPORT_COMMENT}\n${line}\n`, 'created when missing');
   a.service.update({ role: 'receive' });
-  assert.equal(read(a.paths.claudeMd).split('@~/.claude/shared/CLAUDE.shared.md').length, 2, 'idempotent');
+  assert.equal(read(a.paths.claudeMd).split(line).length, 2, 'idempotent');
   a.service.removeImport();
   assert.equal(read(a.paths.claudeMd), '', 'the file is kept, only our lines go');
 
@@ -137,7 +154,7 @@ test('the import line goes on top once, creates a missing CLAUDE.md, leaves the 
   write(a.paths.claudeMd, own, 0o600);
   a.service.update({ role: 'source' });
   const text = read(a.paths.claudeMd);
-  assert.equal(text, `${IMPORT_COMMENT}\n@~/.claude/shared/CLAUDE.shared.md\n\n${own}`);
+  assert.equal(text, `${IMPORT_COMMENT}\n${line}\n\n${own}`);
   assert.equal(modeOf(a.paths.claudeMd), 0o600, 'the mode of the user file is kept');
   a.service.update({ codex: false });
   assert.equal(read(a.paths.claudeMd), text, 'unchanged by a second save');
@@ -229,7 +246,7 @@ test('an unmarked local skill is a conflict and never overwritten; only marked f
   assert.equal(exists(path.join(local, MARKER)), false);
   assert.deepEqual(b.service.receiverStatus().conflicts, answer.applied.conflicts);
 
-  fs.rmSync(path.join(src, '.claude', 'skills', 'old'), { recursive: true });
+  fs.rmSync(path.join(layout({ env: {}, home: src }).skillsDir, 'old'), { recursive: true });
   const second = buildBundle({ paths: layout({ env: {}, home: src }), skills: ['company', 'keep'], source: { instance_id: SOURCE_ID, name: 'Home Mac' } }).bundle;
   const next = b.service.receive(second);
   assert.deepEqual(next.applied.removed, ['old'], 'a marked folder that left the bundle is removed');
@@ -473,7 +490,7 @@ test('settings are checked and echoed', t => {
   assert.equal(view.role, 'off');
   assert.equal(view.codex, true);
   assert.equal(view.shared_rules_exists, false);
-  assert.equal(view.shared_rules_path, path.join(a.home, '.claude', 'shared', 'CLAUDE.shared.md'));
+  assert.equal(view.shared_rules_path, a.paths.sharedRules);
   for (const body of [{ role: 'boss' }, { codex: 'yes' }, { skills: ['../x'] }, { skills: 'x' }, null]) refusedWith(() => a.service.update(body), 'RULE_SYNC_INVALID_SETTINGS', 400);
   write(path.join(a.paths.skillsDir, 'alpha', 'SKILL.md'), 'a');
   fs.symlinkSync(path.join(a.paths.skillsDir, 'alpha'), path.join(a.paths.skillsDir, 'beta'));
@@ -858,7 +875,7 @@ test('guard: an import line taken out is added again without touching the rest o
   write(b.paths.claudeMd, '# My rules\n\nCompany rule, changed today.\n');
   const entry = b.service.guardCheck();
   assert.deepEqual(entry.paths, [b.paths.claudeMd]);
-  assert.equal(read(b.paths.claudeMd), `${IMPORT_COMMENT}\n@~/.claude/shared/CLAUDE.shared.md\n\n# My rules\n\nCompany rule, changed today.\n`);
+  assert.equal(read(b.paths.claudeMd), `${IMPORT_COMMENT}\n@${b.paths.sharedRules}\n\n# My rules\n\nCompany rule, changed today.\n`);
   // Any other change of CLAUDE.md is the user's own.
   write(b.paths.claudeMd, `${read(b.paths.claudeMd)}More of my own rules.\n`);
   assert.equal(b.service.guardCheck(), null);
@@ -923,7 +940,7 @@ test('guard: watch events are debounced into one restore, and its own writes do 
   const after = fs.statSync(b.paths.sharedRules);
   assert.equal(after.ino, stat.ino, 'the file was not written again');
   assert.equal(after.mtimeMs, stat.mtimeMs);
-  // An event for another file in ~/.claude starts nothing.
+  // An event for another file in the Claude folder starts nothing.
   write(b.paths.sharedRules, 'Unseen edit.\n');
   watchers.filter(item => item.dir === b.paths.claudeDir).forEach(item => item.onEvent('change', 'history.jsonl'));
   await sleep(150);
@@ -1005,19 +1022,19 @@ test('guard: turning the role off or resetting the source stops it, and the file
 // ---- Shared Claude settings (injected at session start) ----
 
 const FULL = [CAPABILITY, EDIT_CAPABILITY, SETTINGS_CAPABILITY];
-// A source's settings.json with shareable keys, keys that are never shared and a status line that runs a script in ~/.claude.
-const SOURCE_SETTINGS = {
-  statusLine: { type: 'command', command: 'bash ~/.claude/statusline-command.sh', padding: 0 },
+// A source's settings.json with shareable keys, keys that are never shared and a status line that runs a script in its managed Claude folder.
+const sourceSettings = claudeDir => ({
+  statusLine: { type: 'command', command: `bash ${claudeDir}/statusline-command.sh`, padding: 0 },
   model: 'opus', effortLevel: 'high', switchModelsOnFlag: true, agentPushNotifEnabled: false, spinnerTipsEnabled: false, outputStyle: 'Explanatory',
   alwaysThinkingEnabled: true, cleanupPeriodDays: 90, includeCoAuthoredBy: false, skipDangerousModePermissionPrompt: true,
   permissions: { defaultMode: 'acceptEdits', allow: ['Bash(*)'], deny: ['Read(.env)'], additionalDirectories: ['/srv'] },
   env: { ANTHROPIC_API_KEY: 'sk-secret', ANTHROPIC_BASE_URL: 'https://proxy' }, apiKeyHelper: 'cat ~/.key', awsAuthRefresh: 'aws sso login',
   hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] }, mcpServers: { x: { command: 'x' } }, enabledMcpjsonServers: ['x'], forceLoginMethod: 'console',
   theme: 'dark',
-};
-function settingsSource(t, settings = SOURCE_SETTINGS, options = {}) {
+});
+function settingsSource(t, settings = null, options = {}) {
   const a = machine(t, { id: SOURCE_ID, name: 'Home Mac', ...options });
-  write(path.join(a.paths.claudeDir, 'settings.json'), JSON.stringify(settings, null, 2));
+  write(path.join(a.paths.claudeDir, 'settings.json'), JSON.stringify(settings || sourceSettings(a.paths.claudeDir), null, 2));
   write(path.join(a.paths.claudeDir, 'statusline-command.sh'), '#!/bin/bash\necho "$(cat ~/.claude/cache.txt)"\n', 0o755);
   write(a.paths.sharedRules, 'Rule one.\n');
   return a;
@@ -1058,7 +1075,8 @@ test('claude settings: the source shares the defaults first; model, effort and p
   assert.deepEqual(settings.available.map(item => item.key), ['statusLine', 'model', 'effortLevel', 'switchModelsOnFlag', 'permissions.defaultMode', 'skipDangerousModePermissionPrompt',
     'agentPushNotifEnabled', 'outputStyle', 'spinnerTipsEnabled', 'includeCoAuthoredBy', 'cleanupPeriodDays', 'alwaysThinkingEnabled'], 'only allowlisted keys that are present');
   const preview = Object.fromEntries(settings.available.map(item => [item.key, item.preview]));
-  assert.equal(preview.statusLine, 'bash ~/.claude/statusline-command.sh');
+  const statusLine = `bash ${path.join(a.paths.claudeDir, 'statusline-command.sh')}`;
+  assert.equal(preview.statusLine, statusLine.length > 80 ? `${statusLine.slice(0, 79)}…` : statusLine, 'the preview, cut to 80 characters when long');
   assert.equal(preview.model, 'opus');
   assert.equal(preview['permissions.defaultMode'], 'acceptEdits');
   assert.equal(preview.cleanupPeriodDays, '90');
@@ -1096,7 +1114,7 @@ test('claude settings: a denied key never enters the bundle, even when the store
 });
 
 test('claude settings: status line scripts are collected safely and the command is rewritten on the receiver (~ and absolute, quoted)', t => {
-  const a = settingsSource(t, { statusLine: { type: 'command', command: 'bash ~/.claude/statusline-command.sh | "$HOME/.claude/tools/fmt.py" --x; cat ~/.claude/link.sh ~/.claude/big.sh /etc/hosts' } });
+  const a = settingsSource(t, { statusLine: { type: 'command', command: 'bash ~/.config/t-agent/claude/statusline-command.sh | "$HOME/.config/t-agent/claude/tools/fmt.py" --x; cat ~/.config/t-agent/claude/link.sh ~/.config/t-agent/claude/big.sh /etc/hosts' } });
   write(path.join(a.paths.claudeDir, 'tools', 'fmt.py'), 'print(1)\n', 0o644);
   write(path.join(a.home, 'elsewhere.sh'), 'x');
   fs.symlinkSync(path.join(a.home, 'elsewhere.sh'), path.join(a.paths.claudeDir, 'link.sh'));
@@ -1106,12 +1124,13 @@ test('claude settings: status line scripts are collected safely and the command 
   assert.deepEqual(view.warnings, [{ path: path.join(a.paths.claudeDir, 'link.sh'), warning: 'symlink' }, { path: path.join(a.paths.claudeDir, 'big.sh'), warning: 'too-large' }], '/etc/hosts is outside the Claude folder and ignored');
   const { bundle } = a.service.refreshSnapshot();
   assert.deepEqual(bundle.claude_settings.files.map(({ content_base64: content, ...rest }) => rest), [
-    { path: 'statusline-command.sh', mode: 0o755, ref: '~/.claude/statusline-command.sh' },
-    { path: 'fmt.py', mode: 0o644, ref: '"$HOME/.claude/tools/fmt.py"' },
+    { path: 'statusline-command.sh', mode: 0o755, ref: '~/.config/t-agent/claude/statusline-command.sh' },
+    { path: 'fmt.py', mode: 0o644, ref: '"$HOME/.config/t-agent/claude/tools/fmt.py"' },
   ]);
 
-  // A receiver with the default Claude folder: the ~ form.
+  // A receiver with the default (managed) Claude folder: the absolute path.
   const b = machine(t, { id: RECEIVER_ID });
+  const word = name => claudeShared.sharedScriptWord(name, { claudeDir: b.paths.claudeDir, home: b.home });
   b.service.update({ role: 'receive' });
   const answer = b.service.receive(bundle);
   assert.deepEqual(answer.applied.statusline_files, ['statusline-command.sh', 'fmt.py']);
@@ -1119,7 +1138,7 @@ test('claude settings: status line scripts are collected safely and the command 
   assert.equal(read(script), '#!/bin/bash\necho "$(cat ~/.claude/cache.txt)"\n', 'the script text is kept as it is');
   assert.equal(modeOf(script), 0o755);
   assert.equal(modeOf(path.join(b.paths.statuslineDir, 'fmt.py')), 0o644);
-  assert.equal(sharedFileOf(b).statusLine.command, 'bash ~/.claude/shared/statusline/statusline-command.sh | ~/.claude/shared/statusline/fmt.py --x; cat ~/.claude/link.sh ~/.claude/big.sh /etc/hosts');
+  assert.equal(sharedFileOf(b).statusLine.command, `bash ${word('statusline-command.sh')} | ${word('fmt.py')} --x; cat ~/.config/t-agent/claude/link.sh ~/.config/t-agent/claude/big.sh /etc/hosts`);
 
   // A receiver with a custom Claude folder that has a space: the absolute path, quoted.
   const customHome = tempHome(t);
@@ -1151,7 +1170,7 @@ test('claude settings: the receiver writes claude-settings.json with the notice,
   assert.equal(exists(path.join(a.paths.claudeDir, 'shared', 'claude-settings.json')), false, 'the source keeps no copy');
 
   const injected = sessionClaudeSettings({ db: b.db, env: {}, home: b.home });
-  assert.deepEqual(injected, { statusLine: { ...SOURCE_SETTINGS.statusLine, command: 'bash ~/.claude/shared/statusline/statusline-command.sh' }, model: 'opus', permissions: { defaultMode: 'acceptEdits' }, spinnerTipsEnabled: false });
+  assert.deepEqual(injected, { statusLine: { type: 'command', command: `bash ${path.join(b.paths.statuslineDir, 'statusline-command.sh')}`, padding: 0 }, model: 'opus', permissions: { defaultMode: 'acceptEdits' }, spinnerTipsEnabled: false });
   assert.deepEqual(sessionClaudeSettings({ db: a.db, env: {}, home: a.home }), {}, 'the source injects nothing: its settings.json has the values');
 
   // Keep local: this machine's own model wins.
@@ -1224,7 +1243,7 @@ test('claude settings: the revision covers them; an older receiver gets the bund
   assert.equal(first.legacy.revision, revisionOf('Rule one.\n', []), 'without settings the revision is the one older services compute');
   assert.notEqual(first.bundle.revision, first.legacy.revision);
   assert.equal(first.bundle.revision, revisionOf('Rule one.\n', [], first.bundle.claude_settings));
-  write(path.join(a0.paths.claudeDir, 'settings.json'), JSON.stringify({ ...SOURCE_SETTINGS, spinnerTipsEnabled: true }));
+  write(path.join(a0.paths.claudeDir, 'settings.json'), JSON.stringify({ ...sourceSettings(a0.paths.claudeDir), spinnerTipsEnabled: true }));
   const second = a0.service.refreshSnapshot();
   assert.notEqual(second.bundle.revision, first.bundle.revision, 'a changed value is a new revision');
   write(path.join(a0.paths.claudeDir, 'statusline-command.sh'), 'echo changed\n', 0o755);
@@ -1237,7 +1256,7 @@ test('claude settings: the revision covers them; an older receiver gets the bund
   newReceiver.service.update({ role: 'receive' });
   const peers = [{ id: 'old', name: 'Old', machine: oldReceiver, capabilities: [CAPABILITY, EDIT_CAPABILITY] }, { id: 'new', name: 'New', machine: newReceiver, capabilities: FULL }];
   const a = linkedSource(t, () => peers);
-  write(path.join(a.paths.claudeDir, 'settings.json'), JSON.stringify(SOURCE_SETTINGS));
+  write(path.join(a.paths.claudeDir, 'settings.json'), JSON.stringify(sourceSettings(a.paths.claudeDir)));
   write(path.join(a.paths.claudeDir, 'statusline-command.sh'), '#!/bin/sh\n', 0o755);
   write(a.paths.sharedRules, 'Rule one.\n');
   a.service.update({ role: 'source' });

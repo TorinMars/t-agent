@@ -157,29 +157,36 @@ test('states: signed_out from the agent or from no login, error otherwise; windo
 
 test('account hash: 12 hex of the id in the terminal user\'s files; no email, raw id or token in the answer', async () => {
   const home = path.join(root, 'home-dev');
+  // Claude's account file lives in the managed home of the sessions (lib/claude-home.js); the person's own ~/.claude.json is not read.
+  const claudeDir = path.join(home, '.config', 't-agent', 'claude');
   fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: 'uuid-claude-123', emailAddress: 'person@example.com', organizationUuid: 'org-9' }, projects: {} }));
+  fs.mkdirSync(claudeDir, { recursive: true });
+  fs.writeFileSync(path.join(claudeDir, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: 'uuid-claude-123', emailAddress: 'person@example.com', organizationUuid: 'org-9' }, projects: {} }));
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: 'uuid-personal-000' } }), 'utf8');
   fs.writeFileSync(path.join(home, '.codex', 'auth.json'), JSON.stringify({ OPENAI_API_KEY: null, tokens: { account_id: 'acct-codex-456', id_token: 'id-token-secret', access_token: 'access-secret' } }));
   const files = () => accountFiles({ env: { PATH: '' }, homedir: () => path.join(root, 'service-home'), terminalUser: () => ({ user: { name: 'dev', uid: 1000, gid: 1000, home } }) });
-  assert.deepEqual(files(), { claude: path.join(home, '.claude.json'), codex: path.join(home, '.codex', 'auth.json') });
+  assert.deepEqual(files(), { claude: path.join(claudeDir, '.claude.json'), codex: path.join(home, '.codex', 'auth.json') });
   const custom = accountFiles({ env: { CLAUDE_CONFIG_DIR: '/x/claude', CODEX_HOME: '/x/codex' }, homedir: () => home, terminalUser: () => ({ user: null }) });
   assert.deepEqual(custom, { claude: '/x/claude/.claude.json', codex: '/x/codex/auth.json' });
+  assert.deepEqual(accountFiles({ env: { CLAUDE_CONFIG_DIR: 'relative' }, homedir: () => home, terminalUser: () => ({ user: null }) }).claude,
+    path.join(home, '.config', 't-agent', 'claude', '.claude.json'), 'a relative value is not a home');
 
   const account = createAccountReader({ files });
   const expected = id => crypto.createHash('sha256').update(id).digest('hex').slice(0, 12);
   assert.equal(account('claude'), expected('uuid-claude-123'));
+  assert.notEqual(account('claude'), expected('uuid-personal-000'), 'the managed home wins over ~/.claude.json');
   assert.equal(account('codex'), expected('acct-codex-456'));
   assert.equal(hashAccount('uuid-claude-123'), expected('uuid-claude-123'));
   const { usage } = setup({ account });
   const body = JSON.stringify(await usage.refresh());
-  for (const secret of ['uuid-claude-123', 'person@example.com', 'org-9', 'acct-codex-456', 'id-token-secret', 'access-secret']) assert.ok(!body.includes(secret), secret);
+  for (const secret of ['uuid-claude-123', 'uuid-personal-000', 'person@example.com', 'org-9', 'acct-codex-456', 'id-token-secret', 'access-secret']) assert.ok(!body.includes(secret), secret);
   assert.ok(body.includes(expected('uuid-claude-123')));
 
-  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { organizationUuid: 'org-only' } }));
+  fs.writeFileSync(path.join(claudeDir, '.claude.json'), JSON.stringify({ oauthAccount: { organizationUuid: 'org-only' } }));
   assert.equal(account('claude'), expected('org-only'), 'a changed file is read again');
   fs.writeFileSync(path.join(home, '.codex', 'auth.json'), '{ broken');
   assert.equal(account('codex'), null);
-  fs.rmSync(path.join(home, '.claude.json'));
+  fs.rmSync(path.join(claudeDir, '.claude.json'));
   assert.equal(account('claude'), null);
 });
 

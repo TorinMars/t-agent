@@ -2,7 +2,8 @@
 // Rules and skills sync: one linked service (the source) shares a layer of Claude rules, chosen Claude skills and the same rules for Codex with the linked
 // services that only receive. Each machine's own rules and skills are never read, sent or changed. See "Rules and skills sync" in docs/design/rules-and-skills-sync.md.
 //
-// On disk (Claude config dir = $CLAUDE_CONFIG_DIR or ~/.claude, Codex home = $CODEX_HOME or ~/.codex):
+// On disk (Claude config dir = the managed Claude home of lib/claude-home.js: an absolute $CLAUDE_CONFIG_DIR, else
+// <home>/.config/t-agent/claude; Codex home = $CODEX_HOME or ~/.codex):
 //   <claude>/shared/CLAUDE.shared.md   the shared rules (edited by hand on the source, written by the sync on a receiver)
 //   <claude>/CLAUDE.md                 one managed import line at the top, nothing else is touched
 //   <claude>/skills/<name>/            a shared skill; on a receiver it carries the marker file .t-agent-sync.json
@@ -23,6 +24,7 @@ const os = require('os');
 const path = require('path');
 const claudeShared = require('./shared-claude-settings');
 const { SKILL_NAMES: BUNDLED_SKILLS } = require('./agent-skills');
+const { claudeHome } = require('../lib/claude-home');
 
 const STATE_KEY = 'rule_sync_v1';
 const CAPABILITY = 'rule-sync:receive';
@@ -66,7 +68,8 @@ const tooLarge = (limit, item) => new RuleSyncError('RULE_SYNC_TOO_LARGE', 413, 
 
 function layout({ env = process.env, home = os.homedir() } = {}) {
   const defaultClaude = path.join(home, '.claude');
-  const claudeDir = env.CLAUDE_CONFIG_DIR && path.isAbsolute(env.CLAUDE_CONFIG_DIR) ? path.resolve(env.CLAUDE_CONFIG_DIR) : defaultClaude;
+  // The managed home of T-Agent's Claude sessions (lib/claude-home.js; "The Claude home of a session" in docs/design/agent-homes.md).
+  const claudeDir = claudeHome({ env, home });
   const codexDir = env.CODEX_HOME && path.isAbsolute(env.CODEX_HOME) ? path.resolve(env.CODEX_HOME) : path.join(home, '.codex');
   const sharedRules = path.join(claudeDir, 'shared', 'CLAUDE.shared.md');
   return {

@@ -19,6 +19,16 @@ export async function pageAction(method, p) {
       });
       if (!inside) return 'SITE_NOT_ALLOWED: The page is on another site than this handover covers';
     }
+    // The fingerprint of the target the person was asked about ("The fingerprint" in docs/design/browser-permissions.md): the element a ref
+    // names is still connected, still the same control, still focused (a key press) or still at the click point, and an x,y target still names
+    // it. A document without the checker is a new document: the page changed.
+    if (guard && typeof guard.fp === 'string') {
+      const risk = globalThis.__tagentRisk;
+      const verdict = risk && typeof risk.check === 'function'
+        ? risk.check(guard, p.target || null)
+        : (guard.asked ? 'TARGET_CHANGED: The page changed while the person was deciding; nothing was done' : 'REF_NOT_FOUND: Unknown or stale ref');
+      if (verdict) return verdict;
+    }
     if (typeof method === 'string' && method.startsWith('input.') && p && p.target) {
       try {
         const t = p.target;

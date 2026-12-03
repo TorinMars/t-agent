@@ -337,7 +337,7 @@ test('plugins prints the server listeners and notifiers and this machine\'s chec
   const fake = await pluginServer();
   const home = newHome();
   try {
-    // This machine: logged in and the hook path recorded by login, but ~/.claude/settings.json without the hook.
+    // This machine: logged in and the hook path recorded by login, but the managed Claude settings file without the hook.
     assert.equal((await run(['login', '--url', fake.url, '--token', TOKEN, '--no-check', '--no-hooks'], { home })).code, 0);
     const text = await run(['plugins'], { home });
     assert.equal(text.code, 0, text.stderr);
@@ -356,9 +356,10 @@ test('plugins prints the server listeners and notifiers and this machine\'s chec
     assert.deepEqual(parsed.local.listeners, [{ name: 'claude', version: '1.0.0', error: null, hookPath: true, loggedIn: true, toolHooks: false, hints: ['run ta once to sync the hooks'] }]);
     assert.equal(parsed.local.dataDir, path.join(home, '.tagent'));
 
-    // Hooks synced on this machine: no hint.
-    fs.mkdirSync(path.join(home, '.claude'));
-    fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'cat "$d/listeners/claude-hook.path"' }] }] } }));
+    // Hooks synced on this machine (in the managed Claude home): no hint.
+    const managed = path.join(home, '.config', 't-agent', 'claude', 'settings.json');
+    fs.mkdirSync(path.dirname(managed), { recursive: true });
+    fs.writeFileSync(managed, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'cat "$d/listeners/claude-hook.path"' }] }] } }));
     assert.match((await run(['plugins'], { home })).stdout, /\n  claude  hook path set \u00b7 logged in \u00b7 hooks synced\n$/);
     assert.equal((await run(['plugins', 'extra'], { home })).code, 1);
   } finally {

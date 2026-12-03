@@ -18,8 +18,17 @@ const ROOT = path.resolve(__dirname, '..');
 const CLI = path.join(ROOT, 'scripts', 't-attention.js');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 't-attention-install-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+// The managed Claude home is found through this process's environment (lib/claude-home.js): keep a developer's own
+// CLAUDE_CONFIG_DIR out of the in-process server tests.
+const savedConfigDir = process.env.CLAUDE_CONFIG_DIR;
+delete process.env.CLAUDE_CONFIG_DIR;
+test.after(() => {
+  if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
+});
 let count = 0;
 const newHome = () => { const dir = path.join(tmp, `home-${count += 1}`); fs.mkdirSync(dir, { recursive: true }); return dir; };
+const managedSettings = home => path.join(home, '.config', 't-agent', 'claude', 'settings.json');
 
 function makeDb() {
   const db = new Database(':memory:');
@@ -62,7 +71,7 @@ test('install: hooks for the terminal user, a token named "claude listener (this
   const body = JSON.parse(text);
   assert.equal(body.client, 'written');
   assert.equal(body.changed, true);
-  assert.equal(body.settingsFile, path.join(home, '.claude', 'settings.json'));
+  assert.equal(body.settingsFile, managedSettings(home));
   const config = JSON.parse(fs.readFileSync(path.join(home, '.tagent', 'attention-client.json'), 'utf8'));
   assert.equal(config.url, s.url);
   assert.equal(fs.statSync(path.join(home, '.tagent', 'attention-client.json')).mode & 0o777, 0o600);
@@ -94,19 +103,20 @@ test('install: hooks for the terminal user, a token named "claude listener (this
   const removed = await (await post(`${s.base}/plugins/claude/uninstall`)).json();
   assert.deepEqual([removed.changed, removed.pathRemoved, removed.tokensKept], [true, true, true]);
   assert.equal(s.service.listTokens().filter(token => !token.revoked_at).length, 1);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8')), {});
+  assert.deepEqual(JSON.parse(fs.readFileSync(managedSettings(home), 'utf8')), {});
+  assert.equal(fs.existsSync(path.join(home, '.claude')), false, 'the person\'s own Claude folder is not written');
 });
 
-test('install refuses a ~/.claude/settings.json that is not valid JSON (409) and makes no token; tokens cannot install or pair', async t => {
+test('install refuses a managed Claude settings file that is not valid JSON (409) and makes no token; tokens cannot install or pair', async t => {
   const home = newHome();
-  fs.mkdirSync(path.join(home, '.claude'));
-  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), '{ broken');
+  fs.mkdirSync(path.dirname(managedSettings(home)), { recursive: true });
+  fs.writeFileSync(managedSettings(home), '{ broken');
   const s = await startServer(t, { home });
   const res = await post(`${s.base}/plugins/claude/install`);
   assert.equal(res.status, 409);
-  assert.deepEqual(await res.json(), { error: 'SETTINGS_INVALID', message: '~/.claude/settings.json is not valid JSON' });
+  assert.deepEqual(await res.json(), { error: 'SETTINGS_INVALID', message: 'The Claude settings file of T-Agent is not valid JSON' });
   assert.equal(s.service.listTokens().length, 0);
-  assert.equal(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'), '{ broken');
+  assert.equal(fs.readFileSync(managedSettings(home), 'utf8'), '{ broken');
 
   const { token } = s.service.createToken({ name: 'cli' });
   const terminal = s.service.issueTerminalToken({ taskId: 1, terminalId: 'default' }).token;
@@ -261,14 +271,18 @@ function run(args, { home, env = {} } = {}) {
   });
 }
 
-test('CLI pair claims the code, saves the config, syncs the hooks; --no-hooks leaves ~/.claude alone; a used code exits 1', async t => {
+test('CLI pair claims the code, saves the config, syncs the hooks into the managed home; --no-hooks leaves it alone; a used code exits 1', async t => {
   const s = await startServer(t);
   const home = newHome();
+  const own = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(own), { recursive: true });
+  fs.writeFileSync(own, JSON.stringify({ model: 'opus' }));
   const { code } = await (await post(`${s.base}/pairing`, { origin: s.url })).json();
   const paired = await run(['pair', code, '--url', s.url, '--name', 'laptop'], { home });
   assert.equal(paired.code, 0, paired.stderr);
   assert.match(paired.stdout, /^Paired: this machine has the token "claude listener \(laptop\)"/);
-  assert.match(paired.stdout, /Claude Code hooks: added \d+ entries in .*\.claude\/settings\.json/);
+  assert.match(paired.stdout, /Claude Code hooks: added \d+ entries in .*\.config\/t-agent\/claude\/settings\.json/);
+  assert.equal(fs.readFileSync(own, 'utf8'), JSON.stringify({ model: 'opus' }), 'the person\'s own ~/.claude is untouched');
   const config = JSON.parse(fs.readFileSync(path.join(home, '.tagent', 'attention-client.json'), 'utf8'));
   assert.equal(config.url, s.url);
   assert.ok(!paired.stdout.includes(config.token), 'the token is never printed');
@@ -285,10 +299,25 @@ test('CLI pair claims the code, saves the config, syncs the hooks; --no-hooks le
   assert.equal(noHooks.code, 0, noHooks.stderr);
   assert.equal(JSON.parse(noHooks.stdout).hooks, null);
   assert.equal(fs.existsSync(path.join(other, '.claude')), false);
+  assert.equal(fs.existsSync(managedSettings(other)), false);
   assert.equal(fs.readFileSync(path.join(other, '.tagent', 'listeners', 'claude-hook.path'), 'utf8').trim(), listenerInstall.HOOK_PATH);
 
   assert.equal((await run(['pair', '12345', '--url', s.url], { home: newHome() })).code, 1, 'not 6 digits');
   assert.equal((await run(['pair', '123456'], { home: newHome() })).code, 1, 'no --url');
+});
+
+test('CLI login writes the hooks into an explicit CLAUDE_CONFIG_DIR, as a T-Agent session has', async t => {
+  const s = await startServer(t);
+  const { token } = s.service.createToken({ name: 'cli' });
+  const home = newHome();
+  const explicit = path.join(home, 'explicit-claude');
+  const result = await run(['login', '--url', s.url, '--token', token], { home, env: { CLAUDE_CONFIG_DIR: explicit } });
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /Claude Code hooks: added \d+ entries in .*explicit-claude\/settings\.json/);
+  const settings = JSON.parse(fs.readFileSync(path.join(explicit, 'settings.json'), 'utf8'));
+  assert.ok(settings.hooks.Stop.some(group => group.hooks.some(hook => hook.command.includes('listeners/claude-hook.path'))));
+  assert.equal(fs.existsSync(managedSettings(home)), false, 'the default managed home is not used');
+  assert.equal(fs.existsSync(path.join(home, '.claude')), false);
 });
 
 test('CLI login syncs the hooks after the check, says so, and leaves an unmergeable settings file alone', async t => {
@@ -305,17 +334,20 @@ test('CLI login syncs the hooks after the check, says so, and leaves an unmergea
   const refused = newHome();
   assert.equal((await run(['login', '--url', s.url, '--token', 'tatt_wrong'], { home: refused })).code, 2);
   assert.equal(fs.existsSync(path.join(refused, '.claude')), false);
+  assert.equal(fs.existsSync(managedSettings(refused)), false);
 
   const broken = newHome();
-  fs.mkdirSync(path.join(broken, '.claude'));
-  fs.writeFileSync(path.join(broken, '.claude', 'settings.json'), '{');
+  fs.mkdirSync(path.dirname(managedSettings(broken)), { recursive: true });
+  fs.writeFileSync(managedSettings(broken), '{');
   const kept = await run(['login', '--url', s.url, '--token', token], { home: broken });
   assert.equal(kept.code, 0, 'the login itself worked');
-  assert.match(kept.stdout, /Claude Code hooks: not changed: ~\/\.claude\/settings\.json is not valid JSON/);
-  assert.equal(fs.readFileSync(path.join(broken, '.claude', 'settings.json'), 'utf8'), '{');
+  assert.match(kept.stdout, /Claude Code hooks: not changed: The Claude settings file of T-Agent is not valid JSON/);
+  assert.equal(fs.readFileSync(managedSettings(broken), 'utf8'), '{');
+  assert.equal(fs.existsSync(path.join(broken, '.claude')), false);
 
   const skipped = newHome();
   const noHooks = await run(['login', '--url', s.url, '--token', token, '--no-hooks'], { home: skipped });
   assert.match(noHooks.stdout, /Claude Code hooks: skipped \(--no-hooks\)/);
   assert.equal(fs.existsSync(path.join(skipped, '.claude')), false);
+  assert.equal(fs.existsSync(managedSettings(skipped)), false);
 });

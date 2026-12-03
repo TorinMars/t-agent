@@ -19,8 +19,17 @@ const SECRET = 'attention-plugins-test-secret-0123456789';
 const TOKEN_SECRET = 'tatt_should-never-appear-in-the-answer';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 't-attention-plugins-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+// The managed Claude home is found through this process's environment: keep a developer's own CLAUDE_CONFIG_DIR out of the tests.
+const savedConfigDir = process.env.CLAUDE_CONFIG_DIR;
+delete process.env.CLAUDE_CONFIG_DIR;
+test.after(() => {
+  if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
+});
 let count = 0;
 const newDir = name => { const dir = path.join(tmp, `${name}-${count += 1}`); fs.mkdirSync(dir, { recursive: true }); return dir; };
+const managedSettings = home => path.join(home, '.config', 't-agent', 'claude', 'settings.json');
+const legacySettings = home => path.join(home, '.claude', 'settings.json');
 const writeJson = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
 
 // A listeners folder with the real claude manifest, a broken manifest and one of another kind.
@@ -34,7 +43,8 @@ function listenersDir() {
   return dir;
 }
 
-// A home with a data folder (logged in, hook path set) and a ~/.claude/settings.json with the listener hook.
+// A home with a data folder (logged in, hook path set) and the managed Claude settings file (the Claude home of T-Agent's
+// sessions) with the listener hook.
 function setUpHome({ hook = true, login = true, settings = 'synced' } = {}) {
   const home = newDir('home');
   const data = path.join(home, '.tagent');
@@ -46,9 +56,9 @@ function setUpHome({ hook = true, login = true, settings = 'synced' } = {}) {
     fs.writeFileSync(path.join(data, 'listeners', 'claude-hook.path'), `${script}\n`);
   }
   const command = 'd="${TAGENT_HOME:-$HOME/.tagent}"; h="$(cat "$d/listeners/claude-hook.path")"; node "$h"';
-  if (settings === 'synced') writeJson(path.join(home, '.claude', 'settings.json'), { hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] } });
-  if (settings === 'other') writeJson(path.join(home, '.claude', 'settings.json'), { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'true' }] }] } });
-  if (settings === 'broken') writeJson(path.join(home, '.claude', 'settings.json'), '{');
+  if (settings === 'synced') writeJson(managedSettings(home), { hooks: { Stop: [{ hooks: [{ type: 'command', command }] }] } });
+  if (settings === 'other') writeJson(managedSettings(home), { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'true' }] }] } });
+  if (settings === 'broken') writeJson(managedSettings(home), '{');
   return { home, data };
 }
 
@@ -73,13 +83,17 @@ test('readListeners lists every listener manifest; a broken one has an error, ot
   assert.deepEqual(local.readListeners().map(entry => entry.name), ['claude'], 'the bundled listener');
 });
 
-test('checkListener: hook path, login and the Claude hooks in settings.json (false when missing, null when unreadable)', () => {
+test('checkListener: hook path, login and the Claude hooks in the managed settings file (false when missing, null when unreadable)', () => {
   const ready = setUpHome();
   assert.deepEqual(local.checkListener('claude', { dataDir: ready.data, home: ready.home }), { hookPath: true, loggedIn: true, toolHooks: true });
   const bare = setUpHome({ hook: false, login: false, settings: 'none' });
   assert.deepEqual(local.checkListener('claude', { dataDir: bare.data, home: bare.home }), { hookPath: false, loggedIn: false, toolHooks: false });
   assert.equal(local.checkListener('claude', { dataDir: bare.data, home: setUpHome({ settings: 'other' }).home }).toolHooks, false);
   assert.equal(local.checkListener('claude', { dataDir: bare.data, home: setUpHome({ settings: 'broken' }).home }).toolHooks, null);
+  // The person's own ~/.claude/settings.json is not read.
+  const legacyOnly = setUpHome({ settings: 'none' });
+  writeJson(legacySettings(legacyOnly.home), { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'cat "$d/listeners/claude-hook.path"' }] }] } });
+  assert.equal(local.checkListener('claude', { dataDir: legacyOnly.data, home: legacyOnly.home }).toolHooks, false);
   // A hook path that points to a file that is gone does not count.
   const stale = setUpHome();
   fs.rmSync(path.join(stale.home, 'hook.js'));

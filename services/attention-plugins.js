@@ -3,7 +3,8 @@
 //              listener is set up on the machine that runs this server, read as the terminal user (lib/terminal-user.js) when the
 //              service runs as root and drops privileges, because that user runs `t-attention login`, `ta` and Claude Code; plus
 //              the open items and the newest change it wrote (services/attention.js sourceStats). For claude also `hooksCurrent`
-//              (every entry of this install is in ~/.claude/settings.json, unchanged; lib/listener-install.js checkClaudeHooks),
+//              (every entry of this install is in the Claude settings file of T-Agent's sessions, unchanged; lib/listener-install.js
+//              checkClaudeHooks),
 //              `autoTerminal` (T-Agent terminals get TA_ATTENTION_URL / TA_ATTENTION_TOKEN / TA_ATTENTION_HOOK, routes/terminal.js)
 //              and `installable` (POST /api/attention/plugins/claude/install works for it).
 //   notifiers  services/attention-notify.js overview(owner): loaded and skipped notifier plugins, setup state, the enable switch and per-status modes
@@ -21,7 +22,7 @@ const { resolveTerminalUser, terminalEnvFor } = require('../lib/terminal-user');
 
 const INSTALL_TOKEN_NAME = 'claude listener (this machine)';
 
-// The user whose data folder and ~/.claude this machine's listeners use: { env, homedir, home, user, dataDir }.
+// The user whose data folder and managed Claude home this machine's listeners use: { env, homedir, home, user, dataDir }.
 function terminalMachine({ env = process.env, homedir = os.homedir, terminalUser = () => resolveTerminalUser({ env }) } = {}) {
   let user = null;
   try { user = terminalUser().user || null; } catch { user = null; }
@@ -125,7 +126,7 @@ function createListenerInstaller({ service, overview = null, localUrl = () => nu
   async function install() {
     const where = terminalMachine({ env, homedir, terminalUser });
     const owner = where.user ? { uid: where.user.uid, gid: where.user.gid } : null;
-    // The hooks first: a ~/.claude/settings.json that cannot be merged stops the install before a token is made.
+    // The hooks first: a Claude settings file of T-Agent that cannot be merged stops the install before a token is made.
     const hooks = listenerInstall.installClaudeHooks({ dataDir: where.dataDir, home: where.home, hookPath, rulesFile, owner });
     const config = await ensureClientConfig(where);
     return {

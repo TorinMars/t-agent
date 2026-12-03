@@ -2,7 +2,8 @@
 // `paintOverlay(state)` is serialised by chrome.scripting.executeScript, so it must stay self-contained (no imports, no outer names).
 // state: { mode: 'work' | 'wait' | 'stopped' | 'none', session_name, shortcut, avoid, ring, hidden }
 //   avoid: the rectangle of a target about to be clicked or hovered, { x, y, w, h } (or { left, top, width, height }) in viewport pixels;
-//   hidden: true for the moment of a screenshot of the page; ring: Release 2 (ignored here); mode 'none' removes everything.
+//   hidden: true for the moment of a screenshot of the page; ring: the question's target { ref, rect: { x, y, w, h }, label }, drawn in the wait
+//   mode around the live node of that ref, else around its rectangle; mode 'none' removes everything.
 // The host is one `div[data-tagent-overlay="pill"]` on the document element with a CLOSED shadow root, so the page's scripts and styles cannot reach
 // the pill or its button. Its one real button acts only on a trusted click (a click the person made, not one a page script dispatched).
 // A second call updates the same elements in place (a repeated call with the same state changes nothing the person or a screen reader can notice).
@@ -42,6 +43,9 @@ export function paintOverlay(state) {
       ':host{all:initial;display:block;position:fixed;inset:0;pointer-events:none;z-index:2147483647}',
       '*{box-sizing:border-box}',
       '.frame{position:absolute;inset:0;border:3px solid transparent;pointer-events:none;display:none}',
+      '.ring{position:absolute;display:none;box-sizing:border-box;border:3px solid #ef6c00;border-radius:8px;pointer-events:none}',
+      '.ring .tag{position:absolute;right:-3px;top:-3px;transform:translateY(-100%);background:#ef6c00;color:#fff;border-radius:4px;padding:0 6px;font:500 12px/18px Roboto,system-ui,-apple-system,sans-serif;white-space:nowrap}',
+      '.ring.below .tag{top:auto;bottom:-3px;transform:translateY(100%)}',
       '.pill{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);display:inline-flex;align-items:center;gap:10px;height:36px;padding:0 6px 0 14px;border-radius:18px;color:#fff;font:13px/18px Roboto,system-ui,-apple-system,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.35);white-space:nowrap;pointer-events:none;transition:none}',
       '.pill.left{left:14px;transform:none}',
       '.pill.high{bottom:94px}',
@@ -56,6 +60,11 @@ export function paintOverlay(state) {
     ].join('');
     const frame = document.createElement('div');
     frame.className = 'frame';
+    const ring = document.createElement('div');
+    ring.className = 'ring';
+    const ringTag = document.createElement('span');
+    ringTag.className = 'tag';
+    ring.append(ringTag);
     const pill = document.createElement('div');
     pill.className = 'pill';
     pill.setAttribute('role', 'region');
@@ -81,9 +90,9 @@ export function paintOverlay(state) {
     tip.id = 'tip';
     tip.setAttribute('role', 'tooltip');
     pill.append(dot, label, live, act, tip);
-    root.append(style, frame, pill);
+    root.append(style, frame, ring, pill);
     document.documentElement.append(host);
-    Object.assign(store, { host, frame, pill, dot, rest, live, act, tip });
+    Object.assign(store, { host, frame, ring, ringTag, pill, dot, rest, live, act, tip });
     act.addEventListener('click', e => {
       if (!e.isTrusted) return; // a click a page script made up is ignored
       const type = MESSAGE[store.mode];
@@ -134,6 +143,43 @@ export function paintOverlay(state) {
     }
     pill.classList.toggle('left', left);
     pill.classList.toggle('high', high);
+    placeRing();
+  }
+
+  // The ring of an open question (Release 2): around the live node the question's ref names, else around its rectangle; orange, 3px, 8px corners,
+  // with the label tag above the top right (below when there is no room above). It takes no pointer events and is drawn only in the wait mode.
+  function placeRing() {
+    const el = store.ring;
+    if (!el) return;
+    const cur = store.state || {};
+    const ring = cur.ring && typeof cur.ring === 'object' ? cur.ring : null;
+    const hide = () => { if (store.ringShown) { el.style.display = 'none'; store.ringShown = false; store.ringSig = null; } };
+    if (store.mode !== 'wait' || !ring) { hide(); return; }
+    let box = null;
+    if (typeof ring.ref === 'string') {
+      const page = globalThis.__tagentPage;
+      const node = page && page.refs && typeof page.refs.get === 'function' ? page.refs.get(ring.ref) : null;
+      if (node && node.isConnected && node.ownerDocument === document) {
+        try { const r = node.getBoundingClientRect(); box = { x: r.left, y: r.top, w: r.width, h: r.height }; } catch { /* a node without a box */ }
+      }
+    }
+    if (!box && ring.rect) {
+      const r = ring.rect;
+      box = { x: Number(r.x), y: Number(r.y), w: Number(r.w), h: Number(r.h) };
+    }
+    if (!box || ![box.x, box.y, box.w, box.h].every(Number.isFinite)) { hide(); return; }
+    const label = String(ring.label || 'Waiting for you'), below = box.y < 24;
+    const sig = `${box.x}|${box.y}|${box.w}|${box.h}|${below}|${label}`;
+    if (store.ringSig === sig && store.ringShown) return;
+    store.ringSig = sig;
+    el.style.left = `${box.x}px`;
+    el.style.top = `${box.y}px`;
+    el.style.width = `${Math.max(0, box.w)}px`;
+    el.style.height = `${Math.max(0, box.h)}px`;
+    el.style.display = 'block';
+    el.classList.toggle('below', below);
+    if (store.ringTag.textContent !== label) store.ringTag.textContent = label;
+    store.ringShown = true;
   }
 
   store.state = s;

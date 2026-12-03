@@ -1,4 +1,4 @@
-// The side panel: draws the state the worker posts and sends the person's choices back as messages (section 3.10 of the plan; "Panel states"
+// The side panel: draws the state the worker posts and sends the person's choices back as messages ("The panel" in docs/design/browser-permissions.md; "Panel states"
 // in docs/design/browser-side-panel.md). The panel holds no state of its own except which tab's view is open, the search text, the session that
 // is selected, the chosen handover mode until the tab changes, whether the mode choices of A2 are open, and the answer that is on its way.
 // Every piece of text from a page, a step or a session is inserted with textContent, never as HTML.

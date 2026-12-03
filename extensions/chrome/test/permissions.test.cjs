@@ -83,7 +83,7 @@ test('the options page and the mode of a handover: the worker side', { timeout: 
     },
     debugger: { onEvent, onDetach, attach: async () => {}, detach: async () => {}, sendCommand: async (source, method, q) => { commands.push({ tab: source.tabId, method, q }); return {}; } },
   };
-  // The server's store: the default mode and the rules (the shape of `rules.list` in D.1 of the Release 2 plan).
+  // The server's store: the default mode and the rules (the shape of `rules.list`; "Rules and the default mode" in docs/design/browser-permissions.md).
   const store = { default_mode: 'free', rules: [], refuse: null };
   const rule = (extra = {}) => ({
     id: 'r_0123abcd',

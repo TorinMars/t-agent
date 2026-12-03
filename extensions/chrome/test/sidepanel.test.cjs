@@ -1,6 +1,6 @@
 // The side panel, popup and options page in headless Chromium with a stubbed `chrome` ("Panel states" in docs/design/browser-side-panel.md).
 // The page is served by a tiny local HTTP server; an init script replaces `window.chrome` with a fake whose `runtime.connect` returns a port the test
-// drives (it feeds one `panel.state` per frame, section 3.10 of the plan) and whose `runtime.sendMessage` records every message and answers from
+// drives (it feeds one `panel.state` per frame, "The panel" in docs/design/browser-permissions.md) and whose `runtime.sendMessage` records every message and answers from
 // `window.__reply`. Set TA_PANEL_SHOTS to a folder to get one 360 x 830 screenshot per frame.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');

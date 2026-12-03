@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-Files a session downloads in the browser (extension 1.1.0): tracking in the extension, the file route on the tcli relay and `tcli browser download`. The agent clicks a download link with `tcli browser click`; the browser saves the file in its own download folder; the agent then gets the file into its task with `tcli browser download get`. This is feature C of the side panel work (the wire contract is section 3.13 of the plan; the sessions and the gate are in `docs/design/browser-permissions.md`).
+Files a session downloads in the browser (extension 1.1.0): tracking in the extension, the file route on the tcli relay and `tcli browser download`. The agent clicks a download link with `tcli browser click`; the browser saves the file in its own download folder; the agent then gets the file into its task with `tcli browser download get`. This is feature C of the side panel work (the wire contract is "Methods" below; the sessions and the gate are in `docs/design/browser-permissions.md`).
 
 ## What is tracked
 

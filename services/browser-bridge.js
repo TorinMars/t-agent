@@ -196,7 +196,7 @@ function createBrowserBridge({
   // The labels of a session: ({ task_id, terminal_id }) => { name, task_title, agent } | null (services/browser-sessions.js), cached per key for 30 s.
   describeSession = () => null,
   // 1.2.0: the saved "Always allow" rules of a session: (sessionKey) => [{ site, kinds }] (services/browser-approvals.js). When it is a function the
-  // welcome lists `approval` and every command of a session carries its rules (package X1 builds that; the base only takes the option).
+  // welcome lists `approval` and every command of a session carries its rules (the shared bridge passes the approvals service's `rulesFor` in `getBrowserBridge()`).
   rulesFor = null,
 } = {}) {
   if (!db) throw new Error('createBrowserBridge needs db');
@@ -473,7 +473,7 @@ function createBrowserBridge({
     if (!/^\d{1,12}$/.test(task) || !/^[a-zA-Z0-9_-]{1,64}$/.test(terminal)) return null;
     return `${info.instance_id}|${task}|${terminal}`;
   }
-  // The `session` object of a command (section 3.2); labels come from describeSession and are kept 30 s per key.
+  // The `session` object of a command ("Wire: sessions and requests" in docs/design/browser-permissions.md); labels come from describeSession and are kept 30 s per key.
   function buildSession(context) {
     const key = sessionKey(context);
     if (!key) return null;

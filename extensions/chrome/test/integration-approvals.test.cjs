@@ -1,6 +1,6 @@
 // Release 2 end to end: the REAL browser extension in headless Chromium, the REAL bridge, the REAL tcli relay, the REAL approvals service and
-// the REAL page route, with a fake person answering from the side panel, the page route and the options page ("The acceptance scenario" in
-// the Release 2 plan, section F; package Z1). Only the terminals are stubbed (the live agent sessions), and the two "terminal contexts" are two
+// the REAL page route, with a fake person answering from the side panel, the page route and the options page. Only the terminals are stubbed
+// (the live agent sessions), and the two "terminal contexts" are two
 // sets of relay headers with their own hook tokens, exactly what `tcli` sends.
 //
 // Scenario: the page is handed to A in mode ask; a plain click runs, a risky click is held and answered by the page; reads and other sessions

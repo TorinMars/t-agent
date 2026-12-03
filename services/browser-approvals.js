@@ -4,7 +4,7 @@
 //
 // Memory only, and only this service holds it:
 //  - open requests: an action request is a held command (at most 5 minutes), a site request has no limit. At most 200; an event with an id that is
-//    already open replaces the fields and keeps created_at (a site question whose target changed, section C.10 of the plan).
+//    already open replaces the fields and keeps created_at (a site question whose target changed; "The gate: questions, rules, modes" in docs/design/browser-permissions.md).
 //  - resolved requests: the last 100, for 10 minutes, so an answer that arrives twice gets the recorded outcome with `won: false`.
 //  - the answers waiting for `approval.resolved`: the page's answer route waits at most 3 s for the extension's confirmation.
 // The rules and the default mode are the only persisted state, in system_state `browser_permissions_v1` (device scope: a rule names a session of

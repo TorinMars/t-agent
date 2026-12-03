@@ -1,0 +1,68 @@
+# Agent homes
+
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
+
+A T-Agent agent session does not use the default login state or the default environment of the computer (the owner's rule, 2026-12-03).
+A Claude session runs on a Claude home that T-Agent manages, with an environment T-Agent builds; the person's own `~/.claude` is neither read nor written by a session.
+This file states the home, the environment rules, how sessions are read and resumed, and what stays the person's own. Code: `lib/claude-home.js` (the paths and the
+environment filter), `routes/terminal.js` (`terminalLaunch`, `sessionHome`), `lib/agent-sessions.js` (transcripts), `services/agent-config.js`,
+`services/agent-skills.js`, `services/agent-usage.js`, `services/rule-sync.js`, `services/task-rename.js`, `lib/listener-install.js`.
+
+## The Claude home of a session
+
+A Claude terminal (Official, DeepSeek or GLM) runs with `CLAUDE_CONFIG_DIR` pointing at the managed home:
+
+| Case | `CLAUDE_CONFIG_DIR` |
+| --- | --- |
+| The service names an absolute `CLAUDE_CONFIG_DIR` | that path (the operator's own choice of an independent home; T-Agent does not override it) |
+| Otherwise | `<home>/.config/t-agent/claude`, where `<home>` is the home of the user the shells run as (the terminal user when a root service drops privileges, else the service user's) |
+
+`lib/claude-home.js` `claudeHome({ env, home })` is the only place that computes it. The directory is created (0700) before the shell starts and given to the
+terminal user when the service runs as root (`prepareClaudeHome`). It holds everything Claude Code keeps per user: the login (`.claude.json` and the credentials),
+`settings.json`, `projects/` (the transcripts), `skills/`, `todos/`, `plugins/` and the rest.
+
+Because the directory starts empty, the first Claude session asks for a login in its terminal; the person logs in once and every T-Agent session on that machine
+uses that login. The login is independent of the person's own account in `~/.claude`: signing in or out in a T-Agent session does not touch it.
+
+## The environment of a Claude terminal
+
+`terminalLaunch` starts a Claude terminal from an environment with every inherited `ANTHROPIC_*` and `CLAUDE_*` variable removed (`withoutClaudeEnv`), then sets
+`CLAUDE_CONFIG_DIR` as above. So a key, a base URL, a model or an OAuth token that the service itself was started with cannot reach the session by accident; a
+backend then adds its own provider variables (`claudeEnv`, "Environment and arguments" in [agent-backends.md](agent-backends.md)), which is unchanged.
+The variables of the session itself (`TA_HOOK_URL`, `TA_CLAUDE_SETTINGS`, the T-Attention variables, the peer file access variables) are set as before.
+A variable a person deliberately shares through the rules sync's shared Claude settings still applies: that is a saved setting, not the inherited environment.
+
+Codex and OpenCode terminals are unchanged (their own homes and environments, as described in [terminals.md](terminals.md) and
+[opencode-terminals.md](opencode-terminals.md)); a plain terminal of the person gets no `CLAUDE_CONFIG_DIR` either, so a `claude` typed there stays the person's own.
+
+## Reading and resuming sessions
+
+The transcripts of a Claude session live in `<CLAUDE_CONFIG_DIR>/projects/<project>/<id>.jsonl`. Everything that reads them follows the managed home:
+the session list of a task and of the Recent tab (`listSessions`), the existence check before a resume, the model hint of a resume on Official (`officialModelFlag`),
+the session hook's subagent count, task rename, and the plan usage's account file (`<CLAUDE_CONFIG_DIR>/.claude.json`).
+
+- **The legacy home is not listed.** `~/.claude/projects` is not scanned any more, so the picker and the Recent tab show only sessions that ran under the managed
+  home (for the person: the sessions since the change). Sessions the person ran in their own Claude are not T-Agent's list.
+- **A session from before the change is imported on resume.** When a terminal row or a task names a session that is not in the managed home but exists in the
+  legacy home (`~/.claude/projects/<project>/<id>.jsonl`), `lib/agent-sessions.js` copies that one file into the managed home (0600, atomic write) and resumes
+  from there. The legacy file is left where it is. So an existing session of a task continues to open; only the list does not know about it beforehand.
+
+## What stays the person's own
+
+- `~/.claude` and `~/.claude.json` are not modified by T-Agent after this change: not by a session, not by the settings page, not by the skills install, not by the
+  rules sync, not by the T-Attention listener install. A person's own Claude keeps whatever it had.
+- **Settings → Claude settings** edits `<CLAUDE_CONFIG_DIR>/settings.json`, the settings of T-Agent's sessions, not the person's file. The page and its labels do not
+  change; this paragraph is where the difference is written down.
+- **Agent skills** (the `tcli`, `browser` and T-Attention skills) are installed into `<CLAUDE_CONFIG_DIR>/skills`, so sessions see them and the person's own Claude
+  keeps only what it had. The automatic update follows the same home.
+- **The rules and skills sync** writes the shared rules, shared Claude settings and shared skills into the managed home.
+- **The T-Attention listener install** (`t-attention login`, the Settings button, `scripts/agent-sync.py`) writes the listener hooks into
+  `<CLAUDE_CONFIG_DIR>/settings.json`, so sessions report to T-Attention. The plugin overview's "tool hooks" check looks at the same file.
+
+## Limits
+
+- The person logs in once per machine in a T-Agent session; until then a Claude session shows Claude Code's login prompt and cannot answer.
+- Sessions from before the change are not listed; they resume only when a terminal row or a task names them (the import above).
+- The managed home is one per terminal user, shared by every T-Agent session and every owner of this install; T-Agent is a single person's system.
+- The agent chat (the conversation view, [agent-chat.md](agent-chat.md)) is not a terminal session and is not changed by this file.
+- An explicit `CLAUDE_CONFIG_DIR` in the service environment is used as it is; T-Agent does not check that it is independent of the person's default home.

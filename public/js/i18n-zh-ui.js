@@ -3870,3 +3870,36 @@ I18n.add({
   "No VS Code extensions found": "没有找到 VS Code 扩展",
   "On this computer · the engine of this Marketplace": "在这台电脑上 · 这个插件市场所在的引擎",
 });
+
+// ---- Browser requests on the page ("Browser requests" in docs/design/page-attention.md; scripts/h5-shell/attention-browser-requests.mjs,
+// AttentionBrowserRequests.jsx): the buttons of the card and of the notice rows, the feedback capsules and the sentences of a failed answer. The
+// phrases with a name or a count are templates in i18n-zh-extra.js.
+I18n.add({
+  "Allow once": "允许一次",
+  "Always allow": "始终允许",
+  "Take back": "收回",
+  "Allowed": "已允许",
+  "Denied": "已拒绝",
+  "Taken back": "已收回",
+  "Already answered": "已回答",
+  "This request is gone": "此请求已不存在",
+  "The browser is not connected": "浏览器未连接",
+  "The browser did not answer": "浏览器没有响应",
+  "This device runs an older version without browser requests; update it first": "此设备运行的是没有浏览器请求功能的旧版本；请先更新",
+  "The answer could not be sent": "无法发送回答",
+  "click on the page": "在页面上点击",
+  "type into a field": "在输入框中输入",
+  "press Enter": "按 Enter",
+  "change a setting": "更改设置",
+  "choose an option": "选择一个选项",
+  "drag an item": "拖动一个项目",
+  "fill 1 field": "填写 1 个字段",
+  "upload 1 file": "上传 1 个文件",
+  "send a request": "发送请求",
+  "run a script in the page": "在页面中运行脚本",
+  "accept a page dialog": "接受页面对话框",
+  "download a file": "下载文件",
+  "do this": "执行此操作",
+  "It is T-Agent’s own page.": "这是 T-Agent 自己的页面。",
+  "The click lands in an embedded page T-Agent cannot read.": "这次点击会落在 T-Agent 无法读取的内嵌页面中。",
+});

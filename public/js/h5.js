@@ -3672,15 +3672,15 @@
     }
     showActiveCount();
   }
-  // -> [activity, subagents, waiting_kind]. `?kinds=1` answers { activity, waiting_kind }; an older Engine answers the bare activity (task ids are
-  // numbers, so it has no "activity" key) and no kinds.
+  // -> [activity, subagents, waiting_kind, browser_requests]. `?kinds=1` answers { activity, waiting_kind, browser_requests? }; an older Engine answers
+  // the bare activity (task ids are numbers, so it has no "activity" key) and no kinds. The browser requests are left out when the list is empty.
   async function readActivity(from) {
     const [answer, subagents] = await Promise.all([
       api('GET', `${from.activityBase}/terminal-activity?kinds=1`),
       api('GET', `${from.activityBase}/terminal-subagents`).catch(() => ({})), // an Engine older than this feature: no sub-agent information
     ]);
     const withKinds = Boolean(answer && answer.activity && typeof answer.activity === 'object');
-    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null];
+    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds && Array.isArray(answer.browser_requests) ? answer.browser_requests : []];
   }
   // A failed feed may mean that the service went away: the list is read at once (at most every few seconds), which says so.
   function checkSource(from) {
@@ -3751,12 +3751,29 @@
     // When each waiting session was first seen waiting: "Next session that needs you" opens the one that waited longest (waiting.mjs).
     const since = ui.waiting.track(ui.get().waitSince, all, Date.now());
     if (since !== ui.get().waitSince) ui.set({ waitSince: since });
+    // The browser requests that wait for the person on listed tasks ("Browser requests" in docs/design/page-attention.md): the request with what answers
+    // it (`answer_base`) and the source and engine that raised it. Only this page publishes them; an Engine without the field contributes nothing.
+    const requests = [];
+    for (const from of listedSources()) {
+      const snap = snapshotOf(from);
+      if (!snap) continue;
+      const listed = new Set(from.tasks.map(item => String(item.id)));
+      for (const request of Array.isArray(snap.browser_requests) ? snap.browser_requests : []) {
+        if (!request || !listed.has(String(request.task_id))) continue;
+        requests.push({ ...request, source: from.key, engine_name: from.name || from.label, answer_base: from.key === 'local' ? '/api/browser-approvals' : `${from.activityBase}/browser-approvals` });
+      }
+    }
+    requests.sort((a, b) => (Number(a.created_at) || 0) - (Number(b.created_at) || 0));
+    if (JSON.stringify(requests) !== JSON.stringify(ui.get().browserRequests || [])) ui.set({ browserRequests: requests });
   }
   function applyActivity(f, snap) {
     const from = f.source;
     if (feeds.get(from.key) !== f) return;
     const object = value => (value && typeof value === 'object' ? value : {});
-    const next = { activity: object(snap && snap.activity), subagents: object(snap && snap.subagents), waiting_kind: object(snap && snap.waiting_kind) };
+    const next = {
+      activity: object(snap && snap.activity), subagents: object(snap && snap.subagents), waiting_kind: object(snap && snap.waiting_kind),
+      browser_requests: Array.isArray(snap && snap.browser_requests) ? snap.browser_requests : [],
+    };
     const changed = JSON.stringify(next) !== JSON.stringify(f.snapshot);
     f.snapshot = next;
     showActiveCount();
@@ -3778,7 +3795,10 @@
     const from = f.source;
     const tick = async () => {
       if (document.visibilityState !== 'visible' || f.live || feeds.get(from.key) !== f) return;
-      try { const [activity, subagents, kinds] = await readActivity(from); applyActivity(f, { activity, subagents, waiting_kind: kinds }); } catch { checkSource(from); /* keep the last state */ }
+      try {
+        const [activity, subagents, kinds, requests] = await readActivity(from);
+        applyActivity(f, { activity, subagents, waiting_kind: kinds, browser_requests: requests });
+      } catch { checkSource(from); /* keep the last state */ }
     };
     f.poll = setInterval(() => void tick(), FALLBACK_POLL_MS);
     void tick();

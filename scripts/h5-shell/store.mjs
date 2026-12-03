@@ -135,6 +135,10 @@ export const initialState = () => ({
   // review and reminders that are due, `needsCount`; the badge on #h5-attention), live (the stream is connected), focus (a task id whose edit view opens) }; with several engines also engines, failed, noMove
   // (see "Every engine in one list" in docs/design/page-attention.md)
   attention: { open: false, status: 'idle', items: null, needs: 0, live: false, focus: null },
+  // The browser requests that wait for the person, published by h5.js `publishActivity` from every listed source's activity snapshot (oldest first;
+  // each with `source`, `engine_name` and `answer_base`): the cards at the top of "Needs you" and their notices ("Browser requests" in
+  // docs/design/page-attention.md; attention-browser-requests.mjs). Empty on a pane, which keeps no feeds.
+  browserRequests: [],
   attentionLater: null, // the Later menu of a due reminder: { key, x, y, align, nonce } (AttentionLater.jsx)
   // Plan usage (plan-usage-feed.mjs, PlanUsage.jsx): the last reading of each engine { status: 'ok' | 'offline' | 'missing', answer, fetchedAt }, by
   // its key; `open`: the details are shown; `refreshing`: a Refresh is on its way.

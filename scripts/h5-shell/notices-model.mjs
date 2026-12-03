@@ -31,11 +31,18 @@ export function durationFor(notice, mode) {
 
 // The record of one notice. `options.key` (a string, optional) names the CONDITION the notice describes ("terminal-offline:<instance>|<task>|<terminal>"):
 // a new notice with the key of a live one replaces it, and `removeKeys` takes every notice of a key back when the condition has ended. `options.event` ({ title, kind, time, open }) makes it an event; `kind` names its icon: 'attention' (default), 'session',
-// 'link', 'device', 'update'. `time` is a time in ms; `open` a function that opens what the notice is about.
+// 'link', 'device', 'update'. `time` is a time in ms; `open` a function that opens what the notice is about. An action may carry `tone` ('primary' or
+// 'danger': the filled button of a computer card, the error-coloured row of a pulled-down phone banner) and `raw` (its label is already translated: the
+// caller put a site or a name into it).
 export function makeNotice(id, message, type, options = {}, now = Date.now()) {
   const text = String(message === undefined || message === null ? '' : message).trim();
   const given = Array.isArray(options.actions) && options.actions.length ? options.actions : [options.action];
-  const actions = given.filter(entry => entry && typeof entry.run === 'function' && entry.label).map(entry => ({ label: String(entry.label), run: entry.run }));
+  const actions = given.filter(entry => entry && typeof entry.run === 'function' && entry.label).map(entry => {
+    const action = { label: String(entry.label), run: entry.run };
+    if (entry.tone === 'primary' || entry.tone === 'danger') action.tone = entry.tone;
+    if (entry.raw === true) action.raw = true;
+    return action;
+  });
   const event = options.event && typeof options.event === 'object' ? options.event : null;
   const title = event ? String(event.title === undefined || event.title === null ? '' : event.title).trim() : '';
   if (!text && !title) return null;

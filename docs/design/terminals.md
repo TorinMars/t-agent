@@ -44,6 +44,11 @@ Tests: `test/restart-recover.test.js` (the schedule, which sessions to reconnect
 
 Tests: `test/terminal-restore.test.js` (mocked node-pty; a fresh load of the module on the same data directory is a restart), `test/terminal-restore-plan.test.js` (the rules, pacing with an injected timer, the boot id), `test/terminal-restore-pty.test.js` (a real shell).
 
+## Color in terminals
+
+Every shell starts with the same color variables on every engine (the owner's report, 2026-12-04: on K01 the Antigravity `agy` sessions had color, on T01 they had none). Cause: the T01 service was started from a shell that exported `NO_COLOR=1`, `FORCE_COLOR=1` and `CLICOLOR_FORCE=1`, and shells inherited them, so programs that obey `NO_COLOR` printed plain text. Those variables describe the service's own log output, not the terminal on the page.
+`lib/terminal-color-env.js` `terminalColorEnv` (used by `terminalLaunch` in `routes/terminal.js`, for plain and agent terminals alike) removes `NO_COLOR`, `FORCE_COLOR` and `CLICOLOR_FORCE` from the inherited environment and sets `COLORTERM=truecolor`; `TERM` stays `xterm-256color`. The page's terminal (xterm.js) shows 256 colors and true color. A person who wants no color sets `NO_COLOR` in their own shell startup file, which runs after this. Test: `test/terminal-color-env.test.js`. Shells that were already running keep their old environment until they are started again.
+
 ## Idle cost of terminals
 
 - **Polling** (`lib/terminal-poll.js`): one shared clock polls every terminal's activity tracker (`lib/terminal-activity.js`) and its shell-return watch (`watchShellReturn`, `lib/terminal-input-modes.js`); `pty.process` is read once per terminal per tick, and the macOS `ps` snapshot at most once per tick for all terminals. The clock runs every 500 ms while someone watches this server (a terminal WebSocket is attached, an activity stream is open, or the desktop window read `/activity` in the last 15 s) and every 2 s otherwise; a new watcher calls `sharedClock.wake()` and gets 500 ms at once. Hook reports and output reach the trackers at once; an output burst is judged when it arrives, so a slow poll does not miss it. While unwatched, only states decided by polls (a batch job, the end of a hookless TUI) come up to 2 s later. `/proc` is checked once per process; where it does not exist (macOS) it is not read.

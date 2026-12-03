@@ -14,6 +14,7 @@ const { clipboardShimEnv } = require('../lib/clipboard-shims');
 const { listSessions, startupCommand, newClaudeCommand, runningSubagents, SESSION_ID, officialModelFlag, sessionFile, forkCommand, codexMeta } = require('../lib/agent-sessions');
 const { resolveTerminalUser, userCanEnter, terminalEnvFor } = require('../lib/terminal-user');
 const { claudeHome, withoutClaudeEnv, prepareClaudeHome } = require('../lib/claude-home');
+const { terminalColorEnv } = require('../lib/terminal-color-env');
 const { processCwd, cwdInRoot } = require('../lib/terminal-cwd');
 const { peerFsSettings } = require('../services/peer-fs-settings');
 const { createPresence } = require('../lib/terminal-presence');
@@ -1158,7 +1159,7 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
     console.warn(`[terminal] user ${runAs.name} cannot enter ${cwd}; the terminal starts from its home directory ${runAs.home} instead. Adjust the owner or permissions of that directory`);
     cwd = runAs.home;
   }
-  let baseEnv = withoutInheritedHookEnv(runAs ? { ...terminalEnvFor(runAs, process.env), SHELL: shell } : process.env);
+  let baseEnv = terminalColorEnv(withoutInheritedHookEnv(runAs ? { ...terminalEnvFor(runAs, process.env), SHELL: shell } : process.env));
   // "The environment of a Claude terminal" in docs/design/agent-homes.md: a Claude session (every backend, Official included) starts without the
   // service's inherited ANTHROPIC_* and CLAUDE_* variables, on T-Agent's own Claude home, which is created (0700, given to the terminal user) before
   // the shell starts. A backend adds its provider variables below; a plain terminal keeps its environment and gets no CLAUDE_CONFIG_DIR.

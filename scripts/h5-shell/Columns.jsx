@@ -12,6 +12,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import { alpha, getOverlayAlpha } from '@mui/material/styles';
 import { waitingCount } from './waiting.mjs';
+import { needsTotal } from './attention-browser-requests.mjs';
 import { Pill, named, t } from './common.jsx';
 import { TOUCH } from './theme.mjs';
 import { Icon } from './Icons.jsx';
@@ -807,7 +808,8 @@ const NAV = state => {
     wide: state.wide, pane: state.pane, canColumns: Boolean(columns),
     view: railView({ settingsOpen: state.settingsOpen, learnOpen: state.learnOpen, columns }),
     attentionOpen: Boolean(state.attention && state.attention.open),
-    attentionNeeds: Number(state.attention && state.attention.needs) || 0,
+    // T-Attention's "Needs you", browser requests included.
+    attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests),
     // Sessions other than the shown one that wait for the person (waiting.mjs), on the Sessions destination.
     sessionsWaiting: waitingCount(state.terminalActivity, state.shownTarget),
     // Only while the view is shown: the panes' titles are what the count is about.

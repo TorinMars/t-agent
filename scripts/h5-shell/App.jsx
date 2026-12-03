@@ -45,8 +45,8 @@ const COPY_KEYS = ['copyText', 'copyStale', 'terminalWidth'];
 const SHEET_KEYS = ['files', 'design', 'wide'];
 const DESIGN_KEYS = [...SHEET_KEYS, 'shownTarget']; // the file viewer's More menu inserts a path into the shown session (Design.jsx)
 // shownTarget: the row of the shown session is marked (Attention.jsx); sources: what each linked engine can do (`attention:yearly`, `attention:duration`,
-// `attention:runs`; attention-schedule.mjs, attention-runs.mjs).
-const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'shownTarget', 'sources'];
+// `attention:runs`; attention-schedule.mjs, attention-runs.mjs); browserRequests: the cards of the browser requests at the top of "Needs you".
+const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'shownTarget', 'sources', 'browserRequests'];
 const LATER_KEYS = ['attentionLater'];
 const RETAIN_KEYS = ['retainUrl'];
 const PASTE_KEYS = ['pasteSheet'];

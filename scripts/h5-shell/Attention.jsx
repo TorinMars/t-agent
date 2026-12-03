@@ -22,6 +22,7 @@ import NativeSelect from '@mui/material/NativeSelect';
 import OutlinedInput from '@mui/material/OutlinedInput';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
+import Stack from '@mui/material/Stack';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
@@ -29,6 +30,8 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { alpha } from '@mui/material/styles';
 import { DialogError, Pill, api, deviceParts, deviceText, errorText, named, t, useShared } from './common.jsx';
 import { baseOf } from './attention-feed.mjs';
+import { needsTotal, requestKey, sendAnswer } from './attention-browser-requests.mjs';
+import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
 import { readShared, writeShared } from './shared-store.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { shortName } from './task-order.mjs';
@@ -1269,7 +1272,7 @@ const DROP_SX = theme => ({
 // Recurring (`timed`, `timedSections`) when they have tasks: plain rows the soonest first, each with its schedule line; no drag and no drop there.
 const HEAD_SX = { px: 2, gap: 1, minHeight: 44, pt: 1, boxSizing: 'border-box', display: 'flex', alignItems: 'center', typography: 'overline', fontWeight: 500, lineHeight: 1.5, color: 'text.secondary' };
 const sizeOf = nodes => nodes.reduce((count, node) => count + 1 + sizeOf(node.children), 0);
-function HomeSections({ home, timed, closed, items, movable, showClosed, setShowClosed, ctx }) {
+function HomeSections({ home, timed, closed, items, movable, showClosed, setShowClosed, requests, onAnswerRequest, busyOf, ctx }) {
   const hintOf = key => (movable ? <Box component="span" className="h5-attention-drop-hint" aria-hidden="true" sx={{ ml: 'auto', pl: 1, textTransform: 'none' }}>{`→ ${t(STATUS_LABELS[statusOfGroup(key)])}`}</Box> : null);
   const drawn = new Set();
   const walk = nodes => nodes.forEach(node => { drawn.add(keyOf(node.item)); walk(node.children); });
@@ -1280,18 +1283,26 @@ function HomeSections({ home, timed, closed, items, movable, showClosed, setShow
   return (
     <>
       {home.sections.map(section => (
-        <Box component="section" key={section.key} className="h5-attention-group" data-group={section.key} data-empty={section.nodes.length ? undefined : 'true'} aria-label={t(section.label)}>
+        <Box component="section" key={section.key} className="h5-attention-group" data-group={section.key} data-empty={section.nodes.length || (section.key === 'needs_you' && requests.length) ? undefined : 'true'} aria-label={t(section.label)}>
           <Box className={movable ? 'h5-attention-group-title h5-attention-drop' : 'h5-attention-group-title'} data-group={section.key} sx={HEAD_SX}>
             <Dot section={section.key} />
             <Box component="span" className="h5-attention-group-label" sx={{ minWidth: 0, color: 'text.primary' }}>{t(section.label)}</Box>
             <Box component="span" className="h5-attention-group-count" sx={{ fontVariantNumeric: 'tabular-nums' }}>{sizeOf(section.nodes)}</Box>
             {hintOf(section.key)}
           </Box>
+          {/* Browser requests come first in "Needs you", above its rows (they are not T-Attention items: no row menu, no pill, no drag). */}
+          {section.key === 'needs_you' && requests.length ? (
+            <Stack className="h5-attention-requests" spacing={1} sx={{ px: 2, py: 1 }}>
+              {requests.map(request => (
+                <BrowserRequestCard key={requestKey(request)} request={request} busy={busyOf(request)} onAnswer={answer => onAnswerRequest(request, answer)} />
+              ))}
+            </Stack>
+          ) : null}
           {section.nodes.length ? (
             <Box className="h5-attention-level" data-level={`${section.key}:root`} role="list">
               {section.nodes.map(node => <Node key={keyOf(node.item)} node={node} group={section.key} ctx={ctx} />)}
             </Box>
-          ) : (
+          ) : section.key === 'needs_you' && requests.length ? null : (
             <Box className="h5-attention-none" sx={{ px: 2, pb: 1.5, typography: 'body2', color: 'text.secondary', borderBottom: 1, borderColor: 'divider' }}>{t('None')}</Box>
           )}
         </Box>
@@ -1338,7 +1349,7 @@ function ListState({ id, icon, title, hint, children }) {
 }
 
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
-function GroupList({ ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, sessionOf: sessionFor, shownOf, jump, hint }) {
+function GroupList({ ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
   const listRef = useRef(null);
   const hostRef = useRef(null);
   const liveRef = useRef(null);
@@ -1374,11 +1385,12 @@ function GroupList({ ui, attention, groups, home, timed, lineOf, laterOf, items,
             {entry.linked ? ` · ${t('Changes are sent when it is back')}` : ''}
           </Box>
         ))}
-        {attention.status === 'ready' && !items.length ? (
+        {attention.status === 'ready' && !items.length && !requests.length ? (
           <ListState id="h5-attention-empty" icon="attentionDone" title={t('No tasks yet')} hint={t('Tasks that agents report, and the ones you add above, show up here.')} />
         ) : null}
-        {items.length ? (
-          <HomeSections home={home} timed={timed} closed={groups.find(group => group.key === 'closed')} items={items} movable={movable} showClosed={showClosed} setShowClosed={setShowClosed} ctx={ctx} />
+        {items.length || requests.length ? (
+          <HomeSections home={home} timed={timed} closed={groups.find(group => group.key === 'closed')} items={items} movable={movable} showClosed={showClosed} setShowClosed={setShowClosed}
+            requests={requests} onAnswerRequest={onAnswerRequest} busyOf={busyOf} ctx={ctx} />
         ) : null}
         {/* The side panel (mouse): how a row of a session works, since its Details button shows only on hover and focus. */}
         {hint ? (
@@ -1447,6 +1459,19 @@ export function AttentionPanel({ state, ui }) {
   const [searching, setSearching] = useState(false); // the search view is open
   const [busy, setBusy] = useState(() => new Set()); // the ids with a row button on its way (one at a time per task)
   const busyRef = useRef(new Set());
+  // The browser requests of the listed tasks (h5.js `publishActivity`) and the answer on its way for each (one at a time per request).
+  const requests = Array.isArray(state.browserRequests) ? state.browserRequests : [];
+  const [answering, setAnswering] = useState(() => new Set());
+  const answeringRef = useRef(new Set());
+  const answerRequest = async (request, answer) => {
+    const key = requestKey(request);
+    if (answeringRef.current.has(key)) return;
+    answeringRef.current.add(key);
+    setAnswering(new Set(answeringRef.current));
+    try { await sendAnswer(ui, request, answer, { api, t }); }
+    finally { answeringRef.current.delete(key); setAnswering(new Set(answeringRef.current)); }
+  };
+  const answeringOf = request => answering.has(requestKey(request));
   const collapsedText = useShared(COLLAPSED_KEY);
   const calendar = useShared(VIEW_KEY) === 'calendar';
   const collapsed = useMemo(() => readCollapsed(collapsedText), [collapsedText]);
@@ -1487,8 +1512,8 @@ export function AttentionPanel({ state, ui }) {
     };
   };
   const lineOf = entry => rowLine(entry, { now: new Date(), targetName: then => targetName(then, (state.taskList || {}).tasks, engineOf(entry), readsOf(engineOf(entry))) });
-  // The counts of the header: the tasks that need the person (`needsCount`) and the open ones.
-  const needCount = needsCount(items); // the one count of the badge and the header: waiting for you, in review and reminders that are due
+  // The counts of the header: the tasks that need the person (`needsCount`) and the browser requests that wait for them, and the open tasks.
+  const needCount = needsTotal(needsCount(items), requests); // the one count of the badge and the header: waiting for you, in review and reminders that are due
   const openCount = items.filter(entry => !['done', 'failed', 'cancelled'].includes(entry.status)).length;
   const close = () => { setEditing(null); ui.actions.closeAttention(); };
   // The session of a row (`sessionOf`): the T-Agent task and terminal its context names, when they are in the one task list and the session is
@@ -1661,7 +1686,7 @@ export function AttentionPanel({ state, ui }) {
   // The header, the same on both layouts: the title in h6 and a body2 line with the counts (and "Not live" while the stream reconnects). Only the way out
   // differs with the container: a back arrow at the start on a phone (a full-screen page), a close button at the end of the side panel.
   const live = attention.status !== 'ready' || attention.live;
-  const counts = attention.status === 'ready' && items.length ? t(`Needs you: ${needCount} · Open: ${openCount}`) : '';
+  const counts = attention.status === 'ready' && (items.length || requests.length) ? t(`Needs you: ${needCount} · Open: ${openCount}`) : '';
   const contents = (
     <>
       <Box component="header" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 56, pl: side ? 2 : 0.5, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
@@ -1698,7 +1723,7 @@ export function AttentionPanel({ state, ui }) {
       ) : null}
       {calendar ? null : <GroupList
         ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} laterOf={laterOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
-        collapsed={collapsed} toggleCollapsed={toggleCollapsed} onOpen={setEditing} act={act} busy={busy} move={move} open={open}
+        collapsed={collapsed} toggleCollapsed={toggleCollapsed} onOpen={setEditing} act={act} busy={busy} move={move} open={open} requests={requests} onAnswerRequest={answerRequest} busyOf={answeringOf}
         sessionOf={sessionFor} shownOf={shownOf} jump={jump} hint={side && items.some(entry => !['done', 'failed', 'cancelled'].includes(entry.status) && sessionFor(entry))}
       />}
       {searching ? <AttentionSearch items={items} wide={side} tagOf={tagOf} onOpen={key => { setSearching(false); setEditing(key); }} onClose={() => setSearching(false)} /> : null}

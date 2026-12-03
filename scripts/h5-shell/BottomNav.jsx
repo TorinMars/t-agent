@@ -7,6 +7,7 @@ import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './Columns.jsx';
 import { phoneDestinations, phoneView, railKey } from './columns.mjs';
+import { needsTotal } from './attention-browser-requests.mjs';
 import { waitingCount } from './waiting.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';
 import { shallowEqual } from './store.mjs';
@@ -33,7 +34,8 @@ const BNAV = state => ({
   osk: Boolean(state.osk || state.learnKeys || state.learnCoach), typing: state.keyboard === 'draft' || Boolean(state.softKeyboard), soft: Boolean(state.softKeyboard),
   under: Boolean(state.tasksOpen),
   view: phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), learnOpen: Boolean(state.learnOpen), mindmapOpen: Boolean(state.mindmapOpen) }),
-  needs: Number(state.attention && state.attention.needs) || 0,
+  // The T-Attention count, browser requests included (their cards are the first of "Needs you").
+  needs: needsTotal(state.attention && state.attention.needs, state.browserRequests),
   // Sessions other than the shown one that wait for the person (waiting.mjs): the badge of Sessions (not the T-Attention count).
   waiting: waitingCount(state.terminalActivity, state.shownTarget),
 });

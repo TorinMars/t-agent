@@ -16,6 +16,7 @@ process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
 const home = path.join(root, 'home');
 fs.mkdirSync(home);
 process.env.HOME = home;
+delete process.env.CLAUDE_CONFIG_DIR; // the managed Claude home is <home>/.config/t-agent/claude here
 const db = require('../db');
 // Peer file access off: these commands are the ones without the `t-agent-peers` MCP server (test/terminal-peer-mcp.test.js has those).
 require('../services/peer-fs-settings').peerFsSettings().setEnabled(false);
@@ -50,7 +51,7 @@ class Socket extends EventEmitter {
 }
 const task = tasks.createTask('owner', { title: 'session hook' });
 const other = tasks.createTask('owner', { title: 'other task' });
-const claudeFolder = path.join(home, '.claude', 'projects', path.resolve(task.work_dir).replace(/[^A-Za-z0-9]/g, '-'));
+const claudeFolder = path.join(home, '.config', 't-agent', 'claude', 'projects', path.resolve(task.work_dir).replace(/[^A-Za-z0-9]/g, '-'));
 const HOOK = '--settings "$TA_CLAUDE_SETTINGS"';
 const sessionFile = id => path.join(claudeFolder, `${id}.jsonl`);
 
@@ -76,6 +77,7 @@ test('a new Claude terminal starts with its session id and the per-process sessi
   const sessionId = boundSession(row.terminal_id);
   assert.deepEqual(pty.input, [`claude --session-id ${sessionId} ${HOOK}\r`]);
   const env = pty.options.env;
+  assert.equal(env.CLAUDE_CONFIG_DIR, path.join(home, '.config', 't-agent', 'claude'), 'the managed Claude home of the session');
   assert.equal(env.TA_HOOK_URL, `http://127.0.0.1:9/hooks/terminal-activity?task=${task.id}&terminal=${row.terminal_id}`);
   assert.match(env.TA_HOOK_TOKEN, /^[0-9a-f]{64}$/);
   const settings = JSON.parse(env.TA_CLAUDE_SETTINGS);

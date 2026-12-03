@@ -13,6 +13,7 @@ process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
 process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
 process.env.SESSION_SECRET = 'claude-backend-engine-test-secret-claude-backend';
 process.env.HOME = path.join(root, 'home');
+delete process.env.CLAUDE_CONFIG_DIR; // the managed Claude home is <home>/.config/t-agent/claude here
 const workRoot = path.join(root, 'tasks');
 fs.mkdirSync(workRoot, { recursive: true });
 
@@ -121,7 +122,7 @@ test('the listing of Claude sessions names the backend a session ran on, so a re
   const made = await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'claude', backend: 'deepseek' }, auth);
   assert.equal(made.status, 201);
   const sessionId = db.prepare('SELECT agent_session_id FROM task_terminals WHERE terminal_id = ?').get(made.body.terminal_id).agent_session_id;
-  const folder = path.join(process.env.HOME, '.claude', 'projects', task.work_dir.replace(/[^A-Za-z0-9]/g, '-'));
+  const folder = path.join(process.env.HOME, '.config', 't-agent', 'claude', 'projects', task.work_dir.replace(/[^A-Za-z0-9]/g, '-'));
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, `${sessionId}.jsonl`), `${JSON.stringify({ type: 'user', message: { content: 'hello' } })}\n`);
   const other = 'bbbbbbbb-1111-2222-3333-444444444444';

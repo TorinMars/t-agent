@@ -17,6 +17,9 @@ const Database = require('better-sqlite3');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-open-link-'));
 process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
 process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
+const home = path.join(root, 'home');
+fs.mkdirSync(home);
+process.env.HOME = home; // the managed Claude home of a terminal goes under the test home, never the real one
 const { SHIM_DIR, clipboardShimEnv } = require('../lib/clipboard-shims');
 const { createOpenLinkRelayRouter, checkLink, createRateLimit } = require('../routes/open-link');
 

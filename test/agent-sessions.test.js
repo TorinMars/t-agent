@@ -5,6 +5,10 @@ const os = require('os');
 const path = require('path');
 const { listSessions, startupCommand, officialModelFlag, sessionFile, claudeInfo } = require('../lib/agent-sessions');
 
+// The managed Claude home of a session ("The Claude home of a session" in docs/design/agent-homes.md); the service names no other one here.
+delete process.env.CLAUDE_CONFIG_DIR;
+const claudeRoot = home => path.join(home, '.config', 't-agent', 'claude');
+
 function setup() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-sessions-'));
   const dir = path.join(home, 'work', 'proj');
@@ -23,7 +27,7 @@ test('startupCommand builds new and resume commands and rejects bad ids', () => 
 
 test('lists Claude sessions of the directory with the first prompt as title', () => {
   const { home, dir } = setup();
-  const folder = path.join(home, '.claude', 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
+  const folder = path.join(claudeRoot(home), 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, 'aaaaaaaa-1111.jsonl'), jsonl([
     { type: 'user', message: { content: '<command-name>/clear</command-name>' } },
@@ -34,9 +38,42 @@ test('lists Claude sessions of the directory with the first prompt as title', ()
   assert.deepEqual(listSessions('claude', path.join(home, 'other'), home), []);
 });
 
+test('listSessions reads the managed Claude home only, never the legacy home', () => {
+  const { home, dir } = setup();
+  const project = dir.replace(/[^A-Za-z0-9]/g, '-');
+  const managed = path.join(claudeRoot(home), 'projects', project);
+  const legacy = path.join(home, '.claude', 'projects', project);
+  fs.mkdirSync(managed, { recursive: true });
+  fs.mkdirSync(legacy, { recursive: true });
+  const session = text => jsonl([{ type: 'user', message: { content: text } }]);
+  fs.writeFileSync(path.join(managed, 'aaaaaaaa-0001.jsonl'), session('managed one'));
+  fs.writeFileSync(path.join(legacy, 'aaaaaaaa-0002.jsonl'), session('legacy one'));
+  assert.deepEqual(listSessions('claude', dir, home).map(row => [row.id, row.title]), [['aaaaaaaa-0001', 'managed one']]);
+  assert.equal(sessionFile('claude', dir, home, 'aaaaaaaa-0002'), path.join(managed, 'aaaaaaaa-0002.jsonl'), 'a resume still finds it: it is imported');
+});
+
+test('sessionFile imports the Claude session of the legacy home on resume, 0600, and leaves the legacy file', () => {
+  const { home, dir } = setup();
+  const project = dir.replace(/[^A-Za-z0-9]/g, '-');
+  const id = 'aaaaaaaa-0003';
+  const legacy = path.join(home, '.claude', 'projects', project, `${id}.jsonl`);
+  fs.mkdirSync(path.dirname(legacy), { recursive: true });
+  const text = jsonl([{ type: 'user', message: { content: 'before the change' } }, { type: 'assistant', message: { role: 'assistant', model: 'deepseek-flash', content: [] } }]);
+  fs.writeFileSync(legacy, text);
+  assert.deepEqual(listSessions('claude', dir, home), [], 'the legacy home is not listed');
+  const file = sessionFile('claude', dir, home, id);
+  assert.equal(file, path.join(claudeRoot(home), 'projects', project, `${id}.jsonl`));
+  assert.equal(fs.readFileSync(file, 'utf8'), text, 'the one file, whole');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(legacy, 'utf8'), text, 'the legacy file is left where it is');
+  assert.equal(sessionFile('claude', dir, home, id), file, 'a later resume uses the imported file');
+  assert.deepEqual(listSessions('claude', dir, home).map(row => row.id), [id], 'the imported session is listed from now on');
+  assert.equal(officialModelFlag('claude', file), ' --model default', 'the model hint of a resume on Official reads the imported transcript');
+});
+
 test('a Claude session whose answers name a DeepSeek model is listed with backend deepseek; others, synthetic rows and an unanswered session have none', () => {
   const { home, dir } = setup();
-  const folder = path.join(home, '.claude', 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
+  const folder = path.join(claudeRoot(home), 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
   fs.mkdirSync(folder, { recursive: true });
   const user = { type: 'user', message: { content: 'hello' } };
   const answer = model => ({ type: 'assistant', message: { role: 'assistant', model, content: [] } });
@@ -83,7 +120,7 @@ test('runningSubagents counts the sub-agents of a Claude session whose log is un
   const { runningSubagents, SUBAGENT_STALE_MS } = require('../lib/agent-sessions');
   const { home, dir } = setup();
   const id = 'aaaaaaaa-2222';
-  const folder = path.join(home, '.claude', 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'), id, 'subagents');
+  const folder = path.join(claudeRoot(home), 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'), id, 'subagents');
   fs.mkdirSync(folder, { recursive: true });
   const write = (name, rows, ageMs = 0) => {
     const file = path.join(folder, name);
@@ -115,7 +152,7 @@ test('Claude project folder names: every other character becomes "-", and a name
   assert.equal(claudeProjectName(long).length, 201 + Math.abs(hash).toString(36).length);
   const { home } = setup();
   const dir = path.join(home, 'x'.repeat(210));
-  const folder = path.join(home, '.claude', 'projects', claudeProjectName(dir));
+  const folder = path.join(claudeRoot(home), 'projects', claudeProjectName(dir));
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, 'abcdef12-3456.jsonl'), jsonl([{ type: 'user', message: { content: 'long path' } }]));
   assert.deepEqual(listSessions('claude', dir, home).map(row => row.title), ['long path']);
@@ -140,7 +177,7 @@ function clockAhead(t) {
 test('a second listing of unchanged Claude session files reads no file, and only a changed file is read again', t => {
   clockAhead(t);
   const { home, dir } = setup();
-  const folder = path.join(home, '.claude', 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
+  const folder = path.join(claudeRoot(home), 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
   fs.mkdirSync(folder, { recursive: true });
   const file = n => path.join(folder, `aaaaaaaa-000${n}.jsonl`);
   for (const n of [1, 2, 3]) fs.writeFileSync(file(n), jsonl([{ type: 'user', message: { content: `prompt ${n}` } }, { type: 'ai-title', aiTitle: `Session ${n}` }]));
@@ -279,7 +316,7 @@ test('the file cache: bounded, least recently used first, never pushing out what
 });
 
 // Agent backends ("Resume on Official" and "Resuming an earlier session" in docs/design/agent-backends.md).
-const claudeFolder = (home, dir) => path.join(home, '.claude', 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
+const claudeFolder = (home, dir) => path.join(claudeRoot(home), 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
 const answer = model => ({ type: 'assistant', message: { role: 'assistant', model, content: [] } });
 const turn = model => ({ type: 'turn_context', payload: { model } });
 

@@ -14,6 +14,7 @@ process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
 const home = path.join(root, 'home');
 fs.mkdirSync(home);
 process.env.HOME = home;
+delete process.env.CLAUDE_CONFIG_DIR; // the managed Claude home is <home>/.config/t-agent/claude here
 
 const db = require('../db');
 const tasks = require('../services/engine-tasks');
@@ -49,7 +50,7 @@ class Socket extends EventEmitter {
 }
 
 const task = tasks.createTask('owner', { title: 'idle check' });
-const claudeFolder = path.join(home, '.claude', 'projects', path.resolve(task.work_dir).replace(/[^A-Za-z0-9]/g, '-'));
+const claudeFolder = path.join(home, '.config', 't-agent', 'claude', 'projects', path.resolve(task.work_dir).replace(/[^A-Za-z0-9]/g, '-'));
 
 function open(id) {
   const ws = new Socket();

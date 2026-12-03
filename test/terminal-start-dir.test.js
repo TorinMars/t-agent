@@ -16,6 +16,7 @@ process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
 const home = path.join(root, 'home');
 fs.mkdirSync(home);
 process.env.HOME = home;
+delete process.env.CLAUDE_CONFIG_DIR; // the managed Claude home is <home>/.config/t-agent/claude here
 const db = require('../db');
 // Peer file access off: these commands are the ones without the `t-agent-peers` MCP server (test/terminal-peer-mcp.test.js has those).
 require('../services/peer-fs-settings').peerFsSettings().setEnabled(false);
@@ -49,7 +50,7 @@ class Socket extends EventEmitter {
 }
 const HOOK = '--settings "$TA_CLAUDE_SETTINGS"';
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n') + '\n';
-const projectFolder = dir => path.join(home, '.claude', 'projects', path.resolve(dir).replace(/[^A-Za-z0-9]/g, '-'));
+const projectFolder = dir => path.join(home, '.config', 't-agent', 'claude', 'projects', path.resolve(dir).replace(/[^A-Za-z0-9]/g, '-'));
 const boundSession = id => db.prepare('SELECT agent_session_id FROM task_terminals WHERE terminal_id = ?').get(id).agent_session_id;
 const rowOf = (taskId, id) => terminal.listTerminals(taskId).find(item => item.terminal_id === id);
 

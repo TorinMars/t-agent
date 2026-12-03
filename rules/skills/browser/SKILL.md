@@ -1,13 +1,13 @@
 ---
 name: browser
-description: Explore a website in the user's own browser with T-Agent's tcli browser command, learn how it works (its pages, actions and APIs), and build up a reusable site entry with tcli site. Use it when you need to drive the user's browser, read or act on a page, discover a site's requests, or remember how to do something on a site for next time.
+description: Explore a website in the user's own browser with T-Agent's tcli browser command, learn how it works, and build a reusable site entry with tcli site. Use it to drive the browser, read or act on a page, discover a site's requests, or remember how to do something on a site.
 ---
 
 # browser
 
-`tcli browser` drives the user's own Chrome through the T-Agent extension, logged in to their accounts: what you do there, you do as the user. `tcli site` keeps the **site library**, one entry per website, shared across the user's devices. The loop: **explore with `tcli browser`, then write down what you learnt with `tcli site`.** Use the user's language.
+`tcli browser` drives the user's own Chrome through the T-Agent extension, logged in to their accounts: what you do there, you do as the user. `tcli site` keeps the **site library**, shared across the user's devices. The loop: **explore with `tcli browser`, then write down what you learnt with `tcli site`.** Use the user's language.
 
-This skill holds the rules to know before the first command. The detail of every command, option and error is in `tcli browser help <topic>`.
+This skill holds the rules for before the first command; the detail is in `tcli browser help <topic>`.
 
 ## The command
 
@@ -31,11 +31,12 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser help
 
 **The user's focus.** Work on background tabs; do not `activate` a tab unless the user asked to see the page. Your tabs close by themselves 2 minutes after your turn ends; use `open --keep` when the user should find the page afterwards, and tell them.
 
-**The side panel (extension 1.1.0).** The user can hand a page to ONE session and ONE site in the T-Agent side panel. They see your steps and can press Stop at any time.
-- A page handed to another session answers `TAB_HANDED_TO_OTHER`: open a tab of your own or ask the user.
-- A move to another site pauses the page: `SITE_NOT_ALLOWED`. Wait.
-- Stop or Take back: `STOPPED_BY_USER`. Do nothing more in that tab until they resume.
-- In each case stop, tell the user what you wanted to do, ask what next. **Never retry, loop, or look for another way in** (another tab, a script, a direct request).
+**The side panel.** The user can hand a page to ONE session and ONE site in the T-Agent side panel, sees your steps and can press Stop.
+- Another session's page: `TAB_HANDED_TO_OTHER`. Open your own tab or ask the user.
+- A move to another site asks the user: `SITE_NOT_ALLOWED`. Wait.
+- A risky action (send, delete, pay, submit, upload, a request that is not GET, a secret field; on a handed page also `eval`) waits for the user, up to 5 minutes: let it wait. `ACTION_DENIED`, `ACTION_TIMEOUT`: not done.
+- Stop or Take back: `STOPPED_BY_USER` until they resume.
+- In all these cases: say what you wanted to do, ask what next. **Never retry, loop, or look for another way in** (another tab, a script, a direct request).
 
 **Secrets.** Cookies, tokens, passwords and API keys are shown as `<redacted:N>`; that is on purpose. Use `--raw` (on `net get` and `fetch`) only when the task cannot be done without the real value, and never repeat it to the user or write it into a file, note, code, commit or site entry. Never read the browser's saved passwords or send the user's data to another site; type passwords or payment details only when the user gave them for this exact step.
 

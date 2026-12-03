@@ -220,7 +220,7 @@ does not hand over files that look like credentials. DOWNLOAD_NOT_FOUND: downloa
 progress, or failed): download wait, then get again.
 `;
 
-const PANEL = `tcli browser help panel: pages the person hands over, sites, Stop and Take back (extension 1.1.0)
+const PANEL = `tcli browser help panel: pages the person hands over, sites, Stop and Take back (extension 1.2.0)
 
   In the T-Agent side panel of Chrome the person hands a page to ONE session and to one site. A handed page is for
   your session and for the site it was on when it was handed; the person sees your steps there and can press Stop at
@@ -230,6 +230,17 @@ const PANEL = `tcli browser help panel: pages the person hands over, sites, Stop
     direct request): tell the person and wait.
   - Stop ends your work in that tab: commands answer STOPPED_BY_USER (exit 1) until the person resumes. A running
     command stops at its next checkpoint. Take back releases the tab to the person.
+  - A risky action waits for the person for up to 5 minutes: send, delete, pay, submit, upload, a request that is
+    not GET, typing into a password, card or code field, accepting a page dialog, a download; on a handed page
+    also eval.
+    While it waits tcli prints "Waiting for the person to allow ... (4:58 left)..." on stderr, and the command
+    simply takes longer: let it wait, do not send it again.
+  - ACTION_DENIED (exit 2) and ACTION_TIMEOUT (exit 1): it was not done. Say what you wanted and why; do not look
+    for another way to the same result.
+  - WAITING_FOR_USER (exit 1): another command of yours is waiting for the person on that tab; send nothing more to
+    it until it has answered.
+  - TARGET_CHANGED (exit 1): the page changed while the person decided; take a new snapshot, then decide again.
+  - Do not move work to a tab of your own to avoid a question.
   What to do: stop, say what you wanted to do, ask what next. Never retry around it.
   - TAB_HANDED_TO_OTHER: use a tab of your own (open <url>) or ask the person to hand the page to your session.
   A page script or a request that already started finishes after a Stop. close on a handed tab only releases it.

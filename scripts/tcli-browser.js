@@ -40,6 +40,8 @@ Commands                                   help topic
   record start|stop|list|show|items        record
   record requests|export|rm                record
   download wait|list|get                   downloads
+  workflow list|show|make|save|rm          workflow
+  workflow run|runs|schema                 workflow
 
   <target> is e12 (a ref of the last snapshot),
   css:<selector>, text:<visible text> or x,y.
@@ -863,8 +865,9 @@ function createBrowserGroup(h) {
 
   // tcli browser download wait / list / get (scripts/tcli-browser-downloads.js).
   const DOWNLOAD = require('./tcli-browser-downloads').createDownloadCommands(h, { cmd, request, print, common, timeoutOf, prune });
+  const WORKFLOW = require('./tcli-browser-workflows').createWorkflowCommands(h, { cmd, request, print, common, timeoutOf, prune, oneLine, quote });
 
-  const SUBGROUPS = { net: NET, record: RECORD, ...(Object.keys(DOWNLOAD).length ? { download: DOWNLOAD } : {}) };
+  const SUBGROUPS = { net: NET, record: RECORD, ...(Object.keys(DOWNLOAD).length ? { download: DOWNLOAD } : {}), ...(Object.keys(WORKFLOW).length ? { workflow: WORKFLOW } : {}) };
 
   // tcli browser <command> [...]: called by scripts/tcli.js after it handled `help`.
   async function run(commandName, rest, ctx) {
@@ -891,7 +894,7 @@ function createBrowserGroup(h) {
     return error;
   }
 
-  return { help: HELP, helpTopic, run, parse, target, commands: COMMANDS, net: NET, record: RECORD, download: DOWNLOAD };
+  return { help: HELP, helpTopic, run, parse, target, commands: COMMANDS, net: NET, record: RECORD, download: DOWNLOAD, workflow: WORKFLOW };
 }
 
 module.exports = { createBrowserGroup, HELP };

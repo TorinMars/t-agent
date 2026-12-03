@@ -82,7 +82,8 @@ export const initialState = () => ({
   learnTarget: null, // { view, seq }: the Learn view to open with it, ui.actions.openLearn('chat' | 'mistakes' | 'progress' …) (the links /h5?learn=coach …); Learn clears it
   taskName: '', // empty: "Choose a task"
   sessionName: '',
-  terminalBackend: null, // 'deepseek' when the current Claude session runs on that backend (the blue tag of the header), else null
+  terminalBackend: null, // 'deepseek' or 'glm' when the current Claude or Codex session runs on that backend (the blue tag of the header), else null
+  backendSwitch: null, // the open Switch backend dialog (BackendSwitch.jsx; h5.js `openBackendSwitch`), else null
   terminalAgent: null, // 'claude' / 'codex' / 'opencode' / 'notebook' when the current session is that agent's, null for a plain shell: picks the presets of the saved commands list
   // The shell notebook shown instead of a terminal (h5.js `showNotebook`): { path, saved, live, kernel: { text, tone } | null }; null when none is. The
   // session header shows it (Header.jsx) and its menu acts on it (`ui.actions.notebookAction`).

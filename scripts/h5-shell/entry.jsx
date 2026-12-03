@@ -17,7 +17,8 @@ import { arrangeTasks, mergeOrder, moveKey, sameOrder, stepTarget } from './task
 import { orderDevices } from './device-order.mjs';
 import { trackWaiting } from './waiting.mjs';
 import { createUploadQueue } from './upload-model.mjs';
-import { BACKENDS, backendOf, backendRuns, createOptions, failureText, keyMissingBackend, resumeOptions } from './claude-backend.mjs';
+import { AGENTS, BACKENDS, CHOICES, backendOf, createOptions, failureText, keyMissingBackend, pairRuns, resumeOptions } from './agent-backend.mjs';
+import { CHOICE_KEY, OPENCODE_NOTE, choiceOf, choiceStep, rowBackend, rowCaption, rowRuns, resumeRuns, stepChoice } from './new-session-backend.mjs';
 import { RECENT_MAX, editRecent, noteRecent, parseRecent, pruneRecent, recentKey } from './recent-sessions.mjs';
 import { startColumns } from './Columns.jsx';
 // T-Attention settings slots: the modules of other T-Attention parts that register Settings content (attention-slots.mjs) are imported by the Settings
@@ -26,6 +27,8 @@ import { preloadOnIntent } from './lazy-screens.jsx';
 import { startUsageTracking } from './usage-track.mjs';
 import { startUsageTime } from './usage-time.mjs';
 import { leaveSettings } from './unsaved-cards.mjs';
+import { errorCode as backendErrorCode, failureText as backendFailure, keyMissingBackend as backendKeyMissing, switchRuns } from './agent-backend.mjs';
+import { switchView } from './backend-switch.mjs';
 
 // One breakpoint for the shell and for h5.js (which reads it from `H5UI.media.wideQuery`), so the two can never disagree.
 const wideQuery = window.matchMedia('(min-width: 900px)');
@@ -52,9 +55,12 @@ ui.uploads = { createQueue: createUploadQueue }; // one upload at a time, the ne
 ui.orderDevices = orderDevices; // the one order of devices on every page (device-order.mjs): h5.js sorts its services with it
 // The recent sessions of the session switcher (recent-sessions.mjs), for h5.js, which notes every session it shows.
 ui.waiting = { track: trackWaiting }; // when each waiting session was first seen waiting (h5.js `publishActivity`)
+// The rules of the Switch backend dialog (agent-backend.mjs; "Switch backend" in docs/design/agent-backends.md), for h5.js `openBackendSwitch` and `backendSwitchGo`.
+ui.backendSwitch = { errorCode: backendErrorCode, failureText: backendFailure, keyMissingBackend: backendKeyMissing, pairRuns, switchRuns, switchView };
 ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent }; // parse: the old per-browser list, imported once (h5.js)
-// Claude sessions on another backend (claude-backend.mjs; "Claude backends" in docs/design/claude-backends.md), for h5.js: the New session row, the create and resume bodies, the refusals.
-ui.backend = { BACKENDS, backendOf, backendRuns, createOptions, failureText, keyMissingBackend, resumeOptions };
+// Claude and Codex sessions on another backend (agent-backend.mjs, new-session-backend.mjs; "Agent backends" in docs/design/agent-backends.md), for h5.js: the New session chips and rows,
+// the create and resume bodies, the refusals.
+ui.backend = { AGENTS, BACKENDS, CHOICES, CHOICE_KEY, OPENCODE_NOTE, backendOf, choiceOf, choiceStep, createOptions, failureText, keyMissingBackend, pairRuns, readChoice: () => choiceOf(readShared(CHOICE_KEY)), resumeOptions, resumeRuns, rowBackend, rowCaption, rowRuns, stepChoice, writeChoice: choice => writeShared(CHOICE_KEY, choice) };
 let notices = 0;
 const paneNoticeKeys = new Map(); // a pane's keyed notices that the top page shows: id -> key (`ui.dismissNotices` in a pane)
 const paneNotices = new Map(); // a pane's notices that the top page shows: id -> the actions to run when the top page asks

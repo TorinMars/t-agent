@@ -1,7 +1,7 @@
 // The multi-column view (Columns.jsx): the rules without the page. Each column is an iframe of the same page in pane mode, `/h5?pane=<id>`; the top
 // page only keeps the list of column ids, in order, whether the view is on and which tab of its navigation rail is shown. See "Multi-column view" in
 // docs/design/page-shell-and-columns.md.
-import { backendOf } from './claude-backend.mjs';
+import { backendOf } from './agent-backend.mjs';
 
 export const STORAGE_KEY = 'h5-columns'; // { on: boolean, ids: [id, ...], tab: 'columns' | 'maps' }, one per device
 export const MAX_COLUMNS = 12;
@@ -120,7 +120,7 @@ export function mountOrder(mounted, ids) {
 // A message from a pane: { type: 't-agent-pane', paneId, event: 'ready' | 'focus' | 'title' | 'scroll-x' | 'step' | 'move' | 'maximize' | 'peek' |
 // 'mindmaps', title?, session?, device?, target?, agent?, sheet?, width?, dx?, step?, lines? }. 'title': the task and session shown, and the device of
 // that task when the pane's list tags it (`device`: { name, instanceId, local, offline }, kept only with a name or as this machine), the terminal it
-// shows (`target`: { sourceKey, taskId, terminalId }, for the state of its column), that terminal's agent ('claude', 'codex', 'opencode' or none) and its `backend` ('deepseek', else left out), whether its
+// shows (`target`: { sourceKey, taskId, terminalId }, for the state of its column), that terminal's agent ('claude', 'codex', 'opencode' or none) and its `backend` ('deepseek' or 'glm', else left out), whether its
 // task sheet is shown (`sheet`: true, else left out) and
 // its terminal width (`width`: { mode: 'fit' | 'wide', cols }, left out without a terminal): the column's header draws them; 'scroll-x': a sideways wheel or trackpad swipe inside the pane
 // that nothing in it scrolls (dx in px, nonzero, at most 10000 either way); 'step': Ctrl+Alt+Left / Right pressed inside the pane, 'move':
@@ -140,7 +140,7 @@ export function readPaneMessage(data) {
     const target = readTarget(data.target);
     if (target) message.target = target;
     if (AGENTS.has(data.agent)) message.agent = data.agent;
-    if (backendOf({ backend: data.backend })) message.backend = data.backend; // the tag of a Claude session on another backend (claude-backend.mjs)
+    if (backendOf({ backend: data.backend })) message.backend = data.backend; // the tag of a Claude or Codex session on another backend (agent-backend.mjs)
     if (data.sheet === true) message.sheet = true;
     const width = readWidth(data.width);
     if (width) message.width = width;

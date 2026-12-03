@@ -35,11 +35,15 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `task_list_hidden_instances_v1` | system_state | shared | settings sync, group task-list-devices (as engine instance ids) | `routes/task-list-prefs.js` |
 | `browser_site_v1:<host>` | system_state | shared | settings sync, group browser-sites (merged per site) | `services/browser-sites.js` |
 | `browser_sites_tombstones_v1` | system_state | shared | settings sync, group browser-sites (the deleted sites) | `services/browser-sites.js` |
+| `browser_workflow_v1:<workflow>` | system_state | shared | settings sync, group browser-workflows (merged per workflow) | `services/browser-workflows.js` |
+| `browser_workflows_tombstones_v1` | system_state | shared | settings sync, group browser-workflows (the deleted workflows) | `services/browser-workflows.js` |
+| `browser_workflow_runs_v1` | system_state | shared | settings sync, group browser-workflows (the run records: the newest 10 of each workflow, none older than 30 days) | `services/browser-workflows.js` |
 | `ui_usage_v1` | system_state | shared | settings sync, group usage-record: the "Record button use" switch of the usage data | `services/ui-events.js` |
 | `usage_time_record_v1` | system_state | shared | settings sync, group usage-time-record: the "Record time" switch of the usage time | `services/usage-time.js` |
 | `usage_memories_digest_v1` | system_state | shared | settings sync, group usage-memories-digest: the "Write a weekly digest" switch of the memories | `services/usage-time.js` |
 | `learn-voice:<owner>` | system_state | shared | settings sync, group learn-voice (encrypted): the Bailian key and workspace id of the Learn voice | `services/learn-voice-keys.js` |
 | `claude-backends:<owner>` | system_state | shared | settings sync, group claude-backends (encrypted): the DeepSeek key and the models of Claude terminals that run on another backend | `services/claude-backends.js` |
+| `agent-backends:<owner>` | system_state | shared | settings sync, group agent-backends (encrypted): the GLM key, region and models and the Codex model of DeepSeek; the DeepSeek key stays in claude-backends | `services/agent-backends.js` |
 | `access_alerts_v1` | system_state | shared | settings sync, group access-alerts: the "Alert me about new devices" switch of the access log | `services/access-log.js` |
 | `page_state_v1:<owner>` | system_state | shared | the shared page state sync | `services/page-state.js` |
 | `task_order_v1` | system_state | shared | the shared task order sync, last writer wins | `services/task-order.js` |

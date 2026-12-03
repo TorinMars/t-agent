@@ -19,7 +19,7 @@ module.exports = {
       'test/codex-app-server.test.js', 'test/data-home.test.js', 'test/frp.test.js', 'test/fs-read.test.js', 'test/install-project.test.js',
       'test/install-script.test.js', 'test/mac-app-build.test.js', 'test/mac-app-swift.test.js', 'test/attention-widget-swift.test.js',
       'test/open-link.test.js', 'test/rule-sync.test.js', 'test/ssh-tunnel.test.js', 'test/task-move.test.js', 'test/uninstall.test.js', 'test/vscode-extension-install.test.js',
-      'scripts/test-h5-tui-wheel-browser.cjs', 'test/terminal-claude-backend.test.js',
+      'scripts/test-h5-tui-wheel-browser.cjs', 'test/terminal-claude-backend.test.js', 'test/terminal-agent-backends.test.js', 'test/terminal-backend-switch.test.js',
     ],
   },
 
@@ -102,7 +102,7 @@ module.exports = {
     },
     {
       name: 'settings',
-      sources: [H + 'Settings*.jsx', H + 'ClaudeBackends.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs',
+      sources: [H + 'Settings*.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs',
         H + 'KeyboardSettings.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js'],
       tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs'],
     },
@@ -131,6 +131,12 @@ module.exports = {
       tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs',
         'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-opencode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs',
         'scripts/test-h5-telegram-relay-browser.cjs'],
+    },
+    {
+      name: 'browser-workflows',
+      sources: [H + 'BrowserWorkflows.jsx', H + 'browser-workflows-model.mjs', H + 'WorkflowRun.jsx', H + 'screen-workflow-run.jsx', H + 'workflow-run-model.mjs',
+        'lib/browser-workflow-*.js', 'services/browser-workflows.js', 'routes/browser-workflows.js'],
+      tests: ['scripts/test-h5-browser-workflows-browser.cjs', 'scripts/test-h5-workflow-run-browser.cjs', 'scripts/test-h5-workflows-e2e-browser.cjs'],
     },
     {
       name: 'usage',
@@ -209,5 +215,11 @@ module.exports = {
         'scripts/test-h5-link-shared-browser.cjs'],
     },
     { name: 'misc-pages', sources: ['routes/system.js', 'routes/apps.js', 'services/apps-*.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
+    // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
+    {
+      name: 'agent-backends',
+      sources: [H + 'agent-backend.mjs', H + 'new-session-backend.mjs', H + 'AgentBackends.jsx', 'lib/agent-backends.js', 'services/agent-backends.js', 'routes/agent-backends.js', 'lib/codex-catalog.js', 'lib/backend-switch.js', H + 'backend-switch.mjs', H + 'BackendSwitch.jsx', H + 'BackendBadge.jsx'],
+      tests: ['scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-agent-backends-settings-browser.cjs', 'scripts/test-h5-agent-backend-browser.cjs', 'scripts/test-h5-backend-switch-browser.cjs'],
+    },
   ],
 };

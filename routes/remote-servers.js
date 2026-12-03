@@ -4,6 +4,7 @@ const config = require('../config');
 const requireAuth = require('../middleware/auth');
 const { decryptToken, encryptToken } = require('../lib/token-crypto');
 const { normalizeBaseUrl, request, assertRemoteTerminal } = require('../services/remote-client');
+const { capabilityOf, isBackend, AGENTS_WITH_BACKENDS } = require('../lib/agent-backends');
 const { inspectRemoteAddress, persistRemoteServerEdit } = require('../services/remote-server-settings');
 const remoteUpdates = require('../services/remote-engine-updates');
 const { streamRemote } = require('../services/remote-stream');
@@ -537,6 +538,39 @@ async function proxyAgentUsage(req, res, suffix) {
 router.get('/:id/agent-usage', (req, res) => proxyAgentUsage(req, res, ''));
 router.post('/:id/agent-usage/refresh', (req, res) => proxyAgentUsage(req, res, '/refresh'));
 
+// The browser workflows (docs/design/browser-workflows.md "Routes") of an Engine that advertises 'browser:workflows': its run targets and "run this
+// workflow in one of its sessions". An older Engine: 501 BROWSER_WORKFLOWS_UNSUPPORTED before anything is sent. A refusal of the Engine keeps its
+// status, code and message. The run adds this engine's `updated_at` of the workflow, so the Engine can tell that it does not have this version yet.
+async function proxyWorkflows(req, res, suffix, method) {
+  const target = remoteTarget(req, res);
+  if (!target) return;
+  const { CAPABILITY } = require('../services/browser-workflows');
+  const { WORKFLOW_ID, WorkflowError, ERRORS } = require('../lib/browser-workflow-schema');
+  const fail = (status, code, message) => res.status(status).json({ error: code, message });
+  res.set('Cache-Control', 'no-store');
+  let body;
+  if (method === 'POST') {
+    if (!WORKFLOW_ID.test(String(req.params.workflowId))) return fail(400, 'BAD_WORKFLOW_ID', ERRORS.BAD_WORKFLOW_ID.message);
+    let workflow;
+    try { workflow = require('../services/browser-workflows').getBrowserWorkflows().get(req.params.workflowId); } catch (error) {
+      return error instanceof WorkflowError ? fail(error.status, error.code, error.message) : fail(500, 'INTERNAL_ERROR', 'Internal error');
+    }
+    const given = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    body = { task_id: given.task_id, terminal_id: given.terminal_id, vars: given.vars, updated_at: workflow.updated_at };
+  }
+  const supported = await remoteHas(target, res, CAPABILITY);
+  if (supported === null) return;
+  if (!supported) return fail(501, 'BROWSER_WORKFLOWS_UNSUPPORTED', ERRORS.BROWSER_WORKFLOWS_UNSUPPORTED.message);
+  try { res.json(await request(target.row.base_url, `/v1/browser/workflows${suffix}`, target.token, { method, ...(body ? { body, timeoutMs: 30_000 } : {}) })); }
+  catch (error) {
+    const peer = error.peerBody || {};
+    if (typeof peer.error === 'string' && /^[A-Z][A-Z0-9_]+$/.test(peer.error)) return fail(error.statusCode || 502, peer.error, typeof peer.message === 'string' ? peer.message.slice(0, 300) : peer.error);
+    return res.status(error.statusCode || 502).json({ error: safeError(error) });
+  }
+}
+router.get('/:id/browser-workflows/targets', (req, res) => proxyWorkflows(req, res, '/targets', 'GET'));
+router.post('/:id/browser-workflows/:workflowId/run', (req, res) => proxyWorkflows(req, res, `/${req.params.workflowId}/run`, 'POST'));
+
 // Rename a task's folder on an Engine that advertises 'tasks:rename-folder' (an older one answers 501 RENAME_FOLDER_UNSUPPORTED before anything is sent).
 // A refusal keeps its status and code, and the reason, the live terminal ids and the clashing path that the Engine gave, so the page can offer to close them.
 router.post('/:id/tasks/:taskId/rename-folder', async (req, res) => {
@@ -698,6 +732,14 @@ router.post('/:id/tasks', async (req, res) => {
 });
 
 // Only the agent kind, session id, name and initial command are forwarded when a terminal is created.
+// The answer of an Engine's refusal with its code and the fields that explain it (`message`, `reason`, `state`: the sentence of a missing key, the cause of
+// an unavailable pair, the state of a busy agent). Nothing else of the Engine's body is passed on.
+const backendFailure = (res, error) => {
+  const peer = error.peerBody && typeof error.peerBody === 'object' ? error.peerBody : {};
+  const text = key => (typeof peer[key] === 'string' && peer[key].length <= 500 ? { [key]: peer[key] } : {});
+  res.status(error.statusCode || 502).json({ error: safeError(error), ...(error.statusCode ? { ...text('message'), ...text('reason'), ...text('state') } : {}) });
+};
+
 const terminalOptions = body => {
   const out = {};
   if (body && typeof body.agent === 'string') out.agent = body.agent;
@@ -729,12 +771,16 @@ for (const method of ['get', 'post']) {
       if (supported === null) return;
       if (!supported) return res.status(501).json({ error: 'OPENCODE_UNSUPPORTED' });
     }
-    // A Claude terminal on another backend (DeepSeek) only on an Engine that advertises 'terminal:claude-backend': an older one would ignore `backend` and
-    // quietly start Anthropic's Claude, so it is refused with 501 CLAUDE_BACKEND_UNSUPPORTED before anything is created.
-    if (method === 'post' && req.body && req.body.backend !== undefined && req.body.backend !== null && req.body.backend !== '') {
-      const supported = await remoteHas({ row, token: decryptToken(row.token_cipher, config.sessionSecret) }, res, 'terminal:claude-backend');
+    // A terminal on a backend only on an Engine that advertises the pair's capability (lib/agent-backends.js capabilityOf): an older one would ignore `backend`
+    // and quietly start the official CLI, so it is refused before anything is created. Claude + DeepSeek keeps 501 CLAUDE_BACKEND_UNSUPPORTED.
+    if (method === 'post' && req.body && req.body.backend !== undefined && req.body.backend !== null && req.body.backend !== '' && req.body.backend !== 'official') {
+      const agent = typeof req.body.agent === 'string' && req.body.agent ? req.body.agent : 'claude';
+      // An unknown backend or an agent without backends is the Engine's to refuse (400 INVALID_BACKEND); it still needs an Engine that knows the field.
+      const known = isBackend(req.body.backend) && AGENTS_WITH_BACKENDS.includes(agent);
+      const capability = known ? capabilityOf(agent, req.body.backend) : 'terminal:claude-backend';
+      const supported = await remoteHas({ row, token: decryptToken(row.token_cipher, config.sessionSecret) }, res, capability);
       if (supported === null) return;
-      if (!supported) return res.status(501).json({ error: 'CLAUDE_BACKEND_UNSUPPORTED' });
+      if (!supported) return res.status(501).json({ error: capability === 'terminal:claude-backend' ? 'CLAUDE_BACKEND_UNSUPPORTED' : 'BACKEND_UNSUPPORTED' });
     }
     // A Shell notebook likewise only on an Engine that advertises 'terminal:notebook' (an older one would make a plain shell).
     if (method === 'post' && req.body && req.body.agent === 'notebook') {
@@ -754,7 +800,7 @@ for (const method of ['get', 'post']) {
         decryptToken(row.token_cipher, config.sessionSecret),
         { method: method.toUpperCase(), ...(method === 'post' ? { body: terminalOptions(req.body) } : {}) });
       res.status(method === 'post' ? 201 : 200).json(result);
-    } catch (error) { res.status(error.statusCode || 502).json({ error: safeError(error) }); }
+    } catch (error) { backendFailure(res, error); }
   });
 }
 
@@ -785,6 +831,45 @@ router.patch('/:id/tasks/:taskId/terminals/:terminalId', async (req, res) => {
   try {
     res.json(await request(target.row.base_url, remoteTerminalPath(req), target.token, { method: 'PATCH', body }));
   } catch (error) { res.status(error.statusCode || 502).json({ error: safeError(error) }); }
+});
+
+// What a running Claude or Codex session can run on, and the switch. Both need `terminal:backend-switch` (501 BACKEND_SWITCH_UNSUPPORTED before anything is
+// sent); a switch to a provider also needs the capability of the pair, and the Engine's agent is only known to the Engine, so that check is the Engine's own
+// (cleanBackend, 400 INVALID_BACKEND). Only `backend` and `force` are forwarded.
+router.get('/:id/tasks/:taskId/terminals/:terminalId/backends', async (req, res) => {
+  const target = remoteTarget(req, res);
+  if (!target) return;
+  const supported = await remoteHas(target, res, 'terminal:backend-switch');
+  if (supported === null) return;
+  if (!supported) return res.status(501).json({ error: 'BACKEND_SWITCH_UNSUPPORTED' });
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json(await request(target.row.base_url, `${remoteTerminalPath(req)}/backends`, target.token));
+  } catch (error) { backendFailure(res, error); }
+});
+
+router.post('/:id/tasks/:taskId/terminals/:terminalId/backend', async (req, res) => {
+  const target = remoteTarget(req, res);
+  if (!target) return;
+  const supported = await remoteHas(target, res, 'terminal:backend-switch');
+  if (supported === null) return;
+  if (!supported) return res.status(501).json({ error: 'BACKEND_SWITCH_UNSUPPORTED' });
+  // A switch to a provider also needs the pair's capability, and the agent of the terminal is read from the Engine's own list.
+  if (req.body && isBackend(req.body.backend)) {
+    try {
+      const rows = await request(target.row.base_url, `${taskPath(req)}/terminals`, target.token);
+      const agent = Array.isArray(rows) ? (rows.find(row => row.terminal_id === req.params.terminalId) || {}).agent : undefined;
+      if (AGENTS_WITH_BACKENDS.includes(agent) && !(await readInfo(target.row, target.token)).capabilities.includes(capabilityOf(agent, req.body.backend))) {
+        return res.status(501).json({ error: capabilityOf(agent, req.body.backend) === 'terminal:claude-backend' ? 'CLAUDE_BACKEND_UNSUPPORTED' : 'BACKEND_UNSUPPORTED' });
+      }
+    } catch (error) { return backendFailure(res, error); }
+  }
+  const body = {};
+  if (req.body && Object.hasOwn(req.body, 'backend')) body.backend = req.body.backend;
+  if (req.body && Object.hasOwn(req.body, 'force')) body.force = req.body.force;
+  try {
+    res.json(await request(target.row.base_url, `${remoteTerminalPath(req)}/backend`, target.token, { method: 'POST', body }));
+  } catch (error) { backendFailure(res, error); }
 });
 
 router.get('/:id/tasks/:taskId/terminals/:terminalId/start-command', async (req, res) => {

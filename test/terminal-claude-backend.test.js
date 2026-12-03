@@ -60,6 +60,14 @@ require('../services/peer-fs-settings').peerFsSettings().setEnabled(false);
 const terminal = require('../routes/terminal');
 terminal.setHookEndpoint('http://127.0.0.1:1/hooks/terminal-activity');
 const settings = createClaudeBackends({ db, sessionSecret: config.sessionSecret });
+// The settings service of the agent backends (package A) is not built on this branch: the terminal reads it through the lazy getter, so a stand-in over the older
+// DeepSeek store is enough here (the new pairs are tested in test/terminal-agent-backends.test.js).
+require('../services/agent-backends').createAgentBackends = () => ({
+  resolve(owner, backend) {
+    const found = settings.resolve(owner, backend);
+    return found && { apiKey: found.apiKey, keySource: found.keySource, region: '', claudeModel: found.model, claudeSmallModel: found.smallModel, codexModel: '' };
+  },
+});
 
 class Socket extends EventEmitter {
   readyState = 1;
@@ -119,7 +127,7 @@ test('after a service restart the terminal comes back on the same backend, the k
   const ws = attach(withKey.id, a.terminal_id);
   assert.ok(await until(() => ws.output.includes('FAKE-CLAUDE-END')), `the restored terminal ran Claude again: ${ws.output.slice(-300)}`);
   assert.equal(seen(ws, 'TOKEN'), 'match');
-  assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), 'https://api.deepseek.com/anthropic');
+  assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), 'http://127.0.0.1:1/api/deepseek-compat');
   assert.equal(seen(ws, 'TA_CLAUDE_BACKEND'), 'deepseek');
   assert.ok(logged.some(line => /restore of .* skipped: the shell could not start: No DeepSeek API key is saved/.test(line)), 'the failed restore says why');
   assert.equal(logged.join('\n').includes(KEY), false);
@@ -134,12 +142,14 @@ test('after a service restart the terminal comes back on the same backend, the k
 
 test('the create request is validated, and a backend without a key is refused with 409 and makes nothing', () => {
   const task = tasks.createTask('keyless', { title: 'backend validation' }); // an owner who never saved a key
-  for (const body of [{ agent: 'claude', backend: 'gpt' }, { agent: 'codex', backend: 'deepseek' }, { agent: 'opencode', backend: 'deepseek' }, { backend: 'deepseek' }, { agent: 'claude', backend: 7 }]) {
+  for (const body of [{ agent: 'claude', backend: 'gpt' }, { agent: 'opencode', backend: 'deepseek' }, { agent: 'opencode', backend: 'glm' }, { backend: 'deepseek' }, { agent: 'claude', backend: 7 }]) {
     assert.throws(() => terminal.createTerminal(task.id, body), error => error.message === 'INVALID_BACKEND' && error.statusCode === 400, JSON.stringify(body));
   }
   const before = claudeRows();
   assert.throws(() => terminal.createTerminal(task.id, { agent: 'claude', backend: 'deepseek' }),
     error => error.message === 'DEEPSEEK_KEY_MISSING' && error.statusCode === 409 && /Settings, Claude backends/.test(error.detail));
+  assert.throws(() => terminal.createTerminal(task.id, { agent: 'claude', backend: 'glm' }),
+    error => error.message === 'GLM_KEY_MISSING' && error.statusCode === 409 && error.detail === 'No GLM API key is saved. Set it in Settings, Agent backends, then try again.');
   assert.equal(claudeRows(), before, 'no terminal was made');
   // No backend (or an empty one) is the Anthropic Claude as before.
   const plain = terminal.createTerminal(task.id, { agent: 'claude', backend: '' });
@@ -160,7 +170,7 @@ test('a backend terminal runs Claude with the provider, the models and the key, 
   const ws = attach(task.id, made.terminal_id);
   assert.ok(await until(() => ws.output.includes('FAKE-CLAUDE-END')), `the fake Claude ran: ${ws.output.slice(-300)}`);
   assert.equal(seen(ws, 'TOKEN'), 'match');
-  assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), 'https://api.deepseek.com/anthropic');
+  assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), 'http://127.0.0.1:1/api/deepseek-compat');
   assert.equal(seen(ws, 'ANTHROPIC_MODEL'), 'deepseek-v4-pro', 'the person\'s model');
   assert.equal(seen(ws, 'ANTHROPIC_DEFAULT_OPUS_MODEL'), 'deepseek-v4-pro[1m]', 'the opus tier is Pro');
   assert.equal(seen(ws, 'ANTHROPIC_DEFAULT_SONNET_MODEL'), 'deepseek-v4-pro', 'the sonnet tier follows the person\'s model');
@@ -179,7 +189,7 @@ test('a backend terminal runs Claude with the provider, the models and the key, 
   const settingsJson = args[args.indexOf('--settings') + 1];
   const parsed = JSON.parse(settingsJson);
   assert.ok(parsed.hooks.SessionStart.length >= 1, 'the session hook is still there');
-  assert.equal(parsed.env.ANTHROPIC_BASE_URL, 'https://api.deepseek.com/anthropic');
+  assert.equal(parsed.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:1/api/deepseek-compat');
   assert.equal(parsed.env.ANTHROPIC_MODEL, 'deepseek-v4-pro');
   assert.equal(parsed.env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'deepseek-v4-pro[1m]');
   assert.equal(parsed.env.CLAUDE_CODE_EFFORT_LEVEL, 'max');
@@ -223,17 +233,17 @@ test('a backend terminal runs Claude with the provider, the models and the key, 
   terminal.closeTaskTerminals(task.id);
 });
 
-test('a session continues on the backend it started on: another one, or none, is refused', () => {
+test('a session may start on any backend: moving an earlier session is allowed, and the row records the new one', () => {
   settings.save('owner', { api_key: KEY });
   const task = tasks.createTask('owner', { title: 'backend resume' });
   const onDeepseek = terminal.createTerminal(task.id, { agent: 'claude', backend: 'deepseek' });
   const onAnthropic = terminal.createTerminal(task.id, { agent: 'claude' });
   const idDeepseek = rowOf(onDeepseek.terminal_id).agent_session_id;
   const idAnthropic = rowOf(onAnthropic.terminal_id).agent_session_id;
-  const refused = body => assert.throws(() => terminal.createTerminal(task.id, body), error => error.message === 'BACKEND_MISMATCH' && error.statusCode === 409, JSON.stringify(body));
-  refused({ agent: 'claude', session_id: idDeepseek });
-  refused({ agent: 'claude', backend: '', session_id: idDeepseek });
-  refused({ agent: 'claude', backend: 'deepseek', session_id: idAnthropic });
+  const moved = terminal.createTerminal(task.id, { agent: 'claude', session_id: idDeepseek });
+  assert.equal(moved.backend, undefined, 'a resume with no backend is a resume on Official');
+  assert.equal(rowOf(moved.terminal_id).backend, null);
+  assert.equal(terminal.createTerminal(task.id, { agent: 'claude', backend: 'deepseek', session_id: idAnthropic }).backend, 'deepseek');
   const again = terminal.createTerminal(task.id, { agent: 'claude', backend: 'deepseek', session_id: idDeepseek });
   assert.equal(again.backend, 'deepseek');
   assert.equal(rowOf(again.terminal_id).agent_session_id, idDeepseek);

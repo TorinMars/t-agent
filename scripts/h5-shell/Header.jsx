@@ -23,8 +23,9 @@ import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { localGet, localSet } from './local-keys.mjs';
-import { openVscode } from './lazy-screens.jsx';
+import { openVscode, openWorkflowRun } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
+import { BackendMenuItem, backendSwitchOpen } from './BackendSwitch.jsx';
 
 // The device of the shown task, as the task list tags it: its row's own engine tag (h5.js tags the rows whenever the order can be changed or more than one
 // device is listed), drawn by the same DeviceTag in its closed look. Without a tag (one device and no sorting, or a task its list does not show) the
@@ -37,6 +38,7 @@ const HEADER = state => {
     sessionName: state.sessionName, terminalWidth: state.terminalWidth, pane: state.pane, tag: shown ? shown.device : null,
     hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook,
     waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch', vscodeOff: vscodeKnownOff(state),
+    backendSwitch: backendSwitchOpen(state), // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
   };
 };
 // "Open in VS Code" is left out for a remote engine whose `/info` was read and lists no 'vscode:web'; one not read yet shows it (it answers 501).
@@ -44,6 +46,20 @@ const vscodeKnownOff = ({ shownTarget: shown, sources }) => {
   const from = shown && sources.find(item => item.key === shown.sourceKey);
   return Boolean(from && from.capabilities && !from.capabilities.includes('vscode:web'));
 };
+
+// "Run browser workflow…" (`#h5-header-workflow`) of the More menu, right after "Open in VS Code": only while the shown session is an agent terminal (Claude, Codex or
+// OpenCode: the only kind that can take over when a step fails). It opens the Run dialog with this session fixed (lazy-screens.jsx `openWorkflowRun`). It reads
+// the kind of the session itself, so the menu's own props stay as they are.
+function WorkflowRunRow({ ui, remember, onChosen }) {
+  const agent = useStore(ui, state => state.terminalAgent || '');
+  if (!remember || !['claude', 'codex', 'opencode'].includes(agent)) return null;
+  return (
+    <MenuItem id="h5-header-workflow" aria-haspopup="dialog" onClick={() => { onChosen(); openWorkflowRun(ui, { session: ui.get().shownTarget }); }} sx={{ minHeight: 44 }}>
+      <ListItemIcon><Icon name="play" size={20} /></ListItemIcon>
+      <ListItemText>{t('Run browser workflow…')}</ListItemText>
+    </MenuItem>
+  );
+}
 
 // The session header ("Session header" in docs/design/page-navigation.md).
 // Computer (wide layout): a dense 48px bar that reads like a column header (Columns.jsx `ColumnHeader`): the sidebar fold toggle, the state dot of the
@@ -108,7 +124,7 @@ export function Header({ ui }) {
           >
             {state.hasTarget ? <StateDot ui={ui} /> : null}
             {device}
-            <BackendBadge backend={state.backend} />
+            <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="span" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500 }}>{taskName}</Typography>
             {state.sessionName ? (
@@ -134,7 +150,7 @@ export function Header({ ui }) {
             <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20 }}>
               {state.hasTarget ? <StateDot ui={ui} /> : null}
               {device}
-              <BackendBadge backend={state.backend} />
+              <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
               <Typography id="h5-session-name" className="h5-session-name" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ flex: '0 1 auto', minWidth: 0 }}>{state.sessionName || ' '}</Typography>
               {state.hasTarget ? <StateWord ui={ui} /> : null}
             </Box>
@@ -299,6 +315,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <ListItemText>{t(text)}</ListItemText>
           </MenuItem>
         )) : null}
+        {remember ? <BackendMenuItem ui={ui} onClose={() => setOpen(false)} /> : null}
         {remember ? <Divider /> : null}
         {widthItem ? (
           <MenuItem id="h5-term-width" aria-haspopup="menu" data-mode={widthItem.mode} data-cols={wideNow ? widthItem.cols : undefined}
@@ -322,6 +339,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <ListItemText>{t('Open in VS Code')}</ListItemText>
           </MenuItem>
         ) : null}
+        <WorkflowRunRow ui={ui} remember={remember} onChosen={() => setOpen(false)} />
         {notebook ? NOTEBOOK_ITEMS.map(([name, text, iconName]) => (
           <MenuItem key={name} className="h5-notebook-action" data-action={name} onClick={() => { chosen.current = name; setOpen(false); }} sx={{ minHeight: 44 }}>
             <ListItemIcon><Icon name={iconName} size={20} /></ListItemIcon>

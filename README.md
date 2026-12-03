@@ -159,7 +159,7 @@ Rules and skills can be shared too (Settings → Devices → Rules and skills sy
 ## System requirements
 
 - macOS, or Linux with a mainstream distribution.
-- Node.js 20 or 22+; Node.js 22 LTS is recommended.
+- Node.js 24 or newer (the only version T-Agent is tested on).
 - The Client is installed with Git, so Git must be installed on the system.
 - `better-sqlite3` and `node-pty` need Python 3, make and a C++20-capable compiler when prebuilt packages cannot be downloaded.
 
@@ -323,6 +323,10 @@ Settings → Devices offers "Check for updates" on each remote Engine. The Clien
 4. After a successful update, refresh the Engine version and the task list recorded in the Client.
 
 A remote upgrade is a host administration operation and every connection has that permission. An old Engine that has no update API yet must first be upgraded by hand to `2.4.0` or later once, after which the Client can complete later upgrades. The Engine must be hosted by systemd, launchd or another process manager that can restart it automatically.
+
+## Agent backends (Claude Code and Codex on DeepSeek or GLM)
+
+A Claude Code or Codex session can run on Official (your own login, as before), on DeepSeek or on GLM (Zhipu). Save the keys in **Settings → Agent backends**, then pick the backend in the New session dialog; a running session can be switched from its header. Claude Code gets the provider through the environment of its terminal, Codex through `-c` overrides on its command line (`model_provider`, `env_key`, `wire_api = "responses"`); nothing in `~/.claude` or `~/.codex` is rewritten, and the key is never typed into the terminal. Codex needs 0.164 or newer for DeepSeek. Anthropic and OpenAI do not support other models behind their CLIs, so a CLI update can break a provider. Details, limits and the result of the check with the real Codex: `docs/design/agent-backends.md`; the check itself: `node scripts/check-codex-provider.cjs` (needs `codex` and `python3`, uses a fake local server and no key).
 
 ## Mind maps
 
@@ -691,7 +695,7 @@ npm test
 
 `npm test` runs every test file as its own process through `scripts/run-tests.js`: the unit tests first, then the browser scripts (which start real Chromium windows and shells, so run it alone; with other heavy work on the machine the slower ones time out). Each file has a time limit, and the summary shows the wall time and the slowest files. `npm run test:quick` runs the unit tests and `npm run test:changed` only the tests a change can affect. Playwright is pinned to 1.58.2, which is compatible with macOS 13. The full test run includes real Chromium browser regressions, and the dev dependencies include Playwright, xterm and the Fit addon. Linux CI can install the system dependencies with `npx playwright install --with-deps chromium`; you can also point `CHROME_PATH` at an existing Chromium executable.
 
-CI (GitHub Actions) runs only the unit and integration tests, `node --test test/*.test.js`, on Node 20 and Node 24; the browser scripts run on a local machine. A browser script waits for what the page does (`settled(page)` in `scripts/browser-test-wait.cjs` for sheets and dialogs that slide or fade in) and jumps over the page's slow timers with Playwright's clock (`page.clock.install()`, `page.clock.fastForward(ms)`) instead of sleeping; a fixed wait is kept only before a check that something does not happen.
+CI (GitHub Actions) runs only the unit and integration tests, `node --test test/*.test.js`, on Node 24; the browser scripts run on a local machine. A browser script waits for what the page does (`settled(page)` in `scripts/browser-test-wait.cjs` for sheets and dialogs that slide or fade in) and jumps over the page's slow timers with Playwright's clock (`page.clock.install()`, `page.clock.fastForward(ms)`) instead of sleeping; a fixed wait is kept only before a check that something does not happen.
 
 
 The default address is `http://127.0.0.1:3000`.
@@ -1137,7 +1141,7 @@ File content is transferred between master and slaves and may contain Claude/Cod
 
 ## PM2 process management
 
-**Install**: the PM2 step of `install-claude-code.sh` is skipped when `pm2` already exists. Without Node.js, it downloads the official Node 22 LTS prebuilt package (`https://nodejs.org/dist/latest-v22.x/`) to `~/.local/node`, verifies the SHA-256 against the official `SHASUMS256.txt` (installation is refused on a mismatch), and writes `~/.local/node/bin` into the shell config; on networks in China you can set `T_AGENT_NODE_MIRROR=https://npmmirror.com/mirrors/node`. It then runs `npm install -g pm2` (installing into `~/.local` when the global directory is not writable). No sudo is used; the official package does not apply to musl systems such as Alpine, which are told to use system packages instead. Start on boot needs you to run `pm2 startup` (the sudo command in it is printed by pm2) and `pm2 save` yourself.
+**Install**: the PM2 step of `install-claude-code.sh` is skipped when `pm2` already exists. Without Node.js, it downloads the official Node 24 LTS prebuilt package (`https://nodejs.org/dist/latest-v22.x/`) to `~/.local/node`, verifies the SHA-256 against the official `SHASUMS256.txt` (installation is refused on a mismatch), and writes `~/.local/node/bin` into the shell config; on networks in China you can set `T_AGENT_NODE_MIRROR=https://npmmirror.com/mirrors/node`. It then runs `npm install -g pm2` (installing into `~/.local` when the global directory is not writable). No sudo is used; the official package does not apply to musl systems such as Alpine, which are told to use system packages instead. Start on boot needs you to run `pm2 startup` (the sudo command in it is printed by pm2) and `pm2 save` yourself.
 
 **Web management**: the status, start, stop, restart, reload and logs of PM2 processes are all in the "App list" page (see the previous section) and belong to the current engine; the "PM2 process management" panel that used to be on the "Utilities" page was removed in v2.33.0. The endpoints `/api/pm2/*` (for a remote engine the Client proxies to that Engine's `/v1/pm2/*`, capability `pm2:manage`) are kept, and the PM2 actions of the app list use them; like the other `/api/*` endpoints they need login and an origin check. The install command, the proxy setup and the install wizard are generic commands run in a terminal on the target machine and do not change with the engine.
 

@@ -61,6 +61,7 @@
 | Import (mind map list) | Import | 4765960 | `Import` |
 | Export (mind map editor) | export | 4765958 | `export` |
 | Recent sessions (the switch button `#h5-cycle`, the Recent sessions sheet; also a column's "Next running or pending session") | swap | 4767044 | `cycleSessions` in `Icons.jsx`; two opposite arrows for "switch between"; also inline (16px, primary) in the switcher's hint |
+| "Switch backend…" in the session header's More menu and the session row's menu | swap | 4767044 | `swap` in `Icons.jsx` (the same path as `cycleSessions`) |
 | Close (design document sheet) | close | 4767096 | |
 | Close (full-screen picture viewer) | close | 4767096 | the same icon as the sheet's Close |
 | Zoom in (full-screen picture viewer toolbar) | zoom in | 5756284 | `zoomIn` |
@@ -117,6 +118,7 @@
 | Session kind mark: OpenCode (task rows, Recent, the Recent sessions sheet, the New session dialog) | self-drawn, in `icon()` of `public/js/agent-chat.js` beside the Claude and Codex marks | none | self-drawn after OpenCode's logo: an outlined rounded rectangle x5-19 y4-20 (rx 2, stroke 1.5, round joins) with a filled block x8-16 y12-17, `currentColor`; an unknown agent gets `>_`, never Claude's sparkle |
 | Session kind mark: Shell notebook (task rows, Recent, the Recent sessions sheet, the New session dialog, the notebook's session header) | self-drawn `notebook` | none | self-drawn: a lab flask on the 24 grid (neck 9-15 at y3, body widening to y21 with rounded corners, a liquid line at y15), stroke 1.5, round caps and joins, `currentColor`; the library's experiment icon has bubbles that blur at 18px |
 | Shell notebook: Run, run button of a cell | caret-right | not looked up | `play` (Ant Design CaretRightOutlined) |
+| Session header More: Run browser workflow… (`#h5-header-workflow`) | caret-right (reused) | not looked up | `play` of Icons.jsx |
 | Shell notebook: Run all | forward | not looked up | `runAll` (Ant Design ForwardOutlined) |
 | Shell notebook: Stop, stop button of a running cell, Stop shell | border | not looked up | `stopSquare` (Ant Design BorderOutlined) |
 | The English coach: Stop (the composer's button while she answers, 18px in an outlined round button) / Review (the quick row, 18px) / Listen (the quick row, 18px) | border / history / the Listen headphones | not looked up / the Learn icon of Daily review / the Learn icon of Listen | `stopSquare` (as Stop of the shell notebook) / `learnHistory` / `learnListen` |

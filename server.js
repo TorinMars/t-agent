@@ -135,6 +135,7 @@ app.use('/api/attention', attentionRoutes.bearer);
 // token in X-T-Agent-* headers and taken only from this machine, so it sits before the session and the gates. A request without those headers goes on.
 const peerFsRoutes = require('./routes/peer-fs');
 app.use('/api/peer-fs', peerFsRoutes.createPeerFsRelayRouter());
+app.use('/api/deepseek-compat', require('./routes/deepseek-compat').createDeepSeekCompatRouter());
 // The browser extension (services/browser-bridge.js, routes/browser-ext.js): its pairing (the one-time code is the credential, this machine only) and
 // the relay of `tcli browser` (the terminal credential, this machine only) come before the session and the gates; its WebSocket is in the upgrade below.
 const browserBridge = require('./services/browser-bridge').getBrowserBridge();
@@ -279,10 +280,12 @@ app.use('/api/system', require('./routes/system'));
 app.use('/api/oss', require('./routes/oss').createOssRouter());
 // The site capability library the Settings "Site library" viewer reads (routes/browser-sites.js); the session check is the /api gate above.
 app.use('/api/browser-sites', require('./routes/browser-sites').createBrowserSitesRouter());
+app.use('/api/browser-workflows', require('./routes/browser-workflows').createBrowserWorkflowsRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
 app.use('/api/environment', require('./routes/environment').createEnvironmentRouter());
 app.use('/api/translate', require('./routes/translate').createTranslateRouter());
 // The backends of Claude terminals (a saved DeepSeek key and the models; status only, docs/design/claude-backends.md).
 app.use('/api/claude-backends', require('./routes/claude-backends').createClaudeBackendsRouter());
+app.use('/api/agent-backends', require('./routes/agent-backends').createAgentBackendsRouter());
 app.use('/api/speech', require('./routes/speech').createSpeechRouter());
 // T-Attention notifiers (made above, next to the attention routes).
 app.use('/api/attention-notify', attentionNotify.createRouter());

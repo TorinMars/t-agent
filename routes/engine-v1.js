@@ -16,6 +16,7 @@ const { CAPABILITY: LINKED_SERVICES } = require('../services/linked-capabilities
 const { createTerminalTicket } = require('../services/terminal-tickets');
 const updates = require('../services/update-manager');
 const terminal = require('./terminal');
+const { CAPABILITIES } = require('../lib/agent-backends');
 const { createTaskFilesRouter } = require('./task-files');
 const { createFsReadRouter } = require('./fs-read');
 const { createPeerFsEngineRouter, CAPABILITY: PEER_FS } = require('./peer-fs');
@@ -206,6 +207,9 @@ function infoHandler(req, res) {
       // Anthropic-compatible API), GET /v1/tasks/:id/terminals lists it as `backend`, and agent-sessions of claude name the backend of a session. An older Engine ignores
       // the field and would start Anthropic's Claude, so a Client refuses the create for it (docs/design/claude-backends.md).
       'terminal:claude-backend',
+      // The rest of the agent backends (docs/design/agent-backends.md): a Claude terminal on GLM, a Codex terminal on DeepSeek or GLM, and the two routes that
+      // list and change the backend of a running session (`terminal:backend-switch`, which also resumes an earlier session on any backend).
+      ...CAPABILITIES.filter(name => name !== 'terminal:claude-backend'),
       'terminal:initial-command', // older clients use this to detect the POST command field
       // terminal:restore: after a service restart this engine starts the shells of the terminals that were live again by itself, with no page open
       // ("Sessions after a service restart" in docs/design/terminals.md); the terminal WebSocket's `history` message carries `boot_id` and `restored`.
@@ -243,6 +247,8 @@ function infoHandler(req, res) {
       // attention:runs: GET /v1/attention/:id/runs and /v1/attention/:id/runs/:runId/log (the run records of scheduled tasks, a script's output log),
       // and `run` in the answer of run now. The proxy answers 501 ATTENTION_RUNS_UNSUPPORTED for an engine without it.
       require('../services/attention-runs').CAPABILITY,
+      // browser:workflows: the browser workflows (services/browser-workflows.js); GET /v1/browser/workflows/targets and POST /v1/browser/workflows/:id/run.
+      require('../services/browser-workflows').CAPABILITY,
       // attention:delete-children: DELETE /v1/attention/:id?children=lift|delete (move the sub-tasks up a level, or delete them too; without it a task with
       // sub-tasks is refused, 409 HAS_CHILDREN). A page offers the choice only on an engine that lists this.
       require('../services/attention').DELETE_CHILDREN_CAPABILITY,
@@ -455,6 +461,9 @@ router.use('/tasks/:id/notebooks', require('./notebooks').createNotebookRouter({
 // The plan usage bars (docs/design/plan-usage.md): this engine's Claude and Codex plan windows, for any token that can read tasks.
 router.use('/agent-usage', require('./agent-usage').createAgentUsageRouter({ authenticate: requireEngineAuth('tasks:read') }));
 
+// Browser workflows (docs/design/browser-workflows.md): the run targets of this engine and "run this workflow in a session".
+router.use('/browser/workflows', require('./browser-workflows').createWorkflowEngineRouter({ requireEngineAuth }));
+
 router.get('/tasks', requireEngineAuth('tasks:read'), (req, res) => {
   try { res.json(visibleTo(req, tasks.listTasks(principal(req), req.query.status, { archived: req.query.archived === '1' }), task => task.id)); }
   catch (error) { errorResponse(res, error); }
@@ -652,6 +661,27 @@ router.patch('/tasks/:id/terminals/:terminalId', requireEngineAuth('terminal:exe
   if (!task) return res.status(404).json({ error: 'TASK_NOT_FOUND' });
   try { res.json(terminal.patchTerminal(task.id, req.params.terminalId, req.body)); }
   catch (error) { errorResponse(res, error); }
+});
+
+// The backend of a running Claude or Codex session (capability terminal:backend-switch): the options, and the switch. The answer is { error, message?,
+// reason?, state? }; the message of a refusal comes from `detail`, as for a missing key at create.
+const backendError = (res, error) => {
+  res.status(error.statusCode || 400).json(require('../lib/backend-switch').errorBody(error));
+};
+
+router.get('/tasks/:id/terminals/:terminalId/backends', requireEngineAuth('terminal:execute'), async (req, res) => {
+  const task = tasks.ownedTask(principal(req), req.params.id);
+  if (!task) return res.status(404).json({ error: 'TASK_NOT_FOUND' });
+  res.set('Cache-Control', 'no-store');
+  try { res.json(await terminal.terminalBackends(task.id, req.params.terminalId)); }
+  catch (error) { backendError(res, error); }
+});
+
+router.post('/tasks/:id/terminals/:terminalId/backend', requireEngineAuth('terminal:execute'), async (req, res) => {
+  const task = tasks.ownedTask(principal(req), req.params.id);
+  if (!task) return res.status(404).json({ error: 'TASK_NOT_FOUND' });
+  try { res.json(await terminal.switchBackend(task.id, req.params.terminalId, req.body)); }
+  catch (error) { backendError(res, error); }
 });
 
 router.get('/tasks/:id/terminals/:terminalId/start-command', requireEngineAuth('terminal:execute'), (req, res) => {

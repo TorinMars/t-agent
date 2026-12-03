@@ -11,13 +11,13 @@ permissions:
 
 jobs:
   unit:
-    # Node 20 is the oldest supported version; Node 24 is what the maintainer runs. Some behaviour differs between them (mocked timers, for example).
+    # Node 24 only: every machine that runs T-Agent is on Node 24 (the owner's decision, 2026-12-03), so Node 20 is no longer tested.
     name: unit (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 24]
+        node: [24]
     steps:
       - name: Checkout
         uses: actions/checkout@v4

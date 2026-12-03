@@ -90,6 +90,10 @@ and nothing is rewritten. A path whose segments decode to `.` or `..` is 404 `VS
 `/v1/vscode/` (`OWN_PARSERS`), so bodies are streamed both ways, and HEAD and Range work as VS Code answers them.
 
 - 503 `VSCODE_NOT_RUNNING` while VS Code is not ready (the upgrade answers 503 on the socket); 502 `VSCODE_PROXY_FAILED` when the socket fails.
+- Each proxied HTTP request has its own connection (`Connection: close`, `services/vscode-web.js` `connectUpstream`). Node ends a request with an
+  empty write behind the body; a VS Code that has answered and closed first made that write fail with EPIPE and Node dropped the answer, so a good
+  answer became a 502 (a flaky test on Node 20). The connection acknowledges an empty write without sending it; writes with data and real socket
+  failures are unchanged.
 - **Request headers** reaching VS Code: `accept`, `accept-language`, `content-type`, `content-length`, `range`, `if-range`, `if-none-match`,
   `if-modified-since`, `cache-control`, `pragma`, `user-agent`, `x-requested-with` (an upgrade: the `sec-websocket-*` headers, `user-agent`,
   `accept-language`), plus `Cookie: vscode-tkn=<token>`, `X-Forwarded-Host: <host>`, `X-Forwarded-Proto` (the scheme the last start named for

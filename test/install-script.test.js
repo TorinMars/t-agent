@@ -128,10 +128,10 @@ function pm2Sandbox({ wrongChecksum = false, withPm2 = false } = {}) {
   fs.mkdirSync(path.join(home, '.local/bin'), { recursive: true });
   const nodeOs = process.platform === 'darwin' ? 'darwin' : 'linux';
   const nodeArch = process.arch === 'arm64' ? 'arm64' : 'x64';
-  const name = `node-v22.9.9-${nodeOs}-${nodeArch}`;
+  const name = `node-v24.9.9-${nodeOs}-${nodeArch}`;
   const pkg = path.join(root, 'pkg', name, 'bin');
   fs.mkdirSync(pkg, { recursive: true });
-  fs.writeFileSync(path.join(pkg, 'node'), '#!/bin/sh\necho v22.9.9\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(pkg, 'node'), '#!/bin/sh\necho v24.9.9\n', { mode: 0o755 });
   fs.writeFileSync(path.join(pkg, 'npm'), `#!/bin/sh
 here="$(cd "$(dirname "$0")/.." && pwd)"
 case "$1 $2 $3" in
@@ -140,7 +140,7 @@ esac
 prefix="$here"; [ "$3" = "--prefix" ] && prefix="$4"
 mkdir -p "$prefix/bin" && printf '#!/bin/sh\\necho 7.0.0-fake\\n' > "$prefix/bin/pm2" && chmod +x "$prefix/bin/pm2"
 `, { mode: 0o755 });
-  const mirror = path.join(root, 'mirror/latest-v22.x');
+  const mirror = path.join(root, 'mirror/latest-v24.x');
   fs.mkdirSync(mirror, { recursive: true });
   const tarball = `${name}.tar.gz`;
   spawnSync('tar', ['-czf', path.join(mirror, tarball), '-C', path.join(root, 'pkg'), name]);
@@ -161,7 +161,7 @@ test('Without Node.js the official package is downloaded into the user directory
   try {
     const result = box.run([]);
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(result.stdout, /Node\.js installed: v22\.9\.9/);
+    assert.match(result.stdout, /Node\.js installed: v24\.9\.9/);
     assert.match(result.stdout, /PM2\s+installed\s+pm2 7\.0\.0-fake/);
     const fs = require('node:fs');
     assert.ok(fs.existsSync(path.join(box.home, '.local/node/bin/node')));

@@ -25,7 +25,7 @@
   const CACHE_KEY = 'ta-page-state';
   const IMPORTED_KEY = 'ta-page-state-imported'; // the parts of this browser's old state already sent: 'keys', 'codec', 'recent'
   const MOVED = [
-    'h5-task-list-tab', 'h5-columns', 'h5-sidebar-collapsed', 'h5-design-outline', 'h5-attention-collapsed', 'h5-attention-add-on', 'h5-attention-view', 'h5-attention-cal-view', 'h5-listen-position', 'h5-create-on', 'h5-create-start', 'h5-mindmap-last',
+    'h5-task-list-tab', 'h5-columns', 'h5-sidebar-collapsed', 'h5-design-outline', 'h5-attention-collapsed', 'h5-attention-add-on', 'h5-attention-view', 'h5-attention-cal-view', 'h5-listen-position', 'h5-create-on', 'h5-create-start', 'new-session-backend', 'h5-mindmap-last',
     'h5-task-list-filter', 'h5-tasks-expanded',
     'ta-saved-commands-used', 'h5-mindmap-list-folded', 'word-translate', 'ta-lang', 'ta-start-commands',
   ];
@@ -57,8 +57,10 @@
   // Where an entry was noted, `client` (phone, computer, mac, home) and `device` (that browser's random id), carried both ways when present: another
   // device offers "Continue <session>" from them (docs/design/continue-and-drafts.md).
   const seenOn = entry => ({ ...(entry.client ? { client: entry.client } : {}), ...(entry.device ? { device: entry.device } : {}) });
-  // The backend a Claude session runs on ('deepseek'; the blue tag of the Recent list), carried both ways when present.
-  const backendOn = entry => (entry.backend === 'deepseek' ? { backend: entry.backend } : {});
+  // The backend a Claude or Codex session runs on ('deepseek', 'glm'; the blue tag of the Recent list), carried both ways when present, and the explicit
+  // 'official' (stored, never drawn: a session that went back to Official loses its tag on every device).
+  const BACKEND_IDS = ['deepseek', 'glm', 'official'];
+  const backendOn = entry => ((entry.agent === 'claude' || entry.agent === 'codex') && BACKEND_IDS.includes(entry.backend) ? { backend: entry.backend } : {});
   // A page entry { sourceKey, taskId, terminalId, title, agent, lastUsed } as a shared one { instance, task, terminal, title, agent, used }.
   function toShared(entry, sources, now = Date.now()) {
     if (!entry) return null;

@@ -111,7 +111,7 @@ install_system_dependencies() {
     elif command -v yum >/dev/null 2>&1; then
       run_as_root yum install -y nodejs npm
     else
-      fail "Unrecognized package manager; install Node.js 20+, Python 3 and a C++20 compiler toolchain first"
+      fail "Unrecognized package manager; install Node.js 24+, Python 3 and a C++20 compiler toolchain first"
     fi
   fi
 
@@ -215,7 +215,8 @@ install_system_dependencies
 command -v node >/dev/null 2>&1 || fail "Node.js installation failed"
 command -v npm >/dev/null 2>&1 || fail "npm not found; install the npm that matches your Node.js and retry"
 NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]")"
-[ "$NODE_MAJOR" -ge 20 ] && [ "$NODE_MAJOR" -ne 21 ] || fail "The dependencies need Node.js 20 or 22+ (22 LTS recommended); the current version is $(node --version)"
+# Node 24 is the only version T-Agent is tested on (CI and every machine that runs it; the owner's decision, 2026-12-03).
+[ "$NODE_MAJOR" -ge 24 ] || fail "T-Agent needs Node.js 24 or newer; the current version is $(node --version)"
 
 if [ "$PLATFORM" = "macOS" ] && ! xcode-select -p >/dev/null 2>&1; then
   printf 'Note: Xcode Command Line Tools not found. If building node-pty fails, run: xcode-select --install\n' >&2

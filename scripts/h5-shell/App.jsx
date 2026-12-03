@@ -4,6 +4,7 @@ import { ThemeProvider } from '@mui/material/styles';
 import { Notice } from './Notice.jsx';
 import { ConfirmDialog } from './Confirm.jsx';
 import { Header } from './Header.jsx';
+import { BACKEND_SWITCH_KEYS, BackendSwitchDialog } from './BackendSwitch.jsx';
 import { NewSessionDialog, NewTaskDialog, TaskDrawer } from './TaskDrawer.jsx';
 import { BottomArea, TerminalArea } from './Terminal.jsx';
 import { ColumnStrip, NavRail } from './Columns.jsx';
@@ -75,6 +76,7 @@ const OPEN = state => ({
   retain: state.retainUrl !== null,
   paste: Boolean(state.pasteSheet),
   taskDialog: Boolean(state.taskDialog),
+  backendSwitch: Boolean(state.backendSwitch),
   naming: Boolean(state.menu && state.menu.naming),
   newTask: state.newTaskOpen,
   startCommand: Boolean(state.startCommandDialog),
@@ -135,6 +137,8 @@ export function App({ ui }) {
       <Lazy open={open.retain}><Part ui={ui} keys={RETAIN_KEYS} part={RetainScreen} /></Lazy>
       <Lazy open={open.paste}><Part ui={ui} keys={PASTE_KEYS} part={PasteScreen} /></Lazy>
       <Lazy open={open.taskDialog}><Part ui={ui} keys={TASK_DIALOG_KEYS} part={TaskDialogScreen} /></Lazy>
+      {/* The Switch backend dialog (BackendSwitch.jsx): over the page, from the session header's menu, its blue tag or a session row's menu. */}
+      <Lazy open={open.backendSwitch}><Part ui={ui} keys={BACKEND_SWITCH_KEYS} part={BackendSwitchDialog} /></Lazy>
       {/* The two create dialogs: they lie over the task sheet of a phone, outside it, so it closing after a create does not take them away mid-animation. */}
       <Lazy open={open.naming}><Part ui={ui} keys={NEW_SESSION_KEYS} part={NewSessionDialog} /></Lazy>
       <Lazy open={open.startCommand}><Part ui={ui} keys={START_COMMAND_KEYS} part={StartCommandDialog} /></Lazy>

@@ -32,6 +32,13 @@ const { sessionFiles } = require('../lib/agent-sessions');
 const { createClaudeBackends } = require('../services/claude-backends');
 
 const KEY = 'sk-test-deepseek-ENGINE-KEY-55aa';
+// The settings service of the agent backends (package A) is not on this branch: a stand-in over the older DeepSeek store, read through the terminal's lazy getter.
+require('../services/agent-backends').createAgentBackends = () => ({
+  resolve(owner, backend) {
+    const found = createClaudeBackends({ db: require('../db'), sessionSecret: require('../config').sessionSecret }).resolve(owner, backend);
+    return found && { apiKey: found.apiKey, keySource: found.keySource, region: '', claudeModel: found.model, claudeSmallModel: found.smallModel, codexModel: '' };
+  },
+});
 const servers = [];
 const listen = app => new Promise(resolve => { const server = app.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)); servers.push(server); });
 let local, engine, proxy, auth, remoteId, oldRemoteId;
@@ -93,7 +100,7 @@ test('the Engine API advertises terminal:claude-backend and answers the create w
   assert.equal(missing.body.error, 'DEEPSEEK_KEY_MISSING');
   assert.match(missing.body.message, /Settings, Claude backends/);
   assert.deepEqual(await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'claude', backend: 'gpt' }, auth), { status: 400, body: { error: 'INVALID_BACKEND' } });
-  assert.deepEqual(await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'codex', backend: 'deepseek' }, auth), { status: 400, body: { error: 'INVALID_BACKEND' } });
+  assert.deepEqual(await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'opencode', backend: 'deepseek' }, auth), { status: 400, body: { error: 'INVALID_BACKEND' } });
   assert.equal(claudeRows(), before, 'nothing was made');
 
   createClaudeBackends({ db, sessionSecret: config.sessionSecret }).save('owner', { api_key: KEY });
@@ -123,8 +130,8 @@ test('the listing of Claude sessions names the backend a session ran on, so a re
   const listed = (await call('GET', `${engine}/v1/tasks/${task.id}/agent-sessions?agent=claude`, undefined, auth)).body;
   assert.equal(listed.find(entry => entry.id === sessionId).backend, 'deepseek');
   assert.equal(listed.find(entry => entry.id === other).backend, undefined);
-  // The resume without the backend is refused; with it, it is made.
-  assert.deepEqual(await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'claude', session_id: sessionId }, auth), { status: 409, body: { error: 'BACKEND_MISMATCH' } });
+  // A resume on another backend (here Official) is accepted: moving a session is allowed now ("Resuming an earlier session" in docs/design/agent-backends.md).
+  assert.equal((await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'claude', session_id: sessionId }, auth)).status, 201);
   assert.equal((await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'claude', session_id: sessionId, backend: 'deepseek' }, auth)).status, 201);
 
   // A session whose terminal row is gone still says deepseek when its answers name a DeepSeek model (the transcript is all that is left); a row that

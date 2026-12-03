@@ -239,9 +239,9 @@ async function checkIds(page) {
       await page.locator('#h5-design').tap();
       await page.locator('#h5-design-body .mermaid svg').waitFor({ timeout: 15000 });
       const img = page.locator('#h5-design-body img');
+      await img.scrollIntoViewIfNeeded();
       await page.waitForFunction(() => document.querySelector('#h5-design-body img').naturalWidth === 1200);
       assert.equal(await img.evaluate(node => getComputedStyle(node).cursor), 'zoom-in', 'the picture shows it can be opened');
-      await img.scrollIntoViewIfNeeded();
       await img.tap();
       const viewer = page.locator('#h5-viewer');
       await viewer.waitFor();

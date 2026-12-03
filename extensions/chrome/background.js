@@ -8,7 +8,7 @@ import { createGate, isRead, isSessionless, stoppedError, labelOf } from './gate
 import { siteOf } from './site.js';
 import { stepOf, stepText, stepImperative } from './steps.js';
 import { paintOverlay } from './overlay.js';
-import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS } from './wire.js';
+import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS, OPTIONS, MODES } from './wire.js';
 // Features beyond the method names, sent in the hello: the bridge refuses a new option that an older extension would silently ignore
 // (PARAM_FEATURES in services/browser-bridge.js). 1.0.4: `tabs.open` with `record`, record type filters and a body size limit, agent
 // actions in recordings (source 'agent' / 'user'), click target context and the texts of what appeared in DOM change items.
@@ -2355,7 +2355,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         side_panel: true
       };
     }
-    if (m.type?.startsWith('panel.')) return panelMessage(m, sender);
+    if (m.type?.startsWith('panel.') || m.type?.startsWith('options.')) return panelMessage(m, sender);
     if (m.type === 'handover') {
       // With a server that binds sessions a tab is handed to a session from the side panel (panel.handover); this one is the older way.
       if (gate.conn.on) fail('BAD_PARAMS', 'Choose the session in the T-Agent side panel');
@@ -2872,6 +2872,46 @@ async function loadSessions(force = false) {
   sessions.at = Date.now();
   broadcast();
 }
+// ---- The options page: the default mode and the saved permissions ("Modes, saved permissions and the default" in
+// docs/design/browser-permissions.md, section 3.8) ----
+let defaultMode = 'ask',
+  prefsFor = null; // the socket whose prefs.get answer is in defaultMode
+async function loadPrefs(force = false) {
+  // A server that keeps no permissions has no preference to read; the default is the one of extension 1.1.0.
+  if (!gate.conn.approval || !gate.conn.features.includes(FEATURE.EXT_REQ)) {
+    defaultMode = 'ask';
+    return;
+  }
+  if (!force && prefsFor === socket) return;
+  try {
+    const r = await request(REQ.PREFS_GET, {});
+    defaultMode = MODES.includes(r.default_mode) ? r.default_mode : 'ask';
+    prefsFor = socket;
+    broadcast();
+  } catch {/* An error keeps the value that is in effect. */}
+}
+// The requests of the options page need a server that keeps the permissions.
+function needServer() {
+  if (!gate.conn.approval) fail('UNSUPPORTED', 'This T-Agent does not keep browser permissions; update it');
+}
+// A rule as the options page draws it (rules.list in D.1 of the Release 2 plan): plain values, cut strings.
+function cleanRule(x) {
+  if (!x || typeof x !== 'object') return null;
+  const session = x.session && typeof x.session === 'object' ? x.session : {};
+  return {
+    id: str(x.id, 20),
+    session_key: str(x.session_key, 200),
+    session: {
+      name: str(session.name, 60),
+      task_title: str(session.task_title, 80),
+      agent: ['claude', 'codex', 'opencode'].includes(session.agent) ? session.agent : null
+    },
+    site: str(x.site, 200),
+    kinds: (Array.isArray(x.kinds) ? x.kinds : []).filter(k => typeof k === 'string').slice(0, 12).map(k => k.slice(0, 40)),
+    created_at: Number.isFinite(x.created_at) ? x.created_at : null,
+    live: x.live === true
+  };
+}
 const helloHandovers = () => [...handed].filter(id => gate.handoverOf(id)?.session).slice(0, 100).map(id => {
   const h = gate.handoverOf(id);
   return {
@@ -3090,7 +3130,7 @@ async function panelState(windowId) {
       error: sessions.error
     },
     prefs: {
-      default_mode: 'ask'
+      default_mode: defaultMode
     },
     shortcut: shortcutKeys
   };
@@ -3131,6 +3171,7 @@ chrome.runtime.onConnect?.addListener(port => {
     lastPost = 0;
     broadcast();
     void loadSessions().catch(() => {});
+    void loadPrefs().catch(() => {});
   });
 });
 async function panelMessage(m, sender) {
@@ -3265,6 +3306,58 @@ async function panelMessage(m, sender) {
         });
         return {
           ok: true
+        };
+      }
+    case PANEL.MODE:
+      needTab();
+      gate.setMode(id, m.mode);
+      await persist();
+      return {
+        ok: true
+      };
+    // The options page (the saved rules and the default mode); section 3.10 of the plan.
+    case OPTIONS.RULES:
+      {
+        needServer();
+        const r = await request(REQ.RULES_LIST, {});
+        if (MODES.includes(r.default_mode)) defaultMode = r.default_mode;
+        return {
+          ok: true,
+          default_mode: defaultMode,
+          rules: (Array.isArray(r.rules) ? r.rules : []).slice(0, 300).map(cleanRule).filter(Boolean),
+          free: gate.freeHandovers()
+        };
+      }
+    case OPTIONS.REMOVE:
+      needServer();
+      if (typeof m.id !== 'string') fail('BAD_PARAMS', 'id is required');
+      await request(REQ.RULES_REMOVE, {
+        id: m.id
+      });
+      return {
+        ok: true
+      };
+    case OPTIONS.CLEAR:
+      {
+        needServer();
+        const r = await request(REQ.RULES_CLEAR, {});
+        return {
+          ok: true,
+          removed: Number.isInteger(r.removed) ? r.removed : 0
+        };
+      }
+    case OPTIONS.DEFAULT:
+      {
+        needServer();
+        if (!MODES.includes(m.mode)) fail('BAD_PARAMS', 'Unknown mode');
+        const r = await request(REQ.PREFS_SET, {
+          default_mode: m.mode
+        });
+        defaultMode = MODES.includes(r.default_mode) ? r.default_mode : m.mode;
+        broadcast();
+        return {
+          ok: true,
+          default_mode: defaultMode
         };
       }
     default:

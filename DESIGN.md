@@ -349,3 +349,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.198.1 Install: T-Agent needs Node.js 24 or newer (the only version it is tested on); the Claude Code installer downloads Node 24 LTS when Node is missing
 > v2.199.0 Agent backends: Claude and Codex sessions switch between Official, DeepSeek and GLM (Settings -> Agent backends, session menu Switch backend...); Codex continues on a provider with codex fork, back to Official as a fresh conversation
 > v2.199.1 Fix Claude sessions resumed on DeepSeek when their history includes dynamic tool definitions.
+> v2.200.0 Browser approvals (extension 1.2.0): risky actions ask the person first (side panel, page cards and notices, Always allow rules, handover modes, downloads), page.eval asks only on handed pages; the side panel draws the question, the ring and the decisions of the day

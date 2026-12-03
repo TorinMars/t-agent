@@ -22,7 +22,8 @@ function sandbox({ claudeEnv = false, codexEnv = false, cliPath = '/opt/t agent/
   const env = { HOME: home };
   if (claudeEnv) env.CLAUDE_CONFIG_DIR = path.join(root, 'claude-config');
   if (codexEnv) env.CODEX_HOME = path.join(root, 'codex-home');
-  const claude = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  // Claude's is the managed home of the sessions (lib/claude-home.js) when the service names no CLAUDE_CONFIG_DIR.
+  const claude = env.CLAUDE_CONFIG_DIR || path.join(home, '.config', 't-agent', 'claude');
   const codex = env.CODEX_HOME || path.join(home, '.codex');
   const dataDir = path.join(root, 'data');
   let sourceFile = skill.SOURCE_FILE;
@@ -182,8 +183,10 @@ test('the terminal user decides where the skill goes when the service drops priv
   const service = skill.createAttentionSkill({ env: box.env, homedir: () => box.home, terminalUser: () => ({ user: { name: 'dev', home: userHome, uid: process.getuid(), gid: process.getgid() } }), dataDir: box.dataDir });
   const result = service.install();
   assert.equal(result.status.user, 'dev');
-  assert.equal(result.results.claude.path, path.join(userHome, '.claude', 'skills', 't-attention', 'SKILL.md'));
+  assert.equal(result.results.claude.path, path.join(userHome, '.config', 't-agent', 'claude', 'skills', 't-attention', 'SKILL.md'), 'the managed home of the shell user');
+  assert.ok(fs.existsSync(path.join(userHome, '.config', 't-agent', 'claude', 'skills', 't-attention', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(userHome, '.codex', 'skills', 't-attention', 'SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(userHome, '.claude')));
   assert.ok(!fs.existsSync(path.join(box.home, '.claude')));
 });
 

@@ -29,7 +29,8 @@ function sandbox({ claudeEnv = false, codexEnv = false, tcliSource = null } = {}
   const env = { HOME: home };
   if (claudeEnv) env.CLAUDE_CONFIG_DIR = path.join(root, 'claude-config');
   if (codexEnv) env.CODEX_HOME = path.join(root, 'codex-home');
-  const claude = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  // Claude's is the managed home of the sessions (lib/claude-home.js) when the service names no CLAUDE_CONFIG_DIR.
+  const claude = env.CLAUDE_CONFIG_DIR || path.join(home, '.config', 't-agent', 'claude');
   const codex = env.CODEX_HOME || path.join(home, '.codex');
   const dataDir = path.join(root, 'data');
   const own = { 't-attention': { cliPath: '/opt/t agent/scripts/t-attention.js' }, tcli: { cliPath: '/opt/t agent/scripts/tcli.js' }, browser: { cliPath: '/opt/t agent/scripts/tcli.js' } };
@@ -112,7 +113,18 @@ test('CLAUDE_CONFIG_DIR and CODEX_HOME are respected; the terminal user decides 
   const result = service.install('tcli');
   assert.equal(result.status.user, 'dev');
   assert.equal(result.results.codex.path, path.join(userHome, '.codex', 'skills', 'tcli', 'SKILL.md'));
-  assert.ok(fs.existsSync(path.join(userHome, '.claude', 'skills', 'tcli', 'SKILL.md')));
+  assert.equal(result.results.claude.path, path.join(userHome, '.config', 't-agent', 'claude', 'skills', 'tcli', 'SKILL.md'), 'the managed home of the shell user');
+  assert.ok(fs.existsSync(path.join(userHome, '.config', 't-agent', 'claude', 'skills', 'tcli', 'SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(userHome, '.claude')));
+});
+
+test('without CLAUDE_CONFIG_DIR the skills go to the managed home, never to <home>/.claude', () => {
+  const box = sandbox();
+  assert.deepEqual(skills.agentDirs({ env: {}, homedir: () => box.home, terminalUser: () => ({ user: null }) }).claude, path.join(box.home, '.config', 't-agent', 'claude'));
+  const result = box.service.install('tcli');
+  assert.equal(result.results.claude.path, path.join(box.home, '.config', 't-agent', 'claude', 'skills', 'tcli', 'SKILL.md'));
+  assert.ok(fs.existsSync(path.join(box.home, '.config', 't-agent', 'claude', 'skills', 'tcli', 'SKILL.md')));
+  assert.equal(fs.existsSync(path.join(box.home, '.claude')), false, 'the person\'s own Claude is not written');
 });
 
 test('render: the tcli command runs node on this install\'s script; an unsafe path keeps the plain fallback', () => {

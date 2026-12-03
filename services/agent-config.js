@@ -1,6 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { claudeHome } = require('../lib/claude-home');
 const syncStore = require('./settings-sync-store');
 
 // ── Configurable items ──────────────────────────────────────────────
@@ -81,8 +82,10 @@ function cleanValues(tool, values) {
 }
 
 // ── File locations ──────────────────────────────────────────────
+// Claude settings are those of T-Agent's sessions, so they follow the managed Claude home (lib/claude-home.js; "The Claude home of a session"
+// in docs/design/agent-homes.md), not the person's own ~/.claude.
 function locations(env = process.env, home = os.homedir()) {
-  const claudeRoot = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+  const claudeRoot = claudeHome({ env, home });
   const codexRoot = env.CODEX_HOME || path.join(home, '.codex');
   const overrides = env.T_AGENT_OVERRIDES_DIR || path.join(home, '.config', 't-agent', 'overrides');
   return {

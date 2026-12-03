@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { createAgentConfig, createAgentConfigStore, cleanValues, setTomlKey, getTomlKey, AgentConfigError } = require('../services/agent-config');
+const { createAgentConfig, createAgentConfigStore, cleanValues, setTomlKey, getTomlKey, locations, AgentConfigError } = require('../services/agent-config');
 
 const roots = [];
 function home() {
@@ -14,11 +14,13 @@ function home() {
 }
 test.after(() => { for (const dir of roots) fs.rmSync(dir, { recursive: true, force: true }); });
 const service = dir => createAgentConfig({ env: {}, home: dir });
+// The managed Claude home of a service user (lib/claude-home.js): the settings page edits the settings of T-Agent's sessions.
+const managed = dir => path.join(dir, '.config', 't-agent', 'claude');
 
 test('Claude: writes permissions, model, effort and status line, keeps the rest of settings.json, and writing again changes nothing', () => {
   const dir = home();
-  fs.mkdirSync(path.join(dir, '.claude'));
-  const file = path.join(dir, '.claude', 'settings.json');
+  fs.mkdirSync(managed(dir), { recursive: true });
+  const file = path.join(managed(dir), 'settings.json');
   fs.writeFileSync(file, JSON.stringify({ theme: 'dark', permissions: { allow: ['Bash(ls)'] }, hooks: { Stop: [] } }));
   const values = { permission: 'plan', model: 'opus', effort: 'high', statusLine: 'basename "$PWD"', alwaysThinking: 'true', cleanupDays: '30', language: '' };
   const result = service(dir).apply('claude', values);
@@ -41,8 +43,8 @@ test('Claude: writes permissions, model, effort and status line, keeps the rest 
 
 test('Claude: an invalid JSON config file is left unchanged and reported', () => {
   const dir = home();
-  fs.mkdirSync(path.join(dir, '.claude'));
-  const file = path.join(dir, '.claude', 'settings.json');
+  fs.mkdirSync(managed(dir), { recursive: true });
+  const file = path.join(managed(dir), 'settings.json');
   fs.writeFileSync(file, '{ broken');
   assert.throws(() => service(dir).apply('claude', { model: 'opus' }), error => error instanceof AgentConfigError && error.code === 'CONFIG_INVALID');
   assert.equal(fs.readFileSync(file, 'utf8'), '{ broken');
@@ -68,8 +70,8 @@ test('Codex: changes only the given keys, keeps comments and other tables, write
 
 test('Read current values: restore each tool’s existing config into form values; a broken file only flags that tool', () => {
   const dir = home();
-  fs.mkdirSync(path.join(dir, '.claude')); fs.mkdirSync(path.join(dir, '.codex'));
-  fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), JSON.stringify({ model: 'sonnet', statusLine: { type: 'command', command: 'x' }, alwaysThinkingEnabled: false }));
+  fs.mkdirSync(managed(dir), { recursive: true }); fs.mkdirSync(path.join(dir, '.codex'));
+  fs.writeFileSync(path.join(managed(dir), 'settings.json'), JSON.stringify({ model: 'sonnet', statusLine: { type: 'command', command: 'x' }, alwaysThinkingEnabled: false }));
   fs.writeFileSync(path.join(dir, '.codex', 'config.toml'), 'model = "gpt-6"  # Comment\n[tui]\nstatus_line = ["a", "b"]\n');
   const current = service(dir).read();
   assert.equal(current.claude.model, 'sonnet');
@@ -78,10 +80,26 @@ test('Read current values: restore each tool’s existing config into form value
   assert.equal(current.claude.permission, '');
   assert.equal(current.codex.model, 'gpt-6');
   assert.equal(current.codex.statusLine, 'a, b');
-  fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), 'nope');
+  fs.writeFileSync(path.join(managed(dir), 'settings.json'), 'nope');
   const broken = service(dir).read();
   assert.equal(broken.errors.claude, 'CONFIG_INVALID');
   assert.equal(broken.codex.model, 'gpt-6');
+});
+
+test('Claude locations follow the managed home; an absolute CLAUDE_CONFIG_DIR is used as it is; the person’s ~/.claude is not touched', () => {
+  const dir = home();
+  assert.equal(locations({}, dir).claude.file, path.join(managed(dir), 'settings.json'));
+  const custom = path.join(dir, 'my-claude');
+  assert.equal(locations({ CLAUDE_CONFIG_DIR: custom }, dir).claude.file, path.join(custom, 'settings.json'));
+  assert.equal(locations({ CLAUDE_CONFIG_DIR: 'relative' }, dir).claude.file, path.join(managed(dir), 'settings.json'), 'a relative value is not a home');
+
+  // A push with no CLAUDE_CONFIG_DIR writes the managed file and leaves the person's own file alone.
+  fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), JSON.stringify({ model: 'sonnet' }));
+  const result = service(dir).apply('claude', { model: 'opus' });
+  assert.equal(result.file, path.join(managed(dir), 'settings.json'));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(managed(dir), 'settings.json'), 'utf8')).model, 'opus');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8')).model, 'sonnet', 'the person’s own settings are not changed');
 });
 
 test('Validation: unknown tools, unknown items, values outside the enum, invalid numbers, line breaks and invalid lists are all rejected', () => {

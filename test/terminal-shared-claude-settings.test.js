@@ -49,7 +49,9 @@ class Socket extends EventEmitter {
 }
 const task = tasks.createTask('owner', { title: 'shared claude settings' });
 const ENDPOINT = 'http://127.0.0.1:9/hooks/terminal-activity';
-const SHARED_FILE = path.join(home, '.claude', 'shared', 'claude-settings.json');
+// The managed home of T-Agent's Claude sessions (lib/claude-home.js), where the sync keeps the shared settings.
+const CLAUDE_DIR = path.join(home, '.config', 't-agent', 'claude');
+const SHARED_FILE = path.join(CLAUDE_DIR, 'shared', 'claude-settings.json');
 const SOURCE = { instance_id: '11111111-1111-4111-8111-111111111111', name: 'Home Mac', since: '2026-11-12T00:00:00.000Z' };
 
 function setState(value) {
@@ -78,7 +80,7 @@ const HOOK_ONLY = settings => {
   assert.equal(settings.hooks.SessionStart[0].hooks[0].type, 'command');
 };
 const RECEIVED = {
-  statusLine: { type: 'command', command: '~/.claude/shared/statusline/statusline-command.sh', padding: 0 },
+  statusLine: { type: 'command', command: `bash ${path.join(CLAUDE_DIR, 'shared', 'statusline', 'statusline-command.sh')}`, padding: 0 },
   model: 'opus',
   permissions: { defaultMode: 'acceptEdits' },
   spinnerTipsEnabled: false,

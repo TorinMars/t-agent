@@ -2,7 +2,8 @@
 // The agent skills that come with T-Agent (see "Agent skills" in docs/design/attention-cli-and-listener.md): one SKILL.md each under rules/skills/<name>/, the same file for Claude Code
 // and Codex. This module installs them on the machine that runs this server, for the user who runs the agents (the terminal user when the service runs
 // as root and drops privileges, like the listener install in services/attention-plugins.js):
-//   <claude>/skills/<name>/SKILL.md   <claude> = $CLAUDE_CONFIG_DIR or ~/.claude
+//   <claude>/skills/<name>/SKILL.md   <claude> = the managed Claude home (lib/claude-home.js: an absolute $CLAUDE_CONFIG_DIR, else
+//                                     <home>/.config/t-agent/claude; "The Claude home of a session" in docs/design/agent-homes.md)
 //   <codex>/skills/<name>/SKILL.md    <codex>  = $CODEX_HOME or ~/.codex
 // The skills:
 //   t-attention  report work to T-Attention. Per machine: `${TA_ATTENTION_CLI:-t-attention}` becomes `${TA_ATTENTION_CLI:-<checkout>/scripts/t-attention.js}`.
@@ -21,6 +22,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { resolveTerminalUser, terminalEnvFor } = require('../lib/terminal-user');
+const { claudeHome } = require('../lib/claude-home');
 
 const ROOT = path.resolve(__dirname, '..');
 const OLD_SKILL_NAME = 'task-tracker';
@@ -107,14 +109,15 @@ function renderSkill(name, source, cliPath) {
   return source.split(skill.token).join(skill.replace(cliPath));
 }
 
-// The agent config folders of the user who runs the agents: { claude, codex, user }.
+// The agent config folders of the user who runs the agents: { claude, codex, user }. Claude's is the managed home the sessions run on, so the
+// person's own ~/.claude keeps only what it had.
 function agentDirs({ env = process.env, homedir = os.homedir, terminalUser = () => resolveTerminalUser({ env }) } = {}) {
   let user = null;
   try { user = terminalUser().user || null; } catch { user = null; }
   const where = user ? { env: terminalEnvFor(user, env), home: user.home } : { env, home: homedir() };
   const absolute = value => (value && path.isAbsolute(value) ? path.resolve(value) : null);
   return {
-    claude: absolute(where.env.CLAUDE_CONFIG_DIR) || path.join(where.home, '.claude'),
+    claude: claudeHome(where),
     codex: absolute(where.env.CODEX_HOME) || path.join(where.home, '.codex'),
     user,
   };

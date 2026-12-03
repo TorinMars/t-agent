@@ -38,10 +38,11 @@ async function run(box, args, manifest = emptyManifest()) {
 
 test('a run fails when a test changed the installed agent skills of the home folder, and names the file', async () => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ta-run-tests-home-')));
+  // The person's own Claude skills and the managed Claude home's skills (where T-Agent installs them) are both guarded.
   const skill = path.join(home, '.claude', 'skills', 'tcli', 'SKILL.md');
-  fs.mkdirSync(path.dirname(skill), { recursive: true });
-  fs.writeFileSync(skill, 'the installed skill\n');
-  const writes = `require('node:test')('writes into the home folder', () => { require('node:fs').writeFileSync(${JSON.stringify(skill)}, 'replaced by a test, longer than before\\n'); });\n`;
+  const managed = path.join(home, '.config', 't-agent', 'claude', 'skills', 'tcli', 'SKILL.md');
+  for (const file of [skill, managed]) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'the installed skill\n'); }
+  const writes = `require('node:test')('writes into the home folder', () => { for (const file of ${JSON.stringify([skill, managed])}) require('node:fs').writeFileSync(file, 'replaced by a test, longer than before\\n'); });\n`;
   const box = fixture({ 'test/a.test.js': PASS, 'test/b.test.js': writes });
   try {
     const guarded = async args => {
@@ -57,6 +58,7 @@ test('a run fails when a test changed the installed agent skills of the home fol
     assert.match(dirty.out, /files: 2 run, 2 passed/);
     assert.match(dirty.out, /FAILED: the installed agent skills changed during this run/);
     assert.ok(dirty.out.includes(`  ${skill}\n`), 'the file is named');
+    assert.ok(dirty.out.includes(`  ${managed}\n`), 'the managed home\'s skill is named too');
     assert.deepEqual(runner.changedAgentFiles({ a: '1:1', b: '1:1' }, { a: '1:1', b: '2:1', c: '1:1' }), ['b', 'c']);
   } finally { box.cleanup(); fs.rmSync(home, { recursive: true, force: true }); }
 });

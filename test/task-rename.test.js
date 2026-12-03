@@ -14,7 +14,9 @@ const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-rena
 const home = path.join(root, 'home');
 fs.mkdirSync(home, { recursive: true });
 process.env.HOME = home; // os.homedir(): the sessions of the terminals and of the rename are read here, never in the real home
-delete process.env.CLAUDE_CONFIG_DIR;
+// An explicit absolute CLAUDE_CONFIG_DIR: these fixtures keep the sessions in ~/.claude, as an operator's own home would, instead of the managed
+// home these services use by default; defaultAgentDirs() itself is tested below.
+process.env.CLAUDE_CONFIG_DIR = path.join(home, '.claude');
 delete process.env.CODEX_HOME;
 process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
 process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
@@ -390,6 +392,21 @@ test('a folder reached through a symbolic link: the sessions under its real path
   const result = taskRename.renameTaskFolder({ db, owner: 'owner', taskId: task.id, body: { name: 'proj2' }, workRoot, busy: () => ({ terminals: [], chat: false }) });
   assert.equal(result.new_dir, path.join(linkParent, 'proj2'));
   assert.equal(rowsOf(path.join(projectFolder(path.join(realParent, 'proj2')), 'ffffffff-0000-4000-8000-000000000001.jsonl'))[0].cwd, path.join(realParent, 'proj2'));
+});
+
+test('the Claude home a rename rewrites is the managed home of the shell user, never <home>/.claude; an absolute CLAUDE_CONFIG_DIR is kept', () => {
+  assert.deepEqual(taskRename.defaultAgentDirs({ env: {}, homedir: () => '/srv/home', terminalUser: () => ({ home: '/home/dev' }) }).claude,
+    [path.join('/home/dev', '.config', 't-agent', 'claude')]);
+  assert.deepEqual(taskRename.defaultAgentDirs({ env: {}, homedir: () => '/srv/home', terminalUser: () => null }).claude,
+    [path.join('/srv/home', '.config', 't-agent', 'claude')]);
+  assert.deepEqual(taskRename.defaultAgentDirs({ env: { CLAUDE_CONFIG_DIR: '/opt/claude' }, homedir: () => '/srv/home', terminalUser: () => null }).claude, ['/opt/claude']);
+  assert.deepEqual(taskRename.defaultAgentDirs({ env: { CLAUDE_CONFIG_DIR: 'relative' }, homedir: () => '/srv/home', terminalUser: () => null }).claude,
+    [path.join('/srv/home', '.config', 't-agent', 'claude')], 'a relative value is not a home');
+  for (const dirs of [taskRename.defaultAgentDirs({ env: {}, homedir: () => '/srv/home', terminalUser: () => ({ home: '/home/dev' }) })]) {
+    assert.ok(!dirs.claude.some(dir => dir === '/home/dev/.claude' || dir === '/srv/home/.claude'), 'the person\'s own home is not rewritten');
+  }
+  // The integration tests above name an absolute CLAUDE_CONFIG_DIR themselves; it is used as it is.
+  assert.deepEqual(taskRename.defaultAgentDirs().claude, [claudeDir]);
 });
 
 test('a title rename through PUT follows the creation rule, here and on an Engine', async () => {

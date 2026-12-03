@@ -60,7 +60,9 @@ test('Push: the local machine writes files directly; remote ones call the Engine
     assert.equal(pushed.status, 200);
     const byName = Object.fromEntries(pushed.body.results.map(item => [item.name, item]));
     assert.equal(byName['This machine'].ok, true);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(home, '.claude/settings.json'), 'utf8')).model, 'sonnet');
+    // Pushed into the managed Claude home of the sessions (lib/claude-home.js), not the person's ~/.claude.
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, '.config', 't-agent', 'claude', 'settings.json'), 'utf8')).model, 'sonnet');
+    assert.equal(fs.existsSync(path.join(home, '.claude', 'settings.json')), false);
     assert.equal(byName['Server A'].ok, true);
     assert.deepEqual(calls.find(item => item.base === 'http://a.test').body, { tool: 'claude', values: { model: 'opus', permission: 'plan' } });
     assert.equal(calls.find(item => item.base === 'http://a.test').token, 'tok-Server A');

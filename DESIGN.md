@@ -347,3 +347,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.198.0 Browser workflows: tcli browser workflow make turns a recording into steps a session runs again with other input (run, dry run, stop with the page shown); the same from Settings > Tasks and files and the session menu; workflows and run records are shared by linked engines
 > v2.198.1 Install: T-Agent needs Node.js 24 or newer (the only version it is tested on); the Claude Code installer downloads Node 24 LTS when Node is missing
 > v2.199.0 Agent backends: Claude and Codex sessions switch between Official, DeepSeek and GLM (Settings -> Agent backends, session menu Switch backend...); Codex continues on a provider with codex fork, back to Official as a fresh conversation
+> v2.199.1 Fix Claude sessions resumed on DeepSeek when their history includes dynamic tool definitions.

@@ -1160,6 +1160,13 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
     const applied = agentBackends.applyClaudeEnv(baseEnv, backend, backendConfig(ownerTaskId, backend));
     baseEnv = applied.env;
     settingsEnv = applied.settingsEnv;
+    if (backend === 'deepseek' && hookEndpoint) {
+      const origin = new URL(hookEndpoint).origin;
+      const url = `${origin}/api/deepseek-compat`;
+      settingsEnv = { ...settingsEnv, ANTHROPIC_BASE_URL: url };
+      baseEnv = { ...baseEnv, ANTHROPIC_BASE_URL: url, ANTHROPIC_CUSTOM_HEADERS:
+        `X-T-Agent-Task: ${Number(ownerTaskId)}\nX-T-Agent-Terminal: ${id}\nX-T-Agent-Token: ${hookToken(ownerTaskId, id)}` };
+    }
   }
   const env = {
     ...baseEnv,

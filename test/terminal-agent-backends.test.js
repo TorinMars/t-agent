@@ -187,7 +187,7 @@ for (const pair of PAIRS) {
     const args = argsOf(ws);
     if (pair.agent === 'claude') {
       assert.equal(seen(ws, 'TA_CLAUDE_BACKEND'), pair.backend);
-      assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), pair.backend === 'glm' ? 'https://open.bigmodel.cn/api/anthropic' : 'https://api.deepseek.com/anthropic');
+      assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), pair.backend === 'glm' ? 'https://open.bigmodel.cn/api/anthropic' : 'http://127.0.0.1:1/api/deepseek-compat');
       assert.equal(seen(ws, 'ANTHROPIC_MODEL'), pair.backend === 'glm' ? 'glm-5.4[1m]' : 'deepseek-flash[1m]');
       assert.equal(seen(ws, 'ANTHROPIC_DEFAULT_OPUS_MODEL'), pair.backend === 'glm' ? 'glm-5.4[1m]' : 'deepseek-v4-pro[1m]');
       assert.equal(seen(ws, 'ANTHROPIC_DEFAULT_FABLE_MODEL'), pair.backend === 'glm' ? 'glm-5.4[1m]' : '__unset__');

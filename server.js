@@ -135,6 +135,7 @@ app.use('/api/attention', attentionRoutes.bearer);
 // token in X-T-Agent-* headers and taken only from this machine, so it sits before the session and the gates. A request without those headers goes on.
 const peerFsRoutes = require('./routes/peer-fs');
 app.use('/api/peer-fs', peerFsRoutes.createPeerFsRelayRouter());
+app.use('/api/deepseek-compat', require('./routes/deepseek-compat').createDeepSeekCompatRouter());
 // The browser extension (services/browser-bridge.js, routes/browser-ext.js): its pairing (the one-time code is the credential, this machine only) and
 // the relay of `tcli browser` (the terminal credential, this machine only) come before the session and the gates; its WebSocket is in the upgrade below.
 const browserBridge = require('./services/browser-bridge').getBrowserBridge();

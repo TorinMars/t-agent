@@ -127,7 +127,7 @@ test('after a service restart the terminal comes back on the same backend, the k
   const ws = attach(withKey.id, a.terminal_id);
   assert.ok(await until(() => ws.output.includes('FAKE-CLAUDE-END')), `the restored terminal ran Claude again: ${ws.output.slice(-300)}`);
   assert.equal(seen(ws, 'TOKEN'), 'match');
-  assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), 'https://api.deepseek.com/anthropic');
+  assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), 'http://127.0.0.1:1/api/deepseek-compat');
   assert.equal(seen(ws, 'TA_CLAUDE_BACKEND'), 'deepseek');
   assert.ok(logged.some(line => /restore of .* skipped: the shell could not start: No DeepSeek API key is saved/.test(line)), 'the failed restore says why');
   assert.equal(logged.join('\n').includes(KEY), false);
@@ -170,7 +170,7 @@ test('a backend terminal runs Claude with the provider, the models and the key, 
   const ws = attach(task.id, made.terminal_id);
   assert.ok(await until(() => ws.output.includes('FAKE-CLAUDE-END')), `the fake Claude ran: ${ws.output.slice(-300)}`);
   assert.equal(seen(ws, 'TOKEN'), 'match');
-  assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), 'https://api.deepseek.com/anthropic');
+  assert.equal(seen(ws, 'ANTHROPIC_BASE_URL'), 'http://127.0.0.1:1/api/deepseek-compat');
   assert.equal(seen(ws, 'ANTHROPIC_MODEL'), 'deepseek-v4-pro', 'the person\'s model');
   assert.equal(seen(ws, 'ANTHROPIC_DEFAULT_OPUS_MODEL'), 'deepseek-v4-pro[1m]', 'the opus tier is Pro');
   assert.equal(seen(ws, 'ANTHROPIC_DEFAULT_SONNET_MODEL'), 'deepseek-v4-pro', 'the sonnet tier follows the person\'s model');
@@ -189,7 +189,7 @@ test('a backend terminal runs Claude with the provider, the models and the key, 
   const settingsJson = args[args.indexOf('--settings') + 1];
   const parsed = JSON.parse(settingsJson);
   assert.ok(parsed.hooks.SessionStart.length >= 1, 'the session hook is still there');
-  assert.equal(parsed.env.ANTHROPIC_BASE_URL, 'https://api.deepseek.com/anthropic');
+  assert.equal(parsed.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:1/api/deepseek-compat');
   assert.equal(parsed.env.ANTHROPIC_MODEL, 'deepseek-v4-pro');
   assert.equal(parsed.env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'deepseek-v4-pro[1m]');
   assert.equal(parsed.env.CLAUDE_CODE_EFFORT_LEVEL, 'max');

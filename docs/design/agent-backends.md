@@ -42,9 +42,11 @@ CONFLICTING_ENV, MARKER ('TA_AGENT_BACKEND'), CLAUDE_MARKER ('TA_CLAUDE_BACKEND'
 
 Claude, per backend (`claudeEnv`):
 
+Claude sessions on DeepSeek use a local authenticated relay (`routes/deepseek-compat.js`) for message requests. The terminal's hook token authenticates it, the relay forwards the provider credential only to DeepSeek, and it streams the response back. `lib/deepseek-history.js` translates historical tool additions to references for deferred tools that still exist, removes obsolete tool changes from system messages, and renders references to retired tools as text. It removes system messages made empty by that conversion, so they do not replace the effective system prompt. The original transcript is not modified. A terminal started without a hook endpoint uses the provider directly.
+
 | Variable | DeepSeek (unchanged) | GLM cn | GLM intl |
 |---|---|---|---|
-| `ANTHROPIC_BASE_URL` | `https://api.deepseek.com/anthropic` | `https://open.bigmodel.cn/api/anthropic` | `https://api.z.ai/api/anthropic` |
+| `ANTHROPIC_BASE_URL` | Local compatibility relay, forwarding to `https://api.deepseek.com/anthropic` | `https://open.bigmodel.cn/api/anthropic` | `https://api.z.ai/api/anthropic` |
 | `ANTHROPIC_AUTH_TOKEN` | key | key | key |
 | `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` | model (`deepseek-flash[1m]`) | model (`glm-5.4[1m]`) | same |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL` | `deepseek-v4-pro[1m]` | model | model |

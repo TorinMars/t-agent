@@ -141,7 +141,7 @@ const rowOf = id => db.prepare('SELECT * FROM task_terminals WHERE terminal_id =
 
 // What each backend must show in the CLI's own output.
 const EXPECT = {
-  claude: { official: { backend: '__unset__', key: 'unset' }, deepseek: { backend: 'deepseek', key: 'deepseek', base: 'https://api.deepseek.com/anthropic' }, glm: { backend: 'glm', key: 'glm', base: 'https://open.bigmodel.cn/api/anthropic' } },
+  claude: { official: { backend: '__unset__', key: 'unset' }, deepseek: { backend: 'deepseek', key: 'deepseek', base: 'http://127.0.0.1:1/api/deepseek-compat' }, glm: { backend: 'glm', key: 'glm', base: 'https://open.bigmodel.cn/api/anthropic' } },
   codex: { official: { backend: '__unset__', key: 'unset' }, deepseek: { backend: 'deepseek', key: 'deepseek', base: '"https://api.deepseek.com/"' }, glm: { backend: 'glm', key: 'glm', base: '"https://open.bigmodel.cn/api/v1"' } },
 };
 

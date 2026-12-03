@@ -2,6 +2,10 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## DeepSeek Claude history compatibility (v2.199.1)
+
+- A local terminal-authenticated relay translates historical dynamic tool blocks before forwarding Claude messages to DeepSeek. The original session file stays unchanged. A copy of the affected session resumed with real Claude Code and DeepSeek, both with tools disabled and with Read on a temporary file. The release test run had five failing files; all passed on targeted reruns after stale backend URLs and a lazy-image test were corrected. Five expensive tests were skipped by the runner's input cache.
+
 The design document is split (2026-11-18): `DESIGN.md` is a small index (topic table, cross-cutting rules, development notes, "Recent versions"), and the text of each area is in its own file under `docs/design/` (for example `terminals.md`, `page-task-list.md`, `attention-notifiers.md`). Open only the files of your area; never read them all.
 
 ## Agent backends: Codex catalog and the real-CLI check (branch bk-h, not released yet)

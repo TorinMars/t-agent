@@ -55,3 +55,29 @@ button svg, .icon { flex: 0 0 auto; }
 kbd { display: inline-block; border: 1px solid var(--field-line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font: 11px/16px Roboto, system-ui, sans-serif; color: var(--text); background: #fff; }
 .shortcut { font-size: 12px; color: var(--text2); display: flex; align-items: center; gap: 6px; justify-content: center; flex-wrap: wrap; }
 .muted { color: var(--text2); }
+
+/* The options page's Permissions block (Release 2): the default mode and the saved rules. */
+main.wide { max-width: 760px; }
+h2 { font-size: 16px; line-height: 24px; font-weight: 500; margin: 24px 0 8px; }
+input[type=radio] { display: inline-block; width: auto; margin: 0; padding: 0; accent-color: var(--primary); }
+.field-title { font-size: 12px; color: var(--text2); margin: 4px 0; }
+.option { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; font-size: 14px; }
+.option input { margin-top: 3px; flex: 0 0 auto; }
+.option .caption { display: block; font-size: 12px; color: var(--text2); line-height: 17px; margin-top: 2px; }
+.perm-sentence { font-size: 12px; color: var(--text2); margin: 12px 0 8px; }
+.perm-alert { color: var(--error); font-size: 13px; margin: 8px 0; }
+.perm-wrap { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+table.perm { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.perm th, table.perm td { padding: 8px 12px; }
+table.perm th { text-align: left; font-size: 12px; font-weight: 500; color: var(--text2); background: var(--grey); }
+table.perm td { border-top: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
+table.perm th:nth-child(1), table.perm td:nth-child(1) { width: 24%; white-space: nowrap; }
+table.perm th:nth-child(2), table.perm td:nth-child(2) { width: 27%; }
+table.perm th:nth-child(3), table.perm td:nth-child(3) { width: 25%; }
+table.perm th:nth-child(4), table.perm td:nth-child(4) { width: 12%; white-space: nowrap; }
+table.perm tr.gone td { color: var(--disabled-text); }
+table.perm td .chip { margin-left: 6px; }
+.perm-foot { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
+.perm-foot .hint { flex: 1; font-size: 12px; color: var(--text2); line-height: 17px; }
+.perm-empty { color: var(--text2); font-size: 13px; margin: 8px 0; }
+.iconrow { display: inline-flex; align-items: center; gap: 6px; }

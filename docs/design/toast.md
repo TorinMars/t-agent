@@ -36,6 +36,7 @@ Keyed notices and when each is taken back:
 | `terminal-offline:<instance>\|<task>\|<terminal>` | "Not sent: the terminal is not connected" (a send, Insert command, Insert path), "The original terminal is not connected. Reconnect and retry" (`h5.js` `notSent`) | when that terminal's socket opens again (`ws.onopen`), when another session is shown (`hideShown`) or the shown one is disposed (`disposeSession`) |
 | `upload-oss-config` | "Could not read OSS settings. Check the connection and retry" (`h5.js` `runUpload`) | when the next upload reads them |
 | `attention-runs:<item key>` | "Could not read the runs" of a background refresh of a task's run list (`AttentionRuns.jsx`) | when a later read of that list succeeds, the task goes offline, or its panel closes |
+| `browser-request:<engine instance id>\|<request id>` | a browser request that waits for the person ("Browser requests" in [page-attention.md](page-attention.md); `startBrowserRequests` in `attention-browser-requests.mjs`) | when the request leaves the activity snapshot, when its answer succeeds (the notice goes at once) or the person closes it |
 
 Not keyed because no such notice exists: an engine or a linked device that is offline and the T-Attention stream are shown inline (the list state, the device tag, the lost-connection banner of the terminal), not as a floating notice. "Could not read the runs" after "Show more" is an action of the person and stays.
 
@@ -69,7 +70,7 @@ Not keyed because no such notice exists: an engine or a linked device that is of
 
 ### Options of a call
 
-`action` / `actions` (`{ label, run }`, the English label is also `data-action` and is translated in `i18n-zh-ui.js`; the button is `.h5-notice-action-button`; the action closes the notice and runs once), `ms` (how long it stays; an error with `ms` leaves too), `lead` (English words before the message, which is then a name in bold, never translated), `detail` (a second line), `close` (a close button). The Chinese texts of the notices ("now", "{1} min ago", "{1} more", "{1} notices", "Show less", "Clear all") are in `i18n-zh-ui.js`.
+`action` / `actions` (`{ label, run }`, the English label is also `data-action` and is translated in `i18n-zh-ui.js`; the button is `.h5-notice-action-button`; the action closes the notice and runs once), `ms` (how long it stays; an error with `ms` leaves too), `lead` (English words before the message, which is then a name in bold, never translated), `detail` (a second line), `close` (a close button). An action may also carry `tone` and `raw` (`makeNotice` keeps them): `tone: 'primary'` draws a computer card's button as the filled primary one and `tone: 'danger'` draws a pulled-down banner row in the error colour (`error.light`); `raw: true` means the label is already translated, because the caller put a site or a name into it (`Always allow on acme.example` from `attention-browser-requests.mjs`), and it is shown as it is. The Chinese texts of the notices ("now", "{1} min ago", "{1} more", "{1} notices", "Show less", "Clear all") are in `i18n-zh-ui.js`.
 
 ## Before the in-app notices
 

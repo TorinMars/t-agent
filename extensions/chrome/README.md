@@ -84,6 +84,10 @@ The whole rule is in `docs/design/browser-side-panel.md`. In short:
 - `overlay.js` `paintOverlay(state)` draws the 3px frame and the pill (Stop, Review, Resume) in the tab, in a closed shadow root; its button acts only on a trusted click. `ui.css` holds the shared tokens.
 - Tests: `node --test extensions/chrome/test/sidepanel.test.cjs extensions/chrome/test/overlay.test.cjs` (headless Chromium; `TA_PANEL_SHOTS=<folder>` writes one screenshot per frame).
 
+## Risky actions (1.2.0)
+
+Version 1.2.0 asks you before a session does something risky: a click that sends, deletes or pays, an upload, a download, a form submit, a request that is not GET, typing into a password field, a script on a page you handed over, a page dialog, or an action on T-Agent's own page. The question appears in the side panel and on the T-Agent page and the command waits; "Always allow" saves the permission for that session and that site, and the options page lists and removes the saved permissions. A page you hand over has a mode, "Ask before risky actions" (the default) or "Act without asking", changeable in the side panel; the details are in `docs/design/browser-permissions.md`, `docs/design/browser-side-panel.md` and `docs/design/browser-downloads.md`.
+
 ## Tests
 
 From the repository root, using the repository's existing Playwright/Chromium and `ws` dependencies:

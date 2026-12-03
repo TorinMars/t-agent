@@ -10,6 +10,11 @@ function signal() {
   return { addListener: f => listeners.push(f), fire: (...args) => listeners.forEach(f => f(...args)), listeners };
 }
 const tick = () => new Promise(r => setImmediate(r));
+// Waits for a condition that resolves in microtasks or on the event loop, without sleeping longer than needed.
+const until = async (check, label = 'condition') => {
+  for (let i = 0; i < 500; i += 1) { if (check()) return; await tick(); }
+  throw new Error(`Timed out waiting for ${label}`);
+};
 
 const A = 'sess-a|21|term-a';
 const B = 'sess-b|21|term-b';
@@ -18,14 +23,22 @@ const SESSION_B = { key: B, task_id: '21', terminal_id: 'term-b' };
 
 // One fake browser: tabs, a download list and the storage that survives a "worker restart" (a new `chrome` with the same storage).
 function world({ storage = {}, tabs = new Map(), items = new Map() } = {}) {
-  const env = { storage, tabs, items, calls: [], clock: null, ready: Promise.resolve() };
+  const env = { storage, tabs, items, calls: [], dl: [], throws: new Set(), clock: null, ready: Promise.resolve() };
   env.on = { created: signal(), changed: signal(), erased: signal(), removed: signal(), replaced: signal() };
+  // The download controls a question uses: they record their calls, can be made to throw, and erase removes the item as Chrome does.
+  const control = name => async arg => {
+    const id = arg && typeof arg === 'object' ? arg.id : arg;
+    env.dl.push([name, id]);
+    if (env.throws.has(name)) throw new Error(`${name} refused`);
+    if (name === 'erase') items.delete(id);
+  };
   global.chrome = {
     storage: { session: { get: async () => storage, set: async v => { env.calls.push('set'); Object.assign(storage, JSON.parse(JSON.stringify(v))); } } },
     tabs: { onRemoved: env.on.removed, onReplaced: env.on.replaced, get: async id => { if (!tabs.has(id)) throw new Error('No tab'); return tabs.get(id); } },
     downloads: {
       onCreated: env.on.created, onChanged: env.on.changed, onErased: env.on.erased,
       search: async query => (items.has(query.id) ? [{ ...items.get(query.id) }] : []),
+      pause: control('pause'), resume: control('resume'), cancel: control('cancel'), erase: control('erase'),
     },
   };
   env.item = (id, extra = {}) => {
@@ -51,8 +64,8 @@ async function load() {
   const mod = await import('../downloads.js');
   return mod;
 }
-async function boot(env, mod) {
-  mod.initDownloads({ ready: env.ready, event: () => {} });
+async function boot(env, mod, hooks = {}) {
+  mod.initDownloads({ ready: env.ready, event: () => {}, ...hooks });
   return mod;
 }
 const list = (mod, session, p = {}) => mod.runDownload('downloads.list', p, { session });
@@ -361,6 +374,149 @@ test('the url is cut and an unknown method is refused', async () => {
   await env.start(80, { url: `https://acme.example/${'a'.repeat(900)}`, finalUrl: `https://acme.example/${'a'.repeat(900)}` });
   assert.equal((await list(mod, SESSION_A)).downloads[0].url.length, 300);
   await assert.rejects(mod.runDownload('downloads.nope', {}, { session: SESSION_A }), /UNKNOWN_METHOD/);
+});
+
+// ── Asking before a download ("Asking before a download" in docs/design/browser-downloads.md) ──
+test('a tracked download is paused and asked; while the question is open it shows asking', async () => {
+  const mod = await load();
+  const env = world({ tabs: tabsOf([1, 'https://acme.example/reports']) });
+  const waiting = [];
+  const asked = [];
+  await boot(env, mod, { ask: info => { asked.push(info); return new Promise(resolve => waiting.push(resolve)); } });
+  mod.noteCommand(1, 'input.click', SESSION_A);
+  await env.start(90, { totalBytes: 5000 });
+  await until(() => waiting.length === 1, 'the question');
+  assert.deepEqual(env.dl, [['pause', 90]]);
+  assert.deepEqual(asked, [{
+    tab_id: 1, session_key: A, filename: 'f90.pdf', bytes: 5000,
+    url: 'https://acme.example/files/90.pdf', site_url: 'https://acme.example/reports',
+  }]);
+  const [entry] = (await list(mod, SESSION_A)).downloads;
+  assert.equal(entry.asking, true);
+  assert.equal(entry.state, 'in_progress');
+  const early = await wait(mod, SESSION_A, { timeout_ms: 80 });
+  assert.equal(early.done, false);
+  assert.equal(early.download.asking, true);
+  waiting[0]('allowed');
+  await until(() => env.dl.some(([name]) => name === 'resume'), 'the resume');
+  assert.equal((await list(mod, SESSION_A)).downloads[0].asking, undefined);
+});
+
+test("'allowed' resumes the download and it completes normally", async () => {
+  const mod = await load();
+  const env = world({ tabs: tabsOf([1, 'https://acme.example/']) });
+  const asked = [];
+  await boot(env, mod, { ask: async info => { asked.push(info); return 'allowed'; } });
+  mod.noteCommand(1, 'input.click', SESSION_A);
+  await env.start(91);
+  await until(() => env.dl.length === 2, 'the pause and the resume');
+  assert.deepEqual(env.dl, [['pause', 91], ['resume', 91]]);
+  assert.equal(asked.length, 1);
+  let [entry] = (await list(mod, SESSION_A)).downloads;
+  assert.equal(entry.asking, undefined);
+  assert.equal(entry.state, 'in_progress');
+  await env.finish(91);
+  [entry] = (await list(mod, SESSION_A)).downloads;
+  assert.equal(entry.state, 'complete');
+});
+
+test("a refused download is cancelled and erased; 'expired' is ACTION_TIMEOUT", async () => {
+  for (const [verdict, error] of [['denied', 'ACTION_DENIED'], ['expired', 'ACTION_TIMEOUT'], ['cancelled', 'ACTION_DENIED']]) {
+    const mod = await load();
+    const env = world({ tabs: tabsOf([1, 'https://acme.example/']) });
+    await boot(env, mod, { ask: async () => verdict });
+    mod.noteCommand(1, 'input.click', SESSION_A);
+    await env.start(92);
+    await until(() => env.dl.some(([name]) => name === 'erase'), `${verdict}: the erase`);
+    assert.deepEqual(env.dl, [['pause', 92], ['cancel', 92], ['erase', 92]], verdict);
+    let [entry] = (await list(mod, SESSION_A)).downloads;
+    assert.equal(entry.state, 'failed', verdict);
+    assert.equal(entry.error, error, verdict);
+    assert.equal(entry.asking, undefined);
+    assert.equal(typeof entry.ended_at, 'number');
+    // The events Chrome sends after the cancel and the erase do not change the answer.
+    env.on.changed.fire({ id: 92, state: { current: 'interrupted' }, error: { current: 'USER_CANCELED' } });
+    env.on.erased.fire(92);
+    await tick(); await tick();
+    [entry] = (await list(mod, SESSION_A)).downloads;
+    assert.equal(entry.state, 'failed', verdict);
+    assert.equal(entry.error, error, verdict);
+  }
+});
+
+test('a download Chrome will not pause is not asked and is tracked as before', async () => {
+  const mod = await load();
+  const env = world({ tabs: tabsOf([1, 'https://acme.example/']) });
+  env.throws.add('pause');
+  const asked = [];
+  await boot(env, mod, { ask: async info => { asked.push(info); return 'allowed'; } });
+  mod.noteCommand(1, 'input.click', SESSION_A);
+  await env.start(93);
+  assert.deepEqual(env.dl, [['pause', 93]]);
+  assert.equal(asked.length, 0);
+  let [entry] = (await list(mod, SESSION_A)).downloads;
+  assert.equal(entry.state, 'in_progress');
+  assert.equal(entry.asking, undefined);
+  await env.finish(93);
+  [entry] = (await list(mod, SESSION_A)).downloads;
+  assert.equal(entry.state, 'complete');
+});
+
+test("the person's own download is neither tracked nor paused", async () => {
+  const mod = await load();
+  const env = world({ tabs: tabsOf([1, 'https://acme.example/']) });
+  const asked = [];
+  await boot(env, mod, { ask: async info => { asked.push(info); return 'allowed'; } });
+  await env.start(94);
+  assert.deepEqual(env.dl, []);
+  assert.deepEqual((await list(mod, SESSION_A)).downloads, []);
+  assert.equal(asked.length, 0);
+});
+
+test('a hook that throws lets the download go on', async () => {
+  const mod = await load();
+  const env = world({ tabs: tabsOf([1, 'https://acme.example/']) });
+  await boot(env, mod, { ask: async () => { throw new Error('broken hook'); } });
+  mod.noteCommand(1, 'input.click', SESSION_A);
+  await env.start(95);
+  await until(() => env.dl.some(([name]) => name === 'resume'), 'the resume');
+  assert.deepEqual(env.dl, [['pause', 95], ['resume', 95]]);
+  const [entry] = (await list(mod, SESSION_A)).downloads;
+  assert.equal(entry.state, 'in_progress');
+  assert.equal(entry.asking, undefined);
+});
+
+test('without an ask hook every tracked download is allowed at once', async () => {
+  const mod = await load();
+  const env = world({ tabs: tabsOf([1, 'https://acme.example/']) });
+  await boot(env, mod); // the default of initDownloads, as the existing tests use it
+  mod.noteCommand(1, 'input.click', SESSION_A);
+  await env.start(96);
+  await until(() => env.dl.some(([name]) => name === 'resume'), 'the resume');
+  assert.deepEqual(env.dl, [['pause', 96], ['resume', 96]]);
+  assert.equal((await list(mod, SESSION_A)).downloads[0].asking, undefined);
+});
+
+test('events are handled while a question is open', async () => {
+  const mod = await load();
+  const env = world({ tabs: tabsOf([1, 'https://acme.example/']) });
+  const waiting = [];
+  const asked = [];
+  await boot(env, mod, { ask: info => { asked.push(info); return new Promise(resolve => waiting.push(resolve)); } });
+  mod.noteCommand(1, 'input.click', SESSION_A);
+  await env.start(97);
+  await until(() => waiting.length === 1, 'the first question');
+  // While it waits, another command starts a second download: it is attributed, tracked and asked too.
+  mod.noteCommand(1, 'input.click', SESSION_A);
+  await env.start(98);
+  await until(() => waiting.length === 2, 'the second question');
+  const entries = (await list(mod, SESSION_A)).downloads;
+  assert.deepEqual(entries.map(entry => entry.download_id), ['d_98', 'd_97']);
+  assert.ok(entries.every(entry => entry.asking === true));
+  assert.deepEqual(env.dl, [['pause', 97], ['pause', 98]]);
+  for (const resolve of waiting) resolve('allowed');
+  await until(() => env.dl.filter(([name]) => name === 'resume').length === 2, 'the resumes');
+  assert.deepEqual((await list(mod, SESSION_A)).downloads.map(entry => entry.asking), [undefined, undefined]);
 });
 
 // ── Real headless Chromium: one click on an a[download], then downloads.wait ──

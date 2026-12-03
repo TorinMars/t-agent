@@ -1843,6 +1843,7 @@ const pushedActivity = createActivityStream({
   activity: activitySnapshot,
   waitingKinds: waitingKindSnapshot,
   subagents: () => subagentSnapshot(null),
+  extra: activityExtra,
 });
 // Every change of the activity (a tracker's state, a terminal that ends, a notebook cell) is also told to the listeners of onActivityChanged (the
 // session clocks of the usage time, services/usage-time-clock.js), also while no stream is open.
@@ -1887,6 +1888,15 @@ function clockSnapshot() {
     if (listedTerminal(item.task_id, item.terminal_id)) out.push({ task_id: Number(item.task_id), terminal_id: item.terminal_id, state: 'running', agent: 'notebook' });
   }
   return out;
+}
+// What rides on the activity snapshot besides the terminals: the browser requests of the given tasks ("Approvals on the server: requests, rules,
+// the page API" in docs/design/browser-permissions.md). The field is left out when there is none, so an older page reads the same snapshot as
+// before. The service notifies this stream itself (notifyActivity), so a request that opens or closes reaches every stream at once.
+function activityExtra(taskIds) {
+  try {
+    const requests = require('../services/browser-approvals').getBrowserApprovals().list(taskIds);
+    return requests.length ? { browser_requests: requests } : {};
+  } catch { return {}; }
 }
 // The notebook kernels tell the feeds when a cell starts or ends (services/notebook-kernels.js).
 function notifyActivity() { activityStream.notify(); }
@@ -2337,4 +2347,4 @@ function shutdownTerminals() {
   try { if (notebookKernels) notebookKernels.shutdown(); } catch {}
 }
 
-module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend, pairAvailable, setCodexVersionProbe };
+module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend, pairAvailable, setCodexVersionProbe };

@@ -18,6 +18,7 @@ import { Icon } from './Icons.jsx';
 import LinearProgress from '@mui/material/LinearProgress';
 import Typography from '@mui/material/Typography';
 import { overlay } from './Columns.jsx';
+import { needsTotal } from './attention-browser-requests.mjs';
 import { rowLabel, sizeText } from './upload-model.mjs';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
@@ -188,7 +189,8 @@ const BOTTOM = state => ({
   input: state.input, terminalAgent: state.terminalAgent, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
   softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld),
   activeCount: state.pane ? state.activeCount : 0, pane: state.pane, wide: state.wide, paneFocused: Boolean(state.paneFocused), // the count: a column's only
-  attentionNeeds: Number(state.attention && state.attention.needs) || 0, attentionOpen: Boolean(state.attention && state.attention.open),
+  // T-Attention's count, browser requests included (the same number as the Attention button).
+  attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests), attentionOpen: Boolean(state.attention && state.attention.open),
   designOpen: Boolean(state.design && state.design.open), switcherOpen: Boolean(state.switcher),
 });
 // The upload row (the page is not locked while a file goes up: "Upload without locking the page" in docs/design/upload-oss.md): a slim row above the draft

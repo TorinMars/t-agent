@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Risk fixture</title>
+<style>
+body { margin: 0; padding: 20px; font: 14px sans-serif; }
+form { margin: 0 0 16px; padding: 8px; border: 1px solid #999; }
+#covered-wrap { position: relative; display: inline-block; margin: 8px 0; }
+#cover { position: absolute; inset: 0; background: rgba(200, 200, 200, 0.9); }
+#tall { height: 1600px; }
+</style>
+</head>
+<body>
+<h1>Risk fixture</h1>
+<form id="invoice-form" name="New invoice" aria-label="New invoice" method="post" action="/invoices">
+  <button id="send-invoice" type="submit"><span id="send-invoice-label">Send invoice</span></button>
+  <button id="save-draft" type="button">Save draft</button>
+  <input id="password" name="password" type="password" aria-label="Password">
+</form>
+<form id="search-form" role="search" method="get" action="/search">
+  <input id="search-field" type="search" name="q" aria-label="Search">
+  <button id="search-go" type="submit">Go</button>
+</form>
+<textarea id="message" aria-label="Message"></textarea>
+<input id="one-time-code" name="code" autocomplete="one-time-code" aria-label="Code">
+<label id="attach-label">Attach files <input id="attach" type="file" name="attach"></label>
+<a id="orders" href="/orders">Order history</a>
+<a id="report" href="/files/report.pdf">Quarterly report</a>
+<a id="export" href="/files/export.bin" download>Export data</a>
+<div id="switch" role="switch" aria-checked="false" tabindex="0">Delete after 30 days</div>
+<button id="pay-now" type="button">Pay now</button>
+<div id="covered-wrap">
+  <button id="covered" type="button">Covered button</button>
+  <div id="cover"></div>
+</div>
+<div id="shadow-host"></div>
+<iframe id="other-site" title="Other site" width="300" height="100"></iframe>
+<a id="corner-top-left" href="/help" style="position: fixed; left: 0; top: 0; width: 40px; height: 20px">Help</a>
+<button id="corner-bottom-right" type="button" style="position: fixed; right: 0; bottom: 0; width: 40px; height: 20px">More</button>
+<div id="tall"></div>
+<script>
+const host = document.getElementById('shadow-host');
+host.attachShadow({ mode: 'open' }).innerHTML = '<button id="shadow-button">Shadow button</button>';
+document.getElementById('other-site').src = location.protocol + '//localhost:' + location.port + '/risk-frame.html';
+</script>
+</body>
+</html>

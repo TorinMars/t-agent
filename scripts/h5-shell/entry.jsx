@@ -7,6 +7,7 @@ import { createStore, initialState } from './store.mjs';
 import { addNotice, keyMatcher, makeNotice, newest, removeKeys, removeNotice } from './notices-model.mjs';
 import { createBackLayers } from './back.mjs';
 import { startAttentionFeed } from './attention-feed.mjs';
+import { startBrowserRequests } from './attention-browser-requests.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
 import { detectPane, paneKeyPrefix, startPane } from './pane.mjs';
 import { api, t } from './common.jsx';
@@ -215,6 +216,10 @@ if (back) ui.subscribe(back.sync);
 // T-Attention: the list, its live stream and the reminders run from the start (the badge on the Attention button); the panel is drawn when opened.
 // A pane has no Attention button and leaves the stream and the reminders to the top page (`passive`).
 startAttentionFeed(ui, { t, api, passive: Boolean(paneId) });
+// Browser requests that wait for the person: one event notice per request, answered from the notice or from its card in T-Attention ("Browser
+// requests" in docs/design/page-attention.md). A pane raises none: the top page does, once for all its columns.
+const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));
+startBrowserRequests(ui, { api, t, tf, passive: Boolean(paneId) });
 
 // Plan usage in the session header (plan-usage-feed.mjs): the readings of the shown engine, polled while the page is visible. A pane has no session
 // header of its own (the top page draws the column headers), so it reads nothing.

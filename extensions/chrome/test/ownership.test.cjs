@@ -144,7 +144,7 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
   await t.test('the hello lists the new features and the tab T-Agent lost in its own window (adopted at start)', async () => {
     const hello = socket.messages[0];
     for (const f of ['tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified']) assert(hello.features.includes(f), f);
-    assert.equal(require('../manifest.json').version, '1.1.0');
+    assert.equal(require('../manifest.json').version, '1.2.0');
     assert.deepEqual(hello.owned_tabs, [{ tab_id: 31 }], 'the unmanaged tab of T-Agent\'s own window is owned before the hello');
     assert.deepEqual(session.owned, [31]);
   });

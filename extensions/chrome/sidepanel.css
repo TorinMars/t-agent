@@ -69,3 +69,23 @@ header h1 { flex: 1; margin: 0; font-size: 16px; line-height: 24px; font-weight:
 .listrow .meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text2); }
 .listrow .actions { display: flex; gap: 8px; justify-content: flex-end; }
 .listrow .actions button { min-height: 30px; padding: 0 10px; margin: 0; }
+
+/* Release 2: the mode of a handover (A1 block, A2 line and Change), the risky-action question (B3), decisions. */
+.modes { display: flex; flex-direction: column; gap: 2px; }
+.moderow { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.moderow .radio { margin-top: 1px; }
+.moderow[aria-checked="true"] .radio { border-color: var(--primary); }
+.moderow[aria-checked="true"] .radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--primary); }
+.moderow .caption { font-size: 12px; color: var(--text2); line-height: 17px; margin-top: 2px; }
+.mode-line { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.small { font-size: 12px; line-height: 17px; }
+.footnote.left { text-align: left; }
+.kv.q { gap: 8px; }
+.kv.q > div { align-items: flex-start; }
+.kv.q .k { width: 56px; flex: 0 0 56px; }
+.kv.q .v { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.card.target { padding: 12px; }
+.targetchip { flex: 0 0 auto; max-width: 55%; border: 1px solid var(--field-line); border-radius: 6px; background: #fff; padding: 5px 10px; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.targetmeta { font-size: 12px; line-height: 17px; color: var(--text2); overflow-wrap: anywhere; }
+.mono { font: 12px/17px ui-monospace, Menlo, monospace; background: var(--grey); border-radius: 6px; padding: 8px 10px; overflow-wrap: anywhere; }
+.countdown { font-size: 12px; color: var(--warn); display: flex; align-items: center; gap: 6px; }

@@ -253,6 +253,11 @@ test('download wait: the three answers, the options sent, exit codes and --json'
   assert.equal(lastCommand('downloads.wait').params.timeout_ms, 5000);
   behaviourOf.set('downloads.wait', () => ({ download: done({ state: 'in_progress', bytes_total: null, bytes_received: 2048 }), done: false }));
   assert.match((await tcli(['download', 'wait'])).out, /Still downloading q3.pdf \(2\.0 KB so far\) · d_17; run it again/);
+  // A download that waits for the person: its own line, exit 0, and --json keeps asking.
+  behaviourOf.set('downloads.wait', () => ({ download: done({ state: 'in_progress', bytes_received: 90000, ended_at: null, asking: true }), done: false }));
+  result = await tcli(['download', 'wait']);
+  assert.deepEqual([result.code, result.out.trim()], [0, 'Waiting for the person to allow the download of q3.pdf · d_17; run it again']);
+  assert.equal(JSON.parse((await tcli(['download', 'wait', '--json'])).out).download.asking, true);
   behaviourOf.set('downloads.wait', () => ({ download: done({ state: 'failed', error: 'NETWORK_FAILED' }), done: true }));
   result = await tcli(['download', 'wait']);
   assert.deepEqual([result.code, result.out.trim()], [1, 'Download failed: q3.pdf (NETWORK_FAILED) · d_17']);

@@ -177,8 +177,11 @@ function ActionRows({ notice, onRun }) {
       {rows.map((action, index) => (
         <ButtonBase
           key={action.label} className="h5-notice-action-button" data-action={action.label} onClick={() => onRun(notice, action)}
-          sx={theme => ({ display: 'flex', width: '100%', justifyContent: 'flex-start', minHeight: theme.notices.rowHeight, px: 2, typography: 'body1', borderTop: index ? `1px solid ${theme.notices.row}` : 0, '&:active': { bgcolor: theme.notices.row } })}
-        >{t(action.label)}</ButtonBase>
+          sx={theme => ({
+            display: 'flex', width: '100%', justifyContent: 'flex-start', minHeight: theme.notices.rowHeight, px: 2, typography: 'body1',
+            ...(action.tone === 'danger' ? { color: 'error.light' } : null), borderTop: index ? `1px solid ${theme.notices.row}` : 0, '&:active': { bgcolor: theme.notices.row },
+          })}
+        >{action.raw ? action.label : t(action.label)}</ButtonBase>
       ))}
     </Box>
   );
@@ -207,13 +210,16 @@ function Card({ notice, now, leaving, role, onOpen, onDismiss, onRun }) {
       </Box>
       {actions.length ? (
         <Box className="h5-notice-buttons" sx={{ display: 'flex', gap: 1, pl: 6.5 }}>
-          {actions.map(action => (
-            <Button
-              key={action.label} className="h5-notice-action-button" data-action={action.label} size="small" color="inherit"
-              onClick={event => { event.stopPropagation(); onRun(notice, action); }}
-              sx={theme => ({ minWidth: 0, px: 1.5, py: 0.25, bgcolor: theme.notices.row, borderRadius: '8px', '&:hover': { bgcolor: theme.notices.tile } })}
-            >{t(action.label)}</Button>
-          ))}
+          {actions.map(action => {
+            const primary = action.tone === 'primary';
+            return (
+              <Button
+                key={action.label} className="h5-notice-action-button" data-action={action.label} size="small" variant={primary ? 'contained' : 'text'} color={primary ? 'primary' : 'inherit'}
+                onClick={event => { event.stopPropagation(); onRun(notice, action); }}
+                sx={primary ? { minWidth: 0, px: 1.5, py: 0.25 } : theme => ({ minWidth: 0, px: 1.5, py: 0.25, bgcolor: theme.notices.row, borderRadius: '8px', '&:hover': { bgcolor: theme.notices.tile } })}
+              >{action.raw ? action.label : t(action.label)}</Button>
+            );
+          })}
         </Box>
       ) : null}
       <IconButton
@@ -279,7 +285,7 @@ function Capsule({ notice, leaving, role, onDismiss, onRun, onHold }) {
 }
 function CapsuleAction({ notice, action, onRun }) {
   return (
-    <Button className="h5-notice-action-button" data-action={action.label} size="small" color="primary" onClick={() => onRun(notice, action)} sx={{ flex: '0 0 auto', minWidth: 0, px: 1, fontWeight: 600, '&:hover': { bgcolor: 'transparent' } }}>{t(action.label)}</Button>
+    <Button className="h5-notice-action-button" data-action={action.label} size="small" color="primary" onClick={() => onRun(notice, action)} sx={{ flex: '0 0 auto', minWidth: 0, px: 1, fontWeight: 600, '&:hover': { bgcolor: 'transparent' } }}>{action.raw ? action.label : t(action.label)}</Button>
   );
 }
 

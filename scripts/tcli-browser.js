@@ -15,6 +15,36 @@ const CONSOLE_LEVELS = ['error', 'warn', 'warning', 'log', 'info', 'debug', 'dia
 
 const { TOPICS, TOPIC_NAMES, topicLines } = require('./tcli-browser-help');
 
+// The stderr lines of a held command ("Wire: approvals" in docs/design/browser-permissions.md): the first one says what the person is asked and how
+// long is left, then "Still waiting" once a minute. waitingLine is pure (the times are given), so the minute case is tested without waiting.
+const STILL_WAITING_MS = 60_000;
+const secondsLeft = value => (Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0);
+const clockLeft = value => `${Math.floor(secondsLeft(value) / 60)}:${String(secondsLeft(value) % 60).padStart(2, '0')}`;
+function phraseOf(approval) {
+  const name = typeof approval.name === 'string' && approval.name ? `\u201c${approval.name}\u201d` : null;
+  switch (approval.verb) {
+    case 'click': return name ? `clicking ${name}` : 'a click on the page';
+    case 'type': return name ? `typing into ${name}` : 'typing into a field';
+    case 'press': return name ? `pressing Enter in ${name}` : 'pressing Enter';
+    case 'check': return name ? `changing ${name}` : 'changing a setting';
+    case 'select': return name ? `choosing in ${name}` : 'choosing an option';
+    case 'drag': return name ? `dragging to ${name}` : 'a drag';
+    case 'fill': { const n = Number.isInteger(approval.n) ? approval.n : 1; return `filling ${n} field${n === 1 ? '' : 's'}`; }
+    case 'upload': { const n = Number.isInteger(approval.n) ? approval.n : 1; return `uploading ${n} file${n === 1 ? '' : 's'}`; }
+    case 'request': return approval.http_method ? `a ${approval.http_method} request` : 'a request';
+    case 'script': return 'running a script in the page';
+    case 'dialog': return 'accepting a page dialog';
+    default: return 'this action';
+  }
+}
+function waitingLine(approval, lastAt, at) {
+  if (!approval || typeof approval !== 'object') return null;
+  const left = `(${clockLeft(approval.seconds_left)} left)...`;
+  if (!lastAt) return `Waiting for the person to allow ${phraseOf(approval)}${approval.site ? ` on ${approval.site}` : ''} ${left}`;
+  if (at - lastAt < STILL_WAITING_MS) return null;
+  return `Still waiting ${left}`;
+}
+
 // The summary: every command in one line. The detail (options, rules, every error) is in the topics of scripts/tcli-browser-help.js: `tcli browser help <topic>`.
 const HELP = `tcli browser: drive this computer's browser
 through the T-Agent extension (pair it in
@@ -204,10 +234,20 @@ function createBrowserGroup(h) {
   async function cmd(ctx, method, params = {}, { timeoutMs } = {}) {
     const wait = timeoutMs || DEFAULT_TIMEOUT_MS;
     const inner = Number.isFinite(params.timeout_ms) ? params.timeout_ms + 5000 : 0;
-    const answer = await request(ctx.relay(), 'POST', '/browser/cmd', {
-      body: prune({ method, params, timeout_ms: timeoutMs }),
+    // accept_pending: a held command answers 202 with a wait instead of holding the request until the end.
+    let answer = await request(ctx.relay(), 'POST', '/browser/cmd', {
+      body: { ...prune({ method, params, timeout_ms: timeoutMs }), accept_pending: true },
       timeoutMs: Math.max(wait, inner) + HTTP_EXTRA_MS,
     });
+    // Extension 1.2.0: the person is asked. Say so on stderr (stdout and --json unchanged) and poll the wait until the command ends.
+    let lastLineAt = 0;
+    for (;;) {
+      const pending = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer.pending : null;
+      if (!pending || typeof pending.wait_id !== 'string') break;
+      const line = waitingLine(pending.approval, lastLineAt, Date.now());
+      if (line) { ctx.stderr.write(`${line}\n`); lastLineAt = Date.now(); }
+      answer = await request(ctx.relay(), 'GET', `/browser/cmd/${encodeURIComponent(pending.wait_id)}?wait_ms=25000`, { timeoutMs: 25000 + HTTP_EXTRA_MS });
+    }
     // A command without --tab that went to another tab than this terminal's last one: say which, so a switch is never silent. The field is
     // taken out of the answer, so --json prints what it always printed ("Tab ownership" in docs/design/browser-extension.md).
     const used = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer.used_tab : undefined;
@@ -897,4 +937,4 @@ function createBrowserGroup(h) {
   return { help: HELP, helpTopic, run, parse, target, commands: COMMANDS, net: NET, record: RECORD, download: DOWNLOAD, workflow: WORKFLOW };
 }
 
-module.exports = { createBrowserGroup, HELP };
+module.exports = { createBrowserGroup, HELP, waitingLine };

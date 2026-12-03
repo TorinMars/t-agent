@@ -1245,6 +1245,7 @@ I18n.add({
   "The run did not report its end": "这次运行没有报告结束",
   "This device does not have this version of the workflow yet; it arrives with the next settings sync": "这台设备还没有这个版本的工作流，下次设置同步时会收到",
   "This device runs an older version without browser workflows; update it first": "这台设备的版本较旧，还不支持浏览器工作流，请先更新它",
+  "This device runs an older version without browser requests; update it first": "这台设备的版本较旧，还不支持浏览器请求，请先更新它",
   "The session is working; the run was not sent": "会话正在工作，没有发送运行",
   "The session is not running": "会话没有运行",
   "The session was not found": "找不到会话",

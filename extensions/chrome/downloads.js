@@ -4,6 +4,9 @@
 // A download is tracked only when a command of T-Agent acted in a tab in the 10 s before it started; the person's own downloads are never
 // listed. It belongs to the session of the command (attribution: the tab whose address is the referrer, else the tab on the referrer's or the
 // download's site, else the most recent). A session sees only its own entries.
+// A tracked download of a session is paused at once and the person is asked through the worker's `ask` hook ("Asking before a download" in
+// docs/design/browser-downloads.md): an allowed one resumes, a refused one is cancelled and its entry becomes failed (ACTION_DENIED, or
+// ACTION_TIMEOUT when the question expired).
 //
 // The module registers its own chrome.downloads and chrome.tabs listeners in initDownloads, synchronously, so a restarted service worker
 // does not miss the event that woke it. State is in chrome.storage.session (`downloads`: the entries, `download_meta`: the recent acting
@@ -25,7 +28,7 @@ const READS = new Set(['page.snapshot', 'page.query', 'page.wait', 'page.screens
   'tabs.list', 'tabs.activate', 'tabs.close', 'tabs.reveal']);
 const isActing = method => typeof method === 'string' && !READS.has(method) && !/^(net|record|downloads)\./.test(method);
 
-let hooks = { ready: Promise.resolve(), event: () => {} };
+let hooks = { ready: Promise.resolve(), event: () => {}, ask: async () => 'allowed' };
 let entries = []; // newest last
 let acts = new Map(); // tab id -> { at, session }
 let waited = new Set(); // ids a wait has returned
@@ -83,10 +86,11 @@ export async function runDownload(method, p, ctx) {
   return fail('UNKNOWN_METHOD', method);
 }
 
-// Called once by the worker at start with { ready, event }: `ready` is the promise of the worker's restored state, `event(name, data)` sends an
-// event to the bridge. The module registers its own chrome.downloads and chrome.tabs listeners here and keeps its state in chrome.storage.session.
+// Called once by the worker at start with { ready, event, ask }: `ready` is the promise of the worker's restored state, `event(name, data)` sends
+// an event to the bridge, `ask(info)` puts the download question to the person and answers 'allowed' | 'denied' | 'expired' | 'cancelled'. The
+// module registers its own chrome.downloads and chrome.tabs listeners here and keeps its state in chrome.storage.session.
 export function initDownloads(given) {
-  hooks = { ready: Promise.resolve(), event: () => {}, ...(given || {}) };
+  hooks = { ready: Promise.resolve(), event: () => {}, ask: async () => 'allowed', ...(given || {}) };
   entries = [];
   acts = new Map();
   waited = new Set();
@@ -144,6 +148,7 @@ const publicEntry = entry => ({
   download_id: entry.download_id, tab_id: entry.tab_id, session_key: entry.session_key, url: entry.url, filename: entry.filename, path: entry.path,
   mime: entry.mime, bytes_total: entry.bytes_total, bytes_received: entry.bytes_received, state: entry.state, error: entry.error, danger: entry.danger,
   started_at: entry.started_at, ended_at: entry.ended_at,
+  ...(entry.asking ? { asking: true } : {}),
 });
 
 // At most 50 entries: the oldest finished one goes first, an unfinished one only when every entry is unfinished.
@@ -237,11 +242,46 @@ async function created(item) {
   trim();
   await save();
   notify();
+  // Not awaited: the question can stay open for 5 minutes, and the chain must go on handling Chrome's events meanwhile.
+  void review(entry, item, owner);
+}
+// Asks the person about a download of a session ("Asking before a download" in docs/design/browser-downloads.md). The question runs outside
+// the event chain; the pause, the resume and the cancel go through the chain, so they never overtake Chrome's own events.
+async function review(entry, item, owner) {
+  if (entry.state !== 'in_progress' || !entry.session_key) return;
+  // A file that is complete already, or a browser that refuses to pause: leave it as it is, and do not ask.
+  try { await chrome.downloads.pause(item.id); } catch { return; }
+  entry.asking = true;
+  await enqueue(save);
+  notify();
+  let answer = 'allowed';
+  try {
+    answer = await hooks.ask({
+      tab_id: entry.tab_id, session_key: entry.session_key, filename: entry.filename, bytes: entry.bytes_total,
+      url: entry.url, site_url: owner.url,
+    });
+  } catch { answer = 'allowed'; } // A broken hook must not lose the person's file.
+  await enqueue(async () => {
+    delete entry.asking;
+    if (answer === 'allowed') {
+      try { await chrome.downloads.resume(item.id); } catch {/* The person can resume it in Chrome. */}
+    } else {
+      try { await chrome.downloads.cancel(item.id); } catch {/* Erasing it below ends it anyway. */}
+      try { await chrome.downloads.erase({ id: item.id }); } catch {/* Chrome keeps its list entry. */}
+      entry.state = 'failed';
+      entry.error = answer === 'expired' ? 'ACTION_TIMEOUT' : 'ACTION_DENIED';
+      entry.ended_at = Date.now();
+    }
+    await save();
+    notify();
+  });
 }
 async function changed(delta) {
   if (!delta || !Number.isInteger(delta.id)) return;
   const entry = entries.find(candidate => candidate.download_id === idOf(delta.id));
   if (!entry) return; // not tracked
+  // A download the module refused is erased from Chrome: the interrupted event Chrome sends on the way keeps the answer's error.
+  if (entry.error === 'ACTION_DENIED' || entry.error === 'ACTION_TIMEOUT') return;
   const item = await search(delta.id);
   if (item) apply(entry, item);
   else applyDelta(entry, delta);

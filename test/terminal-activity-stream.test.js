@@ -111,3 +111,24 @@ test('the kinds of the questions ride on the snapshot, only of the stream\'s own
   assert.equal(res.events().length, 2);
   req.emit('close');
 });
+
+test('extra adds its fields only when it has some, a change of them is pushed after notify, and without them the bytes are as before', async () => {
+  let extra = () => ({});
+  const hub = createActivityStream({
+    activity: () => ({ 1: { default: 'running' } }), subagents: () => ({}), extra: ids => extra(ids), debounceMs: 5,
+  });
+  const { req, res } = fakeStream();
+  hub.serve(req, res, () => [1]);
+  assert.deepEqual(res.events(), [{ activity: { 1: { default: 'running' } }, subagents: {}, waiting_kind: {} }]);
+  assert.equal(JSON.stringify(res.events()[0]), '{"activity":{"1":{"default":"running"}},"subagents":{},"waiting_kind":{}}', 'an empty extra changes no byte');
+
+  extra = ids => ({ browser_requests: [{ id: 'ap_extra01', task_id: String(ids[0]) }] });
+  hub.notify();
+  await tick(30);
+  assert.equal(res.events().length, 2, 'a change of extra alone is sent');
+  assert.deepEqual(res.events()[1], {
+    activity: { 1: { default: 'running' } }, subagents: {}, waiting_kind: {},
+    browser_requests: [{ id: 'ap_extra01', task_id: '1' }],
+  });
+  req.emit('close');
+});

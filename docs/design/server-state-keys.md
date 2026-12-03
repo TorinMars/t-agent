@@ -65,6 +65,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `peer_fs_v1` | system_state | device | whether linked sessions may read this machine's files (settings sync group peer-fs: device) | `services/peer-fs-settings.js` |
 | `rule_sync_v1` | system_state | device | this machine's role in the rules and skills sync, and its state | `services/rule-sync.js` |
 | `browser_ext_v1` | system_state | device | the browsers paired with this machine (token hashes) | `services/browser-bridge.js` |
+| `browser_permissions_v1` | system_state | device | the saved browser permissions of this machine's sessions and the default mode of a new handover: a rule names a session of this engine and only this engine's bridge reads it | `services/browser-approvals.js` |
 | `frp_config` | system_state | device | the frp tunnel of this machine | `services/frp.js` |
 | `ssh_tunnel_config` | system_state | device | the SSH tunnel of this machine | `services/ssh-tunnel.js` |
 | `access_log_v1` | system_state | device | when this machine's access log started (sessions signed in before it are learned without an alert); the log is this machine's own | `services/access-log.js` |

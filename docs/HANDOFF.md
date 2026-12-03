@@ -2,6 +2,44 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Browser extension 1.2.0: risky actions ask the person first (integration branch, not released yet)
+
+- Built: the extension classifies every command that is not a read (`risk.js`, `risk-page.js`, `risk-words.js`) and, before the action runs, asks the person in the side panel and on the T-Agent page; the command is held (`cmd.held` / `cmd.resumed`) and tcli prints its waiting line and "Still waiting" once a minute.
+- Built: "Always allow" rules per session and site, the options page's Permissions block (saved rules and live handovers in mode `free`), and the default mode of a new handover; rules and the default are `device` scope in `system_state browser_permissions_v1`.
+- Built: the mode of a handover ("Ask before risky actions" / "Act without asking"), "Decisions today" and the no-answer note in the side panel, the orange ring with "Show on the page", and asking before a started download.
+- Built: browser-request cards first in "Needs you" and their notices on the T-Agent page, the answer routes and the `browser:approvals` capability; the requests travel in the activity snapshot as `browser_requests` (the field only when it is not empty).
+- Built: the classifier's fixture pages, the gate's tests, and the end-to-end test with the real bridge, relay, approvals service and extension (`extensions/chrome/test/integration-approvals.test.cjs`): all 14 covered acceptance steps passed.
+
+Not verified, because it needs a real Chrome and a real person:
+
+- The question in a real side panel: that B3 appears by itself when a command is held, that "Review" on the pill opens the panel to it (`chrome.sidePanel.open` needs a real gesture), and that the panel leaves B3 when the answer came from the phone.
+- The ring on real pages: above the page's own layers (a modal dialog, a full-screen element and the browser's top layer are above any `z-index`), on a target in a scrolling container, in a same-origin iframe (it falls back to a fixed rectangle there), at other zoom levels and after the page re-renders the node.
+- "Show on the page" from another tab or window: the tab comes to the front without the owned tab being taken as used by the person (the worker marks its own activation; a real focus change may differ).
+- The timing of a held command end to end: 5 real minutes with a real tcli (the "Still waiting" lines once a minute and `ACTION_TIMEOUT` at the end), and that an MV3 service worker stays alive for the whole wait (a suspended worker closes the socket and the command fails with `BROWSER_NOT_CONNECTED`).
+- Phone and computer together: the card and the banner on a real phone while the panel shows the same question, answering on both at nearly the same time, and the page served by a linked engine (the request then travels over the proxy, and a source that is only polled shows it up to 30 s late).
+- The classifier on real sites: the word lists give missed and unneeded questions, forms that submit by script without a form element, message boxes where Enter does not send, buttons whose label is an icon, and pages in other languages than English and Chinese; the person's "Always allow" is the valve.
+- The fingerprint on real applications: a page that re-renders its buttons (new nodes for the same button) while the person decides answers `TARGET_CHANGED`; how often that happens on real single-page applications is unknown. Applications that call `history.replaceState` regularly clear the refs, and a waiting question then ends with `TARGET_CHANGED`.
+- The debugger path (a network capture or a recording is running): the extra checks before a trusted click and key (the covered target, the focus) on real layouts.
+- Page dialogs: `confirm` and `beforeunload` on a real page with the debugger attached only for the moment of the status check.
+- Downloads: whether `chrome.downloads.pause` arrives before a small file completes, the order of `onCreated` and `onChanged`, "Ask where to save each file", a download Chrome blocks as dangerous, and that a cancelled download leaves no partial file.
+- Uploads: the folder and the sizes shown for real files (the bridge reads them), with files from two folders.
+- The options page in a real extension: the table with real rules, "Session closed" after a terminal is closed, "Remove all", and that a removal takes effect for the next command of a running session.
+- T-Agent's own page in a tab of a session: that every address the person opens T-Agent with is in `own_origins` (local, LAN, published, a tunnel); an address missing there is not protected by `own_page`.
+- The self reload to 1.2.0 of an unpacked extension: no new permission is needed in this release, so no prompt is expected; it was not run.
+- Still open from Release 1: `chrome.sidePanel.open` from the popup; the shortcut being registered and firing with the focus in a page; the pill above real pages' layers and its move away from controls; real redirects and single sign-on hops; prerendered pages and discarded tabs with a handover; the feel of Stop on a real agent turn and "Interrupt the session's turn too" in Claude Code, Codex and OpenCode.
+
+Known limits:
+
+- A wait nobody polls is not cancelled: the person may still allow the action, which then runs.
+- `input.fill` and `input.drag` are classified and asked about but not bound to the checked element (many fields; two elements), so no fingerprint guards them.
+- A small download can finish before Chrome's pause arrives; nothing is asked then and the file is kept.
+- A source that is only polled shows a browser request up to 30 s late.
+- The word lists give missed questions and unneeded ones; "Always allow" is the valve.
+- A script on a tab the session opened does not ask; the other risky kinds still do. Those questions protect against a mistake on an owned tab, not against a session that wants to get around them.
+- When a whole browser context closes while a question is open, Chrome removes the tab before the socket closes, so the held command fails with `TAB_NOT_FOUND: Tab no longer exists` instead of `BROWSER_NOT_CONNECTED`; the action never ran either way.
+- Sizes under 1 MB are rounded to whole KB (a value just over 1 KB can read "1 KB"); at 360 px the countdown sentence may wrap after the time.
+- The browser skill is 8186 bytes of its 8192-byte cap; a new line must replace an old one.
+
 ## DeepSeek Claude history compatibility (v2.199.1)
 
 - A local terminal-authenticated relay translates historical dynamic tool blocks before forwarding Claude messages to DeepSeek. The original session file stays unchanged. A copy of the affected session resumed with real Claude Code and DeepSeek, both with tools disabled and with Read on a temporary file. The release test run had five failing files; all passed on targeted reruns after stale backend URLs and a lazy-image test were corrected. Five expensive tests were skipped by the runner's input cache.

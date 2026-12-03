@@ -27,7 +27,7 @@ import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS, APPROVAL_ANSWE
 // record.frames: `frames` / `max_frames` in the record options, a masked picture after each action (frames.js, "Pictures of a recording").
 // 1.1.0 ("The gate: session, site, stop" in docs/design/browser-permissions.md): `session.bind` (a handover is bound to one session and its
 // sites, the commands carry their session), `ext.req` (requests to the server) and `tab.state`; the side panel; `downloads`.
-// 1.2.0 ("The gate: questions, rules, modes" in docs/design/browser-permissions.md): `approval` (risky actions wait for the person), listed once package X3c has built the hold.
+// 1.2.0 ("The gate: questions, rules, modes" in docs/design/browser-permissions.md): `approval` (risky actions wait for the person).
 // 1.0.9 ("Tab ownership" in docs/design/browser-extension.md): tab.replaced (chrome.tabs.onReplaced moves everything a tab id carries to the new id),
 // a group change releases a tab only when it really left the "T-Agent" group, TAB_AMBIGUOUS instead of a guess when no tab is named, a close that is
 // checked (TAB_NOT_CLOSED), tab.adopted (an unmanaged tab in T-Agent's own window is adopted) and `unmanaged` in the tabs.list answer.
@@ -346,7 +346,7 @@ async function tabInfo(t) {
   };
 }
 // One call of the page script. `meta` (a command's) adds what the gate needs: the checkpoint of Stop before the script starts, and the site
-// guard of the tab, which the script checks against its own `location` ("The real target" in the plan, section 4.4).
+// guard of the tab, which the script checks against its own `location` ("The page script checks again" in docs/design/browser-permissions.md).
 const GUARD_FREE = new Set(['invalidate', 'annotate.clear']);
 // The site test the MAIN-world scripts run first: the page's own location is on one of the sites (keys such as https://acme.example; the port counts
 // for IP addresses and single-label hosts only, as in the site key). The same rule is in the guard at the start of pageAction (page.js).
@@ -2455,7 +2455,7 @@ async function connect() {
       cmd_id: m.id
     };
     gate.armMeta(meta);
-    // A command for a server that asks the person carries the rules of its session (section C.8): the gate keeps the last list per session.
+    // A command for a server that asks the person carries the rules of its session ("Rules and local additions" in docs/design/browser-permissions.md): the gate keeps the last list per session.
     if (meta.session && Array.isArray(m.rules)) gate.noteRules(meta.session, m.rules);
     inflight++;
     const limit = Math.max(1, Math.min(m.timeout_ms ?? 30000, 120000));
@@ -2465,7 +2465,7 @@ async function connect() {
       gate.dropQueued(meta, error);
       rejectCommand?.(error);
     };
-    // A question to the person pauses the command's timer; an allowed answer starts it again with its full value (section C.3).
+    // A question to the person pauses the command's timer; an allowed answer starts it again with its full value ("The timers" in docs/design/browser-permissions.md).
     meta.hold = () => clearTimeout(timer);
     meta.unhold = () => {
       clearTimeout(timer);
@@ -2787,7 +2787,7 @@ async function replaceTab(addedTabId, removedTabId) {
 chrome.tabs.onReplaced?.addListener((addedTabId, removedTabId) => {
   void replaceTab(addedTabId, removedTabId).catch(() => {});
 });
-// A main frame committed a document: an allow-once ends with the next one ("Allow once" in section 4.6 of the plan), and the address is checked.
+// A main frame committed a document: an allow-once ends with the next one ("The site question (the crossing)" in docs/design/browser-permissions.md), and the address is checked.
 chrome.webNavigation?.onCommitted?.addListener(d => {
   if (d.frameId !== 0) return;
   void (async () => {
@@ -3047,7 +3047,7 @@ async function overlayAt(id, x, y) {
     return false;
   }
 }
-// ---- Requests to the server (`req` / `res`, section 3.3 of the plan) ----
+// ---- Requests to the server (`req` / `res`; "Wire: sessions and requests" in docs/design/browser-permissions.md) ----
 function request(method, params = {}) {
   return new Promise((resolve, reject) => {
     if (socket?.readyState !== WebSocket.OPEN || !gate.conn.features.includes(FEATURE.EXT_REQ)) {
@@ -3120,7 +3120,7 @@ async function loadSessions(force = false) {
   broadcast();
 }
 // ---- The options page: the default mode and the saved permissions ("Modes, saved permissions and the default" in
-// docs/design/browser-permissions.md, section 3.8) ----
+// docs/design/browser-permissions.md) ----
 let defaultMode = 'ask',
   prefsFor = null; // the socket whose prefs.get answer is in defaultMode
 async function loadPrefs(force = false) {
@@ -3141,7 +3141,7 @@ async function loadPrefs(force = false) {
 function needServer() {
   if (!gate.conn.approval) fail('UNSUPPORTED', 'This T-Agent does not keep browser permissions; update it');
 }
-// A rule as the options page draws it (rules.list in D.1 of the Release 2 plan): plain values, cut strings.
+// A rule as the options page draws it (`rules.list`; "Rules and the default mode" in docs/design/browser-permissions.md): plain values, cut strings.
 function cleanRule(x) {
   if (!x || typeof x !== 'object') return null;
   const session = x.session && typeof x.session === 'object' ? x.session : {};
@@ -3600,7 +3600,7 @@ async function panelMessage(m, sender) {
       return {
         ok: true
       };
-    // The options page (the saved rules and the default mode); section 3.10 of the plan.
+    // The options page (the saved rules and the default mode); "Modes, saved permissions and the default" in docs/design/browser-permissions.md.
     case OPTIONS.RULES:
       {
         needServer();

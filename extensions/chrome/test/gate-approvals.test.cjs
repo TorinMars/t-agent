@@ -62,7 +62,7 @@ async function makeGate({ features = APPROVAL } = {}) {
 
 const hand = (gate, id, session = A, url = AT_ACME, mode = 'ask') => gate.handOver(id, { session, url, mode });
 
-// The question of a click on "Send invoice": the fields the classifier builds (section 3.7 of the plan).
+// The question of a click on "Send invoice": the fields the classifier builds ("The life of an action question" in docs/design/browser-permissions.md).
 const Q = (over = {}) => ({
   risk: 'send',
   method: 'input.click',
@@ -95,7 +95,7 @@ function command(gate, id, session = A, cmdId = 'c_1') {
   return m;
 }
 
-// The download info downloads.js passes (section C.22).
+// The download info downloads.js passes ("A download (`askDownload(info)`)" in docs/design/browser-permissions.md).
 const D = (over = {}) => ({
   tab_id: 5,
   session_key: A.key,

@@ -34,7 +34,7 @@ const DECISION_RESULTS = Object.freeze(['allowed_once', 'allowed_always', 'denie
 const AGENTS = ['claude', 'codex', 'opencode'];
 // Commands that never read or act on a page: they may come without a session (the bridge's tab care, the desktop window, the tab list).
 const SESSIONLESS = new Set(['tabs.reveal', 'tabs.list']);
-// Commands that only read (they never wait in the queue). Everything else acts and takes the tab's queue ("Order of the checks" in the plan).
+// Commands that only read (they never wait in the queue). Everything else acts and takes the tab's queue ("The checks of a command" in docs/design/browser-permissions.md).
 const READS = new Set(['page.snapshot', 'page.query', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'record.start', 'record.stop', 'debug.detach', 'tabs.activate', 'downloads.list', 'downloads.wait']);
 export const isRead = (method, p = {}) => READS.has(method) || method === 'page.dialog' && (p.action === undefined || p.action === 'status');
 // T-Agent's own tab care and the desktop window need no session.
@@ -173,7 +173,7 @@ export function createGate(deps) {
   }
   const handoverOf = id => handovers.get(id) || null;
   const boundSession = id => handovers.get(id)?.session || owners.get(id) || null;
-  // The mode of a bound handover ("the mode of a handover", section 3.8): `ask` or `free`.
+  // The mode of a bound handover ("The mode of a handover" in docs/design/browser-permissions.md): `ask` or `free`.
   function setMode(id, mode) {
     const h = handovers.get(id);
     if (!h?.session) fail('BAD_PARAMS', 'This tab is not handed to a session');
@@ -182,7 +182,7 @@ export function createGate(deps) {
     refresh(id);
     return h;
   }
-  // The live handovers that act without asking (`options.rules`, section 3.10).
+  // The live handovers that act without asking (`options.rules`; "Modes, saved permissions and the default" in docs/design/browser-permissions.md).
   function freeHandovers() {
     const out = [];
     for (const [id, h] of handovers) if (h.session && h.mode === 'free') out.push({
@@ -342,7 +342,7 @@ export function createGate(deps) {
           site: siteBrief(here),
           url: String(url).slice(0, LIMITS.url)
         };
-        // The target of the open question changed in place: the server updates the request with the same id (section C.10).
+        // The target of the open question changed in place: the server updates the request with the same id ("The gate: questions, rules, modes" in docs/design/browser-permissions.md).
         if (conn.approval) events.emit('approval.requested', crossingEvent(id, c, h));
       }
       return c;
@@ -384,7 +384,7 @@ export function createGate(deps) {
     };
     if (t.crossing) {
       // The agent asked for yet another address while the question is open: the question is about the latest (the server treats the
-      // request with a known id as an update, section C.10).
+      // request with a known id as an update; "The gate: questions, rules, modes" in docs/design/browser-permissions.md).
       if (!t.crossing.navigated) {
         t.crossing.to = to;
         if (conn.approval) events.emit('approval.requested', crossingEvent(id, t.crossing, h));
@@ -435,7 +435,7 @@ export function createGate(deps) {
     if (!t?.crossing || !h) fail('BAD_PARAMS', 'No question is open for this tab');
     const c = t.crossing;
     if (!c.answers.includes(answer)) fail('BAD_PARAMS', 'Unknown answer');
-    // A site question the person answers is a decision ("Decisions today", section C.17); one that closes by itself is not. It is recorded
+    // A site question the person answers is a decision ("Decisions today"; "Decisions" in docs/design/browser-permissions.md); one that closes by itself is not. It is recorded
     // only once the answer takes effect (a handover full of sites refuses `allow_handover` before anything changes).
     const decide = result => addDecision({
       at: now(),
@@ -506,7 +506,7 @@ export function createGate(deps) {
   }
 
   // ---- The action question: a held command or a paused download waits for the person ------------------------------------------------------
-  // The decisions ("Decisions today", section C.17): one list for the browser, newest first, at most LIMITS.decisions.
+  // The decisions ("Decisions today"; "Decisions" in docs/design/browser-permissions.md): one list for the browser, newest first, at most LIMITS.decisions.
   function addDecision(item) {
     decisions.unshift(item);
     if (decisions.length > LIMITS.decisions) decisions.length = LIMITS.decisions;
@@ -692,7 +692,7 @@ export function createGate(deps) {
   function cancelAll(reason) {
     for (const id of [...tabs.keys()]) if (tabs.get(id)?.approval) closeApproval(id, 'cancelled', reason);
   }
-  // A new server (section C.9): the `site` questions are sent again under their own ids; the server treats a known id as an update.
+  // A new server ("The gate: questions, rules, modes" in docs/design/browser-permissions.md): the `site` questions are sent again under their own ids; the server treats a known id as an update.
   function announce() {
     if (!conn.approval) return;
     for (const [id, t] of tabs) {
@@ -700,7 +700,7 @@ export function createGate(deps) {
       if (t.crossing && h?.session) events.emit('approval.requested', crossingEvent(id, t.crossing, h));
     }
   }
-  // A download that a command started (section C.22): 'allowed' at once when nothing needs asking; else a question without a held command.
+  // A download that a command started ("A download (`askDownload(info)`)" in docs/design/browser-permissions.md): 'allowed' at once when nothing needs asking; else a question without a held command.
   // info: { tab_id, session_key, filename, bytes, url, site_url } -> Promise<'allowed' | 'denied' | 'expired' | 'cancelled'>.
   function askDownload(info) {
     info = info && typeof info === 'object' ? info : {};

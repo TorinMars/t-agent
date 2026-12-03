@@ -64,7 +64,7 @@ test('labels: every list matches, and navigation labels stay safe', async () => 
     ['Download', 'download'],
     ['Save as', 'download'],
     ['\u4e0b\u8f7d', 'download'],
-    // negatives of the plan
+    // negatives of the word lists
     ['Export report', null],
     ['Filters', null],
     ['Save draft', null],

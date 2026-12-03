@@ -1,4 +1,4 @@
-// The wire contract of the side panel, sessions and downloads work (section 3 of the plan; "Wire: sessions and requests" in
+// The wire contract of the side panel, sessions and downloads work ("Wire: sessions and requests" in
 // docs/design/browser-permissions.md). Every feature name, message type and error code in one place, so the packages agree on spellings.
 // Plain constants, no behaviour. Release 1 = extension 1.1.0; Release 2 = extension 1.2.0 (the names marked "1.2.0").
 
@@ -46,7 +46,7 @@ export const TAB_STATES = Object.freeze(['working', 'idle', 'waiting', 'paused',
 // Methods added by Release 1.
 export const DOWNLOAD_METHOD_NAMES = Object.freeze(['downloads.list', 'downloads.wait']);
 
-// Messages inside the extension (panel, popup, options, pill); section 3.10.
+// Messages inside the extension (panel, popup, options, pill); "The panel" in docs/design/browser-permissions.md.
 export const PANEL = Object.freeze({
   PORT: 'tagent-panel',
   HELLO: 'panel.hello',

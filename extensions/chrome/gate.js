@@ -1,10 +1,14 @@
-// The gate of the worker: which session may use which tab and site, and Stop ("The gate: session, site, stop" in
-// docs/design/browser-permissions.md). State and decisions only: Chrome and the clock are injected, so every rule is unit-testable
-// (test/gate.test.cjs). background.js owns the Chrome calls and calls the functions below at the places its run() passes.
+// The gate of the worker: which session may use which tab and site, which risky actions wait for the person, and Stop ("The gate: session,
+// site, stop" and "The gate: questions, rules, modes" in docs/design/browser-permissions.md). State and decisions only: Chrome and the clock
+// are injected, so every rule is unit-testable (test/gate.test.cjs, test/gate-approvals.test.cjs). background.js owns the Chrome calls and
+// calls the functions below at the places its run() passes.
 //
 // What it keeps per tab id: the handover (the session, its sites, the mode), the sessions that were stopped, who opened an owned tab, the
-// open `site` question (the crossing) and the allow-once of it, the queue of acting commands, and the steps with the tab's state.
+// open `site` question (the crossing) and the allow-once of it, the open action question (`approval`), the time of its last allowed download,
+// the queue of acting commands, and the steps with the tab's state. Besides the tabs: the rules of each session, the local additions of
+// "always" answers and the decisions.
 import { FEATURE } from './wire.js';
+import { NEVER_ALWAYS } from './risk.js';
 
 export const NO_SESSION = '';
 export const LIMITS = Object.freeze({
@@ -12,6 +16,10 @@ export const LIMITS = Object.freeze({
   stepsPersisted: 10,
   stepsPanel: 10,
   queue: 20, // commands waiting in one tab's queue
+  approvals: 20, // open action questions per browser
+  approvalMs: 300000, // how long a question waits for the person (5 minutes, fixed)
+  decisions: 50, // kept, newest first
+  downloadOkMs: 10000, // a download starting after an allowed download question on the same tab
   idleMs: 3 * 60000, // a tab is "working" for this long after its last command
   sites: 10, // per handover
   owners: 500,
@@ -20,6 +28,9 @@ export const LIMITS = Object.freeze({
   title: 80,
   url: 300
 });
+const RULE_SESSIONS = 200; // rule lists kept per session key; the least recently noted goes first
+const RULE_ITEMS = 50; // items kept in one session's rule list
+const DECISION_RESULTS = Object.freeze(['allowed_once', 'allowed_always', 'denied', 'no_answer']);
 const AGENTS = ['claude', 'codex', 'opencode'];
 // Commands that never read or act on a page: they may come without a session (the bridge's tab care, the desktop window, the tab list).
 const SESSIONLESS = new Set(['tabs.reveal', 'tabs.list']);
@@ -60,15 +71,16 @@ const randomId = () => {
 };
 export const stoppedError = () => new Error('STOPPED_BY_USER: The person stopped this session in the browser.');
 
-// deps: now(), siteOf, inSites, stepOf, stepText (the sites and steps modules), emit(name, data) (events to the bridge, called only while the
-// server speaks `session.bind`), onState(tabId, state, info) (a tab's state changed), onChange() (anything the panel draws changed),
-// onMute(tabId, muted) (a paused tab's capture drops what the page does), setTimer / clearTimer.
+// deps: now(), siteOf, inSites, stepOf, stepText, stepImperative (the sites and steps modules), emit(name, data) (events to the bridge, called
+// only while the server speaks `session.bind`), onState(tabId, state, info) (a tab's state changed), onChange() (anything the panel draws
+// changed), onMute(tabId, muted) (a paused tab's capture drops what the page does), setTimer / clearTimer.
 export function createGate(deps) {
   const {
     now = Date.now,
     siteOf,
     stepOf,
     stepText,
+    stepImperative = stepText,
     emit = () => {},
     onState = () => {},
     onChange = () => {},
@@ -81,6 +93,9 @@ export function createGate(deps) {
     stopInfo = new Map(), // tab id -> { at, cancelled, refused }
     owners = new Map(), // tab id -> session (who opened an owned tab)
     tabs = new Map(); // tab id -> runtime state
+  const rules = new Map(), // session key -> [{ site, kinds }] (the cmd.rules of its last command)
+    localRules = new Map(), // session key + '|' + site key -> Set of kinds (the "always" answers of this worker)
+    decisions = []; // { at, tab_id, session_key, text, result, verb, name }, newest first
   const conn = {
     on: false,
     approval: false,
@@ -99,6 +114,8 @@ export function createGate(deps) {
       lastEnd: 0,
       crossing: null,
       allowOnce: null,
+      approval: null,
+      downloadOk: 0,
       lastState: null,
       timer: null
     });
@@ -111,6 +128,8 @@ export function createGate(deps) {
     conn.features = features;
     conn.on = features.includes(FEATURE.SESSION_BIND);
     conn.approval = features.includes('approval');
+    // A new connection knows nothing of the "always" answers of the old one: they are dropped here and come again with the commands.
+    localRules.clear();
     conn.engine = welcome?.engine && typeof welcome.engine === 'object' ? {
       instance_id: text(welcome.engine.instance_id, 80),
       name: text(welcome.engine.name, 40)
@@ -147,12 +166,37 @@ export function createGate(deps) {
     stopInfo.delete(id);
     const t = runtime(id);
     if (t.crossing) closeCrossing(id, 'cancelled', 'taken_back');
+    if (t.approval) closeApproval(id, 'cancelled', 'taken_back');
     t.allowOnce = null;
     refresh(id);
     return h;
   }
   const handoverOf = id => handovers.get(id) || null;
   const boundSession = id => handovers.get(id)?.session || owners.get(id) || null;
+  // The mode of a bound handover ("the mode of a handover", section 3.8): `ask` or `free`.
+  function setMode(id, mode) {
+    const h = handovers.get(id);
+    if (!h?.session) fail('BAD_PARAMS', 'This tab is not handed to a session');
+    if (mode !== 'ask' && mode !== 'free') fail('BAD_PARAMS', 'Unknown mode');
+    h.mode = mode;
+    refresh(id);
+    return h;
+  }
+  // The live handovers that act without asking (`options.rules`, section 3.10).
+  function freeHandovers() {
+    const out = [];
+    for (const [id, h] of handovers) if (h.session && h.mode === 'free') out.push({
+      tab_id: id,
+      session: {
+        name: h.session.name,
+        task_title: h.session.task_title,
+        agent: h.session.agent
+      },
+      site: h.sites[0]?.label || '',
+      since: h.since
+    });
+    return out;
+  }
   function setOwner(id, session) {
     const s = cleanSession(session);
     if (!s) return;
@@ -176,6 +220,57 @@ export function createGate(deps) {
     return !!bound && !!session && bound.key !== session.key;
   }
 
+  // ---- The policy, the rules and the local additions (sections B and 3.8) ----------------------------------------------------------------
+  // Whether this risky action of this session on this tab waits for the person. risk: { kind, can_always } from classify; where: { handed,
+  // siteKey }. A tab with a bound handover asks in mode `ask` and never in mode `free` (except the NEVER kinds); a legacy handover without a
+  // session always asks; a tab a session opened does not ask for a script (only the page it acts on is protected there).
+  function asks(id, session, risk, where = {}) {
+    if (!conn.on || !conn.approval) return false;
+    if (!session?.key || !risk?.kind) return false;
+    const kind = String(risk.kind).split(':')[0];
+    if (NEVER_ALWAYS.includes(kind)) return true;
+    const covered = () => covers(session.key, where.siteKey, risk.kind);
+    const h = handovers.get(id);
+    if (h?.session) return h.mode === 'free' ? false : !covered();
+    if (where.handed) return !covered();
+    return kind === 'script' ? false : !covered();
+  }
+  // The rules kept for a session plus the local additions of this worker, for one site key and one exact kind ('request:POST' does not
+  // cover 'request:PUT'). A NEVER kind is never covered, whatever the rules say.
+  function covers(sessionKey, siteKey, kind) {
+    if (typeof sessionKey !== 'string' || !sessionKey) return false;
+    if (typeof siteKey !== 'string' || !siteKey) return false;
+    if (typeof kind !== 'string' || !kind) return false;
+    if (NEVER_ALWAYS.includes(kind.split(':')[0])) return false;
+    const kept = rules.get(sessionKey);
+    if (kept?.some(r => r.site === siteKey && r.kinds.includes(kind))) return true;
+    return localRules.get(sessionKey + '|' + siteKey)?.has(kind) || false;
+  }
+  // The cmd.rules of a command: replaces what is kept for that session key (items with a string site and an array of string kinds).
+  function noteRules(session, list) {
+    const key = session?.key;
+    if (typeof key !== 'string' || !key) return;
+    const clean = (Array.isArray(list) ? list : []).map(r => r && typeof r === 'object' && typeof r.site === 'string' && Array.isArray(r.kinds) ? {
+      site: r.site,
+      kinds: r.kinds.filter(k => typeof k === 'string')
+    } : null).filter(Boolean).slice(0, RULE_ITEMS);
+    rules.delete(key);
+    rules.set(key, clean);
+    while (rules.size > RULE_SESSIONS) rules.delete(rules.keys().next().value);
+  }
+  // The local additions of "always" answers, dropped on `rules.changed` and with a new welcome.
+  function dropLocalRules() {
+    localRules.clear();
+  }
+  function addLocalRule(sessionKey, siteKey, kind) {
+    if (typeof sessionKey !== 'string' || !sessionKey || typeof siteKey !== 'string' || !siteKey || typeof kind !== 'string' || !kind) return;
+    if (NEVER_ALWAYS.includes(kind.split(':')[0])) return;
+    const key = sessionKey + '|' + siteKey;
+    let set = localRules.get(key);
+    if (!set) localRules.set(key, set = new Set());
+    set.add(kind);
+  }
+
   // ---- The checks of one command (4.1 steps 1 to 3) --------------------------------------------------------------------------------------
   const allowedSite = (id, h, key) => h.sites.some(s => s.key === key) || runtime(id).allowOnce?.site === key;
   const isGo = p => !['back', 'forward', 'reload'].includes(p?.action);
@@ -188,6 +283,8 @@ export function createGate(deps) {
       h = handovers.get(id);
     if (h?.session && h.session.key !== key) fail('TAB_HANDED_TO_OTHER', `This page was handed to another session (${labelOf(h.session)}). Only that session may use it`);
     if (isStopped(id, key)) throw stoppedError();
+    // Nothing runs in a tab while the person decides about it (reads and acting commands alike; sessionless commands left above).
+    if (tabs.get(id)?.approval) fail('WAITING_FOR_USER', 'A question to the person is open for this tab; nothing else runs there until they answer');
     if (!h?.session) return;
     const url = tab.url || tab.pendingUrl,
       here = siteOf(url);
@@ -245,6 +342,8 @@ export function createGate(deps) {
           site: siteBrief(here),
           url: String(url).slice(0, LIMITS.url)
         };
+        // The target of the open question changed in place: the server updates the request with the same id (section C.10).
+        if (conn.approval) events.emit('approval.requested', crossingEvent(id, c, h));
       }
       return c;
     }
@@ -263,6 +362,13 @@ export function createGate(deps) {
   };
 
   // ---- The crossing: the `site` question -------------------------------------------------------------------------------------------------
+  // The `approval.requested` data of a `site` question (the object raise() emits; announce() and a changed target send it again).
+  const crossingEvent = (id, c, h) => ({
+    ...c,
+    tab_id: id,
+    session_key: h.session.key,
+    cmd_id: null
+  });
   function raise(id, h, {
     url,
     site,
@@ -277,8 +383,12 @@ export function createGate(deps) {
       url: String(url).slice(0, LIMITS.url)
     };
     if (t.crossing) {
-      // The agent asked for yet another address while the question is open: the question is about the latest.
-      if (!t.crossing.navigated) t.crossing.to = to;
+      // The agent asked for yet another address while the question is open: the question is about the latest (the server treats the
+      // request with a known id as an update, section C.10).
+      if (!t.crossing.navigated) {
+        t.crossing.to = to;
+        if (conn.approval) events.emit('approval.requested', crossingEvent(id, t.crossing, h));
+      }
       return t.crossing;
     }
     t.crossing = {
@@ -297,12 +407,7 @@ export function createGate(deps) {
       answers: ['take_back', 'go_back', 'allow_once', 'allow_handover']
     };
     onMute(id, true);
-    if (conn.approval) events.emit('approval.requested', {
-      ...t.crossing,
-      tab_id: id,
-      session_key: h.session.key,
-      cmd_id: null
-    });
+    if (conn.approval) events.emit('approval.requested', crossingEvent(id, t.crossing, h));
     refresh(id);
     return t.crossing;
   }
@@ -330,13 +435,26 @@ export function createGate(deps) {
     if (!t?.crossing || !h) fail('BAD_PARAMS', 'No question is open for this tab');
     const c = t.crossing;
     if (!c.answers.includes(answer)) fail('BAD_PARAMS', 'Unknown answer');
+    // A site question the person answers is a decision ("Decisions today", section C.17); one that closes by itself is not. It is recorded
+    // only once the answer takes effect (a handover full of sites refuses `allow_handover` before anything changes).
+    const decide = result => addDecision({
+      at: now(),
+      tab_id: id,
+      session_key: h.session?.key || null,
+      text: `Go to ${c.to.site.label}`,
+      result,
+      verb: 'go',
+      name: null
+    });
     if (answer === 'take_back') {
+      decide('denied');
       closeCrossing(id, 'cancelled', 'taken_back', null, by);
       return {
         take_back: true
       };
     }
     if (answer === 'go_back') {
+      decide('denied');
       closeCrossing(id, 'cancelled', 'navigated_back', null, by);
       return c.navigated ? {
         go_back: h.last_allowed_url
@@ -348,6 +466,7 @@ export function createGate(deps) {
         site: c.to.site.key,
         landed: c.navigated
       };
+      decide('allowed_once');
       closeCrossing(id, 'allowed', null, 'once', by);
       return {};
     }
@@ -356,6 +475,7 @@ export function createGate(deps) {
       h.sites.push(siteBrief(c.to.site));
     }
     if (c.navigated) h.last_allowed_url = c.to.url;
+    decide('allowed_always');
     closeCrossing(id, 'allowed', null, 'handover', by);
     return {};
   }
@@ -385,6 +505,261 @@ export function createGate(deps) {
     };
   }
 
+  // ---- The action question: a held command or a paused download waits for the person ------------------------------------------------------
+  // The decisions ("Decisions today", section C.17): one list for the browser, newest first, at most LIMITS.decisions.
+  function addDecision(item) {
+    decisions.unshift(item);
+    if (decisions.length > LIMITS.decisions) decisions.length = LIMITS.decisions;
+  }
+  // The text of a decision: the imperative of the step, or the one sentence a download has (steps.js knows no `download` key).
+  const decisionText = step => !step ? '' : step.key === 'download' ? `Download “${step.args?.name || ''}”` : stepImperative(step);
+  const decisionResult = (outcome, scope) => outcome === 'allowed' ? scope === 'always' ? 'allowed_always' : 'allowed_once' : outcome === 'denied' ? 'denied' : 'no_answer';
+  // The open action questions of the browser (a download question counts too).
+  function openCount() {
+    let n = 0;
+    for (const t of tabs.values()) if (t.approval) n++;
+    return n;
+  }
+  // One question per tab and at most LIMITS.approvals in a browser. `meta` is the held command; it is null for a download, which holds none.
+  // q: { risk, method, action, target, site, url, can_always, ring, step? } -> { approval: the public question, done: Promise<{ outcome,
+  // scope, reason }> } (`done` never rejects). Only the public fields go into events; the command, the timer, the step and the ring stay here.
+  function openApproval(id, meta, q) {
+    const t = runtime(id);
+    if (t.approval) fail('WAITING_FOR_USER', 'A question to the person is open for this tab; nothing else runs there until they answer');
+    if (openCount() >= LIMITS.approvals) fail('WAITING_FOR_USER', 'Too many questions to the person are open in this browser');
+    // The commands waiting behind this one would time out long before the person answers: they are refused here, at once.
+    const busy = new Error('WAITING_FOR_USER: A question to the person is open for this tab; nothing else runs there until they answer');
+    for (const w of t.waiting.splice(0)) {
+      endStep(w.meta, 'refused');
+      w.reject(busy);
+    }
+    const kind = String(q?.risk || '').split(':')[0];
+    const canAlways = q?.can_always === true && !NEVER_ALWAYS.includes(kind);
+    const at = now();
+    const question = {
+      id: randomId(),
+      kind: 'action',
+      cmd_id: meta?.cmd_id || null,
+      tab_id: id,
+      session_key: meta?.session?.key || q?.session_key || null,
+      risk: q?.risk ?? null,
+      method: q?.method ?? null,
+      action: q?.action ?? null,
+      target: q?.target ?? null,
+      site: siteBrief(q?.site),
+      url: q?.url ?? null,
+      created_at: at,
+      expires_at: at + LIMITS.approvalMs,
+      can_always: canAlways,
+      answers: canAlways ? ['deny', 'allow_once', 'allow_always'] : ['deny', 'allow_once']
+    };
+    // The step a decision names is copied: the command's step (renamed after the action at times) or the download's own.
+    const step = meta?.step ? {
+      key: meta.step.key,
+      args: { ...(meta.step.args || {}) }
+    } : q?.step || null;
+    let resolve = null;
+    const done = new Promise(r => {
+      resolve = r;
+    });
+    t.approval = {
+      question,
+      meta: meta || null,
+      step,
+      ring: q?.ring || null,
+      timer: null,
+      resolve
+    };
+    meta?.hold?.();
+    if (meta?.step && meta.step.state === 'running') meta.step.state = 'waiting';
+    events.emit('approval.requested', { ...question });
+    if (question.cmd_id) events.emit('cmd.held', {
+      id: question.cmd_id,
+      approval_id: question.id,
+      expires_at: question.expires_at,
+      brief: {
+        verb: question.action?.verb ?? null,
+        name: question.action?.name ?? null,
+        n: question.action?.n ?? null,
+        http_method: question.action?.http_method ?? null,
+        site: question.site?.label ?? null
+      }
+    });
+    t.approval.timer = setTimer(() => closeApproval(id, 'expired', null, null, 'timer'), LIMITS.approvalMs);
+    refresh(id);
+    return {
+      approval: question,
+      done
+    };
+  }
+  // Closes the tab's question, whichever way (`id` is the tab id). In this order: the timer, the command, the events, the decision, and the
+  // caller's promise; the panel is refreshed last.
+  function closeApproval(id, outcome, reason = null, scope = null, by = 'system') {
+    const t = tabs.get(id),
+      a = t?.approval;
+    if (!a) return null;
+    const q = a.question;
+    clearTimer(a.timer);
+    t.approval = null;
+    if (outcome === 'allowed') {
+      a.meta?.unhold?.();
+      if (a.meta?.step?.state === 'waiting') a.meta.step.state = 'running';
+      if (String(q.risk || '').split(':')[0] === 'download') t.downloadOk = now();
+      if (scope === 'always') addLocalRule(q.session_key, q.site?.key, q.risk);
+    }
+    events.emit('approval.resolved', {
+      id: q.id,
+      outcome,
+      scope,
+      by,
+      reason,
+      resolved_at: now()
+    });
+    if (outcome === 'allowed' && q.cmd_id) events.emit('cmd.resumed', {
+      id: q.cmd_id
+    });
+    // A cancelled question (Stop, the tab gone, the page changed, the socket closed) is not a decision of the person.
+    if (outcome !== 'cancelled') addDecision({
+      at: now(),
+      tab_id: id,
+      session_key: q.session_key,
+      text: decisionText(a.step),
+      result: decisionResult(outcome, scope),
+      verb: q.action?.verb ?? null,
+      name: q.action?.name ?? null
+    });
+    a.resolve({ outcome, scope, reason });
+    refresh(id);
+    return { ...q };
+  }
+  // The person's answer (panel, page or pill): the first one wins; a later one finds no open question and does nothing.
+  function answerApproval(approvalId, answer, by = 'panel') {
+    let tabId = null,
+      a = null;
+    for (const [id, t] of tabs) if (t.approval?.question.id === approvalId) {
+      tabId = id;
+      a = t.approval;
+      break;
+    }
+    if (tabId === null) return {
+      won: false,
+      outcome: null,
+      scope: null
+    };
+    if (!a.question.answers.includes(answer)) fail('BAD_PARAMS', 'This question cannot be answered with that');
+    if (answer === 'deny') {
+      closeApproval(tabId, 'denied', null, null, by);
+      return {
+        won: true,
+        outcome: 'denied',
+        scope: null
+      };
+    }
+    const scope = answer === 'allow_once' ? 'once' : 'always';
+    closeApproval(tabId, 'allowed', null, scope, by);
+    return {
+      won: true,
+      outcome: 'allowed',
+      scope
+    };
+  }
+  // The tab's main frame committed a new document: the question about the old one is cancelled; a download question is not about the
+  // document the command acts on and stays.
+  function pageChanged(id) {
+    if (tabs.get(id)?.approval?.question.cmd_id) closeApproval(id, 'cancelled', 'page_changed');
+  }
+  function approvalOf(id) {
+    const a = tabs.get(id)?.approval;
+    return a ? {
+      ...a.question,
+      ring: a.ring
+    } : null;
+  }
+  // Whose question this id is: an action question or the crossing, or null.
+  function findApproval(approvalId) {
+    for (const [id, t] of tabs) {
+      if (t.approval?.question.id === approvalId) return {
+        tab_id: id,
+        kind: 'action'
+      };
+      if (t.crossing?.id === approvalId) return {
+        tab_id: id,
+        kind: 'site'
+      };
+    }
+    return null;
+  }
+  function cancelAll(reason) {
+    for (const id of [...tabs.keys()]) if (tabs.get(id)?.approval) closeApproval(id, 'cancelled', reason);
+  }
+  // A new server (section C.9): the `site` questions are sent again under their own ids; the server treats a known id as an update.
+  function announce() {
+    if (!conn.approval) return;
+    for (const [id, t] of tabs) {
+      const h = handovers.get(id);
+      if (t.crossing && h?.session) events.emit('approval.requested', crossingEvent(id, t.crossing, h));
+    }
+  }
+  // A download that a command started (section C.22): 'allowed' at once when nothing needs asking; else a question without a held command.
+  // info: { tab_id, session_key, filename, bytes, url, site_url } -> Promise<'allowed' | 'denied' | 'expired' | 'cancelled'>.
+  function askDownload(info) {
+    info = info && typeof info === 'object' ? info : {};
+    if (!conn.on || !conn.approval) return Promise.resolve('allowed');
+    if (typeof info.session_key !== 'string') return Promise.resolve('allowed');
+    // The site of the question and of the rule is the page the download belongs to (the tab's address), not the file's own address.
+    const site = siteOf(typeof info.site_url === 'string' && info.site_url ? info.site_url : info.url);
+    if (!site) return Promise.resolve('allowed');
+    const id = info.tab_id;
+    if (now() - runtime(id).downloadOk < LIMITS.downloadOkMs) return Promise.resolve('allowed');
+    if (!asks(id, { key: info.session_key }, { kind: 'download', can_always: true }, {
+      handed: handovers.has(id) || info.handed === true,
+      siteKey: site.key
+    })) return Promise.resolve('allowed');
+    let handle;
+    try {
+      handle = openApproval(id, null, {
+        session_key: info.session_key,
+        risk: 'download',
+        method: 'download',
+        action: {
+          verb: 'download',
+          name: text(info.filename, 80),
+          n: null,
+          http_method: null,
+          why: 'download'
+        },
+        target: {
+          tag: null,
+          role: null,
+          name: text(info.filename, 80),
+          context: null,
+          place: null,
+          href: null,
+          files: [{
+            name: text(info.filename, 80),
+            bytes: Number.isFinite(info.bytes) ? info.bytes : null
+          }],
+          dir: null,
+          request: null,
+          script: null,
+          dialog: null
+        },
+        site: siteBrief(site),
+        url: '',
+        can_always: true,
+        ring: null,
+        step: {
+          key: 'download',
+          args: { name: text(info.filename, 40) }
+        }
+      });
+    } catch {
+      // A question already open on the tab (or too many in the browser): the download is not allowed to start.
+      return Promise.resolve('denied');
+    }
+    return handle.done.then(r => r.outcome);
+  }
+
   // ---- Stop, Resume ----------------------------------------------------------------------------------------------------------------------
   function isStopped(id, key) {
     const set = stops.get(id);
@@ -393,6 +768,8 @@ export function createGate(deps) {
   const stoppedTab = id => stops.has(id);
   // Stop on one tab: the running commands end at once, the waiting ones are refused, later ones are refused until Resume. Returns the counts.
   function stop(id, by = 'panel') {
+    // The question goes first: the command it holds is then one of the running commands below and is aborted as they are.
+    closeApproval(id, 'cancelled', 'stopped', null, by);
     const t = runtime(id),
       keys = new Set(stops.get(id) || []);
     for (const m of t.running) keys.add(keyOf(m));
@@ -583,6 +960,7 @@ export function createGate(deps) {
     const t = tabs.get(id);
     if (stops.has(id)) return 'stopped';
     if (t?.crossing) return 'paused';
+    if (t?.approval) return 'waiting';
     if (t && (t.running.size || t.waiting.length || t.lastEnd && now() - t.lastEnd < LIMITS.idleMs)) return 'working';
     return 'idle';
   }
@@ -651,8 +1029,17 @@ export function createGate(deps) {
       crossing: t?.crossing ? {
         ...t.crossing
       } : null,
-      approval: null,
-      decisions: []
+      approval: t?.approval ? {
+        ...t.approval.question,
+        ring: t.approval.ring
+      } : null,
+      decisions: decisions.filter(d => d.tab_id === id).map(d => ({
+        at: d.at,
+        text: d.text,
+        result: d.result,
+        verb: d.verb,
+        name: d.name
+      }))
     };
   }
   const tabIds = () => [...new Set([...handovers.keys(), ...owners.keys(), ...tabs.keys(), ...stops.keys()])];
@@ -670,7 +1057,13 @@ export function createGate(deps) {
       for (const m of [...t.running, ...t.waiting.map(w => w.meta)]) if (m.gateTab === from) m.gateTab = to;
       // A replaced tab is a new document: a page that was allowed once is not the same page any more.
       if (t.allowOnce) t.allowOnce = null;
+      // A replaced tab is a new document for a held command too; a download question is not about that document and moves with the tab.
+      if (t.approval) {
+        if (t.approval.question.cmd_id) closeApproval(to, 'cancelled', 'page_changed');
+        else t.approval.question.tab_id = to;
+      }
     }
+    for (const d of decisions) if (d.tab_id === from) d.tab_id = to;
     refresh(to);
   }
   // What a closed tab leaves for a late onReplaced.
@@ -694,6 +1087,8 @@ export function createGate(deps) {
     const t = tabs.get(id);
     if (t) {
       closeCrossing(id, 'cancelled', error ? 'tab_closed' : 'taken_back');
+      // The tab's runtime goes below: the question is closed while its timer and its command can still be reached.
+      closeApproval(id, 'cancelled', error ? 'tab_closed' : 'taken_back');
       clearTimer(t.timer);
       for (const w of t.waiting.splice(0)) {
         endStep(w.meta, 'refused');
@@ -716,10 +1111,12 @@ export function createGate(deps) {
       handovers: [...handovers].map(([id, h]) => [id, h]),
       stops: [...stops].map(([id, set]) => [id, [...set]]),
       owners: [...owners].slice(-LIMITS.owners),
-      activity
+      activity,
+      decisions: decisions.map(d => ({ ...d }))
     };
   }
   function restore(...sources) {
+    const restored = new Map();
     for (const s of sources) {
       if (!s) continue;
       for (const [id, h] of s.handovers || []) if (Number.isInteger(id) && h && Array.isArray(h.sites)) handovers.set(id, {
@@ -736,7 +1133,22 @@ export function createGate(deps) {
         t.steps = steps.slice(0, LIMITS.stepsPersisted);
         t.seq = Math.max(0, ...t.steps.map(x => x.seq || 0));
       }
+      // The decisions of both places (the session storage and reload_state) are one list: newest first, the same one once.
+      for (const d of Array.isArray(s.decisions) ? s.decisions : []) {
+        if (!d || typeof d !== 'object' || !Number.isFinite(d.at) || typeof d.text !== 'string' || !DECISION_RESULTS.includes(d.result)) continue;
+        const item = {
+          at: d.at,
+          tab_id: Number.isInteger(d.tab_id) ? d.tab_id : null,
+          session_key: typeof d.session_key === 'string' ? d.session_key : null,
+          text: d.text,
+          result: d.result,
+          verb: typeof d.verb === 'string' ? d.verb : null,
+          name: typeof d.name === 'string' ? d.name : null
+        };
+        restored.set(`${item.at}|${item.tab_id}|${item.text}|${item.result}`, item);
+      }
     }
+    decisions.splice(0, decisions.length, ...[...restored.values()].sort((a, b) => b.at - a.at).slice(0, LIMITS.decisions));
   }
   const idsOf = () => ({
     handovers: [...handovers.keys()],
@@ -753,6 +1165,12 @@ export function createGate(deps) {
     ownerOf,
     inherit,
     foreign,
+    setMode,
+    freeHandovers,
+    asks,
+    covers,
+    noteRules,
+    dropLocalRules,
     preflight,
     settle,
     siteDenied,
@@ -762,6 +1180,16 @@ export function createGate(deps) {
     crossingOf,
     mutes,
     guardOf,
+    openApproval,
+    closeApproval,
+    answerApproval,
+    pageChanged,
+    approvalOf,
+    findApproval,
+    openCount,
+    cancelAll,
+    announce,
+    askDownload,
     isStopped,
     stoppedTab,
     stop,

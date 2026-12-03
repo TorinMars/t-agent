@@ -73,7 +73,7 @@ function ListenerActions({ listener, onChanged }) {
   const [feedback, say] = useFeedback();
   const action = installAction(listener);
   const run = async kind => {
-    if (kind === 'uninstall' && !await confirmAsk({ title: t('Remove the T-Attention hooks?'), body: [t('They are removed from ~/.claude/settings.json on this machine.'), t('The tokens stay; revoke them under CLI tokens.')], confirmLabel: t('Remove'), destructive: true })) return;
+    if (kind === 'uninstall' && !await confirmAsk({ title: t('Remove the T-Attention hooks?'), body: [t('They are removed from the Claude settings file of T-Agent on this machine.'), t('The tokens stay; revoke them under CLI tokens.')], confirmLabel: t('Remove'), destructive: true })) return;
     setBusy(true);
     try {
       const result = await api('POST', `${BASE}/plugins/${encodeURIComponent(listener.name)}/${kind}`);

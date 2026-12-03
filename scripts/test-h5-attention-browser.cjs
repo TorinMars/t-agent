@@ -765,7 +765,7 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await claude.locator('.h5-plugin-install').textContent(), 'Update the hooks');
       const beforeInstall = pluginReads();
       await claude.locator('.h5-plugin-install').tap();
-      await claude.locator('.h5-plugin-actions', { hasText: 'Claude Code hooks added to ~/.claude/settings.json; the saved login still works.' }).waitFor();
+      await claude.locator('.h5-plugin-actions', { hasText: 'Claude Code hooks added to the Claude settings file of T-Agent; the saved login still works.' }).waitFor();
       await page.waitForFunction(() => !document.querySelector('.h5-plugin-page[data-name="claude"] .h5-plugin-install'));
       assert.equal(pluginReads(), beforeInstall + 1, 'the list is read again after the install');
       assert.equal(calls.filter(call => call.path === '/api/attention/plugins/claude/install' && call.method === 'POST').length, 1);

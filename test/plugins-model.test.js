@@ -99,7 +99,7 @@ test('installAction, canUninstall and showManualSteps follow the local state of 
 test('installSummary, secondsLeft, countdownText and codeGroups', async () => {
   const { installSummary, secondsLeft, countdownText, codeGroups } = await load();
   const t = text => `[${text}]`;
-  assert.equal(installSummary({ changed: true, client: 'written' }, { t }), '[Claude Code hooks added to ~/.claude/settings.json]; [a token "claude listener (this machine)" was made and saved].');
+  assert.equal(installSummary({ changed: true, client: 'written' }, { t }), '[Claude Code hooks added to the Claude settings file of T-Agent]; [a token "claude listener (this machine)" was made and saved].');
   assert.equal(installSummary({ changed: false, client: 'kept' }, { t }), '[The Claude Code hooks were already in place]; [the saved login still works].');
   assert.equal(installSummary(null), '');
   assert.equal(secondsLeft('2026-11-08T12:10:00.000Z', NOW), 600);

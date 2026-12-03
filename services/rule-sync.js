@@ -25,6 +25,7 @@ const path = require('path');
 const claudeShared = require('./shared-claude-settings');
 const { SKILL_NAMES: BUNDLED_SKILLS } = require('./agent-skills');
 const { claudeHome } = require('../lib/claude-home');
+const { terminalUserHome } = require('../lib/terminal-user');
 
 const STATE_KEY = 'rule_sync_v1';
 const CAPABILITY = 'rule-sync:receive';
@@ -482,7 +483,7 @@ function sessionClaudeSettings({ db, env = process.env, home = os.homedir(), log
 const errorCode = error => (/^[A-Z0-9_]+$/.test((error && (error.code || error.message)) || '') ? (error.code || error.message) : 'RULE_SYNC_FAILED');
 const unref = timer => { if (timer && timer.unref) timer.unref(); return timer; };
 
-function createRuleSync({ db, serviceLinks = null, request = null, identity = () => ({ instance_id: null, name: '' }), env = process.env, home = os.homedir(), now = Date.now, log = console, timing = {}, watch = fs.watch, dataDir = null, agentSkills = null }) {
+function createRuleSync({ db, serviceLinks = null, request = null, identity = () => ({ instance_id: null, name: '' }), env = process.env, home = terminalUserHome({ env }), now = Date.now, log = console, timing = {}, watch = fs.watch, dataDir = null, agentSkills = null }) {
   const paths = layout({ env, home });
   // The receiver's own records (the guard); without a data folder there is no guard.
   const store = dataDir ? { dir: path.join(dataDir, 'rule-sync'), applied: path.join(dataDir, 'rule-sync', 'applied-bundle.json'), backups: path.join(dataDir, 'rule-sync', 'overwritten') } : null;

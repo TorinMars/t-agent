@@ -56,8 +56,10 @@ the session hook's subagent count, task rename, and the plan usage's account fil
 - **Agent skills** (the `tcli`, `browser` and T-Attention skills) are installed into `<CLAUDE_CONFIG_DIR>/skills`, so sessions see them and the person's own Claude
   keeps only what it had. The automatic update follows the same home.
 - **The rules and skills sync** writes the shared rules, shared Claude settings and shared skills into the managed home.
-- **The T-Attention listener install** (`t-attention login`, the Settings button, `scripts/agent-sync.py`) writes the listener hooks into
+- **The T-Attention listener install** of T-Agent (`t-attention login`, the Settings button) writes the listener hooks into
   `<CLAUDE_CONFIG_DIR>/settings.json`, so sessions report to T-Attention. The plugin overview's "tool hooks" check looks at the same file.
+  `scripts/agent-sync.py`, run by the person from an ordinary shell, still writes the home it finds (`$CLAUDE_CONFIG_DIR` or `~/.claude`): that is the
+  person's own copy, not the one T-Agent's sessions use.
 
 ## Limits
 

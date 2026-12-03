@@ -85,7 +85,7 @@ export const showManualSteps = listener => !(listener && listener.local && liste
 // The line shown after an install: what was written. `result` is the answer of the install route.
 export function installSummary(result, { t = plain } = {}) {
   if (!result) return '';
-  const parts = [result.changed ? t('Claude Code hooks added to ~/.claude/settings.json') : t('The Claude Code hooks were already in place')];
+  const parts = [result.changed ? t('Claude Code hooks added to the Claude settings file of T-Agent') : t('The Claude Code hooks were already in place')];
   parts.push(result.client === 'written' ? t('a token "claude listener (this machine)" was made and saved') : t('the saved login still works'));
   return `${parts.join('; ')}.`;
 }

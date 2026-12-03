@@ -3,6 +3,7 @@ const os = require('os');
 const path = require('path');
 const { claudeHome } = require('../lib/claude-home');
 const syncStore = require('./settings-sync-store');
+const { terminalUserHome } = require('../lib/terminal-user');
 
 // ── Configurable items ──────────────────────────────────────────────
 // Values are always strings in the API; empty string = leave alone (do not change the existing value on that machine).
@@ -216,7 +217,7 @@ function applyToFile(tool, file, values) {
   return changed;
 }
 
-function createAgentConfig({ env = process.env, home = os.homedir() } = {}) {
+function createAgentConfig({ env = process.env, home = terminalUserHome({ env }) } = {}) {
   const where = () => locations(env, home);
   return {
     // Read the current values of each tool on this machine.

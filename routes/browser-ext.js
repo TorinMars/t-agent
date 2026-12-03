@@ -7,6 +7,8 @@
 //  - relay: /api/tcli/browser/* for `tcli browser` (scripts/tcli-browser.js): the terminal hook token in X-T-Agent-Task, X-T-Agent-Terminal and
 //           X-T-Agent-Token (lib/terminal-relay-auth.js) from this machine, mounted like the OSS relay before the body parsers and the gates.
 //           A request without those headers, or not from this machine, is passed on untouched (and meets the login gate).
+//           Commands: POST /cmd (a held command with accept_pending answers 202 { pending } at once), GET /cmd/:wait_id?wait_ms=N (the long poll
+//           of a wait, 200 the result, 202 still pending; lib/browser-waits.js).
 //           Recordings: GET /recordings, /recordings/:id, /recordings/:id/items[?kind&type&source&url&status&tab&limit&offset] (JSON lines),
 //           /recordings/:id/requests[?type&all&url&status&tab&limit&offset] (merged requests, JSON lines), /recordings/:id/frames/:n (a
 //           picture of a recording made with --frames, image/jpeg), DELETE /recordings/:id.
@@ -16,6 +18,7 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const express = require('express');
 const { parseItemFilter, parseRequestOptions } = require('../lib/browser-recording-query');
+const { createBrowserWaits } = require('../lib/browser-waits');
 const { fromThisMachine, isTerminalRequest, verifyTerminalRequest } = require('../lib/terminal-relay-auth');
 
 const EXTENSION_DIR = path.resolve(__dirname, '..', 'extensions', 'chrome');
@@ -99,6 +102,7 @@ function createBrowserRelayRouter({
   isLocal = fromThisMachine,
 } = {}) {
   const router = express.Router();
+  const waits = createBrowserWaits();
   router.use((req, res, next) => {
     if (!isTerminalRequest(req, isLocal)) return next('router');
     const { error, task } = verifyTerminalRequest(req, { db: db || require('../db'), verifyToken });
@@ -118,10 +122,48 @@ function createBrowserRelayRouter({
     const body = req.body || {};
     const timeoutMs = body.timeout_ms === undefined ? undefined : Number(body.timeout_ms);
     if (timeoutMs !== undefined && !Number.isFinite(timeoutMs)) return res.status(400).json({ error: 'BAD_PARAMS', message: 'timeout_ms must be a number' });
-    try {
-      const result = await bridge().command(body.method, body.params === undefined ? {} : body.params, { timeoutMs, context: req.terminalContext });
-      return res.json(result);
-    } catch (error) { return sendError(res, error); }
+    // Without accept_pending (an older tcli, or a caller that does not want the long wait) the request waits as it always did.
+    if (body.accept_pending !== true) {
+      try {
+        const result = await bridge().command(body.method, body.params === undefined ? {} : body.params, { timeoutMs, context: req.terminalContext });
+        return res.json(result);
+      } catch (error) { return sendError(res, error); }
+    }
+    // 1.2.0: a held command is answered 202 with its wait; the result comes from GET /cmd/:wait_id, or here when it ends before the question.
+    const owner = `${req.terminalContext.task_id}|${req.terminalContext.terminal_id}`;
+    let answered = false;
+    let wait = null;
+    const promise = bridge().command(body.method, body.params === undefined ? {} : body.params, {
+      timeoutMs, context: req.terminalContext,
+      onHeld: held => {
+        if (wait) { waits.setHeld(wait, held); return; }
+        if (answered) return;
+        wait = waits.add(owner, promise, held);
+        if (!wait) return; // too many waits: the request simply stays open
+        answered = true;
+        res.status(202).json({ pending: waits.pendingOf(wait) });
+      },
+      onResumed: () => { if (wait) waits.setHeld(wait, null); },
+    });
+    promise.then(result => { if (!answered) { answered = true; res.json(result); } }, error => { if (!answered) { answered = true; sendError(res, error); } });
+  });
+
+  // The long poll of a wait: its result once the command ends, or 202 with the pending approval. Only the terminal that sent the command may ask.
+  router.get('/cmd/:waitId', async (req, res) => {
+    let waitMs = 25_000;
+    if (req.query.wait_ms !== undefined) {
+      if (!/^\d+$/.test(String(req.query.wait_ms)) || Number(req.query.wait_ms) > 30_000) {
+        return res.status(400).json({ error: 'BAD_PARAMS', message: 'wait_ms must be a whole number 0 to 30000' });
+      }
+      waitMs = Number(req.query.wait_ms);
+    }
+    const owner = `${req.terminalContext.task_id}|${req.terminalContext.terminal_id}`;
+    const wait = waits.get(req.params.waitId, owner);
+    if (!wait) return res.status(404).json({ error: 'WAIT_NOT_FOUND', message: 'There is no such waiting command of this terminal' });
+    const done = await waits.settled(wait, waitMs);
+    if (!done) return res.status(202).json({ pending: waits.pendingOf(wait) });
+    if (wait.ok) return res.json(wait.result);
+    return sendError(res, wait.error);
   });
 
   router.get('/recordings', (req, res) => {

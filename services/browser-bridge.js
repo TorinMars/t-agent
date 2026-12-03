@@ -19,6 +19,10 @@
 //    proven by the hook token and never taken from a request body) for an extension that lists session.bind; the extension may send
 //    `{ type: 'req', id: 'q_<n>', method, params }` and gets `res` (handlers: bridge.onRequest, registered by services/browser-sessions.js);
 //    every well-formed event reaches the listeners of bridge.onEvent, and the last tab.state of each tab is kept;
+//  - approvals (extension 1.2.0): a connection that lists `approval` gets `approval` in the welcome and, for a command of a session, the session's
+//    saved rules as the top-level `rules`; input.upload carries `files_info` (names and sizes) for the question. While the person decides, the
+//    extension sends cmd.held / cmd.resumed: the command's timeout is put off and onHeld / onResumed tell the relay (routes/browser-ext.js), which
+//    answers 202 with a wait (lib/browser-waits.js) that GET /cmd/:wait_id reads later;
 //  - the care of T-Agent's tabs (services/browser-tab-care.js): which terminal used which tab, closed when the agent's turn ended, the terminal
 //    closed or the tab sat idle ("Closing T-Agent's tabs" in docs/design/browser-extension.md); only for an extension that lists `close.auto`;
 //  - the extension's own update: a hello from an unpacked extension older than extensions/chrome/manifest.json gets `{ type: 'reload' }`
@@ -138,6 +142,29 @@ const ERRORS = {
 const hashToken = token => crypto.createHash('sha256').update(String(token)).digest('hex');
 const cleanText = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '');
 const isPlainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+// 1.2.0: the brief of a held command, as the 202 answer and tcli show it (no text, only what names the action).
+function cleanBrief(value) {
+  const brief = isPlainObject(value) ? value : {};
+  return {
+    verb: cleanText(brief.verb, 20),
+    name: cleanText(brief.name, 80) || null,
+    n: Number.isInteger(brief.n) ? brief.n : null,
+    http_method: cleanText(brief.http_method, 10) || null,
+    site: cleanText(brief.site, 100),
+  };
+}
+// 1.2.0: the saved rules of a session, cleaned for the cmd message: at most 50 items { site (200), kinds (12, each 40) }.
+function cleanRules(value) {
+  if (!Array.isArray(value)) return [];
+  const rules = [];
+  for (const item of value) {
+    if (!isPlainObject(item) || typeof item.site !== 'string') continue;
+    const kinds = Array.isArray(item.kinds) ? item.kinds.filter(kind => typeof kind === 'string').slice(0, 12).map(kind => kind.slice(0, 40)) : [];
+    rules.push({ site: item.site.slice(0, 200), kinds });
+    if (rules.length >= 50) break;
+  }
+  return rules;
+}
 
 function validName(value) {
   if (typeof value !== 'string') return null;
@@ -428,9 +455,11 @@ function createBrowserBridge({
   }
   function welcomeMessage(browserId) {
     const info = engineInfo();
+    // 1.2.0: approvals need an engine (the session keys) and the approvals service (rulesFor).
+    const approval = Boolean(info) && typeof rulesFor === 'function';
     return {
       type: 'welcome', protocol: PROTOCOL, server_name: serverName(), browser_id: browserId,
-      features: info ? [FEATURE.SESSION_BIND, FEATURE.EXT_REQ] : [FEATURE.EXT_REQ],
+      features: info ? [FEATURE.SESSION_BIND, FEATURE.EXT_REQ, ...(approval ? [FEATURE.APPROVAL] : [])] : [FEATURE.EXT_REQ],
       ...(info ? { engine: info } : {}),
       own_origins: ownOriginList(),
     };
@@ -521,6 +550,35 @@ function createBrowserBridge({
     log(`Browser extension ${conn.browserId} runs ${conn.version || '?'}; asked it to reload to ${latest}`);
   }
 
+  // ── Held commands (extension 1.2.0, "Wire: approvals" in docs/design/browser-permissions.md) ──
+  // The command's own timer is put off while the person is asked: until the question ends (at most 10 minutes more) plus the command's timeout.
+  function rearmPending(conn, id, pending, afterMs) {
+    clearTimeout(pending.timer);
+    pending.timer = setTimeout(() => {
+      conn.pending.delete(id);
+      pending.reject(ERRORS.BROWSER_TIMEOUT(pending.method));
+    }, afterMs);
+  }
+  // cmd.held { id, approval_id, expires_at, brief }: only for a pending command of this connection; the question's own end is the new base.
+  function noteHeld(conn, data) {
+    const pending = typeof data.id === 'string' ? conn.pending.get(data.id) : null;
+    if (!pending) return;
+    if (typeof data.approval_id !== 'string' || !/^ap_[a-z0-9]{6,20}$/.test(data.approval_id)) return;
+    if (!Number.isFinite(data.expires_at)) return;
+    const wait = Math.min(Math.max(data.expires_at - now(), 0), 600_000);
+    rearmPending(conn, data.id, pending, wait + pending.timeout + graceMs);
+    pending.held = { approval_id: data.approval_id, expires_at: data.expires_at, brief: cleanBrief(data.brief) };
+    if (typeof pending.onHeld === 'function') { try { pending.onHeld(pending.held); } catch { /* the caller's own problem */ } }
+  }
+  // cmd.resumed { id }: the person answered and the command runs again, with its full timeout.
+  function noteResumed(conn, data) {
+    const pending = typeof data.id === 'string' ? conn.pending.get(data.id) : null;
+    if (!pending || !pending.held) return;
+    rearmPending(conn, data.id, pending, pending.timeout + graceMs);
+    pending.held = null;
+    if (typeof pending.onResumed === 'function') { try { pending.onResumed(); } catch { /* the caller's own problem */ } }
+  }
+
   function onResult(conn, message) {
     const pending = typeof message.id === 'string' ? conn.pending.get(message.id) : null;
     if (!pending) return; // late (timed out) or unknown
@@ -574,6 +632,10 @@ function createBrowserBridge({
         if (conn.recentEvents.length > RECENT_EVENTS) conn.recentEvents.shift();
       } else if (name === 'tab.state') {
         noteTabState(conn, data);
+      } else if (name === 'cmd.held') {
+        noteHeld(conn, data);
+      } else if (name === 'cmd.resumed') {
+        noteResumed(conn, data);
       } else if (!/^[a-z]+(\.[a-z_]+)+$/.test(name)) return;
     } catch (error) {
       log(`Browser extension event ${name} was not stored: ${error.code || error.message}`);
@@ -601,7 +663,8 @@ function createBrowserBridge({
   }
 
   // Sends one command and resolves with its result. `context`: { task_id, terminal_id } of the tcli call (recordings are tagged with it).
-  function command(method, params = {}, { timeoutMs, context = {} } = {}) {
+  // `onHeld` / `onResumed` (1.2.0): the relay hears when the person is asked and when the question closed (routes/browser-ext.js).
+  function command(method, params = {}, { timeoutMs, context = {}, onHeld = null, onResumed = null } = {}) {
     if (typeof method !== 'string' || !METHODS.includes(method)) return Promise.reject(ERRORS.METHOD_NOT_ALLOWED(method));
     if (params === null || params === undefined) params = {};
     if (!isPlainObject(params)) return Promise.reject(ERRORS.BAD_PARAMS('params must be an object'));
@@ -625,6 +688,16 @@ function createBrowserBridge({
     // input.upload: only real files within the limits, never a credential ("Upload" in docs/design/browser-extension.md).
     if (method === 'input.upload') {
       try { rest.files = checkUploadFiles(rest.files); } catch (error) { return Promise.reject(ERRORS.BAD_PARAMS(error.message)); }
+      // 1.2.0: a files_info from the HTTP body is never passed on; for an extension that asks approvals the bridge adds names, sizes and the
+      // shared folder, which the question shows instead of the paths. Without the sizes the field stays out.
+      delete rest.files_info;
+      if (conn.features.has(FEATURE.APPROVAL)) {
+        try {
+          const files = rest.files.map(file => ({ name: path.basename(file), bytes: fs.statSync(file).size }));
+          const dirs = new Set(rest.files.map(file => path.dirname(file)));
+          rest = { ...rest, files_info: { dir: dirs.size === 1 ? [...dirs][0] : null, files } };
+        } catch { /* the question shows the files alone */ }
+      }
     }
     // A command of a terminal that names no tab goes to the tab that terminal used last (that the care still has), not to whatever the extension
     // would pick ("Tab ownership" in docs/design/browser-extension.md). Only when the terminal has none is no tab sent.
@@ -641,6 +714,14 @@ function createBrowserBridge({
       if (session) noteSessionUse(conn, session.key);
       if (!conn.features.has(FEATURE.SESSION_BIND)) session = null;
     }
+    // 1.2.0: the saved rules of that session go with the command as a top-level field (never taken from params), only for an extension that
+    // lists approval and only for a command of a session; a session without rules carries an empty list.
+    let rules = null;
+    if (session && typeof rulesFor === 'function' && conn.features.has(FEATURE.APPROVAL)) {
+      let list = [];
+      try { list = rulesFor(session.key); } catch (error) { log(`Browser rules: ${error.message}`); }
+      rules = cleanRules(list);
+    }
     seq += 1;
     const id = `c_${seq}`;
     let entry;
@@ -649,9 +730,9 @@ function createBrowserBridge({
         conn.pending.delete(id);
         reject(ERRORS.BROWSER_TIMEOUT(method));
       }, timeout + graceMs);
-      entry = { resolve, reject, timer, method, tab: null };
+      entry = { resolve, reject, timer, method, tab: null, timeout, held: null, onHeld, onResumed };
       conn.pending.set(id, entry);
-      try { send(conn.ws, { type: 'cmd', id, method, params: rest, timeout_ms: timeout, ...(session ? { session } : {}) }); }
+      try { send(conn.ws, { type: 'cmd', id, method, params: rest, timeout_ms: timeout, ...(session ? { session } : {}), ...(rules !== null ? { rules } : {}) }); }
       catch (error) { clearTimeout(timer); conn.pending.delete(id); reject(ERRORS.BROWSER_NOT_CONNECTED()); }
     });
     return sent.then(result => {

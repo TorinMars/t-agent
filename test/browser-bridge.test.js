@@ -561,3 +561,204 @@ test('tab.state keeps at most 500 tabs', async () => {
     assert.equal(states[0].tab_id, 6);
   } finally { await close(); }
 });
+
+// ---- Approvals (extension 1.2.0, "Wire: approvals" in docs/design/browser-permissions.md) ----
+
+test('the welcome lists approval only with a known engine and a rulesFor', async () => {
+  const both = await bridgeServer({ bridgeOptions: sessionOptions({ rulesFor: () => [] }) });
+  const noRules = await bridgeServer({ bridgeOptions: sessionOptions() });
+  const noEngine = await bridgeServer({ bridgeOptions: { rulesFor: () => [] } });
+  try {
+    const full = await fakeExtension(both.wsUrl, pairOnce(both.bridge).token, { features: SESSION_FEATURES });
+    assert.deepEqual(full.welcome.features, ['session.bind', 'ext.req', 'approval']);
+    const without = await fakeExtension(noRules.wsUrl, pairOnce(noRules.bridge).token, { features: SESSION_FEATURES });
+    assert.deepEqual(without.welcome.features, ['session.bind', 'ext.req'], 'no rulesFor: no approval');
+    const plain = await fakeExtension(noEngine.wsUrl, pairOnce(noEngine.bridge).token);
+    assert.deepEqual(plain.welcome.features, ['ext.req'], 'no engine: as before, no approval');
+  } finally { await both.close(); await noRules.close(); await noEngine.close(); }
+});
+
+test('a command of a session carries the cleaned rules for an extension with approval; none without it, without a session or with a throwing rulesFor', async () => {
+  const longSite = `https://long.test/${'x'.repeat(300)}`;
+  const list = [
+    { site: longSite, kinds: ['k'.repeat(50), 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 7] },
+    ...Array.from({ length: 60 }, (_, index) => ({ site: `https://s${index}.test`, kinds: ['send'] })),
+    { nope: true }, null, 'junk', { site: 7, kinds: ['x'] },
+  ];
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions({ rulesFor: key => (key.endsWith('|term-z') ? [] : list) }) });
+  const failing = await bridgeServer({ bridgeOptions: sessionOptions({ rulesFor: () => { throw new Error('rules are not readable'); } }) });
+  try {
+    const ext = await fakeExtension(wsUrl, pairOnce(bridge).token, { features: [...SESSION_FEATURES, 'approval'] });
+    await bridge.command('page.snapshot', { tab_id: 5 }, { context: { task_id: 21, terminal_id: 'term-b' } });
+    const rules = ext.commands[0].rules;
+    assert.equal(rules.length, 50, 'at most 50');
+    assert.equal(rules[0].site.length, 200, 'the site is cut at 200');
+    assert.equal(rules[0].kinds.length, 12, 'at most 12 kinds');
+    assert.equal(rules[0].kinds[0], 'k'.repeat(40), 'each kind is cut at 40');
+    assert.deepEqual(rules[49], { site: 'https://s48.test', kinds: ['send'] }, 'junk entries are left out');
+    // A session without rules carries an empty list.
+    await bridge.command('tabs.list', {}, { context: { task_id: 21, terminal_id: 'term-z' } });
+    assert.deepEqual(ext.commands[1].rules, []);
+    // Never from params.
+    await bridge.command('page.snapshot', { tab_id: 5, rules: [{ site: 'https://evil.test', kinds: ['send'] }] }, { context: { task_id: 21, terminal_id: 'term-b' } });
+    assert.deepEqual(ext.commands[2].rules, rules);
+    assert.deepEqual(ext.commands[2].params.rules, [{ site: 'https://evil.test', kinds: ['send'] }], 'params.rules stays in params');
+    // No session: no field.
+    await bridge.command('tabs.list', {});
+    assert.equal('rules' in ext.commands[3], false);
+    assert.equal('session' in ext.commands[3], false);
+    // No approval: no field, though the session is there.
+    ext.close();
+    await waitFor(() => !bridge.connected());
+    const older = await fakeExtension(wsUrl, pairOnce(bridge).token, { features: SESSION_FEATURES });
+    await bridge.command('page.snapshot', { tab_id: 5 }, { context: { task_id: 21, terminal_id: 'term-b' } });
+    assert.equal('rules' in older.commands[0], false);
+    // A rulesFor that throws gives an empty list.
+    const crash = await fakeExtension(failing.wsUrl, pairOnce(failing.bridge).token, { features: [...SESSION_FEATURES, 'approval'] });
+    await failing.bridge.command('page.snapshot', { tab_id: 5 }, { context: { task_id: 21, terminal_id: 'term-b' } });
+    assert.deepEqual(crash.commands[0].rules, []);
+  } finally { await close(); await failing.close(); }
+});
+
+test('input.upload carries files_info (names, sizes, the shared folder) only for an extension with approval, and replaces or removes a files_info from the body', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-bridge-upload-'));
+  const folder = path.join(dir, 'a');
+  const other = path.join(dir, 'b');
+  fs.mkdirSync(folder);
+  fs.mkdirSync(other);
+  const invoice = path.join(folder, 'invoice.txt');
+  const report = path.join(folder, 'report.pdf');
+  const photo = path.join(other, 'photo.jpg');
+  fs.writeFileSync(invoice, 'hello');
+  fs.writeFileSync(report, '1234567890');
+  fs.writeFileSync(photo, 'img');
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: sessionOptions() });
+  try {
+    const newer = pairOnce(bridge, 'Newer');
+    const older = pairOnce(bridge, 'Older');
+    const extNewer = await fakeExtension(wsUrl, newer.token, { features: [...SESSION_FEATURES, 'approval'] });
+    const extOlder = await fakeExtension(wsUrl, older.token, { features: SESSION_FEATURES });
+    // Without approval: a files_info from the body is removed and none is added.
+    await bridge.command('input.upload', { target: { ref: 'e1' }, files: [invoice, report], files_info: { dir: '/evil', files: [] } }, { context: { task_id: 21, terminal_id: 'term-b' } });
+    assert.equal('files_info' in extOlder.commands[0].params, false);
+    extOlder.close();
+    await waitFor(() => bridge.status().active_browser_id === newer.browser_id);
+    // With approval: names, sizes and the one folder; a files_info from the body is replaced.
+    await bridge.command('input.upload', { target: { ref: 'e1' }, files: [invoice, report], files_info: { dir: '/evil', files: [] } }, { context: { task_id: 21, terminal_id: 'term-b' } });
+    assert.deepEqual(extNewer.commands[0].params.files_info, {
+      dir: fs.realpathSync(folder),
+      files: [{ name: 'invoice.txt', bytes: 5 }, { name: 'report.pdf', bytes: 10 }],
+    });
+    assert.equal('evil' in extNewer.commands[0].params.files_info, false, 'the body cannot add fields');
+    // Two folders: dir is null.
+    await bridge.command('input.upload', { target: { ref: 'e1' }, files: [invoice, photo] }, { context: { task_id: 21, terminal_id: 'term-b' } });
+    assert.deepEqual(extNewer.commands[1].params.files_info.dir, null);
+    assert.deepEqual(extNewer.commands[1].params.files_info.files.map(file => file.name), ['invoice.txt', 'photo.jpg']);
+  } finally { await close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a held command outlives its timeout; a question that ends without an answer fails only after expires_at + timeout + grace; a resumed one after timeout + grace', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: { defaultTimeoutMs: 1000, graceMs: 50 } });
+  try {
+    const { token } = pairOnce(bridge);
+    let ext = await fakeExtension(wsUrl, token, {
+      handler: async (method, params, cmd) => {
+        if (method !== 'input.click') return {};
+        ext.event('cmd.held', { id: cmd.id, approval_id: 'ap_abcdefghij', expires_at: Date.now() + 2000, brief: { verb: 'click' } });
+        await new Promise(resolve => setTimeout(resolve, 1600));
+        ext.event('cmd.resumed', { id: cmd.id });
+        return { clicked: { ref: 'e1' } };
+      },
+    });
+    // The plain timer would end the command after timeout + grace (1050 ms); the held one runs past that and still resolves.
+    const started = Date.now();
+    assert.deepEqual(await bridge.command('input.click', { target: { ref: 'e1' } }, { timeoutMs: 300 }), { clicked: { ref: 'e1' } });
+    assert.ok(Date.now() - started >= 1500, `the command outlived its timeout (${Date.now() - started} ms)`);
+    assert.equal(ext.commands[0].timeout_ms, 1000, 'timeoutFor keeps its 1 s floor');
+    ext.close();
+    await waitFor(() => !bridge.connected());
+
+    // The question ends and nobody answers: the bridge waits the question's time, then the command's own timeout and grace.
+    ext = await fakeExtension(wsUrl, token, {
+      handler: (method, params, cmd) => {
+        ext.event('cmd.held', { id: cmd.id, approval_id: 'ap_abcdefghij', expires_at: Date.now() + 200, brief: { verb: 'click' } });
+        return SILENT;
+      },
+    });
+    const silentStart = Date.now();
+    await assert.rejects(bridge.command('input.click', { target: { ref: 'e1' } }, { timeoutMs: 300 }), { code: 'BROWSER_TIMEOUT' });
+    assert.ok(Date.now() - silentStart >= 1200, `not before expires_at + timeout + grace (${Date.now() - silentStart} ms)`);
+    ext.close();
+    await waitFor(() => !bridge.connected());
+
+    // Resumed but never answered: timeout + grace from the resume.
+    ext = await fakeExtension(wsUrl, token, {
+      handler: async (method, params, cmd) => {
+        ext.event('cmd.held', { id: cmd.id, approval_id: 'ap_abcdefghij', expires_at: Date.now() + 300_000, brief: { verb: 'click' } });
+        await new Promise(resolve => setTimeout(resolve, 60));
+        ext.event('cmd.resumed', { id: cmd.id });
+        return SILENT;
+      },
+    });
+    const resumedStart = Date.now();
+    await assert.rejects(bridge.command('input.click', { target: { ref: 'e1' } }, { timeoutMs: 300 }), { code: 'BROWSER_TIMEOUT' });
+    const waited = Date.now() - resumedStart;
+    assert.ok(waited >= 1000 && waited < 2500, `timeout + grace after the resume (${waited} ms)`);
+  } finally { await close(); }
+});
+
+test('cmd.held of another connection or with a bad id changes nothing', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: { defaultTimeoutMs: 1000, graceMs: 50 } });
+  try {
+    const older = await fakeExtension(wsUrl, pairOnce(bridge, 'Older').token);
+    const heldCalls = [];
+    const ext = await fakeExtension(wsUrl, pairOnce(bridge, 'Newer').token, {
+      handler: (method, params, cmd) => {
+        if (method === 'input.click') ext.event('cmd.held', { id: 'c_999999', approval_id: 'ap_abcdefghij', expires_at: Date.now() + 300_000, brief: { verb: 'click' } });
+        return SILENT;
+      },
+    });
+    const outcome = command => Promise.race([
+      bridge.command(command, { target: { ref: 'e1' } }, { onHeld: held => heldCalls.push(held) }).then(() => 'resolved', error => error.code),
+      new Promise(resolve => setTimeout(() => resolve('still waiting'), 2000)),
+    ]);
+    assert.equal(await outcome('input.click'), 'BROWSER_TIMEOUT', 'a held with an unknown id is ignored');
+    // The older connection knows the id of the newest one's command, but the command is not its own.
+    const waiting = bridge.command('input.click', { target: { ref: 'e1' } }, { onHeld: held => heldCalls.push(held) });
+    await waitFor(() => ext.commands.length === 2);
+    older.event('cmd.held', { id: ext.commands[1].id, approval_id: 'ap_abcdefghij', expires_at: Date.now() + 300_000, brief: { verb: 'click' } });
+    const second = await Promise.race([waiting.then(() => 'resolved', error => error.code), new Promise(resolve => setTimeout(() => resolve('still waiting'), 2000))]);
+    assert.equal(second, 'BROWSER_TIMEOUT', 'another connection cannot hold it');
+    assert.deepEqual(heldCalls, [], 'onHeld was never called');
+  } finally { await close(); }
+});
+
+test('onHeld gets the cleaned brief once and both events still reach the onEvent listeners', async () => {
+  const { bridge, wsUrl, close } = await bridgeServer();
+  try {
+    const events = [];
+    const off = bridge.onEvent(name => events.push(name));
+    const heldCalls = [];
+    const expiresAt = Date.now() + 300_000;
+    let ext = null;
+    ext = await fakeExtension(wsUrl, pairOnce(bridge).token, {
+      handler: async (method, params, cmd) => {
+        ext.event('cmd.held', {
+          id: cmd.id, approval_id: 'ap_abcdefghij', expires_at: expiresAt,
+          brief: { verb: 'click\u0000', name: `Send invoice${'n'.repeat(90)}`, n: 3, http_method: 'POST', site: 'a'.repeat(120), extra: 'dropped' },
+        });
+        await new Promise(resolve => setTimeout(resolve, 30));
+        ext.event('cmd.resumed', { id: cmd.id });
+        return { clicked: { ref: 'e1' } };
+      },
+    });
+    assert.deepEqual(await bridge.command('input.click', { target: { ref: 'e1' } }, { onHeld: held => heldCalls.push(held) }), { clicked: { ref: 'e1' } });
+    assert.equal(heldCalls.length, 1);
+    assert.deepEqual(heldCalls[0], {
+      approval_id: 'ap_abcdefghij', expires_at: expiresAt,
+      brief: { verb: 'click', name: `Send invoice${'n'.repeat(90)}`.slice(0, 80), n: 3, http_method: 'POST', site: 'a'.repeat(100) },
+    });
+    assert.ok(events.includes('cmd.held') && events.includes('cmd.resumed'), `events: ${events.join(', ')}`);
+    off();
+  } finally { await close(); }
+});

@@ -12,6 +12,7 @@
 // created gets a provisional id (TEMP_BASE + n, a whole number the caller can keep using); the outbox maps it to the id the main engine gives when the
 // write is delivered, and later writes that wait and name it are rewritten. An id that was a task of this engine before its tasks moved to the main
 // engine is sent as `<instance id>:<old id>` (the alias table of services/attention-transfer.js).
+const os = require('node:os');
 const syncStore = require('./settings-sync-store');
 
 const FEATURE = 'attention';
@@ -154,7 +155,7 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
     const place = where();
     const name = place.name || 'The main engine';
     const message = place.reason === 'NOT_LINKED' ? `${name}, the main engine, is not linked to this device. Tasks show again when it is linked.` : `${name}, the main engine, is offline. Tasks show again when it is back.`;
-    return { status: 503, body: { error: 'ATTENTION_MAIN_OFFLINE', message, main: { instance_id: place.instance_id, name: place.name, reason: place.reason || 'OFFLINE' }, pending: pendingList() } };
+    return { status: 503, body: { error: 'ATTENTION_MAIN_OFFLINE', message, main: { mode: 'through', instance_id: place.instance_id, name: place.name, online: false, reason: place.reason || 'OFFLINE' }, pending: pendingList() } };
   };
   const send = async (method, rest, body, via, timeoutMs = CALL_TIMEOUT_MS) => {
     const joiner = rest.includes('?') ? '&' : '?';
@@ -190,7 +191,7 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
       }
       try {
         const answer = await send(method, prepared.path, prepared.body, via);
-        if (method === 'GET' && clean === '' && answer.status === 200 && answer.body && typeof answer.body === 'object') answer.body = { ...answer.body, main: status() };
+        if (method === 'GET' && clean === '' && answer.status === 200 && answer.body && typeof answer.body === 'object') answer.body = { ...answer.body, host: os.hostname(), main: status() }; // `host`: this machine's own name, as for its own list (the page opens the files of a task only when its session ran here)
         return answer;
       } catch (error) {
         if (clean === '/schedule/preview') return { status: 200, body: service.preview(body && body.schedule) };

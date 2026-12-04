@@ -492,3 +492,43 @@ test('in-process writers (an access alert) go through the outbox while another e
   writer.update(item.id, { status: 'done', result: 'It was me' }, { actor: 'access' });
   await until(() => A.rows()[0].status === 'done', 'updated through the provisional id');
 });
+
+test('the page\'s feed: the engines that take part are not read, and an offline main engine shows its line and the changes that wait', async t => {
+  const { startAttentionFeed } = await import(path.join('file://', __dirname, '..', 'scripts', 'h5-shell', 'attention-feed.mjs'));
+  globalThis.document = { addEventListener() {}, activeElement: null, visibilityState: 'visible' };
+  t.after(() => { delete globalThis.document; });
+  let state = { sources: [
+    { key: 'local', label: 'This machine', name: 'B', listed: true, instanceId: 'engine-b', capabilities: null },
+    { key: 'remote:1', label: 'A', name: 'A', listed: true, instanceId: 'engine-a', capabilities: ['attention:remote', 'attention:main'] },
+    { key: 'remote:2', label: 'Old', name: 'Old', listed: true, instanceId: 'engine-old', capabilities: ['attention:remote'] },
+  ] };
+  const reads = [];
+  let offline = false;
+  const api = async (method, url) => {
+    reads.push(url.split('?')[0]);
+    if (url.includes('remote-servers')) return { items: [], host: 'old-host' };
+    if (url.startsWith('/api/attention') && offline) throw Object.assign(new Error('offline'), { status: 503, data: { error: 'ATTENTION_MAIN_OFFLINE', message: 'A, the main engine, is offline. Tasks show again when it is back.', main: { name: 'A' }, pending: [{ at: 'x', kind: 'create', title: 'Waiting task' }] } });
+    return { items: [{ id: 5, title: 'On the main', status: 'todo' }], host: 'b-host', instance_id: 'engine-a', main: { mode: 'through', name: 'A', online: true, pending: [] } };
+  };
+  const ui = { get: () => state, set: next => { state = { ...state, ...(typeof next === 'function' ? next(state) : next) }; }, subscribe() {}, actions: {}, notify() {}, notifyEvent() {} };
+  class FakeEventSource { addEventListener() {} close() {} }
+  const feed = startAttentionFeed(ui, { api, EventSourceImpl: FakeEventSource });
+  t.after(() => feed.stop());
+  await settle(60);
+  assert.deepEqual(state.attention.engines.map(engine => engine.key), ['local', 'remote:2'], 'the engine that takes part is not read: its tasks are the main engine\'s');
+  assert.ok(!reads.some(url => url.includes('remote-servers/1')), reads.join(', '));
+  assert.deepEqual(state.attention.items.map(item => item.title), ['On the main']);
+  assert.equal(state.attention.mainOffline, null);
+  // The main engine goes away: the list fails with its words and the waiting changes are in the state.
+  offline = true;
+  await ui.actions.attentionReload();
+  await settle(60);
+  assert.equal(state.attention.mainOffline.message, 'A, the main engine, is offline. Tasks show again when it is back.');
+  assert.deepEqual(state.attention.mainOffline.pending.map(entry => entry.title), ['Waiting task']);
+  assert.equal(state.attention.items.length, 0);
+  offline = false;
+  await ui.actions.attentionReload();
+  await settle(60);
+  assert.equal(state.attention.mainOffline, null);
+  assert.equal(state.attention.status, 'ready');
+});

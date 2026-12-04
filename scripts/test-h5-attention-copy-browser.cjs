@@ -9,6 +9,7 @@
 //   Dismiss, which deletes the note);
 // - a device known only through another one ("Far", no row in the task list) is listed with its tag and "Far is not linked to this device";
 // - K01 hidden in the task list takes its copies away, shown again brings them back;
+// - the tasks are on the main engine and it is offline (503 ATTENTION_MAIN_OFFLINE): one line with its words and the changes that wait, no rows; back: the list returns;
 // - phone 390 (touch; screenshots attention-copy-*.png with H5_SHOT_DIR) and computer 1440 (mouse), Chinese.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -47,7 +48,7 @@ const SERVERS = [
 
 function makeWorld() {
   return {
-    hidden: [], calls: [], errors: [], k01Online: true, far: true, dismissed: [],
+    hidden: [], calls: [], errors: [], mainOffline: false, k01Online: true, far: true, dismissed: [],
     local: LOCAL_ITEMS(), k01: K01_ITEMS(), plain: [node(3, 'Plain task', 'todo', null, 3)],
   };
 }
@@ -83,6 +84,9 @@ async function serve(world, route) {
   if (p.startsWith('/api/attention')) {
     world.calls.push({ method, path: p + url.search, body });
     const rest = p.slice('/api/attention'.length);
+    if (rest === '' && method === 'GET' && world.mainOffline) {
+      return json({ error: 'ATTENTION_MAIN_OFFLINE', message: 'K01, the main engine, is offline. Tasks show again when it is back.', main: { instance_id: 'inst-k01', name: 'K01', reason: 'OFFLINE' }, pending: [{ at: AT, kind: 'create', id: 900000000000001, title: 'Buy milk' }, { at: AT, kind: 'update', id: 5, title: 'Release 2.0' }] }, 503);
+    }
     if (rest === '' && method === 'GET') return json({ items: world.local, host: 'mac', instance_id: 'inst-local', ...(url.searchParams.get('copies') === '1' ? { copies: copies(world) } : {}) });
     const dismiss = rest.match(/^\/copies\/queue\/(\d+)$/);
     if (dismiss && method === 'DELETE') { world.dismissed.push(Number(dismiss[1])); return route.fulfill({ status: 204, body: '' }); }
@@ -317,6 +321,31 @@ async function testChinese(browser) {
   await context.close();
 }
 
+// The tasks are on the main engine and it is offline: the list is replaced by one line and the changes that wait ("Tasks on the main engine").
+async function testMainOffline(browser) {
+  const world = makeWorld();
+  const { context, page } = await openPage(browser, world, { viewport: { width: 390, height: 844 }, zh: true });
+  await openSheet(page, 'tap');
+  world.mainOffline = true;
+  await page.evaluate(list => window.emitOn('/api/attention/stream', { kind: 'owners', owners: list }), owners(world));
+  await page.locator(`${SHEET} #h5-attention-main-offline`).waitFor();
+  const text = await page.locator(`${SHEET} #h5-attention-main-offline`).innerText();
+  assert.ok(text.includes('K01'), text);
+  assert.ok(/[\u4e00-\u9fff]/.test(text.split('\n')[0]), 'the line is in Chinese: ' + text);
+  assert.ok(text.includes('Buy milk') && text.includes(zh('New task')) && text.includes(zh('Edit')), text);
+  assert.equal(await page.locator(`${SHEET} #h5-attention-empty`).count(), 0, 'not the empty state');
+  assert.equal(await page.locator(`${SHEET} #h5-attention-error`).count(), 0);
+  assert.deepEqual(await page.evaluate(sheet => [...document.querySelectorAll(`${sheet} .h5-attention-row`)].map(el => el.dataset.key), SHEET), ['remote:8:3'], 'only the engine that does not take part (Plain) is left');
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'attention-main-offline-390.png') });
+  // Back: the list is read again and the line goes.
+  world.mainOffline = false;
+  await page.evaluate(list => window.emitOn('/api/attention/stream', { kind: 'owners', owners: list }), owners(world));
+  await page.locator(`${SHEET} #h5-attention-main-offline`).waitFor({ state: 'detached' });
+  await row(page, 'local:10').waitFor();
+  assert.deepEqual(world.errors, []);
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
@@ -328,6 +357,8 @@ async function testChinese(browser) {
     console.log('  computer 1440 mouse: ok');
     await testChinese(browser);
     console.log('  Chinese: ok');
+    await testMainOffline(browser);
+    console.log('  main engine offline: ok');
     console.log('h5 attention copy browser test passed');
   } finally {
     await browser.close();

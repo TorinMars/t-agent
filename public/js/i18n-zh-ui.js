@@ -1736,6 +1736,7 @@ I18n.add({
   "Restarting the service…": "正在重启服务…",
   "Restart stopped for this code": "此代码的重启已停止",
   "Mind maps": "思维导图",
+  "The main engine": "主引擎",
   "New map": "新建导图",
   "Import": "导入",
   "Export": "导出",

@@ -1,4 +1,4 @@
-// The mind map sync between linked services (services/mindmap-sync.js; "Mind maps on every engine" in docs/design/mind-maps.md).
+// The mind map sync between linked services (services/mindmap-sync.js; "Mind maps on the main engine" in docs/design/mind-maps.md).
 //   GET  /v1/mindmap-sync                                                -> { instance_id, public_key, company, max_seq, have }
 //   POST /v1/mindmap-sync/pull { instance_id, public_key, after, max_bytes } -> { instance_id, sealed }: a page of entries after `after`
 //   POST /v1/mindmap-sync/pull { instance_id, public_key, ids }          -> { instance_id, sealed }: those entries (a company computer reading a map)

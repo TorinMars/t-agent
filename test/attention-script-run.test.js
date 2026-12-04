@@ -1,5 +1,5 @@
 // "Run a script" of T-Attention schedules with real terminals (routes/terminal.js runScript: a new terminal of the task, the exit status read from the
-// wrapper's markers, the time limit) and through the service (services/attention.js: script_done / script_failed, the last 5 terminals kept).
+// wrapper's markers, the time limit) and through the service (services/attention.js: script_done / script_failed, only the newest terminal kept).
 // A temporary data folder and HOME (an empty .zshrc, so the user's shell setup is never read), a task in a temporary folder, short scripts.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -58,7 +58,7 @@ test('the time limit stops the script\'s process group', async () => {
   assert.ok(!table.split('\n').some(line => line.trim() === marker), `${marker} is not running any more`);
 });
 
-test('through the service: exit 0 is done, exit 2 is Needs you with its terminal, and an item keeps its last 5 script terminals', async () => {
+test('through the service: exit 0 is done, exit 2 is Needs you with its terminal, and an item keeps only its newest script terminal', async () => {
   const service = createAttentionService({ db, timeZone: () => 'Asia/Taipei' });
   service.setSessions({ check: terminal.promptState, send: terminal.sendPrompt, scriptTask: terminal.scriptTaskState, runScript: terminal.runScript, removeTerminal: terminal.removeScriptTerminal });
   const ended = id => new Promise(resolve => {
@@ -86,8 +86,8 @@ test('through the service: exit 0 is done, exit 2 is Needs you with its terminal
   assert.deepEqual([change.item.status, change.item.schedule_state], ['todo', 'waiting']);
   assert.deepEqual(change.item.script_runs.map(entry => entry.terminal_id), terminals.slice(1));
   const left = db.prepare('SELECT terminal_id FROM task_terminals WHERE task_id = ?').all(taskId).map(row => row.terminal_id);
-  assert.ok(!left.includes(terminals[0]), 'the oldest terminal of the item is removed');
-  for (const id of terminals.slice(1)) assert.ok(left.includes(id));
+  for (const id of terminals.slice(0, -1)) assert.ok(!left.includes(id), 'the terminal of an earlier run is removed');
+  assert.ok(left.includes(terminals.at(-1)), 'the newest run keeps its terminal');
 });
 
 test('the output log of a run: only what the script printed, without colours or markers, secrets masked; a long output keeps its head and tail', async () => {

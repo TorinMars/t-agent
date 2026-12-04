@@ -204,7 +204,7 @@ test('a prompt goes to an idle session and the run is done; a busy or missing se
   fails(() => service.runNow(plain.id), 'VALIDATION_FAILED', 400);
 });
 
-test('a script runs in a new terminal: exit 0 is done, another exit or the time limit is Needs you with its terminal; the last 5 terminals are kept', () => {
+test('a script runs in a new terminal: exit 0 is done, another exit or the time limit is Needs you with its terminal; only the newest run keeps a terminal and the last 5 run entries are kept', () => {
   const { service, sessions, at } = setup();
   fails(() => service.create({ title: 'x', then_action: { kind: 'script', task_id: 2, script: 'make' } }), 'VALIDATION_FAILED');
   fails(() => service.create({ title: 'x', then_action: { kind: 'script', task_id: 99, script: 'make' } }), 'VALIDATION_FAILED');
@@ -242,12 +242,13 @@ test('a script runs in a new terminal: exit 0 is done, another exit or the time 
   sessions.state.scripts[2].onEnd({ outcome: 'timeout', exit: null, duration_ms: 300000, terminal_id: 'run-3' });
   assert.equal(service.get(item.id).attention_reason, 'Script stopped after 5 min at 10:00');
   assert.equal(service.get(item.id).last_exit, null, 'a run stopped by the time limit has no exit status');
-  // Four more runs: the oldest two terminals are removed, five are kept.
+  // Four more runs: every new run removes the terminals of the earlier ones, so a daily script adds no row a day; five run entries are kept.
   for (let index = 4; index <= 7; index += 1) {
     service.runNow(item.id, { actor: 'user' });
     sessions.state.scripts[index - 1].onEnd({ outcome: 'exit', exit: 0, terminal_id: `run-${index}` });
   }
-  assert.deepEqual(sessions.state.removed, ['1:run-1', '1:run-2']);
+  // Each run asks again for every earlier terminal (also the ones an older version kept); one that is gone already is ignored.
+  assert.deepEqual([...new Set(sessions.state.removed)], ['1:run-1', '1:run-2', '1:run-3', '1:run-4', '1:run-5', '1:run-6']);
   assert.deepEqual(service.get(item.id).script_runs.map(entry => entry.terminal_id), ['run-3', 'run-4', 'run-5', 'run-6', 'run-7']);
   // A run open when the server stopped is ended as stopped at the next start.
   service.runNow(item.id, { actor: 'user' });

@@ -1129,7 +1129,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   }
 
   // A script run: a new terminal of the task (sessions.runScript), recorded on the item (script_runs, context.tagent: "Open terminal" opens it);
-  // the runs beyond the last SCRIPT_RUNS_KEPT lose their terminal. Returns the changes to publish.
+  // a new run removes the terminals of the earlier runs (only the newest run keeps one). Returns the changes to publish.
   function startScript(id, action, { actor, atMs, runId = null }) {
     const row = selectItem.get(Number(id));
     const time = scheduling.clockIn(atMs, zoneOf(row));
@@ -1154,8 +1154,13 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const change = db.transaction(() => {
       const current = selectItem.get(Number(id));
       if (!current) return null;
-      const runs = [...runsOf(current), { terminal_id: started.terminal_id, task_id: String(action.task_id), at: iso(atMs) }];
-      while (runs.length > SCRIPT_RUNS_KEPT) removed.push(runs.shift());
+      // Only the newest run keeps a terminal (every earlier run's output is in its run record, and "Open terminal" points at the newest),
+      // so a daily script does not add a row to the session list each day; the run entries themselves stay (the last SCRIPT_RUNS_KEPT).
+      // Every earlier entry is asked for again, which also clears the terminals an older version kept; one that is gone already is ignored.
+      const earlier = runsOf(current);
+      for (const run of earlier) removed.push(run);
+      const runs = [...earlier, { terminal_id: started.terminal_id, task_id: String(action.task_id), at: iso(atMs) }];
+      while (runs.length > SCRIPT_RUNS_KEPT) runs.shift();
       writeFields(current.id, { script_runs: JSON.stringify(runs), context: withTerminal(current, action.task_id, started.terminal_id), updated_at: iso(atMs) });
       const item = get(current.id);
       const event = writeEvent(current.id, iso(atMs), actorOf(actor), 'updated', current.status, item.status, { context: ['tagent'], script_terminal: started.terminal_id });

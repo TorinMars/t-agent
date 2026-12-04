@@ -20,7 +20,7 @@ export const SETTINGS_GROUPS = GROUPS.map(group => group.id);
 export const groupInfo = id => GROUPS.find(group => group.id === id) || null;
 
 const SECTIONS = {
-  workdir: 'tasks-files', oss: 'tasks-files', 'agent-skills': 'tasks-files', 'claude-code': 'tasks-files', 'browser-ext': 'tasks-files', 'browser-workflows': 'tasks-files', 'agent-backends': 'tasks-files',
+  workdir: 'tasks-files', oss: 'tasks-files', 'agent-skills': 'tasks-files', 'claude-code': 'tasks-files', 'browser-ext': 'tasks-files', 'browser-workflows': 'tasks-files', 'agent-backends': 'tasks-files', 'agent-config': 'tasks-files',
   voice: 'voice-translate', translate: 'voice-translate',
   'key-haptics': 'keyboard',
   link: 'devices', 'peer-fs': 'devices', 'sign-in': 'devices', 'public-address': 'devices', 'rule-sync': 'devices', advanced: 'devices', connect: 'devices', remote: 'devices',

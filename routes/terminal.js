@@ -644,7 +644,7 @@ function createTerminal(taskId, options = {}) {
   }
   if (command && !sessionId && agent === 'claude') {
     sessionId = crypto.randomUUID();
-    command = newClaudeCommand(sessionId);
+    command = `${newClaudeCommand(sessionId)}${newSessionFlags(taskId, backend)}`;
   }
   const count = listTerminals(taskId).length + 1;
   const title = named || (command ? `${AGENT_LABELS[agent]} ${count}` : `Terminal ${count}`);
@@ -740,20 +740,33 @@ function agentSessionExists(agent, dir, home, sessionId) {
   return listSessions(agent, dir, home, 200).some(entry => entry.id === sessionId);
 }
 
+// The flags of the saved defaults for a NEW Claude session of this task's owner ("Defaults for new Claude sessions" in docs/design/agent-backends.md), or ''.
+// Only the commands that start a new session use it: never a resume, a fork or a backend switch. A failure to read them starts the session without.
+function newSessionFlags(taskId, backend) {
+  try {
+    const task = db.prepare('SELECT user_id FROM tasks WHERE id = ?').get(Number(taskId));
+    return task && task.user_id ? require('../services/agent-config').newSessionFlags(db, task.user_id, { backend }) : '';
+  } catch (error) {
+    console.warn(`[terminal] could not read the defaults for new Claude sessions: ${error.message}`);
+    return '';
+  }
+}
+
 function reopenCommand(taskId, id, workDir, peer = peerFsOn()) {
   const row = id === 'default' ? null : db.prepare('SELECT agent, agent_session_id, backend, fork_from FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
   if (!row || !KNOWN_AGENTS.has(row.agent)) return null;
   const name = sessionName(taskId, id);
   const backend = agentBackends.isBackend(row.backend) ? row.backend : null;
   const typed = command => withSessionHook(row.agent, withSessionName(row.agent, command, name), peer);
-  if (!row.agent_session_id) return typed(startupCommand(row.agent));
+  // A session that has not started yet is a new one: it gets the saved defaults. A resume (below) never does.
+  if (!row.agent_session_id) return typed(`${startupCommand(row.agent)}${row.agent === 'claude' ? newSessionFlags(taskId, backend) : ''}`);
   const exists = agentSessionExists(row.agent, workDir, sessionHome(row.agent), row.agent_session_id);
   if (exists) return typed(`${startupCommand(row.agent, row.agent_session_id)}${resumeModelFlag(row.agent, row.agent_session_id, workDir, backend)}`);
   // A fork that never got to write its own transcript (the server restarted before its first start) is copied again from its source; without the source it starts new.
   if (row.agent === 'claude' && row.fork_from && agentSessionExists('claude', workDir, sessionHome('claude'), row.fork_from)) {
     return typed(`${forkClaudeCommand(row.fork_from, row.agent_session_id)}${resumeModelFlag(row.agent, row.fork_from, workDir, backend)}`);
   }
-  return typed(row.agent === 'claude' ? newClaudeCommand(row.agent_session_id) : startupCommand(row.agent));
+  return typed(row.agent === 'claude' ? `${newClaudeCommand(row.agent_session_id)}${newSessionFlags(taskId, backend)}` : startupCommand(row.agent));
 }
 
 // Sessions of an agent CLI that were run in the task's working directory (newest first). A new terminal starts there, so the list of

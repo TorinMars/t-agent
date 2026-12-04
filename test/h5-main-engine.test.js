@@ -249,12 +249,11 @@ test('coreFetch: a refusal of the main engine itself passes as it is, and a writ
   assert.equal(flaky.store.mainState().block, null);
 });
 
-test('coreFetch: removing one storage service (a query) is not sent to the main engine, which would drop the query and remove both', async () => {
-  const { core, calls } = await setup({}, VIEW);
+test('coreFetch: removing one storage service sends its query to the main engine, which passes it on (only that service is removed there)', async () => {
+  const { core, calls } = await setup({ 'DELETE /api/main-settings/oss/config?provider=cos': reply(200, {}) }, VIEW);
   const res = await core.coreFetch('/api/oss/config?provider=cos', { method: 'DELETE' });
-  assert.equal(res.status, 409);
-  assert.equal((await res.json()).error, 'Open K01’s own page to change this');
-  assert.deepEqual(writes(calls), [], 'nothing was sent anywhere');
+  assert.equal(res.status, 200);
+  assert.deepEqual(writes(calls).map(call => call.url), ['/api/main-settings/oss/config?provider=cos'], 'only the main engine was asked, with the query');
   const all = await setup({ 'DELETE /api/main-settings/oss/config': reply(200, {}) }, VIEW);
   assert.equal((await all.core.coreFetch('/api/oss/config', { method: 'DELETE' })).status, 200);
 });

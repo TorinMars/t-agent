@@ -8,7 +8,7 @@
 //     engine's copy. A page the main engine answers whole (agent-config, the notifier rules, the window card) keeps this engine's own fields and takes only the
 //     shared one from it (main-engine.mjs SHARED_FIELD).
 // When this engine is the main one, or no engine is, the request goes out as it is. Anything that is not a core route is `fetch` itself.
-import { CORE_ROUTES, SHARED_FIELD, blockLine, coreEntry, isBlock, kindOfCode, mainUrl, mergeShared, ownPageLine, splitUrl, splitWrite } from './main-engine.mjs';
+import { CORE_ROUTES, SHARED_FIELD, blockLine, coreEntry, isBlock, kindOfCode, mainUrl, mergeShared, splitUrl, splitWrite } from './main-engine.mjs';
 import { ensureMainEngine, noteBlock, rawFetch, staleView } from './main-engine-store.mjs';
 
 const tr = text => (typeof globalThis.I18n !== 'undefined' && globalThis.I18n.t ? globalThis.I18n.t(text) : text);
@@ -40,11 +40,8 @@ async function readCore(url, init, main) {
 }
 
 async function writeCore(url, init, entry, main, method) {
-  const parts = splitUrl(url);
   const { main: mainBody, rest } = splitWrite(entry, bodyOf(init));
   if (mainBody === null) return rawFetch(url, init); // the device's own part of a mixed route
-  // The main engine's route does not carry a query string: removing one storage service (`?provider=`) would remove both there.
-  if (method === 'DELETE' && parts.query) return failed(409, 'MAIN_ENGINE_ONLY', ownPageLine(main.name));
   const res = await rawFetch(mainUrl(url), withBody(init, mainBody));
   if (res.ok) {
     noteBlock(null);

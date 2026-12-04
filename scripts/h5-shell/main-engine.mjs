@@ -107,7 +107,6 @@ export function blockLine(kind, name) {
   if (kind === 'unsupported') return `Update ${name} to change shared settings.`;
   return '';
 }
-export const ownPageLine = name => `Open ${name}’s own page to change this`; // the same words as device-target.mjs ownPageText
 
 // The answer of GET /api/main-engine, cleaned; null for anything else (an older server answers 404).
 export function normalizeView(data) {

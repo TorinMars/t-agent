@@ -5,7 +5,7 @@
 // services/settings-sync.js; this module holds:
 //   - the mark: system_state `main_engine_v1` { instance_id, name }, a registry group (`main-engine`) of the settings sync, so every engine agrees on it;
 //   - the page's view of it (this engine and the linked devices as candidates, and why one cannot be chosen) and the choice;
-//   - the forwarding of a write to the main engine: the request { method, path, body } and its answer { status, body } carry secrets (API keys), so
+//   - the forwarding of a write to the main engine: the request { method, path, query, body } and its answer { status, body } carry secrets (API keys), so
 //     they travel only inside AES-256-GCM envelopes under a key derived (HKDF, own info) from the link key of the settings sync, with additional data
 //     that names the direction, the sender and the link. A wrong key, another direction or another link fails closed. Nothing of a body is logged.
 const crypto = require('crypto');
@@ -147,10 +147,10 @@ function createMainEngine(options) {
 
   // ---- Forwarding a write to the main engine (the device that asks) ----
   // Never throws anything but a fault { statusCode, message: CODE } for the page: { status, body } is the main's answer.
-  async function forward({ method, path, body }) {
+  async function forward({ method, path, query = '', body }) {
     const current = mark();
     if (!current) throw fault('MAIN_ENGINE_NOT_SET', 409);
-    if (current.instance_id === me()) return runLocalRequest({ method, path, body });
+    if (current.instance_id === me()) return runLocalRequest({ method, path, query, body });
     const peer = peerFor(current.instance_id);
     if (!peer) throw fault('MAIN_ENGINE_NOT_LINKED', 409);
     if (!peer.online) throw fault('REMOTE_OFFLINE', 502);
@@ -161,7 +161,7 @@ function createMainEngine(options) {
       const key = mainKeyFrom(settingsSync.linkKey(peer, theirs.public_key));
       const answer = await request(peer.baseUrl, '/v1/main-settings', peer.token, {
         method: 'POST', timeoutMs: FORWARD_TIMEOUT_MS,
-        body: { instance_id: me(), public_key: mine, sealed: seal(key, { method, path, body: body === undefined ? null : body }, aadOf('request', me(), peer.id)) },
+        body: { instance_id: me(), public_key: mine, sealed: seal(key, { method, path, query, body: body === undefined ? null : body }, aadOf('request', me(), peer.id)) },
       });
       const payload = open(key, answer && answer.sealed, aadOf('response', current.instance_id, peer.id));
       if (!Number.isInteger(payload.status) || payload.status < 100 || payload.status > 599) throw fault('INVALID_MAIN_SETTINGS_ANSWER', 502);
@@ -195,7 +195,7 @@ function createMainEngine(options) {
   // ---- The main engine (the device that answers) ----
   // POST /v1/main-settings { instance_id, public_key, sealed } from a linked engine: opens the request, checks the table of routes, runs it through the
   // page's own routers and seals the answer. `table`: (method, path) => entry | null; `bodyFor`: (entry, body) => body.
-  async function serve(link, given, { table, bodyFor }) {
+  async function serve(link, given, { table, bodyFor, queryFor = () => '' }) {
     if (!syncEnabled()) throw fault('NOT_FOUND', 404);
     const peer = peers().find(candidate => candidate.id === link.id);
     if (!peer) throw fault('LINKED_ONLY', 403);
@@ -211,7 +211,9 @@ function createMainEngine(options) {
     const path = typeof payload.path === 'string' ? payload.path : '';
     const entry = table(method, path);
     if (!entry) return sealed({ status: 404, body: { error: 'MAIN_SETTING_NOT_ALLOWED' } });
-    const result = await runLocalRequest({ method, path, body: bodyFor(entry, payload.body) });
+    // The query is checked again here against the entry (only the names it lists), whatever the asking engine sent.
+    const query = queryFor(entry, typeof payload.query === 'string' ? payload.query : '');
+    const result = await runLocalRequest({ method, path, query, body: bodyFor(entry, payload.body) });
     return sealed({ status: result.status, body: result.body === undefined ? null : result.body });
   }
 

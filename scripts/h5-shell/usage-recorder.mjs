@@ -40,12 +40,16 @@ const projectClass = el => {
 // The round part of an MUI Switch, Checkbox or Radio is a ButtonBase around the real input: the input is the control.
 const inputOf = el => (el.matches('.MuiSwitch-switchBase,.MuiCheckbox-root,.MuiRadio-root') && el.querySelector('input')) || el;
 
+// `data-track="off"` on a control or on any element above it: nothing inside is ever recorded or counted as seen ("What is recorded, and what never
+// is" in docs/design/usage-data.md). For controls that are not presses of the person, like the hidden haptic switch of key-feedback.mjs.
+const optedOut = el => Boolean(el.closest('[data-track="off"]'));
+
 // The control a click or key landed on, or null (text, the terminal, a disabled control).
 export function controlOf(target) {
   let el = target && target.closest ? target.closest(CONTROL) : null;
   if (el) el = inputOf(el);
   // A character key of the on-screen keyboard (Osk.jsx, data-char) is typing: never recorded, not even as a count.
-  if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true' || el.hasAttribute('data-char')) return null;
+  if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true' || el.hasAttribute('data-char') || optedOut(el)) return null;
   return el;
 }
 
@@ -78,7 +82,11 @@ const SURFACES = [
   ['#h5-switcher', 'switcher'], ['#h5-columns-nav', 'rail'], ['#h5-bnav', 'bottom-nav'], ['.h5-add-menu', 'menu:commands'], ['#h5-keys', 'key-row'],
   ['#h5-osk', 'keyboard'], ['#h5-attention-sheet', 'attention'], ['#h5-design-sheet', 'design'], ['#h5-files-sheet', 'files'], ['#h5-mindmap,#h5-columns-maps-view', 'maps'],
   ['#h5-term-menu,#h5-session-menu', 'task-menu'],
+  ['#h5-notebook', 'notebook'], ['.h5-notices', 'notice'],
 ];
+// A container may name its own surface with `data-surface` (a fixed lower-case name, `learn:mode`): the Learn screens are a dialog on a phone and a
+// panel on a computer, and the same name serves both. The closest one wins, so `learn:coach` inside `learn` is `learn`'s coach.
+const MARKED = /^[a-z][a-z0-9-]{0,23}(?::[a-z0-9-]{1,24})?$/;
 const portalSurface = (el, selector, kind) => {
   const root = el.closest(selector);
   if (!root) return null;
@@ -93,6 +101,9 @@ export function surfaceOf(el) {
     return name ? `settings:${name}` : 'settings';
   }
   for (const [selector, name] of SURFACES) if (el.closest(selector)) return name;
+  const marked = el.closest('[data-surface]');
+  const named = marked && marked.getAttribute('data-surface');
+  if (named && MARKED.test(named)) return named;
   const portal = portalSurface(el, '.MuiMenu-root,.MuiPopover-root', 'menu') || portalSurface(el, '.MuiDialog-root', 'dialog');
   if (portal) return portal;
   if (el.closest('#h5-tasks')) return 'task-list';
@@ -100,6 +111,7 @@ export function surfaceOf(el) {
   if (el.closest('.h5-header')) return 'header';
   if (el.closest('#h5-columns')) return 'columns';
   if (el.closest('.MuiSnackbar-root')) return 'notice';
+  if (el.closest('#h5-terminal')) return 'terminal'; // the terminal area: its copy and open-link bars, the empty state, the mouse handle and ball
   return 'page';
 }
 
@@ -187,7 +199,7 @@ export function startRecorder(ui, { doc = document, win = window, url = '/api/ui
     for (const el of doc.querySelectorAll(CONTROL)) {
       if (seen.length >= SEEN_MAX) break;
       const control = inputOf(el); // a disabled control is shown too, so it counts as seen
-      if (control.hasAttribute('data-char')) continue;
+      if (control.hasAttribute('data-char') || optedOut(control)) continue;
       const entry = { key: identityOf(control).key, surface: surfaceOf(control), layout };
       const id = `${entry.key}|${entry.surface}|${layout}`;
       if (!known.has(id)) { known.add(id); seen.push(entry); }

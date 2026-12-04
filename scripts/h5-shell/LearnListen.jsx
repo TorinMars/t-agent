@@ -269,7 +269,7 @@ export function ListenPlayer({ phone, settings, setSettings, hush = false, onClo
   if (phone) {
     return (
       <>
-        <Dialog id="h5-learn-listen" open fullScreen onClose={leave} aria-labelledby="h5-learn-listen-title" sx={PHONE_ROOT}
+        <Dialog id="h5-learn-listen" data-surface="learn:listen" open fullScreen onClose={leave} aria-labelledby="h5-learn-listen-title" sx={PHONE_ROOT}
           slots={{ transition: Slide }} slotProps={{ transition: { direction: 'up' }, paper: { className: 'h5-learn-listen-page', sx: PAPER } }}>
           <AppBar position="static" color="default" enableColorOnDark elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
             <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>
@@ -286,7 +286,7 @@ export function ListenPlayer({ phone, settings, setSettings, hush = false, onClo
   }
   return (
     <>
-      <Box id="h5-learn-listen" role="region" aria-labelledby="h5-learn-listen-title" data-layout="side"
+      <Box id="h5-learn-listen" data-surface="learn:listen" role="region" aria-labelledby="h5-learn-listen-title" data-layout="side"
         sx={{ position: 'fixed', top: 0, right: 0, bottom: 'var(--h5-listen-bar, 0px)', width: SIDE_WIDTH, zIndex: 1256, display: 'flex', flexDirection: 'column', bgcolor: 'background.default', color: 'text.primary', borderLeft: 1, borderColor: 'divider' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 64, pl: 3, pr: 1.5, flexShrink: 0 }}>
           <Typography id="h5-learn-listen-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{title}</Typography>

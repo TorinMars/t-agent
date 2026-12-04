@@ -262,7 +262,7 @@ export function AskPanel({ open, onClose, phone, card, exercise, result, answer,
         slotProps={{
           backdrop: { sx: { bgcolor: 'rgba(0, 0, 0, 0.32)' } },
           paper: {
-            id: 'h5-learn-ask', className: 'h5-learn-ask', 'data-layout': 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'h5-learn-ask-title',
+            id: 'h5-learn-ask', 'data-surface': 'learn:ask', className: 'h5-learn-ask', 'data-layout': 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'h5-learn-ask-title',
             // The top at about 150px (less on a short screen), the bottom at the bottom of the screen or, with the system keyboard up, at its top.
             sx: { ...paper, top: 'min(150px, 18vh)', bottom: 'auto', height: 'calc(var(--h5-height, 100dvh) - min(150px, 18vh))', maxHeight: 'none', borderTopLeftRadius: 8, borderTopRightRadius: 8 },
           },
@@ -273,7 +273,7 @@ export function AskPanel({ open, onClose, phone, card, exercise, result, answer,
   }
   if (!open) return null;
   return (
-    <Box id="h5-learn-ask" className="h5-learn-ask" data-layout="side" role="complementary" aria-labelledby="h5-learn-ask-title"
+    <Box id="h5-learn-ask" data-surface="learn:ask" className="h5-learn-ask" data-layout="side" role="complementary" aria-labelledby="h5-learn-ask-title"
       sx={{ ...paper, position: 'fixed', top: 0, right: 0, bottom: 0, width: ASK_WIDTH, zIndex: 1, bgcolor: 'background.default', backgroundImage: 'none', borderLeft: 1, borderColor: 'divider' }}>
       {contents}
     </Box>

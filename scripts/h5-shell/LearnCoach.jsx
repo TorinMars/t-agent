@@ -590,13 +590,13 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
             {moreButton}
           </Toolbar>
         </AppBar>
-        <Box id="h5-learn-coach" data-layout="phone" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>{conversation}</Box>
+        <Box id="h5-learn-coach" data-surface="learn:coach" data-layout="phone" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>{conversation}</Box>
         {menuNode}
       </>
     );
   }
   return (
-    <Box id="h5-learn-coach" data-layout="wide" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
+    <Box id="h5-learn-coach" data-surface="learn:coach" data-layout="wide" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: 3, pr: 2, pt: 3, pb: 1, minHeight: 40 }}>
         <Typography id="h5-learn-view-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('English chat')}</Typography>
         {moreButton}

@@ -202,6 +202,7 @@ async function ios(browser) {
   const before = await switchTicks(page);
   await press(page, '#h5-keys [data-key="Escape"]');
   assert.equal(await switchTicks(page), before + 1, 'iPhone: the key row plays the switch tap by default');
+  assert.equal(await page.locator('label[for="h5-key-haptic"]').getAttribute('data-track'), 'off', 'the usage tracker ignores the haptic switch ("Usage data" in docs/design/usage-data.md)');
   await openKeyboardGroup(page);
   assert.equal(await page.locator('#h5-sec-key-haptics input[type="radio"]').count(), 0, 'no strengths on an iPhone');
   const toggle = page.locator('#h5-key-haptics-switch');

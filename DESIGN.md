@@ -360,3 +360,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.206.0 Mind map topics can hold a picture pasted or chosen from a file
 > v2.207.0 Tencent Cloud COS as a second storage service for image and file upload and tcli oss
 > v2.207.1 Imported mind maps are named after their first root topic
+> v2.208.0 Core settings live on one main engine and are sent to every engine; mind maps, English learning and T-Attention tasks are kept only on the main engine once one is chosen; the settings gain Claude session defaults, the GLM Coding Plan key, both OSS and COS side by side, the English learning switch and skills installed on every device; fewer presses to update, delete with Undo, a shorter key row and the plan usage figure

@@ -84,7 +84,6 @@ async function serve(route) {
   if (p === '/api/tasks' && route.request().method() === 'GET') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }]);
   if (p === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
   if (p === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
-  if (p === '/api/tasks/1/agent/conversations') return json([]);
   if (p === '/api/tasks/1/terminals/h5-default/cwd') { cwdAsks += 1; return json(liveCwd); }
   if (p === '/api/tasks/1/files/image') {
     images.push(url.searchParams.get('path'));

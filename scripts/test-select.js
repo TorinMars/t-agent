@@ -219,7 +219,7 @@ function selectChanged({ files, changed, manifest, readText, loads = null }) {
 function checkAreaCoverage({ files, manifest }) {
   const { browser } = testFiles(files);
   const sourceGlobs = [...manifest.areas.flatMap(area => area.sources), ...manifest.shellWide];
-  const folders = ['scripts/h5-shell/', 'scripts/agent-chat/', 'scripts/mindmap/', 'scripts/notebook/'];
+  const folders = ['scripts/h5-shell/', 'scripts/mindmap/', 'scripts/notebook/'];
   const uncoveredScripts = browser.filter(file => !manifest.areas.some(area => matchesAny(file, area.tests)));
   const uncoveredSources = files.filter(file => folders.some(prefix => file.startsWith(prefix)) && !matchesAny(file, sourceGlobs));
   const deadGlobs = [];

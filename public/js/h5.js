@@ -1,6 +1,6 @@
 // The page (/ and /h5, for every device): tasks, terminals, image upload and translate-and-send. Its task terminals are shared with other open copies
 // of the page and other Clients; only one client at a time is attached to a terminal, and the other one can take it over with a button.
-// This file is the controller: the tasks, the terminals and their sockets, the chat, the viewport. What the page looks like is the Material UI shell
+// This file is the controller: the tasks, the terminals and their sockets, the viewport. What the page looks like is the Material UI shell
 // (scripts/h5-shell, js/h5-shell.js): this file writes the state the shell shows (`ui.set`) and registers what a tap does (`ui.actions`).
 (() => {
   const $ = id => document.getElementById(id);
@@ -323,7 +323,6 @@
   }
   function measureAgain() {
     fitViewport();
-    if (agentChat) fitAgentView();
     if (mindmap) fitMindmapView();
     if (notebook) fitNotebookView();
   }
@@ -399,7 +398,7 @@
     closeWarm(item => item.source === from);
     if (earlySocket && earlySocket.source === from) dropEarlySocket();
     if (store.get('source') === from.key) store.set('source', null);
-    if (source === from && task) { hideAgent(); closeTerminalMenu(); selectTask(LOCAL, null, null, { stay: true }); }
+    if (source === from && task) { closeTerminalMenu(); selectTask(LOCAL, null, null, { stay: true }); }
     else if (menuScope && menuScope.from === from) closeTerminalMenu();
   }
 
@@ -507,12 +506,12 @@
     const running = live ? live.running : status === 'running';
     return { ...entry, waiting: null, status: status === null && !live ? null : running ? 'running' : 'idle', line: live ? live.line : running ? 'Notebook · Running' : 'Notebook · Idle' };
   }
-  // The sessions of the selected task: its terminals, each with "⋯" actions. Agent chats are not listed in the task sheet.
+  // The sessions of the selected task: its terminals, each with "⋯" actions.
   function ownSessions() {
     return {
       label: 'Phone terminals', note: null, movable: ordersTerminals(source) && terminals.length > 1,
       rows: [
-        ...terminals.map(row => sessionRow(source, task, row, row.terminal_id === terminalId && !agentChat)), // no row is current while a chat covers the terminal
+        ...terminals.map(row => sessionRow(source, task, row, row.terminal_id === terminalId)),
       ],
     };
   }
@@ -802,7 +801,7 @@
     setTaskList({ note: null, groups: listed.includes(LOCAL) ? sectionGroups(LOCAL) : [], tasks, sortable: canSort, offline });
   }
 
-  // Keep the screen on while a task is open (a terminal or a chat), so the phone does not sleep in the middle of a session and drop the connection.
+  // Keep the screen on while a task is open, so the phone does not sleep in the middle of a session and drop the connection.
   // The browser lets go of the lock whenever the page is hidden, so it is asked for again when the page comes back. Browsers without the API just sleep.
   let wakeLock = null;
   async function syncWakeLock() {
@@ -820,14 +819,11 @@
     } catch { /* refused (low battery, power saver): not worth telling the person */ }
   }
 
-  // from, item: the task and its service (`item` null: no task is shown). target: where to go in the task, { terminal: id } or { chat: row } (a chat link, see
-  // `openChatFromLink`); without one, the task opens on its terminal. `target.known`: the terminals of that task just read elsewhere (the next-session button), used like
+  // from, item: the task and its service (`item` null: no task is shown). target: where to go in the task, { terminal: id }; without one, the task opens on its terminal. `target.known`: the terminals of that task just read elsewhere (the next-session button), used like
   // the list already shown under its row (see `loadTerminals`). stay: the task sheet of a phone stays open (the "+" of a task that was not selected opens the New session
   // dialog over the sheet). remember: false for a fallback at page load, so the service that was remembered is tried again on the next one.
   function selectTask(from, item, target = null, { stay = false, remember = true } = {}) {
     const next = item ? from : LOCAL;
-    // A chat open over another task is put away.
-    if (agentChat && agentFor && (!item || agentFor.taskId !== item.id || agentFor.source !== next.key)) hideAgent();
     const leftFrom = source;
     const left = task && !(item && isShown(next, item.id)) && expanded.has(taskRef(leftFrom, task.id)) ? task : null;
     // The task being left is listed from `peeks` from now on, and nothing else would read it until the next `openTasks`: it keeps what is known at once and is read again.
@@ -855,7 +851,6 @@
     syncFiles();
     if (!stay) closeTasks();
     terminalsLoaded = loadTerminals(known, knownAt);
-    if (target && target.chat) mountAgent(target.chat);
   }
 
   // Opens or closes the list of sessions under a task, without going anywhere.
@@ -1020,7 +1015,6 @@
     if (isWide()) openTasks();
     else if (ui.get().tasksOpen) closeTasks();
     fitViewport();
-    if (agentChat) fitAgentView();
     if (mindmap) fitMindmapView();
     if (notebook) fitNotebookView();
   }
@@ -1064,7 +1058,7 @@
   ui.actions.openLearn = view => ui.set({ learnOpen: true, ...(typeof view === 'string' && LEARN_VIEWS.test(view) ? { learnTarget: { view, seq: ++learnSeq } } : {}) });
   ui.actions.closeLearn = () => ui.set({ learnOpen: false });
   ui.actions.toggleTask = ref => { const hit = resolveRef(ref); if (hit) toggleTask(hit.from, hit.item); };
-  // A tap on a session row: on the selected task it goes to the terminal or chat; on another task it selects that task and shows the session.
+  // A tap on a session row: on the selected task it goes to the terminal; on another task it selects that task and shows the session.
   ui.actions.openRow = (ref, row) => {
     const hit = resolveRef(ref);
     if (!hit) return;
@@ -1072,7 +1066,6 @@
     if (isShown(from, item.id)) {
       if (row.kind === 'terminal') {
         closeTasks();
-        leaveChat();
         // Tapping the current terminal reconnects one that was disconnected.
         if (row.id === terminalId && session && (session.ws || session.timer)) return;
         const entry = terminals.find(candidate => candidate.terminal_id === row.id);
@@ -1086,7 +1079,7 @@
   };
   // ── Next running or pending session (row 2, `#h5-cycle`) ──
   // Goes to the next terminal session of any service in the list, in task sheet order (the tasks in the shared list order, then the terminals of each task), that is running or pending acceptance,
-  // wrapping around after the last one. Only terminal sessions count: plain shells ("Terminal") and Claude terminals ("Session"); agent chats do not.
+  // wrapping around after the last one. Only terminal sessions count: plain shells ("Terminal") and Claude terminals ("Session").
   // Running: the server's terminal activity state is 'running', or the terminal is a live Claude session with a running sub-agent (`terminal-subagents`).
   // Pending acceptance: the activity state is 'done' (finished, not yet seen; showing the terminal clears it, see the terminal done acknowledgement below).
   // Both come from the pushed snapshot while the activity stream is live (see "Terminal activity push" below), else they are read fresh on the tap.
@@ -1134,7 +1127,7 @@
       const list = await activeSessions();
       if (task !== shown) return;
       if (!list.length) { tell('No running or pending sessions'); return; }
-      const here = list.findIndex(entry => isShown(entry.from, entry.taskId) && entry.terminalId === terminalId && !agentChat);
+      const here = list.findIndex(entry => isShown(entry.from, entry.taskId) && entry.terminalId === terminalId);
       if (here >= 0 && list.length === 1) { tell('This is the only running or pending session'); return; }
       const next = list[(here + 1) % list.length]; // not in the list (here = -1): the first one
       // The same path as a tap in the task sheet. The list of that task was just read, so its terminal is shown at once (a copy: `terminals` is changed in place).
@@ -1548,7 +1541,7 @@
     const ref = taskRef(from, item.id);
     expanded.delete(ref);
     peeks.delete(ref);
-    if (isShown(from, item.id)) { hideAgent(); selectTask(LOCAL, null); }
+    if (isShown(from, item.id)) selectTask(LOCAL, null);
     from.tasks = from.tasks.filter(entry => entry.id !== item.id);
     dropArchivedRow(ref);
     await loadSource(from);
@@ -1679,7 +1672,7 @@
     store.set(`terminal:${from.key}:${taskId}`, null);
     expanded.delete(ref);
     peeks.delete(ref);
-    if (isShown(from, taskId)) { hideAgent(); selectTask(LOCAL, null, null, { stay }); }
+    if (isShown(from, taskId)) selectTask(LOCAL, null, null, { stay });
     from.tasks = from.tasks.filter(entry => entry.id !== taskId);
   }
   // A task that is no longer in its service's list: it goes the same quiet way, without a word and with the task sheet left as it is. Only the owner of a task can hide it
@@ -1917,7 +1910,7 @@
       else await api('PUT', `${from.tasksBase}/${item.id}`, { title: value });
     } catch (error) {
       const data = error.data || {};
-      if (error.message === 'TASK_BUSY') { patchDialog({ busy: false, blocked: { terminals: Array.isArray(data.terminals) ? data.terminals : [], chat: data.chat === true } }); return; }
+      if (error.message === 'TASK_BUSY') { patchDialog({ busy: false, blocked: { terminals: Array.isArray(data.terminals) ? data.terminals : [] } }); return; }
       if (error.message === 'RENAME_FOLDER_UNSUPPORTED' && from.capabilities) from.capabilities = from.capabilities.filter(name => name !== 'tasks:rename-folder');
       const label = tr(RENAME_ERRORS[error.message] || error.message);
       patchDialog({ busy: false, error: data.reason ? `${label}: ${data.reason}` : label, ...(error.message === 'RENAME_FOLDER_UNSUPPORTED' ? { folderSupported: false } : {}) });
@@ -1975,7 +1968,6 @@
     const changed = sources.find(item => item.key === changedKey);
     if (changed && changed !== LOCAL) changed.capabilities = undefined; // read again (it may have been upgraded)
     if (changed && changed === source && task) {
-      hideAgent();
       closeTerminalMenu();
       closeWarm(item => item.source === changed);
       terminalsLoaded = loadTerminals();
@@ -2122,10 +2114,7 @@
   }
 
   // The terminals of the selected task are a second-level list under it in the task sheet (ownSessions); "⋯" opens the actions of one terminal.
-  // Going to a terminal leaves the open chat, like the back arrow used to.
-  function leaveChat() { if (agentChat) closeAgent(); }
   function switchTerminal(row) {
-    leaveChat();
     terminalId = row.terminal_id;
     store.set(`terminal:${source.key}:${task.id}`, terminalId);
     renderTabs();
@@ -2133,7 +2122,7 @@
   }
 
   // ── Terminal actions: rename, reopen, restart in the working directory, delete ──
-  // One `menu` state serves the actions of a terminal, the actions of a chat and the choices of the New session dialog of the "+" of a task. Its items are
+  // One `menu` state serves the actions of a terminal and the choices of the New session dialog of the "+" of a task. Its items are
   // { label, kind } in the state and their functions are kept here, in the order shown. The actions of a session row are a popup under its "⋯" (`menu.anchor`, TermMenu.jsx); the
   // actions of a task are a sheet from the bottom (TermMenu.jsx); the New session choices (`naming`, for the task `task`) are a dialog (`NewSessionDialog` in TaskDrawer.jsx) and
   // the rename field (`rename`, in place of that row) is drawn in the task list (TaskDrawer.jsx), where the person tapped.
@@ -2216,7 +2205,7 @@
     menuRow = row;
     const target = menuScope = { from: source, taskId: task.id, row };
     // "Copy text" is for the terminal that is open (the copy view reads its buffer); the long press on the terminal body is the other way in.
-    const open = row.terminal_id === terminalId && !agentChat && session && !session.disposed;
+    const open = row.terminal_id === terminalId && session && !session.disposed;
     showMenu(row.title, [
       ...(open ? [['Copy text', () => { closeTerminalMenu(); closeTasks(); openCopy(); }]] : []),
       // Agent terminals too: a name given here is kept (title_custom) and wins over the Claude session title from then on.
@@ -2267,7 +2256,7 @@
   }
   // The session the page shows (the session header's More, h5-shell/Header.jsx).
   ui.actions.rememberShown = () => {
-    const row = task && terminalId && !agentChat ? terminals.find(entry => entry.terminal_id === terminalId) : null;
+    const row = task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
     if (row) askRemember(source, task, row.terminal_id, row.title);
   };
   // The title of a waiting session that the Recent list does not hold, for "Next session that needs you · <name>" (`state.waitNames`, waiting.mjs): read once
@@ -2286,7 +2275,7 @@
   // "This session's actions" of the session header's More menu ("Session actions" in docs/design/page-terminal-and-bottom-bar.md): the actions of the session
   // row's menu, for the session shown. Restart and Delete ask whatever restartTerminal / deleteTerminal ask; the row menu's own functions run.
   ui.actions.sessionAction = name => {
-    const row = task && terminalId && !agentChat ? terminals.find(entry => entry.terminal_id === terminalId) : null;
+    const row = task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
     if (!row) return;
     const target = { from: source, taskId: task.id, row };
     if (name === 'rename') { menuRow = row; menuScope = target; ui.actions.openTasks(); showMenu(row.title, []); askRename(row.title); return; }
@@ -2434,7 +2423,7 @@
     })();
   }
   ui.actions.openBackendSwitch = () => {
-    const row = task && terminalId && !agentChat ? terminals.find(entry => entry.terminal_id === terminalId) : null;
+    const row = task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
     if (row) openBackendSwitch(source, task, row);
   };
   ui.actions.backendSwitchPick = id => {
@@ -2473,7 +2462,7 @@
     const target = { from, taskId, row: { terminal_id: id } };
     // Every view of that terminal ends first (as Restart does), so the old shell closing is not shown as a lost connection and nothing reconnects into the shell the
     // server is about to start; a refused or failed switch connects it again.
-    const wasCurrent = isShown(from, taskId) && String(terminalId) === id && !agentChat;
+    const wasCurrent = isShown(from, taskId) && String(terminalId) === id;
     if (wasCurrent) disconnect();
     closeWarm(item => item.key === warmKey(from, taskId, id));
     if (earlySocket && earlySocket.source === from && String(earlySocket.taskId) === taskId && earlySocket.terminalId === id) dropEarlySocket();
@@ -2524,7 +2513,7 @@
       await showRenamed(scope, row.terminal_id, (renamed && renamed.title) || title);
     } catch (error) { tell(`Could not rename the terminal: ${error.message}`, 'error'); }
   };
-  // The name of what is shown (the chat that is open, otherwise the current terminal) in small text under the task name.
+  // The name of the current terminal in small text under the task name.
   function renderSessionName() {
     let name = '';
     const current = terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
@@ -2532,16 +2521,14 @@
     if (ui.get().terminalAgent !== agent) ui.set({ terminalAgent: agent });
     const backend = (current && ui.backend.backendOf(current)) || null; // the API a Claude terminal runs on ('deepseek' or 'glm'): the header's blue tag, a button that opens Switch backend
     if (ui.get().terminalBackend !== backend) ui.set({ terminalBackend: backend });
-    // The terminal shown (none under a chat): a pane of the multi-column view tells the top page, whose column header, rail tile and badge show its state.
-    const target = task && terminalId && !agentChat ? { sourceKey: source.key, taskId: task.id, terminalId: String(terminalId) } : null;
+    // The terminal shown: a pane of the multi-column view tells the top page, whose column header, rail tile and badge show its state.
+    const target = task && terminalId ? { sourceKey: source.key, taskId: task.id, terminalId: String(terminalId) } : null;
     const shownBefore = ui.get().shownTarget || null;
     if (JSON.stringify(shownBefore) !== JSON.stringify(target)) ui.set({ shownTarget: target });
     noteShown(target, current); // the recent sessions of the switcher
     syncLink(); // the lost-connection banner follows the shown session
     if (drafts && (!target || current)) drafts.bind(target && { ident: sharedEntry({ ...target, title: '' }), pageKey: ui.recent.key(target) }); // its draft
-    if (agentChat && agentFor) {
-      name = agentFor.title || '';
-    } else if (terminalId) {
+    if (terminalId) {
       const row = terminals.find(entry => entry.terminal_id === terminalId);
       name = (row && row.title) || '';
     }
@@ -2743,69 +2730,11 @@
   const waitingTab = document.getElementById('h5-columns-maps-view');
   if (waitingTab) ui.actions.mountMindmapTab(waitingTab, Boolean(ui.get().columns && ui.get().columns.tab === 'maps'));
 
-  // ── Agent chat: the same Claude sessions as a conversation view instead of a terminal. The task sheet neither lists nor creates chats; a chat link opens one (`openChatFromLink`). ──
-  const agentView = $('h5-agent');
-  const chatApi = { get: url => api('GET', url), post: (url, body) => api('POST', url, body), patch: (url, body) => api('PATCH', url, body), del: url => api('DELETE', url) };
-  let agentChat = null;
-  // The chat fills the screen below the page header (task name and settings), the same header the terminal has, and follows the
-  // visual viewport so the on-screen keyboard never covers the composer. A pane has no header of its own (the column's header is the top page's).
-  function fitAgentView() {
-    const header = document.querySelector('.h5-header');
-    const top = header ? header.getBoundingClientRect().bottom : 0;
-    const viewport = window.visualViewport;
-    const visible = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-    // The same rule as fitViewport: without a keyboard a small reading is not believed. It ends above the phone's bottom navigation.
-    const bottom = (pointerMode() || keyboardOpen || raisesKeyboard(document.activeElement) ? visible : Math.max(visible, window.innerHeight)) - bottomNavSpace();
-    agentView.style.top = `${top}px`;
-    agentView.style.height = `${Math.max(0, bottom - top)}px`;
-  }
   // The phone's bottom navigation appeared or went away (BottomNav.jsx): the full-window views that end above it fit again (the terminal refits by itself:
   // its box changed size).
-  ui.actions.fitAboveBottomNav = () => { if (mindmap) fitMindmapView(); if (agentChat) fitAgentView(); if (notebook) fitNotebookView(); };
-  // Which chat of which task is shown. It is not brought back by a refresh: the page opens on a terminal, whatever earlier versions saved (the open flag of the
-  // conversation on the server, `h5-agent:...` in localStorage).
-  let agentFor = null;
-  // Takes the chat view away.
-  function hideAgent() {
-    if (agentChat) agentChat.destroy();
-    agentChat = null;
-    agentFor = null;
-    queueMicrotask(syncPresence); // the terminal under the chat may be in the foreground again
-    agentView.hidden = true;
-    agentView.style.height = agentView.style.top = '';
-    if (window.visualViewport) {
-      window.visualViewport.removeEventListener('resize', fitAgentView);
-      window.visualViewport.removeEventListener('scroll', fitAgentView);
-    }
-  }
-  function closeAgent() {
-    hideAgent();
-    ackShown(); // the terminal under the chat is shown again
-    renderTabs();
-  }
-  function mountAgent(conversation, { draft = '' } = {}) {
-    if (agentChat) agentChat.destroy();
-    agentView.hidden = false;
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', fitAgentView);
-      window.visualViewport.addEventListener('scroll', fitAgentView);
-    }
-    fitAgentView();
-    agentChat = AgentChat.mount(agentView, { api: chatApi, base: `${source.tasksBase}/${task.id}/agent`, conversation, onClose: closeAgent, notify: message => tell(message, 'error'), draft,
-      // The unsent text of this conversation follows it to the person's other devices: named by the engine's instance id, the task and the conversation.
-      draftIdent: source.instanceId ? { instance: source.instanceId, task: String(task.id), terminal: `chat-${conversation.id}` } : null,
-      onOpenChat: (created, extra = {}) => mountAgent(created, { draft: extra.draft || '' }), // a fork or a new chat replaces the one shown
-      onTitle: title => { // a rename or the first message gave the chat a new name
-        if (!agentFor || agentFor.conversation !== conversation.id) return;
-        agentFor.title = title;
-        renderTabs();
-      } });
-    agentFor = { source: source.key, taskId: task.id, conversation: conversation.id, title: conversation.title };
-    renderTabs();
-    queueMicrotask(syncPresence); // a terminal hidden under the chat is not in the foreground
-  }
+  ui.actions.fitAboveBottomNav = () => { if (mindmap) fitMindmapView(); if (notebook) fitNotebookView(); };
   // ── Shell notebook ("Shell notebook: the page" in docs/design/shell-notebook-page.md): a session row with agent 'notebook' has no terminal. Its view
-  // (public/js/notebook.js, the bundle notebook-ui.js) lies over the terminal area as the chat does: below the page header, above the phone's bottom
+  // (public/js/notebook.js, the bundle notebook-ui.js) lies over the terminal area: below the page header, above the phone's bottom
   // navigation, following the visual viewport (the on-screen keyboard). It is not kept warm: another row or task unmounts it (what was typed is sent).
   const notebookHost = $('h5-notebook');
   const notebookApi = { get: url => api('GET', url), post: (url, body) => api('POST', url, body) };
@@ -2869,7 +2798,7 @@
   }
   // A notebook whose cell finished while it is shown is seen (as `ackShown` does for a terminal).
   function ackNotebook() {
-    if (!notebook || agentChat || document.visibilityState !== 'visible') return;
+    if (!notebook || document.visibilityState !== 'visible') return;
     api('POST', `${notebook.source.tasksBase}/${notebook.taskId}/terminal/ack`, { terminal_id: notebook.terminalId }).catch(() => { /* an older Engine, or offline */ });
   }
   // "Open in a terminal" of a cell whose program draws a full screen: a New Terminal in the same task, as the New session dialog makes it.
@@ -2879,7 +2808,7 @@
   }
   // Rename of the session shown (the notebook's menu, a column's header): the task sheet opens with the name field in place of its row.
   function renameShown() {
-    const row = task && terminalId && !agentChat ? terminals.find(entry => entry.terminal_id === terminalId) || null : null;
+    const row = task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) || null : null;
     if (!row) return false;
     ui.actions.openTasks();
     menuRow = row;
@@ -2933,7 +2862,6 @@
     if (!task) return false;
     const current = task;
     const from = source;
-    leaveChat();
     try {
       await terminalsLoaded; // a new one made while the list is on its way is not wiped by that list (a task with no terminal answers an empty one)
       if (current !== task) return false;
@@ -3071,15 +2999,14 @@
   }
   // ── Foreground presence (`{ type: 'presence', foreground }`, a binary control frame; routes/terminal.js, lib/terminal-presence.js) ──
   // Every connected terminal socket tells the server whether this terminal is in the foreground: it is the one shown in this page (not hidden
-  // under a chat), the page is visible, and the person used the page (pointerdown, keydown, touchstart, wheel, input; loading the page counts) in
+  // by another view), the page is visible, and the person used the page (pointerdown, keydown, touchstart, wheel, input; loading the page counts) in
   // the last PRESENCE_IDLE_MS. The T-Attention notifiers send nothing for a session in the foreground. It is sent once after every (re)connect (with the
-  // history snapshot) and then only when the value changes: a terminal shown or hidden, a chat opened or closed, visibilitychange, the idle timer
+  // history snapshot) and then only when the value changes: a terminal shown or hidden, visibilitychange, the idle timer
   // running out, activity after it ran out. Only to a server that speaks the binary protocol: an old text-protocol server would type it into the shell.
   // In the multi-column view each pane is a page of its own with its own sockets and visibility; the activity is shared by the top page and all
   // its panes (one record on the top window, `__tAgentActivity`), so using one column keeps every visible column in the foreground.
   // A page that is left (pagehide: the app switched, the tab closed or put in the page cache) says false at once, even where the browser still
   // reports it visible; the server also stops believing a "true" from a socket that went quiet (a frozen page sends no pings, lib/terminal-presence.js).
-  // The agent chat shown over the terminal reports the same rule for its own session (`setForeground` of the chat, POST .../presence).
   const PRESENCE_IDLE_MS = 5 * 60 * 1000;
   let pageLeft = false;
   const activity = (() => {
@@ -3110,7 +3037,6 @@
   window.addEventListener('pageshow', () => { pageLeft = false; activity.listeners.add(onActivityChange); onActivityChange(); }); // back from the page cache
   document.addEventListener('visibilitychange', () => syncPresence());
   const foregroundOf = s => !pageLeft && shownTerminal() === s && activeNow();
-  const chatForeground = () => Boolean(agentChat) && !agentView.hidden && !pageLeft && document.visibilityState === 'visible' && activeNow();
   function sendPresence(s, force = false) {
     const ws = s.ws;
     if (s.disposed || !ws || ws.readyState !== WebSocket.OPEN || TerminalProtocol.state(ws).mode !== 'binary') return;
@@ -3122,7 +3048,6 @@
   }
   function syncPresence() {
     for (const s of warm) sendPresence(s);
-    if (agentChat && agentChat.setForeground) agentChat.setForeground(chatForeground());
   }
   queueMicrotask(onActivityChange); // starts the idle timer once the whole page script has run
 
@@ -3218,7 +3143,7 @@
   function focusTerminalSoon(s) {
     if (!deskKeys() || (PANE && !PANE.engaged())) return;
     setTimeout(() => {
-      if (session !== s || s.disposed || agentChat || modalOpen() || editing(document.activeElement)) return;
+      if (session !== s || s.disposed || modalOpen() || editing(document.activeElement)) return;
       s.term.focus();
     }, 0);
   }
@@ -3605,8 +3530,8 @@
   // The server keeps each terminal's activity state: running, done (finished, not yet seen) or idle (lib/terminal-activity.js). Seeing a finished
   // terminal is what clears 'done': when a terminal is shown while the page is visible, when the shown one turns 'done' while it is visible (pushed, see below), and when
   // the page becomes visible again, `POST {tasksBase}/{task}/terminal/ack` tells the server (local, Engine `/v1` and the remote proxy alike; the server
-  // ignores it unless the state is 'done'). The next-session button then sees that terminal as idle. A terminal hidden under a chat is not seen.
-  const shownTerminal = () => (session && !session.disposed && !agentChat && document.visibilityState === 'visible' ? session : null);
+  // ignores it unless the state is 'done'). The next-session button then sees that terminal as idle.
+  const shownTerminal = () => (session && !session.disposed && document.visibilityState === 'visible' ? session : null);
   function ackShown() {
     const s = shownTerminal();
     if (!s) { ackNotebook(); return; }
@@ -3923,14 +3848,14 @@
   }, true);
   // Typing with nothing editable focused goes to the terminal: the key is sent and the terminal takes the focus, so the next keys go to it directly.
   // Keys with Cmd stay the browser's (and Ctrl ones on other systems: reload, tabs ...); function keys (F1-F12) and lone modifiers are left alone. A focused
-  // button or link keeps Enter, Space, Tab and the arrows; only characters go on from there. A dialog, the chat and the side panel keep their keys.
+  // button or link keeps Enter, Space, Tab and the arrows; only characters go on from there. A dialog and the side panel keep their keys.
   document.addEventListener('keydown', event => {
     if (mindmap || !deskKeys() || event.defaultPrevented || !event.key || MODIFIER_KEYS.has(event.key) || event.metaKey) return; // nothing goes to the terminal while the mind map view is open
     if (event.ctrlKey && !APPLE) return;
     const s = session;
-    if (!s || s.disposed || agentChat || modalOpen()) return;
+    if (!s || s.disposed || modalOpen()) return;
     const active = document.activeElement;
-    if (editing(active) || (active && active.closest && active.closest('#h5-design-sheet, #h5-files-sheet, #h5-attention-sheet, #h5-agent'))) return;
+    if (editing(active) || (active && active.closest && active.closest('#h5-design-sheet, #h5-files-sheet, #h5-attention-sheet'))) return;
     if (event.key === 'Escape' && isWide() && ui.get().attention && ui.get().attention.open) { ui.actions.closeAttention(); return; } // the T-Attention panel
     const onBody = !active || active === document.body || active === document.documentElement;
     const printable = Array.from(event.key).length === 1;
@@ -4085,9 +4010,9 @@
     while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
     return lines.join('\n');
   }
-  // The last non-empty lines of the terminal shown, for the peek card of this column's tile in the top page's rail (pane.mjs `peek`); none under a chat.
+  // The last non-empty lines of the terminal shown, for the peek card of this column's tile in the top page's rail (pane.mjs `peek`).
   ui.actions.paneTail = count => {
-    if (!session || session.disposed || agentChat || !session.term) return [];
+    if (!session || session.disposed || !session.term) return [];
     return bufferText(session.term).split('\n').filter(line => line.trim()).slice(-count);
   };
   let copyWatch = null; // { term, listener, timer }: refreshes the open copy view when new output arrives
@@ -4267,10 +4192,10 @@
   // ── Mouse ball (docs/design/page-terminal-mouse-ball.md; scripts/h5-shell/MouseBall.jsx, a chunk of its own) ──
   // It comes out of the mouse handle (MouseBall.jsx: a slide toward the inside). The ball asks for the shown terminal at each touch: its xterm, its
   // screen, the copy path of the double tap (the same notice, the same refusal bar) and the gesture mark for a program's own copy, or null while no
-  // terminal is shown (empty, the chat over it, the copy view, a notebook).
+  // terminal is shown (empty, the copy view, a notebook).
   ui.actions.mouseBallTarget = () => {
     const s = session;
-    if (!s || s.disposed || s.el.hidden || !agentView.hidden || ui.get().copyText !== null) return null;
+    if (!s || s.disposed || s.el.hidden || ui.get().copyText !== null) return null;
     const screen = s.el.querySelector('.xterm-screen');
     if (!screen) return null;
     return {
@@ -5013,19 +4938,6 @@
     else retain(text);
   }
 
-  // ── A link to a chat (`?openChat=<task id>:<conversation id>`): the task is selected and the chat opens (the chat is shown at once when it is the open one). ──
-  // Resolves to whether it went there. A chat of a remote Engine is not opened from here.
-  async function openChatFromLink({ taskId, conversationId }) {
-    if (!taskId) return false;
-    if (agentChat && agentFor && agentFor.source === 'local' && agentFor.conversation === conversationId) { closeTasks(); return true; }
-    const item = findTask(LOCAL, taskId);
-    if (!item) return false;
-    const rows = await chatApi.get(`${LOCAL.tasksBase}/${item.id}/agent/conversations`).catch(() => null);
-    const row = Array.isArray(rows) ? rows.find(entry => entry.id === conversationId) : null;
-    if (!row) return false;
-    selectTask(LOCAL, item, { chat: row });
-    return true;
-  }
   // ── A link to a terminal (`?openTerminal=<engine>:<task id>:<terminal id>`, engine `local` or `remote:<id>`; the T-Attention desktop window opens it): that
   // task is selected on that service and that terminal is shown, or, while the multi-column view is shown, it opens in the focused column. `pending`: the read of
   // that service's tasks already on its way. Resolves to whether it went there; a service, task or terminal that is not there any more is false.
@@ -5076,7 +4988,7 @@
   // ── Which session opens at start ("Which session opens at start" in docs/design/shared-page-state.md; decisions in public/js/restart-recover.js) ──
   // A fresh load, a reload and the Mac or Home Screen app starting open the first session of the shared Recent list that still exists (the session looked at
   // last on any device), else the next, else the one this window showed last (`h5-source`, `h5-task:*`, `h5-terminal:*:*`, still written as before), else
-  // the fallback. A link (`?openTerminal=`, `?openChat=`), a pane and a page opened in the columns view keep their own target. The first requests cannot
+  // the fallback. A link (`?openTerminal=`), a pane and a page opened in the columns view keep their own target. The first requests cannot
   // wait for the server, so the choice is made from this browser's cached copy of the list; when the server's list answers and its first usable entry is
   // another session, the page switches to it once, only while the person has done nothing and the page is a few seconds old. After that it never jumps.
   const START_AT = Date.now();
@@ -5135,9 +5047,8 @@
   const REMEMBER_WAIT_MS = 5000;
   let markListsKnown = null;
   const listsKnown = new Promise(resolve => { markListsKnown = resolve; }); // the services and what is hidden are known
-  // The multi-column view asks a pane to show a task and terminal, or an agent chat of a task (a `?openChat=` link handled by the top page while its columns
-  // are shown; scripts/h5-shell/pane.mjs): a terminal as a tap on that row of the list does, on the named service; a chat as `openChatFromLink` does (this
-  // machine only, like the link). An unknown service, task or chat is ignored quietly.
+  // The multi-column view asks a pane to show a task and terminal (scripts/h5-shell/pane.mjs): a terminal as a tap on that row of the list does, on the named
+  // service; a task alone is selected. An unknown service or task is ignored quietly.
   // The desktop window's Open session reaches an open page through its T-Attention stream (attention-feed.mjs, `open-terminal`): the top page shows that
   // terminal in place, as the `?openTerminal=` link does (openTerminalFromLink: the task selected on its service and the terminal shown, or the focused
   // column while the multi-column view is shown), without a reload. A terminal that is not there any more says so, like the link.
@@ -5153,14 +5064,13 @@
     };
   }
   if (PANE) {
-    ui.actions.paneOpen = async ({ sourceKey, taskId, terminalId = null, conversationId = null }) => {
+    ui.actions.paneOpen = async ({ sourceKey, taskId, terminalId = null }) => {
       await listsKnown;
       const from = sources.find(item => item.key === sourceKey && (item === LOCAL || item.label));
       if (!from) return false;
       if (from.status !== 'ready' || !findTask(from, taskId)) await loadSource(from);
       const item = from.status === 'ready' ? findTask(from, taskId) : null;
       if (!item) return false;
-      if (conversationId && !terminalId) return from === LOCAL ? openChatFromLink({ taskId: item.id, conversationId }) : false;
       if (terminalId) ui.actions.openRow(taskRef(from, item.id), { kind: 'terminal', id: String(terminalId) });
       else if (isShown(from, item.id)) closeTasks();
       else selectTask(from, item);
@@ -5173,8 +5083,8 @@
       if (toggle && shown) { if (isWide()) ui.actions.toggleSidebar(); else closeTasks(); return; }
       ui.actions.openTasks();
     };
-    // The terminal shown (none under a chat or with no task): Rename and Restart act on it as its row's menu does.
-    const shownRow = () => (task && terminalId && !agentChat ? terminals.find(entry => entry.terminal_id === terminalId) || null : null);
+    // The terminal shown (none with no task): Rename and Restart act on it as its row's menu does.
+    const shownRow = () => (task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) || null : null);
     // Rename: the task sheet opens with the name field in place of the session's row (the field the row's menu shows).
     ui.actions.paneRename = () => renameShown();
     // Restart in the working directory, with the row menu's confirmation.
@@ -5185,8 +5095,6 @@
     };
   }
   (async () => {
-    // The page opened with a link to a chat: ?openChat=<task id>:<conversation id>.
-    const link = /^(\d+):(.+)$/.exec(new URLSearchParams(location.search).get('openChat') || '');
     // Or with a link to a terminal (openTerminalFromLink). It is taken out of the address at once, so a reload shows the page as usual and does not open it again.
     const query = new URLSearchParams(location.search);
     const terminalAsked = query.has('openTerminal');
@@ -5219,7 +5127,7 @@
     // The session to open: the first of the cached shared Recent list (the server's list may change it once, `evaluateStart`), else what this window showed
     // last. The remembered service is assumed until the list of services says otherwise: its tasks are asked for at the same time as that list. Its object is put
     // in `sources` so that loadSources keeps it; without a name it is not listed yet.
-    const useRecent = Boolean(PageState && typeof TARestart !== 'undefined') && TARestart.startsFromRecent({ deepLink: Boolean(link) || terminalAsked, pane: Boolean(PANE), columns: columnsShown() });
+    const useRecent = Boolean(PageState && typeof TARestart !== 'undefined') && TARestart.startsFromRecent({ deepLink: terminalAsked, pane: Boolean(PANE), columns: columnsShown() });
     const cachedStart = useRecent ? TARestart.chooseStart({ recent: PageState.recentForPage(PageState.recent(), PageState.knownSources()) }) : null;
     const picked = cachedStart ? cachedStart.entry : null;
     const remembered = /^remote:(\d+)$/.exec(picked ? picked.sourceKey : store.get('source') || '');
@@ -5227,7 +5135,7 @@
     if (remembered) sources = [LOCAL, assumed];
     if (useRecent) { startState = 'waiting'; startTimer = setTimeout(resolveStart, TARestart.SWITCH_WINDOW_MS); }
     const savedId = picked ? Number(picked.taskId) : Number(store.get(`task:${assumed.key}`));
-    if (savedId > 0 && !link && !terminalAsked) {
+    if (savedId > 0 && !terminalAsked) {
       prefetch(`${assumed.tasksBase}/${savedId}/terminals`);
       if (assumed.key !== 'local') prefetch(infoUrl(assumed));
       const savedTerminal = picked ? picked.terminalId : store.get(`terminal:${assumed.key}:${savedId}`);
@@ -5235,7 +5143,7 @@
     }
     renderTasks(); // "Loading…"
     // A phone with nothing to bring back opens on the task sheet at once; that does not wait for the lists.
-    if (!link && !terminalAsked && !attentionAsked && !(savedId > 0) && !isWide()) ui.set({ tasksOpen: true, wide: false });
+    if (!terminalAsked && !attentionAsked && !(savedId > 0) && !isWide()) ui.set({ tasksOpen: true, wide: false });
     const reads = new Map([[LOCAL, loadSource(LOCAL)]]);
     if (assumed !== LOCAL) reads.set(assumed, loadSource(assumed));
     void loadLinks(); // the "⋯" of a task needs it, the list does not wait for it
@@ -5250,10 +5158,6 @@
     renderTasks();
     syncFeeds();
     if (attentionAsked && ui.actions.openAttention) ui.actions.openAttention({ item: attentionLink ? attentionLink[0] : null });
-    // While the multi-column view is shown (Columns.jsx) the link goes to the focused column (else the first) and the hidden normal view still brings
-    // back its remembered task below.
-    if (link && columnsShown()) ui.actions.openInColumn({ sourceKey: LOCAL.key, taskId: Number(link[1]), conversationId: link[2] });
-    else if (link && await openChatFromLink({ taskId: Number(link[1]), conversationId: link[2] })) return;
     // A terminal link that cannot be followed says so, and the page goes on as without it (the remembered task below).
     let linked = false;
     if (terminalAsked) {
@@ -5263,8 +5167,8 @@
       if (!linked) tell('That terminal is not available any more');
     }
     // A pane opens the session its column shows on the other devices (the shared page state), before its own remembered one.
-    if (!linked && !link && PANE) linked = Boolean(await followColumn());
-    // Sent to a column, the hidden normal view still brings back its remembered task, as for a chat link.
+    if (!linked && PANE) linked = Boolean(await followColumn());
+    // Sent to a column, the hidden normal view still brings back its remembered task.
     const shownByLink = linked && !columnsShown();
     // The first usable session of the Recent list (the session last looked at anywhere); else the remembered service and task when it is listed and answers in time;
     // else the remembered task of another listed service; else no task and the list.

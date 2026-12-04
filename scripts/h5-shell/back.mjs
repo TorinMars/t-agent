@@ -1,6 +1,6 @@
 // The back button of Android (and the back gesture, the browser's back) closes what is open on the page instead of leaving it: a sheet (task sheet on a
 // phone, settings, the file sheet, the terminal menu), a dialog or a menu. Every open layer has one history entry of its own, pushed when it opens with
-// the same address (so `?openChat=` and the Home Screen app's address stay as they are); a back press pops that entry and the page closes the top layer.
+// the same address (so `?openTerminal=` and the Home Screen app's address stay as they are); a back press pops that entry and the page closes the top layer.
 // A layer closed another way (its close button, a tap beside it, Escape) takes its entry back off with history.go, so the history never fills up.
 //
 // Layers are found in the page itself, so every sheet and dialog takes part without telling anyone: the open Material UI modals (each one is a

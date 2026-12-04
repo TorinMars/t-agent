@@ -114,7 +114,7 @@ function createClaudeCoach(deps = {}) {
   const env = () => scrubEnv(deps.env || process.env);
   const executable = () => {
     if (deps.executable !== undefined) return deps.executable;
-    try { return require('../lib/agent-chat/claude').executablePath(); } catch { return undefined; }
+    try { return require('../lib/claude-sdk').executablePath(); } catch { return undefined; }
   };
   const dataRoot = () => {
     if (deps.dataRoot) return deps.dataRoot;

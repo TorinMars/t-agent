@@ -7,7 +7,8 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 // The page's registry of browser storage (public/js/local-keys.js) runs before it, as on the page.
 const script = ['public/js/local-keys.js', 'public/js/word-translate.js'].map(file => fs.readFileSync(path.join(root, file), 'utf8')).join('\n');
-const css = fs.readFileSync(path.join(root, 'public/css/agent-chat.css'), 'utf8');
+// The few rules of the removed chat view that the text area needs (tap to translate looks for `.agent-chat` text; there is no chat in the page any more).
+const css = '.agent-chat { display: flex; flex-direction: column; width: 100%; min-height: 0; font-size: 15px; line-height: 1.5; } .ac-text p { margin: 0 0 8px; white-space: pre-wrap; } .ac-text > :last-child { margin-bottom: 0; } .ac-text a { color: #0969da; } .ac-text pre { padding: 10px; overflow-x: auto; }';
 
 const page = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}
 body { margin: 0; font: 16px/1.5 sans-serif; } #scroller { height: 380px; overflow: auto; } .spacer { height: 600px; } p { margin: 8px; }</style>

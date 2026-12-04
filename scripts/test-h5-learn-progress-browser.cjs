@@ -127,7 +127,6 @@ async function openPage(browser, { viewport, touch = false }) {
     const terminals = p.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
     if (/\/terminal\/(ack|control)$/.test(p)) return json({ success: true });
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(p)) return json([]);
     if (p === '/api/attention' && method === 'GET') return json({ items: [], host: 'T01' });
     return json({ error: 'not mocked' }, 404);
   });

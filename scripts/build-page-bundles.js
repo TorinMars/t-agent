@@ -1,17 +1,14 @@
 #!/usr/bin/env node
-// Builds the page's two React bundles in one esbuild run with code splitting (ES modules), so the code they share is one file the browser loads once:
+// Builds the page's React bundle with esbuild code splitting (ES modules), so the lazy screens share their code in chunks the browser loads once:
 //
 // - public/js/h5-shell.js: the Material UI shell (scripts/h5-shell/entry.jsx), a `<script type="module">` of public/h5.html. It draws the first
 //   screen; the screens that open on demand (Settings, T-Attention, the design and file sheets, see scripts/h5-shell/lazy-screens.jsx) are
 //   `import()`ed when first opened.
-// - public/js/agent-chat-ui.js: the chat view (scripts/agent-chat/entry.jsx), imported by public/js/agent-chat.js when the first chat opens. It uses
-//   the shell's copy of React and react-dom, and the highlight.js of the design sheet's Markdown view: they are in shared chunks, so React and
-//   react-dom always come from the same package (one node_modules, one build) and can never disagree.
 // - public/js/chunks/<name>-<hash>.js: the shared code and the lazy screens. Their names carry the hash of their content, and the modules ask for each
 //   other by those names (absolute /js/chunks/ URLs, no ?v=), so lib/static-assets.js caches them for a year by name. This folder is emptied first,
 //   so it holds exactly the chunks of the current build (commit it with the bundles).
 //
-// `npm run build:h5-shell` and `npm run build:agent-chat` both run this file. Options: --metafile=<file> writes esbuild's metafile; --quiet.
+// `npm run build:h5-shell` runs this file. Options: --metafile=<file> writes esbuild's metafile; --quiet.
 const fs = require('node:fs');
 const path = require('node:path');
 const esbuild = require('esbuild');
@@ -24,7 +21,7 @@ const CHUNKS = path.join(OUT, 'chunks');
 function buildOptions(extra = {}) {
   return {
     absWorkingDir: ROOT,
-    entryPoints: { 'h5-shell': 'scripts/h5-shell/entry.jsx', 'agent-chat-ui': 'scripts/agent-chat/entry.jsx' },
+    entryPoints: { 'h5-shell': 'scripts/h5-shell/entry.jsx' },
     bundle: true,
     splitting: true,
     format: 'esm',

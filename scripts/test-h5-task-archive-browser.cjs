@@ -62,8 +62,6 @@ async function openPage(browser, server, viewport, touch) {
     if (/\/task-groups$/.test(pathname)) return json([{ key: 'doing', name: 'Doing', sort_order: 1 }]);
     if (/\/terminal-activity$/.test(pathname)) return json(server.activity);
     if (/\/terminal-subagents$/.test(pathname)) return json({});
-    if (/\/agent\/conversations$/.test(pathname)) return json([]);
-    if (pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (pathname === '/api/oss/config') return json({ enabled: false });
     if (/\/terminal\/ack$/.test(pathname)) return json({ success: true });
     const match = pathname.match(/^(\/api(?:\/remote-servers\/\d+)?\/tasks)(?:\/(\d+)(?:\/(archive|restore|terminals))?)?$/);

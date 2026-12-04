@@ -89,7 +89,7 @@ after 1.5 s). Reports go to the existing `POST /hooks/terminal-activity?task=&te
 ## Limits and later
 
 - Not done yet: a live rename of a running session, moving OpenCode sessions with a task rename or a task move (`opencode export` / `import`), rules and
-  agent config for opencode, a T-Attention listener, the chat view, the input-line finder of `public/js/terminal-input-line.js`, sub-agent counts.
+  agent config for opencode, a T-Attention listener, the input-line finder of `public/js/terminal-input-line.js`, sub-agent counts.
 - opencode captures the mouse by default (`OPENCODE_DISABLE_MOUSE=1` turns it off) and shows a 42-column sidebar above 120 columns; Tab switches its agent
   and Ctrl+C / Ctrl+D on an empty prompt quit it. Permissions default to allow, so "Needs acceptance" is rare.
 - Tests: `test/agent-sessions-opencode.test.js` (the database fixture), `test/opencode-session-plugin.test.js` (the plugin imported as opencode imports it,

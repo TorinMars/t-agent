@@ -1,6 +1,6 @@
 // Renaming a task on the page in real Chromium at 390px (touch) and 1440px (mouse): the "Rename" item of a task's menu, a title-only rename (PUT), a rename with
 // the folder (the slug follows the title until the name is edited, the old and new paths), the busy flow (TASK_BUSY: close the terminals, then the rename goes
-// through and the shown terminal opens again), a running chat turn, a folder that does not have its title's name, errors from the server, and remote Engines
+// through and the shown terminal opens again), a folder that does not have its title's name, errors from the server, and remote Engines
 // with and without 'tasks:rename-folder'. The server is mocked. H5_SHOT_DIR=<dir> saves screenshots at 390px.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -62,8 +62,6 @@ async function openPage(browser, server, viewport, touch) {
     if (/\/task-groups$/.test(pathname)) return json([{ key: 'doing', name: 'Doing', sort_order: 1 }]);
     if (/\/terminal-activity$/.test(pathname)) return json({});
     if (/\/terminal-subagents$/.test(pathname)) return json({});
-    if (/\/agent\/conversations$/.test(pathname)) return json([]);
-    if (pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (pathname === '/api/oss/config') return json({ enabled: false });
     if (/\/terminal\/(ack|control)$/.test(pathname)) return json({ success: true });
     const match = pathname.match(/^(\/api(?:\/remote-servers\/\d+)?\/tasks)(?:\/(\d+)(?:\/(terminals|rename-folder))?)?$/);
@@ -174,7 +172,7 @@ async function run(browser, wide) {
   await shot('task-rename-folder-390.png');
 
   // ── The server answers TASK_BUSY: the dialog says so and offers to close the terminal; then the rename is sent again and goes through ──
-  server.refuse.push({ status: 409, body: { error: 'TASK_BUSY', terminals: ['default'], chat: false } });
+  server.refuse.push({ status: 409, body: { error: 'TASK_BUSY', terminals: ['default'] } });
   await press(page.locator('#h5-task-dialog-ok'));
   await page.locator('#h5-task-rename-busy').waitFor();
   assert.match(await text('#h5-task-rename-busy'), /1 terminal of this task is open\. It must be closed before the folder can be renamed\./);
@@ -189,14 +187,6 @@ async function run(browser, wide) {
   await page.waitForFunction(count => window.taskSockets(1).length > count && window.taskSockets(1).at(-1).readyState === 1, socketsBefore, { timeout: 3000 })
     .catch(() => assert.fail(`${label}: the shown terminal opens again in the new folder`));
 
-  // ── A running chat turn: said, without a close button ──
-  server.refuse.push({ status: 409, body: { error: 'TASK_BUSY', terminals: [], chat: true } });
-  await askRename('Alpha newer');
-  await press(page.locator('#h5-task-rename-folder-show')); // the folder is called alpha-folder now, not after the title
-  await press(page.locator('#h5-task-dialog-ok'));
-  await page.locator('#h5-task-rename-busy').waitFor();
-  assert.match(await text('#h5-task-rename-busy'), /A chat turn of this task is running\. Stop it, then try again\./);
-  assert.equal(await page.locator('#h5-task-rename-close').count(), 0);
   // ── Another refusal: its text and reason ──
   server.refuse.push({ status: 409, body: { error: 'FOLDER_NOT_RENAMABLE', reason: 'The folder is a Git repository with linked worktrees; renaming would break them' } });
   await press(page.locator('#h5-task-dialog-ok'));

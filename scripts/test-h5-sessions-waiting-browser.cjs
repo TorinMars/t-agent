@@ -74,7 +74,6 @@ async function openPage(browser) {
     if (rename && method === 'PATCH') { renames.push([rename[1], rename[2], route.request().postDataJSON().title]); return json({ title: route.request().postDataJSON().title }); }
     if (/\/terminal\/ack$/.test(p)) return json({ success: true });
     if (/\/terminal\/control$/.test(p)) { controls.push(route.request().postDataJSON()); return json({ success: true }); }
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(p)) return json([]);
     if (p === '/api/attention') return json({ items: [{ id: 9, title: 'Unrelated', status: 'waiting_user', priority: 'none', source: 'claude', updated_at: new Date().toISOString(), created_at: new Date().toISOString() }], host: 'T01' });
     return json({ error: 'not mocked' }, 404);
   });

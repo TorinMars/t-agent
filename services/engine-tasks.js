@@ -139,7 +139,6 @@ function deleteTask(principalId, id, { deleteDirectory = false } = {}) {
   }
   if (task) {
     require('../routes/terminal').closeTaskTerminals(id);
-    require('./agent-chat').getAgentChat().stopTask(task.id);
   }
   const result = db.prepare('DELETE FROM tasks WHERE id = ? AND user_id = ?').run(id, principalId);
   if (!result.changes) throw Object.assign(new Error('TASK_NOT_FOUND'), { statusCode: 404 });

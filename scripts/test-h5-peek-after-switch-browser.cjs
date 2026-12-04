@@ -66,7 +66,6 @@ async function openPage(browser, wide, { remote = false, clock = false } = {}) {
       }
       return answer ? json(answer).catch(() => {}) : json({ error: 'boom' }, 500).catch(() => {});
     }
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     if (/\/terminal-activity$/.test(p)) return json({});
     if (/\/terminal-subagents$/.test(p)) return json({});
     return json({ error: 'not mocked' }, 404);

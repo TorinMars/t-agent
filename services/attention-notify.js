@@ -1,6 +1,5 @@
 // T-Attention notifiers: tells the user on another channel (Telegram first) when an attention item enters a status that needs them, unless
-// the item's session is open on a screen (onScreen: the foreground presence of its T-Agent terminal, routes/terminal.js, or of the agent chat that
-// runs its session, services/agent-chat.js). A message waits `messageDelayMinutes` (a call `callDelayMinutes`) and is sent only if the item is
+// the item's session is open on a screen (onScreen: the foreground presence of its T-Agent terminal, routes/terminal.js). A message waits `messageDelayMinutes` (a call `callDelayMinutes`) and is sent only if the item is
 // still in that status and the session was not on a screen meanwhile.
 // It subscribes in-process to the onChange bus of services/attention.js and loads notifier plugins from plugins/notifiers/<name>/
 // (manifest.json + index.js with { name, label, configFields, notify(), test() }).
@@ -427,8 +426,7 @@ function defaultLog(level, message) {
 // log(level, message), now(), timers { setTimeout, clearTimeout }, isForeground(taskId, terminalId, since?) (true while a page of this engine shows
 // that T-Agent terminal in the foreground, or with `since` (ms) did at some moment since then: routes/terminal.js isTerminalForeground; default:
 // never), isLocalTerminal(taskId, terminalId) (the terminal is one of this server: routes/terminal.js; default: unknown),
-// isSessionForeground(agent, sessionId, since?) (an agent chat of this server runs that session and a page shows it: services/agent-chat.js;
-// default: never), host (this machine's name: a string, or a function read at every check; default os.hostname() at every check).
+// host (this machine's name: a string, or a function read at every check; default os.hostname() at every check).
 function createAttentionNotify(options) {
   const { db, sessionSecret } = options;
   const log = options.log || defaultLog;
@@ -437,7 +435,6 @@ function createAttentionNotify(options) {
   const getOwner = options.getOwner || (() => require('./single-user').ensureSingleUser(db).login);
   const isForeground = typeof options.isForeground === 'function' ? options.isForeground : () => false;
   const isLocalTerminal = typeof options.isLocalTerminal === 'function' ? options.isLocalTerminal : () => false;
-  const isSessionForeground = typeof options.isSessionForeground === 'function' ? options.isSessionForeground : () => false;
   // Read at every check: os.hostname() of a Mac follows the network (DHCP or reverse DNS names it after an IP address), so a name taken once at
   // the start soon differs from the one the listener writes.
   const hostNow = typeof options.host === 'function' ? options.host : options.host === undefined ? () => require('os').hostname() : () => options.host;
@@ -445,11 +442,9 @@ function createAttentionNotify(options) {
   // view(name), useThisDevice() }. Without it every notifier sends here, as before. Set after creation with setRelay() (server.js).
   let relay = options.relay || null;
   const RELAY_RETRY_MS = 30 * 1000; // a relay that failed is tried once more after this long, never again
-  // The session of an item is open on a screen (now, or with `since` at some moment since then). Then nothing is sent. Either
-  // - its context names a T-Agent terminal (context.tagent, written by the Claude listener or tied by a terminal token) and that terminal is in the
-  //   foreground. A terminal of THIS server counts whatever context.host says (the host name changes with the network; terminal ids are UUIDs, so
-  //   another machine's never matches); only for a terminal this server does not know is the host compared, with the name read now; or
-  // - its context names an agent session (context.session { agent, id }) that an agent chat of this server runs, and the chat is in the foreground.
+  // The session of an item is open on a screen (now, or with `since` at some moment since then). Then nothing is sent: its context names a T-Agent
+  // terminal (context.tagent, written by the Claude listener or tied by a terminal token) and that terminal is in the foreground. A terminal of THIS server counts whatever context.host says (the host name changes with the network; terminal ids are UUIDs, so
+  //   another machine's never matches); only for a terminal this server does not know is the host compared, with the name read now.
   function onScreen(item, since) {
     const context = item && item.context;
     if (!context || typeof context !== 'object') return false;
@@ -465,10 +460,6 @@ function createAttentionNotify(options) {
       if (!elsewhere) {
         try { if (isForeground(taskId, terminalId, since) === true) return true; } catch { /* counts as background */ }
       }
-    }
-    const session = context.session;
-    if (session && typeof session === 'object' && typeof session.id === 'string' && session.id) {
-      try { if (isSessionForeground(typeof session.agent === 'string' ? session.agent : '', session.id, since) === true) return true; } catch { /* background */ }
     }
     return false;
   }

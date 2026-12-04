@@ -404,12 +404,6 @@ const TASK_ROUTES = [
   ['GET', id => `/v1/tasks/${id}/agent-sessions?agent=claude`],
   ['POST', id => `/v1/tasks/${id}/terminal/ack`, { terminal_id: 'default' }],
   ['POST', id => `/v1/terminal-sessions/${id}/control`, { action: 'restart', terminal_id: 'default' }],
-  ['GET', id => `/v1/tasks/${id}/agent/conversations`],
-  ['POST', id => `/v1/tasks/${id}/agent/conversations`, { agent: 'claude' }],
-  ['GET', id => `/v1/tasks/${id}/agent/sessions?agent=claude`],
-  ['GET', id => `/v1/tasks/${id}/agent/conversations/none`],
-  ['GET', id => `/v1/tasks/${id}/agent/conversations/none/events`],
-  ['POST', id => `/v1/tasks/${id}/agent/conversations/none/messages`, { text: 'x' }],
   // A route nobody has written yet: the answer must still be that of a task that does not exist.
   ['GET', id => `/v1/tasks/${id}/no-such-route`],
   ['POST', id => `/v1/tasks/${id}/agent/no-such-route`, {}],
@@ -445,7 +439,7 @@ test('three real services: hidden tasks answer exactly like missing ones, for th
 
   // Tokens the denial is not about keep working on the same task: another link and a plain token.
   for (const token of [otherLink.token, plain]) {
-    for (const route of [`/v1/tasks/${hidden}/documents/technical`, `/v1/tasks/${hidden}/todos`, `/v1/tasks/${hidden}/files`, `/v1/tasks/${hidden}/terminals`, `/v1/tasks/${hidden}/agent/conversations`]) {
+    for (const route of [`/v1/tasks/${hidden}/documents/technical`, `/v1/tasks/${hidden}/todos`, `/v1/tasks/${hidden}/files`, `/v1/tasks/${hidden}/terminals`]) {
       assert.equal((await owner.call('GET', route, undefined, bearer(token))).status, 200, route);
     }
   }
@@ -581,17 +575,15 @@ test('real services: terminals and event streams end at the moment of denial, an
   const shownSocket = await openSocket(owner, (await ticket(shown, shownTerminal)).websocket_path);
   await until(() => shownSocket.messages.length, 'the shown terminal answered');
 
-  const conversation = (await owner.call('POST', `/v1/tasks/${hidden}/agent/conversations`, { agent: 'claude' }, bearer(plain))).body.id;
-  const chat = await openStream(owner, `/v1/tasks/${hidden}/agent/conversations/${conversation}/events`, peerLink.token);
   const watch = await openStream(owner, `/v1/tasks/${hidden}/document/technical/watch`, peerLink.token);
   const activity = await openStream(owner, '/v1/terminal-activity/stream', peerLink.token);
   const plainActivity = await openStream(owner, '/v1/terminal-activity/stream', plain);
-  t.after(() => { for (const stream of [chat, watch, activity, plainActivity]) stream.abort(); });
+  t.after(() => { for (const stream of [watch, activity, plainActivity]) stream.abort(); });
 
   assert.equal((await setDenied(owner, hidden, [peerLink.id])).status, 200);
 
   assert.deepEqual(await Promise.race([open.closed, new Promise(resolve => setTimeout(resolve, 3000, 'still open'))]), { code: 1008, reason: 'task not found' });
-  for (const [stream, name] of [[chat, 'chat'], [watch, 'watch'], [activity, 'activity']]) {
+  for (const [stream, name] of [[watch, 'watch'], [activity, 'activity']]) {
     assert.equal(await Promise.race([stream.ended, new Promise(resolve => setTimeout(resolve, 3000, 'still open'))]), 'ended', name);
   }
 

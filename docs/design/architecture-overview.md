@@ -18,7 +18,7 @@ Contents of this part:
 
 ## Overview diagram
 
-The whole project in five layers, from the device to the data. Part B shows how Clients connect to each other; the second diagram shows how a terminal and an agent chat move data.
+The whole project in five layers, from the device to the data. Part B shows how Clients connect to each other; the second diagram shows how a terminal moves data.
 
 ```mermaid
 flowchart TB
@@ -29,7 +29,6 @@ flowchart TB
     subgraph Page["2. One page: h5.html at / and /h5"]
       Shell["MUI shell h5-shell.js"]
       Logic["page logic h5.js"]
-      ChatUI["agent chat bundle"]
       I18n["i18n layer"]
     end
     subgraph Client["3. Client: server.js, Express + ws, PM2"]
@@ -45,7 +44,6 @@ flowchart TB
     subgraph Engine["4. Engine services"]
       Term["terminals, activity"]
       PTY["PTY: shell, claude"]
-      Chat["agent chat"]
       Tasks["tasks, documents, files"]
       Helpers["translator, voice, OSS"]
       Upd["update manager"]
@@ -59,7 +57,6 @@ flowchart TB
       Remote["remote Engines"]
     end
     Shell <--> Logic
-    Logic --- ChatUI
     Devices --> Page
     Page --> Gates
     Gates --> Static
@@ -75,7 +72,6 @@ flowchart TB
     Sess ~~~ Remote
     WS --> Term
     API --> Tasks
-    API --> Chat
     API --> Helpers
     API --> Upd
     Term --> PTY
@@ -86,15 +82,14 @@ flowchart TB
     Tasks --> Home
     Tasks --> Dirs
     Term --> Sess
-    Chat --> Sess
     Helpers --> Cloud
     Upd --> GitHub
 ```
 
 - **Devices**: a PC browser (or the installed PWA) and the iPhone Home Screen app open the same page. There is no second page any more (the old PC page and Monaco were removed in 2.88.0).
-- **Page** (`public/h5.html`): the React / MUI shell `scripts/h5-shell/*` (built to `public/js/h5-shell.js`, an ES module, and its chunks in `public/js/chunks/`: TaskDrawer, terminal bottom bar and on-screen keyboard, Update at start; Settings with Engines, the T-Attention panel, the Design sheet and file viewer, and the file tree as chunks loaded when first opened) draws the UI; `public/js/h5.js` does the work (xterm.js terminals, warm connections, translate-and-send, voice, image upload, activity stream). They talk through the `window.H5UI` store. The agent chat bundle is `public/js/agent-chat-ui.js`; the i18n layer is `i18n.js` plus the Chinese dictionaries.
+- **Page** (`public/h5.html`): the React / MUI shell `scripts/h5-shell/*` (built to `public/js/h5-shell.js`, an ES module, and its chunks in `public/js/chunks/`: TaskDrawer, terminal bottom bar and on-screen keyboard, Update at start; Settings with Engines, the T-Attention panel, the Design sheet and file viewer, and the file tree as chunks loaded when first opened) draws the UI; `public/js/h5.js` does the work (xterm.js terminals, warm connections, translate-and-send, voice, image upload, activity stream). They talk through the `window.H5UI` store. The i18n layer is `i18n.js` plus the Chinese dictionaries.
 - **Client** (`server.js`, Express + `ws`, PM2 process `t-agent`): every request passes the access gate, the login gate and the SQLite session. Static files get content-hash URLs and brotli copies (`lib/static-assets.js`). The page uses `/api` and `/terminal/ws`; `/share/:token` serves read-only Markdown.
-- **Engine services** live in the same process (`routes/*`, `services/*`, `lib/*`): terminals in `node-pty` with activity tracking, live directory and agent session binding (`routes/terminal.js`); agent chat through the Claude Agent SDK and `codex app-server`; tasks, groups, documents and files; the translator, voice token and OSS upload policy; the update manager.
+- **Engine services** live in the same process (`routes/*`, `services/*`, `lib/*`): terminals in `node-pty` with activity tracking, live directory and agent session binding (`routes/terminal.js`); tasks, groups, documents and files; the translator, voice token and OSS upload policy; the update manager.
 - **Hooks**: Claude in a terminal reports start, stop and `SessionStart` to `POST /hooks/terminal-activity` with the per-terminal `TA_HOOK_TOKEN`.
 - **Data**: `~/.tagent` holds `db.sqlite`, `session-secret` and `server.lock` (see "Data directory"); task folders hold the user's files; `~/.claude` session files are read for names, sub-agents and resume.
 - **Outside services**: GitHub `VERSION.json` on `main` for updates; DeepSeek or Zhipu GLM for translation; Alibaba Cloud OSS (images) and Fun-ASR (voice), which the browser calls directly after the Client signs the request.
@@ -105,7 +100,6 @@ flowchart TB
     subgraph Browser["Browser page"]
       View["terminal view, xterm.js"]
       Drawer["TaskDrawer status dots"]
-      ChatView["agent chat view"]
     end
     subgraph Server["Client server.js"]
       WS["/terminal/ws"]
@@ -114,12 +108,10 @@ flowchart TB
       Names["agent sessions: titles, sub-agents"]
       Stream["activity stream, SSE"]
       Ack["terminal ack"]
-      ChatAPI["agent chat API and service"]
     end
     subgraph Machine["This machine"]
       PTY["node-pty shell"]
       CLI["claude CLI"]
-      SDK["Claude Agent SDK, codex app-server"]
       Jsonl[("~/.claude sessions")]
       DB[("db.sqlite")]
     end
@@ -136,10 +128,6 @@ flowchart TB
     Stream -->|"5. states, counts"| Drawer
     Drawer -->|"6. opened"| Ack
     Ack --> Act
-    ChatView <-->|"messages, events SSE"| ChatAPI
-    ChatAPI --> SDK
-    SDK --> Jsonl
-    ChatAPI --> DB
 ```
 
 - **1–2**: the terminal view sends keys over `/terminal/ws` (protocol v2, one owner per terminal); `handleWs` writes them to the PTY and sends output (and the in-memory history on reconnect) back.
@@ -147,12 +135,11 @@ flowchart TB
 - **4**: the CLI hooks post to `/hooks/terminal-activity`; activity events change the state (`idle`, `running`, `done`), and the Claude `SessionStart` hook rebinds the terminal to the session it runs after `/resume` (`task_terminals.agent_session_id`); after `/clear` the binding stays and only the live shell remembers the new id. Without hooks, the state comes from the foreground process and output bursts.
 - **5**: `GET /api/tasks/terminal-activity/stream` (SSE) pushes the states and the running sub-agent counts, which `lib/agent-sessions.js` reads from the session log files; the TaskDrawer shows them as dots.
 - **6**: opening a terminal that is `done` posts `POST /api/tasks/:id/terminal/ack`, which turns it back to `idle`.
-- **Agent chat**: the chat view uses `/api/tasks/:id/agent/conversations` (REST plus an events SSE stream); `services/agent-chat.js` drives the Claude Agent SDK and stores the conversation in `agent_conversations`.
 - For a remote Engine, the same calls go through `/api/remote-servers/:id/...` and the remote `/v1`.
 
 ## A. Purpose and users
 
-T-Agent is a self-hosted, single-user web workbench for running and watching coding agents and terminals on one or more machines. One person installs a **Client** on each machine they work on. In a browser on a PC, or from the iPhone Home Screen app, they open tasks (a task is a working directory), start shells and Claude Code / Codex sessions in real PTYs, chat with Claude / Codex through the agent chat view, see which terminals are running or finished, and type into terminals with helpers (Chinese-to-English translate-and-send, voice input, image upload). Every Client also contains an **Engine**, so one Client can show and drive the tasks and terminals of other machines (see `README.md` "Project architecture", `docs/ARCHITECTURE.md`).
+T-Agent is a self-hosted, single-user web workbench for running and watching coding agents and terminals on one or more machines. One person installs a **Client** on each machine they work on. In a browser on a PC, or from the iPhone Home Screen app, they open tasks (a task is a working directory), start shells and Claude Code / Codex sessions in real PTYs, see which terminals are running or finished, and type into terminals with helpers (Chinese-to-English translate-and-send, voice input, image upload). Every Client also contains an **Engine**, so one Client can show and drive the tasks and terminals of other machines (see `README.md` "Project architecture", `docs/ARCHITECTURE.md`).
 
 ## B. Deployment topology
 
@@ -173,7 +160,7 @@ flowchart LR
     end
     subgraph Remote[Remote machine: another Client]
       RV1["/v1 Engine API"]
-      RPTY[PTYs, agent chats, files]
+      RPTY[PTYs, files]
       RDB[(its own db.sqlite)]
     end
     PC -->|HTTPS or HTTP| Gates
@@ -188,14 +175,13 @@ flowchart LR
     RV1 --> RDB
     LocalEngine --> DB
     LocalEngine --> PTY["node-pty shells: bash/zsh, claude"]
-    LocalEngine --> Chat["agent chat: Claude Agent SDK, codex app-server"]
     LocalEngine --> FS["task working directories"]
     LocalEngine -.->|"VERSION.json on main"| GitHub[(GitHub)]
     V1 -.->|another Client may connect here| LocalEngine
 ```
 
 - **Client** (`server.js`): one Express + `ws` process. It serves the pages, the browser API under `/api`, the browser terminal WebSocket `/terminal/ws`, the hook endpoint `POST /hooks/terminal-activity`, the share pages `/share/:token`, and the Engine API `/v1`. The browser only ever talks to its own Client.
-- **Engine**: the part that owns tasks, documents, terminals and chats. The local Engine is the same process (`routes/tasks.js`, `routes/terminal.js`, `services/*`). A remote Engine is another Client reached over `/v1` (`routes/engine-v1.js`; contract in `docs/ENGINE_API.md`). There is no standalone Engine service any more (removed in v2.28, see the v2.28.2 note).
+- **Engine**: the part that owns tasks, documents and terminals. The local Engine is the same process (`routes/tasks.js`, `routes/terminal.js`, `services/*`). A remote Engine is another Client reached over `/v1` (`routes/engine-v1.js`; contract in `docs/ENGINE_API.md`). There is no standalone Engine service any more (removed in v2.28, see the v2.28.2 note).
 - **Remote proxy**: `routes/remote-servers.js` mounts `/api/remote-servers/:id/...`. The Client decrypts the stored token (`lib/token-crypto.js`, key from `SESSION_SECRET`) and calls the Engine; the token never reaches the browser. JSON calls are forwarded, SSE streams are piped unbuffered (`services/remote-stream.js`), and terminals go through `services/remote-terminal-proxy.js`: the Client asks `POST /v1/terminal-sessions` for a one-time ticket (`tat_…`, 30 s) and opens `/v1/terminal-sessions/:id/stream?ticket=…`. The browser side of that is `/api/remote-servers/:id/terminal/ws`.
 - **Pairing and tokens**: on the Engine, `POST /api/remote-tokens/pairing` makes a one-time pairing code `TA-XXXX-XXXX-XXXX` (10 minutes) or `POST /api/remote-tokens` an access token `tae_…` (stored as a SHA-256 hash in `engine_access_tokens`). On the Client, `POST /api/remote-servers` with the address and the code calls the Engine's rate-limited `POST /v1/pair`, gets a token, checks `GET /v1/info` and stores the token encrypted in `remote_servers.token_cipher`. Every token is admin (`services/engine-auth.js`).
 - **Access mode** (`services/client-auth.js`, `lib/access-gate.js`, table `client_access_mode`): `local` = only direct loopback access, no login; `remote` = TOTP authenticator and external access; `unset` = choose on first local visit. Non-local requests in `local` / `unset` get 404.
@@ -233,12 +219,6 @@ One line each for the main modules, by area. Each route file is mounted in `serv
 
 - `lib/agent-sessions.js` — lists Claude (`~/.claude/projects/<dir>/*.jsonl`) sessions of a directory (and OpenCode's; a request for `codex` answers an empty list), session names, and `runningSubagents` (Claude sub-agent logs under `<session>/subagents/agent-*.jsonl`).
 - `GET /api/tasks/terminal-subagents` (Engine `/v1/terminal-subagents`, proxy `/api/remote-servers/:id/terminal-subagents`) — read-only count of running sub-agents per Claude terminal; used by the phone "next running or pending session" button.
-
-**Agent chat**
-
-- `routes/agent-chat.js`, `services/agent-chat.js` — chat conversations of a task (`/api/tasks/:id/agent/conversations…`: create, events SSE, messages, interrupt, permissions, queue, fork, commands, models, limits) and `/api/agent-chat/summary` (top-bar counters).
-- `lib/agent-chat/claude.js` (Claude Agent SDK adapter), `lib/agent-chat/fork-point.js`.
-- Browser bundle: `scripts/agent-chat/*` → `public/js/agent-chat-ui.js` (`npm run build:agent-chat`, the same build as the shell: `scripts/build-page-bundles.js`; React and highlight.js come from shared chunks), host glue `public/js/agent-chat.js`. Details: "Agent chat mode (v2.72.0)".
 
 **T-Attention** (see "T-Attention" below)
 

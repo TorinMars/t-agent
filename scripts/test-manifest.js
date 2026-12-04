@@ -15,7 +15,7 @@ module.exports = {
   execsFreshFiles: {
     maxParallel: 2,
     files: [
-      'test/agent-chat-shutdown.test.js', 'test/agent-skills.test.js', 'test/attention-claude-context.test.js', 'test/clipboard-shims.test.js',
+      'test/agent-skills.test.js', 'test/attention-claude-context.test.js', 'test/clipboard-shims.test.js',
       'test/data-home.test.js', 'test/frp.test.js', 'test/fs-read.test.js', 'test/install-project.test.js',
       'test/install-script.test.js', 'test/mac-app-build.test.js', 'test/mac-app-swift.test.js', 'test/attention-widget-swift.test.js',
       'test/open-link.test.js', 'test/rule-sync.test.js', 'test/ssh-tunnel.test.js', 'test/task-move.test.js', 'test/uninstall.test.js', 'test/vscode-extension-install.test.js',
@@ -58,7 +58,7 @@ module.exports = {
   ignore: ['.gitignore', '.github/**', 'LICENSE*', '.claude/**', '.codex/**'],
 
   // Sources of the page. A file here that no area claims selects a full run of the browser scripts, as does any file of "shellWide".
-  pageRoots: ['public/', 'scripts/h5-shell/', 'scripts/agent-chat/', 'scripts/mindmap/', 'scripts/notebook/'],
+  pageRoots: ['public/', 'scripts/h5-shell/', 'scripts/mindmap/', 'scripts/notebook/'],
 
   // The built page bundles ("Page bundles and chunks" in docs/design/page-bundles-and-tests.md). They are derived files: a change of an output selects no
   // browser script by itself. The browser scripts that a changed SOURCE of the bundles can affect are the ones whose last passing run loaded an output that
@@ -68,7 +68,7 @@ module.exports = {
   //   urlRoot   the folder that serves them: the URL /js/h5-shell.js is the file <urlRoot>/js/h5-shell.js
   //   freshTest the unit test that builds the bundles in memory and requires the files on disk to be exactly that
   bundle: {
-    outputs: ['public/js/h5-shell.js', 'public/js/agent-chat-ui.js', 'public/js/chunks/**'],
+    outputs: ['public/js/h5-shell.js', 'public/js/chunks/**'],
     urlRoot: 'public',
     freshTest: 'test/page-bundles-fresh.test.js',
   },
@@ -81,7 +81,7 @@ module.exports = {
     'scripts/build-page-bundles.js', 'scripts/h5-shell-test-script.cjs', 'scripts/settings-test-helper.cjs', 'scripts/browser-test-wait.cjs',
     'scripts/h5-activity-stream-mock.cjs',
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
-    H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
+    H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
     H + 'Header.jsx', H + 'pane.mjs', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'tab-drag.jsx',
   ],
 
@@ -141,7 +141,7 @@ module.exports = {
     {
       name: 'usage',
       sources: [H + 'Usage*.jsx', H + 'usage-*.mjs', H + 'PlanUsage.jsx', H + 'plan-usage*.mjs', 'services/usage-*.js', 'routes/usage-*.js', 'routes/agent-usage.js',
-        'services/agent-usage.js', 'lib/usage-events.js', 'routes/ui-events*.js', 'services/ui-events*.js'],
+        'services/agent-usage.js', 'lib/claude-sdk.js', 'lib/agent-*.js', 'lib/usage-events.js', 'routes/ui-events*.js', 'services/ui-events*.js'],
       tests: ['scripts/test-h5-usage-*-browser.cjs', 'scripts/test-h5-plan-usage-browser.cjs'],
     },
     {
@@ -153,12 +153,6 @@ module.exports = {
       name: 'notebook',
       sources: ['scripts/notebook/**', 'public/js/notebook*.js', 'routes/notebooks.js', 'services/notebook-kernels.js', 'lib/notebook-format.js'],
       tests: ['scripts/test-h5-notebook*-browser.cjs'],
-    },
-    {
-      name: 'agent-chat',
-      sources: ['scripts/agent-chat/**', 'public/js/agent-chat*.js', 'public/css/agent-chat.css', 'lib/agent-chat/**', 'routes/agent-chat.js', 'services/agent-chat.js',
-        'lib/agent-*.js'],
-      tests: ['scripts/test-agent-chat-browser.cjs', 'scripts/test-h5-no-agent-chats-browser.cjs'],
     },
     {
       name: 'login-page',

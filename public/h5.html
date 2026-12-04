@@ -17,7 +17,6 @@
        below arrive, with this inline style and the skeleton in #h5-root. The skeleton has the shell's dark background and its header bar (and the navigation rail and the sidebar edge on a wide screen) at the same place, so
        nothing jumps when the shell replaces it (React empties #h5-root on its first render). Keep the sizes in step with the shell; the load test
        (scripts/test-h5-load-browser.cjs) compares them.
-       The chat's style sheet (css/agent-chat.css) is not here: js/agent-chat.js loads it with the chat bundle, when the first chat is opened.
        Scripts marked data-combine: the server (lib/static-assets.js) sends each run of them (neighbours with nothing but white space between) as one
        request, and runs them in this order, each as a script of its own. Mark only small hand-written scripts that do not read
        document.currentScript.src; h5-shell.js, h5.js, the vendor scripts and the Chinese dictionaries stay requests of their own. -->
@@ -55,7 +54,6 @@
        The shell is an ES module (scripts/build-page-bundles.js): a module script is deferred like the others and runs in its place in this order,
        after its chunks (/js/chunks/) have arrived; the server puts a modulepreload link for each chunk before this tag (lib/static-assets.js). -->
   <div id="h5-root"><div class="h5-skeleton" aria-hidden="true"><div class="h5-skeleton-header"></div></div><div class="h5-skeleton-side" aria-hidden="true"></div><div class="h5-skeleton-rail" aria-hidden="true"></div></div>
-  <div class="h5-agent" id="h5-agent" role="dialog" aria-modal="true" aria-label="Agent chat" hidden></div>
   <div id="h5-mindmap" hidden></div>
   <div class="h5-notebook" id="h5-notebook" role="region" aria-label="Shell notebook" hidden></div>
 
@@ -79,7 +77,6 @@
   <script defer src="/js/open-link.js" data-combine></script>
   <script defer src="/js/continue-drafts.js" data-combine></script>
   <script defer src="/js/oss-direct.js" data-combine></script>
-  <script defer src="/js/agent-chat.js" data-combine></script>
   <script defer src="/js/mindmap.js" data-combine></script>
   <script defer src="/js/notebook.js" data-combine></script>
   <script defer src="/js/h5.js"></script>

@@ -55,7 +55,6 @@ async function openPage(browser, touch, { userAgent, init } = {}) {
     if (url.pathname === '/api/tasks' && route.request().method() === 'GET') return json([{ id: 1, title: 'Fix login redirect loop', status: 'doing', work_dir: '/work/fix-login' }]);
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'claude-1', title: 'Claude: login fix', agent: 'claude' }, { terminal_id: 'shell-2', title: 'Terminal 2' }]);
-    if (url.pathname === '/api/tasks/1/agent/conversations') return json([]);
     return json({ error: 'not mocked' }, 404);
   });
   await page.goto(`${ORIGIN}/h5`);

@@ -7,8 +7,8 @@
   const description = document.getElementById('auth-description');
   const errorNode = document.getElementById('auth-error');
   // After logging in the page goes to `/` (the one page for computers and phones), or back to `/h5` when that address asked: an iPhone Home Screen app
-  // starts at /h5 and stays there. `/web` (the old page) leads to `/`, anything else to a bare `/`. The query of a page address is kept, so an old
-  // `/web?openChat=…` link still opens its chat. The same rule as `safeReturnTo` in services/client-auth.js; the path is always one of ours.
+  // starts at /h5 and stays there. `/web` (the old page) leads to `/`, anything else to a bare `/`. The query of a page address is kept, so a link with a
+  // parameter (`/web?openTerminal=…`) keeps it. The same rule as `safeReturnTo` in services/client-auth.js; the path is always one of ours.
   const returnTo = (requested => {
     const pages = { '/': '/', '/web': '/', '/h5': '/h5' };
     if (typeof requested !== 'string' || !requested.startsWith('/') || requested.startsWith('//') || requested.includes('\\')) return '/';

@@ -79,5 +79,4 @@ Peer file access (`services/peer-fs.js`) refuses `<home>/.config/t-agent/claude/
 - The person logs in once per machine in a T-Agent session; until then a Claude session shows Claude Code's login prompt and cannot answer.
 - Sessions from before the change are not listed; they resume only when a terminal row or a task names them (the import above).
 - The managed home is one per terminal user, shared by every T-Agent session and every owner of this install; T-Agent is a single person's system.
-- The agent chat (the conversation view, [agent-chat.md](agent-chat.md)) is not a terminal session and is not changed by this file.
 - An explicit `CLAUDE_CONFIG_DIR` in the service environment is used as it is; T-Agent does not check that it is independent of the person's default home.

@@ -1,4 +1,4 @@
-// The committed page bundles (public/js/h5-shell.js, public/js/agent-chat-ui.js, public/js/chunks/*.js) are derived files: this test builds them in
+// The committed page bundles (public/js/h5-shell.js, public/js/chunks/*.js) are derived files: this test builds them in
 // memory from the sources, with the options of the real build (scripts/build-page-bundles.js), and requires the files on disk to be exactly that.
 // It is what lets the test runner select no browser script for a changed build output ("Page bundles and chunks" and "Test runner" in
 // docs/design/page-bundles-and-tests.md). It reads nothing from the cache and does not depend on the runner, so the plain `node --test test/*.test.js`

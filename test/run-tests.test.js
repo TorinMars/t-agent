@@ -740,7 +740,7 @@ test('the real area map covers every browser script and every file of the page s
   const files = select.listFiles(ROOT);
   const { uncoveredScripts, uncoveredSources, deadGlobs } = select.checkAreaCoverage({ files, manifest: realManifest });
   assert.deepEqual(uncoveredScripts, [], 'browser scripts that no area runs: add them to an area in scripts/test-manifest.js');
-  assert.deepEqual(uncoveredSources, [], 'files of scripts/h5-shell, agent-chat, mindmap or notebook that no area or shell-wide rule claims');
+  assert.deepEqual(uncoveredSources, [], 'files of scripts/h5-shell, mindmap or notebook that no area or shell-wide rule claims');
   assert.deepEqual(deadGlobs, [], 'globs of the manifest that match no file');
 });
 

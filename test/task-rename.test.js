@@ -1,6 +1,6 @@
 // Renaming a task and its folder (services/task-rename.js, lib/agent-session-move.js): the folder, its Claude Code sessions and the task's
 // records move together, or nothing does. The local routes, the Engine routes and the Client's remote proxy are the real ones; the home folder is a
-// throwaway one, so ~/.claude here is a crafted copy; the PTY and the chat agent are fakes.
+// throwaway one, so ~/.claude here is a crafted copy; the PTY is a fake.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -37,16 +37,7 @@ stubModule('node-pty', { spawn(shell, args, options) {
   return pty;
 } });
 
-const turns = [];
-const chatModule = require('../services/agent-chat');
 const db = require('../db');
-const chat = chatModule.createAgentChat({ db, adapters: { claude: {
-  MODES: { ask: {}, full: {} }, DEFAULT_MODE: 'ask',
-  loadHistory: async () => [],
-  listModels: async () => [],
-  runTurn: ({ signal }) => new Promise(resolve => { turns.push(signal); signal.addEventListener('abort', () => resolve({ ok: false })); }),
-} } });
-chatModule.getAgentChat = () => chat;
 
 const express = require('express');
 const { createAccessToken } = require('../services/engine-auth');
@@ -63,7 +54,6 @@ let local, engine, proxy, oldProxyId, remoteId, auth;
 test.before(async () => {
   const localApp = express();
   localApp.use(express.json());
-  localApp.use('/api/tasks/:id/agent', require('../routes/agent-chat').createAgentChatRouter({ service: chat }));
   localApp.use('/api/tasks', require('../routes/tasks'));
   local = await listen(localApp);
   const engineApp = express();
@@ -88,7 +78,7 @@ test.before(async () => {
 });
 
 test.after(async () => {
-  for (const row of db.prepare('SELECT id FROM tasks').all()) { terminal.closeTaskTerminals(row.id); chat.stopTask(row.id); }
+  for (const row of db.prepare('SELECT id FROM tasks').all()) { terminal.closeTaskTerminals(row.id); }
   await Promise.all(servers.map(server => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); })));
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
@@ -250,25 +240,16 @@ function attach(task, id) {
   return ws;
 }
 
-test('a live terminal or a running chat turn refuses with TASK_BUSY and the terminal ids; after closing them the rename goes through', async () => {
+test('a live terminal refuses with TASK_BUSY and the terminal ids; after closing them the rename goes through', async () => {
   const f = fixture();
   attach(f.task, 'c1');
   const before = snapshot();
   const busy = await renameLocal(f.task.id, { name: 'busy-renamed' });
   assert.equal(busy.status, 409);
-  assert.deepEqual(busy.body, { error: 'TASK_BUSY', terminals: ['c1'], chat: false });
+  assert.deepEqual(busy.body, { error: 'TASK_BUSY', terminals: ['c1'] });
   assert.deepEqual(snapshot(), before, 'nothing changed');
   const closed = await call('POST', `${local}/api/tasks/${f.task.id}/terminal/control`, { action: 'close', terminal_id: 'c1' });
   assert.equal(closed.status, 200);
-
-  const conversation = chat.create(row(f.task.id), { agent: 'claude' });
-  const sending = chat.sendMessage(row(f.task.id), conversation.id, { text: 'work' });
-  await new Promise(resolve => setTimeout(resolve, 20));
-  const chatting = await renameLocal(f.task.id, { name: 'busy-renamed' });
-  assert.deepEqual([chatting.status, chatting.body.error, chatting.body.chat], [409, 'TASK_BUSY', true]);
-  chat.stopTask(f.task.id);
-  await sending.catch(() => {});
-  await new Promise(resolve => setTimeout(resolve, 20));
 
   const done = await renameLocal(f.task.id, { name: 'busy-renamed' });
   assert.equal(done.status, 200, JSON.stringify(done.body));
@@ -325,14 +306,14 @@ for (const failAt of ['folder', 'claude']) {
     const before = snapshot();
     assert.throws(() => taskRename.renameTaskFolder({
       db, owner: 'owner', taskId: f.task.id, body: { name: `fail-${failAt}`, title: 'never' }, workRoot,
-      busy: () => ({ terminals: [], chat: false }), hooks: { afterStep(name) { if (name === failAt) throw new Error('boom'); } },
+      busy: () => ({ terminals: [] }), hooks: { afterStep(name) { if (name === failAt) throw new Error('boom'); } },
     }), error => error.message === 'RENAME_FAILED' && /boom/.test(error.reason));
     assert.deepEqual(snapshot(), before);
   });
 }
 
 test('a failure inside a step puts everything back: a clash in the Claude projects, the task records', () => {
-  const opts = (f, name) => ({ db, owner: 'owner', taskId: f.task.id, body: { name }, workRoot, busy: () => ({ terminals: [], chat: false }) });
+  const opts = (f, name) => ({ db, owner: 'owner', taskId: f.task.id, body: { name }, workRoot, busy: () => ({ terminals: [] }) });
 
   const clash = fixture();
   fs.mkdirSync(projectFolder(path.join(workRoot, 'clash-target')), { recursive: true });
@@ -358,7 +339,7 @@ test('a folder reached through a symbolic link: the sessions under its real path
   const realDir = path.join(realParent, 'proj');
   fs.mkdirSync(projectFolder(realDir), { recursive: true });
   fs.writeFileSync(path.join(projectFolder(realDir), 'ffffffff-0000-4000-8000-000000000001.jsonl'), jsonl([{ type: 'user', cwd: realDir, message: { role: 'user', content: 'x' } }]));
-  const result = taskRename.renameTaskFolder({ db, owner: 'owner', taskId: task.id, body: { name: 'proj2' }, workRoot, busy: () => ({ terminals: [], chat: false }) });
+  const result = taskRename.renameTaskFolder({ db, owner: 'owner', taskId: task.id, body: { name: 'proj2' }, workRoot, busy: () => ({ terminals: [] }) });
   assert.equal(result.new_dir, path.join(linkParent, 'proj2'));
   assert.equal(rowsOf(path.join(projectFolder(path.join(realParent, 'proj2')), 'ffffffff-0000-4000-8000-000000000001.jsonl'))[0].cwd, path.join(realParent, 'proj2'));
 });
@@ -410,7 +391,7 @@ test('the Engine route, its capability and the Client proxy: success, a refusal 
 
   attach(row(g.task.id), 'c1');
   const busy = await call('POST', `${proxy}/api/remote-servers/${remoteId}/tasks/${g.task.id}/rename-folder`, { name: 'again' });
-  assert.deepEqual([busy.status, busy.body], [409, { error: 'TASK_BUSY', terminals: ['c1'], chat: false }]);
+  assert.deepEqual([busy.status, busy.body], [409, { error: 'TASK_BUSY', terminals: ['c1'] }]);
   terminal.closeTaskTerminals(g.task.id);
   const taken = await call('POST', `${proxy}/api/remote-servers/${remoteId}/tasks/${g.task.id}/rename-folder`, { name: path.basename(g.sibling) });
   assert.deepEqual([taken.status, taken.body.error, taken.body.path], [409, 'FOLDER_EXISTS', g.sibling]);

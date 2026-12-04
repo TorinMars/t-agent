@@ -2,7 +2,26 @@
 // tested directly: which engine's reading the header shows, the bars of each agent (plan left and time left of its 5-hour and 7-day windows), the low
 // mark, a window whose reset has passed, the pace projection, and every English text of the button and its details (the page translates them with
 // the templates in public/js/i18n-zh-extra.js). The server half answers `GET {base}/agent-usage` with { engine, agents: [Usage] }.
-import { limitBars, visibleLimits, windowMs } from '../agent-chat/format.mjs';
+
+// The plan windows still worth showing at `now`: a window whose reset time has passed has been read before it reset, so it says nothing.
+export function visibleLimits(limits, now) {
+  return (Array.isArray(limits) ? limits : []).filter(entry => entry && (entry.resetsAt === null || entry.resetsAt === undefined || entry.resetsAt > now));
+}
+
+// The length of a plan window from its label ("5h", "7d", "30m") in ms, or 0 when the label is not a length.
+export function windowMs(label) {
+  const match = /^(\d+(?:\.\d+)?)([mhd])$/.exec(String(label || ''));
+  return match ? Number(match[1]) * { m: 60000, h: 3600000, d: 86400000 }[match[2]] : 0;
+}
+
+// The two bars of a window, each as a fraction 0..1: what is left of the plan (usage) and what is left of the time before it resets (time). A window
+// with no reset time has not started counting (its clock starts with the next message), so all of its time is left: full. A reset time with a window
+// length that is not known gives 0.
+export function limitBars(entry, now) {
+  const length = windowMs(entry.label);
+  const time = !entry.resetsAt ? 1 : length ? Math.min(1, Math.max(0, (entry.resetsAt - now) / length)) : 0;
+  return { usage: Math.min(1, Math.max(0, (100 - entry.usedPercent) / 100)), time };
+}
 
 export const USAGE_CAPABILITY = 'agent-usage:read';
 export const POLL_MS = 5 * 60000; // the GET while the page is visible

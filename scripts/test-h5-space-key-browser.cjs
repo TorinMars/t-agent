@@ -36,8 +36,6 @@ async function openPage(browser, options) {
     if (url.pathname === '/api/tasks') return json([{ id: 1, title: 'Alpha', status: 'doing' }]);
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (url.pathname === '/api/tasks/1/terminals') return json(TERMINALS);
-    if (url.pathname === '/api/tasks/1/agent/conversations') return json([]);
-    if (url.pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (url.pathname === '/api/tasks/terminal-activity') return json({});
     if (url.pathname === '/api/tasks/terminal-subagents') return json({});
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });

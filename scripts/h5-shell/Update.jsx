@@ -15,15 +15,13 @@ const DOWN_POLL_FOR_MS = 5 * 60_000; // ... but not for longer than this; a serv
 const RELOAD_CHECK_MS = 1000; // the restart that "Update all" asked for happened: how often to see whether the person has finished
 const AUTO_RELOADED_KEY = 'h5-auto-reloaded-versions'; // sessionStorage, this tab only: the guard against reloading twice for one process
 
-// A silent reload must not take anything away from the person: text not sent yet, a dialog or sheet, a chat that is open, or a page they are not looking at.
+// A silent reload must not take anything away from the person: text not sent yet, a dialog or sheet, or a page they are not looking at.
 const TEXT_FIELD = 'textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=range], [type=file])';
 function pageBusy(ui) {
   if (document.hidden) return true;
   const state = ui.get();
   if (state.menu || state.copyText !== null || state.pasteSheet || state.taskDialog || state.translating || state.upload) return true;
   if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]')) return true; // the same test as modalOpen() in h5.js
-  const chat = document.getElementById('h5-agent');
-  if (chat && !chat.hidden) return true; // a reload would close the conversation, and any message being written in it
   const mindmap = document.getElementById('h5-mindmap');
   if (mindmap && !mindmap.hidden) return true; // a reload would close the open map, and an edit that is still being saved
   if (state.columns && state.columns.shown && state.columns.tab === 'maps') return true; // the Mind maps tab of the multi-column view: the same

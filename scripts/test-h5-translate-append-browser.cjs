@@ -57,8 +57,6 @@ async function openPage(browser, device = DESKTOP) {
     if (url.pathname === '/api/tasks/terminal-subagents') return json({});
     const terminals = url.pathname.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(url.pathname)) return json([]);
-    if (url.pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (url.pathname === '/api/oss/config') return json({ enabled: true });
     if (url.pathname === '/api/oss/upload-policy' && method === 'POST') {
       return json({ host: 'https://bucket.oss.test', fields: { key: 'terminal-images/2026-11-13/shot.png', policy: 'p', 'x-oss-signature': 's' }, url: LINK, expiresAt: null });

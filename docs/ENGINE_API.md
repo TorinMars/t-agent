@@ -94,9 +94,9 @@ A task's `status` stores the `key` returned by the groups. `doing`, `todo` and `
 Capability `tasks:archive` (additive, `api_version` stays 1). `tasks.archived_at` is an ISO 8601 UTC time, `null` while the task is in use.
 
 - `GET /v1/tasks` leaves archived tasks out. `GET /v1/tasks?archived=1` returns only them, newest `archived_at` first, in the same shape (`status` still filters).
-- `POST /v1/tasks/:id/archive` (no body): `200` with the task. Already archived: `200`, `archived_at` unchanged. It closes the task's live terminals and stops its running chat turns; the work folder, documents, to-dos, terminal rows, chats, share link and group stay.
+- `POST /v1/tasks/:id/archive` (no body): `200` with the task. Already archived: `200`, `archived_at` unchanged. It closes the task's live terminals; the work folder, documents, to-dos, terminal rows, share link and group stay.
 - `POST /v1/tasks/:id/restore` (no body): `200` with the task, `archived_at: null`, `sort_order` 0 as a new task. A task that is not archived is returned unchanged. Nothing is started.
-- Until it is restored, these answer `409 { "error": "TASK_ARCHIVED" }`: `POST /v1/tasks/:id/terminals`, `POST /v1/terminal-sessions`, and chat requests that give an agent work (`POST .../agent/conversations`, `.../messages`, `.../fork`, `.../queue/add`, `.../queue/:eid/send`). A terminal WebSocket whose ticket was issued earlier is closed with `1008` and the reason `TASK_ARCHIVED`. Documents, to-dos and reading a chat stay allowed, and `DELETE /v1/tasks/:id` works.
+- Until it is restored, these answer `409 { "error": "TASK_ARCHIVED" }`: `POST /v1/tasks/:id/terminals` and `POST /v1/terminal-sessions`. A terminal WebSocket whose ticket was issued earlier is closed with `1008` and the reason `TASK_ARCHIVED`. Documents and to-dos stay allowed, and `DELETE /v1/tasks/:id` works.
 - Archived tasks are also left out of `/v1/terminal-activity`, `/v1/terminal-activity/stream`, `/v1/terminal-subagents`, `PUT /v1/tasks/reorder` and the repositories of `/v1/workspace/cleanup` (a request for one gets `TASK_ARCHIVED`). Their folders stay managed: `/v1/workspace/unmanaged` does not list them.
 - The Client's proxy uses the same paths under `/api/remote-servers/:id/tasks`. It reads `/v1/info` first, and an Engine without the capability gets `501 ARCHIVE_UNSUPPORTED` (such an Engine would ignore `archived=1` and answer its whole list). For an archived remote task the proxy accepts the browser's terminal WebSocket and closes it with `1008 TASK_ARCHIVED`, so the page does not keep reconnecting.
 
@@ -107,7 +107,7 @@ Capability `tasks:rename-folder` (additive, `api_version` stays 1). `POST /v1/ta
 - `200 { task, old_dir, new_dir, moved: { claude_folders, claude_files, codex_rollouts, codex_threads } }` (the two `codex_*` counts are always 0: Codex was removed, and they stay for one release).
 - `400 INVALID_FOLDER_NAME` (not one plain path segment), `400 TITLE_REQUIRED`, `400 FOLDER_NAME_UNCHANGED`, `404 TASK_NOT_FOUND`.
 - `409 FOLDER_NOT_RENAMABLE` with `reason` (protected or shared folder, holds another task's folder, Git worktree or submodule, repository with linked worktrees, symbolic link), `409 FOLDER_MISSING`, `409 FOLDER_EXISTS` with `path`.
-- `409 TASK_BUSY` with `terminals` (ids of the task's live terminals) and `chat` (true while a chat turn runs). Close the terminals (`POST /v1/terminal-sessions/:taskId/control` with `close`) and try again.
+- `409 TASK_BUSY` with `terminals` (ids of the task's live terminals). An older Engine may also send a `chat` field; it is ignored. Close the terminals (`POST /v1/terminal-sessions/:taskId/control` with `close`) and try again.
 - `500 RENAME_FAILED` (everything was put back) or `500 RENAME_ROLLBACK_FAILED` with `reason`.
 - The Client's proxy uses `POST /api/remote-servers/:id/tasks/:taskId/rename-folder`. It reads `/v1/info` first: an Engine without the capability gets `501 RENAME_FOLDER_UNSUPPORTED`. A refusal keeps its status, code, `reason`, `terminals`, `chat` and `path`.
 - A title-only rename is the existing `PUT` / `PATCH /v1/tasks/:id` with `{ "title": "..." }`.

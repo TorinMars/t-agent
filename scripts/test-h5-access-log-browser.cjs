@@ -85,7 +85,6 @@ async function openPage(browser, viewport, { touch, server }) {
     if (/terminal-subagents$/.test(p)) return json({});
     if (/\/terminal\/ack$/.test(p)) return json({ success: true });
     if (p === '/api/tasks/1/terminals') return json([{ terminal_id: 'default', title: 'Terminal 1' }]);
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     return json({ error: 'not mocked' }, 404);
   });
   await page.goto(`${ORIGIN}/h5`);

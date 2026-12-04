@@ -17,8 +17,6 @@ const PNG_BY_SIZE = { 8: 'shot.png', 9: 'a.png', 10: 'b.png', 11: 'c.png', 12: '
 const png = size => Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(size - 8)]);
 let releaseSlow = null;
 const pageErrors = [];
-// The conversations the page's server knows.
-const chats = [];
 const createBodies = []; // the bodies of POST .../terminals, in order
 const pollUntil = async condition => { for (let i = 0; i < 500 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 20)); assert.ok(condition(), 'timed out waiting for the server'); };
 // What the task file API answers for DESIGN.md of task 1: the document, or a missing file. The paths of the file reads are kept.
@@ -42,7 +40,7 @@ let checkMode = 'available'; // what the mocked update check answers: available 
 
 // touch: a phone or tablet (a touch screen: input mode 'touch'); without it the context has a mouse only, like a computer (input mode 'pointer').
 // Phone-sized windows are touch screens by default; the wide window is the computer. The computer layout itself is tested in test-h5-pc-browser.cjs.
-async function openPage(browser, { remoteTerminals, remoteChat = false, viewport, touch = !viewport || viewport.width < 900 } = {}) {
+async function openPage(browser, { remoteTerminals, viewport, touch = !viewport || viewport.width < 900 } = {}) {
   // H5_SHOT_DIR=<dir> also saves screenshots of the design document sheet there, at 3x like a phone screen.
   const scale = process.env.H5_SHOT_DIR ? { deviceScaleFactor: 3 } : {};
   const context = await browser.newContext({ viewport: viewport || { width: 390, height: 844 }, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...scale });
@@ -81,25 +79,18 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }, { key: 'todo', name: 'To do', sort_order: 2 }]);
     if (url.pathname === '/api/remote-servers/7/tasks') return json([{ id: 9, title: 'Remote task', status: 'doing' }]);
     if (url.pathname === '/api/remote-servers/7/task-groups') return json([]);
-    if (url.pathname === '/api/remote-servers/7/tasks/9/terminals') return json([{ terminal_id: remoteChat ? 'h5-default' : 'default', title: 'Terminal 1' }]);
-    if (url.pathname === '/api/remote-servers/7/info') return json({ capabilities: remoteChat ? ['agent-chat:manage'] : [] });
+    if (url.pathname === '/api/remote-servers/7/tasks/9/terminals') return json([{ terminal_id: 'default', title: 'Terminal 1' }]);
+    if (url.pathname === '/api/remote-servers/7/info') return json({ capabilities: [] });
     if (url.pathname === '/api/tasks/1/files/content' && method === 'GET') {
       designReads.push(url.searchParams.get('path'));
       return designMode === 'missing' ? json({ error: 'FILE_NOT_FOUND' }, 404) : json({ path: 'DESIGN.md', content: DESIGN_MD, revision: 'r1', eol: '\n', bom: false });
     }
     if (url.pathname === '/api/tasks/1/terminals' && method === 'GET') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
     if (url.pathname === '/api/tasks/2/terminals' && method === 'GET') return json([{ terminal_id: 'h5-docs', title: 'Docs terminal' }]);
-    if (url.pathname === '/api/tasks/2/agent/conversations' && method === 'GET') return json([]);
     if (url.pathname === '/api/tasks/1/terminals' && method === 'POST') { createBodies.push(route.request().postDataJSON()); return json({ terminal_id: 'h5-second', title: 'Terminal 2' }, 201); }
     if (url.pathname === '/api/tasks/1/terminals/h5-second' && method === 'PATCH') return json({ terminal_id: 'h5-second', title: route.request().postDataJSON().title });
     if (url.pathname === '/api/tasks/1/terminal/control' && method === 'POST') return json({ success: true });
     if (url.pathname === '/api/tasks/1/agent-sessions') return json([]);
-    // A notification link opens a chat.
-    const chatPath = url.pathname.replace('/api/remote-servers/7/tasks/9/agent', '/api/tasks/1/agent');
-    // Chat-style agents: the conversation list, one conversation and an idle event stream.
-    if (chatPath === '/api/tasks/1/agent/conversations' && method === 'GET') return json(chats);
-    if (chatPath === '/api/tasks/1/agent/conversations/c1') return json({ conversation: { id: 'c1' }, items: [{ id: 'u1', kind: 'user', text: 'hello agent' }, { id: 't1', kind: 'text', text: 'Hi **there**' }], pending: [], status: 'idle', seq: 0 });
-    if (chatPath === '/api/tasks/1/agent/conversations/c1/events') return route.fulfill({ contentType: 'text/event-stream', body: ': ok\n\n' });
     if (url.pathname === '/api/oss/config') return json({ enabled: true });
     if (url.pathname === '/api/oss/upload-policy' && method === 'POST') {
       // The Client only signs the upload; the image itself goes to OSS from the browser.
@@ -1439,58 +1430,13 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
     await page.locator('#h5-term-menu-actions button', { hasText: 'Back' }).tap();
     await page.locator('#h5-term-menu-actions button', { hasText: 'New Terminal' }).waitFor();
     assert.equal(await nameField.inputValue(), '  \u8bc4\u5ba1  \u{1F680} ', 'and after Back');
-    // The task sheet does not create or list chats; a notification link still opens one, a conversation view over the terminal.
-    chats.push({ id: 'c1', agent: 'claude', session_id: null, title: 'New chat', mode: 'ask', running: false, opened: { web: null, h5: null } });
+    // An old notification link to a chat (?openChat=<task id>:<conversation id>) is ignored: the page opens on its terminal and asks for no chat.
     await page.goto(`${ORIGIN}/h5?openChat=1:c1`);
-    await page.locator('#h5-agent .agent-chat').waitFor();
-    await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); // opening a chat closes the task sheet
-    await page.locator('#h5-agent .ac-bubble', { hasText: 'hello agent' }).waitFor();
-    // The chat shows the same header as the terminal (task name and settings) and starts right below it.
-    assert.equal(await page.locator('#h5-agent .ac-head').isVisible(), false, 'the chat has no header of its own');
-    assert.equal(await page.locator('#h5-close-chat').count(), 0, 'and no back button');
-    assert.equal(await page.locator('.h5-header').isVisible(), true);
-    const [headBox, chatBox] = await Promise.all([page.locator('.h5-header').boundingBox(), page.locator('#h5-agent').boundingBox()]);
-    assert.equal(Math.round(chatBox.y), Math.round(headBox.y + headBox.height), 'the chat starts below the header');
-    assert.equal(await page.locator('.h5-header').evaluate(el => el === document.elementFromPoint(el.getBoundingClientRect().x + 20, el.getBoundingClientRect().y + 20) || el.contains(document.elementFromPoint(el.getBoundingClientRect().x + 20, el.getBoundingClientRect().y + 20))), true, 'the header is not covered by the chat');
-    assert.equal(await page.locator('#h5-agent .ac-text strong').textContent(), 'there');
-    // The MD2 modal drawer lies over the conversation (with its scrim), which neither moves nor changes its size.
-    await page.locator('#h5-open-tasks').tap();
-    await page.waitForTimeout(400);
-    const drawer = await page.locator('#h5-tasks > .h5-sheet-panel').boundingBox();
-    const shiftedChat = await page.locator('#h5-agent').boundingBox();
-    assert.ok(Math.abs(drawer.width - Math.min(320, 390 - 56)) < 1, 'the drawer is min(320px, 100vw - 56px) wide');
-    assert.ok(Math.abs(shiftedChat.x) < 1, 'the conversation stays where it is');
-    assert.ok(Math.abs(shiftedChat.width - chatBox.width) < 1, 'and keeps its original width');
-    assert.equal(await page.locator('#h5-agent').getAttribute('aria-hidden'), 'true', 'it is hidden from assistive technology while the drawer is open');
-    assert.equal(await page.locator('#h5-agent').evaluate(node => node.inert), true);
-    await page.screenshot({ path: '/tmp/t-agent-sidebar-open.png' });
-    await page.locator('#h5-task-backdrop').tap({ position: { x: 375, y: 400 } });
-    await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
-    assert.equal(await page.locator('#h5-agent').getAttribute('aria-hidden'), null);
-    assert.equal(await page.locator('#h5-agent').evaluate(node => node.inert), false);
-    assert.equal(await page.locator('#h5-open-tasks').getAttribute('aria-expanded'), 'false');
-    await page.waitForFunction(() => getComputedStyle(document.getElementById('h5-agent')).transform === 'none');
-    assert.equal(Math.round((await page.locator('#h5-agent').boundingBox()).x), 0);
-
-    // A chat is not brought back by a refresh: the page comes back on its terminal, and nothing about the chat is kept in the browser.
-    assert.equal(await page.evaluate(() => localStorage.getItem('h5-agent:local:1')), null, 'nothing about it is kept in the browser');
-    assert.equal(await page.locator('#h5-session-name').textContent(), 'New chat', 'an open chat shows its own name');
-    assert.equal(await headerHeight(), terminalHeader, 'the header keeps its height whatever the name is');
-    // With a chat open no terminal row is highlighted; going to a terminal from the task sheet leaves the chat.
-    await page.locator('#h5-open-tasks').tap();
-    await page.locator('#h5-tasks .h5-terminal-main').first().waitFor();
-    assert.equal(await page.locator('#h5-tasks .h5-terminal-main[aria-current="true"]').count(), 0, 'no terminal is current while the chat covers it');
-    await page.locator('#h5-tasks .h5-terminal-row:not(:has(.h5-terminal-icon.claude)) .h5-terminal-main').first().tap();
-    await page.locator('#h5-agent').waitFor({ state: 'hidden' });
-    assert.equal(await page.locator('#h5-session-name').textContent(), 'Terminal 1', 'back on the terminal, its name');
-    await page.locator('#h5-open-tasks').tap();
-    await page.locator('#h5-tasks .h5-terminal-main[aria-current="true"]').waitFor();
-    assert.equal(await page.locator('#h5-tasks .h5-terminal-main[aria-current="true"]').count(), 1, 'the terminal is current again');
-    await page.goto(`${ORIGIN}/h5`);
     await page.locator('#h5-task-name', { hasText: 'Fix login' }).waitFor();
     await page.waitForTimeout(400);
-    assert.equal(await page.locator('#h5-agent').isHidden(), true, 'a chat does not come back after a refresh');
-    chats.length = 0;
+    assert.equal(await page.locator('#h5-session-name').textContent(), 'Terminal 1', 'the page is on its terminal');
+    assert.equal(await headerHeight(), terminalHeader, 'the header keeps its height');
+    assert.equal(await page.locator('#h5-agent').count(), 0, 'there is no chat view in the page');
     await page.locator('#h5-open-tasks').tap();
     await page.locator('#h5-tasks .h5-task-row:has(.h5-task-item[aria-current="true"]) .h5-task-more').tap();
     await page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'New session' }).tap();
@@ -1904,15 +1850,14 @@ async function openPage(browser, { remoteTerminals, remoteChat = false, viewport
     await old.page.waitForFunction(() => window.sockets.length === 1);
     assert.match(await old.page.evaluate(() => new URL(window.sockets[0].url).search), /terminalId=default&clientId=/);
     await old.context.close();
-    // A remote Engine that has chats: the "+" offers terminals only and the page does not ask for its chats.
-    const remote = await openPage(browser, { remoteTerminals: true, remoteChat: true });
+    // A remote Engine: the "+" offers the session kinds and the terminal.
+    const remote = await openPage(browser, { remoteTerminals: true });
     await openTask(remote.page, 'Remote task');
     await remote.page.locator('#h5-open-tasks').tap();
     await remote.page.locator('[data-source="remote:7"] .h5-task-more').tap();
     await remote.page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'New session' }).tap();
     await remote.page.waitForTimeout(300);
     assert.deepEqual(await remote.page.locator('#h5-term-menu-actions button .h5-choice-label').allTextContents(), ['Claude session', 'OpenCode session', 'New Terminal', 'Shell notebook']);
-    assert.ok(!remote.calls.some(call => call.includes('/agent/conversations')), 'no chat is read');
     await remote.context.close();
     assert.deepEqual(pageErrors, [], 'the phone shell has no browser runtime errors');
     console.log('Phone page layout, phone terminals, keys, paste, image upload, translate-and-send and old-engine guard passed.');

@@ -343,7 +343,7 @@ function infoHandler(req, res) {
       // browser:approvals: the activity snapshot carries `browser_requests`, and GET /v1/browser/approvals and POST /v1/browser/approvals/:id/answer exist
       // (services/browser-approvals.js). A page shows and answers the browser requests of an engine only when it lists this.
       require('../services/browser-approvals').CAPABILITY,
-      'engine:update', 'pm2:manage', 'apps:manage', 'agent-config:manage', 'file-sync:manage', 'workspace:manage', 'agent-chat:manage',
+      'engine:update', 'pm2:manage', 'apps:manage', 'agent-config:manage', 'file-sync:manage', 'workspace:manage',
     ],
   });
 }
@@ -447,11 +447,6 @@ router.post('/workspace/restore', workspaceWrite, async (req, res) => {
   catch (error) { workspaceError(res, error); }
 });
 
-// Reuse the local conversation API with token authentication and the token's task owner.
-router.use('/tasks/:id/agent', require('./agent-chat').createAgentChatRouter({
-  authenticate: requireEngineAuth('terminal:execute'),
-  ownerOf: principal,
-}));
 // The same for Shell notebooks (routes/notebooks.js); the task visibility guard above covers these paths and ends their event streams.
 router.use('/tasks/:id/notebooks', require('./notebooks').createNotebookRouter({
   authenticate: requireEngineAuth('terminal:execute'),

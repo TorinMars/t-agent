@@ -35,7 +35,6 @@ async function serve(route) {
   const terminals = pathname.match(/^\/api\/tasks\/(\d+)\/terminals$/);
   if (terminals && method === 'GET') return json(route, [{ terminal_id: 'default', title: 'Shell' }, { terminal_id: `c${terminals[1]}`, title: 'Claude work', agent: 'claude' }]);
   if (/^\/api\/tasks\/\d+\/terminal\/(ack|control)$/.test(pathname)) return json(route, {});
-  if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(pathname)) return json(route, []);
   return json(route, { error: 'not mocked' }, 404);
 }
 

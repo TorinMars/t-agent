@@ -33,7 +33,7 @@ import { DIALOG_RADIUS } from './theme.mjs';
 // Each is asked for by the hash of its content when the page carries it (window.TAAsset, put there by lib/static-assets.js), so it is cached for a
 // year; without it (a page that was not served that way, as in most browser tests) the plain address is used, which is revalidated each time.
 // The code highlighter and the code cards (scripts/markdown-view-entry.js, the same source as the share page's js/markdown-view.js) are a chunk of
-// this build instead: its highlight.js is the one the chat view uses too (scripts/build-page-bundles.js), so a page loads it once.
+// this build instead: its highlight.js is the one the shell uses (scripts/build-page-bundles.js), so a page loads it once.
 const MARKED_SRC = '/vendor/marked/marked-15.0.12.min.js';
 const MARKDOWN_CSS = '/css/markdown.css';
 let markdownView = null;

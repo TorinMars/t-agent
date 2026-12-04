@@ -78,7 +78,7 @@ test('a plain shell is reported with its shell in the foreground and blocks noth
   assert.equal(row.agent, null);
   assert.equal(row.resumable, false);
   assert.equal(row.state, 'idle');
-  assert.deepEqual(idleBlockers({ terminals: [row], chat: {}, inputs: [] }, { quietMs: 1000, now: Date.now() }), []);
+  assert.deepEqual(idleBlockers({ terminals: [row], inputs: [] }, { quietMs: 1000, now: Date.now() }), []);
 });
 
 test('a Claude terminal is resumable only when the file of its session exists', () => {
@@ -89,7 +89,7 @@ test('a Claude terminal is resumable only when the file of its session exists', 
   assert.equal(rowOf(pty).resumable, false, 'bound, but the session never got a message: there is no file to resume');
   writeSession(sessionOf(created.terminal_id));
   assert.equal(rowOf(pty).resumable, true);
-  assert.deepEqual(idleBlockers({ terminals: [rowOf(pty)], chat: {}, inputs: [] }, { quietMs: 1000, now: Date.now() }), []);
+  assert.deepEqual(idleBlockers({ terminals: [rowOf(pty)], inputs: [] }, { quietMs: 1000, now: Date.now() }), []);
 });
 
 test('a binding is no use when something else owns the foreground', () => {
@@ -98,14 +98,14 @@ test('a binding is no use when something else owns the foreground', () => {
   writeSession(sessionOf(created.terminal_id));
   pty.process = 'vim';
   assert.equal(rowOf(pty).resumable, false);
-  assert.deepEqual(idleBlockers({ terminals: [rowOf(pty)], chat: {}, inputs: [] }, { quietMs: 1000, now: Date.now() }), [{ code: 'terminal_program', count: 1 }]);
+  assert.deepEqual(idleBlockers({ terminals: [rowOf(pty)], inputs: [] }, { quietMs: 1000, now: Date.now() }), [{ code: 'terminal_program', count: 1 }]);
 });
 
 test('claude started by hand in a plain terminal has no binding', () => {
   const { pty } = open(terminal.createTerminal(task.id).terminal_id);
   pty.process = 'claude';
   assert.equal(rowOf(pty).agent, null);
-  assert.deepEqual(idleBlockers({ terminals: [rowOf(pty)], chat: {}, inputs: [] }, { quietMs: 1000, now: Date.now() }), [{ code: 'terminal_program', count: 1 }]);
+  assert.deepEqual(idleBlockers({ terminals: [rowOf(pty)], inputs: [] }, { quietMs: 1000, now: Date.now() }), [{ code: 'terminal_program', count: 1 }]);
 });
 
 test('typing is noted as recent input, a resize is not', () => {

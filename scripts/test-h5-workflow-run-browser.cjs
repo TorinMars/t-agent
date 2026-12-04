@@ -110,7 +110,6 @@ async function openPage(browser, { viewport, touch = false }) {
     if (p === '/api/remote-servers/7/tasks/5/terminals' && method === 'GET') return json([{ terminal_id: 'k1', title: SESSIONS.k01.session, agent: 'claude' }]);
     if (p === '/api/remote-servers/8/tasks/6/terminals' && method === 'GET') return json([]);
     if (/\/terminal\/(ack|control)$/.test(p)) return json({ success: true });
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     if (p === '/api/system/check-update' || p === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     return json({ error: 'not mocked' }, 404);
   });

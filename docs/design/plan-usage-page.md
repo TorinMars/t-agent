@@ -11,7 +11,7 @@ The Claude plan windows (5 hours and 7 days) as four thin bars in the session he
 - 10% or less left (`LOW_LEFT`): the plan bar in the warning colour (`warning.light`, the design's amber) and, on a computer, the number beside the bars ("7d 8%"), so it is not colour alone. The phone shows the bars only (the numbers are in the details).
 - Name (`aria-label` and `title`): "Plan usage: Claude 5 hours 62% left, 7 days 8% left" (each piece translated).
 - Size: 36px high on a computer with a 6% white fill, 44px on a phone and in touch input mode (at least 44 x 44px; 48px wide on a phone), an 8px radius.
-- States: not read yet = the four bars outlined without fill; not signed in or could not be read = that agent left out of the bars (the details say why; when every agent is left out, their marks alone, dimmed, so the details stay reachable); a window whose reset time has passed = plan full (100% left, time bar full) until the next reading; a window with no reset time has not started counting (its clock starts with the next message) = time bar full, and the details say "Not started: the time starts with the next message" (`limitBars` in `scripts/agent-chat/format.mjs`, so the chat view's bars do the same); an offline engine (its GET failed, or its service is offline) = its last reading, dimmed (38% opacity). The button is hidden while no engine answered with any agent (no reading yet, or an engine without the route: 404 / 501).
+- States: not read yet = the four bars outlined without fill; not signed in or could not be read = that agent left out of the bars (the details say why; when every agent is left out, their marks alone, dimmed, so the details stay reachable); a window whose reset time has passed = plan full (100% left, time bar full) until the next reading; a window with no reset time has not started counting (its clock starts with the next message) = time bar full, and the details say "Not started: the time starts with the next message" (`limitBars` in `scripts/h5-shell/plan-usage.mjs`); an offline engine (its GET failed, or its service is offline) = its last reading, dimmed (38% opacity). The button is hidden while no engine answered with any agent (no reading yet, or an engine without the route: 404 / 501).
 
 ## Which engine
 
@@ -38,7 +38,7 @@ The Claude plan windows (5 hours and 7 days) as four thin bars in the session he
 
 ## Code and text
 
-- `scripts/h5-shell/plan-usage.mjs`: the pure rules (bars, states, low, reset passed, pace, texts, the engine shown, the grouping by account hash, the running sessions); it reuses `visibleLimits`, `windowMs` and `limitBars` of `scripts/agent-chat/format.mjs`.
+- `scripts/h5-shell/plan-usage.mjs`: the pure rules (bars, states, low, reset passed, pace, texts, the engine shown, the grouping by account hash, the running sessions); it holds `visibleLimits`, `windowMs` and `limitBars` too (they came from the removed chat view).
 - `scripts/h5-shell/plan-usage-feed.mjs` (the reads, `state.planUsage`, `ui.actions.openPlanUsage` / `closePlanUsage` / `refreshPlanUsage`), `scripts/h5-shell/PlanUsage.jsx` (the button and the details).
 - Every text is English; the Chinese is in `public/js/i18n-zh-extra.js` ("Plan usage in the session header"), as templates of the whole sentences ("{1} · read {2} min ago", "resets in {1} · {2}", "{1} on {2}: another account, {3}." …).
 - No browser storage and no `system_state` key.

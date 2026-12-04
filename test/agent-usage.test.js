@@ -1,4 +1,4 @@
-// The plan usage bars, server side (services/agent-usage.js, routes/agent-usage.js; docs/design/plan-usage.md): readings shared with the agent chat,
+// The plan usage bars, server side (services/agent-usage.js, routes/agent-usage.js; docs/design/plan-usage.md): one reading at a time per agent,
 // GET / refresh, account hashes, states, the schedule, the reads after terminal turns, /v1 with a token, the forward and the 501 of an older engine.
 // Every agent is a fake adapter (loadLimits); the account files live in a temporary home.
 const test = require('node:test');
@@ -21,9 +21,8 @@ require.cache[authPath] = {
 
 const express = require('express');
 const db = require('../db');
-const { createAgentChat, signedOutError } = require('../services/agent-chat');
 const usageLib = require('../services/agent-usage');
-const { createAgentUsage, createAccountReader, accountFiles, hashAccount, cleanAnswer, scheduleEnabled, CAPABILITY } = usageLib;
+const { createLimitsReader, signedOutError, createAgentUsage, createAccountReader, accountFiles, hashAccount, cleanAnswer, scheduleEnabled, CAPABILITY } = usageLib;
 const { createTurnEndWatch } = require('../lib/agent-turn-end');
 
 const MIN = 60 * 1000;
@@ -38,23 +37,22 @@ const windows = (five, seven) => [
 function fakeAgent(next = () => windows(10, 20)) {
   const agent = { reads: 0, next };
   agent.adapter = {
-    MODES: { ask: {} }, DEFAULT_MODE: 'ask', loadHistory: async () => [], runTurn: async () => ({ ok: true }),
     loadLimits: async () => { agent.reads += 1; return agent.next(); },
   };
   return agent;
 }
 
 function setup({ claude = fakeAgent(), installed = { claude: true }, accounts = { claude: 'aaaaaaaaaaaa' }, ...options } = {}) {
-  const chat = createAgentChat({ db, adapters: { claude: claude.adapter }, limitsPollMs: 0 });
+  const reader = createLimitsReader({ adapters: { claude: claude.adapter } });
   const usage = createAgentUsage({
-    chat,
+    limits: reader,
     installed: { claude: async () => installed.claude },
     account: agent => accounts[agent] || null,
     identity: () => ({ engine_id: 'engine-1', name: 'T01' }),
     busyAgents: () => [],
     ...options,
   });
-  return { chat, usage, claude };
+  return { reader, usage, claude };
 }
 
 test.after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -114,24 +112,24 @@ test('refresh answers the last reading when the reading takes longer than its ti
   assert.equal(answer.agents[0].state, 'not_read');
 });
 
-test('readings are shared with the chat: one at a time per agent, and the chat sees what the bars read', async () => {
+test('readings of one agent run one at a time, and a reading made elsewhere is the bars\' reading', async () => {
   const gate = deferred();
   const claude = fakeAgent(() => gate.promise);
-  const { chat, usage } = setup({ claude });
-  const chatReading = chat.refreshLimits('claude', { force: true });
+  const { reader, usage } = setup({ claude });
+  const earlierReading = reader.refreshLimits('claude', { force: true });
   const answer = usage.refresh();
   await usage.get();
   await flush();
-  assert.equal(claude.reads, 1, 'the refresh waits for the chat reading instead of starting another');
+  assert.equal(claude.reads, 1, 'the refresh waits for the reading under way instead of starting another');
   gate.resolve(windows(30, 40));
-  await chatReading;
+  await earlierReading;
   assert.equal((await answer).agents[0].windows[0].usedPercent, 30);
   claude.next = () => windows(50, 60);
   await usage.refresh(); // within 10 s of the refresh above: nothing new is read
   assert.equal(claude.reads, 1);
-  await chat.refreshLimits('claude', { force: true });
-  assert.equal((await usage.get()).agents[0].windows[0].usedPercent, 50, 'a reading of the chat is the bars\' reading');
-  assert.deepEqual(chat.limitsReading('claude').last.limits.map(entry => entry.usedPercent), [50, 60]);
+  await reader.refreshLimits('claude', { force: true });
+  assert.equal((await usage.get()).agents[0].windows[0].usedPercent, 50, 'a reading made elsewhere is the bars\' reading');
+  assert.deepEqual(reader.limitsReading('claude').last.limits.map(entry => entry.usedPercent), [50, 60]);
 });
 
 test('states: signed_out from the agent or from no login, error otherwise; windows only when ok', async () => {
@@ -291,8 +289,8 @@ test('schedule: a fresh reading from elsewhere is not repeated', () => withClock
   const start = Date.now();
   const claude = fakeAgent();
   const at = recorder(claude, start, () => windows(1, 2));
-  const { chat, usage } = setup({ claude, installed: { claude: true } });
-  await chat.refreshLimits('claude', { force: true }); // a chat reading at 0
+  const { reader, usage } = setup({ claude, installed: { claude: true } });
+  await reader.refreshLimits('claude', { force: true }); // a reading made elsewhere at 0
   await advance(3);
   usage.start();
   await flush();

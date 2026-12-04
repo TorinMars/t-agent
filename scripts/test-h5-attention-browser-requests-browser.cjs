@@ -95,7 +95,6 @@ async function openPage(browser, { viewport, touch = true, zh = false }) {
     if (p === '/api/tasks/terminal-activity') return json({ activity: {}, waiting_kind: {} });
     if (p === '/api/tasks/terminal-subagents') return json({});
     if (p === '/api/tasks/1/terminals') return json([{ terminal_id: 't2', title: 'Claude work', agent: 'claude' }]);
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     if (p === '/api/attention' && method === 'GET') return json({ items: ATTENTION(), host: 'T01' });
     if (p.startsWith('/api/browser-approvals/') && method === 'POST') return answer(p.split('/')[3]);
     const remote = p.match(/^\/api\/remote-servers\/(\d+)(\/.*)$/);

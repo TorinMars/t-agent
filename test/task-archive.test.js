@@ -1,5 +1,5 @@
 // Archiving a task (schema 10): reversible, nothing is destroyed, the task is inert until restored, and it leaves every list unless asked for.
-// The local routes, the Engine routes and the Client's remote proxy are the real ones; only the PTY and the chat agent are fakes.
+// The local routes, the Engine routes and the Client's remote proxy are the real ones; only the PTY is a fake.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -32,20 +32,7 @@ stubModule('node-pty', { spawn(shell, args, options) {
   return pty;
 } });
 
-// A chat agent that works until it is stopped.
-const turns = [];
-const chatModule = require('../services/agent-chat');
 const db = require('../db');
-const chat = chatModule.createAgentChat({ db, adapters: { claude: {
-  MODES: { ask: {}, full: {} }, DEFAULT_MODE: 'ask',
-  loadHistory: async () => [],
-  listModels: async () => [],
-  runTurn: ({ signal, prompt }) => new Promise(resolve => {
-    turns.push({ prompt, signal });
-    signal.addEventListener('abort', () => resolve({ ok: false }));
-  }),
-} } });
-chatModule.getAgentChat = () => chat;
 
 const WebSocket = require('ws');
 const express = require('express');
@@ -64,7 +51,6 @@ const oldEngineHits = [];
 test.before(async () => {
   const localApp = express();
   localApp.use(express.json());
-  localApp.use('/api/tasks/:id/agent', require('../routes/agent-chat').createAgentChatRouter({ service: chat }));
   localApp.use('/api/tasks', require('../routes/tasks'));
   local = await listen(localApp);
 
@@ -93,7 +79,7 @@ test.before(async () => {
 });
 
 test.after(async () => {
-  for (const row of db.prepare('SELECT id FROM tasks').all()) { terminal.closeTaskTerminals(row.id); chat.stopTask(row.id); }
+  for (const row of db.prepare('SELECT id FROM tasks').all()) { terminal.closeTaskTerminals(row.id); }
   await Promise.all(servers.map(server => new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); })));
   db.close();
   fs.rmSync(root, { recursive: true, force: true });
@@ -394,42 +380,6 @@ test('the terminal WebSocket of an archived remote task is opened and closed cle
   });
   assert.deepEqual(closed, { code: 1008, reason: 'TASK_ARCHIVED' });
   assert.equal(shells.length, before);
-});
-
-test('agent chats: the running turn stops, the queue stays and is not sent, new work is refused, reading is not', async () => {
-  const task = newTask('chat');
-  const base = `${local}/api/tasks/${task.id}/agent/conversations`;
-  const conversation = (await call('POST', base, { agent: 'claude' })).body;
-  assert.ok(conversation.id);
-  const sent = await call('POST', `${base}/${conversation.id}/messages`, { text: 'work' });
-  assert.equal(sent.status, 200);
-  assert.equal(turns.length, 1);
-  const queued = await call('POST', `${base}/${conversation.id}/queue/add`, { body: { text: 'next' } });
-  assert.equal(queued.status, 200, JSON.stringify(queued.body));
-  assert.equal(chat.activity().queued, 1);
-
-  await archive(task.id);
-  assert.equal(turns[0].signal.aborted, true, 'the running turn was stopped');
-  await new Promise(resolve => setTimeout(resolve, 50));
-  assert.equal(turns.length, 1, 'the queued message was not sent');
-  assert.equal(JSON.parse(db.prepare('SELECT queue FROM agent_conversations WHERE id = ?').get(conversation.id).queue).length, 1, 'the queue is kept');
-  assert.equal(chat.activity().queued, 0, 'an archived queue does not hold back an update');
-  assert.equal(chat.summary('owner').submitted, 0);
-
-  for (const [url, body] of [[`${base}/${conversation.id}/messages`, { text: 'more' }], [base, { agent: 'claude' }], [`${base}/${conversation.id}/queue/add`, { body: { text: 'x' } }], [`${base}/${conversation.id}/queue/1/send`, {}], [`${base}/${conversation.id}/fork`, { itemId: 'x' }]]) {
-    const answer = await call('POST', url, body);
-    assert.deepEqual([answer.status, answer.body.error], [409, 'TASK_ARCHIVED'], url);
-  }
-  await assert.rejects(chat.sendMessage(task, conversation.id, { text: 'direct' }), /TASK_ARCHIVED/, 'the service refuses too');
-  assert.equal((await call('GET', base)).status, 200, 'reading the chats stays allowed');
-  assert.equal((await call('GET', `${base}/${conversation.id}`)).status, 200);
-  const proxied = await call('POST', `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/agent/conversations/${conversation.id}/messages`, { text: 'remote' });
-  assert.deepEqual([proxied.status, proxied.body.error], [409, 'TASK_ARCHIVED'], 'also through the proxy');
-
-  await restore(task.id);
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(turns.length, 1, 'restore starts nothing by itself');
-  assert.equal(chat.activity().queued, 1, 'the queue counts again');
 });
 
 test('no shell is left running by this file', async () => {

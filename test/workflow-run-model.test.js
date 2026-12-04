@@ -21,8 +21,8 @@ test('the routes of an engine: its own, or the proxy of a linked one', async () 
 
 test('only an agent terminal can run a workflow', async () => {
   const { isRunAgent } = await load();
-  for (const agent of ['claude', 'opencode']) assert.equal(isRunAgent(agent), true);
-  for (const agent of ['', null, 'notebook', 'shell']) assert.equal(isRunAgent(agent), false);
+  assert.equal(isRunAgent('claude'), true);
+  for (const agent of ['', null, 'notebook', 'shell', 'opencode']) assert.equal(isRunAgent(agent), false);
 });
 
 test('engineList: this engine first, hidden devices left out, an offline or older one named instead of asked', async () => {

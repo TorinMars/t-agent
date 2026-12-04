@@ -223,7 +223,7 @@ test('a backend without a key is refused with 409 and makes no row; an agent wit
   assert.throws(() => terminal.createTerminal(keyless.id, { agent: 'claude', backend: 'glm' }), error => error.detail === 'No GLM API key is saved. Set it in Settings, Agent backends, then try again.');
   assert.equal(rows(), before, 'no terminal was made');
   const owned = task('invalid backends');
-  for (const body of [{ agent: 'opencode', backend: 'glm' }, { agent: 'notebook', backend: 'deepseek' }, { backend: 'glm' }, { agent: 'claude', backend: 'gpt' }, { agent: 'codex', backend: 'glm' }, { agent: 'claude', backend: 7 }]) {
+  for (const body of [{ agent: 'notebook', backend: 'deepseek' }, { backend: 'glm' }, { agent: 'claude', backend: 'gpt' }, { agent: 'codex', backend: 'glm' }, { agent: 'claude', backend: 7 }]) {
     assert.throws(() => terminal.createTerminal(owned.id, body), error => error.message === 'INVALID_BACKEND' && error.statusCode === 400, JSON.stringify(body));
   }
   // Official, spelled four ways, is no backend.
@@ -299,13 +299,14 @@ test('the listings name the backend of Claude sessions: a row decides, else the 
   const byId = agent => Object.fromEntries(terminal.listAgentSessions(record, agent).map(row => [row.id.slice(-1), row.backend]));
   assert.deepEqual(byId('claude'), { 1: 'glm', 2: undefined, 3: 'glm' });
   assert.deepEqual(byId('codex'), {}, 'there are no Codex sessions to list');
+  assert.deepEqual(byId('opencode'), {}, 'there are no OpenCode sessions to list');
   // The task's terminal list names the backend of the rows.
   const names = terminal.listTerminals(made.id).map(row => row.backend);
   assert.equal(names.filter(name => name === 'glm').length, 1);
   terminal.closeTaskTerminals(made.id);
 });
 
-test('there is no Codex terminal, no Codex version check and no Codex backend: a request for one is a plain shell', () => {
+test('there is no Codex or OpenCode terminal, no Codex version check and no Codex backend: a request for one is a plain shell', () => {
   keysOf('owner', 'deepseek', { apiKey: KEY_DEEPSEEK });
   keysOf('owner', 'glm', { apiKey: KEY_GLM });
   const made = task('codex gone');
@@ -319,6 +320,13 @@ test('there is no Codex terminal, no Codex version check and no Codex backend: a
   assert.equal(rowOf(withSession.terminal_id).agent_session_id, null, 'no session is bound to a plain shell');
   assert.throws(() => terminal.createTerminal(made.id, { agent: 'codex', backend: 'deepseek' }), error => error.message === 'INVALID_BACKEND' && error.statusCode === 400);
   assert.deepEqual(terminal.listAgentSessions({ work_dir: root }, 'codex'), []);
+  // OpenCode was removed the same way.
+  const plainOpencode = terminal.createTerminal(made.id, { agent: 'opencode' });
+  assert.equal(plainOpencode.agent, null);
+  assert.equal(rowOf(plainOpencode.terminal_id).agent, null);
+  assert.equal(rowOf(terminal.createTerminal(made.id, { agent: 'opencode', session_id: 'c0dec0de-1111-4000-8000-000000000002' }).terminal_id).agent_session_id, null);
+  assert.throws(() => terminal.createTerminal(made.id, { agent: 'opencode', backend: 'glm' }), error => error.message === 'INVALID_BACKEND' && error.statusCode === 400);
+  assert.deepEqual(terminal.listAgentSessions({ work_dir: root }, 'opencode'), []);
   terminal.closeTaskTerminals(made.id);
 });
 

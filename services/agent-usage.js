@@ -95,7 +95,7 @@ const hashAccount = id => (id ? crypto.createHash('sha256').update(String(id)).d
 const text = value => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
 // Where the agent of the terminals keeps its login: the home of the user the shells run as (a root service drops to TERMINAL_USER, like the
-// OpenCode session home in routes/terminal.js). Claude's account file is inside its managed home, the home its sessions
+// Claude session home in routes/terminal.js). Claude's account file is inside its managed home, the home its sessions
 // run on (lib/claude-home.js; "Reading and resuming sessions" in docs/design/agent-homes.md); the person's own ~/.claude.json is never read.
 function accountFiles({ env = process.env, homedir = os.homedir, terminalUser = () => resolveTerminalUser({ env }) } = {}) {
   let user = null;

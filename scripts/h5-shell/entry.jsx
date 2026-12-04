@@ -19,7 +19,7 @@ import { orderDevices } from './device-order.mjs';
 import { trackWaiting } from './waiting.mjs';
 import { createUploadQueue } from './upload-model.mjs';
 import { AGENTS, BACKENDS, CHOICES, backendOf, createOptions, failureText, keyMissingBackend, pairRuns, resumeOptions } from './agent-backend.mjs';
-import { CHOICE_KEY, OPENCODE_NOTE, choiceOf, choiceStep, rowBackend, rowCaption, rowRuns, resumeRuns, stepChoice } from './new-session-backend.mjs';
+import { CHOICE_KEY, choiceOf, choiceStep, rowBackend, rowCaption, rowRuns, resumeRuns, stepChoice } from './new-session-backend.mjs';
 import { RECENT_MAX, editRecent, noteRecent, parseRecent, pruneRecent, recentKey } from './recent-sessions.mjs';
 import { startColumns } from './Columns.jsx';
 // T-Attention settings slots: the modules of other T-Attention parts that register Settings content (attention-slots.mjs) are imported by the Settings
@@ -61,7 +61,7 @@ ui.backendSwitch = { errorCode: backendErrorCode, failureText: backendFailure, k
 ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent }; // parse: the old per-browser list, imported once (h5.js)
 // Claude sessions on another backend (agent-backend.mjs, new-session-backend.mjs; "Agent backends" in docs/design/agent-backends.md), for h5.js: the New session chips and rows,
 // the create and resume bodies, the refusals.
-ui.backend = { AGENTS, BACKENDS, CHOICES, CHOICE_KEY, OPENCODE_NOTE, backendOf, choiceOf, choiceStep, createOptions, failureText, keyMissingBackend, pairRuns, readChoice: () => choiceOf(readShared(CHOICE_KEY)), resumeOptions, resumeRuns, rowBackend, rowCaption, rowRuns, stepChoice, writeChoice: choice => writeShared(CHOICE_KEY, choice) };
+ui.backend = { AGENTS, BACKENDS, CHOICES, CHOICE_KEY, backendOf, choiceOf, choiceStep, createOptions, failureText, keyMissingBackend, pairRuns, readChoice: () => choiceOf(readShared(CHOICE_KEY)), resumeOptions, resumeRuns, rowBackend, rowCaption, rowRuns, stepChoice, writeChoice: choice => writeShared(CHOICE_KEY, choice) };
 let notices = 0;
 const paneNoticeKeys = new Map(); // a pane's keyed notices that the top page shows: id -> key (`ui.dismissNotices` in a pane)
 const paneNotices = new Map(); // a pane's notices that the top page shows: id -> the actions to run when the top page asks

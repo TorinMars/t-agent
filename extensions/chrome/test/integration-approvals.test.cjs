@@ -32,7 +32,7 @@ const until = async (check, what, ms = 8000) => {
 };
 const ENGINE = { instance_id: 'eng', name: 'T01' };
 const A = { task: 21, terminal: 'term-a', title: 'claude-1', task_title: 'Fix login redirect', agent: 'claude' };
-const B = { task: 22, terminal: 'term-b', title: 'build-1', task_title: 'Write the report', agent: 'opencode' };
+const B = { task: 22, terminal: 'term-b', title: 'build-1', task_title: 'Write the report', agent: 'claude' };
 const keyOf = who => `${ENGINE.instance_id}|${who.task}|${who.terminal}`;
 
 test('release 2 approvals end to end: risky actions wait for the person', { timeout: 240000 }, async t => {
@@ -203,7 +203,7 @@ test('release 2 approvals end to end: risky actions wait for the person', { time
     const state = await until(async () => { const s = await lastState(); return s && s.sessions.status === 'ready' && s; }, 'the session list');
     assert.deepEqual(state.sessions.list.map(s => [s.key, s.name, s.task_title, s.agent, s.engine, s.state]).sort(), [
       [keyOf(A), 'claude-1', 'Fix login redirect', 'claude', 'T01', 'running'],
-      [keyOf(B), 'build-1', 'Write the report', 'opencode', 'T01', 'running'],
+      [keyOf(B), 'build-1', 'Write the report', 'claude', 'T01', 'running'],
     ].sort());
     assert.equal(state.sessions.total, 2);
     assert.deepEqual(await person({ type: 'panel.handover', tab_id: tabId, session_key: keyOf(A), mode: 'ask' }), { ok: true });

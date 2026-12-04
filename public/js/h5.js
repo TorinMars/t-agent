@@ -686,7 +686,14 @@
     return rows.map((row, index) => ({ row, index })).sort((a, b) => at(a.row) - at(b.row) || a.index - b.index).map(entry => entry.row);
   }
   const sameRows = (a, b) => a.length === b.length && a.every((row, index) => row === b[index]);
+  // A terminal row that names an agent this page no longer has (an older engine's 'opencode', or any unknown value) is a plain terminal here: its `agent` is dropped.
+  const KNOWN_AGENTS = new Set(['claude', 'notebook']);
+  const knownAgents = rows => {
+    if (Array.isArray(rows)) for (const row of rows) if (row && row.agent && !KNOWN_AGENTS.has(row.agent)) row.agent = null;
+    return rows;
+  };
   function inSavedOrder(ref, rows, asked) {
+    rows = knownAgents(rows);
     const saved = sessionOrder.saves.get(ref);
     if (!saved || !Array.isArray(rows) || (saved.end !== null && asked >= saved.end)) return rows;
     return arrangeRows(rows, saved.order);
@@ -988,7 +995,7 @@
     const from = source;
     if (!current || !terminals.some(row => row.agent)) return;
     let rows;
-    try { rows = await api('GET', `${from.tasksBase}/${current.id}/terminals`); } catch { return; }
+    try { rows = knownAgents(await api('GET', `${from.tasksBase}/${current.id}/terminals`)); } catch { return; }
     if (current !== task || !Array.isArray(rows)) return;
     const fresh = new Map(rows.map(row => [row.terminal_id, row]));
     let changed = false;
@@ -1427,8 +1434,8 @@
   // Resolves to whether the task was made (the shell then empties its input).
   // workDir: an absolute path, or empty for the default rule (a folder named after the task under the tasks folder); the default is never sent.
   // on: the key of the service it is made on ("Create on" in the form); without one, this machine.
-  // start: the kind of session the new task opens with ("Start with" in the form: claude, opencode, terminal or none); a kind this service cannot run
-  // falls back to Claude.
+  // start: the kind of session the new task opens with ("Start with" in the form: claude, terminal or none); any other value (a kind this page no longer has,
+  // such as a saved 'opencode') falls back to Claude.
   ui.actions.createTask = async (title, workDir = '', on = null, start = 'none') => {
     const current = sources.find(item => item.key === on) || LOCAL;
     ui.set({ creatingTask: true });
@@ -1438,7 +1445,7 @@
       if (!sources.includes(current)) return true;
       await loadSource(current);
       selectTask(current, findTask(current, created.id) || created);
-      const kind = start === 'none' || start === 'terminal' || runsAgent(current, start) ? start : 'claude';
+      const kind = start === 'none' || start === 'terminal' ? start : 'claude';
       if (kind !== 'none') void createTerminal(kind === 'terminal' ? {} : { agent: kind }).catch(error => tell(`Could not create the terminal: ${error.message}`, 'error')); // the task is open: its first session starts at once
       return true;
     } catch (error) {
@@ -2135,8 +2142,8 @@
   let newName = '';
   // The initial command typed in the New session dialog ("Initial command" in docs/design/terminals.md): sent only with New Terminal, then cleared.
   let newCommand = '';
-  let menuCreate = -1; // the item that Enter in the name field runs in a sub-list (New Claude session, New OpenCode session)
-  // The keyboard way of each item of the first list of the New session dialog (Claude session, OpenCode session, New Terminal): Enter on the
+  let menuCreate = -1; // the item that Enter in the name field runs in a sub-list (New Claude session)
+  // The keyboard way of each item of the first list of the New session dialog (Claude session, New Terminal): Enter on the
   // highlighted choice makes a NEW session of that kind at once, where a press on a session kind opens its sub-list (`menuPick`, `NewSessionDialog`). null: not a choice.
   let menuQuick = [];
   let menuTask = null; // the ref (`taskRef`) of the task whose "+" opened the New session dialog (or whose "⋯" opened its sheet)
@@ -2170,7 +2177,7 @@
   const takeName = () => newName.replace(/\s+/g, ' ').trim();
   // items: [label, run, kind, create, quick, disabled, look]; kind 'danger' is drawn as a warning, 'raw' is a name that is not translated; create: Enter in the name field runs it;
   // quick: the item is a choice of the keyboard list (`pick` in the state), and Enter on it runs `quick` instead of `run`; look (the New session dialog only):
-  // { icon, note }, the mark at the start of the row ('claude', 'opencode', 'shell' or 'back') and a second line already in the page's language.
+  // { icon, note }, the mark at the start of the row ('claude', 'shell', 'notebook' or 'back') and a second line already in the page's language.
   // naming: the New session dialog of the task `menuTask`, with the optional name field above the choices; `extra` adds its own fields (the task's title and service,
   // the sub-list shown, busy and error).
   // anchor: the "⋯" of a session row: the actions are a popup under it instead of the sheet from the bottom.
@@ -2572,15 +2579,15 @@
   }
   function renderTabs() { renderTasks(); renderSessionName(); }
 
-  // ── Session: a plain terminal, a Claude / OpenCode session of the task directory (new or resumed), or a shell notebook ──
+  // ── Session: a plain terminal, a Claude session of the task directory (new or resumed), or a shell notebook ──
   // The kinds of the first list in their order; New Terminal comes after the agents, the shell notebook ("Shell notebook: the page" in
   // docs/design/shell-notebook-page.md) after New Terminal. A kind's caption (`KIND_NOTES`) is its second line.
-  const SESSION_KINDS = [['claude', 'Claude session'], ['opencode', 'OpenCode session'], ['notebook', 'Shell notebook']];
+  const SESSION_KINDS = [['claude', 'Claude session'], ['notebook', 'Shell notebook']];
   const AFTER_TERMINAL = new Set(['notebook']);
   const KIND_NOTES = { notebook: 'Cells of shell commands that share one shell' };
   // An agent that came after the first Engines: offered only on an Engine whose `/info` lists its capability (this machine always runs it). An older Engine
   // would start a plain shell for it, so the row is greyed with "<engine> needs an update first" ("Session menu" in docs/design/page-task-list.md).
-  const AGENT_CAPABILITY = { opencode: 'terminal:opencode', notebook: 'terminal:notebook' };
+  const AGENT_CAPABILITY = { notebook: 'terminal:notebook' };
   const runsAgent = (from, agent) => !AGENT_CAPABILITY[agent] || from.key === 'local' || Boolean(Array.isArray(from.capabilities) && from.capabilities.includes(AGENT_CAPABILITY[agent]));
   // The time an earlier session was last used, on the second line of its row in a sub-list: "11-22 18:40" (local time), '' without a time.
   const two = value => String(value).padStart(2, '0');
@@ -2588,7 +2595,7 @@
     const date = new Date(Number(at));
     return Number(at) > 0 && Number.isFinite(date.getTime()) ? `${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}` : '';
   };
-  // The New session dialog (`NewSessionDialog` in TaskDrawer.jsx). sub: null for the first list (Claude session, OpenCode session, New Terminal), else the
+  // The New session dialog (`NewSessionDialog` in TaskDrawer.jsx). sub: null for the first list (Claude session, New Terminal), else the
   // label of the sub-list shown (Claude session: New Claude session, the earlier sessions, Back). The dialog names the task and, when it is not on this machine, its service.
   function showSessionMenu(sub, items, { same = false, chips = false } = {}) {
     const hit = resolveRef(menuTask);
@@ -2606,14 +2613,14 @@
     return { on, note: known && !on ? tr('This computer needs an update to run a command at start') : '' };
   }
   // A press on a kind starts a new session of it at once (with the typed name); `more` gives the row a chevron button that opens the earlier sessions of that kind.
-  // The first list, in the order of the keyboard choices: Claude session (highlighted first), OpenCode session, New Terminal. A press on a session
+  // The first list, in the order of the keyboard choices: Claude session (highlighted first), New Terminal. A press on a session
   // kind opens its sub-list; Enter on the highlighted one (`menuPick`) makes a new session of that kind at once, as "New Claude session" in the sub-list does.
   // A kind the task's Engine cannot run (`runsAgent`) is a greyed row that is not a choice. While a remote Engine has not said what it can do, its `/info` is
   // read once and the list drawn again (still the same list: not after Back, a sub-list or closing).
   function openSessionMenu() { showSessionKinds(true); }
   const chosenBackend = () => { if (newBackend === null) newBackend = ui.backend.readChoice(); return newBackend; };
   // The first list under the chip chosen (`newBackend`): the Claude row carries the backend's tag and caption, and is greyed on an engine that cannot run the pair
-  // (`pairRuns`); OpenCode says it has its own provider settings while a provider chip is chosen. `same`: a redraw of the list on screen (a chip was pressed, the engine's
+  // (`pairRuns`). `same`: a redraw of the list on screen (a chip was pressed, the engine's
   // `/info` came) that keeps the highlighted choice.
   function showSessionKinds(ask, same = false) {
     menuRow = null;
@@ -2621,10 +2628,9 @@
     const from = hit ? hit.from : source;
     const known = from.key === 'local' || Array.isArray(from.capabilities);
     const choice = chosenBackend();
-    const provider = choice !== 'official';
     const kind = ([agent, label]) => {
       const backend = ui.backend.rowBackend(agent, choice);
-      const caption = backend ? tr(ui.backend.rowCaption(agent, choice)) : agent === 'opencode' && provider ? tr(ui.backend.OPENCODE_NOTE) : KIND_NOTES[agent] ? tr(KIND_NOTES[agent]) : '';
+      const caption = backend ? tr(ui.backend.rowCaption(agent, choice)) : KIND_NOTES[agent] ? tr(KIND_NOTES[agent]) : '';
       const mark = { icon: agent, ...(backend ? { backend } : {}) };
       if (!runsAgent(from, agent)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
       if (!ui.backend.rowRuns(from, agent, choice)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
@@ -2884,10 +2890,7 @@
     const note = row => (agent === 'notebook' ? [String(row.id || '').split('/').pop(), sessionTime(row.updated_at)].filter(Boolean).join(' \u00b7 ') : sessionTime(row.updated_at));
     showSessionMenu(label, [
       [agent === 'notebook' ? 'New notebook' : `New ${label}`, start(undefined), null, true, null, ui.backend.rowRuns(from, agent, choice) ? false : true, { icon: agent, ...(ui.backend.rowBackend(agent, choice) ? { backend: ui.backend.rowBackend(agent, choice), note: tr(ui.backend.rowCaption(agent, choice)) } : {}) }],
-      // An OpenCode session still on its default title comes `untitled` (its title is then a piece of its id): it reads "Untitled session".
-      ...(Array.isArray(rows) ? rows : []).map(row => (row.untitled
-        ? resume('Untitled session', row, null, withBackend(row, note(row)))
-        : resume(row.title, row, 'raw', withBackend(row, note(row))))),
+      ...(Array.isArray(rows) ? rows : []).map(row => resume(row.title, row, 'raw', withBackend(row, note(row)))),
       ['Back', openSessionMenu, null, false, null, false, { icon: 'back' }],
     ]);
   }

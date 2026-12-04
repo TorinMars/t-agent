@@ -26,7 +26,7 @@ test('only the Claude row follows a provider chip', () => {
   assert.equal(mod.rowBackend('claude', 'glm'), 'glm');
   assert.equal(mod.rowBackend('codex', 'deepseek'), null, 'an agent that is gone has no backend');
   assert.equal(mod.rowBackend('claude', 'official'), null);
-  assert.equal(mod.rowBackend('opencode', 'glm'), null);
+  assert.equal(mod.rowBackend('opencode', 'glm'), null, 'an agent that is gone has no backend');
   assert.equal(mod.rowBackend('notebook', 'glm'), null);
   assert.equal(mod.rowCaption('claude', 'glm'), 'Claude Code through the GLM API');
   assert.equal(mod.rowCaption('claude', 'official'), '');
@@ -38,11 +38,11 @@ test('a row runs on an engine that lists the pair; Official and other kinds alwa
   const newer = { key: 'remote:8', capabilities: ['terminal:backend:claude:glm'] };
   assert.equal(mod.rowRuns(local, 'claude', 'glm'), true);
   assert.equal(mod.rowRuns(old, 'claude', 'official'), true);
-  assert.equal(mod.rowRuns(old, 'opencode', 'glm'), true);
+  assert.equal(mod.rowRuns(old, 'notebook', 'glm'), true);
   assert.equal(mod.rowRuns(old, 'claude', 'glm'), false);
   assert.equal(mod.rowRuns(newer, 'claude', 'glm'), true);
   assert.equal(mod.rowRuns(newer, 'claude', 'deepseek'), false);
   assert.equal(mod.resumeRuns(old, 'claude', { backend: 'glm' }), false);
   assert.equal(mod.resumeRuns(old, 'claude', {}), true);
-  assert.equal(mod.resumeRuns(old, 'opencode', { backend: 'glm' }), true);
+  assert.equal(mod.resumeRuns(old, 'notebook', { backend: 'glm' }), true);
 });

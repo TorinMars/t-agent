@@ -17,7 +17,7 @@ function wrSignal() {
 }
 
 const A = { key: 'eng|21|term-a', task_id: '21', terminal_id: 'term-a', name: 'claude-1', task_title: 'Fix login redirect', agent: 'claude', engine: 'T01' };
-const B = { key: 'eng|22|term-b', task_id: '22', terminal_id: 'term-b', name: 'build-1', task_title: 'Write the report', agent: 'opencode', engine: 'T01' };
+const B = { key: 'eng|22|term-b', task_id: '22', terminal_id: 'term-b', name: 'build-1', task_title: 'Write the report', agent: 'claude', engine: 'T01' };
 const LIST = [A, B].map(s => ({ ...s, state: 'running', last_browser_at: null }));
 const EXT = 'chrome-extension://fixture-extension/';
 
@@ -211,7 +211,7 @@ test('the options page and the mode of a handover: the worker side', { timeout: 
   await t.test('options.rules cleans the answer and lists the free handovers; remove and clear reach the server', async () => {
     store.rules = [
       rule({ id: 'r_aaaaaaaa', site: 'https://acme.example', kinds: ['send', 'submit'] }),
-      rule({ id: 'r_bbbbbbbb', session_key: B.key, session: { name: 'build-1', task_title: 'Write the report', agent: 'opencode' }, site: 'http://localhost:3000', kinds: ['download'], created_at: null, live: false }),
+      rule({ id: 'r_bbbbbbbb', session_key: B.key, session: { name: 'build-1', task_title: 'Write the report', agent: 'claude' }, site: 'http://localhost:3000', kinds: ['download'], created_at: null, live: false }),
       null,
       rule({ id: 5, session: null, kinds: ['send', 7, 'k'.repeat(60), ...Array.from({ length: 20 }, (_, i) => `m${i}`)], created_at: 'soon', live: 'yes' }),
     ];
@@ -219,7 +219,7 @@ test('the options page and the mode of a handover: the worker side', { timeout: 
     assert.equal(r.ok, true);
     assert.equal(r.default_mode, 'free');
     assert.deepEqual(r.rules[0], { id: 'r_aaaaaaaa', session_key: A.key, session: { name: 'claude-1', task_title: 'Fix login redirect', agent: 'claude' }, site: 'https://acme.example', kinds: ['send', 'submit'], created_at: 1700000000000, live: true });
-    assert.deepEqual(r.rules[1], { id: 'r_bbbbbbbb', session_key: B.key, session: { name: 'build-1', task_title: 'Write the report', agent: 'opencode' }, site: 'http://localhost:3000', kinds: ['download'], created_at: null, live: false });
+    assert.deepEqual(r.rules[1], { id: 'r_bbbbbbbb', session_key: B.key, session: { name: 'build-1', task_title: 'Write the report', agent: 'claude' }, site: 'http://localhost:3000', kinds: ['download'], created_at: null, live: false });
     // A row that is not an object is left out; the third one is cleaned: cut strings, the kinds capped at 12.
     assert.equal(r.rules.length, 3);
     assert.deepEqual(r.rules[2], { id: null, session_key: A.key, session: { name: null, task_title: null, agent: null }, site: 'https://acme.example', kinds: ['send', 'k'.repeat(40), ...Array.from({ length: 10 }, (_, i) => `m${i}`)], created_at: null, live: false });

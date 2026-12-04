@@ -5,20 +5,20 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const load = name => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h5-shell', name)).href);
 
-test('every engine offers the choices it can run; an engine without OpenCode does not offer it', async () => {
+test('every engine offers the choices it can run; Terminal and Nothing are always offered', async () => {
   const { offeredStarts } = await load('start-with.mjs');
-  assert.deepEqual(offeredStarts(() => true).map(([value]) => value), ['claude', 'opencode', 'terminal', 'none']);
-  assert.deepEqual(offeredStarts(agent => agent !== 'opencode').map(([value]) => value), ['claude', 'terminal', 'none']);
+  assert.deepEqual(offeredStarts(() => true).map(([value]) => value), ['claude', 'terminal', 'none']);
+  assert.deepEqual(offeredStarts(agent => agent !== 'claude').map(([value]) => value), ['terminal', 'none']);
 });
 
 test('the remembered choice is used when the engine offers it, else the default', async () => {
   const { offeredStarts, resolveStart } = await load('start-with.mjs');
   const all = offeredStarts(() => true);
-  const old = offeredStarts(agent => agent !== 'opencode');
+  const old = offeredStarts(agent => agent !== 'claude');
   assert.equal(resolveStart('codex', all), 'claude', 'a kind that is gone (saved earlier) falls back to the default');
   assert.equal(resolveStart('none', old), 'none');
-  assert.equal(resolveStart('opencode', all), 'opencode');
-  assert.equal(resolveStart('opencode', old), 'claude', 'an older engine falls back to the default');
+  assert.equal(resolveStart('opencode', all), 'claude', 'a kind that is gone (saved earlier) falls back to the default');
+  assert.equal(resolveStart('claude', old), 'terminal', 'an engine that cannot run Claude falls back to a plain terminal');
   assert.equal(resolveStart(null, all), 'claude');
   assert.equal(resolveStart('bogus', all), 'claude');
 });
@@ -29,7 +29,6 @@ test('the default is not stored; the options of each kind', async () => {
   assert.equal(startToStore('claude'), null);
   assert.equal(startToStore('none'), 'none');
   assert.deepEqual(startOptions('claude'), { agent: 'claude' });
-  assert.deepEqual(startOptions('opencode'), { agent: 'opencode' });
   assert.deepEqual(startOptions('terminal'), {});
   assert.equal(startOptions('none'), null);
 });

@@ -47,10 +47,10 @@ const target = (task, terminal, extra = {}) => ({ key: `${task}|${terminal}`, ta
 const targets = (sessions, connected = true, name = 'T01') => ({ engine: { instance_id: LOCAL_ID, name }, browser: { connected, name: connected ? 'Chrome' : null }, sessions });
 const defaultLocal = () => targets([
   target(1, 'c1', { task_title: 'Weekly report', name: 'claude-1', last_browser_at: ago(2 * 60000) }),
-  target(2, 'c3', { task_title: 'Invoice export', name: 'oc-2', agent: 'opencode' }),
+  target(2, 'c3', { task_title: 'Invoice export', name: 'oc-2' }),
   target(3, 'c4', { task_title: 'Fix login redirect', name: 'claude-2', state: 'running', can_take: false }),
 ]);
-const defaultK01 = () => targets([target(5, 'k1', { task_title: 'K01 work', name: 'remote-1', agent: 'opencode', last_browser_at: ago(30 * 60000) })], true, 'K01');
+const defaultK01 = () => targets([target(5, 'k1', { task_title: 'K01 work', name: 'remote-1', last_browser_at: ago(30 * 60000) })], true, 'K01');
 const reset = () => { mock.calls = []; mock.local = defaultLocal; mock.k01 = defaultK01; mock.run = () => ({ sent: true, session: { name: 'claude-1', task_title: 'Weekly report' }, prompt: '' }); };
 
 async function openPage(browser, { viewport, touch = false }) {
@@ -359,7 +359,7 @@ async function fromWorkflow(t, label) {
   mock.k01 = () => targets([], true, 'K01');
   await openForWorkflow(t, 'wf_report001');
   await page.locator('#h5-workflow-run-nosession').waitFor(WAIT);
-  assert.equal((await page.locator('#h5-workflow-run-nosession').innerText()).replace(/\s+/g, ' '), 'No session can take it now A session takes the run only while it is idle. Wait for claude-2, or start a Claude or OpenCode session in a task.');
+  assert.equal((await page.locator('#h5-workflow-run-nosession').innerText()).replace(/\s+/g, ' '), 'No session can take it now A session takes the run only while it is idle. Wait for claude-2, or start a Claude session in a task.');
   assert.equal(await page.locator('#h5-workflow-run-go').isDisabled(), true);
   assert.equal(await page.locator('#h5-workflow-run-again').count(), 0, `${label}: no Check again here`);
   await shot(page, `frame6-no-session-${label}.png`);
@@ -387,7 +387,7 @@ async function fromWorkflow(t, label) {
   mock.run = () => (first ? ((first = false), { status: 409, body: { error: 'SESSION_BUSY', message: 'The session is working; the run was not sent' } }) : { sent: true, session: { name: 'oc-2' }, prompt: '' });
   mock.local = () => (first
     ? defaultLocal()
-    : targets([target(1, 'c1', { task_title: 'Weekly report', name: 'claude-1', state: 'running', can_take: false }), target(2, 'c3', { task_title: 'Invoice export', name: 'oc-2', agent: 'opencode' })]));
+    : targets([target(1, 'c1', { task_title: 'Weekly report', name: 'claude-1', state: 'running', can_take: false }), target(2, 'c3', { task_title: 'Invoice export', name: 'oc-2' })]));
   mock.k01 = () => targets([], true, 'K01');
   await closeDialog(t);
   await openForWorkflow(t, 'wf_report001');

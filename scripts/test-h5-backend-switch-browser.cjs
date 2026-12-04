@@ -1,6 +1,6 @@
 // "Switch backend" in the page ("Switch backend" in docs/design/agent-backends.md), in real Chromium with every route mocked (no real provider, no key: the keys
 // below do not exist), at computer size (1440x900, a mouse) and phone size (390x844, touch):
-// - Who has it: the session header's More menu row `#h5-session-backend` for a Claude session, none for OpenCode, a plain terminal or a row of an agent the page no longer has; the session row's
+// - Who has it: the session header's More menu row `#h5-session-backend` for a Claude session, none for a plain terminal or a row of an agent the page no longer has (codex, opencode); the session row's
 //   menu of the task list has "Switch backend…" for the same sessions; the blue tag of the header is a button "Switch backend" that opens the same dialog.
 // - The dialog: the options with their notes (Official's login, "<model> · key saved", "No key yet" with "Add key", the engine's reason for an unavailable
 //   one); the current one marked "now"; Switch stays off until another backend is chosen; "Add key" goes to Settings, Agent backends.
@@ -35,7 +35,7 @@ const baseTerminals = () => [
   { terminal_id: 'default', title: 'Terminal 1' },
   { terminal_id: 'cl1', title: 'Claude 1', agent: 'claude' },
   { terminal_id: 'cx1', title: 'Old agent 1', agent: 'codex' }, // a row of an agent that is gone (an older engine, old data): a plain terminal for the page
-  { terminal_id: 'oc1', title: 'OpenCode 1', agent: 'opencode' },
+  { terminal_id: 'oc1', title: 'Old agent 2', agent: 'opencode' }, // the same for an older engine's OpenCode row
 ];
 // Linked engines: K01 has no switch route; K02 has them and can run Claude on GLM only.
 const REMOTES = [
@@ -191,7 +191,7 @@ async function whoChecks(t) {
   assert.equal(await page.locator('#h5-session-backend').isEnabled(), true, `${size}: a local Claude session can switch`);
   await closeMenu();
   assert.equal(await tag().count(), 0, `${size}: Official has no tag`);
-  for (const title of ['OpenCode 1', 'Terminal 1', 'Old agent 1']) {
+  for (const title of ['Old agent 2', 'Terminal 1', 'Old agent 1']) {
     await show(title);
     await more();
     assert.equal(await page.locator('#h5-session-backend').count(), 0, `${size}: ${title} has no "Switch backend…"`);
@@ -199,7 +199,7 @@ async function whoChecks(t) {
   }
   // The session row's menu in the task list.
   await t.openSheet();
-  for (const [title, has] of [['Claude 1', true], ['OpenCode 1', false], ['Terminal 1', false], ['Old agent 1', false]]) {
+  for (const [title, has] of [['Claude 1', true], ['Old agent 2', false], ['Terminal 1', false], ['Old agent 1', false]]) {
     await t.press(page.locator('#h5-tasks .h5-terminal-row', { hasText: title }).first().locator('.h5-terminal-more'));
     await page.locator('#h5-session-menu-actions').waitFor(SHORT);
     const items = await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();

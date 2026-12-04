@@ -1,7 +1,7 @@
 // The New session dialog with backend chips ("New session" in docs/design/agent-backends.md), in real Chromium with the routes mocked (never a real provider: the
 // keys are made up), at computer size (1440x900, a mouse) and phone size (390x844, touch):
 // - A row of choice chips (#h5-new-backend, a radiogroup): Official, DeepSeek, GLM. The Claude row carries the tag and the caption of the chip; each chip x
-//   Claude sends the right body (no `backend` for Official); OpenCode and Terminal never send one.
+//   Claude sends the right body (no `backend` for Official); a plain Terminal never sends one.
 // - Keyboard (computer): Left and Right in the empty name field and on a chip change the chip; Down and Enter create on it.
 // - A pair the engine cannot run is a greyed row with "<engine> needs an update first"; an engine that lists it creates through its proxy route.
 // - 409 GLM_KEY_MISSING / DEEPSEEK_KEY_MISSING: the dialog "<Backend> key missing", Cancel and Open settings (Agent backends).
@@ -144,21 +144,18 @@ async function chipChecks(t) {
       label: node.querySelector('.h5-choice-label')?.firstChild?.textContent, tag: node.querySelector('.h5-backend-badge')?.textContent || '', note: node.querySelector('.h5-choice-note')?.textContent || '',
     })));
     assert.deepEqual(rows[0], { label: 'Claude session', tag: label, note: `Claude Code through the ${label} API` }, `${size}: the Claude row under ${label}`);
-    assert.deepEqual(rows[1], { label: 'OpenCode session', tag: '', note: 'Uses its own provider settings' }, `${size}: OpenCode keeps its own provider`);
-    assert.equal(rows[2].tag, '', `${size}: New Terminal has no tag`);
+    assert.equal(rows[1].tag, '', `${size}: New Terminal has no tag`);
     if (id === 'glm') await shot(page, `${size}-2-glm.png`);
     await t.created(() => t.press(t.rowOf('Claude session').first()), ['/api/tasks/1/terminals', { agent: 'claude', backend: id }], `${size}: Claude on ${label}`);
     await t.openDialog('release-notes');
     assert.deepEqual(await t.checked(), [id], `${size}: the chip of the last create is remembered`);
     await t.closeDialog();
   }
-  // OpenCode and a plain terminal never carry a backend, whatever chip is chosen (GLM is the remembered one).
+  // A plain terminal never carries a backend, whatever chip is chosen (GLM is the remembered one).
   await t.openDialog('release-notes');
   assert.deepEqual(await t.checked(), ['glm']);
-  await t.created(() => t.press(t.rowOf('OpenCode session').first()), ['/api/tasks/1/terminals', { agent: 'opencode' }], `${size}: OpenCode sends no backend`);
-  await t.openDialog('release-notes');
   await t.created(() => t.press(t.rowOf('New Terminal')), ['/api/tasks/1/terminals', {}], `${size}: a terminal sends no backend`);
-  assert.equal(await stored(page), 'glm', `${size}: OpenCode and a terminal do not change the remembered chip`);
+  assert.equal(await stored(page), 'glm', `${size}: a terminal does not change the remembered chip`);
   // Back to Official: the choice is stored too, so every device follows.
   await t.openDialog('release-notes');
   await t.press(chip('official'));

@@ -37,11 +37,12 @@ test('at most RECENT_MAX entries are kept, the oldest go', async () => {
 test('sessions of other engines are entries of their own, keyed by device, task and terminal', async () => {
   const { noteRecent, recentKey, recentTaskRef } = await load();
   let list = noteRecent([], entry('local', 5, 'default'));
-  list = noteRecent(list, entry('remote:7', 5, 'default', { agent: 'opencode' }));
+  list = noteRecent(list, entry('remote:7', 5, 'default', { agent: 'claude' }));
   assert.equal(list.length, 2, 'the same task id and terminal id on another engine is another session');
   assert.equal(recentKey(list[0]), 'remote:7|5|default');
   assert.equal(recentTaskRef(list[0]), 'remote:7|5', 'the ref openRow takes');
-  assert.equal(list[0].agent, 'opencode');
+  assert.equal(list[0].agent, 'claude');
+  assert.equal(noteRecent([], entry('local', 6, 'default', { agent: 'opencode' }))[0].agent, null, 'an agent that is gone (an older engine): a plain terminal');
   assert.equal(noteRecent([], entry('local', 6, 'default', { agent: 'codex' }))[0].agent, null, 'an agent that is gone (old data): a plain terminal');
 });
 
@@ -163,7 +164,7 @@ test('a Claude session on another backend keeps its backend in the list; a chang
   assert.equal(cleanEntry(ds).backend, 'deepseek');
   assert.equal(cleanEntry({ ...ds, backend: 'other' }).backend, undefined, 'an unknown backend is dropped');
   assert.equal(cleanEntry({ ...ds, agent: 'codex' }).backend, undefined, 'an agent that is gone has none');
-  assert.equal(cleanEntry({ ...ds, agent: 'opencode' }).backend, undefined, 'OpenCode has none');
+  assert.equal(cleanEntry({ ...ds, agent: 'opencode' }).backend, undefined, 'an agent that is gone has none');
   assert.equal(cleanEntry({ ...ds, backend: 'official' }).backend, 'official', 'the explicit official is kept (never drawn)');
   const plain = noteRecent([], entry('local', 1, 'c1', { title: 'CLAUDE-DS', agent: 'claude' }));
   const tagged = noteRecent(plain, ds);

@@ -28,7 +28,7 @@ const GATE_B = {
   terminal_id: 'term-b',
   name: 'build-1',
   task_title: 'Write the report',
-  agent: 'opencode',
+  agent: 'claude',
   engine: 'T01'
 };
 test('unpacked extension contract in local headless Chromium', {

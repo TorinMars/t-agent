@@ -61,7 +61,7 @@ End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server a
 
 - **New session row.** Replaced by the backend chips (Official, DeepSeek, GLM): the DeepSeek chip puts the tag and the caption on the Claude row ("New session: backend chips" in docs/design/agent-backends.md). The row "Claude · DeepSeek" no longer exists.
   and no "Earlier sessions" chevron. One tap starts it, and Down + Enter on a computer (the typed name is used): `POST …/terminals { agent: 'claude', backend: 'deepseek' }`. There is no
-  pre-warning on the row about a missing key. The row is greyed with "<engine> needs an update first" (the OpenCode wording and pattern, `backendRuns`) while the engine's `/info` lacks
+  pre-warning on the row about a missing key. The row is greyed with "<engine> needs an update first" (the `backendRuns` pattern) while the engine's `/info` lacks
   `terminal:claude-backend`; it is not a keyboard choice then. A linked engine goes through the existing proxy route (`/api/remote-servers/<id>/tasks/<task>/terminals`), which carries `backend`.
 - **No key.** 409 `DEEPSEEK_KEY_MISSING` (read from `error.data.error`, `keyMissingBackend`) shows the dialog "DeepSeek key missing" over the New session dialog (the one dialog pattern: Cancel,
   Open settings), not the generic "Could not create the terminal". Cancel returns to the list; Open settings closes the dialog and opens Settings at `claude-backends` (Tasks and files, Shared tab).
@@ -87,7 +87,7 @@ End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server a
 
 Part of "Agent backends" in `agent-backends.md`. What the terminal routes do now (Codex was removed on 2026-12-04):
 
-- `createTerminal` takes `backend` `deepseek` or `glm` for Claude (`INVALID_BACKEND` for OpenCode, a notebook, a plain terminal or an old `codex` request). The key is read through `agentBackendSettings().resolve(owner, backend)` before any row is made. A resume (`session_id`) may start on any backend: there is no `BACKEND_MISMATCH` any more; the row records the backend asked for.
+- `createTerminal` takes `backend` `deepseek` or `glm` for Claude (`INVALID_BACKEND` for a notebook, a plain terminal or an old `codex` or `opencode` request). The key is read through `agentBackendSettings().resolve(owner, backend)` before any row is made. A resume (`session_id`) may start on any backend: there is no `BACKEND_MISMATCH` any more; the row records the backend asked for.
 - `terminalLaunch` puts a Claude terminal's provider into its environment (`applyClaudeEnv`); nothing about the provider is typed, so the typed command is the same at the first start and at every reopen (`reopenCommand`, restart, restore).
 - A resume on Official after a provider adds the model of the transcript (`officialModelFlag` in `lib/agent-sessions.js`: `--model <M>`), so the provider's model name is never sent to Anthropic.
 - There is no version condition on a pair any more (the Codex one, `pairAvailable`, went with Codex); no engine of this version answers 409 `BACKEND_UNAVAILABLE`.

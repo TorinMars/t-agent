@@ -63,7 +63,7 @@ test.before(async () => {
   const oldApp = express();
   oldApp.use(express.json());
   oldApp.use((req, res, next) => { oldEngineHits.push(`${req.method} ${req.url}`); next(); });
-  oldApp.get('/v1/info', (req, res) => res.json({ capabilities: ['tasks:read', 'tasks:write', 'terminal:multiple', 'terminal:opencode'] }));
+  oldApp.get('/v1/info', (req, res) => res.json({ capabilities: ['tasks:read', 'tasks:write', 'terminal:multiple'] }));
   oldApp.post('/v1/tasks/:id/terminals', (req, res) => res.status(201).json({ terminal_id: 'x', title: 'Claude 2', agent: 'claude' }));
   const old = await listen(oldApp);
 

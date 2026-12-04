@@ -187,12 +187,14 @@ function seed(usage, db) {
   put(at(17, 20), { client: 'computer', surface: 'learn', page_s: 3000 });
 }
 
-test('the legacy kind codex (an older page, an older engine, a stored row) is still accepted and is shown as terminal; the clock records it as terminal', () => {
+test('the legacy kinds codex and opencode (an older page, an older engine, a stored row) are still accepted and shown as terminal; the clock records them as terminal', () => {
   const { db, usage } = setup();
-  assert.deepEqual(time.KINDS, ['claude', 'opencode', 'terminal', 'notebook']);
-  assert.deepEqual(time.LEGACY_KINDS, ['codex']);
+  assert.deepEqual(time.KINDS, ['claude', 'terminal', 'notebook']);
+  assert.deepEqual(time.LEGACY_KINDS, ['codex', 'opencode']);
   assert.equal(usage.recordBeats({ beats: [beat({ kind: 'codex' })] }).accepted, 1, 'an older page that still says codex is not refused');
   assert.deepEqual(rows(db).map(row => row.kind), ['terminal'], 'it is stored as terminal');
+  assert.equal(usage.recordBeats({ beats: [beat({ kind: 'opencode' })] }).accepted, 1, 'an older page that still says opencode is not refused');
+  assert.deepEqual(rows(db).map(row => row.kind), ['terminal'], 'it is stored as terminal too (the same row, the seconds added)');
   assert.throws(() => usage.recordBeats({ beats: [beat({ kind: 'vim' })] }), { message: 'INVALID_USAGE_TIME' });
   usage.recordSession({ at: NOW - 2000, task: T5, session: `${ME}|5|k2`, kind: 'codex', working: 30 });
   assert.deepEqual(db.prepare("SELECT kind FROM usage_time WHERE session = ?").pluck().all(`${ME}|5|k2`), ['terminal']);

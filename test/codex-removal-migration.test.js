@@ -52,7 +52,7 @@ test('Codex terminals become plain terminals, Codex chats and the catalog folder
   const plain = (terminal_id, title, extra = {}) => ({ task_id: 1, terminal_id, title, agent: null, agent_session_id: null, agent_started_at: null, backend: null, work_dir: '/work/dir', start_command: '', title_custom: 0, ...extra });
   assert.deepEqual(after.terminals, [
     { task_id: 1, terminal_id: 'c1', title: 'Claude 1', agent: 'claude', agent_session_id: 'sess-1', agent_started_at: 333, backend: 'glm', work_dir: '/work/dir', start_command: '', title_custom: 0 },
-    { task_id: 1, terminal_id: 'o1', title: 'OpenCode 1', agent: 'opencode', agent_session_id: 'oc-1', agent_started_at: 444, backend: null, work_dir: '/work/dir', start_command: '', title_custom: 0 },
+    plain('o1', 'OpenCode 1'),
     plain('p1', 'Terminal 1', { start_command: 'ls' }),
     plain('x1', 'Codex 1', { work_dir: '/work/dir/sub' }),
     plain('x2', 'My own name', { start_command: 'codex resume', title_custom: 1 }),

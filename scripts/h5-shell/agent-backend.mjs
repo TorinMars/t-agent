@@ -9,7 +9,7 @@ export const BACKENDS = Object.freeze({
 // The choice chips of the New session dialog, in order, and their labels. 'official' is a choice, never a value of `backend` in a request.
 export const CHOICES = Object.freeze(['official', 'deepseek', 'glm']);
 export const CHOICE_LABELS = Object.freeze({ official: 'Official', deepseek: 'DeepSeek', glm: 'GLM' });
-// The agents that have backends (OpenCode, a plain terminal and a notebook have none).
+// The agents that have backends (a plain terminal and a notebook have none).
 export const AGENTS = Object.freeze(['claude']);
 
 // The capability of an Engine that starts `agent` on `backend` (the same names as lib/agent-backends.js `capabilityOf`), and the one for the two switch routes.

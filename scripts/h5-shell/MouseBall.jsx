@@ -569,7 +569,7 @@ function control(nodes, ui) {
   // One step of `lines` (negative: older). The buffer type is read here, at the moment of sending, so a program that enters or leaves the alternate
   // screen during a pull is followed: the normal buffer scrolls the page's view; in the alternate buffer the steps are wheel events on xterm's
   // screen, one per line, which xterm forwards as the program's mouse wheel reports or, without mouse mode, as up / down arrows. They point at the
-  // middle of the visible terminal: a program that scrolls the pane under the mouse (opencode) has its main content there.
+  // middle of the visible terminal: a program that scrolls the pane under the mouse has its main content there.
   function scrollLines(target, lines) {
     if (target.term.buffer.active.type !== 'alternate') { target.term.scrollLines(lines); return; }
     const box = target.el.getBoundingClientRect();

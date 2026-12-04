@@ -41,10 +41,10 @@ function isNotebookRow(taskId, id) {
   return Boolean(row && row.agent === 'notebook');
 }
 
-// The home whose agent files list an agent's sessions: OpenCode's database and Claude's config home are in the home of the user the shells run as
-// (a root service drops to TERMINAL_USER, whose CLIs write them).
+// The home whose agent files list an agent's sessions: Claude's config home is in the home of the user the shells run as
+// (a root service drops to TERMINAL_USER, whose CLI writes it).
 function sessionHome(agent) {
-  if (agent !== 'opencode' && agent !== 'claude') return undefined;
+  if (agent !== 'claude') return undefined;
   const dropped = resolveTerminalUser().user;
   return dropped ? dropped.home : undefined;
 }
@@ -81,7 +81,9 @@ function terminalEnded(taskId, terminalId) {
   for (const listener of terminalEndListeners) { try { listener({ task_id: Number(taskId), terminal_id: terminalId }); } catch { /* a listener's own problem */ } }
 }
 // The agents a terminal row can name (besides 'notebook'). A row of any other agent (an old 'codex' row) is a plain terminal.
-const KNOWN_AGENTS = new Set(['claude', 'opencode']);
+const KNOWN_AGENTS = new Set(['claude']);
+// Agents that were removed from T-Agent: a request for one makes a plain terminal, and listing their sessions answers an empty list.
+const REMOVED_AGENTS = ['codex', 'opencode'];
 // The agent a terminal runs: its row's agent, else claude when it holds the foreground (started by hand in a plain shell).
 function terminalAgent(s) {
   const row = s.terminalId === 'default' ? null : prepared('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(s.taskId, s.terminalId);
@@ -234,37 +236,9 @@ function peerEnv(taskId, id) {
   };
 }
 
-// OpenCode terminals (docs/design/opencode-terminals.md): opencode is started as `OPENCODE_CONFIG_CONTENT="$TA_OPENCODE_CONFIG" opencode`.
-// opencode reads OPENCODE_CONFIG_CONTENT as one more config source on top of the person's own (their config files and plugins still load, and
-// T-Agent writes nothing to ~/.config/opencode); TA_OPENCODE_CONFIG (a JSON string in the PTY environment only) loads scripts/opencode-session-plugin.js, which
-// reports the session and the activity to the hook endpoint, and with peer file access on it also adds the `t-agent-peers` MCP server (opencode starts
-// a local MCP server with its whole environment, so the TA_* variables reach it). A value of OPENCODE_CONFIG_CONTENT that the server itself was started
-// with (the person's) is merged in, its plugins first, so the typed prefix does not lose it; one set only in a shell profile cannot be seen here and is
-// replaced for that command. A value that is not a JSON object is left out (with a warning).
-const OPENCODE_PLUGIN = path.resolve(__dirname, '..', 'scripts', 'opencode-session-plugin.js');
-const OPENCODE_PLUGIN_SPEC = `file://${OPENCODE_PLUGIN}`;
-const OPENCODE_PREFIX = 'OPENCODE_CONFIG_CONTENT="$TA_OPENCODE_CONFIG"';
-function opencodeConfig(peer = false, inherited = process.env.OPENCODE_CONFIG_CONTENT) {
-  let own = {};
-  if (typeof inherited === 'string' && inherited.trim()) {
-    try {
-      const parsed = JSON.parse(inherited);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) own = parsed;
-      else throw new Error('not a JSON object');
-    } catch (error) {
-      console.warn(`[terminal] OPENCODE_CONFIG_CONTENT of the server could not be merged into OpenCode terminals: ${error.message}`);
-    }
-  }
-  // A server started from inside a T-Agent OpenCode terminal inherits that terminal's value: its copy of this plugin is not added twice.
-  const plugins = (Array.isArray(own.plugin) ? own.plugin : []).filter(spec => spec !== OPENCODE_PLUGIN_SPEC);
-  const config = { ...own, plugin: [...plugins, OPENCODE_PLUGIN_SPEC] };
-  if (peer) config.mcp = { ...(own.mcp && typeof own.mcp === 'object' ? own.mcp : {}), [PEER_MCP_NAME]: { type: 'local', command: [process.execPath, PEER_MCP_SCRIPT] } };
-  return JSON.stringify(config);
-}
-
 // The command typed for an agent terminal. Claude gets the session hook when the hook endpoint is known (the same condition that
 // puts TA_CLAUDE_SETTINGS into the PTY environment); with `peer` (the same value hookEnv got for this shell) Claude also
-// gets the `t-agent-peers` MCP server. OpenCode gets its config prefix (the plugin, and the MCP server inside the same config).
+// gets the `t-agent-peers` MCP server.
 // The `claude` that starts a session of T-Agent is the copy T-Agent keeps itself when there is one ("Claude Code of T-Agent" in docs/design/agent-homes.md): the
 // shell of the terminal has its path in TA_CLAUDE_BIN, and the command falls back to the `claude` of the PATH when the variable is not there. Nothing changes
 // while there is no such copy (or the person chose the system's), so the typed command stays `claude ...`.
@@ -276,7 +250,6 @@ function withSessionHook(agent, command, peer = peerFsOn()) {
   if (!command || !hookEndpoint) return command;
   const on = Boolean(peer);
   if (agent === 'claude') return `${ownClaude(command)} --settings "$TA_CLAUDE_SETTINGS"${on ? ` ${CLAUDE_PEER_FLAGS}` : ''}`;
-  if (agent === 'opencode') return `${OPENCODE_PREFIX} ${command}`;
   return command;
 }
 
@@ -284,11 +257,9 @@ function withSessionHook(agent, command, peer = peerFsOn()) {
 // ("Agent terminals" in docs/design/terminals.md): `--name "$TA_SESSION_NAME"`, the name itself only in the PTY environment, so quotes, `$` or backticks in it are
 // never parsed by the shell. Claude writes it to the session file as its custom-title (a resume with a new name appends one), so the name shows in
 // Claude's prompt box, its /resume picker and the terminal title. It goes right after the base command: --settings and --mcp-config follow
-// (--mcp-config takes several values, so it stays last). OpenCode has no option to name a session at start either:
-// its T-Agent plugin reads TA_SESSION_NAME and sets the title itself (scripts/opencode-session-plugin.js), so an OpenCode terminal gets the variable
-// but nothing on its command line.
+// (--mcp-config takes several values, so it stays last).
 const CLAUDE_NAME_FLAG = '--name "$TA_SESSION_NAME"';
-const NAMED_AGENTS = new Set(['claude', 'opencode']);
+const NAMED_AGENTS = new Set(['claude']);
 function sessionName(taskId, id) {
   if (id === 'default') return null;
   const row = db.prepare('SELECT agent, title, title_custom FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
@@ -298,7 +269,7 @@ function withSessionName(agent, command, name) {
   return command && name && agent === 'claude' ? `${command} ${CLAUDE_NAME_FLAG}` : command;
 }
 
-const HOOK_ENV_KEYS = ['TA_HOOK_URL', 'TA_HOOK_TOKEN', 'TA_CLAUDE_SETTINGS', 'TA_OPENCODE_CONFIG', 'TA_ATTENTION_URL', 'TA_ATTENTION_TOKEN', 'TA_ATTENTION_HOOK', 'TA_ATTENTION_CLI',
+const HOOK_ENV_KEYS = ['TA_HOOK_URL', 'TA_HOOK_TOKEN', 'TA_CLAUDE_SETTINGS', 'TA_ATTENTION_URL', 'TA_ATTENTION_TOKEN', 'TA_ATTENTION_HOOK', 'TA_ATTENTION_CLI',
   'TA_PEER_URL', 'TA_PEER_TASK', 'TA_PEER_TERMINAL', 'TA_MCP_CONFIG', 'TA_PEER_MCP_COMMAND', 'TA_PEER_MCP_ARGS', 'TA_TCLI', 'TA_SESSION_NAME', agentBackends.MARKER, agentBackends.CLAUDE_MARKER];
 // The server's own environment may already hold these (a server started from inside a t-agent terminal): they belong to
 // that outer terminal and are never passed on. TA_PEER_MCP_COMMAND and TA_PEER_MCP_ARGS are no longer set by this version, but a terminal of an older one has them.
@@ -312,15 +283,13 @@ function withoutInheritedHookEnv(env) {
 // and calls the relay /api/tcli on the hook endpoint's origin, so it is set in every shell that has them.
 const TCLI = path.resolve(__dirname, '..', 'scripts', 'tcli.js');
 
-// `inherited`: the shell's environment without the hook variables, whose OPENCODE_CONFIG_CONTENT (the person's) goes into TA_OPENCODE_CONFIG.
-function hookEnv(taskId, id, peer = peerFsOn(), inherited = process.env, backendEnv = null, mdExcludes = []) {
+function hookEnv(taskId, id, peer = peerFsOn(), backendEnv = null, mdExcludes = []) {
   if (!hookEndpoint) return {};
   return {
     TA_HOOK_URL: `${hookEndpoint}?task=${Number(taskId)}&terminal=${encodeURIComponent(id)}`,
     TA_HOOK_TOKEN: hookToken(taskId, id),
     TA_TCLI: TCLI,
     TA_CLAUDE_SETTINGS: claudeSettings(peer, backendEnv, mdExcludes),
-    TA_OPENCODE_CONFIG: opencodeConfig(peer, inherited && inherited.OPENCODE_CONFIG_CONTENT),
     ...(peer ? peerEnv(taskId, id) : {}),
   };
 }
@@ -383,15 +352,15 @@ function terminalWorkDir(task, id) {
   return (row && row.work_dir) || task.work_dir || null;
 }
 
-// event=session: the Claude or OpenCode session the terminal now runs (Claude's SessionStart hook, scripts/opencode-session-plugin.js). Only a Claude
-// or OpenCode terminal of this task takes it, only a well-formed id, and only one that the agent started in the directory the terminal's shell starts
+// event=session: the Claude session the terminal now runs (Claude's SessionStart hook). Only a Claude
+// terminal of this task takes it, only a well-formed id, and only one that the agent started in the directory the terminal's shell starts
 // in (its own directory, or the directory its live shell really started in when that one was missing and the shell fell back to the task's).
-// Claude's `/clear` (source `clear`) and OpenCode's `/new` (source `new`) do not move the binding: the terminal stays on its original
+// Claude's `/clear` (source `clear`) does not move the binding: the terminal stays on its original
 // conversation, so a new shell resumes that one (a terminal that is not bound yet takes it).
 // The id Claude really runs is kept on the live shell (`currentAgentSessionId`) for the per-process facts (the sub-agent count) and is
 // dropped with that shell. Every other source (`startup`, `resume`, `compact`, a fork) rebinds as before.
-const REPORTING_AGENTS = new Set(['claude', 'opencode']);
-const KEEPING_SOURCES = new Set(['clear', 'new']);
+const REPORTING_AGENTS = new Set(['claude']);
+const KEEPING_SOURCES = new Set(['clear']);
 function bindReportedSession(taskId, id, report) {
   if (!report || typeof report !== 'object') return 400;
   const sessionId = report.session_id;
@@ -463,9 +432,9 @@ const MAX_TERMINAL_TITLE = 40;
 // Agent terminals show the name of their session (unless the person named the terminal: title_custom), read from the agent's own files on every listing so a rename done inside Claude follows.
 // Sessions are read per directory: each terminal keeps the directory it was started in (terminalWorkDir), which may differ from the task's current one.
 // `names` (a Map, optional) gets terminal id -> session name for every terminal that shows its session's name.
-// A row of an agent this server does not know (an old 'codex' row) is listed as a plain terminal.
+// A row of an agent this server does not know (an old 'codex' or 'opencode' row) is listed as a plain terminal.
 function withAgentSessions(taskId, rows, names) {
-  const meta = prepared("SELECT t.terminal_id, t.agent, t.backend, t.agent_session_id, t.agent_started_at, t.title_custom, COALESCE(t.work_dir, k.work_dir) AS work_dir FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.agent IN ('claude', 'opencode') ORDER BY t.rowid").all(taskId);
+  const meta = prepared("SELECT t.terminal_id, t.agent, t.backend, t.agent_session_id, t.agent_started_at, t.title_custom, COALESCE(t.work_dir, k.work_dir) AS work_dir FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.agent = 'claude' ORDER BY t.rowid").all(taskId);
   if (!meta.length) return rows;
   const lists = new Map();
   const sessionsOf = (agent, dir) => {
@@ -479,9 +448,7 @@ function withAgentSessions(taskId, rows, names) {
     if (!item) return row;
     const backend = agentBackends.isBackend(item.backend) ? { backend: item.backend } : {}; // the backend a Claude terminal runs on, for the page's badge
     if (item.title_custom) return { ...row, agent: item.agent, ...backend }; // a name the person gave (at creation or by a rename) wins over the session's name
-    // An OpenCode session that still has opencode's default title is no name: the terminal keeps its own ("OpenCode 2").
-    const found = item.agent_session_id && sessionsOf(item.agent, item.work_dir).find(entry => entry.id === item.agent_session_id);
-    const session = found && !found.untitled ? found : null;
+    const session = item.agent_session_id && sessionsOf(item.agent, item.work_dir).find(entry => entry.id === item.agent_session_id);
     if (session && names) names.set(row.terminal_id, session.title);
     return { ...row, agent: item.agent, ...backend, title: session ? session.title : row.title };
   });
@@ -592,7 +559,7 @@ function dropFromOrder(taskId, id) {
 
 // A terminal created for an agent session types its command once, when its shell is first spawned.
 const pendingStartup = new Map();
-const AGENT_LABELS = { claude: 'Claude', opencode: 'OpenCode' };
+const AGENT_LABELS = { claude: 'Claude' };
 
 // A terminal name as the person typed it: control characters and runs of whitespace become one space, the ends are trimmed. Any script is kept.
 function cleanTitle(value) {
@@ -665,7 +632,7 @@ function createTerminal(taskId, options = {}) {
   const named = cleanTitle(options && typeof options.title === 'string' ? options.title : '');
   const initial = cleanInitialCommand(options?.command ?? '');
   if (initial && (agent === 'notebook' || Object.hasOwn(AGENT_LABELS, agent))) throw Object.assign(new Error('INITIAL_COMMAND_NOT_A_TERMINAL'), { statusCode: 400 });
-  const backend = agentBackends.cleanBackend(agent, options && options.backend); // INVALID_BACKEND for an agent without backends (OpenCode, a notebook, a plain terminal)
+  const backend = agentBackends.cleanBackend(agent, options && options.backend); // INVALID_BACKEND for an agent without backends (a notebook, a plain terminal)
   if (agent === 'notebook') return createNotebook(taskId, id, named, options);
   if (options && options.fork_from !== undefined && options.fork_from !== null) return createFork(taskId, id, { agent, backend, named, options });
   let sessionId = options && options.session_id ? String(options.session_id) : null;
@@ -768,7 +735,6 @@ function resumeModelFlag(agent, sessionId, workDir, backend) {
 
 // Whether a new shell would find the session `sessionId` of `agent` in `dir`. Claude: its transcript in the managed home, where sessionFile brings
 // one over from the legacy home when a resume names it ("A session from before the change is imported on resume" in docs/design/agent-homes.md).
-// OpenCode: a session of that directory in the listing.
 function agentSessionExists(agent, dir, home, sessionId) {
   if (agent === 'claude') return Boolean(sessionFile('claude', dir, home, sessionId));
   return listSessions(agent, dir, home, 200).some(entry => entry.id === sessionId);
@@ -793,13 +759,13 @@ function reopenCommand(taskId, id, workDir, peer = peerFsOn()) {
 // Sessions of an agent CLI that were run in the task's working directory (newest first). A new terminal starts there, so the list of
 // sessions to resume is read from the task's current directory.
 // agent 'notebook': the .ipynb files of the task's folder that a new notebook can open (lib/notebook-format.js listNotebookFiles).
-// agent 'codex': an empty list (Codex was removed; an older client may still ask).
+// agent 'codex' or 'opencode' (both were removed; an older client may still ask): an empty list.
 function listAgentSessions(task, agent) {
   if (agent === 'notebook') {
     const folder = notebookFormat.notebookFolder(task, null);
     return folder ? notebookFormat.listNotebookFiles(folder) : [];
   }
-  if (agent === 'codex') return []; // an older client may still ask for the Codex sessions: there are none (it is a plain terminal now)
+  if (REMOVED_AGENTS.includes(agent)) return []; // an older client may still ask for the sessions of a removed agent: there are none (it is a plain terminal now)
   const found = listSessions(agent, task && task.work_dir, sessionHome(agent));
   if (!agentBackends.AGENTS_WITH_BACKENDS.includes(agent)) return found;
   // A Claude session that ran on a backend says so (`backend`), so a resume starts on the same one ("Agent backends" in docs/design/agent-backends.md).
@@ -1089,7 +1055,7 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
     // Pick UTF-8 from the locales actually installed on this machine (C.UTF-8 / en_US / zh_CN ...),
     // otherwise zsh shows Chinese directory names as \M-^ garbage.
     ...utf8LocaleEnv(process.env),
-    ...hookEnv(ownerTaskId, id, peer, baseEnv, settingsEnv, mdExcludes),
+    ...hookEnv(ownerTaskId, id, peer, settingsEnv, mdExcludes),
     ...attentionEnv(ownerTaskId, id, baseEnv),
     ...(name ? { TA_SESSION_NAME: name } : {}),
   };
@@ -1828,7 +1794,7 @@ const liveSession = (taskId, requestedTerminalId) => {
   return s && s.pty && !s.startupError && !s.exiting ? s : null;
 };
 
-// What the window shows about a terminal named by an item's context.tagent: { agent: 'claude' | 'opencode' | null (the task_terminals row), live (its shell runs) }.
+// What the window shows about a terminal named by an item's context.tagent: { agent: 'claude' | null (the task_terminals row), live (its shell runs) }.
 function terminalInfo(taskId, requestedTerminalId) {
   const live = Boolean(liveSession(taskId, requestedTerminalId)) || Boolean(notebookKernels && notebookKernels.isLive(taskId, requestedTerminalId));
   let agent = null;
@@ -2073,7 +2039,7 @@ function liveTerminalActivity() {
 }
 
 // Every live agent terminal of this machine, idle ones included, for the browser extension's side panel (services/browser-sessions.js):
-// [{ task_id, task_title, terminal_id, title, agent, state, since }] with agent 'claude' | 'opencode' and state 'running' | 'waiting' | 'done' | 'idle'
+// [{ task_id, task_title, terminal_id, title, agent, state, since }] with agent 'claude' and state 'running' | 'waiting' | 'done' | 'idle'
 // (the same words and titles as liveTerminalActivity; no notebooks, no plain shells).
 function liveAgentSessions() {
   sharedClock.wake();
@@ -2085,7 +2051,7 @@ function liveAgentSessions() {
     if (!task) continue;
     let row = null;
     try { row = listedTerminal(s.taskId, s.terminalId); } catch { row = null; }
-    if (!row || !['claude', 'opencode'].includes(row.agent)) continue;
+    if (!row || row.agent !== 'claude') continue;
     const raw = s.activity ? s.activity.state() : 'idle';
     const state = raw === 'done' && s.activity.awaitingAnswer() ? 'waiting' : raw;
     if (row.follows && !names.has(s.taskId)) names.set(s.taskId, currentSessionNames(s.taskId));

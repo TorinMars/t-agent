@@ -204,13 +204,13 @@ test('request() reads the status and headers of an answer, for HEAD and for a CO
 
 // ── the tools list (Settings → Devices → Environment) ──
 const versions = {
-  '/usr/bin/node': 'v24.22.0\n', '/usr/bin/git': 'git version 2.50.1\n', '/bin/claude': '2.1.323 (Claude Code)\n', '/bin/opencode': '1.19.6\n',
+  '/usr/bin/node': 'v24.22.0\n', '/usr/bin/git': 'git version 2.50.1\n', '/bin/claude': '2.1.323 (Claude Code)\n',
   '/usr/bin/swift': 'swift-driver version: 1.115 Apple Swift version 6.0.3 (swiftlang-6.0.3.1.10 clang-1600.0.30.1)\n', '/usr/bin/pm2': '6.0.8\n',
 };
 const toolDeps = (extra = {}) => healthy({
   platform: 'darwin', tcliFile: '/install/scripts/tcli.js',
   exists: file => file === '/bin/zsh' || file === '/install/scripts/tcli.js',
-  finders: { claude: finder('/bin/claude'), git: finder('/usr/bin/git'), pm2: finder('/usr/bin/pm2'), node: finder('/usr/bin/node'), swift: finder('/usr/bin/swift'), opencode: finder('/bin/opencode') },
+  finders: { claude: finder('/bin/claude'), git: finder('/usr/bin/git'), pm2: finder('/usr/bin/pm2'), node: finder('/usr/bin/node'), swift: finder('/usr/bin/swift') },
   run: async (file, args) => (file === 'xcode-select' ? { ok: true, stdout: '/Library/Developer/CommandLineTools\n', stderr: '' } : { ok: true, stdout: versions[file] || '', stderr: '' }),
   ...extra,
 });
@@ -222,7 +222,7 @@ test('the tools list names each tool the sessions rely on with its version, in a
   assert.equal(report.platform, 'darwin');
   assert.deepEqual(report.tools.map(tool => [tool.id, tool.name, tool.status, tool.value]), [
     ['node', 'Node.js', 'ok', 'v24.22.0'], ['git', 'git', 'ok', '2.50.1'], ['claude', 'Claude Code', 'ok', '2.1.323'],
-    ['opencode', 'OpenCode', 'ok', '1.19.6'], ['tcli', 'tcli', 'ok', ''], ['shell', 'Shell', 'ok', 'zsh'], ['swift', 'Swift (Mac app)', 'ok', '6.0.3'], ['pm2', 'pm2', 'ok', '6.0.8'],
+    ['tcli', 'tcli', 'ok', ''], ['shell', 'Shell', 'ok', 'zsh'], ['swift', 'Swift (Mac app)', 'ok', '6.0.3'], ['pm2', 'pm2', 'ok', '6.0.8'],
   ]);
   assert.ok(report.tools.every(tool => !('fix' in tool)), 'a found tool has no hint');
 });
@@ -230,15 +230,15 @@ test('the tools list names each tool the sessions rely on with its version, in a
 test('a missing tool carries the install hint of the check; Swift is not needed off macOS and never asked for without the developer tools', async () => {
   const asked = [];
   const missing = await createEnvironmentCheck(toolDeps({
-    finders: { claude: finder(null), git: finder(null), pm2: finder(null), node: finder(null), swift: finder('/usr/bin/swift'), opencode: finder(null) },
+    finders: { claude: finder(null), git: finder(null), pm2: finder(null), node: finder(null), swift: finder('/usr/bin/swift') },
     exists: () => false,
     run: async file => { asked.push(file); return file === 'xcode-select' ? { ok: false, stdout: '', stderr: 'error: unable to get active developer directory' } : { ok: true, stdout: '', stderr: '' }; },
   })).tools();
   assert.equal(valueOf(missing, 'node').value, process.version, 'no node on the PATH: the Client\'s own');
-  for (const id of ['git', 'claude', 'opencode', 'tcli', 'shell', 'swift', 'pm2']) assert.equal(valueOf(missing, id).status, 'missing', id);
-  assert.match(valueOf(missing, 'opencode').fix, /opencode-ai/);
+  for (const id of ['git', 'claude', 'tcli', 'shell', 'swift', 'pm2']) assert.equal(valueOf(missing, id).status, 'missing', id);
   assert.match(valueOf(missing, 'claude').fix, /Install Claude Code/);
   assert.equal(valueOf(missing, 'codex'), undefined, 'Codex is not a tool of the list');
+  assert.equal(valueOf(missing, 'opencode'), undefined, 'OpenCode is not a tool of the list');
   assert.match(valueOf(missing, 'swift').fix, /xcode-select --install/);
   assert.ok(!asked.includes('/usr/bin/swift'), 'swift is not started without the developer tools (it would open the install dialog)');
 
@@ -278,6 +278,6 @@ test('versionOf finds the number in what each tool prints', () => {
   assert.equal(versionOf('v24.22.0'), 'v24.22.0');
   assert.equal(versionOf('git version 2.39.5 (Apple Git-154)'), '2.39.5');
   assert.equal(versionOf('2.1.310 (Claude Code)'), '2.1.310');
-  assert.equal(versionOf('opencode 1.19.6'), '1.19.6');
+  assert.equal(versionOf('tool 1.19.6'), '1.19.6');
   assert.equal(versionOf('no number'), '');
 });

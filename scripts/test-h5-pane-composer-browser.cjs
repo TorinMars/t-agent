@@ -231,18 +231,18 @@ async function desktop(browser) {
   await openMore();
   await b.locator('#h5-more-commands').click();
   await b.locator('.h5-add-menu').waitFor();
-  assert.equal(await b.locator('.h5-add-menu-row', { hasText: 'opencode -c' }).locator('.h5-add-menu-edit').evaluate(node => getComputedStyle(node).opacity), '0', 'pointer: the pencil waits for hover');
-  await b.locator('.h5-add-menu-row', { hasText: 'opencode -c' }).hover();
+  assert.equal(await b.locator('.h5-add-menu-row', { hasText: 'claude --continue' }).locator('.h5-add-menu-edit').evaluate(node => getComputedStyle(node).opacity), '0', 'pointer: the pencil waits for hover');
+  await b.locator('.h5-add-menu-row', { hasText: 'claude --continue' }).hover();
   const typedBefore = (await typedIn()).length;
-  await b.locator('.h5-add-menu-row', { hasText: 'opencode -c' }).locator('.h5-add-menu-edit').click();
+  await b.locator('.h5-add-menu-row', { hasText: 'claude --continue' }).locator('.h5-add-menu-edit').click();
   await b.locator('.h5-add-menu').waitFor({ state: 'detached' });
   await page.waitForTimeout(400);
-  assert.deepEqual((await typedIn()).slice(typedBefore), ['opencode -c'], 'the pencil types the command without Enter');
+  assert.deepEqual((await typedIn()).slice(typedBefore), ['claude --continue'], 'the pencil types the command without Enter');
   await openMore();
   await b.locator('#h5-more-commands').click();
   await b.locator('.h5-add-menu').waitFor();
   assert.deepEqual(await b.evaluate(() => [...document.querySelectorAll('.h5-add-menu .h5-add-menu-command, .h5-add-menu .h5-add-menu-divider')].slice(0, 3).map(node => (node.classList.contains('h5-add-menu-divider') ? '|' : node.textContent))),
-    ['opencode -c', 'git status', '|'], 'used first, most recent at the top, then the divider');
+    ['claude --continue', 'git status', '|'], 'used first, most recent at the top, then the divider');
   assert.equal(await b.locator('.h5-add-menu-used').count(), 2);
   await b.locator('.h5-terminal').click({ position: { x: 20, y: 20 } }); // a press outside closes the list
   await b.locator('.h5-add-menu').waitFor({ state: 'detached' });

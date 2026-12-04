@@ -19,11 +19,11 @@ const MAX_BEATS = 40;
 const MAX_BEAT_SECONDS = 30;
 const MAX_ROW_SECONDS = 3600;
 const SURFACES = Object.freeze(['sessions', 'learn', 'mindmaps', 'attention', 'settings', 'other']);
-const KINDS = Object.freeze(['claude', 'opencode', 'terminal', 'notebook']);
-// 'codex' is no longer a session kind (T-Agent has no Codex sessions). It is still accepted as input, because an older page, an older engine or
+const KINDS = Object.freeze(['claude', 'terminal', 'notebook']);
+// 'codex' and 'opencode' are no longer session kinds (T-Agent has no Codex or OpenCode sessions). They are still accepted as input, because an older page, an older engine or
 // a row already stored may say it, and a refused value would stall a sync; it is stored as 'terminal' when this engine records it and read as
 // 'terminal' (shownKind), so a row an older engine made is never rewritten, only shown as a plain terminal.
-const LEGACY_KINDS = Object.freeze(['codex']);
+const LEGACY_KINDS = Object.freeze(['codex', 'opencode']);
 const ACCEPTED_KINDS = Object.freeze([...KINDS, ...LEGACY_KINDS]);
 const shownKind = kind => (LEGACY_KINDS.includes(kind) ? 'terminal' : kind);
 const CLIENTS = Object.freeze(['phone', 'computer', 'mac-app']);

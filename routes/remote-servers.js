@@ -646,17 +646,11 @@ router.get('/:id/tasks/:taskId/agent-sessions', async (req, res) => {
   } catch (error) { res.status(error.statusCode || 502).json({ error: safeError(error) }); }
 });
 
-// An OpenCode terminal only on an Engine that advertises 'terminal:opencode': an older one would quietly make a plain shell, so it is refused here with
-// 501 OPENCODE_UNSUPPORTED before anything is created.
+// Creating a terminal: the capability checks below refuse a request an older Engine would quietly turn into a plain shell, before anything is created.
 for (const method of ['get', 'post']) {
   router[method]('/:id/tasks/:taskId/terminals', async (req, res) => {
     const row = getServer(req);
     if (!row) return res.status(404).json({ error: 'REMOTE_NOT_FOUND' });
-    if (method === 'post' && req.body && req.body.agent === 'opencode') {
-      const supported = await remoteHas({ row, token: decryptToken(row.token_cipher, config.sessionSecret) }, res, 'terminal:opencode');
-      if (supported === null) return;
-      if (!supported) return res.status(501).json({ error: 'OPENCODE_UNSUPPORTED' });
-    }
     // A terminal on a backend only on an Engine that advertises the pair's capability (lib/agent-backends.js capabilityOf): an older one would ignore `backend`
     // and quietly start the official CLI, so it is refused before anything is created. Claude + DeepSeek keeps 501 CLAUDE_BACKEND_UNSUPPORTED.
     if (method === 'post' && req.body && req.body.backend !== undefined && req.body.backend !== null && req.body.backend !== '' && req.body.backend !== 'official') {

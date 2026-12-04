@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-A kind of session in a task beside Claude, OpenCode and New Terminal: cells of shell commands (code cells) and Markdown text cells, like
+A kind of session in a task beside Claude and New Terminal: cells of shell commands (code cells) and Markdown text cells, like
 Jupyter, with the person's own shell as the kernel. One long-lived shell per notebook runs the code cells one at a time, in order, so `cd`,
 variables, functions and `source`d environments carry over from cell to cell. This file describes the server side (`lib/notebook-format.js`,
 `services/notebook-kernels.js`, `routes/notebooks.js` and the notebook parts of `routes/terminal.js`); the page side is in

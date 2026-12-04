@@ -125,7 +125,7 @@ async function run(browser, touch) {
   // 3. Copy copies the link; Dismiss closes without opening.
   await offer(page, URL_B, 'opencode');
   await bar.waitFor();
-  assert.equal(await page.locator('#h5-open-link-title').textContent(), 'OpenCode wants to open a link');
+  assert.equal(await page.locator('#h5-open-link-title').textContent(), 'A program wants to open a link', 'an agent that is gone (an older engine) is just a program');
   await page.locator('#h5-open-link-copy')[how]();
   await bar.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), URL_B, `${mode}: Copy copies the link`);

@@ -6,7 +6,6 @@ I18n.add({
   "INVALID_TASK_ORDER": "任务顺序无效，请刷新页面后再试",
   "INVALID_TERMINAL_ORDER": "会话顺序无效，请刷新页面后再试",
   "TERMINAL_ORDER_UNSUPPORTED": "这个服务的版本过旧，无法调整会话顺序，请先升级",
-  "OPENCODE_UNSUPPORTED": "这个服务的版本过旧，无法启动 OpenCode 会话，请先升级",
   // Claude terminals on another backend (routes/terminal.js, routes/remote-servers.js, services/claude-backends.js; docs/design/claude-backends.md)
   "CLAUDE_BACKEND_UNSUPPORTED": "这个服务的版本过旧，无法用 DeepSeek 启动 Claude 会话，请先升级",
   "INVALID_BACKEND": "不支持这个后端",
@@ -399,7 +398,6 @@ I18n.add({
   "Create that user, or set TERMINAL_USER= in .env to choose another one, then restart the Client": "创建该用户，或在 .env 里设置 TERMINAL_USER= 指定其他用户，然后重启 Client",
   "Fix the permissions of that folder, or choose another working directory in Settings": "修复该目录的权限，或在设置里换一个工作目录",
   "Install Claude Code (Utilities → install script), or set CLAUDE_PATH in .env to its full path, then restart the Client": "安装 Claude Code（工具 → 安装脚本），或在 .env 里把 CLAUDE_PATH 设为它的完整路径，然后重启 Client",
-  "Install OpenCode (`npm install -g opencode-ai`) for OpenCode sessions, then restart the Client": "要使用 OpenCode 会话，请安装 OpenCode（`npm install -g opencode-ai`），然后重启 Client",
   "Check the network of this machine. If it needs a proxy, set https_proxy (and http_proxy) in the environment the Client is started with: a proxy set only in your own terminal is not seen by the Client": "检查这台机器的网络。如果需要代理，请在启动 Client 的环境里设置 https_proxy（以及 http_proxy）：只在你自己的终端里设置的代理，Client 看不到",
   "Turn on automatic date and time on this machine": "在这台机器上打开自动设置日期和时间",
   "Install git": "安装 git",

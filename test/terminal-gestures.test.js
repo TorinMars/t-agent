@@ -57,7 +57,7 @@ test('the copy view hint shows in fit mode under 100 columns only', () => {
 test('mouse reports are told apart from typed input (they never pull a wide terminal back to the cursor)', () => {
   assert.equal(G.isMouseReport('\x1b[<64;150;26M'), true, 'SGR wheel up');
   assert.equal(G.isMouseReport('\x1b[<65;3;1M'), true, 'SGR wheel down');
-  assert.equal(G.isMouseReport('\x1b[<35;42;16M'), true, 'SGR motion (any-motion mode, as opencode turns on)');
+  assert.equal(G.isMouseReport('\x1b[<35;42;16M'), true, 'SGR motion (any-motion mode, as a full-screen program may turn on)');
   assert.equal(G.isMouseReport('\x1b[<0;10;5m'), true, 'SGR release');
   assert.equal(G.isMouseReport('\x1b[<64;1;1M\x1b[<64;1;1M'), true, 'two reports in one chunk');
   assert.equal(G.isMouseReport('\x1b[96;10;20M'), true, 'urxvt');

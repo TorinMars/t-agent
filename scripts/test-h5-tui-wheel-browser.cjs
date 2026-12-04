@@ -1,4 +1,4 @@
-// The mouse wheel over a full-screen program that scrolls the pane under the mouse (opencode: a message pane, and a sidebar on the right that does not
+// The mouse wheel over a full-screen program that scrolls the pane under the mouse (a message pane, and a sidebar on the right that does not
 // scroll the messages), with the real task routes, the real terminal WebSocket handler, a real PTY and a fake TUI that turns on mouse reports
 // (1000, 1002, 1003 any motion, 1006 SGR) and shows on its screen the last wheel report it read (button;column;row) and how many motion reports came.
 // See "The mouse handle" in docs/design/page-terminal-mouse-ball.md and "Terminal width (Fit / Wide)" in docs/design/page-terminal-and-bottom-bar.md.
@@ -11,7 +11,7 @@
 //   key still brings the cursor back into view.
 // - Touch screen with a mouse (1280 x 800, touch input mode): a wheel over the handle reaches the terminal under it (the old wheel strip once took it and
 //   nothing was sent); a finger's pull on the handle sends its wheel reports at the middle of the visible terminal, not at the handle's x (the program's
-//   last columns: opencode's sidebar, so the old strip's spring never scrolled opencode on a wide terminal).
+//   last columns: the sidebar, so the old strip's spring never scrolled such a program on a wide terminal).
 // - Columns view (1440 x 900, one column): a wheel inside the pane names the column under the pointer.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -32,7 +32,7 @@ const terminal = require('../routes/terminal');
 const task = engine.createTask('owner', { title: 'Wheel fixture' });
 
 // The fake TUI. Row 1: "TUI ready" and "SIDEBAR" at the right edge; row 2: "wheel <n>: <button>;<column>;<row>" of the last wheel report; row 3:
-// "moves <n>", the motion reports so far. Its cursor rests in its input line at the bottom left (column 3), as opencode's does.
+// "moves <n>", the motion reports so far. Its cursor rests in its input line at the bottom left (column 3), as such a program's does.
 const bin = path.join(scratch, 'bin');
 fs.mkdirSync(bin);
 fs.writeFileSync(path.join(scratch, 'faketui.js'), `
@@ -210,7 +210,7 @@ async function mousePull(page, dy) {
       st = await status(page);
       const end = st.offset;
       assert.ok(end > 100, `Shift+wheel moved the wide screen to its right end (${end}px)`);
-      // Motion reports: the mouse moves over the right part (opencode asks for any-motion reports, so every move is one).
+      // Motion reports: the mouse moves over the right part (such a program asks for any-motion reports, so every move is one).
       const moves = st.moves;
       for (const col of [190, 194, 198]) { const point = cellPoint(st, col, row); await page.mouse.move(point.x, point.y); }
       await page.waitForFunction(n => Number((/^moves (\d+)/.exec(window.__screenLine(2)) || [])[1] || 0) > n, moves);

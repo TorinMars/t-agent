@@ -129,7 +129,7 @@ module.exports = {
         H + 'screen-vscode.jsx', H + 'MouseBall.jsx', H + 'mouse-ball-model.mjs', H + 'screen-mouse-ball.jsx', 'services/browser-*.js', 'routes/browser-*.js', 'services/agent-skills.js',
         'routes/agent-skills.js', 'routes/claude-code.js', 'lib/claude-managed.js', 'services/vscode-*.js', 'routes/vscode-*.js', 'services/mac-app-autobuild.js', 'plugins/**', 'apps/macos/**'],
       tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs', 'scripts/test-h5-claude-code-browser.cjs',
-        'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-opencode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs',
+        'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs',
         'scripts/test-h5-telegram-relay-browser.cjs'],
     },
     {

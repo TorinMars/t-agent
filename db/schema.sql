@@ -291,6 +291,18 @@ CREATE TABLE IF NOT EXISTS attention_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_attention_runs_item ON attention_runs (item_id, id);
 
+-- Old task ids of other engines on the main engine (schema 31, services/attention-transfer.js, "Tasks on the main engine" in
+-- docs/design/attention-schedules.md): a task moved here from engine <origin> under its id there (<origin>:<old id>) is found by that id too, so a CLI
+-- call or a brief that still names it reaches it. services/attention-transfer.js makes the same table for a database made from an older copy of this file.
+CREATE TABLE IF NOT EXISTS attention_aliases (
+  origin  TEXT    NOT NULL,  -- the instance id of the engine the task came from
+  old_id  INTEGER NOT NULL,  -- its id there
+  item_id INTEGER NOT NULL REFERENCES attention_items(id) ON DELETE CASCADE,
+  at      TEXT    NOT NULL,
+  PRIMARY KEY (origin, old_id)
+);
+CREATE INDEX IF NOT EXISTS idx_attention_aliases_item ON attention_aliases (item_id);
+
 -- T-Attention read copies (services/attention-copy.js, docs/design/attention-copies.md): one row per item and owner engine, this engine's own items
 -- included (owner '': the journal its peers copy). item: the whole item as the owner lists it (JSON), NULL for a deleted one (a tombstone); event: the
 -- kind of its last change; rev: the owner's version (a hybrid clock, ms), the later one wins; sync_seq: this database's change number. No schema

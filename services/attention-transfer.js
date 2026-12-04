@@ -24,6 +24,7 @@ const parse = value => { if (!value) return null; try { return JSON.parse(value)
 const fault = (code, statusCode) => Object.assign(new Error(code), { statusCode });
 
 function createTransfer({ db, now = () => new Date(), instance = () => '', dataDir = () => null }) {
+  // The same table as db/schema.sql (schema 31), for a database made from an older copy of that file.
   db.exec(`CREATE TABLE IF NOT EXISTS attention_aliases (
     origin  TEXT    NOT NULL,
     old_id  INTEGER NOT NULL,

@@ -21,6 +21,9 @@
 //   two ends of that link can open it, also when the link runs over plain HTTP. The additional data names the direction, the sender and the link, so
 //   an envelope cannot be replayed the other way. A wrong key or a changed byte fails closed: nothing is applied. No value, key or hash of a secret is
 //   ever logged or put in an error.
+// - Main engine ("Main engine" in docs/design/settings-sync.md): once the group `main-engine` names one engine, the registry entries marked `core` (the
+//   configuration: translator, voice, OSS, ...) are that engine's: it never takes a core value from a peer (unless it never had one), every other
+//   engine takes its value whatever the times, and engines that are not linked to it only relay values it made. The other groups are unchanged.
 const crypto = require('crypto');
 const { encryptToken, decryptToken } = require('../lib/token-crypto');
 const syncStore = require('./settings-sync-store');
@@ -29,6 +32,8 @@ const STATE_KEY = 'settings_sync_v1';
 const PEERS_KEY = 'settings_sync_peers_v1';
 const KEYPAIR_KEY = 'settings_sync_keypair_v1';
 const CAPABILITY = 'settings:sync';
+const MAIN_CAPABILITY = 'settings:main';
+const MARK_GROUP = 'main-engine';
 const ROUTE = '/v1/settings-sync';
 const REQUEST_TIMEOUT_MS = 10_000;
 const SYNC_INTERVAL_MS = 5 * 60 * 1000;
@@ -45,6 +50,7 @@ const SCOPES = Object.freeze({
   'attention-summary': 'shared', 'attention-guide': 'shared', 'notify-rules': 'shared',
   'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'usage-record': 'shared',
   'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
+  'main-engine': 'shared',
   workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device',
   restart: 'device', 'rule-sync': 'device',
   telegram: 'telegram',
@@ -71,6 +77,10 @@ function isNewer(a, b) {
   if (a.updated_at !== b.updated_at) return a.updated_at > b.updated_at;
   return String(a.updated_by || '') > String(b.updated_by || '');
 }
+
+// A version of a group that never had a value (nothing was ever saved: no value and time 0).
+const isNever = version => (version.hash === null || version.hash === undefined) && version.updated_at === 0;
+const sameVersion = (a, b) => a.updated_at === b.updated_at && String(a.updated_by || '') === String(b.updated_by || '');
 
 function versionOf(value) {
   if (!value || typeof value !== 'object') return { ...NEVER };
@@ -230,19 +240,53 @@ function createSettingsSync(options) {
   }
   const metaOf = key => { prepare(); return readMeta()[key] || { ...NEVER }; };
 
-  // A value from a peer: written only when it is newer than ours. Returns true when it was applied.
-  function applyRemote(key, entry) {
+  // ---- The main engine ----
+  // Core groups: the configuration that lives on the main engine once one is marked ("Main engine" in docs/design/settings-sync.md).
+  const isCore = key => Boolean(byKey.get(key) && byKey.get(key).core);
+  // The instance id the group `main-engine` names, or null (no main marked, or a registry without the group).
+  function mainId() {
+    if (!byKey.has(MARK_GROUP)) return null;
+    const value = readValue(MARK_GROUP);
+    return value && typeof value === 'object' && typeof value.instance_id === 'string' && INSTANCE_ID.test(value.instance_id) ? value.instance_id : null;
+  }
+
+  // A value from a peer: written only when it is newer than ours (a core group once a main is marked follows the rules of "Main engine"). `sender` is the
+  // instance id of the peer it came from. Returns true when it was applied.
+  function applyRemote(key, entry, sender = null) {
     if (!byKey.has(key) || !entry || typeof entry !== 'object') return false;
     if (!Number.isSafeInteger(entry.updated_at) || entry.updated_at < 0 || typeof entry.updated_by !== 'string' || !INSTANCE_ID.test(entry.updated_by)) return false;
     const value = entry.value === undefined ? null : entry.value;
     reconcile([key]);
     const incoming = { updated_at: entry.updated_at, updated_by: entry.updated_by, hash: value === null ? null : 'value' };
     observe(entry.updated_at);
-    if (!isNewer(incoming, metaOf(key))) return false;
+    const mine = metaOf(key);
+    const main = isCore(key) ? mainId() : null;
+    let restamp = false;
+    if (!main) {
+      if (!isNewer(incoming, mine)) return false;
+    } else if (main === me()) {
+      // This engine is the truth for core groups: a value from a peer is taken only while it has never had one, and is then made its own value.
+      if (!(isNever(mine) && value !== null)) return false;
+      restamp = true;
+    } else if (sender === main) {
+      // The main's value is the truth, whatever the times; the same version or the same value changes nothing.
+      if (value === null && entry.updated_at === 0) return false;
+      if (sameVersion(incoming, mine)) return false;
+      if (value !== null && hashOf(value) === mine.hash) {
+        const meta = readMeta();
+        meta[key] = { updated_at: entry.updated_at, updated_by: entry.updated_by, hash: mine.hash };
+        saveMeta(meta);
+        return true;
+      }
+    } else if (entry.updated_by !== main || sameVersion(incoming, mine) || (mine.updated_by === main && !isNewer(incoming, mine))) {
+      return false; // another engine (not linked to the main, or relaying): only what the main made, over a value the main did not make or an older one
+    }
     try { byKey.get(key).write(owner(), value); }
     catch (error) { log.warn(`[settings-sync] a value for ${key} was refused: ${errorCode(error)}`); return false; }
     const meta = readMeta();
-    meta[key] = { updated_at: entry.updated_at, updated_by: entry.updated_by, hash: hashOf(readValue(key)) };
+    meta[key] = restamp
+      ? { updated_at: tick(), updated_by: me(), hash: hashOf(readValue(key)) }
+      : { updated_at: entry.updated_at, updated_by: entry.updated_by, hash: hashOf(readValue(key)) };
     saveMeta(meta);
     return true;
   }
@@ -323,7 +367,9 @@ function createSettingsSync(options) {
     const values = syncStore.isPlainObject(payload.values) ? payload.values : {};
     const applied = [];
     const ignored = [];
-    for (const [name, entry] of Object.entries(values)) (applyRemote(name, entry) ? applied : ignored).push(name);
+    // The group `main-engine` first, so that the rules for the core groups that follow are the sender's.
+    const names = Object.keys(values).sort((a, b) => (b === MARK_GROUP) - (a === MARK_GROUP));
+    for (const name of names) (applyRemote(name, values[name], given.instance_id) ? applied : ignored).push(name);
     const meta = readMeta();
     updatePeer(peer.id, current => ({
       supported: true, instance_id: given.instance_id,
@@ -377,34 +423,75 @@ function createSettingsSync(options) {
       if (!theirs || typeof theirs.instance_id !== 'string' || !INSTANCE_ID.test(theirs.instance_id) || !syncStore.isPlainObject(theirs.keys)) throw fault('SETTINGS_SYNC_BAD_ANSWER', 502);
       const linkKey = linkKeyFor(peer, theirs.public_key);
       const versions = {};
-      const toPull = [];
-      const toPush = [];
-      for (const key of byKey.keys()) {
+      const self = me();
+      const peerKnowsMain = info.capabilities.includes(MAIN_CAPABILITY);
+      // Another version than the peer's, and not both without a value. (The hashes cannot be compared across devices: each device keys its own under its
+      // session secret. The receiver compares the value with its own, see applyRemote.)
+      const differs = (local, remote) => !sameVersion(local, remote) && !(local.hash === null && remote.hash === null);
+      // What to do with one group: 'pull', 'push' or null. Without a main, or for a group that is not core, the later version wins ("Conflict rule");
+      // for a core group the main is the truth ("Main engine").
+      function plan(key) {
         const remote = versionOf(theirs.keys[key]);
         const local = metaOf(key);
-        versions[key] = { updated_at: remote.updated_at, updated_by: remote.updated_by };
-        observe(remote.updated_at);
-        if (isNewer(remote, local)) toPull.push(key);
-        else if (isNewer(local, remote)) toPush.push(key);
+        const main = isCore(key) ? mainId() : null;
+        if (!main) return isNewer(remote, local) ? 'pull' : isNewer(local, remote) ? 'push' : null;
+        if (main === self) {
+          if (isNever(local)) return remote.hash !== null ? 'pull' : null; // a value beats never having had one
+          if (!peerKnowsMain) return isNewer(local, remote) ? 'push' : null;
+          return differs(local, remote) ? 'push' : null;
+        }
+        if (main === theirs.instance_id) {
+          if (isNever(remote)) return local.hash !== null ? 'push' : null; // the main has none yet: ours is taken
+          return differs(local, remote) ? 'pull' : null;
+        }
+        // Another engine: only what the main made travels, over a value the main did not make or an older one of its own.
+        const fromMain = (from, to) => !isNever(from) && from.updated_by === main && !sameVersion(from, to) && (to.updated_by !== main || isNewer(from, to));
+        if (fromMain(remote, local)) return 'pull';
+        if (fromMain(local, remote)) return 'push';
+        return null;
       }
-      const self = me();
-      if (toPull.length) {
-        const answer = await call(`${ROUTE}/pull`, { method: 'POST', body: { instance_id: self, public_key: mine, keys: toPull } });
+      // Pulls the named groups and applies them; `versions` follows what this device holds afterwards.
+      async function pullKeys(keys) {
+        const answer = await call(`${ROUTE}/pull`, { method: 'POST', body: { instance_id: self, public_key: mine, keys } });
         const payload = open(linkKey, answer && answer.sealed, aadOf('pull', theirs.instance_id, peer.id));
         const values = syncStore.isPlainObject(payload.values) ? payload.values : {};
-        for (const key of toPull) {
-          if (applyRemote(key, values[key])) applied += 1;
+        for (const key of keys) {
+          if (applyRemote(key, values[key], theirs.instance_id)) applied += 1;
           const meta = metaOf(key);
           if (values[key] && meta.updated_at === values[key].updated_at && meta.updated_by === values[key].updated_by) versions[key] = { updated_at: meta.updated_at, updated_by: meta.updated_by };
         }
       }
+      // A peer without the group does not know it (an older version): nothing is sent for it.
+      const known = key => key !== MARK_GROUP || Object.hasOwn(theirs.keys, MARK_GROUP);
+      for (const key of byKey.keys()) {
+        const remote = versionOf(theirs.keys[key]);
+        versions[key] = { updated_at: remote.updated_at, updated_by: remote.updated_by };
+        observe(remote.updated_at);
+      }
+      // The mark first: who is the main decides what happens to the other groups.
+      if (byKey.has(MARK_GROUP) && known(MARK_GROUP) && plan(MARK_GROUP) === 'pull') await pullKeys([MARK_GROUP]);
+      const toPull = [];
+      const toPush = [];
+      for (const key of byKey.keys()) {
+        if (key === MARK_GROUP && !known(key)) continue;
+        const action = plan(key);
+        if (action === 'pull' && key !== MARK_GROUP) toPull.push(key);
+        else if (action === 'push') toPush.push(key);
+      }
+      if (toPull.length) await pullKeys(toPull);
       if (toPush.length) {
         const values = {};
-        for (const key of toPush) { const meta = metaOf(key); values[key] = { value: readValue(key), updated_at: meta.updated_at, updated_by: meta.updated_by }; }
+        for (const key of toPush.sort((a, b) => (b === MARK_GROUP) - (a === MARK_GROUP))) { const meta = metaOf(key); values[key] = { value: readValue(key), updated_at: meta.updated_at, updated_by: meta.updated_by }; }
         const answer = await call(ROUTE, { method: 'PUT', body: { instance_id: self, public_key: mine, sealed: seal(linkKey, { values }, aadOf('push', self, peer.id)) } });
         for (const key of Array.isArray(answer && answer.applied) ? answer.applied : []) {
           if (values[key]) versions[key] = { updated_at: values[key].updated_at, updated_by: values[key].updated_by };
         }
+      }
+      // A core group that holds the same value as the main's is in step, whatever the version says.
+      for (const key of byKey.keys()) {
+        if (!isCore(key) || !known(key)) continue;
+        const local = metaOf(key);
+        if (!differs(local, versionOf(theirs.keys[key]))) versions[key] = { updated_at: local.updated_at, updated_by: local.updated_by };
       }
       updatePeer(peer.id, () => ({ supported: true, instance_id: theirs.instance_id, last_sync_at: new Date(now()).toISOString(), last_error: null, versions }));
       report(peer.id, `sync with ${peer.name}`);
@@ -481,6 +568,16 @@ function createSettingsSync(options) {
     if (peer) return peer.name;
     try { return nameOfInstance(instanceId); } catch { return null; }
   }
+  // The engine marked as the main one: { instance_id, name, self, online } or null. The name is the engine's own when it is known here, else the one kept
+  // in the mark.
+  function mainView(peers, states) {
+    const id = mainId();
+    if (!id) return null;
+    if (id === me()) return { instance_id: id, name: identity().name, self: true, online: true };
+    const peer = peers.find(candidate => candidate.instanceId === id || (states[candidate.id] && states[candidate.id].instance_id === id));
+    const mark = readValue(MARK_GROUP);
+    return { instance_id: id, name: (peer && peer.name) || nameOf(id, peers, states) || (mark && typeof mark.name === 'string' ? mark.name : id), self: false, online: Boolean(peer && peer.online) };
+  }
   function view() {
     prepare();
     reconcile();
@@ -498,11 +595,12 @@ function createSettingsSync(options) {
         const same = theirs ? theirs.updated_at === local.updated_at && theirs.updated_by === local.updated_by : (local.updated_at === 0 && local.hash === null && state.supported === true);
         (same ? synced : pending).push(peer.name);
       }
-      return { key, scope: 'shared', updated_at: local.updated_at, updated_by_name: local.updated_at || local.hash !== null ? nameOf(local.updated_by, peers, states) : null, synced_peers: synced, pending_peers: pending };
+      return { key, scope: 'shared', core: isCore(key), updated_at: local.updated_at, updated_by_name: local.updated_at || local.hash !== null ? nameOf(local.updated_by, peers, states) : null, synced_peers: synced, pending_peers: pending };
     });
     return {
       supported: true,
       scopes: { ...SCOPES },
+      main: mainView(peers, states),
       keys,
       peers: peers.map(peer => {
         const state = states[peer.id] || {};
@@ -545,7 +643,7 @@ function createSettingsSync(options) {
   }
 
   return {
-    start, stop, syncAll, syncPeer, view, reconcile, noteLocalChange, applyRemote,
+    start, stop, syncAll, syncPeer, view, reconcile, noteLocalChange, applyRemote, mainId, isCore,
     engineDescribe, enginePull, enginePush,
     meta: () => { prepare(); return readMeta(); },
     peerStates: readPeers,
@@ -559,24 +657,26 @@ function createSettingsSync(options) {
 // The registry of this server: every setting that linked devices keep as one set, adapting each service's own store.
 function defaultRegistry({ db, sessionSecret }) {
   const deps = { db, sessionSecret };
-  const entry = (key, module, { secret = false, exportName = 'exportForSync', importName = 'importFromSync' } = {}) => ({
-    key, secret,
+  // `core`: the configuration that lives on the main engine once one is marked ("Main engine" in docs/design/settings-sync.md): a preference or a key
+  // that the person sets. Groups merged per entry, written by the machines themselves, or about what was done on a machine are not core.
+  const entry = (key, module, { secret = false, core = false, exportName = 'exportForSync', importName = 'importFromSync' } = {}) => ({
+    key, secret, core,
     read: owner => module()[exportName](deps, owner),
     write: (owner, value) => module()[importName](deps, owner, value),
   });
   return [
-    entry('translate', () => require('./translator'), { secret: true }),
-    entry('voice', () => require('./speech'), { secret: true }),
-    entry('oss', () => require('./oss-images'), { secret: true }),
-    entry('oss-agent-access', () => require('./oss-agent-settings')),
+    entry('translate', () => require('./translator'), { secret: true, core: true }),
+    entry('voice', () => require('./speech'), { secret: true, core: true }),
+    entry('oss', () => require('./oss-images'), { secret: true, core: true }),
+    entry('oss-agent-access', () => require('./oss-agent-settings'), { core: true }),
     // The Claude defaults (services/agent-config.js); the per-server overrides and push results stay on each machine.
-    entry('agent-config', () => require('./agent-config')),
-    entry('attention-summary', () => require('./attention-summary')),
+    entry('agent-config', () => require('./agent-config'), { core: true }),
+    entry('attention-summary', () => require('./attention-summary'), { core: true }),
     // The T-Attention first-run guide: closed and "This page only" (services/attention-guide.js); paired and tested stay on each machine.
     entry('attention-guide', () => require('./attention-guide')),
-    entry('notify-rules', () => require('./attention-notify'), { exportName: 'exportRulesForSync', importName: 'importRulesFromSync' }),
-    entry('notifier-plugins', () => require('./attention-notify'), { secret: true, exportName: 'exportPluginsForSync', importName: 'importPluginsFromSync' }),
-    entry('widget-language', () => require('./attention-widget')),
+    entry('notify-rules', () => require('./attention-notify'), { core: true, exportName: 'exportRulesForSync', importName: 'importRulesFromSync' }),
+    entry('notifier-plugins', () => require('./attention-notify'), { secret: true, core: true, exportName: 'exportPluginsForSync', importName: 'importPluginsFromSync' }),
+    entry('widget-language', () => require('./attention-widget'), { core: true }),
     entry('task-list-devices', () => require('../routes/task-list-prefs')),
     // The site capability library (services/browser-sites.js): the whole shared set travels, merged per site on import (last-writer-wins with
     // tombstones), so two devices that each edit a different site keep both. It holds no raw secrets, so syncing it is safe. Merge semantics, not
@@ -591,13 +691,15 @@ function defaultRegistry({ db, sessionSecret }) {
     entry('usage-time-record', () => require('./usage-time').recordSync),
     entry('usage-memories-digest', () => require('./usage-time').digestSync),
     // The switch "Alert me about new devices" of the access log (services/access-log.js); the log itself stays on each machine.
-    entry('access-alerts', () => require('./access-log')),
+    entry('access-alerts', () => require('./access-log'), { core: true }),
     // The Bailian key of the Learn voice (services/learn-voice-keys.js), encrypted like the translator's keys; set in Learn settings, not on this page.
-    entry('learn-voice', () => require('./learn-voice-keys'), { secret: true }),
+    entry('learn-voice', () => require('./learn-voice-keys'), { secret: true, core: true }),
     // The DeepSeek key and the models of the Claude terminals that run on another backend (services/claude-backends.js), encrypted like the translator's keys.
-    entry('claude-backends', () => require('./claude-backends'), { secret: true }),
+    entry('claude-backends', () => require('./claude-backends'), { secret: true, core: true }),
     // The key, region and models of GLM (services/agent-backends.js); the DeepSeek key stays in the group above.
-    entry('agent-backends', () => require('./agent-backends'), { secret: true }),
+    entry('agent-backends', () => require('./agent-backends'), { secret: true, core: true }),
+    // Which engine holds the core groups above (services/main-engine.js). Travels with the plain rules in every round, so all engines agree on the main.
+    entry('main-engine', () => require('./main-engine')),
   ];
 }
 
@@ -630,5 +732,5 @@ function getSettingsSync() {
 
 module.exports = {
   createSettingsSync, getSettingsSync, syncEnabled, defaultRegistry, isNewer, stableJson, seal, open, deriveLinkKey, aadOf,
-  STATE_KEY, PEERS_KEY, KEYPAIR_KEY, CAPABILITY, ROUTE, SCOPES, SYNC_INTERVAL_MS, DEBOUNCE_MS,
+  STATE_KEY, PEERS_KEY, KEYPAIR_KEY, CAPABILITY, MAIN_CAPABILITY, MARK_GROUP, ROUTE, SCOPES, SYNC_INTERVAL_MS, DEBOUNCE_MS,
 };

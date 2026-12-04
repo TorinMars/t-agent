@@ -413,7 +413,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-voice', 'claude-backends', 'agent-backends']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-voice', 'claude-backends', 'agent-backends', 'main-engine']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart', 'rule-sync']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -469,6 +469,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
 
     assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-voice', 'claude-backends', 'agent-backends'].sort(), 'every save path calls the hook');
 
+    syncStore.writeState(db, 'main_engine_v1', { instance_id: ID_B, name: 'B01' }); // the mark is set from the page (services/main-engine.js)
     const registry = defaultRegistry({ db, sessionSecret: SECRET });
     const saved = Object.fromEntries(registry.map(entry => [entry.key, entry.read(owner)]));
     for (const [key, value] of Object.entries(saved)) assert.notEqual(value, null, `${key} has a value`);
@@ -489,6 +490,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     assert.deepEqual(saved['usage-memories-digest'], { enabled: true });
     assert.deepEqual(saved['access-alerts'], { enabled: false });
     assert.deepEqual(saved['learn-voice'], { bailian: { apiKey: 'sk-bailian-REGISTRY-6', workspace: 'llm-registry' } });
+    assert.deepEqual(saved['main-engine'], { instance_id: ID_B, name: 'B01' });
 
     changed.length = 0;
     // browser-sites and browser-workflows have merge (CRDT) semantics, not replace: write(null) is a no-op (deletions travel as tombstones inside the
@@ -533,7 +535,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     // A malformed value is refused before anything is written.
     for (const [key, bad] of [['translate', 'text'], ['oss-agent-access', { enabled: 'yes' }], ['widget-language', 'fr'], ['notifier-plugins', { webhook: { enabled: true } }], ['task-list-devices', ['not an id!']],
       ['agent-config', { claude: { bogus: '1' } }], ['agent-config', { zsh: {} }], ['attention-guide', { dismissed: 'yes', pageOnly: false }], ['attention-guide', { dismissed: true, pageOnly: false, paired: true }],
-      ['access-alerts', { enabled: 'off' }], ['learn-voice', 'sk-plain'], ['claude-backends', 'sk-plain'], ['agent-backends', 'sk-plain'], ['agent-backends', { glm: { apiKey: 'a b' } }]]) {
+      ['access-alerts', { enabled: 'off' }], ['learn-voice', 'sk-plain'], ['claude-backends', 'sk-plain'], ['agent-backends', 'sk-plain'], ['agent-backends', { glm: { apiKey: 'a b' } }], ['main-engine', 'text'], ['main-engine', { instance_id: 'not an id!' }]]) {
       assert.throws(() => registry.find(entry => entry.key === key).write(owner, bad), /INVALID_SYNC_VALUE/, key);
     }
     assert.deepEqual(registry.find(entry => entry.key === 'translate').read(owner), saved.translate);
@@ -643,7 +645,7 @@ test('/v1/settings-sync takes only a live service-link token; /api/settings-sync
   assert.equal(page.body.scopes.translate, 'shared');
   assert.equal(page.body.scopes.workdir, 'device');
   assert.equal(page.body.scopes.telegram, 'telegram');
-  assert.deepEqual(Object.keys(page.body.keys[0]).sort(), ['key', 'pending_peers', 'scope', 'synced_peers', 'updated_at', 'updated_by_name']);
+  assert.deepEqual(Object.keys(page.body.keys[0]).sort(), ['core', 'key', 'pending_peers', 'scope', 'synced_peers', 'updated_at', 'updated_by_name']);
   assert.equal(page.text.includes('sk-route-SECRET'), false);
   const now = await call(url, 'POST', '/api/settings-sync/now', {});
   assert.equal(now.status, 200);

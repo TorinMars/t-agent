@@ -32,6 +32,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `attention-guide:<owner>` | system_state | shared | settings sync, group attention-guide: `dismissed` and `pageOnly`; `paired` and `tested` in the same row stay here (what was done on this machine) | `services/attention-guide.js` |
 | `attention-notify:<owner>` | system_state | shared | settings sync, group notify-rules (encrypted) | `services/attention-notify.js` |
 | `attention-plugin:<plugin>:<owner>` | system_state | shared | settings sync, group notifier-plugins (encrypted) | `services/attention-notify.js` |
+| `main_engine_v1` | system_state | shared | settings sync, group main-engine: which linked engine holds the core configuration (instance id and name); every engine agrees on it | `services/main-engine.js` |
 | `task_list_hidden_instances_v1` | system_state | shared | settings sync, group task-list-devices (as engine instance ids) | `routes/task-list-prefs.js` |
 | `browser_site_v1:<host>` | system_state | shared | settings sync, group browser-sites (merged per site) | `services/browser-sites.js` |
 | `browser_sites_tombstones_v1` | system_state | shared | settings sync, group browser-sites (the deleted sites) | `services/browser-sites.js` |

@@ -370,14 +370,16 @@ async function phoneRun(browser, server, fake) {
   const first = mistakesPlan.steps[0].cards[0];
   assert.equal(await answerCard(page, one, first.en, touch), true);
   // Back asks first; Stop here leaves with the series kept on the server (no result, no model call); End it ends it with her comment.
-  const modelBefore = fake.requests.length;
+  // Only the coach's own calls count: the meanings of new cards ('other') are fetched in the background all through the test, whenever the job gets to them.
+  const coachCalls = () => fake.requests.filter(item => item.kind !== 'other').length;
+  const modelBefore = coachCalls();
   const resultsBefore = one.of('POST', /practice-result$/).length;
   await press(page, '#h5-learn-back', touch);
   await page.locator('#h5-learn-series-stop').waitFor(WAIT);
   await press(page, '#h5-learn-series-stop-confirm', touch);
   await page.locator('#h5-learn-coach-series').waitFor(WAIT);
   assert.equal(one.of('POST', /practice-result$/).length, resultsBefore, 'leaving posted no result');
-  assert.equal(fake.requests.length, modelBefore, 'leaving called no model');
+  assert.equal(coachCalls(), modelBefore, 'leaving called no model');
   fake.queue.push({ content: answerText('Stopped early, that is fine.') });
   await press(page, '#h5-learn-coach-series-end', touch);
   await page.locator('.h5-learn-coach-divider[data-stopped="true"]', { hasText: `Stopped after 1 of ${distinct}` }).waitFor(WAIT);

@@ -233,7 +233,9 @@ const REVIEWED_ROUTES = new Set([
 // Package R builds it: it lists and sends to only the tasks the link may see (a task it may not see is 404 SESSION_NOT_FOUND), and link tokens only.
 // /updated-notice: this service's "Updated to v…" notice (versions, a time and release notes from DESIGN.md; routes/updated-notice.js), never a task,
 // and link tokens only.
-const REVIEWED_MOUNTS = new Set(['/linked-services', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/mindmaps', '/rule-sync', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/vscode/web', '/browser/workflows']);
+// /personal-home: the person's own data kept on the main engine (routes/personal-home.js, services/personal-home.js): a sealed request that runs only
+// the page routes a registered feature allows (mind maps, Learn, T-Attention items; never a path under /tasks or /terminal-sessions), and link tokens only.
+const REVIEWED_MOUNTS = new Set(['/personal-home', '/linked-services', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/mindmaps', '/rule-sync', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/vscode/web', '/browser/workflows']);
 const GUARDED = /^\/(tasks|terminal-sessions)\/:id(\/|$)/;
 
 test('every /v1 route has been reviewed, and the guard runs before all of them', () => {

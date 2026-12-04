@@ -295,6 +295,37 @@ test('a press older than the retention, or with an unknown field value, is refus
   assert.deepEqual(B.db.prepare('SELECT key FROM ui_events').pluck().all(), ['h5-design']);
 });
 
+test('a key that is not a press (h5-key-haptic) is refused from a peer, as an event and as a control; the change numbers do not go back', async t => {
+  const { eventFromPeer, controlFromPeer } = require('../services/ui-events-sync');
+  const raw = key => ({ uid: 'a'.repeat(32), at: NOW, page: 'pageone', key, surface: 'page', view: 'sessions', layout: 'narrow', input: 'touch', pane: false, device: 'local', engine: 'peer-1', client: 'phone' });
+  assert.equal(eventFromPeer(raw('h5-key-haptic')), null);
+  assert.equal(eventFromPeer(raw('h5-cycle')).key, 'h5-cycle');
+  assert.equal(controlFromPeer({ key: 'h5-key-haptic', surface: 'page', layout: 'narrow', first_seen: 1, last_seen: 2 }), null);
+  assert.equal(controlFromPeer({ key: 'h5-cycle', surface: 'page', layout: 'narrow', first_seen: 1, last_seen: 2 }).key, 'h5-cycle');
+
+  // An engine of an older version holds the noise rows (and ships them in its pages): the receiver applies the others and drops these silently.
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  await A.press(['h5-cycle']);
+  const insert = A.db.prepare(`INSERT INTO ui_events (at, page, key, surface, view, layout, input, pane, device, version, uid, engine, client, sync_seq)
+    VALUES (?, 'pagea1', 'h5-key-haptic', 'page', 'sessions', 'narrow', 'touch', 0, 'local', '2.100.0', ?, '', 'phone', ?)`);
+  for (let i = 0; i < 3; i += 1) insert.run(NOW - 500 + i, `${i}`.repeat(32), usage.nextSeq(A.db));
+  A.db.prepare("INSERT INTO ui_controls (key, surface, layout, first_seen, last_seen, sync_seq) VALUES ('h5-key-haptic', 'page', 'narrow', ?, ?, ?)").run(NOW - 500, NOW, usage.nextSeq(A.db));
+  await A.press(['h5-more']);
+  await A.sync.syncAll();
+  assert.deepEqual(B.db.prepare('SELECT key FROM ui_events ORDER BY key').pluck().all(), ['h5-cycle', 'h5-more']);
+  assert.equal(B.db.prepare("SELECT COUNT(*) FROM ui_controls WHERE key = 'h5-key-haptic'").pluck().get(), 0);
+  assert.deepEqual(B.logs, [], 'not an error that breaks the round');
+  // The cleanup on A removes its own noise, and its change numbers stay above everything a peer has already seen.
+  const before = usage.maxSeq(A.db);
+  assert.deepEqual(usage.dropIgnored(A.db), { events: 3, controls: 1 });
+  assert.equal(usage.maxSeq(A.db), before);
+  assert.equal(syncStore.readState(A.db, usage.SEQ_KEY).seq, before);
+  await A.press(['h5-design']);
+  assert.ok(A.db.prepare("SELECT sync_seq FROM ui_events WHERE key = 'h5-design'").pluck().get() > before);
+  await A.sync.syncAll();
+  assert.deepEqual(B.db.prepare('SELECT key FROM ui_events ORDER BY key').pluck().all(), ['h5-cycle', 'h5-design', 'h5-more']);
+});
+
 test('a company computer hands its presses over to its home and keeps none; its summary and export are the home\'s; offline they wait', async t => {
   const { T, K } = await makeNetwork(t, ['T', 'K'], { links: [['T', 'K']], company: ['K'] });
   await T.press(['h5-cycle']);

@@ -111,6 +111,32 @@ test('rows older than 90 days are deleted at start and on the daily timer', asyn
   t.mock.timers.reset();
 });
 
+test('a key that is not a press (h5-key-haptic) is dropped from a batch without an error, and the rows already stored go once, keeping the change numbers', () => {
+  const db = database();
+  const service = createUiEvents({ db, now: () => NOW });
+  // The batch of an older page: the noise next to real presses. Dropped silently, the rest is stored.
+  const answer = service.record(batch([event('h5-key-haptic', { state: 'on' }), event('h5-cycle'), event('h5-key-haptic', { state: 'off' })], { seen: [{ key: 'h5-key-haptic', surface: 'page', layout: 'narrow' }, { key: 'h5-cycle', surface: 'bottom-row', layout: 'wide' }] }));
+  assert.deepEqual(answer, { accepted: 1, enabled: true });
+  assert.deepEqual(db.prepare('SELECT key FROM ui_events').pluck().all(), ['h5-cycle']);
+  assert.deepEqual(db.prepare('SELECT key FROM ui_controls').pluck().all(), ['h5-cycle']);
+  // A database that already holds the noise (rows of 16 days, as the real one did) is cleaned when the service starts (a new database object: the
+  // change counter of a database is read once, as at a restart).
+  const old = database();
+  const insert = old.prepare(`INSERT INTO ui_events (at, page, key, surface, view, layout, input, pane, device, version, uid, engine, client, sync_seq)
+    VALUES (?, 'pageone', 'h5-key-haptic', 'page', 'sessions', 'narrow', 'touch', 0, 'local', '2.100.0', ?, '', 'phone', ?)`);
+  for (let i = 0; i < 5; i += 1) insert.run(NOW - 1000 + i, `u${i}`.padEnd(32, '0'), 100 + i);
+  old.prepare("INSERT INTO ui_controls (key, surface, layout, first_seen, last_seen, sync_seq) VALUES ('h5-key-haptic', 'page', 'narrow', ?, ?, 200)").run(NOW - 1000, NOW);
+  const fresh = createUiEvents({ db: old, now: () => NOW });
+  assert.deepEqual(old.prepare('SELECT COUNT(*) FROM ui_events').pluck().all(), [0]);
+  assert.deepEqual(old.prepare('SELECT key FROM ui_controls').pluck().all(), [], 'the control went too');
+  // The newest number was kept before the rows went, so the next press gets a higher number than the deleted rows had.
+  assert.equal(JSON.parse(old.prepare("SELECT value FROM system_state WHERE key = 'ui_usage_seq_v1'").pluck().get()).seq, 200);
+  fresh.record({ page: 'def456', sent: NOW, events: [event('h5-more')] });
+  assert.ok(old.prepare("SELECT sync_seq FROM ui_events WHERE key = 'h5-more'").pluck().get() > 200);
+  // Idempotent: a second run finds nothing and writes nothing.
+  assert.deepEqual(require('../services/ui-events').dropIgnored(old), { events: 0, controls: 0 });
+});
+
 test('the summary: top keys per surface and layout, seen controls never pressed, next-click pairs within 30 s of one page load, and the store', async () => {
   const db = database();
   const service = createUiEvents({ db, now: () => NOW });

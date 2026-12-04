@@ -28,6 +28,7 @@ function hapticSwitch() {
     const label = document.createElement('label');
     label.htmlFor = input.id;
     label.setAttribute('aria-hidden', 'true');
+    label.setAttribute('data-track', 'off'); // its click is a haptic tick, not a press: the usage tracker ignores it (usage-recorder.mjs `optedOut`)
     label.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
     label.append(input);
     document.body.append(label);

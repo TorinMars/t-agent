@@ -231,3 +231,89 @@ test('while recording is off nothing is kept, loaded or sent; turning it off dro
   assert.deepEqual(on.posts.at(-1).events.map(event => event.key), ['h5-more']);
   t.mock.timers.reset();
 });
+
+// ---- Not presses: script-made events, the opt-out, and the same surfaces on both layouts ----
+
+// The hidden haptic switch of key-feedback.mjs (`label[data-track=off] > input[type=checkbox switch]`) as it is made on the real page.
+const HAPTIC = '<label id="haptic-label" data-track="off" for="h5-key-haptic" aria-hidden="true"><input type="checkbox" id="h5-key-haptic"></label>';
+
+test('a click made by a script (isTrusted false) is not a press; a real one is', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const page = await harness();
+  t.mock.timers.tick(1500);
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  const fake = (type, selector, init = {}) => {
+    const event = new page.window.Event(type, { bubbles: true });
+    Object.assign(event, init);
+    Object.defineProperty(event, 'isTrusted', { value: false });
+    page.document.querySelector(selector).dispatchEvent(event);
+  };
+  fake('click', '#h5-cycle');
+  fake('keydown', '#h5-refresh', { key: 'Enter' });
+  page.click('#h5-term-width'); // a plain event of the test has no isTrusted of false: counted, like a real click
+  t.mock.timers.tick(10000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(page.posts[0].events.map(event => event.key), ['h5-term-width']);
+  t.mock.timers.reset();
+});
+
+test('data-track="off" on a control or above it is never recorded and never counted as seen', async () => {
+  const { eventOf, controlOf, startRecorder } = await load('usage-recorder.mjs');
+  const { document } = parseHTML(`<!doctype html><body>${HAPTIC}<div data-track="off"><button id="h5-inside">Inside</button></div><button id="h5-own" data-track="off">Own</button><button id="h5-open">Open</button></body>`);
+  for (const selector of ['#h5-key-haptic', '#haptic-label', '#h5-inside', '#h5-own']) {
+    assert.equal(controlOf(document.querySelector(selector)), null, selector);
+    assert.equal(eventOf(document.querySelector(selector), STATE), null, selector);
+  }
+  assert.equal(eventOf(document.querySelector('#h5-open'), STATE).key, 'h5-open');
+  const posts = [];
+  const recorder = startRecorder({ get: () => STATE }, {
+    doc: document,
+    win: { addEventListener() {}, fetch: async (url, options) => { posts.push(JSON.parse(options.body)); return { ok: true, json: async () => ({ enabled: true }) }; }, navigator: {}, requestIdleCallback: fn => fn() },
+  });
+  recorder.scan();
+  await recorder.flush();
+  assert.deepEqual(posts[0].seen.map(entry => entry.key), ['h5-open']);
+  recorder.stop();
+});
+
+test('the Learn screens have the same surfaces on a phone and on a computer', async () => {
+  const { surfaceOf } = await load('usage-recorder.mjs');
+  // Computer: one panel with the home, the mode in its pane and the coach; phone: dialogs. The same buttons, the same names.
+  const wide = parseHTML(`<!doctype html><body>
+    <div id="h5-learn" data-surface="learn" role="region"><div class="h5-learn-home"><button id="h5-learn-mode-spell">Spell</button></div>
+      <div class="h5-learn-pane"><div data-surface="learn:mode"><button id="h5-learn-tile">tile</button><button id="h5-learn-grade-good">Good</button></div></div>
+      <div id="h5-learn-coach" data-surface="learn:coach"><button id="h5-learn-coach-start">Start</button></div>
+      <div id="h5-learn-listen" data-surface="learn:listen"><button id="h5-learn-listen-play-all">Play</button></div>
+      <div id="h5-learn-ask" data-surface="learn:ask"><button id="h5-learn-ask-send">Send</button></div></div></body>`).document;
+  const phone = parseHTML(`<!doctype html><body>
+    <div class="MuiDialog-root" id="h5-learn" data-surface="learn"><button id="h5-learn-mode-spell">Spell</button><div id="h5-learn-coach" data-surface="learn:coach"><button id="h5-learn-coach-start">Start</button></div></div>
+    <div class="MuiDialog-root" id="h5-learn-mode" data-surface="learn:mode"><button id="h5-learn-tile">tile</button><button id="h5-learn-grade-good">Good</button></div>
+    <div class="MuiDialog-root" id="h5-learn-listen" data-surface="learn:listen"><button id="h5-learn-listen-play-all">Play</button></div>
+    <div class="MuiModal-root" id="h5-learn-ask" data-surface="learn:ask"><button id="h5-learn-ask-send">Send</button></div></body>`).document;
+  const expected = {
+    '#h5-learn-mode-spell': 'learn', '#h5-learn-tile': 'learn:mode', '#h5-learn-grade-good': 'learn:mode', '#h5-learn-coach-start': 'learn:coach',
+    '#h5-learn-listen-play-all': 'learn:listen', '#h5-learn-ask-send': 'learn:ask',
+  };
+  for (const [selector, surface] of Object.entries(expected)) {
+    assert.equal(surfaceOf(wide.querySelector(selector)), surface, `computer ${selector}`);
+    assert.equal(surfaceOf(phone.querySelector(selector)), surface, `phone ${selector}`);
+  }
+  // A name that is not a plain lower-case surface is ignored.
+  const bad = parseHTML('<!doctype html><body><div data-surface="Secret Plan"><button id="b">x</button></div></body>').document;
+  assert.equal(surfaceOf(bad.querySelector('#b')), 'page');
+});
+
+test('the terminal area, the notebook and the notices have surfaces of their own instead of page', async () => {
+  const { surfaceOf } = await load('usage-recorder.mjs');
+  const { document } = parseHTML(`<!doctype html><body>
+    <main id="h5-terminal"><div id="h5-clipboard-bar"><button id="h5-clipboard-copy">Copy</button></div><div class="h5-mouse"><button>x</button></div></main>
+    <div class="h5-notebook" id="h5-notebook"><button class="h5-cell-run">Run</button></div>
+    <div class="h5-notices"><button class="h5-notice-close">x</button></div>
+    <div id="elsewhere"><button id="plain">x</button></div></body>`);
+  assert.equal(surfaceOf(document.querySelector('#h5-clipboard-copy')), 'terminal');
+  assert.equal(surfaceOf(document.querySelector('.h5-mouse button')), 'terminal');
+  assert.equal(surfaceOf(document.querySelector('.h5-cell-run')), 'notebook');
+  assert.equal(surfaceOf(document.querySelector('.h5-notice-close')), 'notice');
+  assert.equal(surfaceOf(document.querySelector('#plain')), 'page');
+});

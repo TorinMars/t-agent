@@ -45,6 +45,7 @@ const SCOPES = Object.freeze({
   'attention-summary': 'shared', 'attention-guide': 'shared', 'notify-rules': 'shared',
   'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'usage-record': 'shared',
   'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
+  'agent-skills-wanted': 'shared',
   workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device',
   restart: 'device', 'rule-sync': 'device',
   telegram: 'telegram',
@@ -598,6 +599,8 @@ function defaultRegistry({ db, sessionSecret }) {
     entry('claude-backends', () => require('./claude-backends'), { secret: true }),
     // The key, region and models of GLM (services/agent-backends.js); the DeepSeek key stays in the group above.
     entry('agent-backends', () => require('./agent-backends'), { secret: true }),
+    // Which of T-Agent's own skills every engine installs (services/agent-skills-wanted.js); each engine applies the value to itself when it arrives.
+    entry('agent-skills-wanted', () => require('./agent-skills-wanted')),
   ];
 }
 

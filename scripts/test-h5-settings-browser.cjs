@@ -55,7 +55,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
         if (url.startsWith('/api/access/events')) return reply({ events: [], more: false });
         if (url === '/api/access/settings') return reply({ access_alerts: true });
         if (url === '/auth/passkeys') return reply({ passkeys: [], usable: true }); // Passkeys (Passkeys.jsx): scripts/test-h5-passkey-browser.cjs tests the part
-        if (url === '/api/peer-fs/settings' || url.startsWith('/api/rule-sync') || url === '/api/oss/agent-access' || url === '/api/agent-skills') return reply({ error: 'NOT_FOUND' }, 404); // an older server: those parts are not drawn
+        if (url === '/api/peer-fs/settings' || url.startsWith('/api/rule-sync') || url === '/api/oss/agent-access' || url === '/api/agent-skills' || url === '/api/agent-skills/wanted') return reply({ error: 'NOT_FOUND' }, 404); // an older server: those parts are not drawn
         throw new Error(`unexpected ${method} ${url}`);
       };
     });

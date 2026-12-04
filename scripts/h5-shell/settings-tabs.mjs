@@ -22,7 +22,8 @@ const OLD_KEY = 't-agent.settings-device'; // the device chosen in "Settings for
 export const PARTS = {
   workdir: ['tasks-files', 'device'],
   oss: ['tasks-files', 'shared'], // with the tcli switch (oss-agent-access)
-  'agent-skills': ['tasks-files', 'device'],
+  'agent-skills-wanted': ['tasks-files', 'shared'], // "Skills on every device": which of T-Agent's skills every engine installs (WantedSkills.jsx)
+  'agent-skills': ['tasks-files', 'device'], // each device's status of those skills, with its manual Install
   'claude-code': ['tasks-files', 'device'], // T-Agent's own copy of Claude Code and the choice of `claude` (ClaudeCodeSettings.jsx)
   'browser-ext': ['tasks-files', 'device'],
   'browser-workflows': ['tasks-files', 'shared'], // the steps an agent session runs again (BrowserWorkflows.jsx)

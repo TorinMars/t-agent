@@ -413,7 +413,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-voice', 'claude-backends', 'agent-backends']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart', 'rule-sync']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -466,8 +466,12 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     voiceKeys.saveBailian(owner, { api_key: 'sk-bailian-REGISTRY-6', workspace: 'llm-registry' });
     require('../services/claude-backends').createClaudeBackends({ db, sessionSecret: SECRET }).save(owner, { api_key: 'sk-claude-backends-REGISTRY-7', model: 'deepseek-v4-pro' });
     require('../services/agent-backends').createAgentBackends({ db, sessionSecret: SECRET }).save(owner, { backend: 'glm', api_key: 'sk-agent-backends-REGISTRY-8', region: 'intl' });
+    // Nothing is installed by this save: the installer is a stub that records the names it was asked for.
+    const asked = [];
+    require('../services/agent-skills-wanted').createAgentSkillsWanted({ db, getSkills: () => ({ ensureSkill: name => { asked.push(name); return { ok: true, results: { claude: { action: 'unchanged' } } }; }, removeSkill: () => ({ ok: true, results: { claude: { action: 'absent' } } }) }), log: { info() {}, warn() {} } }).save({ tcli: true });
+    assert.deepEqual(asked, ['tcli']);
 
-    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-voice', 'claude-backends', 'agent-backends'].sort(), 'every save path calls the hook');
+    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted'].sort(), 'every save path calls the hook');
 
     const registry = defaultRegistry({ db, sessionSecret: SECRET });
     const saved = Object.fromEntries(registry.map(entry => [entry.key, entry.read(owner)]));
@@ -488,6 +492,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     assert.deepEqual(saved['usage-time-record'], { enabled: false });
     assert.deepEqual(saved['usage-memories-digest'], { enabled: true });
     assert.deepEqual(saved['access-alerts'], { enabled: false });
+    assert.deepEqual(saved['agent-skills-wanted'], { skills: { tcli: true } });
     assert.deepEqual(saved['learn-voice'], { bailian: { apiKey: 'sk-bailian-REGISTRY-6', workspace: 'llm-registry' } });
 
     changed.length = 0;
@@ -533,7 +538,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     // A malformed value is refused before anything is written.
     for (const [key, bad] of [['translate', 'text'], ['oss-agent-access', { enabled: 'yes' }], ['widget-language', 'fr'], ['notifier-plugins', { webhook: { enabled: true } }], ['task-list-devices', ['not an id!']],
       ['agent-config', { claude: { bogus: '1' } }], ['agent-config', { zsh: {} }], ['attention-guide', { dismissed: 'yes', pageOnly: false }], ['attention-guide', { dismissed: true, pageOnly: false, paired: true }],
-      ['access-alerts', { enabled: 'off' }], ['learn-voice', 'sk-plain'], ['claude-backends', 'sk-plain'], ['agent-backends', 'sk-plain'], ['agent-backends', { glm: { apiKey: 'a b' } }]]) {
+      ['access-alerts', { enabled: 'off' }], ['learn-voice', 'sk-plain'], ['claude-backends', 'sk-plain'], ['agent-backends', 'sk-plain'], ['agent-backends', { glm: { apiKey: 'a b' } }], ['agent-skills-wanted', { skills: { tcli: 'on' } }]]) {
       assert.throws(() => registry.find(entry => entry.key === key).write(owner, bad), /INVALID_SYNC_VALUE/, key);
     }
     assert.deepEqual(registry.find(entry => entry.key === 'translate').read(owner), saved.translate);

@@ -22,6 +22,7 @@ import { NAV_WIDTH } from './columns.mjs';
 import { DevicesGroup } from './Engines.jsx';
 import { AttentionSettings } from './AttentionSettings.jsx';
 import { AgentSkillsSection } from './AgentSkillsSettings.jsx';
+import { SkillsEverywhereSection } from './WantedSkills.jsx';
 import { BrowserExtSection } from './BrowserExtSettings.jsx';
 import { BrowserSitesSection } from './BrowserSites.jsx';
 import { AgentBackendsSection } from './AgentBackends.jsx';
@@ -500,6 +501,7 @@ function TasksFilesGroup({ request }) {
     <Group id="tasks-files" title="Tasks and files" onOpen={() => setOpened(count => count + 1)} request={request}>
       <InTab part="workdir"><WorkdirSection opened={opened} /></InTab>
       <InTab part="oss"><OssSection opened={opened} /></InTab>
+      <InTab part="agent-skills-wanted"><SkillsEverywhereSection opened={opened} /></InTab>
       <InTab part="agent-skills"><AgentSkillsSection opened={opened} /></InTab>
       <InTab part="claude-code"><ClaudeCodeSection opened={opened} /></InTab>
       <InTab part="browser-ext"><BrowserExtSection opened={opened} /></InTab>

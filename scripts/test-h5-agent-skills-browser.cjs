@@ -24,11 +24,13 @@ const DESCRIPTIONS = {
 const where = (agent, name) => `/Users/me/.${agent}/skills/${name}/SKILL.md`;
 
 const state = (agent, name, fields = {}) => ({ installed: false, path: where(agent, name), current: false, conflict: null, ...fields });
-const skill = (name, claude = {}) => ({ name, description: DESCRIPTIONS[name], claude: state('claude', name, claude), cli: { path: `/opt/t-agent/scripts/${name}.js`, found: true } });
+const skill = (name, claude = {}, extra = {}) => ({ name, description: DESCRIPTIONS[name], claude: state('claude', name, claude), cli: { path: `/opt/t-agent/scripts/${name}.js`, found: true }, ...extra });
+// The shared choice of "Skills on every device" as GET /api/agent-skills/wanted answers it.
+const wanted = (skills, configured = true) => ({ configured, skills, last: {}, applied_at: null });
 const view = skills => ({ skills, user: null });
 const done = { installed: true, current: true };
 const AUTO_AT = '2026-12-02T01:02:03.456Z';
-const auto = { installed: true, current: true, modified: false, auto_updated_at: AUTO_AT };
+const auto = { installed: true, current: true, modified: false, auto_updated_at: AUTO_AT, version: '2.207.1' };
 
 async function openPage(browser, { width = 390, height = 844, wide = false, chinese = false, model }) {
   const context = await browser.newContext({ viewport: wide ? { width: 1440, height: 900 } : { width, height }, ...(wide ? {} : { isMobile: true, hasTouch: true }), ...(SHOTS && !wide ? { deviceScaleFactor: 3 } : {}) });
@@ -63,6 +65,18 @@ async function openPage(browser, { width = 390, height = 844, wide = false, chin
         if (model.access.failPut) return json({ error: 'SAVE_FAILED', message: 'Could not save' }, 500);
         model.access.enabled = JSON.parse(request.postData()).enabled;
         return json({ enabled: model.access.enabled });
+      }
+    }
+    if (pathname === '/api/agent-skills/wanted') {
+      model.wantedCalls = model.wantedCalls || [];
+      model.wantedCalls.push(`${method}${method === 'PUT' ? ` ${request.postData()}` : ''}`);
+      if (!model.wanted) return json({ error: 'NOT_FOUND' }, 404);
+      if (method === 'GET') return json(model.wanted);
+      if (method === 'PUT') {
+        if (model.wanted.failPut) return json({ error: 'AGENT_SKILLS_WANTED_INVALID', message: 'Choose at least one skill.' }, 400);
+        Object.assign(model.wanted.skills, JSON.parse(request.postData()).skills);
+        model.wanted.configured = true;
+        return json(model.wanted);
       }
     }
     if (pathname.startsWith('/api/agent-skills')) {
@@ -114,9 +128,13 @@ async function assertFits(page, label) {
   try {
     // ── Phone 390x844: nothing installed; install t-attention, install tcli, the OSS switch ──
     {
-      let skills = [skill('t-attention'), skill('tcli')];
+      let skills = [
+        skill('t-attention', {}, { wanted: true, last: { at: AUTO_AT, action: 'failed', code: 'EACCES', message: 'EACCES: permission denied' } }),
+        skill('tcli', {}, { wanted: false, last: { at: AUTO_AT, action: 'absent' } }),
+      ];
       const model = {
         calls: [],
+        wanted: wanted({ 't-attention': true, tcli: false }),
         access: { enabled: true },
         view: view(skills),
         install: name => {
@@ -130,7 +148,34 @@ async function assertFits(page, label) {
       assert.deepEqual(await page.locator('#h5-agent-skills .h5-agent-skill').evaluateAll(nodes => nodes.map(node => node.dataset.skill)), ['t-attention', 'tcli']);
       assert.equal(await page.locator('#h5-sec-agent-skills-title').innerText(), 'Agent skills');
       assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-agent-skill-description').innerText(), DESCRIPTIONS.tcli);
-      for (const name of ['t-attention', 'tcli']) for (const agent of ['claude']) assert.equal(await chip(page, name, agent), 'Not installed');
+      assert.equal(await chip(page, 't-attention', 'claude'), 'Not installed');
+      assert.equal(await chip(page, 'tcli', 'claude'), 'Not installed');
+      // The status of this device: the shared choice, and why the last automatic change did not work.
+      assert.deepEqual(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-wanted').allInnerTexts(), ['Turned on for every device', 'The last automatic change failed: EACCES: permission denied']);
+      assert.deepEqual(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-wanted').allInnerTexts(), ['Turned off for every device']);
+      assert.equal(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-wanted-failed').evaluate(node => getComputedStyle(node).color !== getComputedStyle(document.querySelector('.h5-skill-path')).color), true, 'a failure is shown as an error');
+      // "Skills on every device", the shared part: one switch per skill, a helper line, nothing is saved by opening it.
+      assert.equal(await page.locator('#h5-sec-agent-skills-wanted-title').innerText(), 'Skills on every device');
+      assert.deepEqual(await page.locator('#h5-agent-skills-wanted .h5-wanted-skill').evaluateAll(nodes => nodes.map(node => node.dataset.skill)), ['t-attention', 'tcli', 'browser']);
+      assert.deepEqual(await page.locator('#h5-agent-skills-wanted .h5-switch-label').allInnerTexts(), ['t-attention', 'tcli', 'Browser']);
+      assert.equal(await page.locator('#h5-agent-skills-wanted-help').innerText(), 'Turned-on skills are installed on every linked device; turned-off ones are removed.');
+      assert.deepEqual(await Promise.all(['t-attention', 'tcli', 'browser'].map(name => page.locator(`#h5-wanted-skill-${name}`).isChecked())), [true, false, false]);
+      assert.equal(await page.locator('.h5-wanted-skill[data-skill="browser"]').innerText().then(text => /No choice yet: a copy that is installed stays as it is\./.test(text)), true, 'a skill without a choice says so');
+      assert.equal(await page.locator('.h5-wanted-skill[data-skill="tcli"]').innerText().then(text => /No choice yet/.test(text)), false);
+      assert.deepEqual(model.wantedCalls, ['GET']);
+      await tap('#h5-wanted-skill-tcli');
+      await page.waitForFunction(() => document.getElementById('h5-wanted-skill-tcli').checked);
+      assert.deepEqual(model.wantedCalls, ['GET', 'PUT {"skills":{"tcli":true}}'], 'a switch saves that skill alone');
+      await tap('#h5-wanted-skill-browser');
+      await page.waitForFunction(() => document.getElementById('h5-wanted-skill-browser').checked);
+      assert.equal(await page.locator('.h5-wanted-skill[data-skill="browser"]').innerText().then(text => /No choice yet/.test(text)), false, 'the note goes once it is chosen');
+      assert.deepEqual(model.wanted.skills, { 't-attention': true, tcli: true, browser: true });
+      model.wanted.failPut = true;
+      await tap('#h5-wanted-skill-tcli');
+      await page.locator('#h5-agent-skills-wanted-feedback', { hasText: 'Failed: Choose at least one skill.' }).waitFor();
+      assert.equal(await page.locator('#h5-wanted-skill-tcli').isChecked(), true, 'the switch shows what is in effect');
+      model.wanted.failPut = false;
+      await shot('phone-wanted', '#h5-sec-agent-skills-wanted');
       assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-agent[data-agent="claude"] .h5-skill-path').innerText(), where('claude', 'tcli'));
       assert.equal(await page.locator(button('tcli')).innerText(), 'Install');
       // The OSS switch, in "Image and file upload".
@@ -195,7 +240,7 @@ async function assertFits(page, label) {
       const model = {
         calls: [],
         access: null,
-        view: view([skill('t-attention', auto), skill('tcli', { installed: true, current: false, modified: true })]),
+        view: view([skill('t-attention', auto, { wanted: true, last: { at: AUTO_AT, action: 'unchanged' } }), skill('tcli', { installed: true, current: false, modified: true }, { wanted: false, last: { at: AUTO_AT, action: 'kept', code: 'AGENT_SKILL_KEPT', conflict: 'modified' } })]),
         install: name => ({ ok: false, name, results: { claude: { action: 'refused', path: where('claude', name), conflict: 'rule-sync', sync_source: 'Studio' } }, status: after }),
       };
       const { context, page, errors, tap, openGroup, settled } = await openPage(browser, { wide: true, model });
@@ -221,6 +266,12 @@ async function assertFits(page, label) {
       assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-modified').count(), 1, 'only the hand-edited copy says so');
       assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-auto').count(), 0);
       assert.equal(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-agent[data-agent="claude"] .h5-skill-auto').innerText(), `Updated automatically ${await page.evaluate(at => new Date(at).toLocaleString(), AUTO_AT)}`);
+      assert.equal(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-version').innerText(), 'Installed with T-Agent 2.207.1');
+      assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-version').count(), 0, 'a copy changed by hand has no known version');
+      assert.deepEqual(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-wanted').allInnerTexts(), ['Turned off for every device', 'Kept: this copy was changed by hand']);
+      assert.deepEqual(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-wanted').allInnerTexts(), ['Turned on for every device'], 'a quiet apply says nothing more');
+      // An older engine without the shared choice: no card of it, and the per-device part works as it did.
+      assert.equal(await page.locator('#h5-sec-agent-skills-wanted').count(), 0);
       assert.equal(await page.locator(button('tcli')).isDisabled(), false);
       assert.equal(await page.locator(button('t-attention')).innerText(), 'Up to date');
       assert.equal(await page.locator(button('tcli')).innerText(), 'Update');
@@ -242,7 +293,7 @@ async function assertFits(page, label) {
 
     // ── Phone 390x844 in Chinese ──
     {
-      const model = { calls: [], access: { enabled: true }, view: view([skill('t-attention', auto), skill('tcli', { installed: true, current: false, modified: true })]), install: name => ({ ok: true, name, results: { claude: { action: 'installed', path: where('claude', name) } }, status: view([skill('t-attention', done), skill('tcli', done)]) }) };
+      const model = { calls: [], wanted: wanted({ tcli: true }), access: { enabled: true }, view: view([skill('t-attention', auto, { wanted: null, last: null }), skill('tcli', { installed: true, current: false, modified: true }, { wanted: true, last: { at: AUTO_AT, action: 'failed', code: 'EACCES' } })]), install: name => ({ ok: true, name, results: { claude: { action: 'installed', path: where('claude', name) } }, status: view([skill('t-attention', done), skill('tcli', done)]) }) };
       const { context, page, errors, tap, shot, openGroup } = await openPage(browser, { chinese: true, model });
       await openGroup('tasks-files');
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
@@ -253,7 +304,14 @@ async function assertFits(page, label) {
       assert.equal(await chip(page, 'tcli', 'claude'), '\u5df2\u624b\u52a8\u4fee\u6539');
       assert.ok(part.includes('\u5df2\u81ea\u52a8\u66f4\u65b0') && part.includes('\u8fd9\u4efd\u6280\u80fd\u88ab\u624b\u52a8\u6539\u8fc7'), 'the two new texts are translated');
       assert.ok(part.includes('tcli') && part.includes('t-attention') && part.includes('Claude Code'), 'names stay as they are');
-      assert.ok(!/Teaches|Skills teach|Agent skills|Not installed|Up to date|Install\b|changed by hand|Updated automatically/.test(part), `no English left: ${part}`);
+      assert.ok(!/Teaches|Skills teach|Agent skills|Not installed|Up to date|Install\b|changed by hand|Updated automatically|Turned on|last automatic|Installed with/.test(part), `no English left: ${part}`);
+      const everywhere = await page.locator('#h5-sec-agent-skills-wanted').innerText();
+      assert.ok(everywhere.includes('\u5728\u6bcf\u53f0\u8bbe\u5907\u4e0a\u5b89\u88c5\u7684 Skills'), 'the heading of the shared part is translated');
+      assert.ok(everywhere.includes('\u6253\u5f00\u7684 skill \u4f1a\u5b89\u88c5\u5230\u6bcf\u53f0\u5df2\u8fde\u63a5\u7684\u8bbe\u5907\uff1b\u5173\u95ed\u7684\u4f1a\u88ab\u79fb\u9664\u3002'), 'the helper line is translated');
+      assert.ok(everywhere.includes('\u6d4f\u89c8\u5668') && everywhere.includes('\u8fd8\u6ca1\u6709\u9009\u62e9'), 'the Browser row and the note are translated');
+      assert.ok(!/Skills on every device|Turned-on|No choice yet|Browser/.test(everywhere), `no English left: ${everywhere}`);
+      assert.ok(part.includes('\u5df2\u4e3a\u6240\u6709\u8bbe\u5907\u6253\u5f00') && part.includes('\u4e0a\u4e00\u6b21\u81ea\u52a8\u66f4\u6539\u5931\u8d25: EACCES'), 'the device status lines are translated');
+      assert.ok(part.includes('\u5b89\u88c5\u65f6\u7684 T-Agent \u7248\u672c 2.207.1'), 'the version line is translated');
       const access = await page.locator('#h5-oss-agent').innerText();
       assert.ok(access.includes('\u5141\u8bb8\u667a\u80fd\u4f53\u4f1a\u8bdd\u7ba1\u7406 OSS \u6587\u4ef6\uff08tcli\uff09'), `the switch is translated: ${access}`);
       assert.ok(!/Let agent sessions|The access key never/.test(access), access);

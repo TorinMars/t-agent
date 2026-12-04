@@ -6,10 +6,14 @@ import { Pill, errorText, t } from './common.jsx';
 import { Feedback, Hint, Section, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
+import { deviceLines } from './wanted-skills.mjs';
 
 // "Agent skills", a part of the Settings group "Tasks and files" (`#h5-sec-agent-skills`): the skills that come with T-Agent (t-attention, tcli;
 // services/agent-skills.js) for Claude Code on the machine that runs this Client, from GET /api/agent-skills, read each time the group
 // opens. Install / Update writes one skill (POST /api/agent-skills/<name>/install).
+// Each card is also the status of this device for "Skills on every device" (WantedSkills.jsx): the chip (installed / not installed / update available ...), the T-Agent
+// version that wrote the copy, whether the shared choice turns the skill on or off, and why the last automatic change did not work. The Install /
+// Update button stays: it installs this one device by hand, whatever the choice says.
 // Skill names, agent names and paths are not translated; a skill's description is the server's English text, translated by the dictionary.
 // See "Agent skills" in docs/design/attention-cli-and-listener.md.
 const BASE = '/api/agent-skills';
@@ -54,6 +58,9 @@ function AgentRow({ agent, state }) {
         <Pill className="h5-skill-chip" data-state={chip.label} label={t(chip.label)} tone={chip.tone} sx={{ whiteSpace: 'normal', height: 'auto', minHeight: 24, py: 0.25, textAlign: 'center' }} />
       </Box>
       {state && state.path ? <Typography variant="caption" color="text.secondary" className="h5-skill-path" translate="no" sx={{ overflowWrap: 'anywhere' }}>{state.path}</Typography> : null}
+      {state && state.installed && !state.conflict && state.version ? (
+        <Typography variant="caption" color="text.secondary" className="h5-skill-version" sx={{ overflowWrap: 'anywhere' }}>{`${t('Installed with T-Agent')} ${state.version}`}</Typography>
+      ) : null}
       {state && state.modified && !state.conflict && !state.current ? (
         <Typography variant="caption" color="text.secondary" className="h5-skill-modified" sx={{ overflowWrap: 'anywhere' }}>{t('This copy was changed by hand, so it is not updated automatically. Update replaces it with the version that comes with T-Agent.')}</Typography>
       ) : null}
@@ -76,6 +83,11 @@ function SkillCard({ skill, busy, onInstall }) {
         <Typography variant="body2" color="text.secondary" className="h5-agent-skill-description" sx={{ overflowWrap: 'anywhere' }}>{t(skill.description || '')}</Typography>
       </Box>
       {AGENTS.map(agent => <AgentRow key={agent.key} agent={agent} state={skill[agent.key]} />)}
+      {deviceLines(skill).map(line => (
+        <Typography key={line.key} variant="body2" color={line.tone === 'error' ? 'error' : 'text.secondary'} className={`h5-skill-wanted h5-skill-wanted-${line.key}`} data-state={line.key} sx={{ overflowWrap: 'anywhere' }}>
+          {line.detail ? `${t(line.text)}: ${t(line.detail)}` : t(line.text)}
+        </Typography>
+      ))}
       {skill.error ? <Typography variant="body2" color="error" className="h5-agent-skill-error" sx={{ overflowWrap: 'anywhere' }}>{t(skill.error)}</Typography> : null}
       {/* A card's button is outlined, like the buttons of a device row (Actions in Form.jsx): the part has two cards, so neither is the part's main action. */}
       <Box>
@@ -116,6 +128,7 @@ function AgentSkillsPart({ opened, call, remote, name }) {
   return (
     <Section id="agent-skills" title="Agent skills" aside={<ScopeLabel />}>
       <Hint>{remote ? t(`Skills teach Claude Code to use T-Agent’s commands. They are installed on ${name}.`) : t('Skills teach Claude Code to use T-Agent’s commands. They are installed on the machine that runs this Client.')}</Hint>
+      <Hint id="h5-agent-skills-status-help">{t('The state of each skill on this device. Install and Update here act on this device only.')}</Hint>
       <Box id="h5-agent-skills" aria-busy={data ? 'false' : 'true'} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         {data ? list.map(skill => <SkillCard key={skill.name} skill={skill} busy={busy} onInstall={() => void run(skill.name)} />) : <Hint id="h5-agent-skills-loading">{t('Loading…')}</Hint>}
       </Box>

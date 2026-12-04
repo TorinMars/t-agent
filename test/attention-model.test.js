@@ -535,15 +535,15 @@ test('a gone session: the task\'s known sessions do not hold the terminal; sessi
 test('sessionOf: the chip of a row from a T-Agent session (name, state, device), null without one or when it is gone', async () => {
   const { sessionOf } = await load();
   const device = { key: 'local', local: true, label: 'This machine', name: 'mac', instanceId: 'i1' };
-  const context = { tagent: { task_id: '9', terminal_id: 't2' }, session: { agent: 'opencode', resume: 'opencode -s s1' } };
-  const open = { id: 9, sessions: { note: null, rows: [{ kind: 'terminal', id: 't1', title: 'Shell', status: 'idle' }, { kind: 'terminal', id: 't2', title: 'OpenCode: review', agent: 'opencode', status: 'waiting' }] } };
+  const context = { tagent: { task_id: '9', terminal_id: 't2' }, session: { agent: 'claude', resume: 'claude --resume s1' } };
+  const open = { id: 9, sessions: { note: null, rows: [{ kind: 'terminal', id: 't1', title: 'Shell', status: 'idle' }, { kind: 'terminal', id: 't2', title: 'Claude: review', agent: 'claude', status: 'waiting' }] } };
   const tasks = [{ ...open, ref: 'local|9', source: 'local', device }];
-  assert.deepEqual(sessionOf(context, { sourceKey: 'local', groups: [{ tasks: [open] }], tasks }), { taskId: 9, terminalId: 't2', title: 'OpenCode: review', agent: 'opencode', status: 'waiting', waiting: null, device });
+  assert.deepEqual(sessionOf(context, { sourceKey: 'local', groups: [{ tasks: [open] }], tasks }), { taskId: 9, terminalId: 't2', title: 'Claude: review', agent: 'claude', status: 'waiting', waiting: null, device });
   // A folded task: no name yet, the state from the activity feed of its row (idle when the feed does not list it), the agent of the context.
   const folded = { id: 9, sessions: null, sessionStates: { t2: 'running' } };
-  assert.deepEqual(sessionOf(context, { sourceKey: 'local', groups: [{ tasks: [folded] }], tasks: [] }), { taskId: 9, terminalId: 't2', title: '', agent: 'opencode', status: 'running', waiting: null, device: null });
+  assert.deepEqual(sessionOf(context, { sourceKey: 'local', groups: [{ tasks: [folded] }], tasks: [] }), { taskId: 9, terminalId: 't2', title: '', agent: 'claude', status: 'running', waiting: null, device: null });
   // A question: the row's `waiting`, or a feed state of that kind, gives the kind; the status is waiting.
-  const asking = { id: 9, sessions: { note: null, rows: [{ kind: 'terminal', id: 't2', title: 'OpenCode: review', agent: 'opencode', status: 'waiting', waiting: 'accept' }] } };
+  const asking = { id: 9, sessions: { note: null, rows: [{ kind: 'terminal', id: 't2', title: 'Claude: review', agent: 'claude', status: 'waiting', waiting: 'accept' }] } };
   assert.deepEqual([sessionOf(context, { sourceKey: 'local', groups: [{ tasks: [asking] }] })].map(found => [found.status, found.waiting]), [['waiting', 'accept']]);
   const foldedAsk = sessionOf(context, { sourceKey: 'local', groups: [{ tasks: [{ ...folded, sessionStates: { t2: 'select' } }] }] });
   assert.deepEqual([foldedAsk.status, foldedAsk.waiting], ['waiting', 'select']);

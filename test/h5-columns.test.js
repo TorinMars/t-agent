@@ -306,10 +306,11 @@ test('column move keys: Ctrl+Alt+Shift+Left / Right, never the step keys', async
 test('pane messages carry the terminal shown, its agent, and peek lines; a map is no longer read', async () => {
   const { readPaneMessage, PEEK_LINES } = await load();
   const base = { type: 't-agent-pane', paneId: 'abc' };
-  const title = readPaneMessage({ ...base, event: 'title', title: 'Fix', session: 'S', map: { title: ' Plan ', screen: 'editor' }, target: { sourceKey: 'local', taskId: 3, terminalId: 'default' }, agent: 'opencode' });
+  const title = readPaneMessage({ ...base, event: 'title', title: 'Fix', session: 'S', map: { title: ' Plan ', screen: 'editor' }, target: { sourceKey: 'local', taskId: 3, terminalId: 'default' }, agent: 'claude' });
   assert.equal(title.map, undefined, 'an old pane that still says what map it shows: ignored');
   assert.deepEqual(title.target, { sourceKey: 'local', taskId: 3, terminalId: 'default' });
-  assert.equal(title.agent, 'opencode');
+  assert.equal(title.agent, 'claude');
+  assert.equal(readPaneMessage({ ...base, event: 'title', target: { sourceKey: 'local', taskId: 3, terminalId: 'default' }, agent: 'opencode' }).agent, undefined, 'an agent that is gone (an older engine): a plain terminal');
   assert.equal(readPaneMessage({ ...base, event: 'title', target: { sourceKey: 'local', taskId: 3, terminalId: 'default' }, agent: 'codex' }).agent, undefined, 'an agent that is gone (old data): a plain terminal');
   const odd = readPaneMessage({ ...base, event: 'title', map: { screen: 'nope' }, target: { sourceKey: 'x', taskId: 1, terminalId: 'a' }, agent: 'bash' });
   assert.equal(odd.map, undefined);
@@ -364,7 +365,7 @@ test('Cmd/Ctrl+Shift+Enter maximizes or restores; Alt or an IME composition does
 
 test('the state of a rail tile: running, needs you (with the count and the question), or idle', async () => {
   const { columnStatus, columnName } = await load();
-  const info = { title: 'Re-render', target: { sourceKey: 'local', taskId: 4, terminalId: 'default' }, agent: 'opencode' };
+  const info = { title: 'Re-render', target: { sourceKey: 'local', taskId: 4, terminalId: 'default' }, agent: 'claude' };
   assert.deepEqual(columnStatus(info, {}), { state: 'idle', kind: null, count: 0, question: '' });
   assert.equal(columnStatus(info, { activity: { local: { 4: { default: 'running' } } } }).state, 'running');
   assert.equal(columnStatus(info, { activity: { local: { 4: { default: 'done' } } } }).state, 'waiting', 'finished and not seen yet');

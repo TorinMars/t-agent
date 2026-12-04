@@ -321,12 +321,12 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       await context.close();
     }
 
-    // Saved commands follow the kind of the open terminal: Claude Code slash commands in a Claude terminal, OpenCode slash commands in an OpenCode terminal,
+    // Saved commands follow the kind of the open terminal: Claude Code slash commands in a Claude terminal,
     // and the "Start an agent" shell list in a plain terminal. Paste text is always first. A click SENDS a preset (then Enter); the pencil, shown on hover
     // and keyboard focus with a mouse, types it without Enter; used presets come first in their own kind's list only.
     {
       const saved = TERMINALS[2];
-      TERMINALS[2] = [{ terminal_id: 'd1', title: 'Docs shell' }, { terminal_id: 'dc', title: 'Claude docs', agent: 'claude' }, { terminal_id: 'dx', title: 'OpenCode docs', agent: 'opencode' }, { terminal_id: 'do', title: 'Old agent docs', agent: 'codex' }];
+      TERMINALS[2] = [{ terminal_id: 'd1', title: 'Docs shell' }, { terminal_id: 'dc', title: 'Claude docs', agent: 'claude' }, { terminal_id: 'dx', title: 'Old OpenCode docs', agent: 'opencode' }, { terminal_id: 'do', title: 'Old agent docs', agent: 'codex' }];
       activity = {};
       const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
       await page.locator('#h5-tasks').waitFor({ state: 'visible' });
@@ -351,7 +351,7 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       const shell = await menu();
       assert.deepEqual(shell.head, ['Start an agent']);
       assert.deepEqual(shell.keys, [], 'a plain terminal has no key group');
-      assert.deepEqual(shell.commands, ['claude', 'claude --continue', 'claude --resume', 'opencode', 'opencode -c', 'git status'], 'a plain terminal lists the commands that start an agent');
+      assert.deepEqual(shell.commands, ['claude', 'claude --continue', 'claude --resume', 'git status'], 'a plain terminal lists the commands that start an agent');
       await closeMenu();
       await openTerminal(page, 'Write docs', 'Claude docs');
       await history(page);
@@ -401,20 +401,17 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
         await page.screenshot({ path: path.join(SHOTS, 'commands-recent-1440.png') });
       }
       await closeMenu();
-      await openTerminal(page, 'Write docs', 'OpenCode docs');
-      await history(page);
-      const opencode = await menu();
-      assert.deepEqual(opencode.head, ['OpenCode commands', 'Keys'], 'the OpenCode list keeps its own order: nothing used there yet');
-      assert.equal(await page.locator('.h5-add-menu-divider').count(), 0);
-      assert.ok(opencode.commands.includes('/new') && !opencode.commands.includes('/context'), 'an OpenCode terminal lists OpenCode slash commands');
-      assert.ok(opencode.keys.length > 0, 'an OpenCode terminal lists its key combinations after the commands');
-      await closeMenu();
       // A terminal of an agent the page no longer has (an older engine, old data) is a plain terminal: the "Start an agent" list.
       await openTerminal(page, 'Write docs', 'Old agent docs');
       await history(page);
       const old = await menu();
       assert.deepEqual(old.head, ['Start an agent'], 'an agent the page does not know gets the plain terminal list');
       assert.deepEqual(old.keys, [], 'and no key group');
+      await closeMenu();
+      await openTerminal(page, 'Write docs', 'Old OpenCode docs'); // the same for an older engine's OpenCode terminal
+      await history(page);
+      const older = await menu();
+      assert.deepEqual([older.head, older.keys], [['Start an agent'], []], 'an OpenCode row of an older engine is a plain terminal');
       await closeMenu();
       await context.close();
       TERMINALS[2] = saved;

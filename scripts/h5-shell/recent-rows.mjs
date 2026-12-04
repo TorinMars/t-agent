@@ -4,7 +4,7 @@
 import { recentKey, recentTaskRef, switcherCards } from './recent-sessions.mjs';
 import { backendOf } from './agent-backend.mjs';
 
-const KINDS = { claude: 'Claude session', opencode: 'OpenCode session', notebook: 'Shell notebook' };
+const KINDS = { claude: 'Claude session', notebook: 'Shell notebook' };
 // The rows of the tab: the switcher's cards in their order (the shown session first, then the others, most recently used first), each with what the
 // task list knows of its task (`tasks`: the rows of `state.taskList.tasks`; `taskTitle`, `device` when the list tags its rows) and its live state
 // (`statusOf(entry)`: 'running' | 'waiting' | 'idle', the header's rule; `kindOf(entry)`: the kind of the question it waits at, 'select' | 'accept' or

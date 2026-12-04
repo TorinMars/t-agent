@@ -123,7 +123,7 @@ function ClipboardBar({ bar, ui }) {
 // (the white filled button, which opens inside its own click). "+N": more links wait behind this one. Escape inside the bar dismisses it
 // (never from the terminal: Esc belongs to the program there). It hides by itself after `bar.ttl`, held while a mouse is over it or the
 // focus is in it, like the copy bar.
-const LINK_TITLES = { Claude: 'Claude wants to open a link', OpenCode: 'OpenCode wants to open a link' };
+const LINK_TITLES = { Claude: 'Claude wants to open a link' };
 function OpenLinkBar({ bar, ui }) {
   const on = useRef({ hover: false, focus: false });
   const hold = (key, value) => { on.current[key] = value; ui.actions.openLinkHold(on.current.hover || on.current.focus); };
@@ -266,13 +266,13 @@ export function BottomArea({ ui }) {
   });
   const rows = [
     { icon: <Icon name="paste" size={20} />, label: 'Paste text', track: 'h5-paste-text', run: () => run(() => ui.actions.key({ action: 'paste' })) },
-    // The presets of the open terminal's kind (Claude Code, OpenCode or a plain shell; `state.terminalAgent`, set by h5.js), under a header naming the list (scripts/h5-shell/commands.mjs):
+    // The presets of the open terminal's kind (Claude Code or a plain shell; `state.terminalAgent`, set by h5.js), under a header naming the list (scripts/h5-shell/commands.mjs):
     // the used ones first, then a divider and the never used ones in their usual order.
     { head: true, label: presets.title, recent: used.length > 0 },
     ...used.map(command),
     ...(used.length && rest.length ? [{ divider: true }] : []),
     ...rest.map(command),
-    // Claude Code and OpenCode also list common key combinations under "Keys". A tap SENDS the key at once (h5.js `ui.actions.key({ send })`, which drops a latched Ctrl / Alt / Shift)
+    // Claude Code also lists common key combinations under "Keys". A tap SENDS the key at once (h5.js `ui.actions.key({ send })`, which drops a latched Ctrl / Alt / Shift)
     // and closes the list, like a command.
     ...(presets.keys ? [{ head: true, label: 'Keys' }, ...presets.keys.map(({ label, send, note }) => ({ label, note, mono: true, keyRow: true, track: 'h5-add-menu-key', detail: label, run: () => run(() => ui.actions.key({ send })) }))] : []),
   ];

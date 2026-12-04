@@ -14,7 +14,7 @@ const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 't
 const SHOTS = process.env.H5_SHOT_DIR || '';
 const AT = '2026-11-18T10:00:00Z';
 const ITEMS = [
-  { id: 1, title: 'Allow Bash', status: 'waiting_user', priority: 'none', source: 'opencode', attention_reason: 'Allow Bash: npm test', updated_at: AT, created_at: AT },
+  { id: 1, title: 'Allow Bash', status: 'waiting_user', priority: 'none', source: 'claude', attention_reason: 'Allow Bash: npm test', updated_at: AT, created_at: AT },
   { id: 2, title: 'Check the PR', status: 'review', priority: 'none', source: 'claude', attention_reason: 'Claude finished.', updated_at: AT, created_at: AT },
 ];
 

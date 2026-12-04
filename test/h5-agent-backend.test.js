@@ -23,14 +23,14 @@ test('the captions name the agent and the provider', async () => {
   assert.equal(BACKENDS.deepseek.via.claude, 'Claude Code through the DeepSeek API');
 });
 
-test('createOptions: Official sends no backend; OpenCode and Terminal never do', async () => {
+test('createOptions: Official sends no backend; a plain terminal never does', async () => {
   const { createOptions } = await load();
   assert.deepEqual(createOptions('claude', 'official'), { agent: 'claude' });
   assert.deepEqual(createOptions('claude', undefined), { agent: 'claude' });
   assert.deepEqual(createOptions('claude', 'glm'), { agent: 'claude', backend: 'glm' });
   assert.deepEqual(createOptions('claude', 'deepseek'), { agent: 'claude', backend: 'deepseek' });
   assert.deepEqual(createOptions('codex', 'deepseek'), { agent: 'codex' }, 'an agent that is gone has no backend');
-  assert.deepEqual(createOptions('opencode', 'glm'), { agent: 'opencode' });
+  assert.deepEqual(createOptions('opencode', 'glm'), { agent: 'opencode' }, 'an agent that is gone has no backend');
   assert.deepEqual(createOptions('claude', 'bogus'), { agent: 'claude' });
 });
 
@@ -40,7 +40,6 @@ test('resumeOptions continues on the backend the session last ran on', async () 
   assert.deepEqual(resumeOptions('claude', { id: 's3' }), { agent: 'claude', session_id: 's3' });
   assert.deepEqual(resumeOptions('codex', { id: 's2', backend: 'deepseek' }), { agent: 'codex', session_id: 's2' }, 'an agent that is gone has no backend');
   assert.deepEqual(resumeOptions('claude', { id: 's4', backend: 'official' }), { agent: 'claude', session_id: 's4' });
-  assert.deepEqual(resumeOptions('opencode', { id: 's5', backend: 'glm' }), { agent: 'opencode', session_id: 's5' });
 });
 
 test('capabilities and what an engine runs', async () => {

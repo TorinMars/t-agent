@@ -17,9 +17,7 @@ export const chipsOf = choice => CHOICES.map(id => ({ id, label: CHOICE_LABELS[i
 // The tag and the caption of the row of `agent` under the chip `choice`: Official shows neither (the caption is the kind's own, if any).
 export const rowBackend = (agent, choice) => (AGENTS.includes(agent) && Object.hasOwn(BACKENDS, choice) ? choice : null);
 export const rowCaption = (agent, choice) => (rowBackend(agent, choice) ? BACKENDS[choice].via[agent] : '');
-// OpenCode (own provider settings) while a provider chip is chosen.
-export const OPENCODE_NOTE = 'Uses its own provider settings';
-// Whether the row of `agent` under the chip can start on the engine `from` (OpenCode, terminals and notebooks never depend on the chip).
+// Whether the row of `agent` under the chip can start on the engine `from` (terminals and notebooks never depend on the chip).
 export const rowRuns = (from, agent, choice) => !rowBackend(agent, choice) || pairRuns(from, agent, choice);
 // Whether an earlier session (an entry of agent-sessions) can be resumed on the engine: it continues on its own backend, whatever chip is chosen.
 export const resumeRuns = (from, agent, row) => !AGENTS.includes(agent) || pairRuns(from, agent, backendOf(row));

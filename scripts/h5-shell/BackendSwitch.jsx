@@ -25,7 +25,7 @@ import { switchView } from './backend-switch.mjs';
 // header opens too. h5.js (`ui.actions.openBackendSwitch`, `backendSwitchPick`, `backendSwitchGo`) holds the requests; the rules of the options, the button and
 // the request body are the pure functions of agent-backend.mjs (`switchState`, `optionNote`).
 
-// The row of the header's More menu. Only a Claude session has it (OpenCode, a plain terminal and a notebook have no backends). An engine whose
+// The row of the header's More menu. Only a Claude session has it (a plain terminal and a notebook have no backends). An engine whose
 // `/info` was read and lists no `terminal:backend-switch` shows it off, with the reason; one not read yet shows it (its proxy answers 501 in the dialog).
 const MENU = state => {
   const shown = state.shownTarget;

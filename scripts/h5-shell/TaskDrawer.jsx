@@ -45,7 +45,7 @@ const GLYPHS = { shell: '>_', claude: '✳' };
 const CLAUDE_COLOR = '#d97757'; // Claude's own colour for its sparkle, on the session tiles and in the New session dialog
 
 // The sessions under a task are its terminals. Every session row has "⋯" actions, under the selected task or any other.
-const AGENT_NAMES = { claude: 'Claude', opencode: 'OpenCode' };
+const AGENT_NAMES = { claude: 'Claude' };
 
 // The live state of a session (h5.js `sessionState`, from the pushed terminal activity): its words and the colours of the column headers (Columns.jsx
 // `STATE_COLORS`: green running, orange needs you, grey idle). The dot takes the main shade; the status line the light one, which reads better as text.
@@ -53,7 +53,7 @@ export const STATE_WORDS = { running: 'Running', waiting: 'Needs you', idle: 'Id
 export const STATE_DOT = { running: 'success.main', waiting: 'warning.main', idle: 'text.disabled' };
 export const STATE_TEXT = { running: 'success.light', waiting: 'warning.light', idle: 'text.secondary' };
 
-// What a session row is: "Claude session", "OpenCode session", "Shell notebook" or "Terminal" (the glyph of its tile shows it; screen
+// What a session row is: "Claude session", "Shell notebook" or "Terminal" (the glyph of its tile shows it; screen
 // readers get the words).
 const kindOf = row => (row.agent === 'notebook' ? 'Shell notebook' : AGENT_NAMES[row.agent] ? `${AGENT_NAMES[row.agent]} session` : 'Terminal');
 
@@ -140,12 +140,12 @@ const composing = event => Boolean(event.nativeEvent && event.nativeEvent.isComp
 
 // The New session dialog of the "+" of a task, of "New session" in the empty terminal area and of Cmd/Ctrl+Shift+O (h5.js `addSession`, `menu.naming`): the
 // task's title (and its service when it is not this machine), the optional name field, then the choices as full-width buttons and Cancel. The first list is
-// Claude session, OpenCode session, New Terminal (`pick` items): one is highlighted, Claude session first. Each row starts with its mark
+// Claude session, New Terminal (`pick` items): one is highlighted, Claude session first. Each row starts with its mark
 // (`ChoiceMark`) and may have a second line (`note`: the time of an earlier session, or why a kind is greyed: "<engine> needs an update first"). The field takes the focus, as in the other dialogs (not in touch input mode);
 // Up and Down in it move the highlight (wrapping) while the focus stays in the field (`aria-activedescendant`), and Enter makes a NEW session of the highlighted
 // kind with the typed name (`menuPick`). Tab moves the focus into the choices, one stop (roving tabIndex: only the highlighted one is in the tab order); there
 // Up and Down move the highlight with the focus, Enter makes the focused kind, Right Arrow opens the earlier sessions of a kind that has them, Shift+Tab goes back to the field. A press (pointer, or Space on a focused
-// choice) on a kind makes a NEW session at once, with the typed name; the chevron beside Claude / OpenCode session and Shell notebook (`more`) opens that kind's
+// choice) on a kind makes a NEW session at once, with the typed name; the chevron beside Claude session and Shell notebook (`more`) opens that kind's
 // sub-list (New …, the earlier sessions, Back), which replaces the choices; there Enter in the field runs New …. On a touch screen the name field is not focused at the start (no keyboard).
 // While the terminal is being made nothing can be pressed and the dialog does not close; a failure is shown under the choices.
 // Under the name, on the first list only, "Run a command when it starts" (`StartCommand`, a chunk of its own: screen-start-command.jsx): the initial command of New Terminal. While one is typed the
@@ -350,8 +350,7 @@ function ChoiceMark({ icon }) {
     <ListItemIcon
       className="h5-choice-mark" data-mark={icon} data-glyph={glyph || undefined} aria-hidden="true"
       sx={{
-        minWidth: 40, color: icon === 'claude' ? CLAUDE_COLOR : 'inherit', '& .agent-logo': { width: 22, height: 22 },
-        '&[data-glyph]::before': { content: 'attr(data-glyph)', typography: 'subtitle2', fontFamily: 'monospace', fontSize: icon === 'claude' ? 20 : undefined, lineHeight: 1 },
+        minWidth: 40, color: icon === 'claude' ? CLAUDE_COLOR : 'inherit', '&[data-glyph]::before': { content: 'attr(data-glyph)', typography: 'subtitle2', fontFamily: 'monospace', fontSize: icon === 'claude' ? 20 : undefined, lineHeight: 1 },
       }}
     >
       {mark}
@@ -451,7 +450,7 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
   );
 }
 
-// The tile that says what a session is: the Claude or OpenCode mark, the flask of a shell notebook (self-drawn, Icons.jsx), or `>_` for a plain
+// The tile that says what a session is: the Claude mark, the flask of a shell notebook (self-drawn, Icons.jsx), or `>_` for a plain
 // shell. Also the cards of the session switcher (Switcher.jsx) and the Recent tab.
 export function SessionKindIcon({ agent, title, size = 28, children }) {
   return (
@@ -724,7 +723,7 @@ export function NewTaskDialog({ state, ui }) {
   const picked = targets.find(source => source.key === on) || remembered || targets[0];
   const onKey = picked ? picked.key : 'local';
   const target = ui.actions.newTaskTarget ? ui.actions.newTaskTarget(onKey) : { local: true };
-  // The kinds this engine offers (one that cannot run OpenCode does not offer it); an engine that has not said yet is asked once.
+  // The kinds this engine offers (one that cannot run a kind does not offer it); an engine that has not said yet is asked once.
   useEffect(() => {
     if (!open || !ui.actions.loadTargetInfo) return;
     let live = true;

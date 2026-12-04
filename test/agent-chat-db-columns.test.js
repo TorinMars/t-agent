@@ -17,7 +17,7 @@ test('an agent_conversations table from an earlier release gets its new columns 
       .replace(/  model TEXT,\n  effort TEXT,\n/, '').replace(/  opened_web INTEGER,\n  opened_h5 INTEGER,\n/, '').replace(/  -- When the chat was opened[^\n]*\n[^\n]*\n/, '').replace(/  -- The state of the chat's translation switch[^\n]*\n  translate INTEGER,\n/, '').replace(/  -- The messages the person queued[^\n]*\n  queue TEXT,\n/, '');
     old.exec(schema);
     old.prepare("INSERT INTO tasks (title) VALUES ('t')").run();
-    old.prepare("INSERT INTO agent_conversations (id, task_id, agent, session_id, title, mode) VALUES ('c1', 1, 'codex', 'thread-1', 'Old chat', 'write')").run();
+    old.prepare("INSERT INTO agent_conversations (id, task_id, agent, session_id, title, mode) VALUES ('c1', 1, 'claude', 'thread-1', 'Old chat', 'ask')").run();
     assert.deepEqual(old.prepare('PRAGMA table_info(agent_conversations)').all().map(column => column.name).filter(name => /model|effort|opened|translate|queue/.test(name)), []);
     old.close();
     const script = "const db = require('./db'); const names = db.prepare('PRAGMA table_info(agent_conversations)').all().map(c => c.name); const row = db.prepare('SELECT * FROM agent_conversations').get(); db.close(); delete require.cache[require.resolve('./db')]; require('./db').close(); console.log(JSON.stringify({ names, row }));";

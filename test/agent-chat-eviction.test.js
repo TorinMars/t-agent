@@ -37,13 +37,13 @@ function sessionAdapter(script = async () => ({ ok: true })) {
 // A service on a clock the test moves; nothing is swept by a timer unless the test asks for one.
 function service(adapter, extra = {}) {
   const clock = { now: 5000000 };
-  const chat = createAgentChat({ db, adapters: { claude: adapter, codex: adapter }, idleMs: IDLE, sweepMs: 0, now: () => clock.now, ...extra });
+  const chat = createAgentChat({ db, adapters: { claude: adapter, other: adapter }, idleMs: IDLE, sweepMs: 0, now: () => clock.now, ...extra });
   return { chat, clock };
 }
 const view = snapshot => ({ ...snapshot, seq: null }); // the event number is the only thing that tells a chat built again from one never opened
 
 test('an idle chat leaves the memory after the idle time, and loads again exactly as a chat that was never opened', async () => {
-  // A turn answers and records both sides in the session, as Claude Code and Codex do.
+  // A turn answers and records both sides in the session, as Claude Code does.
   const adapter = sessionAdapter(async ({ ctx, prompt }, self) => {
     ctx.setSession('sess-evict-0001');
     self.record('sess-evict-0001', { id: 'user:1', kind: 'user', text: prompt.display, at: 1700000000000 });
@@ -105,7 +105,7 @@ test('a chat that was only looked at is dropped too, and every one that is opene
   for (let n = 0; n < 5; n++) {
     const sessionId = `sess-looked-000${n}`;
     adapter.sessions.set(sessionId, [{ id: 'h1', kind: 'user', text: `earlier ${n}` }, { id: 'h2', kind: 'text', text: 'answer' }]);
-    const conversation = chat.create(task, { agent: 'codex', session_id: sessionId });
+    const conversation = chat.create(task, { agent: 'other', session_id: sessionId });
     ids.push(conversation.id);
     await chat.snapshot(task, conversation.id);
   }
@@ -283,7 +283,7 @@ test('what only the memory holds keeps a chat there: messages of a chat without 
     return { ok: true };
   });
   const two = service(steering);
-  const steered = two.chat.create(task, { agent: 'codex' });
+  const steered = two.chat.create(task, { agent: 'other' });
   await two.chat.sendMessage(task, steered.id, { text: 'start' });
   await wait(() => release);
   assert.deepEqual(await two.chat.sendMessage(task, steered.id, { text: 'and also this' }), { success: true, steered: true });
@@ -451,7 +451,7 @@ test('the chats in memory are looked over by one timer that does not keep the pr
   let chat = null;
   try {
     const adapter = sessionAdapter();
-    chat = createAgentChat({ db, adapters: { claude: adapter, codex: adapter }, idleMs: 40, sweepMs: 15 });
+    chat = createAgentChat({ db, adapters: { claude: adapter, other: adapter }, idleMs: 40, sweepMs: 15 });
     const ids = [];
     for (let n = 0; n < 4; n++) {
       const conversation = chat.create(task, { agent: 'claude', session_id: `sess-timer-000${n}` });

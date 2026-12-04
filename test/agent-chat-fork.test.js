@@ -1,5 +1,5 @@
 // Fork a conversation from one of its messages, and the time every item carries (shown under the message): locating the message in the agent's own record,
-// the Claude and Codex forks, the service, the route.
+// the Claude fork, the service, the route.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -17,7 +17,6 @@ const { createAgentChat } = require('../services/agent-chat');
 const { createAgentChatRouter } = require('../routes/agent-chat');
 const { locateFork, same } = require('../lib/agent-chat/fork-point');
 const claude = require('../lib/agent-chat/claude');
-const codex = require('../lib/agent-chat/codex');
 
 const task = tasks.createTask('owner', { title: 'fork' });
 test.after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -37,10 +36,10 @@ test('locating an item: the turn it belongs to, and whether it is the message of
   assert.equal(locateFork([text('x', 'a notice before any message'), user('u', 'hi')], 'x'), null, 'an item before any message of the person has nothing to belong to');
 });
 
-test('a message sent while the agent works starts a turn for Claude and joins its turn for Codex', () => {
+test('a message sent while the agent works starts a turn, or joins the running turn for an agent that folds it in', () => {
   const items = [user('u1', 'first'), text('a1', 'working'), user('u2', 'sent meanwhile', { steered: true }), text('a2', 'done'), user('u3', 'next')];
-  assert.equal(locateFork(items, 'a2', { countSteered: true }).turn, 2, 'Claude: its own message in the session');
-  assert.equal(locateFork(items, 'a2', { countSteered: false }).turn, 1, 'Codex: part of turn 1');
+  assert.equal(locateFork(items, 'a2', { countSteered: true }).turn, 2, 'its own message in the session');
+  assert.equal(locateFork(items, 'a2', { countSteered: false }).turn, 1, 'part of turn 1');
   assert.equal(locateFork(items, 'u3', { countSteered: false }).turn, 2);
 });
 
@@ -102,55 +101,8 @@ test('Claude fork: refused at the first message, when the messages do not match 
   assert.equal((await claude.fork({ cwd: '/w', sessionId: 's', items: claudeItems, itemId: 'm1:0', deps }).catch(error => error)).sessionId, 'forked-1');
 });
 
-// ── Codex ──
-const turn = (id, ...written) => ({ id, items: [{ type: 'userMessage', content: written.map(body => ({ type: 'text', text: body })) }, { type: 'agentMessage', text: 'reply' }] });
-function codexClient(turns, calls = []) {
-  return { calls, deps: { executable: 'codex', createClient: () => ({ start: async () => {}, close() {}, request: async (method, params) => {
-    calls.push([method, params]);
-    if (method === 'thread/turns/list') { const from = Number(params.cursor || 0); const page = turns.slice(from, from + params.limit); return { data: page, nextCursor: from + page.length < turns.length ? String(from + page.length) : null }; }
-    if (method === 'thread/fork') return { thread: { id: 'thread-fork-1' } };
-    throw new Error(`unexpected ${method}`);
-  } }) } };
-}
-const codexItems = [user('h0', 'first'), text('h1', 'answer 1'), user('h2', 'second'), user('h3', 'added while working', { steered: true }), text('h4', 'answer 2'), user('h5', 'third')];
-const codexTurns = [turn('t1', 'first'), turn('t2', 'second'), turn('t3', 'third')];
-
-test('Codex history: items carry the time of their line in the rollout file', () => {
-  const file = path.join(root, 'rollout.jsonl');
-  fs.writeFileSync(file, [
-    { timestamp: '2026-10-30T08:00:00.000Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ text: 'hello' }] } },
-    { timestamp: '2026-10-30T08:00:09.000Z', type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ text: 'hi' }] } },
-    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ text: 'no time on this line' }] } },
-  ].map(row => JSON.stringify(row)).join('\n'));
-  assert.deepEqual(codex.historyFromRollout(file).map(item => item.at), [Date.parse('2026-10-30T08:00:00.000Z'), Date.parse('2026-10-30T08:00:09.000Z'), undefined]);
-});
-
-test('Codex fork: the thread is forked through the last turn that is kept; a message sent into a turn does not count as a turn', async () => {
-  const answer = codexClient(codexTurns);
-  assert.deepEqual(await codex.fork({ sessionId: 'thread-1', items: codexItems, itemId: 'h4', deps: answer.deps }), { sessionId: 'thread-fork-1', draft: '' });
-  assert.deepEqual(answer.calls.at(-1), ['thread/fork', { threadId: 'thread-1', lastTurnId: 't2', excludeTurns: true }], 'the answer of turn 2 (its steered message is part of it): through t2');
-  const message = codexClient(codexTurns);
-  assert.deepEqual(await codex.fork({ sessionId: 'thread-1', items: codexItems, itemId: 'h5', deps: message.deps }), { sessionId: 'thread-fork-1', draft: 'third' });
-  assert.equal(message.calls.at(-1)[1].lastTurnId, 't2', 'a message of the person: through the turn before it');
-});
-
-test('Codex fork: pages of turns are read to the end, and a fork that cannot be placed is refused before anything is forked', async () => {
-  const many = Array.from({ length: 230 }, (_, index) => turn(`t${index + 1}`, `message ${index + 1}`));
-  const items = [...many.flatMap((entry, index) => [user(`u${index}`, `message ${index + 1}`), text(`a${index}`, 'reply')])];
-  const client = codexClient(many);
-  assert.equal((await codex.fork({ sessionId: 'thread-1', items, itemId: 'a229', deps: client.deps })).sessionId, 'thread-fork-1');
-  assert.equal(client.calls.filter(call => call[0] === 'thread/turns/list').length, 3, '230 turns in pages of 100');
-  assert.equal(client.calls.at(-1)[1].lastTurnId, 't230');
-  const bad = codexClient(codexTurns);
-  await assert.rejects(codex.fork({ sessionId: 'thread-1', items: codexItems, itemId: 'h0', deps: bad.deps }), /FORK_AT_FIRST_MESSAGE/);
-  await assert.rejects(codex.fork({ sessionId: 'thread-1', items: [user('h0', 'first'), text('h1', 'x'), user('h2', 'other words'), text('h3', 'y')], itemId: 'h3', deps: bad.deps }), /FORK_MISMATCH/);
-  await assert.rejects(codex.fork({ sessionId: 'thread-1', items: codexItems, itemId: 'nope', deps: bad.deps }), /FORK_NOT_POSSIBLE/);
-  assert.equal(bad.calls.some(call => call[0] === 'thread/fork'), false);
-});
-
-test('both agents offer to fork', () => {
+test('Claude offers to fork', () => {
   assert.equal(claude.CAPABILITIES.fork, true);
-  assert.equal(codex.CAPABILITIES.fork, true);
 });
 
 // ── The service ──
@@ -211,14 +163,14 @@ test('service fork: a new conversation in the same task, with the same agent, ac
 test('service fork: not while the agent works, not before it has a session, not for an unknown item or an agent that cannot fork', async () => {
   let release;
   const adapter = forkingAdapter(async () => new Promise(resolve => { release = resolve; }));
-  const chat = createAgentChat({ db, adapters: { claude: adapter, codex: { ...forkingAdapter(), fork: undefined, CAPABILITIES: {} } } });
+  const chat = createAgentChat({ db, adapters: { claude: adapter, plain: { ...forkingAdapter(), fork: undefined, CAPABILITIES: {} } } });
   const fresh = chat.create(task, { agent: 'claude' });
   await assert.rejects(chat.fork(task, fresh.id, { itemId: 'h1' }), /NOTHING_TO_FORK/, 'no session yet');
   const source = chat.create(task, { agent: 'claude', session_id: 'source-session-2' });
   await assert.rejects(chat.fork(task, source.id, { itemId: 'zzz' }), /ITEM_NOT_FOUND/);
   await assert.rejects(chat.fork(task, source.id, {}), /ITEM_NOT_FOUND/);
   await assert.rejects(chat.fork(task, 'no-such-conversation', { itemId: 'h1' }), /CONVERSATION_NOT_FOUND/);
-  const plain = chat.create(task, { agent: 'codex', session_id: 'codex-session-1' });
+  const plain = chat.create(task, { agent: 'plain', session_id: 'plain-session-1' });
   await assert.rejects(chat.fork(task, plain.id, { itemId: 'h1' }), /FORK_NOT_SUPPORTED/);
   await chat.sendMessage(task, source.id, { text: 'work' });
   await wait(() => release);

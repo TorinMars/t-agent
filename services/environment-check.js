@@ -10,6 +10,9 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { makeFinder } = require('../lib/find-program');
 
+// Temporary stand-in while the Codex adapter is gone (the Codex checks of this file are removed by the Codex removal in the rules and environment package).
+const NO_CODEX_MODULE = { findCodex: async () => null };
+
 const ORDER = { info: 0, ok: 1, warn: 2, fail: 3 };
 const CHECK_TIMEOUT_MS = 15000;
 const NETWORK_TIMEOUT_S = 6;
@@ -180,7 +183,7 @@ function createEnvironmentCheck(deps = {}) {
       id: 'codex-terminal', name: 'Codex in terminals', description: 'Codex sessions started from a task terminal',
       checks: [{
         id: 'cli', name: 'The codex command', run: async () => {
-          const { findCodex } = get('codexModule', () => require('../lib/agent-chat/codex-app-server'));
+          const { findCodex } = get('codexModule', () => NO_CODEX_MODULE);
           const file = await findCodex(env);
           if (!file) return done('fail', 'The codex command was not found', { fix: 'Install Codex, or set CODEX_PATH in .env to its full path, then restart the Client', impact: 'Codex sessions in terminals cannot start' });
           const version = first((await exec(file, ['--version'], { env })).stdout);
@@ -192,7 +195,7 @@ function createEnvironmentCheck(deps = {}) {
       id: 'codex-chat', name: 'Codex agent chat', description: 'The Codex conversation view',
       checks: [{
         id: 'engine', name: 'Codex app server and account', run: async () => {
-          const mod = get('codexModule', () => require('../lib/agent-chat/codex-app-server'));
+          const mod = get('codexModule', () => NO_CODEX_MODULE);
           const file = await mod.findCodex(env);
           if (!file) return done('fail', 'The codex command was not found', { fix: 'Install Codex, or set CODEX_PATH in .env to its full path, then restart the Client', impact: 'The Codex chat view cannot start' });
           const client = new mod.AppServerClient({ command: file, cwd: os.homedir(), env });
@@ -422,7 +425,7 @@ function createEnvironmentCheck(deps = {}) {
     { id: 'claude', name: 'Claude Code', fix: CLAUDE_FIX, probe: () => found(finders.claude) },
     {
       id: 'codex', name: 'Codex', fix: CODEX_FIX, probe: async () => {
-        const file = await get('codexModule', () => require('../lib/agent-chat/codex-app-server')).findCodex(env);
+        const file = await get('codexModule', () => NO_CODEX_MODULE).findCodex(env);
         return file ? versionOf((await exec(file, ['--version'], { env })).stdout) : null;
       },
     },

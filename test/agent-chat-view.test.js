@@ -334,16 +334,14 @@ test('the folded line of a group says what ran, or what is running, and how many
   assert.equal(callBrief('raw'), '');
 });
 
-test('the changes of an edit are shown as lines to review: Codex diffs, Claude edits and writes', async () => {
+test('the changes of an edit are shown as lines to review: Claude edits and writes', async () => {
   const { diffLines } = await import('../scripts/agent-chat/format.mjs');
   const kinds = lines => lines.map(line => `${line.type}:${line.text}`);
   assert.deepEqual(kinds(diffLines({ file_path: '/a.txt', old_string: 'one\ntwo\nthree', new_string: 'one\n2\nthree' })), ['file:/a.txt', 'ctx:one', 'del:two', 'add:2', 'ctx:three']);
   assert.deepEqual(kinds(diffLines({ file_path: '/a.txt', old_string: '', new_string: 'new' })), ['file:/a.txt', 'add:new'], 'an insertion has nothing removed');
   assert.deepEqual(kinds(diffLines({ file_path: '/a.txt', edits: [{ old_string: 'a', new_string: 'b' }, { old_string: 'c', new_string: 'd' }] })), ['file:/a.txt', 'hunk:…', 'del:a', 'add:b', 'hunk:…', 'del:c', 'add:d']);
   assert.deepEqual(kinds(diffLines({ file_path: '/n.txt', content: 'x\ny\n' })), ['file:/n.txt', 'add:x', 'add:y'], 'a written file is all added');
-  assert.deepEqual(kinds(diffLines({ changes: [{ path: 'x.js', kind: 'update', diff: '@@ -1,2 +1,2 @@\n-old\n+new\n same' }, { path: 'n.js', kind: 'add', diff: 'whole file' }] })),
-    ['file:x.js (update)', 'hunk:@@ -1,2 +1,2 @@', 'del:old', 'add:new', 'ctx: same', 'file:n.js (add)', 'add:whole file']);
-  for (const other of [null, undefined, 'text', {}, { command: 'ls' }, { changes: [] }, { changes: [{ nopath: 1 }] }, { file_path: '/a' }]) assert.equal(diffLines(other), null);
+  for (const other of [null, undefined, 'text', {}, { command: 'ls' }, { changes: [] }, { file_path: '/a' }]) assert.equal(diffLines(other), null);
   const big = diffLines({ file_path: '/big', content: Array.from({ length: 1000 }, (_, index) => `line ${index}`).join('\n') });
   assert.equal(big.length, 401, 'a long diff is cut, and says how much is left');
   assert.deepEqual(big.at(-1), { type: 'hunk', text: '… 601 more lines' });

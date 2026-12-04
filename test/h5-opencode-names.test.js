@@ -63,7 +63,7 @@ test('the OpenCode mark is its own (agent-chat.js icon), and an unknown agent ne
   vm.runInContext(`${read('public/js/agent-chat.js')}\nthis.AgentChat = AgentChat;`, sandbox);
   const { icon } = sandbox.AgentChat;
   assert.equal(icon('claude').text, '✳');
-  assert.equal(icon('codex').children[0].name, 'path');
+  assert.equal(icon('codex').text, '>_', 'the mark of a removed agent is the plain terminal mark');
   const mark = icon('opencode');
   assert.equal(mark.name, 'svg');
   assert.equal(mark.attributes.viewBox, '0 0 24 24');

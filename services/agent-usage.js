@@ -88,7 +88,6 @@ function defaultInstalledChecks() {
   const claude = makeFinder('claude', { envVar: 'CLAUDE_PATH', extraDirs: [path.join('.claude', 'local')] });
   return {
     claude: async () => Boolean(await claude.find()),
-    codex: async () => Boolean(await require('../lib/agent-chat/codex-app-server').findCodex()),
   };
 }
 

@@ -18,7 +18,7 @@ const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR || '';
 const DESCRIPTIONS = {
-  't-attention': 'Teaches Claude Code to register their work and their sub-agents in T-Attention, to ask you when they need you, and to wait for your confirmation of finished work.',
+  't-attention': 'Teaches Claude Code to register its work and its sub-agents in T-Attention, to ask you when it needs you, and to wait for your confirmation of finished work.',
   tcli: 'Teaches Claude Code to list, upload, download, copy, move and delete files in the bucket of "Image and file upload" with the tcli command.',
 };
 const where = (agent, name) => `/Users/me/.${agent}/skills/${name}/SKILL.md`;

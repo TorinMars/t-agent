@@ -75,7 +75,7 @@ const TCLI_TOKEN = '${TA_TCLI:+node} "${TA_TCLI:-tcli}"';
 const SKILLS = Object.freeze([
   Object.freeze({
     name: 't-attention',
-    description: 'Teaches Claude Code to register their work and their sub-agents in T-Attention, to ask you when they need you, and to wait for your confirmation of finished work.',
+    description: 'Teaches Claude Code to register its work and its sub-agents in T-Attention, to ask you when it needs you, and to wait for your confirmation of finished work.',
     sourceFile: path.join(ROOT, 'rules', 'skills', 't-attention', 'SKILL.md'),
     cliPath: path.join(ROOT, 'scripts', 't-attention.js'),
     token: ATTENTION_TOKEN,

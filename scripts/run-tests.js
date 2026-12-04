@@ -280,7 +280,9 @@ function runFile({ root, file, timeoutSec, graceMs = 3000, drainMs = 1500, env =
   return new Promise(resolve => {
     const started = Date.now();
     // The output is read by this runner and by people in logs: no colours, whatever the terminal asked for.
+    // A test never runs on the Claude home of the person who runs it (a session of T-Agent has CLAUDE_CONFIG_DIR set): tests that need one name their own.
     const childEnv = { ...env, NO_COLOR: '1' };
+    delete childEnv.CLAUDE_CONFIG_DIR;
     delete childEnv.FORCE_COLOR;
     delete childEnv.NODE_TEST_CONTEXT;   // set when this runner itself runs inside `node --test` (its own test): the child must be a top-level run
     // `preload` (browser scripts only) goes in as `--require`, not NODE_OPTIONS: NODE_OPTIONS would reach every process the script starts.

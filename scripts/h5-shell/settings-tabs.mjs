@@ -23,6 +23,7 @@ export const PARTS = {
   workdir: ['tasks-files', 'device'],
   oss: ['tasks-files', 'shared'], // with the tcli switch (oss-agent-access)
   'agent-skills': ['tasks-files', 'device'],
+  'claude-code': ['tasks-files', 'device'], // T-Agent's own copy of Claude Code and the choice of `claude` (ClaudeCodeSettings.jsx)
   'browser-ext': ['tasks-files', 'device'],
   'browser-workflows': ['tasks-files', 'shared'], // the steps an agent session runs again (BrowserWorkflows.jsx)
   'browser-sites': ['tasks-files', 'shared'],

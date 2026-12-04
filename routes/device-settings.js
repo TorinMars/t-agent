@@ -30,6 +30,10 @@ const ALLOWLIST = Object.freeze([
   { method: 'PUT', path: /^\/peer-fs\/settings$/, body: ['enabled'] },
   { method: 'GET', path: /^\/agent-skills$/, body: null },
   { method: 'POST', path: new RegExp(`^/agent-skills/${SKILL_NAME}/install$`), body: [], timeoutMs: 60_000 },
+  // T-Agent's own Claude Code of that device (routes/claude-code.js): its status, the install (a minute or more, in the background) and the choice of `claude`.
+  { method: 'GET', path: /^\/claude-code$/, body: null },
+  { method: 'POST', path: /^\/claude-code\/install$/, body: [] },
+  { method: 'PUT', path: /^\/claude-code$/, body: ['source'] },
   { method: 'GET', path: /^\/rule-sync$/, body: null },
   // `codex` is still forwarded: an older page sends it and an older engine reads it; this version accepts and ignores it.
   { method: 'PUT', path: /^\/rule-sync$/, body: ['role', 'codex', 'skills', 'claude_settings_keys', 'keep_local'], timeoutMs: 30_000 },
@@ -84,6 +88,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
     owner = () => require('../services/single-user').ensureSingleUser(),
     peerFsSettings = () => require('./peer-fs').createPeerFsSettingsRouter(),
     agentSkills = () => require('./agent-skills').createAgentSkillsRouter({ requireAuth: pass, clientOrigin: pass }),
+    claudeCode = () => require('./claude-code').createClaudeCodeRouter({ requireAuth: pass, clientOrigin: pass }),
     ruleSync = () => require('./rule-sync').createBrowserRouter({ requireAuth: pass, clientOrigin: pass }),
     widget = () => widgetRouter,
     deviceTier = () => require('./device-tier').createDeviceTierRouter(),
@@ -115,6 +120,7 @@ function createEngineDeviceSettingsRouter(options = {}) {
   });
   router.use('/peer-fs', peerFsSettings());
   router.use('/agent-skills', agentSkills());
+  router.use('/claude-code', claudeCode());
   router.use('/rule-sync', ruleSync());
   router.use('/device-tier', deviceTier());
   router.use('/environment', environment());

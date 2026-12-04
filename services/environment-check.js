@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
 const { makeFinder } = require('../lib/find-program');
+const claudeManaged = require('../lib/claude-managed');
 
 const ORDER = { info: 0, ok: 1, warn: 2, fail: 3 };
 const CHECK_TIMEOUT_MS = 15000;
@@ -18,7 +19,7 @@ const MIN_SECRET_LENGTH = 32;
 const GB = 1024 ** 3;
 
 const defaultFinders = {
-  claude: makeFinder('claude', { envVar: 'CLAUDE_PATH', extraDirs: [path.join('.claude', 'local')] }),
+  claude: makeFinder('claude', { envVar: 'CLAUDE_PATH', extraDirs: [path.join('.claude', 'local')], preferred: env => claudeManaged.preferredPath({ env }) }),
   git: makeFinder('git'),
   pm2: makeFinder('pm2'),
   node: makeFinder('node'),

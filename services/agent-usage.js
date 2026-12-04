@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { makeFinder } = require('../lib/find-program');
+const claudeManaged = require('../lib/claude-managed');
 const { resolveTerminalUser, terminalEnvFor } = require('../lib/terminal-user');
 const { claudeHome } = require('../lib/claude-home');
 
@@ -130,7 +131,7 @@ function createAccountReader({ files = () => accountFiles() } = {}) {
 
 // Whether an agent's CLI is on this machine (CLAUDE_PATH, PATH, the usual install folders, the login shell).
 function defaultInstalledChecks() {
-  const claude = makeFinder('claude', { envVar: 'CLAUDE_PATH', extraDirs: [path.join('.claude', 'local')] });
+  const claude = makeFinder('claude', { envVar: 'CLAUDE_PATH', extraDirs: [path.join('.claude', 'local')], preferred: env => claudeManaged.preferredPath({ env }) });
   return {
     claude: async () => Boolean(await claude.find()),
   };

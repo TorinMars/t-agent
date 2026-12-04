@@ -1144,4 +1144,7 @@ I18n.add({
   "Wait for the address {1}": "等待地址 {1}",
   "You fill “{1}” yourself": "“{1}”由你自己填写",
   "You fill the {1} yourself": "{1}由你自己填写",
+  "npm was not found on this computer, so Claude Code could not be installed.": "这台电脑上找不到 npm，所以无法安装 Claude Code。",
+  "Claude Code was downloaded but its program is missing. Your platform may not be supported.": "Claude Code 已下载，但找不到它的程序。你的平台可能不受支持。",
+  "INVALID_CLAUDE_SOURCE": "无效的 Claude Code 来源。",
 });

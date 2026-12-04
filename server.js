@@ -275,6 +275,8 @@ app.use('/api/translate', require('./routes/translate').createTranslateRouter())
 // The backends of Claude terminals (a saved DeepSeek key and the models; status only, docs/design/claude-backends.md).
 app.use('/api/claude-backends', require('./routes/claude-backends').createClaudeBackendsRouter());
 app.use('/api/agent-backends', require('./routes/agent-backends').createAgentBackendsRouter());
+// T-Agent's own Claude Code on this computer: status, install, and which `claude` the sessions start (docs/design/agent-homes.md).
+app.use('/api/claude-code', require('./routes/claude-code').createClaudeCodeRouter());
 app.use('/api/speech', require('./routes/speech').createSpeechRouter());
 // T-Attention notifiers (made above, next to the attention routes).
 app.use('/api/attention-notify', attentionNotify.createRouter());

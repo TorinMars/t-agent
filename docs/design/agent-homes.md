@@ -62,6 +62,18 @@ The status line `command` is taken as it is, so a script it names must exist for
 
 Peer file access (`services/peer-fs.js`) refuses `<home>/.config/t-agent/claude/.credentials.json` like `~/.claude/.credentials.json`.
 
+**Instruction files of the person.** Claude Code loads `<folder>/.claude/CLAUDE.md` for the working folder and for every folder above it, whatever `CLAUDE_CONFIG_DIR` says, so under the home folder the person's own `~/.claude/CLAUDE.md` would load into a managed session (and `~/.claude/shared/…` through its import). T-Agent keeps the home apart in both directions: (1) `seedClaudeMd` (`lib/claude-home.js`) copies `~/.claude/CLAUDE.md` once into `<managed home>/CLAUDE.md` (up to 256 KB, never overwriting, marker `.t-agent-seeded-claude-md`), rewriting the import line of the shared rules to the managed copy; (2) `legacyInstructionExcludes` gives the session `claudeMdExcludes: [<legacy>/CLAUDE.md]` in the `--settings` JSON (`claudeSettings` in `routes/terminal.js`, merged with the value of the shared setting), so the file is not loaded twice. The person edits the managed copy in Settings, Claude settings and the rules sync, like the other files of the home. A home that equals the legacy one (an explicit `CLAUDE_CONFIG_DIR=~/.claude`) excludes nothing.
+
+**Tests.** `scripts/run-tests.js` removes `CLAUDE_CONFIG_DIR` from the environment of every test file, and the terminal tests that start a fake `claude` do the same: a test run from a T-Agent session must not write its fake transcripts into the real managed home.
+
+## Claude Code of T-Agent
+
+`lib/claude-managed.js` keeps T-Agent's own copy of Claude Code: the npm package `@anthropic-ai/claude-code`, installed at the pinned `PINNED_VERSION` with `npm install --prefix <home>/.config/t-agent/claude-cli`. It is not bundled into T-Agent and nothing is downloaded until the person presses Install (Settings, Tasks and files, "Claude Code", per device: `GET /api/claude-code`, `POST /api/claude-code/install` answering 202 while it runs in the background, `PUT /api/claude-code { source }`; the three are on the allowlist of `routes/device-settings.js`, so a linked device is managed from this page). One install runs at a time; a failure keeps its English message in the status until the next try.
+
+- **Who uses it.** A Claude session of T-Agent (`ownClaude` in `routes/terminal.js`) starts `"${TA_CLAUDE_BIN:-claude}"`, with `TA_CLAUDE_BIN` set to the installed program and `DISABLE_AUTOUPDATER=1` (the version is T-Agent's to move); the plan usage bars and the English coach (`lib/claude-sdk.js`, `services/learn-coach-claude.js`) and the finders of `services/agent-usage.js` and `services/environment-check.js` prefer it too, and they use the managed Claude home, so the account is the one of the sessions. A plain terminal is not touched: a `claude` typed there is the person's own.
+- **Choice.** `<claude-cli>/source` holds `managed` (the default) or `system`. With `system`, or with no install, everything stays as it was: the `claude` of the PATH. An operator who sets `CLAUDE_PATH` or an absolute `CLAUDE_CONFIG_DIR` wins over both (`preferredPath` answers null; the page says so).
+- **Why not bundled.** The binary is more than 200 MB per platform and changes often; a pinned install gives the same version on every engine without making T-Agent's own download that large.
+
 ## What stays the person's own
 
 - `~/.claude` and `~/.claude.json` are not modified by T-Agent after this change: not by a session, not by the settings page, not by the skills install, not by the

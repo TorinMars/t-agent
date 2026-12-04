@@ -48,6 +48,7 @@ test('the allowlist takes the per-device page routes only, written exactly', () 
   const ok = [
     ['GET', '/auth/me'], ['PUT', '/auth/settings'], ['GET', '/peer-fs/settings'], ['PUT', '/peer-fs/settings'], ['GET', '/agent-skills'],
     ['POST', '/agent-skills/tcli/install'], ['POST', '/agent-skills/t-attention/install'],
+    ['GET', '/claude-code'], ['PUT', '/claude-code'], ['POST', '/claude-code/install'],
     ['GET', '/rule-sync'], ['PUT', '/rule-sync'], ['POST', '/rule-sync/push'], ['POST', '/rule-sync/reset-source'], ['POST', '/rule-sync/create-shared'],
     ['POST', '/rule-sync/remove-import'], ['POST', '/rule-sync/dismiss-local-changes'], ['GET', '/rule-sync/shared'], ['PUT', '/rule-sync/shared'],
     ['GET', '/attention/widget/settings'], ['PUT', '/attention/widget/settings'], ['GET', '/environment/tools'], ['POST', '/environment/tools'],
@@ -61,6 +62,7 @@ test('the allowlist takes the per-device page routes only, written exactly', () 
     ['GET', '/pm2/status'], ['GET', '/settings-sync'], ['GET', '/attention/plugins'], ['POST', '/attention/plugins/claude/install'],
     // The listed paths with another method, case, trailing slash, query, encoding or a step out.
     ['POST', '/auth/me'], ['DELETE', '/peer-fs/settings'], ['HEAD', '/peer-fs/settings'], ['GET', '/Peer-fs/settings'], ['GET', '/peer-fs/settings/'],
+    ['GET', '/claude-code/'], ['POST', '/claude-code'], ['DELETE', '/claude-code'], ['POST', '/claude-code/install/now'],
     ['GET', '/peer-fs/settings?x=1'], ['GET', '/peer-fs/%73ettings'], ['GET', '/peer-fs/../oss/config'], ['POST', '/agent-skills/../../oss/install'],
     ['POST', '/agent-skills/%2e%2e/install'], ['POST', '/agent-skills/a/b/install'], ['POST', '/agent-skills/Tcli/install'], ['POST', '/agent-skills/t-attention/remove-old'], ['POST', '/rule-sync/bundle'],
     ['PUT', '/rule-sync/push'], ['GET', '//peer-fs/settings'], ['GET', 'peer-fs/settings'], ['GET', '/peer-fs/settings\n'], ['GET', '/peer-fs/settings '],

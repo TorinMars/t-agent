@@ -13,7 +13,8 @@ const { utf8LocaleEnv } = require('../lib/terminal-locale');
 const { clipboardShimEnv } = require('../lib/clipboard-shims');
 const { listSessions, startupCommand, newClaudeCommand, forkClaudeCommand, runningSubagents, SESSION_ID, officialModelFlag, sessionFile } = require('../lib/agent-sessions');
 const { resolveTerminalUser, userCanEnter, terminalEnvFor } = require('../lib/terminal-user');
-const { claudeHome, legacyClaudeHome, withoutClaudeEnv, prepareClaudeHome, seedClaudeHome, approveExternalIncludes } = require('../lib/claude-home');
+const claudeManaged = require('../lib/claude-managed');
+const { claudeHome, legacyClaudeHome, withoutClaudeEnv, prepareClaudeHome, seedClaudeHome, seedClaudeMd, legacyInstructionExcludes, approveExternalIncludes } = require('../lib/claude-home');
 const { terminalColorEnv } = require('../lib/terminal-color-env');
 const { processCwd, cwdInRoot } = require('../lib/terminal-cwd');
 const { peerFsSettings } = require('../services/peer-fs-settings');
@@ -191,12 +192,14 @@ function claudeActivityHooks() {
   activityHooks = out;
   return out;
 }
-function claudeSettings(peer = false, backendEnv = null) {
+function claudeSettings(peer = false, backendEnv = null, mdExcludes = []) {
   const command = `${shellQuote(process.execPath)} ${shellQuote(SESSION_HOOK_SCRIPT)} >/dev/null 2>&1 || true`;
   const shared = sharedClaudeSettings();
   const activity = claudeActivityHooks();
   const settings = { ...shared, hooks: { ...activity, SessionStart: [...(activity.SessionStart || []), { hooks: [{ type: 'command', command, timeout: 10 }] }] } };
   if (peer) settings.permissions = { ...(shared.permissions || {}), allow: [`mcp__${PEER_MCP_NAME}`] };
+  // The person's own ~/.claude/CLAUDE.md is not read by a session of the managed home ("Instruction files of the person" in docs/design/agent-homes.md).
+  if (mdExcludes.length) settings.claudeMdExcludes = [...new Set([...(Array.isArray(shared.claudeMdExcludes) ? shared.claudeMdExcludes : []), ...mdExcludes])];
   // A terminal on another backend repeats the variables that are no secret (never the key), so an `env` of the person's own Claude settings cannot send it back.
   if (backendEnv) settings.env = { ...(shared.env && typeof shared.env === 'object' ? shared.env : {}), ...backendEnv };
   return JSON.stringify(settings);
@@ -262,10 +265,17 @@ function opencodeConfig(peer = false, inherited = process.env.OPENCODE_CONFIG_CO
 // The command typed for an agent terminal. Claude gets the session hook when the hook endpoint is known (the same condition that
 // puts TA_CLAUDE_SETTINGS into the PTY environment); with `peer` (the same value hookEnv got for this shell) Claude also
 // gets the `t-agent-peers` MCP server. OpenCode gets its config prefix (the plugin, and the MCP server inside the same config).
+// The `claude` that starts a session of T-Agent is the copy T-Agent keeps itself when there is one ("Claude Code of T-Agent" in docs/design/agent-homes.md): the
+// shell of the terminal has its path in TA_CLAUDE_BIN, and the command falls back to the `claude` of the PATH when the variable is not there. Nothing changes
+// while there is no such copy (or the person chose the system's), so the typed command stays `claude ...`.
+function ownClaude(command) {
+  if (!claudeManaged.preferredPath()) return command;
+  return command.replace(/^claude(?=\s|$)/, '"${TA_CLAUDE_BIN:-claude}"');
+}
 function withSessionHook(agent, command, peer = peerFsOn()) {
   if (!command || !hookEndpoint) return command;
   const on = Boolean(peer);
-  if (agent === 'claude') return `${command} --settings "$TA_CLAUDE_SETTINGS"${on ? ` ${CLAUDE_PEER_FLAGS}` : ''}`;
+  if (agent === 'claude') return `${ownClaude(command)} --settings "$TA_CLAUDE_SETTINGS"${on ? ` ${CLAUDE_PEER_FLAGS}` : ''}`;
   if (agent === 'opencode') return `${OPENCODE_PREFIX} ${command}`;
   return command;
 }
@@ -303,13 +313,13 @@ function withoutInheritedHookEnv(env) {
 const TCLI = path.resolve(__dirname, '..', 'scripts', 'tcli.js');
 
 // `inherited`: the shell's environment without the hook variables, whose OPENCODE_CONFIG_CONTENT (the person's) goes into TA_OPENCODE_CONFIG.
-function hookEnv(taskId, id, peer = peerFsOn(), inherited = process.env, backendEnv = null) {
+function hookEnv(taskId, id, peer = peerFsOn(), inherited = process.env, backendEnv = null, mdExcludes = []) {
   if (!hookEndpoint) return {};
   return {
     TA_HOOK_URL: `${hookEndpoint}?task=${Number(taskId)}&terminal=${encodeURIComponent(id)}`,
     TA_HOOK_TOKEN: hookToken(taskId, id),
     TA_TCLI: TCLI,
-    TA_CLAUDE_SETTINGS: claudeSettings(peer, backendEnv),
+    TA_CLAUDE_SETTINGS: claudeSettings(peer, backendEnv, mdExcludes),
     TA_OPENCODE_CONFIG: opencodeConfig(peer, inherited && inherited.OPENCODE_CONFIG_CONTENT),
     ...(peer ? peerEnv(taskId, id) : {}),
   };
@@ -1035,17 +1045,23 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
   // "The environment of a Claude terminal" in docs/design/agent-homes.md: a Claude session (every backend, Official included) starts without the
   // service's inherited ANTHROPIC_* and CLAUDE_* variables, on T-Agent's own Claude home, which is created (0700, given to the terminal user) before
   // the shell starts. A backend adds its provider variables below; a plain terminal keeps its environment and gets no CLAUDE_CONFIG_DIR.
+  let mdExcludes = [];
   if (agent === 'claude') {
     const home = runAs ? runAs.home : os.homedir();
     const dir = prepareClaudeHome(claudeHome({ env: process.env, home }), { user: runAs });
     // A home the operator named (an absolute CLAUDE_CONFIG_DIR of the service) is theirs and is not seeded.
     if (dir === path.join(home, '.config', 't-agent', 'claude')) {
       try { seedClaudeHome(dir, { legacy: legacyClaudeHome({ home }) }); } catch { /* the session still starts */ }
-      if (runAs) { try { for (const name of ['shared', 'settings.json', '.t-agent-seeded']) fs.chownSync(path.join(dir, name), runAs.uid, runAs.gid); } catch { /* absent, or not root */ } }
+      try { seedClaudeMd(dir, { legacy: legacyClaudeHome({ home }) }); } catch { /* the session still starts */ }
+      mdExcludes = legacyInstructionExcludes(dir, { legacy: legacyClaudeHome({ home }) }); // only the managed default home; an operator's own CLAUDE_CONFIG_DIR is theirs
+      if (runAs) { try { for (const name of ['shared', 'settings.json', 'CLAUDE.md', '.t-agent-seeded', '.t-agent-seeded-claude-md']) fs.chownSync(path.join(dir, name), runAs.uid, runAs.gid); } catch { /* absent, or not root */ } }
       // The folder of this session is answered "yes" to Claude Code's question about external CLAUDE.md imports (the shared rules), so a new session does not ask.
       try { approveExternalIncludes(dir, cwd, { user: runAs }); } catch { /* the session still starts, and asks */ }
     }
     baseEnv = { ...withoutClaudeEnv(baseEnv), CLAUDE_CONFIG_DIR: dir };
+    // T-Agent's own Claude Code, when installed and chosen: its path for the typed command (`ownClaude`), and no self-update (the version is T-Agent's to move).
+    const own = claudeManaged.preferredPath({ home, env: process.env });
+    if (own) baseEnv = { ...baseEnv, TA_CLAUDE_BIN: own, DISABLE_AUTOUPDATER: '1' };
   }
   // A Claude terminal on a backend ("Agent backends" in docs/design/agent-backends.md): the provider's variables and key go into this shell's environment
   // only, read again from the saved settings at every start (nothing of it is in the row, the command line or the restore record). Claude reads its provider from
@@ -1073,7 +1089,7 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
     // Pick UTF-8 from the locales actually installed on this machine (C.UTF-8 / en_US / zh_CN ...),
     // otherwise zsh shows Chinese directory names as \M-^ garbage.
     ...utf8LocaleEnv(process.env),
-    ...hookEnv(ownerTaskId, id, peer, baseEnv, settingsEnv),
+    ...hookEnv(ownerTaskId, id, peer, baseEnv, settingsEnv, mdExcludes),
     ...attentionEnv(ownerTaskId, id, baseEnv),
     ...(name ? { TA_SESSION_NAME: name } : {}),
   };

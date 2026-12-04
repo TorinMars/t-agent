@@ -17,7 +17,7 @@ const home = path.join(root, 'home');
 const bin = path.join(root, 'bin');
 for (const dir of [home, bin, path.join(root, 'tasks')]) fs.mkdirSync(dir, { recursive: true });
 process.env.HOME = home;
-for (const name of ['TA_CLAUDE_BACKEND', 'TA_AGENT_BACKEND', 'ANTHROPIC_AUTH_TOKEN']) delete process.env[name];
+for (const name of ['TA_CLAUDE_BACKEND', 'TA_AGENT_BACKEND', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CONFIG_DIR']) delete process.env[name]; // CLAUDE_CONFIG_DIR: a session of the person running the tests must not point the fake CLI at the real Claude home
 
 const KEYS = { deepseek: 'sk-test-DEEPSEEK-switch-KEY-1a2b3c', glm: 'sk-test-GLM-switch-KEY-9z8y7x' };
 fs.writeFileSync(path.join(root, 'key-deepseek'), KEYS.deepseek);

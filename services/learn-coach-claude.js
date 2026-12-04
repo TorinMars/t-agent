@@ -15,6 +15,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { claudeHome } = require('../lib/claude-home');
 
 const SERVER = 'coach';
 const PREFIX = `mcp__${SERVER}__`;
@@ -74,6 +75,8 @@ class ClaudeUnavailable extends Error {
 function scrubEnv(env = process.env) {
   const out = {};
   for (const [key, value] of Object.entries(env)) if (ENV_KEEP.test(key) && typeof value === 'string') out[key] = value;
+  // The sign-in is the one of T-Agent's sessions (the managed Claude home, "The Claude home of a session" in docs/design/agent-homes.md), not the person's own ~/.claude.
+  out.CLAUDE_CONFIG_DIR = claudeHome({ env, home: env.HOME || os.homedir() });
   return { ...out, ...ENV_SET };
 }
 

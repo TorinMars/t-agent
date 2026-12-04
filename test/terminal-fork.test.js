@@ -16,7 +16,7 @@ const home = path.join(root, 'home');
 const bin = path.join(root, 'bin');
 for (const dir of [home, bin, path.join(root, 'tasks')]) fs.mkdirSync(dir, { recursive: true });
 process.env.HOME = home;
-for (const name of ['TA_CLAUDE_BACKEND', 'TA_AGENT_BACKEND', 'ANTHROPIC_AUTH_TOKEN']) delete process.env[name];
+for (const name of ['TA_CLAUDE_BACKEND', 'TA_AGENT_BACKEND', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CONFIG_DIR']) delete process.env[name]; // CLAUDE_CONFIG_DIR: a session of the person running the tests must not point the fake CLI at the real Claude home
 
 const KEYS = { deepseek: 'sk-test-DEEPSEEK-fork-KEY-1a2b3c', glm: 'sk-test-GLM-fork-KEY-9z8y7x' };
 fs.writeFileSync(path.join(root, 'key-deepseek'), KEYS.deepseek);
@@ -24,6 +24,7 @@ fs.writeFileSync(path.join(root, 'key-deepseek'), KEYS.deepseek);
 fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh
 echo "FAKE-BEGIN claude"
 echo "FAKE-ARGS=$*"
+printf %s "$TA_CLAUDE_SETTINGS" > "$HOME/last-settings.json"
 echo "FAKE-BACKEND=\${TA_AGENT_BACKEND-__unset__}"
 if [ -z "\${ANTHROPIC_AUTH_TOKEN+x}" ]; then echo "FAKE-KEY=unset"; elif [ "$ANTHROPIC_AUTH_TOKEN" = "$(cat '${root}/key-deepseek')" ]; then echo "FAKE-KEY=deepseek"; else echo "FAKE-KEY=other"; fi
 sid=""; src=""; fork=""; prev=""
@@ -103,8 +104,16 @@ test('a fork copies the conversation into a new terminal on DeepSeek and leaves 
   const task = tasks.createTask('owner', { title: 'fork' });
   const source = terminal.createTerminal(task.id, { agent: 'claude', title: 'Source' });
   const plain = terminal.createTerminal(task.id, { agent: null });
+  // The person's own ~/.claude/CLAUDE.md: copied once into the managed home, and left out of the session ("Instruction files of the person" in docs/design/agent-homes.md).
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), '@~/.claude/shared/CLAUDE.shared.md\n# My rules\n');
   const sourceWs = attach(task.id, source.terminal_id);
   assert.ok(await until(() => sourceWs.output.includes('FAKE-END')), sourceWs.output.slice(-300));
+  const sessionSettings = JSON.parse(fs.readFileSync(path.join(home, 'last-settings.json'), 'utf8'));
+  assert.deepEqual(sessionSettings.claudeMdExcludes, [path.join(home, '.claude', 'CLAUDE.md')], 'the session leaves out the person\'s own CLAUDE.md');
+  const managedMd = fs.readFileSync(path.join(home, '.config', 't-agent', 'claude', 'CLAUDE.md'), 'utf8');
+  assert.match(managedMd, /# My rules/);
+  assert.ok(managedMd.startsWith(`@${path.join(home, '.config', 't-agent', 'claude', 'shared', 'CLAUDE.shared.md')}`));
   const sourceRow = { ...rowOf(source.terminal_id) };
 
   const made = await call('POST', `/${task.id}/terminals`, { agent: 'claude', backend: 'deepseek', fork_from: source.terminal_id });
@@ -187,5 +196,31 @@ test('a fork whose first start never happened is copied again at the next start,
   assert.ok(await until(() => again.output.includes('FAKE-END')), again.output.slice(-400));
   assert.ok(seen(again, 'ARGS').startsWith(`--resume ${row.agent_session_id}`), seen(again, 'ARGS'));
   assert.equal(seen(again, 'ARGS').includes('--fork-session'), false);
+  terminal.closeTaskTerminals(task.id);
+});
+
+test('T-Agent\'s own Claude Code starts the session when it is installed, with no self-update, until the person chooses the system\'s', async () => {
+  const managed = require('../lib/claude-managed');
+  const dir = managed.managedDir({ home });
+  fs.mkdirSync(path.join(dir, 'node_modules', '.bin'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'node_modules', managed.PACKAGE), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'node_modules', managed.PACKAGE, 'package.json'), JSON.stringify({ version: managed.PINNED_VERSION }));
+  fs.writeFileSync(path.join(dir, 'node_modules', '.bin', 'claude'), `#!/bin/sh\necho "FAKE-MANAGED=$0"\necho "FAKE-AUTOUPD=$DISABLE_AUTOUPDATER"\nexec '${bin}/claude' "$@"\n`, { mode: 0o755 });
+  const task = tasks.createTask('owner', { title: 'managed claude' });
+  const ownBin = path.join(dir, 'node_modules', '.bin', 'claude');
+  const first = terminal.createTerminal(task.id, { agent: 'claude' });
+  const ws = attach(task.id, first.terminal_id);
+  assert.ok(await until(() => ws.output.includes('FAKE-END')), ws.output.slice(-400));
+  assert.equal(seen(ws, 'MANAGED'), ownBin, 'the program of the install ran');
+  assert.equal(seen(ws, 'AUTOUPD'), '1');
+  assert.match(seen(ws, 'ARGS'), /^--session-id /, 'with the same arguments as ever');
+  // The person switches to the system's claude: the next session uses the one on the PATH.
+  managed.setSourceChoice('system', { home });
+  const second = terminal.createTerminal(task.id, { agent: 'claude' });
+  const other = attach(task.id, second.terminal_id);
+  assert.ok(await until(() => other.output.includes('FAKE-END')), other.output.slice(-400));
+  assert.equal(seen(other, 'MANAGED'), undefined, 'the system\'s claude ran');
+  assert.equal(other.output.includes('FAKE-AUTOUPD'), false);
+  managed.setSourceChoice('managed', { home });
   terminal.closeTaskTerminals(task.id);
 });

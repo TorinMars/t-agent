@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { claudeHome, legacyClaudeHome, withoutClaudeEnv, prepareClaudeHome, seedClaudeHome, approveExternalIncludes, SEED_MARKER } = require('../lib/claude-home');
+const { claudeHome, legacyClaudeHome, withoutClaudeEnv, prepareClaudeHome, seedClaudeHome, approveExternalIncludes, seedClaudeMd, legacyInstructionExcludes, SEED_MARKER } = require('../lib/claude-home');
 
 test('claudeHome: an absolute CLAUDE_CONFIG_DIR of the service wins, else <home>/.config/t-agent/claude', () => {
   assert.equal(claudeHome({ env: { CLAUDE_CONFIG_DIR: '/srv/claude-home' }, home: '/home/dev' }), '/srv/claude-home');
@@ -125,6 +125,37 @@ test('approveExternalIncludes: a new folder is answered yes, nothing else of the
     fs.writeFileSync(file, 'not json');
     assert.equal(approveExternalIncludes(dir, folder), false);
     assert.equal(fs.readFileSync(file, 'utf8'), 'not json');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('seedClaudeMd: the person\'s CLAUDE.md is copied once with its import pointed at the managed rules; legacyInstructionExcludes names the file to leave out', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-claude-md-')));
+  try {
+    const legacy = path.join(root, '.claude');
+    const dir = path.join(root, '.config', 't-agent', 'claude');
+    fs.mkdirSync(legacy, { recursive: true }); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(legacy, 'CLAUDE.md'), '@~/.claude/shared/CLAUDE.shared.md\n\n# Rules\nReply short.\n@~/.claude/other.md\n');
+    assert.deepEqual(legacyInstructionExcludes(dir, { legacy }), [path.join(legacy, 'CLAUDE.md')]);
+    assert.deepEqual(legacyInstructionExcludes(legacy, { legacy }), [], 'the person\'s own home is never excluded from itself');
+    assert.deepEqual(legacyInstructionExcludes(dir, { legacy: null }), []);
+    assert.deepEqual(seedClaudeMd(dir, { legacy }), { seeded: true, copied: true });
+    const copy = fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8');
+    assert.equal(copy.split('\n')[0], `@${path.join(dir, 'shared', 'CLAUDE.shared.md')}`, 'the shared rules line points at the managed copy');
+    assert.match(copy, /# Rules\nReply short\.\n@~\/\.claude\/other\.md/, 'everything else is kept as it was');
+    assert.equal(fs.readFileSync(path.join(legacy, 'CLAUDE.md'), 'utf8').startsWith('@~/.claude/shared'), true, 'the person\'s file is not changed');
+    // Once: a change or a removal later is not undone.
+    fs.rmSync(path.join(dir, 'CLAUDE.md'));
+    assert.equal(seedClaudeMd(dir, { legacy }).seeded, false);
+    assert.equal(fs.existsSync(path.join(dir, 'CLAUDE.md')), false);
+    // An existing file is never replaced; no file of the person is a completed seed with nothing copied.
+    const other = path.join(root, 'other-home'); fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, 'CLAUDE.md'), 'mine');
+    assert.deepEqual(seedClaudeMd(other, { legacy }), { seeded: true, copied: false });
+    assert.equal(fs.readFileSync(path.join(other, 'CLAUDE.md'), 'utf8'), 'mine');
+    fs.mkdirSync(path.join(root, 'third'));
+    assert.deepEqual(seedClaudeMd(path.join(root, 'third'), { legacy: path.join(root, 'missing') }), { seeded: true, copied: false });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

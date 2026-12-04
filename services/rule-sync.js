@@ -1,13 +1,12 @@
 'use strict';
-// Rules and skills sync: one linked service (the source) shares a layer of Claude rules, chosen Claude skills and the same rules for Codex with the linked
+// Rules and skills sync: one linked service (the source) shares a layer of Claude rules and chosen Claude skills with the linked
 // services that only receive. Each machine's own rules and skills are never read, sent or changed. See "Rules and skills sync" in docs/design/rules-and-skills-sync.md.
 //
 // On disk (Claude config dir = the managed Claude home of lib/claude-home.js: an absolute $CLAUDE_CONFIG_DIR, else
-// <home>/.config/t-agent/claude; Codex home = $CODEX_HOME or ~/.codex):
+// <home>/.config/t-agent/claude):
 //   <claude>/shared/CLAUDE.shared.md   the shared rules (edited by hand on the source, written by the sync on a receiver)
 //   <claude>/CLAUDE.md                 one managed import line at the top, nothing else is touched
 //   <claude>/skills/<name>/            a shared skill; on a receiver it carries the marker file .t-agent-sync.json
-//   <codex>/AGENTS.md                  the shared rules inside a managed block, nothing outside the block is touched
 //   <data>/rule-sync/applied-bundle.json   on a receiver: the last applied bundle and a hash of every file written from it (the guard below)
 //   <data>/rule-sync/overwritten/<time>/   on a receiver: local edits of synced files, saved before the guard put the synced version back
 //   <claude>/shared/claude-settings.json   on a receiver: the shared Claude settings, injected at session start (services/shared-claude-settings.js)
@@ -47,10 +46,8 @@ const LIMITS = Object.freeze({ fileBytes: MIB, totalBytes: 20 * MIB, filesPerSki
 // Files of a skill folder that are never sent: version control data and Finder's folder settings.
 const SKIPPED = new Set(['.git', '.DS_Store']);
 const IMPORT_COMMENT = '<!-- Managed by T-Agent (rules and skills sync): the next line imports the shared rules. Remove it in T-Agent Settings. -->';
-const CODEX_BEGIN = '<!-- t-agent shared rules: begin (managed by T-Agent, do not edit inside) -->';
-const CODEX_END = '<!-- t-agent shared rules: end -->';
 const SHARED_TEMPLATE = '# Shared rules\n\nRules in this file are shared by T-Agent with the linked machines that receive them.\n';
-// The first line of the shared rules file on a receiver (and inside its Codex block): where to edit them. Never part of the bundle revision.
+// The first line of the shared rules file on a receiver where to edit them. Never part of the bundle revision.
 const NOTICE_LINE = /^<!-- Synced by T-Agent from [^\n]*-->\r?\n(?:\r?\n)?/;
 const KEEP = Object.freeze({ backups: 20, localChanges: 20 });
 const TIMING = Object.freeze({
@@ -71,16 +68,14 @@ function layout({ env = process.env, home = os.homedir() } = {}) {
   const defaultClaude = path.join(home, '.claude');
   // The managed home of T-Agent's Claude sessions (lib/claude-home.js; "The Claude home of a session" in docs/design/agent-homes.md).
   const claudeDir = claudeHome({ env, home });
-  const codexDir = env.CODEX_HOME && path.isAbsolute(env.CODEX_HOME) ? path.resolve(env.CODEX_HOME) : path.join(home, '.codex');
   const sharedRules = path.join(claudeDir, 'shared', 'CLAUDE.shared.md');
   return {
-    claudeDir, codexDir, sharedRules, home,
+    claudeDir, sharedRules, home,
     claudeSettings: path.join(claudeDir, 'settings.json'),
     sharedClaudeSettings: path.join(claudeDir, 'shared', 'claude-settings.json'),
     statuslineDir: path.join(claudeDir, 'shared', 'statusline'),
     claudeMd: path.join(claudeDir, 'CLAUDE.md'),
     skillsDir: path.join(claudeDir, 'skills'),
-    codexAgents: path.join(codexDir, 'AGENTS.md'),
     // Claude Code resolves `~/` in an import; a config dir elsewhere is named by its absolute path.
     importLine: claudeDir === defaultClaude ? '@~/.claude/shared/CLAUDE.shared.md' : `@${sharedRules}`,
   };
@@ -134,7 +129,7 @@ function editUserFile(file, edit) {
 }
 
 // ---------------------------------------------------------------------------
-// The import line in CLAUDE.md and the managed block in AGENTS.md
+// The import line in CLAUDE.md
 // ---------------------------------------------------------------------------
 
 const lineMatches = (line, wanted) => line.replace(/\r$/, '').trim() === wanted;
@@ -154,44 +149,7 @@ function withoutImportLine(text, importLine) {
   return text.split('\n').filter(line => !lineMatches(line, importLine) && !lineMatches(line, IMPORT_COMMENT)).join('\n');
 }
 
-function findBlock(lines) {
-  const begin = lines.findIndex(line => lineMatches(line, CODEX_BEGIN));
-  if (begin < 0) return null;
-  const end = lines.findIndex((line, index) => index > begin && lineMatches(line, CODEX_END));
-  return end < 0 ? null : { begin, end };
-}
-function codexBlock(rules, notice = '') {
-  // The marker lines themselves never appear inside, or the next update would find the wrong end.
-  const inner = String(rules || '').split('\n').filter(line => !lineMatches(line, CODEX_BEGIN) && !lineMatches(line, CODEX_END)).join('\n').replace(/\s+$/, '');
-  return `${CODEX_BEGIN}\n${notice ? `${notice}\n` : ''}${inner ? `${inner}\n` : ''}${CODEX_END}`;
-}
-// The block placed at the top on the first write; afterwards only its inside changes. `notice` (a receiver's) is the first line inside.
-function withCodexBlock(text, rules, notice = '') {
-  const block = codexBlock(rules, notice);
-  if (!text) return `${block}\n`;
-  const lines = text.split('\n');
-  const found = findBlock(lines);
-  if (!found) return `${block}\n\n${text}`;
-  return [...lines.slice(0, found.begin), block, ...lines.slice(found.end + 1)].join('\n');
-}
-function withoutCodexBlock(text) {
-  if (!text) return text;
-  const lines = text.split('\n');
-  const found = findBlock(lines);
-  if (!found) return text;
-  const after = found.begin === 0 && lines[found.end + 1] === '' ? found.end + 2 : found.end + 1;
-  return [...lines.slice(0, found.begin), ...lines.slice(after)].join('\n');
-}
-const hasCodexBlock = text => typeof text === 'string' && Boolean(findBlock(text.split('\n')));
-// The text between the two marker lines, or null when there is no block.
-function codexInner(text) {
-  if (typeof text !== 'string') return null;
-  const lines = text.split('\n');
-  const found = findBlock(lines);
-  return found ? lines.slice(found.begin + 1, found.end).join('\n') : null;
-}
-
-// The notice a receiver puts on top of the shared rules file and inside its Codex block. The name cannot end the comment or break the line. It names
+// The notice a receiver puts on top of the shared rules file. The name cannot end the comment or break the line. It names
 // the place in the page (SETTINGS_PLACE); a file written by an older version says "Settings > Rules and skills sync" and is still ours: NOTICE_LINE
 // takes any notice line, the guard compares with the notice kept in the applied bundle, and the next bundle writes the new one.
 const SETTINGS_PLACE = 'Settings > Devices > Rules and skills sync';
@@ -434,7 +392,6 @@ function normalizeState(value) {
   const received = given.received && typeof given.received === 'object' ? given.received : {};
   return {
     role: ROLES.includes(given.role) ? given.role : 'off',
-    codex: given.codex !== false,
     // T-Agent's own skills are dropped: an older choice that names them is ignored, and the next save leaves them out.
     skills: Array.isArray(given.skills) ? [...new Set(given.skills.filter(name => validSkillName(name) && !isBundled(name)))].sort() : [],
     following,
@@ -515,7 +472,6 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
   }
 
   const ensureImport = () => editUserFile(paths.claudeMd, text => withImportLine(text, paths.importLine));
-  const writeCodex = (rules, notice = '') => editUserFile(paths.codexAgents, text => withCodexBlock(text, rules, notice));
 
   // ----- Receiver -----
 
@@ -531,7 +487,6 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
       revision: state.received.revision,
       synced_at: state.received.synced_at,
       conflicts: state.received.conflicts,
-      codex: state.codex,
     };
   }
 
@@ -626,7 +581,6 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
     const notice = syncedNotice(following.name);
     editUserFile(paths.sharedRules, () => withNotice(bundle.rules, notice));
     ensureImport();
-    const codex = state.codex ? (writeCodex(bundle.rules, notice), true) : false;
 
     fs.mkdirSync(paths.skillsDir, { recursive: true, mode: 0o755 });
     const root = fs.realpathSync(paths.skillsDir);
@@ -648,15 +602,15 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
     const claudeSettings = writeClaudeSettings(bundle.claudeSettings, following.name, previousScripts);
     save({ ...load(), following, received: { revision: bundle.revision, synced_at: syncedAt, conflicts } });
     const clashing = new Set(conflicts.map(item => item.skill));
-    recordApplied(bundle, { following, notice, codex, syncedAt, skills: shared.filter(skill => !clashing.has(skill.name)), claudeSettings });
+    recordApplied(bundle, { following, notice, syncedAt, skills: shared.filter(skill => !clashing.has(skill.name)), claudeSettings });
     rewatch();
-    return { revision: bundle.revision, applied: { rules: true, codex, skills: written, removed, replaced, conflicts, claude_settings: claudeSettings.keys, statusline_files: claudeSettings.files.map(file => file.path) } };
+    return { revision: bundle.revision, applied: { rules: true, skills: written, removed, replaced, conflicts, claude_settings: claudeSettings.keys, statusline_files: claudeSettings.files.map(file => file.path) } };
   }
 
   // ----- Receiver: the guard of the synced copies -----
   //
   // After a bundle is applied, the receiver keeps it in <data>/rule-sync/applied-bundle.json with a SHA-256 of every file it wrote: the shared rules file
-  // (with the notice), the inside of the Codex block, every file of every skill folder it owns (the ones with the marker) and the list of files in each.
+  // (with the notice), every file of every skill folder it owns (the ones with the marker) and the list of files in each.
   // When one of them is changed here (edited, deleted, a file added to a marked skill folder, or the import line taken out of CLAUDE.md), the changed
   // version is saved to <data>/rule-sync/overwritten/<time>/ and the synced version is put back. Hashes are compared, never events, so the guard's own
   // writes do not start it again.
@@ -675,14 +629,14 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
   function clearApplied() {
     if (store) { try { fs.rmSync(store.applied, { force: true }); } catch { /* nothing kept */ } }
   }
-  function recordApplied(bundle, { following, notice, codex, syncedAt, skills, claudeSettings }) {
+  function recordApplied(bundle, { following, notice, syncedAt, skills, claudeSettings }) {
     if (!store) return;
     try {
       privateDir(store.dir);
       const record = {
-        version: 1, source: { instance_id: following.instance_id, name: following.name }, revision: bundle.revision, synced_at: syncedAt, notice, codex,
+        version: 1, source: { instance_id: following.instance_id, name: following.name }, revision: bundle.revision, synced_at: syncedAt, notice,
         rules: bundle.rules,
-        hashes: { shared: sha256(withNotice(bundle.rules, notice)), codex: codex ? (inner => (inner === null ? null : sha256(inner)))(codexInner(readText(paths.codexAgents))) : null },
+        hashes: { shared: sha256(withNotice(bundle.rules, notice)) },
         skills: skills.map(skill => ({
           name: skill.name, hash: skill.hash,
           files: skill.files.map(file => ({ path: file.path, mode: file.mode, content_base64: file.content_base64, sha256: sha256(file.data) })),
@@ -730,13 +684,6 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
     const claudeMd = readText(paths.claudeMd);
     if (!hasImportLine(claudeMd, paths.importLine)) {
       changes.push({ paths: [paths.claudeMd], saved: claudeMd === null ? [] : [{ rel: 'claude/CLAUDE.md', data: claudeMd }], restore: ensureImport });
-    }
-    if (applied.codex && state.codex && applied.hashes.codex) {
-      const text = readText(paths.codexAgents);
-      const inner = codexInner(text);
-      if (inner === null || sha256(inner) !== applied.hashes.codex) {
-        changes.push({ paths: [paths.codexAgents], saved: text === null ? [] : [{ rel: 'codex/AGENTS.md', data: text }], restore: () => writeCodex(applied.rules, applied.notice) });
-      }
     }
     // The shared Claude settings file and the status line scripts: edited or deleted ones are put back. Other files in that folder are not ours to compare.
     const settings = applied.claude_settings;
@@ -866,9 +813,6 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
     }
     if (snapshot.bundle.revision !== previous) {
       lastChangeAt = iso();
-      // The source's own Codex gets the same shared rules.
-      try { if (state.codex) writeCodex(snapshot.bundle.rules); localError = null; }
-      catch (error) { localError = errorCode(error); }
     }
     return snapshot;
   }
@@ -1001,7 +945,6 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
     watchOne(path.dirname(paths.sharedRules), false, scheduleGuard);
     if (applied.claude_settings && applied.claude_settings.files.length) watchOne(paths.statuslineDir, false, scheduleGuard);
     watchOne(paths.claudeDir, false, scheduleGuard, new Set([path.basename(paths.claudeMd)]));
-    if (applied.codex) watchOne(paths.codexDir, false, scheduleGuard, new Set([path.basename(paths.codexAgents)]));
     const names = applied.skills.map(skill => skill.name).filter(name => !isBundled(name));
     if (names.length) watchOne(paths.skillsDir, false, scheduleGuard, new Set(names));
     for (const name of names) watchOne(path.join(paths.skillsDir, name), true, scheduleGuard);
@@ -1084,7 +1027,6 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
   function overview() {
     const state = load();
     const claudeMd = readText(paths.claudeMd);
-    const codexText = readText(paths.codexAgents);
     const local = listSkills(paths.skillsDir);
     const names = new Set(local.map(skill => skill.name));
     // T-Agent's own skills are always listed, with `bundled`, and never shared.
@@ -1096,14 +1038,11 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
     const built = state.role === 'source' ? currentSnapshot() : null;
     return {
       role: state.role,
-      codex: state.codex,
       shared_rules_path: paths.sharedRules,
       shared_rules_exists: Boolean(lstatOrNull(paths.sharedRules)),
       import_line: paths.importLine,
       import_line_present: hasImportLine(claudeMd, paths.importLine),
       claude_md_path: paths.claudeMd,
-      codex_agents_path: paths.codexAgents,
-      codex_block_present: hasCodexBlock(codexText),
       skills,
       following: state.following,
       received: state.received,
@@ -1130,13 +1069,13 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
     };
   }
 
-  // PUT /api/rule-sync `{ role?, codex?, skills?, claude_settings_keys?, keep_local? }`. The keys must be allowlisted (claudeShared.KEYS).
+  // PUT /api/rule-sync `{ role?, skills?, claude_settings_keys?, keep_local? }`. The keys must be allowlisted (claudeShared.KEYS).
   function update(body) {
     const given = body && typeof body === 'object' && !Array.isArray(body) ? body : fail('RULE_SYNC_INVALID_SETTINGS', 400);
     const state = load();
     const next = { ...state };
     if (given.role !== undefined) { if (!ROLES.includes(given.role)) fail('RULE_SYNC_INVALID_SETTINGS', 400, { field: 'role' }); next.role = given.role; }
-    if (given.codex !== undefined) { if (typeof given.codex !== 'boolean') fail('RULE_SYNC_INVALID_SETTINGS', 400, { field: 'codex' }); next.codex = given.codex; }
+    // `codex` (a switch of an older page) is accepted and ignored: T-Agent no longer writes the shared rules into Codex.
     if (given.skills !== undefined) {
       if (!Array.isArray(given.skills) || given.skills.length > LIMITS.skills || !given.skills.every(validSkillName)) fail('RULE_SYNC_INVALID_SETTINGS', 400, { field: 'skills' });
       next.skills = [...new Set(given.skills)].sort();
@@ -1157,8 +1096,7 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
     // Leaving the receive role ends the guard; the files stay as they are.
     if (next.role !== 'receive') clearApplied();
     if (next.role === 'source') {
-      const roleChanged = state.role !== 'source';
-      if (roleChanged || state.codex !== next.codex) snapshot = null; // the own Codex block is written with the next snapshot
+      if (state.role !== 'source') snapshot = null;
       // A new choice of Claude settings changes the bundle: refreshSnapshot below builds it and the push sends it.
       refreshSnapshot();
       setImmediate(() => { pushAll(); });
@@ -1195,10 +1133,9 @@ function createRuleSync({ db, serviceLinks = null, request = null, identity = ()
     return overview();
   }
 
-  // The import line out of CLAUDE.md and the managed block out of AGENTS.md; the shared files and synced skills stay.
+  // The import line out of CLAUDE.md; the shared files and synced skills stay.
   function removeImport() {
     editUserFile(paths.claudeMd, text => (text === null ? null : withoutImportLine(text, paths.importLine)));
-    editUserFile(paths.codexAgents, text => (text === null ? null : withoutCodexBlock(text)));
     return overview();
   }
 
@@ -1356,8 +1293,8 @@ function getRuleSync() {
 
 module.exports = {
   createRuleSync, getRuleSync, RuleSyncError, layout, buildBundle, parseBundle, revisionOf,
-  withImportLine, withoutImportLine, withCodexBlock, withoutCodexBlock, hasImportLine, hasCodexBlock,
-  syncedNotice, withoutNotice, codexInner, BUNDLED_SKILLS,
+  withImportLine, withoutImportLine, hasImportLine,
+  syncedNotice, withoutNotice, BUNDLED_SKILLS,
   sessionClaudeSettings, claudeShared,
-  STATE_KEY, CAPABILITY, EDIT_CAPABILITY, SETTINGS_CAPABILITY, ROLES, MARKER, LIMITS, IMPORT_COMMENT, CODEX_BEGIN, CODEX_END, TIMING,
+  STATE_KEY, CAPABILITY, EDIT_CAPABILITY, SETTINGS_CAPABILITY, ROLES, MARKER, LIMITS, IMPORT_COMMENT, TIMING,
 };

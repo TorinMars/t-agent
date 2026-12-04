@@ -12,7 +12,7 @@ const {
 
 test('validates GitHub archive repository and branch', () => {
   assert.equal(validateRepository('TorinMars/t-agent'), 'TorinMars/t-agent');
-  assert.equal(validateRef('codex/component-engine-client-token'), 'codex/component-engine-client-token');
+  assert.equal(validateRef('feature/component-engine-client-token'), 'feature/component-engine-client-token');
   assert.equal(
     githubArchiveUrl('TorinMars/t-agent', 'main'),
     'https://github.com/TorinMars/t-agent/archive/refs/heads/main.tar.gz',

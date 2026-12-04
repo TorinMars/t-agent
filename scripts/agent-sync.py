@@ -1,27 +1,25 @@
 #!/usr/bin/env python3
-"""Sync the user-level rules and default configuration of Claude Code / Codex.
+"""Sync the user-level rules and default configuration of Claude Code.
 
-Usage: python3 agent-sync.py [claude|codex|all] [--base URL] [--dry-run] [--verbose]
+Usage: python3 agent-sync.py [claude|all] [--base URL] [--dry-run] [--verbose]
 
-Two kinds of content are synced for each tool (the remote files live in the repository’s rules/ directory):
-  Rules  claude/CLAUDE.md, codex/AGENTS.md  -> only the managed block enclosed by markers is replaced; local content outside it is kept
-  Config  claude/settings.json              -> merged recursively (remote keys win, keys that exist only locally are kept, arrays are unioned)
-        codex/config.toml                  -> only the keys listed remotely are overwritten; everything else, including comments, is kept
+Two kinds of content are synced (the remote files live in the repository’s rules/ directory):
+  Rules   claude/CLAUDE.md      -> only the managed block enclosed by markers is replaced; local content outside it is kept
+  Config  claude/settings.json  -> merged recursively (remote keys win, keys that exist only locally are kept, arrays are unioned)
 
 Design constraints:
   - It runs before the tool starts, so it must be fast: conditional requests with ETag, a total time limit of about 5 seconds, and no network access for 10 minutes after a failure;
     when the network fails it falls back to the last cached content and never blocks the tool from starting (exit code is always 0 unless the arguments are wrong).
-  - Local overrides: ~/.config/t-agent/overrides/claude/settings.json and codex/config.toml (the directory can be changed with the environment variable
-    T_AGENT_OVERRIDES_DIR). The remote configuration and the override file are merged first (overrides win) and then written to the tool’s configuration,
+  - Local overrides: ~/.config/t-agent/overrides/claude/settings.json (the directory can be changed with the environment variable
+    T_AGENT_OVERRIDES_DIR). The remote configuration and the override file are merged first (overrides win) and then written to Claude's configuration,
     so remote changes to other keys still take effect and only the keys written here stay fixed at the local value.
-  - A corrupted local file (JSON/TOML that cannot be parsed) is not overwritten; only a notice is shown.
+  - A corrupted local file (JSON that cannot be parsed) is not overwritten; only a notice is shown.
   - Nothing is written when the content is unchanged; a .t-agent.bak backup is kept before the first modification.
   - Uses only the Python 3.6+ standard library.
 """
 import argparse
 import json
 import os
-import re
 import sys
 import tempfile
 import threading
@@ -48,22 +46,10 @@ def overrides_dir():
 
 
 def tool_paths(tool):
-    """Returns (remote rules path, local rules path, remote config path, local config path, config type)."""
-    if tool == "claude":
-        root = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
-        return ("claude/CLAUDE.md", os.path.join(root, "CLAUDE.md"),
-                "claude/settings.json", os.path.join(root, "settings.json"), "json")
-    root = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
-    return ("codex/AGENTS.md", os.path.join(root, "AGENTS.md"),
-            "codex/config.toml", os.path.join(root, "config.toml"), "toml")
-
-
-def extra_json_configs(tool):
-    """Files other than the main config that are also merged recursively as JSON: [(remote path, local path)]. Codex hooks cannot go into config.toml, which only supports single-line key/values, so they live in hooks.json."""
-    if tool == "codex":
-        root = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
-        return [("codex/hooks.json", os.path.join(root, "hooks.json"))]
-    return []
+    """Returns (remote rules path, local rules path, remote config path, local config path)."""
+    root = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
+    return ("claude/CLAUDE.md", os.path.join(root, "CLAUDE.md"),
+            "claude/settings.json", os.path.join(root, "settings.json"))
 
 
 def managed_by_file_sync(config_path):
@@ -242,83 +228,6 @@ def drop_old_activity_hooks(local_obj, remote_obj):
     return local_obj
 
 
-# ---------- Config: TOML key override (keep the rest of the content and comments) ----------
-HEADER = re.compile(r"^\s*(\[\[?)\s*([^\[\]]+?)\s*\]\]?\s*(#.*)?$")
-KEYVAL = re.compile(r"^\s*([A-Za-z0-9_\-\.\"']+)\s*=\s*(.*?)\s*$")
-
-
-def parse_toml_keys(text):
-    """Parse a TOML that only has single-line key = value entries into {section: [(key, raw line)]}; the top-level section is ''. """
-    sections, current = {"": []}, ""
-    for number, raw in enumerate(text.splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        header = HEADER.match(raw)
-        if header:
-            if header.group(1) == "[[":
-                raise ValueError("remote config.toml line %d: [[array tables]] are not supported" % number)
-            current = header.group(2).strip()
-            sections.setdefault(current, [])
-            continue
-        match = KEYVAL.match(raw)
-        if not match or match.group(2).startswith(('"""', "'''")) or match.group(2).count("[") != match.group(2).count("]"):
-            raise ValueError("remote config.toml line %d: only single-line key = value is supported" % number)
-        sections[current].append((match.group(1), raw.rstrip()))
-    return sections
-
-
-def section_range(lines, name):
-    """Return the (start, end) line range of the section named name (excluding the header); None if it does not exist."""
-    headers = [(i, HEADER.match(line)) for i, line in enumerate(lines)]
-    headers = [(i, m) for i, m in headers if m]
-    if name == "":
-        return 0, (headers[0][0] if headers else len(lines))
-    for position, (index, match) in enumerate(headers):
-        if match.group(1) == "[" and match.group(2).strip() == name:
-            return index + 1, (headers[position + 1][0] if position + 1 < len(headers) else len(lines))
-    return None
-
-
-def merge_toml(local, remote):
-    lines = (local or "").splitlines()
-    for name, entries in parse_toml_keys(remote).items():
-        if not entries:
-            continue
-        found = section_range(lines, name)
-        if found is None:
-            if lines and lines[-1].strip():
-                lines.append("")
-            lines.append("[%s]" % name)
-            lines.extend(raw for _, raw in entries)
-            continue
-        for key, raw in entries:
-            start, end = section_range(lines, name)
-            pattern = re.compile(r"^\s*%s\s*=" % re.escape(key))
-            for index in range(start, end):
-                if pattern.match(lines[index]):
-                    lines[index] = raw
-                    break
-            else:
-                insert_at = end
-                while insert_at > start and not lines[insert_at - 1].strip():
-                    insert_at -= 1
-                lines.insert(insert_at, raw)
-    return "\n".join(lines) + "\n"
-
-
-def validate_toml(text):
-    try:
-        import tomllib  # Python 3.11+
-    except ImportError:
-        return None
-    try:
-        tomllib.loads(text)
-    except Exception as error: # noqa: BLE001
-        return str(error)
-    return None
-
-
 # ---------- Sync one tool ----------
 def sync_json(remote_config, override_text, override_path, config_path, dry_run):
     """Merge the remote JSON (with the local override layered on top) recursively into the local file; returns True if anything changed. Raises ValueError for invalid format."""
@@ -347,7 +256,7 @@ def sync_json(remote_config, override_text, override_path, config_path, dry_run)
 
 
 def sync_tool(tool, remote_files, dry_run):
-    rules_rel, rules_path, config_rel, config_path, kind = tool_paths(tool)
+    rules_rel, rules_path, config_rel, config_path = tool_paths(tool)
     changed, problems = [], []
 
     remote_rules = remote_files.get(rules_rel)
@@ -364,59 +273,28 @@ def sync_tool(tool, remote_files, dry_run):
     override_text = read_text(override_path)
     has_override = override_text is not None and override_text.strip() != ""
     if (remote_config is not None or has_override) and not managed_by_file_sync(config_path):
-        local = read_text(config_path)
         try:
-            if kind == "json":
-                if sync_json(remote_config, override_text if has_override else None, override_path, config_path, dry_run):
-                    changed.append(os.path.basename(config_path))
-            else:
-                if has_override:
-                    try:
-                        remote_config = merge_toml(remote_config or "", override_text)
-                    except ValueError as error:
-                        raise ValueError("local override %s: %s; the configuration was not synced this time" % (override_path, str(error).replace("remote config.toml ", "")))
-                merged = merge_toml(local, remote_config)
-                if (local or "") != merged:
-                    error = validate_toml(merged)
-                    if error:
-                        raise ValueError("the merged config.toml cannot be parsed (%s); skipped" % error)
-                    if not dry_run:
-                        write_text(config_path, merged)
-                    changed.append(os.path.basename(config_path))
+            if sync_json(remote_config, override_text if has_override else None, override_path, config_path, dry_run):
+                changed.append(os.path.basename(config_path))
         except ValueError as error:
             problems.append("%s: %s" % (os.path.basename(config_path), error))
-
-    for extra_rel, extra_path in extra_json_configs(tool):
-        remote_extra = remote_files.get(extra_rel)
-        extra_override = read_text(os.path.join(overrides_dir(), extra_rel))
-        has_extra_override = bool(extra_override and extra_override.strip())
-        if remote_extra is None and not has_extra_override:
-            continue
-        if managed_by_file_sync(extra_path):
-            continue
-        try:
-            if sync_json(remote_extra, extra_override if has_extra_override else None,
-                         os.path.join(overrides_dir(), extra_rel), extra_path, dry_run):
-                changed.append(os.path.basename(extra_path))
-        except ValueError as error:
-            problems.append("%s: %s" % (os.path.basename(extra_path), error))
     return changed, problems
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Sync the user-level rules and configuration of Claude Code / Codex")
-    parser.add_argument("tool", nargs="?", default="all", choices=["claude", "codex", "all"])
+    parser = argparse.ArgumentParser(description="Sync the user-level rules and configuration of Claude Code")
+    parser.add_argument("tool", nargs="?", default="all", choices=["claude", "all"])
     parser.add_argument("--base", default=os.environ.get("T_AGENT_RULES_BASE") or DEFAULT_BASE)
     parser.add_argument("--dry-run", action="store_true", help="only show the files that would change; do not write")
     parser.add_argument("--offline", action="store_true", help="do not use the network, only the cache")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
 
-    tools = ["claude", "codex"] if args.tool == "all" else [args.tool]
+    tools = ["claude"]
     wanted = []
     for tool in tools:
         paths = tool_paths(tool)
-        wanted += [paths[0], paths[2]] + [rel for rel, _ in extra_json_configs(tool)]
+        wanted += [paths[0], paths[2]]
     fetcher = Fetcher(args.base, offline=args.offline)
     remote_files = fetcher.fetch_all(wanted)
 
@@ -428,7 +306,7 @@ def main():
             changed, problems = sync_tool(tool, remote_files, args.dry_run)
         except OSError as error:
             changed, problems = [], ["Write failed: %s" % error]
-        label = "Claude" if tool == "claude" else "Codex"
+        label = "Claude"
         if changed:
             print("[t-agent] %s synced: %s%s" % (label, ", ".join(changed), " (dry run, nothing written)" if args.dry_run else ""), file=sys.stderr)
         elif args.verbose:

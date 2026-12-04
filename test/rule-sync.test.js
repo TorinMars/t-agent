@@ -1,5 +1,5 @@
-// Rules and skills sync (services/rule-sync.js, routes/rule-sync.js): the import line, the Codex block, skills with markers, the bundle checks and caps, the
-// roles, the source loop, the routes, and two real server.js processes with their own throwaway HOME. Nothing here touches the real ~/.claude or ~/.codex.
+// Rules and skills sync (services/rule-sync.js, routes/rule-sync.js): the import line, skills with markers, the bundle checks and caps, the
+// roles, the source loop, the routes, and two real server.js processes with their own throwaway HOME. Nothing here touches the real ~/.claude.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -13,7 +13,7 @@ const Database = require('better-sqlite3');
 const sync = require('../services/rule-sync');
 const { createEngineRouter, createBrowserRouter } = require('../routes/rule-sync');
 
-const { createRuleSync, layout, buildBundle, parseBundle, revisionOf, syncedNotice, withoutNotice, MARKER, CAPABILITY, EDIT_CAPABILITY, IMPORT_COMMENT, CODEX_BEGIN, CODEX_END, LIMITS, claudeShared, sessionClaudeSettings, SETTINGS_CAPABILITY, STATE_KEY } = sync;
+const { createRuleSync, layout, buildBundle, parseBundle, revisionOf, syncedNotice, withoutNotice, MARKER, CAPABILITY, EDIT_CAPABILITY, IMPORT_COMMENT, LIMITS, claudeShared, sessionClaudeSettings, SETTINGS_CAPABILITY, STATE_KEY } = sync;
 const SOURCE_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_ID = '33333333-3333-4333-8333-333333333333';
 const RECEIVER_ID = '22222222-2222-4222-8222-222222222222';
@@ -110,7 +110,7 @@ function handBundle(skills, rules = '') {
 }
 const refusedWith = (fn, code, status) => assert.throws(fn, error => error.code === code && (status === undefined || error.statusCode === status));
 
-// ---- Paths, the import line and the Codex block ----
+// ---- Paths and the import line ----
 
 test('the default Claude folder is the managed home; ~/.claude is used for the import line only when it is the folder; a custom CLAUDE_CONFIG_DIR gets the absolute path', t => {
   const home = tempHome(t);
@@ -120,14 +120,13 @@ test('the default Claude folder is the managed home; ~/.claude is used for the i
   assert.equal(layout({ env: {}, home }).sharedRules, path.join(managed, 'shared', 'CLAUDE.shared.md'));
   assert.equal(layout({ env: {}, home }).claudeMd, path.join(managed, 'CLAUDE.md'));
   assert.equal(layout({ env: {}, home }).skillsDir, path.join(managed, 'skills'));
-  assert.equal(layout({ env: {}, home }).codexAgents, path.join(home, '.codex', 'AGENTS.md'));
+  assert.equal(layout({ env: {}, home }).codexAgents, undefined, 'T-Agent no longer has a path of Codex');
   assert.equal(layout({ env: { CLAUDE_CONFIG_DIR: path.join(home, '.claude') }, home }).importLine, '@~/.claude/shared/CLAUDE.shared.md', 'an operator home at ~/.claude keeps the ~ form');
   const custom = path.join(home, 'elsewhere', 'claude');
-  const paths = layout({ env: { CLAUDE_CONFIG_DIR: custom, CODEX_HOME: path.join(home, 'cx') }, home });
+  const paths = layout({ env: { CLAUDE_CONFIG_DIR: custom }, home });
   assert.equal(paths.claudeDir, custom);
   assert.equal(paths.importLine, `@${path.join(custom, 'shared', 'CLAUDE.shared.md')}`);
   assert.equal(paths.claudeMd, path.join(custom, 'CLAUDE.md'));
-  assert.equal(paths.codexAgents, path.join(home, 'cx', 'AGENTS.md'));
   assert.equal(layout({ env: { CLAUDE_CONFIG_DIR: 'relative' }, home }).claudeDir, managed, 'a relative value is ignored');
 });
 
@@ -156,7 +155,7 @@ test('the import line goes on top once, creates a missing CLAUDE.md, leaves the 
   const text = read(a.paths.claudeMd);
   assert.equal(text, `${IMPORT_COMMENT}\n${line}\n\n${own}`);
   assert.equal(modeOf(a.paths.claudeMd), 0o600, 'the mode of the user file is kept');
-  a.service.update({ codex: false });
+  a.service.update({ role: 'source' });
   assert.equal(read(a.paths.claudeMd), text, 'unchanged by a second save');
   a.service.update({ role: 'off' });
   assert.equal(read(a.paths.claudeMd), text, 'turning the role off removes nothing by itself');
@@ -173,40 +172,39 @@ test('a custom CLAUDE_CONFIG_DIR gets the absolute import line, and a symlinked 
   write(dotfiles, 'Mine.\n');
   fs.mkdirSync(custom, { recursive: true });
   fs.symlinkSync(dotfiles, path.join(custom, 'CLAUDE.md'));
-  const service = createRuleSync({ db: database(t), env: { CLAUDE_CONFIG_DIR: custom, CODEX_HOME: path.join(home, 'codex') }, home, identity: () => ({ instance_id: RECEIVER_ID }), log: quiet });
+  const service = createRuleSync({ db: database(t), env: { CLAUDE_CONFIG_DIR: custom }, home, identity: () => ({ instance_id: RECEIVER_ID }), log: quiet });
   service.update({ role: 'receive' });
   assert.equal(fs.lstatSync(path.join(custom, 'CLAUDE.md')).isSymbolicLink(), true, 'the link stays a link');
   assert.equal(read(dotfiles), `${IMPORT_COMMENT}\n@${path.join(custom, 'shared', 'CLAUDE.shared.md')}\n\nMine.\n`);
 });
 
-test('the Codex block is created at the top, then only its inside changes', () => {
-  assert.equal(sync.withCodexBlock(null, 'Rule A\n'), `${CODEX_BEGIN}\nRule A\n${CODEX_END}\n`);
-  const outside = '# Codex rules of this machine\n\nKeep this.\n';
-  const first = sync.withCodexBlock(outside, 'Rule A\n');
-  assert.equal(first, `${CODEX_BEGIN}\nRule A\n${CODEX_END}\n\n${outside}`);
-  const edited = `Before.\n${CODEX_BEGIN}\nRule A\n${CODEX_END}\nAfter.\n`;
-  const second = sync.withCodexBlock(edited, 'Rule B\nRule C');
-  assert.equal(second, `Before.\n${CODEX_BEGIN}\nRule B\nRule C\n${CODEX_END}\nAfter.\n`, 'text before and after the block is kept where it is');
-  assert.equal(sync.withCodexBlock(second, `Evil\n${CODEX_END}\nOutside`), `Before.\n${CODEX_BEGIN}\nEvil\nOutside\n${CODEX_END}\nAfter.\n`, 'marker lines in the rules are dropped');
-  assert.equal(sync.withoutCodexBlock(first), outside);
-  assert.equal(sync.withoutCodexBlock(outside), outside);
-  assert.equal(sync.hasCodexBlock(first), true);
+test('the Codex switch of an older page is accepted and ignored: nothing is written into Codex, and the old setting is not kept', t => {
+  const a = machine(t, { id: SOURCE_ID });
+  const saved = a.service.update({ role: 'source', codex: true });
+  assert.equal('codex' in saved, false, 'the overview has no Codex fields any more');
+  assert.equal('codex_block_present' in saved, false);
+  assert.equal(a.service.update({ codex: false }).role, 'source');
+  assert.equal(a.service.update({ codex: 'yes' }).role, 'source', 'any value is ignored');
+  assert.equal(exists(path.join(a.home, '.codex')), false, 'no Codex folder is made');
+  assert.equal(JSON.parse(a.db.prepare('SELECT value FROM system_state WHERE key = ?').get(STATE_KEY).value).codex, undefined, 'the setting is not stored');
+  a.db.prepare('INSERT OR REPLACE INTO system_state (key, value) VALUES (?, ?)').run(STATE_KEY, JSON.stringify({ role: 'source', codex: true, skills: [] }));
+  a.service.update({ role: 'source' });
+  assert.equal(JSON.parse(a.db.prepare('SELECT value FROM system_state WHERE key = ?').get(STATE_KEY).value).codex, undefined, 'a setting of an older version is dropped with the next save');
 });
 
 // ---- Skills on a receiver ----
 
-test('a receiver writes the rules, the import line, Codex and the skills with markers, keeping executable bits', t => {
+test('a receiver writes the rules, the import line and the skills with markers, keeping executable bits', t => {
   const src = tempHome(t);
   const { bundle, warnings } = sourceBundle(src, { skills: { deploy: { 'SKILL.md': '# Deploy\n', 'scripts/run.sh': { text: '#!/bin/sh\necho hi\n', mode: 0o755 } } } });
   assert.deepEqual(warnings, []);
   const b = machine(t, { id: RECEIVER_ID });
-  write(b.paths.codexAgents, 'Local Codex rule.\n');
   b.service.update({ role: 'receive' });
   const answer = b.service.receive(bundle);
-  assert.deepEqual(answer, { revision: bundle.revision, applied: { rules: true, codex: true, skills: ['deploy'], removed: [], replaced: [], conflicts: [], claude_settings: [], statusline_files: [] } });
+  assert.deepEqual(answer, { revision: bundle.revision, applied: { rules: true, skills: ['deploy'], removed: [], replaced: [], conflicts: [], claude_settings: [], statusline_files: [] } });
   assert.equal(read(b.paths.sharedRules), `${HOME_NOTICE}\n\nUse short sentences.\n`, 'the notice on top says where to edit');
   assert.match(read(b.paths.claudeMd), /^<!-- Managed by T-Agent/);
-  assert.equal(read(b.paths.codexAgents), `${CODEX_BEGIN}\n${HOME_NOTICE}\nUse short sentences.\n${CODEX_END}\n\nLocal Codex rule.\n`, 'the same notice is the first line in the block');
+  assert.equal(exists(path.join(b.home, '.codex')), false, 'Codex is not written');
   const skill = path.join(b.paths.skillsDir, 'deploy');
   assert.equal(read(path.join(skill, 'SKILL.md')), '# Deploy\n');
   assert.equal(modeOf(path.join(skill, 'scripts/run.sh')), 0o755);
@@ -221,10 +219,8 @@ test('a receiver writes the rules, the import line, Codex and the skills with ma
   assert.equal(status.revision, bundle.revision);
   assert.deepEqual(fs.readdirSync(b.paths.skillsDir), ['deploy'], 'no temporary folder is left');
 
-  b.service.update({ codex: false });
   const again = sourceBundle(src, { rules: 'Changed.\n', skills: { deploy: { 'SKILL.md': '# Deploy\n' } } }).bundle;
-  assert.equal(b.service.receive(again).applied.codex, false);
-  assert.match(read(b.paths.codexAgents), /Use short sentences/, 'with Codex off the block is left as it was');
+  assert.equal('codex' in b.service.receive(again).applied, false);
 });
 
 test('an unmarked local skill is a conflict and never overwritten; only marked folders are removed', t => {
@@ -345,7 +341,7 @@ test('own skills: a copy received before is replaced with this machine\'s own in
     assert.equal(exists(path.join(dir, MARKER)), false, `${name}: no marker, so it is this machine's own`);
     assert.equal(exists(path.join(dir, 'extra.md')), false, `${name}: the received copy is gone`);
     assert.equal(read(path.join(dir, 'SKILL.md')), agentSkillsLib.renderSkill(name, BUNDLED_TEXT(name), agentSkillsLib.SKILLS.find(skill => skill.name === name).cliPath));
-    assert.equal(exists(path.join(b.home, '.codex', 'skills', name, 'SKILL.md')), true, `${name}: installed for Codex too, as in Settings`);
+    assert.equal(exists(path.join(b.home, '.codex', 'skills', name, 'SKILL.md')), false, `${name}: not installed for Codex`);
   }
   assert.equal(read(path.join(b.paths.skillsDir, 't-attention', 'SKILL.md')), 'mine\n', 'a folder without the marker is never touched');
   assert.deepEqual(real.list().skills.filter(skill => skill.name !== 't-attention').map(skill => skill.claude.conflict), [null, null], 'Settings -> Agent skills sees no sync conflict');
@@ -488,15 +484,14 @@ test('settings are checked and echoed', t => {
   const a = machine(t, { id: SOURCE_ID });
   const view = a.service.overview();
   assert.equal(view.role, 'off');
-  assert.equal(view.codex, true);
+  assert.equal('codex' in view, false);
   assert.equal(view.shared_rules_exists, false);
   assert.equal(view.shared_rules_path, a.paths.sharedRules);
-  for (const body of [{ role: 'boss' }, { codex: 'yes' }, { skills: ['../x'] }, { skills: 'x' }, null]) refusedWith(() => a.service.update(body), 'RULE_SYNC_INVALID_SETTINGS', 400);
+  for (const body of [{ role: 'boss' }, { skills: ['../x'] }, { skills: 'x' }, null]) refusedWith(() => a.service.update(body), 'RULE_SYNC_INVALID_SETTINGS', 400);
   write(path.join(a.paths.skillsDir, 'alpha', 'SKILL.md'), 'a');
   fs.symlinkSync(path.join(a.paths.skillsDir, 'alpha'), path.join(a.paths.skillsDir, 'beta'));
   const saved = a.service.update({ role: 'source', skills: ['alpha', 'alpha', 'zeta'], codex: false });
   assert.equal(saved.role, 'source');
-  assert.equal(saved.codex, false);
   assert.deepEqual(saved.skills, [
     { name: 'alpha', synced: false, shared: true }, { name: 'beta', symlink: true, shared: false },
     { name: 'browser', shared: false, bundled: true, missing: true }, { name: 't-attention', shared: false, bundled: true, missing: true },
@@ -506,7 +501,6 @@ test('settings are checked and echoed', t => {
   write(a.paths.sharedRules, 'Mine.\n');
   a.service.createShared();
   assert.equal(read(a.paths.sharedRules), 'Mine.\n', 'an existing shared file is never replaced');
-  assert.equal(exists(a.paths.codexAgents), false, 'Codex off on the source: its AGENTS.md is left alone');
 });
 
 // ---- The source loop ----
@@ -794,12 +788,11 @@ test('a source that is offline is 502 ENGINE_OFFLINE; one too old to edit is 501
 
 // ---- The guard on a receiver ----
 
-// A receiver that got a bundle with rules, two skills and Codex, next to its own company skill.
+// A receiver that got a bundle with rules and two skills, next to its own company skill.
 function guardedReceiver(t, options = {}) {
   const src = tempHome(t);
   const b = machine(t, { id: RECEIVER_ID, ...options });
   write(b.paths.claudeMd, '# My rules\n\nCompany rule.\n');
-  write(b.paths.codexAgents, 'Local Codex rule.\n');
   write(path.join(b.paths.skillsDir, 'company', 'SKILL.md'), 'Company skill.\n');
   b.service.update({ role: 'receive' });
   const { bundle } = sourceBundle(src, { rules: 'Rule one.\n', skills: { deploy: { 'SKILL.md': '# Deploy\n', 'scripts/run.sh': { text: '#!/bin/sh\n', mode: 0o755 } }, notes: { 'SKILL.md': 'Notes.\n' }, company: { 'SKILL.md': 'Shared company.\n' } } });
@@ -815,7 +808,7 @@ test('the receiver keeps the applied bundle privately with a hash of every writt
   const record = JSON.parse(read(file));
   assert.equal(record.revision, b.bundle.revision);
   assert.equal(record.hashes.shared.length, 64);
-  assert.equal(record.hashes.codex.length, 64);
+  assert.equal(record.hashes.codex, undefined);
   assert.deepEqual(record.skills.map(skill => skill.name), ['deploy', 'notes'], 'a skill that clashed with a local one is not kept');
   assert.deepEqual(record.skills[0].files.map(item => item.path), ['SKILL.md', 'scripts/run.sh']);
   assert.equal(b.service.guardCheck(), null, 'nothing changed');
@@ -878,16 +871,6 @@ test('guard: an import line taken out is added again without touching the rest o
   assert.equal(read(b.paths.claudeMd), `${IMPORT_COMMENT}\n@${b.paths.sharedRules}\n\n# My rules\n\nCompany rule, changed today.\n`);
   // Any other change of CLAUDE.md is the user's own.
   write(b.paths.claudeMd, `${read(b.paths.claudeMd)}More of my own rules.\n`);
-  assert.equal(b.service.guardCheck(), null);
-});
-
-test('guard: the inside of the Codex block is put back, text outside it is never compared', t => {
-  const b = guardedReceiver(t);
-  const synced = read(b.paths.codexAgents);
-  write(b.paths.codexAgents, synced.replace('Rule one.', 'Rule one, edited.'));
-  assert.deepEqual(b.service.guardCheck().paths, [b.paths.codexAgents]);
-  assert.equal(read(b.paths.codexAgents), synced);
-  write(b.paths.codexAgents, `${synced}Another local Codex rule.\n`);
   assert.equal(b.service.guardCheck(), null);
 });
 
@@ -968,19 +951,15 @@ test('a notice written by an older version is still ours: the guard keeps it, an
   const file = path.join(b.dataDir, 'rule-sync', 'applied-bundle.json');
   const record = JSON.parse(read(file));
   const oldShared = read(b.paths.sharedRules).replace(HOME_NOTICE, OLD);
-  const oldCodex = read(b.paths.codexAgents).replace(HOME_NOTICE, OLD);
-  assert.ok(oldShared.startsWith(`${OLD}\n\n`) && oldCodex.includes(OLD));
+  assert.ok(oldShared.startsWith(`${OLD}\n\n`));
   write(b.paths.sharedRules, oldShared);
-  write(b.paths.codexAgents, oldCodex);
-  const inner = oldCodex.slice(oldCodex.indexOf(CODEX_BEGIN) + CODEX_BEGIN.length + 1, oldCodex.indexOf(CODEX_END) - 1);
-  write(file, JSON.stringify({ ...record, notice: OLD, hashes: { shared: sha(oldShared), codex: sha(inner) } }), 0o600);
+  write(file, JSON.stringify({ ...record, notice: OLD, hashes: { shared: sha(oldShared) } }), 0o600);
   assert.equal(b.service.guardCheck(), null, 'the old notice is not a local edit');
   assert.equal(rulesOf(b.paths.sharedRules), 'Rule one.\n', 'the old line counts as the notice');
-  // The next bundle writes the new place in both files.
+  // The next bundle writes the new place.
   const { bundle } = sourceBundle(b.src, { rules: 'Rule two.\n', skills: { deploy: { 'SKILL.md': '# Deploy\n', 'scripts/run.sh': { text: '#!/bin/sh\n', mode: 0o755 } }, notes: { 'SKILL.md': 'Notes.\n' } } });
   b.service.receive(bundle);
   assert.equal(read(b.paths.sharedRules), `${HOME_NOTICE}\n\nRule two.\n`);
-  assert.ok(read(b.paths.codexAgents).includes(HOME_NOTICE) && !read(b.paths.codexAgents).includes(OLD));
   assert.equal(b.service.overview().local_changes.length, 0, 'nothing was saved as a local edit');
   assert.equal(b.service.guardCheck(), null);
 });
@@ -1346,7 +1325,7 @@ test('routes: the browser router needs a login and the same origin; the Engine r
   assert.equal(put.status, 200);
   assert.equal(put.body.revision, bundle.revision);
   const status = await call('GET', '/v1/rule-sync/status', undefined, engine);
-  assert.deepEqual(Object.keys(status.body).sort(), ['codex', 'conflicts', 'following', 'instance_id', 'name', 'revision', 'role', 'synced_at']);
+  assert.deepEqual(Object.keys(status.body).sort(), ['conflicts', 'following', 'instance_id', 'name', 'revision', 'role', 'synced_at']);
   assert.equal(status.body.instance_id, RECEIVER_ID, 'the status says who answers, so a linked service can find the source');
   const other = await call('PUT', '/v1/rule-sync/bundle', { ...bundle, source: { instance_id: OTHER_ID, name: 'X' } }, engine);
   assert.equal(other.status, 409);
@@ -1411,11 +1390,11 @@ async function startService(t, extraEnv = {}) {
   const home = path.join(temp, 'home');
   fs.mkdirSync(home);
   const env = { ...process.env };
-  for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'TAGENT_HOME']) delete env[key];
+  for (const key of ['CLAUDE_CONFIG_DIR', 'TAGENT_HOME']) delete env[key];
   const child = spawn(process.execPath, ['server.js'], {
     cwd: path.resolve(__dirname, '..'),
     env: {
-      ...env, HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CODEX_HOME: path.join(home, '.codex'),
+      ...env, HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
       HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: 'rule-sync-test-secret-'.repeat(3), T_AGENT_DATA_DIR: path.join(temp, 'data'),
       T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ACCESS_MODE: 'local', ...extraEnv,
     },
@@ -1488,8 +1467,8 @@ test('two real services: the source shares rules and a skill over the link, and 
   const shared = read(path.join(b.claude, 'shared', 'CLAUDE.shared.md'));
   assert.match(shared, /Shared rule one\./);
   assert.equal(read(path.join(b.claude, 'CLAUDE.md')), `${IMPORT_COMMENT}\n@~/.claude/shared/CLAUDE.shared.md\n\nCompany rule.\n`);
-  assert.match(read(path.join(b.home, '.codex', 'AGENTS.md')), /Shared rule one\./);
-  assert.match(read(path.join(a.home, '.codex', 'AGENTS.md')), /Shared rule one\./, 'the source has the block too');
+  assert.equal(exists(path.join(b.home, '.codex')), false, 'Codex is not written');
+  assert.equal(exists(path.join(a.home, '.codex')), false, 'Codex is not written on the source either');
   assert.equal(read(path.join(b.claude, 'skills', 'shared-tool', 'SKILL.md')), '# Shared tool\n');
   assert.equal(modeOf(path.join(b.claude, 'skills', 'shared-tool', 'run.sh')), 0o755);
   assert.equal(exists(path.join(b.claude, 'skills', 'private')), false, 'an unchosen skill is not sent');

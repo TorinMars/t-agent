@@ -20,7 +20,7 @@
 - Places you may add, delete and modify directly (no need to ask):
   1. The current workspace (the project directory, i.e. the working directory of the current session and its subdirectories);
   2. The system temporary directory (`/tmp`, the directory `$TMPDIR` points to, and so on);
-  3. Files and directories whose names start with `.` in the user's home directory (such as `~/.claude`, `~/.codex`, `~/.config`, `~/.local`, `~/.zshrc`, `~/.gitconfig`), except `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker` and `~/.config/gh`.
+  3. Files and directories whose names start with `.` in the user's home directory (such as `~/.claude`, `~/.config`, `~/.local`, `~/.zshrc`, `~/.gitconfig`), except `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker` and `~/.config/gh`.
 - Everything else (including `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config/gh`, system directories, directories in the home directory whose names do not start with `.`, and other projects) must not be modified by default. When a change there is really needed, first tell the user the exact path, what you will do and why, and act only after explicit approval; that approval is valid only for the operation described and is not a standing permission.
 - The same rules apply to indirect changes through shell commands, scripts, redirection, global package installs and the like.
 - Read-only access is not restricted.

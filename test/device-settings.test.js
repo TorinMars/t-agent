@@ -126,7 +126,7 @@ async function peerApp() {
       removeOld: () => ({ ok: true, moved: [], skipped: [] }),
     }) }),
     ruleSync: () => createBrowserRouter({ requireAuth: pass, clientOrigin: pass, getService: () => ({
-      overview: () => ({ role: 'off', codex: false }),
+      overview: () => ({ role: 'off' }),
       update: body => { seen.rule.push(body); return { role: body.role || 'off' }; },
       pushNow: async () => ({ role: 'source' }),
     }) }),
@@ -320,8 +320,8 @@ function spawnService(t, env) {
     env: {
       ...process.env, TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'),
       TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ACCESS_MODE: 'local', TA_WIDGET_DISABLED: '1',
-      // Agent skills and the rules sync read and write the home folder: a temporary one, never the real ~/.claude or ~/.codex.
-      HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CODEX_HOME: path.join(home, '.codex'),
+      // Agent skills and the rules sync read and write the home folder: a temporary one, never the real ~/.claude.
+      HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
       ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -391,11 +391,14 @@ test('two real services over a real link: A changes B\'s per-device settings, A\
   assert.ok(fs.existsSync(path.join(serverB.home, '.claude', 'skills', 'tcli', 'SKILL.md')), 'written on B');
   assert.equal(fs.existsSync(path.join(serverA.home, '.claude', 'skills', 'tcli')), false, 'not on A');
   const ruleB = (await onB('GET', '/rule-sync')).body;
-  const codexA = (await a('GET', '/api/rule-sync')).body.codex;
+  const roleA = (await a('GET', '/api/rule-sync')).body.role;
   assert.equal(ruleB.role, 'off');
-  assert.equal((await onB('PUT', '/rule-sync', { codex: !ruleB.codex })).body.codex, !ruleB.codex);
-  assert.equal((await b('GET', '/api/rule-sync')).body.codex, !ruleB.codex);
-  assert.equal((await a('GET', '/api/rule-sync')).body.codex, codexA, 'A keeps its own');
+  assert.equal('codex' in ruleB, false, 'no Codex switch any more');
+  assert.equal((await onB('PUT', '/rule-sync', { role: 'receive', codex: true })).body.role, 'receive', 'the Codex field of an older page is accepted and ignored');
+  assert.equal((await b('GET', '/api/rule-sync')).body.role, 'receive');
+  assert.equal('codex' in (await b('GET', '/api/rule-sync')).body, false);
+  assert.equal(fs.existsSync(path.join(serverB.home, '.codex')), false, 'nothing is written for Codex on B');
+  assert.equal((await a('GET', '/api/rule-sync')).body.role, roleA, 'A keeps its own');
 
   // The window switch (never started in test mode).
   const window = await onB('PUT', '/attention/widget/settings', { enabled: false, language: 'zh' });

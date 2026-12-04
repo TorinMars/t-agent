@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dev environment install script (macOS / Linux): Claude Code, Codex, SSH key, remote sync of user-level rules and default config, the unified command ta, and PM2 (installed to the user directory when Node.js is missing).
+# Dev environment install script (macOS / Linux): Claude Code, SSH key, remote sync of user-level rules and default config, the unified command ta, and PM2 (installed to the user directory when Node.js is missing).
 #
 # Usage:
 # curl -fsSL <script-url> | bash
@@ -8,9 +8,9 @@
 # Options:
 # --check             only check the environment and what is installed; install nothing and generate no keys
 # --upgrade           reinstall already installed tools at their latest versions
-# --no-modify-path    do not modify shell config files (no PATH entry and no claude/codex sync function)
+# --no-modify-path    do not modify shell config files (no PATH entry and no claude sync function)
 # --passphrase        set a passphrase interactively when generating the SSH key (needs a terminal)
-# --skip NAME         skip one item; NAME is claude, codex, ssh, sync, ta or pm2; may be repeated
+# --skip NAME         skip one item; NAME is claude, ssh, sync, ta or pm2; may be repeated
 # --with-apps         also install the Mac desktop apps: Maccy, Snipaste, Clash Verge (macOS only)
 # --apps-dir DIR      install directory for the desktop apps (default /Applications, ~/Applications when not writable)
 # -h, --help          show this help
@@ -22,8 +22,8 @@ main() {
   set -uo pipefail
 
   local CHECK_ONLY=0 UPGRADE=0 MODIFY_PATH=1 PASSPHRASE=0
-  local SKIP_CLAUDE=0 SKIP_CODEX=0 SKIP_SSH=0 SKIP_SYNC=0 SKIP_TA=0 SKIP_PM2=0 WITH_APPS=0 APPS_DIR=""
-  local STEP_NO=0 STEP_TOTAL=8
+  local SKIP_CLAUDE=0 SKIP_SSH=0 SKIP_SYNC=0 SKIP_TA=0 SKIP_PM2=0 WITH_APPS=0 APPS_DIR=""
+  local STEP_NO=0 STEP_TOTAL=7
   local SCRIPTS_BASE="${T_AGENT_SCRIPTS_BASE:-https://raw.githubusercontent.com/TorinMars/t-agent/main/scripts}"
   local BIN_DIR="$HOME/.local/bin"
   local OS="" ARCH="" FETCH=""
@@ -51,9 +51,9 @@ main() {
 Usage: curl -fsSL <script-url> | bash -s -- [options]
   --check             only check the environment and what is installed; install nothing and generate no keys
   --upgrade           reinstall already installed tools at their latest versions
-  --no-modify-path    do not modify shell config files (no PATH entry and no claude/codex sync function)
+  --no-modify-path    do not modify shell config files (no PATH entry and no claude sync function)
   --passphrase        set a passphrase interactively when generating the SSH key (needs a terminal)
-  --skip NAME         skip one item: claude, codex, ssh, sync, ta or pm2; may be repeated
+  --skip NAME         skip one item: claude, ssh, sync, ta or pm2; may be repeated
   --with-apps         also install the Mac desktop apps: Maccy, Snipaste, Clash Verge (macOS only)
   --apps-dir DIR      install directory for the desktop apps (default /Applications, ~/Applications when not writable)
   -h, --help          show this help
@@ -76,14 +76,13 @@ USAGE
         shift
         case "${1:-}" in
           claude) SKIP_CLAUDE=1 ;;
-          codex) SKIP_CODEX=1 ;;
           ssh) SKIP_SSH=1 ;;
           sync) SKIP_SYNC=1 ;;
           ta) SKIP_TA=1 ;;
           pm2) SKIP_PM2=1 ;;
-          *) fail "--skip only supports claude, codex, ssh, sync, ta, pm2"; return 2 ;;
+          *) fail "--skip only supports claude, ssh, sync, ta, pm2"; return 2 ;;
         esac ;;
-      --with-apps) WITH_APPS=1; STEP_TOTAL=9 ;;
+      --with-apps) WITH_APPS=1; STEP_TOTAL=8 ;;
       --apps-dir)
         shift
         if [ -z "${1:-}" ]; then fail "--apps-dir needs a directory"; return 2; fi
@@ -165,8 +164,7 @@ USAGE
     fi
     ok "Download tool: $FETCH"
 
-    if have tar; then ok "tar is available"; else warn "tar is missing, so the Codex binary cannot be extracted. $(install_hint tar)"; fi
-    if have git; then ok "git is available"; else warn "git is not installed (Claude Code and Codex use it in projects). $(install_hint git)"; fi
+    if have git; then ok "git is available"; else warn "git is not installed (Claude Code uses it in projects). $(install_hint git)"; fi
     if [ "$OS" = "linux" ] && [ ! -w "$HOME" ]; then fail "HOME directory is not writable: $HOME"; return 1; fi
 
     if reachable "https://claude.ai/install.sh"; then ok "claude.ai is reachable"
@@ -221,59 +219,7 @@ USAGE
     fi
   }
 
-  # ---------- Step 3: Codex ----------
-  codex_target() {
-    if [ "$OS" = "macos" ]; then printf '%s-apple-darwin' "$ARCH"
-    else printf '%s-unknown-linux-musl' "$ARCH"; fi
-  }
-
-  install_codex_binary() {
-    have tar || return 1
-    local target archive
-    target="$(codex_target)"
-    archive="$TMP_DIR/codex.tar.gz"
-    download "https://github.com/openai/codex/releases/latest/download/codex-$target.tar.gz" "$archive" || return 1
-    mkdir -p "$TMP_DIR/codex" && tar -xzf "$archive" -C "$TMP_DIR/codex" || return 1
-    [ -f "$TMP_DIR/codex/codex-$target" ] || return 1
-    mkdir -p "$BIN_DIR"
-    install -m 755 "$TMP_DIR/codex/codex-$target" "$BIN_DIR/codex"
-  }
-
-  install_codex_npm() {
-    have npm || return 1
-    npm install -g --prefix "$HOME/.local" @openai/codex </dev/null
-  }
-
-  install_codex() {
-    step "Codex"
-    if [ "$SKIP_CODEX" -eq 1 ]; then record "Codex" "skipped" "--skip codex was used"; return; fi
-    if have codex && [ "$UPGRADE" -eq 0 ]; then
-      ok "Installed: $(codex --version 2>/dev/null | head -n1)"
-      record "Codex" "installed" "$(codex --version 2>/dev/null | head -n1)"
-      return
-    fi
-    if [ "$CHECK_ONLY" -eq 1 ]; then
-      warn "not installed"; record "Codex" "not installed" "not installed in --check mode"; return
-    fi
-    ensure_path
-    if install_codex_binary; then
-      info "  Installed the prebuilt binary from the GitHub release page"
-    elif install_codex_npm; then
-      info "  The prebuilt binary is unavailable; installed through npm into ~/.local"
-    else
-      fail "Installation failed (GitHub download failed and npm is not available)"
-      record "Codex" "failed" "Cannot download the prebuilt binary and there is no npm to fall back to"
-      return
-    fi
-    if have codex; then
-      ok "Installed: $(codex --version 2>/dev/null | head -n1)"
-      record "Codex" "installed" "$(codex --version 2>/dev/null | head -n1); run codex to log in on first use"
-    else
-      fail "The installation finished, but the codex command cannot be found"; record "Codex" "failed" "codex not found after installation"
-    fi
-  }
-
-  # ---------- Step 4: SSH key ----------
+  # ---------- Step 3: SSH key ----------
   existing_ssh_key() {
     local name
     for name in id_ed25519 id_rsa id_ecdsa id_dsa; do
@@ -348,7 +294,7 @@ USAGE
 
 
 
-  # ---------- Step: Claude / Codex user-level rules and config sync ----------
+  # ---------- Step: Claude user-level rules and config sync ----------
   SYNC_DIR="$HOME/.local/share/t-agent"
   SYNC_SCRIPT="$SYNC_DIR/agent-sync.py"
   SYNC_BEGIN="# >>> t-agent agent-sync >>>"
@@ -358,7 +304,7 @@ USAGE
     have python3 && python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 6) else 1)' 2>/dev/null
   }
 
-  # Write claude / codex wrapper functions into the shell config: sync before starting; a failure or timeout does not block starting
+  # Write the claude wrapper function into the shell config: sync before starting; a failure or timeout does not block starting
   write_sync_hook() {
     local rc="$1" work="$TMP_DIR/rc.work"
     if [ -f "$rc" ]; then
@@ -370,17 +316,8 @@ USAGE
       cat "$work"
       printf '\n%s\n' "$SYNC_BEGIN"
       cat <<'HOOK'
-# Sync the remote user-level rules and default config before claude / codex start (a failure or timeout does not block starting)
+# Sync the remote user-level rules and default config before claude starts (a failure or timeout does not block starting)
 claude() { [ -f "$HOME/.local/share/t-agent/agent-sync.py" ] && command -v python3 >/dev/null 2>&1 && python3 "$HOME/.local/share/t-agent/agent-sync.py" claude; command claude "$@"; }
-codex() {
-  [ -f "$HOME/.local/share/t-agent/agent-sync.py" ] && command -v python3 >/dev/null 2>&1 && python3 "$HOME/.local/share/t-agent/agent-sync.py" codex
-  # Same as claude: codex -c / --continue resumes the latest session in the current directory. codex -c key=value is still a config override.
-  case "${1:-}" in
-    --continue) shift; command codex resume --last "$@"; return ;;
-    -c) case "${2:-}" in *=*) ;; *) shift; command codex resume --last "$@"; return ;; esac ;;
-  esac
-  command codex "$@"
-}
 HOOK
       printf '%s\n' "$SYNC_END"
     } > "$work.out" && cat "$work.out" > "$rc"
@@ -397,7 +334,7 @@ HOOK
     rc="$(shell_rc_file)"
     if [ "$CHECK_ONLY" -eq 1 ]; then
       if [ -f "$SYNC_SCRIPT" ] && grep -Fq "$SYNC_BEGIN" "$rc" 2>/dev/null; then
-        ok "Configured: sync automatically before starting claude / codex"; record "Rule sync" "installed" "$SYNC_SCRIPT"
+        ok "Configured: sync automatically before starting claude"; record "Rule sync" "installed" "$SYNC_SCRIPT"
       else
         warn "Not configured"; record "Rule sync" "not installed" "not installed in --check mode"
       fi
@@ -412,8 +349,8 @@ HOOK
     python3 "$SYNC_SCRIPT" all --verbose </dev/null 2>&1 | sed 's/^/  /'
     if [ "$MODIFY_PATH" -eq 1 ]; then
       if write_sync_hook "$rc"; then
-        ok "Added a pre-start sync for claude / codex to $rc (takes effect in new terminals)"
-        record "Rule sync" "installed" "Syncs automatically before claude / codex start; configuration is in the repository’s rules/"
+        ok "Added a pre-start sync for claude to $rc (takes effect in new terminals)"
+        record "Rule sync" "installed" "Syncs automatically before claude starts; configuration is in the repository’s rules/"
       else
         fail "Cannot write $rc"; record "Rule sync" "failed" "Cannot write $rc"
       fi
@@ -448,8 +385,8 @@ HOOK
     fi
     chmod 755 "$target.new" && mv "$target.new" "$target"
     ensure_path
-    ok "Installed: ${target} (usage: ta opens Claude, ta x opens Codex, ta -h lists everything)"
-    record "Unified command ta" "installed" "${target}; defaults to claude, ta x is codex"
+    ok "Installed: ${target} (usage: ta opens Claude, ta -h lists everything)"
+    record "Unified command ta" "installed" "${target}; starts claude"
   }
 
 
@@ -706,7 +643,6 @@ EOF
   # --check changes nothing; existing tools must still be found
   path_has_bin_dir || export PATH="$BIN_DIR:$PATH"
   install_claude
-  install_codex
   setup_ssh_key
   setup_agent_sync
   install_ta

@@ -1,5 +1,5 @@
 // The T-Attention agent skill (services/attention-skill.js, routes/attention-skill.js, rules/skills/t-attention/SKILL.md). Every folder is a throwaway one:
-// HOME, CLAUDE_CONFIG_DIR, CODEX_HOME and the data folder are made per test; the real ~/.claude, ~/.codex and ~/.tagent are never touched.
+// HOME, CLAUDE_CONFIG_DIR and the data folder are made per test; the real ~/.claude and ~/.tagent are never touched.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -14,48 +14,44 @@ const SOURCE = fs.readFileSync(skill.SOURCE_FILE, 'utf8');
 const temps = [];
 test.after(() => { for (const dir of temps) fs.rmSync(dir, { recursive: true, force: true }); });
 
-function sandbox({ claudeEnv = false, codexEnv = false, cliPath = '/opt/t agent/scripts/t-attention.js', source = null } = {}) {
+function sandbox({ claudeEnv = false, cliPath = '/opt/t agent/scripts/t-attention.js', source = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-attention-skill-'));
   temps.push(root);
   const home = path.join(root, 'home');
   fs.mkdirSync(home);
   const env = { HOME: home };
   if (claudeEnv) env.CLAUDE_CONFIG_DIR = path.join(root, 'claude-config');
-  if (codexEnv) env.CODEX_HOME = path.join(root, 'codex-home');
   // Claude's is the managed home of the sessions (lib/claude-home.js) when the service names no CLAUDE_CONFIG_DIR.
   const claude = env.CLAUDE_CONFIG_DIR || path.join(home, '.config', 't-agent', 'claude');
-  const codex = env.CODEX_HOME || path.join(home, '.codex');
   const dataDir = path.join(root, 'data');
   let sourceFile = skill.SOURCE_FILE;
   if (source !== null) { sourceFile = path.join(root, 'SKILL.source.md'); fs.writeFileSync(sourceFile, source); }
   const service = skill.createAttentionSkill({ env, homedir: () => home, terminalUser: () => ({ user: null }), dataDir, sourceFile, cliPath, now: () => new Date('2026-11-12T10:20:30.456Z') });
-  return { root, home, env, claude, codex, dataDir, sourceFile, service, file: dir => path.join(dir, 'skills', 't-attention', 'SKILL.md') };
+  return { root, home, env, claude, dataDir, sourceFile, service, file: dir => path.join(dir, 'skills', 't-attention', 'SKILL.md') };
 }
 
-test('install writes the skill for Claude and Codex, with the CLI path of this machine, and is idempotent', () => {
+test('install writes the skill for Claude, with the CLI path of this machine, and is idempotent', () => {
   const box = sandbox();
   const before = box.service.status();
   assert.deepEqual(before.claude, { installed: false, path: box.file(box.claude), current: false, conflict: null });
-  assert.deepEqual(before.codex, { installed: false, path: box.file(box.codex), current: false, conflict: null });
-  assert.deepEqual(before.old_task_tracker, { claude: false, codex: false });
+  assert.equal('codex' in before, false);
+  assert.deepEqual(before.old_task_tracker, { claude: false });
 
   const first = box.service.install();
   assert.equal(first.ok, true);
   assert.equal(first.results.claude.action, 'installed');
-  assert.equal(first.results.codex.action, 'installed');
+  assert.deepEqual(Object.keys(first.results), ['claude']);
   const written = fs.readFileSync(box.file(box.claude), 'utf8');
-  assert.equal(written, fs.readFileSync(box.file(box.codex), 'utf8'), 'identical for both agents');
   assert.ok(written.includes('"${TA_ATTENTION_CLI:-/opt/t agent/scripts/t-attention.js}"'), 'the CLI path is written after :-');
   assert.ok(!written.includes(skill.CLI_TOKEN), 'no plain fallback is left');
   assert.equal(written, skill.render(SOURCE, '/opt/t agent/scripts/t-attention.js'));
   assert.equal(fs.statSync(path.dirname(box.file(box.claude))).mode & 0o777, 0o755);
   assert.equal(fs.statSync(path.join(box.claude, 'skills')).mode & 0o777, 0o755);
-  assert.equal(fs.statSync(box.file(box.codex)).mode & 0o777, 0o644);
+  assert.equal(fs.statSync(box.file(box.claude)).mode & 0o777, 0o644);
   assert.equal(first.status.claude.current, true);
-  assert.equal(first.status.codex.current, true);
 
   const again = box.service.install();
-  assert.deepEqual([again.results.claude.action, again.results.codex.action], ['unchanged', 'unchanged']);
+  assert.equal(again.results.claude.action, 'unchanged');
   assert.deepEqual(fs.readdirSync(path.dirname(box.file(box.claude))), ['SKILL.md'], 'no temporary file is left');
 });
 
@@ -68,16 +64,17 @@ test('a changed source (or an edited copy) is reported as not current and update
   assert.equal(status.claude.installed, true);
   assert.equal(status.claude.current, false);
   const result = box.service.install();
-  assert.deepEqual([result.results.claude.action, result.results.codex.action], ['updated', 'updated']);
-  assert.ok(fs.readFileSync(box.file(box.codex), 'utf8').endsWith('One more line.\n'));
+  assert.equal(result.results.claude.action, 'updated');
+  assert.ok(fs.readFileSync(box.file(box.claude), 'utf8').endsWith('One more line.\n'));
   assert.equal(fs.readFileSync(path.join(path.dirname(box.file(box.claude)), 'notes.txt'), 'utf8'), 'mine');
 });
 
-test('CLAUDE_CONFIG_DIR and CODEX_HOME are respected', () => {
-  const box = sandbox({ claudeEnv: true, codexEnv: true });
+test('CLAUDE_CONFIG_DIR is respected, CODEX_HOME is not read', () => {
+  const box = sandbox({ claudeEnv: true });
+  box.env.CODEX_HOME = path.join(box.root, 'codex-home');
   box.service.install();
   assert.ok(fs.existsSync(path.join(box.root, 'claude-config', 'skills', 't-attention', 'SKILL.md')));
-  assert.ok(fs.existsSync(path.join(box.root, 'codex-home', 'skills', 't-attention', 'SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(box.root, 'codex-home')));
   assert.ok(!fs.existsSync(path.join(box.home, '.claude')));
   assert.ok(!fs.existsSync(path.join(box.home, '.codex')));
 });
@@ -100,7 +97,6 @@ test('a skill folder owned by the rules and skills sync is never overwritten; it
   const result = box.service.install();
   assert.equal(result.ok, false);
   assert.deepEqual(result.results.claude, { action: 'refused', path: box.file(box.claude), conflict: 'rule-sync', sync_source: 'Studio' });
-  assert.equal(result.results.codex.action, 'installed', 'the other agent is still installed');
   assert.equal(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8'), 'synced copy');
   // An unreadable marker still means the sync owns the folder.
   fs.writeFileSync(path.join(dir, skill.SYNC_MARKER), 'not json');
@@ -114,13 +110,13 @@ test('a symlinked skill folder or a file at its place is refused too', () => {
   fs.writeFileSync(path.join(elsewhere, 'SKILL.md'), 'linked');
   fs.mkdirSync(path.join(box.claude, 'skills'), { recursive: true });
   fs.symlinkSync(elsewhere, path.join(box.claude, 'skills', 't-attention'));
-  fs.mkdirSync(path.join(box.codex, 'skills'), { recursive: true });
-  fs.writeFileSync(path.join(box.codex, 'skills', 't-attention'), 'a file');
   const result = box.service.install();
   assert.equal(result.results.claude.conflict, 'symlink');
-  assert.equal(result.results.codex.conflict, 'not-a-directory');
   assert.equal(fs.readFileSync(path.join(elsewhere, 'SKILL.md'), 'utf8'), 'linked');
-  assert.equal(fs.readFileSync(path.join(box.codex, 'skills', 't-attention'), 'utf8'), 'a file');
+  fs.rmSync(path.join(box.claude, 'skills', 't-attention'));
+  fs.writeFileSync(path.join(box.claude, 'skills', 't-attention'), 'a file');
+  assert.equal(box.service.install().results.claude.conflict, 'not-a-directory');
+  assert.equal(fs.readFileSync(path.join(box.claude, 'skills', 't-attention'), 'utf8'), 'a file');
 });
 
 function oldSkill(dir) {
@@ -134,12 +130,11 @@ function oldSkill(dir) {
 test('remove-old moves the task-tracker skill into the backups of the data folder; nothing is deleted', () => {
   const box = sandbox();
   const claudeOld = oldSkill(box.claude);
-  const codexOld = oldSkill(box.codex);
-  assert.deepEqual(box.service.status().old_task_tracker, { claude: true, codex: true });
+  assert.deepEqual(box.service.status().old_task_tracker, { claude: true });
   // Without the new skill nothing moves: the agents would be left without one.
   const early = box.service.removeOld();
   assert.deepEqual(early.moved, []);
-  assert.deepEqual(early.skipped.map(item => item.reason), ['not-installed', 'not-installed']);
+  assert.deepEqual(early.skipped.map(item => item.reason), ['not-installed']);
   assert.equal(early.backup, null);
   assert.ok(fs.existsSync(claudeOld));
 
@@ -149,19 +144,19 @@ test('remove-old moves the task-tracker skill into the backups of the data folde
   assert.equal(result.backup, backup);
   assert.deepEqual(result.moved, [
     { agent: 'claude', from: claudeOld, to: path.join(backup, 'claude', 'task-tracker') },
-    { agent: 'codex', from: codexOld, to: path.join(backup, 'codex', 'task-tracker') },
   ]);
-  assert.ok(!fs.existsSync(claudeOld) && !fs.existsSync(codexOld));
+  assert.ok(!fs.existsSync(claudeOld));
   assert.equal(fs.readFileSync(path.join(backup, 'claude', 'task-tracker', 'refs', 'api.md'), 'utf8'), 'api');
-  assert.equal(fs.readFileSync(path.join(backup, 'codex', 'task-tracker', 'SKILL.md'), 'utf8'), '---\nname: task-tracker\n---\nold');
-  assert.deepEqual(result.status.old_task_tracker, { claude: false, codex: false });
+  assert.equal(fs.readFileSync(path.join(backup, 'claude', 'task-tracker', 'SKILL.md'), 'utf8'), '---\nname: task-tracker\n---\nold');
+  assert.deepEqual(result.status.old_task_tracker, { claude: false });
   assert.ok(fs.existsSync(box.file(box.claude)), 'the new skill stays');
 
   // A second run in the same instant gets its own folder; with nothing left it reports 'missing'.
   oldSkill(box.claude);
   const second = box.service.removeOld();
   assert.equal(second.backup, `${backup}-2`);
-  assert.deepEqual(second.skipped, [{ agent: 'codex', path: codexOld, reason: 'missing' }]);
+  assert.deepEqual(second.skipped, []);
+  assert.deepEqual(box.service.removeOld().skipped, [{ agent: 'claude', path: claudeOld, reason: 'missing' }]);
   assert.ok(fs.existsSync(path.join(backup, 'claude', 'task-tracker')), 'the first backup is kept');
 });
 
@@ -172,7 +167,7 @@ test('remove-old leaves a task-tracker folder that the sync owns', () => {
   fs.writeFileSync(path.join(folder, skill.SYNC_MARKER), JSON.stringify({ revision: 'r1' }));
   const result = box.service.removeOld();
   assert.deepEqual(result.moved, []);
-  assert.deepEqual(result.skipped.map(item => [item.agent, item.reason]), [['claude', 'rule-sync'], ['codex', 'missing']]);
+  assert.deepEqual(result.skipped.map(item => [item.agent, item.reason]), [['claude', 'rule-sync']]);
   assert.ok(fs.existsSync(path.join(folder, 'SKILL.md')));
 });
 
@@ -185,7 +180,7 @@ test('the terminal user decides where the skill goes when the service drops priv
   assert.equal(result.status.user, 'dev');
   assert.equal(result.results.claude.path, path.join(userHome, '.config', 't-agent', 'claude', 'skills', 't-attention', 'SKILL.md'), 'the managed home of the shell user');
   assert.ok(fs.existsSync(path.join(userHome, '.config', 't-agent', 'claude', 'skills', 't-attention', 'SKILL.md')));
-  assert.ok(fs.existsSync(path.join(userHome, '.codex', 'skills', 't-attention', 'SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(userHome, '.codex')));
   assert.ok(!fs.existsSync(path.join(userHome, '.claude')));
   assert.ok(!fs.existsSync(path.join(box.home, '.claude')));
 });
@@ -228,16 +223,16 @@ test('routes: the login is needed, writes need same-origin proof, and the answer
     loggedIn = true;
     const status = await request(server, 'GET', '/api/attention/skill');
     assert.equal(status.status, 200);
-    assert.deepEqual(Object.keys(status.body).sort(), ['claude', 'cli', 'codex', 'old_task_tracker', 'user']);
+    assert.deepEqual(Object.keys(status.body).sort(), ['claude', 'cli', 'old_task_tracker', 'user']);
     assert.equal((await request(server, 'POST', '/api/attention/skill/install')).body.error, 'CLIENT_ORIGIN_REQUIRED', 'a write without proof');
     assert.equal((await request(server, 'POST', '/api/attention/skill/install', { ...XHR, Origin: 'https://evil.example' })).status, 403);
     const installed = await request(server, 'POST', '/api/attention/skill/install', XHR);
     assert.equal(installed.status, 200);
     assert.equal(installed.body.results.claude.action, 'installed');
-    oldSkill(box.codex);
+    oldSkill(box.claude);
     const moved = await request(server, 'POST', '/api/attention/skill/remove-old', XHR);
     assert.equal(moved.status, 200);
-    assert.deepEqual(moved.body.moved.map(item => item.agent), ['codex']);
+    assert.deepEqual(moved.body.moved.map(item => item.agent), ['claude']);
     assert.equal((await request(server, 'GET', '/api/attention/skill/nope')).status, 404);
   } finally { server.close(); }
 });
@@ -278,7 +273,7 @@ test('SKILL.md: valid frontmatter, only commands and flags of the CLI contract, 
   const fields = Object.fromEntries(match[1].split('\n').map(line => { const at = line.indexOf(':'); return [line.slice(0, at).trim(), line.slice(at + 1).trim()]; }));
   assert.deepEqual(Object.keys(fields).sort(), ['description', 'name']);
   assert.equal(fields.name, 't-attention');
-  assert.ok(fields.description.length >= 100 && fields.description.length <= 500, `description of ${fields.description.length} characters (Codex takes at most 500)`);
+  assert.ok(fields.description.length >= 100 && fields.description.length <= 500, `description of ${fields.description.length} characters`);
   for (const word of ['sub-agent', 'confirmation', 'tasks']) assert.ok(fields.description.includes(word), word);
 
   // Every command after the CLI token, and every inline `command <id>` / `command --flag` mention.

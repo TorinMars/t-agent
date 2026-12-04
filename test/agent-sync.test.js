@@ -18,7 +18,6 @@ function machine(remote) {
   }
   const home = path.join(root, 'home');
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-  fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
   const sync = (args = [], env = {}) => spawnSync('python3', [script, 'all', '--verbose', ...args], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH, HOME: home, T_AGENT_SYNC_CACHE: path.join(root, 'cache'), T_AGENT_RULES_BASE: `file://${rules}`, ...env },
@@ -31,29 +30,25 @@ function machine(remote) {
 const REMOTE = {
   'claude/CLAUDE.md': '## Remote rules\n- Rule one\n',
   'claude/settings.json': JSON.stringify({ model: 'sonnet', permissions: { defaultMode: 'auto', allow: ['Bash(ls)'] } }),
-  'codex/AGENTS.md': '## Remote rules\n- Rule two\n',
-  'codex/hooks.json': JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'remote-stop' }] }] } }),
-  'codex/config.toml': 'model = "gpt-6-sol"\napproval_policy = "on-request"\napprovals_reviewer = "auto_review"\nsandbox_mode = "workspace-write"\n',
 };
 
 test('When node file sync manages the config the startup script skips the config but still syncs the rules', { skip: !python }, () => {
   const m = machine(REMOTE);
-  fs.writeFileSync(m.file('.codex/config.toml'), 'model = "node"\n');
-  fs.writeFileSync(m.file('.codex/config.toml.t-agent-file-sync-managed'), 't-agent-file-sync\n');
+  fs.writeFileSync(m.file('.claude/settings.json'), '{"model":"node"}');
+  fs.writeFileSync(m.file('.claude/settings.json.t-agent-file-sync-managed'), 't-agent-file-sync\n');
   const result = m.sync();
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(m.read('.codex/config.toml'), 'model = "node"\n');
-  assert.match(m.read('.codex/AGENTS.md'), /Rule two/);
-  fs.utimesSync(m.file('.codex/config.toml.t-agent-file-sync-managed'), new Date(0), new Date(0));
+  assert.equal(m.read('.claude/settings.json'), '{"model":"node"}');
+  assert.match(m.read('.claude/CLAUDE.md'), /Rule one/);
+  fs.utimesSync(m.file('.claude/settings.json.t-agent-file-sync-managed'), new Date(0), new Date(0));
   m.sync();
-  assert.match(m.read('.codex/config.toml'), /gpt-6-sol/);
+  assert.equal(JSON.parse(m.read('.claude/settings.json')).model, 'sonnet');
 });
 
 test('Rules are written into the managed block and local content is kept; the config is merged recursively', { skip: !python }, () => {
   const m = machine(REMOTE);
   fs.writeFileSync(m.file('.claude/CLAUDE.md'), '# My rules\n- Local only\n');
   fs.writeFileSync(m.file('.claude/settings.json'), JSON.stringify({ theme: 'dark', model: 'opus', permissions: { allow: ['Bash(git status)'], defaultMode: 'manual' }, statusLine: { type: 'command' } }));
-  fs.writeFileSync(m.file('.codex/config.toml'), '# Notes\nmodel = "gpt-5.5"\nmodel_reasoning_effort = "medium"\n\n[tui]\nscreen_reader_detection_done = true\n\n[projects."/x"]\ntrust_level = "trusted"\n');
   const result = m.sync();
   assert.equal(result.status, 0, result.stderr);
 
@@ -68,20 +63,17 @@ test('Rules are written into the managed block and local content is kept; the co
   assert.equal(settings.theme, 'dark');
   assert.deepEqual(settings.statusLine, { type: 'command' });
 
-  const toml = m.read('.codex/config.toml');
-  assert.ok(toml.startsWith('# Notes\nmodel = "gpt-6-sol"\nmodel_reasoning_effort = "medium"\n'));
-  assert.ok(toml.indexOf('approvals_reviewer = "auto_review"') < toml.indexOf('[tui]'), 'A new key is inserted at the top level, not inside [tui] ');
-  assert.ok(toml.includes('[tui]\nscreen_reader_detection_done = true') && toml.includes('[projects."/x"]\ntrust_level = "trusted"'));
-  assert.equal(fs.readFileSync(m.file('.codex/config.toml.t-agent.bak'), 'utf8').includes('gpt-5.5'), true, 'A backup is made before the first modification');
+  assert.equal(fs.readFileSync(m.file('.claude/settings.json.t-agent.bak'), 'utf8').includes('"opus"'), true, 'A backup is made before the first modification');
+  assert.equal(fs.existsSync(m.file('.codex')), false, 'Codex is not synced: its folder is not even made');
 });
 
 test('The file is not rewritten when nothing changed, and a remote update only replaces the managed block', { skip: !python }, () => {
   const m = machine(REMOTE);
   m.sync();
-  const before = ['.claude/CLAUDE.md', '.claude/settings.json', '.codex/config.toml', '.codex/AGENTS.md'].map(f => fs.statSync(m.file(f)).mtimeMs);
+  const before = ['.claude/CLAUDE.md', '.claude/settings.json'].map(f => fs.statSync(m.file(f)).mtimeMs);
   const second = m.sync();
   assert.match(second.stderr, /Claude is already up to date/);
-  assert.deepEqual(['.claude/CLAUDE.md', '.claude/settings.json', '.codex/config.toml', '.codex/AGENTS.md'].map(f => fs.statSync(m.file(f)).mtimeMs), before);
+  assert.deepEqual(['.claude/CLAUDE.md', '.claude/settings.json'].map(f => fs.statSync(m.file(f)).mtimeMs), before);
 
   fs.writeFileSync(m.file('.claude/CLAUDE.md'), `# Top local rules\n\n${m.read('.claude/CLAUDE.md')}\n# Bottom local rules\n`);
   fs.writeFileSync(path.join(m.rules, 'claude/CLAUDE.md'), `## Remote rules v2\n- New rule\n${BEGIN}\n`);
@@ -93,16 +85,16 @@ test('The file is not rewritten when nothing changed, and a remote update only r
   assert.equal(text.split(BEGIN).length - 1, 1, 'Markers inside the remote content are stripped, so the block is not duplicated');
 });
 
-test('Nothing is overwritten when the local or remote file has a problem, and the exit code is unaffected', { skip: !python }, () => {
-  const m = machine({ ...REMOTE, 'codex/config.toml': 'model = "a"\nnotes = """\nmulti\n"""\n' });
+test('Nothing is overwritten when the local file has a problem, and the exit code is unaffected', { skip: !python }, () => {
+  const m = machine(REMOTE);
   fs.writeFileSync(m.file('.claude/settings.json'), '{ { this is not valid JSON');
-  fs.writeFileSync(m.file('.codex/config.toml'), 'model = "local"\n');
   const result = m.sync();
   assert.equal(result.status, 0);
   assert.match(result.stderr, /settings\.json/);
-  assert.match(result.stderr, /only single-line key = value is supported/);
   assert.equal(m.read('.claude/settings.json'), '{ { this is not valid JSON');
-  assert.equal(m.read('.codex/config.toml'), 'model = "local"\n');
+  assert.ok(m.read('.claude/CLAUDE.md').includes('- Rule one'), 'Rule sync is unaffected');
+  const broken = machine({ ...REMOTE, 'claude/settings.json': '[1, 2]' });
+  assert.match(broken.sync().stderr, /must be a JSON object/);
 });
 
 test('A missing remote file leaves the local one alone; an unreachable remote uses the cache and returns quickly', { skip: !python }, () => {
@@ -111,7 +103,6 @@ test('A missing remote file leaves the local one alone; an unreachable remote us
   const first = m.sync();
   assert.equal(first.status, 0, first.stderr);
   assert.equal(m.read('.claude/settings.json'), '{"theme":"dark"}');
-  assert.ok(!fs.existsSync(m.file('.codex/config.toml')));
 
   const cached = machine(REMOTE);
   cached.sync();
@@ -132,29 +123,19 @@ function writeOverride(m, rel, text) {
 test('A local override wins over the remote, while keys without an override still follow remote updates', { skip: !python }, () => {
   const m = machine(REMOTE);
   writeOverride(m, 'claude/settings.json', JSON.stringify({ model: 'opus', permissions: { allow: ['Bash(npm test)'] } }));
-  writeOverride(m, 'codex/config.toml', 'model = "gpt-5.5"\nmodel_reasoning_effort = "high"\n\n[tui]\nnotifications = true\n');
   assert.equal(m.sync().status, 0);
 
   let settings = JSON.parse(m.read('.claude/settings.json'));
   assert.equal(settings.model, 'opus', 'sonnet, which wins over the remote');
   assert.equal(settings.permissions.defaultMode, 'auto', 'Keys without an override still come from the remote');
   assert.deepEqual(settings.permissions.allow, ['Bash(ls)', 'Bash(npm test)']);
-  let toml = m.read('.codex/config.toml');
-  assert.match(toml, /^model = "gpt-5\.5"$/m);
-  assert.match(toml, /^approvals_reviewer = "auto_review"$/m);
-  assert.match(toml, /^model_reasoning_effort = "high"$/m);
-  assert.match(toml, /\[tui\]\nnotifications = true/);
 
   // After the remote later changes a key without an override: it takes effect; a key with an override: still the local value
   fs.writeFileSync(path.join(m.rules, 'claude/settings.json'), JSON.stringify({ model: 'haiku', permissions: { defaultMode: 'plan' } }));
-  fs.writeFileSync(path.join(m.rules, 'codex/config.toml'), 'model = "gpt-6-sol"\nsandbox_mode = "read-only"\n');
   assert.equal(m.sync().status, 0);
   settings = JSON.parse(m.read('.claude/settings.json'));
   assert.equal(settings.model, 'opus');
   assert.equal(settings.permissions.defaultMode, 'plan');
-  toml = m.read('.codex/config.toml');
-  assert.match(toml, /^model = "gpt-5\.5"$/m);
-  assert.match(toml, /^sandbox_mode = "read-only"$/m);
 });
 
 test('Local overrides are applied even when the remote has no config file', { skip: !python }, () => {
@@ -164,47 +145,27 @@ test('Local overrides are applied even when the remote has no config file', { sk
   assert.deepEqual(JSON.parse(m.read('.claude/settings.json')), { model: 'opus' });
 });
 
-test('A broken override file stops that tool’s config from syncing and leaves the local config alone', { skip: !python }, () => {
+test('A broken override file stops the config from syncing and leaves the local config alone', { skip: !python }, () => {
   const m = machine(REMOTE);
   fs.writeFileSync(m.file('.claude/settings.json'), '{"model":"local"}');
-  fs.writeFileSync(m.file('.codex/config.toml'), 'model = "local"\n');
   writeOverride(m, 'claude/settings.json', '{ { broken');
-  writeOverride(m, 'codex/config.toml', 'notes = """\nmulti\n"""\n');
   const result = m.sync();
   assert.equal(result.status, 0);
   assert.match(result.stderr, /local override.*is not valid JSON/);
-  assert.match(result.stderr, /local override.*only single-line key = value is supported/);
   assert.equal(m.read('.claude/settings.json'), '{"model":"local"}');
-  assert.equal(m.read('.codex/config.toml'), 'model = "local"\n');
   assert.ok(m.read('.claude/CLAUDE.md').includes('- Rule one'), 'Rule sync is unaffected');
 });
 
-test('Codex hooks.json merges with the hooks already on this machine, and syncing again produces no duplicates', { skip: !python }, () => {
+test('The old tool name codex is refused by the command line, and an old Codex override or folder is never read or written', { skip: !python }, () => {
   const m = machine(REMOTE);
-  const mine = { type: 'command', command: 'my-own-hook' };
-  fs.writeFileSync(m.file('.codex/hooks.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [mine] }], PreToolUse: [{ matcher: 'Bash', hooks: [mine] }] } }));
-  const first = m.sync();
-  assert.equal(first.status, 0, first.stderr);
-  const merged = JSON.parse(m.read('.codex/hooks.json'));
-  assert.equal(merged.hooks.Stop.length, 2, 'Existing local hooks are kept and remote hooks are appended');
-  assert.deepEqual(merged.hooks.Stop[0].hooks[0], mine);
-  assert.equal(merged.hooks.Stop[1].hooks[0].command, 'remote-stop');
-  assert.ok(merged.hooks.PreToolUse, 'Events that exist only locally are kept');
-
-  const before = fs.statSync(m.file('.codex/hooks.json')).mtimeMs;
-  const second = m.sync();
-  assert.match(second.stderr, /Codex is already up to date/);
-  assert.equal(fs.statSync(m.file('.codex/hooks.json')).mtimeMs, before);
-  assert.equal(JSON.parse(m.read('.codex/hooks.json')).hooks.Stop.length, 2);
-});
-
-test('A corrupted local hooks.json is not overwritten and is reported', { skip: !python }, () => {
-  const m = machine(REMOTE);
-  fs.writeFileSync(m.file('.codex/hooks.json'), '{broken');
-  const result = m.sync();
-  assert.equal(result.status, 0);
-  assert.equal(m.read('.codex/hooks.json'), '{broken');
-  assert.match(result.stderr, /hooks\.json/);
+  fs.mkdirSync(m.file('.codex'), { recursive: true });
+  fs.writeFileSync(m.file('.codex/config.toml'), 'model = "mine"\n');
+  writeOverride(m, 'codex/config.toml', 'model = "pinned"\n');
+  const refused = spawnSync('python3', [script, 'codex'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: m.home, T_AGENT_SYNC_CACHE: path.join(m.root, 'cache'), T_AGENT_RULES_BASE: `file://${m.rules}` } });
+  assert.notEqual(refused.status, 0);
+  assert.equal(m.sync().status, 0);
+  assert.equal(m.read('.codex/config.toml'), 'model = "mine"\n');
+  assert.deepEqual(fs.readdirSync(m.file('.codex')), ['config.toml']);
 });
 
 test('A changed terminal activity hook replaces its older copy; the person\'s own hooks and the listener stay', { skip: !python }, () => {

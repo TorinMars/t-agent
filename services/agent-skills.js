@@ -1,10 +1,9 @@
 'use strict';
-// The agent skills that come with T-Agent (see "Agent skills" in docs/design/attention-cli-and-listener.md): one SKILL.md each under rules/skills/<name>/, the same file for Claude Code
-// and Codex. This module installs them on the machine that runs this server, for the user who runs the agents (the terminal user when the service runs
+// The agent skills that come with T-Agent (see "Agent skills" in docs/design/attention-cli-and-listener.md): one SKILL.md each under rules/skills/<name>/, the same file for Claude Code.
+// This module installs them on the machine that runs this server, for the user who runs the agents (the terminal user when the service runs
 // as root and drops privileges, like the listener install in services/attention-plugins.js):
 //   <claude>/skills/<name>/SKILL.md   <claude> = the managed Claude home (lib/claude-home.js: an absolute $CLAUDE_CONFIG_DIR, else
 //                                     <home>/.config/t-agent/claude; "The Claude home of a session" in docs/design/agent-homes.md)
-//   <codex>/skills/<name>/SKILL.md    <codex>  = $CODEX_HOME or ~/.codex
 // The skills:
 //   t-attention  report work to T-Attention. Per machine: `${TA_ATTENTION_CLI:-t-attention}` becomes `${TA_ATTENTION_CLI:-<checkout>/scripts/t-attention.js}`.
 //   tcli         manage files in the OSS bucket of "Image and file upload". Per machine: `${TA_TCLI:+node} "${TA_TCLI:-tcli}"` becomes
@@ -28,7 +27,7 @@ const ROOT = path.resolve(__dirname, '..');
 const OLD_SKILL_NAME = 'task-tracker';
 // The marker file of the rules and skills sync (services/rule-sync.js MARKER), named here so that loading this module never loads the sync.
 const SYNC_MARKER = '.t-agent-sync.json';
-const AGENTS = Object.freeze(['claude', 'codex']);
+const AGENTS = Object.freeze(['claude']);
 // What the installer wrote, per agent and skill: { <agent>: { <skill>: { hash, at, auto } } } (device scope: it describes files of this machine).
 const STATE_KEY = 'agent_skills_v1';
 const sha = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -76,7 +75,7 @@ const TCLI_TOKEN = '${TA_TCLI:+node} "${TA_TCLI:-tcli}"';
 const SKILLS = Object.freeze([
   Object.freeze({
     name: 't-attention',
-    description: 'Teaches Claude Code and Codex to register their work and their sub-agents in T-Attention, to ask you when they need you, and to wait for your confirmation of finished work.',
+    description: 'Teaches Claude Code to register their work and their sub-agents in T-Attention, to ask you when they need you, and to wait for your confirmation of finished work.',
     sourceFile: path.join(ROOT, 'rules', 'skills', 't-attention', 'SKILL.md'),
     cliPath: path.join(ROOT, 'scripts', 't-attention.js'),
     token: ATTENTION_TOKEN,
@@ -84,7 +83,7 @@ const SKILLS = Object.freeze([
   }),
   Object.freeze({
     name: 'tcli',
-    description: 'Teaches Claude Code and Codex to list, upload, download, copy, move and delete files in the bucket of "Image and file upload" with the tcli command.',
+    description: 'Teaches Claude Code to list, upload, download, copy, move and delete files in the bucket of "Image and file upload" with the tcli command.',
     sourceFile: path.join(ROOT, 'rules', 'skills', 'tcli', 'SKILL.md'),
     cliPath: path.join(ROOT, 'scripts', 'tcli.js'),
     token: TCLI_TOKEN,
@@ -92,7 +91,7 @@ const SKILLS = Object.freeze([
   }),
   Object.freeze({
     name: 'browser',
-    description: 'Teaches Claude Code and Codex to drive the user’s browser with tcli browser, learn how a site works, and build up a reusable site entry with tcli site (the site capability library).',
+    description: 'Teaches Claude Code to drive the user’s browser with tcli browser, learn how a site works, and build up a reusable site entry with tcli site (the site capability library).',
     sourceFile: path.join(ROOT, 'rules', 'skills', 'browser', 'SKILL.md'),
     cliPath: path.join(ROOT, 'scripts', 'tcli.js'),
     token: TCLI_TOKEN,
@@ -109,16 +108,14 @@ function renderSkill(name, source, cliPath) {
   return source.split(skill.token).join(skill.replace(cliPath));
 }
 
-// The agent config folders of the user who runs the agents: { claude, codex, user }. Claude's is the managed home the sessions run on, so the
+// The agent config folders of the user who runs the agents: { claude, user }. Claude's is the managed home the sessions run on, so the
 // person's own ~/.claude keeps only what it had.
 function agentDirs({ env = process.env, homedir = os.homedir, terminalUser = () => resolveTerminalUser({ env }) } = {}) {
   let user = null;
   try { user = terminalUser().user || null; } catch { user = null; }
   const where = user ? { env: terminalEnvFor(user, env), home: user.home } : { env, home: homedir() };
-  const absolute = value => (value && path.isAbsolute(value) ? path.resolve(value) : null);
   return {
     claude: claudeHome(where),
-    codex: absolute(where.env.CODEX_HOME) || path.join(where.home, '.codex'),
     user,
   };
 }
@@ -203,7 +200,9 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
   };
   const writeRecord = (agent, name, text, auto) => {
     const all = store.read();
-    store.write({ ...all, [agent]: { ...(all[agent] || {}), [name]: { hash: sha(text), at: now().toISOString(), auto } } });
+    // Only the records of the agents we install for are kept (an older record of another agent is dropped with this write).
+    const kept = Object.fromEntries(Object.entries(all).filter(([key]) => AGENTS.includes(key)));
+    store.write({ ...kept, [agent]: { ...(all[agent] || {}), [name]: { hash: sha(text), at: now().toISOString(), auto } } });
   };
   // inspect() adds the text and the record for the callers inside this module; the answers leave them out.
   const publicState = ({ text, record, ...state }) => state; // eslint-disable-line no-unused-vars
@@ -238,7 +237,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
   const oldDir = root => path.join(root, 'skills', OLD_SKILL_NAME);
   const oldTaskTracker = where => Object.fromEntries(AGENTS.map(agent => [agent, Boolean(lstatOrNull(oldDir(where[agent])))]));
 
-  // One skill: { name, description, claude, codex, cli: { path, found } }.
+  // One skill: { name, description, claude, cli: { path, found } }.
   function skillStatus(name, where = dirs()) {
     const skill = settingsOf(name);
     const content = wanted(name);
@@ -248,7 +247,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     return out;
   }
 
-  // Every skill: { skills: [...], old_task_tracker: { claude, codex }, user }. A skill whose source file is missing (a broken install) is listed with
+  // Every skill: { skills: [...], old_task_tracker: { claude }, user }. A skill whose source file is missing (a broken install) is listed with
   // `error` (the message) and never current, so the others can still be installed.
   function broken(name, where, error) {
     const skill = settingsOf(name);
@@ -265,7 +264,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     return { skills: SKILL_NAMES.map(one), old_task_tracker: oldTaskTracker(where), user: where.user ? where.user.name : null };
   }
 
-  // Writes one skill's SKILL.md for both agents. Per agent: action 'installed' | 'updated' | 'unchanged' | 'refused' (with conflict). Other files stay.
+  // Writes one skill's SKILL.md. Per agent: action 'installed' | 'updated' | 'unchanged' | 'refused' (with conflict). Other files stay.
   function installSkill(name) {
     const content = wanted(name);
     const where = dirs();
@@ -367,13 +366,13 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
   }
   const removeOld = () => ({ ...moveOld(), status: list() });
 
-  // The shape of the first installer (GET /api/attention/skill and its writes), for t-attention only: { claude, codex, old_task_tracker, cli, user }.
+  // The shape of the first installer (GET /api/attention/skill and its writes), for t-attention only: { claude, old_task_tracker, cli, user }.
   function attentionStatus() {
     const where = dirs();
-    const { claude, codex, cli } = skillStatus('t-attention', where);
+    const { claude, cli } = skillStatus('t-attention', where);
     // The first installer's shape has no `modified` or `auto_updated_at`.
     const old = ({ modified, auto_updated_at: autoUpdatedAt, ...state }) => state; // eslint-disable-line no-unused-vars
-    return { claude: old(claude), codex: old(codex), old_task_tracker: oldTaskTracker(where), cli, user: where.user ? where.user.name : null };
+    return { claude: old(claude), old_task_tracker: oldTaskTracker(where), cli, user: where.user ? where.user.name : null };
   }
 
   return { list, skillStatus, install, installSkill, autoUpdate, removeOld, moveOld, attentionStatus };

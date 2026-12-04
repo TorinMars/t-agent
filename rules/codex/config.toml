@@ -1,4 +1,0 @@
-model = "gpt-6-sol"
-approval_policy = "on-request"
-approvals_reviewer = "auto_review"
-sandbox_mode = "workspace-write"

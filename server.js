@@ -238,6 +238,10 @@ app.use('/api', (req, res, next) => {
   clientOrigin(req, res, () => requireAuth(req, res, next));
 });
 
+// Once a main engine is marked, a write of a core setting is made on it: any other engine refuses it with 409 MAIN_ENGINE_ONLY (middleware/main-engine-only.js,
+// "Main engine" in docs/design/settings-sync.md). Behind the gate above, so only a signed-in page gets here.
+app.use('/api', require('./middleware/main-engine-only').createMainEngineOnly());
+
 const authRouter = require('./routes/auth');
 app.use('/auth', authRouter);
 app.use(config.loginPath, authRouter);
@@ -321,6 +325,9 @@ app.use('/api/task-order', require('./routes/task-order').createTaskOrderRouter(
 // The shared page state (services/page-state.js, docs/design/shared-page-state.md): the recent sessions and the page's remembered choices, per owner.
 app.use('/api/page-state', require('./routes/page-state').createPageStateRouter());
 app.use('/api/settings-sync', require('./routes/settings-sync').createSettingsSyncRouter());
+// The main engine (routes/main-engine.js) and the writes of core settings forwarded to it (routes/main-settings.js).
+app.use('/api/main-engine', require('./routes/main-engine').createMainEngineRouter());
+app.use('/api/main-settings', require('./routes/main-settings').createMainSettingsRouter());
 // The per-device settings of a linked device, read and written from this page (routes/device-settings.js).
 app.use('/api/device-settings', require('./routes/device-settings').createDeviceSettingsRouter());
 app.use('/api/remote-tokens', require('./routes/remote-tokens'));
@@ -331,6 +338,26 @@ app.use('/api/service-links', require('./routes/service-links'));
 app.use('/api/sign-in-handover', require('./routes/sign-in-handover').createSignInHandoverRouter());
 // The public address of this engine (routes/public-address.js): the web address links use behind a reverse proxy.
 app.use('/api/public-address', require('./routes/public-address').createPublicAddressRouter());
+// A second copy of the routers of the core settings for the requests that come to this engine as the main one (routes/main-settings.js): the same services,
+// the session check replaced (the request is the page of a linked engine's person, authenticated by the service link and its sealed envelope).
+{
+  const noAuth = (req, res, next) => next();
+  const mainSettings = require('./routes/main-settings');
+  mainSettings.registerApp(mainSettings.createInnerApp([
+    ['/translate', require('./routes/translate').createTranslateRouter({ requireAuth: noAuth })],
+    ['/speech', require('./routes/speech').createSpeechRouter({ requireAuth: noAuth })],
+    ['/oss', require('./routes/oss').createOssRouter({ requireAuth: noAuth })],
+    ['/claude-backends', require('./routes/claude-backends').createClaudeBackendsRouter({ requireAuth: noAuth })],
+    ['/agent-backends', require('./routes/agent-backends').createAgentBackendsRouter({ requireAuth: noAuth })],
+    ['/agent-config', require('./routes/agent-config').createClientRouter({ db: require('./db'), sessionSecret: require('./config').sessionSecret, requireAuth: noAuth })],
+    ['/attention-notify', attentionNotify.createRouter({ requireAuth: noAuth })],
+    // The window's card without noting the page language (it is the other engine's page that asks).
+    ['/attention/widget/settings', attentionWidgetRoutes.peerSettings],
+    ['/attention', attentionRoutes.router],
+    ['/access', require('./routes/access').createAccessRouter({ service: () => accessLog, mode: () => getClientAuth().accessMode() })],
+    ['/learn', require('./routes/learn').createLearnRouter({ requireAuth: noAuth })],
+  ]));
+}
 app.use('/api/remote/v1', require('./routes/remote-api'));
 // Standard Engine API. The Client package bundles it by default and exposes the same protocol as a standalone Engine.
 app.use('/v1', require('./routes/engine-v1'));

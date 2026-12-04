@@ -40,6 +40,8 @@ router.use('/linked-services', require('./linked-services').createLinkedServices
 router.use('/task-order', require('./task-order').createEngineTaskOrderRouter());
 // Settings sync between linked services (routes/settings-sync.js), link tokens only; the values travel sealed for the link.
 router.use('/settings-sync', require('./settings-sync').createEngineSettingsSyncRouter());
+// Writes of the core settings forwarded to this engine as the main one (routes/main-settings.js), link tokens only; request and answer travel sealed.
+router.use('/main-settings', require('./main-settings').createEngineMainSettingsRouter());
 // The English learning sync between linked services (routes/learn-sync.js), link tokens only; the rows travel sealed for the link.
 router.use('/learn-sync', require('./learn-sync').createEngineLearnSyncRouter());
 // The usage data sync between linked services (routes/ui-events-sync.js), link tokens only; the rows travel sealed for the link.
@@ -257,6 +259,9 @@ function infoHandler(req, res) {
       'task-order',
       // settings:sync: GET|PUT /v1/settings-sync and POST /v1/settings-sync/pull, the settings linked services keep as one set (link tokens only).
       ...(require('../services/settings-sync').syncEnabled() ? [require('../services/settings-sync').CAPABILITY] : []),
+      // settings:main: POST /v1/main-settings, the writes of core settings that another linked engine forwards to this one when it is the main engine
+      // (services/main-engine.js); with the sync off this engine cannot be one.
+      ...(require('../services/settings-sync').syncEnabled() ? [require('../services/main-engine').CAPABILITY] : []),
       // learn:sync: GET|PUT /v1/learn-sync, POST /v1/learn-sync/pull and the home routes of a company computer (routes/learn-sync.js), the English
       // learning data linked services keep as one set (link tokens only). Off with SETTINGS_SYNC_ENABLED=false or LEARN_SYNC_ENABLED=false.
       ...(require('../services/learn-sync').syncEnabled() ? [require('../services/learn-sync').CAPABILITY] : []),

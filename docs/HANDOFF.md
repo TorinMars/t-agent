@@ -134,7 +134,7 @@ Design: `docs/design/browser-workflows.md`. Checked end to end with the real ser
 - Phase 3 facts to remember:
   - `/` and `/h5` serve `public/h5.html` (name kept); `sendClientPage` sets the manifest link by address (`/h5` → `manifest-h5.json`, else `manifest.json`). `/web`, `/index.html`, `/h5.html` → 302 `/` (query kept). No user-agent routing.
   - After the login: `/h5` only when `return_to` is `/h5`, else `/` (`safeReturnTo`, `public/js/auth.js`). The login gate still knows `/web`. Since 2.88.1 `return_to` keeps the page's query (`/web?openChat=x` → `/?openChat=x`); only the page paths are accepted, so it is no open redirect.
-  - `build:monaco` is a no-op script ON PURPOSE (kept again in phase 4): an update started by a Client older than 2.88.0 runs `npm run build:monaco` in the new code; without the script that update fails. The new `update-manager.js` no longer calls it. Remove it only when no Client older than 2.88.0 is left.
+  - The no-op `build:monaco` script was removed in the slimming of 2026-12-04: an update started by a Client older than 2.88.0 now fails at that step (such Clients must be updated by hand).
   - Every server endpoint stays ("Endpoints kept for compatibility" in part G, `docs/design/architecture-features-and-page.md`), including PM2 / apps / frp / SSH tunnel / agent config / file sync / environment / bookmarks / workspace / todos / files / reveal / vscode / share / group editing.
   - `npm test` = `node --test --test-concurrency=2 test/*.test.js scripts/test-*-browser.cjs`.
   - Expected merge conflicts with waiting branches: `server.js` near `sendClientPage` (`feat/h5-opt-load` adds `staticAssets` next to the deleted `PHONE_USER_AGENT` line; its startup loop also names `index.html`, harmless), `scripts/h5-shell/Settings.jsx` and `TaskDrawer.jsx` (`feat/h5-opt-ui`), `services/update-manager.js` (`feat/data-home-tagent`), and `public/js/h5-shell.js` (always rebuild after merging). `voice-input.js` was edited away from the hunks of `feat/h5-opt-behaviour` (the export line is untouched).
@@ -244,7 +244,7 @@ Design: `docs/design/browser-workflows.md`. Checked end to end with the real ser
 
 ## Known limitations / leftovers
 
-- The run state of remote terminals depends on `ta` having been run once on the Engine machine (to sync the hook configuration); when you ssh into a remote machine and then run an Agent, the environment variables do not carry over, so the state can only be judged from output rhythm.
+- The run state of a terminal comes from the hooks that every T-Agent terminal gets with its Claude command (`claudeActivityHooks` in `routes/terminal.js`), so a linked Engine needs nothing installed by hand (the `ta` wrapper and `scripts/agent-sync.py` were removed in the slimming of 2026-12-04). When you ssh into a remote machine and then run an Agent, the environment variables do not carry over, so the state can only be judged from output rhythm.
 - Agent state decision: with hooks, the hook wins; Esc/Ctrl+C interruptions do not trigger the Stop hook and are covered by "running and silent for 20 seconds"; an Agent without hooks is judged by output (several outputs within 1.5 seconds means running, about 3 seconds of silence means waiting).
 - The tables `remote_servers`, `engine_*` and `remote_access_tokens` are kept in old databases and **must not be deleted** (they contain remote connections the user saved). New databases still create these tables.
 - There is also an old standalone Engine running in Docker on this server (`node apps/engine/server.js`, running for a long time). The `apps/engine` code has been deleted from the repository, so **rebuilding that image later will fail**; whether to stop it is for the user to decide, so do not touch it on your own.
@@ -255,7 +255,7 @@ Design: `docs/design/browser-workflows.md`. Checked end to end with the real ser
 
 - **Before a large deletion, list what will be deleted and have the user confirm.** v2.28.0 deleted by mistake because "standalone Engine" was understood as "the whole Engine feature", and it took a version to restore.
 - When cleaning up test processes **do not use fuzzy `pkill -f`**: it matches your own shell and may kill live processes. End them precisely by PID. The live Client is at `/www/wwwroot/t-agent/` (systemd `t-agent.service`); the directory here is a development copy.
-- The auto-mode classifier refuses operations that "change the Agent's own configuration" (such as writing `~/.claude` or changing the sync scope of `agent-sync.py`). When refused, stop and tell the user instead of working around it in another way; act after the user explicitly authorizes it.
+- The auto-mode classifier refuses operations that "change the Agent's own configuration" (such as writing `~/.claude`). When refused, stop and tell the user instead of working around it in another way; act after the user explicitly authorizes it.
 - Before pushing, check that the version fields agree and run `git diff --check`, stage only an explicit file list, and after pushing verify that `HEAD` and `origin/main` agree.
 
 ## Interface language (added in v2.62.0)

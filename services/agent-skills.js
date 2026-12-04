@@ -11,8 +11,7 @@
 // Both commands also work outside a T-Agent terminal that way, where the variable is not set (routes/terminal.js sets it in every T-Agent shell).
 // A skill folder that the rules and skills sync owns (it carries .t-agent-sync.json, services/rule-sync.js) is never overwritten: it is reported, and so
 // is a symlinked folder or a file at that name. These skills are never shared by the sync (SKILL_NAMES); a receiver replaces a copy it received before
-// with this install (see "T-Agent's own skills" in docs/design/rules-and-skills-sync.md). The old skill of the earlier tracker (`task-tracker`) can be moved into
-// <data folder>/backups/task-tracker-<time>/ once t-attention is in place; it is moved, never deleted.
+// with this install (see "T-Agent's own skills" in docs/design/rules-and-skills-sync.md)..
 // Automatic update: an installed skill is replaced by the new rendering when T-Agent's copy changes (autoUpdate, once at server start). The installer records the hash
 // of every text it writes (STATE_KEY); a copy whose hash differs from the record was edited by hand and is kept (`modified`). See "Automatic update" in
 // docs/design/attention-cli-and-listener.md.
@@ -24,7 +23,6 @@ const { resolveTerminalUser, terminalEnvFor } = require('../lib/terminal-user');
 const { claudeHome } = require('../lib/claude-home');
 
 const ROOT = path.resolve(__dirname, '..');
-const OLD_SKILL_NAME = 'task-tracker';
 // The marker file of the rules and skills sync (services/rule-sync.js MARKER), named here so that loading this module never loads the sync.
 const SYNC_MARKER = '.t-agent-sync.json';
 const AGENTS = Object.freeze(['claude']);
@@ -162,17 +160,6 @@ function writeAtomic(file, data, user) {
   }
 }
 
-// rename, or across file systems a copy that keeps links as links followed by removing the original: a move either way.
-function moveTree(from, to) {
-  try {
-    fs.renameSync(from, to);
-  } catch (error) {
-    if (error.code !== 'EXDEV') throw error;
-    fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true, errorOnExist: true, force: false });
-    fs.rmSync(from, { recursive: true, force: true });
-  }
-}
-
 // options: env, homedir, terminalUser() -> { user }, dataDir (the server's data folder; default lib/data-home.js), now() -> Date, and
 // skills: { <name>: { sourceFile, cliPath } } to read another source file or write another CLI path for a skill (tests), store: { read(), write(value) } for the
 // records of what was written, log: { info, warn }.
@@ -234,9 +221,6 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     return state;
   }
 
-  const oldDir = root => path.join(root, 'skills', OLD_SKILL_NAME);
-  const oldTaskTracker = where => Object.fromEntries(AGENTS.map(agent => [agent, Boolean(lstatOrNull(oldDir(where[agent])))]));
-
   // One skill: { name, description, claude, cli: { path, found } }.
   function skillStatus(name, where = dirs()) {
     const skill = settingsOf(name);
@@ -247,7 +231,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     return out;
   }
 
-  // Every skill: { skills: [...], old_task_tracker: { claude }, user }. A skill whose source file is missing (a broken install) is listed with
+  // Every skill: { skills: [...], user }. A skill whose source file is missing (a broken install) is listed with
   // `error` (the message) and never current, so the others can still be installed.
   function broken(name, where, error) {
     const skill = settingsOf(name);
@@ -261,7 +245,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     const one = name => {
       try { return skillStatus(name, where); } catch (error) { if (error instanceof AgentSkillError) return broken(name, where, error); throw error; }
     };
-    return { skills: SKILL_NAMES.map(one), old_task_tracker: oldTaskTracker(where), user: where.user ? where.user.name : null };
+    return { skills: SKILL_NAMES.map(one), user: where.user ? where.user.name : null };
   }
 
   // Writes one skill's SKILL.md. Per agent: action 'installed' | 'updated' | 'unchanged' | 'refused' (with conflict). Other files stay.
@@ -341,41 +325,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     return { updated, backup };
   }
 
-  // Moves <agent>/skills/task-tracker into <data folder>/backups/task-tracker-<time>/<agent>/task-tracker. Skipped per agent: 'missing', 'not-installed'
-  // (t-attention is not in place there, so the agent would be left without one), 'rule-sync' (the sync owns it and would only bring it back).
-  function moveOld() {
-    const content = wanted('t-attention');
-    const where = dirs();
-    const stamp = now().toISOString().replace(/[:.]/g, '-');
-    let backup = path.join(backupRoot(), `task-tracker-${stamp}`);
-    for (let n = 2; lstatOrNull(backup); n += 1) backup = path.join(backupRoot(), `task-tracker-${stamp}-${n}`);
-    const moved = [];
-    const skipped = [];
-    for (const agent of AGENTS) {
-      const from = oldDir(where[agent]);
-      const stat = lstatOrNull(from);
-      if (!stat) { skipped.push({ agent, path: from, reason: 'missing' }); continue; }
-      if (!inspect(where[agent], 't-attention', content, agent).installed) { skipped.push({ agent, path: from, reason: 'not-installed' }); continue; }
-      if (!stat.isSymbolicLink() && stat.isDirectory() && syncOwner(from)) { skipped.push({ agent, path: from, reason: 'rule-sync' }); continue; }
-      const to = path.join(backup, agent, OLD_SKILL_NAME);
-      fs.mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });
-      moveTree(from, to);
-      moved.push({ agent, from, to });
-    }
-    return { ok: true, moved, skipped, backup: moved.length ? backup : null };
-  }
-  const removeOld = () => ({ ...moveOld(), status: list() });
-
-  // The shape of the first installer (GET /api/attention/skill and its writes), for t-attention only: { claude, old_task_tracker, cli, user }.
-  function attentionStatus() {
-    const where = dirs();
-    const { claude, cli } = skillStatus('t-attention', where);
-    // The first installer's shape has no `modified` or `auto_updated_at`.
-    const old = ({ modified, auto_updated_at: autoUpdatedAt, ...state }) => state; // eslint-disable-line no-unused-vars
-    return { claude: old(claude), old_task_tracker: oldTaskTracker(where), cli, user: where.user ? where.user.name : null };
-  }
-
-  return { list, skillStatus, install, installSkill, autoUpdate, removeOld, moveOld, attentionStatus };
+  return { list, skillStatus, install, installSkill, autoUpdate };
 }
 
 let shared = null;
@@ -385,5 +335,5 @@ function getAgentSkills() {
 }
 
 module.exports = {
-  createAgentSkills, getAgentSkills, renderSkill, agentDirs, AgentSkillError, SKILLS, SKILL_NAMES, STATE_KEY, ATTENTION_TOKEN, TCLI_TOKEN, OLD_SKILL_NAME, SYNC_MARKER, AGENTS,
+  createAgentSkills, getAgentSkills, renderSkill, agentDirs, AgentSkillError, SKILLS, SKILL_NAMES, STATE_KEY, ATTENTION_TOKEN, TCLI_TOKEN, SYNC_MARKER, AGENTS,
 };

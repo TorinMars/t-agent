@@ -71,8 +71,6 @@ Peer file access (`services/peer-fs.js`) refuses `<home>/.config/t-agent/claude/
 - **The rules and skills sync** writes the shared rules, shared Claude settings and shared skills into the managed home.
 - **The T-Attention listener install** of T-Agent (`t-attention login`, the Settings button) writes the listener hooks into
   `<CLAUDE_CONFIG_DIR>/settings.json`, so sessions report to T-Attention. The plugin overview's "tool hooks" check looks at the same file.
-  `scripts/agent-sync.py`, run by the person from an ordinary shell, still writes the home it finds (`$CLAUDE_CONFIG_DIR` or `~/.claude`): that is the
-  person's own copy, not the one T-Agent's sessions use.
 
 ## Limits
 

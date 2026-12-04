@@ -125,7 +125,7 @@ If t-agent runs as root on a Linux server, Claude Code in the web terminal refus
 - "In progress / To do / Done" are system groups that cannot be modified; a custom group can only be deleted when it has no tasks.
 - Remote interactive terminals are used through the Client proxy; the browser never stores an Engine Token.
 - The name, HTTP/HTTPS address and port of a remote connection can be changed, and the old address is overwritten only after verification succeeds.
-- The run state of a remote terminal comes from the PTY and hooks on that Engine: run `ta` once on the Engine's machine as well; see "Terminal run state".
+- The run state of a remote terminal comes from the PTY and hooks on that Engine; nothing has to be installed on its machine by hand, see "Terminal run state".
 
 ### Service links
 
@@ -380,7 +380,7 @@ t-attention import-tasks-md ~/SELF-ATTENTION/TASKS.md --dry-run   # import a SEL
 - Statuses can also be given the SELF-ATTENTION way (`"In Progress"`, `"Completed - Confirmed"`, ...).
 - Every command takes `--json`. Exit codes: 0 ok, 1 usage (also a value the server refuses), 2 not logged in or token refused, 3 not found, 4 server or network error.
 - Config: `--url` / `--token` > `TA_ATTENTION_URL` / `TA_ATTENTION_TOKEN` > `~/.tagent/attention-client.json` (mode 600, written by `login`; `TAGENT_HOME` moves the folder).
-- `login` also records where the Claude Code listener lives (`~/.tagent/listeners/claude-hook.path`) and adds the listener hooks to `~/.claude/settings.json` (it keeps everything else there and makes a `.t-agent.bak` copy before the first change; `--no-hooks` skips this; `ta` syncs the same hooks). With that, every Claude Code session becomes one task: working while it runs, Needs you on a permission prompt or a question, Review when the turn ends, Failed on an API error. Without a login the hook does nothing.
+- `login` also records where the Claude Code listener lives (`~/.tagent/listeners/claude-hook.path`) and adds the listener hooks to `~/.claude/settings.json` (it keeps everything else there and makes a `.t-agent.bak` copy before the first change; `--no-hooks` skips this). With that, every Claude Code session becomes one task: working while it runs, Needs you on a permission prompt or a question, Review when the turn ends, Failed on an API error. Without a login the hook does nothing.
 
 Easier ways to connect Claude Code:
 
@@ -591,17 +591,6 @@ node scripts/verify-node-pty.js
 ```
 
 `--omit=dev` leaves out the build and test tools, which the service does not need; leave it out in a checkout where you also run the tests. Then restart the service for the current system, and force-refresh static assets in the browser with `Command/Ctrl + Shift + R`.
-
-### Migrate a package install to a Git install
-
-A newer install directory can use the general migration script directly. The script keeps `.env`, `data/`, `logs/` and `tasks/`, and makes a full backup of the original install in a sibling directory:
-
-```bash
-# Client
-T_AGENT_REF=main ./scripts/migrate-to-git.sh
-```
-
-When an old package does not have the general script yet, first download the script from the target branch into the current project's `scripts/` directory. During migration a systemd or launchd service is stopped and registered again automatically; a Linux environment without systemd needs the current process stopped by hand first. After confirming that the configuration and tasks of the new install are fine, deal with the backup yourself.
 
 ## Service management
 
@@ -1005,81 +994,22 @@ When an Agent is interrupted midway with Esc or Ctrl+C, the end hook is not trig
 
 **Linked engines in sessions**: while "Sessions can read files on linked devices" (Settings → Devices) is on, Claude started in a T-Agent terminal also gets the read-only MCP server `t-agent-peers` (`scripts/peer-mcp.js`) for that process only, with `--mcp-config "$TA_MCP_CONFIG"`. Its tools `list_engines`, `list_dir`, `read_file` and `search` read the files of linked engines through this engine (home folder only, sensitive files left out); nothing in `~/.claude` is changed, and your own MCP servers keep working. The switch applies to sessions started after the change.
 
-- Run `ta` (or `claude` with the sync function) once on the target machine, and only then is the configuration written to `~/.claude/settings.json`.
-- Claude started in a T-Agent terminal gets the activity hooks with `--settings "$TA_CLAUDE_SETTINGS"` as well, so its state does not depend on that file. A session that waits at a question shows "Needs selection" (it asks you to choose or enter something) or "Needs acceptance" (it waits for your approval: a permission, the plan); "Needs you" stays for a finished turn you have not seen.
+- Claude started in a T-Agent terminal gets the activity hooks with `--settings "$TA_CLAUDE_SETTINGS"`, so its state does not depend on `~/.claude/settings.json` and nothing has to be installed on the machine. A session that waits at a question shows "Needs selection" (it asks you to choose or enter something) or "Needs acceptance" (it waits for your approval: a permission, the plan); "Needs you" stays for a finished turn you have not seen.
 - When you ssh into a remote machine and then run an Agent, the environment variables are not carried over, and in that case the state is decided by output.
 - Requires `curl`.
 
 ## Dev environment install script
 
-> **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (the scripts in `scripts/`; the "Utilities" tab that copied the command is gone), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.
-
-The command copied by the "Utilities" tab at the top of the page runs `scripts/install-claude-code.sh`. It suits macOS and Linux, installs everything into the current user's directory, and uses neither Homebrew nor `sudo`:
+`scripts/install-claude-code.sh` suits macOS and Linux, installs everything into the current user's directory, and uses neither Homebrew nor `sudo`:
 
 1. Check the system, architecture, `curl`/`wget`, `tar`, `git`, and whether `claude.ai` and `github.com` are reachable.
 2. Install Claude Code (the official native installer); skipped when already installed.
 3. When there is no SSH key, generate an `ed25519` key (no passphrase by default) and show only the public key; an existing key of any kind is never overwritten.
-4. Install the sync program to `~/.local/share/t-agent/agent-sync.py`, sync once, and write a `claude` wrapper function into the shell config (see "User-level rules and default configuration sync" below); `--skip sync` skips it, and with `--no-modify-path` it only syncs once and writes no wrapper functions.
-5. Install the unified command `ta` to `~/.local/bin/ta` (see "Unified command ta" below); `--skip ta` skips it, and an existing program of the same name is never overwritten.
-6. Install PM2 (see "PM2 process management" below); `--skip pm2` skips it.
-7. With `--with-apps` (macOS local desktop session only), download and install Maccy, Snipaste and Clash Verge Rev: all are official Apple-notarized packages whose code signature and system version requirement are verified before installing, installed to `/Applications` by default (`~/Applications` when it is not writable, or choose with `--apps-dir`); installed ones are skipped, and over an SSH login they are skipped automatically. The "Accessibility" and "Screen Recording" permissions needed on first launch must be granted by hand.
-8. Append `~/.local/bin` to the shell config file (only once) and finally summarize the result of each item; if any item fails the exit code is 1.
+4. Install PM2 (see "PM2 process management" below); `--skip pm2` skips it.
+5. With `--with-apps` (macOS local desktop session only), download and install Maccy, Snipaste and Clash Verge Rev: all are official Apple-notarized packages whose code signature and system version requirement are verified before installing, installed to `/Applications` by default (`~/Applications` when it is not writable, or choose with `--apps-dir`); installed ones are skipped, and over an SSH login they are skipped automatically. The "Accessibility" and "Screen Recording" permissions needed on first launch must be granted by hand.
+6. Append `~/.local/bin` to the shell config file (only once) and finally summarize the result of each item; if any item fails the exit code is 1.
 
-Options: `--check` (check only), `--upgrade`, `--no-modify-path`, `--passphrase`, `--skip claude|ssh|sync|ta|pm2`, `--with-apps`, `--apps-dir DIR`, for example `curl -fsSL <script-url> | bash -s -- --check`.
-
-## Proxy install and subscription setup
-
-> **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (the script; the "Utilities" tab is gone), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.
-
-The "Configure proxy" command on the "Utilities" page runs `scripts/install-proxy.sh`, which only prompts for the subscription link and needs no `sudo`:
-
-- **macOS (default)**: checks that Clash Verge is installed (install it first with `install-claude-code.sh --with-apps`) and imports the subscription into Clash Verge with a `clash://install-config` deep link; the "System Proxy" switch must be turned on by hand in the app.
-- **Linux / macOS with `--core`**: downloads the latest mihomo core to `~/.local/bin`, fetches the subscription to `~/.config/mihomo/config.yaml`, forces it to listen on this machine only (mixed port 7890 by default and controller 127.0.0.1:9090 by default, changeable with `--port` and `--controller-port`), validates the configuration, and runs it as a `systemd --user` service; without a systemd user service it falls back to a background process. It also generates `~/.config/mihomo/proxy-env.sh`, and after `source` you switch the proxy environment variables of the current terminal with `proxy_on` / `proxy_off`.
-- **Subscription link**: only read as hidden input from the terminal (or from `T_AGENT_PROXY_SUB_URL` when there is no terminal) and saved to a file with mode 600; it is never printed and never appears in process arguments or logs. The subscription content must be in Clash/mihomo format, otherwise a hint is shown.
-- Other options: `--update` (fetch again with the saved subscription and restart), `--status`, `--reconfigure`, `--upgrade`, `--no-service`.
-
-## Local install wizard
-
-> **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (the script; the "Utilities" tab is gone), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.
-
-The "Copy wizard start command" on the "Utilities" page runs `scripts/setup-wizard.sh`: it downloads `setup-wizard.py`, `setup-wizard.html` and the two install scripts into a temporary directory (deleted on exit) and starts a web wizard where you can tick the dev environment and Mac apps, enter the subscription link and watch the output live. It needs Python 3.6+ (standard library only), with the options `--port N` (default 8765), `--no-browser` and `--idle-timeout seconds`.
-
-Security constraints:
-- It only listens on `127.0.0.1`. When running on a remote server, follow the terminal prompt and run `ssh -L 8765:127.0.0.1:8765 <username>@<server>` on your own computer, then open the printed address in a browser.
-- A random token is generated at every start and wiped from the address bar after the page loads; every endpoint checks the token, `Host` and `Origin`, POST only accepts JSON, and no access log is written.
-- Only the two install scripts can be run, the arguments are built from an allowlist, the page cannot submit arbitrary commands, and only one task runs at a time.
-- The subscription link is only passed to child processes through an environment variable, is automatically replaced by `***` in the output and is not kept by the server; the input box is cleared right after the page submits it.
-- It exits automatically after 30 minutes without activity (and with no task running), and "Quit wizard" can also be clicked on the page.
-
-## User-level rules and default configuration sync
-
-`scripts/agent-sync.py` (the install script puts it in `~/.local/share/t-agent/`) pulls the user-level rules and default configuration from this repository's `rules/` directory before every start of `claude` and merges them into the machine; see `rules/README.md` for details. Current defaults:
-
-- Claude Code: model `sonnet`, `permissions.defaultMode = auto` (permission requests are reviewed automatically), and the terminal state reporting hook.
-
-Key points:
-- Rule files only replace the `<!-- t-agent:managed:begin/end -->` block and local rules outside the block are kept; the configuration only overwrites the keys listed remotely, and the other local keys, comments and `[tables]` are kept; a `.t-agent.bak` backup is made before the first modification.
-- The trigger is a shell function: `claude() { …sync…; command claude "$@"; }`. The t-agent web terminal starts an interactive shell, so it takes effect there too; running the binary directly without going through the shell does not trigger it.
-- Network access uses ETag conditional requests with a total limit of about 5 seconds; after a failure there is no network access for 10 minutes and the last cache is used, so it never blocks the tool from starting. When GitHub is unreachable there is at most one delay of about 3 seconds every 10 minutes.
-- To pin some keys of one machine to different values: create `~/.config/t-agent/overrides/claude/settings.json` on that machine (same format as the remote file, writing only the keys to pin); the override wins over the remote, see `rules/README.md`.
-- A corrupted local file (that cannot be parsed) is not overwritten, only reported. After a remote change is pushed to `main`, each machine picks it up the next time it starts the tool.
-- To undo: delete the content between `# >>> t-agent agent-sync >>>` and `# <<< t-agent agent-sync <<<` in the shell config.
-
-## Unified command ta
-
-`ta` is a standalone script that does not depend on the shell config (`scripts/ta.sh`, installed to `~/.local/bin/ta`), so you only need to remember this one command:
-
-| Command | What actually runs |
-|---|---|
-| `ta` | `claude` (the default tool) |
-| `ta -c` | `claude -c` (resume the latest session in the current directory) |
-| `ta -p "prompt"` | `claude -p "prompt"` (non-interactive run) |
-| `ta -m opus` | `claude --model opus` |
-
-- The tool name `claude` (`c`) can be written first; when omitted the default tool, `claude`, is used.
-- Only `-c/--continue`, `-p/--prompt` and `-m/--model` are translated and the other arguments are passed through unchanged; what follows `--` is always passed through unchanged.
-- `ta --dry-run …` only prints the command that would run. The remote rules and configuration are synced before starting as well (a failure or a missing Python does not block starting).
-- The original `claude` command keeps working.
+Options: `--check` (check only), `--upgrade`, `--no-modify-path`, `--passphrase`, `--skip claude|ssh|pm2`, `--with-apps`, `--apps-dir DIR`, for example `curl -fsSL <script-url> | bash -s -- --check`. Shared rules and skills are not set up here: use "Rules and skills sync" in Settings -> Devices.
 
 ## Agent config (default settings for several servers)
 
@@ -1098,7 +1028,7 @@ The "Agent config" page (⚙️) in the main navigation maintains one **global d
 - **Empty = leave alone**: items that are not filled in do not change the existing values on the target machine; a push writes only the items that were filled in, and everything else, including comments, is kept as it is. A value that was already written cannot currently be removed by emptying it.
 - **Global default + per-server override**: items filled in the override win over the global default; choosing "Leave unmanaged on this server" means that item is not changed on that server when pushing. "View current" reads the actual configuration on the target machine for comparison.
 - **Push**: "Save and push to all servers", or "Push" on a single server row. The result (time, success / failure reason) is shown in the server list. Remote servers are written through the existing Engine connection (`PUT /v1/agent-config`, capability `agent-config:manage`, which needs an owner token); an old Engine asks you to upgrade first.
-- **Relation to rule sync**: every time `claude` starts, `agent-sync.py` overwrites same-named keys with the values in the repository's `rules/`. To make the values set here last, a push writes, besides the tool config, the machine's local override file as well (`~/.config/t-agent/overrides/claude/settings.json`; see "User-level rules and default configuration sync").
+- **Local override file**: a push writes, besides the tool config, the machine's local override file as well (`~/.config/t-agent/overrides/claude/settings.json`).
 - **Security**: high-privilege values such as "Skip all confirmations" and "Full access", and the status line command, take effect on the target machine, so only push to servers you trust. When a configuration file is not valid JSON, that tool is skipped this time without changes and the reason is shown. Global defaults and overrides are stored in the Client's `system_state` table (key `agent-config:<login name>`).
 - Status line item names and effort levels depend on the installed Claude Code version, and values they do not recognize are ignored or flagged by the tool itself.
 

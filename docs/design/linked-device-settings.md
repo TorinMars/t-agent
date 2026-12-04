@@ -11,7 +11,7 @@ The per-device parts of the settings sheet ("This device only") can be read and 
 | `GET /auth/me` | `/auth/me` (answers only `{ work_dir, effective_work_dir }`, never the account or access mode) | |
 | `PUT /auth/settings` | `/auth/settings` | `work_dir` |
 | `GET`, `PUT /peer-fs/settings` | `/api/peer-fs/settings` | `enabled` |
-| `GET /agent-skills`, `POST /agent-skills/<name>/install`, `POST /agent-skills/t-attention/remove-old` | `/api/agent-skills` | none |
+| `GET /agent-skills`, `POST /agent-skills/<name>/install` | `/api/agent-skills` | none |
 | `GET`, `PUT /rule-sync`; `POST /rule-sync/{create-shared,push,reset-source,remove-import,dismiss-local-changes}`; `GET`, `PUT /rule-sync/shared` | `/api/rule-sync` | `role, skills, claude_settings_keys, keep_local` (`codex` of an older page is still passed on and ignored); `content, base_revision` |
 | `GET`, `PUT /attention/widget/settings` | `/api/attention/widget/settings` | `enabled` only: the window language is shared |
 | `GET`, `PUT /device-tier` | `/api/device-tier` (see "Device tier" below) | `company_computer` |

@@ -1,7 +1,7 @@
 // Settings -> Tasks and files -> "Agent skills" (scripts/h5-shell/AgentSkillsSettings.jsx), the pointer to it in T-Attention (AttentionSkillSettings.jsx)
 // and the tcli switch of "Image and file upload" (Settings.jsx OssAgentAccess) in real Chromium, against a mocked /api/agent-skills and /api/oss/agent-access:
-// - phone 390x844 (touch): both skills listed in order, nothing installed, the old task-tracker skill found: chips, paths, the note; "Replace
-//   the old task-tracker skill" installs t-attention and then moves the old one; Install of tcli installs only tcli; the OSS switch is on, turning it off
+// - phone 390x844 (touch): both skills listed in order, nothing installed: chips, paths; Install of t-attention installs only t-attention and Install of
+//   tcli only tcli; the OSS switch is on, turning it off
 //   sends PUT { enabled: false }, a failed PUT shows the error and what is really in effect. Everything fits, the buttons are 44px high.
 // - phone 320x700: everything still fits.
 // - computer 1440x900 (mouse): tcli is out of date for Claude and Update is refused because the rules and skills sync manages the folder: the refusal is reported; an older
@@ -25,7 +25,7 @@ const where = (agent, name) => `/Users/me/.${agent}/skills/${name}/SKILL.md`;
 
 const state = (agent, name, fields = {}) => ({ installed: false, path: where(agent, name), current: false, conflict: null, ...fields });
 const skill = (name, claude = {}) => ({ name, description: DESCRIPTIONS[name], claude: state('claude', name, claude), cli: { path: `/opt/t-agent/scripts/${name}.js`, found: true } });
-const view = (skills, old = { claude: false }) => ({ skills, old_task_tracker: old, user: null });
+const view = skills => ({ skills, user: null });
 const done = { installed: true, current: true };
 const AUTO_AT = '2026-12-02T01:02:03.456Z';
 const auto = { installed: true, current: true, modified: false, auto_updated_at: AUTO_AT };
@@ -70,7 +70,6 @@ async function openPage(browser, { width = 390, height = 844, wide = false, chin
       if (pathname === '/api/agent-skills' && method === 'GET') return json(model.view);
       const install = /^\/api\/agent-skills\/([^/]+)\/install$/.exec(pathname);
       if (install && method === 'POST') { const answer = model.install(install[1]); model.view = answer.status; return json(answer); }
-      if (pathname === '/api/agent-skills/t-attention/remove-old' && method === 'POST') { const answer = model.removeOld(); model.view = answer.status; return json(answer); }
     }
     if (pathname === '/api/attention' && method === 'GET') return json({ items: [], host: 'mac' });
     if (pathname === '/api/attention/plugins') return json({ listeners: [], notifiers: [] });
@@ -113,20 +112,17 @@ async function assertFits(page, label) {
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
-    // ── Phone 390x844: nothing installed, the old skill for both; replace it, install tcli, the OSS switch ──
+    // ── Phone 390x844: nothing installed; install t-attention, install tcli, the OSS switch ──
     {
       let skills = [skill('t-attention'), skill('tcli')];
       const model = {
         calls: [],
         access: { enabled: true },
-        view: view(skills, { claude: true }),
+        view: view(skills),
         install: name => {
           skills = skills.map(item => (item.name === name ? skill(name, done) : item));
-          return { ok: true, name, results: { claude: { action: 'installed', path: where('claude', name) } }, status: view(skills, model.view.old_task_tracker) };
+          return { ok: true, name, results: { claude: { action: 'installed', path: where('claude', name) } }, status: view(skills) };
         },
-        removeOld: () => ({ ok: true, backup: '/Users/me/.tagent/backups/task-tracker-2026-11-12T10-20-30-456Z', moved: [
-          { agent: 'claude', from: '/Users/me/.claude/skills/task-tracker', to: '/Users/me/.tagent/backups/task-tracker-2026-11-12T10-20-30-456Z/claude/task-tracker' },
-        ], skipped: [], status: view(skills) }),
       };
       const { context, page, errors, tap, shot, openGroup } = await openPage(browser, { model });
       await openGroup('tasks-files');
@@ -137,7 +133,6 @@ async function assertFits(page, label) {
       for (const name of ['t-attention', 'tcli']) for (const agent of ['claude']) assert.equal(await chip(page, name, agent), 'Not installed');
       assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-agent[data-agent="claude"] .h5-skill-path').innerText(), where('claude', 'tcli'));
       assert.equal(await page.locator(button('tcli')).innerText(), 'Install');
-      assert.match(await page.locator('#h5-skill-old').innerText(), /old task-tracker skill is still installed[\s\S]*Claude Code/);
       // The OSS switch, in "Image and file upload".
       await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled') && !document.getElementById('h5-oss-agent-enabled').disabled);
       assert.equal(await page.locator('#h5-oss-agent-enabled').isChecked(), true);
@@ -147,11 +142,10 @@ async function assertFits(page, label) {
       await shot('phone-before');
       await shot('phone-oss', '#h5-oss-agent');
 
-      await tap('#h5-skill-replace-old');
-      await page.locator('#h5-skill-old').waitFor({ state: 'detached' });
-      assert.deepEqual(model.calls.filter(call => call.includes('agent-skills')), ['GET /api/agent-skills', 'POST /api/agent-skills/t-attention/install', 'POST /api/agent-skills/t-attention/remove-old'], 'install first, then move the old one');
-      const said = await page.locator('#h5-agent-skills-feedback').innerText();
-      assert.match(said, /^t-attention · Claude Code: Installed\nClaude Code: The old task-tracker skill was moved to \/Users\/me\/\.tagent\/backups\/task-tracker-[^\n]+\/claude\/task-tracker$/);
+      await tap(button('t-attention'));
+      await page.locator('#h5-agent-skills-feedback', { hasText: 't-attention · Claude Code' }).waitFor();
+      assert.deepEqual(model.calls.filter(call => call.includes('agent-skills')), ['GET /api/agent-skills', 'POST /api/agent-skills/t-attention/install']);
+      assert.equal(await page.locator('#h5-agent-skills-feedback').innerText(), 't-attention · Claude Code: Installed');
       assert.equal(await chip(page, 't-attention', 'claude'), 'Installed');
       assert.equal(await chip(page, 'tcli', 'claude'), 'Not installed', 'only t-attention was installed');
       assert.equal(await page.locator(button('t-attention')).innerText(), 'Up to date');
@@ -181,7 +175,7 @@ async function assertFits(page, label) {
 
     // ── Phone 320x700: it still fits ──
     {
-      const model = { calls: [], access: { enabled: false }, view: view([skill('t-attention', done), skill('tcli', { conflict: 'rule-sync', installed: true, sync_source: 'Studio' })], { claude: true }), install: () => { throw new Error('not expected'); }, removeOld: () => { throw new Error('not expected'); } };
+      const model = { calls: [], access: { enabled: false }, view: view([skill('t-attention', done), skill('tcli', { conflict: 'rule-sync', installed: true, sync_source: 'Studio' })]), install: () => { throw new Error('not expected'); } };
       const { context, page, errors, openGroup, shot } = await openPage(browser, { width: 320, height: 700, model });
       await openGroup('tasks-files');
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
@@ -203,7 +197,6 @@ async function assertFits(page, label) {
         access: null,
         view: view([skill('t-attention', auto), skill('tcli', { installed: true, current: false, modified: true })]),
         install: name => ({ ok: false, name, results: { claude: { action: 'refused', path: where('claude', name), conflict: 'rule-sync', sync_source: 'Studio' } }, status: after }),
-        removeOld: () => { throw new Error('not expected'); },
       };
       const { context, page, errors, tap, openGroup, settled } = await openPage(browser, { wide: true, model });
       // The pointer in T-Attention opens Tasks and files at Agent skills.
@@ -229,7 +222,6 @@ async function assertFits(page, label) {
       assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-auto').count(), 0);
       assert.equal(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-agent[data-agent="claude"] .h5-skill-auto').innerText(), `Updated automatically ${await page.evaluate(at => new Date(at).toLocaleString(), AUTO_AT)}`);
       assert.equal(await page.locator(button('tcli')).isDisabled(), false);
-      assert.equal(await page.locator('#h5-skill-old').count(), 0, 'no old skill, no note');
       assert.equal(await page.locator(button('t-attention')).innerText(), 'Up to date');
       assert.equal(await page.locator(button('tcli')).innerText(), 'Update');
       await tap(button('tcli'));
@@ -250,7 +242,7 @@ async function assertFits(page, label) {
 
     // ── Phone 390x844 in Chinese ──
     {
-      const model = { calls: [], access: { enabled: true }, view: view([skill('t-attention', auto), skill('tcli', { installed: true, current: false, modified: true })], { claude: true }), install: name => ({ ok: true, name, results: { claude: { action: 'installed', path: where('claude', name) } }, status: view([skill('t-attention', done), skill('tcli', done)], { claude: true }) }), removeOld: () => { throw new Error('not expected'); } };
+      const model = { calls: [], access: { enabled: true }, view: view([skill('t-attention', auto), skill('tcli', { installed: true, current: false, modified: true })]), install: name => ({ ok: true, name, results: { claude: { action: 'installed', path: where('claude', name) } }, status: view([skill('t-attention', done), skill('tcli', done)]) }) };
       const { context, page, errors, tap, shot, openGroup } = await openPage(browser, { chinese: true, model });
       await openGroup('tasks-files');
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
@@ -260,9 +252,8 @@ async function assertFits(page, label) {
       assert.equal(await chip(page, 't-attention', 'claude'), '\u5df2\u5b89\u88c5');
       assert.equal(await chip(page, 'tcli', 'claude'), '\u5df2\u624b\u52a8\u4fee\u6539');
       assert.ok(part.includes('\u5df2\u81ea\u52a8\u66f4\u65b0') && part.includes('\u8fd9\u4efd\u6280\u80fd\u88ab\u624b\u52a8\u6539\u8fc7'), 'the two new texts are translated');
-      assert.ok(part.includes('\u66ff\u6362\u65e7\u7684 task-tracker \u6280\u80fd'), 'the replace button is translated');
       assert.ok(part.includes('tcli') && part.includes('t-attention') && part.includes('Claude Code'), 'names stay as they are');
-      assert.ok(!/Teaches|Skills teach|old task-tracker skill is still|Agent skills|Not installed|Up to date|Install\b|changed by hand|Updated automatically/.test(part), `no English left: ${part}`);
+      assert.ok(!/Teaches|Skills teach|Agent skills|Not installed|Up to date|Install\b|changed by hand|Updated automatically/.test(part), `no English left: ${part}`);
       const access = await page.locator('#h5-oss-agent').innerText();
       assert.ok(access.includes('\u5141\u8bb8\u667a\u80fd\u4f53\u4f1a\u8bdd\u7ba1\u7406 OSS \u6587\u4ef6\uff08tcli\uff09'), `the switch is translated: ${access}`);
       assert.ok(!/Let agent sessions|The access key never/.test(access), access);

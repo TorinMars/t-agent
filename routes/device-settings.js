@@ -30,7 +30,6 @@ const ALLOWLIST = Object.freeze([
   { method: 'PUT', path: /^\/peer-fs\/settings$/, body: ['enabled'] },
   { method: 'GET', path: /^\/agent-skills$/, body: null },
   { method: 'POST', path: new RegExp(`^/agent-skills/${SKILL_NAME}/install$`), body: [], timeoutMs: 60_000 },
-  { method: 'POST', path: /^\/agent-skills\/t-attention\/remove-old$/, body: [], timeoutMs: 60_000 },
   { method: 'GET', path: /^\/rule-sync$/, body: null },
   // `codex` is still forwarded: an older page sends it and an older engine reads it; this version accepts and ignores it.
   { method: 'PUT', path: /^\/rule-sync$/, body: ['role', 'codex', 'skills', 'claude_settings_keys', 'keep_local'], timeoutMs: 30_000 },

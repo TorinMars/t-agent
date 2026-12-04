@@ -180,6 +180,11 @@ I18n.add({
   '{1}, the main engine, is offline. Learning opens again when it is back.': '主引擎 {1} 已离线。等它恢复后，英语学习就能再打开。',
   '{1} answer waits to be sent to {2}': '有 {1} 条答题记录在等着发送给 {2}',
   '{1} answers wait to be sent to {2}': '有 {1} 条答题记录在等着发送给 {2}',
+  // T-Attention tasks on the main engine (services/attention-main.js)
+  '{1}, the main engine, is offline. Tasks show again when it is back.': '主引擎 {1} 已离线。等它恢复后，任务就会再显示。',
+  '{1}, the main engine, is not linked to this device. Tasks show again when it is linked.': '主引擎 {1} 没有与这台设备连接。连接上之后，任务就会再显示。',
+  '{1} changes are waiting to be sent': '有 {1} 项改动在等待发送',
+  'The tasks of this device are on {1}': '这台设备的任务保存在 {1} 上',
   "{1} can't be reached. Your answers are kept on this computer for now and moved to {1} when it is back.": '连不上 {1}。你的答题记录先保存在这台电脑上，等 {1} 恢复后会自动转过去。',
   'The counts are those of the last copy from {1} plus what you answered here.': '这些数字来自 {1} 最近一次的副本，再加上你在这里的答题。',
   'T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with. It is installed on {1}.': 'T-Agent 可以保存自己的 Claude Code，这样每个会话启动的都是检查过的版本。它安装在 {1} 上。',

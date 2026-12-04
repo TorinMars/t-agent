@@ -319,6 +319,15 @@ function createPersonalHome(options) {
         return entry.id;
       },
       pending: () => listOf(feature).map(entry => ({ ...entry })),
+      // Changes the writes that wait: `mapper(entry)` returns the entry to keep (the same object when nothing changes). Used when a later write names
+      // something that an earlier one has just created on the main engine (a provisional id of a new task).
+      rewrite(mapper) {
+        const list = listOf(feature);
+        let changed = false;
+        const next = list.map(entry => { const out = mapper({ ...entry }); if (out && JSON.stringify(out) !== JSON.stringify(entry)) { changed = true; return { ...out, id: entry.id }; } return entry; });
+        if (changed) writeBox(feature, next);
+        return changed;
+      },
       size: () => listOf(feature).length,
       flush,
       kick() { if (listOf(feature).length) { tries = 0; void flush().catch(() => {}); } },

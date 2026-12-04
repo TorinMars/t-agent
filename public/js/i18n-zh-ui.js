@@ -1401,6 +1401,7 @@ I18n.add({
   "{1} is not linked to this device": "{1} 没有与这台设备关联",
   "Its tasks as of {1}": "任务截至 {1}",
   "Changes are sent when it is back": "改动会在它上线后发送",
+  "1 change is waiting to be sent": "有 1 项改动在等待发送",
   "As of {1}": "截至 {1}",
   "The history is kept on {1}": "历史记录保存在 {1} 上",
   "Not sent to {1}": "未发送到 {1}",

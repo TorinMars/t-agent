@@ -75,6 +75,10 @@ const engineAttention = require('./attention').createEngineAttentionRouter({
   authenticate: requireEngineAuth(),
   instanceId: () => getEngineIdentity().engine_id,
   tokenActive: tokenId => Boolean(db.prepare('SELECT 1 FROM engine_access_tokens WHERE id = ? AND revoked_at IS NULL').get(tokenId)),
+  // While another engine is the main one this engine has no tasks (services/attention-main.js): its list is empty and a change is refused.
+  through: () => { const main = require('../services/attention-main').getAttentionMain(); if (main.mode() !== 'through') return null; const status = main.status(); return { instance_id: status.instance_id, name: status.name }; },
+  // A prompt of the main engine's scheduled task for a session here.
+  prompt: ({ task_id: taskId, terminal_id: terminalId, text }) => { const terminal = require('./terminal'); const state = terminal.promptState(taskId, terminalId); return state !== 'idle' ? state : terminal.sendPrompt(taskId, terminalId, text) ? 'sent' : 'stopped'; },
 });
 // One Telegram sender for linked devices (services/attention-relay.js): relayed deliveries, the sender switch and the status a peer reads. Link tokens
 // only; before /attention so that its item routes never see these paths.
@@ -282,6 +286,9 @@ function infoHandler(req, res) {
       // mindmaps:sync: GET|PUT /v1/mindmap-sync and POST /v1/mindmap-sync/pull (routes/mindmap-sync.js), the mind maps linked services keep a copy of
       // each (link tokens only). Off with SETTINGS_SYNC_ENABLED=false or MINDMAP_SYNC_ENABLED=false.
       ...(require('../services/mindmap-sync').syncEnabled() ? [require('../services/mindmap-sync').CAPABILITY] : []),
+      // attention:main: the T-Attention tasks live on the main engine (services/attention-main.js): the engine takes part, so it goes through the main one when
+      // another engine is marked, and serves the others when it is. Listed with the home of personal data.
+      ...(require('../services/settings-sync').syncEnabled() ? [require('../services/attention-main').CAPABILITY] : []),
       // attention:copy: GET|PUT /v1/attention-copy and POST /v1/attention-copy/pull (routes/attention-copy.js), the read copies of every linked engine's
       // T-Attention items (link tokens only). A linked service without it is read live, as before. Off with SETTINGS_SYNC_ENABLED=false or ATTENTION_COPY_ENABLED=false.
       ...(require('../services/attention-copy').syncEnabled() ? [require('../services/attention-copy').CAPABILITY] : []),

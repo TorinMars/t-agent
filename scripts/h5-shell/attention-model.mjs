@@ -11,6 +11,10 @@ import attentionHome from '../../lib/attention-home.js';
 
 // ── Engines ──
 export const REMOTE_CAPABILITY = 'attention:remote';
+// The tasks live on the main engine (services/attention-main.js): an engine that lists it takes part, so its own list is the main engine's.
+export const MAIN_CAPABILITY = 'attention:main';
+// This machine's own instance id (`state.sources`' local entry), for the session of a task that the main engine holds.
+export const localInstanceOf = sources => { const local = (Array.isArray(sources) ? sources : []).find(source => source && source.key === 'local'); return (local && local.instanceId) || null; };
 export const engineOf = item => (item && item.engine) || 'local';
 export const keyOf = item => (item && item.key != null ? item.key : item ? item.id : null);
 export const itemKey = (engine, id) => `${engine}:${id}`;
@@ -567,8 +571,8 @@ export function onThisMachine(context, localHost) {
 // host of that engine's answer.
 // A session that is gone (its task is listed, the task's sessions are known and the terminal is not among them, `sessionGone`) does not open either:
 // the way back is then the resume command, as for a task that is not listed.
-export function jumpBack(context, { sourceKey, groups, tasks, localHost } = {}) {
-  const found = listedTask(context, { sourceKey, groups, tasks, localHost });
+export function jumpBack(context, { sourceKey, groups, tasks, localHost, localInstance } = {}) {
+  const found = listedTask(context, { sourceKey, groups, tasks, localHost, localInstance });
   if (found && !sessionGone(found.row, found.terminalId)) return { kind: 'terminal', taskId: found.taskId, terminalId: found.terminalId };
   const resume = context && context.session && context.session.resume;
   return resume ? { kind: 'copy', command: String(resume) } : null;
@@ -578,9 +582,22 @@ export function jumpBack(context, { sourceKey, groups, tasks, localHost } = {}) 
 // `{ row, taskId, terminalId }` (`taskId` as `ui.actions.openRow` takes it), or null when the session ran on another machine or the task is not listed.
 // A task moved to another engine since (services/task-move.js) has `tagent.moved_to` { instance, task_id, terminal_id }: it is looked for by that
 // engine's instance id among the rows of the one list (their device tag), whatever machine the session first ran on.
-function listedTask(context, { sourceKey, groups, tasks, localHost } = {}) {
+function listedTask(context, { sourceKey, groups, tasks, localHost, localInstance } = {}) {
   const tagent = context && context.tagent;
   const moved = tagent && tagent.moved_to;
+  // The tasks live on the main engine ("Tasks on the main engine" in docs/design/attention-schedules.md): `tagent.instance` is the engine whose session it is,
+  // whatever engine holds the task. Its own machine's tasks are `groups`; another engine's task is found by that engine's instance id (the device tag).
+  if (!moved && tagent && tagent.instance && tagent.task_id != null && tagent.terminal_id) {
+    const terminalId = String(tagent.terminal_id);
+    if (localInstance && tagent.instance === localInstance) {
+      for (const group of groups || []) {
+        for (const task of group.tasks || []) if (String(task.id) === String(tagent.task_id)) return { row: task, taskId: task.id, terminalId };
+      }
+      return null;
+    }
+    const task = (tasks || []).find(row => row && row.ref && row.device && row.device.instanceId === tagent.instance && String(row.id) === String(tagent.task_id));
+    return task ? { row: task, taskId: task.ref, terminalId } : null;
+  }
   if (moved && moved.instance && moved.task_id != null) {
     const task = (tasks || []).find(row => row && row.ref && row.device && row.device.instanceId === moved.instance && String(row.id) === String(moved.task_id));
     const terminalId = String(moved.terminal_id || tagent.terminal_id || '');
@@ -622,8 +639,8 @@ export function sessionGone(row, terminalId) {
 // session row, else from the task row's `sessionStates`, the activity feed's terminals that are not idle; null while no activity is known), `waiting`
 // the kind of the question it waits at ('select' | 'accept', the row's `waiting` or a `sessionStates` value of that name; else null) and `device` the
 // device tag of the task row (null when the task list shows none).
-export function sessionOf(context, { sourceKey, groups, tasks, localHost } = {}) {
-  const found = listedTask(context, { sourceKey, groups, tasks, localHost });
+export function sessionOf(context, { sourceKey, groups, tasks, localHost, localInstance } = {}) {
+  const found = listedTask(context, { sourceKey, groups, tasks, localHost, localInstance });
   if (!found || sessionGone(found.row, found.terminalId)) return null;
   const entry = (knownSessions(found.row) || []).find(session => String(session.id) === found.terminalId) || null;
   const listed = found.row.source === sourceKey ? found.row : (tasks || []).find(row => row && row.source === sourceKey && String(row.id) === String(found.row.id)) || null;
@@ -637,9 +654,12 @@ export function sessionOf(context, { sourceKey, groups, tasks, localHost } = {})
 
 // Whether the shown session (`state.shownTarget` of h5.js: `{ sourceKey, taskId, terminalId }`, the task id as its engine knows it) is the one an
 // item of `engine` came from: its row is marked on the wide layout.
-export function isShownSession(context, engine, shown) {
+export function isShownSession(context, engine, shown, localInstance = null) {
   const tagent = context && context.tagent;
   if (!tagent || !shown || tagent.task_id == null || !tagent.terminal_id) return false;
+  // A session of another engine than the one that holds the task (tasks on the main engine): the shown target names it by its own engine key.
+  if (tagent.instance && localInstance && tagent.instance !== localInstance) return false;
+  if (tagent.instance && localInstance) return shown.sourceKey === 'local' && String(shown.taskId) === String(tagent.task_id) && String(shown.terminalId) === String(tagent.terminal_id);
   return shown.sourceKey === engine && String(shown.taskId) === String(tagent.task_id) && String(shown.terminalId) === String(tagent.terminal_id);
 }
 

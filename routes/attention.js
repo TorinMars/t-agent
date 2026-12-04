@@ -140,7 +140,7 @@ function createCounter({ windowMs, max, now = Date.now }) {
 // ?children=lift|delete of DELETE /:id (capability attention:delete-children): what happens to the sub-tasks; the service refuses any other value.
 const childrenParam = req => (typeof req.query.children === 'string' && req.query.children ? req.query.children : undefined);
 
-function createAttentionRoutes({ service, summary = null, plugins = null, installer = null, market = null, vscodeInstaller = null, instanceId = null, pairingClaims = { windowMs: 60 * 1000, max: 5, lockMs: 60 * 1000, requests: 30 }, heartbeatMs = 25000, failedAuth = { windowMs: 15 * 60 * 1000, max: 20 }, tokenRequests = { windowMs: 60 * 1000, max: 600 }, now = Date.now, isLocal = fromThisMachine, pages = null, copies = null } = {}) {
+function createAttentionRoutes({ service, summary = null, plugins = null, installer = null, market = null, vscodeInstaller = null, instanceId = null, pairingClaims = { windowMs: 60 * 1000, max: 5, lockMs: 60 * 1000, requests: 30 }, heartbeatMs = 25000, failedAuth = { windowMs: 15 * 60 * 1000, max: 20 }, tokenRequests = { windowMs: 60 * 1000, max: 600 }, now = Date.now, isLocal = fromThisMachine, pages = null, copies = null, main = null } = {}) {
   if (!service) throw new Error('createAttentionRoutes needs the attention service');
   const failures = createCounter({ ...failedAuth, now });
   const perToken = createCounter({ ...tokenRequests, now });
@@ -168,6 +168,19 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     if (!req.attentionAuth) req.attentionAuth = { kind: 'session' };
     res.set('Cache-Control', 'no-store');
     next();
+  });
+
+  // Tasks on the main engine (services/attention-main.js): while another engine is the main one, this engine stores no task and the item routes go to it
+  // through the service link ("Tasks on the main engine" in docs/design/attention-schedules.md). The tokens, settings, plugins and the rest stay here.
+  const mainOf = () => (typeof main === 'function' ? main() : main);
+  router.use((req, res, next) => {
+    const current = mainOf();
+    if (!current || current.mode() !== 'through' || !current.owns(req.method, req.path)) return next();
+    const query = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?') + 1) : '';
+    return current.handle({ method: req.method, path: req.path, query, body: req.method === 'GET' || req.method === 'DELETE' ? undefined : req.body, auth: req.attentionAuth }).then(answer => {
+      if (answer.queued) res.set('X-TAgent-Queued', String(answer.queued));
+      return answer.body === null || answer.body === undefined ? res.status(answer.status).end() : res.status(answer.status).json(answer.body);
+    }).catch(error => sendFailure(res, error));
   });
 
   // Tokens: the browser session only.
@@ -291,8 +304,10 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     let pageId = null;
     // `copies=1` (the page): the changes of the copies come on the same stream (their own bus, which no notifier follows), and `kind: 'owners'` when
     // an owner goes offline or comes back.
-    const copy = copiesOf(req);
-    const source = copy ? { onChange: fn => { const own = service.onChange(fn); const copied = copy.onChange(fn); return () => { own(); copied(); }; } } : service;
+    // While another engine is the main one the changes are the main engine's (services/attention-main.js): no copies, no local tasks.
+    const through = mainOf() && mainOf().mode() === 'through';
+    const copy = through ? null : copiesOf(req);
+    const source = through ? { onChange: fn => mainOf().onChange(fn) } : copy ? { onChange: fn => { const own = service.onChange(fn); const copied = copy.onChange(fn); return () => { own(); copied(); }; } } : service;
     const stream = serveChangeStream(req, res, source, {
       heartbeatMs,
       active: () => tokenId === null || service.tokenActive(tokenId),
@@ -323,6 +338,8 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     const copy = copiesOf(req);
     res.json({
       ...listAnswer(service, req.query), host: os.hostname(), ...(instanceId ? { instance_id: instanceId() } : {}),
+      // This engine is the main one (the engines that go through it take their tasks from here): the page reads only this list for them.
+      ...(mainOf() && mainOf().mode() === 'main' ? { main: mainOf().status() } : {}),
       ...(copy ? { copies: copy.list({ includeDone: isTrue(req.query.include_done), limit: req.query.limit, status: typeof req.query.status === 'string' ? req.query.status : null }) } : {}),
     });
   }));
@@ -516,7 +533,7 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
 // - Event actor: 'user'. An Engine token is the same person on another device, as in the browser; it is not a CLI or listener token.
 // - The stream ends when `tokenActive(tokenId)` turns false (the token was revoked or its service link removed), checked at every heartbeat.
 // - `getService` / `getSummary` are asked on each request, so the router can be made when routes/engine-v1.js loads, before server.js made the summary.
-function createEngineAttentionRouter({ service = null, getService = null, summary = null, getSummary = null, authenticate, instanceId = () => null, tokenActive = () => true, owner = () => require('../services/single-user').ensureSingleUser().login, heartbeatMs = 25000 } = {}) {
+function createEngineAttentionRouter({ through = () => null, prompt = null, service = null, getService = null, summary = null, getSummary = null, authenticate, instanceId = () => null, tokenActive = () => true, owner = () => require('../services/single-user').ensureSingleUser().login, heartbeatMs = 25000 } = {}) {
   if (!service && !getService) throw new Error('createEngineAttentionRouter needs the attention service');
   if (typeof authenticate !== 'function') throw new Error('createEngineAttentionRouter needs authenticate');
   const items = () => service || getService();
@@ -537,6 +554,21 @@ function createEngineAttentionRouter({ service = null, getService = null, summar
   router.use(authenticate);
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
+  // A prompt of a scheduled task of the main engine for a session of this engine (then_action.instance): the main engine's timer sends it here.
+  router.post('/session-prompt', write, parseJson, wrap((req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    if (typeof prompt !== 'function' || typeof body.text !== 'string' || !body.text.trim() || body.text.length > 4000 || !/^\d{1,15}$/.test(String(body.task_id)) || !/^[A-Za-z0-9_-]{1,64}$/.test(String(body.terminal_id))) return sendError(res, 400, 'VALIDATION_FAILED', 'A prompt needs a session and a text');
+    const state = prompt({ task_id: Number(body.task_id), terminal_id: String(body.terminal_id), text: body.text });
+    return state === 'sent' ? res.json({ sent: true }) : sendError(res, 409, state === 'busy' ? 'SESSION_BUSY' : state === 'gone' ? 'SESSION_NOT_FOUND' : 'SESSION_NOT_RUNNING', 'The session cannot take the prompt now');
+  }));
+  // While another engine is the main one the tasks are not here: a list is empty and nothing can be changed (409), so no page lists them twice.
+  router.use((req, res, next) => {
+    const note = through();
+    if (!note) return next();
+    if (req.method === 'GET' && req.path === '/') return res.json({ items: [], host: os.hostname(), instance_id: instanceId(), main: note });
+    if (req.method === 'GET' && req.path === '/stream') return next();
+    return sendError(res, 409, 'ATTENTION_ON_MAIN', `The tasks of this device are on ${note.name || 'the main engine'}`, { main: note });
+  });
   router.get('/stream', read, (req, res) => {
     const tokenId = req.engineAuth.tokenId;
     streams.add(serveChangeStream(req, res, items(), { heartbeatMs, active: () => tokenActive(tokenId), onClose: closing => streams.delete(closing) }));

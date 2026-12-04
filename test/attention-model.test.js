@@ -700,3 +700,22 @@ test('jump back to a task of another engine: its row of the one list, on that en
   assert.equal(jumpBack(context, { sourceKey: 'remote:3', tasks, localHost: 'k01' }).kind, 'copy', 'that engine\'s task is not listed');
   assert.equal(jumpBack(context, { sourceKey: 'remote:7', tasks, localHost: 'other' }).kind, 'copy', 'it ran on yet another machine');
 });
+
+test('jump back: a task on the main engine names the engine of its session (tagent.instance)', async () => {
+  const { jumpBack, sessionOf, isShownSession, localInstanceOf } = await load();
+  const groups = [{ tasks: [{ id: 7 }, { id: 9 }] }];
+  const tasks = [{ id: 4, ref: 'remote:2:4', source: 'remote:2', device: { instanceId: 'engine-k' }, sessions: { rows: [{ kind: 'terminal', id: 'term-k', title: 'K', agent: 'claude', status: 'idle' }] } }];
+  const mine = { tagent: { task_id: '9', terminal_id: 'h5-abc', instance: 'engine-me' }, host: 'main-box', session: { resume: 'x' } };
+  // The session is on this machine: its task is in `groups`, whatever machine holds the task and whatever its host name says.
+  assert.deepEqual(jumpBack(mine, { sourceKey: 'local', groups, tasks, localHost: 'my-mac', localInstance: 'engine-me' }), { kind: 'terminal', taskId: 9, terminalId: 'h5-abc' });
+  // The session is on another engine: found by that engine's instance id among the rows of the one list.
+  const theirs = { tagent: { task_id: '4', terminal_id: 'term-k', instance: 'engine-k' } };
+  assert.deepEqual(jumpBack(theirs, { sourceKey: 'local', groups, tasks, localHost: 'my-mac', localInstance: 'engine-me' }), { kind: 'terminal', taskId: 'remote:2:4', terminalId: 'term-k' });
+  assert.equal(sessionOf(theirs, { sourceKey: 'local', groups, tasks, localInstance: 'engine-me' }).title, 'K');
+  // Not listed (the engine is hidden): no jump, never a terminal of this machine with the same ids.
+  assert.equal(jumpBack({ tagent: { task_id: '9', terminal_id: 'h5-abc', instance: 'engine-gone' } }, { sourceKey: 'local', groups, tasks, localInstance: 'engine-me' }), null);
+  assert.equal(isShownSession(mine, 'local', { sourceKey: 'local', taskId: 9, terminalId: 'h5-abc' }, 'engine-me'), true);
+  assert.equal(isShownSession(theirs, 'local', { sourceKey: 'local', taskId: 4, terminalId: 'term-k' }, 'engine-me'), false, 'a session of another engine is not the one shown here');
+  assert.equal(localInstanceOf([{ key: 'remote:1', instanceId: 'x' }, { key: 'local', instanceId: 'engine-me' }]), 'engine-me');
+  assert.equal(localInstanceOf([]), null);
+});

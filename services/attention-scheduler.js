@@ -5,7 +5,7 @@
 // sets the timer again at once.
 const MAX_WAIT_MS = 60 * 1000;
 
-function createAttentionScheduler({ service, now = Date.now, timers = null, maxWaitMs = MAX_WAIT_MS, log = message => console.warn(`[attention-schedule] ${message}`) } = {}) {
+function createAttentionScheduler({ service, active = () => true, now = Date.now, timers = null, maxWaitMs = MAX_WAIT_MS, log = message => console.warn(`[attention-schedule] ${message}`) } = {}) {
   if (!service || typeof service.fireDue !== 'function') throw new Error('createAttentionScheduler needs the attention service');
   const clock = timers || {
     setTimeout: (fn, ms) => { const handle = setTimeout(fn, ms); if (handle.unref) handle.unref(); return handle; },
@@ -32,6 +32,9 @@ function createAttentionScheduler({ service, now = Date.now, timers = null, maxW
   function tick() {
     timer = null;
     if (!running) return [];
+    // Schedules fire only on the main engine ("Tasks on the main engine" in docs/design/attention-schedules.md): an engine that goes through it keeps no
+    // task to fire, and one whose tasks have not moved yet leaves them to the main engine's copy of them.
+    if (!active()) { arm(); return []; }
     ticking = true;
     let fired = [];
     try { fired = service.fireDue(now()); } catch (error) { log(`round failed: ${error.message}`); } finally { ticking = false; }
@@ -68,7 +71,7 @@ function createAttentionScheduler({ service, now = Date.now, timers = null, maxW
 
 let shared = null;
 function sharedScheduler() {
-  if (!shared) shared = createAttentionScheduler({ service: require('./attention').defaultService() });
+  if (!shared) shared = createAttentionScheduler({ service: require('./attention').defaultService(), active: () => require('./attention-main').getAttentionMain().firesHere() });
   return shared;
 }
 

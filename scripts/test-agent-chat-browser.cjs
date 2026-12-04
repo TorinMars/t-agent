@@ -100,24 +100,24 @@ const adapter = {
     return { ok: true };
   },
 };
-// Codex: asks a question, then for a command (which can be allowed for the session), and takes input while it works.
-const codexSeen = { answers: [], approvals: [], steers: [] };
-const codexAdapter = {
-  MODES: { readonly: {}, write: {}, full: {} }, DEFAULT_MODE: 'write', CAPABILITIES: { steer: true, models: true },
+// An agent that takes input while it works and has no slash commands: asks a question, then for a command (which can be allowed for the session).
+const steerSeen = { answers: [], approvals: [], steers: [] };
+const steerAdapter = {
+  MODES: { ask: {}, edits: {}, plan: {}, full: {} }, DEFAULT_MODE: 'ask', CAPABILITIES: { steer: true, models: true },
   loadHistory: async () => [],
   async runTurn({ ctx, requestPermission }) {
     let release;
     const steered = new Promise(resolve => { release = resolve; });
-    ctx.setControl({ steer: async prompt => { codexSeen.steers.push(prompt.text); release(); } });
+    ctx.setControl({ steer: async prompt => { steerSeen.steers.push(prompt.text); release(); } });
     ctx.upsert({ id: 'c1', kind: 'text', text: 'Working on it' });
-    codexSeen.answers.push(await requestPermission({ kind: 'question', tool: 'Question', title: 'Codex has a question', input: {},
+    steerSeen.answers.push(await requestPermission({ kind: 'question', tool: 'Question', title: 'The agent has a question', input: {},
       questions: [{ id: 'color', header: 'Color', question: 'Which color?', options: [{ label: 'red', description: '' }, { label: 'blue', description: '' }], isOther: true, isSecret: false }] }));
-    codexSeen.approvals.push(await requestPermission({ tool: 'Shell', input: { command: 'touch x' }, title: 'Run touch x', description: 'touch x', canRemember: true }));
+    steerSeen.approvals.push(await requestPermission({ tool: 'Shell', input: { command: 'touch x' }, title: 'Run touch x', description: 'touch x', canRemember: true }));
     await steered;
     return { ok: true };
   },
 };
-const chat = createAgentChat({ db, adapters: { claude: adapter, codex: codexAdapter } });
+const chat = createAgentChat({ db, adapters: { claude: adapter, steering: steerAdapter } });
 const app = express();
 app.use(express.json());
 app.use('/api/tasks/:id/agent', createAgentChatRouter({ service: chat, authenticate: (req, res, next) => { req.session = { user: { login: 'owner' } }; next(); } }));
@@ -504,7 +504,6 @@ const server = http.createServer(app);
     const choices = await page.evaluate(() => AgentChat.choices(api, base, 'claude'));
     assert.equal(choices.length, 1);
     assert.equal(choices[0].conversation.title, 'clean the build');
-    // Codex: a question with an "Other…" answer, "Allow for this session", and input sent while the turn runs.
     // Slash commands: "/" at the start of a message opens a menu of the commands; the arrows, Tab and Enter choose; /clear starts the chat again.
     await page.evaluate(() => { view.destroy(); return openChat('claude', null); });
     await page.waitForSelector('.ac-input');
@@ -542,42 +541,40 @@ const server = http.createServer(app);
     await page.keyboard.press('Enter'); // typed in full: Enter sends it
     await page.waitForFunction(() => !document.querySelector('.ac-user') && document.querySelector('.ac-notice') && document.querySelector('.ac-notice').textContent === 'Started a new session');
     assert.equal(await page.locator('.ac-user').count(), 0, 'what was said before is gone');
-    await page.evaluate(() => { view.destroy(); return openChat('codex', null); });
+    await page.evaluate(() => { view.destroy(); return openChat('steering', null); });
     await page.waitForSelector('.ac-input');
     await page.fill('.ac-input', '/cl');
     await page.waitForSelector('.ac-commands-note');
-    assert.match(await page.locator('.ac-commands-note').textContent(), /not available in Codex chats/, 'Codex has no slash commands: the person is told, not given a menu');
+    assert.match(await page.locator('.ac-commands-note').textContent(), /not available in .* chats/, 'an agent without slash commands: the person is told, not given a menu');
     assert.equal(await page.locator('.ac-command').count(), 0);
     await page.fill('.ac-input', '/usr/bin is missing');
     assert.equal(await page.locator('.ac-commands').count(), 0, 'a path is not a command');
     await page.fill('.ac-input', '');
-    assert.equal(await page.locator('.ac-badge svg.agent-logo path').count(), 1, 'Codex shows the OpenAI logo');
     await page.click('.ac-mode-label');
-    assert.deepEqual(await page.locator('.ac-mode-item .ac-picker-name').allTextContents(), ['Read-only', 'Workspace write', 'Full access']);
+    assert.deepEqual(await page.locator('.ac-mode-item .ac-picker-name').allTextContents(), ['Ask before changes', 'Accept edits', 'Plan only', 'Full access (no prompts)']);
     await page.keyboard.press('Escape');
     assert.deepEqual([await page.locator('.ac-model').getAttribute('title'), await page.locator('.ac-context').count(), await page.locator('.ac-limit').count()], ['Model', 0, 0], 'a choosable model shows its name only once it is known; no ring or limits until reported');
     await page.fill('.ac-input', 'start');
     await page.click('.ac-send');
     await page.waitForSelector('.ac-question');
-    assert.equal(await page.locator('.ac-request-title').textContent(), 'Codex has a question');
+    assert.equal(await page.locator('.ac-request-title').textContent(), 'The agent has a question');
     assert.deepEqual(await page.locator('.ac-option-label').allTextContents(), ['red', 'blue', 'Other…']);
     await page.locator('.ac-option', { hasText: 'Other' }).click();
     await page.fill('.ac-option input.ac-question-input', 'green');
     await page.click('.ac-request .ac-allow');
     await page.waitForFunction(() => document.querySelector('.ac-request-title') && document.querySelector('.ac-request-title').textContent === 'Run touch x');
-    assert.deepEqual(codexSeen.answers.map(answer => [answer.allow, answer.answers]), [[true, { color: 'green' }]]);
+    assert.deepEqual(steerSeen.answers.map(answer => [answer.allow, answer.answers]), [[true, { color: 'green' }]]);
     assert.deepEqual(await page.locator('.ac-request-actions button').allTextContents(), ['DenyEsc', 'Allow for this session', 'AllowEnter']);
-    assert.equal(await page.locator('.ac-deny-reason').count(), 0, 'Codex cannot carry a reason with a refusal: no field');
     await page.click('.ac-remember');
     await page.waitForFunction(() => !document.querySelector('.ac-request'));
-    assert.deepEqual(codexSeen.approvals.map(answer => [answer.allow, answer.remember]), [[true, true]]);
+    assert.deepEqual(steerSeen.approvals.map(answer => [answer.allow, answer.remember]), [[true, true]]);
     assert.equal(await page.locator('.ac-stop').isVisible(), true);
-    assert.match(await page.locator('.ac-input').getAttribute('placeholder'), /to send, .* to queue for later/, 'Enter steers a Codex turn, Cmd/Ctrl+Enter queues');
+    assert.match(await page.locator('.ac-input').getAttribute('placeholder'), /to send, .* to queue for later/, 'Enter steers a turn of an agent that takes input, Cmd/Ctrl+Enter queues');
     await page.fill('.ac-input', 'one more thing');
-    assert.equal(await page.locator('.ac-send').isVisible(), true, 'Send stays available while Codex works');
+    assert.equal(await page.locator('.ac-send').isVisible(), true, 'Send stays available while such an agent works');
     await page.click('.ac-send');
     await page.waitForFunction(() => document.querySelectorAll('.ac-user').length === 2);
-    assert.deepEqual(codexSeen.steers, ['one more thing']);
+    assert.deepEqual(steerSeen.steers, ['one more thing']);
     await page.waitForFunction(() => !document.querySelector('.ac-stop'));
     assert.match(await page.locator('.ac-input').getAttribute('placeholder'), /to send, Shift\+Enter for a new line/);
     // The agent asks the person to choose and to review: options to pick (one or several, or an answer of one's own), a plan to approve or
@@ -1019,7 +1016,7 @@ const server = http.createServer(app);
       await second.close();
     }
     assert.deepEqual(await page.evaluate(() => [notes.length, permissionAsks]), [0, 0], 'no system notification and no permission request in the whole run');
-    console.log('Agent chat view: streaming, permissions, stop, access level, attachments, reopen, Codex questions and steering, tool steps, choices and reviews passed.');
+    console.log('Agent chat view: streaming, permissions, stop, access level, attachments, reopen, questions and steering, tool steps, choices and reviews passed.');
   } finally {
     await browser.close();
     server.closeAllConnections();

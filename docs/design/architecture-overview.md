@@ -147,7 +147,7 @@ flowchart TB
 - **4**: the CLI hooks post to `/hooks/terminal-activity`; activity events change the state (`idle`, `running`, `done`), and the Claude `SessionStart` hook rebinds the terminal to the session it runs after `/resume` (`task_terminals.agent_session_id`); after `/clear` the binding stays and only the live shell remembers the new id. Without hooks, the state comes from the foreground process and output bursts.
 - **5**: `GET /api/tasks/terminal-activity/stream` (SSE) pushes the states and the running sub-agent counts, which `lib/agent-sessions.js` reads from the session log files; the TaskDrawer shows them as dots.
 - **6**: opening a terminal that is `done` posts `POST /api/tasks/:id/terminal/ack`, which turns it back to `idle`.
-- **Agent chat**: the chat view uses `/api/tasks/:id/agent/conversations` (REST plus an events SSE stream); `services/agent-chat.js` drives the Claude Agent SDK or `codex app-server` and stores the conversation in `agent_conversations`.
+- **Agent chat**: the chat view uses `/api/tasks/:id/agent/conversations` (REST plus an events SSE stream); `services/agent-chat.js` drives the Claude Agent SDK and stores the conversation in `agent_conversations`.
 - For a remote Engine, the same calls go through `/api/remote-servers/:id/...` and the remote `/v1`.
 
 ## A. Purpose and users
@@ -237,7 +237,7 @@ One line each for the main modules, by area. Each route file is mounted in `serv
 **Agent chat**
 
 - `routes/agent-chat.js`, `services/agent-chat.js` — chat conversations of a task (`/api/tasks/:id/agent/conversations…`: create, events SSE, messages, interrupt, permissions, queue, fork, commands, models, limits) and `/api/agent-chat/summary` (top-bar counters).
-- `lib/agent-chat/claude.js` (Claude Agent SDK adapter), `lib/agent-chat/codex.js` + `codex-app-server.js` (JSON-RPC to `codex app-server`), `lib/agent-chat/fork-point.js`.
+- `lib/agent-chat/claude.js` (Claude Agent SDK adapter), `lib/agent-chat/fork-point.js`.
 - Browser bundle: `scripts/agent-chat/*` → `public/js/agent-chat-ui.js` (`npm run build:agent-chat`, the same build as the shell: `scripts/build-page-bundles.js`; React and highlight.js come from shared chunks), host glue `public/js/agent-chat.js`. Details: "Agent chat mode (v2.72.0)".
 
 **T-Attention** (see "T-Attention" below)

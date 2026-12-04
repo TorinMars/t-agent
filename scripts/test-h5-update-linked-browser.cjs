@@ -180,7 +180,9 @@ const SCENARIOS = {
     assert.equal(await checkbox(page, 'local').count(), 0);
     assert.equal(await row(page, 7).locator('.h5-update-linked-pill').textContent(), 'Update available');
     assert.equal(await row(page, 10).locator('.h5-update-linked-pill').textContent(), 'Up to date');
-    assert.deepEqual(await page.locator('#h5-update-dialog .MuiDialogActions-root button').allTextContents(), ['Close', 'Update all', 'Update now']);
+    // The primary action is the last button and has the focus ("Update all" while another engine has an update).
+    assert.deepEqual(await page.locator('#h5-update-dialog .MuiDialogActions-root button').allTextContents(), ['Close', 'Update now', 'Update all']);
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-update-all');
     // Touch targets: the checkbox is at least 44px.
     const box = await row(page, 8).locator('.MuiCheckbox-root').boundingBox();
     assert.ok(box.width >= 44 && box.height >= 44, `checkbox target ${box.width}x${box.height}`);

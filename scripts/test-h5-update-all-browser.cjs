@@ -24,7 +24,7 @@ const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 // The page, on a mocked server. server.status is what update-status answers; server.down makes it unreachable. navigations counts the loads of the page.
 async function openPage(browser, { status = statusOf(), pollMs = 150, servers = [] } = {}) {
-  const server = { status, down: false, reads: 0, navigations: 0, posts: [], servers, idleAsked: 0 };
+  const server = { status, down: false, reads: 0, navigations: 0, posts: [], servers, idleAsked: 0, presses: 0 };
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -47,6 +47,9 @@ async function openPage(browser, { status = statusOf(), pollMs = 150, servers = 
     localStorage.setItem('h5-task:local', '2');
     localStorage.setItem('h5-terminal:local:2', 'second');
   }, { pollMs });
+  // Every press of the person (a click, a tap, a key), to count the presses of the flow.
+  await page.exposeFunction('countPress', () => { server.presses += 1; });
+  await page.addInitScript(() => { for (const type of ['click', 'keydown']) document.addEventListener(type, () => window.countPress(), true); });
   await page.route(`${ORIGIN}/**`, async route => {
     const request = route.request();
     const { pathname } = new URL(request.url());
@@ -125,13 +128,45 @@ const SCENARIOS = {
     await page.waitForFunction(() => /Waiting: 2 terminals running/.test((document.querySelector('[data-engine="local"] .h5-update-linked-state') || {}).textContent || ''));
     await page.waitForFunction(() => /Waiting: 1 terminal running/.test((document.querySelector('[data-engine="7"] .h5-update-linked-state') || {}).textContent || ''));
     await stayed(server, 1, 'nothing reloads while it waits');
-    // The service updated itself later and came back as a new process; the dialog is still open, so the page waits.
+    // The service updated itself later and came back as a new process; the Update dialog is still open and that is no reason to wait: the page reloads by
+    // itself, so the person never has to close the dialog by hand.
     server.status = statusOf({ boot_id: 'boot-b', local_version: '2.0.0' });
-    await stayed(server, 1, 'the dialog is open', 1200);
-    await closeDialog(page);
-    await waitFor(() => server.navigations === 2, 'the silent reload once the dialog is closed');
+    await waitFor(() => server.navigations === 2, 'the silent reload with the Update dialog still open');
     await stayed(server, 2, 'once only');
+    // The presses of the whole flow, from "an update exists" to running the new version: More, Update, Update all.
+    assert.equal(server.presses, 3, 'open (More, Update) then one press of the primary action');
     await context.close();
+  },
+  async 'another dialog or sheet still holds the silent reload back (only the Update dialog is exempt)'(browser) {
+    const { context, page, server } = await openPage(browser, { status: statusOf({ status: 'available', remote_version: '2.0.0' }), servers: [{ id: 7, name: 'K01' }] });
+    await openDialog(page);
+    await page.locator('#h5-update-all').click();
+    await waitFor(() => server.idleAsked === 1, 'this machine was asked once');
+    await closeDialog(page);
+    await page.evaluate(() => { const modal = document.createElement('div'); modal.className = 'MuiModal-root'; modal.id = 'other-modal'; document.body.appendChild(modal); });
+    server.status = statusOf({ boot_id: 'boot-b', local_version: '2.0.0' });
+    await stayed(server, 1, 'another modal is open', 1200);
+    await page.evaluate(() => document.getElementById('other-modal').remove());
+    await waitFor(() => server.navigations === 2, 'the silent reload once it is gone');
+    await context.close();
+  },
+  async 'with another engine to update the primary action is "Update all", focused, last; without one it is "Update now"'(browser) {
+    const both = await openPage(browser, { status: statusOf({ status: 'available', remote_version: '2.0.0' }), servers: [{ id: 7, name: 'K01' }] });
+    await openDialog(both.page);
+    await both.page.locator('#h5-update-all').waitFor();
+    await both.page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-update-all');
+    assert.deepEqual(await both.page.locator('#h5-update-dialog [data-primary="true"]').evaluateAll(list => list.map(node => node.id)), ['h5-update-all']);
+    assert.deepEqual(await both.page.locator('#h5-update-dialog .MuiDialogActions-root button').evaluateAll(list => list.map(node => node.id)), ['h5-update-dismiss', 'h5-update-now', 'h5-update-all'], 'the primary action is the last button');
+    // The warning that running sessions end is on the dialog, above the action.
+    assert.match(await text(both.page, '#h5-update-warning'), /interrupted/);
+    await both.context.close();
+    const alone = await openPage(browser, { status: statusOf({ status: 'available', remote_version: '2.0.0' }) });
+    await openDialog(alone.page);
+    await alone.page.locator('#h5-update-now').waitFor();
+    await alone.page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-update-now');
+    assert.deepEqual(await alone.page.locator('#h5-update-dialog [data-primary="true"]').evaluateAll(list => list.map(node => node.id)), ['h5-update-now']);
+    assert.match(await text(alone.page, '#h5-update-warning'), /interrupted/);
+    await alone.context.close();
   },
   async 'a restart nobody asked for leaves the page alone, also after "Update all" was pressed for another engine only'(browser) {
     const { context, page, server } = await openPage(browser, { status: statusOf({ status: 'current' }), servers: [{ id: 7, name: 'K01' }] });
@@ -149,12 +184,14 @@ const SCENARIOS = {
     const { context, page, server } = await openPage(browser, { status: statusOf({ status: 'available', remote_version: '2.0.0' }) });
     await openDialog(page);
     await page.locator('#h5-update-now').click();
+    assert.equal(server.presses, 3, 'More, Update, Update now: nothing to confirm');
     await waitFor(() => server.status.status === 'updating', 'the update starts');
     server.status = statusOf({ status: 'current', stage: 'completed', boot_id: 'boot-b', local_version: '2.0.0' });
     await page.waitForFunction(() => /Update complete, reloading/.test((document.getElementById('h5-update-state') || {}).textContent || ''));
     assert.equal(server.navigations, 1, 'the silent path stands aside');
     await waitFor(() => server.navigations === 2, 'the reload of the manual flow');
     await stayed(server, 2, 'only that one');
+    assert.equal(server.presses, 3, 'and no press after it: the page reloaded by itself');
     await context.close();
   },
   async 'a failed read polls fast until the service is back'(browser) {

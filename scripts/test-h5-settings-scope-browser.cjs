@@ -127,7 +127,7 @@ async function openSheet(page) {
   await page.waitForFunction(() => window.calls.some(call => call.url === '/api/settings-sync'));
   const early = await page.evaluate(() => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url))); // the header's plan usage and the first screen's usage switches are not settings reads
   // A computer shows the first group (Tasks and files) at once, so only its parts read; a phone shows the list and nothing reads.
-  const shown = (await wideLayout(page)) ? ['/auth/me', '/api/oss/agent-access', '/api/oss/config', '/api/agent-skills', '/api/browser-ext', '/api/browser-workflows', '/api/browser-sites', '/api/agent-backends/settings'] : [];
+  const shown = (await wideLayout(page)) ? ['/auth/me', '/api/oss/agent-access', '/api/oss/config', '/api/agent-skills', '/api/claude-code', '/api/browser-ext', '/api/browser-workflows', '/api/browser-sites', '/api/agent-backends/settings'] : [];
   assert.deepEqual(early.filter(url => !shown.includes(url)), [], 'no other group reads anything before it opens');
   await settled(page);
 }
@@ -196,7 +196,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'tasks-files', press);
   await page.waitForFunction(() => document.querySelectorAll('#h5-agent-skills .h5-agent-skill').length === 2 && document.getElementById('h5-workdir'));
   assert.deepEqual(await labelsOf(page, 'tasks-files'), []);
-  assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Agent skills'], 'headings keep their text'); // Browser extension renders only once its loopback route answers
+  assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Agent skills', 'Claude Code'], 'headings keep their text'); // Browser extension renders only once its loopback route answers
   assert.equal(await page.locator('#h5-set-voice-translate').isVisible(), false, 'Voice and translation has nothing per device');
   await toggleGroup(page, 'tasks-files', press);
   await chooseTab(page, 'shared', press);

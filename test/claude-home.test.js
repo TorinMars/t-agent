@@ -136,6 +136,7 @@ test('seedClaudeMd: the person\'s CLAUDE.md is copied once with its import point
     const legacy = path.join(root, '.claude');
     const dir = path.join(root, '.config', 't-agent', 'claude');
     fs.mkdirSync(legacy, { recursive: true }); fs.mkdirSync(dir, { recursive: true });
+    assert.deepEqual(legacyInstructionExcludes(dir, { legacy }), [], 'no file, nothing to exclude');
     fs.writeFileSync(path.join(legacy, 'CLAUDE.md'), '@~/.claude/shared/CLAUDE.shared.md\n\n# Rules\nReply short.\n@~/.claude/other.md\n');
     assert.deepEqual(legacyInstructionExcludes(dir, { legacy }), [path.join(legacy, 'CLAUDE.md')]);
     assert.deepEqual(legacyInstructionExcludes(legacy, { legacy }), [], 'the person\'s own home is never excluded from itself');

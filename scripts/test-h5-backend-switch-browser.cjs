@@ -398,7 +398,7 @@ async function forkChecks(t) {
   server.state = 'idle';
   // The session row's menu has it too, for a Claude session only.
   await t.openSheet();
-  for (const [title, has] of [['Claude 1', true], ['Terminal 1', false], ['OpenCode 1', false]]) {
+  for (const [title, has] of [['Claude 1', true], ['Terminal 1', false], ['Old agent 2', false]]) {
     await press(page.locator('#h5-tasks .h5-terminal-row', { hasText: title }).first().locator('.h5-terminal-more'));
     await page.locator('#h5-session-menu-actions').waitFor(SHORT);
     const items = await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();

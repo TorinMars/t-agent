@@ -183,7 +183,7 @@ const EXPECTED = {
     'usage-data': { headings: ['Most used \u00b7 last 30 days', 'Not used in 30 days', 'Data'], marks: [] },
   },
   local: {
-    'tasks-files': { headings: ['Working directory', 'Agent skills', 'Browser extension'], marks: [] },
+    'tasks-files': { headings: ['Working directory', 'Agent skills', 'Claude Code', 'Browser extension'], marks: [] },
     // Vibration on key taps is kept in this browser: drawn in every device tab as this device's own.
     keyboard: { headings: ['Vibration on key taps'], marks: [] },
     devices: { headings: ['Environment', 'Link a device', 'Public address', 'Rules and skills sync', 'Advanced'], marks: ['#h5-engine-list'] },
@@ -336,7 +336,7 @@ async function testSearchAndPointer(browser) {
   await openGroup(page, 'tasks-files');
   const pointer = page.locator('#h5-set-tasks-files-other-tab');
   await pointer.waitFor();
-  assert.equal(await pointer.innerText(), 'Also on T01: Working directory, Agent skills, Browser extension');
+  assert.equal(await pointer.innerText(), 'Also on T01: Working directory, Agent skills, Claude Code, Browser extension');
   await pointer.tap();
   await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
   assert.equal(await page.locator('#h5-set-tasks-files-other-tab').innerText(), 'Also on Shared: Image and file upload, Browser workflows, Site library, Agent backends');
@@ -374,7 +374,7 @@ async function testSearchAndPointer(browser) {
 
 // The settings sync turned off on this service, K01 still linked: the tabs are this device, K01 and the others, without Shared.
 const ALL_LOCAL = {
-  'tasks-files': { headings: ['Working directory', 'Image and file upload', 'Agent skills', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends'], marks: [] },
+  'tasks-files': { headings: ['Working directory', 'Image and file upload', 'Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends'], marks: [] },
   'voice-translate': { headings: ['Voice input', 'Translation'], marks: [] },
   keyboard: { headings: ['Vibration on key taps'], marks: [] },
   devices: { headings: ['Environment', 'Link a device', 'Public address', 'Rules and skills sync', 'Advanced'], marks: ['#h5-engine-list'] },

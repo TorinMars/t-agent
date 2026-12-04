@@ -47,10 +47,17 @@ const pagePath = () => (/^\/h5(\/|$)/.test(location.pathname) ? '/h5' : '/');
 // "<what> are removed from every linked device." while the settings are shared with a linked device, else from this device (the Delete questions).
 const removedText = (what, shared) => t(shared ? `${what} are removed from every linked device.` : `${what} are removed from this device.`);
 
+// The storage service of the upload card: Alibaba Cloud OSS (the default, and what every older setting is) or Tencent Cloud COS ("Tencent Cloud COS" in
+// docs/design/upload-oss.md). The fields are the same; their labels follow the service. `accessKeyId` holds a COS SecretId, `accessKeySecret` a SecretKey.
+const OSS_SERVICES = { oss: 'Alibaba Cloud OSS', cos: 'Tencent Cloud COS' };
+const OSS_LABELS = {
+  oss: { region: 'Region (e.g. oss-cn-hangzhou)', bucket: 'Bucket', accessKeyId: 'AccessKey ID', accessKeySecret: 'AccessKey Secret' },
+  cos: { region: 'Region (e.g. ap-guangzhou)', bucket: 'Bucket (name-APPID, e.g. images-1250000000)', accessKeyId: 'SecretId', accessKeySecret: 'SecretKey' },
+};
 const OSS_FIELDS = [
-  ['region', 'Region (e.g. oss-cn-hangzhou)'], ['bucket', 'Bucket'], ['accessKeyId', 'AccessKey ID'],
-  ['accessKeySecret', 'AccessKey Secret'], ['prefix', 'Object path prefix'], ['publicBaseUrl', 'Public HTTPS address (optional)'],
+  ['region'], ['bucket'], ['accessKeyId'], ['accessKeySecret'], ['prefix', 'Object path prefix'], ['publicBaseUrl', 'Public HTTPS address (optional)'],
 ];
+const ossLabel = (provider, key, fixed) => fixed || OSS_LABELS[provider][key];
 // A part of a group reads its data each time the group opens: `opened` counts the openings (0 before the first one).
 const useOnOpen = (opened, load) => useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
 
@@ -154,7 +161,7 @@ function OssAgentAccess({ opened }) {
 }
 
 function OssSection({ opened }) {
-  const [form, setForm] = useState({ enabled: false, region: '', bucket: '', accessKeyId: '', accessKeySecret: '', prefix: '', publicBaseUrl: '' });
+  const [form, setForm] = useState({ enabled: false, provider: 'oss', region: '', bucket: '', accessKeyId: '', accessKeySecret: '', prefix: '', publicBaseUrl: '' });
   const [hasSecret, setHasSecret] = useState(false);
   const [shared, setShared] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -163,15 +170,27 @@ function OssSection({ opened }) {
   const [testResult, setTestResult] = useState({ message: '', ok: false });
   const [testSupported, setTestSupported] = useState(true);
   const persistRef = useRef(null);
+  const loadedRef = useRef(null); // the saved form: choosing the saved service again brings its fields back
   const [synced, track] = useSyncAfterSave('oss');
   const { shared: syncs } = useSettingsTab();
   const guard = useUnsavedGuard(form, { title: 'Image and file upload', group: 'tasks-files' });
   const set = key => event => { setForm(current => ({ ...current, [key]: event.target.value })); clearSaved(); };
+  // Another service has other regions, buckets and keys: those fields start empty (the path prefix and the public address are kept); the saved service's own come back.
+  const chooseService = provider => {
+    const saved = loadedRef.current;
+    setForm(current => (saved && saved.provider === provider
+      ? { ...current, provider, region: saved.region, bucket: saved.bucket, accessKeyId: saved.accessKeyId, accessKeySecret: '' }
+      : { ...current, provider, region: '', bucket: '', accessKeyId: '', accessKeySecret: '' }));
+    setHasSecret(Boolean(saved && saved.provider === provider && saved.hasSecret));
+    setTestResult({ message: '', ok: false });
+    clearSaved();
+  };
   const load = async () => {
     try {
       const config = await api('GET', '/api/oss/config');
-      const loaded = { enabled: Boolean(config.enabled), ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, key === 'accessKeySecret' ? '' : config[key] || ''])) };
+      const loaded = { enabled: Boolean(config.enabled), provider: config.provider === 'cos' ? 'cos' : 'oss', ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, key === 'accessKeySecret' ? '' : config[key] || ''])) };
       guard.loaded(loaded);
+      loadedRef.current = { ...loaded, hasSecret: Boolean(config.hasAccessKeySecret) };
       setForm(loaded);
       setHasSecret(Boolean(config.hasAccessKeySecret));
       setShared(config.shared_from || null);
@@ -186,12 +205,12 @@ function OssSection({ opened }) {
     setTestResult({ message: '', ok: false });
     const show = (message, ok = false) => setTestResult({ message: t(message), ok });
     try {
-      const payload = { enabled: form.enabled, ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()])) };
+      const payload = { enabled: form.enabled, provider: form.provider, ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()])) };
       const answer = await api('POST', '/api/oss/test', payload);
-      if (!answer || !answer.ok) { show(stepText(answer && answer.step)); return; }
+      if (!answer || !answer.ok) { show(stepText(answer && answer.step, { service: form.provider })); return; }
       const probe = await probeCors(answer.cors.host, answer.cors.fields);
       void api('POST', '/api/oss/test/finish', { token: answer.cors.token }).catch(() => {});
-      if (probe.step) show(stepText(probe.step, { origin: location.origin, code: probe.code }));
+      if (probe.step) show(stepText(probe.step, { origin: location.origin, code: probe.code, service: form.provider }));
       else show(TEST_SUCCESS, true);
     } catch (error) {
       if (error.status === 404) setTestSupported(false);
@@ -201,7 +220,7 @@ function OssSection({ opened }) {
   const persist = async (remove, enableNow = false) => {
     if (remove && !await confirmAsk({ title: t('Delete the upload settings?'), body: [removedText('The bucket and its keys', syncs)], confirmLabel: t('Delete'), destructive: true })) return;
     setBusy(true);
-    const payload = { enabled: form.enabled || enableNow, ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()])) };
+    const payload = { enabled: form.enabled || enableNow, provider: form.provider, ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()])) };
     try {
       const saved = remove ? await api('DELETE', '/api/oss/config') : await api('PUT', '/api/oss/config', payload);
       await load();
@@ -221,11 +240,14 @@ function OssSection({ opened }) {
       <SharedFrom id="h5-oss-shared" from={shared} />
       {/* Part of the form below, saved with it: a checkbox, not a switch. */}
       <FormControlLabel control={<Checkbox checked={form.enabled} onChange={event => { setForm(current => ({ ...current, enabled: event.target.checked })); clearSaved(); }} slotProps={{ input: { id: 'h5-oss-enabled' } }} />} label={t('Enable image and file upload')} />
-      {OSS_FIELDS.map(([key, label]) => (
-        <Field key={key} id={`h5-oss-${key}`} label={label} value={form[key]} onChange={set(key)} type={key === 'accessKeySecret' ? 'password' : 'text'} autoComplete={key === 'accessKeySecret' ? 'new-password' : 'off'} />
+      <TextField id="h5-oss-provider" select label={t('Storage service')} size="small" fullWidth value={form.provider} onChange={event => chooseService(event.target.value)} slotProps={{ select: { native: true } }}>
+        {Object.entries(OSS_SERVICES).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}
+      </TextField>
+      {OSS_FIELDS.map(([key, fixed]) => (
+        <Field key={key} id={`h5-oss-${key}`} label={ossLabel(form.provider, key, fixed)} value={form[key]} onChange={set(key)} type={key === 'accessKeySecret' ? 'password' : 'text'} autoComplete={key === 'accessKeySecret' ? 'new-password' : 'off'} />
       ))}
       <Hint id="h5-oss-secret-hint">{t(hasSecret ? 'Secret saved; leave empty to keep it.' : 'The secret is required for first-time setup.')}</Hint>
-      <Hint>{t('Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.')}</Hint>
+      {form.provider === 'cos' ? <Hint id="h5-oss-cos-hint">{t('Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to COS, so the bucket needs a CORS rule that allows POST, with all headers, from this page’s address. Use the SecretId and SecretKey of a sub-account that may read, write and delete objects in this bucket.')}</Hint> : <Hint>{t('Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.')}</Hint>}
       <Actions>
         <Button id="h5-oss-clear" color="error" disabled={busy} onClick={() => void persist(true)}>{t('Delete settings')}</Button>
         {testSupported ? <Button id="h5-oss-test" disabled={busy || testing} onClick={() => void runTest()}>{t(testing ? 'Testing…' : 'Test upload')}</Button> : null}

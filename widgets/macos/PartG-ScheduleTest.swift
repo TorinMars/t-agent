@@ -7,7 +7,7 @@ func scheduleSampleAnswer(_ request: URLRequest) -> (Data, Int)? {
     if path.hasSuffix("/targets") {
         let body = """
         {"sessions":[{"task_id":"12","terminal_id":"t1","name":"ONCALL-CC","task_title":"ONCALL","agent":"claude"},
-        {"task_id":"3","terminal_id":"t2","name":"Release checks","task_title":"Release","agent":"codex"}],
+        {"task_id":"3","terminal_id":"t2","name":"Release checks","task_title":"Release","agent":"opencode"}],
         "tasks":[{"id":"5","title":"Notes"},{"id":"3","title":"Release"}]}
         """
         return (Data(body.utf8), 200)

@@ -63,9 +63,6 @@ html[data-voice-off] .h5-voice { display: none !important; }
 @keyframes h5-pulse { 50% { box-shadow: 0 0 8px 1px rgba(144, 202, 249, .6); } }
 .h5-keys { user-select: none; -webkit-user-select: none; }
 
-/* The marks of the agents (scripts/h5-shell/common.jsx `agentMark`) in the lists of terminals and in the header. */
-.agent-logo { display: block; width: 1em; height: 1em; fill: currentColor; }
-
 /* A shell notebook (h5.js `showNotebook`; the view's own styles come with its bundle, scripts/notebook/notebook.css): over the terminal area, its top and height set by fitNotebookView. */
 .h5-notebook { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; z-index: 107; width: 100%; background: var(--h5-bg); color: var(--h5-text);
   padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }

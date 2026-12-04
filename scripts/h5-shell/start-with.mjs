@@ -3,15 +3,14 @@
 export const START_KEY = 'h5-create-start';
 export const START_DEFAULT = 'claude';
 // [value, label]: the order of the select. The agent kinds mirror the New session dialog (h5.js `SESSION_KINDS`); 'terminal' is a plain terminal.
-export const START_CHOICES = [['claude', 'Claude session'], ['opencode', 'OpenCode session'], ['terminal', 'Terminal'], ['none', 'Nothing']];
+export const START_CHOICES = [['claude', 'Claude session'], ['terminal', 'Terminal'], ['none', 'Nothing']];
 
-// The choices the target engine offers: `runs(agent)` says whether it can run an agent kind (h5.js `runsAgent`: OpenCode needs the capability
-// `terminal:opencode` on a linked engine). Terminal and Nothing are always offered.
+// The choices the target engine offers: `runs(agent)` says whether it can run an agent kind (h5.js `runsAgent`). Terminal and Nothing are always offered.
 export function offeredStarts(runs) {
   return START_CHOICES.filter(([value]) => value === 'terminal' || value === 'none' || runs(value));
 }
 
-// The kind to use: the remembered one when this engine offers it, else the default (an engine without OpenCode falls back to Claude).
+// The kind to use: the remembered one when this engine offers it, else the default (a kind this page no longer offers, such as a saved 'opencode', falls back to Claude).
 export function resolveStart(saved, offered) {
   const values = new Set(offered.map(([value]) => value));
   return typeof saved === 'string' && values.has(saved) ? saved : values.has(START_DEFAULT) ? START_DEFAULT : 'terminal';

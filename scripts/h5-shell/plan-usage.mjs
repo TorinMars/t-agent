@@ -249,7 +249,7 @@ export function otherLines({ shown, readings = {}, engines = [], now = Date.now(
 // ── Running sessions ──
 // The sessions of an engine that run now, as "<task id>|<terminal id>", from the page's pushed terminal activity (`state.terminalActivity`, h5.js
 // `publishActivity`). Only Claude sessions count: a session the task list names with another kind (a shell notebook running a cell,
-// OpenCode, a plain shell) is left out; one it does not list (a folded task) counts, since only agents report running there.
+// a plain shell) is left out; one it does not list (a folded task) counts, since only agents report running there.
 export function runningSessions(state, key) {
   const tasks = (state && state.terminalActivity && state.terminalActivity[key]) || {};
   const kinds = new Map();

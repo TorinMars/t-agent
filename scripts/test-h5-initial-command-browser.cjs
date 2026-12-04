@@ -81,7 +81,6 @@ async function openPage(browser, wide) {
       { terminal_id: 'default', title: 'Terminal 1', has_start_command: Boolean(server.commands[`${pathname}/default`]) },
       ...(!pathname.startsWith('/api/tasks/') ? [] : [
         { terminal_id: 'claude', title: 'Claude', agent: 'claude' },
-        { terminal_id: 'opencode', title: 'OpenCode', agent: 'opencode' },
         { terminal_id: 'notebook', title: 'Notebook', agent: 'notebook', notebook: 'demo.ipynb' },
       ]),
     ]);
@@ -164,7 +163,7 @@ async function checks(t) {
 
   // While a command is typed only New Terminal is a choice.
   const kinds = await disabledKinds(page);
-  assert.deepEqual(kinds.filter(item => item.disabled).map(item => item.label), ['Claude session', 'OpenCode session', 'Shell notebook'], `${size}: the other kinds are greyed`);
+  assert.deepEqual(kinds.filter(item => item.disabled).map(item => item.label), ['Claude session', 'Shell notebook'], `${size}: the other kinds are greyed`);
   assert.ok(kinds.filter(item => item.disabled).every(item => item.note === 'Only a terminal runs a start command'), `${size}: and say why`);
   if (wide) assert.equal(await page.locator('#h5-term-menu-actions [aria-selected="true"]').textContent(), 'New Terminal', 'New Terminal is the highlighted choice');
   await shot(page, `${size}-3-command.png`);
@@ -287,7 +286,7 @@ async function editChecks({ page, server, press, openSheet, row, wide }) {
   await press(dialog.getByRole('button', { name: 'Cancel' }));
   await dialog.waitFor({ state: 'hidden', ...SHORT });
 
-  for (const agent of ['claude', 'opencode', 'notebook']) {
+  for (const agent of ['claude', 'notebook']) {
     await openMenu('release-notes', agent);
     assert.equal(await edit.count(), 0, `no editor for ${agent}`);
     await page.keyboard.press('Escape');

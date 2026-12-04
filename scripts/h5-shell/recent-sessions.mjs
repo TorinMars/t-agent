@@ -10,7 +10,7 @@
 import { backendOf } from './agent-backend.mjs';
 
 export const RECENT_MAX = 12;
-const AGENTS = new Set(['claude', 'opencode', 'notebook']);
+const AGENTS = new Set(['claude', 'notebook']);
 const CLIENTS = new Set(['phone', 'computer', 'mac', 'home']);
 const DEVICE = /^[a-z0-9]{8,32}$/;
 

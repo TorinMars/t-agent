@@ -52,8 +52,8 @@ test('Claude Code and the shell keep their own order', async () => {
   assert.deepEqual(usesFor('claude', storage), { '/compact': 10 });
   assert.deepEqual(usesFor(null, storage), { 'git status': 30 });
   assert.deepEqual(usesFor('something-else', storage), { 'git status': 30 }, 'an unknown agent is a plain shell');
-  assert.equal(recordUse(null, '/clear', { now: 40, storage }), false, 'a Claude command is not part of the shell list');
-  assert.deepEqual(usesFor('claude', storage), { '/compact': 10 });
+  assert.equal(recordUse('something-else', '/clear', { now: 40, storage }), false, 'a Claude command is not part of the shell list');
+  assert.deepEqual(usesFor('something-else', storage), { 'git status': 30 });
 });
 
 test('commands that are no longer in the list are ignored and dropped at the next use', async () => {
@@ -69,7 +69,7 @@ test('the stored list of an agent the page no longer has is ignored and dropped 
   const { RECENCY_KEY, recordUse, usesFor } = await load();
   const storage = memory({ [RECENCY_KEY]: JSON.stringify({ claude: { '/model': 5 }, codex: { '/status': 9 }, opencode: { '/status': 9 } }) });
   assert.deepEqual(usesFor('codex', storage), {}, 'an agent that is gone is a plain shell');
-  assert.deepEqual(usesFor('opencode', storage), {}, 'so is OpenCode');
+  assert.deepEqual(usesFor('opencode', storage), {}, 'an agent that is gone is a plain shell');
   assert.deepEqual(usesFor('claude', storage), { '/model': 5 });
   recordUse('claude', '/clear', { now: 200, storage });
   assert.deepEqual(Object.keys(JSON.parse(storage.data[RECENCY_KEY])), ['claude']);
@@ -78,15 +78,15 @@ test('the stored list of an agent the page no longer has is ignored and dropped 
 test('the order survives a reload, and broken or missing storage never throws', async () => {
   const { RECENCY_KEY, recordUse, usesFor } = await load();
   const storage = memory();
-  recordUse('claude', '/compact', { now: 1234, storage });
+  recordUse('claude', '/diff', { now: 1234, storage });
   const reloaded = memory({ [RECENCY_KEY]: storage.data[RECENCY_KEY] });
-  assert.deepEqual(usesFor('claude', reloaded), { '/compact': 1234 });
+  assert.deepEqual(usesFor('claude', reloaded), { '/diff': 1234 });
   assert.deepEqual(usesFor('claude', memory({ [RECENCY_KEY]: '{not json' })), {});
   assert.deepEqual(usesFor('claude', memory({ [RECENCY_KEY]: '[1,2]' })), {});
   assert.deepEqual(usesFor('claude', null), {});
-  assert.equal(recordUse('claude', '/compact', { storage: null }), false);
+  assert.equal(recordUse('claude', '/diff', { storage: null }), false);
   const refusing = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); } };
-  assert.equal(recordUse('claude', '/compact', { storage: refusing }), false);
+  assert.equal(recordUse('claude', '/diff', { storage: refusing }), false);
   const throwing = { getItem: () => { throw new Error('SecurityError'); }, setItem() {} };
   assert.deepEqual(usesFor('claude', throwing), {});
 });

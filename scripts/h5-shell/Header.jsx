@@ -47,12 +47,12 @@ const vscodeKnownOff = ({ shownTarget: shown, sources }) => {
   return Boolean(from && from.capabilities && !from.capabilities.includes('vscode:web'));
 };
 
-// "Run browser workflow…" (`#h5-header-workflow`) of the More menu, right after "Open in VS Code": only while the shown session is an agent terminal (Claude or
-// OpenCode: the only kind that can take over when a step fails). It opens the Run dialog with this session fixed (lazy-screens.jsx `openWorkflowRun`). It reads
+// "Run browser workflow…" (`#h5-header-workflow`) of the More menu, right after "Open in VS Code": only while the shown session is an agent terminal (Claude: the only kind
+// that can take over when a step fails). It opens the Run dialog with this session fixed (lazy-screens.jsx `openWorkflowRun`). It reads
 // the kind of the session itself, so the menu's own props stay as they are.
 function WorkflowRunRow({ ui, remember, onChosen }) {
   const agent = useStore(ui, state => state.terminalAgent || '');
-  if (!remember || !['claude', 'opencode'].includes(agent)) return null;
+  if (!remember || agent !== 'claude') return null;
   return (
     <MenuItem id="h5-header-workflow" aria-haspopup="dialog" onClick={() => { onChosen(); openWorkflowRun(ui, { session: ui.get().shownTarget }); }} sx={{ minHeight: 44 }}>
       <ListItemIcon><Icon name="play" size={20} /></ListItemIcon>

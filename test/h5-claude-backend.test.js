@@ -18,7 +18,7 @@ test('the create and the resume send the backend of the session', async () => {
   assert.deepEqual(createOptions('deepseek'), { agent: 'claude', backend: 'deepseek' });
   assert.deepEqual(resumeOptions('claude', { id: 's1', backend: 'deepseek' }), { agent: 'claude', session_id: 's1', backend: 'deepseek' });
   assert.deepEqual(resumeOptions('claude', { id: 's2' }), { agent: 'claude', session_id: 's2' });
-  assert.deepEqual(resumeOptions('opencode', { id: 's3', backend: 'deepseek' }), { agent: 'opencode', session_id: 's3' }, 'only a Claude session has a backend');
+  assert.deepEqual(resumeOptions('opencode', { id: 's3', backend: 'deepseek' }), { agent: 'opencode', session_id: 's3' }, 'an agent that is gone has no backend');
 });
 
 test('the refusals of the server are told apart by their code', async () => {
@@ -40,7 +40,7 @@ test('an engine runs the row when it is this machine or lists the capability', a
   assert.equal(CAPABILITY, 'terminal:claude-backend');
   assert.equal(backendRuns({ key: 'local' }), true);
   assert.equal(backendRuns({ key: 'remote:1', capabilities: ['terminal:claude-backend'] }), true);
-  assert.equal(backendRuns({ key: 'remote:1', capabilities: ['terminal:opencode'] }), false);
+  assert.equal(backendRuns({ key: 'remote:1', capabilities: ['terminal:notebook'] }), false);
   assert.equal(backendRuns({ key: 'remote:1' }), false, 'not read yet: the row waits');
 });
 

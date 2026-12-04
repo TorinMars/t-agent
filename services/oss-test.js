@@ -1,5 +1,4 @@
 const crypto = require('crypto');
-const OSS = require('ali-oss');
 const { OssImageError } = require('./oss-images');
 
 // "Test upload" of the upload card ("Test upload" in docs/design/page-files-and-settings.md): with the settings as typed (saved or not) the server
@@ -13,7 +12,7 @@ const BODY = 'T-Agent upload test\n';
 const WINDOW_MS = 60 * 1000;
 const MAX_TESTS = 6; // per person and minute
 const PENDING_MS = 2 * 60 * 1000;
-const CREDENTIAL_CODES = new Set(['InvalidAccessKeyId', 'SignatureDoesNotMatch', 'AccessKeyDisabled', 'SecurityTokenExpired', 'InvalidSecurityToken', 'MalformedAccessKeyId']);
+const CREDENTIAL_CODES = new Set(['InvalidAccessKeyId', 'InvalidSecretId', 'SignatureDoesNotMatch', 'AccessKeyDisabled', 'SecurityTokenExpired', 'InvalidSecurityToken', 'MalformedAccessKeyId']);
 const BUCKET_CODES = new Set(['NoSuchBucket', 'PermanentRedirect', 'InvalidBucketName', 'AccessDenied.Region', 'BucketRegionMismatch']);
 const BUCKET_NETWORK = /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ConnectionTimeoutError|ConnectionError|ResponseTimeoutError)$/;
 
@@ -25,7 +24,8 @@ function stepOf(error) {
   return 'object';
 }
 
-function createOssTester({ images, createClient = options => new OSS(options), now = Date.now, setTimer = setTimeout }) {
+// `createClient` replaces the clients of both services in tests; without it the client of the service the settings name is used (images.clientFor).
+function createOssTester({ images, createClient, now = Date.now, setTimer = setTimeout }) {
   const recent = new Map(); // owner -> times of the latest tests
   const pending = new Map(); // token -> { owner, client, key }
   const limited = owner => {
@@ -48,7 +48,7 @@ function createOssTester({ images, createClient = options => new OSS(options), n
     async test(owner, body) {
       const config = images.settingsForTest(owner, body); // a 400 for a field that Save would refuse; nothing is stored
       if (limited(owner)) throw new OssImageError('Too many upload tests. Wait a minute and try again', 429);
-      const client = createClient({ region: config.region, bucket: config.bucket, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret, secure: true, authorizationV4: true });
+      const client = createClient ? createClient({ region: config.region, bucket: config.bucket, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret, secure: true, authorizationV4: true }) : images.clientFor(config);
       const key = `${config.prefix}${FOLDER}${crypto.randomUUID()}.txt`;
       let written = false;
       try {
@@ -65,7 +65,7 @@ function createOssTester({ images, createClient = options => new OSS(options), n
       pending.set(token, { owner, client, key: signed.key });
       const timer = setTimer(() => { void drop(token); }, PENDING_MS);
       if (timer && timer.unref) timer.unref();
-      return { ok: true, cors: { host: signed.host, fields: signed.fields, token } };
+      return { ok: true, cors: { host: signed.host, fields: signed.fields, token }, service: signed.service };
       async function cleanup() { if (written) { try { await client.delete(key); } catch { /* best effort */ } } }
     },
     // After the page's own POST (it succeeded or not): remove the object it may have written.

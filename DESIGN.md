@@ -117,7 +117,7 @@
 | [browser-downloads.md](docs/design/browser-downloads.md) | Files a session downloads in the browser: tracking in the extension, the file route, `tcli browser download`. | 12 KB |
 | [browser-workflows.md](docs/design/browser-workflows.md) | Browser workflows: a recording made into steps a session runs again (document, converter, store and sync, routes, the locator and runner, the command, Settings, Run from the page, the side panel line). | 1 KB |
 | [site-library.md](docs/design/site-library.md) | What agents learn about each website (`tcli site`): entry shape, storage, sync. | 6 KB |
-| [upload-oss.md](docs/design/upload-oss.md) | Image and file upload to OSS: configuration, policies, limits. | 6 KB |
+| [upload-oss.md](docs/design/upload-oss.md) | Image and file upload to OSS or Tencent Cloud COS: configuration, policies, limits. | 6 KB |
 | [vscode-web.md](docs/design/vscode-web.md) | Open in VS Code (browser), the engine side: one `code serve-web` per engine (finding and probing the CLI, flags, Unix socket and token, the terminal user, states, readiness, idle stop, exit cleanup), its three settings and the one-time license confirmation, Contract A (`/v1/tasks/:id/terminals/:terminalId/vscode`, capability `vscode:web`), Contract B (the proxy at `/v1/vscode/web/<hostB64>/...` with its header rules and WebSocket), the in-process interface for a local engine, security notes, known limits. | 15 KB |
 | [vscode-web-proxy.md](docs/design/vscode-web-proxy.md) | VS Code in the browser, the page server's part: the start routes, the single-use launch ticket and the `ta_vscode` cookie, the proxy of `/vscode/<engine id>/` (refusals, headers, `location`, compression, timeouts) and its transports (in-process, direct, tunnel with its semaphore and the 1009 limit), and the page's "Open in VS Code" (the More row, the blank tab, polling, the licence dialog, the error notices). | 12 KB |
 | [vscode-extension-plugin.md](docs/design/vscode-extension-plugin.md) | VS Code extension plugins (kind `vscode`): the plugin format and its marketplace checks, the built-in `t-agent-vscode` (proto highlighting), the `.vsix` packer, installing into the desktop and the browser VS Code (service, routes, capability `attention:vscode-install`, CLI), how the grammar is tested. | 8 KB |
@@ -357,3 +357,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.204.0 OpenCode removed from T-Agent
 > v2.205.0 Fork a Claude session to another backend, T-Agent's own pinned Claude Code, and a managed CLAUDE.md so the person's own file is not loaded twice
 > v2.206.0 Mind map topics can hold a picture pasted or chosen from a file
+> v2.207.0 Tencent Cloud COS as a second storage service for image and file upload and tcli oss

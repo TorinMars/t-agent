@@ -103,6 +103,18 @@ const root = path.resolve(__dirname, '..');
     assert.match((await run(PNG)).error, /HTTP 502/);
     oss = route => route.abort('failed');
     assert.match((await run(PNG)).error, /CORS rules allow POST from http:\/\/app\.test/);
+    // A policy that says COS names COS in the progress and the error texts; the form is posted to the host it gives.
+    policy = route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ host: 'https://bucket.oss.test', service: 'COS', fields: { key: 'k', 'q-signature': 's' }, url: 'https://images.example/k.png', expiresAt: null }) });
+    oss = route => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' });
+    const cos = await run(PNG);
+    assert.equal(cos.ok.url, 'https://images.example/k.png');
+    assert.ok(cos.log.status.includes('Uploading image to COS…'));
+    oss = route => route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/xml', body: '<Error><Code>SignatureDoesNotMatch</Code></Error>' });
+    assert.match((await run(PNG)).error, /COS rejected the upload \(SignatureDoesNotMatch\)\. Check the bucket permissions and the SecretId and SecretKey/);
+    oss = route => route.fulfill({ status: 502, headers: { 'access-control-allow-origin': '*' }, body: 'bad gateway' });
+    assert.match((await run(PNG)).error, /^COS rejected the upload \(HTTP 502\)/);
+    oss = route => route.abort('failed');
+    assert.match((await run(PNG)).error, /^Could not upload to COS\./);
     console.log('Direct OSS upload: byte sniffing, images and other files, size limits, signed form POST, Client refusals, OSS error codes and CORS/network failures passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

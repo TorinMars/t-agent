@@ -145,6 +145,35 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.match(await testIt({ ok: false, step: 'object' }, 'ok'), /^The key works, but writing, reading or deleting a test file failed\./);
     assert.equal(await testIt({ ok: true, cors }, 'blocked'), 'This page could not send the test file to the bucket. Add a CORS rule to the bucket that allows POST from http://app.test.');
     assert.match(await testIt({ ok: true, cors }, 'refused'), /refused the test file sent from this page \(AccessDenied\)/);
+    // Tencent Cloud COS: the service list changes the labels and empties the fields of the other service; the choice goes to the server with the form;
+    // choosing the saved service again brings its fields back.
+    assert.equal(await page.inputValue('#h5-oss-provider'), 'oss');
+    assert.deepEqual(await page.locator('#h5-oss-provider option').allTextContents(), ['Alibaba Cloud OSS', 'Tencent Cloud COS']);
+    assert.equal(await page.locator('#h5-oss-cos-hint').count(), 0);
+    await page.selectOption('#h5-oss-provider', 'cos');
+    assert.equal(await page.inputValue('#h5-oss-bucket'), '', 'the OSS bucket is not carried to COS');
+    assert.equal(await page.inputValue('#h5-oss-prefix'), 'p/', 'the path prefix is kept');
+    assert.equal(await page.locator('label[for="h5-oss-accessKeyId"]').textContent(), 'SecretId');
+    assert.equal(await page.locator('label[for="h5-oss-accessKeySecret"]').textContent(), 'SecretKey');
+    assert.equal(await page.locator('label[for="h5-oss-region"]').textContent(), 'Region (e.g. ap-guangzhou)');
+    assert.equal(await page.locator('#h5-oss-secret-hint').textContent(), 'The secret is required for first-time setup.', 'the OSS secret is not offered for COS');
+    assert.match(await page.locator('#h5-oss-cos-hint').textContent(), /straight to COS/);
+    await page.fill('#h5-oss-region', 'ap-guangzhou');
+    await page.fill('#h5-oss-bucket', 'images-1250000000');
+    await page.fill('#h5-oss-accessKeyId', 'AKIDx');
+    await page.fill('#h5-oss-accessKeySecret', 'keyy');
+    await page.evaluate(() => { window.state.ossTest = { ok: false, step: 'credentials' }; window.calls.length = 0; });
+    await page.click('#h5-oss-test');
+    await page.waitForFunction(() => document.getElementById('h5-oss-test-result').textContent.length > 0);
+    assert.match(await page.locator('#h5-oss-test-result').textContent(), /^The SecretId or SecretKey was not accepted\./);
+    const cosTest = (await calls()).find(call => call.url === '/api/oss/test');
+    assert.equal(cosTest.body.provider, 'cos');
+    assert.equal(cosTest.body.bucket, 'images-1250000000');
+    await page.selectOption('#h5-oss-provider', 'oss');
+    assert.equal(await page.inputValue('#h5-oss-bucket'), 'b2', 'the saved OSS fields come back');
+    assert.equal(await page.inputValue('#h5-oss-accessKeySecret'), '');
+    assert.equal(await page.locator('#h5-oss-secret-hint').textContent(), 'Secret saved; leave empty to keep it.');
+    assert.equal(await page.locator('#h5-oss-test-result').textContent(), '', 'the result of the other service is cleared');
     // An older server has no route: the button goes away.
     await page.evaluate(() => { window.state.ossTest = 404; });
     await page.click('#h5-oss-test');

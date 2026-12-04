@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const OSS = require('ali-oss');
+const { createCosClient, signPostPolicy } = require('./cos-client');
 const { encryptToken, decryptToken } = require('../lib/token-crypto');
 const syncStore = require('./settings-sync-store');
 
@@ -9,7 +10,10 @@ const LINK_SECONDS = 24 * 60 * 60;
 class OssImageError extends Error {
   constructor(message, statusCode = 400) { super(message); this.statusCode = statusCode; }
 }
-const defaults = () => ({ enabled: false, region: '', bucket: '', accessKeyId: '', accessKeySecret: '', prefix: 'terminal-images/', publicBaseUrl: '' });
+// `provider`: 'oss' (Alibaba Cloud OSS, what every setting made before COS existed is) or 'cos' (Tencent Cloud COS). The key fields keep their names for both:
+// `accessKeyId` holds the SecretId and `accessKeySecret` the SecretKey of COS ("Tencent Cloud COS" in docs/design/upload-oss.md).
+const PROVIDERS = { oss: 'OSS', cos: 'COS' };
+const defaults = () => ({ enabled: false, provider: 'oss', region: '', bucket: '', accessKeyId: '', accessKeySecret: '', prefix: 'terminal-images/', publicBaseUrl: '' });
 const text = value => typeof value === 'string' ? value.trim() : '';
 const controls = /[\x00-\x20\x7f]/;
 function publicUrl(value) {
@@ -67,23 +71,37 @@ function signPolicy(accessKeySecret, day, region, encodedPolicy) {
 // The settings as typed, checked the way Save checks them (the secret kept from `old` when the field is empty). Nothing is stored.
 function normalize(old, body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new OssImageError('Invalid OSS configuration');
+  if (body.provider !== undefined && !Object.hasOwn(PROVIDERS, body.provider)) throw new OssImageError('Invalid storage service');
+  const provider = body.provider || 'oss';
   const next = {
-    enabled: body.enabled === true, region: text(body.region), bucket: text(body.bucket),
-    accessKeyId: text(body.accessKeyId), accessKeySecret: text(body.accessKeySecret) || old.accessKeySecret,
+    enabled: body.enabled === true, provider, region: text(body.region), bucket: text(body.bucket),
+    // The saved secret is kept only for the same service: a secret of one cloud is no use to the other.
+    accessKeyId: text(body.accessKeyId), accessKeySecret: text(body.accessKeySecret) || (old.provider === provider ? old.accessKeySecret : ''),
     prefix: text(body.prefix).replace(/^\/+|\/+$/g, ''), publicBaseUrl: publicUrl(body.publicBaseUrl || ''),
   };
-  if (!/^oss-[a-z]{2,}(?:-[a-z0-9]+)+$/.test(next.region) || next.region.length > 80) throw new OssImageError('Invalid region format, e.g. oss-cn-hangzhou');
-  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(next.bucket)) throw new OssImageError('Invalid bucket name');
+  if (provider === 'cos') {
+    if (!/^[a-z]{2}-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(next.region) || next.region.length > 40) throw new OssImageError('Invalid region format, e.g. ap-guangzhou');
+    if (!/^[a-z0-9][a-z0-9-]*-\d{5,12}$/.test(next.bucket) || next.bucket.length > 60) throw new OssImageError('Invalid bucket name; a COS bucket name ends with its APPID, e.g. images-1250000000');
+  } else {
+    if (!/^oss-[a-z]{2,}(?:-[a-z0-9]+)+$/.test(next.region) || next.region.length > 80) throw new OssImageError('Invalid region format, e.g. oss-cn-hangzhou');
+    if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(next.bucket)) throw new OssImageError('Invalid bucket name');
+  }
   if (!next.accessKeyId || !next.accessKeySecret || controls.test(next.accessKeyId) || controls.test(next.accessKeySecret) || next.accessKeyId.length > 256 || next.accessKeySecret.length > 256) throw new OssImageError('Enter the AccessKey ID and secret');
   if (next.prefix.length > 256 || !/^[a-zA-Z0-9_\-/]*$/.test(next.prefix) || next.prefix.split('/').some(part => part === '..')) throw new OssImageError('The path prefix only supports letters, digits, underscores, hyphens and slashes');
   if (next.prefix) next.prefix += '/';
   return next;
 }
-function createOssImages({ db, sessionSecret, createClient = options => new OSS(options) }) {
+function createOssImages({ db, sessionSecret, createClient = options => new OSS(options), createCos = options => createCosClient(options) }) {
+  // The client of the service the settings name; both answer the calls of services/oss-files.js and services/oss-test.js.
+  const clientFor = config => (config.provider === 'cos'
+    ? createCos({ region: config.region, bucket: config.bucket, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret })
+    : createClient({ region: config.region, bucket: config.bucket, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret, secure: true, authorizationV4: true }));
   const key = owner => `oss-images:${owner}`;
   function read(owner) {
     const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(key(owner));
-    return row ? JSON.parse(decryptToken(row.value, sessionSecret)) : defaults();
+    if (!row) return defaults();
+    const stored = JSON.parse(decryptToken(row.value, sessionSecret));
+    return { ...defaults(), ...stored, provider: stored.provider === 'cos' ? 'cos' : 'oss' }; // a setting made before COS existed has no provider
   }
   function safe(config) {
     const { accessKeySecret, ...visible } = config;
@@ -98,8 +116,8 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
     openClient(owner) {
       const config = read(owner);
       if (!config.enabled) return null;
-      const client = createClient({ region: config.region, bucket: config.bucket, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret, secure: true, authorizationV4: true });
-      return { client, region: config.region, bucket: config.bucket, prefix: config.prefix, publicBaseUrl: config.publicBaseUrl };
+      const client = clientFor(config);
+      return { client, provider: config.provider, region: config.region, bucket: config.bucket, prefix: config.prefix, publicBaseUrl: config.publicBaseUrl };
     },
     saveConfig(owner, body) {
       const next = normalize(read(owner), body);
@@ -124,9 +142,55 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
     },
     // The settings as typed (not stored, the saved secret kept when the field is empty) for the "Test upload" check (services/oss-test.js).
     settingsForTest(owner, body) { return normalize(read(owner), body); },
+    // A client for settings as typed ("Test upload").
+    clientFor,
     // The same signing for those settings: `folder` puts the object under `<prefix><folder>`, and no download link is made.
     signTest(config, body, folder) { return signFor(config, body, { folder, noLink: true }); },
   };
+  // The form of an OSS POST: the V4 policy with its credential scope.
+  function ossForm(config, { now, expiration, objectKey, mime, disposition, size }) {
+    const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); // 20261026T120000Z
+    const region = config.region.replace(/^oss-/, '');
+    const credential = `${config.accessKeyId}/${stamp.slice(0, 8)}/${region}/oss/aliyun_v4_request`;
+    const policy = {
+      expiration,
+      conditions: [
+        { bucket: config.bucket }, { 'x-oss-signature-version': 'OSS4-HMAC-SHA256' }, { 'x-oss-credential': credential }, { 'x-oss-date': stamp },
+        ['eq', '$key', objectKey], ['eq', '$Content-Type', mime], ['eq', '$Content-Disposition', disposition], ['eq', '$success_action_status', '200'],
+        ['content-length-range', size, size],
+      ],
+    };
+    const encoded = Buffer.from(JSON.stringify(policy)).toString('base64');
+    return {
+      host: `https://${config.bucket}.${config.region}.aliyuncs.com`,
+      fields: {
+        key: objectKey, 'Content-Type': mime, 'Content-Disposition': disposition, success_action_status: '200', policy: encoded,
+        'x-oss-signature-version': 'OSS4-HMAC-SHA256', 'x-oss-credential': credential, 'x-oss-date': stamp,
+        'x-oss-signature': signPolicy(config.accessKeySecret, stamp.slice(0, 8), region, encoded),
+      },
+    };
+  }
+  // The form of a COS POST: the policy names the signing window (`q-sign-time`) and the SecretId; the signature is over the policy text.
+  function cosForm(config, { now, expiration, objectKey, mime, disposition, size }) {
+    const start = Math.floor(now.getTime() / 1000) - 60; // a minute back, for a clock that runs slow
+    const keyTime = `${start};${start + 60 + POLICY_SECONDS}`;
+    const policy = {
+      expiration,
+      conditions: [
+        { bucket: config.bucket }, { 'q-sign-algorithm': 'sha1' }, { 'q-ak': config.accessKeyId }, { 'q-sign-time': keyTime },
+        ['eq', '$key', objectKey], ['eq', '$Content-Type', mime], ['eq', '$Content-Disposition', disposition], ['eq', '$success_action_status', '200'],
+        ['content-length-range', size, size],
+      ],
+    };
+    const policyText = JSON.stringify(policy);
+    return {
+      host: `https://${config.bucket}.cos.${config.region}.myqcloud.com`,
+      fields: {
+        key: objectKey, 'Content-Type': mime, 'Content-Disposition': disposition, success_action_status: '200', policy: Buffer.from(policyText).toString('base64'),
+        'q-sign-algorithm': 'sha1', 'q-ak': config.accessKeyId, 'q-key-time': keyTime, 'q-signature': signPostPolicy(config.accessKeySecret, keyTime, policyText),
+      },
+    };
+  }
   async function signFor(config, body, { folder = '', noLink = false }) {
       const size = body && body.size;
       const isFile = Boolean(body && body.kind === 'file');
@@ -149,32 +213,20 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
         extension = `.${IMAGE_TYPES[mime]}`;
       }
       const now = new Date();
-      const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); // 20261026T120000Z
-      const region = config.region.replace(/^oss-/, '');
       const objectKey = `${config.prefix}${folder}${now.toISOString().slice(0, 10)}/${crypto.randomUUID()}${extension}`;
-      const credential = `${config.accessKeyId}/${stamp.slice(0, 8)}/${region}/oss/aliyun_v4_request`;
-      const policy = {
-        expiration: new Date(now.getTime() + POLICY_SECONDS * 1000).toISOString(),
-        conditions: [
-          { bucket: config.bucket }, { 'x-oss-signature-version': 'OSS4-HMAC-SHA256' }, { 'x-oss-credential': credential }, { 'x-oss-date': stamp },
-          ['eq', '$key', objectKey], ['eq', '$Content-Type', mime], ['eq', '$Content-Disposition', disposition], ['eq', '$success_action_status', '200'],
-          ['content-length-range', size, size],
-        ],
-      };
-      const encoded = Buffer.from(JSON.stringify(policy)).toString('base64');
-      const fields = {
-        key: objectKey, 'Content-Type': mime, 'Content-Disposition': disposition, success_action_status: '200', policy: encoded,
-        'x-oss-signature-version': 'OSS4-HMAC-SHA256', 'x-oss-credential': credential, 'x-oss-date': stamp,
-        'x-oss-signature': signPolicy(config.accessKeySecret, stamp.slice(0, 8), region, encoded),
-      };
-      const host = `https://${config.bucket}.${config.region}.aliyuncs.com`;
-      if (noLink) return { host, fields, key: objectKey };
+      const expiration = new Date(now.getTime() + POLICY_SECONDS * 1000).toISOString();
+      const form = config.provider === 'cos'
+        ? cosForm(config, { now, expiration, objectKey, mime, disposition, size })
+        : ossForm(config, { now, expiration, objectKey, mime, disposition, size });
+      const { host, fields } = form;
+      const service = PROVIDERS[config.provider];
+      if (noLink) return { host, fields, key: objectKey, service };
       try {
-        if (config.publicBaseUrl) return { host, fields, url: `${config.publicBaseUrl}/${objectKey}`, expiresAt: null };
-        const client = createClient({ region: config.region, bucket: config.bucket, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret, secure: true, authorizationV4: true });
+        if (config.publicBaseUrl) return { host, fields, service, url: `${config.publicBaseUrl}/${objectKey}`, expiresAt: null };
+        const client = clientFor(config);
         const url = await client.signatureUrlV4('GET', LINK_SECONDS, {}, objectKey);
         if (new URL(url).protocol !== 'https:' || controls.test(url)) throw Error('Invalid download URL');
-        return { host, fields, url, expiresAt: new Date(Date.now() + LINK_SECONDS * 1000).toISOString() };
+        return { host, fields, service, url, expiresAt: new Date(Date.now() + LINK_SECONDS * 1000).toISOString() };
       } catch { throw new OssImageError('Could not prepare the OSS upload; check the configuration', 502); }
   }
 }

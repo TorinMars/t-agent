@@ -1,4 +1,4 @@
-// Uploads an image or any other file from the browser straight to Alibaba Cloud OSS (a form POST), used by the page's upload button.
+// Uploads an image or any other file from the browser straight to Alibaba Cloud OSS or Tencent Cloud COS (a form POST, whichever the settings name: `policy.service`), used by the page's upload button.
 // The Client only signs what the upload may contain (POST /api/oss/upload-policy); the bytes never pass through it and the AccessKey
 // secret never reaches the browser. The bucket needs a CORS rule that allows POST from this page's origin.
 // An image (PNG, JPEG, GIF, WebP, told from its first bytes) is shown inline, up to 10 MiB; any other file is a download (attachment)
@@ -46,12 +46,14 @@ const OssDirect = (() => {
   }
 
   // OSS answers a rejected form POST with an XML error; its code (AccessDenied, EntityTooLarge ...) tells what to fix.
-  function failure(xhr) {
+  function failure(xhr, cos) {
     const code = /<Code>([A-Za-z]+)<\/Code>/.exec(xhr.responseText || '');
+    if (cos) return new Error(code ? `COS rejected the upload (${code[1]}). Check the bucket permissions and the SecretId and SecretKey` : `COS rejected the upload (HTTP ${xhr.status})`);
     return new Error(code ? `OSS rejected the upload (${code[1]}). Check the bucket permissions and the AccessKey` : `OSS rejected the upload (HTTP ${xhr.status})`);
   }
 
   function post(policy, file, ui, noun, signal) {
+    const cos = policy.service === 'COS';
     return new Promise((resolve, reject) => {
       if (signal && signal.aborted) { reject(cancelled()); return; }
       const form = new FormData();
@@ -65,12 +67,19 @@ const OssDirect = (() => {
         const percent = Math.min(100, Math.round(event.loaded / event.total * 100));
         ui.progress(percent);
         if (ui.bytes) ui.bytes(event.loaded, event.total);
-        ui.status(noun === 'image' ? `Uploading image to OSS: ${percent}%` : `Uploading file to OSS: ${percent}%`);
+        if (cos) ui.status(noun === 'image' ? `Uploading image to COS: ${percent}%` : `Uploading file to COS: ${percent}%`);
+        else ui.status(noun === 'image' ? `Uploading image to OSS: ${percent}%` : `Uploading file to OSS: ${percent}%`);
       };
-      xhr.upload.onload = () => { ui.progress(null); ui.status(noun === 'image' ? 'OSS is processing the image…' : 'OSS is processing the file…'); };
-      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(failure(xhr)));
+      xhr.upload.onload = () => {
+        ui.progress(null);
+        if (cos) ui.status(noun === 'image' ? 'COS is processing the image…' : 'COS is processing the file…');
+        else ui.status(noun === 'image' ? 'OSS is processing the image…' : 'OSS is processing the file…');
+      };
+      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(failure(xhr, cos)));
       // A blocked cross-origin request and a lost connection look the same to the page.
-      xhr.onerror = () => reject(new Error(`Could not upload to OSS. Check your network, and that the bucket's CORS rules allow POST from ${location.origin}`));
+      xhr.onerror = () => reject(new Error(cos
+        ? `Could not upload to COS. Check your network, and that the bucket's CORS rules allow POST from ${location.origin}`
+        : `Could not upload to OSS. Check your network, and that the bucket's CORS rules allow POST from ${location.origin}`));
       xhr.ontimeout = () => reject(new Error('Upload timed out. Please retry'));
       xhr.onabort = () => reject(cancelled());
       if (signal) signal.addEventListener('abort', () => xhr.abort(), { once: true }); // the request stops, and nothing is linked
@@ -94,7 +103,8 @@ const OssDirect = (() => {
     if (signal && signal.aborted) throw cancelled();
     const noun = type ? 'image' : 'file';
     ui.progress(0);
-    ui.status(type ? 'Uploading image to OSS…' : 'Uploading file to OSS…');
+    if (policy.service === 'COS') ui.status(type ? 'Uploading image to COS…' : 'Uploading file to COS…');
+    else ui.status(type ? 'Uploading image to OSS…' : 'Uploading file to OSS…');
     await post(policy, file, ui, noun, signal);
     return { url: policy.url, expiresAt: policy.expiresAt || null, image: Boolean(type) };
   }

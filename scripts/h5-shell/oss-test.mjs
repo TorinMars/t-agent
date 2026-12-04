@@ -5,7 +5,18 @@
 export const TEST_SUCCESS = 'Test file uploaded and read back. The bucket’s CORS rule allows this page.';
 
 // The sentence for a failed step; each says what to change. `origin`: this page's address, `code`: OSS's error code when the bucket answered.
-export function stepText(step, { origin = '', code = '' } = {}) {
+export function stepText(step, { origin = '', code = '', service = 'oss' } = {}) {
+  if (service === 'cos') {
+    // Tencent Cloud COS: the same steps, in its words (a SecretId and SecretKey, a bucket name that ends with its APPID).
+    switch (step) {
+      case 'credentials': return 'The SecretId or SecretKey was not accepted. Check both, and that the key is enabled.';
+      case 'bucket': return 'The bucket was not found or did not answer. Check that the bucket name (with its APPID) and the region belong together.';
+      case 'refused': return code
+        ? `The bucket refused the test file sent from this page (${code}). Check the bucket permissions and the SecretId and SecretKey.`
+        : 'The bucket refused the test file sent from this page. Check the bucket permissions and the SecretId and SecretKey.';
+      default: break;
+    }
+  }
   switch (step) {
     case 'credentials': return 'The AccessKey ID or secret was not accepted. Check both, and that the key is enabled.';
     case 'bucket': return 'The bucket was not found or did not answer. Check that the bucket name and the region belong together.';

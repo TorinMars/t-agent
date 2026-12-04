@@ -47,6 +47,19 @@ the session hook's subagent count, task rename, and the plan usage's account fil
   legacy home (`~/.claude/projects/<project>/<id>.jsonl`), `lib/agent-sessions.js` copies that one file into the managed home (0600, atomic write) and resumes
   from there. The legacy file is left where it is. So an existing session of a task continues to open; only the list does not know about it beforehand.
 
+## What the managed home starts with
+
+A new managed home would be empty: no status line, no model choice and, on a source of the rules sync, no shared rules file (the owner's report, 2026-12-04: after the change the status line and the default permission mode were gone). So the first Claude session of a home takes over, once, from the person's own home (`~/.claude` of the terminal user), in `lib/claude-home.js` `seedClaudeHome` (called by `terminalLaunch`):
+
+- `shared/CLAUDE.shared.md`, the shared rules file, when the managed home has none (up to 256 KB). The rules sync reads and writes the managed home only ("The rules and skills sync" below), so the source of the sync is this copy, and a receiver gets its rules into its own managed home.
+- These keys of `settings.json`, each only when the managed settings do not have it yet: `statusLine`, `model`, `modelSettings`, `effortLevel`, `switchModelsOnFlag`, `theme`.
+- Never: a login or credentials, `hooks` (T-Agent installs its own), `env`, and everything about permissions (`permissions`, `skipDangerousModePermissionPrompt`). The person sets the permission mode in Settings, Claude settings, for T-Agent's sessions.
+
+The marker file `.t-agent-seeded` makes it happen once: a key the person removes later does not come back. A home the operator named with an absolute `CLAUDE_CONFIG_DIR` is not seeded. The copy is a copy: the person's own files are not changed.
+The status line `command` is taken as it is, so a script it names must exist for T-Agent's sessions too (it is read from where it is, for example under `~/.claude`).
+
+Peer file access (`services/peer-fs.js`) refuses `<home>/.config/t-agent/claude/.credentials.json` like `~/.claude/.credentials.json`.
+
 ## What stays the person's own
 
 - `~/.claude` and `~/.claude.json` are not modified by T-Agent after this change: not by a session, not by the settings page, not by the skills install, not by the

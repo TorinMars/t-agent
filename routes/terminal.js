@@ -13,7 +13,7 @@ const { utf8LocaleEnv } = require('../lib/terminal-locale');
 const { clipboardShimEnv } = require('../lib/clipboard-shims');
 const { listSessions, startupCommand, newClaudeCommand, runningSubagents, SESSION_ID, officialModelFlag, sessionFile, forkCommand, codexMeta } = require('../lib/agent-sessions');
 const { resolveTerminalUser, userCanEnter, terminalEnvFor } = require('../lib/terminal-user');
-const { claudeHome, withoutClaudeEnv, prepareClaudeHome } = require('../lib/claude-home');
+const { claudeHome, legacyClaudeHome, withoutClaudeEnv, prepareClaudeHome, seedClaudeHome } = require('../lib/claude-home');
 const { terminalColorEnv } = require('../lib/terminal-color-env');
 const { processCwd, cwdInRoot } = require('../lib/terminal-cwd');
 const { peerFsSettings } = require('../services/peer-fs-settings');
@@ -1165,10 +1165,13 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
   // the shell starts. A backend adds its provider variables below; a plain terminal keeps its environment and gets no CLAUDE_CONFIG_DIR.
   if (agent === 'claude') {
     const home = runAs ? runAs.home : os.homedir();
-    baseEnv = {
-      ...withoutClaudeEnv(baseEnv),
-      CLAUDE_CONFIG_DIR: prepareClaudeHome(claudeHome({ env: process.env, home }), { user: runAs }),
-    };
+    const dir = prepareClaudeHome(claudeHome({ env: process.env, home }), { user: runAs });
+    // A home the operator named (an absolute CLAUDE_CONFIG_DIR of the service) is theirs and is not seeded.
+    if (dir === path.join(home, '.config', 't-agent', 'claude')) {
+      try { seedClaudeHome(dir, { legacy: legacyClaudeHome({ home }) }); } catch { /* the session still starts */ }
+      if (runAs) { try { for (const name of ['shared', 'settings.json', '.t-agent-seeded']) fs.chownSync(path.join(dir, name), runAs.uid, runAs.gid); } catch { /* absent, or not root */ } }
+    }
+    baseEnv = { ...withoutClaudeEnv(baseEnv), CLAUDE_CONFIG_DIR: dir };
   }
   // A Claude or Codex terminal on a backend ("Agent backends" in docs/design/agent-backends.md): the provider's variables and key go into this shell's environment
   // only, read again from the saved settings at every start (nothing of it is in the row, the command line or the restore record). Claude reads its provider from

@@ -47,6 +47,7 @@ write('.aws/credentials', 'needle\n');
 write('.config/gh/hosts.yml', 'needle\n');
 write('.config/other.txt', 'needle ok\n');
 write('.claude/.credentials.json', 'needle\n');
+write('.config/t-agent/claude/.credentials.json', 'needle\n');
 write('.claude/settings.json', 'needle ok\n');
 write('.codex/auth.json', 'needle\n');
 write('.codex/config.toml', 'needle ok\n');
@@ -96,7 +97,7 @@ test('policy: sensitive paths are denied anywhere below the home folder, other p
   const at = relative => verdict(policy, path.join(home, relative));
   for (const denied of ['.ssh', '.ssh/config', '.SSH/config', '.aws/credentials', '.gnupg/x', '.kube/config', '.docker/config.json', '.config/gh/hosts.yml',
     '.netrc', '.git-credentials', '.npmrc', '.pypirc', 'Library/Keychains/x', 'library/keychains', '.password-store/a.gpg', '.tagent/db.sqlite',
-    '.claude/.credentials.json', '.codex/auth.json', '.local/share/opencode/auth.json', 'proj/.env', 'proj/.ENV.local', 'proj/a.pem', 'proj/a.key', 'proj/id_rsa', 'proj/id_rsa.pub',
+    '.claude/.credentials.json', '.config/t-agent/claude/.credentials.json', '.codex/auth.json', '.local/share/opencode/auth.json', 'proj/.env', 'proj/.ENV.local', 'proj/a.pem', 'proj/a.key', 'proj/id_rsa', 'proj/id_rsa.pub',
     'proj/id_ed25519', 'proj/a.p12', 'proj/a.PFX', 'proj/release.keystore', 'proj/sub/.ssh/known_hosts', 'data-inside', 'data-inside/db.sqlite']) {
     assert.equal(at(denied), 'denied', denied);
   }
@@ -142,7 +143,7 @@ test('list: dirs first then names, denied entries and links that escape are left
   const proj = (await reader.list('~/proj')).entries.map(entry => entry.name);
   assert.deepEqual(proj.filter(name => ['.env', '.env.local', 'server.pem', 'tls.KEY', 'id_rsa.pub', 'store.p12', 'innocent.txt'].includes(name)), []);
   assert.ok(proj.includes('README.md') && proj.includes('src'));
-  assert.deepEqual((await reader.list('~/.config')).entries.map(entry => entry.name), ['other.txt']);
+  assert.deepEqual((await reader.list('~/.config')).entries.map(entry => entry.name), ['t-agent', 'other.txt']);
   assert.deepEqual((await reader.list('~/Library')).entries, []);
   assert.deepEqual((await reader.list('~/link-to-proj/src')).entries.map(entry => entry.name), ['a.js'], 'a link inside the home folder can be followed');
 });

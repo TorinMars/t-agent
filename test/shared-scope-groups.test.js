@@ -102,16 +102,16 @@ test('agent-config: the defaults of a configured engine reach an unconfigured on
     a.store.setDefaults(OWNER, 'claude', { model: 'opus', permission: 'plan' });
     a.store.setOverride(OWNER, '7', 'claude', { model: 'sonnet' });
     // B has a row of its own, but no defaults: an override and a push result for its own rows.
-    b.store.setOverride(OWNER, '3', 'codex', { sandbox: 'read-only' });
+    b.store.setOverride(OWNER, '3', 'claude', { permission: 'plan' });
     b.store.setStatus(OWNER, 'local', { at: '2026-11-01T00:00:00.000Z', ok: true, error: null });
     link(a, b);
     firstStart(a, b);
     assert.equal(a.service.meta()['agent-config'].updated_at, 0, 'a value from before counts as time 0');
     assert.equal(b.service.meta()['agent-config'].hash, null, 'an engine with only overrides has no shared value');
     await (starter === 'A' ? a : b).service.syncAll();
-    assert.deepEqual(b.store.get(OWNER).defaults, { claude: { model: 'opus', permission: 'plan' }, codex: {} }, `${starter} starts: B takes the defaults`);
-    assert.deepEqual(a.store.get(OWNER).defaults, { claude: { model: 'opus', permission: 'plan' }, codex: {} }, `${starter} starts: A keeps them`);
-    assert.deepEqual(b.store.get(OWNER).servers, { 3: { codex: { sandbox: 'read-only' } } }, 'B keeps its own overrides');
+    assert.deepEqual(b.store.get(OWNER).defaults, { claude: { model: 'opus', permission: 'plan' } }, `${starter} starts: B takes the defaults`);
+    assert.deepEqual(a.store.get(OWNER).defaults, { claude: { model: 'opus', permission: 'plan' } }, `${starter} starts: A keeps them`);
+    assert.deepEqual(b.store.get(OWNER).servers, { 3: { claude: { permission: 'plan' } } }, 'B keeps its own overrides');
     assert.equal(b.store.get(OWNER).status.local.ok, true, 'and its push results');
     assert.deepEqual(a.store.get(OWNER).servers, { 7: { claude: { model: 'sonnet' } } }, 'A\'s overrides never travel');
   }
@@ -127,14 +127,14 @@ test('agent-config: a later change wins both ways, and clearing the defaults cle
 
   b.store.setOverride(OWNER, '3', 'claude', { model: 'haiku' });
   b.clock.now = 5000;
-  b.store.setDefaults(OWNER, 'codex', { model: 'gpt-x', sandbox: 'workspace-write' });
+  b.store.setDefaults(OWNER, 'claude', { model: 'sonnet', permission: 'plan' });
   await settle(b);
-  assert.deepEqual(a.store.get(OWNER).defaults, { claude: {}, codex: { model: 'gpt-x', sandbox: 'workspace-write' } });
+  assert.deepEqual(a.store.get(OWNER).defaults, { claude: { model: 'sonnet', permission: 'plan' } });
 
   a.clock.now = 9000;
-  a.store.setDefaults(OWNER, 'codex', {});
+  a.store.setDefaults(OWNER, 'claude', {});
   await settle(a);
-  assert.deepEqual(b.store.get(OWNER).defaults, { claude: {}, codex: {} }, 'the clear travels as a tombstone');
+  assert.deepEqual(b.store.get(OWNER).defaults, { claude: {} }, 'the clear travels as a tombstone');
   assert.deepEqual(b.store.get(OWNER).servers, { 3: { claude: { model: 'haiku' } } }, 'the overrides stay');
 });
 

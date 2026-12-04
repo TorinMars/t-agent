@@ -569,7 +569,7 @@ function defaultRegistry({ db, sessionSecret }) {
     entry('voice', () => require('./speech'), { secret: true }),
     entry('oss', () => require('./oss-images'), { secret: true }),
     entry('oss-agent-access', () => require('./oss-agent-settings')),
-    // The Claude / Codex defaults (services/agent-config.js); the per-server overrides and push results stay on each machine.
+    // The Claude defaults (services/agent-config.js); the per-server overrides and push results stay on each machine.
     entry('agent-config', () => require('./agent-config')),
     entry('attention-summary', () => require('./attention-summary')),
     // The T-Attention first-run guide: closed and "This page only" (services/attention-guide.js); paired and tested stay on each machine.
@@ -596,7 +596,7 @@ function defaultRegistry({ db, sessionSecret }) {
     entry('learn-voice', () => require('./learn-voice-keys'), { secret: true }),
     // The DeepSeek key and the models of the Claude terminals that run on another backend (services/claude-backends.js), encrypted like the translator's keys.
     entry('claude-backends', () => require('./claude-backends'), { secret: true }),
-    // The key, region and models of GLM and the Codex model of DeepSeek (services/agent-backends.js); the DeepSeek key stays in the group above.
+    // The key, region and models of GLM (services/agent-backends.js); the DeepSeek key stays in the group above.
     entry('agent-backends', () => require('./agent-backends'), { secret: true }),
   ];
 }

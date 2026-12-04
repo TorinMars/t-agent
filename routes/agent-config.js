@@ -15,7 +15,7 @@ function sendError(res, error) {
   return res.status(error && error.statusCode >= 400 && error.statusCode < 600 ? error.statusCode : 500).json({ error: code });
 }
 
-// Engine endpoint (/v1/agent-config): read and write this machine's Claude / Codex configuration.
+// Engine endpoint (/v1/agent-config): read and write this machine's Claude configuration.
 function createEngineRouter({ service = createAgentConfig(), guard } = {}) {
   const router = express.Router();
   router.get('/', guard, wrap(() => ({ schema_version: 1, ...service.read() })));

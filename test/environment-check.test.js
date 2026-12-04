@@ -25,10 +25,6 @@ const healthy = (extra = {}) => ({
   run: async () => ({ ok: true, stdout: 'tool 1.2.3\n', stderr: '' }),
   request: async () => OK_ANSWER,
   claudeProbe: async () => ({ models: 3, account: { subscriptionType: 'Pro' } }),
-  codexModule: {
-    findCodex: async () => '/bin/codex',
-    AppServerClient: class { async start() {} async request() { return { account: { type: 'chatgpt' } }; } close() {} },
-  },
   frp: { findFrpc: () => null, probeFrpc: () => ({ version: '0.58.1', supported: true, error: '' }) },
   statfs: () => ({ bavail: 50 * 1024 * 1024, bsize: 4096 }),
   ...extra,
@@ -41,11 +37,11 @@ const checkOf = (result, feature, id) => featureOf(result, feature).checks.find(
 test('on a healthy machine every feature works, and the report says so with what each check found', async () => {
   const result = await report(healthy());
   assert.deepEqual(result.summary, { ok: result.features.length, warn: 0, fail: 0 });
-  assert.deepEqual(result.features.map(feature => feature.id), ['terminal', 'claude-terminal', 'claude-chat', 'codex-terminal', 'codex-chat', 'network', 'updates', 'oss', 'access', 'tunnel', 'apps', 'storage']);
+  assert.deepEqual(result.features.map(feature => feature.id), ['terminal', 'claude-terminal', 'claude-chat', 'network', 'updates', 'oss', 'access', 'tunnel', 'apps', 'storage']);
   assert.ok(result.features.every(feature => ['ok', 'info'].includes(feature.status)));
   assert.match(checkOf(result, 'claude-terminal', 'cli').detail, /\/bin\/claude \(tool 1\.2\.3\)/);
   assert.match(checkOf(result, 'claude-chat', 'engine').detail, /logged in \(Pro\)/);
-  assert.match(checkOf(result, 'codex-chat', 'engine').detail, /logged in with ChatGPT/);
+  assert.ok(result.features.every(feature => !/codex/i.test(JSON.stringify(feature))), 'nothing about Codex is checked');
   assert.equal(checkOf(result, 'network', 'clock').status, 'ok');
   assert.ok(result.checked_at > 0 && result.machine.node && result.machine.user);
 });
@@ -71,32 +67,18 @@ test('a terminal that cannot start, no shell, a missing terminal user and an unw
 test('missing agent programs, a missing login and a broken engine name what stops working and what to do', async () => {
   const none = await report(healthy({
     finders: { claude: finder(null), git: finder(null), pm2: finder(null) },
-    codexModule: { findCodex: async () => null, AppServerClient: class {} },
     claudeProbe: async () => { throw new Error('binary not found'); },
   }));
   assert.equal(checkOf(none, 'claude-terminal', 'cli').impact, 'Claude sessions in terminals cannot start');
   assert.match(checkOf(none, 'claude-terminal', 'cli').fix, /CLAUDE_PATH/);
   assert.match(checkOf(none, 'claude-chat', 'engine').detail, /Claude Code cannot start: binary not found/);
-  for (const [feature, impact] of [['codex-terminal', 'Codex sessions in terminals cannot start'], ['codex-chat', 'The Codex chat view cannot start']]) {
-    assert.equal(checkOf(none, feature, feature === 'codex-chat' ? 'engine' : 'cli').impact, impact);
-    assert.match(checkOf(none, feature, feature === 'codex-chat' ? 'engine' : 'cli').fix, /CODEX_PATH/);
-  }
   assert.deepEqual([featureOf(none, 'updates').status, featureOf(none, 'apps').status], ['warn', 'warn'], 'git and pm2 are conveniences: a warning');
 
   const loggedOut = await report(healthy({
     claudeProbe: async () => ({ models: 3, account: {} }),
-    codexModule: { findCodex: async () => '/bin/codex', AppServerClient: class { async start() {} async request() { return { account: null, requiresOpenaiAuth: true }; } close() {} } },
   }));
   assert.equal(checkOf(loggedOut, 'claude-chat', 'engine').status, 'warn');
   assert.match(checkOf(loggedOut, 'claude-chat', 'engine').fix, /Run `claude`/);
-  assert.equal(checkOf(loggedOut, 'codex-chat', 'engine').status, 'warn');
-  assert.match(checkOf(loggedOut, 'codex-chat', 'engine').fix, /codex login/);
-
-  let closed = 0;
-  const old = await report(healthy({ codexModule: { findCodex: async () => '/bin/codex', AppServerClient: class { async start() { throw new Error('unknown subcommand app-server'); } close() { closed++; } } } }));
-  assert.equal(checkOf(old, 'codex-chat', 'engine').status, 'fail');
-  assert.match(checkOf(old, 'codex-chat', 'engine').fix, /Update Codex/);
-  assert.equal(closed, 1, 'the process is closed even when it failed to start');
 });
 
 test('network: an unreachable server is a problem of the features that need it, proxy settings are shown without credentials, and a wrong clock is found', async () => {
@@ -108,7 +90,7 @@ test('network: an unreachable server is a problem of the features that need it, 
   assert.match(checkOf(down, 'network', 'anthropic').detail, /api\.anthropic\.com cannot be reached: Connection timed out/);
   assert.equal(checkOf(down, 'network', 'anthropic').impact, 'Claude sessions and the Claude chat cannot work');
   assert.match(checkOf(down, 'network', 'anthropic').fix, /https_proxy/);
-  assert.equal(checkOf(down, 'network', 'openai').status, 'ok');
+  assert.equal(checkOf(down, 'network', 'openai'), undefined, 'there is no check of the servers of Codex');
   assert.match(checkOf(down, 'network', 'github').detail, /raw\.githubusercontent\.com cannot be reached/);
   assert.equal(checkOf(down, 'network', 'proxy').detail, 'https_proxy points to 127.0.0.1:7897');
   assert.equal(/user:secret|secret@|:secret/.test(JSON.stringify(down)), false, 'no credentials of the proxy in the report');
@@ -198,7 +180,7 @@ test('a check that throws or hangs is one failed check, never a failed report, a
   assert.equal(checkOf(result, 'terminal', 'pty').detail, 'The check did not finish in time');
   assert.equal(checkOf(result, 'claude-terminal', 'cli').status, 'fail');
   assert.match(checkOf(result, 'claude-terminal', 'cli').detail, /The check failed: exec exploded/);
-  assert.ok(result.features.length === 12, 'the other features are still there');
+  assert.ok(result.features.length === 10, 'the other features are still there');
 
   const missing = path.join(root, 'not', 'there', 'yet');
   await report(healthy({ tasksDir: missing, dataDir: path.join(root, 'also', 'missing') }));
@@ -212,7 +194,6 @@ test('a check that throws or hangs is one failed check, never a failed report, a
 test('the report holds no account names, e-mail addresses or secrets', async () => {
   const text = JSON.stringify(await report(healthy({
     claudeProbe: async () => ({ models: 3, account: { email: 'person@example.com', organization: 'Acme', subscriptionType: 'Max' } }),
-    codexModule: { findCodex: async () => '/bin/codex', AppServerClient: class { async start() {} async request() { return { account: { type: 'chatgpt', email: 'person@example.com' } }; } close() {} } },
   }), { oss: { enabled: true, bucket: 'b', region: 'oss-cn-hangzhou', accessKeyId: 'AKIDSECRET', accessKeySecret: 'SUPERSECRET' } }));
   for (const secret of ['person@example.com', 'Acme', 'AKIDSECRET', 'SUPERSECRET', 'x'.repeat(40)]) assert.equal(text.includes(secret), false, secret);
 });
@@ -242,7 +223,7 @@ test('request() reads the status and headers of an answer, for HEAD and for a CO
 
 // ── the tools list (Settings → Devices → Environment) ──
 const versions = {
-  '/usr/bin/node': 'v24.22.0\n', '/usr/bin/git': 'git version 2.50.1\n', '/bin/claude': '2.1.323 (Claude Code)\n', '/bin/codex': 'codex-cli 0.167.1\n', '/bin/opencode': '1.19.6\n',
+  '/usr/bin/node': 'v24.22.0\n', '/usr/bin/git': 'git version 2.50.1\n', '/bin/claude': '2.1.323 (Claude Code)\n', '/bin/opencode': '1.19.6\n',
   '/usr/bin/swift': 'swift-driver version: 1.115 Apple Swift version 6.0.3 (swiftlang-6.0.3.1.10 clang-1600.0.30.1)\n', '/usr/bin/pm2': '6.0.8\n',
 };
 const toolDeps = (extra = {}) => healthy({
@@ -259,7 +240,7 @@ test('the tools list names each tool the sessions rely on with its version, in a
   assert.equal(report.checked_at, 1000);
   assert.equal(report.platform, 'darwin');
   assert.deepEqual(report.tools.map(tool => [tool.id, tool.name, tool.status, tool.value]), [
-    ['node', 'Node.js', 'ok', 'v24.22.0'], ['git', 'git', 'ok', '2.50.1'], ['claude', 'Claude Code', 'ok', '2.1.323'], ['codex', 'Codex', 'ok', '0.167.1'],
+    ['node', 'Node.js', 'ok', 'v24.22.0'], ['git', 'git', 'ok', '2.50.1'], ['claude', 'Claude Code', 'ok', '2.1.323'],
     ['opencode', 'OpenCode', 'ok', '1.19.6'], ['tcli', 'tcli', 'ok', ''], ['shell', 'Shell', 'ok', 'zsh'], ['swift', 'Swift (Mac app)', 'ok', '6.0.3'], ['pm2', 'pm2', 'ok', '6.0.8'],
   ]);
   assert.ok(report.tools.every(tool => !('fix' in tool)), 'a found tool has no hint');
@@ -269,15 +250,14 @@ test('a missing tool carries the install hint of the check; Swift is not needed 
   const asked = [];
   const missing = await createEnvironmentCheck(toolDeps({
     finders: { claude: finder(null), git: finder(null), pm2: finder(null), node: finder(null), swift: finder('/usr/bin/swift'), opencode: finder(null) },
-    codexModule: { findCodex: async () => null },
     exists: () => false,
     run: async file => { asked.push(file); return file === 'xcode-select' ? { ok: false, stdout: '', stderr: 'error: unable to get active developer directory' } : { ok: true, stdout: '', stderr: '' }; },
   })).tools();
   assert.equal(valueOf(missing, 'node').value, process.version, 'no node on the PATH: the Client\'s own');
-  for (const id of ['git', 'claude', 'codex', 'opencode', 'tcli', 'shell', 'swift', 'pm2']) assert.equal(valueOf(missing, id).status, 'missing', id);
+  for (const id of ['git', 'claude', 'opencode', 'tcli', 'shell', 'swift', 'pm2']) assert.equal(valueOf(missing, id).status, 'missing', id);
   assert.match(valueOf(missing, 'opencode').fix, /opencode-ai/);
   assert.match(valueOf(missing, 'claude').fix, /Install Claude Code/);
-  assert.match(valueOf(missing, 'codex').fix, /CODEX_PATH/);
+  assert.equal(valueOf(missing, 'codex'), undefined, 'Codex is not a tool of the list');
   assert.match(valueOf(missing, 'swift').fix, /xcode-select --install/);
   assert.ok(!asked.includes('/usr/bin/swift'), 'swift is not started without the developer tools (it would open the install dialog)');
 
@@ -317,6 +297,6 @@ test('versionOf finds the number in what each tool prints', () => {
   assert.equal(versionOf('v24.22.0'), 'v24.22.0');
   assert.equal(versionOf('git version 2.39.5 (Apple Git-154)'), '2.39.5');
   assert.equal(versionOf('2.1.310 (Claude Code)'), '2.1.310');
-  assert.equal(versionOf('codex-cli 0.167.1'), '0.167.1');
+  assert.equal(versionOf('opencode 1.19.6'), '1.19.6');
   assert.equal(versionOf('no number'), '');
 });

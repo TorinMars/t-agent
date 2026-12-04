@@ -1,10 +1,10 @@
-// The plan usage bars of the page header (docs/design/plan-usage.md): the Claude and Codex plan windows (5 hours, 7 days) of this engine.
+// The plan usage bars of the page header (docs/design/plan-usage.md): the Claude plan windows (5 hours, 7 days) of this engine.
 //
 // The readings are the agent chat's own (services/agent-chat.js `refreshLimits` / `limitsReading`), so the chat and the bars show the same numbers and a
 // reading never runs twice for one agent. A reading is made when a GET finds the last one old, on a refresh, after a chat turn (as before), after a
-// Claude or Codex turn in a terminal (at most once a minute), and on a schedule: every minute while a session of that agent runs, otherwise before
+// Claude turn in a terminal (at most once a minute), and on a schedule: every minute while a session of that agent runs, otherwise before
 // the reading is 10 minutes old.
-// The answer names each account only by a short hash; no email, raw account id or token is kept, logged or answered.
+// The answer names the account only by a short hash; no email, raw account id or token is kept, logged or answered.
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -14,7 +14,7 @@ const { resolveTerminalUser, terminalEnvFor } = require('../lib/terminal-user');
 const { claudeHome } = require('../lib/claude-home');
 
 const CAPABILITY = 'agent-usage:read';
-const AGENTS = ['claude', 'codex'];
+const AGENTS = ['claude'];
 const WINDOWS = new Set(['5h', '7d']);
 const STALE_MS = 5 * 60 * 1000; // a GET that finds an older reading starts one in the background
 const REFRESH_GAP_MS = 10 * 1000; // a refresh forces a reading at most this often per agent
@@ -23,7 +23,7 @@ const INSTALLED_TTL_MS = 10 * 60 * 1000; // how long "is the CLI installed" is k
 const ACCOUNT_FILE_MAX_BYTES = 32 * 1024 * 1024;
 // Automatic readings ("Scheduled readings" in docs/design/plan-usage.md). A tick at start and every minute reads each installed agent whose last
 // reading (from any source) is old for its state: a working one before it is 10 minutes old (okMaxMs, a hard maximum age), a failed one 1, 5, then
-// every 10 minutes after the failure (errorGapsMs, by the number of failures in a row), a signed-out one every 60 minutes. A Claude or Codex turn
+// every 10 minutes after the failure (errorGapsMs, by the number of failures in a row), a signed-out one every 60 minutes. A Claude turn
 // that ends in a terminal reads that agent too, at most once a minute (turnGapMs). While a session of an agent runs (a terminal whose activity is
 // 'running', or a chat turn), a working reading of that agent is read at every tick unless it is younger than busyMinAgeMs; the waits after a failure
 // and for a signed-out agent still apply.
@@ -43,24 +43,19 @@ function defaultBusyAgents(chat) {
 const hashAccount = id => (id ? crypto.createHash('sha256').update(String(id)).digest('hex').slice(0, 12) : null);
 const text = value => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
-// Where the agents of the terminals keep their login: the home of the user the shells run as (a root service drops to TERMINAL_USER, like the
-// OpenCode session home in routes/terminal.js), with CODEX_HOME when set. Claude's account file is inside its managed home, the home its sessions
+// Where the agent of the terminals keeps its login: the home of the user the shells run as (a root service drops to TERMINAL_USER, like the
+// OpenCode session home in routes/terminal.js). Claude's account file is inside its managed home, the home its sessions
 // run on (lib/claude-home.js; "Reading and resuming sessions" in docs/design/agent-homes.md); the person's own ~/.claude.json is never read.
 function accountFiles({ env = process.env, homedir = os.homedir, terminalUser = () => resolveTerminalUser({ env }) } = {}) {
   let user = null;
   try { user = terminalUser().user || null; } catch { user = null; }
   const where = user ? { env: terminalEnvFor(user, env), home: user.home } : { env, home: homedir() };
-  const absolute = value => (value && path.isAbsolute(value) ? path.resolve(value) : null);
-  return {
-    claude: path.join(claudeHome(where), '.claude.json'),
-    codex: path.join(absolute(where.env.CODEX_HOME) || path.join(where.home, '.codex'), 'auth.json'),
-  };
+  return { claude: path.join(claudeHome(where), '.claude.json') };
 }
 
-// Only the account id is taken from these files: Claude's oauthAccount.accountUuid (or its organization), Codex's tokens.account_id.
+// Only the account id is taken from this file: Claude's oauthAccount.accountUuid (or its organization).
 const ACCOUNT_IDS = {
   claude: json => { const account = json && json.oauthAccount; return account ? text(account.accountUuid) || text(account.organizationUuid) : null; },
-  codex: json => { const tokens = json && json.tokens; return tokens ? text(tokens.account_id) : null; },
 };
 
 // The account hash of an agent from its file, kept while the file's size and time stay the same (~/.claude.json can be a few MB).
@@ -83,12 +78,11 @@ function createAccountReader({ files = () => accountFiles() } = {}) {
   };
 }
 
-// Whether an agent's CLI is on this machine, as the chat adapters find it (CLAUDE_PATH / CODEX_PATH, PATH, the usual install folders, the login shell).
+// Whether an agent's CLI is on this machine, as the chat adapters find it (CLAUDE_PATH, PATH, the usual install folders, the login shell).
 function defaultInstalledChecks() {
   const claude = makeFinder('claude', { envVar: 'CLAUDE_PATH', extraDirs: [path.join('.claude', 'local')] });
   return {
     claude: async () => Boolean(await claude.find()),
-    codex: async () => Boolean(await require('../lib/agent-chat/codex-app-server').findCodex()),
   };
 }
 
@@ -254,7 +248,7 @@ function createAgentUsage({
     }
   }
 
-  // A Claude or Codex turn ended in a terminal of this engine (routes/terminal.js `onAgentTurnEnd`): a turn is what uses the plan up. Only while the
+  // A Claude turn ended in a terminal of this engine (routes/terminal.js `onAgentTurnEnd`): a turn is what uses the plan up. Only while the
   // automatic readings run, at most once per turnGapMs per agent, and not when a reading of that agent is younger than that.
   const turnReadAt = new Map();
   function turnEnded(agent) {

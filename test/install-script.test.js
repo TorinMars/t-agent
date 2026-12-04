@@ -59,12 +59,12 @@ test('The wizard start script has valid syntax and prints help, and the wizard s
   }
 });
 
-test('codex -c / --continue resumes the latest session, while codex -c key=value is still a config override', { skip: spawnSync('python3', ['--version']).status !== 0 }, () => {
+test('the shell hook wraps claude only: it syncs before claude starts and passes the arguments on, and no codex function is written', { skip: spawnSync('python3', ['--version']).status !== 0 }, () => {
   const fs = require('node:fs');
   const os = require('node:os');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-test-'));
   fs.mkdirSync(path.join(home, '.local/bin'), { recursive: true });
-  for (const name of ['claude', 'codex']) {
+  for (const name of ['claude', 'codex']) { // a codex program may still be on the PATH: the hook must leave it alone
     fs.writeFileSync(path.join(home, '.local/bin', name), `#!/bin/sh\necho "${name.toUpperCase()}: $*"\n`, { mode: 0o755 });
   }
   const env = {
@@ -80,16 +80,14 @@ test('codex -c / --continue resumes the latest session, while codex -c key=value
   assert.equal(rc.split('# >>> t-agent agent-sync >>>').length - 1, 1);
 
   const shell = command => spawnSync('bash', ['--rcfile', rcFile, '-ic', command], { encoding: 'utf8', env }).stdout.split('\n').filter(line => /^(CLAUDE|CODEX):/.test(line));
-  assert.deepEqual(shell('codex -c'), ['CODEX: resume --last']);
-  assert.deepEqual(shell('codex --continue "Keep going"'), ['CODEX: resume --last Keep going']);
-  assert.deepEqual(shell('codex -c "Keep going"'), ['CODEX: resume --last Keep going']);
-  assert.deepEqual(shell('codex -c model="o3" exec x'), ['CODEX: -c model=o3 exec x']);
-  assert.deepEqual(shell('codex exec x'), ['CODEX: exec x']);
   assert.deepEqual(shell('claude -c'), ['CLAUDE: -c']);
+  assert.deepEqual(shell('claude --resume abc'), ['CLAUDE: --resume abc']);
+  assert.equal(/^codex\(\)/m.test(rc), false, 'no codex function in the shell config');
+  assert.deepEqual(shell('codex -c'), ['CODEX: -c'], 'the codex program runs as it is, with nothing added');
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-test('ta translates the unified -c / -p / -m into the form claude and codex each use, and passes the other arguments through unchanged', () => {
+test('ta translates the unified -c / -p / -m into the form claude uses, and passes the other arguments through unchanged', () => {
   const ta = path.join(__dirname, '../scripts/ta.sh');
   const plan = (...args) => spawnSync('bash', [ta, '--dry-run', ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: '/nonexistent', LC_ALL: 'en_US.UTF-8' } });
   const cases = [
@@ -97,15 +95,10 @@ test('ta translates the unified -c / -p / -m into the form claude and codex each
     [['-c'], 'claude -c'],
     [['-c', '-m', 'opus'], 'claude -c --model opus'],
     [['-p', '总结'], "claude -p '总结'"],
-    [['x'], 'codex'],
-    [['x', '-c'], 'codex resume --last'],
-    [['codex', '--continue'], 'codex resume --last'],
-    [['x', '-c', '-m', 'gpt-6-sol'], 'codex resume --last -m gpt-6-sol'],
-    [['x', '-p', '总结'], "codex exec '总结'"],
-    [['x', '-c', '-p', 'Keep going'], "codex exec resume --last 'Keep going'"],
+    [['claude'], 'claude'],
+    [['claude', '--continue'], 'claude -c'],
     [['c', '--resume', 'abc'], 'claude --resume abc'],
-    [['x', '--full-auto', '-m', 'gpt-5.5'], 'codex -m gpt-5.5 --full-auto'],
-    [['x', '--', '-p', 'work'], 'codex -p work'],
+    [['--', '-p', 'work'], 'claude -p work'],
     [['-p', "it's"], "claude -p 'it'\\''s'"],
   ];
   for (const [args, expected] of cases) {
@@ -147,7 +140,7 @@ mkdir -p "$prefix/bin" && printf '#!/bin/sh\\necho 7.0.0-fake\\n' > "$prefix/bin
   const sum = wrongChecksum ? '0'.repeat(64) : crypto.createHash('sha256').update(fs.readFileSync(path.join(mirror, tarball))).digest('hex');
   fs.writeFileSync(path.join(mirror, 'SHASUMS256.txt'), `${sum}  ${tarball}\n`);
   if (withPm2) fs.writeFileSync(path.join(home, '.local/bin/pm2'), '#!/bin/sh\necho 6.0.0-existing\n', { mode: 0o755 });
-  const run = extra => spawnSync('bash', [script, '--skip', 'claude', '--skip', 'codex', '--skip', 'ssh', '--skip', 'sync', '--skip', 'ta', ...extra], {
+  const run = extra => spawnSync('bash', [script, '--skip', 'claude', '--skip', 'ssh', '--skip', 'sync', '--skip', 'ta', ...extra], {
     encoding: 'utf8', input: '',
     env: { HOME: home, SHELL: '/bin/bash', PATH: `${home}/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin`,
       T_AGENT_NODE_MIRROR: withPm2 ? 'file:///nonexistent' : `file://${path.join(root, 'mirror')}` },

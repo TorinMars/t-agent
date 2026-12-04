@@ -69,7 +69,7 @@ test('Push: the local machine writes files directly; remote ones call the Engine
     assert.equal(calls.some(item => item.base === 'http://x.test'), false);
     assert.equal(byName['Old server'].ok, false);
     assert.equal(byName['Old server'].tools.claude.error, 'AGENT_CONFIG_UNSUPPORTED');
-    assert.equal(byName['Old server'].tools.codex.skipped, true);
+    assert.deepEqual(Object.keys(byName['Old server'].tools), ['claude'], 'only Claude is pushed');
 
     const after = (await call('GET', '/api/agent-config')).body;
     assert.equal(after.status.local.ok, true);
@@ -88,9 +88,10 @@ test('Engine endpoint: read current values, write, reject invalid content', asyn
   app.use('/v1/agent-config', createEngineRouter({ service: createAgentConfig({ env: {}, home: dir }), guard: (req, res, next) => next() }));
   const { call, close } = await listen(app);
   try {
-    assert.equal((await call('PUT', '/v1/agent-config', { tool: 'codex', values: { model: 'gpt-x', sandbox: 'read-only' } })).body.changed.length, 2);
-    assert.equal((await call('GET', '/v1/agent-config')).body.codex.sandbox, 'read-only');
-    assert.equal((await call('PUT', '/v1/agent-config', { tool: 'codex', values: { sandbox: 'nope' } })).status, 400);
+    assert.equal((await call('PUT', '/v1/agent-config', { tool: 'claude', values: { model: 'opus', permission: 'plan' } })).body.changed.length, 2);
+    assert.equal((await call('GET', '/v1/agent-config')).body.claude.permission, 'plan');
+    assert.equal((await call('PUT', '/v1/agent-config', { tool: 'claude', values: { permission: 'nope' } })).status, 400);
+    assert.equal((await call('PUT', '/v1/agent-config', { tool: 'codex', values: { model: 'gpt-x' } })).status, 400, 'an older engine that still pushes Codex gets a refusal');
     assert.equal((await call('PUT', '/v1/agent-config', { tool: 'zsh', values: {} })).status, 400);
   } finally { close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

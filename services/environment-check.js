@@ -79,7 +79,7 @@ function writable(dir, fsApi = fs) {
 
 const first = text => String(text || '').split('\n').map(line => line.trim()).find(Boolean) || '';
 const short = text => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
-// The version number in a tool's answer: `v24.22.0` (node), `git version 2.50.1`, `2.1.323 (Claude Code)`, `codex-cli 0.167.1`,
+// The version number in a tool's answer: `v24.22.0` (node), `git version 2.50.1`, `2.1.323 (Claude Code)`,
 // `... Apple Swift version 6.0.3 (...)`.
 const versionOf = text => (/\bv?\d+(?:\.\d+)+/.exec(String(text || '')) || [''])[0];
 const hostOf = value => { try { const url = new URL(value); return `${url.hostname}${url.port ? `:${url.port}` : ''}`; } catch { return ''; } };
@@ -106,7 +106,7 @@ function createEnvironmentCheck(deps = {}) {
   // ── the checks, by feature ──
   const features = [
     {
-      id: 'terminal', name: 'Terminals', description: 'Task terminals, and the Claude / Codex sessions started in them',
+      id: 'terminal', name: 'Terminals', description: 'Task terminals, and the Claude sessions started in them',
       checks: [
         {
           id: 'pty', name: 'Terminal engine (node-pty)', run: async () => {
@@ -177,42 +177,9 @@ function createEnvironmentCheck(deps = {}) {
       }],
     },
     {
-      id: 'codex-terminal', name: 'Codex in terminals', description: 'Codex sessions started from a task terminal',
-      checks: [{
-        id: 'cli', name: 'The codex command', run: async () => {
-          const { findCodex } = get('codexModule', () => require('../lib/agent-chat/codex-app-server'));
-          const file = await findCodex(env);
-          if (!file) return done('fail', 'The codex command was not found', { fix: 'Install Codex, or set CODEX_PATH in .env to its full path, then restart the Client', impact: 'Codex sessions in terminals cannot start' });
-          const version = first((await exec(file, ['--version'], { env })).stdout);
-          return done('ok', version ? `${file} (${version})` : file);
-        },
-      }],
-    },
-    {
-      id: 'codex-chat', name: 'Codex agent chat', description: 'The Codex conversation view',
-      checks: [{
-        id: 'engine', name: 'Codex app server and account', run: async () => {
-          const mod = get('codexModule', () => require('../lib/agent-chat/codex-app-server'));
-          const file = await mod.findCodex(env);
-          if (!file) return done('fail', 'The codex command was not found', { fix: 'Install Codex, or set CODEX_PATH in .env to its full path, then restart the Client', impact: 'The Codex chat view cannot start' });
-          const client = new mod.AppServerClient({ command: file, cwd: os.homedir(), env });
-          try {
-            await client.start();
-            const answer = await client.request('account/read', { refreshToken: false });
-            if (!answer || !answer.account) return done('warn', 'The Codex app server starts, but Codex is not logged in', { fix: 'Run `codex login` in a terminal', impact: 'Codex replies in the chat fail with an authentication error' });
-            const kind = { chatgpt: 'ChatGPT', apiKey: 'an API key', amazonBedrock: 'Amazon Bedrock' }[answer.account.type] || 'an account';
-            return done('ok', `The Codex app server starts and is logged in with ${kind}`);
-          } catch (error) {
-            return done('fail', `The Codex app server cannot start: ${short(error.message)}`, { fix: 'Update Codex: the chat needs a version that has `codex app-server`', impact: 'The Codex chat view cannot start' });
-          } finally { client.close(); }
-        },
-      }],
-    },
-    {
       id: 'network', name: 'Network', description: 'What the agents and the updater need to reach',
       checks: [
         { id: 'anthropic', name: 'Claude servers (api.anthropic.com)', impact: 'Claude sessions and the Claude chat cannot work', url: 'https://api.anthropic.com' },
-        { id: 'openai', name: 'Codex servers (chatgpt.com)', impact: 'Codex sessions and the Codex chat cannot work', url: 'https://chatgpt.com' },
         { id: 'github', name: 'GitHub (updates)', impact: 'The update check and updates cannot work', url: 'https://github.com', more: ['https://raw.githubusercontent.com'] },
       ].map(entry => ({
         id: entry.id, name: entry.name, run: async () => {
@@ -413,20 +380,13 @@ function createEnvironmentCheck(deps = {}) {
   const tcliFile = deps.tcliFile || path.join(projectRoot, 'scripts', 'tcli.js');
   const found = async (finder, versionArgs) => { const file = await finder.find(env); return file ? versionOf((await exec(file, versionArgs || ['--version'], { env })).stdout) : null; };
   const CLAUDE_FIX = 'Install Claude Code (Utilities → install script), or set CLAUDE_PATH in .env to its full path, then restart the Client';
-  const CODEX_FIX = 'Install Codex, or set CODEX_PATH in .env to its full path, then restart the Client';
   const OPENCODE_FIX = 'Install OpenCode (`npm install -g opencode-ai`) for OpenCode sessions, then restart the Client';
   const tools = [
     // The node of the sessions' PATH; the Client's own when none is found there (the Client runs on it, so a session started by it has one).
     { id: 'node', name: 'Node.js', probe: async () => (finders.node ? await found(finders.node) : null) || process.version },
     { id: 'git', name: 'git', fix: 'Install git', probe: () => found(finders.git) },
     { id: 'claude', name: 'Claude Code', fix: CLAUDE_FIX, probe: () => found(finders.claude) },
-    {
-      id: 'codex', name: 'Codex', fix: CODEX_FIX, probe: async () => {
-        const file = await get('codexModule', () => require('../lib/agent-chat/codex-app-server')).findCodex(env);
-        return file ? versionOf((await exec(file, ['--version'], { env })).stdout) : null;
-      },
-    },
-    // OpenCode sessions in terminals type `opencode` (docs/design/opencode-terminals.md); optional, like Codex.
+    // OpenCode sessions in terminals type `opencode` (docs/design/opencode-terminals.md); optional.
     { id: 'opencode', name: 'OpenCode', fix: OPENCODE_FIX, probe: () => (finders.opencode ? found(finders.opencode) : null) },
     // tcli is part of this install (scripts/tcli.js, given to every terminal as TA_TCLI): it has no version of its own.
     { id: 'tcli', name: 'tcli', fix: 'Reinstall T-Agent: scripts/tcli.js is missing', probe: async () => ((deps.exists || fs.existsSync)(tcliFile) ? '' : null) },

@@ -2,8 +2,8 @@
 // now uses /api/agent-skills (routes/agent-skills.js). The normal login and same-origin writes, like every setting. Mounted in server.js at
 // /api/attention/skill before the T-Attention router; an attention token (Bearer tatt_) never gets here, because the Bearer path of routes/attention.js
 // answers every /api/attention* request it carries. See "Agent skills" in docs/design/attention-cli-and-listener.md.
-//   GET  /                -> { claude: { installed, path, current, conflict }, codex: {...}, old_task_tracker: { claude, codex }, cli, user }
-//   POST /install         -> { ok, results: { claude: { action, path, conflict? }, codex }, status }
+//   GET  /                -> { claude: { installed, path, current, conflict }, old_task_tracker: { claude }, cli, user }
+//   POST /install         -> { ok, results: { claude: { action, path, conflict? } }, status }
 //   POST /remove-old      -> { ok, moved: [{ agent, from, to }], skipped: [{ agent, path, reason }], backup, status }
 const express = require('express');
 const { AttentionSkillError } = require('../services/attention-skill');

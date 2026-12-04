@@ -58,7 +58,7 @@ function timeFromPeer(raw) {
   if (typeof day !== 'string' || !DAY_TEXT.test(day) || !Number.isInteger(hour) || hour < 0 || hour > 23 || start !== Date.parse(`${day}T00:00:00Z`) + hour * time.HOUR) return null;
   if (client !== '' && !time.CLIENTS.includes(client)) return null;
   if (surface !== '' && !time.SURFACES.includes(surface)) return null;
-  if (kind !== '' && !time.KINDS.includes(kind)) return null;
+  if (kind !== '' && !time.ACCEPTED_KINDS.includes(kind)) return null;
   const refs = time.cleanRefs(task, session);
   if (!refs || refs.task !== task) return null;
   if (!seconds(page) || !seconds(working) || !seconds(waiting)) return null;

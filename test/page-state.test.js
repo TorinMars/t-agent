@@ -93,7 +93,7 @@ test('a page change: stamped with one version, an import has version time 0 and 
   const change = merge.changeState({ recent: [{ instance: T, task: 3, terminal: 'c1', title: ZH, agent: 'claude', used: 70 }], keys: { 'h5-columns': '{"on":true}' }, import: { keys: { 'h5-task-list-tab': 'recent', 'h5-columns': 'old' } } }, { at: 50, by: T });
   assert.equal(change.recent[`${T}|3|c1`].title, ZH);
   const kinds = merge.changeState({ recent: ['claude', 'codex', 'opencode', 'gemini'].map((agent, index) => ({ instance: T, task: 3, terminal: `k${index}`, agent, used: 70 })) }, { at: 50, by: T });
-  assert.deepEqual(Object.values(kinds.recent).map(item => item.agent), ['claude', 'codex', 'opencode', null], 'an OpenCode session keeps its kind; an unknown one has none');
+  assert.deepEqual(Object.values(kinds.recent).map(item => item.agent), ['claude', null, 'opencode', null], 'an OpenCode session keeps its kind; an unknown one has none, and Codex is unknown now (an older engine may still send it)');
   assert.equal(change.keys['h5-columns'].value, '{"on":true}', 'the change beats the import of the same key');
   assert.equal(change.keys['h5-task-list-tab'].at, 0);
   const stored = { recent: {}, keys: { 'h5-task-list-tab': { value: 'tasks', at: 3, by: K } } };
@@ -109,9 +109,9 @@ test('identity: each page names an engine by its own source key; the shared entr
   // The page of T01 lists K01 as remote:3; the page of K01 lists T01 as remote:9.
   const onT = [{ key: 'local', instanceId: T }, { key: 'remote:3', instanceId: K }];
   const onK = [{ key: 'local', instanceId: K }, { key: 'remote:9', instanceId: T }];
-  const shared = pageSide.toShared({ sourceKey: 'remote:3', taskId: '5', terminalId: 'k1', title: 'Build', agent: 'codex', lastUsed: 900 }, onT);
-  assert.deepEqual(shared, { instance: K, task: '5', terminal: 'k1', title: 'Build', agent: 'codex', used: 900 });
-  assert.deepEqual(pageSide.toPage(shared, onK), { sourceKey: 'local', taskId: '5', terminalId: 'k1', title: 'Build', agent: 'codex', lastUsed: 900 });
+  const shared = pageSide.toShared({ sourceKey: 'remote:3', taskId: '5', terminalId: 'k1', title: 'Build', agent: 'opencode', lastUsed: 900 }, onT);
+  assert.deepEqual(shared, { instance: K, task: '5', terminal: 'k1', title: 'Build', agent: 'opencode', used: 900 });
+  assert.deepEqual(pageSide.toPage(shared, onK), { sourceKey: 'local', taskId: '5', terminalId: 'k1', title: 'Build', agent: 'opencode', lastUsed: 900 });
   const list = [shared, { instance: T, task: '1', terminal: 'a', used: 800 }, { instance: 'someone-else', task: '1', terminal: 'a', used: 700 }];
   assert.deepEqual(pageSide.recentForPage(list, onT).map(row => row.sourceKey), ['remote:3', 'local'], 'an engine this page does not list is left out');
   assert.deepEqual(pageSide.recentForPage(list, onK).map(row => row.sourceKey), ['local', 'remote:9']);
@@ -295,7 +295,7 @@ test('two linked engines: the Recent list and a remembered key are the same on b
   const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
   // The page of A shows a session of A and one of B; the page of B one of its own.
   await note(A, A.instanceId, 1, 'default', { title: 'Terminal 1', used: 1000 });
-  await note(A, B.instanceId, 5, 'k1', { title: ZH, agent: 'codex', used: 2000 });
+  await note(A, B.instanceId, 5, 'k1', { title: ZH, agent: 'opencode', used: 2000 });
   await note(B, B.instanceId, 6, 'k2', { title: 'Logs', used: 1500 });
   const put = await A.page('PUT', { keys: { 'h5-task-list-tab': 'recent', 'h5-columns': '{"on":true,"ids":["abc123"],"tab":"columns"}' } });
   assert.equal(put.status, 200);
@@ -307,7 +307,7 @@ test('two linked engines: the Recent list and a remembered key are the same on b
   assert.equal(onA.keys['h5-columns'], '{"on":true,"ids":["abc123"],"tab":"columns"}');
 
   // A rename on B and a delete on B travel to A.
-  await note(B, B.instanceId, 5, 'k1', { title: 'Renamed', agent: 'codex', used: 2000 });
+  await note(B, B.instanceId, 5, 'k1', { title: 'Renamed', agent: 'opencode', used: 2000 });
   await B.page('PUT', { recent: [{ instance: A.instanceId, task: '1', terminal: 'default', gone: true }] });
   await B.service.syncAll();
   const after = await A.view();
@@ -490,7 +490,8 @@ test('a Claude session on DeepSeek keeps its backend in the shared recent list, 
   const byTerminal = Object.fromEntries(view.recent.map(entry => [entry.terminal, entry]));
   assert.equal(byTerminal.c1.backend, 'deepseek');
   assert.equal(byTerminal.c2.backend, undefined);
-  assert.equal(byTerminal.x1.backend, 'glm', 'a Codex session has one too');
+  assert.equal(byTerminal.x1.backend, undefined, 'a Codex entry of an older engine has no kind and no tag now');
+  assert.equal(byTerminal.x1.agent, null);
   assert.equal(byTerminal.o1.backend, undefined);
   assert.equal(byTerminal.f1.backend, 'official', 'the explicit official is stored');
   const sources = [{ key: 'local', instanceId: T }];
@@ -524,13 +525,13 @@ test('an entry keeps its backend when an equal-version echo or a newer entry com
 });
 
 test('a session that went back to Official loses its tag on every side, and an entry without the field is still filled from the loser', () => {
-  const tagged = merge.changeState({ recent: [{ instance: T, task: 3, terminal: 'x1', title: 'Codex 1', agent: 'codex', backend: 'glm', used: 70 }] }, { at: 50, by: T });
-  const back = merge.changeState({ recent: [{ instance: T, task: 3, terminal: 'x1', title: 'Codex 1', agent: 'codex', backend: 'official', used: 80 }] }, { at: 90, by: T });
+  const tagged = merge.changeState({ recent: [{ instance: T, task: 3, terminal: 'x1', title: 'Claude 1', agent: 'claude', backend: 'glm', used: 70 }] }, { at: 50, by: T });
+  const back = merge.changeState({ recent: [{ instance: T, task: 3, terminal: 'x1', title: 'Claude 1', agent: 'claude', backend: 'official', used: 80 }] }, { at: 90, by: T });
   const backendOf = state => Object.values(state.recent).map(entry => entry.backend);
   assert.deepEqual(backendOf(merge.merge(tagged, back, 100).state), ['official']);
   assert.deepEqual(backendOf(merge.merge(back, tagged, 100).state), ['official'], 'whichever side is local');
   assert.deepEqual(merge.pageView(merge.merge(tagged, back, 100).state).recent.map(entry => entry.backend), ['official']);
-  // A newer entry from a side that does not know the field is still filled from the older one (Codex too).
+  // A newer entry from a side that does not know the field is still filled from the older one.
   const bare = JSON.parse(JSON.stringify(back));
   for (const entry of Object.values(bare.recent)) { delete entry.backend; entry.at = 95; }
   assert.deepEqual(backendOf(merge.merge(tagged, bare, 100).state), ['glm']);

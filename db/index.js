@@ -4,7 +4,7 @@ const Database = require('better-sqlite3');
 const dataHome = require('../lib/data-home');
 
 // The data folder (~/.tagent by default, see lib/data-home.js): copied once from the old <install>/data, 0700, secrets 0600.
-const { dbPath, backupsDir } = dataHome.prepare();
+const { root: dataRoot, dbPath, backupsDir } = dataHome.prepare();
 const db = new Database(dbPath);
 // The schema generation is stored in the database (PRAGMA user_version). A database written by a newer version is refused,
 // so an older app never runs its migrations over data it does not understand; an older database is migrated below and stamped.
@@ -110,7 +110,7 @@ if (!pairingColumns.includes('principal_id')) {
   db.exec("ALTER TABLE engine_pairing_codes ADD COLUMN principal_id TEXT NOT NULL DEFAULT 'engine'");
 }
 
-// Terminals started as a Claude / Codex session remember the agent, its session id (bound later for Codex) and when they were created.
+// Terminals started as a Claude (or OpenCode) session remember the agent, its session id and when they were created.
 // backend: the API a Claude terminal runs on (NULL: Anthropic; 'deepseek'; docs/design/claude-backends.md). Added like the columns of this loop, with no schema version.
 // title_custom (1): the person named the terminal (at creation or by a rename), so that name is shown instead of the agent session's name.
 // work_dir (schema 8): the directory the terminal keeps when the task's working directory changes later. Terminals that exist when the column
@@ -151,6 +151,23 @@ for (const column of ['model', 'effort', 'queue']) { // queue: the messages queu
 // Where a chat is open (see schema.sql): the time it was opened on the desktop page / the phone page.
 for (const column of ['opened_web', 'opened_h5', 'translate', 'collapse_keyboard']) { // translate / collapse_keyboard: the chat's switches (collapse_keyboard: NULL is on)
   if (!conversationColumns.includes(column)) db.exec(`ALTER TABLE agent_conversations ADD COLUMN ${column} INTEGER`);
+}
+
+// Codex was removed from T-Agent ("Codex removal migration" in docs/design/architecture-data.md). This block makes the data match, and it is
+// idempotent (a start that finds nothing to do does nothing; no schema bump):
+// - A terminal that was a Codex session becomes a plain terminal: it keeps its title, order and directory, and loses the agent, the session id, the start time
+//   and the backend. The rollout stays in ~/.codex and can still be resumed by hand with `codex resume`; ~/.codex itself is never touched.
+// - Codex chat conversations cannot open any more: their rows (title, mode, session id only; the transcript lives in ~/.codex) are deleted.
+// - <data>/codex-backends (the provider catalog files of T-Agent's own runtime data) is removed.
+// (usage_time rows of kind 'codex' are kept and shown as 'terminal'; see services/usage-time.js.)
+db.transaction(() => {
+  db.prepare("UPDATE task_terminals SET agent = NULL, agent_session_id = NULL, agent_started_at = NULL, backend = NULL WHERE agent = 'codex'").run();
+  db.prepare("DELETE FROM agent_conversations WHERE agent = 'codex'").run();
+})();
+try {
+  fs.rmSync(path.join(dataRoot, 'codex-backends'), { recursive: true, force: true });
+} catch (error) {
+  console.warn(`Database: could not remove ${path.join(dataRoot, 'codex-backends')} (${error.message}); it is not used any more and can be deleted by hand`);
 }
 
 // Bookmark groups created before the project became English-first used a Chinese default name.

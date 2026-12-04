@@ -19,7 +19,13 @@ const MAX_BEATS = 40;
 const MAX_BEAT_SECONDS = 30;
 const MAX_ROW_SECONDS = 3600;
 const SURFACES = Object.freeze(['sessions', 'learn', 'mindmaps', 'attention', 'settings', 'other']);
-const KINDS = Object.freeze(['claude', 'codex', 'opencode', 'terminal', 'notebook']);
+const KINDS = Object.freeze(['claude', 'opencode', 'terminal', 'notebook']);
+// 'codex' is no longer a session kind (T-Agent has no Codex sessions). It is still accepted as input, because an older page, an older engine or
+// a row already stored may say it, and a refused value would stall a sync; it is stored as 'terminal' when this engine records it and read as
+// 'terminal' (shownKind), so a row an older engine made is never rewritten, only shown as a plain terminal.
+const LEGACY_KINDS = Object.freeze(['codex']);
+const ACCEPTED_KINDS = Object.freeze([...KINDS, ...LEGACY_KINDS]);
+const shownKind = kind => (LEGACY_KINDS.includes(kind) ? 'terminal' : kind);
 const CLIENTS = Object.freeze(['phone', 'computer', 'mac-app']);
 const INSTANCE_ID = /^[A-Za-z0-9-]{1,64}$/;
 // Engine-neutral ids, as the shared page state names them: `<instance>|<task>` and `<instance>|<task>|<terminal>`.
@@ -198,10 +204,10 @@ function checkBeats(body) {
   const beats = body.beats.map(beat => {
     if (!onlyFields(beat, BEAT_FIELDS) || !Number.isFinite(beat.at) || !SURFACES.includes(beat.surface)) throw invalid();
     if (!Number.isInteger(beat.seconds) || beat.seconds < 1 || beat.seconds > MAX_BEAT_SECONDS) throw invalid();
-    if (beat.kind !== undefined && beat.kind !== null && !KINDS.includes(beat.kind)) throw invalid();
+    if (beat.kind !== undefined && beat.kind !== null && !ACCEPTED_KINDS.includes(beat.kind)) throw invalid();
     const refs = cleanRefs(beat.task, beat.session);
     if (!refs) throw invalid();
-    return { at: beat.at, surface: beat.surface, kind: blank(beat.kind), task: refs.task, session: refs.session, seconds: beat.seconds };
+    return { at: beat.at, surface: beat.surface, kind: blank(shownKind(beat.kind)), task: refs.task, session: refs.session, seconds: beat.seconds };
   });
   return { client: CLIENTS.includes(body.client) ? body.client : null, sent: Number.isFinite(body.sent) ? body.sent : null, beats };
 }
@@ -393,8 +399,8 @@ function createUsageTime({ db = require('../db'), now = Date.now, identity = nul
     const sessions = new Map();
     for (const row of rows) {
       if (!row.session) continue;
-      const entry = sessions.get(row.session) || { session: row.session, kind: row.kind || null, looked_s: 0, worked_s: 0, waiting_s: 0 };
-      if (!entry.kind && row.kind) entry.kind = row.kind;
+      const entry = sessions.get(row.session) || { session: row.session, kind: shownKind(row.kind) || null, looked_s: 0, worked_s: 0, waiting_s: 0 };
+      if (!entry.kind && row.kind) entry.kind = shownKind(row.kind);
       entry.looked_s += row.page_s;
       entry.worked_s += row.working_s;
       entry.waiting_s += row.waiting_s;
@@ -444,7 +450,7 @@ function createUsageTime({ db = require('../db'), now = Date.now, identity = nul
       else if (row.surface === 'learn') { entry.learn_s += row.page_s; learnDays.add(day); } else entry.other_s += row.page_s;
     }
     const kinds = new Map();
-    for (const row of rows) if (row.kind) kinds.set(row.kind, (kinds.get(row.kind) || 0) + row.page_s + row.working_s);
+    for (const row of rows) if (row.kind) kinds.set(shownKind(row.kind), (kinds.get(shownKind(row.kind)) || 0) + row.page_s + row.working_s);
     const kindTotal = [...kinds.values()].reduce((a, b) => a + b, 0);
     return {
       range, since: window.since, until: window.until, tz: window.tz, device: device && device !== '' ? device : 'all', enabled: recording(),
@@ -569,6 +575,6 @@ module.exports = {
   nextSeq, maxSeq, keepSeq, newUid, usageTimeChanged, onUsageTimeChanged, readTimeClear, readMemoriesClear, writeTimeClear, writeMemoriesClear, readNames, writeNames,
   parseHist, medianOf, bucketOf, hourOf, zoneOf, partsIn, localDay, localMidnight, midnightPlus, isoWeek, weekStart,
   recordSync, digestSync,
-  DAY, HOUR, RETENTION_DAYS, MAX_BEATS, MAX_BEAT_SECONDS, MAX_ROW_SECONDS, SURFACES, KINDS, CLIENTS, INSTANCE_ID, TASK, SESSION, WAIT_EDGES, int, blank, orNull,
+  DAY, HOUR, RETENTION_DAYS, MAX_BEATS, MAX_BEAT_SECONDS, MAX_ROW_SECONDS, SURFACES, KINDS, LEGACY_KINDS, ACCEPTED_KINDS, CLIENTS, INSTANCE_ID, TASK, SESSION, WAIT_EDGES, int, blank, orNull,
   RECORD_KEY, DIGEST_KEY, SEQ_KEY, TIME_CLEAR_KEY, MEMORIES_CLEAR_KEY, NAMES_KEY, RECORD_GROUP, DIGEST_GROUP,
 };

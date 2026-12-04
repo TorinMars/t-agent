@@ -33,7 +33,7 @@ const TASK = /^[1-9]\d{0,11}$/;
 const TERMINAL = /^[A-Za-z0-9_-]{1,64}$/;
 const KEY_NAME = /^[a-z][a-z0-9._:-]{0,95}$/;
 const { isBackend } = require('../lib/agent-backends');
-const AGENTS = new Set(['claude', 'codex', 'opencode', 'notebook']);
+const AGENTS = new Set(['claude', 'opencode', 'notebook']);
 const CLIENTS = new Set(['phone', 'computer', 'mac', 'home']);
 const DEVICE = /^[a-z0-9]{8,32}$/;
 // Keys whose value is a map of times ({ <kind>: { <name>: ms } }, the recency of saved commands): two versions are merged by the later time of each
@@ -83,9 +83,9 @@ function cleanRecentChange(raw) {
     used: used === null ? 0 : used, gone: false, ...backendOn(raw), ...seenOn(raw),
   };
 }
-// The backend a Claude or Codex session runs on (the blue "DeepSeek" or "GLM" tag of the Recent list; "Tags" in docs/design/agent-backends.md): kept only for agent
-// claude or codex and a known backend, or the explicit 'official' (stored, never drawn: a session that went back to Official loses its tag on every device).
-const BACKEND_AGENTS = new Set(['claude', 'codex']);
+// The backend a Claude session runs on (the blue "DeepSeek" or "GLM" tag of the Recent list; "Tags" in docs/design/agent-backends.md): kept only for agent
+// claude and a known backend, or the explicit 'official' (stored, never drawn: a session that went back to Official loses its tag on every device).
+const BACKEND_AGENTS = new Set(['claude']);
 function backendOn(raw) {
   return BACKEND_AGENTS.has(raw.agent) && typeof raw.backend === 'string' && (raw.backend === 'official' || isBackend(raw.backend)) ? { backend: raw.backend } : {};
 }
@@ -96,7 +96,7 @@ function seenOn(raw) {
   if (typeof raw.device === 'string' && DEVICE.test(raw.device)) out.device = raw.device;
   return out;
 }
-// The backend belongs to the session, not to one version of its entry: a Claude or Codex session that ran on DeepSeek or GLM keeps it when the entry that wins has none
+// The backend belongs to the session, not to one version of its entry: a Claude session that ran on DeepSeek or GLM keeps it when the entry that wins has none
 // (an equal-version echo or a newer entry from a peer or page that does not know the field and dropped it). Deterministic and the same from both sides,
 // so the merge stays commutative and an echo changes nothing. A tombstone, another agent or a loser without a backend leaves the winner as it is; a winner that says 'official' (it went back) keeps saying so.
 function keepBackend(winner, loser) {

@@ -106,7 +106,7 @@ test('the Engine lists terminal:initial-command and takes the field on /v1', asy
   assert.ok(info.body.capabilities.includes('terminal:start-command'));
   const task = engineTasks.createTask('owner', { title: 'engine' });
   assert.equal((await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { command: 'ls' }, auth)).status, 201);
-  const refused = await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'codex', command: 'ls' }, auth);
+  const refused = await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'claude', command: 'ls' }, auth);
   assert.deepEqual([refused.status, refused.body.error], [400, 'INITIAL_COMMAND_NOT_A_TERMINAL']);
 });
 

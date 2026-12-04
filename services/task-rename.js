@@ -1,5 +1,5 @@
 // Renaming a task's working folder (POST /api/tasks/:id/rename-folder, POST /v1/tasks/:id/rename-folder, and the remote proxy), optionally with a new title.
-// See "Task rename" in docs/design/architecture-data.md. The folder gets a new name in the same parent folder; the Claude Code and Codex sessions that were run in it move with
+// See "Task rename" in docs/design/architecture-data.md. The folder gets a new name in the same parent folder; the Claude Code sessions that were run in it move with
 // it (lib/agent-session-move.js), so a terminal reopened in the new folder resumes them; then the task's records follow.
 //
 // All or nothing: each step records how to undo it, and a failure in a later step undoes the earlier ones in reverse order. The whole operation is
@@ -79,20 +79,15 @@ function worktreeReason(dir) {
 }
 
 // The agent homes whose sessions move: Claude's is the managed home its sessions run on (lib/claude-home.js; the terminal user's when the service
-// drops privileges, "Task rename" in docs/design/architecture-data.md), so the person's own ~/.claude is never rewritten; Codex keeps the terminal
-// user's and the service's homes. CLAUDE_CONFIG_DIR and CODEX_HOME of the service are used when they are absolute.
+// drops privileges, "Task rename" in docs/design/architecture-data.md), so the person's own ~/.claude is never rewritten.
+// CLAUDE_CONFIG_DIR of the service is used when it is absolute.
 function defaultAgentDirs({ env = process.env, homedir = os.homedir, terminalUser = () => resolveTerminalUser().user } = {}) {
-  const homes = [];
   let user = null;
   try { user = terminalUser(); } catch { user = null; }
-  if (user && user.home) homes.push(user.home);
-  homes.push(homedir());
   const shellHome = user && user.home ? user.home : homedir();
   // claudeHome() answers the service's absolute CLAUDE_CONFIG_DIR when it has one, else the managed home of the shell user.
   const claude = new Set([claudeHome({ env, home: shellHome })]);
-  const codex = new Set(homes.map(home => path.join(home, '.codex')));
-  if (env.CODEX_HOME && path.isAbsolute(env.CODEX_HOME)) codex.add(path.resolve(env.CODEX_HOME));
-  return { claude: [...claude], codex: [...codex] };
+  return { claude: [...claude] };
 }
 
 
@@ -139,7 +134,7 @@ function errorBody(error) {
 }
 
 // options: db, owner, taskId, body ({ name, title? }), workRoot (the tasks folder of the owner), busy(taskId) -> { terminals: [ids], chat: boolean },
-// agentDirs ({ claude: [...], codex: [...] }; the default reads the homes as above), hooks (tests: `afterStep(name)` may throw to test the rollback).
+// agentDirs ({ claude: [...] }; the default reads the homes as above), hooks (tests: `afterStep(name)` may throw to test the rollback).
 function renameTaskFolder({ db, owner, taskId, body = {}, workRoot, busy = busyState, agentDirs = defaultAgentDirs(), hooks = {} }) {
   const task = db.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?').get(taskId, owner);
   if (!task) throw fail('TASK_NOT_FOUND', 404);
@@ -174,6 +169,7 @@ function renameTaskFolder({ db, owner, taskId, body = {}, workRoot, busy = busyS
   const undo = [];
   const commits = [];
   const step = label => { if (hooks.afterStep) hooks.afterStep(label); };
+  // `codex_rollouts` and `codex_threads` stay in the answer as 0 for one release: an older page sums them (docs/ENGINE_API.md).
   const moved = { claude_folders: 0, claude_files: 0, codex_rollouts: 0, codex_threads: 0 };
   try {
     fs.renameSync(from, to);
@@ -185,12 +181,6 @@ function renameTaskFolder({ db, owner, taskId, body = {}, workRoot, busy = busyS
       moved.claude_files += result.files;
     }
     step('claude');
-    for (const dir of agentDirs.codex || []) {
-      const result = sessionMove.moveCodex(dir, pairs, undo, commits);
-      moved.codex_rollouts += result.rollouts;
-      moved.codex_threads += result.threads;
-    }
-    step('codex');
     updateRecords(db, owner, task, from, to, title);
     step('records');
   } catch (error) {

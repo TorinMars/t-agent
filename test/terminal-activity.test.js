@@ -71,7 +71,7 @@ test('agent in the foreground: running while it streams output, done once it goe
 });
 
 test('typing echo and resize redraws do not make an agent look busy', async () => {
-  const pty = { process: 'codex' };
+  const pty = { process: 'claude' };
   const tracker = createActivityTracker(pty, '/bin/bash', () => {}, { ...FAST, echoMs: 30 });
   try {
     for (let i = 0; i < 10; i++) {
@@ -125,7 +125,7 @@ test('hook events drive the state, and output cadence no longer does once hooked
 });
 
 test('hooked agent that was interrupted (no Stop hook) finishes after staleMs of silence', async () => {
-  const pty = { process: 'codex' };
+  const pty = { process: 'claude' };
   const tracker = createActivityTracker(pty, '/bin/bash', () => {}, HOOKED);
   try {
     tracker.report('start');
@@ -177,14 +177,14 @@ test('unknown hook events are rejected', () => {
 test('parsePs groups the foreground process of every terminal and ignores background ones', () => {
   const output = [
     'ttys001   1907  9304 /bin/zsh',
-    'ttys001   9304  9304 node /Users/me/.npm-global/bin/codex --flag',
-    'ttys001   9304  9304 /vendor/codex',
+    'ttys001   9304  9304 node /Users/me/.npm-global/bin/claude --flag',
+    'ttys001   9304  9304 /vendor/claude',
     'ttys002   500   500  -zsh',
     '??        1     1    /sbin/launchd',
     '',
   ].join('\n');
   const result = parsePs(output);
-  assert.deepEqual(result.get('ttys001'), ['node', 'codex', 'codex'], 'foreground group only, first two argv entries');
+  assert.deepEqual(result.get('ttys001'), ['node', 'claude', 'claude'], 'foreground group only, first two argv entries');
   assert.deepEqual(result.get('ttys002'), ['zsh']);
   assert.equal(result.has('ttys999'), false);
 });

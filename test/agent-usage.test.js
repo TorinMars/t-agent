@@ -332,19 +332,19 @@ test('a terminal turn reads the agent at most once a minute, only while the auto
   usage.stop();
 }));
 
-test('the turn-end watch: running -> done or idle of a Claude or Codex terminal', () => {
+test('the turn-end watch: running -> done or idle of a Claude terminal', () => {
   const ended = [];
   let agent = 'claude';
   const watch = createTurnEndWatch({ agentOf: () => agent, onTurnEnd: name => ended.push(name) });
   for (const state of ['running', 'done', 'idle', 'running', 'idle']) watch(state);
   assert.deepEqual(ended, ['claude', 'claude']);
-  agent = 'codex';
+  agent = 'codex'; // Codex is gone: an old row is no agent
   watch('running'); watch('done');
   agent = 'opencode';
   watch('running'); watch('done');
   agent = null;
   watch('running'); watch('done');
-  assert.deepEqual(ended, ['claude', 'claude', 'codex']);
+  assert.deepEqual(ended, ['claude', 'claude']);
   const broken = createTurnEndWatch({ agentOf: () => { throw new Error('x'); }, onTurnEnd: () => { throw new Error('never'); } });
   broken('running');
   assert.equal(broken('done'), null);

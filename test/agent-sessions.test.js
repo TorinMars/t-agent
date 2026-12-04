@@ -19,7 +19,8 @@ const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n') + '\n';
 
 test('startupCommand builds new and resume commands and rejects bad ids', () => {
   assert.equal(startupCommand('claude'), 'claude');
-  assert.equal(startupCommand('codex', 'abcd1234-ef56'), 'codex resume abcd1234-ef56');
+  assert.equal(startupCommand('opencode', 'ses_abcd1234ef56'), 'opencode -s ses_abcd1234ef56');
+  assert.equal(startupCommand('codex'), null, 'Codex is not an agent any more');
   assert.equal(startupCommand('claude', 'abcd1234-ef56'), 'claude --resume abcd1234-ef56');
   assert.equal(startupCommand('bash'), null);
   assert.throws(() => startupCommand('claude', 'x; rm -rf /'), /INVALID_SESSION_ID/);
@@ -85,15 +86,9 @@ test('a Claude session whose answers name a DeepSeek model is listed with backen
   assert.deepEqual(byId, { 'dddddddd-1111': 'deepseek', 'dddddddd-2222': undefined, 'dddddddd-3333': undefined, 'dddddddd-4444': undefined });
 });
 
-test('lists only Codex sessions whose cwd matches', () => {
+test('listing the sessions of Codex is refused like any unknown agent', () => {
   const { home, dir } = setup();
-  const day = path.join(home, '.codex', 'sessions', '2026', '10', '25');
-  fs.mkdirSync(day, { recursive: true });
-  const meta = (id, cwd) => ({ type: 'session_meta', payload: { id, cwd } });
-  fs.writeFileSync(path.join(day, 'rollout-a.jsonl'), jsonl([meta('bbbbbbbb-2222', dir),
-    { type: 'response_item', payload: { role: 'user', content: [{ type: 'input_text', text: 'add tests' }] } }]));
-  fs.writeFileSync(path.join(day, 'rollout-b.jsonl'), jsonl([meta('cccccccc-3333', '/elsewhere')]));
-  assert.deepEqual(listSessions('codex', dir, home).map(row => [row.id, row.title]), [['bbbbbbbb-2222', 'add tests']]);
+  assert.throws(() => listSessions('codex', dir, home), /INVALID_AGENT/);
 });
 
 test('a sub-agent log is judged by its last real row: a late background notice, a row longer than the tail, an empty file', () => {
@@ -203,57 +198,27 @@ test('a second listing of unchanged Claude session files reads no file, and only
   assert.deepEqual(fourth.value.map(row => row.title).sort(), ['Renamed in Claude', 'Session 3', 'prompt 4']);
 });
 
-test('a second listing of unchanged Codex sessions reads no file: not the rollouts of other folders, not the name index', t => {
-  clockAhead(t);
-  const { home, dir } = setup();
-  const day = path.join(home, '.codex', 'sessions', '2026', '11', '02');
-  fs.mkdirSync(day, { recursive: true });
-  const meta = (id, cwd) => ({ type: 'session_meta', payload: { id, cwd, timestamp: '2026-11-02T10:00:00.000Z' } });
-  const prompt = text => ({ type: 'response_item', payload: { role: 'user', content: [{ type: 'input_text', text }] } });
-  fs.writeFileSync(path.join(day, 'rollout-a.jsonl'), jsonl([meta('bbbbbbbb-0001', dir), prompt('first here')]));
-  fs.writeFileSync(path.join(day, 'rollout-b.jsonl'), jsonl([meta('bbbbbbbb-0002', dir), prompt('second here')]));
-  for (let n = 0; n < 5; n += 1) fs.writeFileSync(path.join(day, `rollout-other-${n}.jsonl`), jsonl([meta(`cccccccc-000${n}`, '/elsewhere'), prompt('not here')]));
-  const index = path.join(home, '.codex', 'session_index.jsonl');
-  fs.writeFileSync(index, jsonl([{ id: 'bbbbbbbb-0002', thread_name: 'Named thread' }]));
-
-  const first = countReads(() => listSessions('codex', dir, home));
-  assert.equal(first.opened, 8, 'the first listing reads the index and the head of all seven rollouts');
-  assert.deepEqual(first.value.map(row => [row.id, row.title]).sort(), [['bbbbbbbb-0001', 'first here'], ['bbbbbbbb-0002', 'Named thread']]);
-  const second = countReads(() => listSessions('codex', dir, home));
-  assert.equal(second.calls, 0, 'nothing changed: no file is read (before: 8 opens on every listing)');
-  assert.deepEqual(second.value, first.value);
-  // The cache is per file, so another folder's listing reuses what was read.
-  assert.equal(countReads(() => listSessions('codex', '/elsewhere', home)).calls, 0);
-
-  fs.appendFileSync(index, jsonl([{ id: 'bbbbbbbb-0001', thread_name: 'Renamed later' }]));
-  const third = countReads(() => listSessions('codex', dir, home));
-  assert.equal(third.opened, 1, 'only the index changed');
-  assert.deepEqual(third.value.map(row => row.title).sort(), ['Named thread', 'Renamed later']);
-});
-
 test('a session file written again with its old size and times (a task rename does that) is read again', t => {
   clockAhead(t);
   const { home, dir } = setup();
-  const moved = path.join(home, 'work', 'prox');
-  const day = path.join(home, '.codex', 'sessions', '2026', '11', '03');
-  fs.mkdirSync(day, { recursive: true });
-  const file = path.join(day, 'rollout-move.jsonl');
-  const rows = cwd => jsonl([{ type: 'session_meta', payload: { id: 'dddddddd-0001', cwd } }]);
-  fs.writeFileSync(file, rows(dir));
+  const folder = path.join(claudeRoot(home), 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, 'dddddddd-0001.jsonl');
+  const rows = text => jsonl([{ type: 'user', message: { content: text } }]);
+  fs.writeFileSync(file, rows('prompt AAA'));
   const written = new Date(Date.now() - 90_000); // a whole millisecond, so the rewritten file can get exactly the same time
   fs.utimesSync(file, written, written);
-  assert.deepEqual(listSessions('codex', dir, home).map(row => row.id), ['dddddddd-0001']);
-  assert.equal(countReads(() => listSessions('codex', dir, home)).calls, 0, 'cached');
+  assert.deepEqual(listSessions('claude', dir, home).map(row => row.title), ['prompt AAA']);
+  assert.equal(countReads(() => listSessions('claude', dir, home)).calls, 0, 'cached');
   // As lib/agent-session-move.js rewrites it: a temporary file with the old times takes the place of the file. Same length, same mtime.
   const stat = fs.statSync(file);
   const temp = `${file}.tmp`;
-  fs.writeFileSync(temp, rows(moved));
+  fs.writeFileSync(temp, rows('prompt BBB'));
   fs.utimesSync(temp, stat.atime, stat.mtime);
   fs.renameSync(temp, file);
   assert.equal(fs.statSync(file).size, stat.size);
   assert.equal(fs.statSync(file).mtimeMs, stat.mtimeMs, 'size and modification time alone would not show the change');
-  assert.deepEqual(listSessions('codex', dir, home), [], 'the old folder no longer has it');
-  assert.deepEqual(listSessions('codex', moved, home).map(row => row.id), ['dddddddd-0001'], 'the new folder does');
+  assert.deepEqual(listSessions('claude', dir, home).map(row => row.title), ['prompt BBB']);
 });
 
 test('the file cache: bounded, least recently used first, never pushing out what the listing in progress uses, and not trusting a fresh file', () => {
@@ -318,7 +283,6 @@ test('the file cache: bounded, least recently used first, never pushing out what
 // Agent backends ("Resume on Official" and "Resuming an earlier session" in docs/design/agent-backends.md).
 const claudeFolder = (home, dir) => path.join(claudeRoot(home), 'projects', dir.replace(/[^A-Za-z0-9]/g, '-'));
 const answer = model => ({ type: 'assistant', message: { role: 'assistant', model, content: [] } });
-const turn = model => ({ type: 'turn_context', payload: { model } });
 
 test('a Claude session names GLM like DeepSeek, and claudeInfo gives the newest model and the newest claude model', () => {
   const { home, dir } = setup();
@@ -333,35 +297,6 @@ test('a Claude session names GLM like DeepSeek, and claudeInfo gives the newest 
   assert.equal(info.model, 'glm-5.4[1m]');
   assert.equal(info.claudeModel, 'claude-opus-4-8');
   assert.equal(claudeInfo(path.join(folder, 'eeeeeeee-2222.jsonl')).claudeModel, '');
-});
-
-test('a Codex session names its backend by the newest turn model, else by the provider of its session_meta', () => {
-  const { home, dir } = setup();
-  const day = path.join(home, '.codex', 'sessions', '2026', '12', '01');
-  fs.mkdirSync(day, { recursive: true });
-  const meta = (id, provider) => ({ type: 'session_meta', payload: { id, cwd: dir, timestamp: '2026-12-01T10:00:00.000Z', ...(provider ? { model_provider: provider } : {}) } });
-  const write = (name, rows) => fs.writeFileSync(path.join(day, `rollout-2026-12-01T10-00-00-${name}.jsonl`), jsonl(rows));
-  write('ffffffff-0001', [meta('ffffffff-0001', 'ta-deepseek'), turn('deepseek-flash')]);
-  write('ffffffff-0002', [meta('ffffffff-0002', 'ta-glm'), turn('glm-5.4'), turn('gpt-5.5')]); // moved back to Official: the newest turn decides
-  write('ffffffff-0003', [meta('ffffffff-0003', 'ta-glm')]); // no turn yet: the provider decides
-  write('ffffffff-0004', [meta('ffffffff-0004', 'openai'), turn('gpt-5.5')]);
-  write('ffffffff-0005', [meta('ffffffff-0005'), turn('glm-5.4')]);
-  const byId = Object.fromEntries(listSessions('codex', dir, home).map(row => [row.id, row.backend]));
-  assert.deepEqual(byId, { 'ffffffff-0001': 'deepseek', 'ffffffff-0002': undefined, 'ffffffff-0003': 'glm', 'ffffffff-0004': undefined, 'ffffffff-0005': 'glm' });
-});
-
-test('a Codex turn model far from the head is found through the tail', () => {
-  const { home, dir } = setup();
-  const day = path.join(home, '.codex', 'sessions', '2026', '12', '01');
-  fs.mkdirSync(day, { recursive: true });
-  const filler = { type: 'response_item', payload: { role: 'assistant', content: [{ type: 'output_text', text: 'x'.repeat(4000) }] } };
-  const rows = [{ type: 'session_meta', payload: { id: 'ffffffff-0009', cwd: dir, timestamp: '2026-12-01T10:00:00.000Z' } }, turn('gpt-5.5')];
-  for (let n = 0; n < 200; n += 1) rows.push(filler); // more than the 256 KiB head
-  rows.push(turn('deepseek-flash'), filler);
-  const file = path.join(day, 'rollout-2026-12-01T10-00-00-ffffffff-0009.jsonl');
-  fs.writeFileSync(file, jsonl(rows));
-  assert.equal(listSessions('codex', dir, home)[0].backend, 'deepseek');
-  assert.equal(officialModelFlag('codex', file), ' -m gpt-5.5', 'the other model is found in the head when the tail has none');
 });
 
 test('officialModelFlag: Claude asks for the newest claude model, else default, and only when the newest model is not a claude one', () => {
@@ -381,18 +316,13 @@ test('officialModelFlag: Claude asks for the newest claude model, else default, 
   assert.equal(sessionFile('claude', dir, home, 'x; rm'), null);
 });
 
-test('officialModelFlag: Codex asks for the newest model that is no provider\'s, and only after a provider turn', () => {
+
+test('officialModelFlag and sessionFile know nothing of Codex any more', () => {
   const { home, dir } = setup();
   const day = path.join(home, '.codex', 'sessions', '2026', '12', '01');
   fs.mkdirSync(day, { recursive: true });
-  const write = (id, rows) => {
-    fs.writeFileSync(path.join(day, `rollout-2026-12-01T10-00-00-${id}.jsonl`), jsonl([{ type: 'session_meta', payload: { id, cwd: dir } }, ...rows]));
-    return sessionFile('codex', dir, home, id);
-  };
-  assert.equal(officialModelFlag('codex', write('bbbbbbbb-0001', [turn('gpt-5.5'), turn('gpt-5.4'), turn('glm-5.4')])), ' -m gpt-5.4');
-  assert.equal(officialModelFlag('codex', write('bbbbbbbb-0002', [turn('deepseek-flash'), turn('glm-5.4')])), '', 'only providers: Codex uses the person\'s own default');
-  assert.equal(officialModelFlag('codex', write('bbbbbbbb-0003', [turn('glm-5.4'), turn('gpt-5.5')])), '', 'newest is not a provider');
-  assert.equal(officialModelFlag('codex', write('bbbbbbbb-0004', [])), '');
-  assert.equal(sessionFile('codex', dir, home, 'bbbbbbbb-0001').endsWith('-bbbbbbbb-0001.jsonl'), true);
-  assert.equal(sessionFile('codex', dir, home, 'bbbbbbbb-9999'), null);
+  const file = path.join(day, 'rollout-2026-12-01T10-00-00-bbbbbbbb-0001.jsonl');
+  fs.writeFileSync(file, jsonl([{ type: 'session_meta', payload: { id: 'bbbbbbbb-0001', cwd: dir } }, { type: 'turn_context', payload: { model: 'glm-5.4' } }]));
+  assert.equal(officialModelFlag('codex', file), '');
+  assert.equal(sessionFile('codex', dir, home, 'bbbbbbbb-0001'), null);
 });

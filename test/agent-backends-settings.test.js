@@ -32,10 +32,10 @@ test('resolve: no key is null; an own key resolves for each backend; DeepSeek fa
   assert.equal(service.resolve('amy', 'official'), null);
   assert.equal(service.resolve('amy', 'nonsense'), null);
   assert.equal(service.resolve('amy', 'toString'), null);
-  service.save('amy', { backend: 'deepseek', api_key: DS_KEY, claude_model: 'deepseek-v4-pro', codex_model: 'deepseek-v4-pro' });
-  assert.deepEqual(service.resolve('amy', 'deepseek'), { apiKey: DS_KEY, keySource: 'own', region: '', claudeModel: 'deepseek-v4-pro', claudeSmallModel: '', codexModel: 'deepseek-v4-pro' });
-  service.save('amy', { backend: 'glm', api_key: GLM_KEY, region: 'intl', claude_model: 'glm-5.4', claude_small_model: 'glm-5.3-flash', codex_model: 'glm-5-turbo' });
-  assert.deepEqual(service.resolve('amy', 'glm'), { apiKey: GLM_KEY, keySource: 'own', region: 'intl', claudeModel: 'glm-5.4', claudeSmallModel: 'glm-5.3-flash', codexModel: 'glm-5-turbo' });
+  service.save('amy', { backend: 'deepseek', api_key: DS_KEY, claude_model: 'deepseek-v4-pro' });
+  assert.deepEqual(service.resolve('amy', 'deepseek'), { apiKey: DS_KEY, keySource: 'own', region: '', claudeModel: 'deepseek-v4-pro', claudeSmallModel: '' });
+  service.save('amy', { backend: 'glm', api_key: GLM_KEY, region: 'intl', claude_model: 'glm-5.4', claude_small_model: 'glm-5.3-flash' });
+  assert.deepEqual(service.resolve('amy', 'glm'), { apiKey: GLM_KEY, keySource: 'own', region: 'intl', claudeModel: 'glm-5.4', claudeSmallModel: 'glm-5.3-flash' });
   const viaTranslator = service.resolve('tia', 'deepseek');
   assert.equal(viaTranslator.apiKey, TR_KEY);
   assert.equal(viaTranslator.keySource, 'translator');
@@ -55,15 +55,13 @@ test('the view shows status, the models in effect and the defaults, and never a 
   assert.deepEqual(empty.backends.deepseek, {
     label: 'DeepSeek', keySet: false, keySource: null,
     claude: { model: 'deepseek-flash[1m]', small_model: 'deepseek-flash', default_model: 'deepseek-flash[1m]', default_small_model: 'deepseek-flash' },
-    codex: { model: 'deepseek-flash', default_model: 'deepseek-flash' },
   });
   assert.deepEqual(empty.backends.glm, {
     label: 'GLM', keySet: false, keySource: null, region: 'cn',
     regions: [{ id: 'cn', label: 'China', host: 'open.bigmodel.cn' }, { id: 'intl', label: 'International', host: 'api.z.ai' }],
     claude: { model: 'glm-5.4[1m]', small_model: 'glm-5.3-flash[1m]', default_model: 'glm-5.4[1m]', default_small_model: 'glm-5.3-flash[1m]' },
-    codex: { model: 'glm-5.4', default_model: 'glm-5.4' },
   });
-  service.save('cat', { backend: 'glm', api_key: GLM_KEY, region: 'intl', codex_model: 'glm-5-turbo' });
+  service.save('cat', { backend: 'glm', api_key: GLM_KEY, region: 'intl' });
   service.save('cat', { backend: 'deepseek', api_key: DS_KEY });
   const after = service.view('cat');
   assert.equal(JSON.stringify(after).includes(GLM_KEY), false);
@@ -71,15 +69,15 @@ test('the view shows status, the models in effect and the defaults, and never a 
   assert.equal(after.backends.glm.keySet, true);
   assert.equal(after.backends.glm.keySource, 'own');
   assert.equal(after.backends.glm.region, 'intl');
-  assert.equal(after.backends.glm.codex.model, 'glm-5-turbo');
-  assert.equal(after.backends.glm.codex.default_model, 'glm-5.4');
+  assert.equal('codex' in after.backends.glm, false, 'no Codex part any more');
+  assert.equal('codex' in after.backends.deepseek, false);
   assert.equal(after.backends.deepseek.keySource, 'own');
 });
 
 test('save rules: an empty key keeps the saved one, clear removes only the key, an empty model is the default', () => {
   const service = make();
   service.save('dan', { backend: 'glm', api_key: GLM_KEY, claude_model: 'glm-5.4', region: 'intl' });
-  service.save('dan', { backend: 'glm', api_key: '', codex_model: 'glm-5-turbo' });
+  service.save('dan', { backend: 'glm', api_key: '' });
   assert.equal(service.resolve('dan', 'glm').apiKey, GLM_KEY, 'an empty key keeps the saved one');
   assert.equal(service.resolve('dan', 'glm').claudeModel, 'glm-5.4', 'a field that is not sent stays');
   service.save('dan', { backend: 'glm', claude_model: '' });
@@ -88,7 +86,7 @@ test('save rules: an empty key keeps the saved one, clear removes only the key, 
   assert.equal(service.resolve('dan', 'glm'), null);
   assert.equal(service.view('dan').backends.glm.keySet, false);
   assert.equal(service.view('dan').backends.glm.region, 'intl', 'the other fields stay');
-  service.save('dan', { backend: 'glm', region: '', codex_model: '' });
+  service.save('dan', { backend: 'glm', region: '' });
   assert.equal(rawRow('agent-backends:dan'), undefined, 'nothing useful is kept: the row is removed');
   assert.equal(service.view('dan').backends.glm.region, 'cn');
 });
@@ -106,11 +104,11 @@ test('save rules: bad input is refused with an English message and nothing is wr
   refuse({ backend: 'glm', region: 'moon' }, /Unknown region/);
   refuse({ backend: 'glm', claude_model: 'bad model' }, /Invalid model name/);
   refuse({ backend: 'glm', claude_small_model: '-x' }, /Invalid model name/);
-  refuse({ backend: 'glm', codex_model: 'x'.repeat(81) }, /Invalid model name/);
-  refuse({ backend: 'deepseek', codex_model: 'a b' }, /Invalid model name/);
+  refuse({ backend: 'glm', claude_model: 'x'.repeat(81) }, /Invalid model name/);
+  refuse({ backend: 'deepseek', claude_model: 'a b' }, /Invalid model name/);
   assert.equal(service.save('eve', { backend: 'glm', api_key: 'k'.repeat(512) }).backends.glm.keySet, true, '512 characters is allowed');
   // A refused DeepSeek save leaves the old store untouched, too.
-  assert.throws(() => service.save('fay', { backend: 'deepseek', api_key: DS_KEY, codex_model: 'a b' }), /Invalid model name/);
+  assert.throws(() => service.save('fay', { backend: 'deepseek', api_key: DS_KEY, claude_model: 'a b' }), /Invalid model name/);
   assert.equal(service.resolve('fay', 'deepseek'), null);
   assert.equal(rawRow('claude-backends:fay'), undefined);
   assert.equal(rawRow('agent-backends:fay'), undefined);
@@ -118,10 +116,10 @@ test('save rules: bad input is refused with an English message and nothing is wr
 
 test('the DeepSeek key lands in the old store and syncs through claude-backends; GLM lands in the new one', () => {
   const service = make();
-  service.save('gus', { backend: 'deepseek', api_key: DS_KEY, claude_model: 'deepseek-v4-pro', codex_model: 'deepseek-v4-pro' });
+  service.save('gus', { backend: 'deepseek', api_key: DS_KEY, claude_model: 'deepseek-v4-pro' });
   const exported = { db, sessionSecret: SECRET };
   assert.deepEqual(exportClaude(exported, 'gus'), { deepseek: { apiKey: DS_KEY, model: 'deepseek-v4-pro', smallModel: '' } });
-  assert.deepEqual(exportForSync(exported, 'gus'), { deepseek: { codexModel: 'deepseek-v4-pro' } }, 'only the Codex model of DeepSeek is in the new store');
+  assert.equal(exportForSync(exported, 'gus'), null, 'nothing of DeepSeek is in the new store');
   assert.equal(createClaudeBackends({ db, sessionSecret: SECRET }).resolve('gus', 'deepseek').apiKey, DS_KEY);
   service.save('gus', { backend: 'glm', api_key: GLM_KEY });
   assert.equal(exportClaude(exported, 'gus').glm, undefined, 'GLM never enters the old row');
@@ -143,28 +141,30 @@ test('the DeepSeek key lands in the old store and syncs through claude-backends;
 
 test('sync: export and import round trip, and a malformed value is refused before anything is written', () => {
   const service = make();
-  service.save('hal', { backend: 'glm', api_key: GLM_KEY, region: 'intl', claude_model: 'glm-5.4', codex_model: 'glm-5-turbo' });
+  service.save('hal', { backend: 'glm', api_key: GLM_KEY, region: 'intl', claude_model: 'glm-5.4', codex_model: 'glm-5-turbo' }); // a Codex model of an older page is ignored
   service.save('hal', { backend: 'deepseek', codex_model: 'deepseek-v4-pro' });
   assert.equal(SYNC_GROUP, 'agent-backends');
   const exported = exportForSync({ db, sessionSecret: SECRET }, 'hal');
-  assert.deepEqual(exported, {
-    glm: { apiKey: GLM_KEY, region: 'intl', claudeModel: 'glm-5.4', claudeSmallModel: '', codexModel: 'glm-5-turbo' },
-    deepseek: { codexModel: 'deepseek-v4-pro' },
-  });
+  assert.deepEqual(exported, { glm: { apiKey: GLM_KEY, region: 'intl', claudeModel: 'glm-5.4', claudeSmallModel: '' } });
   importFromSync({ db, sessionSecret: SECRET }, 'ivy', JSON.parse(JSON.stringify(exported)));
   assert.deepEqual(exportForSync({ db, sessionSecret: SECRET }, 'ivy'), exported);
-  assert.deepEqual(make().resolve('ivy', 'glm'), { apiKey: GLM_KEY, keySource: 'own', region: 'intl', claudeModel: 'glm-5.4', claudeSmallModel: '', codexModel: 'glm-5-turbo' });
+  assert.deepEqual(make().resolve('ivy', 'glm'), { apiKey: GLM_KEY, keySource: 'own', region: 'intl', claudeModel: 'glm-5.4', claudeSmallModel: '' });
   // A null value removes the row.
   importFromSync({ db, sessionSecret: SECRET }, 'ivy', null);
   assert.equal(exportForSync({ db, sessionSecret: SECRET }, 'ivy'), null);
   // Refusals leave the stored value as it was.
-  for (const bad of ['sk-plain', ['glm'], 7, { glm: { apiKey: 'a b' } }, { glm: { region: 'moon' } }, { glm: { claudeModel: 'bad model' } }, { deepseek: { codexModel: '-x' } }, { other: {} }]) {
+  for (const bad of ['sk-plain', ['glm'], 7, { glm: { apiKey: 'a b' } }, { glm: { region: 'moon' } }, { glm: { claudeModel: 'bad model' } }, { other: {} }]) {
     assert.throws(() => importFromSync({ db, sessionSecret: SECRET }, 'hal', bad), /INVALID_SYNC_VALUE/, JSON.stringify(bad));
   }
   assert.deepEqual(exportForSync({ db, sessionSecret: SECRET }, 'hal'), exported);
   // Unknown fields are dropped, known ones kept.
   importFromSync({ db, sessionSecret: SECRET }, 'jon', { glm: { apiKey: GLM_KEY, region: 'cn', extra: 'x' }, other: { a: 1 } });
-  assert.deepEqual(exportForSync({ db, sessionSecret: SECRET }, 'jon'), { glm: { apiKey: GLM_KEY, region: 'cn', claudeModel: '', claudeSmallModel: '', codexModel: '' } });
+  assert.deepEqual(exportForSync({ db, sessionSecret: SECRET }, 'jon'), { glm: { apiKey: GLM_KEY, region: 'cn', claudeModel: '', claudeSmallModel: '' } });
+  // An older engine still sends its Codex models: they are ignored, also when they are all there is, and the pull does not fail.
+  importFromSync({ db, sessionSecret: SECRET }, 'kay', { glm: { apiKey: GLM_KEY, codexModel: 'glm-5-turbo' }, deepseek: { codexModel: 'deepseek-v4-pro' } });
+  assert.deepEqual(exportForSync({ db, sessionSecret: SECRET }, 'kay'), { glm: { apiKey: GLM_KEY, region: '', claudeModel: '', claudeSmallModel: '' } });
+  importFromSync({ db, sessionSecret: SECRET }, 'lee', { deepseek: { codexModel: 'deepseek-v4-pro' } });
+  assert.equal(exportForSync({ db, sessionSecret: SECRET }, 'lee'), null);
 });
 
 test('the routes answer 200 with status only, 400 with the English message, and never a key', async () => {
@@ -183,7 +183,7 @@ test('the routes answer 200 with status only, 400 with the English message, and 
     assert.equal(first.status, 200);
     assert.equal(first.cache, 'no-store');
     assert.equal(JSON.parse(first.text).backends.glm.keySet, false);
-    const put = await call('PUT', { backend: 'glm', api_key: GLM_KEY, region: 'intl', codex_model: 'glm-5-turbo' });
+    const put = await call('PUT', { backend: 'glm', api_key: GLM_KEY, region: 'intl' });
     assert.equal(put.status, 200);
     assert.equal(put.text.includes(GLM_KEY), false);
     assert.equal(JSON.parse(put.text).backends.glm.region, 'intl');

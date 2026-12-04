@@ -1,7 +1,7 @@
 // The sessions the browser extension's side panel can pick ("Wire: sessions and requests" in docs/design/browser-permissions.md). A session is one
 // agent terminal (a task id and a terminal id) of this engine. This file answers two requests of the extension (services/browser-bridge.js
 // `onRequest`) and gives the bridge the labels it puts on a command:
-//  - sessions.list: every live claude / codex / opencode terminal of this engine, idle ones too, with `last_browser_at` (the last tcli browser command
+//  - sessions.list: every live claude / opencode terminal of this engine, idle ones too, with `last_browser_at` (the last tcli browser command
 //    of that session on the asking browser), newest use first, then running ones, then by task title; at most 50, `total` is the full count;
 //  - session.interrupt { session_key }: one Esc to that terminal's shell, for a session this browser knows (the extension sends it from the stopped
 //    state); SESSION_NOT_FOUND when the terminal is gone or the key is not of this engine;

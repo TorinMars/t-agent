@@ -1,5 +1,5 @@
 // "Linked sessions can read the files of linked engines" (on by default). One switch per Engine, in system_state:
-//  - on: the Claude / Codex sessions this Engine starts get the read-only `t-agent-peers` MCP tools, and linked
+//  - on: the Claude sessions this Engine starts get the read-only `t-agent-peers` MCP tools, and linked
 //    engines may read this Engine's files through /v1/peer-fs (home folder only, sensitive files left out);
 //  - off: neither.
 // Shared by the peer-fs routes (services/peer-fs.js, routes/peer-fs.js) and the terminal launch (routes/terminal.js).

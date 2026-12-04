@@ -2,14 +2,13 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-Programs in a T-Agent terminal run on the engine. When Claude Code, Codex or any CLI opened a web link (on its own, or after a click on a link inside its full-screen view), the browser of the engine machine opened, not the one of the device the person was using (a phone, another computer through a service link). Now a clear web link goes to the page that shows that terminal and opens there. The engine side (shims, environment) is "Links opened by programs" in [terminals.md](terminals.md); this file has the cause, the delivery, the page and the platforms.
+Programs in a T-Agent terminal run on the engine. When Claude Code or any CLI opened a web link (on its own, or after a click on a link inside its full-screen view), the browser of the engine machine opened, not the one of the device the person was using (a phone, another computer through a service link). Now a clear web link goes to the page that shows that terminal and opens there. The engine side (shims, environment) is "Links opened by programs" in [terminals.md](terminals.md); this file has the cause, the delivery, the page and the platforms.
 
 ## The cause (checked 2026-11-19)
 
 - A small experiment with a fake `open` / `xdg-open` / `$BROWSER` first in `PATH`: Node's `child_process` running `open <url>` (what the `open` npm package does on macOS) and Python's `webbrowser` with `BROWSER` set both called the fakes. So a stand-in earlier in `PATH` catches them.
 - Claude Code 2.1.328 (a Bun single-file binary, read with a byte search, never run): its browser opener runs `$BROWSER <url>` when `BROWSER` is set, else `open <url>` (the macOS build; a Linux build uses `xdg-open`), through a spawn that looks the command up in `PATH`. Links clicked inside its own screen (it tracks the mouse) are dispatched by Claude Code itself to the same opener (http/https and a list of app schemes; `file:` goes to `open -R`). It also bundles the `open` npm package (`open` on macOS, `xdg-open` elsewhere). On a Linux engine without `DISPLAY` it did not try to open at all unless `BROWSER` is set: the shim's `BROWSER` now makes it try, and the link reaches the page.
-- Codex 0.170.0 (Rust, read the same way): the `webbrowser` crate 1.2.4. On macOS it opens through LaunchServices / `NSWorkspace` (`objc2-app-kit`), runs no `open` command and ignores `$BROWSER`, so **a link Codex opens on a macOS engine cannot be caught** and still opens on the engine. On Linux the crate tries `$BROWSER` first, then `xdg-open` and others, so a Linux engine catches it.
-- OAuth logins (`claude` / `codex login`) send the browser to a URL whose `redirect_uri` is a server on the engine (`http://localhost:<port>/callback`); on another device that callback cannot work, so such links are left to the engine (below).
+- OAuth logins (`claude` login) send the browser to a URL whose `redirect_uri` is a server on the engine (`http://localhost:<port>/callback`); on another device that callback cannot work, so such links are left to the engine (below).
 
 ## Delivery
 

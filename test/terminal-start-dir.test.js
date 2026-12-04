@@ -1,5 +1,5 @@
 // Each terminal keeps the directory it was started in (schema 8): changing the task's working directory only affects terminals created
-// afterwards. The real claude / codex binaries are never started: node-pty is mocked and the agents' session files are written by hand
+// afterwards. The real claude binary is never started: node-pty is mocked and the agents' session files are written by hand
 // under a fake HOME inside a temporary data folder.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -74,7 +74,7 @@ test.after(() => {
 
 test('terminals keep their own directory after the task working directory changes', async () => {
   terminal.setHookEndpoint('http://127.0.0.1:9/hooks/terminal-activity');
-  // Before the change: the default terminal, a Claude terminal and a Codex terminal, all in the old directory.
+  // Before the change: the default terminal, and a Claude terminal, both in the old directory.
   const first = open(task.id, 'default').pty;
   assert.equal(first.options.cwd, oldDir);
   const claude = terminal.createTerminal(task.id, { agent: 'claude' });
@@ -88,8 +88,6 @@ test('terminals keep their own directory after the task working directory change
   const subagents = path.join(projectFolder(oldDir), sessionId, 'subagents');
   fs.mkdirSync(subagents, { recursive: true });
   fs.writeFileSync(path.join(subagents, 'agent-one.jsonl'), jsonl([{ type: 'user', message: { content: 'work' } }]));
-  const codex = terminal.createTerminal(task.id, { agent: 'codex' });
-  open(task.id, codex.terminal_id);
 
   tasks.updateTask('owner', task.id, { work_dir: newDir });
   assert.equal(db.prepare('SELECT work_dir FROM tasks WHERE id = ?').get(task.id).work_dir, newDir);
@@ -99,14 +97,6 @@ test('terminals keep their own directory after the task working directory change
   assert.equal(listed.title, 'Old dir session');
   assert.equal(listed.work_dir, oldDir);
   assert.equal(rowOf(task.id, 'default').work_dir, oldDir, 'the default terminal recorded the directory it first started in');
-
-  // The Codex terminal binds the session Codex started in its own (old) directory.
-  const day = path.join(home, '.codex', 'sessions', '2026', '11', '07');
-  fs.mkdirSync(day, { recursive: true });
-  fs.writeFileSync(path.join(day, 'rollout-old-dir.jsonl'), jsonl([{ type: 'session_meta', payload: { id: 'cccccccc-0001', cwd: oldDir, timestamp: new Date(Date.now() + 1000).toISOString() } }]));
-  fs.writeFileSync(path.join(day, 'rollout-new-dir.jsonl'), jsonl([{ type: 'session_meta', payload: { id: 'cccccccc-0002', cwd: newDir, timestamp: new Date(Date.now() + 1000).toISOString() } }]));
-  terminal.listTerminals(task.id);
-  assert.equal(boundSession(codex.terminal_id), 'cccccccc-0001');
 
   // Sub-agents are counted from the old directory.
   assert.deepEqual(JSON.parse(JSON.stringify(terminal.subagentSnapshot([task.id], home))), { [task.id]: { [claude.terminal_id]: 1 } });

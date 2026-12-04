@@ -11,7 +11,7 @@ Empty means exactly the behaviour before this feature.
 - API: `POST /api/tasks/:id/terminals` (and `POST /v1/tasks/:id/terminals` of the Engine API, and the proxy `POST /api/remote-servers/:id/tasks/:tid/terminals`)
   takes `command`, a string. `routes/terminal.js` `cleanInitialCommand`: CR LF and CR become LF, other control characters (tab and LF kept) are dropped,
   the ends are trimmed; at most 4,000 characters (`INITIAL_COMMAND_MAX`). Errors, all 400: `INVALID_INITIAL_COMMAND` (not a string),
-  `INITIAL_COMMAND_TOO_LONG`, `INITIAL_COMMAND_NOT_A_TERMINAL` (with `agent` claude, codex, opencode or notebook). Nothing is made when it is refused.
+  `INITIAL_COMMAND_TOO_LONG`, `INITIAL_COMMAND_NOT_A_TERMINAL` (with `agent` claude, opencode or notebook). Nothing is made when it is refused.
   A blank command is no command. Example for scripts: `curl -X POST …/api/tasks/12/terminals -H 'Content-Type: application/json' -d '{"title":"dev","command":"cd web\nnpm run dev"}'`.
 - Storage (schema 28): `task_terminals.start_command` holds the cleaned command, with an empty default for older rows. The implicit default terminal
   of an older task has no terminal row, so its command is in `task_default_terminal_commands`. Commands stay on the hosting engine when a task is moved to a different engine.
@@ -38,7 +38,7 @@ Empty means exactly the behaviour before this feature.
   button (`#h5-start-command-recent`) whose menu lists the last 10 commands (one line each, lines joined with ⏎); a pick fills the field.
 - Enter in the field is a new line; Cmd/Ctrl+Enter makes New Terminal. While a command is typed (unfolded and not blank) the other kinds are greyed
   with "Only a terminal runs a start command" and New Terminal is the highlighted choice, so Enter in the name field makes it. Folding the field
-  keeps the text but sends no command. A sub-list (Claude, Codex, OpenCode, notebook) has no field.
+  keeps the text but sends no command. A sub-list (Claude, OpenCode, notebook) has no field.
 - h5.js: `ui.actions.menuCommand` keeps the text (`newCommand`), `startSession` sends it only for New Terminal (no `agent`), and after the terminal was
   made calls `ui.actions.startCommandUsed`, which remembers it for Recent. The text is cleared when the dialog closes and at each opening.
 - An Engine without `terminal:start-command` (`startCommandState` in h5.js; this machine always has it): the field and Recent are disabled and the

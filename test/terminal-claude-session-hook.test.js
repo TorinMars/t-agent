@@ -216,7 +216,7 @@ test('only Claude terminals take a session report', () => {
   assert.equal(terminal.reportHook(task.id, plain.terminal_id, pty.options.env.TA_HOOK_TOKEN, 'session', { session_id: '0f0e0d0c-1111-4222-8333-444455556666', cwd: task.work_dir }), 404);
   const codex = terminal.createTerminal(task.id, { agent: 'codex' });
   const codexPty = open(task.id, codex.terminal_id);
-  assert.deepEqual(codexPty.input, ['codex\r'], 'Codex gets no --settings');
+  assert.deepEqual(codexPty.input, [], 'Codex is gone: an old client\'s request is a plain shell that types nothing');
   assert.equal(terminal.reportHook(task.id, codex.terminal_id, codexPty.options.env.TA_HOOK_TOKEN, 'session', { session_id: '0f0e0d0c-1111-4222-8333-444455556666', cwd: task.work_dir }), 404);
   terminal.controlSession(task.id, 'delete', plain.terminal_id);
   terminal.controlSession(task.id, 'delete', codex.terminal_id);
@@ -314,7 +314,7 @@ test('a rename in T-Agent reaches Claude at the next start: reopen and resume pa
   terminal.controlSession(task.id, 'delete', row.terminal_id);
 });
 
-test('without a hook endpoint a named Claude terminal still gets --name; Codex and plain shells never do', () => {
+test('without a hook endpoint a named Claude terminal still gets --name; an old Codex request and plain shells never do', () => {
   terminal.setHookEndpoint(null);
   const row = terminal.createTerminal(task.id, { agent: 'claude', title: 'No hook' });
   const pty = open(task.id, row.terminal_id);
@@ -324,7 +324,7 @@ test('without a hook endpoint a named Claude terminal still gets --name; Codex a
   terminal.setHookEndpoint('http://127.0.0.1:9/hooks/terminal-activity');
   const codex = terminal.createTerminal(task.id, { agent: 'codex', title: 'Named Codex' });
   const codexPty = open(task.id, codex.terminal_id);
-  assert.deepEqual(codexPty.input, ['codex\r'], 'Codex has no start-time name option');
+  assert.deepEqual(codexPty.input, [], 'a plain shell, not a Codex session');
   assert.equal(codexPty.options.env.TA_SESSION_NAME, undefined);
   const plain = terminal.createTerminal(task.id, { title: 'Named shell' });
   const plainPty = open(task.id, plain.terminal_id);

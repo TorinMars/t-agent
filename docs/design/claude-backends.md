@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-> Claude and Codex sessions on DeepSeek and GLM, and the switch of a running session, are in [agent-backends.md](agent-backends.md); this file keeps the Claude on DeepSeek part, which is unchanged.
+> Claude sessions on DeepSeek and GLM, and the switch of a running session, are in [agent-backends.md](agent-backends.md); this file keeps the Claude on DeepSeek part, which is unchanged.
 
 A Claude terminal (agent `claude`) can run on another backend: it still starts the Claude Code CLI, but the CLI is pointed at DeepSeek's Anthropic-compatible API
 through environment variables of that terminal's PTY. This file covers the SERVER side and "The page" (2026-12-01): the create-session row, the badge and the settings card.
@@ -85,11 +85,11 @@ End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server a
 
 ## Terminals on any backend (agent backends, `routes/terminal.js`)
 
-Part of "Agent backends" in `agent-backends.md`. What the terminal routes do now, for Claude and Codex alike:
+Part of "Agent backends" in `agent-backends.md`. What the terminal routes do now (Codex was removed on 2026-12-04):
 
-- `createTerminal` takes `backend` `deepseek` or `glm` for both agents (`INVALID_BACKEND` for OpenCode, a notebook or a plain terminal). The key is read through `agentBackendSettings().resolve(owner, backend)` and the pair is checked (`pairAvailable`) before any row is made. A resume (`session_id`) may start on any backend: there is no `BACKEND_MISMATCH` any more; the row records the backend asked for.
-- `terminalLaunch` puts a Claude terminal's provider into its environment (`applyClaudeEnv`) and a Codex terminal's variables into it (`codexLaunch().env`); the Codex flags (`codexLaunch().flags`, no secret) are typed by `withBackendFlags` after `codex` / `codex resume <id>` and before the peer flags, at the first start and at every reopen (`reopenCommand`, restart, restore).
-- A resume on Official after a provider adds the model of the transcript (`officialModelFlag` in `lib/agent-sessions.js`: `--model <M>` for Claude, `-m <M>` for Codex), so the provider's model name is never sent to Anthropic or OpenAI.
-- `pairAvailable(agent, backend)` answers `true` or `{ reason, message }` (`CODEX_TOO_OLD`: Codex on DeepSeek needs 0.164.0). The version is read once per Codex binary through a probe (`setCodexVersionProbe` replaces it in tests); an unreadable version does not block. A refused create answers 409 `BACKEND_UNAVAILABLE` with `reason` and `message`.
-- The listings (`withAgentSessions`, `listAgentSessions`) name `backend` for both agents: a terminal row decides, else the transcript (the newest model of a Claude answer or a Codex `turn_context`, else the `session_meta` provider `ta-deepseek` / `ta-glm`).
+- `createTerminal` takes `backend` `deepseek` or `glm` for Claude (`INVALID_BACKEND` for OpenCode, a notebook, a plain terminal or an old `codex` request). The key is read through `agentBackendSettings().resolve(owner, backend)` before any row is made. A resume (`session_id`) may start on any backend: there is no `BACKEND_MISMATCH` any more; the row records the backend asked for.
+- `terminalLaunch` puts a Claude terminal's provider into its environment (`applyClaudeEnv`); nothing about the provider is typed, so the typed command is the same at the first start and at every reopen (`reopenCommand`, restart, restore).
+- A resume on Official after a provider adds the model of the transcript (`officialModelFlag` in `lib/agent-sessions.js`: `--model <M>`), so the provider's model name is never sent to Anthropic.
+- There is no version condition on a pair any more (the Codex one, `pairAvailable`, went with Codex); no engine of this version answers 409 `BACKEND_UNAVAILABLE`.
+- The listings (`withAgentSessions`, `listAgentSessions`) name `backend` for Claude sessions: a terminal row decides, else the transcript (the newest model of a Claude answer).
 - `withoutInheritedHookEnv` strips both markers (`TA_AGENT_BACKEND`, `TA_CLAUDE_BACKEND`) and every variable a backend terminal sets.

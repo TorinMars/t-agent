@@ -1,7 +1,7 @@
 // Peer file access (read only; services/peer-fs.js, "Peer file access" in docs/design/peer-file-access.md). Three routers:
 //  - engine: /v1/peer-fs/{info,list,read,search} on the Engine whose files are read, behind requireEngineAuth('files:read') (routes/engine-v1.js).
 //    When this Engine's switch (services/peer-fs-settings.js) is off, every route answers 403 PEER_FS_DISABLED.
-//  - relay: /api/peer-fs/{engines,list,read,search} on the Engine that runs the Claude / Codex session, for its `t-agent-peers` MCP server
+//  - relay: /api/peer-fs/{engines,list,read,search} on the Engine that runs the Claude session, for its `t-agent-peers` MCP server
 //    (scripts/peer-mcp.js). No browser login: the credential is the terminal's hook token (routes/terminal.js) in X-T-Agent-Task,
 //    X-T-Agent-Terminal and X-T-Agent-Token, and only requests from this machine are taken. Mounted in server.js before the session and the
 //    gates; a request without any of these headers, or from another machine, is passed on untouched (so it meets the login gate like any route).

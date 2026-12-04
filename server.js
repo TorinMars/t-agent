@@ -876,8 +876,8 @@ server.listen(config.port, config.host, () => {
   // "Updated to v…": a version that went up since the last start leaves a notice for the person's next visit (services/updated-notice.js).
   try { require('./services/updated-notice').getUpdatedNotice().record(); } catch (error) { console.error('[updated-notice]', error.message); }
   updates.start();
-  // Plan usage (services/agent-usage.js): each installed agent's plan windows are read at start, kept under 10 minutes old, and read after each Claude or
-  // Codex turn in a terminal. Off with AGENT_USAGE_SCHEDULE=off, NODE_ENV=test and in CI.
+  // Plan usage (services/agent-usage.js): each installed agent's plan windows are read at start, kept under 10 minutes old, and read after each Claude
+  // turn in a terminal. Off with AGENT_USAGE_SCHEDULE=off, NODE_ENV=test and in CI.
   if (require('./services/agent-usage').scheduleEnabled()) {
     const agentUsage = require('./services/agent-usage').getAgentUsage();
     terminal.onAgentTurnEnd(agent => agentUsage.turnEnded(agent));
@@ -893,6 +893,6 @@ server.listen(config.port, config.host, () => {
   terminal.restoreSessions();
 });
 
-// Do not let frpc or a terminal's foreground job (Codex ignores SIGHUP and holds its session lock) become an orphan after the Client exits.
+// Do not let frpc or a terminal's foreground job (an agent that ignores SIGHUP holds its session lock) become an orphan after the Client exits.
 process.on('exit', () => { require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-chat').shutdown(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); frpRouter.service.stop(); sshTunnelRouter.service.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { terminal.markStopping(); process.exit(0); });

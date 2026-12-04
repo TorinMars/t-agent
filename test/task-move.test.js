@@ -1,8 +1,8 @@
 // Moving a task to another engine (services/task-move.js, routes/task-move.js; docs/design/task-move.md): two engines in this process, each with its
 // own database, data folder, tasks folder and agent homes (all temporary), joined by a service link over real HTTP. The whole move (folder with
-// nested folders, links, an executable, .git, a large file in chunks; Claude Code and Codex session files; rows), the tier rule, the refusals,
+// nested folders, links, an executable, .git, a large file in chunks; Claude Code session files; rows), the tier rule, the refusals,
 // a failure injected at each step (the source keeps its task, the target keeps nothing) and a crash at each step followed by the recovery of a start
-// (the task ends on exactly one engine). The real ~/.claude and ~/.codex are never touched: the agent homes are injected.
+// (the task ends on exactly one engine). The real ~/.claude is never touched: the agent homes are injected.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -49,7 +49,7 @@ function migrate(db) {
 function makeService(side) {
   return createTaskMove({
     db: side.db, dataDir: side.dataDir, identity: () => ({ instance_id: side.instanceId, name: side.name }), owner: () => 'me',
-    tasksBase: () => side.tasksBase, agentDirs: () => ({ claude: [side.claudeDir], codex: [side.codexDir] }),
+    tasksBase: () => side.tasksBase, agentDirs: () => ({ claude: [side.claudeDir] }),
     serviceLinks: { peers: () => side.peers, linkForToken: token => side.linkByToken.get(token) || null },
     request: side.request, isCompany: () => side.company, limitBytes: () => side.limit,
     terminals: { live: id => side.live.get(Number(id)) || [], busy: id => (side.live.get(Number(id)) || []).length ? 1 : 0, close: id => { side.closed.push(Number(id)); side.live.delete(Number(id)); } },
@@ -78,7 +78,7 @@ async function makeEngine(t, name, { company = false, limit = 64 * 1024 * 1024 }
   const side = {
     name, root, instanceId: crypto.randomUUID(), company, limit, peers: [], linkByToken: new Map(), live: new Map(), closed: [], denied: new Map(),
     order: [], moves: [], locked: new Set(), logs: [], at: null,
-    dataDir: path.join(root, 'data'), tasksBase: path.join(root, 'tasks'), claudeDir: path.join(root, 'home', '.claude'), codexDir: path.join(root, 'home', '.codex'),
+    dataDir: path.join(root, 'data'), tasksBase: path.join(root, 'tasks'), claudeDir: path.join(root, 'home', '.claude'),
     capabilities: ['tasks:read', 'tasks:move'],
   };
   fs.mkdirSync(side.tasksBase, { recursive: true });
@@ -141,9 +141,9 @@ function link(x, y) {
 }
 
 const CLAUDE_ID = '11111111-2222-4333-8444-555555555555';
-const CODEX_ID = '019a0000-1111-7222-8333-444444444444';
+const CODEX_ID = '019a0000-1111-7222-8333-444444444444'; // the session of a terminal row that still says 'codex' (an older engine)
 // A task on `side`: its folder (nested folders, a hidden file, .git, an executable, three kinds of links, a 1.5 MB file), its terminals (a Claude
-// one, a Codex one, a plain one), their session files, another project's session file (never touched), a to-do, a chat, a document kept outside the
+// one, an old Codex row that is a plain terminal now, a plain one), their session files, another project's session file (never touched), a to-do, a chat, a document kept outside the
 // folder and a T-Attention item of its Claude terminal.
 function seedTask(side, { title = 'Notes', folder = 'notes' } = {}) {
   const dir = path.join(side.tasksBase, folder);
@@ -184,15 +184,10 @@ function seedTask(side, { title = 'Notes', folder = 'notes' } = {}) {
   const other = path.join(side.claudeDir, 'projects', '-other-project');
   fs.mkdirSync(other, { recursive: true });
   fs.writeFileSync(path.join(other, 'zzzzzzzz-0000-4000-8000-000000000000.jsonl'), JSON.stringify({ cwd: '/other' }) + '\n');
-  const rollouts = path.join(side.codexDir, 'sessions', '2026', '11', '20');
-  fs.mkdirSync(rollouts, { recursive: true });
-  fs.writeFileSync(path.join(rollouts, `rollout-2026-11-20T10-00-00-${CODEX_ID}.jsonl`), [
-    JSON.stringify({ type: 'session_meta', payload: { id: CODEX_ID, cwd: dir } }),
-    JSON.stringify({ type: 'turn_context', payload: { cwd: dir, writable_roots: [dir] } }), ''].join('\n'));
   side.db.prepare("INSERT INTO attention_items (title, created_at, updated_at, context) VALUES ('Needs you', '2026-11-20T00:00:00Z', '2026-11-20T00:00:00Z', ?)")
     .run(JSON.stringify({ tagent: { task_id: String(taskId), terminal_id: 'term-claude' } }));
   side.order = [`${side.instanceId}:99`, `${side.instanceId}:${taskId}`, `other:1`];
-  return { taskId, dir, real, project, rollout: path.join(rollouts, `rollout-2026-11-20T10-00-00-${CODEX_ID}.jsonl`), other: path.join(other, 'zzzzzzzz-0000-4000-8000-000000000000.jsonl') };
+  return { taskId, dir, real, project, other: path.join(other, 'zzzzzzzz-0000-4000-8000-000000000000.jsonl') };
 }
 
 // What a folder holds: path -> type, SHA-256, mode and link text.
@@ -224,7 +219,7 @@ async function finished(source, taskId) {
 function assertUntouched(A, B, seed, before) {
   assert.equal(liveTasks(A).length, 1, 'the source still has its task');
   assert.deepEqual(snapshot(seed.dir), before, 'the source folder is as it was');
-  assert.ok(fs.existsSync(seed.rollout) && fs.existsSync(path.join(seed.project, `${CLAUDE_ID}.jsonl`)), 'the session files are where they were');
+  assert.ok(fs.existsSync(path.join(seed.project, `${CLAUDE_ID}.jsonl`)), 'the session files are where they were');
   assert.equal(A.locked.size, 0, 'the task is unlocked');
   assert.equal(liveTasks(B).length + heldTasks(B).length, 0, 'the target has no row');
   assert.deepEqual(stagingLeft(B), [], 'no staging folder is left');
@@ -244,7 +239,7 @@ test('a move: folder, links, modes, .git, a large file in chunks, sessions, rows
   assert.equal(preview.body.refusal, null);
   assert.equal(preview.body.terminals.running, 1);
   assert.equal(preview.body.folder.files, 7);
-  assert.deepEqual(preview.body.sessions, { claude: 1, codex: 1, missing: 1 }, 'the OpenCode session is counted as not carried');
+  assert.deepEqual(preview.body.sessions, { claude: 1, codex: 0, missing: 1 }, 'the OpenCode session is counted as not carried; a Codex row has no session to carry');
   assert.deepEqual(preview.body.targets.map(target => [target.name, target.supported, target.refusal]), [['K01', true, null]]);
   const started = await A.page('POST', `/${seed.taskId}/move`, { target: B.instanceId });
   assert.equal(started.status, 202, JSON.stringify(started.body));
@@ -273,13 +268,14 @@ test('a move: folder, links, modes, .git, a large file in chunks, sessions, rows
   // Rows: terminals (their folders moved), to-do, chat.
   const terminals = B.db.prepare('SELECT * FROM task_terminals WHERE task_id = ? ORDER BY rowid').all(task.id);
   assert.deepEqual(terminals.map(row => [row.terminal_id, row.agent_session_id, row.work_dir]), [
-    ['term-claude', CLAUDE_ID, newDir], ['term-codex', CODEX_ID, newDir], ['term-opencode', null, newDir], ['term-plain', null, path.join(newDir, 'src')],
+    ['term-claude', CLAUDE_ID, newDir], ['term-codex', null, newDir], ['term-opencode', null, newDir], ['term-plain', null, path.join(newDir, 'src')],
   ]);
+  assert.equal(terminals[1].agent, null, 'an old Codex row arrives as a plain terminal');
   assert.equal(terminals[2].agent, 'opencode', 'the OpenCode terminal comes along and starts a fresh opencode there');
   assert.equal(terminals[3].title, ZH);
   assert.equal(B.db.prepare('SELECT COUNT(*) AS n FROM task_todos WHERE task_id = ?').get(task.id).n, 1);
   assert.equal(B.db.prepare('SELECT COUNT(*) AS n FROM agent_conversations WHERE task_id = ?').get(task.id).n, 1);
-  // Sessions: in the project folder of the new path, their cwd rewritten (message text kept); Codex at the same place under its home.
+  // Sessions: in the project folder of the new path, their cwd rewritten (message text kept).
   const newReal = fs.realpathSync(newDir);
   const claudeFile = path.join(B.claudeDir, 'projects', claudeProjectName(newReal), `${CLAUDE_ID}.jsonl`);
   const rows = fs.readFileSync(claudeFile, 'utf8').trim().split('\n').map(line => JSON.parse(line));
@@ -287,9 +283,6 @@ test('a move: folder, links, modes, .git, a large file in chunks, sessions, rows
   assert.equal(rows[1].cwd, `${newReal}/src`);
   assert.equal(rows[0].message.content, `look at ${seed.real}/src`, 'the conversation text is not changed');
   assert.ok(fs.existsSync(path.join(B.claudeDir, 'projects', claudeProjectName(newReal), CLAUDE_ID, 'subagents', 'agent-a1.jsonl')));
-  const codexRows = fs.readFileSync(path.join(B.codexDir, path.relative(A.codexDir, seed.rollout)), 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  assert.equal(codexRows[0].payload.cwd, newDir);
-  assert.deepEqual(codexRows[1].payload.writable_roots, [newDir]);
   assert.ok(!fs.existsSync(path.join(B.claudeDir, 'projects', '-other-project')), 'another project is not carried');
 
   // The source: no row, the folder and the session files in the trash, the other project untouched; the moved record, the order, T-Attention.
@@ -299,8 +292,8 @@ test('a move: folder, links, modes, .git, a large file in chunks, sessions, rows
   const [trashName] = fs.readdirSync(path.join(A.dataDir, 'trash'));
   assert.match(trashName, new RegExp(`^moved-${seed.taskId}-\\d+$`));
   assert.deepEqual(snapshot(path.join(A.dataDir, 'trash', trashName, 'folder')), before);
-  assert.equal(fs.readdirSync(path.join(A.dataDir, 'trash', trashName, 'sessions')).length, 3);
-  assert.ok(!fs.existsSync(seed.rollout) && !fs.existsSync(path.join(seed.project, `${CLAUDE_ID}.jsonl`)));
+  assert.equal(fs.readdirSync(path.join(A.dataDir, 'trash', trashName, 'sessions')).length, 2);
+  assert.ok(!fs.existsSync(path.join(seed.project, `${CLAUDE_ID}.jsonl`)));
   assert.ok(fs.existsSync(seed.other), 'another project\'s session file is never touched');
   assert.ok(fs.existsSync(path.join(seed.dir, '..', '..', 'notes-elsewhere', 'README.md')), 'the document kept outside stays on the source');
   assert.deepEqual(A.moves, [{ from: { instance: A.instanceId, task: String(seed.taskId) }, to: { instance: B.instanceId, task: String(task.id) }, title: 'Notes' }]);

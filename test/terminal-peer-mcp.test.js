@@ -1,6 +1,6 @@
-// Peer file access in terminal launches: with the switch on (services/peer-fs-settings.js), Claude and Codex sessions started by a
+// Peer file access in terminal launches: with the switch on (services/peer-fs-settings.js), Claude sessions started by a
 // terminal get the read-only `t-agent-peers` MCP server (scripts/peer-mcp.js) on their command line, and the PTY gets the variables
-// it needs. The real claude / codex binaries are never started: node-pty is mocked.
+// it needs. The real claude binary is never started: node-pty is mocked.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -51,7 +51,6 @@ const task = tasks.createTask('owner', { title: 'peer launch' });
 const ENDPOINT = 'http://127.0.0.1:9/hooks/terminal-activity';
 const SETTINGS = '--settings "$TA_CLAUDE_SETTINGS"';
 const MCP = '--mcp-config "$TA_MCP_CONFIG"';
-const CODEX = `-c "mcp_servers.t-agent-peers.command=$TA_PEER_MCP_COMMAND" -c "mcp_servers.t-agent-peers.args=$TA_PEER_MCP_ARGS" -c 'mcp_servers.t-agent-peers.env_vars=["TA_PEER_URL","TA_PEER_TASK","TA_PEER_TERMINAL","TA_HOOK_TOKEN"]'`;
 const PEER_KEYS = ['TA_PEER_URL', 'TA_PEER_TASK', 'TA_PEER_TERMINAL', 'TA_MCP_CONFIG', 'TA_PEER_MCP_COMMAND', 'TA_PEER_MCP_ARGS'];
 const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n') + '\n';
 
@@ -106,30 +105,15 @@ test('a named Claude terminal puts --name before --settings and keeps --mcp-conf
   terminal.controlSession(task.id, 'delete', row.terminal_id);
 });
 
-test('with the switch on a Codex terminal gets the server through -c overrides and passes the variables on', () => {
+test('an older client that asks for a Codex terminal gets a plain shell that types nothing', () => {
   terminal.setHookEndpoint(ENDPOINT);
   peerFsSettings().setEnabled(true);
   const row = terminal.createTerminal(task.id, { agent: 'codex' });
+  assert.equal(row.agent, null);
   const pty = open(task.id, row.terminal_id);
-  assert.deepEqual(pty.input, [`codex ${CODEX}\r`]);
-  const env = pty.options.env;
-  for (const key of PEER_KEYS) assert.ok(env[key], `${key} is set`);
-  // The values are TOML; for these plain paths JSON reads them the same way.
-  assert.equal(JSON.parse(env.TA_PEER_MCP_COMMAND), process.execPath);
-  assert.deepEqual(JSON.parse(env.TA_PEER_MCP_ARGS), [peerScript]);
-  const typed = expand(pty.input[0], env);
-  assert.ok(typed.includes(`mcp_servers.t-agent-peers.command="${process.execPath}"`));
-  assert.ok(!typed.includes(env.TA_HOOK_TOKEN), 'Codex gets the token from its environment (env_vars), not from argv');
-
-  // A reopened Codex terminal resumes its session with the same server.
-  const day = path.join(home, '.codex', 'sessions', '2026', '11', '12');
-  fs.mkdirSync(day, { recursive: true });
-  fs.writeFileSync(path.join(day, 'rollout-peer.jsonl'), jsonl([{ type: 'session_meta', payload: { id: 'cccccccc-9001', cwd: task.work_dir, timestamp: new Date(Date.now() + 1000).toISOString() } }]));
-  terminal.listTerminals(task.id);
-  assert.equal(boundSession(row.terminal_id), 'cccccccc-9001');
-  assert.equal(terminal.reopenCommand(task.id, row.terminal_id, task.work_dir), `codex resume cccccccc-9001 ${CODEX}`);
-  terminal.controlSession(task.id, 'restart-workdir', row.terminal_id);
-  assert.deepEqual(open(task.id, row.terminal_id).input, [`codex resume cccccccc-9001 ${CODEX}\r`]);
+  assert.deepEqual(pty.input, []);
+  assert.equal(pty.options.env.TA_PEER_MCP_COMMAND, undefined, 'the Codex variables are not set any more');
+  assert.equal(terminal.reopenCommand(task.id, row.terminal_id, task.work_dir), null);
   terminal.controlSession(task.id, 'delete', row.terminal_id);
 });
 
@@ -160,13 +144,11 @@ test('with the switch off the commands and the environment have no peer server',
     for (const key of PEER_KEYS) assert.equal(claudePty.options.env[key], undefined, `${key} is not set`);
     assert.deepEqual(Object.keys(JSON.parse(claudePty.options.env.TA_CLAUDE_SETTINGS)), ['hooks']);
     assert.equal(terminal.reopenCommand(task.id, claude.terminal_id, task.work_dir), `claude --session-id ${boundSession(claude.terminal_id)} ${SETTINGS}`);
-    const codex = terminal.createTerminal(task.id, { agent: 'codex' });
-    assert.deepEqual(open(task.id, codex.terminal_id).input, ['codex\r']);
     const plain = terminal.createTerminal(task.id);
     const plainPty = open(task.id, plain.terminal_id);
     assert.deepEqual(plainPty.input, []);
     for (const key of PEER_KEYS) assert.equal(plainPty.options.env[key], undefined);
-    for (const row of [claude, codex, plain]) terminal.controlSession(task.id, 'delete', row.terminal_id);
+    for (const row of [claude, plain]) terminal.controlSession(task.id, 'delete', row.terminal_id);
   } finally { peerFsSettings().setEnabled(true); }
 });
 
@@ -178,11 +160,11 @@ test('the switch is read when the shell starts, so the command and the environme
   const offPty = open(task.id, off.terminal_id);
   assert.ok(!offPty.input[0].includes(MCP));
   assert.equal(offPty.options.env.TA_MCP_CONFIG, undefined);
-  const on = terminal.createTerminal(task.id, { agent: 'codex' });
+  const on = terminal.createTerminal(task.id, { agent: 'claude' });
   peerFsSettings().setEnabled(true);
   const onPty = open(task.id, on.terminal_id);
-  assert.deepEqual(onPty.input, [`codex ${CODEX}\r`]);
-  assert.ok(onPty.options.env.TA_PEER_MCP_COMMAND);
+  assert.ok(onPty.input[0].includes(MCP));
+  assert.ok(onPty.options.env.TA_MCP_CONFIG);
   for (const row of [off, on]) terminal.controlSession(task.id, 'delete', row.terminal_id);
 });
 
@@ -196,8 +178,6 @@ test('peer variables of an outer terminal are never inherited; without a hook en
     const barePty = open(task.id, bare.terminal_id);
     assert.deepEqual(barePty.input, [`claude --session-id ${boundSession(bare.terminal_id)}\r`], 'no relay to call: no server');
     for (const key of PEER_KEYS) assert.equal(barePty.options.env[key], undefined, `${key} of the outer terminal is dropped`);
-    const codex = terminal.createTerminal(task.id, { agent: 'codex' });
-    assert.deepEqual(open(task.id, codex.terminal_id).input, ['codex\r']);
 
     terminal.setHookEndpoint(ENDPOINT);
     const own = terminal.createTerminal(task.id, { agent: 'claude' });
@@ -205,7 +185,7 @@ test('peer variables of an outer terminal are never inherited; without a hook en
     assert.equal(ownPty.options.env.TA_PEER_TERMINAL, own.terminal_id, 'this terminal\'s own values replace the outer ones');
     assert.equal(ownPty.options.env.TA_PEER_TASK, String(task.id));
     assert.equal(ownPty.options.env.TA_PEER_URL, 'http://127.0.0.1:9/api/peer-fs');
-    for (const row of [bare, codex, own]) terminal.controlSession(task.id, 'delete', row.terminal_id);
+    for (const row of [bare, own]) terminal.controlSession(task.id, 'delete', row.terminal_id);
   } finally {
     for (const key of Object.keys(outer)) delete process.env[key];
   }

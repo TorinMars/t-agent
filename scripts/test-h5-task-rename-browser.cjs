@@ -188,6 +188,8 @@ async function run(browser, wide) {
     .catch(() => assert.fail(`${label}: the shown terminal opens again in the new folder`));
 
   // ── Another refusal: its text and reason ──
+  await askRename('Alpha newer');
+  await press(page.locator('#h5-task-rename-folder-show')); // the folder is called alpha-folder now, not after the title
   server.refuse.push({ status: 409, body: { error: 'FOLDER_NOT_RENAMABLE', reason: 'The folder is a Git repository with linked worktrees; renaming would break them' } });
   await press(page.locator('#h5-task-dialog-ok'));
   await page.locator('#h5-task-dialog-error').waitFor();

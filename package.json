@@ -27,7 +27,6 @@
     "@xterm/addon-serialize": "0.13.0",
     "@xterm/headless": "5.5.0",
     "ali-oss": "^6.23.0",
-    "axios": "^1.7.2",
     "better-sqlite3": "^12.11.1",
     "compression": "^1.8.2",
     "dotenv": "^16.0.0",

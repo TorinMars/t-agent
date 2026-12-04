@@ -310,7 +310,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
       }
     }
     // A remote Engine that says it cannot control terminals: those two actions are not offered.
-    const env = await openPage(browser, { wide: true, remote: true, capabilities: ['terminal:start-command'] });
+    const env = await openPage(browser, { wide: true, remote: true, capabilities: ['tasks:read'] });
     const h = helpers({ page: env.page, wide: true });
     await setup(env, h, { remote: true });
     await h.openMenu('Beta', 'Terminal 1');

@@ -159,7 +159,7 @@ const pickRunner = (me, peers) => !peers.some(peer => typeof peer.instance_id ==
 // the translation ahead of time of services/learn-prefill.js is told: a picked word has its meaning, maybe not its transcription). `converse`: the
 // translator's conversation, which writes the example sentences of services/learn-sentences.js (null: none are written).
 function createLearnPick({
-  db, learn, chat, converse = null, isConfigured, sync = null, company = null, owner = () => require('./single-user').ensureSingleUser().login,
+  db, learn, chat, converse = null, isConfigured, sync = null, company = null, enabled = () => true, owner = () => require('./single-user').ensureSingleUser().login,
   now = Date.now, log = console, timeoutMs = MODEL_TIMEOUT_MS, checkEveryMs = CHECK_EVERY_MS, firstCheckMs = FIRST_CHECK_MS,
   afterSentenceMs = AFTER_SENTENCE_MS, random = Math.random, lookupPhonetic = phonetics.lookupPhonetic,
   onNewWords = name => require('./learn-prefill').afterNewWords(name),
@@ -328,6 +328,7 @@ function createLearnPick({
   async function runPick(name) {
     for (let batches = 0; batches < MAX_BATCHES_PER_RUN; batches += 1) {
       if (isCompany()) return 'company';
+      if (!enabled()) return 'off';
       if (!learn.settings(name).pick_words) return 'off';
       if (!isConfigured(name)) return 'no-model';
       let current = learn.level(name);
@@ -357,12 +358,12 @@ function createLearnPick({
     return work;
   }
   // A run in the background (after the level changed, the switch turned on).
-  function kick(name) { if (!isCompany()) run(name); }
+  function kick(name) { if (!isCompany() && enabled()) run(name); }
 
   // A new translated sentence was saved: a run a moment later (several sentences in a row make one run).
   const soon = new Map(); // owner -> timer
   function afterSentence(name) {
-    if (isCompany()) return;
+    if (isCompany() || !enabled()) return;
     let entry = soon.get(name);
     if (entry) clearTimeout(entry.timer);
     else {
@@ -379,6 +380,7 @@ function createLearnPick({
   // sentences for the words that already share one (services/learn-sentences.js daily: nothing without a translator or on another engine).
   async function checkBacklog() {
     if (isCompany()) return 'company';
+    if (!enabled()) return 'off'; // the switch "English learning" is off (services/learn-enabled.js): nothing runs by itself
     const name = owner();
     track(sentences.daily(name).catch(() => null));
     if (!learn.settings(name).pick_words) return 'off';
@@ -440,7 +442,7 @@ function getLearnPick() {
   const learn = require('./learn').createLearn({ db, cacheOnly: () => Boolean(sync && sync.cacheOnly()) });
   singleton = createLearnPick({
     db, learn, sync, chat: (...args) => translator.chat(...args), converse: (...args) => translator.converse(...args), isConfigured: name => translator.isConfigured(name),
-    company: () => require('./device-tier').getDeviceTier().isCompany(),
+    company: () => require('./device-tier').getDeviceTier().isCompany(), enabled: () => require('./learn-enabled').enabledNow(),
   });
   // A new weekly mistake report: the level again.
   require('./learn-analysis').getLearnAnalysis().onWeeklyReport(name => singleton.afterReport(name));

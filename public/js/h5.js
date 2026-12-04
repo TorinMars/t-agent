@@ -1062,8 +1062,37 @@
   const LEARN_VIEWS = /^(?:chat|coach|mistakes|reports|progress|material|settings|how|review|practice|spell|dictation|fill|say|listen)$/;
   // `view`: a Learn view to open with it (learn-coach.mjs `screenView`: chat, coach, mistakes, reports, progress, material, settings, how, review,
   // practice, spell, dictation, fill, say; and listen, the Listen player of Learn.jsx); Learn opens it once and clears learnTarget.
-  ui.actions.openLearn = view => ui.set({ learnOpen: true, ...(typeof view === 'string' && LEARN_VIEWS.test(view) ? { learnTarget: { view, seq: ++learnSeq } } : {}) });
+  // While the shared switch "English learning" is off (`learnEnabled`, "English learning switch" in docs/design/learn-english-page.md) Learn does not open, from a link, the
+  // Listen bar or anywhere else: the page stays on what it shows (Sessions).
+  ui.actions.openLearn = view => {
+    if (ui.get().learnEnabled === false) return;
+    ui.set({ learnOpen: true, ...(typeof view === 'string' && LEARN_VIEWS.test(view) ? { learnTarget: { view, seq: ++learnSeq } } : {}) });
+  };
   ui.actions.closeLearn = () => ui.set({ learnOpen: false });
+  // The switch is one choice for every device and engine (GET /api/learn/enabled, written by Settings → T-Attention → English learning). It is read at start, when the tab becomes
+  // visible or gets the focus (at most every 3 s) and every 60 s while visible, so a change made on another device shows without a reload. A failed read keeps what was known
+  // (an older server without the route: on). Turned off, the Learn page closes and its destination goes from the rail and the bottom navigation.
+  const LEARN_ENABLED_POLL_MS = 60000;
+  const LEARN_ENABLED_GAP_MS = 3000;
+  let learnEnabledAt = 0;
+  ui.actions.setLearnEnabled = enabled => {
+    const on = enabled !== false;
+    if (ui.get().learnEnabled === on) return;
+    ui.set(on ? { learnEnabled: true } : { learnEnabled: false, learnOpen: false, learnTarget: null });
+  };
+  async function loadLearnEnabled() {
+    learnEnabledAt = Date.now();
+    try {
+      const answer = await api('GET', '/api/learn/enabled');
+      if (answer && typeof answer.enabled === 'boolean') ui.actions.setLearnEnabled(answer.enabled);
+    } catch { /* keeps what was known */ }
+  }
+  ui.actions.loadLearnEnabled = loadLearnEnabled;
+  const learnEnabledFirst = PANE ? Promise.resolve() : loadLearnEnabled();
+  const learnEnabledLater = () => { if (!PANE && document.visibilityState === 'visible' && Date.now() - learnEnabledAt >= LEARN_ENABLED_GAP_MS) void loadLearnEnabled(); };
+  setInterval(() => { if (!PANE && document.visibilityState === 'visible') void loadLearnEnabled(); }, LEARN_ENABLED_POLL_MS);
+  document.addEventListener('visibilitychange', learnEnabledLater);
+  window.addEventListener('focus', learnEnabledLater);
   ui.actions.toggleTask = ref => { const hit = resolveRef(ref); if (hit) toggleTask(hit.from, hit.item); };
   // A tap on a session row: on the selected task it goes to the terminal; on another task it selects that task and shows the session.
   ui.actions.openRow = (ref, row) => {
@@ -5161,7 +5190,8 @@
       query.delete('learn');
       const rest = query.toString();
       try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
-      if (LEARN_VIEWS.test(learnView)) ui.actions.openLearn(learnView === 'coach' ? 'chat' : learnView);
+      // Once the switch is known: a link into Learn opens Sessions (the page as it is) while English learning is off.
+      if (LEARN_VIEWS.test(learnView)) void learnEnabledFirst.then(() => ui.actions.openLearn(learnView === 'coach' ? 'chat' : learnView));
     }
     // The session to open: the first of the cached shared Recent list (the server's list may change it once, `evaluateStart`), else what this window showed
     // last. The remembered service is assumed until the list of services says otherwise: its tasks are asked for at the same time as that list. Its object is put

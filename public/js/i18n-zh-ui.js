@@ -3047,6 +3047,8 @@ I18n.add({
   "All visits come from the tunnel: the proxy does not pass the real address. Set X-Forwarded-For on the proxy (see the design note).": "所有访问都来自隧道：代理没有传递真实地址。请在代理上设置 X-Forwarded-For（见设计说明）。",
   "The proxy sends the visitor’s address, but this server does not use it: no tunnel or public address is set up here.": "代理发送了访问者的地址，但这台服务器不使用它：这里没有设置隧道或公网地址。",
   "Alert me about new devices": "新设备提醒我",
+  "English learning": "英语学习",
+  "Show Learn and its reminders on every device. Your progress is kept when it is off.": "在每台设备上显示 Learn 和它的提醒。关闭后学习进度会保留。",
   "A T-Attention task asks you when a new device signs in, a known device signs in from a far address, or a code is entered wrong 5 times in 10 minutes. At most one alert per device per hour.": "当有新设备登录、已知设备从很远的地址登录，或 10 分钟内输错 5 次验证码时，会有一个 T-Attention 任务来问你。每台设备每小时最多提醒一次。",
   // ---- T-Attention calendar (AttentionCalendar.jsx, calendar-model.mjs; month and day titles are templates: "November {1}", "{1}, Nov {2}") ----
   "Every year": "每年",

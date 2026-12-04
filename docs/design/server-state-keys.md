@@ -41,6 +41,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `ui_usage_v1` | system_state | shared | settings sync, group usage-record: the "Record button use" switch of the usage data | `services/ui-events.js` |
 | `usage_time_record_v1` | system_state | shared | settings sync, group usage-time-record: the "Record time" switch of the usage time | `services/usage-time.js` |
 | `usage_memories_digest_v1` | system_state | shared | settings sync, group usage-memories-digest: the "Write a weekly digest" switch of the memories | `services/usage-time.js` |
+| `learn_enabled_v1` | system_state | shared | settings sync, group learn-enabled: the "English learning" switch (Learn on or off; no row while on) | `services/learn-enabled.js` |
 | `learn-voice:<owner>` | system_state | shared | settings sync, group learn-voice (encrypted): the Bailian key and workspace id of the Learn voice | `services/learn-voice-keys.js` |
 | `claude-backends:<owner>` | system_state | shared | settings sync, group claude-backends (encrypted): the DeepSeek key and the models of Claude terminals that run on another backend | `services/claude-backends.js` |
 | `agent-backends:<owner>` | system_state | shared | settings sync, group agent-backends (encrypted): the GLM key, region and models (a "codexModel" field of an older engine is ignored and dropped on the next write); the DeepSeek key stays in claude-backends | `services/agent-backends.js` |

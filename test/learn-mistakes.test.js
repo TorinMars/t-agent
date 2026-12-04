@@ -57,11 +57,11 @@ function setup(t, { reply = goodReply, configured = true, company = false } = {}
   const learn = createLearn({ db, now: () => clock.now, timeZone: TZ, lookupWord: null });
   learn.saveSettings('me', { starter: null });
   const model = stubModel(reply);
-  const state = { configured, company };
+  const state = { configured, company, enabled: true };
   const logs = [];
   const analysis = createLearnAnalysis({
     learn, chat: model.chat, isConfigured: () => state.configured, modelInfo: () => ({ label: 'DeepSeek', model: 'deepseek-flash' }),
-    company: () => state.company, owner: () => 'me', now: () => clock.now, log: { warn: message => logs.push(message), info() {} },
+    company: () => state.company, enabled: () => state.enabled, owner: () => 'me', now: () => clock.now, log: { warn: message => logs.push(message), info() {} },
   });
   return { db, clock, learn, analysis, model, state, logs };
 }
@@ -199,6 +199,18 @@ test('the weekly rule: the switch, once in 7 days, at least 10 new mistakes; the
   assert.equal(weekKey(Date.UTC(2026, 10, 22, 23, 59)), '2026-W47', 'Sunday is the end of the ISO week');
   assert.equal(weekKey(Date.UTC(2026, 10, 23, 0, 0)), '2026-W48');
   assert.equal(weekKey(Date.UTC(2027, 0, 1)), '2026-W53');
+});
+
+test('the weekly report does not run by itself while the switch "English learning" is off, and runs again when it is on', async t => {
+  const ctx = setup(t);
+  wrongAnswers(ctx, 10);
+  ctx.state.enabled = false;
+  assert.equal(await ctx.analysis.checkWeekly(), 'off');
+  assert.equal(ctx.model.calls.length, 0, 'the model was not asked');
+  assert.equal(ctx.learn.mistakes('me', { limit: 50 }).mistakes.length, 10, 'the mistakes are kept');
+  ctx.state.enabled = true;
+  assert.equal(await ctx.analysis.checkWeekly(), 'done');
+  assert.equal(ctx.model.calls.length, 1);
 });
 
 test('the weekly report runs by itself with a fake clock: only with 10 new mistakes, once a week, never with the switch off or on a company computer', async t => {

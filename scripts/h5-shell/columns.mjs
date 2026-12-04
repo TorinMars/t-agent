@@ -451,7 +451,8 @@ export const RAIL_DESTINATIONS = [
   { view: 'maps', id: 'h5-nav-maps', icon: 'mindmap', label: 'Mind maps' },
   { view: 'learn', id: 'h5-nav-learn', icon: 'learn', label: 'Learn' },
 ];
-export const railDestinations = canShowColumns => RAIL_DESTINATIONS.filter(item => canShowColumns || !item.needsColumns);
+// `learnEnabled`: the switch "English learning" (state.learnEnabled): off, the Learn destination is not listed and the others keep their order.
+export const railDestinations = (canShowColumns, learnEnabled = true) => RAIL_DESTINATIONS.filter(item => (canShowColumns || !item.needsColumns) && (learnEnabled || item.view !== 'learn'));
 // The destination that is the current page (`aria-current="page"`): Settings while it is open, else Learn while it is open, else the tab of the
 // columns view while it is shown, else Sessions (the single view).
 export function railView({ settingsOpen = false, learnOpen = false, columns = null } = {}) {
@@ -465,7 +466,7 @@ export function railView({ settingsOpen = false, learnOpen = false, columns = nu
 export const SETTINGS_DESTINATION = { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings' };
 // The ids of the bar's items; Attention keeps the page's T-Attention id (`#h5-attention`), which a phone has nowhere else.
 const PHONE_IDS = { sessions: 'h5-bnav-sessions', attention: 'h5-attention', maps: 'h5-bnav-maps', learn: 'h5-bnav-learn', settings: 'h5-bnav-settings' };
-export const phoneDestinations = () => [...railDestinations(false), SETTINGS_DESTINATION].map(item => ({ ...item, id: PHONE_IDS[item.view], toggle: false }));
+export const phoneDestinations = (learnEnabled = true) => [...railDestinations(false, learnEnabled), SETTINGS_DESTINATION].map(item => ({ ...item, id: PHONE_IDS[item.view], toggle: false }));
 // The destination that is shown on a phone: Settings, T-Attention, Learn or the mind maps while open (in that order, the one on top first), else Sessions.
 export function phoneView({ settingsOpen = false, attentionOpen = false, learnOpen = false, mindmapOpen = false } = {}) {
   if (settingsOpen) return 'settings';

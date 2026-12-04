@@ -932,6 +932,7 @@ I18n.add({
   "Prompt not sent: the session is not running": "提示词没有发送：会话没有运行",
   "Prompt not sent: the session was not found": "提示词没有发送：找不到会话",
   "Skipped: the last run is still running": "已跳过：上一次运行还没有结束",
+  "Skipped: English learning is off": "已跳过：英语学习已关闭",
   "Script running": "脚本正在运行",
   "Script did not start": "脚本没有启动",
   "Script exited {1}": "脚本已结束，退出码 {1}",

@@ -846,6 +846,8 @@ I18n.add({
   "No such agent skill: {1}": "没有这个智能体技能：{1}",
   "Teaches Claude Code to register its work and its sub-agents in T-Attention, to ask you when it needs you, and to wait for your confirmation of finished work.": "教 Claude Code 把自己的工作和子智能体登记到 T-Attention，需要你时来问你，完成的工作等你确认。",
   "Teaches Claude Code to list, upload, download, copy, move and delete files in the bucket of \"Image and file upload\" with the tcli command.": "教 Claude Code 用 tcli 命令列出、上传、下载、复制、移动和删除“图片和文件上传”所用存储桶里的文件。",
+  "skills must be an object of skill names and true or false.": "skills 必须是 skill 名称和 true 或 false 组成的对象。",
+  "Choose at least one skill.": "请至少选择一个 skill。",
   "Teaches Claude Code to drive the user’s browser with tcli browser, learn how a site works, and build up a reusable site entry with tcli site (the site capability library).": "教 Claude Code 用 tcli browser 驱动用户的浏览器，了解一个网站如何工作，并用 tcli site 积累可复用的站点条目（站点能力库）。",
   // The T-Attention desktop window (services/attention-widget.js, routes/attention-widget.js).
   "Not started: the server runs in test mode": "未启动：服务器运行在测试模式",

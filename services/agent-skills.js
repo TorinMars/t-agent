@@ -29,6 +29,10 @@ const AGENTS = Object.freeze(['claude']);
 // What the installer wrote, per agent and skill: { <agent>: { <skill>: { hash, at, auto } } } (device scope: it describes files of this machine).
 const STATE_KEY = 'agent_skills_v1';
 const sha = text => crypto.createHash('sha256').update(text).digest('hex');
+// The T-Agent version that wrote a copy, kept in its record so the page can say which version is installed (null when VERSION.json cannot be read).
+function appVersion() {
+  try { const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'VERSION.json'), 'utf8')).app_version; return typeof version === 'string' ? version : null; } catch { return null; }
+}
 
 // The record store: memory by default (tests, and creating the installer opens no database); the shared installer uses the database.
 function memoryStore() {
@@ -189,7 +193,13 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     const all = store.read();
     // Only the records of the agents we install for are kept (an older record of another agent is dropped with this write).
     const kept = Object.fromEntries(Object.entries(all).filter(([key]) => AGENTS.includes(key)));
-    store.write({ ...kept, [agent]: { ...(all[agent] || {}), [name]: { hash: sha(text), at: now().toISOString(), auto } } });
+    store.write({ ...kept, [agent]: { ...(all[agent] || {}), [name]: { hash: sha(text), at: now().toISOString(), auto, version: appVersion() } } });
+  };
+  const dropRecord = (agent, name) => {
+    const all = store.read();
+    if (!all[agent] || !all[agent][name]) return;
+    const { [name]: gone, ...rest } = all[agent]; // eslint-disable-line no-unused-vars
+    store.write({ ...all, [agent]: rest });
   };
   // inspect() adds the text and the record for the callers inside this module; the answers leave them out.
   const publicState = ({ text, record, ...state }) => state; // eslint-disable-line no-unused-vars
@@ -199,7 +209,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     const dir = path.join(root, 'skills', name);
     const file = path.join(dir, 'SKILL.md');
     const stat = lstatOrNull(dir);
-    const state = { installed: false, path: file, current: false, conflict: null, modified: false, auto_updated_at: null };
+    const state = { installed: false, path: file, current: false, conflict: null, modified: false, auto_updated_at: null, version: null };
     if (!stat) return state;
     if (stat.isSymbolicLink()) state.conflict = 'symlink';
     else if (!stat.isDirectory()) return { ...state, conflict: 'not-a-directory' };
@@ -213,6 +223,8 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
       // Edited by hand: there is a record of what was written, and the text now is neither that nor the new rendering.
       state.modified = Boolean(record && text !== null && !state.current && sha(text) !== record.hash);
       state.auto_updated_at = record && record.auto && text !== null && sha(text) === record.hash ? record.at : null;
+      // The T-Agent version that wrote this copy, when the record says (an older record does not).
+      state.version = record && text !== null && sha(text) === record.hash && typeof record.version === 'string' ? record.version : null;
     }
     if (!state.conflict) {
       const owner = syncOwner(dir);
@@ -288,13 +300,13 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
   //                                                  replace. Before 2026-12-02 every copy without a record was replaced, and a test server took over the
   //                                                  person's installed skills, with the development checkout's command in them.
   // Folders owned by the sync, symlinks and files at that name are never written. One log line per skill updated; a failure is one line and never thrown.
-  function autoUpdate() {
+  function autoUpdate({ names = SKILL_NAMES } = {}) {
     const updated = [];
     let where;
     try { where = dirs(); } catch (error) { log.warn(`[agent-skills] automatic update skipped: ${error.message}`); return { updated, backup: null }; }
     const stamp = now().toISOString().replace(/[:.]/g, '-');
     let backup = null;
-    for (const name of SKILL_NAMES) {
+    for (const name of names) {
       let content;
       try { content = wanted(name); } catch (error) { log.warn(`[agent-skills] automatic update of ${name} skipped: ${error.message}`); continue; }
       for (const agent of AGENTS) {
@@ -325,7 +337,56 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
     return { updated, backup };
   }
 
-  return { list, skillStatus, install, installSkill, autoUpdate };
+  // The skill the person turned on for every device ("Skills on every device" in docs/design/agent-skills-everywhere.md): installed when it is missing, brought up
+  // to date when it is older, with the rules of the automatic update (a copy edited by hand, or written by another install, is kept). Per agent:
+  // action 'installed' | 'updated' | 'unchanged' | 'refused' (with conflict) | 'kept' (an older copy that is not this install's to replace; `modified`: edited by hand).
+  function ensureSkill(name) {
+    const content = wanted(name);
+    const where = dirs();
+    const results = {};
+    for (const agent of AGENTS) {
+      const before = inspect(where[agent], name, content, agent);
+      if (before.conflict) results[agent] = { action: 'refused', path: before.path, conflict: before.conflict, sync_source: before.sync_source || null };
+      else if (!before.installed) results[agent] = installSkill(name).results[agent];
+      else if (before.current) {
+        if (!before.record || before.record.hash !== sha(content)) writeRecord(agent, name, content, false);
+        results[agent] = { action: 'unchanged', path: before.path };
+      } else {
+        // The automatic update decides: it replaces an unmodified copy of this install and keeps any other (it logs and never throws).
+        autoUpdate({ names: [name] });
+        const after = inspect(where[agent], name, content, agent);
+        if (after.current) results[agent] = { action: 'updated', path: before.path };
+        else results[agent] = { action: 'kept', path: before.path, modified: before.modified };
+      }
+    }
+    return { ok: AGENTS.every(agent => results[agent].action !== 'refused' && results[agent].action !== 'kept'), name, results };
+  }
+
+  // The skill the person turned off for every device: removed only when T-Agent wrote it and nobody changed it since: a copy whose hash is the recorded
+  // one, or whose text is exactly this install's rendering. A copy edited by hand, one the rules and skills sync owns, a symlink or a file
+  // at that name is never removed. Only SKILL.md and, when it is then empty, the folder go; other files in the folder stay.
+  // Per agent: action 'removed' | 'absent' | 'refused' (with conflict) | 'kept' (not T-Agent's to remove; `modified`).
+  function removeSkill(name) {
+    settingsOf(name);
+    let content = null;
+    try { content = wanted(name); } catch (error) { if (!(error instanceof AgentSkillError)) throw error; }
+    const where = dirs();
+    const results = {};
+    for (const agent of AGENTS) {
+      const state = inspect(where[agent], name, content, agent);
+      if (state.conflict) { results[agent] = { action: 'refused', path: state.path, conflict: state.conflict, sync_source: state.sync_source || null }; continue; }
+      if (!state.installed) { results[agent] = { action: 'absent', path: state.path }; continue; }
+      const recorded = Boolean(state.record && sha(state.text) === state.record.hash) || (content !== null && state.text === content);
+      if (!recorded) { results[agent] = { action: 'kept', path: state.path, modified: Boolean(state.record) }; continue; }
+      fs.rmSync(state.path, { force: true });
+      try { fs.rmdirSync(path.dirname(state.path)); } catch { /* other files stay in the folder */ }
+      dropRecord(agent, name);
+      results[agent] = { action: 'removed', path: state.path };
+    }
+    return { ok: AGENTS.every(agent => results[agent].action !== 'refused' && results[agent].action !== 'kept'), name, results };
+  }
+
+  return { list, skillStatus, install, installSkill, ensureSkill, removeSkill, autoUpdate };
 }
 
 let shared = null;

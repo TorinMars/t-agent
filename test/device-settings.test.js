@@ -122,7 +122,7 @@ async function peerApp() {
     serviceLinks: LINKS, requireEngineAuth: fakeEngineAuth, db: memory,
     owner: () => memory.prepare("SELECT username AS login, work_dir FROM users WHERE username = 'local'").get(),
     peerFsSettings: () => createPeerFsSettingsRouter({ settings: () => ({ enabled: () => peerFs, setEnabled: value => { peerFs = value; return { enabled: peerFs }; } }) }),
-    agentSkills: () => createAgentSkillsRouter({ requireAuth: pass, clientOrigin: pass, getService: () => ({
+    agentSkills: () => createAgentSkillsRouter({ requireAuth: pass, clientOrigin: pass, getWanted: () => ({ view: () => ({ configured: true, skills: { tcli: true }, last: {}, applied_at: null }) }), getService: () => ({
       list: () => ({ skills: [{ name: 'tcli', claude: { installed: false, path: '/home/x/.claude/skills/tcli' } }] }),
       install: name => { seen.skills.push(name); return { ok: true, name, results: {} }; },
     }) }),

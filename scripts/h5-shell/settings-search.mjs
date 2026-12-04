@@ -10,6 +10,7 @@ import { PARTS, SHARED_TAB, LOCAL_TAB, tabForTarget, tabEntries } from './settin
 export const PART_INFO = {
   workdir: { title: 'Working directory', hint: 'Root directory for md files of new tasks; created if missing. Clear it to restore the default.', keywords: ['folder', 'path', 'new task'] },
   oss: { title: 'Image and file upload', hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.', keywords: ['OSS', 'bucket', 'AccessKey', 'region', 'CORS', 'tcli', 'upload'] },
+  'agent-skills-wanted': { title: 'Skills on every device', hint: 'Turned-on skills are installed on every linked device; turned-off ones are removed.', keywords: ['skill', 'Claude', 'tcli', 't-attention', 'browser', 'install'] },
   'agent-skills': { title: 'Agent skills', keywords: ['skill', 'Claude', 'tcli', 't-attention'] },
   'claude-code': { title: 'Claude Code', hint: 'T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with.', keywords: ['Claude', 'Claude Code', 'update'] },
   'browser-ext': { title: 'Browser extension', keywords: ['Chrome', 'tcli browser', 'extension'] },

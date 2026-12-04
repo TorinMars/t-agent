@@ -47,6 +47,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `claude-backends:<owner>` | system_state | shared | settings sync, group claude-backends (encrypted): the DeepSeek key and the models of Claude terminals that run on another backend | `services/claude-backends.js` |
 | `agent-backends:<owner>` | system_state | shared | settings sync, group agent-backends (encrypted): the GLM key, region and models (a "codexModel" field of an older engine is ignored and dropped on the next write); the DeepSeek key stays in claude-backends | `services/agent-backends.js` |
 | `access_alerts_v1` | system_state | shared | settings sync, group access-alerts: the "Alert me about new devices" switch of the access log | `services/access-log.js` |
+| `agent_skills_wanted_v1` | system_state | shared | settings sync, group agent-skills-wanted: which of T-Agent's own skills (t-attention, tcli, browser) every engine installs; each engine applies it to itself | `services/agent-skills-wanted.js` |
 | `page_state_v1:<owner>` | system_state | shared | the shared page state sync | `services/page-state.js` |
 | `task_order_v1` | system_state | shared | the shared task order sync, last writer wins | `services/task-order.js` |
 | `telegram_sender` | system_state | shared | the Telegram sender choice, sent to every linked device (`PUT /v1/attention/notify-relay/sender`), newest wins | `services/attention-relay.js` |

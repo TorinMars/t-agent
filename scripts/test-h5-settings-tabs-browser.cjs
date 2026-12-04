@@ -26,7 +26,7 @@ const SHOTS = process.env.H5_SHOT_DIR || '';
 const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
-const SHARED = ['translate', 'voice', 'oss', 'oss-agent-access', 'attention-summary', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-workflows', 'browser-sites', 'agent-backends'];
+const SHARED = ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-skills-wanted', 'attention-summary', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-workflows', 'browser-sites', 'agent-backends'];
 const DEVICE = ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart', 'rule-sync'];
 const DEVICES = { devices: [
   { id: 2, name: 'K01', online: true, supported: true },
@@ -48,6 +48,7 @@ function mockServer({ scopes, devices, syncOff }) {
     '/api/oss/config': { enabled: false, hasAccessKeySecret: false },
     '/api/oss/agent-access': { enabled: true },
     '/api/agent-skills': skills('/home/t'),
+    '/api/agent-skills/wanted': { configured: false, skills: {}, last: {}, applied_at: null },
     '/api/browser-ext': { protocol: 1, connected: true, browsers: [], extension_dir: '/home/t/t-agent/extensions/chrome', extension_present: true, server_url: 'http://127.0.0.1:3000' },
     '/api/translate/config': { provider: 'deepseek', providers: { deepseek: { label: 'DeepSeek', hasApiKey: true, baseUrl: '', model: 'deepseek-chat' } } },
     '/api/speech/config': { keySource: 'saved', region: 'cn', regions: { cn: { label: 'China', endpoint: 'wss://cn.example/ws' } }, language: 'zh', languages: { zh: 'Chinese' }, model: 'asr-1', noiseThreshold: null, hotwords: '', vocabularyId: '', endpoint: '' },
@@ -173,7 +174,7 @@ async function partsOfTab(page) {
 
 const EXPECTED = {
   shared: {
-    'tasks-files': { headings: ['Alibaba Cloud OSS', 'Tencent Cloud COS', 'Browser workflows', 'Site library', 'Agent backends'], marks: [] },
+    'tasks-files': { headings: ['Alibaba Cloud OSS', 'Tencent Cloud COS', 'Skills on every device', 'Browser workflows', 'Site library', 'Agent backends'], marks: [] },
     'voice-translate': { headings: ['Voice input', 'Translation'], marks: [] },
     devices: { headings: ['Settings sync', 'Show in task list', 'Environment'], marks: ['#h5-shown-devices', '#h5-settings-sync'] },
     attention: { headings: ['Plugins', 'Desktop window (macOS)', 'AI summary'], marks: ['#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-attention-widget-language'] },
@@ -339,7 +340,7 @@ async function testSearchAndPointer(browser) {
   assert.equal(await pointer.innerText(), 'Also on T01: Working directory, Agent skills, Claude Code, Browser extension');
   await pointer.tap();
   await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
-  assert.equal(await page.locator('#h5-set-tasks-files-other-tab').innerText(), 'Also on Shared: Image and file upload, Browser workflows, Site library, Agent backends');
+  assert.equal(await page.locator('#h5-set-tasks-files-other-tab').innerText(), 'Also on Shared: Image and file upload, Skills on every device, Browser workflows, Site library, Agent backends');
   assert.equal((await openGroups(page)).includes('tasks-files'), true, 'the same group stays open');
   // Linked device K01 points to Shared as well.
   await chooseTab(page, '2');
@@ -374,7 +375,7 @@ async function testSearchAndPointer(browser) {
 
 // The settings sync turned off on this service, K01 still linked: the tabs are this device, K01 and the others, without Shared.
 const ALL_LOCAL = {
-  'tasks-files': { headings: ['Working directory', 'Alibaba Cloud OSS', 'Tencent Cloud COS', 'Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends'], marks: [] },
+  'tasks-files': { headings: ['Working directory', 'Alibaba Cloud OSS', 'Tencent Cloud COS', 'Skills on every device', 'Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends'], marks: [] },
   'voice-translate': { headings: ['Voice input', 'Translation'], marks: [] },
   keyboard: { headings: ['Vibration on key taps'], marks: [] },
   devices: { headings: ['Environment', 'Link a device', 'Public address', 'Rules and skills sync', 'Advanced'], marks: ['#h5-engine-list'] },

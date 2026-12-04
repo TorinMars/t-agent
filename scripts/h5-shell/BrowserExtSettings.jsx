@@ -10,6 +10,7 @@ import { Pill, api, errorText, t } from './common.jsx';
 import { Feedback, Field, Hint, Section, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { LocalOnly } from './DeviceTarget.jsx';
+import { BrowserSkillSwitch } from './WantedSkills.jsx';
 import { copyText } from './copy-text.mjs';
 import { countdownText, secondsLeft } from './plugins-model.mjs';
 import { browserDetail, newlyPaired, normalizeStatus, pairCodeText, sidePanelNote } from './browser-ext-model.mjs';
@@ -236,6 +237,7 @@ function BrowserExtPart({ opened }) {
             </Box>
           ) : <Hint id="h5-browser-empty">{t('No browser is paired yet.')}</Hint>}
           <Box><Button id="h5-browser-pair" variant="contained" onClick={() => setPairing(true)}>{t('Pair a browser')}</Button></Box>
+          <BrowserSkillSwitch opened={opened} />
           <Hint>{t('The extension acts with your logged-in browser. Pair only a browser on this computer that you want T-Agent’s sessions to use.')}</Hint>
           <Feedback id="h5-browser-ext-feedback" feedback={feedback} />
         </Box>

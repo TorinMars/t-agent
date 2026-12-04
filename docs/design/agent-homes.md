@@ -80,7 +80,7 @@ Peer file access (`services/peer-fs.js`) refuses `<home>/.config/t-agent/claude/
 - **Settings → Claude settings** edits `<CLAUDE_CONFIG_DIR>/settings.json`, the settings of T-Agent's sessions, not the person's file. The page and its labels do not
   change; this paragraph is where the difference is written down.
 - **Agent skills** (the `tcli`, `browser` and T-Attention skills) are installed into `<CLAUDE_CONFIG_DIR>/skills`, so sessions see them and the person's own Claude
-  keeps only what it had. The automatic update follows the same home.
+  keeps only what it had. The automatic update follows the same home, and so do the install and the removal of "Skills on every device" ([agent-skills-everywhere.md](agent-skills-everywhere.md)).
 - **The rules and skills sync** writes the shared rules, shared Claude settings and shared skills into the managed home.
 - **The T-Attention listener install** of T-Agent (`t-attention login`, the Settings button) writes the listener hooks into
   `<CLAUDE_CONFIG_DIR>/settings.json`, so sessions report to T-Attention. The plugin overview's "tool hooks" check looks at the same file.

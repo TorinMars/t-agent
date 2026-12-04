@@ -835,6 +835,9 @@ server.listen(config.port, config.host, () => {
   // Never in a test run: a test server shares the person's home folder unless the test moves it, and their installed skills are not a test's to write.
   if (process.env.NODE_ENV !== 'test') setImmediate(() => {
     try { require('./services/agent-skills').getAgentSkills().autoUpdate(); } catch (error) { console.warn('[agent-skills] automatic update failed:', error && error.message); }
+    // The skills the person turned on or off for every device (services/agent-skills-wanted.js): this engine applies the shared choice to itself, after the
+    // automatic update, and again whenever the choice changes or the settings sync brings a new one. Nothing happens while no choice was ever made.
+    try { require('./services/agent-skills-wanted').getAgentSkillsWanted().apply('start'); } catch (error) { console.warn('[agent-skills] applying the skills of every device failed:', error && error.message); }
   });
   // The Telegram sender choice follows the links from here on (services/attention-relay.js).
   attentionRelay.start();

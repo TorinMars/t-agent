@@ -42,7 +42,7 @@ test('the list has both skills in order, each with a description and the state f
   assert.deepEqual(view.skills.map(skill => skill.name), ['t-attention', 'tcli', 'browser']);
   for (const skill of view.skills) {
     assert.ok(skill.description.length > 40 && !skill.description.includes('\n'), `${skill.name}: one line`);
-    assert.deepEqual(skill.claude, { installed: false, path: box.file(box.claude, skill.name), current: false, conflict: null, modified: false, auto_updated_at: null });
+    assert.deepEqual(skill.claude, { installed: false, path: box.file(box.claude, skill.name), current: false, conflict: null, modified: false, auto_updated_at: null, version: null });
     assert.equal('codex' in skill, false, 'no Codex state any more');
     assert.equal(skill.cli.path, box.own[skill.name].cliPath);
   }
@@ -210,7 +210,7 @@ test('routes: the login is needed, writes need same-origin proof; list and insta
   let loggedIn = false;
   const requireAuth = (req, res, next) => (loggedIn ? next() : res.status(401).json({ error: 'AUTH_REQUIRED' }));
   const app = express();
-  app.use('/api/agent-skills', createAgentSkillsRouter({ getService: () => box.service, requireAuth }));
+  app.use('/api/agent-skills', createAgentSkillsRouter({ getService: () => box.service, getWanted: () => ({ view: () => ({ configured: false, skills: {}, last: {}, applied_at: null }) }), requireAuth }));
   const server = await listen(app);
   const XHR = { 'X-Requested-With': 'XMLHttpRequest' };
   try {

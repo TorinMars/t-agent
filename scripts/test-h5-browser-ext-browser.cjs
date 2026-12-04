@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '');
 const DIR = '/home/t/t-agent/extensions/chrome';
 
-async function openPage(browser, { supported = true, present = true, browsers = [], zh = false } = {}) {
+async function openPage(browser, { supported = true, present = true, browsers = [], zh = false, wantedSupported = true } = {}) {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -24,9 +24,10 @@ async function openPage(browser, { supported = true, present = true, browsers = 
     await page.evaluate(() => localStorage.setItem('ta-lang', 'zh'));
     for (const file of ['local-keys.js', 'i18n.js', 'i18n-zh-ui.js', 'i18n-zh-server.js']) await page.addScriptTag({ content: fs.readFileSync(path.join(root, 'public/js', file), 'utf8') });
   }
-  await page.evaluate(({ supported, present, browsers, DIR }) => {
+  await page.evaluate(({ supported, present, browsers, DIR, wantedSupported }) => {
     window.calls = [];
     window.ext = { supported, present, browsers, codes: 0 };
+    window.wanted = { configured: false, skills: {}, last: {}, applied_at: null };
     window.fetch = async (url, options = {}) => {
       const method = options.method || 'GET';
       const body = options.body ? JSON.parse(options.body) : undefined;
@@ -44,10 +45,16 @@ async function openPage(browser, { supported = true, present = true, browsers = 
         if (method === 'PATCH') { found.name = body.name; return reply(found); }
         if (method === 'DELETE') { ext.browsers = ext.browsers.filter(item => item !== found); return reply({ removed: true, browser_id: id }); }
       }
+      // The shared choice of "Skills on every device" (the Browser switch of this part is the same choice).
+      if (url === '/api/agent-skills/wanted') {
+        if (!wantedSupported) return new Response('Not found', { status: 404 });
+        if (method === 'PUT') { Object.assign(wanted.skills, body.skills); wanted.configured = true; }
+        return reply(wanted);
+      }
       if (url === '/api/remote-servers') return reply([]);
       return new Response('Not found', { status: 404 });
     };
-  }, { supported, present, browsers, DIR });
+  }, { supported, present, browsers, DIR, wantedSupported });
   await addShell(page);
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
@@ -81,6 +88,20 @@ async function assertFits(page, label) {
       const headings = await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents();
       assert.deepEqual(headings.slice(-6), ['Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends'], 'the last parts of Tasks and files');
       await assertFits(page, 'empty');
+
+      // The browser skill: the same choice as the Browser row of "Skills on every device" (one source of truth, saved at once on the shared route).
+      await page.waitForFunction(() => document.getElementById('h5-browser-skill') && !document.getElementById('h5-browser-skill').disabled);
+      assert.equal(await page.locator('#h5-browser-skill').isChecked(), false);
+      assert.equal(await page.locator('#h5-browser-skill-row .h5-switch-label').textContent(), 'Browser skill');
+      assert.equal(await page.locator('#h5-wanted-skill-browser').isChecked(), false);
+      await page.locator('#h5-browser-skill').click();
+      await page.waitForFunction(() => document.getElementById('h5-browser-skill').checked);
+      assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'PUT' && call.url === '/api/agent-skills/wanted'))).map(call => call.body), [{ skills: { browser: true } }]);
+      assert.equal(await page.locator('#h5-wanted-skill-browser').isChecked(), true, 'the card of the shared part shows the same choice');
+      await page.locator('#h5-wanted-skill-browser').click();
+      await page.waitForFunction(() => !document.getElementById('h5-browser-skill').checked);
+      assert.deepEqual((await page.evaluate(() => window.wanted.skills)), { browser: false });
+      await assertFits(page, 'skill switch');
 
       await page.click('#h5-browser-pair');
       await page.locator('#h5-browser-pair-code').waitFor();
@@ -161,11 +182,24 @@ async function assertFits(page, label) {
       await page.close();
     }
 
+    // An engine without the shared choice: the part has no skill switch.
+    {
+      const { page, errors, openGroup } = await openPage(browser, { wantedSupported: false });
+      await openGroup();
+      await page.locator('#h5-browser-empty').waitFor();
+      assert.equal(await page.locator('#h5-browser-skill').count(), 0);
+      assert.equal(await page.locator('#h5-sec-agent-skills-wanted').count(), 0);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+
     // Chinese.
     {
       const { page, errors, openGroup } = await openPage(browser, { zh: true });
       await openGroup();
       await page.locator('#h5-browser-empty').waitFor();
+      await page.locator('#h5-browser-skill').waitFor();
+      assert.equal(await page.locator('#h5-browser-skill-row .h5-switch-label').textContent(), '\u6d4f\u89c8\u5668 skill');
       const zhText = english => page.evaluate(text => I18n.t(text), english);
       assert.notEqual(await zhText('Browser extension'), 'Browser extension', 'the dictionary has the heading');
       assert.equal(await page.locator('#h5-sec-browser-ext-title').textContent(), await zhText('Browser extension'));

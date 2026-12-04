@@ -15,7 +15,7 @@ const { compareSemver, parseSemver } = require('../lib/version-utils');
 const NUDGE_CAPABILITY = 'update:nudge';
 const WHEN_IDLE_CAPABILITY = 'update:when-idle';
 // The capabilities whose features keep something the same between linked engines. Add a new sync's capability here.
-const SHARED_CAPABILITIES = ['settings:sync', 'learn:sync', 'page-state:sync', 'task-order', 'updated-notice', 'notify:relay', 'environment:tools', 'settings:main', 'personal:home'];
+const SHARED_CAPABILITIES = ['settings:sync', 'learn:sync', 'page-state:sync', 'task-order', 'updated-notice', 'notify:relay', 'environment:tools', 'settings:main', 'personal:home', 'attention:main'];
 const INFO_TTL_MS = 5 * 60_000;
 const PEER_TIMEOUT_MS = 4000;
 const NUDGE_GAP_MS = 6 * 60 * 60_000; // one nudge per peer and peer version in this time

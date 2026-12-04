@@ -1,0 +1,494 @@
+// T-Attention tasks on the main engine ("Tasks on the main engine" in docs/design/attention-schedules.md): once one engine is marked as the main one, its
+// tables are the only store and every other engine's page, command and listener go through it. Real services (the attention service, its routes, the
+// transfer, the main engine, the home helper) on engines in this process, joined by real HTTP links: reads and writes through the main, no task stored on
+// another engine, the offline outbox with provisional ids, aliases for old ids, the hand-over of tasks from before (only after the main confirms),
+// schedules and notifications on the main only, a switch of the main, a company computer, and an older main engine.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+process.env.T_AGENT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-attention-main-data-'));
+delete process.env.TAGENT_HOME;
+const express = require('express');
+const Database = require('better-sqlite3');
+
+const { createAttentionService } = require('../services/attention');
+const { createAttentionRoutes, createEngineAttentionRouter } = require('../routes/attention');
+const { createAttentionHomeRouter } = require('../routes/attention-home');
+const { createAttentionMain, allowsHomeRequest, ownsRequest, remotePrompts, FEATURE, CAPABILITY, TEMP_BASE } = require('../services/attention-main');
+const { createTransfer } = require('../services/attention-transfer');
+const { createAttentionScheduler } = require('../services/attention-scheduler');
+const { createSettingsSync } = require('../services/settings-sync');
+const { createEngineSettingsSyncRouter } = require('../routes/settings-sync');
+const mainEngineModule = require('../services/main-engine');
+const { createPersonalHome, CAPABILITY: HOME_CAPABILITY } = require('../services/personal-home');
+const { createEnginePersonalHomeRouter } = require('../routes/personal-home');
+const { createInnerApp, dispatch } = require('../routes/main-settings');
+
+const SCHEMA = fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8');
+const NOW = Date.UTC(2026, 11, 5, 9, 0, 0);
+const sha = value => crypto.createHash('sha256').update(value).digest('hex');
+const settle = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
+const HEADERS = { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+async function until(check, label, ms = 10000) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`timed out: ${typeof label === 'function' ? label() : label}`);
+    await settle();
+  }
+}
+function folder(t, prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+// Engines in this process. `capabilities`: what an engine lists in /v1/info (default: the sync, the home and the tasks on the main engine).
+async function makeNetwork(t, names, { links: pairs, capabilities = {} } = {}) {
+  const sides = {};
+  for (const name of names) {
+    const dir = folder(t, `t-agent-attention-main-${name}-`);
+    const db = new Database(path.join(dir, 'db.sqlite'));
+    db.exec(SCHEMA);
+    t.after(() => db.close());
+    const instanceId = `engine-${name.toLowerCase()}-${crypto.randomBytes(3).toString('hex')}`;
+    const side = {
+      name, db, dir, instanceId, peers: [], issued: new Map(), linkByToken: new Map(), requests: [], logs: [], clock: NOW, prompts: [],
+      capabilities: capabilities[name] || [HOME_CAPABILITY, mainEngineModule.CAPABILITY, CAPABILITY],
+    };
+    const identity = () => ({ instance_id: instanceId, name });
+    side.links = { peers: () => side.peers, onChange: () => () => {}, noteUnauthorized() {} };
+    side.settingsSync = createSettingsSync({
+      db, sessionSecret: `${name}-secret-${name}-secret`, serviceLinks: side.links, registry: [], owner: () => 'me', identity,
+      issuedTokenHash: peer => { const token = side.issued.get(peer.id); return token ? sha(token) : null; },
+      request: null, log: { warn() {}, info() {} }, intervalMs: 0,
+    });
+    side.request = async (baseUrl, route, token, opts = {}) => {
+      const peer = side.peers.find(candidate => candidate.baseUrl === baseUrl);
+      if (!peer || !peer.online) throw Object.assign(new Error('REMOTE_OFFLINE'), { statusCode: 502 });
+      side.requests.push(`${opts.method || 'GET'} ${peer.name} ${route.split('?')[0]}`);
+      const response = await fetch(baseUrl + route, {
+        method: opts.method || 'GET', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: opts.body === undefined ? undefined : JSON.stringify(opts.body), signal: AbortSignal.timeout(opts.timeoutMs || 30000),
+      });
+      const text = await response.text();
+      const body = text ? JSON.parse(text) : null;
+      if (!response.ok) throw Object.assign(new Error(body && /^[A-Z0-9_]+$/.test(body.error || '') ? body.error : `REMOTE_HTTP_${response.status}`), { statusCode: response.status, peerBody: body });
+      return body;
+    };
+    side.service = createAttentionService({ db, now: () => new Date(side.clock) });
+    side.main = mainEngineModule.createMainEngine({
+      db, settingsSync: side.settingsSync, serviceLinks: side.links, request: side.request, identity, isCompany: () => Boolean(side.company),
+      readInfo: peer => side.request(peer.baseUrl, '/v1/info', peer.token),
+    });
+    let routerApp = null;
+    side.home = createPersonalHome({
+      db, mainEngine: side.main, settingsSync: side.settingsSync, serviceLinks: side.links, request: side.request, identity,
+      readInfo: peer => side.request(peer.baseUrl, '/v1/info', peer.token), runLocal: call => dispatch(routerApp, call),
+      log: { warn: message => side.logs.push(message), info() {} }, backoffBaseMs: 5,
+    });
+    side.home.register(FEATURE, { allow: allowsHomeRequest });
+    side.transfer = createTransfer({ db, now: () => new Date(side.clock), instance: () => instanceId, dataDir: () => dir });
+    side.attention = createAttentionMain({ db, service: side.service, transfer: side.transfer, home: side.home, identity, now: () => new Date(side.clock), log: { warn: message => side.logs.push(message), info() {} }, retryMs: 20, changesWaitS: 1 });
+    side.routes = createAttentionRoutes({ service: side.service, instanceId: () => instanceId, main: () => side.attention });
+    routerApp = createInnerApp([['/attention-home', createAttentionHomeRouter({ items: () => side.routes.router, main: side.attention })]], { owner: () => 'me' });
+    const app = express();
+    app.use('/api/attention', side.routes.bearer);
+    app.use('/api/attention', (req, res, next) => { req.session = { user: { login: 'me' } }; next(); }, express.json(), side.routes.router);
+    const engineAuth = () => (req, res, next) => {
+      const token = (req.get('Authorization') || '').replace(/^Bearer /, '');
+      if (!side.linkByToken.has(token)) return res.status(401).json({ error: 'UNAUTHORIZED' });
+      req.engineAuth = { tokenId: token, role: 'admin', scopes: new Set(['*']) };
+      next();
+    };
+    const linkLookup = () => ({ linkForToken: token => side.linkByToken.get(token) || null });
+    app.get('/v1/info', engineAuth(), (req, res) => res.json({ engine_id: instanceId, name, capabilities: side.capabilities }));
+    app.use('/v1/settings-sync', express.json(), createEngineSettingsSyncRouter({ service: side.settingsSync, serviceLinks: linkLookup(), requireEngineAuth: engineAuth }));
+    app.use('/v1/personal-home', express.json({ limit: '32mb' }), createEnginePersonalHomeRouter({ home: () => side.home, serviceLinks: linkLookup, requireEngineAuth: engineAuth, syncEnabled: () => true }));
+    app.use('/v1/attention', createEngineAttentionRouter({
+      service: side.service, authenticate: engineAuth(), instanceId: () => instanceId,
+      through: () => (side.attention.mode() === 'through' ? { instance_id: side.attention.status().instance_id, name: side.attention.status().name } : null),
+      prompt: ({ task_id: taskId, terminal_id: terminalId, text }) => { side.prompts.push({ taskId, terminalId, text }); return 'sent'; },
+    }));
+    const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+    t.after(() => new Promise(resolve => { side.attention.stop(); side.home.stop(); server.closeAllConnections(); server.close(resolve); }));
+    side.base = `http://127.0.0.1:${server.address().port}`;
+    const call = async (headers, method, route, body) => {
+      const response = await fetch(`${side.base}/api/attention${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      const text = await response.text();
+      return { status: response.status, body: text ? JSON.parse(text) : null, queued: response.headers.get('x-tagent-queued') };
+    };
+    side.page = (method, route = '', body) => call(HEADERS, method, route, body);
+    const token = side.service.createToken({ name: `cli-${name}` }).token;
+    side.cli = (method, route = '', body) => call({ 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, method, route, body);
+    const terminal = side.service.issueTerminalToken({ taskId: 7, terminalId: 'term-1' }).token;
+    side.agent = (method, route = '', body) => call({ 'Content-Type': 'application/json', Authorization: `Bearer ${terminal}` }, method, route, body);
+    side.rows = () => db.prepare('SELECT * FROM attention_items ORDER BY id').all();
+    side.mark = mainName => mainEngineModule.importFromSync({ db }, 'me', { instance_id: sides[mainName].instanceId, name: mainName });
+    sides[name] = side;
+  }
+  let serial = 0;
+  for (const [x, y] of pairs || []) {
+    serial += 1;
+    const linkId = `link-${serial}-${x}-${y}`;
+    const tokenXY = `tae_${crypto.randomBytes(32).toString('base64url')}`;
+    const tokenYX = `tae_${crypto.randomBytes(32).toString('base64url')}`;
+    const X = sides[x];
+    const Y = sides[y];
+    X.peers.push({ id: linkId, name: y, online: true, remoteServerId: serial, instanceId: Y.instanceId, baseUrl: Y.base, token: tokenXY });
+    Y.peers.push({ id: linkId, name: x, online: true, remoteServerId: serial, instanceId: X.instanceId, baseUrl: X.base, token: tokenYX });
+    X.issued.set(linkId, tokenYX);
+    Y.issued.set(linkId, tokenXY);
+    Y.linkByToken.set(tokenXY, { id: linkId, revoked: false, peer_instance_id: X.instanceId });
+    X.linkByToken.set(tokenYX, { id: linkId, revoked: false, peer_instance_id: Y.instanceId });
+  }
+  for (const side of Object.values(sides)) { side.home.start(); side.attention.start(); }
+  return sides;
+}
+const setOnline = (side, peerName, online) => { side.peers.find(peer => peer.name === peerName).online = online; side.home.changed('link'); };
+const markEverywhere = (sides, mainName) => { for (const side of Object.values(sides)) side.mark(mainName); };
+
+test('the requests the main engine runs for another engine: the item routes and nothing else', () => {
+  const yes = [['GET', '/attention-home'], ['POST', '/attention-home'], ['GET', '/attention-home?limit=5'], ['GET', '/attention-home/12'], ['PATCH', '/attention-home/12'], ['DELETE', '/attention-home/12?children=lift'],
+    ['POST', '/attention-home/12/move'], ['POST', '/attention-home/12/snooze'], ['POST', '/attention-home/engine-a-1f:7/restore'], ['GET', '/attention-home/by-ref/claude:x'], ['PUT', '/attention-home/by-ref/claude:x'],
+    ['GET', '/attention-home/12/runs'], ['GET', '/attention-home/12/runs/3/log'], ['POST', '/attention-home/schedule/preview'], ['GET', '/attention-home/changes?after=-'], ['POST', '/attention-home/import'], ['POST', '/attention-home/import/commit']];
+  const no = [['GET', '/attention'], ['GET', '/attention-home/tokens'], ['POST', '/attention-home/tokens'], ['GET', '/attention-home/settings/summary'], ['GET', '/attention-home/plugins'], ['PUT', '/attention-home'], ['DELETE', '/attention-home'],
+    ['POST', '/attention-home/12'], ['GET', '/attention-home/../api/tasks'], ['GET', '/attention-home/market'], ['POST', '/attention-home/pairing'], ['GET', '/attention-home/12/x'], ['GET', undefined]];
+  for (const [method, route] of yes) assert.equal(allowsHomeRequest(method, route), true, `${method} ${route}`);
+  for (const [method, route] of no) assert.equal(allowsHomeRequest(method, route), false, `${method} ${route}`);
+  assert.equal(ownsRequest('GET', '/'), true);
+  assert.equal(ownsRequest('POST', '/5/move'), true);
+  assert.equal(ownsRequest('GET', '/tokens'), false);
+  assert.equal(ownsRequest('GET', '/stream'), false);
+  assert.equal(ownsRequest('GET', '/copies/x'), false);
+});
+
+test('no main marked: every engine keeps its own tasks, as before', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  const made = await B.page('POST', '', { title: 'Own' });
+  assert.equal(made.status, 201);
+  assert.deepEqual([A.attention.mode(), B.attention.mode()], ['none', 'none']);
+  assert.equal(B.rows().length, 1);
+  assert.equal(A.rows().length, 0);
+  const list = (await B.page('GET')).body;
+  assert.equal(list.main, undefined);
+  assert.equal(B.attention.firesHere(), true);
+});
+
+test('with a main: the page, the command and an agent write through it; the other engine stores no task', async t => {
+  const { A, B, C } = await makeNetwork(t, ['A', 'B', 'C'], { links: [['A', 'B'], ['A', 'C']] });
+  markEverywhere({ A, B, C }, 'A');
+  assert.deepEqual([A.attention.mode(), B.attention.mode(), C.attention.mode()], ['main', 'through', 'through']);
+
+  const page = await B.page('POST', '', { title: 'From the page', notes: 'n' });
+  assert.equal(page.status, 201);
+  assert.equal(page.queued, null);
+  assert.deepEqual(A.rows().map(row => [row.id, row.title, row.source]), [[page.body.id, 'From the page', 'user']]);
+  assert.deepEqual(B.rows(), [], 'B stores nothing');
+
+  // The command: its own local token, forwarded; the actor is the token's name.
+  const cli = await B.cli('POST', '', { title: 'From the command' });
+  assert.equal(cli.status, 201);
+  assert.equal(cli.body.source, 'cli');
+  assert.equal(A.db.prepare('SELECT actor FROM attention_events WHERE item_id = ? AND type = ?').get(cli.body.id, 'created').actor, 'cli-B', 'the actor is the name of the token');
+  // A terminal's token: the task is tied to that terminal, with the engine the terminal is on.
+  const agent = await B.agent('PUT', '/by-ref/claude:abc', { title: 'Agent task', status: 'working', context: { host: 'b-host' } });
+  assert.equal(agent.status, 201);
+  assert.deepEqual(agent.body.context.tagent, { task_id: '7', terminal_id: 'term-1', instance: B.instanceId });
+  // The listener's own tagent (from its environment) gets the engine too.
+  const listener = await B.cli('PUT', '/by-ref/claude:def', { title: 'Listener task', context: { tagent: { task_id: '3', terminal_id: 'term-9' } } });
+  assert.deepEqual(listener.body.context.tagent, { task_id: '3', terminal_id: 'term-9', instance: B.instanceId });
+  assert.equal((await B.cli('PUT', '/by-ref/claude:def', { title: 'Listener task', status: 'review' })).status, 200, 'the same ref updates');
+  assert.equal(A.rows().length, 4);
+  assert.deepEqual(B.rows(), []);
+
+  // C reads the same list, with the main's note; reads, updates, moves and deletes go through.
+  const listed = (await C.page('GET', '?include_done=1')).body;
+  assert.deepEqual(listed.items.map(item => item.title).sort(), ['Agent task', 'From the command', 'From the page', 'Listener task']);
+  assert.deepEqual([listed.main.mode, listed.main.name, listed.main.online, listed.main.pending], ['through', 'A', true, []]);
+  assert.equal(listed.instance_id, A.instanceId, 'the tasks are the main\'s: their ids are keyed with its instance id');
+  assert.equal((await C.page('PATCH', `/${page.body.id}`, { priority: 'high' })).body.priority, 'high');
+  assert.equal((await C.page('GET', `/${page.body.id}`)).body.item.priority, 'high');
+  assert.equal((await C.page('POST', `/${cli.body.id}/move`, { position: 'top' })).status, 200);
+  assert.equal((await C.page('GET', '/by-ref/claude:abc')).body.item.title, 'Agent task');
+  assert.equal((await C.page('GET', '/9999')).status, 404);
+  assert.equal((await B.page('PATCH', '/9999', { title: 'x' })).status, 404);
+  assert.equal((await B.page('DELETE', `/${cli.body.id}`)).status, 204);
+  assert.equal(A.rows().length, 3);
+  // A script is a task of the engine it runs on: refused when it would name a task of another engine.
+  const script = await B.page('POST', '', { title: 'Script', schedule: { kind: 'once', at: '2026-12-06T10:00' }, then_action: { kind: 'script', task_id: '3', script: 'echo 1' } });
+  assert.deepEqual([script.status, script.body.error], [409, 'ATTENTION_SCRIPT_ON_MAIN']);
+  assert.deepEqual([B.rows(), C.rows()], [[], []]);
+  // The main itself: its own list says it is the main one.
+  assert.equal((await A.page('GET')).body.main.mode, 'main');
+  // Nothing was logged but codes.
+  assert.ok([...A.logs, ...B.logs, ...C.logs].every(line => !line.includes('From the page') && !line.includes('Listener')), 'no task text in the log');
+});
+
+test('the main engine is away: reads say so with the page\'s words, writes wait with provisional ids and arrive in order with the ids rewritten', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  const first = await B.page('POST', '', { title: 'Before' });
+  assert.equal(first.status, 201);
+  setOnline(B, 'A', false);
+
+  const read = await B.page('GET');
+  assert.equal(read.status, 503);
+  assert.deepEqual([read.body.error, read.body.message], ['ATTENTION_MAIN_OFFLINE', 'A, the main engine, is offline. Tasks show again when it is back.']);
+  assert.equal(read.body.main.name, 'A');
+  assert.equal((await B.cli('GET', `/${first.body.id}`)).status, 503, 'the command gets a server error (exit code 4)');
+  assert.equal((await B.page('GET', `/${first.body.id}`)).status, 503);
+
+  // Writes: provisional answers a caller can keep using.
+  const parent = await B.cli('POST', '', { title: 'Offline parent' });
+  assert.equal(parent.status, 201);
+  assert.equal(parent.queued, '1');
+  assert.ok(parent.body.id >= TEMP_BASE && parent.body.pending, 'a provisional id');
+  const child = await B.cli('POST', '', { title: 'Offline child', parent_id: parent.body.id });
+  assert.equal(child.queued, '2');
+  const patched = await B.cli('PATCH', `/${parent.body.id}`, { status: 'working', notes: 'later' });
+  assert.deepEqual([patched.status, patched.body.id, patched.body.status, patched.queued], [200, parent.body.id, 'working', '3']);
+  const byRef = await B.agent('PUT', '/by-ref/claude:off', { title: 'By ref' });
+  const again = await B.agent('PUT', '/by-ref/claude:off', { status: 'review' });
+  assert.equal(again.body.id, byRef.body.id, 'the same ref keeps the same provisional id');
+  assert.equal((await B.page('PATCH', `/${first.body.id}`, { priority: 'low' })).status, 200);
+  assert.equal((await B.page('DELETE', `/${child.body.id}`)).status, 204);
+  assert.equal((await B.page('GET', `/${parent.body.id}`)).body.pending, true, 'a waiting task can be read back');
+  assert.equal((await B.cli('POST', `/${first.body.id}/run-now`)).status, 503, 'what acts now is not queued');
+  assert.deepEqual(B.attention.status().pending.map(entry => entry.kind), ['create', 'create', 'update', 'create', 'create', 'update', 'delete']);
+  assert.deepEqual(B.rows().map(row => row.title), [], 'still no task stored on B');
+  assert.equal(A.rows().length, 1, 'nothing reached the main');
+
+  // Back: delivered in order; the later writes name the real ids.
+  setOnline(B, 'A', true);
+  await until(() => B.attention.status().pending.length === 0, 'the outbox is empty');
+  const rows = A.rows();
+  assert.deepEqual(rows.map(row => row.title), ['Before', 'Offline parent', 'By ref'], 'the child was deleted before it was ever sent? no: it is created, then deleted');
+});
+
+test('writes keep their order: while earlier ones wait, a new one waits behind them even when the main answers', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  setOnline(B, 'A', false);
+  const one = await B.cli('POST', '', { title: 'One' });
+  const two = await B.cli('PATCH', `/${one.body.id}`, { title: 'One renamed' });
+  assert.equal(two.queued, '2');
+  // The link is back, but the flush has not run yet when the next write arrives: it joins the queue.
+  B.peers[0].online = true;
+  const three = await B.cli('PATCH', `/${one.body.id}`, { notes: 'third' });
+  assert.ok(three.status === 200);
+  await until(() => B.attention.status().pending.length === 0, 'the outbox is empty');
+  const row = A.rows()[0];
+  assert.deepEqual([row.title, row.notes], ['One renamed', 'third']);
+  assert.equal(A.rows().length, 1);
+  // After delivery the provisional id still works for a caller that kept it.
+  assert.equal((await B.cli('GET', `/${one.body.id}`)).body.item.title, 'One renamed');
+  assert.equal((await B.cli('PATCH', `/${one.body.id}`, { status: 'done' })).body.status, 'done');
+});
+
+test('a write that the main refuses for good is dropped and does not block the ones behind it', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  const made = await B.page('POST', '', { title: 'Gone soon' });
+  setOnline(B, 'A', false);
+  await B.page('PATCH', `/${made.body.id}`, { title: 'Late rename' });
+  await B.page('POST', '', { title: 'Survivor' });
+  A.service.remove(made.body.id, { actor: 'user' });
+  setOnline(B, 'A', true);
+  await until(() => B.attention.status().pending.length === 0, 'the outbox is empty');
+  assert.deepEqual(A.rows().map(row => row.title), ['Survivor']);
+  assert.ok(B.logs.some(line => line.includes('refused for good')), 'logged as a code');
+});
+
+test('tasks from before move to the main only after it confirms; old ids reach the right task; a backup stays', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  // B had tasks before: a parent, a child, a ref, a timeline, a scheduled one and a session of its own.
+  const parent = B.service.create({ title: 'Parent', status: 'working', context: { tagent: { task_id: '5', terminal_id: 'term-5' } } }, { actor: 'user', defaultSource: 'user' });
+  const child = B.service.create({ title: 'Child', parent_id: parent.id }, { actor: 'user', defaultSource: 'user' });
+  const ref = B.service.upsertByRef('claude:keep', { title: 'Ref task', activity: { kind: 'note', text: 'hello' } }, { actor: 'claude', defaultSource: 'claude' }).item;
+  const scheduled = B.service.create({ title: 'Reminder', schedule: { kind: 'once', at: '2026-12-08T10:00' }, then_action: { kind: 'prompt', task_id: '5', terminal_id: 'term-5', text: 'go' } }, { actor: 'user', defaultSource: 'user' });
+  A.service.create({ title: 'Main own' }, { actor: 'user', defaultSource: 'user' });
+  const ids = [parent.id, child.id, ref.id, scheduled.id];
+  assert.deepEqual(ids, [1, 2, 3, 4]);
+
+  // The main is away at first: the tasks stay where they are.
+  setOnline(B, 'A', false);
+  markEverywhere({ A, B }, 'A');
+  await B.attention.migrate();
+  assert.equal(B.rows().length, 4, 'unconfirmed tasks stay');
+  assert.equal(A.rows().length, 1);
+  assert.equal(B.attention.firesHere(), false, 'and they do not fire here');
+  assert.equal(fs.existsSync(path.join(B.dir, 'backups')), false);
+
+  setOnline(B, 'A', true);
+  await until(() => B.rows().length === 0, () => `the tasks moved: ${B.logs.join(' | ')}`);
+  const moved = A.rows();
+  assert.equal(moved.length, 5);
+  const find = title => moved.find(row => row.title === title);
+  assert.equal(find('Child').parent_id, find('Parent').id, 'the parent link follows');
+  assert.equal(find('Ref task').external_ref, 'claude:keep');
+  assert.equal(A.db.prepare('SELECT COUNT(*) AS n FROM attention_events WHERE item_id = ?').get(find('Ref task').id).n, 2, 'the timeline came along');
+  assert.deepEqual(JSON.parse(find('Parent').context).tagent, { task_id: '5', terminal_id: 'term-5', instance: B.instanceId });
+  const reminder = find('Reminder');
+  assert.equal(JSON.parse(reminder.then_action).instance, B.instanceId, 'a prompt keeps pointing at its session on B');
+  assert.deepEqual([reminder.schedule_state, reminder.next_at !== null], ['waiting', true]);
+  // The order of the tasks (sort_order) is kept.
+  assert.deepEqual([find('Parent').sort_order, find('Child').sort_order, find('Ref task').sort_order], [1, 2, 3]);
+  // A backup file with every task; nothing was deleted outright.
+  const backups = fs.readdirSync(path.join(B.dir, 'backups'));
+  assert.equal(backups.length, 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(B.dir, 'backups', backups[0]), 'utf8')).items.length, 4);
+
+  // Old ids: through B, and by alias on the main.
+  const oldChild = (await B.cli('GET', `/${child.id}`)).body.item;
+  assert.equal(oldChild.title, 'Child');
+  assert.equal((await B.cli('PATCH', `/${parent.id}`, { notes: 'edited by old id' })).body.title, 'Parent');
+  assert.equal(find('Parent') && A.service.get(find('Parent').id).notes, 'edited by old id');
+  const viaAlias = await fetch(`${A.base}/api/attention/${B.instanceId}:${ref.id}`, { headers: HEADERS });
+  assert.equal(viaAlias.status, 404, 'an alias is for the inner routes only');
+  const inner = await dispatch(createInnerApp([['/attention-home', createAttentionHomeRouter({ items: () => A.routes.router, main: A.attention })]], { owner: () => 'me' }), { method: 'GET', path: `/attention-home/${B.instanceId}:${ref.id}` });
+  assert.equal(inner.body.item.external_ref, 'claude:keep');
+  assert.equal((await B.cli('PATCH', `/${child.id}`, { parent_id: parent.id })).status, 200, 'an old id in the body is mapped as well');
+  assert.equal((await B.cli('GET', '/by-ref/claude:keep')).body.item.title, 'Ref task', 'ref lookups keep working');
+  // Sending the same batch again does nothing (idempotent).
+  const again = A.attention.importBatch({ origin: B.instanceId, keep: false, items: B.transfer.batches([], B.instanceId).flatMap(batch => batch.items) });
+  assert.deepEqual(again.map, {});
+  assert.equal(A.rows().length, 5);
+  assert.ok([...A.logs, ...B.logs].every(line => !line.includes('Parent') && !line.includes('Reminder')), 'codes only');
+});
+
+test('schedules fire once, on the main, and a prompt for a session of another engine goes there', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  A.service.setRemotePrompts(remotePrompts({ serviceLinks: A.links, request: A.request, instance: () => A.instanceId }));
+  const remind = await B.page('POST', '', { title: 'Remind me', schedule: { kind: 'once', at: '2026-12-05T09:30' } });
+  const prompt = await B.page('POST', '', { title: 'Prompt', schedule: { kind: 'once', at: '2026-12-05T09:30' }, then_action: { kind: 'prompt', task_id: '5', terminal_id: 'term-5', text: 'continue' } });
+  assert.equal(JSON.parse(A.db.prepare('SELECT then_action FROM attention_items WHERE id = ?').get(prompt.body.id).then_action).instance, B.instanceId);
+  assert.equal(B.rows().length, 0);
+  A.clock = NOW + 31 * 60 * 1000;
+  B.clock = A.clock;
+  const fired = { A: [], B: [] };
+  for (const side of [A, B]) {
+    side.service.onChange(change => { if (change.event && change.event.type === 'scheduled') fired[side.name].push(change.item.id); });
+    createAttentionScheduler({ service: side.service, active: () => side.attention.firesHere(), now: () => side.clock, log: () => {} }).start();
+  }
+  await settle(60);
+  const runs = A.db.prepare('SELECT item_id, outcome FROM attention_runs ORDER BY item_id').all();
+  assert.deepEqual(runs.map(run => run.item_id), [remind.body.id, prompt.body.id], 'each fired once, on the main');
+  assert.deepEqual([fired.B, B.db.prepare('SELECT COUNT(*) AS n FROM attention_runs').get().n], [[], 0], 'nothing fired on B');
+  await until(() => B.prompts.length === 1, 'the prompt reached B');
+  assert.deepEqual(B.prompts[0], { taskId: 5, terminalId: 'term-5', text: 'continue' });
+  assert.ok(A.requests.some(line => line === 'POST B /v1/attention/session-prompt'));
+});
+
+test('a notifier hears a change once: on the main, never on the engine that sent it', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  const heard = { A: [], B: [] };
+  A.service.onChange(change => heard.A.push(change.kind));
+  B.service.onChange(change => heard.B.push(change.kind));
+  const made = await B.cli('POST', '', { title: 'Needs you', status: 'waiting_user' });
+  await B.cli('PATCH', `/${made.body.id}`, { status: 'review' });
+  assert.deepEqual(heard.A, ['created', 'updated']);
+  assert.deepEqual(heard.B, [], 'B\'s own notifiers hear nothing');
+});
+
+test('the change feed: the engine that goes through the main sees its changes on its own stream', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  const seen = [];
+  const stop = B.attention.onChange(change => seen.push(change));
+  await until(() => seen.some(change => change.kind === 'owners'), 'connected: the page reads again');
+  A.service.create({ title: 'Made on the main' }, { actor: 'user', defaultSource: 'user' });
+  await until(() => seen.some(change => change.kind === 'created' && change.item.title === 'Made on the main'), 'the change arrived');
+  // The link goes away and comes back: the page is told to read again, both times.
+  seen.length = 0;
+  setOnline(B, 'A', false);
+  await until(() => seen.some(change => change.kind === 'owners'), 'told the main is away');
+  seen.length = 0;
+  setOnline(B, 'A', true);
+  await until(() => seen.some(change => change.kind === 'owners'), 'told it is back', 15000);
+  stop();
+});
+
+test('while another engine is the main one, /v1/attention of this engine has no tasks and refuses changes', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  await B.page('POST', '', { title: 'On the main' });
+  const token = [...B.linkByToken.keys()][0];
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const list = await (await fetch(`${B.base}/v1/attention`, { headers })).json();
+  assert.deepEqual([list.items, list.main.name], [[], 'A']);
+  const write = await fetch(`${B.base}/v1/attention`, { method: 'POST', headers, body: JSON.stringify({ title: 'x' }) });
+  assert.deepEqual([write.status, (await write.json()).error], [409, 'ATTENTION_ON_MAIN']);
+  const main = await (await fetch(`${A.base}/v1/attention`, { headers: { Authorization: `Bearer ${[...A.linkByToken.keys()][0]}` } })).json();
+  assert.equal(main.items.length, 1);
+});
+
+test('switching the main: the old main hands its tasks to the new one with the same ids, and the old aliases follow', async t => {
+  const { A, B, C } = await makeNetwork(t, ['A', 'B', 'C'], { links: [['A', 'B'], ['A', 'C'], ['B', 'C']] });
+  // C had a task before; A is the main and takes it (new id on A).
+  const cOld = C.service.create({ title: 'C before' }, { actor: 'user', defaultSource: 'user' });
+  markEverywhere({ A, B, C }, 'A');
+  await until(() => C.rows().length === 0, 'C moved its task to A');
+  const a1 = A.service.create({ title: 'A one' }, { actor: 'user', defaultSource: 'user' });
+  const ids = A.rows().map(row => [row.id, row.title]);
+  assert.equal(ids.length, 2);
+
+  // B becomes the main: A (now through) hands everything over, keeping the ids (B is empty), and aliases move too.
+  markEverywhere({ A, B, C }, 'B');
+  assert.deepEqual([A.attention.mode(), B.attention.mode(), C.attention.mode()], ['through', 'main', 'through']);
+  await until(() => A.rows().length === 0, 'A handed its tasks over');
+  assert.deepEqual(B.rows().map(row => [row.id, row.title]), ids, 'the ids are the same');
+  // The old id of C's task still works through C: first to the alias on B.
+  const viaC = await C.cli('GET', `/${cOld.id}`);
+  assert.equal(viaC.body.item.title, 'C before');
+  assert.equal((await A.page('GET', `/${a1.id}`)).body.item.title, 'A one');
+  assert.equal(A.attention.firesHere(), false);
+});
+
+test('a company computer goes through the main like any other engine', async t => {
+  const { A, W } = await makeNetwork(t, ['A', 'W'], { links: [['A', 'W']] });
+  W.company = true;
+  markEverywhere({ A, W }, 'A');
+  assert.equal(W.attention.mode(), 'through');
+  const made = await W.page('POST', '', { title: 'Office' });
+  assert.deepEqual([A.rows().length, W.rows().length], [1, 0]);
+  setOnline(W, 'A', false);
+  assert.equal((await W.page('GET')).status, 503);
+  assert.equal((await W.page('PATCH', `/${made.body.id}`, { notes: 'later' })).queued, '1');
+  setOnline(W, 'A', true);
+  await until(() => W.attention.status().pending.length === 0, 'delivered');
+  assert.equal(A.rows()[0].notes, 'later');
+});
+
+test('an older main engine (no tasks on the main): no change, every engine keeps its own tasks', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']], capabilities: { A: [HOME_CAPABILITY, mainEngineModule.CAPABILITY] } });
+  B.service.create({ title: 'Mine' }, { actor: 'user', defaultSource: 'user' });
+  markEverywhere({ A, B }, 'A');
+  await B.home.reach({ needs: [CAPABILITY] });
+  assert.equal(B.attention.mode(), 'none');
+  assert.equal((await B.page('POST', '', { title: 'Still local' })).status, 201);
+  assert.equal(B.rows().length, 2);
+  assert.equal(B.attention.firesHere(), true);
+  await B.attention.migrate();
+  assert.equal(B.rows().length, 2, 'nothing moves to an older engine');
+});
+
+test('in-process writers (an access alert) go through the outbox while another engine is the main one', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  const writer = B.attention.writer(B.service);
+  const item = writer.create({ title: 'Check this sign-in', status: 'waiting_user' }, { actor: 'access', defaultSource: 'access' });
+  assert.ok(item.id);
+  await until(() => A.rows().length === 1 && B.attention.status().pending.length === 0, 'delivered');
+  assert.equal(A.rows()[0].source, 'access');
+  assert.deepEqual(B.rows(), []);
+  writer.update(item.id, { status: 'done', result: 'It was me' }, { actor: 'access' });
+  await until(() => A.rows()[0].status === 'done', 'updated through the provisional id');
+});

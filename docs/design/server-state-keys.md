@@ -64,6 +64,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `service_links_v1` | system_state | device | the service links of this machine and their tokens | `services/service-links.js` |
 | `settings_sync_keypair_v1` | system_state | device | this machine's key pair for the sync envelopes (the private key encrypted) | `services/settings-sync.js` |
 | `personal_outbox_v1` | system_state | device | writes of the person's own data that did not reach the main engine yet (per feature, in order, deleted once it confirms; never a copy of the data): it exists only until this machine can reach the main engine | `services/personal-home.js` |
+| `attention_main_v1` | system_state | device | T-Attention tasks on the main engine: the provisional ids this engine gave to tasks it created while the main engine was away (and the real ids they became), the ids of its own tasks from before they moved to the main engine, and whether this engine was the main one (so its ids stay on the next one); no task data | `services/attention-main.js` |
 | `device_tier_v1` | system_state | device | the "Company computer" flag of this machine | `services/device-tier.js` |
 | `sign_in_handover_v1` | system_state | device | whether this machine accepts sign-in hand-overs from its linked engines (Settings → Devices): a choice about logins to this machine | `services/sign-in-handover.js` |
 | `peer_fs_v1` | system_state | device | whether linked sessions may read this machine's files (settings sync group peer-fs: device) | `services/peer-fs-settings.js` |

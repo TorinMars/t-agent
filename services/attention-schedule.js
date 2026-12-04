@@ -252,7 +252,8 @@ function normalizeThenAction(value) {
     return { kind: 'script', task_id: String(scriptTask), script: value.script, timeout_min: minutes };
   }
   if (value.kind !== 'prompt') throw invalid("then_action.kind must be 'remind', 'prompt' or 'script'");
-  only(value, ['kind', 'task_id', 'terminal_id', 'text'], 'then_action');
+  only(value, ['kind', 'task_id', 'terminal_id', 'text', 'instance'], 'then_action');
+  if (value.instance !== undefined && value.instance !== null && (typeof value.instance !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(value.instance))) throw invalid('then_action.instance must be the instance id of an engine');
   const taskId = typeof value.task_id === 'string' && /^\d{1,15}$/.test(value.task_id) ? Number(value.task_id) : value.task_id;
   if (!Number.isSafeInteger(taskId) || taskId < 1 || typeof value.terminal_id !== 'string' || !TERMINAL_ID.test(value.terminal_id)) {
     throw invalid('A prompt needs the session to send it to (then_action.task_id and then_action.terminal_id)');
@@ -260,7 +261,7 @@ function normalizeThenAction(value) {
   if (typeof value.text !== 'string' || !value.text.trim()) throw invalid('The prompt cannot be empty');
   if (value.text.length > PROMPT_MAX) throw invalid(`The prompt cannot exceed ${PROMPT_MAX} characters`);
   if (CONTROL.test(value.text)) throw invalid('The prompt contains disallowed control characters');
-  return { kind: 'prompt', task_id: String(taskId), terminal_id: value.terminal_id, text: value.text };
+  return { kind: 'prompt', task_id: String(taskId), terminal_id: value.terminal_id, text: value.text, ...(value.instance ? { instance: value.instance } : {}) };
 }
 
 // ---- Occurrences ----

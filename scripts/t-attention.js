@@ -593,7 +593,10 @@ function connect(flags, env) {
     throw new client.AttentionClientError('config', `Not logged in: run t-attention login --url <server> --token <token> (or set TA_ATTENTION_URL and TA_ATTENTION_TOKEN)`);
   }
   if (!client.normalizeUrl(config.url)) throw new UsageError(`The server URL is not a valid http(s) URL: ${config.url}`);
-  return client.createClient({ url: config.url, token: config.token, timeoutMs: timeoutOf(flags) });
+  return client.createClient({
+    url: config.url, token: config.token, timeoutMs: timeoutOf(flags),
+    onQueued: count => process.stderr.write(`t-attention: the main engine cannot be reached; the change is saved on this device and is sent when it is back (${count} waiting).\n`),
+  });
 }
 
 function timeoutOf(flags) {

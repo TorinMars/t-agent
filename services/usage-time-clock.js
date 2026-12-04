@@ -11,7 +11,7 @@ const HOUR = 60 * 60 * 1000;
 const FLUSH_MS = 60 * 1000;
 const POLL_MS = 15 * 1000;
 const LONG_TURN_MS = 30 * 60 * 1000;
-const AGENT_KINDS = new Set(['claude', 'codex', 'opencode', 'notebook']);
+const AGENT_KINDS = new Set(['claude', 'opencode', 'notebook']);
 const kindOf = agent => (AGENT_KINDS.has(agent) ? agent : 'terminal');
 
 function createUsageClock({

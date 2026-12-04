@@ -187,6 +187,26 @@ function seed(usage, db) {
   put(at(17, 20), { client: 'computer', surface: 'learn', page_s: 3000 });
 }
 
+test('the legacy kind codex (an older page, an older engine, a stored row) is still accepted and is shown as terminal; the clock records it as terminal', () => {
+  const { db, usage } = setup();
+  assert.deepEqual(time.KINDS, ['claude', 'opencode', 'terminal', 'notebook']);
+  assert.deepEqual(time.LEGACY_KINDS, ['codex']);
+  assert.equal(usage.recordBeats({ beats: [beat({ kind: 'codex' })] }).accepted, 1, 'an older page that still says codex is not refused');
+  assert.deepEqual(rows(db).map(row => row.kind), ['terminal'], 'it is stored as terminal');
+  assert.throws(() => usage.recordBeats({ beats: [beat({ kind: 'vim' })] }), { message: 'INVALID_USAGE_TIME' });
+  usage.recordSession({ at: NOW - 2000, task: T5, session: `${ME}|5|k2`, kind: 'codex', working: 30 });
+  assert.deepEqual(db.prepare("SELECT kind FROM usage_time WHERE session = ?").pluck().all(`${ME}|5|k2`), ['terminal']);
+  // A row an older engine made (and a sync delivered) keeps its kind in the database and is read as terminal.
+  const { start } = time.hourOf(NOW - HOUR);
+  db.prepare(`INSERT INTO usage_time (uid, engine, client, day, hour, start, surface, kind, task, session, page_s, working_s, waiting_s, waits, rev, updated_at, sync_seq)
+    VALUES (?, ?, 'computer', ?, ?, ?, 'sessions', 'codex', ?, ?, 60, 0, 0, '', 1, ?, 0)`)
+    .run(time.newUid(), K01, time.hourOf(NOW - HOUR).day, time.hourOf(NOW - HOUR).hour, start, `${K01}|9`, `${K01}|9|c1`, start);
+  assert.equal(db.prepare("SELECT kind FROM usage_time WHERE engine = ?").pluck().get(K01), 'codex');
+  const summary = usage.summary({ range: 'today', tz: 'UTC' });
+  assert.ok(summary.kinds.every(entry => entry.kind !== 'codex'), 'no codex kind in the summary');
+  assert.ok(summary.kinds.some(entry => entry.kind === 'terminal'));
+});
+
 test('the summary of a seeded week: tiles with the change from last week, the median wait, days split sessions / learn / other, tasks, kinds, devices', () => {
   const { db, usage } = setup({ linked: () => [{ instanceId: K01, name: 'K01', supported: true }, { instanceId: 'cccccccc-0000-4000-8000-000000000003', name: 'M01', supported: false }] });
   db.prepare("INSERT INTO tasks (id, title) VALUES (5, 'Coach page')").run();
@@ -205,7 +225,7 @@ test('the summary of a seeded week: tiles with the change from last week, the me
     { task: T5, title: 'Coach page', looked_s: 1800, worked_s: 7200, waiting_s: 600 },
     { task: `${K01}|9`, title: null, looked_s: 600, worked_s: 1200, waiting_s: 0 },
   ]);
-  assert.deepEqual(summary.kinds, [{ kind: 'claude', share: 0.83 }, { kind: 'codex', share: 0.17 }]);
+  assert.deepEqual(summary.kinds, [{ kind: 'claude', share: 0.83 }, { kind: 'terminal', share: 0.17 }]);
   assert.deepEqual(summary.devices.map(device => [device.name, device.self, device.supported]), [['T01', true, true], ['K01', false, true], ['M01', false, false]]);
   // One device: only its rows.
   const onlyK = usage.summary({ range: 'week', device: K01, tz: 'UTC' });

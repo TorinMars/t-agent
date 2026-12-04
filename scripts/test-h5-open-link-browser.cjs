@@ -124,9 +124,9 @@ async function run(browser, touch) {
   assert.deepEqual(opened, [{ args: [URL_A, '_blank', 'noopener,noreferrer'], active: true }], `${mode}: Open opens inside the click`);
 
   // 3. Copy copies the link; Dismiss closes without opening.
-  await offer(page, URL_B, 'codex');
+  await offer(page, URL_B, 'opencode');
   await bar.waitFor();
-  assert.equal(await page.locator('#h5-open-link-title').textContent(), 'Codex wants to open a link');
+  assert.equal(await page.locator('#h5-open-link-title').textContent(), 'OpenCode wants to open a link');
   await page.locator('#h5-open-link-copy')[how]();
   await bar.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), URL_B, `${mode}: Copy copies the link`);

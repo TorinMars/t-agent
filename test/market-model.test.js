@@ -12,11 +12,11 @@ const ANSWER = {
   plugins: [
     { name: 'telegram', kind: 'notifier', description: 'Telegram messages and calls', version: '1.2.0', builtIn: true, installed: true, origin: 'builtin', tags: ['chat'] },
     { name: 'slack', kind: 'notifier', description: 'Slack messages', version: '0.3.0', author: 'Ann', tags: ['chat', 'work'], installed: false, origin: null, homepage: 'https://example.test/slack' },
-    { name: 'codex', kind: 'listener', description: 'Codex hooks', version: '2.0.0', installed: true, installedVersion: '1.0.0', origin: 'index', updateAvailable: true },
+    { name: 'cargo', kind: 'listener', description: 'Cargo hooks', version: '2.0.0', installed: true, installedVersion: '1.0.0', origin: 'index', updateAvailable: true },
     'junk',
   ],
   installed: [
-    { name: 'codex', kind: 'listener', version: '1.0.0', origin: 'index' },
+    { name: 'cargo', kind: 'listener', version: '1.0.0', origin: 'index' },
     { name: 'mine', kind: 'notifier', version: '0.0.1', description: 'My dev notifier', origin: 'link', dev: true, source: { type: 'link', url: '/home/me/mine' } },
     { name: 'gitty', kind: 'listener', version: '0.1.0', origin: 'git', source: { type: 'git', url: 'https://example.test/g.git', commit: 'abc' }, updateAvailable: true },
   ],
@@ -26,7 +26,7 @@ const ANSWER = {
 test('normalizeMarket merges the index entries with user plugins that no index lists, and reports failed sources', async () => {
   const { normalizeMarket } = await load();
   const market = normalizeMarket(ANSWER);
-  assert.deepEqual(market.plugins.map(entry => entry.name), ['telegram', 'slack', 'codex', 'mine', 'gitty'], 'a non-object entry is dropped');
+  assert.deepEqual(market.plugins.map(entry => entry.name), ['telegram', 'slack', 'cargo', 'mine', 'gitty'], 'a non-object entry is dropped');
   const mine = market.plugins.find(entry => entry.name === 'mine');
   assert.equal(mine.installed, true);
   assert.equal(mine.inIndex, false);
@@ -36,7 +36,7 @@ test('normalizeMarket merges the index entries with user plugins that no index l
   assert.equal(market.sources[0].official, true);
   assert.deepEqual(normalizeMarket(null), { plugins: [], sources: [], errors: [] });
   // The added user plugins follow the same search and kind as the index entries the server filtered.
-  assert.deepEqual(normalizeMarket({ plugins: [], installed: ANSWER.installed }, { kind: 'listener' }).plugins.map(entry => entry.name), ['codex', 'gitty']);
+  assert.deepEqual(normalizeMarket({ plugins: [], installed: ANSWER.installed }, { kind: 'listener' }).plugins.map(entry => entry.name), ['cargo', 'gitty']);
   assert.deepEqual(normalizeMarket({ plugins: [], installed: ANSWER.installed }, { q: 'dev' }).plugins.map(entry => entry.name), ['mine']);
 });
 
@@ -48,9 +48,9 @@ test('badges and actions: built-in has none to do, an index entry installs, an u
   assert.deepEqual(entryActions(byName.telegram), { install: false, update: false, remove: false });
   assert.deepEqual(keys(byName.slack), []);
   assert.deepEqual(entryActions(byName.slack), { install: true, update: false, remove: false });
-  assert.deepEqual(keys(byName.codex), ['installed:Installed', 'update:Update available']);
-  assert.deepEqual(entryActions(byName.codex), { install: false, update: true, remove: true });
-  assert.equal(versionText(byName.codex), '1.0.0 → 2.0.0');
+  assert.deepEqual(keys(byName.cargo), ['installed:Installed', 'update:Update available']);
+  assert.deepEqual(entryActions(byName.cargo), { install: false, update: true, remove: true });
+  assert.equal(versionText(byName.cargo), '1.0.0 → 2.0.0');
   assert.equal(versionText(byName.slack), '0.3.0');
   assert.deepEqual(keys(byName.mine), ['installed:Installed', 'dev:Dev']);
   assert.deepEqual(entryActions(byName.mine), { install: false, update: false, remove: true });
@@ -64,7 +64,7 @@ test('applyUpdates marks entries the update check found, and updatesSummary says
   const entries = normalizeMarket(ANSWER).plugins;
   const checked = { updates: [{ name: 'mine', updateAvailable: true }, { name: 'slack', updateAvailable: true }, { name: 'gitty', updateAvailable: false, error: 'GIT_FAILED' }, { name: 'telegram', updateAvailable: true }] };
   const after = Object.fromEntries(applyUpdates(entries, checked).map(entry => [entry.name, entry.updateAvailable]));
-  assert.deepEqual(after, { telegram: false, slack: false, codex: true, mine: true, gitty: true }, 'only installed user plugins; nothing is taken away');
+  assert.deepEqual(after, { telegram: false, slack: false, cargo: true, mine: true, gitty: true }, 'only installed user plugins; nothing is taken away');
   assert.equal(applyUpdates(entries, null).length, entries.length);
   assert.equal(updatesSummary(checked), '3 updates available. Could not check: gitty');
   assert.equal(updatesSummary({ updates: [{ name: 'a', updateAvailable: true }] }), '1 update available');
@@ -78,7 +78,7 @@ test('filterEntries matches every word in name, description, author or tags, and
   assert.deepEqual(names({ q: 'CHAT' }), ['telegram', 'slack']);
   assert.deepEqual(names({ q: 'chat ann' }), ['slack']);
   assert.deepEqual(names({ q: 'work', kind: 'listener' }), []);
-  assert.deepEqual(names({ kind: 'listener' }), ['codex', 'gitty']);
+  assert.deepEqual(names({ kind: 'listener' }), ['cargo', 'gitty']);
   assert.equal(names({}).length, entries.length);
   assert.equal(marketQuery({ q: '  tele gram ', kind: 'notifier' }), '?q=tele+gram&kind=notifier');
   assert.equal(marketQuery({}), '');
@@ -115,10 +115,10 @@ test('prepareBody and removeRequest follow the market API', async () => {
   const { prepareBody, removeRequest } = await load();
   assert.deepEqual(prepareBody({ mode: 'install', name: 'slack' }), { source: { name: 'slack' } });
   assert.deepEqual(prepareBody({ mode: 'git', url: ' https://h.test/r.git#v1 ' }), { source: 'https://h.test/r.git#v1' });
-  assert.deepEqual(prepareBody({ mode: 'update', name: 'codex' }), { update: 'codex' });
+  assert.deepEqual(prepareBody({ mode: 'update', name: 'cargo' }), { update: 'cargo' });
   assert.equal(prepareBody(null), null);
-  assert.deepEqual(removeRequest({ name: 'codex' }), { method: 'DELETE', path: '/market/plugins/codex' });
-  assert.deepEqual(removeRequest({ name: 'codex' }, { purge: true }), { method: 'DELETE', path: '/market/plugins/codex?purge=1' });
+  assert.deepEqual(removeRequest({ name: 'cargo' }), { method: 'DELETE', path: '/market/plugins/cargo' });
+  assert.deepEqual(removeRequest({ name: 'cargo' }, { purge: true }), { method: 'DELETE', path: '/market/plugins/cargo?purge=1' });
   assert.deepEqual(removeRequest({ name: 'mine', dev: true }, { purge: true }), { method: 'DELETE', path: '/market/link/mine' }, 'a link is only unlinked');
 });
 

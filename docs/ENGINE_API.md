@@ -102,9 +102,9 @@ Capability `tasks:archive` (additive, `api_version` stays 1). `tasks.archived_at
 
 ### Renaming a task folder
 
-Capability `tasks:rename-folder` (additive, `api_version` stays 1). `POST /v1/tasks/:id/rename-folder` with `{ "name": "<new folder name>", "title": "<optional new title>" }` renames the task's working folder inside the same parent folder, moves the Claude Code and Codex sessions of that folder with it (so `claude --resume` / `codex resume` work from the new folder), and updates the task's paths, its terminals' folders and the title. All or nothing.
+Capability `tasks:rename-folder` (additive, `api_version` stays 1). `POST /v1/tasks/:id/rename-folder` with `{ "name": "<new folder name>", "title": "<optional new title>" }` renames the task's working folder inside the same parent folder, moves the Claude Code sessions of that folder with it (so `claude --resume` works from the new folder), and updates the task's paths, its terminals' folders and the title. All or nothing.
 
-- `200 { task, old_dir, new_dir, moved: { claude_folders, claude_files, codex_rollouts, codex_threads } }`.
+- `200 { task, old_dir, new_dir, moved: { claude_folders, claude_files, codex_rollouts, codex_threads } }` (the two `codex_*` counts are always 0: Codex was removed, and they stay for one release).
 - `400 INVALID_FOLDER_NAME` (not one plain path segment), `400 TITLE_REQUIRED`, `400 FOLDER_NAME_UNCHANGED`, `404 TASK_NOT_FOUND`.
 - `409 FOLDER_NOT_RENAMABLE` with `reason` (protected or shared folder, holds another task's folder, Git worktree or submodule, repository with linked worktrees, symbolic link), `409 FOLDER_MISSING`, `409 FOLDER_EXISTS` with `path`.
 - `409 TASK_BUSY` with `terminals` (ids of the task's live terminals) and `chat` (true while a chat turn runs). Close the terminals (`POST /v1/terminal-sessions/:taskId/control` with `close`) and try again.
@@ -122,7 +122,7 @@ Capability `tasks:rename-folder` (additive, `api_version` stays 1). `POST /v1/ta
 
 Listing and creating need the `terminal:execute` scope. `/v1/info` returns the `terminal:multiple` capability flag.
 
-`POST /v1/tasks/:id/terminals` takes `{ agent, session_id, title }`; `agent` is `claude`, `codex` or, on an Engine with the capability `terminal:opencode`, `opencode` (an older Engine makes a plain shell for an agent it does not know). `GET /v1/tasks/:id/agent-sessions?agent=claude|codex|opencode` lists the sessions of that agent in the task's folder (`[{ id, title, updated_at, started_at }]`, OpenCode adds `untitled: true` for a session that still has opencode's default title); an unknown agent is 400 `INVALID_AGENT`. The Client's proxy refuses an OpenCode terminal on an Engine without the capability with 501 `OPENCODE_UNSUPPORTED` before anything is created. See `docs/design/opencode-terminals.md`.
+`POST /v1/tasks/:id/terminals` takes `{ agent, session_id, title }`; `agent` is `claude` or, on an Engine with the capability `terminal:opencode`, `opencode` (an Engine makes a plain shell for an agent it does not know; Codex was removed on 2026-12-04, so `codex` from an older client is a plain shell too). `GET /v1/tasks/:id/agent-sessions?agent=claude|opencode` lists the sessions of that agent in the task's folder (`[{ id, title, updated_at, started_at }]`, OpenCode adds `untitled: true` for a session that still has opencode's default title); an unknown agent is 400 `INVALID_AGENT`, except `codex`, which answers `[]` so an older page keeps working. The Client's proxy refuses an OpenCode terminal on an Engine without the capability with 501 `OPENCODE_UNSUPPORTED` before anything is created. See `docs/design/opencode-terminals.md`.
 
 The body of a ticket request is `{ "task_id": 1, "terminal_id": "terminal ID" }`. The ticket is bound to both the task and the terminal, so the WebSocket URL cannot change the target. Omitting `terminal_id` uses `default`, which stays compatible with the original endpoint and history.
 

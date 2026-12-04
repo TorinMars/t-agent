@@ -833,7 +833,7 @@ router.patch('/:id/tasks/:taskId/terminals/:terminalId', async (req, res) => {
   } catch (error) { res.status(error.statusCode || 502).json({ error: safeError(error) }); }
 });
 
-// What a running Claude or Codex session can run on, and the switch. Both need `terminal:backend-switch` (501 BACKEND_SWITCH_UNSUPPORTED before anything is
+// What a running Claude session can run on, and the switch. Both need `terminal:backend-switch` (501 BACKEND_SWITCH_UNSUPPORTED before anything is
 // sent); a switch to a provider also needs the capability of the pair, and the Engine's agent is only known to the Engine, so that check is the Engine's own
 // (cleanBackend, 400 INVALID_BACKEND). Only `backend` and `force` are forwarded.
 router.get('/:id/tasks/:taskId/terminals/:terminalId/backends', async (req, res) => {

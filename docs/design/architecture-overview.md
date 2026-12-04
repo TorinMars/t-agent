@@ -44,7 +44,7 @@ flowchart TB
     end
     subgraph Engine["4. Engine services"]
       Term["terminals, activity"]
-      PTY["PTY: shell, claude, codex"]
+      PTY["PTY: shell, claude"]
       Chat["agent chat"]
       Tasks["tasks, documents, files"]
       Helpers["translator, voice, OSS"]
@@ -53,7 +53,7 @@ flowchart TB
     subgraph Outside["5. Data and outside"]
       Home[("~/.tagent")]
       Dirs[("task folders")]
-      Sess[("~/.claude, ~/.codex")]
+      Sess[("~/.claude")]
       GitHub["GitHub VERSION.json"]
       Cloud["DeepSeek / GLM, Alibaba Cloud"]
       Remote["remote Engines"]
@@ -95,8 +95,8 @@ flowchart TB
 - **Page** (`public/h5.html`): the React / MUI shell `scripts/h5-shell/*` (built to `public/js/h5-shell.js`, an ES module, and its chunks in `public/js/chunks/`: TaskDrawer, terminal bottom bar and on-screen keyboard, Update at start; Settings with Engines, the T-Attention panel, the Design sheet and file viewer, and the file tree as chunks loaded when first opened) draws the UI; `public/js/h5.js` does the work (xterm.js terminals, warm connections, translate-and-send, voice, image upload, activity stream). They talk through the `window.H5UI` store. The agent chat bundle is `public/js/agent-chat-ui.js`; the i18n layer is `i18n.js` plus the Chinese dictionaries.
 - **Client** (`server.js`, Express + `ws`, PM2 process `t-agent`): every request passes the access gate, the login gate and the SQLite session. Static files get content-hash URLs and brotli copies (`lib/static-assets.js`). The page uses `/api` and `/terminal/ws`; `/share/:token` serves read-only Markdown.
 - **Engine services** live in the same process (`routes/*`, `services/*`, `lib/*`): terminals in `node-pty` with activity tracking, live directory and agent session binding (`routes/terminal.js`); agent chat through the Claude Agent SDK and `codex app-server`; tasks, groups, documents and files; the translator, voice token and OSS upload policy; the update manager.
-- **Hooks**: Claude / Codex in a terminal report start, stop and `SessionStart` to `POST /hooks/terminal-activity` with the per-terminal `TA_HOOK_TOKEN`.
-- **Data**: `~/.tagent` holds `db.sqlite`, `session-secret` and `server.lock` (see "Data directory"); task folders hold the user's files; `~/.claude` and `~/.codex` session files are read for names, sub-agents and resume.
+- **Hooks**: Claude in a terminal reports start, stop and `SessionStart` to `POST /hooks/terminal-activity` with the per-terminal `TA_HOOK_TOKEN`.
+- **Data**: `~/.tagent` holds `db.sqlite`, `session-secret` and `server.lock` (see "Data directory"); task folders hold the user's files; `~/.claude` session files are read for names, sub-agents and resume.
 - **Outside services**: GitHub `VERSION.json` on `main` for updates; DeepSeek or Zhipu GLM for translation; Alibaba Cloud OSS (images) and Fun-ASR (voice), which the browser calls directly after the Client signs the request.
 - **Remote Engines**: the remote proxy `/api/remote-servers/:id/*` calls another Client's `/v1` with a `tae_` token (terminals with a one-time `tat_` ticket). Other Clients call this Client's `/v1` the same way.
 
@@ -118,9 +118,9 @@ flowchart TB
     end
     subgraph Machine["This machine"]
       PTY["node-pty shell"]
-      CLI["claude or codex CLI"]
+      CLI["claude CLI"]
       SDK["Claude Agent SDK, codex app-server"]
-      Jsonl[("~/.claude, ~/.codex sessions")]
+      Jsonl[("~/.claude sessions")]
       DB[("db.sqlite")]
     end
     View <-->|"1. keys, output"| WS
@@ -143,11 +143,11 @@ flowchart TB
 ```
 
 - **1–2**: the terminal view sends keys over `/terminal/ws` (protocol v2, one owner per terminal); `handleWs` writes them to the PTY and sends output (and the in-memory history on reconnect) back.
-- **3**: the shell runs `claude --session-id` / `--resume` or `codex` / `codex resume` for agent terminals.
+- **3**: the shell runs `claude --session-id` / `--resume` for agent terminals.
 - **4**: the CLI hooks post to `/hooks/terminal-activity`; activity events change the state (`idle`, `running`, `done`), and the Claude `SessionStart` hook rebinds the terminal to the session it runs after `/resume` (`task_terminals.agent_session_id`); after `/clear` the binding stays and only the live shell remembers the new id. Without hooks, the state comes from the foreground process and output bursts.
 - **5**: `GET /api/tasks/terminal-activity/stream` (SSE) pushes the states and the running sub-agent counts, which `lib/agent-sessions.js` reads from the session log files; the TaskDrawer shows them as dots.
 - **6**: opening a terminal that is `done` posts `POST /api/tasks/:id/terminal/ack`, which turns it back to `idle`.
-- **Agent chat**: the chat view uses `/api/tasks/:id/agent/conversations` (REST plus an events SSE stream); `services/agent-chat.js` drives the Claude Agent SDK or `codex app-server` and stores the conversation in `agent_conversations`.
+- **Agent chat**: the chat view uses `/api/tasks/:id/agent/conversations` (REST plus an events SSE stream); `services/agent-chat.js` drives the Claude Agent SDK and stores the conversation in `agent_conversations`.
 - For a remote Engine, the same calls go through `/api/remote-servers/:id/...` and the remote `/v1`.
 
 ## A. Purpose and users
@@ -187,7 +187,7 @@ flowchart LR
     RV1 --> RPTY
     RV1 --> RDB
     LocalEngine --> DB
-    LocalEngine --> PTY["node-pty shells: bash/zsh, claude, codex"]
+    LocalEngine --> PTY["node-pty shells: bash/zsh, claude"]
     LocalEngine --> Chat["agent chat: Claude Agent SDK, codex app-server"]
     LocalEngine --> FS["task working directories"]
     LocalEngine -.->|"VERSION.json on main"| GitHub[(GitHub)]
@@ -225,19 +225,19 @@ One line each for the main modules, by area. Each route file is mounted in `serv
 
 **Terminals, PTY and activity**
 
-- `routes/terminal.js` — PTY sessions keyed by task and terminal id (`node-pty`, `lib/node-pty-runtime.js`), WebSocket `handleWs` with protocol v2 (heartbeat, flow control; client side `public/js/terminal-protocol.js`), single owner per terminal (close codes 4009 / 4010, `takeover=1`), in-memory history replay, `cleanTitle`, agent terminals (`claude --session-id` / `--resume`, `codex resume`), `subagentSnapshot`, hook token per PTY, the per-process Claude `SessionStart` hook that rebinds a terminal after `/resume` and records the live session after `/clear` (`scripts/claude-session-hook.js`).
-- `lib/terminal-activity.js` — state per terminal: `idle` → `running` → `done` (until acknowledged) → `idle`. Decided by the foreground process, by output bursts for agents and TUIs, and by Claude / Codex hooks when they report. `GET /api/tasks/terminal-activity` reads it, `GET /api/tasks/terminal-activity/stream` pushes it with the sub-agent counts (`lib/terminal-activity-stream.js`, server-sent events), `POST /api/tasks/:id/terminal/ack { terminal_id }` turns `done` into `idle` (not while the agent waits at a question: its kind, `select` or `accept`, is in the stream's `waiting_kind`; "Two waiting kinds" in `docs/design/terminals.md`).
+- `routes/terminal.js` — PTY sessions keyed by task and terminal id (`node-pty`, `lib/node-pty-runtime.js`), WebSocket `handleWs` with protocol v2 (heartbeat, flow control; client side `public/js/terminal-protocol.js`), single owner per terminal (close codes 4009 / 4010, `takeover=1`), in-memory history replay, `cleanTitle`, agent terminals (`claude --session-id` / `--resume`), `subagentSnapshot`, hook token per PTY, the per-process Claude `SessionStart` hook that rebinds a terminal after `/resume` and records the live session after `/clear` (`scripts/claude-session-hook.js`).
+- `lib/terminal-activity.js` — state per terminal: `idle` → `running` → `done` (until acknowledged) → `idle`. Decided by the foreground process, by output bursts for agents and TUIs, and by Claude hooks when they report. `GET /api/tasks/terminal-activity` reads it, `GET /api/tasks/terminal-activity/stream` pushes it with the sub-agent counts (`lib/terminal-activity-stream.js`, server-sent events), `POST /api/tasks/:id/terminal/ack { terminal_id }` turns `done` into `idle` (not while the agent waits at a question: its kind, `select` or `accept`, is in the stream's `waiting_kind`; "Two waiting kinds" in `docs/design/terminals.md`).
 - `lib/terminal-snapshot.js` (headless xterm with the vendored Unicode 11 addon), `lib/terminal-history.js`, `lib/terminal-input-modes.js` (reset mouse modes on restore), `lib/terminal-locale.js`, `lib/terminal-user.js` (drop root), `lib/clipboard-shims.js` (shim folder first in PTY `PATH`, see "Clipboard (OSC 52)"), `lib/websocket-close.js`, `services/terminal-tickets.js`.
 
 **Agent sessions and sub-agents**
 
-- `lib/agent-sessions.js` — lists Claude (`~/.claude/projects/<dir>/*.jsonl`) and Codex (`~/.codex/sessions/**/rollout-*.jsonl`) sessions of a directory, session names, and `runningSubagents` (Claude sub-agent logs under `<session>/subagents/agent-*.jsonl`).
+- `lib/agent-sessions.js` — lists Claude (`~/.claude/projects/<dir>/*.jsonl`) sessions of a directory (and OpenCode's; a request for `codex` answers an empty list), session names, and `runningSubagents` (Claude sub-agent logs under `<session>/subagents/agent-*.jsonl`).
 - `GET /api/tasks/terminal-subagents` (Engine `/v1/terminal-subagents`, proxy `/api/remote-servers/:id/terminal-subagents`) — read-only count of running sub-agents per Claude terminal; used by the phone "next running or pending session" button.
 
 **Agent chat**
 
 - `routes/agent-chat.js`, `services/agent-chat.js` — chat conversations of a task (`/api/tasks/:id/agent/conversations…`: create, events SSE, messages, interrupt, permissions, queue, fork, commands, models, limits) and `/api/agent-chat/summary` (top-bar counters).
-- `lib/agent-chat/claude.js` (Claude Agent SDK adapter), `lib/agent-chat/codex.js` + `codex-app-server.js` (JSON-RPC to `codex app-server`), `lib/agent-chat/fork-point.js`.
+- `lib/agent-chat/claude.js` (Claude Agent SDK adapter), `lib/agent-chat/fork-point.js`.
 - Browser bundle: `scripts/agent-chat/*` → `public/js/agent-chat-ui.js` (`npm run build:agent-chat`, the same build as the shell: `scripts/build-page-bundles.js`; React and highlight.js come from shared chunks), host glue `public/js/agent-chat.js`. Details: "Agent chat mode (v2.72.0)".
 
 **T-Attention** (see "T-Attention" below)

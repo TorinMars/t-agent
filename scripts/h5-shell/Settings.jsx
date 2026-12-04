@@ -106,7 +106,7 @@ function SharedFrom({ id, from }) {
   );
 }
 
-// "Let agent sessions manage OSS files (tcli)": whether the Claude and Codex sessions in this Client's terminals may use the bucket through the tcli
+// "Let agent sessions manage OSS files (tcli)": whether the Claude sessions in this Client's terminals may use the bucket through the tcli
 // command (GET / PUT /api/oss/agent-access, on by default). Read each time the group opens and saved at once, without Save: a switch row under the
 // upload form, in the same card. An older server answers 404 and nothing is drawn.
 function OssAgentAccess({ opened }) {
@@ -143,7 +143,7 @@ function OssAgentAccess({ opened }) {
       <Divider sx={{ mx: -2, mb: 0.5 }} />
       <SwitchRow
         inputId="h5-oss-agent-enabled" label={t('Let agent sessions manage OSS files (tcli)')} checked={setting.enabled} disabled={!setting.loaded || busy} onChange={enabled => void change(enabled)}
-        secondary={t('Claude and Codex sessions in T-Agent terminals can manage files in this bucket with tcli (list, upload, download, copy, move, delete). The access key stays on this server.')}
+        secondary={t('Claude sessions in T-Agent terminals can manage files in this bucket with tcli (list, upload, download, copy, move, delete). The access key stays on this server.')}
         aside={<ScopeLabel id="oss-agent-access" scope="shared" />}
       />
       <Feedback id="h5-oss-agent-feedback" feedback={feedback} />

@@ -19,11 +19,12 @@ chunk). Tests: `test/task-move-files.test.js`, `test/task-move.test.js`, `test/t
   On the target the folder is `<tasks folder>/<old folder name>` (`-2`, `-3` when taken), always a direct child of the tasks folder.
 - **Documents kept outside the folder** (a technical, readme or agent document at another path): copied into the new folder under their name
   (`moved-<kind>-<name>` when taken); the originals stay on the source (they may be shared).
-- **Agent sessions**: the Claude Code session files (`projects/<project>/<id>.jsonl` and `<id>/…`) and Codex rollouts of the task's terminals and
-  chats, only when the session was started in the folder. On the target they go to the first Claude / Codex home (`defaultAgentDirs` of
-  services/task-rename.js), Claude under the project name of the new folder's real path; their `cwd` (and Codex workspace roots) are rewritten, message
-  text is not. A file that already exists there is not overwritten (the dialog's result counts it as not carried). Not written: Codex's
-  `state_<n>.sqlite` index and `session_index.jsonl` (Codex finds `codex resume <id>` by id; its TUI may ask once about the directory), Claude Code's
+- **Agent sessions**: the Claude Code session files (`projects/<project>/<id>.jsonl` and `<id>/…`) of the task's terminals and
+  chats, only when the session was started in the folder. On the target they go to the first Claude home (`defaultAgentDirs` of
+  services/task-rename.js), under the project name of the new folder's real path; their `cwd` is rewritten, message
+  text is not. A file that already exists there is not overwritten (the dialog's result counts it as not carried). Codex is gone (2026-12-04): its rollouts are
+  not moved, the preview says `sessions.codex: 0`, a `codex` session item of an older source's manifest is skipped, an incoming `codex` terminal row becomes a plain
+  terminal and `codex` chat rows are left out. Not written: Claude Code's
   per-folder trust in `~/.claude.json`, the prompt history. No other project's file is read or touched.
 
 ## Rules and refusals
@@ -113,4 +114,3 @@ seen on this page runs, also with the dialog closed; the same menu item opens th
 - A restart of either side during the copy starts nothing again by itself: the move is undone and the person starts it again (restartable, not
   resumable across restarts).
 - Hard links arrive as separate files; ownership is the target service's user.
-- Codex's state database is not written on the target (see "What moves").

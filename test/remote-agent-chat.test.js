@@ -29,7 +29,7 @@ const adapter = {
     return { ok: !signal.aborted };
   },
 };
-const service = chatModule.createAgentChat({ db, adapters: { claude: adapter, codex: adapter } });
+const service = chatModule.createAgentChat({ db, adapters: { claude: adapter } });
 chatModule.getAgentChat = () => service;
 const servers = [];
 const listen = app => new Promise(resolve => { const server = app.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)); servers.push(server); });
@@ -66,10 +66,10 @@ async function snapshotWhen(target, url, predicate) {
   assert.fail('Timed out waiting for conversation state');
 }
 
-test('Engine and proxy support creation, history, model selection, approvals, replay and interruption for both agents', async () => {
+test('Engine and proxy support creation, history, model selection, approvals, replay and interruption', async () => {
   for (const target of targets()) {
     assert.ok((await call(target, 'GET', '/info')).body.capabilities.includes('agent-chat:manage'));
-    for (const agent of ['claude', 'codex']) {
+    for (const agent of ['claude']) {
       const base = `/tasks/${mine.id}/agent`;
       const created = await call(target, 'POST', `${base}/conversations`, { agent });
       assert.equal(created.status, 200);

@@ -1,6 +1,6 @@
-// Renaming a task and its folder (services/task-rename.js, lib/agent-session-move.js): the folder, its Claude Code and Codex sessions and the task's
+// Renaming a task and its folder (services/task-rename.js, lib/agent-session-move.js): the folder, its Claude Code sessions and the task's
 // records move together, or nothing does. The local routes, the Engine routes and the Client's remote proxy are the real ones; the home folder is a
-// throwaway one, so ~/.claude and ~/.codex here are crafted copies; the PTY and the chat agent are fakes.
+// throwaway one, so ~/.claude here is a crafted copy; the PTY and the chat agent are fakes.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -17,7 +17,6 @@ process.env.HOME = home; // os.homedir(): the sessions of the terminals and of t
 // An explicit absolute CLAUDE_CONFIG_DIR: these fixtures keep the sessions in ~/.claude, as an operator's own home would, instead of the managed
 // home these services use by default; defaultAgentDirs() itself is tested below.
 process.env.CLAUDE_CONFIG_DIR = path.join(home, '.claude');
-delete process.env.CODEX_HOME;
 process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
 process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
 process.env.SESSION_SECRET = 'task-rename-test-secret-task-rename-test-secret';
@@ -50,7 +49,6 @@ const chat = chatModule.createAgentChat({ db, adapters: { claude: {
 chatModule.getAgentChat = () => chat;
 
 const express = require('express');
-const Database = require('better-sqlite3');
 const { createAccessToken } = require('../services/engine-auth');
 const { encryptToken } = require('../lib/token-crypto');
 const engineTasks = require('../services/engine-tasks');
@@ -106,13 +104,13 @@ async function call(method, url, body, headers = {}) {
 const row = id => db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
 const jsonl = rows => rows.map(item => JSON.stringify(item)).join('\n') + '\n';
 const claudeDir = process.env.CLAUDE_CONFIG_DIR;
-const codexDir = path.join(home, '.codex');
+const codexDir = path.join(home, '.codex'); // a leftover of the Codex that was removed: a rename never touches it
 const projectFolder = dir => path.join(claudeDir, 'projects', claudeProjectName(dir));
 let serial = 0;
 
-// A task with a folder under the tasks folder, a Claude session (with a sub-agent) in the folder and one in a subfolder, a Codex rollout and its state row,
+// A task with a folder under the tasks folder, a Claude session (with a sub-agent) in the folder and one in a subfolder, a leftover Codex rollout (which must stay as it is),
 // terminal rows, a default terminal folder and a cleaned repository record. Also two neighbours that must never change: a sibling folder whose name starts
-// the same way, and its Claude and Codex sessions.
+// the same way, and its Claude sessions.
 function fixture(title = null) {
   serial += 1;
   const task = engineTasks.createTask('owner', { title: title || `Rename me ${serial}` });
@@ -150,14 +148,6 @@ function fixture(title = null) {
   ]));
   const otherRollout = path.join(day, `rollout-2026-11-11T00-00-01-${codexId.replace('cccc', 'eeee')}.jsonl`);
   fs.writeFileSync(otherRollout, jsonl([{ type: 'session_meta', payload: { id: codexId.replace('cccc', 'eeee'), cwd: sibling } }]));
-  const state = new Database(path.join(codexDir, 'state_5.sqlite'));
-  state.exec('CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL, cwd TEXT NOT NULL, title TEXT NOT NULL DEFAULT \'\')');
-  state.exec('CREATE TABLE IF NOT EXISTS project_roots (project_id TEXT NOT NULL, position INTEGER NOT NULL, path TEXT NOT NULL, PRIMARY KEY (project_id, position))');
-  state.prepare('INSERT INTO threads (id, rollout_path, cwd) VALUES (?, ?, ?)').run(codexId, rollout, dir);
-  state.prepare('INSERT INTO threads (id, rollout_path, cwd) VALUES (?, ?, ?)').run(codexId.replace('cccc', 'eeee'), otherRollout, sibling);
-  state.prepare('INSERT INTO project_roots (project_id, position, path) VALUES (?, 0, ?)').run(`p${serial}`, dir);
-  state.close();
-
   db.prepare("INSERT INTO task_terminals (task_id, terminal_id, title, agent, agent_session_id, work_dir) VALUES (?, 'c1', 'Claude', 'claude', ?, ?)").run(task.id, id, dir);
   db.prepare("INSERT INTO task_terminals (task_id, terminal_id, title, agent, work_dir) VALUES (?, 'x1', 'Shell', NULL, ?)").run(task.id, path.join(dir, 'sub'));
   db.prepare('INSERT OR REPLACE INTO task_default_terminal_dirs (task_id, work_dir) VALUES (?, ?)').run(task.id, dir);
@@ -178,11 +168,8 @@ function snapshot() {
   };
   walk(home);
   walk(workRoot);
-  const state = new Database(path.join(codexDir, 'state_5.sqlite'), { readonly: true });
-  const codex = { threads: state.prepare('SELECT * FROM threads ORDER BY id').all(), roots: state.prepare('SELECT * FROM project_roots ORDER BY project_id').all() };
-  state.close();
   return {
-    files, codex,
+    files,
     tasks: db.prepare('SELECT id, title, work_dir, md_path, technical_path, readme_path, agent_path FROM tasks ORDER BY id').all(),
     terminals: db.prepare('SELECT task_id, terminal_id, work_dir FROM task_terminals ORDER BY task_id, terminal_id').all(),
     defaults: db.prepare('SELECT * FROM task_default_terminal_dirs ORDER BY task_id').all(),
@@ -192,14 +179,14 @@ function snapshot() {
 const renameLocal = (id, body) => call('POST', `${local}/api/tasks/${id}/rename-folder`, body);
 const rowsOf = file => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => { try { return JSON.parse(line); } catch { return line; } });
 
-test('the folder, the Claude and Codex sessions and the task records move together; text and neighbours stay', async () => {
+test('the folder, the Claude sessions and the task records move together; text and neighbours stay; a Codex leftover is not touched', async () => {
   const f = fixture('Old title');
   const newDir = path.join(workRoot, 'New-title');
   const answer = await renameLocal(f.task.id, { name: 'New-title', title: '  New title  ' });
   assert.equal(answer.status, 200, JSON.stringify(answer.body));
   assert.equal(answer.body.old_dir, f.dir);
   assert.equal(answer.body.new_dir, newDir);
-  assert.deepEqual(answer.body.moved, { claude_folders: 2, claude_files: 3, codex_rollouts: 1, codex_threads: 1 });
+  assert.deepEqual(answer.body.moved, { claude_folders: 2, claude_files: 3, codex_rollouts: 0, codex_threads: 0 });
   assert.equal(fs.existsSync(f.dir), false);
   assert.ok(fs.existsSync(path.join(newDir, 'DESIGN.md')), 'the folder content moved');
 
@@ -223,21 +210,11 @@ test('the folder, the Claude and Codex sessions and the task records move togeth
   walk(home);
   assert.deepEqual(leftovers, [], 'no backup or temporary file is left');
 
-  // Codex: the rollout stays where it is with its folder fields rewritten; the state rows follow; the sibling's do not.
+  // The leftover Codex files are not T-Agent's any more: nothing is rewritten, and no state database is made.
   const codexRows = rowsOf(f.rollout);
-  assert.equal(codexRows[0].payload.cwd, newDir);
-  assert.deepEqual(codexRows[0].payload.runtime_workspace_roots, [newDir]);
-  assert.match(codexRows[1].payload.content[0].text, new RegExp(`<cwd>${f.dir}</cwd>`), 'the environment text of the conversation is kept');
-  assert.equal(codexRows[3].payload.cwd, newDir);
-  assert.deepEqual(codexRows[3].payload.sandbox_policy.writable_roots, [path.join(newDir, 'out'), '/elsewhere']);
-  assert.equal(codexRows[4].payload.thread_settings.cwd, newDir);
-  assert.deepEqual(listSessions('codex', newDir, home).map(item => item.id), [f.codexId]);
+  assert.equal(codexRows[0].payload.cwd, f.dir);
   assert.equal(rowsOf(f.otherRollout)[0].payload.cwd, f.sibling);
-  const state = new Database(path.join(codexDir, 'state_5.sqlite'), { readonly: true });
-  assert.equal(state.prepare('SELECT cwd FROM threads WHERE id = ?').get(f.codexId).cwd, newDir);
-  assert.equal(state.prepare('SELECT cwd FROM threads WHERE id = ?').get(f.codexId.replace('cccc', 'eeee')).cwd, f.sibling);
-  assert.equal(state.prepare('SELECT path FROM project_roots WHERE project_id = ?').get(`p${serial}`).path, newDir);
-  state.close();
+  assert.equal(fs.existsSync(path.join(codexDir, 'state_5.sqlite')), false);
 
   // T-Agent: the task's paths and title, the terminal folders, the default terminal folder, the cleaned repository; the agent session ids stay.
   const task = row(f.task.id);
@@ -342,7 +319,7 @@ test('protected folders, folders holding another task, Git worktrees and reposit
   assert.ok(fs.existsSync(path.join(workRoot, 'plain-repo-moved', '.git')));
 });
 
-for (const failAt of ['folder', 'claude', 'codex']) {
+for (const failAt of ['folder', 'claude']) {
   test(`a failure after the ${failAt} step puts everything back`, () => {
     const f = fixture();
     const before = snapshot();
@@ -354,7 +331,7 @@ for (const failAt of ['folder', 'claude', 'codex']) {
   });
 }
 
-test('a failure inside a step puts everything back: a clash in the Claude projects, an unreadable Codex state, the task records', () => {
+test('a failure inside a step puts everything back: a clash in the Claude projects, the task records', () => {
   const opts = (f, name) => ({ db, owner: 'owner', taskId: f.task.id, body: { name }, workRoot, busy: () => ({ terminals: [], chat: false }) });
 
   const clash = fixture();
@@ -362,14 +339,6 @@ test('a failure inside a step puts everything back: a clash in the Claude projec
   let before = snapshot();
   assert.throws(() => taskRename.renameTaskFolder(opts(clash, 'clash-target')), error => error.message === 'RENAME_FAILED' && /SESSION_FOLDER_CONFLICT/.test(error.reason));
   assert.deepEqual(snapshot(), before);
-
-  const codexBroken = fixture();
-  const brokenState = path.join(codexDir, 'state_9.sqlite');
-  fs.writeFileSync(brokenState, 'this is not a database');
-  before = snapshot();
-  assert.throws(() => taskRename.renameTaskFolder(opts(codexBroken, 'codex-broken')), error => error.message === 'RENAME_FAILED' && /CODEX_STATE/.test(error.reason));
-  assert.deepEqual(snapshot(), before);
-  fs.rmSync(brokenState);
 
   const records = fixture();
   db.exec("CREATE TRIGGER refuse_rename BEFORE UPDATE OF work_dir ON task_terminals BEGIN SELECT RAISE(ABORT, 'records refused'); END");

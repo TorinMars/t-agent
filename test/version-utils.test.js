@@ -26,8 +26,8 @@ test('derives a raw GitHub VERSION.json URL from common remotes', () => {
 
 test('derives a version URL for archive installs without Git metadata', () => {
   assert.equal(
-    githubVersionUrlFromRepository('TorinMars/t-agent', 'codex/component-engine-client-token'),
-    'https://api.github.com/repos/TorinMars/t-agent/contents/VERSION.json?ref=codex%2Fcomponent-engine-client-token',
+    githubVersionUrlFromRepository('TorinMars/t-agent', 'feature/component-engine-client-token'),
+    'https://api.github.com/repos/TorinMars/t-agent/contents/VERSION.json?ref=feature%2Fcomponent-engine-client-token',
   );
   assert.equal(githubVersionUrlFromRepository('../invalid', 'main'), null);
   assert.equal(githubVersionUrlFromRepository('TorinMars/t-agent', '../main'), null);

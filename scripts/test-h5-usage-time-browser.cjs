@@ -28,7 +28,7 @@ const SUMMARY = range => ({
   tiles: { page_s: 85200, working_s: 147900, waiting_s: 12000, learn_s: 7500, page_delta: 7800, working_delta: -3600, waiting_delta: 0, learn_delta: 900, median_wait_s: 360, learn_days: 5, away_working_s: 104400 },
   days: DAYS.map((day, i) => ({ day, sessions_s: [12240, 15120, 10080, 18360, 15840, 5760, 7920][i], learn_s: [2160, 2880, 0, 1800, 2520, 720, 1440][i], other_s: [1800, 1440, 1080, 2160, 1080, 720, 720][i] })),
   tasks: [{ task: 'inst-home|1', title: 'Acme merger', looked_s: 44400, worked_s: 100800, waiting_s: 3600 }, { task: 'inst-home|2', title: 'Board deck', looked_s: 14700, worked_s: 32400, waiting_s: 600 }],
-  kinds: [{ kind: 'claude', share: 0.62 }, { kind: 'codex', share: 0.21 }, { kind: 'terminal', share: 0.12 }, { kind: 'notebook', share: 0.05 }],
+  kinds: [{ kind: 'claude', share: 0.62 }, { kind: 'opencode', share: 0.21 }, { kind: 'terminal', share: 0.12 }, { kind: 'notebook', share: 0.05 }],
   devices: [{ id: 'inst-home', name: 'Home' }],
 });
 const EMPTY_SUMMARY = range => ({ ...SUMMARY(range), tiles: {}, days: DAYS.map(day => ({ day, sessions_s: 0, learn_s: 0, other_s: 0 })), tasks: [], kinds: [] });
@@ -252,7 +252,7 @@ async function checkTime(page, server, { touch, wide }) {
   // Tasks: looked at / worked, and a click shows its sessions.
   assert.deepEqual(await page.locator('#h5-usage-tasks .h5-usage-task-text').allTextContents(), ['12 h 20 min / 28 h', '4 h 05 min / 9 h']);
   assert.deepEqual(await page.locator('#h5-usage-tasks .h5-usage-task-name').allTextContents(), ['Acme merger', 'Board deck']);
-  assert.match(await page.locator('#h5-usage-time-hint').textContent(), /Kinds of session: Claude 62%, Codex 21%, terminals 12%, notebooks 5%\./);
+  assert.match(await page.locator('#h5-usage-time-hint').textContent(), /Kinds of session: Claude 62%, OpenCode 21%, terminals 12%, notebooks 5%\./);
   await press(page, touch, page.locator('.h5-usage-task').first());
   await page.locator('#h5-usage-task-sessions .h5-usage-session').first().waitFor({ state: 'visible' });
   assert.ok(server.requests.some(r => /^\/api\/usage-time\/task\?task=inst-home%7C1&range=week&device=all&tz=[\w%]+$/.test(r.path)));

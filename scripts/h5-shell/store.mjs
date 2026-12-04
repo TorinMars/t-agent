@@ -82,9 +82,9 @@ export const initialState = () => ({
   learnTarget: null, // { view, seq }: the Learn view to open with it, ui.actions.openLearn('chat' | 'mistakes' | 'progress' …) (the links /h5?learn=coach …); Learn clears it
   taskName: '', // empty: "Choose a task"
   sessionName: '',
-  terminalBackend: null, // 'deepseek' or 'glm' when the current Claude or Codex session runs on that backend (the blue tag of the header), else null
+  terminalBackend: null, // 'deepseek' or 'glm' when the current Claude session runs on that backend (the blue tag of the header), else null
   backendSwitch: null, // the open Switch backend dialog (BackendSwitch.jsx; h5.js `openBackendSwitch`), else null
-  terminalAgent: null, // 'claude' / 'codex' / 'opencode' / 'notebook' when the current session is that agent's, null for a plain shell: picks the presets of the saved commands list
+  terminalAgent: null, // 'claude' / 'opencode' / 'notebook' when the current session is that agent's, null for a plain shell: picks the presets of the saved commands list
   // The shell notebook shown instead of a terminal (h5.js `showNotebook`): { path, saved, live, kernel: { text, tone } | null }; null when none is. The
   // session header shows it (Header.jsx) and its menu acts on it (`ui.actions.notebookAction`).
   notebook: null,
@@ -120,7 +120,7 @@ export const initialState = () => ({
   // of the user, written only on Copy; kind 'tap': the browser refused a copy (page selection or program), Copy on the bar writes it.
   clipboard: null,
   // The link bar (h5.js, docs/design/open-links.md): a web link a program in the shown terminal opened, waiting for Open.
-  // { id, url, program ('Claude' | 'Codex' | 'OpenCode' | ''), more (links queued behind it), ttl, holding, round }
+  // { id, url, program ('Claude' | 'OpenCode' | ''), more (links queued behind it), ttl, holding, round }
   openLink: null,
   upload: null, // { name, progress, loaded, size, count, waiting } while images or files go up (the row above the draft box; progress of the current file: 0-100, or null when it is not known; loaded / size: its bytes; count: { index, total } of the batch; waiting: batches queued behind it)
   retainUrl: null, // the link (several joined with spaces) of what was uploaded after its terminal went away

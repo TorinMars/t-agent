@@ -1,5 +1,4 @@
-// The backend chips of the New session dialog ("New session" in docs/design/agent-backends.md): Official, DeepSeek, GLM above the list, for the Claude and
-// Codex rows. Pure, so test/h5-new-session-backend.test.js can run it. The chip chosen last is the shared page state key `new-session-backend`, the same on
+// The backend chips of the New session dialog ("New session" in docs/design/agent-backends.md): Official, DeepSeek, GLM above the list, for the Claude row. Pure, so test/h5-new-session-backend.test.js can run it. The chip chosen last is the shared page state key `new-session-backend`, the same on
 // every device; it is read when the dialog opens and written when a session was created from a chip row.
 import { AGENTS, BACKENDS, CHOICES, CHOICE_LABELS, backendOf, pairRuns } from './agent-backend.mjs';
 

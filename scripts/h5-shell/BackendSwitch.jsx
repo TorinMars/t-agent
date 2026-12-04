@@ -17,15 +17,15 @@ import { Icon } from './Icons.jsx';
 import { shallowEqual } from './store.mjs';
 import { useStore } from './use-store.mjs';
 import { AGENTS, switchRuns } from './agent-backend.mjs';
-import { switchView, codexCarry } from './backend-switch.mjs';
+import { switchView } from './backend-switch.mjs';
 
-// "Switch backend" ("Switch backend" in docs/design/page-dialogs.md; the rules in docs/design/agent-backends.md): a running Claude or Codex session continues on
+// "Switch backend" ("Switch backend" in docs/design/page-dialogs.md; the rules in docs/design/agent-backends.md): a running Claude session continues on
 // Official, DeepSeek or GLM. Two parts. The row `#h5-session-backend` of the session header's More menu (`BackendMenuItem`; the session row's menu in the task list has
 // the same entry, h5.js), and the dialog `#h5-backend-switch` (`BackendSwitchDialog`, drawn by App.jsx from `state.backendSwitch`), which the blue tag of the
 // header opens too. h5.js (`ui.actions.openBackendSwitch`, `backendSwitchPick`, `backendSwitchGo`) holds the requests; the rules of the options, the button and
 // the request body are the pure functions of agent-backend.mjs (`switchState`, `optionNote`).
 
-// The row of the header's More menu. Only a Claude or Codex session has it (OpenCode, a plain terminal and a notebook have no backends). An engine whose
+// The row of the header's More menu. Only a Claude session has it (OpenCode, a plain terminal and a notebook have no backends). An engine whose
 // `/info` was read and lists no `terminal:backend-switch` shows it off, with the reason; one not read yet shows it (its proxy answers 501 in the dialog).
 const MENU = state => {
   const shown = state.shownTarget;
@@ -50,21 +50,18 @@ export function BackendMenuItem({ ui, onClose }) {
   );
 }
 
-const AGENT_NAMES = { claude: 'Claude', codex: 'Codex' };
+const AGENT_NAMES = { claude: 'Claude' };
 const KEEP_TEXT = 'The session restarts and continues this conversation on the new backend. The text of this terminal is cleared; the conversation is not.';
 const FRESH_TEXT = 'No message has been sent in this session yet, so it starts new on the new backend.';
-// Codex keeps a thread under the provider it began on: a fork onto DeepSeek or GLM, a new conversation back on Official ("Codex across providers" in docs/design/agent-backends.md).
-const FORK_TEXT = 'Codex continues this conversation as a copy on the new backend. The current conversation stays in Earlier sessions. The text of this terminal is cleared.';
-const CODEX_FRESH_TEXT = 'Codex cannot carry this conversation back to Official: a new conversation starts here; the current one stays in Earlier sessions.';
 const KEY_TEXT = 'Add key opens Settings, Agent backends. Nothing changes until you choose Switch.';
 const UNAVAILABLE_TEXT = 'A backend that cannot run on this engine stays in the list with its reason. Keys are shared by all your engines.';
 
 // The line under an option: Official names whose login it is; a provider its model and key state, or why it cannot be chosen (`optionNote`).
-function noteOf(option, agent, engine, blocked) {
+function noteOf(option, engine, blocked) {
   if (blocked) return t(`${engine || 'This engine'} needs an update first`);
   if (option.id === null || option.id === undefined) {
-    if (engine) return t(agent === 'codex' ? `OpenAI, the Codex login of ${engine}` : `Anthropic, the Claude login of ${engine}`);
-    return t(agent === 'codex' ? 'OpenAI, your Codex login and config' : 'Anthropic, your Claude login');
+    if (engine) return t(`Anthropic, the Claude login of ${engine}`);
+    return t('Anthropic, your Claude login');
   }
   if (option.available === false) return option.message ? t(option.message) : t(`${engine || 'This engine'} needs an update first`);
   if (option.key_set === false) return t('No key yet');
@@ -99,7 +96,6 @@ export function BackendSwitchDialog({ state, ui }) {
   const needsKey = options.some(option => (option.id || null) && option.available !== false && option.key_set === false);
   const unavailable = options.some(option => option.available === false);
   const close = () => { if (!busy) ui.actions.backendSwitchClose(); };
-  const carry = codexCarry(info, picked);
   const waitingAnswer = decision.working && activity === 'waiting';
   return (
     <Dialog id="h5-backend-switch" open={Boolean(dialog)} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-backend-switch-title" aria-busy={busy || undefined}>
@@ -136,7 +132,7 @@ export function BackendSwitchDialog({ state, ui }) {
                         {current ? <Typography variant="caption" component="span" color="text.secondary" className="h5-backend-now">{t('now')}</Typography> : null}
                       </Typography>
                       <Typography variant="caption" component="span" color={warn ? 'warning.main' : 'text.secondary'} className="h5-backend-note" sx={{ lineHeight: '16px', overflowWrap: 'anywhere' }}>
-                        {noteOf(option, agent, engine, blocked)}
+                        {noteOf(option, engine, blocked)}
                       </Typography>
                     </Box>
                   )}
@@ -157,7 +153,7 @@ export function BackendSwitchDialog({ state, ui }) {
       ) : null}
       {info ? (
         <Note id="h5-backend-switch-note" icon="infoCircle">
-          {t(carry === 'fork' ? FORK_TEXT : carry === 'fresh' ? CODEX_FRESH_TEXT : needsKey ? KEY_TEXT : unavailable ? UNAVAILABLE_TEXT : info.session === 'fresh' ? FRESH_TEXT : KEEP_TEXT)}
+          {t(needsKey ? KEY_TEXT : unavailable ? UNAVAILABLE_TEXT : info.session === 'fresh' ? FRESH_TEXT : KEEP_TEXT)}
         </Note>
       ) : null}
       {busy ? (

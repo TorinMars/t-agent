@@ -21,14 +21,3 @@ export function switchView(dialog, terminalActivity) {
   const activity = (dialog && dialog.busyState) || (info ? feed : undefined);
   return { options, activity, decision: switchState(info ? { ...info, options } : null, dialog ? dialog.picked : undefined, activity) };
 }
-
-// What the picked choice does with a Codex conversation ("Codex across providers" in docs/design/agent-backends.md): 'fork' (onto DeepSeek or GLM the conversation goes on
-// as a copy in a new thread) or 'fresh' (back on Official a new conversation starts). null for Claude, for no choice, for the current backend and for an answer that does
-// not say (an older engine). The answer's own `session` of each option decides; the dialog says it before the person switches.
-export function codexCarry(info, picked) {
-  if (!info || info.agent !== 'codex' || picked === undefined) return null;
-  const id = picked && picked !== 'official' ? String(picked) : null;
-  if (id === (info.current || null)) return null;
-  const option = (Array.isArray(info.options) ? info.options : []).find(entry => (entry.id || null) === id);
-  return option && (option.session === 'fork' || option.session === 'fresh') ? option.session : null;
-}

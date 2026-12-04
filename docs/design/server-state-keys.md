@@ -27,7 +27,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `speech:<owner>` | system_state | shared | settings sync, group voice (encrypted) | `services/speech.js` |
 | `oss-images:<owner>` | system_state | shared | settings sync, group oss (encrypted) | `services/oss-images.js` |
 | `oss_agent_access_v1` | system_state | shared | settings sync, group oss-agent-access | `services/oss-agent-settings.js` |
-| `agent-config:<owner>` | system_state | shared | settings sync, group agent-config: the Claude / Codex defaults; the per-server overrides and push results in the same row stay here (keyed by `local` and this machine's `remote_servers` row ids) | `services/agent-config.js` |
+| `agent-config:<owner>` | system_state | shared | settings sync, group agent-config: the Claude defaults (a "codex" part an older engine still sends is ignored and dropped on the next write); the per-server overrides and push results in the same row stay here (keyed by `local` and this machine's `remote_servers` row ids) | `services/agent-config.js` |
 | `attention-summary:<owner>` | system_state | shared | settings sync, group attention-summary (encrypted) | `services/attention-summary.js` |
 | `attention-guide:<owner>` | system_state | shared | settings sync, group attention-guide: `dismissed` and `pageOnly`; `paired` and `tested` in the same row stay here (what was done on this machine) | `services/attention-guide.js` |
 | `attention-notify:<owner>` | system_state | shared | settings sync, group notify-rules (encrypted) | `services/attention-notify.js` |
@@ -43,7 +43,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `usage_memories_digest_v1` | system_state | shared | settings sync, group usage-memories-digest: the "Write a weekly digest" switch of the memories | `services/usage-time.js` |
 | `learn-voice:<owner>` | system_state | shared | settings sync, group learn-voice (encrypted): the Bailian key and workspace id of the Learn voice | `services/learn-voice-keys.js` |
 | `claude-backends:<owner>` | system_state | shared | settings sync, group claude-backends (encrypted): the DeepSeek key and the models of Claude terminals that run on another backend | `services/claude-backends.js` |
-| `agent-backends:<owner>` | system_state | shared | settings sync, group agent-backends (encrypted): the GLM key, region and models and the Codex model of DeepSeek; the DeepSeek key stays in claude-backends | `services/agent-backends.js` |
+| `agent-backends:<owner>` | system_state | shared | settings sync, group agent-backends (encrypted): the GLM key, region and models (a "codexModel" field of an older engine is ignored and dropped on the next write); the DeepSeek key stays in claude-backends | `services/agent-backends.js` |
 | `access_alerts_v1` | system_state | shared | settings sync, group access-alerts: the "Alert me about new devices" switch of the access log | `services/access-log.js` |
 | `page_state_v1:<owner>` | system_state | shared | the shared page state sync | `services/page-state.js` |
 | `task_order_v1` | system_state | shared | the shared task order sync, last writer wins | `services/task-order.js` |
@@ -63,7 +63,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `device_tier_v1` | system_state | device | the "Company computer" flag of this machine | `services/device-tier.js` |
 | `sign_in_handover_v1` | system_state | device | whether this machine accepts sign-in hand-overs from its linked engines (Settings → Devices): a choice about logins to this machine | `services/sign-in-handover.js` |
 | `peer_fs_v1` | system_state | device | whether linked sessions may read this machine's files (settings sync group peer-fs: device) | `services/peer-fs-settings.js` |
-| `rule_sync_v1` | system_state | device | this machine's role in the rules and skills sync, and its state | `services/rule-sync.js` |
+| `rule_sync_v1` | system_state | device | this machine's role in the rules and skills sync, and its state (a "codex" flag or applied entry an older version stored is ignored and dropped on the next write) | `services/rule-sync.js` |
 | `browser_ext_v1` | system_state | device | the browsers paired with this machine (token hashes) | `services/browser-bridge.js` |
 | `browser_permissions_v1` | system_state | device | the saved browser permissions of this machine's sessions and the default mode of a new handover: a rule names a session of this engine and only this engine's bridge reads it | `services/browser-approvals.js` |
 | `frp_config` | system_state | device | the frp tunnel of this machine | `services/frp.js` |

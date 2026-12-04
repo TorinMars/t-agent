@@ -157,7 +157,7 @@ CREATE TABLE IF NOT EXISTS task_terminals (
   PRIMARY KEY (task_id, terminal_id)
 );
 
--- Chat-style Claude / Codex conversations of a task. session_id is the agent's own session (set once the first turn starts, or when an existing one is resumed).
+-- Chat-style Claude conversations of a task. session_id is the agent's own session (set once the first turn starts, or when an existing one is resumed).
 CREATE TABLE IF NOT EXISTS agent_conversations (
   id TEXT PRIMARY KEY,
   task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -598,7 +598,7 @@ CREATE TABLE IF NOT EXISTS usage_time (
   hour       INTEGER NOT NULL,                   -- 0..23, UTC
   start      INTEGER NOT NULL,                   -- the start of that hour, milliseconds since 1970
   surface    TEXT    NOT NULL DEFAULT '',        -- sessions | learn | mindmaps | attention | settings | other ('' for the session clocks)
-  kind       TEXT    NOT NULL DEFAULT '',        -- claude | codex | opencode | terminal | notebook, or ''
+  kind       TEXT    NOT NULL DEFAULT '',        -- claude | opencode | terminal | notebook, or ''
   task       TEXT    NOT NULL DEFAULT '',        -- '<instance>|<task id>' or ''
   session    TEXT    NOT NULL DEFAULT '',        -- '<instance>|<task id>|<terminal id>' or ''
   page_s     INTEGER NOT NULL DEFAULT 0,         -- on the page (the page's beats)

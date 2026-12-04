@@ -1,6 +1,6 @@
 // The settings of the agent backends (services/agent-backends.js, "Agent backends" in docs/design/agent-backends.md):
 //   GET /api/agent-backends/settings -> { backends: { deepseek: {...}, glm: {...} } }
-//   PUT /api/agent-backends/settings { backend, api_key?, clear?, region?, claude_model?, claude_small_model?, codex_model? } -> the same answer
+//   PUT /api/agent-backends/settings { backend, api_key?, clear?, region?, claude_model?, claude_small_model? } -> the same answer
 // Status only: a key is never in an answer. The settings are one shared setting (settings sync, groups agent-backends and claude-backends), so there is no /v1
 // route and nothing in the device-settings allowlist; a linked engine gets them through the sync.
 const express = require('express');

@@ -51,13 +51,12 @@
 
   <section class="card" id="dev-card">
     <h2>Dev environment</h2>
-    <p class="hint">Install Claude Code and Codex, generate an SSH key if none exists (existing ones are never overwritten and installed tools are skipped), and configure a sync of the remote user-level rules and default configuration before every claude / codex start.</p>
+    <p class="hint">Install Claude Code, generate an SSH key if none exists (existing ones are never overwritten and installed tools are skipped), and configure a sync of the remote user-level rules and default configuration before every claude start.</p>
     <div class="row">
       <label class="check"><input type="checkbox" id="dev-claude" checked> Claude Code <span class="badge" data-installed="claude"></span></label>
-      <label class="check"><input type="checkbox" id="dev-codex" checked> Codex <span class="badge" data-installed="codex"></span></label>
       <label class="check"><input type="checkbox" id="dev-ssh" checked> SSH key <span class="badge" data-installed="ssh_key"></span></label>
-      <label class="check"><input type="checkbox" id="dev-sync" checked> Claude / Codex rules and default configuration sync <span class="badge" data-installed="sync"></span></label>
-      <label class="check"><input type="checkbox" id="dev-ta" checked> Unified command ta (one command to start Claude / Codex) <span class="badge" data-installed="ta"></span></label>
+      <label class="check"><input type="checkbox" id="dev-sync" checked> Claude rules and default configuration sync <span class="badge" data-installed="sync"></span></label>
+      <label class="check"><input type="checkbox" id="dev-ta" checked> Unified command ta (one command to start Claude) <span class="badge" data-installed="ta"></span></label>
       <label class="check"><input type="checkbox" id="dev-pm2" checked> PM2 process management (installed to the user directory when Node.js is missing) <span class="badge" data-installed="pm2"></span></label>
     </div>
     <div class="row" id="apps-row" hidden>
@@ -211,7 +210,6 @@
   function devPayload(check) {
     const skip = [];
     if (!$('dev-claude').checked) skip.push('claude');
-    if (!$('dev-codex').checked) skip.push('codex');
     if (!$('dev-ssh').checked) skip.push('ssh');
     if (!$('dev-sync').checked) skip.push('sync');
     if (!$('dev-ta').checked) skip.push('ta');

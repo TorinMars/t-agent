@@ -52,7 +52,7 @@ struct ActivityTerminal: Equatable {
     var taskTitle = ""  // one line
     var terminalID = ""
     var title = ""  // the terminal's title, one line
-    var agent = ""  // claude, codex, opencode or "" (a plain terminal or an unknown agent)
+    var agent = ""  // claude, opencode or "" (a plain terminal or an unknown agent)
     var state: ActivityState = .running
     var since: Date?  // the last state change; nil when the answer has none
     var openPath = ""  // a path activityOpenPath accepts, else empty (the row then opens nothing)
@@ -114,7 +114,7 @@ func decodeActivityTerminal(_ object: [String: Any]) -> ActivityTerminal? {
     let engine = text("engine")
     return ActivityTerminal(engine: engine.isEmpty ? "local" : engine, taskID: text("task_id"), taskTitle: text("task_title"),
                             terminalID: text("terminal_id"), title: text("title"),
-                            agent: ["claude", "codex", "opencode"].contains(agent) ? agent : "", state: state,
+                            agent: ["claude", "opencode"].contains(agent) ? agent : "", state: state,
                             since: activityTime(object["since"]),
                             openPath: (object["open_path"] as? String).flatMap(activityOpenPath) ?? "",
                             waitingKind: ["select", "accept"].contains(text("waiting_kind")) ? text("waiting_kind") : "")
@@ -147,11 +147,10 @@ func elapsedText(_ seconds: TimeInterval) -> String {
     return L("{1}h {2}m", String(total / 3600), String(total % 3600 / 60))
 }
 
-/// Who runs in the terminal: Claude, Codex or OpenCode, else the terminal's title, else "Terminal".
+/// Who runs in the terminal: Claude or OpenCode, else the terminal's title, else "Terminal".
 func activityAgentLabel(_ terminal: ActivityTerminal) -> String {
     switch terminal.agent {
     case "claude": return "Claude"
-    case "codex": return "Codex"
     case "opencode": return "OpenCode"
     default: return terminal.title.isEmpty ? L("Terminal") : terminal.title
     }
@@ -424,12 +423,12 @@ func sampleActivity(now: Date) -> [ActivityTerminal] {
     }
     return sortActivity([
         terminal("Build the widget API", "Claude 1", "claude", .running, ago: 185, "20"),
-        terminal("Translate the strings", "Codex", "codex", .running, ago: 3720, "23"),
+        terminal("Translate the strings", "OpenCode", "opencode", .running, ago: 3720, "23"),
         terminal("Deploy the staging build", "Claude 2", "claude", .waiting, ago: 720, "12"),
         terminal("Fix the flaky stream test in the CI pipeline", "Claude", "claude", .running, ago: 42, "22"),
         terminal("", "npm run watch", "", .running, ago: 7300, "21"),
         terminal("Refactor the login flow", "Claude", "claude", .done, ago: 40, "9"),
-        terminal("Check the new icons", "Codex", "codex", .done, ago: 900, "14"),
+        terminal("Check the new icons", "OpenCode", "opencode", .done, ago: 900, "14"),
     ])
 }
 
@@ -465,7 +464,7 @@ func runActivitySelfTest(_ check: (String, Bool) -> Void) {
     {"terminals":[
       {"engine":"local","task_id":"12","task_title":"Fix the\\nlogin","terminal_id":"t3","title":"Claude 1","agent":"claude",
        "state":"waiting","since":"2026-11-18T10:00:00.000Z","open_path":"/?openTerminal=local:12:t3"},
-      {"task_id":"13","state":"running","since":"2026-11-18T10:05:00Z","agent":"CODEX","open_path":"/?openTerminal=local:13:t1"},
+      {"task_id":"13","state":"running","since":"2026-11-18T10:05:00Z","agent":"OPENCODE","open_path":"/?openTerminal=local:13:t1"},
       {"task_id":"14","state":"idle"},
       {"task_id":"15","state":"done","agent":"gemini","title":"Shell","open_path":"javascript:alert(1)"},
       {"task_id":"16","state":"running","since":"2026-11-18T10:06:00Z","open_path":null},
@@ -480,9 +479,9 @@ func runActivitySelfTest(_ check: (String, Bool) -> Void) {
     check("activity: every field of a full terminal", waiting == ActivityTerminal(
         engine: "local", taskID: "12", taskTitle: "Fix the login", terminalID: "t3", title: "Claude 1", agent: "claude",
         state: .waiting, since: Date(timeIntervalSince1970: 1_794_996_000), openPath: "/?openTerminal=local:12:t3"))
-    let codex = decoded.first { $0.taskID == "13" }
+    let opencode = decoded.first { $0.taskID == "13" }
     check("activity: missing fields get their defaults, times without a fraction are read",
-          codex?.engine == "local" && codex?.agent == "codex" && codex?.title == "" && codex?.since == Date(timeIntervalSince1970: 1_794_996_300))
+          opencode?.engine == "local" && opencode?.agent == "opencode" && opencode?.title == "" && opencode?.since == Date(timeIntervalSince1970: 1_794_996_300))
     let shell = decoded.first { $0.taskID == "15" }
     check("activity: an unknown agent and a bad open_path are dropped", shell?.agent == "" && shell?.openPath == ""
           && decoded.first { $0.taskID == "16" }?.openPath == "")
@@ -521,9 +520,9 @@ func runActivitySelfTest(_ check: (String, Bool) -> Void) {
           kindLabel("1") == "Needs selection" && kindLabel("2") == "Needs acceptance" && kindLabel("3") == "Waiting for you"
           && kindLabel("4") == "Running" && kinds.first { $0.taskID == "3" }?.waitingKind == ""
           && activityRowSpeech(kinds.first { $0.taskID == "1" }!, now: Date()).contains("Needs selection"))
-    check("activity: the agent label is Claude, Codex, OpenCode, the title, else Terminal",
+    check("activity: the agent label is Claude, OpenCode, the title, else Terminal",
           activityAgentLabel(ActivityTerminal(title: "Claude 2", agent: "claude")) == "Claude"
-          && activityAgentLabel(ActivityTerminal(agent: "codex")) == "Codex"
+          && activityAgentLabel(ActivityTerminal(agent: "gemini")) == "Terminal"
           && activityAgentLabel(ActivityTerminal(agent: "opencode")) == "OpenCode"
           && activityAgentLabel(ActivityTerminal(title: "npm run watch")) == "npm run watch"
           && activityAgentLabel(ActivityTerminal()) == "Terminal")
@@ -591,7 +590,7 @@ func runActivitySelfTest(_ check: (String, Bool) -> Void) {
     check("capsule: the tooltip and VoiceOver label read the three numbers", controller.testTooltip == "12 open \u{00B7} 4 need you \u{00B7} 2 running")
     let lines = controller.testLines
     check("panel: Working now comes first with its rows", lines.first?.contains("Working now") == true
-          && lines.count > 5 && lines[1] == "Fix the login  Claude" && lines[2] == "Terminal" && lines[3] == "Codex"
+          && lines.count > 5 && lines[1] == "Fix the login  Claude" && lines[2] == "Terminal" && lines[3] == "OpenCode"
           && controller.testActivityRows.count == 4 && lines[5].contains("Needs you"))
     let rows = controller.testActivityRows
     check("panel: the rows' states and times", rows.map { $0.stateField.stringValue } == ["Waiting for you  10m", "Running  4m", "Running  5m", "Finished"])

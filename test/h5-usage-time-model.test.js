@@ -47,7 +47,8 @@ test('tiles, bars, tasks and kinds from a summary', async () => {
   const rows = taskRows([{ task: 'inst-a|1', looked_s: 44400, worked_s: 100800 }, { task: 'inst-a|2', looked_s: 14700, worked_s: 32400 }]);
   assert.deepEqual(rows.map(row => Math.round(row.share * 100)), [100, 33]);
   assert.equal(lookedText(rows[0]), '12 h 20 min / 28 h');
-  assert.equal(kindsLine([{ kind: 'claude', share: 0.62 }, { kind: 'codex', share: 21 }, { kind: 'terminal', share: 0.12 }, { kind: 'notebook', share: 0.05 }, { kind: 'x', share: 1 }]), 'Kinds of session: Claude 62%, Codex 21%, terminals 12%, notebooks 5%.');
+  assert.equal(kindsLine([{ kind: 'claude', share: 0.62 }, { kind: 'opencode', share: 21 }, { kind: 'terminal', share: 0.12 }, { kind: 'notebook', share: 0.05 }, { kind: 'x', share: 1 }]), 'Kinds of session: Claude 62%, OpenCode 21%, terminals 12%, notebooks 5%.');
+  assert.equal(kindsLine([{ kind: 'claude', share: 0.5 }, { kind: 'codex', share: 0.3 }, { kind: 'terminal', share: 0.2 }]), 'Kinds of session: Claude 50%, terminals 50%.', 'a kind that is gone (old time records) counts as a terminal');
   assert.equal(kindsLine([]), '');
 });
 

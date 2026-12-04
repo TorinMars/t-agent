@@ -1,12 +1,11 @@
 // TerminalInputLine.read: does the input line under the cursor already hold typed text? Fake xterm buffers (the xterm 5.5 buffer API) stand for the screens
-// of Claude Code, Codex and shells; a few cases go through a real headless xterm to prove the API is used the way xterm provides it.
+// of Claude Code and shells; a few cases go through a real headless xterm to prove the API is used the way xterm provides it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Terminal } = require('@xterm/headless');
 const { read } = require('../public/js/terminal-input-line');
 
 const CLAUDE = '❯';
-const CODEX = '›';
 const RULE = '─'.repeat(40);
 
 // A row is a string with optional styled parts: [[d:dim text]], [[i:inverse text]], [[g:palette color 8 text]].
@@ -76,18 +75,6 @@ test('Claude Code: multi-line input is read from its marker row, wherever the cu
   // A user message of the transcript above the box's top border is not part of the input.
   const transcript = [`${CLAUDE} an older prompt`, RULE, '', RULE];
   assert.deepEqual(read(fakeBuffer(transcript, { cursor: [0, 2] })), { known: false, hasText: false });
-});
-
-test('Codex: empty with a dim placeholder, and with text', () => {
-  const empty = ['> earlier output', '', `${CODEX} [[d:Ask Codex to do anything]]`, '', '  [[d:? for shortcuts]]   [[d:100% context left]]'];
-  assert.deepEqual(read(fakeBuffer(empty, { cursor: [2, 2] })), { known: true, hasText: false });
-  const filled = ['', '', `${CODEX} write the tests`, '', '  [[d:? for shortcuts]]'];
-  assert.deepEqual(read(fakeBuffer(filled, { cursor: [17, 2] })), { known: true, hasText: true });
-  // Multi-line Codex input: the cursor on the second row; footer hints below never count.
-  const multi = ['', `${CODEX} first`, '  second', '', '  footer text that is not dim'];
-  assert.deepEqual(read(fakeBuffer(multi, { cursor: [8, 2] })), { known: true, hasText: true });
-  const emptyFooter = ['', `${CODEX} `, '', '  footer text that is not dim'];
-  assert.deepEqual(read(fakeBuffer(emptyFooter, { cursor: [2, 1] })), { known: true, hasText: false });
 });
 
 test('shells: "$", "%", "#" and starship prompts, empty and with text', () => {

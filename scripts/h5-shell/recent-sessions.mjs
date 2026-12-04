@@ -10,7 +10,7 @@
 import { backendOf } from './agent-backend.mjs';
 
 export const RECENT_MAX = 12;
-const AGENTS = new Set(['claude', 'codex', 'opencode', 'notebook']);
+const AGENTS = new Set(['claude', 'opencode', 'notebook']);
 const CLIENTS = new Set(['phone', 'computer', 'mac', 'home']);
 const DEVICE = /^[a-z0-9]{8,32}$/;
 
@@ -29,9 +29,9 @@ export function cleanEntry(entry) {
   const agent = AGENTS.has(entry.agent) ? entry.agent : null;
   const lastUsed = Number(entry.lastUsed);
   // Where it was noted (`client`, `device`; "The continue hint" in docs/design/continue-and-drafts.md), kept only when present.
-  // The backend a Claude or Codex session runs on (`deepseek`, `glm`), kept only when there is one: its blue tag in the Recent list (agent-backend.mjs). The explicit
+  // The backend a Claude session runs on (`deepseek`, `glm`), kept only when there is one: its blue tag in the Recent list (agent-backend.mjs). The explicit
   // `official` is kept too: a session that went back to Official must lose its tag on every device (the merge fills a missing field from an older entry, never this one).
-  const seen = { ...((agent === 'claude' || agent === 'codex') && (backendOf(entry) || entry.backend === 'official') ? { backend: entry.backend } : {}), ...(CLIENTS.has(entry.client) ? { client: entry.client } : {}), ...(typeof entry.device === 'string' && DEVICE.test(entry.device) ? { device: entry.device } : {}) };
+  const seen = { ...(agent === 'claude' && (backendOf(entry) || entry.backend === 'official') ? { backend: entry.backend } : {}), ...(CLIENTS.has(entry.client) ? { client: entry.client } : {}), ...(typeof entry.device === 'string' && DEVICE.test(entry.device) ? { device: entry.device } : {}) };
   return Number.isFinite(lastUsed) && lastUsed > 0 ? { sourceKey, taskId, terminalId, title, agent, lastUsed, ...seen } : { sourceKey, taskId, terminalId, title, agent, ...seen };
 }
 

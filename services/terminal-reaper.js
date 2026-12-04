@@ -1,8 +1,7 @@
 'use strict';
 // Terminates the foreground job of each terminal's tty when a terminal closes or the server exits.
-// node-pty's kill() only sends SIGHUP to the shell. Agent CLIs such as Codex ignore SIGHUP, survive as
-// orphans and keep holding their session lock (~/.codex/thread-writer-locks/<id>.lock), so the reopened
-// terminal's `codex resume` reports "This conversation is open in another app".
+// node-pty's kill() only sends SIGHUP to the shell. An agent CLI that ignores SIGHUP survives as an
+// orphan and keeps holding its session, so the reopened terminal's resume can report that the conversation is open in another app.
 // Only the foreground process group is signalled: background jobs (`cmd &`, `nohup`) live in other
 // groups and are left alone, so whatever the user detached on purpose keeps running.
 const childProcess = require('child_process');

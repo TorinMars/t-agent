@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, urlparse
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 MAX_BODY = 64 * 1024
 IDLE_TIMEOUT = 30 * 60
-DEV_SKIPS = ("claude", "codex", "ssh", "sync", "ta", "pm2")
+DEV_SKIPS = ("claude", "ssh", "sync", "ta", "pm2")
 HOME = os.path.expanduser("~")
 
 
@@ -56,7 +56,7 @@ def build_job(payload, scripts_dir, system):
         argv = ["bash", os.path.join(scripts_dir, "install-claude-code.sh")]
         skip = payload.get("skip") or []
         if not isinstance(skip, list) or any(item not in DEV_SKIPS for item in skip):
-            raise ValueError("skip only supports claude, codex, ssh, sync, ta, pm2")
+            raise ValueError("skip only supports claude, ssh, sync, ta, pm2")
         for item in skip:
             argv += ["--skip", item]
         if payload.get("check"):
@@ -115,7 +115,6 @@ def collect_state(scripts_dir):
         "scripts_ready": all(os.path.isfile(os.path.join(scripts_dir, n)) for n in ("install-claude-code.sh", "install-proxy.sh")),
         "installed": {
             "claude": bool(which_in_user_path("claude")),
-            "codex": bool(which_in_user_path("codex")),
             "ssh_key": bool(ssh_keys),
             "pm2": bool(which_in_user_path("pm2")),
             "ta": os.path.isfile(os.path.join(HOME, ".local", "bin", "ta")),

@@ -38,7 +38,7 @@ const DEVICES = { devices: [
 // `syncOff`: GET /api/settings-sync answers as a service with SETTINGS_SYNC_ENABLED=false does (routes/settings-sync.js `off()`).
 function mockServer({ scopes, devices, syncOff }) {
   window.calls = [];
-  const skills = home => ({ skills: ['t-attention', 'tcli'].map(name => ({ name, description: `The ${name} skill.`, claude: { installed: false, current: false, conflict: null, path: `${home}/.claude/skills/${name}/SKILL.md` }, codex: { installed: false, current: false, conflict: null, path: `${home}/.codex/skills/${name}/SKILL.md` } })), old_task_tracker: { claude: false, codex: false }, user: null });
+  const skills = home => ({ skills: ['t-attention', 'tcli'].map(name => ({ name, description: `The ${name} skill.`, claude: { installed: false, current: false, conflict: null, path: `${home}/.claude/skills/${name}/SKILL.md` } })), old_task_tracker: { claude: false }, user: null });
   const local = {
     '/auth/me': { work_dir: null, effective_work_dir: '/home/t/tasks', access_mode: 'remote', authenticator_bound: true, listen_host: '0.0.0.0' },
     '/api/settings-sync': syncOff
@@ -56,7 +56,7 @@ function mockServer({ scopes, devices, syncOff }) {
     '/api/system/version': { app_version: '2.121.0', boot_id: 'b1' },
     '/api/system/engine-name': { name: 'T01', default_name: 't01', custom: true },
     '/api/peer-fs/settings': { enabled: false },
-    '/api/rule-sync': { role: 'off', codex: false, local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/home/t/.claude/CLAUDE.md', import_line: '@shared.md' },
+    '/api/rule-sync': { role: 'off', local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/home/t/.claude/CLAUDE.md', import_line: '@shared.md' },
     '/api/rule-sync/shared': { source: { local: true, name: 'T01' } },
     '/api/remote-tokens': [],
     '/api/attention/tokens': { tokens: [] },
@@ -74,7 +74,7 @@ function mockServer({ scopes, devices, syncOff }) {
     '/auth/me': { work_dir: '/k01/work', effective_work_dir: '/k01/work' },
     '/peer-fs/settings': { enabled: true },
     '/agent-skills': skills('/Users/k'),
-    '/rule-sync': { role: 'off', codex: false, local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/Users/k/.claude/CLAUDE.md', import_line: '@shared.md' },
+    '/rule-sync': { role: 'off', local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/Users/k/.claude/CLAUDE.md', import_line: '@shared.md' },
     '/rule-sync/shared': { source: { local: false, name: 'T01' } },
     '/attention/widget/settings': { enabled: false, language: 'auto', platform_supported: true, swiftc: true, running: false, building: false, last_error: null },
   };

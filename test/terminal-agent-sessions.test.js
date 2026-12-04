@@ -62,35 +62,25 @@ test('a name given at creation, or by a rename, wins over the Claude session tit
   }
 });
 
-test('a new Codex terminal binds the session started after it and takes its thread name', () => {
+test('Codex is gone: a terminal made for it is a plain shell, an old row is listed as one, and its sessions are an empty list', () => {
   const row = terminal.createTerminal(task.id, { agent: 'codex' });
-  const day = path.join(home, '.codex', 'sessions', '2026', '10', '25');
-  fs.mkdirSync(day, { recursive: true });
-  const meta = (id, timestamp) => ({ type: 'session_meta', payload: { id, cwd: task.work_dir, timestamp } });
-  fs.writeFileSync(path.join(day, 'rollout-old.jsonl'), jsonl([meta('dddddddd-0000', new Date(Date.now() - 3600_000).toISOString())]));
-  assert.equal(titles()[row.terminal_id][1], 'Codex 3', 'an older session is not claimed');
-  fs.writeFileSync(path.join(day, 'rollout-new.jsonl'), jsonl([meta('eeeeeeee-1111', new Date(Date.now() + 1000).toISOString())]));
-  fs.writeFileSync(path.join(home, '.codex', 'session_index.jsonl'), jsonl([{ id: 'eeeeeeee-1111', thread_name: 'Thread one' }, { id: 'eeeeeeee-1111', thread_name: 'Thread renamed' }]));
-  assert.deepEqual(titles()[row.terminal_id], ['codex', 'Thread renamed']);
-  assert.equal(db.prepare('SELECT agent_session_id FROM task_terminals WHERE terminal_id = ?').get(row.terminal_id).agent_session_id, 'eeeeeeee-1111');
-});
-
-test('a rename of a Codex terminal (the phone menu offers it) wins over a later thread rename', () => {
-  const row = db.prepare("SELECT terminal_id FROM task_terminals WHERE agent = 'codex'").get();
-  const index = path.join(home, '.codex', 'session_index.jsonl');
-  const before = fs.readFileSync(index, 'utf8');
-  assert.equal(terminal.renameTerminal(task.id, row.terminal_id, 'Phone name').title, 'Phone name');
-  fs.appendFileSync(index, jsonl([{ id: 'eeeeeeee-1111', thread_name: 'Renamed later in Codex' }]));
-  assert.deepEqual(titles()[row.terminal_id], ['codex', 'Phone name']);
-  fs.writeFileSync(index, before); // the next tests read the thread names as they were
-  db.prepare('UPDATE task_terminals SET title_custom = 0 WHERE terminal_id = ?').run(row.terminal_id);
+  assert.equal(row.agent, null);
+  assert.equal(row.title, 'Terminal 3');
+  assert.equal(db.prepare('SELECT agent FROM task_terminals WHERE terminal_id = ?').get(row.terminal_id).agent, null);
+  assert.deepEqual(titles()[row.terminal_id], [null, 'Terminal 3']);
+  // A row of an older version that still says 'codex' (before the data migration ran): listed without an agent, nothing to reopen, no session read.
+  db.prepare("UPDATE task_terminals SET agent = 'codex', agent_session_id = 'eeeeeeee-1111' WHERE terminal_id = ?").run(row.terminal_id);
+  assert.deepEqual(titles()[row.terminal_id], [null, 'Terminal 3']);
+  assert.equal(terminal.reopenCommand(task.id, row.terminal_id, task.work_dir), null);
+  assert.equal(terminal.terminalInfo(task.id, row.terminal_id).agent, null);
+  assert.deepEqual(terminal.listAgentSessions(task, 'codex'), []);
+  assert.throws(() => terminal.listAgentSessions(task, 'gemini'), /INVALID_AGENT/);
+  db.prepare('DELETE FROM task_terminals WHERE terminal_id = ?').run(row.terminal_id);
 });
 
 test('a reopened agent terminal resumes its bound session', () => {
   const claude = db.prepare("SELECT terminal_id, agent_session_id FROM task_terminals WHERE agent = 'claude'").get();
-  const codex = db.prepare("SELECT terminal_id, agent_session_id FROM task_terminals WHERE agent = 'codex'").get();
   assert.equal(terminal.reopenCommand(task.id, claude.terminal_id, task.work_dir), `claude --resume ${claude.agent_session_id}`);
-  assert.equal(terminal.reopenCommand(task.id, codex.terminal_id, task.work_dir), 'codex resume eeeeeeee-1111');
   fs.rmSync(path.join(claudeFolder, `${claude.agent_session_id}.jsonl`));
   assert.equal(terminal.reopenCommand(task.id, claude.terminal_id, task.work_dir), `claude --session-id ${claude.agent_session_id}`, 'no file yet: start it again');
   assert.equal(terminal.reopenCommand(task.id, 'default', task.work_dir), null);
@@ -111,9 +101,9 @@ test('a Claude terminal gets the managed CLAUDE_CONFIG_DIR and none of the servi
     const plain = terminal.terminalLaunch(task.id, 'env-plain', task.work_dir, { peer: false });
     assert.equal(Object.hasOwn(plain.env, 'CLAUDE_CONFIG_DIR'), false, 'a plain terminal is not moved to the managed home');
     assert.equal(plain.env.ANTHROPIC_BASE_URL, host.ANTHROPIC_BASE_URL, 'and keeps the service\'s own environment');
-    const codex = terminal.terminalLaunch(task.id, 'env-codex', task.work_dir, { peer: false, agent: 'codex' });
-    assert.equal(Object.hasOwn(codex.env, 'CLAUDE_CONFIG_DIR'), false, 'Codex is unchanged');
-    assert.equal(codex.env.ANTHROPIC_BASE_URL, host.ANTHROPIC_BASE_URL, 'and keeps the service\'s own environment');
+    const opencode = terminal.terminalLaunch(task.id, 'env-opencode', task.work_dir, { peer: false, agent: 'opencode' });
+    assert.equal(Object.hasOwn(opencode.env, 'CLAUDE_CONFIG_DIR'), false, 'OpenCode is unchanged');
+    assert.equal(opencode.env.ANTHROPIC_BASE_URL, host.ANTHROPIC_BASE_URL, 'and keeps the service\'s own environment');
   } finally {
     for (const [name, value] of Object.entries(before)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
   }
@@ -123,7 +113,7 @@ test('a Claude terminal on a backend still gets its provider variables on top of
   const key = 'sk-test-deepseek-managed-home';
   const service = require('../services/agent-backends');
   const original = service.createAgentBackends;
-  service.createAgentBackends = () => ({ resolve: (owner, backend) => (backend === 'deepseek' ? { apiKey: key, keySource: 'own', region: '', claudeModel: '', claudeSmallModel: '', codexModel: '' } : null) });
+  service.createAgentBackends = () => ({ resolve: (owner, backend) => (backend === 'deepseek' ? { apiKey: key, keySource: 'own', region: '', claudeModel: '', claudeSmallModel: '' } : null) });
   try {
     const launch = terminal.terminalLaunch(task.id, 'env-backend', task.work_dir, { peer: false, agent: 'claude', backend: 'deepseek' });
     assert.equal(launch.env.CLAUDE_CONFIG_DIR, claudeRoot);

@@ -3,8 +3,8 @@
 // open, refreshing } and registers the actions of the details (PlanUsage.jsx).
 // When it reads (`GET {base}/agent-usage`, which answers the server's last reading at once):
 // - the engine of the shown session (this machine when none; plan-usage.mjs `shownKeyOf`) every 5 minutes while the page is visible, every 60 s while
-//   a Claude or Codex session of that engine runs (the server reads every minute then);
-// - about 10 s after a Claude or Codex session of that engine stops running (a turn ended), at most once in 30 s;
+//   a Claude session of that engine runs (the server reads every minute then);
+// - about 10 s after a Claude session of that engine stops running (a turn ended), at most once in 30 s;
 // - at once when the page is shown again and the last read is older than 60 s, and when another engine's session is shown;
 // - the other engines that report plan usage when the details open, and with each read while they are open.
 // Refresh in the details posts `{base}/agent-usage/refresh` (the server reads now) for the shown engine.

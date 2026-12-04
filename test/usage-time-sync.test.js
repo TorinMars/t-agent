@@ -13,7 +13,7 @@ const Database = require('better-sqlite3');
 
 const time = require('../services/usage-time');
 const { createMemories } = require('../services/usage-memories');
-const { createUsageTimeSync, CAPABILITY } = require('../services/usage-time-sync');
+const { createUsageTimeSync, timeFromPeer, CAPABILITY } = require('../services/usage-time-sync');
 const { createEngineUsageTimeSyncRouter } = require('../routes/usage-time-sync');
 const { createUsageTimeRouters } = require('../routes/usage-time');
 const { createSettingsSync } = require('../services/settings-sync');
@@ -124,6 +124,15 @@ async function makeNetwork(t, names, { links: pairs, pageSize = 500, capabilitie
 }
 const setOnline = (side, peerName, online) => { side.peers.find(peer => peer.name === peerName).online = online; };
 const uids = (side, table) => side.db.prepare(`SELECT uid FROM ${table} ORDER BY uid`).pluck().all();
+
+test('a time row of an older engine that says kind codex is still accepted from a peer (a refused row would stall the sync); an unknown kind is not', () => {
+  const peer = 'bbbbbbbb-0000-4000-8000-000000000002';
+  const start = Date.UTC(2026, 10, 24, 3);
+  const row = kind => ({ uid: 'ab'.repeat(16), engine: peer, client: 'computer', day: '2026-11-24', hour: 3, start, surface: 'sessions', kind, task: `${peer}|9`, session: `${peer}|9|c1`, page_s: 60, working_s: 0, waiting_s: 0, waits: '', rev: 1, updated_at: start });
+  assert.equal(timeFromPeer(row('codex')).kind, 'codex');
+  assert.equal(timeFromPeer(row('claude')).kind, 'claude');
+  assert.equal(timeFromPeer(row('vim')), null);
+});
 
 test('two linked services: time and memories made on each side are one set on both; the summaries agree; an echo changes nothing', async t => {
   const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });

@@ -20,7 +20,7 @@ import { ScopeLabel } from './ScopeLabel.jsx';
 import { SharedClaudeSettings } from './SharedClaudeSettings.jsx';
 
 // "Rules and skills sync", a part of Settings → Devices (GET / PUT /api/rule-sync and its actions, routes/rule-sync.js): one linked service is the source of a shared layer of
-// Claude rules, chosen skills and the same rules for Codex; services that receive only take it and never send anything. The shared rules can be edited
+// Claude rules and chosen skills; services that receive only take it and never send anything. The shared rules can be edited
 // here on every service (GET / PUT /api/rule-sync/shared): the text is always saved on the source. A receiver shows the local edits its guard replaced.
 // See "Rules and skills sync" in docs/design/rules-and-skills-sync.md.
 
@@ -239,7 +239,7 @@ function SharedRulesDialog({ open, wide, onClose, onSaved, call = api }) {
       const answer = await call('PUT', `${BASE}/shared`, { content, base_revision: base || loaded.content_revision });
       setLoaded(current => ({ ...current, content, content_revision: answer.content_revision, source: answer.source || current.source }));
       setConflict(null);
-      say('Saved. The receivers get it automatically within a few seconds. Running Claude and Codex sessions read it after a restart.');
+      say('Saved. The receivers get it automatically within a few seconds. Running Claude sessions read it after a restart.');
       if (onSaved) onSaved();
     } catch (error) {
       if (error.message === 'RULE_SYNC_SHARED_CHANGED' && error.data && error.data.current) { setConflict(error.data.current); say(''); }
@@ -370,7 +370,7 @@ function RuleSyncPart({ state, opened, call }) {
   useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
   return (
     <Section id="rule-sync" title="Rules and skills sync" aside={<ScopeLabel id="rule-sync" />}>
-      <Hint>{t('Share one set of Claude rules and skills (and the rules for Codex) from one linked service to the others. Your own CLAUDE.md content and unmarked skills are never sent or changed.')}</Hint>
+      <Hint>{t('Share one set of Claude rules and skills from one linked service to the others. Your own CLAUDE.md content and unmarked skills are never sent or changed.')}</Hint>
       {data ? (
         <>
           <RadioGroup id="h5-rule-sync-role" value={data.role} onChange={event => void save({ role: event.target.value })} aria-label={t('Role')}>
@@ -378,21 +378,19 @@ function RuleSyncPart({ state, opened, call }) {
               <FormControlLabel key={value} value={value} disabled={busy} sx={{ minHeight: 44, mr: 0 }} control={<Radio slotProps={{ input: { id: `h5-rule-sync-role-${value}` } }} />} label={t(label)} />
             ))}
           </RadioGroup>
-          {/* Saved at once: a switch row. */}
-          <SwitchRow inputId="h5-rule-sync-codex" label={t('Also put the shared rules into Codex (AGENTS.md)')} checked={Boolean(data.codex)} disabled={busy} onChange={on => void save({ codex: on })} />
           <LocalChanges changes={data.local_changes} busy={busy} act={act} />
           <SharedRules shared={shared} busy={busy} onEdit={() => setEditing(true)} />
           {data.role !== 'off' ? <Hint id="h5-rule-sync-import">{`${t('Claude reads the shared rules through this line at the top of')} ${data.claude_md_path}: ${data.import_line}`}</Hint> : null}
           {data.role === 'source' ? <SourcePart data={data} busy={busy} save={save} act={act} /> : null}
           {data.role === 'receive' ? <ReceivePart data={data} busy={busy} save={save} act={act} /> : null}
-          {data.role === 'off' && (data.import_line_present || data.codex_block_present) ? (
+          {data.role === 'off' && data.import_line_present ? (
             <>
-              <Hint id="h5-rule-sync-leftover">{t('The import line (and the managed block in Codex AGENTS.md) are still there. The shared files and synced skills stay until you delete them.')}</Hint>
+              <Hint id="h5-rule-sync-leftover">{t('The import line is still there. The shared files and synced skills stay until you delete them.')}</Hint>
               <Button id="h5-rule-sync-remove-import" disabled={busy} onClick={() => void act('remove-import', 'Removed')}>{t('Remove the import line')}</Button>
             </>
           ) : null}
           {data.local_error ? <Typography variant="body2" color="error">{codeText(data.local_error)}</Typography> : null}
-          <Hint>{t('Running Claude and Codex sessions read the new rules when they start again.')}</Hint>
+          <Hint>{t('Running Claude sessions read the new rules when they start again.')}</Hint>
         </>
       ) : null}
       <Feedback id="h5-rule-sync-feedback" feedback={feedback} />

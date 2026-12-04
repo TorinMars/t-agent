@@ -1,4 +1,4 @@
-/* Chat view of a Claude / Codex conversation inside the page (colours from its --h5-... variables). */
+/* Chat view of a Claude conversation inside the page (colours from its --h5-... variables). */
 .agent-chat {
   --ac-bg: var(--h5-bg, var(--bg, #fff));
   --ac-panel: var(--h5-panel, var(--bg-secondary, #f6f8fa));
@@ -22,7 +22,6 @@
 .ac-back { flex: 0 0 auto; min-width: 34px; height: 34px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 20px; cursor: pointer; }
 .ac-badge { flex: 0 0 auto; font-size: 17px; display: inline-flex; align-items: center; }
 .ac-badge.claude { color: var(--ac-spark); }
-.ac-badge.codex { color: inherit; }
 /* .agent-logo, .agent-chat-mark and .agent-chat-bubble (the marks agent-chat.js draws, also in the lists of the page) are in h5.css: this style sheet is
    loaded with the chat bundle, when the first chat is opened. */
 .ac-titlebar { position: relative; flex: 1 1 auto; min-width: 0; }

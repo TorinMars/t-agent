@@ -15,15 +15,15 @@ import { shallowEqual } from './store.mjs';
 import { useStore } from './use-store.mjs';
 
 // "Plan usage" in the session header ("Plan usage: the page" in docs/design/plan-usage-page.md): `#h5-usage`, before More, on every kind of session
-// and with none shown. Per agent (Claude, then Codex) its mark and four thin bars: 5h plan, 5h time, 7d plan, 7d time (20px high, 4px wide, 2px apart,
-// 6px between the windows, 8px between the agents; on a phone the agents stack, Claude's row above Codex's, in one 48px button: 14px high, 3px wide,
+// and with none shown. Per agent (Claude) its mark and four thin bars: 5h plan, 5h time, 7d plan, 7d time (20px high, 4px wide, 2px apart,
+// 6px between the windows, 8px between the agents; on a phone the agents stack in one 48px button: 14px high, 3px wide,
 // 2px apart, 3px between the windows, a 10px mark). The plan fill is primary, the warning colour at 10% or less left (and on a computer its number
 // beside the bars, "7d 8%", so it is not colour alone); the time fill is on-surface 45% over a 14% track. Not read yet: outlined bars without fill. An
 // agent that is not signed in or could not be read is left out (the details say why). An offline engine: its last reading, dimmed. A click opens the
 // details: a menu-like popover on a computer, a bottom sheet on a phone (a modal, so back.mjs closes it with the back gesture; Escape too).
 // The readings come from plan-usage-feed.mjs (`state.planUsage`).
 const CLAUDE_COLOR = '#d97757'; // Claude's own colour for its sparkle, as on the session tiles (TaskDrawer.jsx)
-const MARKS = { claude: terminalMark('claude'), codex: terminalMark('codex') };
+const MARKS = { claude: terminalMark('claude') };
 const SLICE = state => ({ planUsage: state.planUsage, sources: state.sources, shownKey: shownKeyOf(state), input: state.input });
 const TRACK = 'rgba(255, 255, 255, 0.14)';
 const TIME_FILL = 'rgba(255, 255, 255, 0.45)';

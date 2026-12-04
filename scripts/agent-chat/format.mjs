@@ -76,10 +76,9 @@ export function groupLabel(calls) {
 // ── Changes to review ──
 const MAX_DIFF_LINES = 400;
 const lines = text => String(text === undefined || text === null ? '' : text).replace(/\n$/, '').split('\n');
-const classify = line => (line.startsWith('@@') ? 'hunk' : line.startsWith('+') && !line.startsWith('+++') ? 'add' : line.startsWith('-') && !line.startsWith('---') ? 'del' : 'ctx');
 
 // The edit a tool wants to make as lines to show: { type: 'file' | 'hunk' | 'add' | 'del' | 'ctx', text }, or null when the input is not an edit.
-// Codex sends a unified diff (or the whole new file) for each changed file; Claude's Edit / MultiEdit send the old and new text, Write the new file.
+// Claude's Edit / MultiEdit send the old and new text, Write the new file.
 export function diffLines(input) {
   if (!input || typeof input !== 'object') return null;
   const out = [];
@@ -97,12 +96,7 @@ export function diffLines(input) {
     for (const line of after.slice(head, after.length - tail)) out.push({ type: 'add', text: line });
     for (const line of before.slice(before.length - tail)) out.push({ type: 'ctx', text: line });
   };
-  if (Array.isArray(input.changes) && input.changes.length && input.changes.every(change => change && typeof change.path === 'string')) {
-    for (const change of input.changes) {
-      file(`${change.path}${change.kind ? ` (${change.kind})` : ''}`);
-      for (const line of lines(change.diff || '')) out.push({ type: change.kind === 'add' && !/^[+@-]/.test(line) ? 'add' : classify(line), text: line.replace(/^[+-](?!\+\+|--)/, '') });
-    }
-  } else if (typeof input.file_path === 'string' && Array.isArray(input.edits)) {
+  if (typeof input.file_path === 'string' && Array.isArray(input.edits)) {
     file(input.file_path);
     for (const edit of input.edits) { if (edit && typeof edit.old_string === 'string') { out.push({ type: 'hunk', text: '…' }); replaced(edit.old_string, edit.new_string); } }
   } else if (typeof input.file_path === 'string' && typeof input.old_string === 'string' && typeof input.new_string === 'string') {

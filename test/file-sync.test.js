@@ -32,7 +32,7 @@ const isManifest = url => url.split('?')[0].endsWith('/manifest');
 test('Home-directory and absolute paths are normalized, and path traversal is rejected', () => {
   assert.equal(normalizeSpec('home/.claude/settings.json'), '~/.claude/settings.json');
   assert.equal(normalizeSpec('\u7528\u6237\u76ee\u5f55/.claude/settings.json'), '~/.claude/settings.json', 'the prefix written by earlier versions still works');
-  assert.equal(normalizeSpec('$HOME/.codex/config.toml'), '~/.codex/config.toml');
+  assert.equal(normalizeSpec('$HOME/.tool/config.toml'), '~/.tool/config.toml');
   assert.equal(normalizeSpec('/tmp/config.toml'), '/tmp/config.toml');
   assert.throws(() => normalizeSpec('~/../secret'), /SYNC_PATH_INVALID/);
   assert.throws(() => normalizeSpec('relative/path'), /SYNC_PATH_INVALID/);
@@ -115,7 +115,7 @@ test('A child node maps Mac absolute paths to local paths, backs up the old file
   fs.mkdirSync(masterHome);
   fs.mkdirSync(childHome);
   const source = path.join(masterHome, 'config.toml');
-  const target = path.join(childHome, '.codex', 'config.toml');
+  const target = path.join(childHome, '.tool', 'config.toml');
   fs.writeFileSync(source, 'model = "master"\n');
   fs.mkdirSync(path.dirname(target));
   fs.writeFileSync(target, 'model = "local"\n');
@@ -132,9 +132,9 @@ test('A child node maps Mac absolute paths to local paths, backs up the old file
   assert.equal(child.status().files[0].default_path, source);
   assert.equal(child.status().files[0].path_override, null);
   assert.equal(child.status().files[0].local_path, source);
-  child.setPath({ path: source, local_path: '~/.codex/config.toml' });
+  child.setPath({ path: source, local_path: '~/.tool/config.toml' });
   assert.equal(child.status().files[0].local_path, target);
-  assert.equal(child.status().files[0].path_override, '~/.codex/config.toml');
+  assert.equal(child.status().files[0].path_override, '~/.tool/config.toml');
   await child.tick();
   assert.equal(fs.readFileSync(target, 'utf8'), 'model = "master"\n');
   assert.equal(fs.readFileSync(child.status().files[0].backup, 'utf8'), 'model = "local"\n');
@@ -145,7 +145,7 @@ test('A child node maps Mac absolute paths to local paths, backs up the old file
   child.setPath({ path: source, local_path: child.status().files[0].default_path });
   assert.equal(child.status().files[0].path_override, null);
   assert.ok(!fs.existsSync(target + '.t-agent-file-sync-managed'));
-  child.setPath({ path: source, local_path: '~/.codex/config.toml' });
+  child.setPath({ path: source, local_path: '~/.tool/config.toml' });
   child.setPath({ path: source, local_path: '' });
   assert.equal(child.status().files[0].local_path, source);
 });
@@ -153,7 +153,7 @@ test('A child node maps Mac absolute paths to local paths, backs up the old file
 test('On first connection, absolute paths that exist only on the master node are not created on the server', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'file-sync-foreign-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const foreign = path.join(root, 'mac', 'Users', 'name', '.codex', 'config.toml');
+  const foreign = path.join(root, 'mac', 'Users', 'name', '.tool', 'config.toml');
   const home = path.join(root, 'linux');
   fs.mkdirSync(home);
   const db = database('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
@@ -167,9 +167,9 @@ test('On first connection, absolute paths that exist only on the master node are
   await child.connect({ url: 'http://master', token: 'token' });
   assert.equal(child.status().files[0].path_required, true);
   assert.equal(fs.existsSync(foreign), false);
-  child.setPath({ path: foreign, local_path: '~/.codex/config.toml' });
+  child.setPath({ path: foreign, local_path: '~/.tool/config.toml' });
   await child.tick();
-  assert.equal(fs.readFileSync(path.join(home, '.codex/config.toml'), 'utf8'), 'model = "master"\n');
+  assert.equal(fs.readFileSync(path.join(home, '.tool/config.toml'), 'utf8'), 'model = "master"\n');
 });
 
 test('One-step join of the master by sync pairing code: exchange for a sync token, store it in file sync’s own state, sync immediately, without borrowing an engine connection', async t => {

@@ -1,5 +1,5 @@
 // The agent hooks T-Agent ships ("Two waiting kinds" and "Activity hooks come with the terminal" in docs/design/terminals.md): every terminal activity
-// event the page relies on is in rules/claude/settings.json and rules/codex/hooks.json, with the waiting kind, and each command really posts the
+// event the page relies on is in rules/claude/settings.json, with the waiting kind, and each command really posts the
 // query the server reads (run with sh against a local server; curl as on the machines that run them). Nothing here reads or writes ~/.claude.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -12,7 +12,6 @@ const { execFile } = require('node:child_process');
 process.env.T_AGENT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-hook-rules-'));
 const ROOT = path.join(__dirname, '..');
 const claude = JSON.parse(fs.readFileSync(path.join(ROOT, 'rules', 'claude', 'settings.json'), 'utf8')).hooks;
-const codex = JSON.parse(fs.readFileSync(path.join(ROOT, 'rules', 'codex', 'hooks.json'), 'utf8')).hooks;
 const isActivity = group => group.hooks.length > 0 && group.hooks.every(hook => hook.command.includes('$TA_HOOK_URL'));
 const isListener = group => group.hooks.some(hook => hook.command.includes('listeners/claude-hook.path'));
 // { "<event> <matcher>": query } of the activity groups of one hooks object.
@@ -48,10 +47,8 @@ test('Claude: the T-Attention listener hears the same events, the question tools
   });
 });
 
-test('Codex: its approval prompt (PermissionRequest) is a question of the accept kind', () => {
-  assert.deepEqual(queries(codex), {
-    'UserPromptSubmit *': 'event=start', 'Stop *': 'event=stop', 'PermissionRequest *': 'event=attention&kind=accept', 'SessionEnd *': 'event=end',
-  });
+test('there are no hooks for Codex: its folder of rules is gone', () => {
+  assert.equal(fs.existsSync(path.join(ROOT, 'rules', 'codex')), false);
 });
 
 test('each activity command posts its query with the terminal token, and does nothing outside a T-Agent terminal', async () => {
@@ -61,11 +58,11 @@ test('each activity command posts its query with the terminal token, and does no
   const base = `http://127.0.0.1:${server.address().port}/hooks/terminal-activity?task=7&terminal=t1`;
   const run = (command, env) => new Promise(resolve => execFile('/bin/sh', ['-c', command], { env: { PATH: process.env.PATH, ...env } }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, out: stdout + stderr })));
   try {
-    const wanted = queries({ ...claude, ...Object.fromEntries(Object.entries(codex).map(([event, groups]) => [`codex ${event}`, groups])) });
+    const wanted = queries(claude);
     for (const [key, query] of Object.entries(wanted)) {
       const [event, ...rest] = key.split(' ');
-      const groups = event === 'codex' ? codex[rest[0]] : claude[event];
-      const matcher = event === 'codex' ? '*' : rest.join(' ');
+      const groups = claude[event];
+      const matcher = rest.join(' ');
       const group = groups.filter(isActivity).find(entry => (entry.matcher || '*') === matcher);
       seen.length = 0;
       const result = await run(group.hooks[0].command, { TA_HOOK_URL: base, TA_HOOK_TOKEN: 'secret-token' });

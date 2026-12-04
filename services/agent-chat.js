@@ -1,4 +1,4 @@
-// Chat-style Claude / Codex conversations of a task. A conversation lives in memory while it is used (items, pending permission requests,
+// Chat-style Claude conversations of a task. A conversation lives in memory while it is used (items, pending permission requests,
 // the running turn) and in `agent_conversations` (agent, session id, title, mode), so it can be listed and resumed after a restart. One that nobody
 // has used for a while leaves the memory (`evictIdle`) and is built again from the database and the agent's session when it is opened.
 //
@@ -8,10 +8,9 @@ const fs = require('fs');
 const { randomUUID } = require('crypto');
 const claude = require('../lib/agent-chat/claude');
 const { createPresence } = require('../lib/terminal-presence');
-const codex = require('../lib/agent-chat/codex');
 const { endSync } = require('../lib/agent-chat/processes');
 
-const ADAPTERS = { claude, codex };
+const ADAPTERS = { claude };
 const MAX_EVENTS = 2000;
 const MAX_IMAGES = 6;
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -29,8 +28,7 @@ const DEFAULT_TITLE = 'New chat';
 const IDLE_MS = 10 * 60 * 1000;
 const SWEEP_MS = 60 * 1000;
 
-// A failed plan limits reading that says the agent is not logged in (Codex: "codex account authentication required to read rate limits"; Claude Code:
-// "Not logged in", "Invalid API key · Please run /login").
+// A failed plan limits reading that says the agent is not logged in (Claude Code: "Not logged in", "Invalid API key · Please run /login").
 const SIGNED_OUT = /not (logged|signed) in|log ?in required|run \/?login|authenticat|unauthori[sz]ed|invalid api key|\b401\b/i;
 const signedOutError = error => SIGNED_OUT.test(String((error && error.message) || error || ''));
 
@@ -307,7 +305,7 @@ function createAgentChat({ db, adapters = ADAPTERS, stopGraceMs = STOP_GRACE_MS,
   }
 
   // A chat of this server runs the agent session `sessionId` and a page shows it in the foreground (or did at some moment since `since`, a time
-  // in ms). For services/attention-notify.js: context.session of an item written by the Claude (or Codex) listener for a chat's session.
+  // in ms). For services/attention-notify.js: context.session of an item written by the Claude listener for a chat's session.
   function isSessionForeground(agent, sessionId, since) {
     if (typeof sessionId !== 'string' || !sessionId) return false;
     const ids = new Set();
@@ -322,7 +320,9 @@ function createAgentChat({ db, adapters = ADAPTERS, stopGraceMs = STOP_GRACE_MS,
   // In the order the chats were created, which never changes: a chat that gets a message does not jump in the lists that show them in this order
   // (the phone task sheet). A list that wants the latest first sorts by `updated_at`.
   function list(taskId) {
+    // A row of an agent that has no adapter any more (a chat of a removed agent) is not listed: it cannot be opened.
     return db.prepare('SELECT * FROM agent_conversations WHERE task_id = ? ORDER BY rowid ASC').all(taskId)
+      .filter(row => adapters[row.agent])
       .map(row => publicRow(row, runtimes.get(row.id)));
   }
 
@@ -544,8 +544,8 @@ function createAgentChat({ db, adapters = ADAPTERS, stopGraceMs = STOP_GRACE_MS,
     return { running, queued, submitted: running + queued };
   }
 
-  // A new conversation that continues from an item of this one: the adapter makes the fork in the agent's own record (a forked Claude session, a forked
-  // Codex thread) and the new conversation resumes it, in the same task, with the same access level. Returns the new conversation and, for a message of the
+  // A new conversation that continues from an item of this one: the adapter makes the fork in the agent's own record (a forked Claude session) and the
+  // new conversation resumes it, in the same task, with the same access level. Returns the new conversation and, for a message of the
   // person (the fork is everything before it), its text as `draft`. The adapter refuses a fork it cannot place with certainty (FORK_MISMATCH,
   // FORK_AT_FIRST_MESSAGE); nothing can be forked while the agent works, or before it has said anything.
   async function fork(task, id, { itemId } = {}, deps = {}) {
@@ -925,7 +925,7 @@ function createAgentChat({ db, adapters = ADAPTERS, stopGraceMs = STOP_GRACE_MS,
   const loadedCount = () => runtimes.size;
 
   // For the exit handler of the server: synchronous, and it never throws. Ends the agent processes the chat mode started that are still alive (a
-  // running turn, a Claude Code kept for background tasks, a Codex app server) and nothing else: each adapter names its own (`liveProcesses`, [{ pid,
+  // running turn, a Claude Code kept for background tasks) and nothing else: each adapter names its own (`liveProcesses`, [{ pid,
   // group }]), SIGTERM goes to each (to the whole group of a group leader), and what is still alive after a short wait gets SIGKILL. A turn that was
   // running is cut: after the restart its chat is idle and shows what the agent's session recorded of it.
   // `options`: { graceMs, kill, sleep, table } (lib/agent-chat/processes.js). Returns { signalled, killed }.
@@ -962,8 +962,7 @@ function adapterProcesses(adapters) {
 }
 
 // For the exit handler of the server (server.js): ends the agent processes of the server's chats. It never throws. It does not make the instance when
-// no chat was used (that would open the database on the way out), but still ends what the adapters started without one: the environment check starts
-// a Codex app server of its own (services/environment-check.js).
+// no chat was used (that would open the database on the way out), but still ends what the adapters started without one.
 function shutdown(options) {
   try { return shared ? shared.shutdown(options) : endSync(adapterProcesses(ADAPTERS), options); } catch { return { signalled: [], killed: [] }; }
 }

@@ -241,9 +241,9 @@ export function WorkflowRunDialog({ ui, options = {}, onExited }) {
                 <RadioGroup id="h5-workflow-run-sessions" aria-label={t('Run in')} value={chosen || ''} onChange={event => { setChosen(event.target.value); setError(''); }} sx={{ gap: '2px', mx: -1.25 }}>
                   {list.rows.map(item => <SessionRow key={item.id} row={item} selected={item.id === chosen} now={now} tag={manyDevices} sources={sources} />)}
                 </RadioGroup>
-                {!list.rows.length ? <Note id="h5-workflow-run-nosession" title={t('No agent session is running')} text={t('Start a Claude, Codex or OpenCode session in a task, then try again.')} /> : null}
+                {!list.rows.length ? <Note id="h5-workflow-run-nosession" title={t('No agent session is running')} text={t('Start a Claude or OpenCode session in a task, then try again.')} /> : null}
                 {list.rows.length && !list.rows.some(item => item.can_take) ? (
-                  <Note id="h5-workflow-run-nosession" title={t('No session can take it now')} text={tr('A session takes the run only while it is idle. Wait for {1}, or start a Claude, Codex or OpenCode session in a task.', list.rows[0].name)} />
+                  <Note id="h5-workflow-run-nosession" title={t('No session can take it now')} text={tr('A session takes the run only while it is idle. Wait for {1}, or start a Claude or OpenCode session in a task.', list.rows[0].name)} />
                 ) : null}
                 {engineNotes(list, tr).map(text => <Typography key={text} className="h5-workflow-run-engine-note" sx={{ fontSize: 12, color: 'text.secondary' }}>{text}</Typography>)}
               </>

@@ -31,7 +31,7 @@ export const LIMITS = Object.freeze({
 const RULE_SESSIONS = 200; // rule lists kept per session key; the least recently noted goes first
 const RULE_ITEMS = 50; // items kept in one session's rule list
 const DECISION_RESULTS = Object.freeze(['allowed_once', 'allowed_always', 'denied', 'no_answer']);
-const AGENTS = ['claude', 'codex', 'opencode'];
+const AGENTS = ['claude', 'opencode'];
 // Commands that never read or act on a page: they may come without a session (the bridge's tab care, the desktop window, the tab list).
 const SESSIONLESS = new Set(['tabs.reveal', 'tabs.list']);
 // Commands that only read (they never wait in the queue). Everything else acts and takes the tab's queue ("The checks of a command" in docs/design/browser-permissions.md).

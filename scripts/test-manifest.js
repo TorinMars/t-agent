@@ -16,7 +16,7 @@ module.exports = {
     maxParallel: 2,
     files: [
       'test/agent-chat-shutdown.test.js', 'test/agent-skills.test.js', 'test/attention-claude-context.test.js', 'test/clipboard-shims.test.js',
-      'test/codex-app-server.test.js', 'test/data-home.test.js', 'test/frp.test.js', 'test/fs-read.test.js', 'test/install-project.test.js',
+      'test/data-home.test.js', 'test/frp.test.js', 'test/fs-read.test.js', 'test/install-project.test.js',
       'test/install-script.test.js', 'test/mac-app-build.test.js', 'test/mac-app-swift.test.js', 'test/attention-widget-swift.test.js',
       'test/open-link.test.js', 'test/rule-sync.test.js', 'test/ssh-tunnel.test.js', 'test/task-move.test.js', 'test/uninstall.test.js', 'test/vscode-extension-install.test.js',
       'scripts/test-h5-tui-wheel-browser.cjs', 'test/terminal-claude-backend.test.js', 'test/terminal-agent-backends.test.js', 'test/terminal-backend-switch.test.js',
@@ -218,7 +218,7 @@ module.exports = {
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {
       name: 'agent-backends',
-      sources: [H + 'agent-backend.mjs', H + 'new-session-backend.mjs', H + 'AgentBackends.jsx', 'lib/agent-backends.js', 'services/agent-backends.js', 'routes/agent-backends.js', 'lib/codex-catalog.js', 'lib/backend-switch.js', H + 'backend-switch.mjs', H + 'BackendSwitch.jsx', H + 'BackendBadge.jsx'],
+      sources: [H + 'agent-backend.mjs', H + 'new-session-backend.mjs', H + 'AgentBackends.jsx', 'lib/agent-backends.js', 'services/agent-backends.js', 'routes/agent-backends.js', 'lib/backend-switch.js', H + 'backend-switch.mjs', H + 'BackendSwitch.jsx', H + 'BackendBadge.jsx'],
       tests: ['scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-agent-backends-settings-browser.cjs', 'scripts/test-h5-agent-backend-browser.cjs', 'scripts/test-h5-backend-switch-browser.cjs'],
     },
   ],

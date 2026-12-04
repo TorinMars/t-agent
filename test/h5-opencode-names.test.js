@@ -40,7 +40,7 @@ test('the JSX maps name OpenCode, and the names have Chinese translations', () =
     ['scripts/h5-shell/Attention.jsx', /const AGENT_NAME = \{[^}]*opencode: 'OpenCode'/],
     ['scripts/h5-shell/Attention.jsx', /const AGENT_LABEL = \{[^}]*opencode: 'OpenCode'/],
     ['scripts/h5-shell/Terminal.jsx', /const LINK_TITLES = \{[^}]*OpenCode: 'OpenCode wants to open a link'/],
-    ['public/js/h5.js', /const SESSION_KINDS = \[\['claude', 'Claude session'\], \['codex', 'Codex session'\], \['opencode', 'OpenCode session'\], \['notebook', 'Shell notebook'\]\]/],
+    ['public/js/h5.js', /const SESSION_KINDS = \[\['claude', 'Claude session'\], \['opencode', 'OpenCode session'\], \['notebook', 'Shell notebook'\]\]/],
     ['public/js/h5.js', /const AGENT_CAPABILITY = \{ opencode: 'terminal:opencode', notebook: 'terminal:notebook' \}/],
   ];
   for (const [file, pattern] of maps) assert.match(read(file), pattern, file);
@@ -63,7 +63,7 @@ test('the OpenCode mark is its own (agent-chat.js icon), and an unknown agent ne
   vm.runInContext(`${read('public/js/agent-chat.js')}\nthis.AgentChat = AgentChat;`, sandbox);
   const { icon } = sandbox.AgentChat;
   assert.equal(icon('claude').text, '✳');
-  assert.equal(icon('codex').children[0].name, 'path');
+  assert.equal(icon('codex').text, '>_', 'the mark of a removed agent is the plain terminal mark');
   const mark = icon('opencode');
   assert.equal(mark.name, 'svg');
   assert.equal(mark.attributes.viewBox, '0 0 24 24');

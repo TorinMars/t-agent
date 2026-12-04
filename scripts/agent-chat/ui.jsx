@@ -783,7 +783,7 @@ function Composer({ store, state, agent, notify, inputRef, draft, draftIdent, to
   );
 }
 
-// The agent's mark (Claude's glyph, the OpenAI logo for Codex) is drawn by agent-chat.js, which the pages load before this bundle.
+// The agent's mark (Claude's glyph) is drawn by agent-chat.js, which the pages load before this bundle.
 function AgentIcon({ agent }) {
   const ref = useRef(null);
   useEffect(() => { if (ref.current && typeof AgentChat !== 'undefined') ref.current.replaceChildren(AgentChat.icon(agent)); }, [agent]);

@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md). The engine side (the kernel, the .ipynb file, the API and its stream) is in [shell-notebook.md](shell-notebook.md).
 
-A shell notebook is a session of a task after Claude, Codex, OpenCode and New Terminal: cells of shell commands and Markdown text, run in order by one long-lived shell of the task's engine, so `cd`, variables and functions carry over from cell to cell. The design was confirmed on the artboard `Notebook.dc.html` of the design canvas (2026-11-23).
+A shell notebook is a session of a task after Claude, OpenCode and New Terminal: cells of shell commands and Markdown text, run in order by one long-lived shell of the task's engine, so `cd`, variables and functions carry over from cell to cell. The design was confirmed on the artboard `Notebook.dc.html` of the design canvas (2026-11-23).
 
 ## Where the code is
 

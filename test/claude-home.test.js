@@ -21,10 +21,10 @@ test('withoutClaudeEnv: every inherited ANTHROPIC_* and CLAUDE_* goes, nothing e
     ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: 'https://proxy.example', ANTHROPIC_MODEL: 'm', ANTHROPIC_DEFAULT_OPUS_MODEL: 'o',
     CLAUDE_CONFIG_DIR: '/home/dev/.claude', CLAUDE_CODE_OAUTH_TOKEN: 't', CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_PATH: '/usr/local/bin/claude',
     TA_HOOK_URL: 'http://127.0.0.1:3000/hooks', TA_CLAUDE_SETTINGS: '{}',
-    CODEX_HOME: '/home/dev/.codex', OPENCODE_DB: 'x',
+    OPENCODE_DB: 'x',
   };
   const next = withoutClaudeEnv(env);
-  assert.deepEqual(Object.keys(next).sort(), ['CODEX_HOME', 'HOME', 'OPENCODE_DB', 'PATH', 'TA_CLAUDE_SETTINGS', 'TA_HOOK_URL']);
+  assert.deepEqual(Object.keys(next).sort(), ['HOME', 'OPENCODE_DB', 'PATH', 'TA_CLAUDE_SETTINGS', 'TA_HOOK_URL']);
   assert.equal(next.ANTHROPIC_API_KEY, undefined);
   assert.equal(next.CLAUDE_CONFIG_DIR, undefined);
   assert.equal(env.CLAUDE_CONFIG_DIR, '/home/dev/.claude', 'the source is not changed');

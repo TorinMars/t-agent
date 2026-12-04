@@ -11,7 +11,6 @@ const db = require('../db');
 const tasks = require('../services/engine-tasks');
 const { createAgentChat } = require('../services/agent-chat');
 const claude = require('../lib/agent-chat/claude');
-const codex = require('../lib/agent-chat/codex');
 
 const task = tasks.createTask('owner', { title: 'chat' });
 test.after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -86,9 +85,9 @@ test('permission requests wait for an answer; interrupt denies them and stops th
 
 test('a resumed session shows its earlier messages; the same session reuses one conversation', async () => {
   const adapter = fakeAdapter(async () => ({ ok: true }));
-  const chat = createAgentChat({ db, adapters: { codex: adapter } });
-  const first = chat.create(task, { agent: 'codex', session_id: 'thread-abcdef12', title: 'Old thread' });
-  assert.equal(chat.create(task, { agent: 'codex', session_id: 'thread-abcdef12' }).id, first.id);
+  const chat = createAgentChat({ db, adapters: { claude: adapter } });
+  const first = chat.create(task, { agent: 'claude', session_id: 'thread-abcdef12', title: 'Old thread' });
+  assert.equal(chat.create(task, { agent: 'claude', session_id: 'thread-abcdef12' }).id, first.id);
   const state = await chat.snapshot(task, first.id);
   assert.deepEqual(state.items.map(item => item.id), ['h1', 'h2']);
   assert.equal(state.conversation.title, 'Old thread');
@@ -186,24 +185,6 @@ test('Claude runTurn passes the mode, resume id and permission callback to the S
   assert.deepEqual([captured.options.permissionMode, captured.options.allowDangerouslySkipPermissions, captured.prompt], ['bypassPermissions', true, 'x']);
 });
 
-test('Codex history is read from the rollout file', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-codex-'));
-  const day = path.join(home, '.codex', 'sessions', '2026', '10', '26');
-  fs.mkdirSync(day, { recursive: true });
-  const rows = [
-    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '<environment_context>x</environment_context>' }] } },
-    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions for /work\n\n<INSTRUCTIONS>rules</INSTRUCTIONS>' }] } },
-    { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'list files' }] } },
-    { type: 'response_item', payload: { type: 'function_call', name: 'shell', arguments: '{"command":["ls"]}', call_id: 'c1' } },
-    { type: 'response_item', payload: { type: 'function_call_output', call_id: 'c1', output: 'a.txt' } },
-    { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'one file' }] } },
-  ];
-  fs.writeFileSync(path.join(day, 'rollout-2026-10-26T01-00-00-thread-abcdef12.jsonl'), rows.map(row => JSON.stringify(row)).join('\n'));
-  const items = codex.historyFromRollout(codex.findRollout('thread-abcdef12', home));
-  assert.deepEqual(items.map(item => [item.kind, item.name || item.text, item.output || '']), [['user', 'list files', ''], ['tool', 'Shell', 'a.txt'], ['text', 'one file', '']]);
-  fs.rmSync(home, { recursive: true, force: true });
-});
-
 test('a message sent while the agent works steers the running turn when the agent supports it', async () => {
   const steered = [];
   let release;
@@ -216,8 +197,8 @@ test('a message sent while the agent works steers the running turn when the agen
     }),
     CAPABILITIES: { steer: true },
   };
-  const chat = createAgentChat({ db, adapters: { codex: adapter } });
-  const conversation = chat.create(task, { agent: 'codex' });
+  const chat = createAgentChat({ db, adapters: { claude: adapter } });
+  const conversation = chat.create(task, { agent: 'claude' });
   assert.deepEqual((await chat.snapshot(task, conversation.id)).capabilities, { steer: true, serverQueue: true, presence: true });
   await chat.sendMessage(task, conversation.id, { text: 'start' });
   await wait(() => adapter.calls.length === 1);
@@ -234,14 +215,14 @@ test('a message to a running turn that cannot be steered is refused, and a faile
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   const plain = fakeAdapter(async () => { await gate; return { ok: true }; });
-  const chat = createAgentChat({ db, adapters: { claude: plain, codex: { ...plain, CAPABILITIES: { steer: true } } } });
+  const chat = createAgentChat({ db, adapters: { claude: plain, steering: { ...plain, CAPABILITIES: { steer: true } } } });
   const busy = chat.create(task, { agent: 'claude' });
   await chat.sendMessage(task, busy.id, { text: 'go' });
   await assert.rejects(chat.sendMessage(task, busy.id, { text: 'more' }), error => error.message === 'CONVERSATION_BUSY' && error.statusCode === 409);
 
   const failing = fakeAdapter(async ({ ctx }) => { ctx.setControl({ steer: async () => { throw new Error('turn is over'); } }); await gate; return { ok: true }; });
-  const chat2 = createAgentChat({ db, adapters: { codex: { ...failing, CAPABILITIES: { steer: true } } } });
-  const conversation = chat2.create(task, { agent: 'codex' });
+  const chat2 = createAgentChat({ db, adapters: { claude: { ...failing, CAPABILITIES: { steer: true } } } });
+  const conversation = chat2.create(task, { agent: 'claude' });
   await chat2.sendMessage(task, conversation.id, { text: 'go' });
   await wait(() => failing.calls.length === 1);
   await assert.rejects(chat2.sendMessage(task, conversation.id, { text: 'more' }), error => error.message === 'STEER_FAILED');
@@ -257,8 +238,8 @@ test('questions carry their fields to the client and the answers are cleaned; "r
     received.push(await requestPermission({ tool: 'Edit files', input: {} }));
     return { ok: true };
   });
-  const chat = createAgentChat({ db, adapters: { codex: adapter } });
-  const conversation = chat.create(task, { agent: 'codex' });
+  const chat = createAgentChat({ db, adapters: { claude: adapter } });
+  const conversation = chat.create(task, { agent: 'claude' });
   await chat.sendMessage(task, conversation.id, { text: 'go' });
   await wait(() => chat.list(task.id).length && adapter.calls.length === 1);
   // The oldest request that is waiting for an answer.
@@ -300,8 +281,8 @@ test('the model and effort an agent reports reach the page; a running turn tells
     await gate;
     return { ok: true };
   });
-  const chat = createAgentChat({ db, adapters: { codex: adapter } });
-  const conversation = chat.create(task, { agent: 'codex' });
+  const chat = createAgentChat({ db, adapters: { claude: adapter } });
+  const conversation = chat.create(task, { agent: 'claude' });
   const seen = [];
   const stop = chat.subscribe(task, conversation.id, 0, event => seen.push(event));
   await chat.sendMessage(task, conversation.id, { text: 'go' });
@@ -333,24 +314,6 @@ test('Claude announces a new session once, with what it was started with, and ke
   const resumed = run(false);
   assert.equal(resumed.items.size, 0, 'a resumed session is not announced again');
   assert.deepEqual(resumed.meta, [{ model: 'claude-sonnet-5-5' }]);
-});
-
-test('Codex: the model, effort and context use of a session come from the end of its rollout file', async () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-codex-meta-'));
-  const day = path.join(home, '.codex', 'sessions', '2026', '10', '26');
-  fs.mkdirSync(day, { recursive: true });
-  const row = (type, payload) => JSON.stringify({ type, payload });
-  fs.writeFileSync(path.join(day, 'rollout-2026-10-26T01-00-00-thread-meta0001.jsonl'), [
-    row('turn_context', { model: 'old-model', effort: 'low' }),
-    row('event_msg', { type: 'token_count', info: { last_token_usage: { total_tokens: 10 }, model_context_window: 100 } }),
-    row('turn_context', { model: 'gpt-fake', effort: 'high' }),
-    'not json',
-    row('event_msg', { type: 'token_count', info: null }),
-    row('event_msg', { type: 'token_count', info: { last_token_usage: { input_tokens: 1000, output_tokens: 34 }, model_context_window: 258400 } }),
-  ].join('\n'));
-  assert.deepEqual(await codex.loadMeta({ sessionId: 'thread-meta0001', home }), { model: 'gpt-fake', effort: 'high', context: { used: 1034, window: 258400 } });
-  assert.equal(await codex.loadMeta({ sessionId: 'thread-unknown1', home }), null);
-  fs.rmSync(home, { recursive: true, force: true });
 });
 
 test('Claude: context use follows each request, the real window comes with the result, and a later chat reads both from the session', async () => {
@@ -414,25 +377,25 @@ test('a chat opened later gets its model, effort and context from the session, w
     ...fakeAdapter(async ({ ctx }) => { ctx.setMeta({ context: { used: 50, window: 100 } }); return { ok: true }; }),
     loadMeta: async () => ({ model: 'from-file', effort: 'low', context: { used: 10, window: 100 } }),
   };
-  const chat = createAgentChat({ db, adapters: { codex: adapter } });
-  const reopened = chat.create(task, { agent: 'codex', session_id: 'thread-reopen01' });
+  const chat = createAgentChat({ db, adapters: { claude: adapter } });
+  const reopened = chat.create(task, { agent: 'claude', session_id: 'thread-reopen01' });
   const first = await chat.snapshot(task, reopened.id);
   assert.deepEqual([first.conversation.model, first.conversation.effort, first.conversation.context], ['from-file', 'low', { used: 10, window: 100 }]);
   assert.equal(first.seq, 0, 'what is read from the session is not an event');
 
-  const live = chat.create(task, { agent: 'codex', session_id: 'thread-reopen02' });
+  const live = chat.create(task, { agent: 'claude', session_id: 'thread-reopen02' });
   await chat.sendMessage(task, live.id, { text: 'go' });
   await wait(() => adapter.calls.length === 1 && chat.list(task.id).find(row => row.id === live.id).running === false);
   const state = await chat.snapshot(task, live.id);
   assert.deepEqual(state.conversation.context, { used: 50, window: 100 }, 'the live report stays');
   assert.deepEqual([state.conversation.model, state.conversation.effort], ['from-file', 'low'], 'and what it did not report is filled in');
 
-  const failing = createAgentChat({ db, adapters: { codex: { ...adapter, loadMeta: async () => { throw new Error('unreadable'); } } } });
-  const unreadable = failing.create(task, { agent: 'codex', session_id: 'thread-reopen03' });
+  const failing = createAgentChat({ db, adapters: { claude: { ...adapter, loadMeta: async () => { throw new Error('unreadable'); } } } });
+  const unreadable = failing.create(task, { agent: 'claude', session_id: 'thread-reopen03' });
   assert.equal((await failing.snapshot(task, unreadable.id)).conversation.model, undefined, 'an unreadable session just leaves the footer empty');
   for (const bad of [{ used: -1, window: 100 }, { used: 1, window: 0 }, { used: 'x', window: 5 }, null]) {
-    const rt = createAgentChat({ db, adapters: { codex: fakeAdapter(async ({ ctx }) => { ctx.setMeta({ context: bad }); return { ok: true }; }) } });
-    const chat2 = rt.create(task, { agent: 'codex' });
+    const rt = createAgentChat({ db, adapters: { claude: fakeAdapter(async ({ ctx }) => { ctx.setMeta({ context: bad }); return { ok: true }; }) } });
+    const chat2 = rt.create(task, { agent: 'claude' });
     await rt.sendMessage(task, chat2.id, { text: 'x' });
     await wait(() => rt.list(task.id).find(row => row.id === chat2.id).running === false);
     assert.equal((await rt.snapshot(task, chat2.id)).conversation.context, undefined);
@@ -484,8 +447,8 @@ test('Claude: the chosen model and effort go to the SDK, the model list comes fr
 
 test('the person picks the model and effort of a chat: validated, saved, shown at once, and used by the next turns after a restart', async () => {
   const adapter = fakeAdapter(async () => ({ ok: true }));
-  const chat = createAgentChat({ db, adapters: { codex: adapter } });
-  const conversation = chat.create(task, { agent: 'codex' });
+  const chat = createAgentChat({ db, adapters: { claude: adapter } });
+  const conversation = chat.create(task, { agent: 'claude' });
   const seen = [];
   chat.subscribe(task, conversation.id, 0, event => seen.push(event));
   let row = chat.setPreferences(task, conversation.id, { model: 'gpt-6.1-sol', effort: 'high' });
@@ -504,7 +467,7 @@ test('the person picks the model and effort of a chat: validated, saved, shown a
   assert.deepEqual([adapter.calls[0].model, adapter.calls[0].effort], ['gpt-6.1-sol', 'low']);
 
   // After a restart (a new service on the same database) the choice is still there.
-  const restarted = createAgentChat({ db, adapters: { codex: adapter } });
+  const restarted = createAgentChat({ db, adapters: { claude: adapter } });
   const state = await restarted.snapshot(task, conversation.id);
   assert.deepEqual([state.conversation.model, state.conversation.effort], ['gpt-6.1-sol', 'low']);
   const cleared = restarted.setPreferences(task, conversation.id, { model: '', effort: null });
@@ -520,8 +483,8 @@ test('the model list is read from the agent once for a while, starts with "Defau
   let reads = 0;
   let fail = false;
   const adapter = { ...fakeAdapter(async () => ({ ok: true })), listModels: async () => { reads++; if (fail) throw new Error('boom'); return [{ value: 'a', label: 'A', description: '', efforts: ['low', 'high'], defaultEffort: 'low' }, { value: 'b', label: 'B', description: '', efforts: ['high', 'max'], defaultEffort: 'high' }]; } };
-  const chat = createAgentChat({ db, adapters: { codex: adapter, claude: fakeAdapter(async () => ({ ok: true })) } });
-  const conversation = chat.create(task, { agent: 'codex' });
+  const chat = createAgentChat({ db, adapters: { other: adapter, claude: fakeAdapter(async () => ({ ok: true })) } });
+  const conversation = chat.create(task, { agent: 'other' });
   chat.setPreferences(task, conversation.id, { model: 'b' });
   const [first, second] = await Promise.all([chat.listModels(task, conversation.id), chat.listModels(task, conversation.id)]);
   assert.equal(reads, 1, 'one read serves both requests, and the next ones');
@@ -532,8 +495,8 @@ test('the model list is read from the agent once for a while, starts with "Defau
   assert.deepEqual([first.current.model, first.chosen.model, second.models.length], ['b', 'b', 3]);
   const plain = chat.create(task, { agent: 'claude' });
   await assert.rejects(chat.listModels(task, plain.id), /MODELS_UNAVAILABLE/);
-  const other = createAgentChat({ db, adapters: { codex: { ...adapter, listModels: async () => { throw new Error('offline'); } } } });
-  const broken = other.create(task, { agent: 'codex' });
+  const other = createAgentChat({ db, adapters: { claude: { ...adapter, listModels: async () => { throw new Error('offline'); } } } });
+  const broken = other.create(task, { agent: 'claude' });
   await assert.rejects(other.listModels(task, broken.id), error => error.message === 'MODELS_UNAVAILABLE' && error.statusCode === 502);
   fail = false;
 });
@@ -542,15 +505,15 @@ test('plan limits: the last reading is shown at once, an old one is read again i
   let reads = 0;
   let reading = [{ id: '5h', label: '5h', usedPercent: 10, resetsAt: Date.now() + 3600000 }, { id: '7d', label: '7d', usedPercent: 20, resetsAt: Date.now() + 86400000 }];
   const adapter = { ...fakeAdapter(async ({ ctx }) => { ctx.setMeta({ limits: [{ id: '5h', label: '5h', usedPercent: 15.55, resetsAt: Date.now() + 3000000 }, { id: 'x', label: '', usedPercent: 1 }, { id: 'y', label: 'y', usedPercent: -1 }] }); return { ok: true }; }), loadLimits: async () => { reads++; return reading; } };
-  const chat = createAgentChat({ db, adapters: { codex: adapter } });
-  const first = chat.create(task, { agent: 'codex', session_id: 'thread-limits01' });
-  const second = chat.create(task, { agent: 'codex', session_id: 'thread-limits02' });
+  const chat = createAgentChat({ db, adapters: { claude: adapter } });
+  const first = chat.create(task, { agent: 'claude', session_id: 'thread-limits01' });
+  const second = chat.create(task, { agent: 'claude', session_id: 'thread-limits02' });
   const seen = [];
   chat.subscribe(task, second.id, 0, event => seen.push(event));
   const opened = await chat.snapshot(task, first.id);
   assert.equal(opened.conversation.limits, undefined, 'nothing is known before the first reading');
   await wait(() => reads === 1);
-  await chat.refreshLimits('codex');
+  await chat.refreshLimits('claude');
   assert.equal((await chat.snapshot(task, first.id)).conversation.limits.length, 2);
   assert.equal(reads, 1, 'a recent reading is not repeated');
 
@@ -565,11 +528,11 @@ test('plan limits: the last reading is shown at once, an old one is read again i
   const limits = (await chat.snapshot(task, first.id)).conversation.limits;
   assert.deepEqual(limits.map(entry => [entry.id, entry.usedPercent]), [['5h', 15.6], ['7d', 20]]);
 
-  const broken = createAgentChat({ db, adapters: { codex: { ...adapter, loadLimits: async () => { reads++; throw new Error('offline'); } } } });
+  const broken = createAgentChat({ db, adapters: { claude: { ...adapter, loadLimits: async () => { reads++; throw new Error('offline'); } } } });
   const before = reads;
-  const chat3 = broken.create(task, { agent: 'codex', session_id: 'thread-limits03' });
+  const chat3 = broken.create(task, { agent: 'claude', session_id: 'thread-limits03' });
   await broken.snapshot(task, chat3.id);
-  await broken.refreshLimits('codex');
+  await broken.refreshLimits('claude');
   await broken.snapshot(task, chat3.id);
   assert.equal(reads - before, 1, 'after a failure it waits before asking again');
   assert.equal((await broken.snapshot(task, chat3.id)).conversation.limits, undefined);
@@ -577,8 +540,8 @@ test('plan limits: the last reading is shown at once, an old one is read again i
 
 test('choosing another model drops the effort the last turn reported, but keeps one the person chose', async () => {
   const adapter = fakeAdapter(async ({ ctx }) => { ctx.setMeta({ model: 'gpt-old', effort: 'medium' }); return { ok: true }; });
-  const chat = createAgentChat({ db, adapters: { codex: adapter } });
-  const conversation = chat.create(task, { agent: 'codex' });
+  const chat = createAgentChat({ db, adapters: { claude: adapter } });
+  const conversation = chat.create(task, { agent: 'claude' });
   const seen = [];
   chat.subscribe(task, conversation.id, 0, event => seen.push(event));
   await chat.sendMessage(task, conversation.id, { text: 'go' });
@@ -595,12 +558,12 @@ test('choosing another model drops the effort the last turn reported, but keeps 
 
 test('which chats are open is saved per page: the desktop keeps every open chat, the phone one per task, and opening does not reorder the list', async () => {
   const task = tasks.createTask('owner', { title: 'open flags' }); // its own task: the chats of the other tests are not in this list
-  const chat = createAgentChat({ db, adapters: { codex: fakeAdapter(async () => ({ ok: true })) } });
+  const chat = createAgentChat({ db, adapters: { claude: fakeAdapter(async () => ({ ok: true })) } });
   const other = tasks.createTask('owner', { title: 'other task' });
-  const a = chat.create(task, { agent: 'codex', title: 'A' });
-  const b = chat.create(task, { agent: 'codex', title: 'B' });
-  const c = chat.create(task, { agent: 'codex', title: 'C' });
-  const elsewhere = chat.create(other, { agent: 'codex', title: 'Elsewhere' });
+  const a = chat.create(task, { agent: 'claude', title: 'A' });
+  const b = chat.create(task, { agent: 'claude', title: 'B' });
+  const c = chat.create(task, { agent: 'claude', title: 'C' });
+  const elsewhere = chat.create(other, { agent: 'claude', title: 'Elsewhere' });
   assert.deepEqual(chat.list(task.id).map(row => row.opened), Array(3).fill({ web: null, h5: null }), 'nothing is open at first');
   const order = chat.list(task.id).map(row => row.id);
 
@@ -628,7 +591,7 @@ test('which chats are open is saved per page: the desktop keeps every open chat,
   chat.setOpened(task, a.id, { surface: 'web', opened: false });
   assert.equal(chat.list(task.id).find(row => row.title === 'A').opened.web, null);
   // It survives a restart (a new service on the same database).
-  const restarted = createAgentChat({ db, adapters: { codex: fakeAdapter(async () => ({ ok: true })) } });
+  const restarted = createAgentChat({ db, adapters: { claude: fakeAdapter(async () => ({ ok: true })) } });
   assert.deepEqual(restarted.list(task.id).filter(row => row.opened.web).map(row => row.title), ['B']);
   assert.deepEqual((await restarted.snapshot(task, c.id)).conversation.opened.h5 > 0, true);
 
@@ -719,9 +682,9 @@ test('a plan to review reaches the client, and approving it leaves plan mode whi
 
 test('each chat keeps its own translation switch: saved, announced to the pages that follow the chat, and still there after a restart', async () => {
   const own = tasks.createTask('owner', { title: 'translate switch' });
-  const chat = createAgentChat({ db, adapters: { codex: fakeAdapter(async () => ({ ok: true })) } });
-  const a = chat.create(own, { agent: 'codex', title: 'A' });
-  const b = chat.create(own, { agent: 'codex', title: 'B' });
+  const chat = createAgentChat({ db, adapters: { claude: fakeAdapter(async () => ({ ok: true })) } });
+  const a = chat.create(own, { agent: 'claude', title: 'A' });
+  const b = chat.create(own, { agent: 'claude', title: 'B' });
   assert.deepEqual(chat.list(own.id).map(row => row.translate), [false, false], 'off at first');
   const seen = [];
   chat.subscribe(own, a.id, 0, event => seen.push(event));
@@ -730,7 +693,7 @@ test('each chat keeps its own translation switch: saved, announced to the pages 
   assert.deepEqual(chat.list(own.id).map(row => [row.title, row.translate]), [['A', true], ['B', false]], 'only that chat');
   assert.ok(seen.some(event => event.op === 'meta' && event.translate === true), 'the other pages of the chat are told');
   assert.equal((await chat.snapshot(own, a.id)).conversation.translate, true);
-  assert.equal(createAgentChat({ db, adapters: { codex: fakeAdapter(async () => ({ ok: true })) } }).list(own.id).find(row => row.id === a.id).translate, true, 'it survives a restart');
+  assert.equal(createAgentChat({ db, adapters: { claude: fakeAdapter(async () => ({ ok: true })) } }).list(own.id).find(row => row.id === a.id).translate, true, 'it survives a restart');
   assert.equal(chat.setTranslate(own, a.id, false).translate, false);
   assert.throws(() => chat.setTranslate(own, a.id, 'yes'), error => error.message === 'INVALID_TRANSLATE');
   assert.throws(() => chat.setTranslate(own, 'missing', true), error => error.statusCode === 404);
@@ -791,8 +754,8 @@ test('Claude: after Stop the query is closed when it does not end by itself, and
 
 test('the queued messages of a chat are kept with it: replaced as a whole, checked like a sent message, in the snapshot, and still there after a restart', async () => {
   const own = tasks.createTask('owner', { title: 'queue' });
-  const chat = createAgentChat({ db, adapters: { codex: fakeAdapter(async () => ({ ok: true })) } });
-  const conversation = chat.create(own, { agent: 'codex' });
+  const chat = createAgentChat({ db, adapters: { claude: fakeAdapter(async () => ({ ok: true })) } });
+  const conversation = chat.create(own, { agent: 'claude' });
   assert.deepEqual((await chat.snapshot(own, conversation.id)).queue, [], 'nothing is queued at first');
 
   const png = 'iVBORw0KGgo=';
@@ -806,7 +769,7 @@ test('the queued messages of a chat are kept with it: replaced as a whole, check
   assert.deepEqual(saved[1].body, queue[1].body, 'the attachments are kept as they were');
   assert.equal('queue' in chat.list(own.id).find(row => row.id === conversation.id), false, 'the list of chats does not carry the queue');
 
-  const restarted = createAgentChat({ db, adapters: { codex: fakeAdapter(async () => ({ ok: true })) } });
+  const restarted = createAgentChat({ db, adapters: { claude: fakeAdapter(async () => ({ ok: true })) } });
   assert.equal((await restarted.snapshot(own, conversation.id)).queue.length, 2, 'it survives a restart');
 
   chat.setQueue(own, conversation.id, [queue[1]]);
@@ -909,7 +872,7 @@ test('the commands of a chat are read once per agent and folder and kept for a w
   const adapter = { ...fakeAdapter(async ({ ctx, prompt }) => { if (prompt.text === '/clear') { ctx.resetConversation(); ctx.upsert({ id: 'n1', kind: 'notice', text: 'Started a new session' }); } else ctx.upsert({ id: 'm1', kind: 'text', text: 'hello' }); return { ok: true }; }),
     CAPABILITIES: { commands: true },
     listCommands: async ({ cwd }) => { reads += 1; if (fail) throw new Error('down'); return [{ name: 'clear', description: 'new', argumentHint: '', cwd }]; } };
-  const chat = createAgentChat({ db, adapters: { claude: adapter, codex: fakeAdapter(async () => ({ ok: true })) } });
+  const chat = createAgentChat({ db, adapters: { claude: adapter, other: fakeAdapter(async () => ({ ok: true })) } });
   const a = chat.create(own, { agent: 'claude' });
   const [first, second] = await Promise.all([chat.listCommands(own, a.id), chat.listCommands(own, a.id)]);
   assert.equal(first.supported, true);
@@ -917,8 +880,8 @@ test('the commands of a chat are read once per agent and folder and kept for a w
   assert.equal(reads, 1, 'two asks at once read once');
   await chat.listCommands(own, a.id);
   assert.equal(reads, 1, 'a later ask is answered from what is kept');
-  const codexChat = chat.create(own, { agent: 'codex' });
-  assert.deepEqual(await chat.listCommands(own, codexChat.id), { supported: false, commands: [] }, 'an agent without commands');
+  const otherChat = chat.create(own, { agent: 'other' });
+  assert.deepEqual(await chat.listCommands(own, otherChat.id), { supported: false, commands: [] }, 'an agent without commands');
   await assert.rejects(chat.listCommands(own, 'missing'), error => error.statusCode === 404);
 
   // A failed first read is an error the page can retry; it does not poison the next try.
@@ -944,16 +907,16 @@ test('the commands of a chat are read once per agent and folder and kept for a w
 
 test('each chat keeps its own keyboard switch: on by default, saved per chat, announced and kept after a restart', () => {
   const own = tasks.createTask('owner', { title: 'keyboard switch' });
-  const chat = createAgentChat({ db, adapters: { codex: fakeAdapter(async () => ({ ok: true })) } });
-  const a = chat.create(own, { agent: 'codex', title: 'A' });
-  chat.create(own, { agent: 'codex', title: 'B' });
+  const chat = createAgentChat({ db, adapters: { claude: fakeAdapter(async () => ({ ok: true })) } });
+  const a = chat.create(own, { agent: 'claude', title: 'A' });
+  chat.create(own, { agent: 'claude', title: 'B' });
   assert.deepEqual(chat.list(own.id).map(row => row.collapseKeyboard), [true, true], 'on at first');
   const seen = [];
   chat.subscribe(own, a.id, 0, event => seen.push(event));
   assert.equal(chat.setCollapseKeyboard(own, a.id, false).collapseKeyboard, false);
   assert.deepEqual(chat.list(own.id).map(row => [row.title, row.collapseKeyboard]), [['A', false], ['B', true]], 'only that chat');
   assert.ok(seen.some(event => event.op === 'meta' && event.collapseKeyboard === false));
-  assert.equal(createAgentChat({ db, adapters: { codex: fakeAdapter(async () => ({ ok: true })) } }).list(own.id).find(row => row.id === a.id).collapseKeyboard, false, 'it survives a restart');
+  assert.equal(createAgentChat({ db, adapters: { claude: fakeAdapter(async () => ({ ok: true })) } }).list(own.id).find(row => row.id === a.id).collapseKeyboard, false, 'it survives a restart');
   assert.throws(() => chat.setCollapseKeyboard(own, a.id, 'no'), error => error.message === 'INVALID_COLLAPSE_KEYBOARD');
   assert.throws(() => chat.setCollapseKeyboard(own, 'missing', true), error => error.statusCode === 404);
 });
@@ -968,8 +931,8 @@ test('a click on the usage reads it again at once, skipping the wait, and says s
     if (offline) throw new Error('offline');
     return [{ id: '5h', label: '5h', usedPercent: used, resetsAt: Date.now() + 3600000 }];
   } };
-  const chat = createAgentChat({ db, adapters: { codex: adapter } });
-  const conversation = chat.create(own, { agent: 'codex', title: 'usage' });
+  const chat = createAgentChat({ db, adapters: { claude: adapter } });
+  const conversation = chat.create(own, { agent: 'claude', title: 'usage' });
   const seen = [];
   chat.subscribe(own, conversation.id, 0, event => seen.push(event));
   assert.deepEqual((await chat.refreshUsage(own, conversation.id)).limits.map(entry => entry.usedPercent), [10]);
@@ -983,9 +946,8 @@ test('a click on the usage reads it again at once, skipping the wait, and says s
   await assert.rejects(() => chat.refreshUsage(own, 'missing'), error => error.statusCode === 404);
 });
 
-test('new Claude and Codex chats default to full access', () => {
+test('new Claude chats default to full access', () => {
   assert.equal(require('../lib/agent-chat/claude').DEFAULT_MODE, 'full');
-  assert.equal(require('../lib/agent-chat/codex').DEFAULT_MODE, 'full');
 });
 
 // ── The suggested next message ──
@@ -1272,10 +1234,10 @@ test('usage: while a page shows the chat it is read now and then, and with no pa
   again();
 });
 
-test('usage: an agent that pushes its usage itself (Codex) is not read on a timer or after a turn', async () => {
+test('usage: an agent that pushes its usage itself is not read on a timer or after a turn', async () => {
   const adapter = usageAdapter({ poll: false });
-  const chat = createAgentChat({ db, adapters: { codex: adapter }, limitsTurnGapMs: 0, limitsPollMs: 20 });
-  const conversation = chat.create(task, { agent: 'codex' });
+  const chat = createAgentChat({ db, adapters: { other: adapter }, limitsTurnGapMs: 0, limitsPollMs: 20 });
+  const conversation = chat.create(task, { agent: 'other' });
   const stop = chat.subscribe(task, conversation.id, 0, () => {});
   await chat.sendMessage(task, conversation.id, { text: 'work' });
   await wait(() => !chat.list(task.id).find(row => row.id === conversation.id).running);
@@ -1284,9 +1246,8 @@ test('usage: an agent that pushes its usage itself (Codex) is not read on a time
   stop();
 });
 
-test('usage: Claude asks for the usage to be read again, Codex does not', () => {
+test('usage: Claude asks for the usage to be read again', () => {
   assert.equal(claude.POLL_LIMITS, true);
-  assert.equal(require('../lib/agent-chat/codex').POLL_LIMITS, undefined);
 });
 
 test('a tool still running when the turn ends is marked as ended, and /clear empties the context but keeps its window', async () => {
@@ -1297,7 +1258,7 @@ test('a tool still running when the turn ends is marked as ended, and /clear emp
     ctx.upsert({ id: 't1', kind: 'tool', name: 'Bash', input: { command: 'sleep 100' }, output: '', status: 'running' });
     return { ok: false, error: '' };
   });
-  const chat = createAgentChat({ db, adapters: { claude: adapter, codex: fakeAdapter(async () => ({ ok: true })) } });
+  const chat = createAgentChat({ db, adapters: { claude: adapter } });
   const a = chat.create(own, { agent: 'claude' });
   await chat.sendMessage(own, a.id, { text: 'run it' });
   await wait(() => !chat.list(own.id).find(row => row.id === a.id).running);
@@ -1388,7 +1349,7 @@ test('presence: a page that follows a chat says whether it shows it; it holds on
   assert.deepEqual(chat.reportPresence(task, conversation.id, { viewer, foreground: true }), { ok: true });
   assert.equal(chat.isSessionForeground('claude', 'sess-presence-1'), true);
   assert.equal(chat.isSessionForeground('', 'sess-presence-1'), true, 'any agent when none is named');
-  assert.equal(chat.isSessionForeground('codex', 'sess-presence-1'), false, 'another agent of the same id is not this chat');
+  assert.equal(chat.isSessionForeground('other', 'sess-presence-1'), false, 'another agent of the same id is not this chat');
   assert.equal(chat.isSessionForeground('claude', 'sess-other'), false);
   // A page that stops reporting (frozen) runs out after the stale time; one that reports again holds.
   clock.now += 49000;
@@ -1415,4 +1376,13 @@ test('presence: a page that follows a chat says whether it shows it; it holds on
   stop = chat.subscribe(task, conversation.id, 0, () => {});
   assert.deepEqual(chat.reportPresence(task, conversation.id, { viewer: 'never-subscribed', foreground: true }), { ok: false });
   stop();
+});
+
+test('a chat of an agent that has no adapter any more is not listed and cannot be created', () => {
+  const own = tasks.createTask('owner', { title: 'removed agent' });
+  db.prepare("INSERT INTO agent_conversations (id, task_id, agent, session_id, title, mode) VALUES ('gone-1', ?, 'removed', 'thread-gone0001', 'Old chat', 'write')").run(own.id);
+  const chat = createAgentChat({ db, adapters: { claude: fakeAdapter(async () => ({ ok: true })) } });
+  const kept = chat.create(own, { agent: 'claude' });
+  assert.deepEqual(chat.list(own.id).map(row => row.id), [kept.id]);
+  assert.throws(() => chat.create(own, { agent: 'removed' }), /INVALID_AGENT/);
 });

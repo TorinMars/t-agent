@@ -64,6 +64,7 @@ const SESSION_ITEMS = () => [
     context: { tagent: { task_id: 1, terminal_id: 't1' } } },
   { id: 4, title: 'Write release notes', status: 'todo', priority: 'low', source: 'user', updated_at: AT, created_at: AT },
   { id: 5, title: 'Fix the build', status: 'todo', priority: 'high', source: 'cli', updated_at: AT, created_at: AT, context: { host: 'linux-box', tagent: { task_id: '1', terminal_id: 't1' } } },
+  // An item of an agent the page no longer has (old data): kept, shown without an agent chip.
   { id: 9, title: 'Old session', status: 'working', priority: 'none', source: 'codex', updated_at: AT, created_at: AT, context: { session: { agent: 'codex', id: 's9', resume: 'codex resume s9' }, tagent: { task_id: '1', terminal_id: 't9' } } },
 ];
 
@@ -73,7 +74,7 @@ const PLUGINS = (settings = CONFIGS()) => ({
   listeners: [
     { name: 'claude', version: '1.0.0', description: 'Claude Code hooks', entry: 'hook.js', events: ['Stop'],
       local: { hookPath: true, loggedIn: true, toolHooks: true, hooksCurrent: false, autoTerminal: true, installable: true, lastEventAt: new Date(Date.now() - 5 * 60000).toISOString(), itemCount: 3 } },
-    { name: 'codex', version: '0.1.0', description: 'Codex notify hook', entry: 'hook.js', events: [],
+    { name: 'hookbox', version: '0.1.0', description: 'Example notify hook', entry: 'hook.js', events: [],
       local: { hookPath: false, loggedIn: false, toolHooks: null, lastEventAt: null, itemCount: 0 } },
   ],
   notifiers: [
@@ -648,8 +649,8 @@ const editLayout = page => page.evaluate(() => {
       assert.deepEqual(await page.locator('#h5-plugins .h5-plugin-kind').allTextContents(), ['Listener', 'Listener', 'Notifier', 'Notifier']);
       assert.deepEqual(await chipsOf('listener', 'claude'), ['Installed', 'Hooks synced']);
       assert.equal(await listRow('listener', 'claude').locator('.h5-plugin-activity').textContent(), '3 open · Last event 5 min ago');
-      assert.deepEqual(await chipsOf('listener', 'codex'), ['Not installed']);
-      assert.equal(await listRow('listener', 'codex').locator('.h5-plugin-activity').textContent(), 'No open items · No events yet');
+      assert.deepEqual(await chipsOf('listener', 'hookbox'), ['Not installed']);
+      assert.equal(await listRow('listener', 'hookbox').locator('.h5-plugin-activity').textContent(), 'No open items · No events yet');
       assert.deepEqual(await chipsOf('notifier', 'telegram'), ['Configured']);
       assert.equal(await listRow('notifier', 'telegram').locator('.h5-plugin-summary').textContent(), 'Logged in as Ann → account 2 @bob');
       assert.deepEqual(await chipsOf('notifier', 'broken'), ['Failed to load']);
@@ -682,29 +683,29 @@ const editLayout = page => page.evaluate(() => {
       await page.waitForFunction(() => document.getElementById('h5-plugins').getAttribute('aria-busy') === 'false');
       assert.equal(pluginReads(), 2, 'the list is read again on the way back');
       // A row opened with the keyboard and closed with Escape: the focus goes back to the row.
-      await listRow('listener', 'codex').focus();
+      await listRow('listener', 'hookbox').focus();
       await page.keyboard.press('Enter');
-      await detail('codex').locator('.h5-plugin-page-back').waitFor();
+      await detail('hookbox').locator('.h5-plugin-page-back').waitFor();
       await page.keyboard.press('Escape');
-      await detail('codex').waitFor({ state: 'detached' });
-      assert.equal(await page.evaluate(() => document.activeElement.dataset.name), 'codex', 'the focus returns to the row');
+      await detail('hookbox').waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.name), 'hookbox', 'the focus returns to the row');
       // The sheet closing by itself takes the page with it.
-      await openDetail('listener', 'codex');
+      await openDetail('listener', 'hookbox');
       await page.evaluate(() => window.H5UI.set({ settingsOpen: false }));
-      await detail('codex').waitFor({ state: 'detached' });
+      await detail('hookbox').waitFor({ state: 'detached' });
       await page.locator('#h5-settings').waitFor({ state: 'hidden' });
       await openPluginSettings(page, 'tap');
       // A listener's page shows what was on the row before: the setup steps and their Copy buttons.
-      await openDetail('listener', 'codex');
-      assert.equal(await pageTop('codex').locator('.h5-plugin-activity').textContent(), 'No open items · No events yet');
-      assert.equal(await page.locator('#h5-plugin-login-codex').textContent(), `t-attention login --url ${ORIGIN} --token <token>`);
-      assert.equal(await page.locator('#h5-plugin-sync-codex').textContent(), 'ta');
+      await openDetail('listener', 'hookbox');
+      assert.equal(await pageTop('hookbox').locator('.h5-plugin-activity').textContent(), 'No open items · No events yet');
+      assert.equal(await page.locator('#h5-plugin-login-hookbox').textContent(), `t-attention login --url ${ORIGIN} --token <token>`);
+      assert.equal(await page.locator('#h5-plugin-sync-hookbox').textContent(), 'ta');
       await page.evaluate(() => { window.copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copied.push(text); } } }); });
-      await pageTop('codex').locator('.h5-plugin-copy').first().tap();
-      await pageTop('codex').locator('.h5-plugin-copy', { hasText: 'Copied' }).waitFor();
+      await pageTop('hookbox').locator('.h5-plugin-copy').first().tap();
+      await pageTop('hookbox').locator('.h5-plugin-copy', { hasText: 'Copied' }).waitFor();
       assert.deepEqual(await page.evaluate(() => window.copied), [`t-attention login --url ${ORIGIN} --token <token>`]);
       assert.deepEqual(await pluginsFit(page), []);
-      await backToList('codex');
+      await backToList('hookbox');
       // A notifier's page: the summary and modes, Telegram's login, and the form drawn from the schema: it echoes the saved values (a secret only as
       // "saved"), Save sends only what the person typed, the switch turns the plugin off ("Disabled" chip on the page and on the list), Test answers on the page.
       await openDetail('notifier', 'telegram');
@@ -755,9 +756,9 @@ const editLayout = page => page.evaluate(() => {
       await page.waitForFunction(() => document.getElementById('h5-plugins').getAttribute('aria-busy') === 'false');
       assert.equal(pluginReads(), beforeRefresh + 1, 'Refresh reads the list again');
       // Easy install: claude's page says that T-Agent terminals connect by themselves; its hooks are an older version, so "Update the hooks".
-      await openDetail('listener', 'codex');
-      assert.equal(await pageTop('codex').locator('.h5-plugin-actions').count(), 0, 'a listener without an installer has no actions');
-      await backToList('codex');
+      await openDetail('listener', 'hookbox');
+      assert.equal(await pageTop('hookbox').locator('.h5-plugin-actions').count(), 0, 'a listener without an installer has no actions');
+      await backToList('hookbox');
       await openDetail('listener', 'claude');
       const claude = pageTop('claude');
       assert.equal(await claude.locator('.h5-plugin-auto').textContent(), 'Connects automatically in T-Agent terminals');

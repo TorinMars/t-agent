@@ -85,14 +85,20 @@ export function taskRows(tasks) {
   return list.map(row => ({ ...row, share: max ? (Number(row.looked_s) || 0) / max : 0 }));
 }
 
-const KIND_NAMES = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', terminal: 'terminals', notebook: 'notebooks' };
-export const KIND_LABELS = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', terminal: 'Terminal', notebook: 'Notebook' };
-// "Kinds of session: Claude 62%, Codex 21%, terminals 12%, notebooks 5%." A share is a fraction (0..1) or a percentage (above 1). '' with none.
+const KIND_NAMES = { claude: 'Claude', opencode: 'OpenCode', terminal: 'terminals', notebook: 'notebooks' };
+export const KIND_LABELS = { claude: 'Claude', opencode: 'OpenCode', terminal: 'Terminal', notebook: 'Notebook' };
+// "Kinds of session: Claude 62%, OpenCode 21%, terminals 12%, notebooks 5%." A share is a fraction (0..1) or a percentage (above 1). '' with none.
+// A kind that an older engine or old stored time still reports and the page no longer has (a removed agent) counts as a terminal.
+const LEGACY_KINDS = { codex: 'terminal' };
 export function kindsLine(kinds, t = plain) {
-  const list = (Array.isArray(kinds) ? kinds : []).filter(row => row && KIND_NAMES[row.kind] && Number(row.share) > 0);
-  if (!list.length) return '';
   const percent = share => Math.round(Number(share) <= 1 ? Number(share) * 100 : Number(share));
-  return t(`Kinds of session: ${list.map(row => `${t(KIND_NAMES[row.kind])} ${percent(row.share)}%`).join(', ')}.`);
+  const totals = new Map();
+  for (const row of Array.isArray(kinds) ? kinds : []) {
+    const kind = row && (KIND_NAMES[row.kind] ? row.kind : LEGACY_KINDS[row.kind]);
+    if (kind && Number(row.share) > 0) totals.set(kind, (totals.get(kind) || 0) + percent(row.share));
+  }
+  if (!totals.size) return '';
+  return t(`Kinds of session: ${[...totals].map(([kind, share]) => `${t(KIND_NAMES[kind])} ${share}%`).join(', ')}.`);
 }
 
 // The devices of the device chip: All devices, then each device of the summary (one the server says does not record time, `supported: false`,

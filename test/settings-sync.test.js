@@ -482,7 +482,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     assert.equal(saved['notifier-plugins'].webhook.values.token, 'hook-REGISTRY-4');
     assert.equal(saved['widget-language'], 'zh');
     assert.deepEqual(saved['task-list-devices'], [ID_B]);
-    assert.deepEqual(saved['agent-config'], { claude: { model: 'opus', permission: 'plan' }, codex: {} }, 'the defaults only, never the overrides');
+    assert.deepEqual(saved['agent-config'], { claude: { model: 'opus', permission: 'plan' } }, 'the defaults only, never the overrides');
     assert.deepEqual(saved['attention-guide'], { dismissed: true, pageOnly: false }, 'paired stays on this machine');
     assert.deepEqual(saved['usage-record'], { enabled: false });
     assert.deepEqual(saved['usage-time-record'], { enabled: false });

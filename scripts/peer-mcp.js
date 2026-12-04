@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// `t-agent-peers`: a small MCP server (stdio, JSON-RPC 2.0, one JSON message per line) that the Claude Code and Codex
+// `t-agent-peers`: a small MCP server (stdio, JSON-RPC 2.0, one JSON message per line) that the Claude Code
 // sessions of a T-Agent terminal get (routes/terminal.js, "Peer file access" in docs/design/peer-file-access.md). Its tools let the agent see
 // the other T-Agent Engines linked to this one and READ their files; nothing can be written. Every call goes to this
 // Engine's local relay (`/api/peer-fs/*`), which forwards it to the Engine named in the call.
 //
-// Environment (set by routes/terminal.js in the terminal's PTY and passed on by Claude / Codex):
+// Environment (set by routes/terminal.js in the terminal's PTY and passed on by Claude):
 //   TA_PEER_URL       the relay, e.g. http://127.0.0.1:3000/api/peer-fs
 //   TA_PEER_TASK      the task of the terminal          (header X-T-Agent-Task)
 //   TA_PEER_TERMINAL  the terminal                      (header X-T-Agent-Terminal)

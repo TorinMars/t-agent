@@ -73,7 +73,7 @@ If you are the session the user talks to (not a sub-agent), your work has one ta
    ```
 
    If it exists (exit code `0`), its id is your main task. The listener sets its status by itself (working while you work, review when your turn ends, waiting_user when a dialog waits). Do not change that task's status yourself; use it only as the parent.
-2. Otherwise (Codex, no listener, exit code `3`, or `CLAUDE_CODE_SESSION_ID` is empty) create your main task once and remember its id for the rest of the conversation:
+2. Otherwise (no listener, exit code `3`, or `CLAUDE_CODE_SESSION_ID` is empty) create your main task once and remember its id for the rest of the conversation:
 
    ```bash
    "${TA_ATTENTION_CLI:-t-attention}" add "<the goal in a few words>" --status working

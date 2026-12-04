@@ -6,13 +6,13 @@
 // - The input line starts at the cursor row. Rows that soft-wrap (`isWrapped`) above and below it belong to the same line.
 // - The line must start with a prompt marker; only what follows the marker counts:
 //   - TUI markers at the start of the row, after spaces and an optional box border (U+2502 and similar): Claude Code U+276F and, in older versions boxed,
-//     ">"; Codex U+203A. Each must be followed by a space (or the end of the row).
+//     ">". Each must be followed by a space (or the end of the row).
 //   - Shell markers: the first "$ ", "% ", "# " or U+276F + space on the line (bash, zsh, root, starship / pure).
 //   - "A space" is any whitespace cell, the no-break space U+00A0 included: Claude Code (2.1.323) draws its pointer as U+276F + U+00A0, so with only " "
 //     its input line was never recognised and text already on it (a pasted image link, for example) was read as an empty line.
-// - Claude Code and Codex draw multi-line input as separate rows, not wrapped ones. When the cursor row has no marker, the rows above it are searched for a
+// - Claude Code draws multi-line input as separate rows, not wrapped ones. When the cursor row has no marker, the rows above it are searched for a
 //   TUI marker, up to MAX_ROWS and never past a horizontal box border (the top of Claude Code's input box), so a line of the transcript above the box does not
-//   count. With a TUI marker, the rows below the cursor count only when a border closes the box within MAX_ROWS (Claude Code); otherwise (Codex, whose
+//   count. With a TUI marker, the rows below the cursor count only when a border closes the box within MAX_ROWS (Claude Code); otherwise (a marker whose
 //   footer hints sit below the input) only soft-wrapped rows below count.
 // - Box borders and padding are not text. Placeholder text is not text: cells drawn dim (SGR 2) or in palette color 8 (bright black, zsh-autosuggestions'
 //   default) do not count, and an inverse cell followed by a dim one is the drawn cursor on the first letter of a placeholder (Claude Code draws a
@@ -23,7 +23,6 @@
 const TerminalInputLine = (() => {
   const MAX_ROWS = 40;
   const MARKER_CLAUDE = '❯';
-  const MARKER_CODEX = '›';
   const VERTICAL = new Set(['│', '┃', '║', '|']);
   const HORIZONTAL = '─━═╌╍┄┅┈┉';
   const BORDER = new RegExp(`^[\\u256d\\u2570\\u250c\\u2514\\u251c\\u2552\\u2558\\u2554\\u255a]?[${HORIZONTAL}]{3,}`);
@@ -72,7 +71,7 @@ const TerminalInputLine = (() => {
     const { cells: inner, boxed } = unbox(cells);
     const first = inner[0];
     if (!first) return null;
-    const ok = first.ch === MARKER_CLAUDE || first.ch === MARKER_CODEX || (first.ch === '>' && (boxed || allowBare));
+    const ok = first.ch === MARKER_CLAUDE || (first.ch === '>' && (boxed || allowBare));
     if (!ok || !(inner.length === 1 || blank(inner[1]))) return null;
     return { kind: 'tui', content: inner.slice(1) };
   }

@@ -58,7 +58,7 @@ const ITEM_KEY = /^(local|remote:[1-9]\d{0,14}):([1-9]\d{0,14})$/;
 const TAGENT_TASK = /^[1-9]\d{0,14}$/;
 const TAGENT_TERMINAL = /^[a-zA-Z0-9_-]{1,64}$/;
 // The agents whose terminals the window names and offers as targets (the kinds of routes/terminal.js).
-const WINDOW_AGENTS = new Set(['claude', 'codex', 'opencode']);
+const WINDOW_AGENTS = new Set(['claude', 'opencode']);
 const REPLY_MAX = 4000;
 const ACTIVITY_LIMIT = 50;
 const BRIDGE_WAIT_MS = 1500; // how long POST /open-terminal waits for the browser extension to bring the tab to the front
@@ -376,7 +376,7 @@ function cleanTargets(answer) {
   return { sessions, tasks };
 }
 
-// One task's terminals as the window lists them: the agent terminals (Claude, Codex, OpenCode), named as the task's terminal list names them.
+// One task's terminals as the window lists them: the agent terminals (Claude, OpenCode), named as the task's terminal list names them.
 const agentTerminals = (task, terminals) => (Array.isArray(terminals) ? terminals : [])
   .filter(row => row && WINDOW_AGENTS.has(row.agent))
   .map(row => ({ task_id: String(task.id), terminal_id: String(row.terminal_id), name: row.title || '', task_title: task.title || '', agent: row.agent }));
@@ -384,7 +384,7 @@ const agentTerminals = (task, terminals) => (Array.isArray(terminals) ? terminal
 // This machine's tasks in use and their agent terminals (routes/terminal.js listTerminals, which names a terminal after its session).
 function localTargetList(db) {
   const tasks = db.prepare('SELECT id, title FROM tasks WHERE archived_at IS NULL ORDER BY id DESC LIMIT ?').all(TARGETS_LIMIT);
-  const withAgents = new Set(db.prepare("SELECT DISTINCT task_id FROM task_terminals WHERE agent IN ('claude', 'codex', 'opencode')").all().map(row => row.task_id));
+  const withAgents = new Set(db.prepare("SELECT DISTINCT task_id FROM task_terminals WHERE agent IN ('claude', 'opencode')").all().map(row => row.task_id));
   const { listTerminals } = require('./terminal');
   const sessions = [];
   for (const task of tasks) {
@@ -609,7 +609,7 @@ function createAttentionWidgetRoutes({
     return enginesKept.list;
   }
 
-  // The agents of terminals: `${task_id}:${terminal_id}` -> 'claude' | 'codex' | 'opencode', one query for all task ids (in chunks of AGENT_CHUNK), as
+  // The agents of terminals: `${task_id}:${terminal_id}` -> 'claude' | 'opencode', one query for all task ids (in chunks of AGENT_CHUNK), as
   // routes/terminal.js terminalInfo reads them one by one (none for the 'default' terminal).
   // The names come with them: the terminal's title, else its task's (`then_target.name` of a prompt).
   function readAgents(sessions) {

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { createAgentConfig, createAgentConfigStore, cleanValues, setTomlKey, getTomlKey, locations, AgentConfigError } = require('../services/agent-config');
+const { createAgentConfig, createAgentConfigStore, cleanValues, locations, exportForSync, importFromSync, AgentConfigError } = require('../services/agent-config');
 
 const roots = [];
 function home() {
@@ -50,40 +50,31 @@ test('Claude: an invalid JSON config file is left unchanged and reported', () =>
   assert.equal(fs.readFileSync(file, 'utf8'), '{ broken');
 });
 
-test('Codex: changes only the given keys, keeps comments and other tables, writes the status line array on one line', () => {
+test('Codex is not a tool of T-Agent any more: nothing is read or written there, and the old tool name is refused', () => {
   const dir = home();
   fs.mkdirSync(path.join(dir, '.codex'));
   const file = path.join(dir, '.codex', 'config.toml');
-  fs.writeFileSync(file, '# My notes\nmodel = "old"\n\n[tui]\ntheme = "dark"\n\n[projects."/x"]\ntrust_level = "trusted"\n');
-  const result = service(dir).apply('codex', { model: 'gpt-5.5', approval: 'on-request', sandbox: 'workspace-write', effort: 'high', statusLine: 'model-with-reasoning, current-dir' });
-  assert.equal(result.changed.length, 5);
-  const text = fs.readFileSync(file, 'utf8');
-  assert.match(text, /^# My notes\nmodel = "gpt-5.5"\n/);
-  assert.match(text, /^approval_policy = "on-request"$/m);
-  assert.match(text, /^sandbox_mode = "workspace-write"$/m);
-  assert.match(text, /\[tui\]\ntheme = "dark"\nstatus_line = \["model-with-reasoning", "current-dir"\]\n/);
-  assert.match(text, /\[projects\."\/x"\]\ntrust_level = "trusted"/);
-  // A new top-level key must land before the first table, otherwise it would count as a key inside the table
-  assert.ok(text.indexOf('approval_policy') < text.indexOf('[tui]'));
-  assert.deepEqual(service(dir).apply('codex', { model: 'gpt-5.5' }).changed, []);
+  fs.writeFileSync(file, 'model = "old"\n');
+  assert.throws(() => service(dir).apply('codex', { model: 'gpt-5.5' }), error => error instanceof AgentConfigError && error.code === 'UNKNOWN_TOOL');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'model = "old"\n');
+  const current = service(dir).read();
+  assert.equal('codex' in current, false);
+  assert.deepEqual(Object.keys(current.paths), ['claude']);
+  assert.equal(fs.existsSync(path.join(dir, '.config/t-agent/overrides/codex')), false);
 });
 
-test('Read current values: restore each tool’s existing config into form values; a broken file only flags that tool', () => {
+test('Read current values: restore each tool’s existing config into form values; a broken file is flagged and does not fail the read', () => {
   const dir = home();
-  fs.mkdirSync(managed(dir), { recursive: true }); fs.mkdirSync(path.join(dir, '.codex'));
+  fs.mkdirSync(managed(dir), { recursive: true });
   fs.writeFileSync(path.join(managed(dir), 'settings.json'), JSON.stringify({ model: 'sonnet', statusLine: { type: 'command', command: 'x' }, alwaysThinkingEnabled: false }));
-  fs.writeFileSync(path.join(dir, '.codex', 'config.toml'), 'model = "gpt-6"  # Comment\n[tui]\nstatus_line = ["a", "b"]\n');
   const current = service(dir).read();
   assert.equal(current.claude.model, 'sonnet');
   assert.equal(current.claude.statusLine, 'x');
   assert.equal(current.claude.alwaysThinking, 'false');
   assert.equal(current.claude.permission, '');
-  assert.equal(current.codex.model, 'gpt-6');
-  assert.equal(current.codex.statusLine, 'a, b');
   fs.writeFileSync(path.join(managed(dir), 'settings.json'), 'nope');
   const broken = service(dir).read();
   assert.equal(broken.errors.claude, 'CONFIG_INVALID');
-  assert.equal(broken.codex.model, 'gpt-6');
 });
 
 test('Claude locations follow the managed home; an absolute CLAUDE_CONFIG_DIR is used as it is; the person’s ~/.claude is not touched', () => {
@@ -108,18 +99,9 @@ test('Validation: unknown tools, unknown items, values outside the enum, invalid
   assert.throws(() => cleanValues('claude', { permission: 'root' }), /INVALID_VALUE/);
   assert.throws(() => cleanValues('claude', { cleanupDays: '-1' }), /INVALID_VALUE/);
   assert.throws(() => cleanValues('claude', { model: 'a\nb' }), /INVALID_VALUE/);
-  assert.throws(() => cleanValues('codex', { statusLine: 'a, b"; evil' }), /INVALID_VALUE/);
-  assert.throws(() => cleanValues('codex', { model: 5 }), /INVALID_VALUE/);
-  assert.deepEqual(cleanValues('codex', { model: '  gpt  ', sandbox: '' }), { model: 'gpt', sandbox: '' });
-});
-
-test('TOML helper: keys are placed correctly inside a table, at the top level, and when the table does not exist', () => {
-  assert.equal(setTomlKey('', ['model'], '"a"'), 'model = "a"\n');
-  assert.equal(setTomlKey('[x]\na = 1\n', ['b'], '2'), 'b = 2\n[x]\na = 1\n');
-  assert.equal(getTomlKey('b = 2\n[x]\na = 1\n', ['b']), '2');
-  assert.equal(getTomlKey('b = 2\n[x]\na = 1\n', ['x', 'a']), '1');
-  assert.equal(getTomlKey('[x]\na = 1\n', ['b']), undefined);
-  assert.equal(setTomlKey('a = 1\n', ['t', 'k'], '"v"'), 'a = 1\n\n[t]\nk = "v"\n');
+  assert.throws(() => cleanValues('codex', { model: 'gpt' }), /UNKNOWN_TOOL/);
+  assert.throws(() => cleanValues('claude', { model: 5 }), /INVALID_VALUE/);
+  assert.deepEqual(cleanValues('claude', { model: '  opus  ', permission: '' }), { model: 'opus', permission: '' });
 });
 
 test('Client save: keys present in the override (including an empty string) win over the global default', () => {
@@ -131,5 +113,28 @@ test('Client save: keys present in the override (including an empty string) win 
   const state = store.get('u');
   assert.deepEqual(store.effective(state, '7', 'claude'), { model: 'opus', permission: '', effort: 'high' });
   assert.deepEqual(store.effective(state, 'local', 'claude'), { model: 'sonnet', permission: 'auto', effort: 'high' });
-  assert.deepEqual(store.get('other').defaults, { claude: {}, codex: {} });
+  assert.deepEqual(store.get('other').defaults, { claude: {} });
+});
+
+test('Client save and settings sync: the Codex part of an older row is dropped on read, and an older engine\'s shared value is accepted without it', () => {
+  const database = new Database(':memory:');
+  database.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
+  database.prepare('INSERT INTO system_state (key, value) VALUES (?, ?)').run('agent-config:u', JSON.stringify({
+    defaults: { claude: { model: 'sonnet' }, codex: { model: 'gpt-5.5' } },
+    servers: { 7: { claude: { model: 'opus' }, codex: { model: 'gpt-x' } }, 8: { codex: { model: 'gpt-y' } } },
+    status: { 7: { ok: true } },
+  }));
+  const store = createAgentConfigStore(database);
+  const state = store.get('u');
+  assert.deepEqual(state.defaults, { claude: { model: 'sonnet' } });
+  assert.deepEqual(state.servers, { 7: { claude: { model: 'opus' } }, 8: {} });
+  assert.deepEqual(state.status, { 7: { ok: true } });
+  store.setOverride('u', '7', 'claude', { model: 'haiku' });
+  assert.equal('codex' in JSON.parse(database.prepare('SELECT value FROM system_state WHERE key = ?').get('agent-config:u').value).defaults, false, 'gone with the next write');
+  assert.deepEqual(exportForSync({ db: database }, 'u'), { claude: { model: 'sonnet' } });
+
+  importFromSync({ db: database }, 'u', { claude: { model: 'opus', effort: 'high' }, codex: { model: 'gpt-5.5', sandbox: 'nonsense' } });
+  assert.deepEqual(store.get('u').defaults, { claude: { model: 'opus', effort: 'high' } }, 'the Codex values are ignored, even invalid ones');
+  assert.throws(() => importFromSync({ db: database }, 'u', { vim: {} }), /INVALID_SYNC_VALUE/);
+  assert.throws(() => importFromSync({ db: database }, 'u', { claude: { model: 5 } }), /INVALID_SYNC_VALUE/);
 });

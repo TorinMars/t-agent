@@ -1,7 +1,7 @@
 // T-Agent's care of the browser tabs agents opened ("Closing T-Agent's tabs" in docs/design/browser-extension.md). The bridge
 // (services/browser-bridge.js) tells it which tab each tcli command used and from which terminal (task id + terminal id); it closes a tab through
 // the extension's `tabs.close` with `auto: true` (which closes only an owned tab that is not kept) when:
-//  - the terminal's Claude / Codex turn ended (routes/terminal.js onAgentTurnEnd) and the tab has had no command for TURN_END_IDLE_MS (checked
+//  - the terminal's Claude turn ended (routes/terminal.js onAgentTurnEnd) and the tab has had no command for TURN_END_IDLE_MS (checked
 //    again when that time has passed; a new command on the tab cancels it until the next turn end);
 //  - the terminal was closed, deleted or restarted, or its shell ended;
 //  - in any case after IDLE_MS without a command on the tab.

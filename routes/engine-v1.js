@@ -187,7 +187,7 @@ function infoHandler(req, res) {
       // Parity with the Client's own task routes; older Engines simply lack these.
       // tasks:archive: GET /v1/tasks?archived=1, POST /v1/tasks/:id/archive and /restore. An older Engine ignores `archived`, so the Client checks for this first.
       'tasks:archive',
-      // tasks:rename-folder: POST /v1/tasks/:id/rename-folder renames the task's folder and moves its Claude Code and Codex sessions with it.
+      // tasks:rename-folder: POST /v1/tasks/:id/rename-folder renames the task's folder and moves its Claude Code sessions with it.
       'tasks:rename-folder',
       // tasks:move: GET|POST /v1/tasks/:id/move, /move/progress, /move/cancel and /v1/task-move/* (routes/task-move.js): "Move to another machine…".
       require('../services/task-move').CAPABILITY,
@@ -207,7 +207,7 @@ function infoHandler(req, res) {
       // Anthropic-compatible API), GET /v1/tasks/:id/terminals lists it as `backend`, and agent-sessions of claude name the backend of a session. An older Engine ignores
       // the field and would start Anthropic's Claude, so a Client refuses the create for it (docs/design/claude-backends.md).
       'terminal:claude-backend',
-      // The rest of the agent backends (docs/design/agent-backends.md): a Claude terminal on GLM, a Codex terminal on DeepSeek or GLM, and the two routes that
+      // The rest of the agent backends (docs/design/agent-backends.md): a Claude terminal on GLM, and the two routes that
       // list and change the backend of a running session (`terminal:backend-switch`, which also resumes an earlier session on any backend).
       ...CAPABILITIES.filter(name => name !== 'terminal:claude-backend'),
       'terminal:initial-command', // older clients use this to detect the POST command field
@@ -325,7 +325,7 @@ function infoHandler(req, res) {
       // update:nudge: POST /v1/update/nudge, a linked engine on a newer version asks this one to check for updates now (link tokens only).
       // update:when-idle: POST /v1/update/when-idle, "Update all" of the Update dialog: update under this engine's own idle rule (services/version-skew.js).
       versionSkew.NUDGE_CAPABILITY, versionSkew.WHEN_IDLE_CAPABILITY,
-      // agent-usage:read: GET /v1/agent-usage and POST /v1/agent-usage/refresh, this engine's Claude and Codex plan windows (services/agent-usage.js).
+      // agent-usage:read: GET /v1/agent-usage and POST /v1/agent-usage/refresh, this engine's Claude plan windows (services/agent-usage.js).
       // A page asks only engines that list it for the plan usage bars.
       require('../services/agent-usage').CAPABILITY,
       // access:log: this engine keeps an access log of its own (services/access-log.js; its page reads it on /api/access, nothing on /v1), and takes
@@ -414,7 +414,7 @@ const appsRouter = express.Router();
 mountAppsRoutes(appsRouter, createAppsHandlers(defaultAppsService()), requireEngineAuth('engine:admin'));
 router.use('/apps', appsRouter);
 
-// Agent (Claude / Codex) default configuration: pushed from the Client's "Agent config" page, owner tokens only.
+// Agent (Claude) default configuration: pushed from the Client's "Agent config" page, owner tokens only.
 router.use('/agent-config', require('./agent-config').createEngineRouter({ guard: requireEngineAuth('engine:admin') }));
 // Rules and skills sync (routes/rule-sync.js): GET /v1/rule-sync/status, PUT /v1/rule-sync/bundle (capability rule-sync:receive) and GET / PUT
 // /v1/rule-sync/shared (capability rule-sync:edit), admin tokens only.
@@ -458,7 +458,7 @@ router.use('/tasks/:id/notebooks', require('./notebooks').createNotebookRouter({
   ownerOf: principal,
 }));
 
-// The plan usage bars (docs/design/plan-usage.md): this engine's Claude and Codex plan windows, for any token that can read tasks.
+// The plan usage bars (docs/design/plan-usage.md): this engine's Claude plan windows, for any token that can read tasks.
 router.use('/agent-usage', require('./agent-usage').createAgentUsageRouter({ authenticate: requireEngineAuth('tasks:read') }));
 
 // Browser workflows (docs/design/browser-workflows.md): the run targets of this engine and "run this workflow in a session".
@@ -663,7 +663,7 @@ router.patch('/tasks/:id/terminals/:terminalId', requireEngineAuth('terminal:exe
   catch (error) { errorResponse(res, error); }
 });
 
-// The backend of a running Claude or Codex session (capability terminal:backend-switch): the options, and the switch. The answer is { error, message?,
+// The backend of a running Claude session (capability terminal:backend-switch): the options, and the switch. The answer is { error, message?,
 // reason?, state? }; the message of a refusal comes from `detail`, as for a missing key at create.
 const backendError = (res, error) => {
   res.status(error.statusCode || 400).json(require('../lib/backend-switch').errorBody(error));

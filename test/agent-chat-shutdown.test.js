@@ -1,6 +1,6 @@
 // The agent processes of the chat mode must not outlive the server (services/agent-chat.js `shutdown`, lib/agent-chat/processes.js): Claude Code runs
-// in its own process group and is kept alive after a turn for background tasks, `codex app-server` is a plain child. Only what the chat mode started
-// is ended. The real CLIs are never run: the SDK is a fake, the processes are plain `node -e` scripts and the fake app server of the tests.
+// in its own process group and is kept alive after a turn for background tasks. Only what the chat mode started
+// is ended. The real CLIs are never run: the SDK is a fake and the processes are plain `node -e` scripts.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -16,7 +16,6 @@ const db = require('../db');
 const tasks = require('../services/engine-tasks');
 const agentChat = require('../services/agent-chat');
 const claude = require('../lib/agent-chat/claude');
-const codex = require('../lib/agent-chat/codex');
 const { createRegistry, endSync, readStates } = require('../lib/agent-chat/processes');
 
 const { createAgentChat } = agentChat;
@@ -24,7 +23,6 @@ const task = tasks.createTask('owner', { title: 'shutdown' });
 test.after(() => { db.close(); fs.rmSync(root, { recursive: true, force: true }); });
 
 const posix = process.platform === 'win32' ? 'POSIX process groups only' : false;
-const FAKE_CODEX = path.join(__dirname, '..', 'test-support', 'fake-codex-app-server.js');
 const wait = async (condition, what = 'timed out') => { for (let i = 0; i < 800 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(condition(), what); };
 
 // A child process as Node hands it out, without a process behind it.
@@ -139,7 +137,7 @@ test('shutdown signals exactly what the adapters started, once, and goes on when
   const claudeLike = adapter(() => [{ pid: 7001, group: true }, { pid: 7003, group: true }]);
   const chat = createAgentChat({ db, sweepMs: 0, adapters: {
     claude: claudeLike, again: claudeLike, // one adapter under two names is asked once
-    codex: adapter(() => [{ pid: 7002, group: false }]),
+    plain: adapter(() => [{ pid: 7002, group: false }]), // an agent that is a plain child of the server
     broken: adapter(() => { throw new Error('no list'); }),
     old: { MODES: { ask: {} }, DEFAULT_MODE: 'ask', loadHistory: async () => [], runTurn: async () => ({ ok: true }) }, // an adapter that starts nothing
   } });
@@ -165,23 +163,6 @@ test('the server ends the chat processes in its exit handler, and the call does 
   // This file never made the shared instance: there is nothing to end, and the call must not make one (it would open the database on the way out).
   assert.deepEqual(agentChat.shutdown(), { signalled: [], killed: [] });
   assert.doesNotThrow(() => agentChat.shutdown({ kill: () => { throw new Error('boom'); } }));
-});
-
-test('the exit handler also ends an app server that was started without a chat (the environment check starts one)', async () => {
-  const { AppServerClient } = require('../lib/agent-chat/codex-app-server');
-  const child = fakeChild(62001);
-  child.stderr = new EventEmitter();
-  child.stdin.writable = true;
-  child.stdin.write = () => true;
-  const client = new AppServerClient({ command: 'codex', cwd: os.tmpdir(), spawnProcess: () => child });
-  const started = client.start().catch(() => { /* ended below */ });
-  const { kill, sent } = fakeKill({ alive: new Set([62001]) });
-  const result = agentChat.shutdown({ graceMs: 30, kill, sleep: noSleep, table: () => null });
-  assert.deepEqual(result, { signalled: [{ pid: 62001, group: false }], killed: [] });
-  assert.deepEqual(sent, [[62001, 'SIGTERM'], [62001, 0]], 'the app server by itself, and nothing else');
-  child.emit('exit', null, 'SIGTERM');
-  await started;
-  assert.ok(!codex.liveProcesses().some(entry => entry.pid === 62001));
 });
 
 // The Claude Agent SDK as runTurn uses it: `query()` starts the process through the hook runTurn passes (spawnClaudeCodeProcess), and the stream is
@@ -240,26 +221,6 @@ test('Claude: the process of a turn is started as a group leader and listed whil
   assert.deepEqual(claude.liveProcesses().filter(entry => entry.pid === 51001), []);
 });
 
-test('Codex: the app server of a turn is listed while the turn runs, as a plain child, and forgotten when it has ended', { timeout: 30000 }, async t => {
-  fs.chmodSync(FAKE_CODEX, 0o755);
-  process.env.FAKE_CODEX_LOG = path.join(root, 'fake-codex.jsonl');
-  const before = new Set(codex.liveProcesses().map(entry => entry.pid));
-  const controller = new AbortController();
-  t.after(() => controller.abort()); // the fake app server ends with the turn, also when an assertion failed
-  const items = new Map();
-  let control = null;
-  const ctx = { upsert: item => items.set(item.id, item), append() {}, getItem: id => items.get(id), setSession() {}, setMeta() {}, setControl: value => { control = value; } };
-  const turn = codex.runTurn({ cwd: os.tmpdir(), mode: 'write', prompt: { text: 'hang on' }, signal: controller.signal, ctx, requestPermission: async () => ({ allow: true }), deps: { executable: FAKE_CODEX } });
-  await wait(() => control, 'the turn did not start');
-  const mine = codex.liveProcesses().filter(entry => !before.has(entry.pid));
-  assert.equal(mine.length, 1);
-  assert.equal(mine[0].group, false, 'it shares the process group of the server: only the process itself may be signalled');
-  assert.ok(Number.isInteger(mine[0].pid) && mine[0].pid !== process.pid);
-  controller.abort();
-  await turn;
-  await wait(() => !codex.liveProcesses().some(entry => entry.pid === mine[0].pid), 'the ended app server is still listed');
-});
-
 // A zombie counts as gone: it has ended and only waits for its parent.
 function alive(pid) {
   try { return !/^Z/.test(execFileSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).trim()); } catch { return false; }
@@ -289,7 +250,7 @@ test('shutdown ends real chat processes: one that ignores SIGTERM is killed, a k
     await ready(child);
     return { sdk, child, conversation };
   };
-  // A turn that is still running, in a process that ignores SIGTERM (and SIGHUP, as Codex does).
+  // A turn that is still running, in a process that ignores SIGTERM (and SIGHUP).
   const stubborn = await start(`process.on('SIGTERM',()=>{});process.on('SIGHUP',()=>{});${READY}`, 'stubborn');
   // A turn that has ended, with Claude Code kept alive for a background task.
   const lingering = await start(READY, 'lingering');

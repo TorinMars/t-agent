@@ -1088,8 +1088,8 @@ test('end to end through the service: sendDirect reaches Telegram with the From 
   db.prepare("INSERT INTO system_state (key, value) VALUES ('attention-notify:telegram:owner', ?)").run(require('../lib/token-crypto').encryptToken(JSON.stringify(savedConfig()), SECRET));
   assert.deepEqual(await service.sendDirect({ text: 'The build is green', from: 'Fix CI · Claude 1' }), { results: [{ notifier: 'telegram', outcome: 'sent' }] });
   assert.equal(state.messages[0].message, `${MEGAPHONE} <b>Message from an agent</b>\n\nThe build is green\n\nFrom Fix CI · Claude 1`);
-  assert.deepEqual(await service.acceptRelayDirect({ notifier: 'telegram', message: { title: '', text: 'From afar', from: 'Task · Codex 1' }, link: LINK, origin: { instance_id: 'x', name: 'K01' } }), { outcome: 'sent' });
-  assert.equal(state.messages[1].message, `${MEGAPHONE} <b>Message from an agent</b>\n\nFrom afar\n\nFrom Task · Codex 1\nFrom device K01\n<a href="${LINK}">Open in T-Agent</a>`);
+  assert.deepEqual(await service.acceptRelayDirect({ notifier: 'telegram', message: { title: '', text: 'From afar', from: 'Task · Agent 1' }, link: LINK, origin: { instance_id: 'x', name: 'K01' } }), { outcome: 'sent' });
+  assert.equal(state.messages[1].message, `${MEGAPHONE} <b>Message from an agent</b>\n\nFrom afar\n\nFrom Task · Agent 1\nFrom device K01\n<a href="${LINK}">Open in T-Agent</a>`);
   state.sendMessage = () => { throw rpcError('USER_IS_BLOCKED'); };
   const failed = await service.sendDirect({ text: 'blocked' });
   assert.equal(failed.results[0].outcome, 'error');

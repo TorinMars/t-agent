@@ -16,7 +16,7 @@ function wrSignal() {
 }
 
 const A = { key: 'eng|21|term-a', task_id: '21', terminal_id: 'term-a', name: 'claude-1', task_title: 'Fix login redirect', agent: 'claude', engine: 'T01' };
-const B = { key: 'eng|22|term-b', task_id: '22', terminal_id: 'term-b', name: 'build-1', task_title: 'Write the report', agent: 'opencode', engine: 'T01' };
+const B = { key: 'eng|22|term-b', task_id: '22', terminal_id: 'term-b', name: 'build-1', task_title: 'Write the report', agent: 'claude', engine: 'T01' };
 const LIST = [A, B].map(s => ({ ...s, state: 'running', last_browser_at: null }));
 const EXT = 'chrome-extension://fixture-extension/';
 
@@ -635,6 +635,7 @@ test('gate.js: states, the idle timer, the queue and its limit, the steps, the a
   assert.equal(cleanSession({ key: 'k', name: 'n'.repeat(100), agent: 'rm -rf' }).name.length, LIMITS.name);
   assert.equal(cleanSession({ key: 'k', agent: 'rm -rf' }).agent, null);
   assert.equal(cleanSession({ key: 'k', agent: 'codex' }).agent, null, 'an agent this extension does not know (a server that still names it) is a plain terminal');
+  assert.equal(cleanSession({ key: 'k', agent: 'opencode' }).agent, null, 'a removed agent is a plain terminal too');
   assert.equal(NO_SESSION, '');
 
   gate.configure({ features: ['session.bind'] });

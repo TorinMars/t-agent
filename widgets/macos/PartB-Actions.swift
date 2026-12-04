@@ -9,7 +9,7 @@ struct ItemSession: Equatable {
     var engine: String = ""  // "local" or "remote:<id>"
     var taskId: String = ""
     var terminalId: String = ""
-    var agent: String = ""  // "claude", "opencode" or ""
+    var agent: String = ""  // "claude" or ""
     var live: Bool?  // nil: unknown (a remote engine)
     var openPath: String = ""  // when sessionOpenPath accepts it, else empty (no Open session)
 

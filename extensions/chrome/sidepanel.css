@@ -22,7 +22,7 @@ header h1 { flex: 1; margin: 0; font-size: 16px; line-height: 24px; font-weight:
 .sub { font-size: 12px; color: var(--text2); display: flex; align-items: center; gap: 6px; margin-top: 2px; min-width: 0; }
 .agent { width: 28px; height: 28px; flex: 0 0 28px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; }
 .agent.s18 { width: 18px; height: 18px; flex-basis: 18px; font-size: 9px; border-radius: 4px; }
-.agent.claude { background: #fbe9e0; color: #8a3b1d; } .agent.opencode { background: #e6f2e6; color: #1b5e20; } .agent.other { background: var(--grey); color: var(--text2); }
+.agent.claude { background: #fbe9e0; color: #8a3b1d; } .agent.other { background: var(--grey); color: var(--text2); }
 .eng { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 500; background: #ede7f6; color: #4527a0; white-space: nowrap; }
 .hl { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--text2); font-weight: 500; margin: 4px 0 8px; }
 .intro { color: var(--text2); font-size: 13px; line-height: 19px; }

@@ -96,7 +96,7 @@ function ago(ms) {
 }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const bare = url => String(url || '').replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
-const AGENTS = { claude: ['C', 'Claude'], opencode: ['O', 'OpenCode'] };
+const AGENTS = { claude: ['C', 'Claude'] };
 function agentTile(agent, name, small) {
   const known = AGENTS[agent];
   const label = known ? known[1] : 'Agent';
@@ -444,7 +444,7 @@ function yoursView(tab) {
   const list = sessions.list || [];
   if (!list.length) {
     return [...out, h('div', { class: 'empty' }, h('span', { class: 'disc' }, icon('terminal', 28)), h('div', { class: 'big' }, 'No agent session is running'),
-      h('div', { class: 'intro' }, 'Start Claude Code or OpenCode in a T-Agent task. It shows up here, and you can hand it this page.'),
+      h('div', { class: 'intro' }, 'Start Claude Code in a T-Agent task. It shows up here, and you can hand it this page.'),
       btn('Open T-Agent', 'outline', act(PANEL.OPEN_TAGENT), { fid: 'open-tagent' }), btn('Check again', 'text', act(PANEL.SESSIONS, { refresh: true }), { fid: 'check-again' })),
       h('div', { class: 'footnote', role: 'status' }, `Connected to T-Agent${conn.server_name ? ' on ' + conn.server_name : ''}`)];
   }

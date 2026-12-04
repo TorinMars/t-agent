@@ -129,6 +129,12 @@ function createMindmapSync(options) {
     return 'none';
   }
   const mainWhere = () => home.home({ needs: [CAPABILITY] });
+  // Reads the main engine's /v1/info first when it is online (the helper keeps it a minute), so an older main without the feature is told from a newer one
+  // and `mode()` says `none` for it instead of `through` ("Older engines" in docs/design/mind-maps.md).
+  async function ready() {
+    if (!enabled() || !home) return;
+    try { await home.reach({ needs: [CAPABILITY] }); } catch { /* mode() says what is known */ }
+  }
 
   // ---- Links, tiers and the home ----
   const livePeers = () => {
@@ -342,6 +348,7 @@ function createMindmapSync(options) {
   async function round(peer) {
     let applied = 0;
     try {
+      await ready();
       const kind = mode();
       if (kind === 'through') {
         // No rounds between engines that are not the main one: this engine hands over what files it has to the main engine, and only reads the others' info.
@@ -516,6 +523,7 @@ function createMindmapSync(options) {
 
   // The list: this engine's copy; on a company computer the home's list (with the changes waiting here), or the cache while the home is away.
   async function pageList() {
+    await ready();
     if (mode() === 'through') return listThroughMain();
     await catchUp();
     if (!handsOver()) return { maps: await service.list(), sync: await where() };
@@ -599,26 +607,30 @@ function createMindmapSync(options) {
     return bounded(catching);
   }
 
-  const pageCreate = async body => (mode() === 'through' ? (await viaMain('POST', '/mindmaps', body, { forList: true })).body : (await catchUp(), service.create(body)));
+  const pageCreate = async body => (await ready(), mode() === 'through' ? (await viaMain('POST', '/mindmaps', body, { forList: true })).body : (await catchUp(), service.create(body)));
   const pageGet = async id => {
+    await ready();
     if (mode() === 'through') return (await viaMain('GET', mapPath(id))).body;
     await catchUp();
     await prepareRead(id, { opening: true });
     return service.get(id);
   };
   const pageHead = async id => {
+    await ready();
     if (mode() === 'through') return (await viaMain('GET', `${mapPath(id)}/head`)).body;
     await catchUp();
     await prepareRead(id);
     return service.head(id);
   };
   const pageUpdate = async (id, body) => {
+    await ready();
     if (mode() === 'through') return (await viaMain('PUT', mapPath(id), body)).body;
     await catchUp();
     await prepareRead(id);
     return service.update(id, body);
   };
   const pageRemove = async id => {
+    await ready();
     if (mode() === 'through') { await viaMain('DELETE', mapPath(id)); return; }
     await catchUp();
     await prepareRead(id);

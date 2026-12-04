@@ -460,9 +460,10 @@ test('an older main engine (no personal:home): this engine keeps the old rules, 
   const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']], capabilities: { A: [CAPABILITY, TIER_CAPABILITY, mainEngineModule.CAPABILITY] } });
   markEverywhere({ A, B }, 'A');
   assert.equal(B.sync.mode(), 'through', 'until its /v1/info is read');
-  await B.home.reach();
-  assert.equal(B.sync.mode(), 'none');
+  // The first page request reads the main's /v1/info itself (no one called reach() before), so the older main is not taken for an offline one.
   const made = await B.page('POST', '', { title: 'Plan', data: topic('x') });
+  assert.equal(made.status < 300, true, `created here (${made.status})`);
+  assert.equal(B.sync.mode(), 'none');
   assert.equal(B.files().length, 1, 'kept here');
   await B.sync.syncAll();
   assert.deepEqual(await A.titles(), ['Plan'], 'the old sync still runs');

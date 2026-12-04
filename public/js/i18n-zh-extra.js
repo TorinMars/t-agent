@@ -176,6 +176,10 @@ I18n.add({
   "This map is kept on {1}, which can't be reached right now": '这张思维导图保存在 {1} 上，现在连不上那台电脑',
   "This map is kept on {1}, the main engine, which can't be reached right now": '这张思维导图保存在主引擎 {1} 上，现在连不上它',
   '{1}, the main engine, is offline. Mind maps open again when it is back.': '主引擎 {1} 已离线。等它恢复后，思维导图就能再打开。',
+  // Learn on the main engine (routes/learn-main.js; the page's banner and the server's 503 text are the same sentence)
+  '{1}, the main engine, is offline. Learning opens again when it is back.': '主引擎 {1} 已离线。等它恢复后，英语学习就能再打开。',
+  '{1} answer waits to be sent to {2}': '有 {1} 条答题记录在等着发送给 {2}',
+  '{1} answers wait to be sent to {2}': '有 {1} 条答题记录在等着发送给 {2}',
   "{1} can't be reached. Your answers are kept on this computer for now and moved to {1} when it is back.": '连不上 {1}。你的答题记录先保存在这台电脑上，等 {1} 恢复后会自动转过去。',
   'The counts are those of the last copy from {1} plus what you answered here.': '这些数字来自 {1} 最近一次的副本，再加上你在这里的答题。',
   'T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with. It is installed on {1}.': 'T-Agent 可以保存自己的 Claude Code，这样每个会话启动的都是检查过的版本。它安装在 {1} 上。',

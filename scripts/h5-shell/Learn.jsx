@@ -664,12 +664,41 @@ function HomeAway({ device }) {
   );
 }
 
+// With a main engine marked and this engine not the main one ("Learning data on the main engine" in docs/design/learn-english.md): `device.main` of
+// GET /api/learn/summary says where the data is. While the main engine cannot be reached (`online` false) the page shows this one banner and nothing that
+// would need data it does not have; answers already given wait on their way ("<n> answers wait to be sent to <name>") and go by themselves.
+const mainAway = summary => Boolean(summary && summary.device && summary.device.main && summary.device.main.online === false);
+function MainWaiting({ main }) {
+  const waiting = Number(main && main.waiting) || 0;
+  if (!waiting || !main.name) return null;
+  return (
+    <Typography id="h5-learn-main-waiting" variant="body2" color="text.secondary">
+      <Fmt template={waiting === 1 ? '{1} answer waits to be sent to {2}' : '{1} answers wait to be sent to {2}'} values={[waiting, main.name]} />
+    </Typography>
+  );
+}
+function MainAway({ main }) {
+  return (
+    <Alert severity="info" id="h5-learn-main-away">
+      {main.name ? <Fmt template="{1}, the main engine, is offline. Learning opens again when it is back." values={[main.name]} />
+        : t('The main engine is offline. Learning opens again when it is back.')}
+    </Alert>
+  );
+}
+
 function Home({ ui, phone, data, modes, current, open }) {
   const { summary, error, reload, settings, setSettings } = data;
   const [busy, setBusy] = useState(false);
   const chats = useChatCount(summary);
   // With the coach there is one conversation: the card has no count of chats.
   const coach = useCoachSupport();
+  // While the main engine is away the summary is read again every 10 seconds, so the page opens by itself when it is back.
+  const mainIsAway = mainAway(summary);
+  useEffect(() => {
+    if (!mainIsAway) return undefined;
+    const timer = setInterval(() => { void reload(); }, 10000);
+    return () => clearInterval(timer);
+  }, [mainIsAway, reload]);
   if (error && !summary) {
     return <Alert severity="error" id="h5-learn-error" action={<Button color="inherit" size="small" onClick={() => reload()}>{t('Retry')}</Button>}>{error}</Alert>;
   }
@@ -697,8 +726,22 @@ function Home({ ui, phone, data, modes, current, open }) {
   };
   const countOf = mode => mode.id === 'fill' ? '' : count(words, 'word', 'words');
   const away = homeAway(summary);
+  // The main engine is away: the one banner, the answers that wait, and the help (it needs no data); no card, count or practice.
+  if (mainAway(summary)) {
+    return (
+      <>
+        <MainAway main={summary.device.main} />
+        <MainWaiting main={summary.device.main} />
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', pb: phone ? 1 : 0 }}>
+          <Button id="h5-learn-retry-main" onClick={() => reload()}>{t('Retry')}</Button>
+          <Button id="h5-learn-how" startIcon={<Icon name="learnHow" size={18} />} onClick={() => open({ kind: 'how' })}>{t('How learning works')}</Button>
+        </Box>
+      </>
+    );
+  }
   return (
     <>
+      {summary.device && summary.device.main && summary.device.main.waiting > 0 ? <MainWaiting main={summary.device.main} /> : null}
       {away ? <HomeAway device={summary.device} /> : null}
       {!words ? (
         <Card id="h5-learn-empty" sx={{ p: 2 }}>

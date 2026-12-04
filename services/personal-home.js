@@ -150,16 +150,18 @@ function createPersonalHome(options) {
   }
 
   // ---- Features (the main engine's side) ----
-  function register(feature, { allow }) {
+  // `timeoutMs(method, path)` (optional): how long the main engine lets one request of the feature run (a request that asks a model needs more than the 30 s default).
+  function register(feature, { allow, timeoutMs = null }) {
     if (typeof feature !== 'string' || !FEATURE.test(feature) || typeof allow !== 'function') throw new Error('register needs a feature name and an allow function');
-    features.set(feature, { allow });
+    features.set(feature, { allow, timeoutMs });
   }
   // Runs one request of a feature in this process, if the feature allows it.
   async function execute(feature, { method, path, body }) {
     const entry = features.get(feature);
     if (!entry || typeof method !== 'string' || typeof path !== 'string' || !entry.allow(method, path)) return { status: 404, body: { error: 'PERSONAL_HOME_NOT_ALLOWED' } };
     if (typeof runLocal !== 'function') throw fault('PERSONAL_HOME_UNAVAILABLE', 503);
-    return runLocal({ method, path, body });
+    const timeoutMs = typeof entry.timeoutMs === 'function' ? entry.timeoutMs(method, path) : null;
+    return runLocal({ method, path, body, ...(Number.isInteger(timeoutMs) && timeoutMs > 0 ? { timeoutMs } : {}) });
   }
 
   // ---- A request to the main engine (the engine that asks) ----

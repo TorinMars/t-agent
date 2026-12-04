@@ -1778,6 +1778,7 @@ I18n.add({
   "Your material": "你的素材",
   "Learn settings": "学习设置",
   "Your other computer can't be reached. Your answers are kept on this computer for now and moved there when it is back.": "连不上你的另一台电脑。你的答题记录先保存在这台电脑上，等它恢复后会自动转过去。",
+  "The main engine is offline. Learning opens again when it is back.": "主引擎已离线。等它恢复后，英语学习就能再打开。",
   "Mistakes": "错题",
   "No study cards yet": "还没有学习卡片",
   "Sentences you send with \"Chinese → English\" and words you look up by tapping in the chat will appear here.": "用“中文 → 英文”发送的句子，以及在对话中点按查过的单词，都会出现在这里。",

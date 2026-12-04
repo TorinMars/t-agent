@@ -442,7 +442,7 @@ function getLearnPick() {
   const learn = require('./learn').createLearn({ db, cacheOnly: () => Boolean(sync && sync.cacheOnly()) });
   singleton = createLearnPick({
     db, learn, sync, chat: (...args) => translator.chat(...args), converse: (...args) => translator.converse(...args), isConfigured: name => translator.isConfigured(name),
-    company: () => require('./device-tier').getDeviceTier().isCompany(), enabled: () => require('./learn-enabled').enabledNow(),
+    company: () => require('./learn-sync').keepsNoData(), enabled: () => require('./learn-enabled').enabledNow(),
   });
   // A new weekly mistake report: the level again.
   require('./learn-analysis').getLearnAnalysis().onWeeklyReport(name => singleton.afterReport(name));

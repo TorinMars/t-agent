@@ -361,6 +361,8 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
   ]));
   // What the main engine runs for another engine's page, per feature (POST /v1/personal-home; the next features register here too).
   require('./services/personal-home').getPersonalHome().register(require('./services/mindmap-sync').FEATURE, { allow: require('./services/mindmap-sync').allowsHomeRequest });
+  // The English learning data (services/learn-main.js): the same `/learn` router as the page's, only the page's own routes.
+  require('./services/personal-home').getPersonalHome().register(require('./services/learn-main').FEATURE, { allow: require('./services/learn-main').allowsHomeRequest, timeoutMs: require('./services/learn-main').timeoutMs });
 }
 app.use('/api/remote/v1', require('./routes/remote-api'));
 // Standard Engine API. The Client package bundles it by default and exposes the same protocol as a standalone Engine.
@@ -810,6 +812,8 @@ server.listen(config.port, config.host, () => {
   }));
   usageDigest.start();
   // The home of the person's own data (the main engine): its events and the outboxes of the features start here, before the features that use it.
+  // The answers and new cards that wait for the main engine (its outbox) are made before the helper starts, so a restart sends them at once.
+  require('./services/learn-main').getLearnMain().outbox();
   require('./services/personal-home').getPersonalHome().start();
   // Mind maps follow the links from here on (services/mindmap-sync.js).
   if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().start();

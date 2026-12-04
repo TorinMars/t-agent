@@ -148,7 +148,7 @@ function getLearnPrefill() {
   const translator = require('./translator').createTranslator({ db, sessionSecret: config.sessionSecret });
   singleton = createLearnPrefill({
     learn: require('./learn').sharedLearn(), sync, isConfigured: name => translator.isConfigured(name),
-    company: () => require('./device-tier').getDeviceTier().isCompany(), enabled: () => require('./learn-enabled').enabledNow(),
+    company: () => require('./learn-sync').keepsNoData(), enabled: () => require('./learn-enabled').enabledNow(),
   });
   return singleton;
 }

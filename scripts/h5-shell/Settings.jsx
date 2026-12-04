@@ -31,7 +31,8 @@ import { Actions, Feedback, Field, Group, GroupFooter, GroupShown, Hint, Section
 import { GROUPS, groupInfo, settingsTarget } from './settings-target.mjs';
 import { groupShown, tabForTarget } from './settings-tabs.mjs';
 import { ScopeLabel, SyncNote, refreshSettingsSync, useSyncAfterSave } from './ScopeLabel.jsx';
-import { InTab, LocalOnly, chooseTab, chooseTabChecked, refreshDeviceTargets, useDeviceTarget, useDeviceTargets, useSettingsTab } from './DeviceTarget.jsx';
+import { CoreLock, InTab, LocalOnly, chooseTab, chooseTabChecked, refreshDeviceTargets, useDeviceTarget, useDeviceTargets, useSettingsTab } from './DeviceTarget.jsx';
+import { refreshMainEngine } from './main-engine-store.mjs';
 import { PART_INFO, otherTabParts, queryTokens, searchSettings } from './settings-search.mjs';
 import InputAdornment from '@mui/material/InputAdornment';
 import { SettingsTabs } from './SettingsTabs.jsx';
@@ -430,30 +431,33 @@ function VoiceSection({ opened }) {
     <Section id="voice" title="Voice input" aside={<ScopeLabel id="voice" scope="shared" />}>
       <SharedFrom id="h5-vi-shared" from={config.shared} />
       <VoiceSwitch />
-      <Field id="h5-vi-key" label="Alibaba Cloud API Key" type="password" autoComplete="new-password" value={form.apiKey} onChange={set('apiKey')} placeholder={t(keyHint)} />
-      <TextField id="h5-vi-region" select label={t('Region')} size="small" fullWidth value={form.region} onChange={set('region')} slotProps={{ select: { native: true } }}>
-        {Object.entries(config.regions).map(([key, item]) => <option key={key} value={key}>{labelOf(item)}</option>)}
-      </TextField>
-      <TextField id="h5-vi-language" select label={t('Language')} size="small" fullWidth value={form.language} onChange={set('language')} slotProps={{ select: { native: true } }}>
-        {Object.entries(config.languages).map(([key, item]) => <option key={key} value={key}>{labelOf(item)}</option>)}
-      </TextField>
-      <Field id="h5-vi-model" label="Model" value={form.model} onChange={set('model')} />
-      <Field
-        id="h5-vi-noise" label="Noise filter (-1 to 1, optional)" type="number" value={form.noise} onChange={set('noise')} placeholder={t('Service default')} htmlInput={{ inputMode: 'decimal', min: -1, max: 1, step: 0.1 }}
-        helperText={t('Closer to 1 filters more noise (try 0.2 to 0.5 in a noisy room) but can cut quiet speech. It cannot tell your voice from other voices nearby.')}
-      />
-      <Field id="h5-vi-hotwords" label="Hot words (optional)" multiline minRows={3} value={form.hotwords} onChange={set('hotwords')} placeholder={t('One per line: names, product and code terms')} htmlInput={{ maxLength: 400 }} />
-      <Field id="h5-vi-vocab" label="Hot word list ID (optional)" value={form.vocab} onChange={set('vocab')} placeholder={t('A list made in advance on Alibaba Cloud')} />
-      <Field id="h5-vi-url" label="Endpoint (optional)" value={form.url} onChange={set('url')} />
-      {/* While a linked service provides voice input, the address it uses is not known here. */}
-      {config.shared ? null : <Hint id="h5-vi-effective">{`${t('Address in use:')} ${form.url.trim() || (region && region.endpoint) || ''}`}</Hint>}
-      <Hint>{t('The key is stored encrypted on the client; the browser gets a one-minute token and sends the audio straight to Alibaba Cloud Model Studio. A key works only in its region, so choose the region it was created in. Leave the endpoint empty to use the region’s address.')}</Hint>
-      <Actions>
-        <Button id="h5-vi-clear" color="error" disabled={busy} onClick={() => void save(true)}>{t('Delete all settings')}</Button>
-        <Button id="h5-vi-save" variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void save(false)}>{t('Save')}</Button>
-      </Actions>
-      <Feedback id="h5-vi-feedback" feedback={feedback} />
-      <SyncNote id="h5-vi-sync" note={synced} />
+      {/* The switch above is this browser's own and stays usable; the rest is core configuration (locked while shared settings cannot be changed). */}
+      <CoreLock part="voice">
+        <Field id="h5-vi-key" label="Alibaba Cloud API Key" type="password" autoComplete="new-password" value={form.apiKey} onChange={set('apiKey')} placeholder={t(keyHint)} />
+        <TextField id="h5-vi-region" select label={t('Region')} size="small" fullWidth value={form.region} onChange={set('region')} slotProps={{ select: { native: true } }}>
+          {Object.entries(config.regions).map(([key, item]) => <option key={key} value={key}>{labelOf(item)}</option>)}
+        </TextField>
+        <TextField id="h5-vi-language" select label={t('Language')} size="small" fullWidth value={form.language} onChange={set('language')} slotProps={{ select: { native: true } }}>
+          {Object.entries(config.languages).map(([key, item]) => <option key={key} value={key}>{labelOf(item)}</option>)}
+        </TextField>
+        <Field id="h5-vi-model" label="Model" value={form.model} onChange={set('model')} />
+        <Field
+          id="h5-vi-noise" label="Noise filter (-1 to 1, optional)" type="number" value={form.noise} onChange={set('noise')} placeholder={t('Service default')} htmlInput={{ inputMode: 'decimal', min: -1, max: 1, step: 0.1 }}
+          helperText={t('Closer to 1 filters more noise (try 0.2 to 0.5 in a noisy room) but can cut quiet speech. It cannot tell your voice from other voices nearby.')}
+        />
+        <Field id="h5-vi-hotwords" label="Hot words (optional)" multiline minRows={3} value={form.hotwords} onChange={set('hotwords')} placeholder={t('One per line: names, product and code terms')} htmlInput={{ maxLength: 400 }} />
+        <Field id="h5-vi-vocab" label="Hot word list ID (optional)" value={form.vocab} onChange={set('vocab')} placeholder={t('A list made in advance on Alibaba Cloud')} />
+        <Field id="h5-vi-url" label="Endpoint (optional)" value={form.url} onChange={set('url')} />
+        {/* While a linked service provides voice input, the address it uses is not known here. */}
+        {config.shared ? null : <Hint id="h5-vi-effective">{`${t('Address in use:')} ${form.url.trim() || (region && region.endpoint) || ''}`}</Hint>}
+        <Hint>{t('The key is stored encrypted on the client; the browser gets a one-minute token and sends the audio straight to Alibaba Cloud Model Studio. A key works only in its region, so choose the region it was created in. Leave the endpoint empty to use the region’s address.')}</Hint>
+        <Actions>
+          <Button id="h5-vi-clear" color="error" disabled={busy} onClick={() => void save(true)}>{t('Delete all settings')}</Button>
+          <Button id="h5-vi-save" variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void save(false)}>{t('Save')}</Button>
+        </Actions>
+        <Feedback id="h5-vi-feedback" feedback={feedback} />
+        <SyncNote id="h5-vi-sync" note={synced} />
+      </CoreLock>
     </Section>
   );
 }
@@ -804,7 +808,7 @@ function SettingsPage({ state, ui }) {
   // The linked devices and the settings sync (whether a device is linked: the device tabs) are read each time the page opens.
   // The tools of every machine are read after the device list while a device is linked, for the summary on the Devices row (EnvironmentCompare.jsx).
   const localSource = (state.sources || []).find(source => source.key === 'local');
-  useEffect(() => { void refreshDeviceTargets().then(() => refreshEnvironment({ localName: (localSource && localSource.name) || '', linkedOnly: true })); void refreshSettingsSync(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- each opening of the page
+  useEffect(() => { void refreshDeviceTargets().then(() => refreshEnvironment({ localName: (localSource && localSource.name) || '', linkedOnly: true })); void refreshSettingsSync(); void refreshMainEngine(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- each opening of the page
   // The close button and Escape: while a card has edits that are not saved, "Discard changes?" is asked first (unsaved-cards.mjs); the answer is passed on.
   const close = () => {
     const leave = ui.settingsLeave ? ui.settingsLeave() : true;

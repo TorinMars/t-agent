@@ -9,6 +9,7 @@ import { detailLine, keyEntry, labelsShown, normalizeSync, outcomeText, peerStat
 import { deviceScopeText, deviceScopeTitle } from './device-target.mjs';
 import { labelRedundant } from './settings-tabs.mjs';
 import { noteLinked, useDeviceTarget, useSettingsTab } from './DeviceTarget.jsx';
+import { refreshMainEngine } from './main-engine-store.mjs';
 
 // The scope labels of the settings sheet ("Settings sync" in docs/design/settings-sync.md): next to the heading of each part, what a change there affects. "Shared across
 // devices" (copied to every linked device), "This device only", or Telegram's one sender. The data is GET /api/settings-sync (settings-sync.mjs), kept
@@ -35,7 +36,7 @@ export function refreshSettingsSync() {
   return reading;
 }
 export const useSettingsSync = () => useSyncExternalStore(subscribe, () => snapshot);
-onAnyGroupOpen(() => void refreshSettingsSync());
+onAnyGroupOpen(() => { void refreshSettingsSync(); void refreshMainEngine(); }); // the lock of the shared parts follows the main engine too (main-engine-store.mjs)
 
 const PILL = {
   display: 'inline-flex', alignItems: 'center', boxSizing: 'border-box', minHeight: 22, maxWidth: '100%', px: 1, py: 0.25, borderRadius: 11, border: 1,

@@ -3849,4 +3849,18 @@ I18n.add({
   "permission mode": "权限模式",
   "plan mode": "计划模式",
   "new session": "新会话",
+  // ---- Main engine (MainEngine.jsx, main-engine.mjs, core-fetch.mjs, the line under the tabs of SettingsTabs.jsx) ----
+  "Main engine": "主引擎",
+  "The engine that holds the shared settings. They are changed on it and sent to every engine.": "保存共享设置的引擎。共享设置在它上面修改，再发送给每个引擎。",
+  "No main engine chosen yet": "还没有选择主引擎",
+  "Choose an engine": "选择一个引擎",
+  "Not linked": "未链接",
+  "Company computers can’t be the main engine": "公司电脑不能做主引擎",
+  "Make main engine": "设为主引擎",
+  "Choose the main engine first. Shared settings are changed on it and sent to every engine.": "请先选择主引擎。共享设置在它上面修改，再发送给每个引擎。",
+  "This device is the main engine. Changes here are sent to every engine.": "本机是主引擎。在这里的修改会发送给每个引擎。",
+  "The main engine changed. Try again.": "主引擎已经变了。请再试一次。",
+  "primary engine": "主要引擎",
+  "shared settings": "共享设置",
+  "which engine": "哪个引擎",
 });

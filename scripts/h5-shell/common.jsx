@@ -4,6 +4,7 @@ import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import { agentMark } from './agent-mark.mjs';
 import { onShared, readShared } from './shared-store.mjs';
+import { coreFetch } from './core-fetch.mjs';
 
 export const t = text => (typeof I18n !== 'undefined' ? I18n.t(text) : text);
 // The one confirm dialog of the page (Confirm.jsx, entry.jsx `ui.confirm`): `await confirmAsk({ title, body, confirmLabel, destructive })` is true when the
@@ -12,11 +13,12 @@ export const confirmAsk = options => window.H5UI.confirm(options);
 // A key of the shared page state (shared-store.mjs), drawn again when another device or frame changes it.
 export const useShared = key => useSyncExternalStore(onShared, () => readShared(key));
 
-// The requests of the phone page: same-origin, with the header the Client wants, and the server's own error code as the message.
+// The requests of the phone page: same-origin, with the header the Client wants, and the server's own error code as the message. A core setting
+// goes to the main engine once one is marked (core-fetch.mjs: the one place that knows the routes); anything else is a plain `fetch`.
 export async function api(method, url, body) {
   const headers = { 'X-Requested-With': 'XMLHttpRequest' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await coreFetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* plain-text error */ }

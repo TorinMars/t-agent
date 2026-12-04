@@ -24,7 +24,7 @@ import { canUninstall, installAction, installSummary, showManualSteps } from './
 import { PairingDialog } from './PairingDialog.jsx';
 import PluginMarket from './PluginMarket.jsx';
 import { ScopeLabel, ScopedHeading } from './ScopeLabel.jsx';
-import { OwnPageNote, useDeviceTarget, useSettingsTab } from './DeviceTarget.jsx';
+import { CoreLock, OwnPageNote, useDeviceTarget, useSettingsTab } from './DeviceTarget.jsx';
 
 // The "Plugins" section of the Settings group "T-Attention", in two levels. The list: one compact row per plugin of this Client (name, kind, chips and one
 // short line), from GET /api/attention/plugins (services/attention-plugins.js), read when the group opens, with the Refresh button and on the way back from
@@ -167,13 +167,13 @@ function PluginPage({ wide, page, data, vscode, stamp, onBack, onChanged, onLogi
       </AppBar>
       <Box className="h5-plugin-page-body" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1.5, p: 2 }}>
         <PageScope page={page} />
-        {rules ? <NotifierRules onChanged={onChanged} /> : null}
+        {rules ? <CoreLock part="notify-rules" note><NotifierRules onChanged={onChanged} /></CoreLock> : null}
         {!rules && !isVscode && !data ? <Hint>{t('Loading…')}</Hint> : null}
         {isVscode && extension ? <VscodePage entry={extension} stamp={stamp} onRemove={onRemove} onChanged={onChanged} /> : null}
         {isVscode && !extension ? <Hint>{t('This plugin was not found on this Client.')}</Hint> : null}
         {!rules && !isVscode && data && !plugin ? <Hint>{t('This plugin was not found on this Client.')}</Hint> : null}
         {plugin && page.kind === 'listener' ? <ListenerPage listener={plugin} onChanged={onChanged} /> : null}
-        {plugin && page.kind === 'notifier' ? <NotifierPage notifier={plugin} onChanged={onChanged} onLogin={onLogin} onRules={onRules} /> : null}
+        {plugin && page.kind === 'notifier' ? <CoreLock part={plugin.name === 'telegram' ? 'telegram' : 'notifier-plugins'} note><NotifierPage notifier={plugin} onChanged={onChanged} onLogin={onLogin} onRules={onRules} /></CoreLock> : null}
       </Box>
     </Dialog>
   );

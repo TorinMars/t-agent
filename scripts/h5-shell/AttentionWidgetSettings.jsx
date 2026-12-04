@@ -6,7 +6,7 @@ import { Feedback, Hint, SubHeading, SwitchRow, failure, useFeedback } from './F
 import TextField from './TextField.jsx';
 import { registerAttentionSettings } from './attention-slots.mjs';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
-import { useDeviceTarget, useSettingsTab } from './DeviceTarget.jsx';
+import { CoreLock, useDeviceTarget, useSettingsTab } from './DeviceTarget.jsx';
 
 // The "Desktop window (macOS)" part of the Settings group "T-Attention": the switch of the native floating window (services/attention-widget.js), the
 // language it shows, the window's preferences (global shortcuts, fading when idle, the working agents section) and a status line. GET / PUT
@@ -104,7 +104,7 @@ function WidgetPart({ opened, call, remote, name }) {
         </>
       ) : null}
       {languageShown ? (
-        <>
+        <CoreLock part="widget-language">
           <TextField
             id="h5-attention-widget-language" select label={t('Window language')} size="small" fullWidth value={setting.language} disabled={busy || !usable}
             onChange={event => void save({ language: event.target.value })} slotProps={{ select: { native: true } }}
@@ -112,7 +112,7 @@ function WidgetPart({ opened, call, remote, name }) {
             {LANGUAGES.map(([value, text]) => <option key={value} value={value}>{t(text)}</option>)}
           </TextField>
           <ScopeLabel id="widget-language" scope="shared" subject="Window language" sx={{ alignSelf: 'flex-start' }} />
-        </>
+        </CoreLock>
       ) : null}
       {switchShown ? (
         <Typography id="h5-attention-widget-status" variant="body2" color={status.error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere' }}>

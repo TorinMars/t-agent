@@ -1096,7 +1096,7 @@ test('what counts as user data: rows a start writes by itself do not count', t =
   db.exec("UPDATE system_state SET value = '{\"masterId\":\"m\",\"files\":[]}' WHERE key = 'file_sync_v1'");
   db.exec("INSERT INTO task_groups (owner_id, group_key, name, sort_order, is_system) VALUES ('local', 'g1', 'Mine', 1, 0)");
   db.exec("UPDATE users SET work_dir = '/w'");
-  assert.deepEqual(dataHome.userDataIn(db), ['task groups: 1', 'bound authenticator: 1', 'working directory settings: 1', 'settings: 1', 'file sync: 1']);
+  assert.deepEqual(dataHome.userDataIn(db), ['task groups: 1', 'bound authenticator: 1', 'working directory settings: 1', 'settings: 1'], 'the left-over state of the removed file sync does not count');
   db.close();
 });
 

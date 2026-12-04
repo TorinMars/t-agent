@@ -57,7 +57,7 @@ function load({ gitInstall = true, runningCommit = 'running-commit', diffs = {},
   return context.module.exports;
 }
 
-const RESTART_FILE = 'services/apps-service.js\0';
+const RESTART_FILE = 'services/access-log.js\0';
 
 test('Git install: same version but the on-disk code is newer than the running process and needs a restart → restart_pending, not up to date', async () => {
   const updates = load({ diffs: { HEAD: RESTART_FILE, 'origin/main': RESTART_FILE } });

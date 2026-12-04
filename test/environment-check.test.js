@@ -25,11 +25,10 @@ const healthy = (extra = {}) => ({
   run: async () => ({ ok: true, stdout: 'tool 1.2.3\n', stderr: '' }),
   request: async () => OK_ANSWER,
   claudeProbe: async () => ({ models: 3, account: { subscriptionType: 'Pro' } }),
-  frp: { findFrpc: () => null, probeFrpc: () => ({ version: '0.58.1', supported: true, error: '' }) },
   statfs: () => ({ bavail: 50 * 1024 * 1024, bsize: 4096 }),
   ...extra,
 });
-const context = (extra = {}) => ({ origin: 'https://client.example', oss: null, clientAuth: null, frpConfigured: false, ...extra });
+const context = (extra = {}) => ({ origin: 'https://client.example', oss: null, clientAuth: null, ...extra });
 const report = async (deps, ctx) => createEnvironmentCheck(deps).run(context(ctx));
 const featureOf = (result, id) => result.features.find(feature => feature.id === id);
 const checkOf = (result, feature, id) => featureOf(result, feature).checks.find(check => check.id === id);
@@ -37,7 +36,7 @@ const checkOf = (result, feature, id) => featureOf(result, feature).checks.find(
 test('on a healthy machine every feature works, and the report says so with what each check found', async () => {
   const result = await report(healthy());
   assert.deepEqual(result.summary, { ok: result.features.length, warn: 0, fail: 0 });
-  assert.deepEqual(result.features.map(feature => feature.id), ['terminal', 'claude-terminal', 'claude-chat', 'network', 'updates', 'oss', 'access', 'tunnel', 'apps', 'storage']);
+  assert.deepEqual(result.features.map(feature => feature.id), ['terminal', 'claude-terminal', 'claude-chat', 'network', 'updates', 'oss', 'access', 'storage']);
   assert.ok(result.features.every(feature => ['ok', 'info'].includes(feature.status)));
   assert.match(checkOf(result, 'claude-terminal', 'cli').detail, /\/bin\/claude \(tool 1\.2\.3\)/);
   assert.match(checkOf(result, 'claude-chat', 'engine').detail, /logged in \(Pro\)/);
@@ -72,7 +71,7 @@ test('missing agent programs, a missing login and a broken engine name what stop
   assert.equal(checkOf(none, 'claude-terminal', 'cli').impact, 'Claude sessions in terminals cannot start');
   assert.match(checkOf(none, 'claude-terminal', 'cli').fix, /CLAUDE_PATH/);
   assert.match(checkOf(none, 'claude-chat', 'engine').detail, /Claude Code cannot start: binary not found/);
-  assert.deepEqual([featureOf(none, 'updates').status, featureOf(none, 'apps').status], ['warn', 'warn'], 'git and pm2 are conveniences: a warning');
+  assert.equal(featureOf(none, 'updates').status, 'warn', 'git is a convenience: a warning');
 
   const loggedOut = await report(healthy({
     claudeProbe: async () => ({ models: 3, account: {} }),
@@ -150,13 +149,7 @@ test('login: a weak session key, an unbound authenticator and plain HTTP from an
   assert.equal(checkOf(await report(healthy(), { clientAuth: auth('local', false), origin: 'http://203.0.113.5:3000' }), 'access', 'transport').status, 'ok', 'local mode has no remote sign-in to protect');
 });
 
-test('the tunnel program matters only when the tunnel is set up; storage warns before the disk is full', async () => {
-  assert.equal(checkOf(await report(healthy()), 'tunnel', 'frpc').status, 'info');
-  assert.equal(checkOf(await report(healthy(), { frpConfigured: true }), 'tunnel', 'frpc').status, 'fail');
-  assert.equal(checkOf(await report(healthy({ frp: { findFrpc: () => '/bin/frpc', probeFrpc: () => ({ version: '0.58.1', supported: true, error: '' }) } })), 'tunnel', 'frpc').detail, 'frpc 0.58.1');
-  assert.equal(checkOf(await report(healthy({ frp: { findFrpc: () => '/bin/frpc', probeFrpc: () => ({ version: '0.10.0', supported: false, error: '' }) } })), 'tunnel', 'frpc').status, 'warn');
-  assert.equal(checkOf(await report(healthy({ frp: { findFrpc: () => '/bin/frpc', probeFrpc: () => ({ version: '', supported: true, error: 'frpc was found but cannot be run' }) } }), { frpConfigured: true }), 'tunnel', 'frpc').status, 'fail');
-
+test('storage warns before the disk is full', async () => {
   const free = megabytes => healthy({ statfs: () => ({ bavail: megabytes, bsize: 1024 * 1024 }) });
   assert.equal(checkOf(await report(free(50000)), 'storage', 'disk').status, 'ok');
   assert.equal(checkOf(await report(free(500)), 'storage', 'disk').status, 'warn');
@@ -180,7 +173,7 @@ test('a check that throws or hangs is one failed check, never a failed report, a
   assert.equal(checkOf(result, 'terminal', 'pty').detail, 'The check did not finish in time');
   assert.equal(checkOf(result, 'claude-terminal', 'cli').status, 'fail');
   assert.match(checkOf(result, 'claude-terminal', 'cli').detail, /The check failed: exec exploded/);
-  assert.ok(result.features.length === 10, 'the other features are still there');
+  assert.ok(result.features.length === 8, 'the other features are still there');
 
   const missing = path.join(root, 'not', 'there', 'yet');
   await report(healthy({ tasksDir: missing, dataDir: path.join(root, 'also', 'missing') }));

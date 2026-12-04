@@ -228,13 +228,13 @@ test('paintOverlay: states, positions, print, button messages, trusted clicks on
     await delay(50);
     assert.equal(await page.evaluate(() => window.__records.length), 0, 'the same state touches nothing');
     assert.equal(await page.evaluate(() => document.querySelectorAll('[data-tagent-overlay]').length), 1);
-    await paint(page, { ...WORK, session_name: 'codex-2' });
-    await paint(page, { ...WORK, mode: 'wait', session_name: 'codex-2' });
+    await paint(page, { ...WORK, session_name: 'build-2' });
+    await paint(page, { ...WORK, mode: 'wait', session_name: 'build-2' });
     const same = await page.evaluate(() => {
       const root = window.__roots[0], s = window.__same;
       return { host: s.host === document.querySelector('[data-tagent-overlay]'), pill: s.pill === root.querySelector('.pill'), act: s.act === root.querySelector('.act'), roots: window.__roots.length === s.rootCount, text: root.querySelector('.label').textContent, button: s.act.textContent };
     });
-    assert.deepEqual(same, { host: true, pill: true, act: true, roots: true, text: 'T-Agent · codex-2 is waiting for you', button: 'Review' });
+    assert.deepEqual(same, { host: true, pill: true, act: true, roots: true, text: 'T-Agent · build-2 is waiting for you', button: 'Review' });
   });
 
   await t.test('mode none removes the host and everything it listened to; a later paint builds it again', async () => {

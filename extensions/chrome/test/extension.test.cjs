@@ -26,9 +26,9 @@ const GATE_B = {
   key: 'eng|22|term-b',
   task_id: '22',
   terminal_id: 'term-b',
-  name: 'codex-1',
+  name: 'build-1',
   task_title: 'Write the report',
-  agent: 'codex',
+  agent: 'opencode',
   engine: 'T01'
 };
 test('unpacked extension contract in local headless Chromium', {

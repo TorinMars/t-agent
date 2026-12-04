@@ -353,3 +353,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.200.0 Browser approvals (extension 1.2.0): risky actions ask the person first (side panel, page cards and notices, Always allow rules, handover modes, downloads), page.eval asks only on handed pages; the side panel draws the question, the ring and the decisions of the day
 > v2.201.0 Claude sessions run on their own Claude home and environment, not the default login and variables
 > v2.201.1 Terminals start with color on every engine: the service's NO_COLOR, FORCE_COLOR and CLICOLOR_FORCE no longer reach a shell
+> v2.201.2 A new Claude home takes over the shared rules file and the status line, model and effort choices once; peers cannot read its credentials

@@ -70,7 +70,7 @@ async function openPage(browser, { wide, remote, capabilities = ['terminal:contr
       server.writes.push(['POST', pathname, body]);
       if (server.holdControl) { const hold = server.holdControl; server.holdControl = null; hold.seen = true; await hold.released; }
       if (server.fail === 'control') { server.fail = null; return json({ error: 'BOOM' }, 500); }
-      if (body.action === 'delete') list.terminals = list.terminals.filter(row => row.terminal_id !== body.terminal_id);
+      if (body.action === 'delete' || body.action === 'delete-later') list.terminals = list.terminals.filter(row => row.terminal_id !== body.terminal_id);
       return json({ success: true, action: body.action });
     }
     const named = tail.match(/^terminals\/([^/]+)$/);
@@ -144,6 +144,9 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   const lastQuestion = async () => (await confirmTexts(page)).at(-1);
   const { alpha, beta, gamma } = ids;
   const control = `${base}/${beta}/terminal/control`;
+  // This machine deletes with Undo (`delete-later`, no question: "Delete with Undo" in docs/design/terminals.md); the mocked remote Engine does not list
+  // 'terminal:delete-undo', so there the question is asked and the delete is at once, as before.
+  const DELETE = remote ? 'delete' : 'delete-later';
   const before = await h.state();
   assert.equal(before.task, 'Alpha', `${label}: the task shown`);
   assert.equal(await h.views(beta, 'default'), 1, `${label}: Beta's default is warm in the page`);
@@ -172,7 +175,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
 
   // ── Cancel in the confirmation sends nothing and names the session and the task ──
   await confirmNext(page, false);
-  for (const [title, name, words] of [['Terminal 1', 'Delete session', 'Delete this session'], ['Terminal 1', RESTART, 'clears its history']]) {
+  for (const [title, name, words] of [...(remote ? [['Terminal 1', 'Delete session', 'Delete this session']] : []), ['Terminal 1', RESTART, 'clears its history']]) {
     await h.openMenu('Beta', title);
     await h.press(h.action(name));
     const asked = await lastQuestion();
@@ -226,7 +229,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   await h.row('Beta', 'Terminal 2').waitFor({ state: 'detached' });
   assert.equal(await h.views(beta, `t${beta}-2`), 0, `${label}: the warm view of the deleted terminal is gone`);
   assert.equal((await h.socket(beta, `t${beta}-2`)).at(-1), 3, `${label}: and its socket is closed`);
-  assert.deepEqual(server.writes, [['POST', control, { action: 'delete', terminal_id: `t${beta}-2` }]], `${label}: delete of that terminal`);
+  assert.deepEqual(server.writes, [['POST', control, { action: DELETE, terminal_id: `t${beta}-2` }]], `${label}: delete of that terminal`);
   while (!newer.seen) await page.waitForTimeout(20);
   older.release();
   await page.waitForTimeout(300);
@@ -241,7 +244,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   await h.openMenu('Beta', 'Terminal 1');
   await h.press(h.action('Delete session'));
   await h.row('Beta', 'Terminal 1').waitFor({ state: 'detached' });
-  assert.deepEqual(server.writes, [['POST', control, { action: 'delete', terminal_id: 'default' }]], `${label}: Beta's default and nothing else`);
+  assert.deepEqual(server.writes, [['POST', control, { action: DELETE, terminal_id: 'default' }]], `${label}: Beta's default and nothing else`);
   assert.ok(server.lists.get(alpha).terminals.some(row => row.terminal_id === 'default'), `${label}: the selected task's default still exists on the server`);
   assert.equal(await h.views(beta, 'default'), 0, `${label}: no view of Beta's default in the page`);
   await untouched('delete default');
@@ -255,7 +258,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   await h.openMenu('Gamma', 'Terminal 1');
   await h.press(h.action('Delete session'));
   await h.list('Gamma').locator('.h5-terminal-name', { hasText: 'Open this task' }).waitFor();
-  assert.deepEqual(server.writes, [['POST', `${base}/${gamma}/terminal/control`, { action: 'delete', terminal_id: 'default' }]], `${label}: the last terminal of Gamma`);
+  assert.deepEqual(server.writes, [['POST', `${base}/${gamma}/terminal/control`, { action: DELETE, terminal_id: 'default' }]], `${label}: the last terminal of Gamma`);
   await untouched('last row');
   server.writes.length = 0;
 
@@ -271,7 +274,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   await h.openMenu('Phone terminals', 'Terminal 3');
   await h.press(h.action('Delete session'));
   await h.shown(alpha, `t${alpha}-4`); // the shown terminal is deleted: the next one in the list is shown (not the first)
-  assert.deepEqual(server.writes, [['POST', `${base}/${alpha}/terminal/control`, { action: 'delete', terminal_id: `t${alpha}-3` }]], `${label}: own delete`);
+  assert.deepEqual(server.writes, [['POST', `${base}/${alpha}/terminal/control`, { action: DELETE, terminal_id: `t${alpha}-3` }]], `${label}: own delete`);
   await h.openSheet();
   await h.row('Phone terminals', 'Terminal 3').waitFor({ state: 'detached' });
   server.writes.length = 0;

@@ -86,7 +86,7 @@ async function assertFits(page, label) {
       assert.match(await page.locator('#h5-sec-browser-ext').textContent(), /tcli browser/);
       assert.match(await page.locator('#h5-sec-browser-ext').textContent(), /Cookies, tokens and passwords are hidden/);
       const headings = await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents();
-      assert.deepEqual(headings.slice(-6), ['Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends'], 'the last parts of Tasks and files');
+      assert.deepEqual(headings.slice(-6), ['Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends', 'Defaults for new sessions'], 'the last parts of Tasks and files');
       await assertFits(page, 'empty');
 
       // The browser skill: the same choice as the Browser row of "Skills on every device" (one source of truth, saved at once on the shared route).

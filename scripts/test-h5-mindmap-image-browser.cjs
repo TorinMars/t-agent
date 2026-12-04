@@ -220,8 +220,11 @@ const noteShown = (page, re) => bodyHas(page, re);
       const filler = 'data:image/png;base64,' + 'A'.repeat(290000);
       for (let i = 0; i < 18; i += 1) full.nodeData.children.push({ id: `p${i}`, topic: `Full ${i}`, image: { url: filler, width: 40, height: 40 }, children: [] });
       await page.locator('#mm-back').click();
+      // Back to the list first (leaving the editor saves and steps the history back): a reload while that is still under way is aborted.
+      await page.locator('#mm-back').waitFor({ state: 'hidden' });
+      await page.locator('.mm-row-open').first().waitFor();
       server.make('Pictures', full);
-      await page.reload();
+      await page.reload({ waitUntil: 'load' });
       await page.waitForFunction(() => window.sockets && window.sockets.length);
       await openView(page, false);
       await page.locator('.mm-row-open', { hasText: 'Pictures' }).first().click();

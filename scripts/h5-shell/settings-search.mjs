@@ -14,6 +14,7 @@ export const PART_INFO = {
   'claude-code': { title: 'Claude Code', hint: 'T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with.', keywords: ['Claude', 'Claude Code', 'update'] },
   'browser-ext': { title: 'Browser extension', keywords: ['Chrome', 'tcli browser', 'extension'] },
   'agent-backends': { title: 'Agent backends', hint: 'Where Claude sessions send their requests. Choose it in New session, or switch a running session from its More menu.', keywords: ['DeepSeek', 'GLM', 'Zhipu', 'Anthropic', 'API key', 'model', 'Claude Code', 'backend', 'provider', 'region'] },
+  'agent-config': { title: 'Defaults for new sessions', hint: 'What a new Claude session starts with. A session you resume keeps what it had. \u201cClaude Code\u2019s default\u201d passes nothing, so Claude Code decides.', keywords: ['model', 'Opus', 'Sonnet', 'Haiku', 'Claude Code', 'thinking effort', 'approval level', 'permission mode', 'plan mode', 'new session'] },
   'browser-workflows': { title: 'Browser workflows', keywords: ['workflow', 'recording', 'tcli browser workflow', 'browser'] },
   'browser-sites': { title: 'Site library', keywords: ['site', 'website', 'tcli site', 'browser'] },
   voice: { title: 'Voice input', hint: 'Applies at once on this device, without Save. When off, the microphone buttons are hidden and the microphone is not used.', keywords: ['voice', 'microphone', 'speech', 'dictation', 'Alibaba Cloud', 'DashScope', 'hot words', 'noise'] },

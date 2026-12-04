@@ -28,6 +28,7 @@ export const PARTS = {
   'browser-workflows': ['tasks-files', 'shared'], // the steps an agent session runs again (BrowserWorkflows.jsx)
   'browser-sites': ['tasks-files', 'shared'],
   'agent-backends': ['tasks-files', 'shared'], // where Claude sessions send their requests: the DeepSeek and GLM keys and models (AgentBackends.jsx)
+  'agent-config': ['tasks-files', 'shared'], // the model, thinking effort and approval level of a new Claude session (SessionDefaults.jsx)
   voice: ['voice-translate', 'shared'], // its "Enable voice input" checkbox is this browser's, labelled so, and stays with the part
   translate: ['voice-translate', 'shared'],
   // Vibration on key taps (KeyboardSettings.jsx): kept in this browser, so it is drawn in every device tab as this device's own (its label stays

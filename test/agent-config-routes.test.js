@@ -95,3 +95,33 @@ test('Engine endpoint: read current values, write, reject invalid content', asyn
     assert.equal((await call('PUT', '/v1/agent-config', { tool: 'zsh', values: {} })).status, 400);
   } finally { close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// "Defaults for new Claude sessions" in docs/design/agent-backends.md: the page saves its three choices through PUT /api/agent-config/defaults.
+test('the defaults of new sessions: the three choices are saved and read back, the other keys travel with them, bad values are refused', async () => {
+  const { db } = database();
+  const app = express();
+  app.use(express.json());
+  app.use('/api/agent-config', createClientRouter({ db, sessionSecret: SECRET, service: createAgentConfig({ env: {}, home }), requireAuth: (req, res, next) => { req.session = { user: { login: 'me' } }; next(); } }));
+  const { call, close } = await listen(app);
+  try {
+    const overview = await call('GET', '/api/agent-config');
+    assert.deepEqual(overview.body.defaults, { claude: {} });
+    const field = key => overview.body.schema.claude.find(item => item.key === key);
+    assert.deepEqual(field('effort').options.map(([value]) => value), ['low', 'medium', 'high', 'xhigh', 'max']);
+    assert.ok(field('permission').options.some(([value]) => value === 'dontAsk'));
+
+    assert.equal((await call('PUT', '/api/agent-config/defaults', { tool: 'claude', values: { language: 'Chinese', model: 'opus', effort: 'max', permission: 'bypassPermissions' } })).status, 200);
+    assert.deepEqual((await call('GET', '/api/agent-config')).body.defaults, { claude: { language: 'Chinese', model: 'opus', effort: 'max', permission: 'bypassPermissions' } });
+    // Clearing a choice saves the empty string: no value.
+    assert.equal((await call('PUT', '/api/agent-config/defaults', { tool: 'claude', values: { language: 'Chinese', model: '', effort: '', permission: '' } })).status, 200);
+    assert.deepEqual((await call('GET', '/api/agent-config')).body.defaults, { claude: { language: 'Chinese', model: '', effort: '', permission: '' } });
+    assert.deepEqual(require('../services/agent-config').exportForSync({ db }, 'me'), { claude: { language: 'Chinese' } }, 'empty choices are not shared');
+
+    for (const values of [{ effort: 'extreme' }, { permission: 'bypass' }, { model: 'opus; id' }, { model: 'two words' }]) {
+      const refused = await call('PUT', '/api/agent-config/defaults', { tool: 'claude', values });
+      assert.equal(refused.status, 400, JSON.stringify(values));
+      assert.equal(refused.body.error, 'INVALID_VALUE');
+    }
+    assert.deepEqual((await call('GET', '/api/agent-config')).body.defaults.claude.model, '', 'a refused save changes nothing');
+  } finally { close(); }
+});

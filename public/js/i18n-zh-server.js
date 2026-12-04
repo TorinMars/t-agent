@@ -15,8 +15,11 @@ I18n.add({
   "The {1} API key contains invalid characters such as spaces or line breaks": "{1} API Key 含有空格或换行等无效字符",
   "Unknown backend": "不支持这个后端",
   // Agent backends: terminals on DeepSeek and GLM for Claude and Codex (routes/terminal.js; docs/design/agent-backends.md)
-  "GLM_KEY_MISSING": "还没有保存 GLM API Key，请先在设置的智能体后端里填写",
+  "GLM_KEY_MISSING": "还没有保存 GLM API Key 或 Coding Plan Key，请先在设置的智能体后端里填写",
   "No {1} API key is saved. Set it in Settings, Agent backends, then try again.": "还没有保存 {1} API Key。请先在设置的智能体后端里填写，再重试。",
+  "No {1} API key or Coding Plan key is saved. Set it in Settings, Agent backends, then try again.": "还没有保存 {1} API Key 或 Coding Plan Key。请先在设置的智能体后端里填写，再重试。",
+  "The {1} Coding Plan key contains invalid characters such as spaces or line breaks": "{1} Coding Plan Key 含有空格或换行等无效字符",
+  "The {1} Coding Plan key is too long (at most 512 characters)": "{1} Coding Plan Key 太长（最多 512 个字符）",
   "BACKEND_UNAVAILABLE": "这个后端现在无法在这台电脑上使用",
   "Codex {1} is too old for {2}. Update Codex to {3} or newer.": "Codex {1} 版本过旧，无法使用 {2}。请把 Codex 更新到 {3} 或更新版本。",
   // Agent backends: codes of the engine and proxy routes (routes/engine-v1.js, routes/remote-servers.js; docs/design/agent-backends.md)

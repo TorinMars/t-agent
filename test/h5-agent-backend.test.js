@@ -138,9 +138,9 @@ const GLM = {
 
 test('the settings card: key line, Save and Clear key for each backend', async () => {
   const { cardState, emptyDraft, saveBody } = await load();
-  assert.deepEqual(emptyDraft(GLM), { key: '', region: 'cn', claudeModel: '', claudeSmall: '' }, 'defaults show as placeholders, the fields stay empty');
+  assert.deepEqual(emptyDraft(GLM), { key: '', planKey: '', region: 'cn', claudeModel: '', claudeSmall: '' }, 'defaults show as placeholders, the fields stay empty');
   const own = { ...GLM, keySet: true, keySource: 'own', region: 'intl', claude: { ...GLM.claude, model: 'glm-5-turbo' } };
-  assert.deepEqual(emptyDraft(own), { key: '', region: 'intl', claudeModel: 'glm-5-turbo', claudeSmall: '' });
+  assert.deepEqual(emptyDraft(own), { key: '', planKey: '', region: 'intl', claudeModel: 'glm-5-turbo', claudeSmall: '' });
   assert.equal(cardState(GLM, emptyDraft(GLM)).line, 'none');
   assert.equal(cardState({ ...GLM, keySet: true, keySource: 'translator' }, emptyDraft(GLM)).line, 'translator');
   assert.equal(cardState(own, emptyDraft(own)).line, 'own');
@@ -151,6 +151,16 @@ test('the settings card: key line, Save and Clear key for each backend', async (
   assert.equal(cardState(GLM, { ...emptyDraft(GLM), region: 'intl' }).changed, true, 'the region');
   assert.equal(cardState(GLM, { ...emptyDraft(GLM), claudeSmall: 'glm-5-turbo' }).changed, true);
   assert.equal(cardState(own, { ...emptyDraft(own), claudeModel: '' }).changed, true, 'emptying a model changes it back to the default');
+  // The Coding Plan key (GLM): its own line, Clear and body; a typed key turns Save on; DeepSeek never sends it.
+  const plan = { ...GLM, codingPlanKeySet: true, codingPlanKeySource: 'own' };
+  assert.equal(cardState(plan, emptyDraft(plan)).line, 'plan');
+  assert.deepEqual([cardState(plan, emptyDraft(plan)).canClearPlan, cardState(plan, emptyDraft(plan)).canClear], [true, false]);
+  assert.equal(cardState({ ...plan, keySet: true, keySource: 'own' }, emptyDraft(plan)).line, 'plan', 'both keys: the line names the one Claude uses');
+  assert.equal(cardState(GLM, emptyDraft(GLM)).canClearPlan, false);
+  assert.equal(cardState(GLM, { ...emptyDraft(GLM), planKey: ' p ' }).changed, true);
+  assert.equal(cardState(plan, emptyDraft(plan)).changed, false);
+  assert.deepEqual(saveBody('glm', { key: '', planKey: ' p ', region: '', claudeModel: '', claudeSmall: '' }), { backend: 'glm', coding_plan_key: 'p', claude_model: '', claude_small_model: '' });
+  assert.deepEqual(saveBody('deepseek', { key: '', planKey: 'p', region: '', claudeModel: '', claudeSmall: '' }), { backend: 'deepseek', claude_model: '', claude_small_model: '' });
   assert.equal(cardState(null, { key: '', region: '', claudeModel: '', claudeSmall: '' }).line, 'none');
   assert.deepEqual(saveBody('glm', { key: ' k ', region: 'intl', claudeModel: ' m ', claudeSmall: '' }), { backend: 'glm', api_key: 'k', region: 'intl', claude_model: 'm', claude_small_model: '' });
   assert.deepEqual(saveBody('deepseek', { key: '  ', region: '', claudeModel: '', claudeSmall: '' }), { backend: 'deepseek', claude_model: '', claude_small_model: '' }, 'an empty key keeps the saved one; DeepSeek has no region');

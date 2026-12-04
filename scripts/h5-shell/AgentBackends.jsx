@@ -28,10 +28,11 @@ const LINES = {
     translator: 'Using the key from Chinese-to-English input.',
     none: 'No key yet. Save one here, or save one for the Chinese-to-English input.',
   },
-  glm: { own: 'Key saved.', none: 'No key yet. Sessions on GLM cannot start.' },
+  glm: { own: 'Key saved.', plan: 'Coding Plan key saved. Claude sessions use it first.', none: 'No key yet. Sessions on GLM cannot start.' },
 };
 const LOOKS = {
   own: { icon: 'attentionDone', color: 'success.light' },
+  plan: { icon: 'attentionDone', color: 'success.light' },
   translator: { icon: 'infoCircle', color: 'info.light' },
   none: { icon: 'infoCircle', color: 'warning.light' },
 };
@@ -70,20 +71,29 @@ function BackendCard({ id, label, saved, onAnswer }) {
   const clearKey = async () => {
     const ok = await confirmAsk({
       title: t(CLEAR_TITLE[id]),
-      body: [t(id === 'deepseek'
-        ? (syncs ? 'The saved key is removed from every linked device. The key of the Chinese-to-English input, if there is one, is used instead.' : 'The saved key is removed. The key of the Chinese-to-English input, if there is one, is used instead.')
-        : (syncs ? 'The saved key is removed from every linked device. Sessions on GLM cannot start until you save a key again.' : 'The saved key is removed. Sessions on GLM cannot start until you save a key again.'))],
+      body: [id === 'deepseek'
+        ? t(syncs ? 'The saved key is removed from every linked device. The key of the Chinese-to-English input, if there is one, is used instead.' : 'The saved key is removed. The key of the Chinese-to-English input, if there is one, is used instead.')
+        : `${t(syncs ? 'The saved key is removed from every linked device.' : 'The saved key is removed.')} ${t(state.plan ? 'Claude sessions on GLM keep using the Coding Plan key.' : 'Sessions on GLM cannot start until you save a key again.')}`],
       confirmLabel: t('Clear key'), destructive: true,
     });
     if (ok) await run({ backend: id, clear: true }, 'Key cleared');
   };
+  // The Coding Plan key of GLM goes the same way: Clear asks first, and says what the sessions use afterwards.
+  const clearPlanKey = async () => {
+    const ok = await confirmAsk({
+      title: t('Clear the Coding Plan key?'),
+      body: [`${t(syncs ? 'The saved Coding Plan key is removed from every linked device.' : 'The saved Coding Plan key is removed.')} ${t(state.own ? 'Claude sessions on GLM use the API key instead.' : 'Sessions on GLM cannot start until you save a key again.')}`],
+      confirmLabel: t('Clear key'), destructive: true,
+    });
+    if (ok) await run({ backend: id, clear_coding_plan_key: true }, 'Key cleared');
+  };
   const look = LOOKS[state.line];
   const defaults = saved || { claude: {} };
   const regions = (saved && saved.regions) || [];
-  const keyLabel = id === 'deepseek' ? (state.own ? 'Own DeepSeek key' : 'Own DeepSeek key (optional)') : 'GLM key';
+  const keyLabel = id === 'deepseek' ? (state.own ? 'Own DeepSeek key' : 'Own DeepSeek key (optional)') : 'API key';
   const keyHelp = id === 'deepseek'
     ? (state.own ? t('Type a new key to replace it. The saved one is never shown.') : t('Stored encrypted on the server. Never shown again after saving.'))
-    : [state.own ? t('Type a new key to replace it. The saved one is never shown.') : '', t('A Coding Plan key uses your plan; a standard key is billed by use. Stored encrypted, never shown again.')].filter(Boolean).join(' ');
+    : [state.own ? t('Type a new key to replace it. The saved one is never shown.') : '', t('A standard key is billed by use. Stored encrypted, never shown again.')].filter(Boolean).join(' ');
   const keyHolder = state.own ? DOTS : t(id === 'deepseek' ? 'Paste a key to use another one' : 'Paste a key');
   const field = (name, text, key, placeholder, help) => (
     <Field id={`h5-backend-${id}-${name}`} label={text} value={draft[key]} onChange={edit(key)} placeholder={placeholder || ''} disabled={busy || !saved} slotProps={RAISED} helperText={help} />
@@ -118,10 +128,20 @@ function BackendCard({ id, label, saved, onAnswer }) {
         id={`h5-backend-${id}-key`} label={keyLabel} type="password" autoComplete="new-password" value={draft.key} onChange={edit('key')}
         placeholder={keyHolder} disabled={busy || !saved} slotProps={RAISED} helperText={keyHelp}
       />
+      {id === 'glm' ? (
+        <Field
+          id="h5-backend-glm-plan-key" label={t('Coding Plan key')} type="password" autoComplete="new-password" value={draft.planKey} onChange={edit('planKey')}
+          placeholder={state.plan ? DOTS : t('Paste a key')} disabled={busy || !saved} slotProps={RAISED}
+          helperText={[state.plan ? t('Type a new key to replace it. The saved one is never shown.') : '', t('Claude sessions use this key first; other features use the API key.'), t('Stored encrypted, never shown again.')].filter(Boolean).join(' ')}
+        />
+      ) : null}
       {field('claude-model', 'Claude model', 'claudeModel', defaults.claude.default_model)}
       {field('claude-small', 'Claude fast model', 'claudeSmall', defaults.claude.default_small_model)}
       <Hint id={`h5-backend-${id}-note`}>{t(NOTE[id])}</Hint>
       <Actions>
+        {id === 'glm' ? (
+          <Button id="h5-backend-glm-plan-clear" color={state.canClearPlan ? 'error' : undefined} disabled={busy || !state.canClearPlan} onClick={() => void clearPlanKey()}>{t('Clear Coding Plan key')}</Button>
+        ) : null}
         <Button id={`h5-backend-${id}-clear`} color={state.canClear ? 'error' : undefined} disabled={busy || !state.canClear} onClick={() => void clearKey()}>{t('Clear key')}</Button>
         <Button id={`h5-backend-${id}-save`} variant="contained" disabled={busy || !saved || !state.changed} onClick={() => void run(saveBody(id, draft), 'Saved')}>{t('Save')}</Button>
       </Actions>

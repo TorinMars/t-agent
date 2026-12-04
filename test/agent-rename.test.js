@@ -40,8 +40,8 @@ test('decide: sends to a known agent in the foreground, idle or running; waits o
   const idle = { agent: 'claude', state: 'idle', awaiting: false, foreground: ['claude'] };
   assert.equal(decide(idle), 'send');
   assert.equal(decide({ ...idle, state: 'done' }), 'send'); // finished its turn, back at the prompt
-  assert.equal(decide({ ...idle, state: 'running' }), 'send'); // both agents take /rename while they work
-  assert.equal(decide({ ...idle, agent: 'codex', foreground: ['codex'], state: 'running' }), 'send');
+  assert.equal(decide({ ...idle, state: 'running' }), 'send'); // Claude takes /rename while it works
+  assert.equal(decide({ ...idle, agent: 'codex', foreground: ['codex'], state: 'running' }), 'drop'); // Codex is gone: an old row is no agent
   assert.equal(decide({ ...idle, state: 'done', awaiting: true }), 'wait'); // a permission question: typing would answer it
   assert.equal(decide({ ...idle, foreground: ['zsh'] }), 'wait'); // the shell owns the terminal: never typed into a shell
   assert.equal(decide({ ...idle, foreground: [] }), 'wait');
@@ -64,11 +64,8 @@ test('idle Claude: clears the prompt, types the command, then Enter on its own',
   assert.equal(t.renamer.pending('1:a'), null);
 });
 
-test('Codex gets the same command; a shell or an unknown agent gets nothing', () => {
-  const codex = harness({ foreground: ['codex'] });
-  assert.equal(codex.renamer.request('1:c', 'codex', 'Review  PR'), 'sent');
-  assert.deepEqual(typedAll(codex), [CLEAR_PROMPT, '/rename Review PR', '\r']);
-  for (const agent of [null, undefined, 'shell', 'gemini']) {
+test('a shell, an unknown agent or an old Codex row gets nothing', () => {
+  for (const agent of [null, undefined, 'shell', 'gemini', 'codex']) {
     const t = harness();
     assert.equal(t.renamer.request('1:s', agent, 'Name'), 'skipped');
     assert.deepEqual(typedAll(t), []);

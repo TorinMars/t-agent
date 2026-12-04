@@ -330,6 +330,8 @@ test('the turn-end watch: running -> done or idle of a Claude terminal', () => {
   const watch = createTurnEndWatch({ agentOf: () => agent, onTurnEnd: name => ended.push(name) });
   for (const state of ['running', 'done', 'idle', 'running', 'idle']) watch(state);
   assert.deepEqual(ended, ['claude', 'claude']);
+  agent = 'codex'; // Codex is gone: an old row is no agent
+  watch('running'); watch('done');
   agent = 'opencode';
   watch('running'); watch('done');
   agent = null;

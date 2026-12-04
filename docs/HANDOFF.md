@@ -52,6 +52,10 @@ The design document is split (2026-11-18): `DESIGN.md` is a small index (topic t
 - Stored data is not deleted by hand: a start-up migration turns old `agent = 'codex'` terminal rows into plain terminals, and unknown agent values from an older engine or peer are read as a plain terminal. The old sessions stay in `~/.codex`, which T-Agent no longer reads or writes (the managed block it once wrote into `~/.codex/AGENTS.md` and the skills it installed there are left in place; remove them by hand if wanted). `peer-fs` still refuses `.codex` and `auth.json` on purpose.
 - Words that still say Codex on purpose: the "Recent versions" lines of `DESIGN.md`, the release history and old notes below in this file, and the deny list of `services/peer-fs.js`.
 
+## Agent backends: Codex removed (2026-12-04)
+
+- Codex support was taken out of T-Agent: `lib/codex-catalog.js`, the Codex provider flags, fork and the version check are gone, and `docs/design/agent-backends.md` describes Claude only. `scripts/check-codex-provider.cjs` still needs its own removal (it requires the deleted catalog module).
+
 ## Browser workflows (integration branch, not released yet)
 
 Design: `docs/design/browser-workflows.md`. Checked end to end with the real server, the real tcli and the real page, against a fake extension and a fake `claude` (`scripts/test-h5-workflows-e2e-browser.cjs`). Not verified, because it needs a real Chrome and a real person:

@@ -1,7 +1,7 @@
 // Moving a task to another engine ("Move to another machine…" in the task menu). See docs/design/task-move.md for the whole design; in short:
 //
 // - The SOURCE (the engine that has the task) checks the move, closes the task's terminals, scans and hashes its folder (lib/task-move-files.js),
-//   finds the Claude Code / Codex session files of its terminals and chats, and offers the move to the TARGET over the service link.
+//   finds the Claude Code session files of its terminals and chats, and offers the move to the TARGET over the service link.
 // - The TARGET pulls the manifest and every file from the source (`/v1/task-move/...`, link tokens only, through the tunnel when the link has one),
 //   in chunks with Range, into a staging folder in its tasks folder; verifies every size and SHA-256 again from its disk; then puts the folder in
 //   place and creates the task rows HELD (archived_at = 'moving:<move id>', so the task is inert and listed nowhere) and asks the source to commit.
@@ -22,7 +22,7 @@ const { Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 const files = require('../lib/task-move-files');
 const { claudeProjectName, SESSION_ID } = require('../lib/agent-sessions');
-const { rewriteCwd, CODEX_ROOT_KEYS } = require('../lib/agent-session-move');
+const { rewriteCwd } = require('../lib/agent-session-move');
 
 const CAPABILITY = 'tasks:move';
 const HOLD_PREFIX = 'moving:';
@@ -92,7 +92,7 @@ function createTaskMove(options) {
     identity, // () => { instance_id, name }
     owner = () => require('./single-user').ensureSingleUser().login,
     tasksBase, // () => the folder new task folders go in
-    agentDirs = () => require('./task-rename').defaultAgentDirs(), // () => { claude: [...], codex: [...] }
+    agentDirs = () => require('./task-rename').defaultAgentDirs(), // () => { claude: [...] }
     serviceLinks, // { peers(), linkForToken(tokenId), onChange? }
     request, // JSON requests to a peer (services/remote-client.js `request`)
     openStream = openStreamDefault,
@@ -171,10 +171,10 @@ function createTaskMove(options) {
     const terminalColumns = columnsOf(db, 'task_terminals');
     if (terminalColumns.has('agent') && terminalColumns.has('agent_session_id')) {
       const rows = db.prepare(`SELECT agent, agent_session_id AS id, ${terminalColumns.has('work_dir') ? 'work_dir' : 'NULL AS work_dir'} FROM task_terminals
-        WHERE task_id = ? AND agent IN ('claude', 'codex', 'opencode') AND agent_session_id IS NOT NULL`).all(task.id);
+        WHERE task_id = ? AND agent IN ('claude', 'opencode') AND agent_session_id IS NOT NULL`).all(task.id);
       for (const row of rows) wanted.set(`${row.agent}:${row.id}`, { agent: row.agent, id: String(row.id), dir: row.work_dir || task.work_dir });
     }
-    for (const row of db.prepare("SELECT agent, session_id AS id FROM agent_conversations WHERE task_id = ? AND session_id IS NOT NULL AND agent IN ('claude', 'codex')").all(task.id)) {
+    for (const row of db.prepare("SELECT agent, session_id AS id FROM agent_conversations WHERE task_id = ? AND session_id IS NOT NULL AND agent = 'claude'").all(task.id)) {
       if (!wanted.has(`${row.agent}:${row.id}`)) wanted.set(`${row.agent}:${row.id}`, { agent: row.agent, id: String(row.id), dir: task.work_dir });
     }
     const dirs = agentDirs();
@@ -185,31 +185,6 @@ function createTaskMove(options) {
     const add = (agent, id, root, file, stat) => {
       items.push({ area: 'session', agent, id, p: relOf(root, file), t: 'f', s: stat.size, m: stat.mode & 0o7777, mt: Math.round(stat.mtimeMs) });
       abs.push(file);
-    };
-    let codexIndex = null;
-    const codexFiles = () => {
-      if (codexIndex) return codexIndex;
-      codexIndex = new Map();
-      for (const root of dirs.codex || []) {
-        for (const sub of ['sessions', 'archived_sessions']) {
-          const walk = (dir, depth) => {
-            let entries = [];
-            try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-            for (const entry of entries) {
-              const full = path.join(dir, entry.name);
-              if (entry.isDirectory() && depth > 0) walk(full, depth - 1);
-              else if (entry.isFile() && /^rollout-.*\.jsonl$/.test(entry.name)) {
-                const match = /-([A-Za-z0-9_-]{8,80})\.jsonl$/.exec(entry.name);
-                const id = match && /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.exec(match[1]);
-                const key = id ? id[0] : null;
-                if (key && !codexIndex.has(key)) codexIndex.set(key, { root, file: full });
-              }
-            }
-          };
-          walk(path.join(root, sub), 3);
-        }
-      }
-      return codexIndex;
     };
     for (const { agent, id, dir } of wanted.values()) {
       // OpenCode keeps its sessions in one database of the whole home (opencode.db), not in files of their own: not carried yet, and said so.
@@ -245,24 +220,6 @@ function createTaskMove(options) {
             break;
           }
           if (found) break;
-        }
-      } else {
-        const hit = codexFiles().get(id);
-        if (hit) {
-          let cwd = null;
-          try {
-            const fd = fs.openSync(hit.file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
-            try {
-              const buffer = Buffer.alloc(256 * 1024);
-              const first = buffer.toString('utf8', 0, fs.readSync(fd, buffer, 0, buffer.length, 0)).split('\n')[0];
-              const meta = JSON.parse(first);
-              cwd = meta && meta.payload && meta.payload.cwd;
-            } finally { fs.closeSync(fd); }
-          } catch { cwd = null; }
-          if (cwd && folderDirs.some(folder => inside(path.resolve(cwd), folder))) {
-            add(agent, id, hit.root, hit.file, fs.lstatSync(hit.file));
-            found = true;
-          } else if (cwd) { missing.push({ agent, id, why: 'started outside the folder' }); continue; }
         }
       }
       if (found) carried.push({ agent, id });
@@ -366,6 +323,7 @@ function createTaskMove(options) {
     const limit = limitBytes();
     let refusal = isHeld(task) ? { error: 'TASK_MOVING', reason: null } : task.archived_at ? { error: 'TASK_ARCHIVED', reason: null } : folderProblem(task);
     let folder = null;
+    // `codex` stays 0 for one release: an older page reads it.
     let sessions = { claude: 0, codex: 0, missing: 0 };
     if (!refusal || refusal.error !== 'MOVE_FOLDER_MISSING') {
       try {
@@ -375,7 +333,7 @@ function createTaskMove(options) {
         if (!refusal && scan.truncated === 'files') refusal = { error: 'MOVE_TOO_MANY_FILES', reason: null };
         const dirs = [path.resolve(task.work_dir), realOr(task.work_dir)].filter((dir, index, list) => dir && list.indexOf(dir) === index);
         const found = findSessions(task, dirs);
-        sessions = { claude: found.carried.filter(item => item.agent === 'claude').length, codex: found.carried.filter(item => item.agent === 'codex').length, missing: found.missing.length };
+        sessions = { claude: found.carried.filter(item => item.agent === 'claude').length, codex: 0, missing: found.missing.length };
         if (folder) folder.bytes += found.items.reduce((sum, item) => sum + item.s, 0);
       } catch (error) { if (!refusal) refusal = { error: codeOf(error), reason: reasonOf(error) }; }
     }
@@ -787,6 +745,7 @@ function createTaskMove(options) {
       if (!['folder', 'session', 'document'].includes(item.area) || !['f', 'd', 'l'].includes(item.t)) throw fault('MOVE_BAD_MANIFEST', 400);
       files.safeRelative(item.p);
       if (item.area !== 'folder' && item.t !== 'f') throw fault('MOVE_BAD_MANIFEST', 400);
+      // An older source may still send a Codex session: it is accepted here (the blob numbers must stay in step) and skipped when the files are placed.
       if (item.area === 'session' && !['claude', 'codex'].includes(item.agent)) throw fault('MOVE_BAD_MANIFEST', 400);
       if (item.area === 'document' && !DOC_KINDS[item.kind]) throw fault('MOVE_BAD_MANIFEST', 400);
       if (item.t === 'f') {
@@ -925,8 +884,10 @@ function createTaskMove(options) {
       const taskId = Number(insertRow('tasks', Object.fromEntries(Object.entries(row).filter(([name]) => taskColumns.has(name)))).lastInsertRowid);
       for (const terminal of payload.terminals || []) {
         // Start commands are configured on the hosting engine through the terminal API.
+        // An older source may still send a Codex terminal: it becomes a plain terminal here.
+        const plain = terminal.agent === 'codex' ? { agent: null, agent_session_id: null, agent_started_at: null, backend: null } : {};
         insertRow('task_terminals', {
-          ...terminal, task_id: taskId, start_command: undefined,
+          ...terminal, ...plain, task_id: taskId, start_command: undefined,
           work_dir: terminal.work_dir ? swapPath(terminal.work_dir, fromDirs, to) : terminal.work_dir,
         });
       }
@@ -939,7 +900,7 @@ function createTaskMove(options) {
           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(`terminal_order_v1:${taskId}`, JSON.stringify(payload.terminal_order.slice(0, 500)));
       }
       for (const todo of payload.todos || []) insertRow('task_todos', { ...todo, task_id: taskId });
-      for (const chatRow of payload.chats || []) {
+      for (const chatRow of (payload.chats || []).filter(entry => entry.agent !== 'codex')) {
         const taken = chatRow.id && db.prepare('SELECT 1 FROM agent_conversations WHERE id = ?').get(chatRow.id);
         insertRow('agent_conversations', { ...chatRow, id: taken || !chatRow.id ? crypto.randomUUID() : chatRow.id, task_id: taskId });
       }
@@ -1014,11 +975,10 @@ function createTaskMove(options) {
         if (!root || parts[0] !== 'projects' || parts.length < 3) { skipped.push({ agent: item.agent, id: item.id, why: 'no Claude Code folder here' }); continue; }
         to = path.join(root, 'projects', claudeProjectName(newReal), ...parts.slice(2));
       } else {
-        const root = (homes.codex || [])[0];
-        if (!root || !['sessions', 'archived_sessions'].includes(parts[0])) { skipped.push({ agent: item.agent, id: item.id, why: 'no Codex folder here' }); continue; }
-        to = path.join(root, ...parts);
+        skipped.push({ agent: item.agent, id: item.id, why: 'this agent is not supported any more' });
+        continue;
       }
-      const rewrite = item.agent === 'claude' ? row => rewriteCwd(row, pairs) : row => rewriteCwd(row, pairs, CODEX_ROOT_KEYS);
+      const rewrite = row => rewriteCwd(row, pairs);
       if (write(from, to, item, to.endsWith('.jsonl') ? rewrite : null)) carried.add(`${item.agent}:${item.id}`);
       else skipped.push({ agent: item.agent, id: item.id, why: 'a session file with this name is already here' });
     }
@@ -1082,8 +1042,8 @@ function createTaskMove(options) {
     db.prepare('DELETE FROM tasks WHERE archived_at = ?').run(marker);
     // The session files and documents put here, and the folders made for them that are empty again (never the agent homes' own folders).
     const homes = agentDirs();
-    const keep = new Set([...(homes.claude || []).flatMap(root => [root, path.join(root, 'projects')]), ...(homes.codex || []).flatMap(root => [root, path.join(root, 'sessions'), path.join(root, 'archived_sessions')])].map(dir => path.resolve(dir)));
-    const roots = [...(homes.claude || []), ...(homes.codex || [])].map(dir => path.resolve(dir));
+    const keep = new Set([...(homes.claude || []).flatMap(root => [root, path.join(root, 'projects')])].map(dir => path.resolve(dir)));
+    const roots = [...(homes.claude || [])].map(dir => path.resolve(dir));
     for (const file of record.placed || []) {
       try { fs.unlinkSync(file); } catch { /* gone */ }
       let dir = path.dirname(path.resolve(file));

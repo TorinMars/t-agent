@@ -156,11 +156,11 @@ test('a plain shell, a Claude terminal whose shell owns the foreground, and a te
   terminal.controlSession(task.id, 'close', exited.terminal_id); // the waiting rename goes with the shell
 });
 
-test('Codex through the remote proxy: the Engine that runs the terminal types the rename', async () => {
+test('through the remote proxy: the Engine that runs the terminal types the rename', async () => {
   const task = engineTasks.createTask('owner', { title: 'Agent rename remote' });
-  const codex = terminal.createTerminal(task.id, { agent: 'codex' });
-  const session = open(task.id, codex.terminal_id, 'codex');
-  const answer = await rename(`${proxy}/api/remote-servers/${remoteId}/tasks`, task.id, codex.terminal_id, 'Review PR');
+  const claude = terminal.createTerminal(task.id, { agent: 'claude' });
+  const session = open(task.id, claude.terminal_id, 'claude');
+  const answer = await rename(`${proxy}/api/remote-servers/${remoteId}/tasks`, task.id, claude.terminal_id, 'Review PR');
   assert.equal(answer.title, 'Review PR');
   await sleep(300);
   assert.deepEqual(typedSince(session), expected('Review PR'));

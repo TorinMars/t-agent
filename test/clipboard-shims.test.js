@@ -35,13 +35,6 @@ cat >> "$FAKE_RECORDS/${name}.data"
 exit 0
 `, { mode: 0o755 });
 }
-// Fake real codex: prints the SSH variables it got, its arguments and piped stdin, then exits with FAKE_CODEX_EXIT.
-fs.writeFileSync(path.join(fakeDir, 'codex'), `#!/bin/sh
-printf 'SSH_TTY=[%s] SSH_CONNECTION=[%s]\\n' "\${SSH_TTY-unset}" "\${SSH_CONNECTION-unset}"
-for a in "$@"; do printf 'arg=[%s]\\n' "$a"; done
-[ -t 0 ] || printf 'stdin=[%s]\\n' "$(cat)"
-exit "\${FAKE_CODEX_EXIT:-0}"
-`, { mode: 0o755 });
 const record = (name, kind) => {
   try { return fs.readFileSync(path.join(recordDir, `${name}.${kind}`), 'utf8'); } catch { return null; }
 };
@@ -91,14 +84,7 @@ test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 test('the shims are committed executable and the folder is first in PATH with the marker', () => {
   for (const name of SHIMS) assert.ok(fs.statSync(path.join(SHIM_DIR, name)).mode & 0o111, `${name} is executable`);
   const env = clipboardShimEnv('/usr/bin:/bin', null, { env: {} });
-  assert.deepEqual(env, { PATH: `${SHIM_DIR}:/usr/bin:/bin`, TA_CLIPBOARD_OSC52: '1', HERDR_ENV: '1', BROWSER: path.join(SHIM_DIR, 'ta-browser') });
-});
-
-test('HERDR_ENV=1 is set for Codex unless the terminal already inherits a HERDR_ENV', () => {
-  assert.equal(clipboardShimEnv('/usr/bin', null, { env: {} }).HERDR_ENV, '1');
-  const kept = clipboardShimEnv('/usr/bin', null, { env: { HERDR_ENV: '0' } });
-  assert.equal(Object.prototype.hasOwnProperty.call(kept, 'HERDR_ENV'), false, 'a real Herdr value is not overridden');
-  assert.equal(Object.prototype.hasOwnProperty.call(clipboardShimEnv('/usr/bin', null, { env: { HERDR_ENV: '' } }), 'HERDR_ENV'), false);
+  assert.deepEqual(env, { PATH: `${SHIM_DIR}:/usr/bin:/bin`, TA_CLIPBOARD_OSC52: '1', BROWSER: path.join(SHIM_DIR, 'ta-browser') });
 });
 
 test('pbcopy sends Chinese UTF-8 text as one OSC 52 sequence to the terminal and still runs the real pbcopy', async () => {
@@ -245,7 +231,7 @@ test('ensureShimModes restores the executable bit and shimsUsableBy checks the d
   assert.equal(shimsUsableBy(user, '/root/t-agent/scripts/clipboard-shims', stat('/root')), false);
   const logs = [];
   const env = clipboardShimEnv('/usr/bin', user, { dir: '/root/t-agent/scripts/clipboard-shims', stat: stat('/root'), log: line => logs.push(line), env: {} });
-  assert.deepEqual(env, { PATH: '/usr/bin', HERDR_ENV: '1' }, 'shims skipped for the dropped user, HERDR_ENV still set');
+  assert.deepEqual(env, { PATH: '/usr/bin' }, 'shims skipped for the dropped user');
   clipboardShimEnv('/usr/bin', user, { dir: '/root/t-agent/scripts/clipboard-shims', stat: stat('/root'), log: line => logs.push(line) });
   assert.equal(logs.length, 1);
   assert.match(logs[0], /not usable by dev/);
@@ -286,53 +272,8 @@ test('routes/terminal.js spawns every PTY with the shim folder first in PATH and
     assert.ok(entries.includes('/usr/bin') && entries.includes('/bin'), 'the other PATH entries stay');
     for (const entry of (process.env.PATH || '').split(':').filter(Boolean)) assert.ok(entries.includes(entry), entry);
     assert.equal(env.TA_CLIPBOARD_OSC52, '1');
-    assert.equal(env.HERDR_ENV, process.env.HERDR_ENV === undefined ? '1' : process.env.HERDR_ENV);
-    // A server started inside a real Herdr: the inherited value reaches the PTY unchanged.
-    const saved = process.env.HERDR_ENV;
-    process.env.HERDR_ENV = 'from-herdr';
-    try {
-      const added = terminal.createTerminal(task.id, {});
-      terminal.handleWs(new Socket(), { url: `/terminal/ws?taskId=${task.id}&terminalId=${added.terminal_id}&clientId=test` }, { login: 'owner' });
-      assert.equal(shells.length, 2);
-      assert.equal(shells[1].options.env.HERDR_ENV, 'from-herdr');
-    } finally {
-      if (saved === undefined) delete process.env.HERDR_ENV; else process.env.HERDR_ENV = saved;
-    }
   } finally {
     terminal.closeTaskTerminals(task.id);
     db.close();
   }
-});
-
-test('the codex wrapper sets SSH_TTY to the terminal and passes arguments, stdin and the exit code through', async () => {
-  // The terminal's name is read from a marked line, not from the first line: on Linux the line break of the first
-  // output of a new PTY has been seen missing ("/dev/pts/0SSH_TTY=...").
-  const run = await inPty(`printf 'TTY=[%s]\\n' "$(tty)"; codex resume abc 'two words'; echo "exit $?"`, baseEnv({ FAKE_CODEX_EXIT: '7' }));
-  const tty = (run.output.match(/(?<!SSH_)TTY=\[([^\]]*)\]/) || [])[1] || '';
-  assert.match(tty, /^\/dev\//, JSON.stringify(run.output));
-  assert.ok(run.output.includes(`SSH_TTY=[${tty}] SSH_CONNECTION=[unset]`), JSON.stringify(run.output));
-  assert.match(run.output, /arg=\[resume\]\r?\narg=\[abc\]\r?\narg=\[two words\]\r?\nexit 7/);
-  const piped = await inPty(`printf 'hello' | codex exec -`);
-  assert.ok(piped.output.includes('SSH_TTY=[unset]'), 'no terminal on stdin (app-server, pipes): nothing set');
-  assert.ok(piped.output.includes('stdin=[hello]'));
-  const detached = await withoutTty('codex app-server', '{}');
-  assert.equal(detached.stdout, 'SSH_TTY=[unset] SSH_CONNECTION=[unset]\narg=[app-server]\nstdin=[{}]\n');
-});
-
-test('the codex wrapper keeps existing SSH variables, skips tmux and outside a T-Agent terminal, and never recurses', async () => {
-  const keep = await inPty('codex', baseEnv({ SSH_TTY: '/dev/custom' }));
-  assert.ok(keep.output.includes('SSH_TTY=[/dev/custom] SSH_CONNECTION=[unset]'));
-  const connection = await inPty('codex', baseEnv({ SSH_CONNECTION: '10.0.0.1 1 10.0.0.2 22' }));
-  assert.ok(connection.output.includes('SSH_TTY=[unset] SSH_CONNECTION=[10.0.0.1 1 10.0.0.2 22]'));
-  const tmux = await inPty('codex', baseEnv({ TMUX: '/tmp/fake-tmux,1,0' }));
-  assert.ok(tmux.output.includes('SSH_TTY=[unset]'), 'Codex forwards copies in tmux itself');
-  const outside = await inPty('codex', baseEnv({ TA_CLIPBOARD_OSC52: undefined }));
-  assert.ok(outside.output.includes('SSH_TTY=[unset]'));
-  const copy = path.join(root, 'shims-codex-copy');
-  fs.cpSync(SHIM_DIR, copy, { recursive: true });
-  const nested = await inPty('codex one', baseEnv({ PATH: `${SHIM_DIR}:${copy}:${fakeDir}:/usr/bin:/bin` }));
-  assert.equal(count(nested.output, 'SSH_TTY=[/dev/'), 1);
-  assert.ok(nested.output.includes('arg=[one]'));
-  const missing = await inPty('codex; echo "exit $?"', baseEnv({ PATH: `${SHIM_DIR}:/usr/bin:/bin` }));
-  assert.match(missing.output, /codex: command not found[\s\S]*exit 127/);
 });

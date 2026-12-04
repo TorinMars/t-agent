@@ -29,7 +29,7 @@ function loopbackHost(hostname) {
 
 // Checks a link: { ok: true, url } or { ok: false, reason }. reason 'invalid' is refused with 400; 'local-only' (the link's own host is this
 // machine, for example a dev server on localhost) and 'local-callback' (a login whose redirect_uri / callback goes back to a server on this
-// machine, as the OAuth logins of Claude Code and Codex do) are not offered to a page: they only work in the browser of this machine.
+// machine, as the OAuth login of Claude Code does) are not offered to a page: they only work in the browser of this machine.
 function checkLink(value) {
   if (typeof value !== 'string' || !value || value.length > MAX_URL || !/^https?:\/\//i.test(value) || /[\u0000- \u007f-\u009f]/.test(value)) {
     return { ok: false, reason: 'invalid' };

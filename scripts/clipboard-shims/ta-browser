@@ -1,7 +1,7 @@
 #!/bin/sh
 # TA-CLIPBOARD-SHIM
-# The $BROWSER of T-Agent terminals (lib/clipboard-shims.js sets BROWSER to this file). Claude Code, Python's webbrowser and
-# Codex on Linux run `$BROWSER <url>`: one http(s) URL is shown on the page that shows this terminal. Anything else, and a link
+# The $BROWSER of T-Agent terminals (lib/clipboard-shims.js sets BROWSER to this file). Claude Code and Python's webbrowser
+# run `$BROWSER <url>`: one http(s) URL is shown on the page that shows this terminal. Anything else, and a link
 # no page took, goes to the browser the terminal had before (TA_BROWSER_REAL, the inherited $BROWSER), else to the real open
 # (macOS) or xdg-open found later in PATH. See open-link-lib.sh.
 _ta_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P) || exit 1

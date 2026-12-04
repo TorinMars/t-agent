@@ -155,9 +155,9 @@ test('items: session from context.tagent, with agent and live for this machine, 
 });
 
 test('reply: a bracketed paste, then Enter on its own about 150 ms later, and a note on the item', async () => {
-  const codex = terminal.createTerminal(task.id, { agent: 'codex' });
-  const { pty } = open(task.id, codex.terminal_id);
-  const item = tie('Codex asks', task.id, codex.terminal_id);
+  const claude = terminal.createTerminal(task.id, { agent: 'claude' });
+  const { pty } = open(task.id, claude.terminal_id);
+  const item = tie('Claude asks', task.id, claude.terminal_id);
   const base = await widgetApp();
   const before = pty.input.length;
   const sent = Date.now();
@@ -179,7 +179,7 @@ test('reply: a bracketed paste, then Enter on its own about 150 ms later, and a 
   assert.deepEqual(notes[0].data, { kind: 'note', text: 'Replied from the desktop window' });
   assert.equal(notes[0].actor, 'user');
   service.remove(item.id, { actor: 'user' });
-  terminal.controlSession(task.id, 'delete', codex.terminal_id);
+  terminal.controlSession(task.id, 'delete', claude.terminal_id);
 });
 
 test('reply errors: text, a remote item, no session, a terminal that is not running, an unknown item', async () => {
@@ -225,9 +225,9 @@ test('activity: the live terminals that are not idle, running first, then waitin
   const made = {
     idle: terminal.createTerminal(task.id),
     doneOld: terminal.createTerminal(task.id, { agent: 'claude' }),
-    running: terminal.createTerminal(task.id, { agent: 'codex' }),
+    running: terminal.createTerminal(task.id, { agent: 'claude' }),
     waiting: terminal.createTerminal(other.id, { agent: 'opencode' }),
-    doneNew: terminal.createTerminal(other.id, { agent: 'codex', title: 'Named one' }),
+    doneNew: terminal.createTerminal(other.id, { agent: 'claude', title: 'Named one' }),
     runningNew: terminal.createTerminal(other.id),
   };
   const ownerOf = name => (['idle', 'doneOld', 'running'].includes(name) ? task.id : other.id);
@@ -257,14 +257,14 @@ test('activity: the live terminals that are not idle, running first, then waitin
   const first = list[0];
   assert.deepEqual(Object.keys(first).sort(), ['agent', 'engine', 'open_path', 'since', 'state', 'task_id', 'task_title', 'terminal_id', 'title']);
   assert.deepEqual(list[3], {
-    engine: 'local', task_id: String(other.id), task_title: 'Second task', terminal_id: made.doneNew.terminal_id, title: 'Named one', agent: 'codex',
+    engine: 'local', task_id: String(other.id), task_title: 'Second task', terminal_id: made.doneNew.terminal_id, title: 'Named one', agent: 'claude',
     state: 'done', since: list[3].since, open_path: `/?openTerminal=local:${other.id}:${made.doneNew.terminal_id}`,
   });
   assert.equal(list[2].waiting_kind, 'accept', 'a question names its kind (an attention without one: accept)');
   assert.equal(list[2].agent, 'opencode', 'an OpenCode terminal is named as one');
   assert.equal(list[1].task_title, 'Widget session task');
   assert.equal(list[1].title, made.running.title);
-  assert.match(made.running.title, /^Codex \d+$/);
+  assert.match(made.running.title, /^Claude \d+$/);
   assert.equal(list[0].agent, null);
   for (const entry of list) assert.ok(Date.parse(entry.since) >= t0 - 5 && Date.parse(entry.since) <= Date.now(), entry.since);
   assert.ok(Date.parse(list[0].since) > Date.parse(list[1].since), 'newest change first within a state');

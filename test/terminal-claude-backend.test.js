@@ -144,7 +144,7 @@ test('after a service restart the terminal comes back on the same backend, the k
 
 test('the create request is validated, and a backend without a key is refused with 409 and makes nothing', () => {
   const task = tasks.createTask('keyless', { title: 'backend validation' }); // an owner who never saved a key
-  for (const body of [{ agent: 'claude', backend: 'gpt' }, { agent: 'opencode', backend: 'deepseek' }, { agent: 'opencode', backend: 'glm' }, { backend: 'deepseek' }, { agent: 'claude', backend: 7 }]) {
+  for (const body of [{ agent: 'claude', backend: 'gpt' }, { backend: 'deepseek' }, { agent: 'claude', backend: 7 }]) {
     assert.throws(() => terminal.createTerminal(task.id, body), error => error.message === 'INVALID_BACKEND' && error.statusCode === 400, JSON.stringify(body));
   }
   const before = claudeRows();

@@ -74,7 +74,7 @@ const MAX_SESSION_TIMES = 500;
 const MAX_OWN_ORIGINS = 10;
 const SESSION_LABEL_MS = 30_000;
 const SESSION_LABEL_CACHE = 200;
-const AGENTS = new Set(['claude', 'opencode']);
+const AGENTS = new Set(['claude']);
 const CLOSE = { BAD_HELLO: 4400, UNAUTHORIZED: 4401, SILENT: 4408, REPLACED: 4409, PROTOCOL: 4426 };
 
 // The v1 methods (contract section 3). The server sends exactly these names and nothing else.

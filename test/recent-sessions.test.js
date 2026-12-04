@@ -37,12 +37,12 @@ test('at most RECENT_MAX entries are kept, the oldest go', async () => {
 test('sessions of other engines are entries of their own, keyed by device, task and terminal', async () => {
   const { noteRecent, recentKey, recentTaskRef } = await load();
   let list = noteRecent([], entry('local', 5, 'default'));
-  list = noteRecent(list, entry('remote:7', 5, 'default', { agent: 'opencode' }));
+  list = noteRecent(list, entry('remote:7', 5, 'default', { agent: 'notebook' }));
   assert.equal(list.length, 2, 'the same task id and terminal id on another engine is another session');
   assert.equal(recentKey(list[0]), 'remote:7|5|default');
   assert.equal(recentTaskRef(list[0]), 'remote:7|5', 'the ref openRow takes');
-  assert.equal(list[0].agent, 'opencode');
-  assert.equal(noteRecent([], entry('local', 6, 'default', { agent: 'codex' }))[0].agent, null, 'an agent that is gone (old data): a plain terminal');
+  assert.equal(list[0].agent, 'notebook');
+  for (const gone of ['codex', 'opencode']) assert.equal(noteRecent([], entry('local', 6, 'default', { agent: gone }))[0].agent, null, 'an agent that is gone (old data): a plain terminal');
 });
 
 test('sessions that are gone are dropped: a task not in the list, a terminal not among the known terminals of its task', async () => {
@@ -162,8 +162,7 @@ test('a Claude session on another backend keeps its backend in the list; a chang
   const ds = entry('local', 1, 'c1', { title: 'CLAUDE-DS', agent: 'claude', backend: 'deepseek' });
   assert.equal(cleanEntry(ds).backend, 'deepseek');
   assert.equal(cleanEntry({ ...ds, backend: 'other' }).backend, undefined, 'an unknown backend is dropped');
-  assert.equal(cleanEntry({ ...ds, agent: 'codex' }).backend, undefined, 'an agent that is gone has none');
-  assert.equal(cleanEntry({ ...ds, agent: 'opencode' }).backend, undefined, 'OpenCode has none');
+  for (const gone of ['codex', 'opencode']) assert.equal(cleanEntry({ ...ds, agent: gone }).backend, undefined, 'an agent that is gone has none');
   assert.equal(cleanEntry({ ...ds, backend: 'official' }).backend, 'official', 'the explicit official is kept (never drawn)');
   const plain = noteRecent([], entry('local', 1, 'c1', { title: 'CLAUDE-DS', agent: 'claude' }));
   const tagged = noteRecent(plain, ds);

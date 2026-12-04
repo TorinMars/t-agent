@@ -48,11 +48,11 @@ test('the state follows the live shell; a session without a file is fresh', asyn
 });
 
 test('a terminal that is no Claude session is refused (a Codex row is a plain terminal now); an unknown one is 404', async () => {
-  const { sw } = world({ agent: 'opencode' });
+  const { sw } = world({ agent: 'codex' });
   await refused(sw.options(1, 't1'), 'INVALID_BACKEND', 400);
   await refused(sw.run(1, 't1', { backend: 'glm' }), 'INVALID_BACKEND', 400);
   await refused(sw.run(1, 'default', { backend: 'glm' }), 'INVALID_BACKEND', 400);
-  await refused(world({ agent: 'codex' }).sw.options(1, 't1'), 'INVALID_BACKEND', 400);
+  await refused(world({ agent: 'opencode' }).sw.options(1, 't1'), 'INVALID_BACKEND', 400); // OpenCode was removed too: an old row is a plain terminal
   await refused(world().sw.run(1, 'nope', { backend: 'glm' }), 'TERMINAL_NOT_FOUND', 404);
 });
 

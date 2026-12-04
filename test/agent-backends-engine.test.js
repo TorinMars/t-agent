@@ -42,7 +42,7 @@ function fakeEngine(name, capabilities) {
   app.use(express.json());
   app.use((req, res, next) => { hits[name].push(`${req.method} ${req.url}`); next(); });
   app.get('/v1/info', (req, res) => res.json({ capabilities }));
-  app.get('/v1/tasks/:id/terminals', (req, res) => res.json([{ terminal_id: 'c1', agent: 'claude' }, { terminal_id: 'x1', agent: 'opencode' }, { terminal_id: 'p1', agent: 'plain' }]));
+  app.get('/v1/tasks/:id/terminals', (req, res) => res.json([{ terminal_id: 'c1', agent: 'claude' }, { terminal_id: 'p1', agent: 'plain' }]));
   app.post('/v1/tasks/:id/terminals', (req, res) => {
     if (req.body.backend === 'glm' && req.body.agent === 'claude' && req.body.title === 'nokey') {
       return res.status(409).json({ error: 'GLM_KEY_MISSING', message: 'No GLM API key is saved. Set it in Settings, Agent backends, then try again.', secret: 'must not pass' });
@@ -108,13 +108,14 @@ async function call(method, url, body, headers = {}) {
 }
 const viaProxy = (id, suffix) => `${proxy}/api/remote-servers/${id}/tasks/${task.id}${suffix}`;
 
-test('the Engine API lists the three capabilities and none for Codex', async () => {
+test('the Engine API lists the three capabilities and none for Codex or OpenCode', async () => {
   const info = await call('GET', `${engine}/v1/info`, undefined, auth);
   for (const name of ['terminal:claude-backend', 'terminal:backend:claude:glm', 'terminal:backend-switch']) {
     assert.ok(info.body.capabilities.includes(name), name);
   }
   assert.equal(info.body.capabilities.length, new Set(info.body.capabilities).size, 'no capability twice');
   assert.deepEqual(info.body.capabilities.filter(name => /codex/i.test(name)), [], 'no Codex capability');
+  assert.deepEqual(info.body.capabilities.filter(name => /opencode/i.test(name)), [], 'no OpenCode capability');
 });
 
 test('the Engine routes call the terminal functions and answer with the codes of the contract', async () => {

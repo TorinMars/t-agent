@@ -62,21 +62,23 @@ test('a name given at creation, or by a rename, wins over the Claude session tit
   }
 });
 
-test('Codex is gone: a terminal made for it is a plain shell, an old row is listed as one, and its sessions are an empty list', () => {
-  const row = terminal.createTerminal(task.id, { agent: 'codex' });
-  assert.equal(row.agent, null);
-  assert.equal(row.title, 'Terminal 3');
-  assert.equal(db.prepare('SELECT agent FROM task_terminals WHERE terminal_id = ?').get(row.terminal_id).agent, null);
-  assert.deepEqual(titles()[row.terminal_id], [null, 'Terminal 3']);
-  // A row of an older version that still says 'codex' (before the data migration ran): listed without an agent, nothing to reopen, no session read.
-  db.prepare("UPDATE task_terminals SET agent = 'codex', agent_session_id = 'eeeeeeee-1111' WHERE terminal_id = ?").run(row.terminal_id);
-  assert.deepEqual(titles()[row.terminal_id], [null, 'Terminal 3']);
-  assert.equal(terminal.reopenCommand(task.id, row.terminal_id, task.work_dir), null);
-  assert.equal(terminal.terminalInfo(task.id, row.terminal_id).agent, null);
-  assert.deepEqual(terminal.listAgentSessions(task, 'codex'), []);
-  assert.throws(() => terminal.listAgentSessions(task, 'gemini'), /INVALID_AGENT/);
-  db.prepare('DELETE FROM task_terminals WHERE terminal_id = ?').run(row.terminal_id);
-});
+for (const removed of ['codex', 'opencode']) {
+  test(`${removed} is gone: a terminal made for it is a plain shell, an old row is listed as one, and its sessions are an empty list`, () => {
+    const row = terminal.createTerminal(task.id, { agent: removed });
+    assert.equal(row.agent, null);
+    assert.equal(row.title, 'Terminal 3');
+    assert.equal(db.prepare('SELECT agent FROM task_terminals WHERE terminal_id = ?').get(row.terminal_id).agent, null);
+    assert.deepEqual(titles()[row.terminal_id], [null, 'Terminal 3']);
+    // A row of an older version that still says the agent (before the data migration ran): listed without an agent, nothing to reopen, no session read.
+    db.prepare('UPDATE task_terminals SET agent = ?, agent_session_id = ? WHERE terminal_id = ?').run(removed, 'eeeeeeee-1111', row.terminal_id);
+    assert.deepEqual(titles()[row.terminal_id], [null, 'Terminal 3']);
+    assert.equal(terminal.reopenCommand(task.id, row.terminal_id, task.work_dir), null);
+    assert.equal(terminal.terminalInfo(task.id, row.terminal_id).agent, null);
+    assert.deepEqual(terminal.listAgentSessions(task, removed), []);
+    assert.throws(() => terminal.listAgentSessions(task, 'gemini'), /INVALID_AGENT/);
+    db.prepare('DELETE FROM task_terminals WHERE terminal_id = ?').run(row.terminal_id);
+  });
+}
 
 test('a reopened agent terminal resumes its bound session', () => {
   const claude = db.prepare("SELECT terminal_id, agent_session_id FROM task_terminals WHERE agent = 'claude'").get();
@@ -101,9 +103,6 @@ test('a Claude terminal gets the managed CLAUDE_CONFIG_DIR and none of the servi
     const plain = terminal.terminalLaunch(task.id, 'env-plain', task.work_dir, { peer: false });
     assert.equal(Object.hasOwn(plain.env, 'CLAUDE_CONFIG_DIR'), false, 'a plain terminal is not moved to the managed home');
     assert.equal(plain.env.ANTHROPIC_BASE_URL, host.ANTHROPIC_BASE_URL, 'and keeps the service\'s own environment');
-    const opencode = terminal.terminalLaunch(task.id, 'env-opencode', task.work_dir, { peer: false, agent: 'opencode' });
-    assert.equal(Object.hasOwn(opencode.env, 'CLAUDE_CONFIG_DIR'), false, 'OpenCode is unchanged');
-    assert.equal(opencode.env.ANTHROPIC_BASE_URL, host.ANTHROPIC_BASE_URL, 'and keeps the service\'s own environment');
   } finally {
     for (const [name, value] of Object.entries(before)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
   }

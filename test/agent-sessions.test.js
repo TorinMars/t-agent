@@ -19,8 +19,8 @@ const jsonl = rows => rows.map(row => JSON.stringify(row)).join('\n') + '\n';
 
 test('startupCommand builds new and resume commands and rejects bad ids', () => {
   assert.equal(startupCommand('claude'), 'claude');
-  assert.equal(startupCommand('opencode', 'ses_abcd1234ef56'), 'opencode -s ses_abcd1234ef56');
   assert.equal(startupCommand('codex'), null, 'Codex is not an agent any more');
+  assert.equal(startupCommand('opencode', 'ses_abcd1234ef56'), null, 'OpenCode is not an agent any more');
   assert.equal(startupCommand('claude', 'abcd1234-ef56'), 'claude --resume abcd1234-ef56');
   assert.equal(startupCommand('bash'), null);
   assert.throws(() => startupCommand('claude', 'x; rm -rf /'), /INVALID_SESSION_ID/);
@@ -311,7 +311,7 @@ test('officialModelFlag: Claude asks for the newest claude model, else default, 
   assert.equal(officialModelFlag('claude', write('aaaaaaaa-0004', [user])), '', 'no answer yet');
   assert.equal(officialModelFlag('claude', write('aaaaaaaa-0005', [user, answer('claude-x y;rm'), answer('glm-5.4')])), ' --model default', 'a name that is not a model name is never typed');
   assert.equal(officialModelFlag('claude', null), '');
-  assert.equal(officialModelFlag('opencode', path.join(folder, 'aaaaaaaa-0001.jsonl')), '');
+  assert.equal(officialModelFlag('codex', path.join(folder, 'aaaaaaaa-0001.jsonl')), '');
   assert.equal(sessionFile('claude', dir, home, 'missing-session'), null);
   assert.equal(sessionFile('claude', dir, home, 'x; rm'), null);
 });

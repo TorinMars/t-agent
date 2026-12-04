@@ -24,11 +24,11 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 const tool = (id, name, value, status = 'ok', fix) => ({ id, name, status, value, ...(fix ? { fix } : {}) });
-const CODEX_FIX = 'Install Codex, or set CODEX_PATH in .env to its full path, then restart the Client';
-const report = ({ claude = '2.1.323', codex = '0.167.1', git = '2.50.1' } = {}) => ({
+const OPENCODE_FIX = 'Install OpenCode (`npm install -g opencode-ai`) for OpenCode sessions, then restart the Client';
+const report = ({ claude = '2.1.323', opencode = '1.19.6', git = '2.50.1' } = {}) => ({
   checked_at: 1, platform: 'darwin', tools: [
     tool('node', 'Node.js', 'v24.22.0'), tool('git', 'git', git), tool('claude', 'Claude Code', claude),
-    codex ? tool('codex', 'Codex', codex) : tool('codex', 'Codex', '', 'missing', CODEX_FIX),
+    opencode ? tool('opencode', 'OpenCode', opencode) : tool('opencode', 'OpenCode', '', 'missing', OPENCODE_FIX),
     tool('tcli', 'tcli', ''), tool('shell', 'Shell', 'zsh'), tool('swift', 'Swift (Mac app)', '6.0'), tool('pm2', 'pm2', '6.0.8'),
   ],
 });
@@ -68,7 +68,7 @@ function mockServer({ devices, reports, after }) {
 const K01_ONLY = { devices: [{ id: 2, name: 'K01', online: true, supported: true, company_computer: false, environment: true }] };
 const MOCKUP = {
   '/api/environment/tools': report(),
-  '/api/device-settings/2/environment/tools': report({ claude: '2.1.310', codex: '', git: '2.39.5' }),
+  '/api/device-settings/2/environment/tools': report({ claude: '2.1.310', opencode: '', git: '2.39.5' }),
 };
 
 async function openPage(browser, { width = 1440, zh = false, devices = K01_ONLY, reports = MOCKUP, after = null } = {}) {
@@ -117,15 +117,15 @@ async function testMockup(browser) {
     ['Node.js', 'v24.22.0:same', 'v24.22.0:same'],
     ['git', '2.39.5:diff', '2.50.1:same'],
     ['Claude Code', '2.1.310:diff', '2.1.323:same'],
-    ['Codex', 'not installed:missing', '0.167.1:same'],
+    ['OpenCode', 'not installed:missing', '1.19.6:same'],
     ['tcli', 'ok:same', 'ok:same'],
     ['Shell', 'zsh:same', 'zsh:same'],
     ['Swift (Mac app)', '6.0:same', '6.0:same'],
     ['pm2', '6.0.8:same', '6.0.8:same'],
   ]);
-  const [orange, red, plain] = [await colorOf(page, 'git', 0), await colorOf(page, 'codex', 0), await colorOf(page, 'git', 1)];
+  const [orange, red, plain] = [await colorOf(page, 'git', 0), await colorOf(page, 'opencode', 0), await colorOf(page, 'git', 1)];
   assert.ok(orange !== plain && red !== plain && orange !== red, `orange ${orange}, red ${red}, plain ${plain}`);
-  assert.deepEqual(await page.locator('.h5-env-hint').allInnerTexts(), [`K01 · Codex: ${CODEX_FIX}`]);
+  assert.deepEqual(await page.locator('.h5-env-hint').allInnerTexts(), [`K01 · OpenCode: ${OPENCODE_FIX}`]);
   assert.equal(await page.locator('#h5-env-summary').innerText(), '2 differences · 1 missing');
   assert.equal(await page.locator('.h5-env-machine[data-machine="remote:2"] [translate="no"]').count(), 1, 'machine names are never translated');
   await shot(page, 'env-compare-1440');
@@ -217,9 +217,9 @@ async function testChinese(browser) {
   await waitTable(page);
   const { head, rows } = await table(page);
   assert.deepEqual(head, ['\u5de5\u5177', 'K01', 'T01']);
-  assert.deepEqual(rows[3], ['Codex', '\u672a\u5b89\u88c5:missing', '0.167.1:same']);
+  assert.deepEqual(rows[3], ['OpenCode', '\u672a\u5b89\u88c5:missing', '1.19.6:same']);
   assert.equal(await page.locator('#h5-sec-environment-title').innerText(), '\u73af\u5883');
-  assert.match(await page.locator('.h5-env-hint').innerText(), /^K01 · Codex: \u5b89\u88c5 Codex/);
+  assert.match(await page.locator('.h5-env-hint').innerText(), /^K01 · OpenCode: \u8981\u4f7f\u7528 OpenCode/);
   assert.equal(await page.locator('#h5-env-check').innerText(), '\u91cd\u65b0\u68c0\u67e5');
   assert.deepEqual(errors, []);
   await context.close();

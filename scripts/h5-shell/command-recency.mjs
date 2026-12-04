@@ -1,8 +1,8 @@
 // Recently used saved commands ("Saved commands" in docs/design/page-terminal-and-bottom-bar.md): the commands sent from the list (a tap, or the pencil
 // "Edit before sending") come first, the most recent at the top, and the second line of such a row says when ("used 5 min ago"). Each kind of list
-// (Claude Code, Codex, the plain shell) keeps its own order. It is the person's, the same on every device and engine (the shared page state,
+// (Claude Code, OpenCode, the plain shell) keeps its own order. It is the person's, the same on every device and engine (the shared page state,
 // shared-store.mjs; the server merges two versions by the later time of each command), as
-// { claude: { '/compact': <ms> }, codex: {...}, shell: {...} }, keyed by the command text. A command that is no longer in commands.mjs is ignored and
+// { claude: { '/compact': <ms> }, opencode: {...}, shell: {...} }, keyed by the command text. A command that is no longer in commands.mjs is ignored and
 // dropped at the next use, so a kind never holds more than the commands of its list.
 import { AGENT_COMMANDS, commandsFor } from './commands.mjs';
 import { sharedStore } from './shared-store.mjs';
@@ -35,6 +35,7 @@ export function recordUse(agent, command, { now = Date.now(), storage = local() 
   if (!storage || !commandsFor(agent).commands.some(entry => entry.command === command)) return false;
   const all = readAll(storage);
   all[kindOf(agent)] = { ...usesFor(agent, storage), [command]: now };
+  for (const kind of Object.keys(all)) if (kind !== 'shell' && !Object.hasOwn(AGENT_COMMANDS, kind)) delete all[kind]; // the list of an agent this page no longer has
   try { storage.setItem(RECENCY_KEY, JSON.stringify(all)); return true; } catch { return false; }
 }
 

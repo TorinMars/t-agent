@@ -6,13 +6,13 @@ import { limitBars, visibleLimits, windowMs } from '../agent-chat/format.mjs';
 
 export const USAGE_CAPABILITY = 'agent-usage:read';
 export const POLL_MS = 5 * 60000; // the GET while the page is visible
-export const RUNNING_POLL_MS = 60000; // the GET while a Claude or Codex session of the shown engine runs (the server reads every minute then)
+export const RUNNING_POLL_MS = 60000; // the GET while a Claude session of the shown engine runs (the server reads every minute then)
 export const VISIBLE_STALE_MS = 60000; // a page shown again reads at once when its last GET is older than this
-export const TURN_DELAY_MS = 10000; // the GET after a Claude or Codex session of the shown engine stops running
+export const TURN_DELAY_MS = 10000; // the GET after a Claude session of the shown engine stops running
 export const TURN_GAP_MS = 30000; // at most one such extra GET in this time
 export const LOW_LEFT = 10; // percent left at or under which a plan is low (the warning colour, and its number beside the bars on a computer)
-export const AGENTS = ['claude', 'codex'];
-export const AGENT_NAMES = { claude: 'Claude', codex: 'Codex' };
+export const AGENTS = ['claude'];
+export const AGENT_NAMES = { claude: 'Claude' };
 export const WINDOW_NAMES = { '5h': '5 hours', '7d': '7 days' };
 const WINDOW_IDS = ['5h', '7d'];
 const MINUTE = 60000;
@@ -115,7 +115,7 @@ export function agentView(usage, now) {
     lowText: windows.filter(view => view.low).map(view => `${view.short} ${view.left}%`).join(' '),
   };
 }
-// The agents of an answer, Claude then Codex.
+// The agents of an answer: Claude (an answer from an older engine may still list another agent: it is left out).
 export function agentsOf(answer, now) {
   const list = answer && Array.isArray(answer.agents) ? answer.agents.filter(usage => usage && AGENTS.includes(usage.agent)) : [];
   list.sort((a, b) => AGENTS.indexOf(a.agent) - AGENTS.indexOf(b.agent));
@@ -128,7 +128,7 @@ export function barsOf(view) {
   return view.windows.flatMap(win => [{ kind: 'plan', window: win.id, value: win.plan, low: win.low }, { kind: 'time', window: win.id, value: win.time, low: false }]);
 }
 
-// The name of the button (its aria-label and title): "Plan usage: Claude 5 hours 62% left, 7 days 81% left; Codex 5 hours 24% left, 7 days 8% left".
+// The name of the button (its aria-label and title): "Plan usage: Claude 5 hours 62% left, 7 days 81% left".
 // `tr` translates each piece (the page's t()).
 export function buttonLabel(agents, tr = identity) {
   const parts = agents.filter(view => view.inBars).map(view => {
@@ -184,7 +184,7 @@ const windowsText = view => view.windows.map(win => `${win.label} ${win.left}% l
 
 // The lines about the other engines that report plan usage: an offline one with the age of its last reading; per agent, the engines on the same
 // account as the shown one in one line ("K01 uses the same Claude account."), the others grouped by their account hash with the numbers of the newest
-// reading ("Codex on K01: another account, 5 hours 71% left, 7 days 66% left."), an account that is not known with its own numbers, and the agents
+// reading ("Claude on K01: another account, 5 hours 71% left, 7 days 66% left."), an account that is not known with its own numbers, and the agents
 // that are not signed in or could not be read.
 export function otherLines({ shown, readings = {}, engines = [], now = Date.now() }) {
   const lines = [];
@@ -229,7 +229,7 @@ export function otherLines({ shown, readings = {}, engines = [], now = Date.now(
 
 // ── Running sessions ──
 // The sessions of an engine that run now, as "<task id>|<terminal id>", from the page's pushed terminal activity (`state.terminalActivity`, h5.js
-// `publishActivity`). Only Claude and Codex sessions count: a session the task list names with another kind (a shell notebook running a cell,
+// `publishActivity`). Only Claude sessions count: a session the task list names with another kind (a shell notebook running a cell,
 // OpenCode, a plain shell) is left out; one it does not list (a folded task) counts, since only agents report running there.
 export function runningSessions(state, key) {
   const tasks = (state && state.terminalActivity && state.terminalActivity[key]) || {};

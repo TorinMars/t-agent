@@ -34,10 +34,10 @@ const OVERVIEW = () => ({
 const INDEX = () => [
   { name: 'telegram', kind: 'notifier', description: 'Telegram message or call', version: '1.0.0', author: 'T-Agent', tags: ['chat', 'call'], builtIn: true, installed: true, installedVersion: '1.0.0', origin: 'builtin', dev: false, updateAvailable: false },
   { name: 'slack', kind: 'notifier', description: 'Slack channel messages', version: '0.3.0', author: 'Ann Example', tags: ['chat', 'work'], repo: 'https://github.com/ann/slack-notifier.git', ref: 'v0.3.0', builtIn: false, installed: false, installedVersion: null, origin: null, dev: false, updateAvailable: false },
-  { name: 'codex', kind: 'listener', description: 'Codex notify hook', version: '2.0.0', author: 'Bob', tags: ['agent'], repo: 'https://github.com/bob/codex.git', ref: 'main', builtIn: false, installed: true, installedVersion: '1.0.0', origin: 'index', dev: false, updateAvailable: true },
+  { name: 'hookbox', kind: 'listener', description: 'Example notify hook', version: '2.0.0', author: 'Bob', tags: ['agent'], repo: 'https://github.com/bob/hookbox.git', ref: 'main', builtIn: false, installed: true, installedVersion: '1.0.0', origin: 'index', dev: false, updateAvailable: true },
 ];
 const USER = () => [
-  { name: 'codex', kind: 'listener', version: '1.0.0', description: 'Codex notify hook', origin: 'index', dev: false, source: { type: 'index', url: 'https://github.com/bob/codex.git', ref: 'main', commit: 'aaaaaaa' }, updateAvailable: true },
+  { name: 'hookbox', kind: 'listener', version: '1.0.0', description: 'Example notify hook', origin: 'index', dev: false, source: { type: 'index', url: 'https://github.com/bob/hookbox.git', ref: 'main', commit: 'aaaaaaa' }, updateAvailable: true },
   { name: 'gitty', kind: 'listener', version: '0.1.0', description: 'A listener from a Git URL', origin: 'git', dev: false, source: { type: 'git', url: 'https://example.test/gitty.git', ref: '', commit: 'bbbbbbb' }, updateAvailable: false },
   { name: 'mine', kind: 'notifier', version: '0.0.1', description: 'My notifier in development', origin: 'link', dev: true, source: { type: 'link', url: '/home/me/mine' }, updateAvailable: false },
 ];
@@ -220,14 +220,14 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       const { context, page, errors, calls, db } = await openPage(browser, { viewport: { width: 390, height: 844 } });
       await openMarket(page, 'tap', calls);
       assert.deepEqual(marketCalls(calls), ['/api/attention/market']);
-      assert.deepEqual(await names(page), ['telegram', 'slack', 'codex', 'gitty', 'mine'], 'index entries, then user plugins no index lists');
+      assert.deepEqual(await names(page), ['telegram', 'slack', 'hookbox', 'gitty', 'mine'], 'index entries, then user plugins no index lists');
       assert.deepEqual(await badges(page, 'telegram'), ['builtIn']);
       assert.deepEqual(await badges(page, 'slack'), []);
-      assert.deepEqual(await badges(page, 'codex'), ['installed', 'update']);
+      assert.deepEqual(await badges(page, 'hookbox'), ['installed', 'update']);
       assert.deepEqual(await badges(page, 'mine'), ['installed', 'dev']);
       assert.equal(await card(page, 'telegram').locator('button').count(), 0, 'a built-in plugin has no actions');
-      assert.equal(await card(page, 'codex').locator('.h5-market-version').textContent(), '1.0.0 → 2.0.0');
-      assert.equal(await card(page, 'codex').locator('.h5-market-kind').textContent(), 'Listener');
+      assert.equal(await card(page, 'hookbox').locator('.h5-market-version').textContent(), '1.0.0 → 2.0.0');
+      assert.equal(await card(page, 'hookbox').locator('.h5-market-kind').textContent(), 'Listener');
       assert.equal(await card(page, 'slack').locator('.h5-market-meta').textContent(), 'By Ann Example · #chat #work');
       assert.equal(await card(page, 'mine').locator('.h5-market-remove').textContent(), 'Unlink');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-market-390.png') });
@@ -245,7 +245,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await page.waitForFunction(() => { const cards = [...document.querySelectorAll('#h5-market .h5-market-card')]; return cards.length > 0 && cards.every(node => node.dataset.kind === 'listener'); });
       assert.equal(await page.locator('.h5-market-kind-filter[data-kind="listener"]').getAttribute('aria-pressed'), 'true');
       assert.ok(marketCalls(calls).includes('/api/attention/market?kind=listener'));
-      assert.deepEqual(await names(page), ['codex', 'gitty']);
+      assert.deepEqual(await names(page), ['hookbox', 'gitty']);
       // The VS Code kind has its own chip (this fake index lists none, so the list is empty).
       assert.equal((await page.locator('.h5-market-kind-filter[data-kind="vscode"]').innerText()).trim(), 'VS Code extensions');
       await page.locator('.h5-market-kind-filter[data-kind="vscode"]').tap();
@@ -283,17 +283,17 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       assert.ok(calls.filter(call => call.path === '/api/attention/plugins').length > overviewReads, 'the Installed tab is read again');
 
       // Update: version old → new, files changed, then Update.
-      await card(page, 'codex').locator('.h5-market-update').tap();
+      await card(page, 'hookbox').locator('.h5-market-update').tap();
       await dialog.locator('#h5-market-confirm-name').waitFor();
-      assert.deepEqual(prepares(calls).at(-1).body, { update: 'codex' });
+      assert.deepEqual(prepares(calls).at(-1).body, { update: 'hookbox' });
       assert.equal(await page.locator('#h5-market-confirm-title').textContent(), 'Update plugin');
       assert.equal(await page.locator('#h5-market-confirm-version').textContent(), '1.0.0 → 2.0.0');
       assert.equal(await fact('changed'), 'Files changed:2');
       assert.equal(await page.locator('#h5-market-confirm-install').textContent(), 'Update');
       await page.locator('#h5-market-confirm-install').tap();
       await dialog.waitFor({ state: 'hidden' });
-      await page.locator('#h5-market-feedback', { hasText: 'Updated: codex' }).waitFor();
-      await page.waitForFunction(() => !document.querySelector('#h5-market .h5-market-card[data-name="codex"] .h5-market-update'));
+      await page.locator('#h5-market-feedback', { hasText: 'Updated: hookbox' }).waitFor();
+      await page.waitForFunction(() => !document.querySelector('#h5-market .h5-market-card[data-name="hookbox"] .h5-market-update'));
 
       // "Check for updates": the server's ls-remote result is laid over the list (gitty gets Update).
       assert.equal(await card(page, 'gitty').locator('.h5-market-update').count(), 0);

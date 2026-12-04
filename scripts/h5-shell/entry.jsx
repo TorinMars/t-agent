@@ -59,7 +59,7 @@ ui.waiting = { track: trackWaiting }; // when each waiting session was first see
 // The rules of the Switch backend dialog (agent-backend.mjs; "Switch backend" in docs/design/agent-backends.md), for h5.js `openBackendSwitch` and `backendSwitchGo`.
 ui.backendSwitch = { errorCode: backendErrorCode, failureText: backendFailure, keyMissingBackend: backendKeyMissing, pairRuns, switchRuns, switchView };
 ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent }; // parse: the old per-browser list, imported once (h5.js)
-// Claude and Codex sessions on another backend (agent-backend.mjs, new-session-backend.mjs; "Agent backends" in docs/design/agent-backends.md), for h5.js: the New session chips and rows,
+// Claude sessions on another backend (agent-backend.mjs, new-session-backend.mjs; "Agent backends" in docs/design/agent-backends.md), for h5.js: the New session chips and rows,
 // the create and resume bodies, the refusals.
 ui.backend = { AGENTS, BACKENDS, CHOICES, CHOICE_KEY, OPENCODE_NOTE, backendOf, choiceOf, choiceStep, createOptions, failureText, keyMissingBackend, pairRuns, readChoice: () => choiceOf(readShared(CHOICE_KEY)), resumeOptions, resumeRuns, rowBackend, rowCaption, rowRuns, stepChoice, writeChoice: choice => writeShared(CHOICE_KEY, choice) };
 let notices = 0;

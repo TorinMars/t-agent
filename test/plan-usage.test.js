@@ -49,12 +49,12 @@ test('the bars: plan left and time left of each window, the 5-hour one first', a
 
 test('10% or less left is low, and its number is the low text', async () => {
   const { agentView } = await load();
-  const view = agentView(usage('codex', { windows: [win5(76, NOW + 3 * HOUR), win7(92, NOW + 2 * DAY)] }), NOW);
+  const view = agentView(usage('claude', { windows: [win5(76, NOW + 3 * HOUR), win7(92, NOW + 2 * DAY)] }), NOW);
   assert.equal(view.windows[0].low, false);
   assert.equal(view.windows[1].low, true);
   assert.equal(view.lowText, '7d 8%');
-  assert.equal(agentView(usage('codex', { windows: [win5(90, NOW + HOUR)] }), NOW).lowText, '5h 10%', 'exactly 10% is low');
-  assert.equal(agentView(usage('codex', { windows: [win5(89.6, NOW + HOUR)] }), NOW).lowText, '', '10.4% is not');
+  assert.equal(agentView(usage('claude', { windows: [win5(90, NOW + HOUR)] }), NOW).lowText, '5h 10%', 'exactly 10% is low');
+  assert.equal(agentView(usage('claude', { windows: [win5(89.6, NOW + HOUR)] }), NOW).lowText, '', '10.4% is not');
 });
 
 test('a window whose reset has passed is full again, "not read since"', async () => {
@@ -74,14 +74,14 @@ test('a window whose reset has passed is full again, "not read since"', async ()
 
 test('not read yet: outlined bars with no fill; signed out and errors are left out of the bars', async () => {
   const { agentView, barsOf, agentMessage } = await load();
-  const notRead = agentView({ agent: 'codex', state: 'not_read', account: null, read_at: null, windows: [] }, NOW);
+  const notRead = agentView({ agent: 'claude', state: 'not_read', account: null, read_at: null, windows: [] }, NOW);
   assert.equal(notRead.inBars, true);
   assert.equal(notRead.outlined, true);
   assert.deepEqual(barsOf(notRead).map(bar => bar.value), [0, 0, 0, 0]);
   assert.equal(agentMessage(notRead, 'T01'), 'Not read yet');
-  const out = agentView({ agent: 'codex', state: 'signed_out', account: null, read_at: NOW, windows: [] }, NOW);
+  const out = agentView({ agent: 'claude', state: 'signed_out', account: null, read_at: NOW, windows: [] }, NOW);
   assert.equal(out.inBars, false);
-  assert.equal(agentMessage(out, 'T01'), 'Codex is not signed in on T01');
+  assert.equal(agentMessage(out, 'T01'), 'Claude is not signed in on T01');
   const error = agentView({ agent: 'claude', state: 'error', account: null, read_at: NOW, windows: [] }, NOW);
   assert.equal(error.inBars, false);
   assert.equal(agentMessage(error, 'T01'), 'Could not read Claude on T01');
@@ -131,14 +131,14 @@ test('pace: a line only when the plan runs out more than 10 minutes and 2% of th
   assert.equal(windowView(win5(60, NOW + 3 * HOUR), NOW + HOUR, NOW).pace, 'At this pace it runs out about 2 h before the reset');
 });
 
-test('the button label names every agent in the bars and each window left', async () => {
+test('the button label names every agent in the bars and each window left; an agent this page does not have (an older engine) is left out', async () => {
   const { agentsOf, buttonLabel } = await load();
   const agents = agentsOf(answer([
     usage('codex', { windows: [win5(76, NOW + 3 * HOUR), win7(92, NOW + 2 * DAY)] }),
     usage('claude', { windows: [win5(38, NOW + 3 * HOUR), win7(19, NOW + 4 * DAY)] }),
   ]), NOW);
-  assert.deepEqual(agents.map(view => view.agent), ['claude', 'codex'], 'Claude first');
-  assert.equal(buttonLabel(agents), 'Plan usage: Claude 5 hours 62% left, 7 days 81% left; Codex 5 hours 24% left, 7 days 8% left');
+  assert.deepEqual(agents.map(view => view.agent), ['claude'], 'only Claude');
+  assert.equal(buttonLabel(agents), 'Plan usage: Claude 5 hours 62% left, 7 days 81% left');
   const some = agentsOf(answer([usage('claude', { state: 'not_read', windows: [] }), usage('codex', { state: 'signed_out', windows: [] })]), NOW);
   assert.equal(buttonLabel(some), 'Plan usage: Claude not read yet');
   assert.equal(buttonLabel([]), 'Plan usage');
@@ -171,37 +171,40 @@ test('the engine shown: the shown task\'s, this machine when none, and this mach
 test('other engines: the same account in one line, other accounts grouped by their hash, states and offline engines', async () => {
   const { usageModel } = await load();
   const claude = (account, extra = {}) => usage('claude', { account, windows: [win5(38, NOW + 3 * HOUR), win7(19, NOW + 4 * DAY)], ...extra });
-  const codex = (account, extra = {}) => usage('codex', { account, windows: [win5(29, NOW + 3 * HOUR), win7(34, NOW + 2 * DAY)], ...extra });
   const K03 = { key: 'remote:9', label: 'K03', listed: true, capabilities: ['agent-usage:read'] };
   const K04 = { key: 'remote:10', label: 'K04', listed: true, capabilities: ['agent-usage:read'] };
+  const K05 = { key: 'remote:11', label: 'K05', listed: true, capabilities: ['agent-usage:read'] };
+  const K06 = { key: 'remote:12', label: 'K06', listed: true, capabilities: ['agent-usage:read'] };
   const readings = {
-    local: { status: 'ok', answer: answer([claude('aaaaaaaaaaaa'), codex('cccccccccccc')]) },
-    'remote:7': { status: 'ok', answer: answer([claude('aaaaaaaaaaaa'), codex('dddddddddddd')]) },
-    'remote:8': { status: 'ok', answer: answer([claude('aaaaaaaaaaaa'), codex('dddddddddddd', { read_at: NOW - MIN, windows: [win5(50, NOW + HOUR), win7(60, NOW + DAY * 2)] })]) },
-    'remote:9': { status: 'ok', answer: answer([usage('claude', { state: 'signed_out', account: null }), codex(null)]) },
+    local: { status: 'ok', answer: answer([claude('aaaaaaaaaaaa')]) },
+    'remote:7': { status: 'ok', answer: answer([claude('aaaaaaaaaaaa')]) },
+    'remote:8': { status: 'ok', answer: answer([claude('dddddddddddd', { windows: [win5(29, NOW + 3 * HOUR), win7(34, NOW + 2 * DAY)] })]) },
+    'remote:9': { status: 'ok', answer: answer([claude('dddddddddddd', { read_at: NOW - MIN, windows: [win5(50, NOW + HOUR), win7(60, NOW + DAY * 2)] })]) },
     'remote:10': { status: 'offline', answer: answer([claude('aaaaaaaaaaaa', { read_at: NOW - 3 * HOUR })]) },
+    'remote:11': { status: 'ok', answer: answer([claude(null)]) },
+    'remote:12': { status: 'ok', answer: answer([usage('claude', { state: 'signed_out', account: null }), usage('codex', { account: 'cccccccccccc', windows: [win5(10, NOW + HOUR)] })]) },
   };
-  const model = usageModel({ readings, sources: [LOCAL, K01, K02, K03, K04], shownKey: 'local', now: NOW });
+  const model = usageModel({ readings, sources: [LOCAL, K01, K02, K03, K04, K05, K06], shownKey: 'local', now: NOW });
   assert.deepEqual(model.others, [
     'K04 is offline · read 3 h ago',
-    'K01, K02 use the same Claude account.',
-    'Claude is not signed in on K03',
-    'Codex on K01, K02: another account, 5 hours 50% left, 7 days 40% left.',
-    'Codex on K03, account unknown: 5 hours 71% left, 7 days 66% left.',
-  ]);
+    'K01 uses the same Claude account.',
+    'Claude is not signed in on K06',
+    'Claude on K02, K03: another account, 5 hours 50% left, 7 days 40% left.',
+    'Claude on K05, account unknown: 5 hours 62% left, 7 days 81% left.',
+  ], 'an agent this page does not have (an older engine) adds no line');
   const one = usageModel({ readings: { local: readings.local, 'remote:7': readings['remote:7'] }, sources: [LOCAL, K01], shownKey: 'local', now: NOW });
-  assert.deepEqual(one.others, ['K01 uses the same Claude account.', 'Codex on K01: another account, 5 hours 71% left, 7 days 66% left.']);
-  const notRead = usageModel({ readings: { local: readings.local, 'remote:7': { status: 'ok', answer: answer([usage('codex', { state: 'not_read', account: null })]) } }, sources: [LOCAL, K01], now: NOW });
-  assert.deepEqual(notRead.others, ['Codex on K01: not read yet.']);
+  assert.deepEqual(one.others, ['K01 uses the same Claude account.']);
+  const notRead = usageModel({ readings: { local: readings.local, 'remote:7': { status: 'ok', answer: answer([usage('claude', { state: 'not_read', account: null })]) } }, sources: [LOCAL, K01], now: NOW });
+  assert.deepEqual(notRead.others, ['Claude on K01: not read yet.']);
 });
 
-test('running sessions: Claude and Codex terminals of that engine, not notebooks or other kinds the list names', async () => {
+test('running sessions: Claude terminals of that engine, not notebooks or other kinds the list names (an agent that is gone too)', async () => {
   const { runningSessions } = await load();
   const state = {
     terminalActivity: { local: { 1: { a: 'running', b: 'running', c: 'done', n: 'running' }, 2: { x: 'running' } }, 'remote:7': { 3: { y: 'running' } } },
     taskList: { tasks: [{ id: 1, source: 'local', sessions: { rows: [{ kind: 'terminal', id: 'a', agent: 'claude' }, { kind: 'terminal', id: 'b', agent: 'codex' }, { kind: 'terminal', id: 'n', agent: 'notebook' }] } }] },
   };
-  assert.deepEqual([...runningSessions(state, 'local')].sort(), ['1|a', '1|b', '2|x']);
+  assert.deepEqual([...runningSessions(state, 'local')].sort(), ['1|a', '2|x']);
   assert.deepEqual([...runningSessions(state, 'remote:7')], ['3|y']);
   assert.deepEqual([...runningSessions({}, 'local')], []);
 });
@@ -212,22 +215,22 @@ test('every English text of the button and the details has its Chinese translati
   const readings = {
     local: { status: 'ok', answer: answer([
       usage('claude', { windows: [win5(60, NOW + 3 * HOUR), win7(60, NOW + 4 * DAY)] }),
-      usage('codex', { windows: [win5(97, at(0, 14, 30)), win7(92, NOW + 40 * MIN)] }),
+      usage('claude', { account: 'bbbbbbbbbbbb', windows: [win5(97, at(0, 14, 30)), win7(92, NOW + 40 * MIN)] }),
     ]) },
-    'remote:7': { status: 'ok', answer: answer([usage('claude'), usage('codex', { account: 'dddddddddddd', windows: [win5(29, NOW + HOUR), win7(34, NOW + DAY * 2)] })]) },
+    'remote:7': { status: 'ok', answer: answer([usage('claude'), usage('claude', { account: 'dddddddddddd', windows: [win5(29, NOW + HOUR), win7(34, NOW + DAY * 2)] })]) },
     'remote:8': { status: 'offline', answer: answer([usage('claude', { read_at: NOW - 2 * DAY })]) },
-    'remote:9': { status: 'ok', answer: answer([usage('claude', { state: 'signed_out' }), usage('codex', { state: 'error' })]) },
+    'remote:9': { status: 'ok', answer: answer([usage('claude', { state: 'signed_out' }), usage('claude', { state: 'error' })]) },
   };
   const K03 = { key: 'remote:9', label: 'K03', listed: true, capabilities: ['agent-usage:read'] };
   const model = usageModel({ readings, sources: [LOCAL, K01, K02, K03], now: NOW });
   const texts = [model.header, ...model.others];
   for (const view of model.details) for (const win of view.windows) texts.push(win.label, `${win.left}% left`, win.resetText, win.pace);
-  const states = usageModel({ readings: { local: { status: 'ok', answer: answer([usage('claude', { state: 'not_read', read_at: null }), usage('codex', { state: 'signed_out' })]) } }, sources: [LOCAL], now: NOW });
+  const states = usageModel({ readings: { local: { status: 'ok', answer: answer([usage('claude', { state: 'not_read', read_at: null })]) } }, sources: [LOCAL], now: NOW });
   texts.push(states.header, ...states.details.map(view => view.message));
   const offline = usageModel({ readings: { local: readings.local, 'remote:7': { ...readings['remote:7'], status: 'offline' } }, sources: [LOCAL, K01], shownKey: 'remote:7', now: NOW + 20 * 1000 });
-  texts.push(offline.header, 'K01 cannot report plan usage until it is updated.', 'Plan usage', 'Refresh', 'Refreshing…', 'Codex is not signed in on T01', 'Could not read Codex on T01');
+  texts.push(offline.header, 'K01 cannot report plan usage until it is updated.', 'Plan usage', 'Refresh', 'Refreshing…', 'Claude is not signed in on T01', 'Could not read Claude on T01');
   texts.push('read 1 day ago', 'T01 · read 1 day ago', 'T01 · read 5 days ago', 'T01 is offline · read just now', 'T01 · read 40 min ago', 'T01 · read 3 h ago');
-  const missing = texts.filter(Boolean).filter(text => I18n.t(text) === text || /[A-Za-z]{3,}/.test(I18n.t(text).replace(/\b(T01|K0\d|Claude|Codex)\b/g, '')));
+  const missing = texts.filter(Boolean).filter(text => I18n.t(text) === text || /[A-Za-z]{3,}/.test(I18n.t(text).replace(/\b(T01|K0\d|Claude)\b/g, '')));
   assert.deepEqual(missing, []);
   const label = buttonLabel(model.agents, text => I18n.t(text));
   assert.ok(!/left|hours|days|Plan usage/.test(label), label);

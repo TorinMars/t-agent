@@ -47,12 +47,12 @@ const vscodeKnownOff = ({ shownTarget: shown, sources }) => {
   return Boolean(from && from.capabilities && !from.capabilities.includes('vscode:web'));
 };
 
-// "Run browser workflow…" (`#h5-header-workflow`) of the More menu, right after "Open in VS Code": only while the shown session is an agent terminal (Claude, Codex or
+// "Run browser workflow…" (`#h5-header-workflow`) of the More menu, right after "Open in VS Code": only while the shown session is an agent terminal (Claude or
 // OpenCode: the only kind that can take over when a step fails). It opens the Run dialog with this session fixed (lazy-screens.jsx `openWorkflowRun`). It reads
 // the kind of the session itself, so the menu's own props stay as they are.
 function WorkflowRunRow({ ui, remember, onChosen }) {
   const agent = useStore(ui, state => state.terminalAgent || '');
-  if (!remember || !['claude', 'codex', 'opencode'].includes(agent)) return null;
+  if (!remember || !['claude', 'opencode'].includes(agent)) return null;
   return (
     <MenuItem id="h5-header-workflow" aria-haspopup="dialog" onClick={() => { onChosen(); openWorkflowRun(ui, { session: ui.get().shownTarget }); }} sx={{ minHeight: 44 }}>
       <ListItemIcon><Icon name="play" size={20} /></ListItemIcon>
@@ -66,7 +66,7 @@ function WorkflowRunRow({ ui, remember, onChosen }) {
 // session shown, its device tag and "task · session" on one line cut with an ellipsis (a click unfolds a folded sidebar), the agent and its state; at
 // the right "Wide terminal", "Plan usage" (PlanUsage.jsx) and "More" (Refresh the page). Update is in the navigation rail there.
 // Phone: a 56px MD2 top app bar: the menu button (opens the task drawer), the task name over a status line (dot, device tag, session, state), "Plan
-// usage" (one 48px button: Claude's bars above Codex's, without the numbers) and "More" ("Wide terminal" while a terminal is shown, Refresh the page,
+// usage" (one 48px button: Claude's bars, without the numbers) and "More" ("Wide terminal" while a terminal is shown, Refresh the page,
 // Update with its red dot), so the names get the rest of the bar (about 230px at 390px).
 // Phone, while the draft box types with the system keyboard up (`typing`, the same rule that hides the bottom rows, Terminal.jsx `BottomArea`): ONE
 // 48px row of the menu button, the state dot, the task name and More; the device tag, the status line and Plan usage come back when the keyboard goes

@@ -21,8 +21,8 @@ const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR || '';
 const TASKS = [{ id: 1, title: 'Re-render', status: 'doing', work_dir: '/work/a' }, { id: 2, title: 'Write docs', status: 'doing' }];
-const TERMINALS = { 1: [{ terminal_id: 'default', title: 'Terminal 1', agent: 'codex' }], 2: [{ terminal_id: 'd1', title: 'Docs shell' }] };
-const ATTENTION = [{ id: 7, title: 'Allow edit', status: 'waiting_user', priority: 'none', source: 'codex', updated_at: '2026-11-18T10:00:00Z',
+const TERMINALS = { 1: [{ terminal_id: 'default', title: 'Terminal 1', agent: 'opencode' }], 2: [{ terminal_id: 'd1', title: 'Docs shell' }] };
+const ATTENTION = [{ id: 7, title: 'Allow edit', status: 'waiting_user', priority: 'none', source: 'opencode', updated_at: '2026-11-18T10:00:00Z',
   context: { tagent: { task_id: 1, terminal_id: 'default' }, pending: { text: 'Allow edits to src/render.js?' } } }];
 // What v2.134 left: two terminal columns and, between them, a mind map column with a map open.
 const STORAGE = {
@@ -359,7 +359,7 @@ async function run() {
     assert.deepEqual(await visibleWidths(page), [['bbb222', 1440 - 72 - 72]]);
     await termFrame.waitForFunction(() => innerWidth === 1440 - 144, null, { timeout: 3000 });
     await page.waitForFunction(() => document.querySelector('#h5-columns-rail .h5-rail-tile[data-pane-id="aaa111"]')?.dataset.state === 'waiting', null, { timeout: 5000 });
-    assert.equal(await page.locator('.h5-rail-tile[data-pane-id="aaa111"]').getAttribute('aria-label'), 'Re-render, Codex needs you');
+    assert.equal(await page.locator('.h5-rail-tile[data-pane-id="aaa111"]').getAttribute('aria-label'), 'Re-render, OpenCode needs you');
     await page.locator('.h5-rail-tile[data-pane-id="aaa111"]').hover();
     await page.locator('#h5-rail-peek[data-pane-id="aaa111"]').waitFor({ timeout: 3000 });
     assert.ok((await rect(page, '#h5-rail-peek')).x >= 144, 'the peek card beside both rails');

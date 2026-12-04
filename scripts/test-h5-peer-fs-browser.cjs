@@ -133,7 +133,7 @@ async function openPage(browser, { supported = true, enabled = false, zh = false
       await page.waitForFunction(() => { const input = document.getElementById('h5-peer-fs-enabled'); return input && !input.disabled; });
       const label = await page.getAttribute('#h5-peer-fs-enabled', 'aria-label');
       assert.equal(label, I18nZh('Sessions can read files on linked devices'));
-      assert.ok(!/[A-Za-z]{4,}/.test((await page.locator('#h5-peer-fs .MuiTypography-root').first().textContent()).replace(/Claude|Codex|ssh|env/g, '')), 'the hint is translated');
+      assert.ok(!/[A-Za-z]{4,}/.test((await page.locator('#h5-peer-fs .MuiTypography-root').first().textContent()).replace(/Claude|ssh|env/g, '')), 'the hint is translated');
       assert.deepEqual(errors, []);
       await page.close();
     }

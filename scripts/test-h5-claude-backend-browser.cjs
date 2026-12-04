@@ -25,7 +25,7 @@ const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 't
 const SHOTS = process.env.SCREENSHOTS || '';
 const SHORT = { timeout: 3000 };
 const FAKE_KEY = 'sk-fake-test-key-0123456789'; // a made-up key: it only proves where a key does and does not appear
-const CHOICES = ['Claude session', 'Codex session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
 const DEFAULTS = { default_model: 'deepseek-flash[1m]', default_small_model: 'deepseek-flash' };
 const AT = new Date(2026, 10, 22, 18, 40).getTime();
 const SESSIONS = [
@@ -145,7 +145,7 @@ async function rowChecks(t) {
   await t.press(page.locator('#h5-new-backend-deepseek'));
   const text = await choices.allTextContents();
   assert.equal(text[0], 'Claude sessionDeepSeekClaude Code through the DeepSeek API', `${size}: the Claude row wears the tag and the caption is the second line`);
-  assert.equal(await page.locator('#h5-new-session .h5-choice-row').count(), 4, `${size}: Claude, Codex, OpenCode and Shell notebook have an Earlier sessions chevron`);
+  assert.equal(await page.locator('#h5-new-session .h5-choice-row').count(), 3, `${size}: Claude, OpenCode and Shell notebook have an Earlier sessions chevron`);
   const mark = await choices.nth(0).locator('.h5-choice-mark').evaluate(node => ({ mark: node.dataset.mark, glyph: node.dataset.glyph }));
   assert.deepEqual(mark, { mark: 'claude', glyph: '✳' }, `${size}: the row wears Claude's mark`);
   await shot(page, `${size}-1-new-session.png`);

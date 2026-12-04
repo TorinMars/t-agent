@@ -986,7 +986,7 @@
     clearInterval(namesTimer);
     namesTimer = setInterval(() => void refreshTerminals(), 8000);
   }
-  // Claude / Codex terminals are named after their session, which can change inside the agent (rename, first prompt): refresh while the list is open.
+  // Claude terminals are named after their session, which can change inside the agent (rename, first prompt): refresh while the list is open.
   let namesTimer = null;
   async function refreshTerminals() {
     const current = task;
@@ -1086,7 +1086,7 @@
   };
   // ── Next running or pending session (row 2, `#h5-cycle`) ──
   // Goes to the next terminal session of any service in the list, in task sheet order (the tasks in the shared list order, then the terminals of each task), that is running or pending acceptance,
-  // wrapping around after the last one. Only terminal sessions count: plain shells ("Terminal") and Claude / Codex terminals ("Session"); agent chats do not.
+  // wrapping around after the last one. Only terminal sessions count: plain shells ("Terminal") and Claude terminals ("Session"); agent chats do not.
   // Running: the server's terminal activity state is 'running', or the terminal is a live Claude session with a running sub-agent (`terminal-subagents`).
   // Pending acceptance: the activity state is 'done' (finished, not yet seen; showing the terminal clears it, see the terminal done acknowledgement below).
   // Both come from the pushed snapshot while the activity stream is live (see "Terminal activity push" below), else they are read fresh on the tap.
@@ -1242,7 +1242,7 @@
   ui.subscribe(() => { const list = ui.get().taskList; if (list !== recentTaskList) { recentTaskList = list; publishRecent(true); } });
   // The `backend` of the Recent entry of a session shown by its row: the tag it has, else (it went back to Official: its entry still names a backend) the explicit
   // 'official', stored and never drawn, so the tag goes away on every device; a session that never had one keeps no field.
-  const noteBackend = (row, prior) => (ui.backend.backendOf(row) ? { backend: row.backend } : prior && prior.backend && (row.agent === 'claude' || row.agent === 'codex') ? { backend: 'official' } : {});
+  const noteBackend = (row, prior) => (ui.backend.backendOf(row) ? { backend: row.backend } : prior && prior.backend && row.agent === 'claude' ? { backend: 'official' } : {});
   let recentShownKey = null; // the entry this page showed last: when it is still the first, leaving it stamps the time it was last used (`leave`)
   let notedHere = new Map(); // the sessions this page came to since it opened (or came back), with their entry before that: the "Continue" hint reads those
   function noteShown(target, row) {
@@ -1434,7 +1434,7 @@
   // Resolves to whether the task was made (the shell then empties its input).
   // workDir: an absolute path, or empty for the default rule (a folder named after the task under the tasks folder); the default is never sent.
   // on: the key of the service it is made on ("Create on" in the form); without one, this machine.
-  // start: the kind of session the new task opens with ("Start with" in the form: claude, codex, opencode, terminal or none); a kind this service cannot run
+  // start: the kind of session the new task opens with ("Start with" in the form: claude, opencode, terminal or none); a kind this service cannot run
   // falls back to Claude.
   ui.actions.createTask = async (title, workDir = '', on = null, start = 'none') => {
     const current = sources.find(item => item.key === on) || LOCAL;
@@ -1875,7 +1875,7 @@
     if (shown && item) selectTask(to, item); // the task that was open opens at its new place (its terminals resume their carried sessions)
   }
   // ── Renaming a task (the "Rename" of its "⋯"): the title through `PUT {tasksBase}/:id`, or the title and the folder through `POST {tasksBase}/:id/rename-folder`
-  // (services/task-rename.js), which moves the folder's Claude Code and Codex sessions with it. The folder part is offered on this machine and on an Engine with
+  // (services/task-rename.js), which moves the folder's Claude Code sessions with it. The folder part is offered on this machine and on an Engine with
   // 'tasks:rename-folder' (asked for when not known yet: `folderSupported` is null until then). A task with open terminals is refused (TASK_BUSY with their ids):
   // the dialog then offers to close them (the same path as a terminal's Close) and try again. See "Task rename" in docs/design/architecture-data.md.
   const renamesFolder = from => from.key === 'local' || Boolean(Array.isArray(from.capabilities) && from.capabilities.includes('tasks:rename-folder'));
@@ -2146,8 +2146,8 @@
   let newName = '';
   // The initial command typed in the New session dialog ("Initial command" in docs/design/terminals.md): sent only with New Terminal, then cleared.
   let newCommand = '';
-  let menuCreate = -1; // the item that Enter in the name field runs in a sub-list (New Claude session, New Codex session, New OpenCode session)
-  // The keyboard way of each item of the first list of the New session dialog (Claude session, Codex session, OpenCode session, New Terminal): Enter on the
+  let menuCreate = -1; // the item that Enter in the name field runs in a sub-list (New Claude session, New OpenCode session)
+  // The keyboard way of each item of the first list of the New session dialog (Claude session, OpenCode session, New Terminal): Enter on the
   // highlighted choice makes a NEW session of that kind at once, where a press on a session kind opens its sub-list (`menuPick`, `NewSessionDialog`). null: not a choice.
   let menuQuick = [];
   let menuTask = null; // the ref (`taskRef`) of the task whose "+" opened the New session dialog (or whose "⋯" opened its sheet)
@@ -2181,7 +2181,7 @@
   const takeName = () => newName.replace(/\s+/g, ' ').trim();
   // items: [label, run, kind, create, quick, disabled, look]; kind 'danger' is drawn as a warning, 'raw' is a name that is not translated; create: Enter in the name field runs it;
   // quick: the item is a choice of the keyboard list (`pick` in the state), and Enter on it runs `quick` instead of `run`; look (the New session dialog only):
-  // { icon, note }, the mark at the start of the row ('claude', 'codex', 'opencode', 'shell' or 'back') and a second line already in the page's language.
+  // { icon, note }, the mark at the start of the row ('claude', 'opencode', 'shell' or 'back') and a second line already in the page's language.
   // naming: the New session dialog of the task `menuTask`, with the optional name field above the choices; `extra` adds its own fields (the task's title and service,
   // the sub-list shown, busy and error).
   // anchor: the "⋯" of a session row: the actions are a popup under it instead of the sheet from the bottom.
@@ -2219,7 +2219,7 @@
     const open = row.terminal_id === terminalId && !agentChat && session && !session.disposed;
     showMenu(row.title, [
       ...(open ? [['Copy text', () => { closeTerminalMenu(); closeTasks(); openCopy(); }]] : []),
-      // Agent terminals too: a name given here is kept (title_custom) and wins over the Claude / Codex session title from then on.
+      // Agent terminals too: a name given here is kept (title_custom) and wins over the Claude session title from then on.
       ['Rename', () => askRename(row.title)],
       ...startCommandSteps(target),
       ['Remember this', () => askRemember(source, task, row.terminal_id, row.title)],
@@ -2394,15 +2394,15 @@
   // goes to Settings, Agent backends (the New session dialog closes; nothing was created).
   ui.actions.menuKeyDismiss = () => ui.set(state => ({ menu: state.menu && { ...state.menu, keyMissing: null } }));
   ui.actions.menuKeySettings = () => { closeTerminalMenu(); closeTasks(); ui.actions.openSettings('agent-backends'); };
-  // ── Switch backend ("Switch backend" in docs/design/agent-backends.md): a running Claude or Codex session continues on Official, DeepSeek or GLM ──
+  // ── Switch backend ("Switch backend" in docs/design/agent-backends.md): a running Claude session continues on Official, DeepSeek or GLM ──
   // The dialog is `state.backendSwitch` (BackendSwitch.jsx, App.jsx); its rules are `ui.backendSwitch` (entry.jsx: agent-backend.mjs and backend-switch.mjs). Four ways
   // in: the session header's More menu, its blue tag, and the menu of a session row (this task's or another task's). The routes are the terminal's own
   // (`GET …/terminals/:id/backends`, `POST …/backend`, through the proxy for a linked engine); the server starts the new shell itself, so after an answer this page
   // only reads the list again and connects.
   const BACKEND_NAMES = { official: 'Official', deepseek: 'DeepSeek', glm: 'GLM' };
   let backendSwitchSeq = 0;
-  const hasBackends = row => Boolean(row) && (row.agent === 'claude' || row.agent === 'codex');
-  // The menu entry of a session row: only a Claude or Codex session; off when the engine's `/info` was read and lists no `terminal:backend-switch`.
+  const hasBackends = row => Boolean(row) && row.agent === 'claude';
+  // The menu entry of a session row: only a Claude session; off when the engine's `/info` was read and lists no `terminal:backend-switch`.
   const switchBackendStep = (from, item, row) => (hasBackends(row)
     ? [['Switch backend…', () => openBackendSwitch(from, item, row), null, false, null, Array.isArray(from.capabilities) && !ui.backendSwitch.switchRuns(from)]]
     : []);
@@ -2530,7 +2530,7 @@
     const current = terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
     const agent = (current && current.agent) || null; // the kind of the current terminal, as the task list shows it: picks the saved commands presets
     if (ui.get().terminalAgent !== agent) ui.set({ terminalAgent: agent });
-    const backend = (current && ui.backend.backendOf(current)) || null; // the API a Claude or Codex terminal runs on ('deepseek' or 'glm'): the header's blue tag, a button that opens Switch backend
+    const backend = (current && ui.backend.backendOf(current)) || null; // the API a Claude terminal runs on ('deepseek' or 'glm'): the header's blue tag, a button that opens Switch backend
     if (ui.get().terminalBackend !== backend) ui.set({ terminalBackend: backend });
     // The terminal shown (none under a chat): a pane of the multi-column view tells the top page, whose column header, rail tile and badge show its state.
     const target = task && terminalId && !agentChat ? { sourceKey: source.key, taskId: task.id, terminalId: String(terminalId) } : null;
@@ -2549,10 +2549,10 @@
   }
   function renderTabs() { renderTasks(); renderSessionName(); }
 
-  // ── Session: a plain terminal, a Claude / Codex / OpenCode session of the task directory (new or resumed), or a shell notebook ──
+  // ── Session: a plain terminal, a Claude / OpenCode session of the task directory (new or resumed), or a shell notebook ──
   // The kinds of the first list in their order; New Terminal comes after the agents, the shell notebook ("Shell notebook: the page" in
   // docs/design/shell-notebook-page.md) after New Terminal. A kind's caption (`KIND_NOTES`) is its second line.
-  const SESSION_KINDS = [['claude', 'Claude session'], ['codex', 'Codex session'], ['opencode', 'OpenCode session'], ['notebook', 'Shell notebook']];
+  const SESSION_KINDS = [['claude', 'Claude session'], ['opencode', 'OpenCode session'], ['notebook', 'Shell notebook']];
   const AFTER_TERMINAL = new Set(['notebook']);
   const KIND_NOTES = { notebook: 'Cells of shell commands that share one shell' };
   // An agent that came after the first Engines: offered only on an Engine whose `/info` lists its capability (this machine always runs it). An older Engine
@@ -2565,7 +2565,7 @@
     const date = new Date(Number(at));
     return Number(at) > 0 && Number.isFinite(date.getTime()) ? `${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}` : '';
   };
-  // The New session dialog (`NewSessionDialog` in TaskDrawer.jsx). sub: null for the first list (Claude session, Codex session, OpenCode session, New Terminal), else the
+  // The New session dialog (`NewSessionDialog` in TaskDrawer.jsx). sub: null for the first list (Claude session, OpenCode session, New Terminal), else the
   // label of the sub-list shown (Claude session: New Claude session, the earlier sessions, Back). The dialog names the task and, when it is not on this machine, its service.
   function showSessionMenu(sub, items, { same = false, chips = false } = {}) {
     const hit = resolveRef(menuTask);
@@ -2583,13 +2583,13 @@
     return { on, note: known && !on ? tr('This computer needs an update to run a command at start') : '' };
   }
   // A press on a kind starts a new session of it at once (with the typed name); `more` gives the row a chevron button that opens the earlier sessions of that kind.
-  // The first list, in the order of the keyboard choices: Claude session (highlighted first), Codex session, OpenCode session, New Terminal. A press on a session
+  // The first list, in the order of the keyboard choices: Claude session (highlighted first), OpenCode session, New Terminal. A press on a session
   // kind opens its sub-list; Enter on the highlighted one (`menuPick`) makes a new session of that kind at once, as "New Claude session" in the sub-list does.
   // A kind the task's Engine cannot run (`runsAgent`) is a greyed row that is not a choice. While a remote Engine has not said what it can do, its `/info` is
   // read once and the list drawn again (still the same list: not after Back, a sub-list or closing).
   function openSessionMenu() { showSessionKinds(true); }
   const chosenBackend = () => { if (newBackend === null) newBackend = ui.backend.readChoice(); return newBackend; };
-  // The first list under the chip chosen (`newBackend`): the Claude and Codex rows carry the backend's tag and caption, and are greyed on an engine that cannot run the pair
+  // The first list under the chip chosen (`newBackend`): the Claude row carries the backend's tag and caption, and is greyed on an engine that cannot run the pair
   // (`pairRuns`); OpenCode says it has its own provider settings while a provider chip is chosen. `same`: a redraw of the list on screen (a chip was pressed, the engine's
   // `/info` came) that keeps the highlighted choice.
   function showSessionKinds(ask, same = false) {
@@ -2642,7 +2642,7 @@
     if (failure && ui.backend.keyMissingBackend(failure)) { patchMenu({ busy: false, error: '', keyMissing: ui.backend.keyMissingBackend(failure) }); return; }
     if (failure) { patchMenu({ busy: false, error: tr(ui.backend.failureText(failure) || `Could not create the terminal: ${failure.message}`) }); return; }
     if (made && command && typeof ui.actions.startCommandUsed === 'function') ui.actions.startCommandUsed(command); // the Recent menu (start-commands.mjs)
-    // A Claude or Codex session made from a chip row (not an earlier session): its chip is the one the dialog opens on next time, on every device.
+    // A Claude session made from a chip row (not an earlier session): its chip is the one the dialog opens on next time, on every device.
     if (made && ui.backend.AGENTS.includes(options.agent) && !options.session_id && newBackend !== null) ui.backend.writeChoice(newBackend);
     closeTerminalMenu();
     if (made) closeTasks();
@@ -2743,7 +2743,7 @@
   const waitingTab = document.getElementById('h5-columns-maps-view');
   if (waitingTab) ui.actions.mountMindmapTab(waitingTab, Boolean(ui.get().columns && ui.get().columns.tab === 'maps'));
 
-  // ── Agent chat: the same Claude / Codex sessions as a conversation view instead of a terminal. The task sheet neither lists nor creates chats; a chat link opens one (`openChatFromLink`). ──
+  // ── Agent chat: the same Claude sessions as a conversation view instead of a terminal. The task sheet neither lists nor creates chats; a chat link opens one (`openChatFromLink`). ──
   const agentView = $('h5-agent');
   const chatApi = { get: url => api('GET', url), post: (url, body) => api('POST', url, body), patch: (url, body) => api('PATCH', url, body), del: url => api('DELETE', url) };
   let agentChat = null;
@@ -3226,7 +3226,7 @@
   ui.actions.focusTerminal = () => { if (session && !session.disposed) focusTerminalSoon(session); };
   // ── Sideways: the wide terminal (public/js/terminal-gestures.js; "Terminal width" in docs/design/page-terminal-and-bottom-bar.md) ──
   // Terminal width, one setting for this device (localStorage): 'fit' gives the PTY the columns that fit the screen; 'wide' gives it `cols`
-  // (200 / 500 / 1000 / 2000, never fewer than fit), so programs that wrap their own output (Claude Code, Codex) keep whole sentences, and the screen,
+  // (200 / 500 / 1000 / 2000, never fewer than fit), so programs that wrap their own output (Claude Code) keep whole sentences, and the screen,
   // wider than the view, moves sideways. Only the shown terminal sizes its PTY (sendResize), and the server lets one client own a terminal.
   const widthPref = { mode: store.get('terminal-width') === 'wide' ? 'wide' : 'fit', cols: TerminalGestures.wideCols(store.get('terminal-wide-cols')) };
   const wideMin = () => (widthPref.mode === 'wide' ? widthPref.cols : 0);
@@ -4463,7 +4463,7 @@
     } catch { return false; }
   }
   // The owner's rule: when the input line is empty the translation is typed as before; when it already has text, the translation goes on a NEW line after
-  // it, and the caller's Enter then sends the whole input. The line break is a carriage return inside ONE bracketed paste (Claude Code, Codex and zsh take a
+  // it, and the caller's Enter then sends the whole input. The line break is a carriage return inside ONE bracketed paste (Claude Code and zsh take a
   // pasted line break as a new line, not as Enter). Without bracketed paste a line break would make a shell run the line, so a space joins the two instead.
   function sendTranslation(target, raw) {
     const text = pasteText(raw);

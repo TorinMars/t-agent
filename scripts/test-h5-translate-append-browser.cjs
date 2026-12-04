@@ -18,7 +18,6 @@ const translations = [];
 const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }];
 const TERMINALS = { 1: [{ terminal_id: 'h5-default', title: 'Terminal 1' }] };
 const CLAUDE = '❯';
-const CODEX = '›';
 const RULE = '─'.repeat(30);
 const NBSP = '\u00a0';
 const LINK = 'https://tagent-img.oss-cn-beijing.aliyuncs.com/terminal-images/2026-11-13/0b3c1f9e-2d4a-4c1b-9e8f-6a7b8c9d0e1f.png';
@@ -162,8 +161,6 @@ async function imageLinkFlow(browser, device, label) {
     assert.deepEqual(await translate(page, input), ['\x1b[200~\rTranslated text\x1b[201~', '\r'], 'Claude Code with text: a new line, the translation, then Enter');
     await draw(page, claudeMulti, [13, 3], true);
     assert.deepEqual(await translate(page, input, 'two'), ['\x1b[200~\rLine one\rLine two\x1b[201~', '\r'], 'multi-line Claude input: a new line and the lines in one paste, then Enter');
-    await draw(page, ['', `${CODEX} write the tests`, '', '  \x1b[2m? for shortcuts\x1b[22m'], [17, 1], true);
-    assert.deepEqual(await translate(page, input), ['\x1b[200~\rTranslated text\x1b[201~', '\r'], 'Codex with text');
     await draw(page, ['me % git status'], [15, 0], true);
     assert.deepEqual(await translate(page, input), ['\x1b[200~\rTranslated text\x1b[201~', '\r'], 'zsh with text and bracketed paste');
 

@@ -10,9 +10,9 @@ import { PARTS, SHARED_TAB, LOCAL_TAB, tabForTarget, tabEntries } from './settin
 export const PART_INFO = {
   workdir: { title: 'Working directory', hint: 'Root directory for md files of new tasks; created if missing. Clear it to restore the default.', keywords: ['folder', 'path', 'new task'] },
   oss: { title: 'Image and file upload', hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.', keywords: ['OSS', 'bucket', 'AccessKey', 'region', 'CORS', 'tcli', 'upload'] },
-  'agent-skills': { title: 'Agent skills', keywords: ['skill', 'Claude', 'Codex', 'tcli', 't-attention'] },
+  'agent-skills': { title: 'Agent skills', keywords: ['skill', 'Claude', 'tcli', 't-attention'] },
   'browser-ext': { title: 'Browser extension', keywords: ['Chrome', 'tcli browser', 'extension'] },
-  'agent-backends': { title: 'Agent backends', hint: 'Where Claude and Codex sessions send their requests. Choose it in New session, or switch a running session from its More menu.', keywords: ['DeepSeek', 'GLM', 'Zhipu', 'Anthropic', 'API key', 'model', 'Claude Code', 'Codex', 'backend', 'provider', 'region'] },
+  'agent-backends': { title: 'Agent backends', hint: 'Where Claude sessions send their requests. Choose it in New session, or switch a running session from its More menu.', keywords: ['DeepSeek', 'GLM', 'Zhipu', 'Anthropic', 'API key', 'model', 'Claude Code', 'backend', 'provider', 'region'] },
   'browser-workflows': { title: 'Browser workflows', keywords: ['workflow', 'recording', 'tcli browser workflow', 'browser'] },
   'browser-sites': { title: 'Site library', keywords: ['site', 'website', 'tcli site', 'browser'] },
   voice: { title: 'Voice input', hint: 'Applies at once on this device, without Save. When off, the microphone buttons are hidden and the microphone is not used.', keywords: ['voice', 'microphone', 'speech', 'dictation', 'Alibaba Cloud', 'DashScope', 'hot words', 'noise'] },

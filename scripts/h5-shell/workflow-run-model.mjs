@@ -2,7 +2,7 @@
 // engine that holds a session, what each engine answered, the sessions in the order the dialog lists them, the one chosen at the start, the values of
 // the inputs, the body of the run request and the sentences of every state. No React, no DOM: `tr(template, ...values)` translates and fills `{1}`.
 
-export const RUN_AGENTS = ['claude', 'codex', 'opencode'];
+export const RUN_AGENTS = ['claude', 'opencode'];
 export const CAPABILITY = 'browser:workflows';
 export const VALUE_MAX = 500;
 
@@ -160,7 +160,7 @@ export function sessionProblem(entry, row, tr = fmt) {
   if (entry.status === 'older') return { title: tr('{1} runs an older version without workflows.', entry.engine.name), text: tr('Update it first.') };
   if (!entry.targets) return { title: tr('{1} could not be reached.', entry.engine.name), text: '' };
   if (!entry.targets.connected) return { title: tr('No browser is connected.'), text: tr('Open Chrome with the T-Agent extension on {1}, then try again.', entry.engine.name) };
-  if (!row) return { title: tr('This session was not found.'), text: tr('Only a Claude, Codex or OpenCode session can run a workflow.') };
+  if (!row) return { title: tr('This session was not found.'), text: tr('Only a Claude or OpenCode session can run a workflow.') };
   if (!row.can_take) return { title: tr('{1} is busy.', row.name), text: tr('A session takes the run only while it is idle. Try again when it is idle.') };
   return null;
 }

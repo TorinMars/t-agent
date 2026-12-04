@@ -22,26 +22,26 @@ test('stepping wraps in both directions and the arrow keys map to a step', () =>
   assert.deepEqual(mod.chipsOf('glm').map(chip => [chip.id, chip.label, chip.on]), [['official', 'Official', false], ['deepseek', 'DeepSeek', false], ['glm', 'GLM', true]]);
 });
 
-test('only Claude and Codex rows follow a provider chip', () => {
+test('only the Claude row follows a provider chip', () => {
   assert.equal(mod.rowBackend('claude', 'glm'), 'glm');
-  assert.equal(mod.rowBackend('codex', 'deepseek'), 'deepseek');
+  assert.equal(mod.rowBackend('codex', 'deepseek'), null, 'an agent that is gone has no backend');
   assert.equal(mod.rowBackend('claude', 'official'), null);
   assert.equal(mod.rowBackend('opencode', 'glm'), null);
   assert.equal(mod.rowBackend('notebook', 'glm'), null);
-  assert.equal(mod.rowCaption('codex', 'glm'), 'Codex through the GLM API');
+  assert.equal(mod.rowCaption('claude', 'glm'), 'Claude Code through the GLM API');
   assert.equal(mod.rowCaption('claude', 'official'), '');
 });
 
 test('a row runs on an engine that lists the pair; Official and other kinds always do', () => {
   const local = { key: 'local' };
   const old = { key: 'remote:7', capabilities: ['terminal:control'] };
-  const newer = { key: 'remote:8', capabilities: ['terminal:backend:codex:glm'] };
-  assert.equal(mod.rowRuns(local, 'codex', 'glm'), true);
+  const newer = { key: 'remote:8', capabilities: ['terminal:backend:claude:glm'] };
+  assert.equal(mod.rowRuns(local, 'claude', 'glm'), true);
   assert.equal(mod.rowRuns(old, 'claude', 'official'), true);
   assert.equal(mod.rowRuns(old, 'opencode', 'glm'), true);
-  assert.equal(mod.rowRuns(old, 'codex', 'glm'), false);
-  assert.equal(mod.rowRuns(newer, 'codex', 'glm'), true);
-  assert.equal(mod.rowRuns(newer, 'claude', 'glm'), false);
+  assert.equal(mod.rowRuns(old, 'claude', 'glm'), false);
+  assert.equal(mod.rowRuns(newer, 'claude', 'glm'), true);
+  assert.equal(mod.rowRuns(newer, 'claude', 'deepseek'), false);
   assert.equal(mod.resumeRuns(old, 'claude', { backend: 'glm' }), false);
   assert.equal(mod.resumeRuns(old, 'claude', {}), true);
   assert.equal(mod.resumeRuns(old, 'opencode', { backend: 'glm' }), true);

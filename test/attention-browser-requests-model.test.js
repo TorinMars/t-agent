@@ -30,7 +30,7 @@ test('a request has one key, per engine and id', async () => {
 test('the agent of the request, else the session name, else "The session"', async () => {
   const { agentName } = await model();
   assert.equal(agentName(request()), 'Claude');
-  assert.equal(agentName(request({ session: { name: 'codex-2', agent: 'codex' } })), 'Codex');
+  assert.equal(agentName(request({ session: { name: 'aider-2', agent: 'aider' } })), 'aider-2', 'an agent the page does not know: the session name');
   assert.equal(agentName(request({ session: { name: 'oc-1', agent: 'opencode' } })), 'OpenCode');
   assert.equal(agentName(request({ session: { name: 'claude-1' } })), 'claude-1');
   assert.equal(agentName(request({ session: {} })), 'The session');
@@ -79,7 +79,7 @@ test('the title of every action and of a site question', async () => {
   assert.equal(title({ verb: 'dialog' }), 'Allow Claude to accept a page dialog?');
   assert.equal(title({ verb: 'download' }), 'Allow Claude to download a file?');
   assert.equal(titleOf(siteRequest(), {}), 'Allow Claude on partner.example?');
-  assert.equal(titleOf(request({ session: { name: 'codex-2', agent: 'codex' } })), 'Allow Codex to click “Send invoice”?');
+  assert.equal(titleOf(request({ session: { name: 'oc-1', agent: 'opencode' } })), 'Allow OpenCode to click “Send invoice”?');
 });
 
 test('the body of every risk, of a request method, and of both causes of a site question', async () => {

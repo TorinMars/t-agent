@@ -47,7 +47,7 @@ const target = (task, terminal, extra = {}) => ({ key: `${task}|${terminal}`, ta
 const targets = (sessions, connected = true, name = 'T01') => ({ engine: { instance_id: LOCAL_ID, name }, browser: { connected, name: connected ? 'Chrome' : null }, sessions });
 const defaultLocal = () => targets([
   target(1, 'c1', { task_title: 'Weekly report', name: 'claude-1', last_browser_at: ago(2 * 60000) }),
-  target(2, 'c3', { task_title: 'Invoice export', name: 'codex-2', agent: 'codex' }),
+  target(2, 'c3', { task_title: 'Invoice export', name: 'oc-2', agent: 'opencode' }),
   target(3, 'c4', { task_title: 'Fix login redirect', name: 'claude-2', state: 'running', can_take: false }),
 ]);
 const defaultK01 = () => targets([target(5, 'k1', { task_title: 'K01 work', name: 'remote-1', agent: 'opencode', last_browser_at: ago(30 * 60000) })], true, 'K01');
@@ -304,7 +304,7 @@ async function fromWorkflow(t, label) {
   assert.match(rows[0].text, /Weekly report claude-1 .*Idle · used the browser 2 min ago/);
   assert.match(rows[1].text, /K01 work remote-1 .*Idle · used the browser 30 min ago/, `${label}: K01's session is second, by its browser use`);
   assert.match(rows[1].text, /K01/, `${label}: with its engine tag`);
-  assert.match(rows[2].text, /Invoice export codex-2 .*Idle$/);
+  assert.match(rows[2].text, /Invoice export oc-2 .*Idle$/);
   assert.match(rows[3].text, /Fix login redirect claude-2 .*Working$/);
   assert.match(await dialogOf(page).innerText(), /K02 runs an older version without workflows\./, `${label}: K02 is named`);
   assert.equal(mock.calls.some(call => /remote-servers\/8/.test(call.path)), false, `${label}: K02 is not asked`);
@@ -360,7 +360,7 @@ async function fromWorkflow(t, label) {
   mock.k01 = () => targets([], true, 'K01');
   await openForWorkflow(t, 'wf_report001');
   await page.locator('#h5-workflow-run-nosession').waitFor(WAIT);
-  assert.equal((await page.locator('#h5-workflow-run-nosession').innerText()).replace(/\s+/g, ' '), 'No session can take it now A session takes the run only while it is idle. Wait for claude-2, or start a Claude, Codex or OpenCode session in a task.');
+  assert.equal((await page.locator('#h5-workflow-run-nosession').innerText()).replace(/\s+/g, ' '), 'No session can take it now A session takes the run only while it is idle. Wait for claude-2, or start a Claude or OpenCode session in a task.');
   assert.equal(await page.locator('#h5-workflow-run-go').isDisabled(), true);
   assert.equal(await page.locator('#h5-workflow-run-again').count(), 0, `${label}: no Check again here`);
   await shot(page, `frame6-no-session-${label}.png`);
@@ -385,10 +385,10 @@ async function fromWorkflow(t, label) {
 
   // Frame 13: the session got busy between the list and the tap.
   let first = true;
-  mock.run = () => (first ? ((first = false), { status: 409, body: { error: 'SESSION_BUSY', message: 'The session is working; the run was not sent' } }) : { sent: true, session: { name: 'codex-2' }, prompt: '' });
+  mock.run = () => (first ? ((first = false), { status: 409, body: { error: 'SESSION_BUSY', message: 'The session is working; the run was not sent' } }) : { sent: true, session: { name: 'oc-2' }, prompt: '' });
   mock.local = () => (first
     ? defaultLocal()
-    : targets([target(1, 'c1', { task_title: 'Weekly report', name: 'claude-1', state: 'running', can_take: false }), target(2, 'c3', { task_title: 'Invoice export', name: 'codex-2', agent: 'codex' })]));
+    : targets([target(1, 'c1', { task_title: 'Weekly report', name: 'claude-1', state: 'running', can_take: false }), target(2, 'c3', { task_title: 'Invoice export', name: 'oc-2', agent: 'opencode' })]));
   mock.k01 = () => targets([], true, 'K01');
   await closeDialog(t);
   await openForWorkflow(t, 'wf_report001');
@@ -400,12 +400,12 @@ async function fromWorkflow(t, label) {
   assert.equal(await dialogOf(page).count(), 1, `${label}: the dialog stays`);
   await until(async () => (await rowTexts(page)).some(row => row.disabled && /claude-1/.test(row.text)), 'the list is read again');
   const again = await rowTexts(page);
-  assert.equal(again.find(row => row.selected).text.includes('codex-2'), true, `${label}: another session is chosen`);
+  assert.equal(again.find(row => row.selected).text.includes('oc-2'), true, `${label}: another session is chosen`);
   assert.equal(await page.locator('#h5-workflow-run-error').evaluate(el => getComputedStyle(el).color !== getComputedStyle(document.body).color), true, `${label}: the error colour`);
   await shot(page, `frame13-busy-${label}.png`);
   await press(page.locator('#h5-workflow-run-go'));
   await dialogOf(page).waitFor({ state: 'detached', ...WAIT });
-  await page.waitForFunction(() => { const node = document.querySelector('.h5-notice'); return node && node.textContent === 'Sent to codex-2'; }, null, WAIT);
+  await page.waitForFunction(() => { const node = document.querySelector('.h5-notice'); return node && node.textContent === 'Sent to oc-2'; }, null, WAIT);
   await shot(page, `frame12-sent-${label}.png`);
   assert.equal(await page.locator('#h5-workflow-run-root').count(), 0, `${label}: the root is gone`);
 }

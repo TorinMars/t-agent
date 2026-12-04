@@ -20,7 +20,7 @@ export const backendRuns = from => agent.pairRuns(from, 'claude', 'deepseek');
 // The settings card of the DeepSeek key: the flat shape of GET /api/claude-backends/settings `.deepseek` ({ keySet, keySource, model, small_model, default_model,
 // default_small_model }) and the draft { key, model, small }, mapped onto the card rules of agent-backend.mjs.
 const adapt = saved => (saved ? { keySet: saved.keySet, keySource: saved.keySource, claude: { model: saved.model, small_model: saved.small_model, default_model: saved.default_model, default_small_model: saved.default_small_model } } : saved);
-const toDraft = draft => ({ key: draft.key, region: '', claudeModel: draft.model, claudeSmall: draft.small, codexModel: '' });
+const toDraft = draft => ({ key: draft.key, region: '', claudeModel: draft.model, claudeSmall: draft.small });
 export const emptyDraft = saved => { const next = agent.emptyDraft(adapt(saved)); return { key: next.key, model: next.claudeModel, small: next.claudeSmall }; };
 export const cardState = (saved, draft) => agent.cardState(adapt(saved), toDraft(draft));
 export const saveBody = draft => ({ backend: 'deepseek', ...(draft.key.trim() ? { api_key: draft.key.trim() } : {}), model: draft.model.trim(), small_model: draft.small.trim() });

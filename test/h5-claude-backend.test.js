@@ -18,7 +18,7 @@ test('the create and the resume send the backend of the session', async () => {
   assert.deepEqual(createOptions('deepseek'), { agent: 'claude', backend: 'deepseek' });
   assert.deepEqual(resumeOptions('claude', { id: 's1', backend: 'deepseek' }), { agent: 'claude', session_id: 's1', backend: 'deepseek' });
   assert.deepEqual(resumeOptions('claude', { id: 's2' }), { agent: 'claude', session_id: 's2' });
-  assert.deepEqual(resumeOptions('codex', { id: 's3', backend: 'deepseek' }), { agent: 'codex', session_id: 's3' }, 'only a Claude session has a backend');
+  assert.deepEqual(resumeOptions('opencode', { id: 's3', backend: 'deepseek' }), { agent: 'opencode', session_id: 's3' }, 'only a Claude session has a backend');
 });
 
 test('the refusals of the server are told apart by their code', async () => {

@@ -4,7 +4,7 @@ import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
 import { badgeOf } from './agent-backend.mjs';
 
-// The small blue tag of a Claude or Codex session that runs on another backend ("DeepSeek", "GLM"; "Tags" in docs/design/agent-backends.md). It is a tag of the
+// The small blue tag of a Claude session that runs on another backend ("DeepSeek", "GLM"; "Tags" in docs/design/agent-backends.md). It is a tag of the
 // terminal, not a state: it stays after a restart and a resume, and a session on Official has none. It sits after the engine tag in the session header, the
 // column header, the session rows, the Recent rows and the Recent sessions sheet. `backend` is the `backend` of a terminal row or a Recent entry;
 // the colour is the theme's info blue, so it follows the dark and the light theme.

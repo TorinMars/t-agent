@@ -14,11 +14,11 @@ function chinese() {
   return sandbox.I18n;
 }
 
-test('Claude Code and Codex list key combinations with exact bytes and translated notes', async () => {
+test('Claude Code lists key combinations with exact bytes and translated notes', async () => {
   const { AGENT_COMMANDS } = await import('../scripts/h5-shell/commands.mjs');
   const I18n = chinese();
   assert.notEqual(I18n.t('Keys'), 'Keys', 'the group header has a Chinese translation');
-  for (const agent of ['claude', 'codex']) {
+  for (const agent of ['claude']) {
     const { keys } = AGENT_COMMANDS[agent];
     assert.ok(Array.isArray(keys) && keys.length >= 5 && keys.length <= 10, `${agent} has a small key list`);
     const labels = new Set();
@@ -39,19 +39,17 @@ test('Claude Code and Codex list key combinations with exact bytes and translate
     assert.equal(bytes['Ctrl+G'], '\x07');
     assert.equal(bytes['Ctrl+J'], '\n');
   }
-  const codex = Object.fromEntries(AGENT_COMMANDS.codex.keys.map(entry => [entry.label, entry.send]));
-  assert.equal(codex['Shift+Left'], '\x1b[1;2D', 'Codex: Shift+Left edits the last queued message');
-  assert.equal(codex['Ctrl+T'], '\x14', 'Codex: Ctrl+T opens the transcript');
   const claude = Object.fromEntries(AGENT_COMMANDS.claude.keys.map(entry => [entry.label, entry.send]));
   assert.equal(claude['Ctrl+O'], '\x0f', 'Claude Code: Ctrl+O toggles the transcript');
 });
 
 test('a plain shell terminal has commands but no key group', async () => {
-  const { commandsFor, SHELL_COMMANDS } = await import('../scripts/h5-shell/commands.mjs');
+  const { AGENT_COMMANDS, commandsFor, SHELL_COMMANDS } = await import('../scripts/h5-shell/commands.mjs');
   assert.equal(commandsFor(null), SHELL_COMMANDS);
   assert.equal(commandsFor('other'), SHELL_COMMANDS);
   assert.equal(SHELL_COMMANDS.keys, undefined);
-  assert.ok(commandsFor('codex').keys.length > 0);
+  assert.equal(commandsFor('codex'), SHELL_COMMANDS, 'a kind the page no longer has (old data) is a plain shell');
+  assert.equal(AGENT_COMMANDS.codex, undefined);
 });
 
 test('OpenCode lists its slash commands and keys with exact bytes and translated notes; the shell list starts it', async () => {
@@ -67,6 +65,6 @@ test('OpenCode lists its slash commands and keys with exact bytes and translated
   assert.ok(!('Ctrl+C' in bytes) && !('Ctrl+D' in bytes), 'Ctrl+C / Ctrl+D quit opencode on an empty prompt: not offered');
   for (const entry of [...list.commands, ...list.keys]) assert.ok(entry.note && I18n.t(entry.note) !== entry.note, `${entry.command || entry.label}: the note "${entry.note}" has a Chinese translation`);
   const shell = SHELL_COMMANDS.commands.map(entry => entry.command);
-  assert.ok(shell.indexOf('opencode') > shell.indexOf('codex resume') && shell.indexOf('opencode -c') === shell.indexOf('opencode') + 1, 'opencode and opencode -c follow the Codex entries');
+  assert.ok(shell.indexOf('opencode') > shell.indexOf('claude --resume') && shell.indexOf('opencode -c') === shell.indexOf('opencode') + 1, 'opencode and opencode -c follow the Claude entries');
   for (const entry of SHELL_COMMANDS.commands) assert.notEqual(I18n.t(entry.note), entry.note, `${entry.command}: translated`);
 });

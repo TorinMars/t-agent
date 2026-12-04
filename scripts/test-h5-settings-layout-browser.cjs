@@ -33,7 +33,7 @@ function mockServer() {
     '/auth/me': { work_dir: null, effective_work_dir: '/home/t/tasks', access_mode: 'remote', authenticator_bound: true, listen_host: '0.0.0.0' },
     '/api/oss/config': { enabled: false, hasAccessKeySecret: false },
     '/api/oss/agent-access': { enabled: true },
-    '/api/agent-skills': { skills: ['t-attention', 'tcli'].map(name => ({ name, description: `The ${name} skill.`, claude: { installed: true, current: true, conflict: null, path: `/home/t/.claude/skills/${name}/SKILL.md` }, codex: { installed: false, current: false, conflict: null, path: `/home/t/.codex/skills/${name}/SKILL.md` } })), old_task_tracker: { claude: false, codex: false }, user: null },
+    '/api/agent-skills': { skills: ['t-attention', 'tcli'].map(name => ({ name, description: `The ${name} skill.`, claude: { installed: true, current: true, conflict: null, path: `/home/t/.claude/skills/${name}/SKILL.md` } })), old_task_tracker: { claude: false }, user: null },
     '/api/browser-ext': { protocol: 1, connected: true, browsers: [{ browser_id: 'br_aaaaaaaaaaaa', name: 'Chrome on macOS', version: '1.0.0', online: true, active: true, browser: { name: 'Chrome' }, last_seen_at: '2026-11-12T10:00:00.000Z' }], extension_dir: '/home/t/t-agent/extensions/chrome', extension_present: true, server_url: 'http://127.0.0.1:3000' },
     '/api/translate/config': { provider: 'deepseek', providers: { deepseek: { label: 'DeepSeek', hasApiKey: true, baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' } } },
     '/api/speech/config': { keySource: 'none', region: 'cn', regions: { cn: { label: 'China', endpoint: 'wss://cn.example/ws' } }, language: 'zh', languages: { zh: 'Chinese' }, model: 'asr-1', noiseThreshold: null, hotwords: '', vocabularyId: '', endpoint: '' },
@@ -42,12 +42,12 @@ function mockServer() {
     '/api/system/version': { app_version: '2.109.0', boot_id: 'b1', restart: { supported: true } },
     '/api/system/engine-name': { name: 'Home Mac', default_name: 'home-mac', custom: true },
     '/api/peer-fs/settings': { enabled: false },
-    '/api/rule-sync': { role: 'off', codex: false, local_changes: [], targets: [], claude_md_path: '~/.claude/CLAUDE.md', import_line: '@shared.md' },
+    '/api/rule-sync': { role: 'off', local_changes: [], targets: [], claude_md_path: '~/.claude/CLAUDE.md', import_line: '@shared.md' },
     '/api/remote-tokens': [{ id: 5, name: 'laptop', token_prefix: 'tae_ab', scopes: 'engine' }],
     '/api/attention/tokens': { tokens: [] },
     '/api/attention/settings/summary': { enabled: false, provider: 'deepseek', model: '', providers: [{ id: 'deepseek', label: 'DeepSeek', hasApiKey: true }] },
   };
-  // A Client that is not the rules source yet: the Codex option is a switch row (saved at once).
+  // A Client that is not the rules source yet: the Rules and skills sync card has no switch row.
   routes['/api/rule-sync'] = { ...routes['/api/rule-sync'], role: 'receive', following: null, received: null };
   window.fetch = async (url, options = {}) => {
     const method = options.method || 'GET';
@@ -166,7 +166,7 @@ async function testPhone(browser, width) {
   assert.deepEqual(await cardsOf(page, 'devices'), ['h5-sec-engine-name', 'h5-sec-environment', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-public-address', 'h5-sec-rule-sync', 'h5-sec-advanced']);
   assert.deepEqual(await page.locator('#h5-set-devices h3.h5-setting-subheading').allTextContents(), ['Environment', 'Link a device', 'Public address', 'Rules and skills sync', 'Advanced']);
   assert.equal(await page.locator('#h5-peer-fs .h5-switch-label').textContent(), 'Sessions can read files on linked devices');
-  await assertSwitches(page, ['h5-peer-fs-enabled', 'h5-rule-sync-codex'], 'Devices');
+  await assertSwitches(page, ['h5-peer-fs-enabled'], 'Devices');
   assert.equal(await page.getAttribute('#h5-devices-advanced-toggle', 'aria-expanded'), 'false', 'Advanced is folded by default');
   assert.equal(await page.locator('#h5-engine-connect-open').isVisible(), false);
   assert.equal(await page.locator('#h5-token-create').isVisible(), false);

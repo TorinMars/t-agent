@@ -7,7 +7,7 @@ const load = name => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 
 
 const row = (id, title) => ({ kind: 'terminal', id, title });
 const tasks = [
-  { ref: 'local|1', title: 'SELF-ONCALL', sessions: { rows: [row('a', 'ONCALL-CC'), row('b', 'ONCALL-CODEX'), row('c', 'notes')] } },
+  { ref: 'local|1', title: 'SELF-ONCALL', sessions: { rows: [row('a', 'ONCALL-CC'), row('b', 'ONCALL-OPEN'), row('c', 'notes')] } },
   { ref: 'remote:1|2', title: 'Old drills', sessions: { rows: [row('d', 'ONCALL drill 03')] } },
   { ref: 'local|3', title: 'Unrelated', sessions: { rows: [row('e', 'shell')] } },
   { ref: 'local|4', title: 'ONCALL notes', sessions: null },

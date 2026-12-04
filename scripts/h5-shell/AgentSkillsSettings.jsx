@@ -8,13 +8,13 @@ import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 
 // "Agent skills", a part of the Settings group "Tasks and files" (`#h5-sec-agent-skills`): the skills that come with T-Agent (t-attention, tcli;
-// services/agent-skills.js) for Claude Code and Codex on the machine that runs this Client, from GET /api/agent-skills, read each time the group
-// opens. Install / Update writes one skill for both agents (POST /api/agent-skills/<name>/install); when the old task-tracker skill is still there,
+// services/agent-skills.js) for Claude Code on the machine that runs this Client, from GET /api/agent-skills, read each time the group
+// opens. Install / Update writes one skill (POST /api/agent-skills/<name>/install); when the old task-tracker skill is still there,
 // "Replace the old task-tracker skill" installs t-attention and then moves the old one into the Client's backups (POST .../t-attention/remove-old).
 // Skill names, agent names and paths are not translated; a skill's description is the server's English text, translated by the dictionary.
 // See "Agent skills" in docs/design/attention-cli-and-listener.md.
 const BASE = '/api/agent-skills';
-const AGENTS = [{ key: 'claude', name: 'Claude Code' }, { key: 'codex', name: 'Codex' }];
+const AGENTS = [{ key: 'claude', name: 'Claude Code' }];
 
 // One agent's state as a chip: { label, tone }.
 export function skillChip(state) {
@@ -125,7 +125,7 @@ function AgentSkillsPart({ opened, call, remote, name }) {
   };
   return (
     <Section id="agent-skills" title="Agent skills" aside={<ScopeLabel />}>
-      <Hint>{remote ? t(`Skills teach Claude Code and Codex to use T-Agent’s commands. They are installed on ${name}, for both agents.`) : t('Skills teach Claude Code and Codex to use T-Agent’s commands. They are installed on the machine that runs this Client, for both agents.')}</Hint>
+      <Hint>{remote ? t(`Skills teach Claude Code to use T-Agent’s commands. They are installed on ${name}.`) : t('Skills teach Claude Code to use T-Agent’s commands. They are installed on the machine that runs this Client.')}</Hint>
       <Box id="h5-agent-skills" aria-busy={data ? 'false' : 'true'} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         {data ? list.map(skill => <SkillCard key={skill.name} skill={skill} busy={busy} onInstall={() => void run(skill.name)} />) : <Hint id="h5-agent-skills-loading">{t('Loading…')}</Hint>}
       </Box>

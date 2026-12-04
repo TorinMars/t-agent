@@ -18,7 +18,6 @@ export function agentName(request) {
   const session = (request && request.session) || {};
   const agent = String(session.agent || '');
   if (agent === 'claude') return 'Claude';
-  if (agent === 'codex') return 'Codex';
   if (agent === 'opencode') return 'OpenCode';
   return String(session.name || '').trim() || 'The session';
 }

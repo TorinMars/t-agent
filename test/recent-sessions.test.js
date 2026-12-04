@@ -37,11 +37,12 @@ test('at most RECENT_MAX entries are kept, the oldest go', async () => {
 test('sessions of other engines are entries of their own, keyed by device, task and terminal', async () => {
   const { noteRecent, recentKey, recentTaskRef } = await load();
   let list = noteRecent([], entry('local', 5, 'default'));
-  list = noteRecent(list, entry('remote:7', 5, 'default', { agent: 'codex' }));
+  list = noteRecent(list, entry('remote:7', 5, 'default', { agent: 'opencode' }));
   assert.equal(list.length, 2, 'the same task id and terminal id on another engine is another session');
   assert.equal(recentKey(list[0]), 'remote:7|5|default');
   assert.equal(recentTaskRef(list[0]), 'remote:7|5', 'the ref openRow takes');
-  assert.equal(list[0].agent, 'codex');
+  assert.equal(list[0].agent, 'opencode');
+  assert.equal(noteRecent([], entry('local', 6, 'default', { agent: 'codex' }))[0].agent, null, 'an agent that is gone (old data): a plain terminal');
 });
 
 test('sessions that are gone are dropped: a task not in the list, a terminal not among the known terminals of its task', async () => {
@@ -156,13 +157,12 @@ test('editRecent renames or forgets one entry and keeps the same list when nothi
   assert.deepEqual(editRecent(list, recentKey(list[0]), null).map(item => item.sourceKey), ['remote:7'], 'forgotten');
 });
 
-test('a Claude or Codex session on another backend keeps its backend in the list; a change of backend is a change; other agents and unknown backends have none', async () => {
+test('a Claude session on another backend keeps its backend in the list; a change of backend is a change; other agents and unknown backends have none', async () => {
   const { noteRecent, cleanEntry } = await load();
   const ds = entry('local', 1, 'c1', { title: 'CLAUDE-DS', agent: 'claude', backend: 'deepseek' });
   assert.equal(cleanEntry(ds).backend, 'deepseek');
   assert.equal(cleanEntry({ ...ds, backend: 'other' }).backend, undefined, 'an unknown backend is dropped');
-  assert.equal(cleanEntry({ ...ds, agent: 'codex' }).backend, 'deepseek', 'a Codex session has one too');
-  assert.equal(cleanEntry({ ...ds, agent: 'codex', backend: 'glm' }).backend, 'glm');
+  assert.equal(cleanEntry({ ...ds, agent: 'codex' }).backend, undefined, 'an agent that is gone has none');
   assert.equal(cleanEntry({ ...ds, agent: 'opencode' }).backend, undefined, 'OpenCode has none');
   assert.equal(cleanEntry({ ...ds, backend: 'official' }).backend, 'official', 'the explicit official is kept (never drawn)');
   const plain = noteRecent([], entry('local', 1, 'c1', { title: 'CLAUDE-DS', agent: 'claude' }));
@@ -174,8 +174,8 @@ test('a Claude or Codex session on another backend keeps its backend in the list
 
 test('going back to Official is a change of the entry, so the tag goes away', async () => {
   const { noteRecent } = await load();
-  const glm = noteRecent([], entry('local', 1, 'x1', { title: 'Codex 1', agent: 'codex', backend: 'glm' }));
-  const back = noteRecent(glm, entry('local', 1, 'x1', { title: 'Codex 1', agent: 'codex', backend: 'official' }));
+  const glm = noteRecent([], entry('local', 1, 'x1', { title: 'Claude 1', agent: 'claude', backend: 'glm' }));
+  const back = noteRecent(glm, entry('local', 1, 'x1', { title: 'Claude 1', agent: 'claude', backend: 'official' }));
   assert.notEqual(back, glm);
   assert.equal(back[0].backend, 'official');
 });

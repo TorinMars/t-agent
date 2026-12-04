@@ -24,12 +24,12 @@ const TASKS = [
 ];
 const TERMINALS = {
   1: [{ terminal_id: 'default', title: 'Terminal 1' }, { terminal_id: 'c1', title: 'Claude work', agent: 'claude' }, { terminal_id: 'x1', title: 'Idle shell' }],
-  2: [{ terminal_id: 'b1', title: 'Codex work', agent: 'codex' }, { terminal_id: 'b2', title: 'Beta shell' }],
+  2: [{ terminal_id: 'b1', title: 'OpenCode work', agent: 'opencode' }, { terminal_id: 'b2', title: 'Beta shell' }],
   3: [{ terminal_id: 'g1', title: 'Gamma shell' }],
   4: [{ terminal_id: 'd1', title: 'Delta shell' }],
 };
 // Task 1: the plain shell runs, the Claude terminal is idle but one of its sub-agents runs, x1 is idle; a running chat must not count.
-// Task 2: the Codex session finished and waits for acceptance ('done'); task 3: a pending shell; task 4: idle. Task 99 is not in the list.
+// Task 2: the OpenCode session finished and waits for acceptance ('done'); task 3: a pending shell; task 4: idle. Task 99 is not in the list.
 const BUSY = { 1: { default: 'running' }, 2: { b1: 'done' }, 3: { g1: 'done' }, 99: { z: 'running' } };
 let activity = BUSY;
 let subagents = { 1: { c1: 2 } };

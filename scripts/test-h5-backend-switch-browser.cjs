@@ -1,6 +1,6 @@
 // "Switch backend" in the page ("Switch backend" in docs/design/agent-backends.md), in real Chromium with every route mocked (no real provider, no key: the keys
 // below do not exist), at computer size (1440x900, a mouse) and phone size (390x844, touch):
-// - Who has it: the session header's More menu row `#h5-session-backend` for a Claude and a Codex session, none for OpenCode, a plain terminal; the session row's
+// - Who has it: the session header's More menu row `#h5-session-backend` for a Claude session, none for OpenCode, a plain terminal or a row of an agent the page no longer has; the session row's
 //   menu of the task list has "Switch backend…" for the same sessions; the blue tag of the header is a button "Switch backend" that opens the same dialog.
 // - The dialog: the options with their notes (Official's login, "<model> · key saved", "No key yet" with "Add key", the engine's reason for an unavailable
 //   one); the current one marked "now"; Switch stays off until another backend is chosen; "Add key" goes to Settings, Agent backends.
@@ -25,13 +25,13 @@ const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.SCREENSHOTS || '';
 const SHORT = { timeout: 4000 };
-const TOO_OLD = 'Codex 0.150.0 is too old for DeepSeek. Update Codex to 0.164.0 or newer.';
+const TOO_OLD = 'Claude Code 2.0.0 is too old for DeepSeek. Update Claude Code to 2.1.0 or newer.';
 
 const LOCAL_TASKS = [{ id: 1, title: 'release-notes', status: 'doing' }];
 const baseTerminals = () => [
   { terminal_id: 'default', title: 'Terminal 1' },
   { terminal_id: 'cl1', title: 'Claude 1', agent: 'claude' },
-  { terminal_id: 'cx1', title: 'Codex 1', agent: 'codex' },
+  { terminal_id: 'cx1', title: 'Old agent 1', agent: 'codex' }, // a row of an agent that is gone (an older engine, old data): a plain terminal for the page
   { terminal_id: 'oc1', title: 'OpenCode 1', agent: 'opencode' },
 ];
 // Linked engines: K01 has no switch route; K02 has them and can run Claude on GLM only.
@@ -42,17 +42,15 @@ const REMOTES = [
 
 // What the engine answers to GET …/backends for `row` (`state`: what the server sees of the session).
 function optionsOf(server, row) {
-  const codex = row.agent === 'codex';
-  const model = id => (id === 'deepseek' ? 'deepseek-flash' : codex ? 'glm-5.4' : 'glm-5.4[1m]');
-  // What each choice does with the conversation: Claude resumes; Codex forks onto a provider and starts a new conversation back on Official.
-  const session = id => (id === (row.backend || null) ? 'resume' : !codex ? 'resume' : id ? 'fork' : 'fresh');
-  const withSession = option => ({ ...option, session: session(option.id) });
+  const model = id => (id === 'deepseek' ? 'deepseek-flash' : 'glm-5.4[1m]');
+  // What each choice does with the conversation: Claude resumes on every backend.
+  const withSession = option => ({ ...option, session: 'resume' });
   return {
     agent: row.agent, current: row.backend || null, state: server.state, session: 'resume',
     options: [
       { id: null, label: 'Official', available: true },
-      server.tooOld && codex
-        ? { id: 'deepseek', label: 'DeepSeek', model: model('deepseek'), key_set: true, available: false, reason: 'CODEX_TOO_OLD', message: TOO_OLD }
+      server.tooOld
+        ? { id: 'deepseek', label: 'DeepSeek', model: model('deepseek'), key_set: true, available: false, reason: 'CLAUDE_TOO_OLD', message: TOO_OLD }
         : { id: 'deepseek', label: 'DeepSeek', model: model('deepseek'), key_set: server.keys.deepseek, available: true },
       { id: 'glm', label: 'GLM', model: model('glm'), key_set: server.keys.glm, region: 'cn', available: true },
     ].map(withSession),
@@ -178,11 +176,7 @@ async function whoChecks(t) {
   assert.equal(await page.locator('#h5-session-backend').isEnabled(), true, `${size}: a local Claude session can switch`);
   await closeMenu();
   assert.equal(await tag().count(), 0, `${size}: Official has no tag`);
-  await show('Codex 1');
-  await more();
-  assert.equal(await page.locator('#h5-session-backend').count(), 1, `${size}: a Codex session has the row too`);
-  await closeMenu();
-  for (const title of ['OpenCode 1', 'Terminal 1']) {
+  for (const title of ['OpenCode 1', 'Terminal 1', 'Old agent 1']) {
     await show(title);
     await more();
     assert.equal(await page.locator('#h5-session-backend').count(), 0, `${size}: ${title} has no "Switch backend…"`);
@@ -190,7 +184,7 @@ async function whoChecks(t) {
   }
   // The session row's menu in the task list.
   await t.openSheet();
-  for (const [title, has] of [['Claude 1', true], ['Codex 1', true], ['OpenCode 1', false], ['Terminal 1', false]]) {
+  for (const [title, has] of [['Claude 1', true], ['OpenCode 1', false], ['Terminal 1', false], ['Old agent 1', false]]) {
     await t.press(page.locator('#h5-tasks .h5-terminal-row', { hasText: title }).first().locator('.h5-terminal-more'));
     await page.locator('#h5-session-menu-actions').waitFor(SHORT);
     const items = await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();
@@ -266,14 +260,14 @@ async function stateChecks(t) {
   const { page, server, wide, press, show, openDialog, closeDialog, notes, tag } = t;
   const size = wide ? 'computer' : 'phone';
   server.keys.glm = true;
-  await show('Codex 1');
+  await show('Claude 1');
   // The answer says the agent works.
   server.state = 'running';
   await openDialog();
-  assert.match(await page.locator('#h5-backend-switch-working').textContent(), /^Codex is working\. Switching stops the current turn; what it has written to files so far stays\./, `${size}: the warning names the agent`);
+  assert.match(await page.locator('#h5-backend-switch-working').textContent(), /^Claude is working\. Switching stops the current turn; what it has written to files so far stays\./, `${size}: the warning names the agent`);
   await page.locator('input[data-backend="glm"]').check({ force: true }).catch(async () => press(page.locator('#h5-backend-switch input[data-backend="glm"]')));
   assert.equal(await page.locator('#h5-backend-switch-go').textContent(), 'Stop and switch', `${size}: the button says what it does`);
-  assert.equal(await page.locator('#h5-backend-switch-note').textContent(), 'Codex continues this conversation as a copy on the new backend. The current conversation stays in Earlier sessions. The text of this terminal is cleared.', `${size}: Codex onto a provider says it forks`);
+  assert.equal(await page.locator('#h5-backend-switch-note').textContent(), 'The session restarts and continues this conversation on the new backend. The text of this terminal is cleared; the conversation is not.', `${size}: Claude onto a provider says it continues the conversation`);
   assert.equal(await page.locator('#h5-backend-switch-go').evaluate(node => getComputedStyle(node).color !== getComputedStyle(document.querySelector('#h5-backend-switch-cancel')).color), true, `${size}: it is in the error colour, not the cancel colour`);
   await shot(page, `${size}-3-working.png`);
   // The request holds: the busy line and the off buttons.
@@ -284,7 +278,7 @@ async function stateChecks(t) {
   assert.equal(await page.locator('#h5-backend-switch-busy').textContent(), 'Restarting on GLM…', `${size}: the progress line names the backend`);
   assert.equal(await page.locator('#h5-backend-switch-cancel').isDisabled(), true, `${size}: Cancel is off while it runs`);
   assert.equal(await page.locator('#h5-backend-switch-go').isDisabled(), true, `${size}: so is Switch`);
-  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals/cx1/backend', { backend: 'glm', force: true }], `${size}: a working session sends force`);
+  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals/cl1/backend', { backend: 'glm', force: true }], `${size}: a working session sends force`);
   await shot(page, `${size}-4-busy.png`);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#h5-backend-switch').count(), 1, `${size}: Escape does not close it while it runs`);
@@ -306,27 +300,27 @@ async function stateChecks(t) {
   await press(page.locator('#h5-backend-switch input[data-backend="deepseek"]'));
   await press(page.locator('#h5-backend-switch-go'));
   await page.locator('#h5-backend-switch-working').waitFor(SHORT);
-  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals/cx1/backend', { backend: 'deepseek' }], `${size}: the first try had no force`);
-  assert.match(await page.locator('#h5-backend-switch-working').textContent(), /^Codex is waiting for an answer\. Switching ends that question/, `${size}: the 409 names the state`);
+  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals/cl1/backend', { backend: 'deepseek' }], `${size}: the first try had no force`);
+  assert.match(await page.locator('#h5-backend-switch-working').textContent(), /^Claude is waiting for an answer\. Switching ends that question/, `${size}: the 409 names the state`);
   assert.equal(await page.locator('#h5-backend-switch-go').textContent(), 'Stop and switch', `${size}: the dialog turned into the working state`);
   assert.equal(await page.locator('#h5-backend-switch-error').count(), 0, `${size}: no error line for it`);
   await press(page.locator('#h5-backend-switch-go'));
   await page.locator('#h5-backend-switch').waitFor({ state: 'detached', ...SHORT });
-  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals/cx1/backend', { backend: 'deepseek', force: true }], `${size}: then it is sent with force`);
+  assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals/cl1/backend', { backend: 'deepseek', force: true }], `${size}: then it is sent with force`);
   await tag().waitFor(SHORT);
   assert.equal(await tag().textContent(), 'DeepSeek');
-  // Back on Official a Codex conversation cannot go on: the dialog says a new one starts, before the person switches.
+  // Back on Official the conversation goes on too.
   server.state = 'idle';
   await openDialog();
   await press(page.locator('#h5-backend-switch input[data-backend="official"]'));
-  assert.equal(await page.locator('#h5-backend-switch-note').textContent(), 'Codex cannot carry this conversation back to Official: a new conversation starts here; the current one stays in Earlier sessions.', `${size}: Codex back to Official says it starts new`);
+  assert.equal(await page.locator('#h5-backend-switch-note').textContent(), 'The session restarts and continues this conversation on the new backend. The text of this terminal is cleared; the conversation is not.', `${size}: back to Official says it continues`);
   await closeDialog();
   // An option the engine says is unavailable keeps its reason and cannot be chosen.
   server.state = 'idle';
   server.tooOld = true;
-  delete server.terminals.find(row => row.terminal_id === 'cx1').backend; // the page reads the list again: Official
+  delete server.terminals.find(row => row.terminal_id === 'cl1').backend; // the page reads the list again: Official
   await page.reload();
-  await show('Codex 1');
+  await show('Claude 1');
   await openDialog();
   const rows = await notes();
   assert.deepEqual(rows[1], ['deepseek', true, TOO_OLD, false], `${size}: the unavailable option shows the engine's reason and is off`);

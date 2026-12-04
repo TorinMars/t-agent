@@ -4,7 +4,7 @@
 // Its first 10px of travel decide what a drag on it is (`handleAxis`):
 // - Up or down: it scrolls the terminal, like the spring of the old wheel strip. The handle follows the finger, pulled up scrolls to older lines,
 //   pulled down to newer, faster the further it is pulled; the normal buffer with `term.scrollLines`, the alternate buffer (Claude Code, vim,
-//   tmux, Codex) with wheel events on xterm's screen, which xterm forwards to the program. Let go, it springs back and the scrolling stops.
+//   tmux) with wheel events on xterm's screen, which xterm forwards to the program. Let go, it springs back and the scrolling stops.
 // - Toward the inside: the ball comes out. Under 40px of travel the handle stretches toward the finger like a bubble (a tail and a head that
 //   grows into the 52px ball); lifted then, it springs back and nothing happens. Past 40px it lets go: the ball under the finger.
 // - Held still for 500 ms: it is picked up to be moved, and the lift snaps it to the nearest edge.

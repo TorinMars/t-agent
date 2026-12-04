@@ -18,9 +18,9 @@ const rev = n => String(n).padStart(64, '0');
 const pageErrors = [];
 
 const base = (fields = {}) => ({
-  role: 'off', codex: true, shared_rules_path: '/Users/me/.claude/shared/CLAUDE.shared.md', shared_rules_exists: true,
+  role: 'off', shared_rules_path: '/Users/me/.claude/shared/CLAUDE.shared.md', shared_rules_exists: true,
   import_line: '@~/.claude/shared/CLAUDE.shared.md', import_line_present: false, claude_md_path: '/Users/me/.claude/CLAUDE.md',
-  codex_agents_path: '/Users/me/.codex/AGENTS.md', codex_block_present: false, skills: [], following: null,
+  skills: [], following: null,
   received: { revision: null, synced_at: null, conflicts: [] }, revision: null, bundle_error: null, warnings: [], local_error: null, last_change_at: null, targets: [],
   ...fields,
 });
@@ -109,7 +109,6 @@ async function openPage(browser, { wide = false, model }) {
       if (pathname === '/api/rule-sync' && method === 'PUT') {
         if (body.role) model.view = { source: sourceView, receive: receiveView, off: base }[body.role]({ import_line_present: model.view.import_line_present });
         if (body.skills) model.view = { ...model.view, skills: model.view.skills.map(skill => ({ ...skill, shared: body.skills.includes(skill.name) })) };
-        if (body.codex !== undefined) model.view = { ...model.view, codex: body.codex };
         if (body.claude_settings_keys) model.view = { ...model.view, claude_settings: claudeSource(body.claude_settings_keys) };
         if (body.keep_local) model.view = { ...model.view, claude_settings: claudeReceiver(body.keep_local) };
         return json(model.view);
@@ -117,7 +116,7 @@ async function openPage(browser, { wide = false, model }) {
       if (pathname === '/api/rule-sync/create-shared') { model.view = { ...model.view, shared_rules_exists: true }; return json(model.view); }
       if (pathname === '/api/rule-sync/push') return json(model.view);
       if (pathname === '/api/rule-sync/reset-source') { model.view = { ...model.view, following: null, received: { revision: null, synced_at: null, conflicts: [] } }; return json(model.view); }
-      if (pathname === '/api/rule-sync/remove-import') { model.view = { ...model.view, import_line_present: false, codex_block_present: false }; return json(model.view); }
+      if (pathname === '/api/rule-sync/remove-import') { model.view = { ...model.view, import_line_present: false }; return json(model.view); }
       if (pathname === '/api/rule-sync/dismiss-local-changes') { model.view = { ...model.view, local_changes: [] }; return json(model.view); }
     }
     return json({ error: 'not mocked' }, 404);
@@ -168,7 +167,7 @@ async function testSource(browser, { wide = false } = {}) {
   const { tap, open, shot } = helpers(page, wide);
   await open();
   assert.equal(await page.locator('#h5-rule-sync-role-source').isChecked(), true, 'the saved role is echoed');
-  assert.equal(await page.locator('#h5-rule-sync-codex').isChecked(), true);
+  assert.equal(await page.locator('#h5-rule-sync-codex').count(), 0, 'there is no Codex switch any more');
   assert.equal(await page.locator('#h5-rule-sync-path').innerText(), '/Users/me/.claude/shared/CLAUDE.shared.md');
   assert.equal(await page.locator('#h5-rule-sync-create').count(), 0, 'an existing file has no Create button');
   assert.equal(await page.locator('#h5-rule-sync-skill-deploy').isChecked(), true);
@@ -200,9 +199,6 @@ async function testSource(browser, { wide = false } = {}) {
   await waitCall(page, model, call => call.method === 'PUT' && call.body.skills);
   assert.deepEqual(lastCall(model).body, { skills: ['deploy', 'notes'] });
   await page.waitForFunction(() => document.querySelector('#h5-rule-sync-skill-notes').checked);
-  await tap('#h5-rule-sync-codex');
-  await waitCall(page, model, call => call.method === 'PUT' && call.body.codex === false);
-  await page.waitForFunction(() => !document.querySelector('#h5-rule-sync-codex').checked);
 
   await tap('#h5-rule-sync-push');
   await waitCall(page, model, call => call.pathname === '/api/rule-sync/push');
@@ -308,7 +304,7 @@ async function testEditor(browser, { wide = false } = {}) {
   await text.fill('# Shared rules\n\nUse short sentences.\nOne more rule.\n');
   await tap('#h5-rule-sync-editor-save');
   assert.deepEqual(await waitPut(page, model, 1), { content: '# Shared rules\n\nUse short sentences.\nOne more rule.\n', base_revision: rev(1) });
-  await feedbackMatches(page, /Saved\. The receivers get it automatically within a few seconds\. Running Claude and Codex sessions read it after a restart\./);
+  await feedbackMatches(page, /Saved\. The receivers get it automatically within a few seconds\. Running Claude sessions read it after a restart\./);
   assert.equal(await page.locator('#h5-rule-sync-editor-save').isDisabled(), true);
 
   // Ctrl+S (Cmd+S on a Mac) saves with the new revision.
@@ -466,7 +462,8 @@ async function testClaudeSettings(browser, { wide = false } = {}) {
   await page.waitForFunction(() => !document.querySelector('#h5-claude-settings-keep-model').checked);
   // Nothing received yet.
   model.view = receiveView({ claude_settings: { ...claudeReceiver(), received: [], files: [] } });
-  await tap('#h5-rule-sync-codex'); // any save reads the view again
+  await page.reload();
+  await open(); // read the view again
   await page.locator('#h5-claude-settings-none').waitFor();
   assert.equal(await page.locator('#h5-claude-settings-none').innerText(), 'No Claude settings received yet.');
   await context.close();

@@ -3,7 +3,7 @@
 // - New session: opened by the "+" of a task (the shown one, another one, a task of another service) and by "New session" in the empty terminal area. It
 //   names the task (and its service), acts on that row's own task and service, Enter in the name field makes a new session of the highlighted choice (Claude
 //   session first; the full keyboard flow is in test-h5-new-session-keys-browser.cjs), each choice works (New Terminal,
-//   Claude / Codex sessions with their sub-list and Back), Cancel, Escape, the back gesture and a tap beside it close it, busy and error are shown in it.
+//   Claude sessions with their sub-list and Back), Cancel, Escape, the back gesture and a tap beside it close it, busy and error are shown in it.
 // - New task: opened by "New task"; "Create on", the working directory hint and check, busy and error, closes when made and opens the new task.
 // Both stay usable with the on-screen keyboard up (a smaller fake visual viewport, as iOS), and keys typed while one is open do not go to the terminal.
 // SCREENSHOTS=<dir> saves both dialogs at 390px.
@@ -15,7 +15,7 @@ const { settled } = require('./browser-test-wait.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
-const CHOICES = ['Claude session', 'Codex session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
 const LOCAL_TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title: 'Beta', status: 'doing' }, { id: 3, title: 'Gamma', status: 'doing' }];
 const REMOTE_TASKS = [{ id: 1, title: 'Remote one', status: 'doing' }]; // the same id as Alpha: the id alone does not say which task is meant
 const SHORT = { timeout: 2000 };
@@ -209,20 +209,20 @@ const CASES = [
     await t.shown('Remote one');
     assert.deepEqual(t.server.posts, [['/api/remote-servers/7/tasks/1/terminals', { agent: 'claude', session_id: 's1', title: 'Kept' }]], 'on that service, resuming that session');
   }],
-  ['Codex session: New Codex session, and Enter in its list runs it', async t => {
+  ['Claude session: New Claude session, and Enter in its list runs it', async t => {
     await t.openDialog('Alpha');
-    await t.press(t.choices.filter({ hasText: 'Codex session' }).locator('xpath=following-sibling::span'));
-    await t.choices.filter({ hasText: 'New Codex session' }).waitFor();
-    await t.press(t.choices.filter({ hasText: 'New Codex session' }));
-    await t.gone('after New Codex session');
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+    await t.choices.filter({ hasText: 'New Claude session' }).waitFor();
+    await t.press(t.choices.filter({ hasText: 'New Claude session' }));
+    await t.gone('after New Claude session');
     await t.openSheet();
     await t.openDialog('Alpha');
-    await t.press(t.choices.filter({ hasText: 'Codex session' }).locator('xpath=following-sibling::span'));
-    await t.choices.filter({ hasText: 'New Codex session' }).waitFor();
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+    await t.choices.filter({ hasText: 'New Claude session' }).waitFor();
     await t.nameField.fill('Fix');
     await t.nameField.press('Enter');
-    await t.gone('after Enter in the Codex list');
-    assert.deepEqual(t.server.posts, [['/api/tasks/1/terminals', { agent: 'codex' }], ['/api/tasks/1/terminals', { agent: 'codex', title: 'Fix' }]]);
+    await t.gone('after Enter in the Claude list');
+    assert.deepEqual(t.server.posts, [['/api/tasks/1/terminals', { agent: 'claude' }], ['/api/tasks/1/terminals', { agent: 'claude', title: 'Fix' }]]);
   }],
   ['Cancel, Escape, the back gesture and a tap beside it close it; nothing is made and a new one starts empty', async t => {
     const sentBefore = await t.page.evaluate(() => window.sent.length);

@@ -1,6 +1,6 @@
 // OpenCode as the third agent of the page ("Session menu" in docs/design/page-task-list.md), in real Chromium with the routes mocked, at computer
 // size (1440x900, a mouse) and phone size (390x844, touch):
-// - New session: the first list is Claude session, Codex session, OpenCode session, New Terminal, each with its mark (the OpenCode mark is two
+// - New session: the first list is Claude session, OpenCode session, New Terminal, each with its mark (the OpenCode mark is two
 //   rectangles, never Claude's sparkle); a press on OpenCode session opens its sub-list from GET …/agent-sessions?agent=opencode (New OpenCode session,
 //   the earlier sessions with the time they were last used, Back); New OpenCode session and Enter on the highlighted kind make a terminal with
 //   agent 'opencode'.
@@ -25,7 +25,7 @@ const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.SCREENSHOTS || '';
 const SHORT = { timeout: 3000 };
-const CHOICES = ['Claude session', 'Codex session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude session', 'OpenCode session', 'New Terminal', 'Shell notebook'];
 const OC_COMMANDS = ['/new', '/sessions', '/compact', '/models', '/agents', '/undo', '/redo', '/diff', '/status', '/help'];
 const OC_KEYS = ['Esc', 'Tab', 'Ctrl+J', 'Ctrl+X B', 'Ctrl+X L'];
 // 11-22 18:40 and 11-21 09:12 in the browser's time zone (the page shows local time).
@@ -128,13 +128,13 @@ async function dialogChecks(t) {
   const size = wide ? 'computer' : 'phone';
   // This machine: the four kinds, each with its mark.
   await t.openDialog('release-notes');
-  assert.deepEqual(await labels(), CHOICES, `${size}: the choices, OpenCode session after Codex`);
+  assert.deepEqual(await labels(), CHOICES, `${size}: the choices, OpenCode session after Claude`);
   const first = await marks(page);
-  assert.deepEqual(first.map(item => item.mark), ['claude', 'codex', 'opencode', 'shell', 'notebook'], `${size}: each row starts with its mark`);
-  assert.equal(first[2].rects, 2, `${size}: the OpenCode mark is the self-drawn block, not the Claude sparkle`);
-  assert.deepEqual(first.map(item => item.glyph), ['✳', '', '', '>_', ''], `${size}: the text marks are drawn by CSS`);
+  assert.deepEqual(first.map(item => item.mark), ['claude', 'opencode', 'shell', 'notebook'], `${size}: each row starts with its mark`);
+  assert.equal(first[1].rects, 2, `${size}: the OpenCode mark is the self-drawn block, not the Claude sparkle`);
+  assert.deepEqual(first.map(item => item.glyph), ['✳', '', '>_', ''], `${size}: the text marks are drawn by CSS`);
   assert.ok(first.every(item => !item.disabled && (!item.note || item.mark === 'notebook')), `${size}: this machine runs every kind`);
-  assert.deepEqual(await choices.allTextContents(), [...CHOICES.slice(0, 4), 'Shell notebookCells of shell commands that share one shell'], `${size}: a row's text is only its words (and Shell notebook's caption)`);
+  assert.deepEqual(await choices.allTextContents(), [...CHOICES.slice(0, 3), 'Shell notebookCells of shell commands that share one shell'], `${size}: a row's text is only its words (and Shell notebook's caption)`);
   await shot(page, `${size}-1-new-session.png`);
   // The OpenCode sub-list: New OpenCode session, the earlier sessions newest first with their time, Back.
   await t.press(choices.filter({ hasText: 'OpenCode session' }).locator('xpath=following-sibling::span'));
@@ -162,19 +162,18 @@ async function dialogChecks(t) {
   await page.waitForFunction(() => document.querySelector('#h5-new-session .h5-choice-note'), null, SHORT);
   assert.deepEqual(await labels(), CHOICES, `${size}: K01 lists the same kinds`);
   const old = await marks(page);
-  assert.deepEqual(old.map(item => item.disabled), [false, false, true, false, true], `${size}: OpenCode session (and Shell notebook) are greyed on K01`);
-  assert.equal(old[2].note, 'K01 needs an update first', `${size}: the row says why`);
-  assert.equal(await choices.nth(2).getAttribute('role'), null, `${size}: the greyed row is not a keyboard choice`);
+  assert.deepEqual(old.map(item => item.disabled), [false, true, false, true], `${size}: OpenCode session (and Shell notebook) are greyed on K01`);
+  assert.equal(old[1].note, 'K01 needs an update first', `${size}: the row says why`);
+  assert.equal(await choices.nth(1).getAttribute('role'), null, `${size}: the greyed row is not a keyboard choice`);
   if (wide) {
     await page.locator('#h5-new-name-input').focus();
     await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
     const on = await page.evaluate(() => [...document.querySelectorAll('#h5-term-menu-actions [aria-selected="true"]')].map(node => node.textContent));
-    assert.deepEqual(on, ['New Terminal'], 'Down from Codex session skips the greyed row');
+    assert.deepEqual(on, ['New Terminal'], 'Down from Claude session skips the greyed row');
   }
   await shot(page, `${size}-3-older-engine.png`);
   const before = server.posts.length;
-  await choices.nth(2).dispatchEvent('click');
+  await choices.nth(1).dispatchEvent('click');
   await page.waitForTimeout(200);
   assert.equal(server.posts.length, before, `${size}: a press on the greyed row makes nothing`);
   assert.deepEqual(await labels(), CHOICES, `${size}: and opens no sub-list`);
@@ -182,7 +181,7 @@ async function dialogChecks(t) {
   // An Engine that lists terminal:opencode (K02) offers it.
   await t.openDialog('Remote 8');
   const fresh = await marks(page);
-  assert.deepEqual(fresh.map(item => item.disabled), [false, false, false, false, true], `${size}: K02 offers OpenCode session (not Shell notebook: no terminal:notebook)`);
+  assert.deepEqual(fresh.map(item => item.disabled), [false, false, false, true], `${size}: K02 offers OpenCode session (not Shell notebook: no terminal:notebook)`);
   await t.press(choices.filter({ hasText: 'OpenCode session' }).locator('xpath=following-sibling::span'));
   await choices.filter({ hasText: 'New OpenCode session' }).waitFor();
   assert.equal(server.sessionQueries.at(-1), '/api/remote-servers/8/tasks/1/agent-sessions?agent=opencode', `${size}: K02's sessions are asked for`);
@@ -234,7 +233,7 @@ async function listChecks(t) {
   await page.locator('.h5-add-menu').waitFor();
   const shell = await page.locator('.h5-add-menu .h5-add-menu-command').allTextContents();
   assert.ok(shell.includes('opencode') && shell.includes('opencode -c'), `${size}: the shell list starts OpenCode (${shell.join(', ')})`);
-  assert.ok(shell.indexOf('opencode') > shell.indexOf('codex resume'), `${size}: after the Codex entries`);
+  assert.ok(shell.indexOf('opencode') > shell.indexOf('claude --resume'), `${size}: after the Claude entries`);
   await press(page.locator('#h5-commands'));
   await page.locator('.h5-add-menu').waitFor({ state: 'detached', ...SHORT });
   // The Recent tab: the OpenCode session with its mark and kind.

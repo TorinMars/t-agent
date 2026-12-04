@@ -44,18 +44,18 @@ test('the divider goes only between used and never used commands', async () => {
   assert.deepEqual([all.used.map(entry => entry.command), all.rest.length], [['b', 'c', 'a'], 0], 'everything used: nothing after it, so no divider');
 });
 
-test('Claude Code, Codex and the shell keep their own order', async () => {
+test('Claude Code, OpenCode and the shell keep their own order', async () => {
   const { recordUse, usesFor } = await load();
   const storage = memory();
   recordUse('claude', '/compact', { now: 10, storage });
-  recordUse('codex', '/status', { now: 20, storage });
+  recordUse('opencode', '/status', { now: 20, storage });
   recordUse(null, 'git status', { now: 30, storage });
   assert.deepEqual(usesFor('claude', storage), { '/compact': 10 });
-  assert.deepEqual(usesFor('codex', storage), { '/status': 20 });
+  assert.deepEqual(usesFor('opencode', storage), { '/status': 20 });
   assert.deepEqual(usesFor(null, storage), { 'git status': 30 });
   assert.deepEqual(usesFor('something-else', storage), { 'git status': 30 }, 'an unknown agent is a plain shell');
-  assert.equal(recordUse('codex', '/clear', { now: 40, storage }), false, 'a Claude command is not part of the Codex list');
-  assert.deepEqual(usesFor('codex', storage), { '/status': 20 });
+  assert.equal(recordUse('opencode', '/clear', { now: 40, storage }), false, 'a Claude command is not part of the OpenCode list');
+  assert.deepEqual(usesFor('opencode', storage), { '/status': 20 });
 });
 
 test('commands that are no longer in the list are ignored and dropped at the next use', async () => {
@@ -67,20 +67,29 @@ test('commands that are no longer in the list are ignored and dropped at the nex
   assert.deepEqual(JSON.parse(storage.data[RECENCY_KEY]).claude, { '/model': 5, '/clear': 200 }, 'the stored kind holds only commands of its list');
 });
 
+test('the stored list of an agent the page no longer has is ignored and dropped at the next use', async () => {
+  const { RECENCY_KEY, recordUse, usesFor } = await load();
+  const storage = memory({ [RECENCY_KEY]: JSON.stringify({ claude: { '/model': 5 }, codex: { '/status': 9 } }) });
+  assert.deepEqual(usesFor('codex', storage), {}, 'an agent that is gone is a plain shell');
+  assert.deepEqual(usesFor('claude', storage), { '/model': 5 });
+  recordUse('claude', '/clear', { now: 200, storage });
+  assert.deepEqual(Object.keys(JSON.parse(storage.data[RECENCY_KEY])), ['claude']);
+});
+
 test('the order survives a reload, and broken or missing storage never throws', async () => {
   const { RECENCY_KEY, recordUse, usesFor } = await load();
   const storage = memory();
-  recordUse('codex', '/review', { now: 1234, storage });
+  recordUse('opencode', '/diff', { now: 1234, storage });
   const reloaded = memory({ [RECENCY_KEY]: storage.data[RECENCY_KEY] });
-  assert.deepEqual(usesFor('codex', reloaded), { '/review': 1234 });
-  assert.deepEqual(usesFor('codex', memory({ [RECENCY_KEY]: '{not json' })), {});
-  assert.deepEqual(usesFor('codex', memory({ [RECENCY_KEY]: '[1,2]' })), {});
-  assert.deepEqual(usesFor('codex', null), {});
-  assert.equal(recordUse('codex', '/review', { storage: null }), false);
+  assert.deepEqual(usesFor('opencode', reloaded), { '/diff': 1234 });
+  assert.deepEqual(usesFor('opencode', memory({ [RECENCY_KEY]: '{not json' })), {});
+  assert.deepEqual(usesFor('opencode', memory({ [RECENCY_KEY]: '[1,2]' })), {});
+  assert.deepEqual(usesFor('opencode', null), {});
+  assert.equal(recordUse('opencode', '/diff', { storage: null }), false);
   const refusing = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); } };
-  assert.equal(recordUse('codex', '/review', { storage: refusing }), false);
+  assert.equal(recordUse('opencode', '/diff', { storage: refusing }), false);
   const throwing = { getItem: () => { throw new Error('SecurityError'); }, setItem() {} };
-  assert.deepEqual(usesFor('codex', throwing), {});
+  assert.deepEqual(usesFor('opencode', throwing), {});
 });
 
 test('the time words, in English and Chinese', async () => {

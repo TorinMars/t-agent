@@ -173,7 +173,7 @@ async function partsOfTab(page) {
 
 const EXPECTED = {
   shared: {
-    'tasks-files': { headings: ['Image and file upload', 'Browser workflows', 'Site library', 'Agent backends'], marks: [] },
+    'tasks-files': { headings: ['Alibaba Cloud OSS', 'Tencent Cloud COS', 'Browser workflows', 'Site library', 'Agent backends'], marks: [] },
     'voice-translate': { headings: ['Voice input', 'Translation'], marks: [] },
     devices: { headings: ['Settings sync', 'Show in task list', 'Environment'], marks: ['#h5-shown-devices', '#h5-settings-sync'] },
     attention: { headings: ['Plugins', 'Desktop window (macOS)', 'AI summary'], marks: ['#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-attention-widget-language'] },
@@ -355,7 +355,7 @@ async function testSearchAndPointer(browser) {
   await page.locator('#h5-confirm').waitFor({ state: 'visible' });
   const asked = await answerConfirm(page, false, { touch: true });
   assert.match(asked, /Discard changes\?/);
-  assert.match(asked, /Image and file upload has edits that are not saved\./);
+  assert.match(asked, /Alibaba Cloud OSS has edits that are not saved\./);
   assert.equal(await chosenTab(page), 'shared', 'Keep editing stays on the tab');
   await page.locator('#h5-settings-tab-local').tap();
   await answerConfirm(page, true, { touch: true });
@@ -374,7 +374,7 @@ async function testSearchAndPointer(browser) {
 
 // The settings sync turned off on this service, K01 still linked: the tabs are this device, K01 and the others, without Shared.
 const ALL_LOCAL = {
-  'tasks-files': { headings: ['Working directory', 'Image and file upload', 'Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends'], marks: [] },
+  'tasks-files': { headings: ['Working directory', 'Alibaba Cloud OSS', 'Tencent Cloud COS', 'Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends'], marks: [] },
   'voice-translate': { headings: ['Voice input', 'Translation'], marks: [] },
   keyboard: { headings: ['Vibration on key taps'], marks: [] },
   devices: { headings: ['Environment', 'Link a device', 'Public address', 'Rules and skills sync', 'Advanced'], marks: ['#h5-engine-list'] },

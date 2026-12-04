@@ -10,7 +10,7 @@ The devices joined by service links keep one set of settings: a change on any of
 | --- | --- | --- |
 | `translate` | shared | `translator:<owner>` (encrypted; providers, API keys, models, enabled) |
 | `voice` | shared | `speech:<owner>` (encrypted; Alibaba key, region, model, language, hot words). `DASHSCOPE_API_KEY` of the environment and the page's localStorage are not part of it |
-| `oss` | shared | `oss-images:<owner>` (encrypted; bucket, AccessKey ID and secret, prefix, public address) |
+| `oss` | shared | `oss-images:<owner>` (encrypted; the Alibaba Cloud OSS and the Tencent Cloud COS settings side by side (`providers`), which one uploads (`uploadProvider`), and the old single-service fields mirroring the upload service for older engines; an old-shape value from an older engine is merged as the setting of its service only, see "Two services side by side" in [upload-oss.md](upload-oss.md)) |
 | `oss-agent-access` | shared | `oss_agent_access_v1` (the tcli switch) |
 | `agent-config` | shared | `defaults` of `agent-config:<owner>` (the Claude defaults; no value while there is none; a `codex` part from an older engine is accepted and ignored). Its per-server overrides and push results stay per device: they are keyed by `local` and this machine's `remote_servers` row ids, which mean other machines (or nothing) on another engine, and each engine pushes to its own targets. A value from a peer is checked as a save is and is not pushed to the agents by itself |
 | `attention-summary` | shared | `attention-summary:<owner>` (encrypted; enabled, provider, model; the keys are the translator's) |

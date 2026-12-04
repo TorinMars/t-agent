@@ -16,7 +16,7 @@ import { DialogError, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { shallowEqual } from './store.mjs';
 import { useStore } from './use-store.mjs';
-import { AGENTS, switchRuns } from './agent-backend.mjs';
+import { AGENTS, forkRuns, switchRuns } from './agent-backend.mjs';
 import { switchView } from './backend-switch.mjs';
 
 // "Switch backend" ("Switch backend" in docs/design/page-dialogs.md; the rules in docs/design/agent-backends.md): a running Claude session continues on
@@ -33,6 +33,7 @@ const MENU = state => {
   return {
     agent: shown && AGENTS.includes(state.terminalAgent) ? state.terminalAgent : '',
     off: Boolean(from && Array.isArray(from.capabilities) && !switchRuns(from)),
+    forkOff: Boolean(from && Array.isArray(from.capabilities) && !forkRuns(from)),
     engine: from && from.key !== 'local' ? from.label || '' : '',
   };
 };
@@ -50,10 +51,26 @@ export function BackendMenuItem({ ui, onClose }) {
   );
 }
 
+// "Fork to another backend…" (`#h5-session-fork`): a copy of the conversation continues in a NEW session; this one stays as it is ("Fork" in docs/design/agent-backends.md).
+// The same dialog as Switch, in fork mode. An engine whose `/info` lists no `terminal:fork` shows it off, with the reason.
+export function ForkMenuItem({ ui, onClose }) {
+  const item = useStore(ui, MENU, shallowEqual);
+  if (!item.agent) return null;
+  return (
+    <MenuItem id="h5-session-fork" aria-haspopup="dialog" disabled={item.forkOff} sx={{ minHeight: item.forkOff ? 56 : 44 }}
+      onClick={() => { onClose(); ui.actions.openBackendFork && ui.actions.openBackendFork(); }}>
+      <ListItemIcon><Icon name="copy" size={20} /></ListItemIcon>
+      <ListItemText primary={t('Fork to another backend…')} secondary={item.forkOff ? t(`${item.engine || 'This engine'} needs an update first`) : undefined} />
+    </MenuItem>
+  );
+}
+
 const AGENT_NAMES = { claude: 'Claude' };
 const KEEP_TEXT = 'The session restarts and continues this conversation on the new backend. The text of this terminal is cleared; the conversation is not.';
+const FORK_TEXT = 'A copy of this conversation opens as a new session on the chosen backend. This session stays as it is and keeps running.';
+const FORK_FRESH_TEXT = 'No message has been sent in this session yet, so there is nothing to copy. Start a new session instead.';
 const FRESH_TEXT = 'No message has been sent in this session yet, so it starts new on the new backend.';
-const KEY_TEXT = 'Add key opens Settings, Agent backends. Nothing changes until you choose Switch.';
+const KEY_TEXT = 'Add key opens Settings, Agent backends. Nothing changes until you choose Switch or Fork.';
 const UNAVAILABLE_TEXT = 'A backend that cannot run on this engine stays in the list with its reason. Keys are shared by all your engines.';
 
 // The line under an option: Official names whose login it is; a provider its model and key state, or why it cannot be chosen (`optionNote`).
@@ -88,6 +105,7 @@ export function BackendSwitchDialog({ state, ui }) {
   const shown = last.current;
   if (!shown) return null;
   const { info, engine, agent } = shown;
+  const fork = shown.mode === 'fork';
   // What the page knows of the shown terminal (the activity feed) is newer than the answer read when the dialog opened; a 409 AGENT_BUSY is newer than both.
   const { options, activity, decision } = switchView(shown, state.terminalActivity);
   const picked = shown.picked; // an option id, 'official' for Official, undefined for none
@@ -99,7 +117,7 @@ export function BackendSwitchDialog({ state, ui }) {
   const waitingAnswer = decision.working && activity === 'waiting';
   return (
     <Dialog id="h5-backend-switch" open={Boolean(dialog)} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-backend-switch-title" aria-busy={busy || undefined}>
-      <DialogTitle id="h5-backend-switch-title" sx={{ pb: 0.5 }}>{t('Switch backend')}</DialogTitle>
+      <DialogTitle id="h5-backend-switch-title" sx={{ pb: 0.5 }}>{t(fork ? 'Fork session' : 'Switch backend')}</DialogTitle>
       <Typography id="h5-backend-switch-sub" variant="body2" color="text.secondary" component="div" sx={{ px: 3, pb: 1.25, fontSize: 13, lineHeight: '18px' }}>
         <span translate="no">{shown.name}</span>
         {shown.taskTitle ? <>{' · '}<span translate="no">{t(`in ${shown.taskTitle}`)}</span></> : null}
@@ -145,7 +163,7 @@ export function BackendSwitchDialog({ state, ui }) {
           })}
         </RadioGroup>
       ) : null}
-      {decision.working ? (
+      {decision.working && !fork ? (
         <Note id="h5-backend-switch-working" tone="warn" icon="warning">
           {waitingAnswer ? t(`${name} is waiting for an answer. Switching ends that question; what it has written to files so far stays.`)
             : t(`${name} is working. Switching stops the current turn; what it has written to files so far stays.`)}
@@ -153,18 +171,18 @@ export function BackendSwitchDialog({ state, ui }) {
       ) : null}
       {info ? (
         <Note id="h5-backend-switch-note" icon="infoCircle">
-          {t(needsKey ? KEY_TEXT : unavailable ? UNAVAILABLE_TEXT : info.session === 'fresh' ? FRESH_TEXT : KEEP_TEXT)}
+          {t(needsKey ? KEY_TEXT : unavailable ? UNAVAILABLE_TEXT : fork ? (info.session === 'fresh' ? FORK_FRESH_TEXT : FORK_TEXT) : info.session === 'fresh' ? FRESH_TEXT : KEEP_TEXT)}
         </Note>
       ) : null}
       {busy ? (
         <Box id="h5-backend-switch-busy" role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 3, pt: 1.5, color: 'text.primary' }}>
-          <CircularProgress size={20} /><Typography variant="body2">{t(`Restarting on ${shown.busy}…`)}</Typography>
+          <CircularProgress size={20} /><Typography variant="body2">{t(fork ? `Forking to ${shown.busy}…` : `Restarting on ${shown.busy}…`)}</Typography>
         </Box>
       ) : null}
       {shown.error ? <Box sx={{ px: 3 }}><DialogError id="h5-backend-switch-error">{shown.error}</DialogError></Box> : null}
       <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
         <Button id="h5-backend-switch-cancel" disabled={busy} onClick={close}>{t('Cancel')}</Button>
-        <Button id="h5-backend-switch-go" color={decision.working ? 'error' : 'primary'} disabled={busy || !decision.canSwitch}
+        <Button id="h5-backend-switch-go" color={decision.working && !fork ? 'error' : 'primary'} disabled={busy || !decision.canSwitch}
           onClick={() => ui.actions.backendSwitchGo()}>{t(decision.label)}</Button>
       </DialogActions>
     </Dialog>

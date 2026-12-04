@@ -631,6 +631,7 @@ const terminalOptions = body => {
   if (body && typeof body.session_id === 'string') out.session_id = body.session_id;
   if (body && typeof body.title === 'string') out.title = body.title;
   if (body && body.backend !== undefined && body.backend !== null) out.backend = body.backend; // the Engine checks it (INVALID_BACKEND, ...)
+  if (body && typeof body.fork_from === 'string') out.fork_from = body.fork_from; // the Engine checks it (INVALID_FORK, NOTHING_TO_FORK, ...)
   if (body && body.command !== undefined && body.command !== null) out.command = body.command; // the Engine checks it (INVALID_INITIAL_COMMAND, ...)
   return out;
 };
@@ -666,6 +667,12 @@ for (const method of ['get', 'post']) {
       const supported = await remoteHas({ row, token: decryptToken(row.token_cipher, config.sessionSecret) }, res, capability);
       if (supported === null) return;
       if (!supported) return res.status(501).json({ error: capability === 'terminal:claude-backend' ? 'CLAUDE_BACKEND_UNSUPPORTED' : 'BACKEND_UNSUPPORTED' });
+    }
+    // A fork only on an Engine that advertises 'terminal:fork': an older one would ignore `fork_from` and start a new, empty session.
+    if (method === 'post' && req.body && typeof req.body.fork_from === 'string') {
+      const supported = await remoteHas({ row, token: decryptToken(row.token_cipher, config.sessionSecret) }, res, 'terminal:fork');
+      if (supported === null) return;
+      if (!supported) return res.status(501).json({ error: 'FORK_UNSUPPORTED' });
     }
     // A Shell notebook likewise only on an Engine that advertises 'terminal:notebook' (an older one would make a plain shell).
     if (method === 'post' && req.body && req.body.agent === 'notebook') {

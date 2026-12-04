@@ -11,9 +11,9 @@ const { createActivityStream } = require('../lib/terminal-activity-stream');
 const { repairSpawnHelperPermissions } = require('../lib/node-pty-runtime');
 const { utf8LocaleEnv } = require('../lib/terminal-locale');
 const { clipboardShimEnv } = require('../lib/clipboard-shims');
-const { listSessions, startupCommand, newClaudeCommand, runningSubagents, SESSION_ID, officialModelFlag, sessionFile } = require('../lib/agent-sessions');
+const { listSessions, startupCommand, newClaudeCommand, forkClaudeCommand, runningSubagents, SESSION_ID, officialModelFlag, sessionFile } = require('../lib/agent-sessions');
 const { resolveTerminalUser, userCanEnter, terminalEnvFor } = require('../lib/terminal-user');
-const { claudeHome, legacyClaudeHome, withoutClaudeEnv, prepareClaudeHome, seedClaudeHome } = require('../lib/claude-home');
+const { claudeHome, legacyClaudeHome, withoutClaudeEnv, prepareClaudeHome, seedClaudeHome, approveExternalIncludes } = require('../lib/claude-home');
 const { terminalColorEnv } = require('../lib/terminal-color-env');
 const { processCwd, cwdInRoot } = require('../lib/terminal-cwd');
 const { peerFsSettings } = require('../services/peer-fs-settings');
@@ -657,6 +657,7 @@ function createTerminal(taskId, options = {}) {
   if (initial && (agent === 'notebook' || Object.hasOwn(AGENT_LABELS, agent))) throw Object.assign(new Error('INITIAL_COMMAND_NOT_A_TERMINAL'), { statusCode: 400 });
   const backend = agentBackends.cleanBackend(agent, options && options.backend); // INVALID_BACKEND for an agent without backends (OpenCode, a notebook, a plain terminal)
   if (agent === 'notebook') return createNotebook(taskId, id, named, options);
+  if (options && options.fork_from !== undefined && options.fork_from !== null) return createFork(taskId, id, { agent, backend, named, options });
   let sessionId = options && options.session_id ? String(options.session_id) : null;
   const resumeId = sessionId; // an earlier session to continue (a new Claude session gets its id below)
   let command = startupCommand(agent, sessionId);
@@ -715,6 +716,32 @@ function createNotebook(taskId, id, named, options) {
 }
 
 // A new shell for an agent terminal that was closed or restarted resumes the session it is bound to.
+// A copy of a Claude session in a new terminal ("Fork" in docs/design/agent-backends.md): `options.fork_from` is the id of a terminal of this task. The new terminal
+// runs the copy on `backend` (null: Official) in the directory of the source, where Claude looks for the session. The source is not touched: it keeps running.
+function createFork(taskId, id, { agent, backend, named, options }) {
+  const refuse = (code, statusCode, detail) => Object.assign(new Error(code), { statusCode, ...(detail ? { detail } : {}) });
+  if (agent !== 'claude') throw refuse('INVALID_FORK', 400);
+  if (typeof options.fork_from !== 'string' || !options.fork_from || options.session_id || options.command) throw refuse('INVALID_FORK', 400);
+  const source = options.fork_from === 'default' ? null : db.prepare('SELECT t.agent, t.agent_session_id, COALESCE(t.work_dir, k.work_dir) AS work_dir FROM task_terminals t JOIN tasks k ON k.id = t.task_id WHERE t.task_id = ? AND t.terminal_id = ?').get(taskId, options.fork_from);
+  if (!source) throw refuse('TERMINAL_NOT_FOUND', 404);
+  if (source.agent !== 'claude') throw refuse('INVALID_FORK', 400);
+  // The session the source runs now (after /resume or a fork it is not always the one bound at creation), and whether it has a transcript: a session that never got a message has nothing to copy.
+  const live = sessions.get(sessionKey(taskId, options.fork_from));
+  const from = liveAgentSessionId(live, source.agent_session_id);
+  const dir = (live && live.startDir) || source.work_dir;
+  if (!from || !SESSION_ID.test(String(from)) || !dir || !agentSessionExists('claude', dir, sessionHome('claude'), from)) {
+    throw refuse('NOTHING_TO_FORK', 409, 'No message has been sent in this session yet, so there is nothing to copy. Start a new session instead.');
+  }
+  if (backend) backendConfig(taskId, backend); // 409 <ID>_KEY_MISSING, before anything is made
+  const sessionId = crypto.randomUUID();
+  const count = listTerminals(taskId).length + 1;
+  const title = named || `${AGENT_LABELS.claude} ${count}`;
+  pendingStartup.set(sessionKey(taskId, id), { agent, command: forkClaudeCommand(from, sessionId), resumeId: from });
+  db.prepare('INSERT INTO task_terminals (task_id, terminal_id, title, agent, agent_session_id, agent_started_at, title_custom, work_dir, start_command, backend, fork_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(taskId, id, title, agent, sessionId, Date.now(), named ? 1 : null, dir, '', backend, from);
+  return { terminal_id: id, title, agent, ...(backend ? { backend } : {}), work_dir: dir, has_start_command: false, fork_from: options.fork_from };
+}
+
 // A Claude session that never got a message has no file to resume.
 // `workDir` is the directory the new shell starts in (the terminal's own directory), where the agent looks for the session.
 // A Claude terminal the person named passes that name again (so a rename done in T-Agent reaches Claude at the next start; the shell's
@@ -738,7 +765,7 @@ function agentSessionExists(agent, dir, home, sessionId) {
 }
 
 function reopenCommand(taskId, id, workDir, peer = peerFsOn()) {
-  const row = id === 'default' ? null : db.prepare('SELECT agent, agent_session_id, backend FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
+  const row = id === 'default' ? null : db.prepare('SELECT agent, agent_session_id, backend, fork_from FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(taskId, id);
   if (!row || !KNOWN_AGENTS.has(row.agent)) return null;
   const name = sessionName(taskId, id);
   const backend = agentBackends.isBackend(row.backend) ? row.backend : null;
@@ -746,6 +773,10 @@ function reopenCommand(taskId, id, workDir, peer = peerFsOn()) {
   if (!row.agent_session_id) return typed(startupCommand(row.agent));
   const exists = agentSessionExists(row.agent, workDir, sessionHome(row.agent), row.agent_session_id);
   if (exists) return typed(`${startupCommand(row.agent, row.agent_session_id)}${resumeModelFlag(row.agent, row.agent_session_id, workDir, backend)}`);
+  // A fork that never got to write its own transcript (the server restarted before its first start) is copied again from its source; without the source it starts new.
+  if (row.agent === 'claude' && row.fork_from && agentSessionExists('claude', workDir, sessionHome('claude'), row.fork_from)) {
+    return typed(`${forkClaudeCommand(row.fork_from, row.agent_session_id)}${resumeModelFlag(row.agent, row.fork_from, workDir, backend)}`);
+  }
   return typed(row.agent === 'claude' ? newClaudeCommand(row.agent_session_id) : startupCommand(row.agent));
 }
 
@@ -1011,6 +1042,8 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
     if (dir === path.join(home, '.config', 't-agent', 'claude')) {
       try { seedClaudeHome(dir, { legacy: legacyClaudeHome({ home }) }); } catch { /* the session still starts */ }
       if (runAs) { try { for (const name of ['shared', 'settings.json', '.t-agent-seeded']) fs.chownSync(path.join(dir, name), runAs.uid, runAs.gid); } catch { /* absent, or not root */ } }
+      // The folder of this session is answered "yes" to Claude Code's question about external CLAUDE.md imports (the shared rules), so a new session does not ask.
+      try { approveExternalIncludes(dir, cwd, { user: runAs }); } catch { /* the session still starts, and asks */ }
     }
     baseEnv = { ...withoutClaudeEnv(baseEnv), CLAUDE_CONFIG_DIR: dir };
   }

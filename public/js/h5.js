@@ -2216,6 +2216,7 @@
       ...sessionSteps(source, task, row.terminal_id),
       ...(recent ? removeStep(source, task.id, row.terminal_id) : []),
       ...switchBackendStep(source, task, row),
+      ...forkStep(source, task, row),
       ['Restart in the working directory', () => void restartTerminal(target), 'danger'],
       ['Delete session', () => void deleteTerminal(target), 'danger'],
     ], { anchor });
@@ -2236,6 +2237,7 @@
       ...sessionSteps(from, item, entry.terminal_id),
       ...(recent ? removeStep(from, item.id, entry.terminal_id) : []),
       ...switchBackendStep(from, item, entry),
+      ...forkStep(from, item, entry),
       ...(controlsTerminals(from) ? [
         ['Restart in the working directory', () => void restartTerminal(target), 'danger'],
         ['Delete session', () => void deleteTerminal(target), 'danger'],
@@ -2395,33 +2397,45 @@
   const switchBackendStep = (from, item, row) => (hasBackends(row)
     ? [['Switch backend…', () => openBackendSwitch(from, item, row), null, false, null, Array.isArray(from.capabilities) && !ui.backendSwitch.switchRuns(from)]]
     : []);
+  // The same for the fork entry: off when the engine's `/info` was read and lists no `terminal:fork`.
+  const forkStep = (from, item, row) => (hasBackends(row)
+    ? [['Fork to another backend…', () => openBackendSwitch(from, item, row, 'fork'), null, false, null, Array.isArray(from.capabilities) && !ui.backendSwitch.forkRuns(from)]]
+    : []);
   const patchBackendSwitch = (seq, patch) => {
     const now = ui.get().backendSwitch;
     if (now && now.seq === seq) ui.set({ backendSwitch: { ...now, ...(typeof patch === 'function' ? patch(now) : patch) } });
   };
-  function openBackendSwitch(from, item, row) {
+  function openBackendSwitch(from, item, row, mode = 'switch') {
     if (!hasBackends(row) || !item) return;
     closeTerminalMenu();
     const rules = ui.backendSwitch;
     const seq = (backendSwitchSeq += 1);
     const base = `${from.tasksBase}/${item.id}/terminals/${encodeURIComponent(row.terminal_id)}`;
     ui.set({ backendSwitch: {
-      seq, sourceKey: from.key, taskId: String(item.id), terminalId: String(row.terminal_id), base, agent: row.agent, name: row.title || '', taskTitle: item.title || '',
+      seq, mode, sourceKey: from.key, taskId: String(item.id), terminalId: String(row.terminal_id), base, agent: row.agent, name: row.title || '', taskTitle: item.title || '',
       engine: from.key === 'local' ? '' : from.label || '', blocked: [], info: null, loadError: '', picked: undefined, busy: '', error: '', busyState: '',
     } });
     void (async () => {
       try {
         if (from.key !== 'local' && !Array.isArray(from.capabilities)) await readInfo(from).catch(() => {}); // an engine not read yet: its capabilities decide the rows
+        if (Array.isArray(from.capabilities) && mode === 'fork' && !rules.forkRuns(from)) throw Object.assign(new Error('Unsupported'), { data: { error: 'FORK_UNSUPPORTED' } });
         if (Array.isArray(from.capabilities) && !rules.switchRuns(from)) throw Object.assign(new Error('Unsupported'), { data: { error: 'BACKEND_SWITCH_UNSUPPORTED' } });
         const info = await api('GET', `${base}/backends`);
         if (!info || !Array.isArray(info.options)) throw new Error('The engine sent no backends');
         const known = Array.isArray(from.capabilities);
-        patchBackendSwitch(seq, { info, blocked: known ? ['deepseek', 'glm'].filter(id => !rules.pairRuns(from, row.agent, id)) : [], picked: info.current || 'official' });
+        const blocked = known ? ['deepseek', 'glm'].filter(id => !rules.pairRuns(from, row.agent, id)) : [];
+        // A fork starts on the first other backend that can be used (an Official session: DeepSeek); a switch starts on the current one.
+        const usable = { ...info, options: info.options.map(option => (option.id && blocked.includes(option.id) ? { ...option, available: false } : option)) };
+        patchBackendSwitch(seq, { info, blocked, picked: mode === 'fork' ? rules.forkDefault(usable) : info.current || 'official' });
       } catch (error) {
         patchBackendSwitch(seq, { loadError: rules.failureText(error) ? tr(rules.failureText(error)) : `${tr('Could not load the backends')}: ${tr(error.message)}` });
       }
     })();
   }
+  ui.actions.openBackendFork = () => {
+    const row = task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
+    if (row) openBackendSwitch(source, task, row, 'fork');
+  };
   ui.actions.openBackendSwitch = () => {
     const row = task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
     if (row) openBackendSwitch(source, task, row);
@@ -2447,6 +2461,27 @@
     if (shared && PageState) PageState.noteRecent([shared]);
     publishRecent();
   }
+  // The fork ("Fork" in docs/design/agent-backends.md): POST …/terminals { agent, backend?, fork_from } makes a NEW terminal in the same task that runs a copy of the
+  // conversation; the shown session is not touched (no disconnect, no restart). The new one is opened like any other session.
+  async function forkGo(dialog, from, body, label) {
+    const seq = dialog.seq;
+    const { taskId } = dialog;
+    try {
+      const row = await api('POST', `${from.tasksBase}/${taskId}/terminals`, body);
+      if (!row || !row.terminal_id) throw new Error('The engine returned no terminal');
+      const shownTask = isShown(from, taskId);
+      if (shownTask && !terminals.some(entry => entry.terminal_id === row.terminal_id)) terminals.push(row);
+      const now = ui.get().backendSwitch;
+      if (now && now.seq === seq) ui.set({ backendSwitch: null });
+      closeTerminalMenu();
+      if (shownTask) renderTabs();
+      ui.actions.openRow(taskRef(from, taskId), { kind: 'terminal', id: row.terminal_id });
+      tell(tr(`Forked to ${label}`), 'success');
+    } catch (error) {
+      const text = ui.backendSwitch.failureText(error) || (error.data && typeof error.data.message === 'string' && error.data.message) || error.message;
+      patchBackendSwitch(seq, { busy: '', error: `${tr('Could not fork')}: ${tr(text)}` });
+    }
+  }
   ui.actions.backendSwitchGo = async () => {
     const dialog = ui.get().backendSwitch;
     if (!dialog || dialog.busy || !dialog.info) return;
@@ -2458,6 +2493,7 @@
     const chosen = options.find(option => (option.id || 'official') === (decision.body.backend || 'official'));
     const label = (chosen && chosen.label) || BACKEND_NAMES[decision.body.backend || 'official'];
     patchBackendSwitch(seq, { busy: label, error: '' });
+    if (dialog.mode === 'fork') { await forkGo(dialog, from, decision.body, label); return; }
     const { taskId, terminalId: id } = dialog;
     const target = { from, taskId, row: { terminal_id: id } };
     // Every view of that terminal ends first (as Restart does), so the old shell closing is not shown as a lost connection and nothing reconnects into the shell the

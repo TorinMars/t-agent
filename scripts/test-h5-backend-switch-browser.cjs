@@ -7,6 +7,9 @@
 // - Idle: POST { backend }. Working (the answer's state): the warning, "Stop and switch", POST { backend, force: true }. A 409 AGENT_BUSY of an idle-looking
 //   session turns the dialog into that state. While the request runs: "Restarting on <Label>…" and the buttons are off. A failure is said in the dialog and the
 //   tag is unchanged. Success: the dialog closes, the tag follows, the capsule "Now on <Label>", the terminal reconnects; Official clears the tag, also in Recent.
+// - Fork ("Fork" in docs/design/agent-backends.md): the row `#h5-session-fork` ("Fork to another backend…", also in the session row's menu) opens the same dialog in fork mode: title "Fork session",
+//   starts on the first other usable backend, no warning and no force even while the session works, the button "Fork"; POST …/terminals { agent, backend?, fork_from }; the NEW session opens and the old one is
+//   not touched; a refusal is said in the dialog; an engine without `terminal:fork` has the row off with the reason.
 // - A linked engine goes through the proxy routes; one without `terminal:backend-switch` has the row off with the reason, and a pair it cannot run is off.
 // SCREENSHOTS=<dir> saves the dialogs.
 const { chromium } = require('playwright');
@@ -37,7 +40,7 @@ const baseTerminals = () => [
 // Linked engines: K01 has no switch route; K02 has them and can run Claude on GLM only.
 const REMOTES = [
   { id: 7, name: 'K01', capabilities: ['terminal:control'] },
-  { id: 8, name: 'K02', capabilities: ['terminal:control', 'terminal:backend-switch', 'terminal:backend:claude:glm'] },
+  { id: 8, name: 'K02', capabilities: ['terminal:control', 'terminal:backend-switch', 'terminal:backend:claude:glm', 'terminal:fork'] },
 ];
 
 // What the engine answers to GET …/backends for `row` (`state`: what the server sees of the session).
@@ -76,7 +79,7 @@ async function openPage(browser, wide) {
   // The fake engines: the rows of the task (the local one and K02's), the answers of the two routes, and what they were sent.
   const server = {
     terminals: baseTerminals(), remote: baseTerminals().map(row => ({ ...row })), keys: { deepseek: true, glm: false }, state: 'idle', tooOld: false,
-    posts: [], gets: [], answer: null, hold: null, switched: 0,
+    posts: [], gets: [], answer: null, hold: null, switched: 0, forks: 0, forkAnswer: null,
   };
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
@@ -114,6 +117,18 @@ async function openPage(browser, wide) {
       if (next) row.backend = next; else delete row.backend;
       server.switched += 1;
       return json({ terminal_id: row.terminal_id, agent: row.agent, backend: next, changed: next !== was, resumed: true });
+    }
+    // The create route, for a fork: the new row is listed at once.
+    const create = pathname.match(/^(\/api\/tasks|\/api\/remote-servers\/(\d+)\/tasks)\/1\/terminals$/);
+    if (create && method === 'POST') {
+      const body = route.request().postDataJSON();
+      server.posts.push([pathname, body]);
+      if (server.forkAnswer) { const answer = server.forkAnswer; server.forkAnswer = null; return json(answer.body, answer.status); }
+      const rows = create[2] ? server.remote : server.terminals;
+      server.forks += 1;
+      const row = { terminal_id: `fk${server.forks}`, title: `Claude ${rows.length + server.forks}`, agent: 'claude', ...(body.backend ? { backend: body.backend } : {}), fork_from: body.fork_from };
+      rows.push({ terminal_id: row.terminal_id, title: row.title, agent: 'claude', ...(body.backend ? { backend: body.backend } : {}) });
+      return json(row, 201);
     }
     if (/\/terminal\/ack$/.test(pathname)) return json({ success: true });
     return json({ error: 'not mocked' }, 404);
@@ -330,6 +345,70 @@ async function stateChecks(t) {
   await closeDialog();
 }
 
+// Fork: the row, the dialog in fork mode, the request, the new session, a refusal.
+async function forkChecks(t) {
+  const { page, server, wide, press, show, more, closeMenu, closeDialog, notes } = t;
+  const size = wide ? 'computer' : 'phone';
+  server.keys = { deepseek: true, glm: true };
+  server.state = 'idle';
+  server.tooOld = false;
+  // The linked engines have sessions called "Claude 1" too, so the local one is opened by its address, not by its row in the list.
+  await page.evaluate(() => window.H5UI.actions.openRow('local|1', { kind: 'terminal', id: 'cl1' }));
+  await page.waitForFunction(() => { const ui = window.H5UI.get(); return ui.shownTarget && ui.shownTarget.sourceKey === 'local' && ui.shownTarget.terminalId === 'cl1'; }, null, SHORT);
+  await settled(page);
+  await more();
+  const labels = await page.locator('#h5-header-more-menu [role="menuitem"]').allTextContents();
+  assert.ok(labels.findIndex(text => /^Fork to another backend…/.test(text)) === labels.findIndex(text => /^Switch backend…/.test(text)) + 1, `${size}: "Fork to another backend…" comes right after "Switch backend…"`);
+  assert.equal(await page.locator('#h5-session-fork').isEnabled(), true);
+  await press(page.locator('#h5-session-fork'));
+  await page.locator('#h5-backend-switch .h5-backend-option').first().waitFor(SHORT);
+  await settled(page);
+  assert.equal(await page.locator('#h5-backend-switch-title').textContent(), 'Fork session', `${size}: the dialog is in fork mode`);
+  assert.equal(await page.locator('#h5-backend-switch-go').textContent(), 'Fork');
+  // The earlier checks left Claude 1 on some backend: the dialog starts on the first OTHER usable one (Official, then DeepSeek).
+  const { picked, now } = await page.evaluate(() => ({ picked: window.H5UI.get().backendSwitch.picked, now: window.H5UI.get().backendSwitch.info.current || 'official' }));
+  assert.equal(picked, now === 'official' ? 'deepseek' : 'official', `${size}: it starts on the first other usable backend (now ${now})`);
+  assert.match(await page.locator('#h5-backend-switch-note').textContent(), /A copy of this conversation opens as a new session/);
+  await shot(page, `${size}-8-fork.png`);
+  // A working session: no warning, no force, the button is still "Fork".
+  await closeDialog();
+  server.state = 'running';
+  await page.evaluate(() => window.H5UI.actions.openBackendFork());
+  await page.locator('#h5-backend-switch .h5-backend-option').first().waitFor(SHORT);
+  assert.equal(await page.locator('#h5-backend-switch-working').count(), 0, `${size}: forking does not warn about stopping the turn`);
+  assert.equal(await page.locator('#h5-backend-switch-go').textContent(), 'Fork');
+  assert.equal(await page.locator('#h5-backend-switch-go').isEnabled(), true);
+  // A refusal stays in the dialog and nothing opens.
+  server.forkAnswer = { status: 409, body: { error: 'NOTHING_TO_FORK', message: 'No message has been sent in this session yet, so there is nothing to copy. Start a new session instead.' } };
+  await press(page.locator('#h5-backend-switch-go'));
+  await page.locator('#h5-backend-switch-error').waitFor(SHORT);
+  assert.match(await page.locator('#h5-backend-switch-error').textContent(), /^Could not fork: No message has been sent/);
+  assert.equal(await page.locator('#h5-session-name').textContent(), 'Claude 1', `${size}: the shown session did not change`);
+  // The fork: a new session opens; the old one is untouched (no switch request, no reconnect needed).
+  const switched = server.switched;
+  await press(page.locator('#h5-backend-switch-go'));
+  await page.locator('#h5-backend-switch').waitFor({ state: 'detached', ...SHORT });
+  const post = server.posts.at(-1);
+  assert.deepEqual(post, ['/api/tasks/1/terminals', { agent: 'claude', ...(picked === 'official' ? {} : { backend: picked }), fork_from: 'cl1' }], `${size}: the create route with fork_from`);
+  await page.waitForFunction(() => /^Claude \d+$/.test((document.getElementById('h5-session-name') || {}).textContent || '') && document.getElementById('h5-session-name').textContent !== 'Claude 1', null, SHORT);
+  assert.equal(server.switched, switched, `${size}: the source was not switched`);
+  if (picked === 'official') assert.equal(await t.tag().count(), 0, `${size}: the new session on Official has no tag`);
+  else assert.equal(await t.tag().textContent(), 'DeepSeek', `${size}: the new session wears the DeepSeek tag`);
+  assert.ok(server.terminals.some(row => row.terminal_id === 'cl1'), `${size}: the source is still listed`);
+  server.state = 'idle';
+  // The session row's menu has it too, for a Claude session only.
+  await t.openSheet();
+  for (const [title, has] of [['Claude 1', true], ['Terminal 1', false], ['OpenCode 1', false]]) {
+    await press(page.locator('#h5-tasks .h5-terminal-row', { hasText: title }).first().locator('.h5-terminal-more'));
+    await page.locator('#h5-session-menu-actions').waitFor(SHORT);
+    const items = await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();
+    assert.equal(items.includes('Fork to another backend…'), has, `${size}: the row menu of ${title} ${has ? 'has' : 'has no'} the fork row`);
+    await page.keyboard.press('Escape');
+    await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
+  }
+  await t.closeSheet();
+}
+
 // A linked engine: K02 through the proxy (a pair it cannot run is off); K01 without the capability has the row off.
 async function engineChecks(t) {
   const { page, server, wide, press, openSheet, more, closeMenu, openDialog, closeDialog, notes } = t;
@@ -365,6 +444,15 @@ async function engineChecks(t) {
   assert.deepEqual(server.posts.at(-1), ['/api/remote-servers/8/tasks/1/terminals/cl1/backend', { backend: 'glm' }], `${size}: the switch goes through the proxy route`);
   await page.locator('.h5-header .h5-backend-badge').waitFor(SHORT);
   assert.equal(await page.locator('.h5-header .h5-backend-badge').textContent(), 'GLM', `${size}: the tag is GLM`);
+  // K02 forks through the proxy's create route (its session is the one shown: it was just switched to GLM).
+  await more();
+  await press(page.locator('#h5-session-fork'));
+  await page.locator('#h5-backend-switch .h5-backend-option').first().waitFor(SHORT);
+  await settled(page);
+  await press(page.locator('#h5-backend-switch-go'));
+  await page.locator('#h5-backend-switch').waitFor({ state: 'detached', ...SHORT });
+  assert.equal(server.posts.at(-1)[0], '/api/remote-servers/8/tasks/1/terminals', `${size}: the fork goes through the proxy`);
+  assert.equal(server.posts.at(-1)[1].fork_from, 'cl1');
   // K01 lists no terminal:backend-switch: the row is off, with the reason; the session shows no tag button.
   await showRemote('Remote 7', 'Claude 1');
   await page.waitForFunction(() => { const from = window.H5UI.get().sources.find(item => item.label === 'K01'); return from && Array.isArray(from.capabilities); }, null, SHORT); // its /info was read
@@ -380,6 +468,17 @@ async function engineChecks(t) {
   assert.equal(await page.locator('#h5-backend-switch-go').isDisabled(), true);
   assert.equal(server.posts.length, before, `${size}: nothing was sent`);
   await closeDialog();
+  // The fork row is off on K01 too (no terminal:fork), with the reason; nothing is sent when it is opened anyway.
+  await more();
+  const forkItem = page.locator('#h5-session-fork');
+  assert.equal(await forkItem.getAttribute('aria-disabled'), 'true', `${size}: the fork row is off on K01`);
+  assert.match(await forkItem.textContent(), /Fork to another backend…K01 needs an update first/);
+  await closeMenu();
+  await page.evaluate(() => window.H5UI.actions.openBackendFork());
+  await page.locator('#h5-backend-switch-error').waitFor(SHORT);
+  assert.equal(await page.locator('#h5-backend-switch-error').textContent(), 'This engine needs an update before a session can be forked.');
+  assert.equal(server.posts.length, before, `${size}: nothing was sent`);
+  await closeDialog();
 }
 
 (async () => {
@@ -392,6 +491,7 @@ async function engineChecks(t) {
         await switchChecks(t);
         await stateChecks(t);
         await engineChecks(t);
+        await forkChecks(t);
         assert.deepEqual(t.pageErrors, [], `${wide ? 'computer' : 'phone'}: no page error`);
       } finally { await t.context.close(); }
     }

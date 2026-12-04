@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { claudeHome, legacyClaudeHome, withoutClaudeEnv, prepareClaudeHome, seedClaudeHome, SEED_MARKER } = require('../lib/claude-home');
+const { claudeHome, legacyClaudeHome, withoutClaudeEnv, prepareClaudeHome, seedClaudeHome, approveExternalIncludes, SEED_MARKER } = require('../lib/claude-home');
 
 test('claudeHome: an absolute CLAUDE_CONFIG_DIR of the service wins, else <home>/.config/t-agent/claude', () => {
   assert.equal(claudeHome({ env: { CLAUDE_CONFIG_DIR: '/srv/claude-home' }, home: '/home/dev' }), '/srv/claude-home');
@@ -88,6 +88,43 @@ test('seedClaudeHome: nothing to take over still completes, and the legacy home 
     assert.equal(seedClaudeHome(dir, { legacy: path.join(root, 'missing') }).seeded, true);
     assert.equal(fs.existsSync(path.join(dir, SEED_MARKER)), true);
     assert.equal(seedClaudeHome(dir, { legacy: dir }).seeded, false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('approveExternalIncludes: a new folder is answered yes, nothing else of the file changes, and nothing is made up', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-claude-includes-')));
+  try {
+    const dir = path.join(root, 'home');
+    const folder = path.join(root, 'work');
+    const link = path.join(root, 'link');
+    fs.mkdirSync(dir); fs.mkdirSync(folder);
+    fs.symlinkSync(folder, link);
+    // No .claude.json yet (before the first login): nothing is written.
+    assert.equal(approveExternalIncludes(dir, folder), false);
+    assert.equal(fs.existsSync(path.join(dir, '.claude.json')), false);
+    const file = path.join(dir, '.claude.json');
+    fs.writeFileSync(file, JSON.stringify({ userID: 'u1', projects: { [folder]: { hasTrustDialogAccepted: true, allowedTools: ['x'] }, '/other': { hasClaudeMdExternalIncludesApproved: false } } }), { mode: 0o600 });
+    assert.equal(approveExternalIncludes(dir, link), true, 'a link is answered for the link and for the real folder');
+    const after = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(after.userID, 'u1');
+    assert.deepEqual(after.projects[folder], { hasTrustDialogAccepted: true, allowedTools: ['x'], hasClaudeMdExternalIncludesApproved: true, hasClaudeMdExternalIncludesWarningShown: true });
+    assert.equal(after.projects[link].hasClaudeMdExternalIncludesApproved, true);
+    assert.equal(after.projects[folder].hasTrustDialogAccepted, true, 'the trust answer is the person\'s, as it was');
+    assert.equal(Object.hasOwn(after.projects[link], 'hasTrustDialogAccepted'), false, 'the trust dialog is never answered here');
+    assert.deepEqual(after.projects['/other'], { hasClaudeMdExternalIncludesApproved: false }, 'other folders are not touched');
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.deepEqual(fs.readdirSync(dir), ['.claude.json'], 'no temporary file is left');
+    // Answered already: no write at all (the file is not even touched).
+    const before = fs.statSync(file).mtimeMs;
+    assert.equal(approveExternalIncludes(dir, folder), false);
+    assert.equal(fs.statSync(file).mtimeMs, before);
+    // A relative folder and a file that is not JSON are left alone.
+    assert.equal(approveExternalIncludes(dir, 'relative/folder'), false);
+    fs.writeFileSync(file, 'not json');
+    assert.equal(approveExternalIncludes(dir, folder), false);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'not json');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

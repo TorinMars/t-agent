@@ -52,3 +52,29 @@ test('a provider the engine does not list is unavailable and cannot be switched 
   assert.equal(INFO.options[1].available, true, 'the answer is not changed');
   assert.deepEqual(switchView(null, {}).options, []);
 });
+
+test('fork mode: the same dialog decides to fork, never stops the session, and builds the create body', async () => {
+  const { switchView } = await load();
+  const fork = (extra = {}) => dialog({ mode: 'fork', ...extra });
+  const on = switchView(fork({ picked: 'deepseek' }), { local: { 1: { c1: 'running' } } }).decision;
+  assert.deepEqual(on, { canSwitch: true, working: false, label: 'Fork', body: { agent: 'claude', backend: 'deepseek', fork_from: 'c1' } }, 'a working session is not stopped, so there is no force and no warning');
+  assert.deepEqual(switchView(fork({ picked: 'official' }), {}).decision.body, { agent: 'claude', fork_from: 'c1' }, 'Official sends no backend');
+  assert.equal(switchView(fork({ picked: 'official' }), {}).decision.canSwitch, true, 'the current backend can be forked too');
+  assert.equal(switchView(fork({ picked: 'glm' }), {}).decision.canSwitch, false, 'no key');
+  assert.equal(switchView(fork({ picked: undefined }), {}).decision.canSwitch, false, 'nothing chosen');
+  assert.equal(switchView(fork({ picked: 'deepseek', blocked: ['deepseek'] }), {}).decision.canSwitch, false, 'the engine cannot run it');
+  assert.equal(switchView(fork({ picked: 'deepseek', info: { ...INFO, session: 'fresh' } }), {}).decision.canSwitch, false, 'no message yet: nothing to copy');
+});
+
+test('forkDefault starts on the first other backend that can be used; forkRuns needs terminal:fork on a linked engine', async () => {
+  const { forkDefault, forkRuns, failureText } = await import('../scripts/h5-shell/agent-backend.mjs');
+  assert.equal(forkDefault(INFO), 'deepseek', 'an Official session: DeepSeek');
+  assert.equal(forkDefault({ ...INFO, current: 'deepseek' }), 'official', 'a DeepSeek session: Official (GLM has no key)');
+  assert.equal(forkDefault({ ...INFO, options: INFO.options.map(option => (option.id ? { ...option, key_set: false } : option)) }), 'official', 'nothing else usable: the current one');
+  assert.equal(forkDefault(null), 'official');
+  assert.equal(forkRuns({ key: 'local' }), true);
+  assert.equal(forkRuns({ key: 'remote:1', capabilities: ['terminal:backend-switch'] }), false);
+  assert.equal(forkRuns({ key: 'remote:1', capabilities: ['terminal:fork'] }), true);
+  assert.match(failureText({ data: { error: 'FORK_UNSUPPORTED' } }), /forked/);
+  assert.equal(failureText({ data: { error: 'NOTHING_TO_FORK', message: 'Nothing to copy.' } }), 'Nothing to copy.');
+});

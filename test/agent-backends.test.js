@@ -170,7 +170,7 @@ test('backendOfModel and capabilityOf', () => {
   for (const m of ['claude-opus-4', 'gpt-5', '', null, undefined, 'my-deepseek', 7]) assert.equal(lib.backendOfModel(m), null);
   assert.equal(lib.capabilityOf('claude', 'deepseek'), 'terminal:claude-backend');
   assert.equal(lib.capabilityOf('claude', 'glm'), 'terminal:backend:claude:glm');
-  assert.deepEqual([...lib.CAPABILITIES], ['terminal:claude-backend', 'terminal:backend:claude:glm', 'terminal:backend-switch']);
+  assert.deepEqual([...lib.CAPABILITIES], ['terminal:claude-backend', 'terminal:backend:claude:glm', 'terminal:backend-switch', 'terminal:fork']);
   assert.equal(lib.CAPABILITIES.some(name => /codex/i.test(name)), false, 'no Codex capability');
   for (const agent of lib.AGENTS_WITH_BACKENDS) for (const backend of Object.keys(lib.BACKENDS)) assert.ok(lib.CAPABILITIES.includes(lib.capabilityOf(agent, backend)), `${agent} ${backend}`);
 });

@@ -15,6 +15,7 @@ export const AGENTS = Object.freeze(['claude']);
 // The capability of an Engine that starts `agent` on `backend` (the same names as lib/agent-backends.js `capabilityOf`), and the one for the two switch routes.
 export const capabilityOf = (agent, backend) => (agent === 'claude' && backend === 'deepseek' ? 'terminal:claude-backend' : `terminal:backend:${agent}:${backend}`);
 export const SWITCH_CAPABILITY = 'terminal:backend-switch';
+export const FORK_CAPABILITY = 'terminal:fork';
 
 const isLocal = from => Boolean(from && from.key === 'local');
 const lists = (from, capability) => Boolean(from && Array.isArray(from.capabilities) && from.capabilities.includes(capability));
@@ -31,6 +32,8 @@ export function pairRuns(from, agent, backend) {
 }
 // Whether the engine has the two switch routes (this machine always; a linked one when its `/info` lists `terminal:backend-switch`).
 export const switchRuns = from => Boolean(from && (isLocal(from) || lists(from, SWITCH_CAPABILITY)));
+// Whether the engine can fork a session into a new terminal (this machine always; a linked one when its `/info` lists `terminal:fork`).
+export const forkRuns = from => Boolean(from && (isLocal(from) || lists(from, FORK_CAPABILITY)));
 
 // The request body of a new session for the chip `choice`: no `backend` field for Official (or an agent without backends).
 export const createOptions = (agent, choice) => ({ agent, ...(AGENTS.includes(agent) && Object.hasOwn(BACKENDS, choice) ? { backend: choice } : {}) });
@@ -51,6 +54,7 @@ export const MISMATCH_TEXT = 'This session ran on another backend and can only c
 export const UNSUPPORTED_TEXT = 'This engine needs an update before it can run Claude on another backend.';
 export const BACKEND_UNSUPPORTED_TEXT = 'This engine needs an update before it can run this backend.';
 export const SWITCH_UNSUPPORTED_TEXT = 'This engine needs an update before a session can switch its backend.';
+export const FORK_UNSUPPORTED_TEXT = 'This engine needs an update before a session can be forked.';
 export const BUSY_TEXT = 'The agent is working. Switching stops the current turn.';
 const serverMessage = error => (error && error.data && typeof error.data.message === 'string' && error.data.message ? error.data.message : null);
 // The text of the failure line of the New session or the Switch dialog for an error that is not the missing key; null for one the caller does not know.
@@ -60,8 +64,9 @@ export function failureText(error) {
   if (code === 'CLAUDE_BACKEND_UNSUPPORTED') return UNSUPPORTED_TEXT;
   if (code === 'BACKEND_UNSUPPORTED') return BACKEND_UNSUPPORTED_TEXT;
   if (code === 'BACKEND_SWITCH_UNSUPPORTED') return SWITCH_UNSUPPORTED_TEXT;
+  if (code === 'FORK_UNSUPPORTED') return FORK_UNSUPPORTED_TEXT;
   if (code === 'AGENT_BUSY') return serverMessage(error) || BUSY_TEXT;
-  if (code === 'BACKEND_UNAVAILABLE' || code === 'BACKEND_SWITCH_FAILED') return serverMessage(error);
+  if (code === 'BACKEND_UNAVAILABLE' || code === 'BACKEND_SWITCH_FAILED' || code === 'NOTHING_TO_FORK') return serverMessage(error);
   return null;
 }
 
@@ -80,6 +85,30 @@ export function switchState(info, picked, activity) {
   const usable = Boolean(option && option.available !== false && (option.id === null || option.id === undefined || option.key_set !== false));
   const canSwitch = usable && wanted !== current;
   return { canSwitch, working, label: working ? 'Stop and switch' : 'Switch', body: { backend: wanted === undefined ? null : wanted, ...(working ? { force: true } : {}) } };
+}
+// ── The Fork dialog (the Switch dialog in fork mode; "Fork" in docs/design/agent-backends.md) ──
+// A copy of the conversation continues in a NEW session on the chosen backend; this session is not touched. Same `info` and `picked` as switchState. The current backend
+// can be chosen too (a plain copy). `info.session === 'fresh'`: no message was sent yet, there is nothing to copy.
+// -> { canSwitch, working: false, label: 'Fork', body }: the shape of switchState, so the dialog and the button read one decision. `body` is the POST …/terminals body.
+export function forkState(info, picked, terminalId) {
+  const options = info && Array.isArray(info.options) ? info.options : [];
+  const wanted = picked === undefined ? undefined : picked === 'official' ? null : picked;
+  const option = wanted === undefined ? null : options.find(item => (item.id === undefined ? null : item.id) === wanted) || null;
+  const usable = Boolean(option && option.available !== false && (option.id === null || option.id === undefined || option.key_set !== false));
+  return {
+    canSwitch: usable && Boolean(info) && info.session !== 'fresh',
+    working: false,
+    label: 'Fork',
+    body: { agent: info && info.agent ? info.agent : 'claude', ...(wanted ? { backend: wanted } : {}), fork_from: String(terminalId) },
+  };
+}
+// The option the Fork dialog starts on: the first one other than the current backend that can be used (Official, DeepSeek, GLM in that order), else the current one.
+export function forkDefault(info) {
+  const options = info && Array.isArray(info.options) ? info.options : [];
+  const current = info && info.current ? info.current : null;
+  const usable = option => option.available !== false && (option.id === null || option.id === undefined || option.key_set !== false);
+  const found = options.find(option => (option.id === undefined ? null : option.id) !== current && usable(option)) || options.find(option => (option.id === undefined ? null : option.id) === current);
+  return found && found.id ? found.id : 'official';
 }
 // The line under an option of the Switch dialog: why it cannot be chosen, or the model and the key state. `engineName`: the engine, for an older one.
 export function optionNote(option, engineName) {

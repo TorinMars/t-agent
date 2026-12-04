@@ -110,7 +110,7 @@ const viaProxy = (id, suffix) => `${proxy}/api/remote-servers/${id}/tasks/${task
 
 test('the Engine API lists the three capabilities and none for Codex', async () => {
   const info = await call('GET', `${engine}/v1/info`, undefined, auth);
-  for (const name of ['terminal:claude-backend', 'terminal:backend:claude:glm', 'terminal:backend-switch']) {
+  for (const name of ['terminal:claude-backend', 'terminal:backend:claude:glm', 'terminal:backend-switch', 'terminal:fork']) {
     assert.ok(info.body.capabilities.includes(name), name);
   }
   assert.equal(info.body.capabilities.length, new Set(info.body.capabilities).size, 'no capability twice');
@@ -212,4 +212,14 @@ test('a switch to a provider also needs the pair of the terminal; a switch to Of
   assert.deepEqual(await call('POST', viaProxy(row, '/terminals/c1/backend'), { backend: 'glm' }).then(r => [r.status, r.body]), [501, { error: 'BACKEND_UNSUPPORTED' }]);
   assert.equal((await call('POST', viaProxy(row, '/terminals/c1/backend'), { backend: 'deepseek' })).status, 409, 'Claude on DeepSeek is there: the Engine answered');
   assert.equal((await call('POST', viaProxy(row, '/terminals/c1/backend'), { backend: null })).status, 200);
+});
+
+test('a fork needs terminal:fork: 501 FORK_UNSUPPORTED before anything is made, and only fork_from is forwarded', async () => {
+  hits.old.length = 0;
+  const refused = await call('POST', viaProxy(oldId, '/terminals'), { agent: 'claude', backend: 'deepseek', fork_from: 'c1' });
+  assert.deepEqual([refused.status, refused.body], [501, { error: 'FORK_UNSUPPORTED' }]);
+  assert.deepEqual(hits.old.filter(line => !line.startsWith('GET /v1/info')), [], 'nothing but the capability read');
+  const forked = await call('POST', viaProxy(fullId, '/terminals'), { agent: 'claude', backend: 'deepseek', fork_from: 'c1', work_dir: '/etc', other: 1 });
+  assert.equal(forked.status, 201);
+  assert.deepEqual(forked.body.got, { agent: 'claude', backend: 'deepseek', fork_from: 'c1' });
 });

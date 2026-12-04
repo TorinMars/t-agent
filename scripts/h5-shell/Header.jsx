@@ -25,7 +25,7 @@ import { countRender, useStore } from './use-store.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { openVscode, openWorkflowRun } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
-import { BackendMenuItem, backendSwitchOpen } from './BackendSwitch.jsx';
+import { BackendMenuItem, ForkMenuItem, backendSwitchOpen } from './BackendSwitch.jsx';
 
 // The device of the shown task, as the task list tags it: its row's own engine tag (h5.js tags the rows whenever the order can be changed or more than one
 // device is listed), drawn by the same DeviceTag in its closed look. Without a tag (one device and no sorting, or a task its list does not show) the
@@ -316,6 +316,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
           </MenuItem>
         )) : null}
         {remember ? <BackendMenuItem ui={ui} onClose={() => setOpen(false)} /> : null}
+        {remember ? <ForkMenuItem ui={ui} onClose={() => setOpen(false)} /> : null}
         {remember ? <Divider /> : null}
         {widthItem ? (
           <MenuItem id="h5-term-width" aria-haspopup="menu" data-mode={widthItem.mode} data-cols={wideNow ? widthItem.cols : undefined}

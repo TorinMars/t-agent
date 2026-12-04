@@ -24,6 +24,10 @@ I18n.add({
   "AGENT_BUSY": "智能体正在工作，切换会中断当前这一轮",
   "BACKEND_SWITCH_FAILED": "会话无法在新的后端上启动，已回到原来的后端",
   "BACKEND_UNSUPPORTED": "这个服务的版本过旧，无法用这个后端启动会话，请先升级",
+  "INVALID_FORK": "这个会话不能分叉",
+  "NOTHING_TO_FORK": "这个会话还没有发过消息，没有可复制的内容",
+  "FORK_UNSUPPORTED": "这个服务的版本过旧，无法分叉会话，请先升级",
+  "No message has been sent in this session yet, so there is nothing to copy. Start a new session instead.": "这个会话还没有发过消息，没有可复制的内容。请直接新建一个会话。",
   "BACKEND_SWITCH_UNSUPPORTED": "这个服务的版本过旧，无法切换会话的后端，请先升级",
   // The initial command of a new terminal (routes/terminal.js cleanInitialCommand, routes/remote-servers.js)
   "INVALID_INITIAL_COMMAND": "启动命令无效",

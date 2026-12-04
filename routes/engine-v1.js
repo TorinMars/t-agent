@@ -192,10 +192,6 @@ function infoHandler(req, res) {
       'terminal:interactive', 'terminal:control', 'terminal:multiple', 'token:pairing',
       // terminals:order: PUT /v1/tasks/:id/terminals/order stores the order of a task's terminals, and GET /v1/tasks/:id/terminals answers in it.
       'terminals:order',
-      // terminal:opencode: POST /v1/tasks/:id/terminals takes agent 'opencode' (an OpenCode terminal) and GET /v1/tasks/:id/agent-sessions?agent=opencode
-      // lists its sessions. An older Engine makes a plain shell for that agent and answers 400 INVALID_AGENT to the listing, so the page offers
-      // OpenCode only for an Engine with this (docs/design/opencode-terminals.md).
-      'terminal:opencode',
       // terminal:notebook: POST /v1/tasks/:id/terminals takes agent 'notebook' (a Shell notebook), GET /v1/tasks/:id/agent-sessions?agent=notebook lists
       // the task folder's .ipynb files, and /v1/tasks/:id/notebooks/:tid/... runs it (routes/notebooks.js, docs/design/shell-notebook.md).
       'terminal:notebook',

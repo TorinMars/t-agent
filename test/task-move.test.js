@@ -169,7 +169,7 @@ function seedTask(side, { title = 'Notes', folder = 'notes' } = {}) {
   const insertTerminal = side.db.prepare('INSERT INTO task_terminals (task_id, terminal_id, title, agent, agent_session_id, title_custom, work_dir) VALUES (?, ?, ?, ?, ?, ?, ?)');
   insertTerminal.run(taskId, 'term-claude', 'Claude 1', 'claude', CLAUDE_ID, 0, dir);
   insertTerminal.run(taskId, 'term-codex', 'Codex 1', 'codex', CODEX_ID, 0, dir);
-  // OpenCode keeps its sessions in one database of the home: the terminal moves, its session is not carried and is said so.
+  // A row of an older engine that still says 'opencode' (no session file to carry): the terminal arrives as a plain one.
   insertTerminal.run(taskId, 'term-opencode', 'OpenCode 1', 'opencode', 'ses_dfb2ee326ffenXILrXxvHwj6qe', 0, dir);
   insertTerminal.run(taskId, 'term-plain', ZH, null, null, 1, path.join(dir, 'src'));
   side.db.prepare("INSERT INTO task_todos (task_id, content, completed, sort_order) VALUES (?, 'write tests', 0, 1)").run(taskId);
@@ -237,7 +237,7 @@ test('a move: folder, links, modes, .git, a large file in chunks, sessions, rows
   assert.equal(preview.body.refusal, null);
   assert.equal(preview.body.terminals.running, 1);
   assert.equal(preview.body.folder.files, 7);
-  assert.deepEqual(preview.body.sessions, { claude: 1, codex: 0, missing: 1 }, 'the OpenCode session is counted as not carried; a Codex row has no session to carry');
+  assert.deepEqual(preview.body.sessions, { claude: 1, codex: 0, missing: 0 }, 'a Codex or OpenCode row has no session to carry');
   assert.deepEqual(preview.body.targets.map(target => [target.name, target.supported, target.refusal]), [['K01', true, null]]);
   const started = await A.page('POST', `/${seed.taskId}/move`, { target: B.instanceId });
   assert.equal(started.status, 202, JSON.stringify(started.body));
@@ -269,7 +269,7 @@ test('a move: folder, links, modes, .git, a large file in chunks, sessions, rows
     ['term-claude', CLAUDE_ID, newDir], ['term-codex', null, newDir], ['term-opencode', null, newDir], ['term-plain', null, path.join(newDir, 'src')],
   ]);
   assert.equal(terminals[1].agent, null, 'an old Codex row arrives as a plain terminal');
-  assert.equal(terminals[2].agent, 'opencode', 'the OpenCode terminal comes along and starts a fresh opencode there');
+  assert.equal(terminals[2].agent, null, 'an old OpenCode row arrives as a plain terminal');
   assert.equal(terminals[3].title, ZH);
   assert.equal(B.db.prepare('SELECT COUNT(*) AS n FROM task_todos WHERE task_id = ?').get(task.id).n, 1);
   // Sessions: in the project folder of the new path, their cwd rewritten (message text kept).

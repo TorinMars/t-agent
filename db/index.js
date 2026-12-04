@@ -110,7 +110,7 @@ if (!pairingColumns.includes('principal_id')) {
   db.exec("ALTER TABLE engine_pairing_codes ADD COLUMN principal_id TEXT NOT NULL DEFAULT 'engine'");
 }
 
-// Terminals started as a Claude (or OpenCode) session remember the agent, its session id and when they were created.
+// Terminals started as a Claude session remember the agent, its session id and when they were created.
 // backend: the API a Claude terminal runs on (NULL: Anthropic; 'deepseek'; docs/design/claude-backends.md). Added like the columns of this loop, with no schema version.
 // title_custom (1): the person named the terminal (at creation or by a rename), so that name is shown instead of the agent session's name.
 // work_dir (schema 8): the directory the terminal keeps when the task's working directory changes later. Terminals that exist when the column
@@ -169,6 +169,12 @@ try {
 } catch (error) {
   console.warn(`Database: could not remove ${path.join(dataRoot, 'codex-backends')} (${error.message}); it is not used any more and can be deleted by hand`);
 }
+
+// OpenCode was removed the same way ("OpenCode removal migration" in docs/design/architecture-data.md). A terminal that was an OpenCode session becomes
+// a plain terminal (title, order, directory and start command stay; the agent, the session id, the start time and the backend go). The sessions stay in
+// opencode's own database and can still be resumed by hand with `opencode -s <id>`; opencode's files are never touched. Idempotent, no schema bump.
+// (usage_time rows of kind 'opencode' are kept and shown as 'terminal'; see services/usage-time.js.)
+db.prepare("UPDATE task_terminals SET agent = NULL, agent_session_id = NULL, agent_started_at = NULL, backend = NULL WHERE agent = 'opencode'").run();
 
 // Bookmark groups created before the project became English-first used a Chinese default name.
 db.prepare("UPDATE bookmarks SET group_name = 'Default' WHERE group_name = ?").run('\u9ed8\u8ba4');

@@ -598,7 +598,7 @@ CREATE TABLE IF NOT EXISTS usage_time (
   hour       INTEGER NOT NULL,                   -- 0..23, UTC
   start      INTEGER NOT NULL,                   -- the start of that hour, milliseconds since 1970
   surface    TEXT    NOT NULL DEFAULT '',        -- sessions | learn | mindmaps | attention | settings | other ('' for the session clocks)
-  kind       TEXT    NOT NULL DEFAULT '',        -- claude | opencode | terminal | notebook, or ''
+  kind       TEXT    NOT NULL DEFAULT '',        -- claude | terminal | notebook, or '' (older rows may say codex or opencode; they are read as terminal)
   task       TEXT    NOT NULL DEFAULT '',        -- '<instance>|<task id>' or ''
   session    TEXT    NOT NULL DEFAULT '',        -- '<instance>|<task id>|<terminal id>' or ''
   page_s     INTEGER NOT NULL DEFAULT 0,         -- on the page (the page's beats)

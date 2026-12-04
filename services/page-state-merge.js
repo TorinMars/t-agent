@@ -33,7 +33,7 @@ const TASK = /^[1-9]\d{0,11}$/;
 const TERMINAL = /^[A-Za-z0-9_-]{1,64}$/;
 const KEY_NAME = /^[a-z][a-z0-9._:-]{0,95}$/;
 const { isBackend } = require('../lib/agent-backends');
-const AGENTS = new Set(['claude', 'opencode', 'notebook']);
+const AGENTS = new Set(['claude', 'notebook']);
 const CLIENTS = new Set(['phone', 'computer', 'mac', 'home']);
 const DEVICE = /^[a-z0-9]{8,32}$/;
 // Keys whose value is a map of times ({ <kind>: { <name>: ms } }, the recency of saved commands): two versions are merged by the later time of each

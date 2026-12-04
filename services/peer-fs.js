@@ -80,7 +80,7 @@ const DENIED_NAMES = new Set([
 // ... matches one of these name patterns, ...
 const DENIED_PATTERNS = [/^\.env\./, /\.pem$/, /\.key$/, /^id_rsa/, /^id_ed25519/, /\.p12$/, /\.pfx$/, /\.keystore$/];
 // ... or when these segments follow each other anywhere in it.
-// (opencode keeps the provider keys of `opencode auth login` in ~/.local/share/opencode/auth.json.)
+// (opencode, which T-Agent no longer starts, kept the provider keys of `opencode auth login` in ~/.local/share/opencode/auth.json; the denial stays for installs that still have it.)
 const DENIED_SEQUENCES = [['.config', 'gh'], ['library', 'keychains'], ['.claude', '.credentials.json'], ['t-agent', 'claude', '.credentials.json'], ['.codex', 'auth.json'], ['opencode', 'auth.json']];
 
 const deniedName = name => {

@@ -64,9 +64,11 @@ test('validation: a string of at most 4,000 characters, CR LF normalised and tri
   assert.equal(terminal.INITIAL_COMMAND_MAX, 4000);
   assert.deepEqual(code(() => terminal.createTerminal(task.id, { command: 42 })), [400, 'INVALID_INITIAL_COMMAND']);
   assert.deepEqual(code(() => terminal.createTerminal(task.id, { command: 'x'.repeat(4001) })), [400, 'INITIAL_COMMAND_TOO_LONG']);
-  for (const agent of ['claude', 'opencode', 'notebook']) {
+  for (const agent of ['claude', 'notebook']) {
     assert.deepEqual(code(() => terminal.createTerminal(task.id, { agent, command: 'ls' })), [400, 'INITIAL_COMMAND_NOT_A_TERMINAL'], agent);
   }
+  // An agent that was removed (an older client may still send it) is a plain terminal, so it takes a command like any other.
+  assert.equal(terminal.createTerminal(task.id, { agent: 'opencode', command: 'ls' }).agent, null);
   const before = terminal.listTerminals(task.id).length;
   const ok = terminal.createTerminal(task.id, { command: `  ${'y'.repeat(4000)}  ` }); // the ends are trimmed before the limit
   assert.equal(ok.agent, null);

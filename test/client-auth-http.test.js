@@ -82,7 +82,7 @@ for (const [environment, allowHttp] of [['test', 'false'], ['production', 'false
   }
   const unknown = await (await call('/nonexistent')).text();
   assert.equal(await (await call('/clients')).text(), unknown.replace('/nonexistent', '/clients'), 'A protected address answers the same as a non-existent one');
-  for (const route of ['/api/tasks', '/api/local-ip', '/api/system/version', '/api/oss/config', '/api/environment/check']) {
+  for (const route of ['/api/tasks', '/api/system/version', '/api/oss/config', '/api/environment/check']) {
     assert.equal((await call(route)).status, 404, route);
   }
   assert.equal((await call('/auth/login', { body: { code: '000000' } })).status, 404);

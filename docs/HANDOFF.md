@@ -56,6 +56,10 @@ The design document is split (2026-11-18): `DESIGN.md` is a small index (topic t
 
 - Codex support was taken out of T-Agent: `lib/codex-catalog.js`, the Codex provider flags, fork and the version check are gone, and `docs/design/agent-backends.md` describes Claude only. `scripts/check-codex-provider.cjs` still needs its own removal (it requires the deleted catalog module).
 
+## Headless features removed (branch feat/slim-h, not released yet)
+
+- The owner ordered the headless features whose page went in 2.88.0 deleted: file sync, the workspace import and code directory clean-up, the frp tunnel, the SSH reverse tunnel, the App list, PM2 management and `/api/local-ip`. Routes, services, `/v1` routes, remote proxies and tests are gone. What stays: the delete, rename and move rules of a task folder in `services/workspace-tools.js`, the restart supervisor detection (`lib/update-supervisor.js`, `pm2Name` in `app.json`), and the refusal of `/v1/file-sync/pair` in the service link tunnel. The tables `apps` and `repo_cleanups` and the `system_state` rows `frp_config`, `ssh_tunnel_config`, `file_sync_v1` are kept and unused. A tunnel that was set to start with the Client no longer starts (an installation that relied on it must use another way in). The capability names `pm2:manage`, `apps:manage`, `file-sync:manage` and `workspace:manage` are no longer listed by `/v1/info`; an older engine that lists them is not an error.
+
 ## Browser workflows (integration branch, not released yet)
 
 Design: `docs/design/browser-workflows.md`. Checked end to end with the real server, the real tcli and the real page, against a fake extension and a fake `claude` (`scripts/test-h5-workflows-e2e-browser.cjs`). Not verified, because it needs a real Chrome and a real person:
@@ -262,7 +266,6 @@ Design: `docs/design/browser-workflows.md`. Checked end to end with the real ser
 
 - All source text is English. The Chinese UI is a translation layer (`public/js/i18n.js` + `i18n-zh-*.js`), selected with the 🌐 button in the header and on the login page and remembered in `localStorage['ta-lang']`; English is the default. See "Interface language" in `docs/design/interface-language.md`.
 - The project must stay English: `test/i18n.test.js` fails if Chinese appears outside the dictionaries and the CJK-handling test fixtures. Chinese user content must keep working everywhere.
-- Home-directory paths in file sync are written `home/...`; the Chinese prefix written by earlier versions is still read (`LEGACY_HOME_PREFIX` in `services/file-sync.js`).
 
 ## Remote Agent chat (v2.80.0)
 

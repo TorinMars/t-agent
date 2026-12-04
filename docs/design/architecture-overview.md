@@ -218,10 +218,10 @@ One line each for the main modules, by area. Each route file is mounted in `serv
 
 **Tasks and groups**
 
-- `routes/tasks.js` — task CRUD, reorder, validate-path, documents (`/document/:kind`, watch SSE), to-dos, share, reveal, vscode, workspace tools, terminals, activity, sub-agents, ack, agent sessions; mounts the files API.
+- `routes/tasks.js` — task CRUD, reorder, validate-path, documents (`/document/:kind`, watch SSE), to-dos, share, reveal, vscode, terminals, activity, sub-agents, ack, agent sessions; mounts the files API.
 - `routes/task-groups.js`, `services/task-groups.js` — groups (system groups `doing` / `todo` / `done` plus user groups).
 - `services/task-documents.js`, `services/engine-tasks.js`, `services/task-assets.js` — document paths (`DESIGN.md`, `README.md`, `AGENTS.md` + `CLAUDE.md` with `@AGENTS.md`), creating missing documents, relative assets.
-- `services/workspace-tools.js` — import unmanaged directories under `TASKS_BASE_DIR`, clean up and restore code directories (`repo_cleanups`).
+- `services/workspace-tools.js` — the delete, rename and move rules of a task folder (`taskDirectoryGuard`, `removeTaskDirectory`, `findRepos`). The import of unmanaged directories and the code directory clean-up were removed (the table `repo_cleanups` stays, unused).
 
 **Terminals, PTY and activity**
 
@@ -276,15 +276,6 @@ One line each for the main modules, by area. Each route file is mounted in `serv
 
 **Machine tools** (local, and remote through `/v1` and the proxy where noted)
 
-- PM2 and apps: `routes/pm2.js`, `services/pm2-manager.js` (status, logs, start / stop / restart / reload only), `routes/apps.js`, `services/apps-registry.js`, `services/apps-service.js`, `services/port-detector.js` (table `apps`; remote: `/v1/pm2`, `/v1/apps`).
-- Tunnels: `routes/frp.js`, `services/frp.js`, `services/frp-install.js`; `routes/ssh-tunnel.js`, `services/ssh-tunnel.js` (local only).
-- File sync: `routes/file-sync.js`, `services/file-sync.js`, `services/file-sync-instance.js` (master / slave, `/v1/file-sync/*`, state in `system_state.file_sync_v1`). A tick (every 3 s) with nothing new does no work:
-  - A master with an empty list and a slave that is not paired return at once.
-  - Master: each listed file is `lstat`-ed and read + hashed only when its stat (size, mtime, ctime, inode) changed since the last read, or when that read came less than 2.5 s after the file's last change (coarse timestamps could hide a second change).
-  - State: `save()` writes only when the state differs from the stored row. The clocks (`lastSyncAt`, the children's `lastSeenAt` / `lastSyncAt`) are kept in memory, read from there by the API and the heartbeat, and stored alone at most once a minute.
-  - Markers (`<file>.t-agent-file-sync-managed`): the marker's time is renewed while file sync manages the file (it was read by `scripts/agent-sync.py`, which is gone). It is written when missing or wrong; otherwise only its time is renewed (`utimes`) once it is 20 s old.
-  - Slave: every manifest carries `etag` (generation + per file its revision and hash, or missing). While the stats of the local copies are the ones the last full round saw, the slave asks `GET /v1/file-sync/manifest?if_none_match=<etag>` and gets `{ unchanged: true }` without contents. Anything else is a full round as before. A master from before the parameter ignores it and sends the full manifest; once its answers stopped changing, the timer asks such a master every 15 s only (a local change is still sent at the next tick, `POST /run` always asks). The heartbeat stays in every round.
-  - Errors: the error of a round stays in the state for the API; it is stored and logged (`[file-sync] error: …`) once per distinct error, and once more when it is over.
 - Agent config: `routes/agent-config.js`, `services/agent-config.js` (default Claude / Codex settings pushed to this and remote machines, `/v1/agent-config`). The defaults are one set for every linked engine (settings sync group `agent-config`); the per-server overrides and push results stay on each machine (keyed by its own `remote_servers` rows).
 - Environment check: `routes/environment.js`, `services/environment-check.js`.
 - Bookmarks (quick links): `routes/bookmarks.js`.

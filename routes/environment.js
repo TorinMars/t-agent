@@ -30,16 +30,14 @@ function createEnvironmentRouter(options = {}) {
   router.use(clientOrigin, options.requireAuth || require('../middleware/auth'));
 
   // What the checks need to know about this person and this request: the settings of the image upload (without the secret), the login state,
-  // whether the tunnel is set up, and the address the page was opened with.
+  // and the address the page was opened with.
   function contextOf(req) {
     const owner = req.session.user.login;
     let oss = null;
     try { oss = (options.ossFor || (user => require('../services/oss-images').createOssImages({ db, sessionSecret: require('../config').sessionSecret }).getConfig(user)))(owner); } catch { /* unreadable settings count as not set up */ }
-    let frpConfigured = false;
-    try { const row = db.prepare("SELECT value FROM system_state WHERE key = 'frp_config'").get(); frpConfigured = Boolean(row && JSON.parse(row.value).serverAddr); } catch { /* not set up */ }
     let clientAuth = null;
     try { clientAuth = (options.clientAuth || (() => require('../services/client-auth').getClientAuth()))(); } catch { /* the login state is unknown */ }
-    return { origin: req.get('origin') || `${req.protocol}://${req.get('host')}`, oss, clientAuth, frpConfigured };
+    return { origin: req.get('origin') || `${req.protocol}://${req.get('host')}`, oss, clientAuth };
   }
 
   // A check starts a few processes (the agents, git, curl): a second request while one runs gets the same answer instead of starting more.

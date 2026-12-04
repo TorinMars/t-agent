@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn, execFileSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-task-visibility-'));
 process.env.T_AGENT_DATA_DIR = root;
@@ -191,11 +191,9 @@ const REVIEWED_ROUTES = new Set([
   // No task in the answer.
   'GET /health', 'POST /pair', 'GET /info', 'GET /capabilities', 'PUT /engine-name', 'GET /update/status', 'POST /update/check', 'POST /update/apply',
   'POST /update/nudge', 'POST /update/when-idle',
-  'GET /pm2/status', 'GET /pm2/:id/logs', 'POST /pm2/:id/:action',
   'POST /service-links/join', 'POST /service-links/:id/unlink', 'POST /service-link-notice/:id/unlink',
   'POST /tasks/validate-path', 'POST /tasks', 'POST /task-groups', 'DELETE /task-groups/:id',
   'GET /tokens', 'POST /tokens', 'DELETE /tokens/:id',
-  'GET /workspace/unmanaged', 'POST /workspace/import',
   // VS Code of this engine (docs/design/vscode-web.md): one process for all tasks; its start route is under /tasks/:id and guarded.
   'POST /vscode/stop', 'GET /vscode/settings', 'PUT /vscode/settings',
   // The VS Code extension of a marketplace plugin (docs/design/vscode-extension-plugin.md): the state and the install of an extension, no task in the answer.
@@ -205,7 +203,6 @@ const REVIEWED_ROUTES = new Set([
   // The browser requests of a task (routes/browser-approvals.js, "Approvals on the server" in docs/design/browser-permissions.md): the list is
   // filtered with visibleTo, and an answer for a task the link may not see is 404 APPROVAL_NOT_FOUND.
   'GET /browser/approvals', 'POST /browser/approvals/:id/answer',
-  'GET /workspace/cleanup', 'POST /workspace/cleanup', 'POST /workspace/restore',
   // Task ids in the body, rewritten by the guard.
   'PUT /tasks/reorder', 'POST /terminal-sessions',
 ]);
@@ -235,7 +232,7 @@ const REVIEWED_ROUTES = new Set([
 // Package R builds it: it lists and sends to only the tasks the link may see (a task it may not see is 404 SESSION_NOT_FOUND), and link tokens only.
 // /updated-notice: this service's "Updated to v…" notice (versions, a time and release notes from DESIGN.md; routes/updated-notice.js), never a task,
 // and link tokens only.
-const REVIEWED_MOUNTS = new Set(['/file-sync', '/linked-services', '/task-order', '/settings-sync', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/mindmaps', '/rule-sync', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/vscode/web', '/browser/workflows']);
+const REVIEWED_MOUNTS = new Set(['/linked-services', '/task-order', '/settings-sync', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/mindmaps', '/rule-sync', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/vscode/web', '/browser/workflows']);
 const GUARDED = /^\/(tasks|terminal-sessions)\/:id(\/|$)/;
 
 test('every /v1 route has been reviewed, and the guard runs before all of them', () => {
@@ -424,8 +421,6 @@ test('three real services: hidden tasks answer exactly like missing ones, for th
   const hidden = await newTask(owner, 'hidden-task');
   const shown = await newTask(owner, 'shown-task');
   const plain = await plainToken(owner);
-  const repo = path.join(owner.temp, 'tasks', 'hidden-task');
-  execFileSync('git', ['init', '-q', repo]);
 
   assert.equal((await setDenied(owner, hidden, [peerLink.id])).status, 200);
 
@@ -518,20 +513,6 @@ test('three real services: hidden tasks answer exactly like missing ones, for th
   assert.equal((await owner.call('PUT', `/v1/task-groups/${custom.id}`, { name: 'Renamed' }, bearer(peerLink.token))).body.task_count, 0);
   assert.equal((await owner.call('PUT', `/v1/task-groups/${custom.id}`, { name: 'Renamed' }, bearer(plain))).body.task_count, 1);
   await owner.call('PATCH', `/v1/tasks/${hidden}`, { status: 'todo' }, bearer(plain));
-
-  // Workspace: the overview, cleaning and restoring name tasks too.
-  const overview = async token => (await owner.call('GET', '/v1/workspace/cleanup', undefined, bearer(token))).body.items.map(item => item.task_id);
-  assert.deepEqual(await overview(plain), [hidden]);
-  assert.deepEqual(await overview(peerLink.token), []);
-  const cleaned = await owner.call('POST', '/v1/workspace/cleanup', { confirm: true, repos: [{ task_id: hidden, path: repo }] }, bearer(peerLink.token));
-  assert.deepEqual(cleaned.body, [{ task_id: hidden, path: repo, ok: false, error: 'TASK_NOT_FOUND' }]);
-  assert.ok(fs.existsSync(repo));
-  const record = owner.database({}).prepare("INSERT INTO repo_cleanups (task_id, path, remote, branch, commit_sha, size_bytes) VALUES (?, ?, 'r', 'main', 'c', 1)").run(hidden, path.join(repo, 'gone')).lastInsertRowid;
-  const restore = await owner.call('POST', '/v1/workspace/restore', { id: Number(record) }, bearer(peerLink.token));
-  const restoreMissing = await owner.call('POST', '/v1/workspace/restore', { id: 987654 }, bearer(peerLink.token));
-  assert.equal(restore.status, 404);
-  assert.equal(restore.text, restoreMissing.text);
-  assert.deepEqual((await owner.call('GET', '/v1/workspace/cleanup', undefined, bearer(peerLink.token))).body.archived, []);
 
   // Allowed again: the same token reaches it at once.
   assert.equal((await owner.call('GET', `/v1/tasks/${hidden}/documents/technical`, undefined, bearer(peerLink.token))).status, 404);

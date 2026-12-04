@@ -69,23 +69,11 @@ function cleanUrl(value) {
   return url.href.replace(/\/+$/, '');
 }
 
-const validPort = port => Number.isInteger(port) && port > 0 && port <= 65535;
-
-// The public addresses the remote-access features of this server know:
-//   frp:  a running tunnel is reachable at http://<domain or server>:<remote port> (services/frp.js publicAddress);
-//   ssh:  a running reverse tunnel bound on all interfaces of the server (bindAll) at http://<server>:<remote port>; bound to the
-//         server's loopback it is reachable only through a proxy there, which is not known here;
+// The public address of this server that the remote-access settings know:
 //   publicUrl: the page address of the T-Attention notifier rules (services/attention-notify.js), the one messages link to.
-function remoteAddresses({ frp = null, ssh = null, publicUrl = '' } = {}) {
+function remoteAddresses({ publicUrl = '' } = {}) {
   const found = [];
   const add = (label, url) => { const clean = cleanUrl(url); if (clean) found.push({ kind: 'remote', label, url: clean }); };
-  const frpConfig = frp && frp.config;
-  const frpHost = frpConfig && (frpConfig.domain || frpConfig.serverAddr);
-  if (frp && frp.status === 'running' && frpHost && validPort(frpConfig.remotePort)) add('Remote (frp)', `http://${hostPart(frpHost)}:${frpConfig.remotePort}`);
-  const sshConfig = ssh && ssh.config;
-  if (ssh && ssh.status === 'running' && sshConfig && sshConfig.bindAll && sshConfig.host && validPort(sshConfig.remotePort)) {
-    add('Remote (SSH tunnel)', `http://${hostPart(sshConfig.host)}:${sshConfig.remotePort}`);
-  }
   if (publicUrl) add('Remote (public page address)', publicUrl);
   return found;
 }

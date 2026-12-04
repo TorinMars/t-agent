@@ -16,9 +16,9 @@ module.exports = {
     maxParallel: 2,
     files: [
       'test/agent-chat-shutdown.test.js', 'test/agent-skills.test.js', 'test/attention-claude-context.test.js', 'test/clipboard-shims.test.js',
-      'test/data-home.test.js', 'test/frp.test.js', 'test/fs-read.test.js', 'test/install-project.test.js',
+      'test/data-home.test.js', 'test/fs-read.test.js', 'test/install-project.test.js',
       'test/install-script.test.js', 'test/mac-app-build.test.js', 'test/mac-app-swift.test.js', 'test/attention-widget-swift.test.js',
-      'test/open-link.test.js', 'test/rule-sync.test.js', 'test/ssh-tunnel.test.js', 'test/task-move.test.js', 'test/uninstall.test.js', 'test/vscode-extension-install.test.js',
+      'test/open-link.test.js', 'test/rule-sync.test.js', 'test/task-move.test.js', 'test/uninstall.test.js', 'test/vscode-extension-install.test.js',
       'scripts/test-h5-tui-wheel-browser.cjs', 'test/terminal-claude-backend.test.js', 'test/terminal-agent-backends.test.js', 'test/terminal-backend-switch.test.js',
     ],
   },
@@ -199,7 +199,7 @@ module.exports = {
     {
       name: 'viewers-and-files',
       sources: [H + 'FileTree.jsx', H + 'scroll-memory.mjs', H + 'viewer-nav.mjs', H + 'FileViewers.jsx', H + 'ImageViewer.jsx', H + 'file-*.mjs', H + 'screen-files.jsx', H + 'Design.jsx', H + 'screen-design.jsx', H + 'outline.mjs',
-        'public/js/markdown-view.js', 'scripts/markdown-view-entry.js', 'routes/task-files.js', 'routes/fs-read.js', 'routes/file-sync.js', 'services/file-*.js',
+        'public/js/markdown-view.js', 'scripts/markdown-view-entry.js', 'routes/task-files.js', 'routes/fs-read.js', 'services/file-*.js',
         'services/oss-*.js', 'routes/oss.js', 'public/js/oss-direct.js'],
       tests: ['scripts/test-h5-file-*-browser.cjs', 'scripts/test-h5-files-login-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs', 'scripts/test-oss-direct-browser.cjs', 'scripts/test-h5-assets-browser.cjs'],
     },
@@ -214,7 +214,7 @@ module.exports = {
         'scripts/test-h5-updated-notice-browser.cjs', 'scripts/test-h5-cycle-browser.cjs', 'scripts/test-h5-assets-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs',
         'scripts/test-h5-link-shared-browser.cjs'],
     },
-    { name: 'misc-pages', sources: ['routes/system.js', 'routes/apps.js', 'services/apps-*.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
+    { name: 'misc-pages', sources: ['routes/system.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {
       name: 'agent-backends',

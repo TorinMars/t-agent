@@ -100,7 +100,6 @@ I18n.add({
   'Code was updated to {1}, but the service is still running old code; restart the service for it to take effect': '代码已更新到 {1}，但服务仍在运行旧代码，需要重启服务才会生效',
   '{1}: {2} and {3} more file(s) (run git status in the project directory to see them; if they are not needed you can choose a forced update, which backs the changes up to a Git stash)': '{1}：{2} 等 {3} 个文件（在项目目录运行 git status 查看；确认不需要时可选择强制更新，修改会备份到 Git stash）',
   '{1}: {2} (run git status in the project directory to see them; if they are not needed you can choose a forced update, which backs the changes up to a Git stash)': '{1}：{2}（在项目目录运行 git status 查看；确认不需要时可选择强制更新，修改会备份到 Git stash）',
-  'Git check failed: {1}': 'Git 检查失败：{1}',
   'pm2 {1} failed: {2}': 'pm2 {1} 执行失败：{2}',
   '{1} returned an error: {2} (HTTP {3})': '{1} 返回错误：{2}（HTTP {3}）',
   '{1} returned an error: {2} (HTTP {3}, error code {4})': '{1} 返回错误：{2}（HTTP {3}，错误码 {4}）',

@@ -215,6 +215,21 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
   const offerNow = updateHere;
   const listed = Boolean(linked.rows && linked.rows.length);
   const offerAll = listed && !busy && !allStarted && (linked.updatable > 0 || updateHere);
+  // The one primary action, focused when the update appears: it updates everything that needs it. With another engine to update that is "Update all" (this
+  // machine and the others, each when its terminals are idle); otherwise "Update now". The other button stays as the choice to go on at once. One press decides.
+  const allIsPrimary = offerAll && linked.updatable > 0;
+  const primaryId = allIsPrimary ? 'h5-update-all' : offerNow && !busy ? 'h5-update-now' : null;
+  const lastFocused = useRef(null);
+  // The primary action takes the focus when it appears (the other engines are read after this machine's check, so it may change once), but never from a
+  // button the person moved to: only from nothing, the dialog itself or the previous primary.
+  useEffect(() => {
+    if (!open || !primaryId) { lastFocused.current = null; return; }
+    if (lastFocused.current === primaryId) return;
+    const node = document.getElementById(primaryId);
+    const active = document.activeElement;
+    const free = !active || active === document.body || active.getAttribute('role') === 'dialog' || active.id === lastFocused.current;
+    if (node && free) { node.focus({ preventScroll: true }); lastFocused.current = primaryId; }
+  }, [open, primaryId]);
   const sources = (ui && ui.get && ui.get().sources) || [];
   const here = { name: (sources.find(source => source.key === 'local') || {}).name || t('This machine'), status: shown, updating: view.phase === 'updating', describe: idleStateLine };
 
@@ -289,13 +304,13 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
         {offerAll ? <Typography id="h5-update-all-hint" variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t(updateHere && linked.updatable ? 'Update now updates this machine and the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.' : 'Update all lets each engine update by itself when its terminals are idle.')}</Typography> : null}
         {log ? <Paper id="h5-update-log" component="pre" variant="outlined" ref={logNode} aria-label={t('Update log')} aria-live="off" sx={{ ...MONO, m: 0, mt: 2, p: 1, maxHeight: '30vh', overflow: 'auto', whiteSpace: 'pre-wrap' }}>{log}</Paper> : null}
       </DialogContent>
-      {/* The one dialog pattern: text buttons at the bottom right, the dismissive Close first, the confirming action last (a forced update in the warning colour). */}
+      {/* The one dialog pattern: text buttons at the bottom right, the dismissive Close first, the primary action last and focused ("Update all" when another engine has an update, else "Update now"; a forced update in the warning colour). */}
       <DialogActions sx={{ flexWrap: 'wrap', rowGap: 1 }}>
         <Button id="h5-update-dismiss" disabled={view.phase === 'updating'} onClick={close}>{t('Close')}</Button>
         {view.phase === 'error' && view.dirty && admin ? <Button id="h5-update-force-retry" onClick={() => { setForce(true); setView(previous => ({ ...previous, phase: 'available', forceOffered: true })); }}>{t('Choose force update…')}</Button> : null}
         {view.phase === 'error' || view.phase === 'restart' ? <Button id="h5-update-retry" onClick={() => void check()}>{t('Check again')}</Button> : null}
-        {offerAll ? <Button id="h5-update-all" disabled={busy} onClick={() => void updateAll()}>{t('Update all')}</Button> : null}
-        {offerNow ? <Button id="h5-update-now" color={forcing ? 'warning' : 'primary'} disabled={busy} onClick={() => void start()}>{t(forcing ? 'Force update now' : 'Update now')}</Button> : null}
+        {offerNow ? <Button id="h5-update-now" color={forcing ? 'warning' : 'primary'} disabled={busy} data-primary={primaryId === 'h5-update-now' ? 'true' : undefined} onClick={() => void start()}>{t(forcing ? 'Force update now' : 'Update now')}</Button> : null}
+        {offerAll ? <Button id="h5-update-all" disabled={busy} data-primary={primaryId === 'h5-update-all' ? 'true' : undefined} onClick={() => void updateAll()}>{t('Update all')}</Button> : null}
       </DialogActions>
     </Dialog>
   );

@@ -21,7 +21,9 @@ function pageBusy(ui) {
   if (document.hidden) return true;
   const state = ui.get();
   if (state.menu || state.copyText !== null || state.pasteSheet || state.taskDialog || state.translating || state.upload) return true;
-  if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]')) return true; // the same test as modalOpen() in h5.js
+  // The same test as modalOpen() in h5.js, except the Update dialog itself: the person pressed "Update all" there and the restart it asked for happened, so
+  // the dialog must not make them close it by hand before the page reloads (its own "Update now" reloads without this test).
+  for (const modal of document.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden), dialog[open]')) if (modal.id !== 'h5-update-dialog') return true;
   const mindmap = document.getElementById('h5-mindmap');
   if (mindmap && !mindmap.hidden) return true; // a reload would close the open map, and an edit that is still being saved
   if (state.columns && state.columns.shown && state.columns.tab === 'maps') return true; // the Mind maps tab of the multi-column view: the same

@@ -354,3 +354,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.201.1 Terminals start with color on every engine: the service's NO_COLOR, FORCE_COLOR and CLICOLOR_FORCE no longer reach a shell
 > v2.201.2 A new Claude home takes over the shared rules file and the status line, model and effort choices once; peers cannot read its credentials
 > v2.202.0 Codex removed from T-Agent; a scheduled script keeps only its newest terminal
+> v2.203.0 Removed agent chat mode, frp and SSH tunnels, file sync, App list, PM2 management, setup wizard and old scripts

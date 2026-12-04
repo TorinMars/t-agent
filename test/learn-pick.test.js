@@ -65,10 +65,10 @@ function setup(t, options = {}) {
   const learn = createLearn({ db, now: () => clock.now, timeZone: TZ, lookupWord: null, lookupPhonetic });
   learn.saveSettings('me', { starter: null });
   const model = stubModel(options);
-  const state = { configured: options.configured !== false, company: false };
+  const state = { configured: options.configured !== false, company: false, enabled: true };
   const logs = [];
   const pick = createLearnPick({
-    db, learn, chat: model.chat, isConfigured: () => state.configured, company: () => state.company, owner: () => 'me', now: () => clock.now,
+    db, learn, chat: model.chat, isConfigured: () => state.configured, company: () => state.company, enabled: () => state.enabled, owner: () => 'me', now: () => clock.now,
     log: { warn: message => logs.push(message), info() {} }, afterSentenceMs: 1, lookupPhonetic,
   });
   t.after(() => pick.stop());
@@ -401,6 +401,22 @@ test('the level again after each weekly mistake report, and a pick when it chang
   assert.equal(ctx.model.levels()[0].message.report, 'Double letters.');
   assert.equal(ctx.model.picks().length, 1, 'a new level: the sentences are picked again');
   assert.equal(ctx.pick.view('me').picking.pending, 0);
+});
+
+test('nothing is picked by itself while the switch "English learning" is off: no hourly run, no run after a sentence, no kick; the sentences wait', async t => {
+  const ctx = setup(t);
+  practise(ctx);
+  sentence(ctx, 'Please deploy the build again.');
+  ctx.state.enabled = false;
+  assert.equal(await ctx.pick.checkBacklog(), 'off');
+  ctx.pick.afterSentence('me');
+  ctx.pick.kick('me');
+  await ctx.pick.settle();
+  assert.equal(ctx.model.calls.length, 0, 'the model was not asked');
+  assert.equal(ctx.db.prepare("SELECT COUNT(*) FROM learn_cards WHERE kind = 'sentence' AND picked_level != ''").pluck().get(), 0);
+  ctx.state.enabled = true;
+  assert.equal(await ctx.pick.checkBacklog(), 'done', 'the waiting sentences are picked once it is on');
+  assert.ok(ctx.model.calls.length > 0);
 });
 
 test('the hourly backlog runs on the normal engine with the smallest instance id among those that pick', async t => {

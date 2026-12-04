@@ -72,6 +72,7 @@ const RUN_SUMMARIES = {
   stopped: () => 'Prompt not sent: the session is not running',
   gone: () => 'Prompt not sent: the session was not found',
   skipped: () => 'Skipped: the last run is still running',
+  paused: () => 'Skipped: English learning is off',
   script: () => 'Script running',
   noStart: () => 'Script did not start',
   exit: exit => `Script exited ${exit}`,
@@ -430,7 +431,9 @@ function ensureScheduleColumns(db) {
 // with setSessions): { check(taskId, terminalId) -> 'idle' | 'busy' | 'stopped' | 'gone', send(taskId, terminalId, text) -> boolean (a prompt),
 // scriptTask(taskId) -> 'ok' | 'archived' | 'gone', runScript(taskId, { title, script, timeoutMs, onEnd }) -> { terminal_id } (a script run),
 // removeTerminal(taskId, terminalId), names?(taskId, terminalId) -> { task, terminal } (the titles a run record names a prompt's session by) }.
-function createAttentionService({ db, now = () => new Date(), timeZone = scheduling.systemZone, sessions = null } = {}) {
+// `paused(row)`: true while a scheduled item must not fire (the English coach's reminders while the switch "English learning" is off, services/learn-enabled.js):
+// its time moves on to the next one as for a skipped run, with a run record that says why, and nothing is sent or notified.
+function createAttentionService({ db, now = () => new Date(), timeZone = scheduling.systemZone, sessions = null, paused = null } = {}) {
   if (!db) throw new Error('createAttentionService needs a database');
   ensureScheduleColumns(db);
   let promptSessions = sessions;
@@ -1062,14 +1065,14 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // The parts of a summary after its first one (the missed count), kept when a script's record is finished.
   const missedPart = missed => (missed > 1 ? ` \u00b7 ${RUN_SUMMARIES.missed(missed)}` : '');
   // The record of one firing (outcome as in applyFiring), inside its transaction.
-  function startRecord(before, action, outcome, { manual, atMs, missed }) {
+  function startRecord(before, action, outcome, { manual, atMs, missed, pausedNow = false }) {
     const started = { item_id: before.id, kind: action ? action.kind : 'remind', trigger: manual ? 'manual' : 'schedule', started_at: iso(atMs) };
     let fields;
     if (outcome === 'remind') fields = { outcome: 'ok', summary: RUN_SUMMARIES.remind() };
     else if (outcome === 'sent') fields = { outcome: 'ok', summary: RUN_SUMMARIES.sent(promptTarget(action)) };
     else if (outcome === 'busy') fields = { outcome: 'busy', summary: RUN_SUMMARIES.busy() };
     else if (outcome === 'stopped' || outcome === 'gone') fields = { outcome: 'failed', summary: RUN_SUMMARIES[outcome]() };
-    else if (outcome === 'skipped') fields = { outcome: 'skipped', summary: RUN_SUMMARIES.skipped() };
+    else if (outcome === 'skipped') fields = { outcome: 'skipped', summary: pausedNow ? RUN_SUMMARIES.paused() : RUN_SUMMARIES.skipped() };
     else fields = { outcome: 'running', summary: RUN_SUMMARIES.script() };
     return runStore.insert({ ...started, ...fields, missed, summary: fields.summary + missedPart(missed) });
   }
@@ -1101,6 +1104,9 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     let outcome = 'remind';
     if (action && action.kind === 'prompt') { const state = promptState(action); outcome = state === 'idle' ? 'sent' : state; }
     if (action && action.kind === 'script') outcome = openRun(first) ? 'skipped' : 'script';
+    let pausedNow = false;
+    try { pausedNow = !manual && typeof paused === 'function' && paused(first) === true; } catch { pausedNow = false; }
+    if (pausedNow) outcome = 'skipped'; // only the next time moves on; nothing is sent, run or notified
     let runId = null;
     const change = db.transaction(() => {
       const before = selectItem.get(Number(id));
@@ -1108,7 +1114,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       if (!manual && (!before.next_at || before.next_at > iso(atMs) || before.next_at !== expectNextAt)) return null;
       if (JSON.stringify(actionOf(before)) !== JSON.stringify(action)) return null; // changed in between: the next round decides
       const fired = applyFiring(before, { outcome, manual, actor, atMs });
-      runId = record('written', () => startRecord(before, action, outcome, { manual, atMs, missed: fired.event.data.missed || 1 }));
+      runId = record('written', () => startRecord(before, action, outcome, { manual, atMs, missed: fired.event.data.missed || 1, pausedNow }));
       return fired;
     })();
     if (!change) return null;
@@ -1260,6 +1266,12 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       const before = selectItem.get(Number(id));
       if (!before || !before.snoozed_until || before.snoozed_until !== expectUntil || before.snoozed_until > iso(atMs)) return null;
       const at = iso(atMs);
+      let pausedNow = false;
+      try { pausedNow = typeof paused === 'function' && paused(before) === true; } catch { pausedNow = false; }
+      if (pausedNow) { // the later time passes without a reminder; the item waits for its rule again
+        writeFields(before.id, { snoozed_until: null, schedule_state: before.next_at ? 'waiting' : null, updated_at: at });
+        return { kind: 'updated', item: get(before.id), previous: rowToItem(before) };
+      }
       const status = FINISHED.has(before.status) ? 'todo' : before.status;
       const fields = { snoozed_until: null, schedule_state: 'due', last_fired_at: at, status, updated_at: at, sort_order: topOrder() };
       if (status !== before.status) fields.completed_at = null;
@@ -1523,7 +1535,10 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
 // The service of this server's database, made on first use (so requiring this file does not open the database).
 let shared = null;
 function defaultService() {
-  if (!shared) shared = createAttentionService({ db: require('../db') });
+  if (!shared) {
+    const db = require('../db');
+    shared = createAttentionService({ db, paused: row => require('./learn-enabled').pausesSource(db, row.source) });
+  }
   return shared;
 }
 

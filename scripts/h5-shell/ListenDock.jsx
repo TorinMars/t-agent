@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -24,8 +24,11 @@ export function ListenDock({ state, ui }) {
   const value = useDock();
   const pane = Boolean(state.pane);
   const phone = !state.wide;
-  const shown = !pane && barShown(value);
+  const learnOn = state.learnEnabled !== false;
+  const shown = !pane && learnOn && barShown(value);
   const height = phone ? BAR_PHONE : BAR_WIDE;
+  // English learning was turned off (here or on another device): the mix stops and its bar goes.
+  useEffect(() => { if (!learnOn && value.loaded) dock.close(); }, [learnOn, value.loaded]);
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (!shown) return undefined;

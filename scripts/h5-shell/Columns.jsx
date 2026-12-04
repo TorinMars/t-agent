@@ -805,7 +805,7 @@ const NAV = state => {
   const shown = Boolean(columns && columns.shown);
   const live = { activity: state.terminalActivity, items: state.attention && state.attention.items };
   return {
-    wide: state.wide, pane: state.pane, canColumns: Boolean(columns),
+    wide: state.wide, pane: state.pane, canColumns: Boolean(columns), learn: state.learnEnabled !== false,
     view: railView({ settingsOpen: state.settingsOpen, learnOpen: state.learnOpen, columns }),
     attentionOpen: Boolean(state.attention && state.attention.open),
     // T-Attention's "Needs you", browser requests included.
@@ -870,7 +870,7 @@ export function NavRail({ ui }) {
         flexDirection: 'column', alignItems: 'center', pt: 'max(8px, env(safe-area-inset-top))', pb: 'max(8px, env(safe-area-inset-bottom))', gap: 0.5,
         bgcolor: 'background.paper', backgroundImage: overlay(1), borderRight: 1, borderColor: 'divider', overflowY: 'auto', overflowX: 'hidden',
         scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, color: theme.palette.text.secondary })}>
-      {railDestinations(state.canColumns).map(item => {
+      {railDestinations(state.canColumns, state.learn).map(item => {
         const current = state.view === item.view;
         const active = Boolean(item.toggle && state.attentionOpen);
         const badge = item.view === 'columns' ? state.columnsNeeds : item.view === 'attention' ? state.attentionNeeds : item.view === 'sessions' ? state.sessionsWaiting : 0;

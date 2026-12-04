@@ -59,7 +59,7 @@ const CONFIRM_KEYS = ['confirm'];
 const LEARN_KEYS = ['learnOpen', 'learnTarget', 'wide', 'pane', 'input', 'hasKeyboard'];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
 const BALL_KEYS = ['empty', 'notebook', 'copyText', 'mindmapOpen', 'learnOpen'];
-const DOCK_KEYS = ['pane', 'wide']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
+const DOCK_KEYS = ['pane', 'wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
 const SWITCHER_KEYS = ['switcher']; // the open switcher reads the rest itself (Switcher.jsx), so closed it draws nothing on an activity push
 // What the page itself needs: the layout flags and which sheets and dialogs are open.
 const OPEN = state => ({

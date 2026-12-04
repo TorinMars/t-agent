@@ -50,6 +50,7 @@ export const PARTS = {
   reminders: ['attention', 'device'],
   listeners: ['attention', 'device'],
   'plugin-market': ['attention', 'device'], // plugins are installed on this machine
+  'learn-enabled': ['attention', 'shared'], // the "English learning" switch (LearnEnabledSettings.jsx), one choice for every linked engine (settings sync group learn-enabled); English learning is listed as a plugin of the market
   'notifier-plugins': ['attention', 'shared'],
   telegram: ['attention', 'telegram'],
   'notify-rules': ['attention', 'shared'],

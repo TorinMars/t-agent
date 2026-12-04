@@ -17,6 +17,9 @@ const express = require('express');
 //   GET   /api/learn/settings, PUT /api/learn/settings { collect?, daily_goal?, starter?, audio_*?, desired_retention?, new_per_day? } -> settings
 //   GET   /api/learn/stats                            -> { streak, best_streak, week, daily, weekly, memory, total_cards, due }  (the Progress view;
 //         "Learn progress statistics" in docs/design/learn-english-stats.md; services/learn-stats.js)
+//   GET   /api/learn/enabled, PUT /api/learn/enabled { enabled: true | false } -> { enabled }  (the shared switch "English learning": the page hides Learn
+//         and its background jobs stop while it is off, the data stays; 400 VALIDATION_FAILED unless a boolean; services/learn-enabled.js, settings sync
+//         group learn-enabled; "English learning switch" in docs/design/learn-english-page.md. Answers also while it is off, and on a company computer.)
 //   GET   /api/learn/status                           -> { company_computer, cache_only, home_name, home_online, waiting }
 //   GET   /api/learn/mistakes?limit=50&before=<ISO>   -> { mistakes: [{ uid, at, mode, tag, hinted, expected, written, card }], more }
 //   GET   /api/learn/reports                          -> { reports, since: { from, mistakes, answers }, model: { ready, label, name }, running, auto }
@@ -79,13 +82,18 @@ const BAILIAN_OFFLINE = 'The Bailian voice is on a normal computer, which cannot
 // `analysis`: the mistake analysis (services/learn-analysis.js), or null for none (a test that hands in its own service gets none unless it hands one in).
 // `pick`: the level and the picking (services/learn-pick.js), or null for none (like `analysis`). `ask`: the questions about a card
 // (services/learn-ask.js), or null for none (like `analysis`). `chat`: the English chats (services/learn-chat.js), or null for none (like `analysis`).
-function createLearnRouter({ service = null, lookupWord = null, sync, analysis, pick, ask, chat, coach, speech, listen, listenCache = null, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+function createLearnRouter({ service = null, lookupWord = null, sync, analysis, pick, ask, chat, coach, speech, listen, listenCache = null, enabled = null, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
   const router = express.Router();
   router.use(clientOrigin, requireAuth);
   let syncService = sync === undefined ? (service ? null : undefined) : sync;
   const learnSync = () => {
     if (syncService === undefined) syncService = require('../services/learn-sync').getLearnSync();
     return syncService;
+  };
+  // `enabled`: { get(), set(value) } of the switch "English learning" (tests hand in their own); by default the one of this server's database.
+  const switchOf = () => enabled || {
+    get: () => require('../services/learn-enabled').enabledNow(),
+    set: value => require('../services/learn-enabled').setEnabled(require('../db'), value),
   };
   const cacheOnly = () => { const current = learnSync(); return Boolean(current && current.cacheOnly()); };
   // The server's own router shares the learning service with the translation ahead of time (services/learn.js sharedLearn); the meaning of a word comes
@@ -175,6 +183,12 @@ function createLearnRouter({ service = null, lookupWord = null, sync, analysis, 
     return { ...learn().summary(owner(req)), device: { ...status(), offline_copy_at: null } };
   }));
   router.get('/status', handle(() => status()));
+  router.get('/enabled', handle(() => ({ enabled: switchOf().get() })));
+  router.put('/enabled', (req, res) => {
+    const value = req.body && req.body.enabled;
+    if (typeof value !== 'boolean') return res.status(400).json({ error: 'VALIDATION_FAILED', message: 'enabled must be true or false' });
+    try { switchOf().set(value); res.json({ enabled: value }); } catch (error) { fail(res, error); }
+  });
   // The Progress view: on a company computer the numbers of its home; while the home is away (503) or older (404), the cards and answers here, said as such.
   router.get('/stats', handle(async req => {
     if (!cacheOnly()) return learn().stats(owner(req));

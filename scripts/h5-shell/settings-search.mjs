@@ -36,6 +36,7 @@ export const PART_INFO = {
   reminders: { title: 'Reminders on this device', keywords: ['sound', 'notification', 'alert', 'bell'] },
   listeners: { title: 'Listeners', keywords: ['hooks', 'Claude hooks', 'plugin', 'T-Attention'] },
   'plugin-market': { title: 'Plugins', keywords: ['market', 'install', 'plugin'] },
+  'learn-enabled': { title: 'English learning', hint: 'Show Learn and its reminders on every device. Your progress is kept when it is off.', keywords: ['learn', 'english', 'plugin', 'reminders', 'switch'] },
   'notifier-plugins': { title: 'Notifiers', keywords: ['notify', 'message', 'push', 'plugin'] },
   telegram: { title: 'Telegram', keywords: ['bot', 'chat', 'call', 'notify', 'login'] },
   'notify-rules': { title: 'Rules for all notifiers', keywords: ['quiet hours', 'delay', 'limit', 'notify'] },

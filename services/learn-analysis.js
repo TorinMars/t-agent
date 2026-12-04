@@ -279,7 +279,7 @@ function getLearnAnalysis() {
   singleton = createLearnAnalysis({
     learn, sync, chat: (...args) => translator.chat(...args), isConfigured: owner => translator.isConfigured(owner),
     modelInfo: owner => translator.activeModel(owner),
-    company: () => require('./device-tier').getDeviceTier().isCompany(), enabled: () => require('./learn-enabled').enabledNow(),
+    company: () => require('./learn-sync').keepsNoData(), enabled: () => require('./learn-enabled').enabledNow(),
   });
   return singleton;
 }

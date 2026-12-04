@@ -20,6 +20,9 @@
 //   system keyboard not covering Say it's box or Check; the grades in the pinned actions; the back button closing the mode, then the page.
 // - A company computer (390, touch): the banner while its home cannot be reached (`device.cache_only` and not `home_online`), none while the home
 //   is online, and a 503 of the Learn settings shown in the panel with the switch put back.
+// - With a main engine marked and this engine not the main one (390, touch): while it is away (`device.main.online` false) the one banner "<name>, the main
+//   engine, is offline. Learning opens again when it is back." and "<n> answers wait to be sent to <name>", no number or practice, the help only; back, the
+//   page opens again and shows no banner.
 // H5_SHOT_DIR=<dir> saves the screenshots (computer: home, Review's Fill the gap after Check, Spell; phone: Spell with the letters, Fill the gap, Dictation with the full keyboard).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -625,6 +628,43 @@ async function toTerminal(page) {
       assert.equal(await online.page.locator('#h5-learn-home-away').count(), 0);
       assert.equal(await online.page.locator('#h5-learn-offline-counts').count(), 0);
       await online.context.close();
+    }
+
+    // ── With a main engine marked and it away (390, touch): the one banner, the answers that wait, nothing that needs data; back, it opens by itself ──
+    {
+      const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
+      const main = { name: 'T01', instance_id: 'engine-t01', online: false, waiting: 3 };
+      mock.summary = { main_offline: true, due: 0, device: { company_computer: false, mode: 'through', cache_only: false, home_name: null, home_online: null, waiting: 0, offline_copy_at: null, main } };
+      await toTerminal(page);
+      await page.locator('#h5-bnav-learn').tap();
+      await page.locator('#h5-learn-main-away').waitFor();
+      assert.equal(await text(page, '#h5-learn-main-away'), 'T01, the main engine, is offline. Learning opens again when it is back.');
+      assert.equal(await page.locator('#h5-learn-main-away').evaluate(el => el.classList.contains('MuiAlert-colorInfo')), true, 'an info alert');
+      assert.equal(await text(page, '#h5-learn-main-waiting'), '3 answers wait to be sent to T01');
+      for (const id of ['#h5-learn-today', '#h5-learn-empty', '#h5-learn-mode-spell', '#h5-learn-mode-mistakes', '#h5-learn-material', '#h5-learn-settings', '#h5-learn-progress']) {
+        assert.equal(await page.locator(id).count(), 0, `${id}: nothing that needs data the engine does not keep`);
+      }
+      assert.equal(await page.locator('#h5-learn-how').count(), 1, 'the help needs no data');
+      await shot(page, 'learn-phone-main-away.png');
+      // One answer waits: the singular. Then the main engine is back: the page reads again by itself and shows the numbers, without the banner.
+      mock.summary = { ...mock.summary, device: { ...mock.summary.device, main: { ...main, waiting: 1 } } };
+      await page.locator('#h5-learn-retry-main').tap();
+      await waitFor(async () => (await text(page, '#h5-learn-main-waiting')) === '1 answer waits to be sent to T01', 'the singular');
+      mock.summary = { ...SUMMARY, device: { company_computer: false, mode: 'through', cache_only: false, home_name: null, home_online: null, waiting: 0, offline_copy_at: null, main: { ...main, online: true, waiting: 0 } } };
+      await page.locator('#h5-learn-retry-main').tap();
+      await page.locator('#h5-learn-due').waitFor();
+      assert.equal(await page.locator('#h5-learn-main-away').count(), 0);
+      assert.equal(await page.locator('#h5-learn-main-waiting').count(), 0);
+      await context.close();
+      // Online with answers still on their way: the numbers and the line.
+      const waiting = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
+      waiting.mock.summary = { ...SUMMARY, device: { company_computer: false, mode: 'through', cache_only: false, home_name: null, home_online: null, waiting: 0, offline_copy_at: null, main: { ...main, online: true, waiting: 2 } } };
+      await toTerminal(waiting.page);
+      await waiting.page.locator('#h5-bnav-learn').tap();
+      await waiting.page.locator('#h5-learn-due').waitFor();
+      assert.equal(await text(waiting.page, '#h5-learn-main-waiting'), '2 answers wait to be sent to T01');
+      assert.equal(await waiting.page.locator('#h5-learn-main-away').count(), 0);
+      await waiting.context.close();
     }
 
     // ── 390x844 (touch) ──

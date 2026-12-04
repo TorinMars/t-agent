@@ -14,6 +14,10 @@
 // - Company computer (services/device-tier.js): it syncs only with its home (the online normal linked machine with the oldest link), pulls cards and
 //   settings but never answers, pushes its own changes at once, and deletes its answers once the home has them. Normal machines never sync with it
 //   themselves. With no normal machine linked it keeps its data as a normal machine would, and moves nothing.
+// - The main engine ("Learning data on the main engine" in docs/design/learn-english.md): once one engine is marked as the main one
+//   (services/personal-home.js) the learning data lives only there. The main engine's rounds only pull (the old main's data after a change of main); every
+//   other engine, company computers included, keeps no learning data: the page goes through the main engine (services/learn-main.js) and what an engine
+//   still holds from before is handed over to it (`migrateToMain`) and moved to a backup file once the main engine confirms it. `mode()` says which.
 const crypto = require('crypto');
 const syncStore = require('./learn-sync-store');
 const merge = require('./learn-merge');
@@ -71,6 +75,8 @@ function createLearnSync(options) {
     tier = { isCompany: () => false },
     enabled = () => true,
     learn = null, // the learning service of this database, for the routes a company computer calls on its home
+    home = null, // services/personal-home.js: where the person's own data lives (the main engine); null: no main engine concept (the old rules)
+    backupDir = null, // () => the folder the learning data from before is moved to once the main engine has it (by default <data folder>/learn-trash)
     timeZone, now = Date.now, log = console,
     intervalMs = SYNC_INTERVAL_MS, debounceMs = DEBOUNCE_MS, companyDebounceMs = COMPANY_DEBOUNCE_MS, timeoutMs = REQUEST_TIMEOUT_MS,
     pageSize = PAGE_SIZE, readWaitMs = READ_WAIT_MS,
@@ -78,6 +84,20 @@ function createLearnSync(options) {
   const me = () => identity().instance_id;
   const own = by => (by === me() ? '' : by); // a version this device made is stored with ''
   const company = () => Boolean(tier.isCompany());
+  // ---- The main engine ----
+  // `none`: no main engine is marked (or it is an older engine without this feature, or the sync is off): the rules of the copies on every engine and of the
+  // company computer. `main`: this engine is the main one: the one copy of the learning data. `through`: another engine is: it keeps none and works through it.
+  function mode() {
+    if (!enabled() || !home) return 'none';
+    const where = home.home({ needs: [CAPABILITY] });
+    if (where.mode === 'self') return 'main';
+    if (where.mode === 'other') return where.reason === 'UNSUPPORTED' ? 'none' : 'through';
+    return 'none';
+  }
+  const mainWhere = () => (home ? home.home({ needs: [CAPABILITY] }) : { mode: 'none' });
+  // This engine keeps no learning data of its own to work on: the page's engine through the main engine, or a company computer's cache. The jobs that read the
+  // person's data (the weekly report, the level and the picking, the translation ahead of time) never run on such an engine.
+  const holdsNoData = () => { const kind = mode(); return kind === 'through' || (kind === 'none' && company()); };
   let learnService = learn;
   const service = () => learnService || (learnService = learnModule.createLearn({ db, now, timeZone, cacheOnly }));
 
@@ -124,7 +144,7 @@ function createLearnSync(options) {
   const normalPeers = () => { const states = readPeers(); return livePeers().filter(peer => states[peer.id] && states[peer.id].supported === true && states[peer.id].company === false); };
   // A company computer with a normal machine to keep its data on: its learning data is a cache. Otherwise (a normal machine, every machine marked,
   // or no normal machine ever seen) the data stays here as it is.
-  const cacheOnly = () => Boolean(enabled()) && company() && normalPeers().length > 0;
+  const cacheOnly = () => Boolean(enabled()) && mode() === 'none' && company() && normalPeers().length > 0;
   // The home of a company computer: the online normal machine with the oldest link, or null while none is online.
   const homePeer = () => (cacheOnly() ? normalPeers().find(peer => peer.online) || null : null);
   // The name shown while the home is away: the last home, else the normal machine with the oldest link.
@@ -613,7 +633,8 @@ function createLearnSync(options) {
   }
   // How far this device has the peer's rows (`have`), valid only for that instance and kind of pull.
   const haveOf = (state, instanceId, mode) => (isPlainObject(state.have) && state.have.instance_id === instanceId && state.have.mode === mode ? int(state.have.seq) : 0);
-  const refuseOnCompany = () => { if (company()) throw fault('LEARN_COMPANY_COMPUTER', 409); };
+  // A company computer that is the main engine answers like any normal machine: the data is there.
+  const refuseOnCompany = () => { if (company() && mode() !== 'main') throw fault('LEARN_COMPANY_COMPUTER', 409); };
 
   // GET /v1/learn-sync
   function engineDescribe(link) {
@@ -640,6 +661,7 @@ function createLearnSync(options) {
   function enginePush(link, body) {
     const peer = requirePeer(link);
     refuseOnCompany();
+    if (mode() === 'through') throw fault('LEARN_NOT_MAIN', 409); // only the main engine keeps the learning data
     const given = checkSender(link, body);
     const key = learnKey(peer, given.public_key);
     const payload = open(key, given.sealed, aadOf('push', given.instance_id, link.id));
@@ -661,6 +683,7 @@ function createLearnSync(options) {
   function engineHome(link, action, body) {
     requirePeer(link);
     refuseOnCompany();
+    if (mode() === 'through') throw fault('LEARN_NOT_MAIN', 409);
     const name = owner();
     if (action === 'summary') return service().summary(name);
     if (action === 'settings') {
@@ -786,6 +809,97 @@ function createLearnSync(options) {
   let fullSerial = 0;
   const fullAt = new Map(); // link id -> the serial of its last complete round
 
+  // Sends this device's rows after change number `from` to a peer, a page at a time. `strict` (the check after a hand-over): every page must change nothing
+  // there, i.e. the peer already holds each row at an equal or later version by its own merge rules; false in `confirmed` when one did.
+  async function pushPages({ call, key, peer, from, strict = false }) {
+    const self = me();
+    const mine = linkKeys.publicKey();
+    let sent = from;
+    let confirmed = true;
+    for (let pages = 0; sent < syncStore.maxSeq(db) && pages < MAX_PAGES_PER_ROUND; pages += 1) {
+      const page = exportPage(sent, pageSize, { reviews: true });
+      const answer = await call(ROUTE, { method: 'PUT', body: { instance_id: self, public_key: mine, sealed: seal(key, page, aadOf('push', self, peer.id)) } });
+      if (strict && int(answer && answer.applied) > 0) confirmed = false;
+      const have = int(answer && answer.have);
+      if (have <= sent) break;
+      sent = have;
+      if (!page.more) break;
+    }
+    return { sent, confirmed };
+  }
+
+  // ---- Handing the learning data over to the main engine (an engine that is not the main one) ----
+  // What this engine still holds (from before a main engine was marked, or after the main changed) goes to the main engine with the merge rules of the sync,
+  // so nothing is lost. It is confirmed by a second pass: every row of this engine is sent again from change number 0 and the main engine must change
+  // nothing, i.e. it holds each card, answer, move, chat, note, the settings and the level at an equal or later version (its own merge rules decide). Only
+  // then are the rows written to a backup file (`<data folder>/learn-trash/learn-<time>.json`, not read any more) and removed here; nothing is deleted
+  // outright. Anything not confirmed, or changed here meanwhile, stays and is tried again at the next round.
+  const TABLES = [
+    'learn_reviews', 'learn_chats', 'learn_convo_messages', 'learn_convos', 'learn_coach_notes', 'learn_coach_summary', 'learn_coach_series', 'learn_reports',
+    'learn_card_moves', 'learn_cards',
+  ];
+  // The `system_state` rows of the learning data (each key spelled out, so the registry scan reads it): the settings with their version, the level, the
+  // listening sets, the day's sentence count and the last summary of a home.
+  const stateRows = name => ({
+    [learnModule.settingsKey(name)]: readState(db, learnModule.settingsKey(name)),
+    [learnModule.settingsVersionKey(name)]: readState(db, learnModule.settingsVersionKey(name)),
+    [learnModule.levelKey(name)]: readState(db, learnModule.levelKey(name)),
+    [`learn_listen_sets_v1:${name}`]: readState(db, `learn_listen_sets_v1:${name}`),
+    [`learn_sentences_day_v1:${name}`]: readState(db, `learn_sentences_day_v1:${name}`),
+    [HOME_KEY]: readState(db, HOME_KEY),
+  });
+  function clearState(name) {
+    writeState(db, learnModule.settingsKey(name), null);
+    writeState(db, learnModule.settingsVersionKey(name), null);
+    writeState(db, learnModule.levelKey(name), null);
+    writeState(db, `learn_listen_sets_v1:${name}`, null);
+    writeState(db, `learn_sentences_day_v1:${name}`, null);
+    writeState(db, HOME_KEY, null);
+  }
+  function localCount() {
+    const name = o();
+    let count = 0;
+    for (const table of TABLES) count += Number(db.prepare(`SELECT COUNT(*) FROM ${table} WHERE owner = ?`).pluck().get(name)) || 0;
+    if (readState(db, learnModule.settingsKey(name)) !== null) count += 1;
+    if (readState(db, learnModule.levelKey(name)) !== null) count += 1;
+    return count;
+  }
+  const leftover = () => localCount() > 0;
+  // The rows are written first, read back, and only then removed.
+  function moveToBackup() {
+    const name = o();
+    const dir = typeof backupDir === 'function' ? backupDir() : require('path').join(require('../lib/data-home').paths().root, 'learn-trash');
+    const fs = require('fs');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = require('path').join(dir, `learn-${new Date(now()).toISOString().replace(/[:.]/g, '-')}.json`);
+    const tables = {};
+    for (const table of TABLES) tables[table] = db.prepare(`SELECT * FROM ${table} WHERE owner = ?`).all(name);
+    const state = Object.fromEntries(Object.entries(stateRows(name)).filter(([, value]) => value !== null));
+    fs.writeFileSync(file, JSON.stringify({ version: 1, kind: 'learn-backup', owner: name, at: new Date(now()).toISOString(), tables, state }), { mode: 0o600 });
+    const check = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const table of TABLES) if (!check.tables || !Array.isArray(check.tables[table]) || check.tables[table].length !== tables[table].length) throw fault('LEARN_BACKUP_FAILED', 500);
+    db.transaction(() => {
+      for (const table of TABLES) db.prepare(`DELETE FROM ${table} WHERE owner = ?`).run(name);
+      clearState(name);
+    })();
+    return file;
+  }
+  async function migrateToMain({ call, peer, theirs, key }) {
+    if (!leftover()) return 0;
+    prepare();
+    const mark = syncStore.maxSeq(db);
+    // 1. What the main engine lacks goes first (from the number it reports having).
+    let from = int(theirs.have);
+    if (from > mark) from = 0;
+    await pushPages({ call, key, peer, from });
+    // 2. The check: everything again from the start; the main engine must change nothing.
+    const check = await pushPages({ call, key, peer, from: 0, strict: true });
+    // Something changed here meanwhile (a write that was in flight) or the main engine does not hold it all yet: nothing moves, the next round asks again.
+    if (!check.confirmed || syncStore.maxSeq(db) !== mark) throw fault('LEARN_NOT_CONFIRMED', 409);
+    moveToBackup();
+    return 1;
+  }
+
   async function round(peer) {
     const call = (route, opts = {}) => request(peer.baseUrl, route, peer.token, { timeoutMs, ...opts });
     let applied = 0;
@@ -799,21 +913,37 @@ function createLearnSync(options) {
       updatePeer(peer.id, current => ({ supported, reports, pick, company: peerCompany, instance_id: peerInstance || current.instance_id }));
       const skip = () => { report(peer.id, `sync with ${peer.name}`); return 0; };
       if (!supported) return skip();
+      // An older main engine (no personal:home) is told from a newer one by its /v1/info, which the helper reads and keeps.
+      if (home && typeof home.reach === 'function') { try { await home.reach({ needs: [CAPABILITY] }); } catch { /* the mode below says what is known */ } }
+      const kind = mode();
+      // With a main engine marked there are no rounds between the other engines: an engine that is not the main one only hands what it still holds over
+      // to the main engine (and reads the others' /v1/info above); the main engine pulls and never pushes (the others keep no copy).
+      if (kind === 'through') {
+        const where = mainWhere();
+        if (!where.peer || where.peer.id !== peer.id) return skip();
+        const theirsMain = await call(ROUTE);
+        if (!theirsMain || typeof theirsMain.instance_id !== 'string' || !INSTANCE_ID.test(theirsMain.instance_id)) throw fault('LEARN_SYNC_BAD_ANSWER', 502);
+        if (theirsMain.instance_id !== where.instance_id) throw fault('LEARN_NOT_MAIN', 409);
+        await migrateToMain({ call, peer, theirs: theirsMain, key: learnKey(peer, theirsMain.public_key) });
+        updatePeer(peer.id, () => ({ last_sync_at: new Date(now()).toISOString(), last_error: null }));
+        report(peer.id, `sync with ${peer.name}`);
+        return 0;
+      }
       // A normal machine leaves a company computer to its own rounds; a company computer syncs with its home only.
       if (peerCompany) return skip();
-      if (company() && (!homePeer() || homePeer().id !== peer.id)) return skip();
+      if (kind === 'none' && company() && (!homePeer() || homePeer().id !== peer.id)) return skip();
       const theirs = await call(ROUTE);
       if (!theirs || typeof theirs.instance_id !== 'string' || !INSTANCE_ID.test(theirs.instance_id)) throw fault('LEARN_SYNC_BAD_ANSWER', 502);
       if (theirs.company) { updatePeer(peer.id, () => ({ company: true })); return skip(); }
       const key = learnKey(peer, theirs.public_key);
       const self = me();
       const mine = linkKeys.publicKey();
-      const cardsOnly = company();
-      const mode = cardsOnly ? 'cards' : FULL;
+      const cardsOnly = kind === 'none' && company();
+      const pullMode = cardsOnly ? 'cards' : FULL;
       const theirMax = int(theirs.max_seq);
 
       // Pull: the peer's rows after what this device has of them.
-      let after = haveOf(peerState(peer.id), theirs.instance_id, mode);
+      let after = haveOf(peerState(peer.id), theirs.instance_id, pullMode);
       if (after > theirMax) after = 0; // the peer's database is older than what we had (restored): from the start
       for (let pages = 0; after < theirMax && pages < MAX_PAGES_PER_ROUND; pages += 1) {
         const answer = await call(`${ROUTE}/pull`, { method: 'POST', body: { instance_id: self, public_key: mine, after, limit: pageSize, cards_only: cardsOnly } });
@@ -822,21 +952,20 @@ function createLearnSync(options) {
         const next = int(payload.next);
         if (next <= after) break;
         after = next;
-        updatePeer(peer.id, () => ({ instance_id: theirs.instance_id, have: { seq: after, mode, instance_id: theirs.instance_id } }));
+        updatePeer(peer.id, () => ({ instance_id: theirs.instance_id, have: { seq: after, mode: pullMode, instance_id: theirs.instance_id } }));
         if (!payload.more) break;
       }
 
-      // Push: this device's rows after what the peer has of them.
+      // Push: this device's rows after what the peer has of them. The main engine never pushes: the others keep no copy.
+      if (kind === 'main') {
+        updatePeer(peer.id, () => ({ last_sync_at: new Date(now()).toISOString(), last_error: null }));
+        fullAt.set(peer.id, ++fullSerial);
+        report(peer.id, `sync with ${peer.name}`);
+        return applied;
+      }
       let sent = int(theirs.have);
       if (sent > syncStore.maxSeq(db)) sent = 0;
-      for (let pages = 0; sent < syncStore.maxSeq(db) && pages < MAX_PAGES_PER_ROUND; pages += 1) {
-        const page = exportPage(sent, pageSize, { reviews: true });
-        const answer = await call(ROUTE, { method: 'PUT', body: { instance_id: self, public_key: mine, sealed: seal(key, page, aadOf('push', self, peer.id)) } });
-        const have = int(answer && answer.have);
-        if (have <= sent) break;
-        sent = have;
-        if (!page.more) break;
-      }
+      sent = (await pushPages({ call, key, peer, from: sent })).sent;
       if (cardsOnly) {
         updatePeer(peer.id, () => ({ acked: sent }));
         dropHandedOver(sent);
@@ -900,11 +1029,13 @@ function createLearnSync(options) {
   // ---- Local changes ----
   let timer = null;
   function schedule() {
+    // The main engine pushes nothing: the others keep no copy (older engines pull at their own rounds).
+    if (mode() === 'main') return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => { timer = null; syncInBackground(); }, company() ? companyDebounceMs : debounceMs);
     if (timer.unref) timer.unref();
   }
-  const fanOut = () => { if (started && !company()) schedule(); };
+  const fanOut = () => { if (started && !company() && mode() !== 'main') schedule(); };
 
   // ---- The page ----
   // { company_computer, home_name, home_online, waiting }: what the Learn page shows about where the data is kept.
@@ -977,9 +1108,10 @@ function createLearnSync(options) {
     }
   }
   // The online normal peers that make reports, with their instance ids (the weekly report is made by the smallest id).
-  const reportPeers = () => { const states = readPeers(); return normalPeers().filter(peer => peer.online && states[peer.id].reports === true).map(peer => ({ id: peer.id, name: peer.name, instance_id: states[peer.id].instance_id || null })); };
+  // With a main engine marked it alone makes the reports and the picks (the others hold no data: `holdsNoData`), so it has no other engine to compare with.
+  const reportPeers = () => { if (mode() !== 'none') return []; const states = readPeers(); return normalPeers().filter(peer => peer.online && states[peer.id].reports === true).map(peer => ({ id: peer.id, name: peer.name, instance_id: states[peer.id].instance_id || null })); };
   // The online normal peers that pick words from translations (the backlog is picked by the smallest id).
-  const pickPeers = () => { const states = readPeers(); return normalPeers().filter(peer => peer.online && states[peer.id].pick === true).map(peer => ({ id: peer.id, name: peer.name, instance_id: states[peer.id].instance_id || null })); };
+  const pickPeers = () => { if (mode() !== 'none') return []; const states = readPeers(); return normalPeers().filter(peer => peer.online && states[peer.id].pick === true).map(peer => ({ id: peer.id, name: peer.name, instance_id: states[peer.id].instance_id || null })); };
 
   // A settings change or a starter list on a company computer is made on the home, then read back.
   async function viaHome(action, body) {
@@ -1008,6 +1140,8 @@ function createLearnSync(options) {
     try { prepare(); } catch (error) { log.warn(`[learn-sync] the settings version could not be prepared: ${errorCode(error)}`); }
     unsubscribe.push(syncStore.onLearnChanged(changedDb => { if (changedDb === db) schedule(); }));
     unsubscribe.push(require('./device-tier').onTierChange((value, changedDb) => { if (!changedDb || changedDb === db) syncInBackground(); }));
+    // The main engine was marked or changed: the old main's data is read (or handed over) at once.
+    if (home && typeof home.onChange === 'function') unsubscribe.push(home.onChange(() => syncInBackground()));
     if (serviceLinks && request) {
       unsubscribe.push(serviceLinks.onChange(id => {
         // A company computer's home can change with any link; a normal machine syncs the link that changed.
@@ -1033,7 +1167,7 @@ function createLearnSync(options) {
   }
 
   return {
-    start, stop, syncAll, syncPeer, refresh, status, cacheOnly, companySummary, viaHome, waiting, askHome, reportPeers, pickPeers, setAnalysis, setPicker, setAsk, setChat, setCoach, me, company,
+    start, stop, syncAll, syncPeer, refresh, status, cacheOnly, mode, mainWhere, holdsNoData, leftover, companySummary, viaHome, waiting, askHome, reportPeers, pickPeers, setAnalysis, setPicker, setAsk, setChat, setCoach, me, company,
     engineDescribe, enginePull, enginePush, engineHome, exportPage, applyPage, peerStates: readPeers, service,
   };
 }
@@ -1053,6 +1187,7 @@ function getLearnSync() {
     linkKeys: { publicKey: () => settingsSync.publicKey(), linkKey: (peer, publicKey) => settingsSync.linkKey(peer, publicKey) },
     tier: require('./device-tier').getDeviceTier(),
     enabled: syncEnabled,
+    home: require('./personal-home').getPersonalHome(),
     loadCoach: () => require('./learn-coach').getLearnCoach(),
     loadSpeech: () => require('./learn-speech').getLearnSpeech(),
     loadListen: () => require('./learn-listen').getLearnListen(),
@@ -1060,4 +1195,11 @@ function getLearnSync() {
   return singleton;
 }
 
-module.exports = { createLearnSync, getLearnSync, syncEnabled, aadOf, learnKeyFrom, CAPABILITY, REPORTS_CAPABILITY, PICK_CAPABILITY, ROUTE, PEERS_KEY, HOME_KEY, PAGE_SIZE };
+// True on an engine that holds no learning data of its own to work on (a company computer's cache, or any engine with a main engine marked): the jobs that
+// read the person's data (services/learn-analysis.js, learn-pick.js, learn-prefill.js) never run there.
+function keepsNoData() {
+  if (!syncEnabled()) return Boolean(require('./device-tier').getDeviceTier().isCompany());
+  return getLearnSync().holdsNoData();
+}
+
+module.exports = { createLearnSync, getLearnSync, keepsNoData, syncEnabled, aadOf, learnKeyFrom, CAPABILITY, REPORTS_CAPABILITY, PICK_CAPABILITY, ROUTE, PEERS_KEY, HOME_KEY, PAGE_SIZE };

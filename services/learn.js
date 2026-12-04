@@ -522,7 +522,9 @@ function createLearn({
     // A wrong answer keeps what was asked for (the word, the sentence, or the gap word of Fill the gap), the first tag of the page's checker and
     // whether help was used: the Mistakes list and the analysis read them ("Mistakes" in docs/design/learn-english.md). A right one keeps none.
     const detail = mistakeDetail(body, row);
-    const at = now();
+    // An answer that waited for the main engine says when it was given (services/learn-main.js): a time in the last 30 days, never in the future.
+    const given = body.at;
+    const at = Number.isSafeInteger(given) && given <= now() && given >= now() - 30 * review.DAY ? given : now();
     const retention = schedule.retentionOf(db, owner);
     const next = review.applyAnswer(baseState(row, retention), body.grade, body.correct, at, { retention });
     db.transaction(() => {

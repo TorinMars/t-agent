@@ -81,7 +81,7 @@ function dispatch(app, { method, path, body }, { timeoutMs = LOCAL_TIMEOUT_MS } 
 // The request of this engine's own routers: for `services/main-engine.js` (the main engine runs what a linked engine sent, or what its own page forwarded).
 async function runLocal(call) {
   if (!innerApp) return { status: 503, body: { error: 'MAIN_SETTINGS_UNAVAILABLE' } };
-  return dispatch(innerApp, call);
+  return dispatch(innerApp, { method: call.method, path: call.path, body: call.body }, call.timeoutMs ? { timeoutMs: call.timeoutMs } : undefined);
 }
 
 const send = (res, error, next) => {

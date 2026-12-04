@@ -120,11 +120,12 @@ export function optionNote(option, engineName) {
 }
 
 // ── The settings card of a backend ──
-// `saved`: one entry of GET /api/agent-backends/settings `.backends` ({ keySet, keySource, region?, claude: { model, small_model, default_model, default_small_model } });
-// `draft`: { key, region, claudeModel, claudeSmall }.
+// `saved`: one entry of GET /api/agent-backends/settings `.backends` ({ keySet, keySource, codingPlanKeySet? (GLM), region?, claude: { model, small_model, default_model, default_small_model } });
+// `draft`: { key, planKey (GLM), region, claudeModel, claudeSmall }.
 const shown = (value, fallback) => (value && value !== fallback ? value : '');
 export const emptyDraft = saved => ({
   key: '',
+  planKey: '',
   region: saved && saved.region ? saved.region : '',
   claudeModel: shown(saved && saved.claude && saved.claude.model, saved && saved.claude && saved.claude.default_model),
   claudeSmall: shown(saved && saved.claude && saved.claude.small_model, saved && saved.claude && saved.claude.default_small_model),
@@ -133,14 +134,16 @@ export const emptyDraft = saved => ({
 export function cardState(saved, draft) {
   const own = Boolean(saved && saved.keySet && saved.keySource === 'own');
   const translator = Boolean(saved && saved.keySet && saved.keySource === 'translator');
+  const plan = Boolean(saved && saved.codingPlanKeySet);
   const base = emptyDraft(saved);
-  const changed = draft.key.trim() !== '' || (draft.region || '') !== base.region || draft.claudeModel.trim() !== base.claudeModel
+  const changed = draft.key.trim() !== '' || (draft.planKey || '').trim() !== '' || (draft.region || '') !== base.region || draft.claudeModel.trim() !== base.claudeModel
     || draft.claudeSmall.trim() !== base.claudeSmall;
-  // line: 'own' (an own key is saved), 'translator' (the Chinese-to-English key is used, DeepSeek only), 'none' (no key anywhere).
-  return { own, translator, line: own ? 'own' : translator ? 'translator' : 'none', changed, canClear: own };
+  // line: 'plan' (a Coding Plan key is saved, GLM only: Claude sessions use it first), 'own' (an own key is saved), 'translator' (the Chinese-to-English
+  // key is used, DeepSeek only), 'none' (no key anywhere).
+  return { own, plan, translator, line: plan ? 'plan' : own ? 'own' : translator ? 'translator' : 'none', changed, canClear: own, canClearPlan: plan };
 }
-// The body of the PUT: the key only when typed (an empty one keeps the saved key), the region when there is one, the two models always (empty is the default).
+// The body of the PUT: the keys only when typed (an empty one keeps the saved key), the region when there is one, the two models always (empty is the default).
 export const saveBody = (backend, draft) => ({
-  backend, ...(draft.key.trim() ? { api_key: draft.key.trim() } : {}), ...(draft.region ? { region: draft.region } : {}),
+  backend, ...(draft.key.trim() ? { api_key: draft.key.trim() } : {}), ...(backend === 'glm' && (draft.planKey || '').trim() ? { coding_plan_key: draft.planKey.trim() } : {}), ...(draft.region ? { region: draft.region } : {}),
   claude_model: draft.claudeModel.trim(), claude_small_model: draft.claudeSmall.trim(),
 });

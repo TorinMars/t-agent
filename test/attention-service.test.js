@@ -79,7 +79,7 @@ test('validation: lengths, enums, dates, link_url and meta', () => {
   for (const bad of ['javascript:alert(1)', 'data:text/html,x', '//evil.example/x', '/\\evil', 'ftp://host/x', 'https://user:pw@host/', 'not a url']) {
     fails(() => service.create({ title: 't', link_url: bad }), 'VALIDATION_FAILED');
   }
-  for (const good of ['https://example.com/a?b=1', 'http://127.0.0.1:3000/', '/?openChat=abc']) {
+  for (const good of ['https://example.com/a?b=1', 'http://127.0.0.1:3000/', '/?openTerminal=abc']) {
     assert.equal(service.create({ title: 't', link_url: good }).link_url, good);
   }
   for (const bad of [[], 'text', 5]) fails(() => service.create({ title: 't', meta: bad }), 'VALIDATION_FAILED');

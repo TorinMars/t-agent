@@ -90,8 +90,6 @@ async function serve(w, route) {
   if (pathname === '/api/task-groups') return json(route, [{ key: 'doing', name: 'Doing', sort_order: 1 }]);
   if (pathname === '/api/tasks/terminal-activity' || pathname === '/api/tasks/terminal-subagents') return json(route, {});
   if (/^\/api\/tasks\/\d+\/terminals$/.test(pathname)) return json(route, [{ terminal_id: 'default', title: 'Terminal 1' }]);
-  if (/\/agent\/conversations$/.test(pathname)) return json(route, []);
-  if (pathname === '/api/agent-chat/summary') return json(route, { running: 0, queued: 0, submitted: 0 });
   if (pathname === '/api/task-list/hidden-devices') return json(route, { hidden: [] });
   if (/\/terminal\/(ack|control)$/.test(pathname)) return json(route, { success: true });
   return json(route, { error: 'not mocked' }, 404);

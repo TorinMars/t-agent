@@ -62,8 +62,6 @@ async function openPage(browser, device, { collect = true } = {}) {
     if (url.pathname === '/api/tasks/terminal-activity') return json({});
     if (url.pathname === '/api/tasks/terminal-subagents') return json({});
     if (/^\/api\/tasks\/1\/terminals$/.test(url.pathname) && method === 'GET') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(url.pathname)) return json([]);
-    if (url.pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     return json({ error: 'not mocked' }, 404);
   });
@@ -128,7 +126,8 @@ async function collectOff(browser) {
 // Tap to translate (word-translate.js) in a chat-like page: a shown meaning posts a word card, in its dictionary form.
 async function tapFlow(browser) {
   const scripts = ['public/js/local-keys.js', 'public/js/learn-collect.js', 'public/js/word-translate.js'].map(file => fs.readFileSync(path.join(root, file), 'utf8')).join('\n');
-  const css = fs.readFileSync(path.join(root, 'public/css/agent-chat.css'), 'utf8');
+// The few rules of the removed chat view that the text area needs (tap to translate looks for `.agent-chat` text; there is no chat in the page any more).
+const css = '.agent-chat { display: flex; flex-direction: column; width: 100%; min-height: 0; font-size: 15px; line-height: 1.5; } .ac-text p { margin: 0 0 8px; white-space: pre-wrap; } .ac-text > :last-child { margin-bottom: 0; } .ac-text a { color: #0969da; } .ac-text pre { padding: 10px; overflow-x: auto; }';
   const html = `<!doctype html><meta charset="utf-8"><style>${css} body { margin: 0; font: 16px/1.5 sans-serif; } p { margin: 8px; }</style>
 <div class="agent-chat" style="height:auto"><div class="ac-text"><p id="p1">The conflicts were resolved by a merge.</p></div></div><script>${scripts}</script>`;
   const server = http.createServer((req, res) => res.writeHead(200, { 'Content-Type': 'text/html' }).end(html));

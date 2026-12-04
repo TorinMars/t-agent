@@ -1,4 +1,4 @@
-// The page's ES module bundles (scripts/build-page-bundles.js): public/js/h5-shell.js and public/js/agent-chat-ui.js with their chunks in
+// The page's ES module bundles (scripts/build-page-bundles.js): public/js/h5-shell.js with its chunks in
 // public/js/chunks. What the first screen downloads stays small, the screens that open on demand are not part of it, React and highlight.js exist
 // once, and lib/static-assets.js preloads and caches the chunks by name.
 const test = require('node:test');
@@ -34,20 +34,18 @@ test('the first screen loads the shell and a few chunks, much less than the old 
   for (const [marker, screen] of [['h5-usage-layout', 'the Usage data group'], ['.MuiSwitch-switchBase,.MuiCheckbox-root', 'the usage data recorder'], ['h5-settings-tabs', 'Settings'], ['h5-attention-reject', 'the T-Attention panel'], ['h5-design-outline', 'the design sheet'], ['h5-files-tree', 'the file tree'], ['registerAttentionSettings needs', 'the T-Attention settings slots'], ['h5-learn-pool', 'the Learn page'], ['h5-update-auto-switch', 'the Update dialog'], ['h5-copy-wrap-hint', 'the copy view and the other terminal dialogs'], ['h5-vscode-license', 'the VS Code launcher']]) {
     assert.ok(!text.includes(marker), `${screen} is not in the first download`);
   }
-  // React (react-dom) is there once, in a chunk; the chat imports the same chunk.
+  // React (react-dom) is there once, in a chunk.
   const reactDom = eager.filter(url => read(url).includes('__reactContainer'));
   assert.equal(reactDom.length, 1, 'react-dom is in one file of the first download');
   assert.match(reactDom[0], /^\/js\/chunks\//);
-  assert.ok(eagerFiles('/js/agent-chat-ui.js').includes(reactDom[0]), 'the chat takes React from the same chunk');
 });
 
 test('React and highlight.js exist once among the bundles, and every chunk on disk belongs to the current build', () => {
-  const files = ['/js/h5-shell.js', '/js/agent-chat-ui.js', ...fs.readdirSync(CHUNKS).map(name => `/js/chunks/${name}`)];
+  const files = ['/js/h5-shell.js', ...fs.readdirSync(CHUNKS).map(name => `/js/chunks/${name}`)];
   const holding = marker => files.filter(url => read(url).includes(marker));
   assert.equal(holding('__reactContainer').length, 1, 'one react-dom');
   const hljs = holding('Falling back to no-highlight mode');
-  assert.equal(hljs.length, 1, 'one highlight.js, shared by the chat and the design sheet');
-  assert.ok(eagerFiles('/js/agent-chat-ui.js').includes(hljs[0]), 'the chat imports it');
+  assert.equal(hljs.length, 1, 'one highlight.js, for the design sheet');
   assert.ok(!eagerFiles('/js/h5-shell.js').includes(hljs[0]), 'the first screen does not');
   // Every chunk is reached from an entry (no file of an older build was left behind), and every chunk a module names exists.
   const reached = new Set();
@@ -59,9 +57,8 @@ test('React and highlight.js exist once among the bundles, and every chunk on di
     [...statics, ...dynamics].forEach(visit);
   };
   visit('/js/h5-shell.js');
-  visit('/js/agent-chat-ui.js');
   assert.deepEqual(files.filter(url => !reached.has(url)), [], 'no stale chunk');
-  for (const url of files.slice(2)) assert.match(url, /^\/js\/chunks\/[\w.-]+-[A-Z0-9]{8}\.js$/, `${url} is named by its hash`);
+  for (const url of files.slice(1)) assert.match(url, /^\/js\/chunks\/[\w.-]+-[A-Z0-9]{8}\.js$/, `${url} is named by its hash`);
   // The screens (and the Recent tab of the task list, the Update dialog and the terminal's dialogs) are chunks the shell imports when they open; usage-recorder is the recorder of usage data (usage-track.mjs), loaded when recording is on;
   // screen-skew is the task list's banner of an engine on an older version (VersionSkew.jsx), loaded only while one is named;
 // screen-start-command is the unfolded initial command field of the New session dialog, loaded when it is first unfolded;

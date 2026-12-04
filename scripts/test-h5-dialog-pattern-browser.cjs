@@ -39,8 +39,6 @@ async function serve(calls, route) {
   if (pathname === '/api/task-groups') return json(route, [{ key: 'doing', name: 'Doing', sort_order: 1 }]);
   if (pathname === '/api/tasks/terminal-activity' || pathname === '/api/tasks/terminal-subagents') return json(route, {});
   if (/^\/api\/tasks\/\d+\/terminals$/.test(pathname)) return json(route, [{ terminal_id: 'default', title: 'Terminal 1' }]);
-  if (/\/agent\/conversations$/.test(pathname)) return json(route, []);
-  if (pathname === '/api/agent-chat/summary') return json(route, { running: 0, queued: 0, submitted: 0 });
   if (pathname === '/api/attention' && method === 'GET') return json(route, { items: ITEMS, host: 'MacBook' });
   if (/^\/api\/attention\/\d+$/.test(pathname) && method === 'GET') return json(route, { events: [] });
   if (/^\/api\/attention\/\d+$/.test(pathname) && method === 'PATCH') return json(route, { ...ITEMS[1], ...request.postDataJSON() });

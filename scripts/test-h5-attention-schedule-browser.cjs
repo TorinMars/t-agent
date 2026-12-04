@@ -109,7 +109,6 @@ async function serve(world, route) {
   if (p === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
   if (p === '/api/tasks/1/terminals') { world.calls.push({ method, path: p }); return json([{ terminal_id: 't1', title: 'Claude 1' }, { terminal_id: 't9', title: 'Back up notes · 03:00' }]); }
   if (p === '/api/tasks/2/terminals') { world.calls.push({ method, path: p }); return json([{ terminal_id: 'n1', title: 'Notes shell' }]); }
-  if (/\/agent\/conversations$/.test(p)) return json([]);
   const body = request.postData() ? JSON.parse(request.postData()) : undefined;
   if (p.startsWith('/api/attention')) {
     world.calls.push({ method, path: p + url.search, body });

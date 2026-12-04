@@ -56,7 +56,6 @@ async function openPage(browser, wide, query) {
     if (p === '/api/remote-servers/7/tasks' && method === 'GET') return json([]);
     if (/^\/api(\/remote-servers\/7)?\/task-groups$/.test(p)) return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (/\/tasks\/\d+\/terminals$/.test(p)) return json([]);
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     if (/\/terminal-activity$/.test(p)) return json({});
     if (/\/terminal-subagents$/.test(p)) return json({});
     if (p === '/api/attention' && method === 'GET') return json({ items: LOCAL_ITEMS, host: 'mac' });

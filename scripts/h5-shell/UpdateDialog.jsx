@@ -66,7 +66,7 @@ function waitingLabel({ code, count }, restart) {
     const number = Math.max(1, Number(count) || 1);
     return number === 1 ? `${lead}: 1 terminal running` : `${lead}: ${number} terminals running`;
   }
-  const what = ({ terminal_program: 'an open program such as vim or ssh', chat_running: 'an agent chat is running', recent_input: 'recent typing' })[code];
+  const what = ({ terminal_program: 'an open program such as vim or ssh', recent_input: 'recent typing' })[code];
   if (what) return `${lead}: ${what}`;
   return restart ? 'Waiting for the service to be idle to restart' : 'Waiting for the service to be idle';
 }

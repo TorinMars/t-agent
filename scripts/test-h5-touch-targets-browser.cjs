@@ -49,10 +49,7 @@ async function openPage(browser, viewport) {
     if (url.pathname === '/api/tasks/terminal-subagents') return json({});
     const terminals = url.pathname.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
-    if (url.pathname === '/api/tasks/1/agent/conversations') return json([{ id: 'k1', agent: 'claude', title: 'A chat', running: false, pending: false, opened: { web: null, h5: null } }]);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(url.pathname)) return json([]);
     if (url.pathname === '/api/tasks/1/files/content') return json({ path: 'DESIGN.md', content: '# Design\n\nA [web link](https://example.test/doc).\n' });
-    if (url.pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     const update = { status: 'available', local_version: '1.0.0', remote_version: '1.0.1', install_type: 'git', is_update_admin: true, remote_manifest: { release_url: 'https://example.test/releases', published_at: '2026-01-01T00:00:00Z' }, last_checked_at: '2026-01-01T00:00:00Z', version_url: 'https://example.test/VERSION.json' };
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json(update);

@@ -1,6 +1,6 @@
 // Browser test of the "Voice input" setting on the real shell (Settings.jsx, Terminal.jsx, h5.css, voice-input.js), with Chromium's fake microphone. At 390 and 320 px
 // (touch) and on a computer: on by default; turned off, the button takes no room, the bar keeps its layout, a kept microphone is let go and nothing starts a recording;
-// a reload keeps it off without asking for the microphone; turned on, everything is back. The composer of the chat is covered in test-agent-chat-browser.cjs.
+// a reload keeps it off without asking for the microphone; turned on, everything is back.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
 const { openGroup: openSettingsGroup, backToList, groupShown, wideLayout, listedTitles } = require('./settings-test-helper.cjs');

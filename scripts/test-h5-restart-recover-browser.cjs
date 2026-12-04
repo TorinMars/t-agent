@@ -91,8 +91,6 @@ async function openPage(browser, world, { url = '/h5', seed = null, cache = null
     if (/\/terminal\/control$/.test(p)) { world.deleted.push(JSON.parse(route.request().postData() || '{}').terminal_id); return json({ success: true }); }
     if (/terminal-activity$/.test(p) || /terminal-subagents$/.test(p)) return json({});
     if (/\/terminal\/ack$/.test(p)) return json({ success: true });
-    if (/\/agent\/conversations$/.test(p)) return json([]);
-    if (p === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     return json({ error: 'not mocked' }, 404);
   });
   await page.goto(`${ORIGIN}${url}`);

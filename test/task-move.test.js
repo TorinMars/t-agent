@@ -53,7 +53,6 @@ function makeService(side) {
     serviceLinks: { peers: () => side.peers, linkForToken: token => side.linkByToken.get(token) || null },
     request: side.request, isCompany: () => side.company, limitBytes: () => side.limit,
     terminals: { live: id => side.live.get(Number(id)) || [], busy: id => (side.live.get(Number(id)) || []).length ? 1 : 0, close: id => { side.closed.push(Number(id)); side.live.delete(Number(id)); } },
-    chat: { busy: () => false, stop: () => {} },
     folderGuard: task => workspaceTools.taskDirectoryGuard(side.db, 'me', task, side.tasksBase),
     worktreeReason: dir => taskRename.worktreeReason(dir),
     visibility: {
@@ -143,7 +142,7 @@ function link(x, y) {
 const CLAUDE_ID = '11111111-2222-4333-8444-555555555555';
 const CODEX_ID = '019a0000-1111-7222-8333-444444444444'; // the session of a terminal row that still says 'codex' (an older engine)
 // A task on `side`: its folder (nested folders, a hidden file, .git, an executable, three kinds of links, a 1.5 MB file), its terminals (a Claude
-// one, an old Codex row that is a plain terminal now, a plain one), their session files, another project's session file (never touched), a to-do, a chat, a document kept outside the
+// one, an old Codex row that is a plain terminal now, a plain one), their session files, another project's session file (never touched), a to-do, a document kept outside the
 // folder and a T-Attention item of its Claude terminal.
 function seedTask(side, { title = 'Notes', folder = 'notes' } = {}) {
   const dir = path.join(side.tasksBase, folder);
@@ -174,7 +173,6 @@ function seedTask(side, { title = 'Notes', folder = 'notes' } = {}) {
   insertTerminal.run(taskId, 'term-opencode', 'OpenCode 1', 'opencode', 'ses_dfb2ee326ffenXILrXxvHwj6qe', 0, dir);
   insertTerminal.run(taskId, 'term-plain', ZH, null, null, 1, path.join(dir, 'src'));
   side.db.prepare("INSERT INTO task_todos (task_id, content, completed, sort_order) VALUES (?, 'write tests', 0, 1)").run(taskId);
-  side.db.prepare("INSERT INTO agent_conversations (id, task_id, agent, title, mode) VALUES (?, ?, 'claude', 'Chat', 'default')").run(crypto.randomUUID(), taskId);
   // Claude Code names the project after the real path (/private/var/... on macOS).
   const real = fs.realpathSync(dir);
   const project = path.join(side.claudeDir, 'projects', claudeProjectName(real));
@@ -265,7 +263,7 @@ test('a move: folder, links, modes, .git, a large file in chunks, sessions, rows
   assert.equal(fs.readFileSync(path.join(newDir, 'README.md'), 'utf8'), '# Kept outside\n', 'a document kept outside the folder is copied into it');
   assert.equal(task.readme_path, path.join(newDir, 'README.md'));
   assert.equal(task.md_path, path.join(newDir, 'DESIGN.md'));
-  // Rows: terminals (their folders moved), to-do, chat.
+  // Rows: terminals (their folders moved), to-do.
   const terminals = B.db.prepare('SELECT * FROM task_terminals WHERE task_id = ? ORDER BY rowid').all(task.id);
   assert.deepEqual(terminals.map(row => [row.terminal_id, row.agent_session_id, row.work_dir]), [
     ['term-claude', CLAUDE_ID, newDir], ['term-codex', null, newDir], ['term-opencode', null, newDir], ['term-plain', null, path.join(newDir, 'src')],
@@ -274,7 +272,6 @@ test('a move: folder, links, modes, .git, a large file in chunks, sessions, rows
   assert.equal(terminals[2].agent, 'opencode', 'the OpenCode terminal comes along and starts a fresh opencode there');
   assert.equal(terminals[3].title, ZH);
   assert.equal(B.db.prepare('SELECT COUNT(*) AS n FROM task_todos WHERE task_id = ?').get(task.id).n, 1);
-  assert.equal(B.db.prepare('SELECT COUNT(*) AS n FROM agent_conversations WHERE task_id = ?').get(task.id).n, 1);
   // Sessions: in the project folder of the new path, their cwd rewritten (message text kept).
   const newReal = fs.realpathSync(newDir);
   const claudeFile = path.join(B.claudeDir, 'projects', claudeProjectName(newReal), `${CLAUDE_ID}.jsonl`);

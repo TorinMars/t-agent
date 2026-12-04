@@ -17,7 +17,7 @@ const BUILTIN = new Set(builtinModules);
 // What runs in production: the server and everything it loads, and the scripts under scripts/ that the service, an agent session, a hook or the
 // person runs (tcli, t-attention, peer-mcp, the session hook, verify-node-pty, the setup helpers ...). A new file is production unless it is named here.
 const PRODUCTION_DIRS = ['db', 'lib', 'middleware', 'plugins', 'routes', 'services'];
-// Only for building, testing or releasing; they run in a checkout that has the dev dependencies. scripts/agent-chat, scripts/h5-shell and
+// Only for building, testing or releasing; they run in a checkout that has the dev dependencies. scripts/h5-shell and
 // scripts/mindmap (folders) are the sources of the page bundles and are not scanned at all.
 const DEV_ONLY_SCRIPTS = [
   /^test-/, // real-browser tests, the test selection and the test manifest
@@ -29,7 +29,7 @@ const DEV_ONLY_SCRIPTS = [
   /^h5-activity-stream-mock\.cjs$/,
   /^browser-test-wait\.cjs$/, // the waits of the real-browser tests
   /^h5-shell-test-script\.cjs$/, // serves the page bundles to the browser tests
-  /^build-page-bundles\.js$/, // builds public/js/h5-shell.js, public/js/agent-chat-ui.js and public/js/chunks
+  /^build-page-bundles\.js$/, // builds public/js/h5-shell.js and public/js/chunks
 ];
 const CODE = /\.(?:c|m)?js$/;
 
@@ -134,7 +134,7 @@ test('the production files are found: the server, its folders and the scripts th
   }
   assert.ok(files.length > 150, `${files.length} files`);
   for (const file of files) {
-    assert.ok(!/^scripts[\\/](?:test-|h5-shell[\\/]|agent-chat[\\/]|mindmap[\\/])/.test(file), `${file} is a test or the source of a page bundle, not production`);
+    assert.ok(!/^scripts[\\/](?:test-|h5-shell[\\/]|mindmap[\\/])/.test(file), `${file} is a test or the source of a page bundle, not production`);
     assert.ok(!/^test(?:-support)?[\\/]/.test(file), `${file} is test code`);
   }
 });

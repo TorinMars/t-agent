@@ -35,7 +35,7 @@ async function apiReply(server, route, url, method) {
   if (pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
   if (pathname === '/api/remote-servers') return json([]);
   if (pathname === '/api/tasks/1/terminals' && method === 'GET') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
-  if (pathname === '/api/tasks/1/agent/conversations' || pathname === '/api/tasks/1/agent-sessions') return json([]);
+  if (pathname === '/api/tasks/1/agent-sessions') return json([]);
   if (pathname === '/api/system/version') return json({ boot_id: 'b' });
 
   if (pathname === '/api/oss/config') {

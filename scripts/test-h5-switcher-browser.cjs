@@ -71,7 +71,6 @@ async function openPage(browser, viewport, { touch }) {
     const remote = p.match(/^\/api\/remote-servers\/7\/tasks\/(\d+)\/terminals$/);
     if (remote && method === 'GET') return json(REMOTE_TERMINALS[remote[1]] || []);
     if (p === '/api/remote-servers/7/info') return json({ capabilities: [] });
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     return json({ error: 'not mocked' }, 404);
   });
   await page.goto(`${ORIGIN}/h5`);

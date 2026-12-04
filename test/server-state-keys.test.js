@@ -23,7 +23,7 @@ const TABLES = /\b(system_state|engine_identity)\b/;
 // ---- Sources ----
 const DIRS = ['db', 'lib', 'services', 'routes', 'middleware', 'plugins', 'scripts'];
 // Page code (scanned by test/local-storage-keys.test.js) and the Mac app: they never open the database.
-const NOT_SERVER = new Set(['scripts/h5-shell', 'scripts/agent-chat', 'scripts/mindmap', 'scripts/mac-app', 'plugins/marketplace']);
+const NOT_SERVER = new Set(['scripts/h5-shell', 'scripts/mindmap', 'scripts/mac-app', 'plugins/marketplace']);
 function walk(dir) {
   const out = [];
   if (!fs.existsSync(path.join(ROOT, dir))) return out;

@@ -71,7 +71,6 @@ async function openPage(browser, { viewport, tablet = false }) {
     if (/^\/api\/tasks\/\d+\/terminal\/ack$/.test(p)) return json({ success: true });
     const terminals = p.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(p)) return json([]);
     if (/^\/api\/tasks\/\d+\/files\/content$/.test(p)) return json({ path: 'DESIGN.md', content: '# Design\n\nA test document.', size: 26 });
     if (p === '/api/translate') {
       const body = JSON.parse(route.request().postData() || '{}');

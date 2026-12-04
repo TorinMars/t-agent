@@ -157,7 +157,6 @@ async function openPage(browser, { viewport, touch = true, notify = true, items 
     if (activity && p === '/api/tasks/terminal-activity') return json(activity);
     if (activity && p === '/api/tasks/terminal-subagents') return json({});
     if (p === '/api/tasks/1/terminals') return json([{ terminal_id: 't1', title: 'Terminal 1' }, { terminal_id: 't2', title: 'Claude 1', agent: 'claude' }]);
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     if (p === '/api/tasks/1/files/content') {
       const file = url.searchParams.get('path');
       return json({ path: file, content: file === 'DESIGN.md' ? '# Design of Fix login\n\nText.\n' : 'const login = 1;\n' });
@@ -1126,7 +1125,7 @@ const editLayout = page => page.evaluate(() => {
       const layout = () => page.evaluate(() => {
         const box = id => (r => [r.x, r.y, r.width, r.height])(document.getElementById(id).getBoundingClientRect());
         const last = window.sockets.flatMap(socket => socket.sent).filter(data => data.includes('"resize"')).at(-1);
-        return { app: box('h5-app'), terminal: box('h5-terminal'), bottom: box('h5-bottom'), chat: box('h5-agent'), cols: last ? JSON.parse(last).cols : null, screen: document.querySelector('#h5-terminal .xterm-screen')?.getBoundingClientRect().width };
+        return { app: box('h5-app'), terminal: box('h5-terminal'), bottom: box('h5-bottom'), cols: last ? JSON.parse(last).cols : null, screen: document.querySelector('#h5-terminal .xterm-screen')?.getBoundingClientRect().width };
       });
       // Counts the events that reach the terminal box (a press swallowed by the sheet's outside layer reaches nothing).
       await page.evaluate(() => { window.termEvents = 0; for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) document.getElementById('h5-terminal').addEventListener(type, () => { window.termEvents += 1; }, true); });

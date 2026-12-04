@@ -322,39 +322,6 @@ router.post('/:id/tasks/:taskId/todos', forwardJson('POST', req => `${taskPath(r
 router.put('/:id/tasks/:taskId/todos/:todoId', forwardJson('PUT', req => `${taskPath(req)}/todos/${encodeURIComponent(req.params.todoId)}`));
 router.delete('/:id/tasks/:taskId/todos/:todoId', forwardJson('DELETE', req => `${taskPath(req)}/todos/${encodeURIComponent(req.params.todoId)}`));
 
-// Chat requests execute on the selected Engine; credentials never reach the browser.
-const chatPath = req => `${taskPath(req)}/agent`;
-const conversationPath = req => `${chatPath(req)}/conversations/${encodeURIComponent(req.params.cid)}`;
-for (const [method, suffix, upstream] of [
-  ['get', '/conversations', req => `${chatPath(req)}/conversations`],
-  ['post', '/conversations', req => `${chatPath(req)}/conversations`],
-  ['get', '/sessions', req => `${chatPath(req)}/sessions?${new URLSearchParams({ agent: req.query.agent || '' })}`],
-  ['get', '/conversations/:cid', conversationPath],
-  ['patch', '/conversations/:cid', conversationPath],
-  ['delete', '/conversations/:cid', conversationPath],
-  ['get', '/conversations/:cid/models', req => `${conversationPath(req)}/models`],
-  ['post', '/conversations/:cid/messages', req => `${conversationPath(req)}/messages`],
-  ['post', '/conversations/:cid/interrupt', req => `${conversationPath(req)}/interrupt`],
-  ['post', '/conversations/:cid/fork', req => `${conversationPath(req)}/fork`],
-  ['post', '/conversations/:cid/queue', req => `${conversationPath(req)}/queue`],
-  ['post', '/conversations/:cid/queue/add', req => `${conversationPath(req)}/queue/add`],
-  ['post', '/conversations/:cid/queue/:eid/remove', req => `${conversationPath(req)}/queue/${encodeURIComponent(req.params.eid)}/remove`],
-  ['post', '/conversations/:cid/queue/:eid/edit', req => `${conversationPath(req)}/queue/${encodeURIComponent(req.params.eid)}/edit`],
-  ['post', '/conversations/:cid/queue/:eid/send', req => `${conversationPath(req)}/queue/${encodeURIComponent(req.params.eid)}/send`],
-  ['post', '/conversations/:cid/permissions/:rid', req => `${conversationPath(req)}/permissions/${encodeURIComponent(req.params.rid)}`],
-  ['post', '/conversations/:cid/presence', req => `${conversationPath(req)}/presence`],
-]) {
-  router[method](`/:id/tasks/:taskId/agent${suffix}`, forwardJson(method.toUpperCase(), upstream));
-}
-router.get('/:id/tasks/:taskId/agent/conversations/:cid/events', (req, res) => {
-  const target = remoteTarget(req, res);
-  if (!target) return;
-  const query = new URLSearchParams({ after: String(req.query.after || '0') });
-  // The page's stream id goes on, so its presence reports (POST .../presence) reach the Engine that runs the chat.
-  if (typeof req.query.viewer === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(req.query.viewer)) query.set('viewer', req.query.viewer);
-  streamRemote(req, res, target.row.base_url, target.token, `${conversationPath(req)}/events?${query}`, { sse: true });
-});
-
 // Shell notebooks run on the Engine of their task (routes/notebooks.js there); the page reaches them through these lines. A notebook can be large (its
 // outputs), so its GET may answer up to 32 MB.
 const notebookPath = req => `${taskPath(req)}/notebooks/${encodeURIComponent(req.params.tid)}`;
@@ -505,7 +472,7 @@ router.post('/:id/tasks/:taskId/rename-folder', async (req, res) => {
     res.status(error.statusCode || 502).json({
       error: safeError(error),
       ...(typeof peer.reason === 'string' ? { reason: peer.reason } : {}),
-      ...(Array.isArray(peer.terminals) ? { terminals: peer.terminals.filter(id => typeof id === 'string'), chat: peer.chat === true } : {}),
+      ...(Array.isArray(peer.terminals) ? { terminals: peer.terminals.filter(id => typeof id === 'string') } : {}),
       ...(typeof peer.path === 'string' ? { path: peer.path } : {}),
     });
   }

@@ -39,7 +39,7 @@ page --{type:'open-link-result', id, shown}--> engine server --{delivered}--> sh
 
 ## Out of scope
 
-File links in the terminal (`terminal-file-links.js`) are unchanged; links in T-Attention, the agent chat and Markdown views are not part of this.
+File links in the terminal (`terminal-file-links.js`) are unchanged; links in T-Attention and Markdown views are not part of this.
 
 ## Tests
 

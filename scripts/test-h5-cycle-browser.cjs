@@ -81,8 +81,6 @@ async function openPage(browser, viewport, { stream = false, clock = false } = {
     }
     const terminals = url.pathname.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
-    if (url.pathname === '/api/tasks/1/agent/conversations') return json([{ id: 'k1', agent: 'claude', title: 'Busy chat', running: true, pending: false, opened: { web: null, h5: null } }]);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(url.pathname)) return json([]);
     return json({ error: 'not mocked' }, 404);
   });
   if (clock) await page.clock.install();
@@ -284,7 +282,6 @@ async function toast(page, text) {
       await live.page.waitForTimeout(200); // and a poll it started would have reached the server
       assert.equal(polled(), before, 'no GET of terminal-activity / terminal-subagents while the stream is live');
       assert.equal(before, 0, 'not even once since the page opened');
-      assert.equal(hits['/api/agent-chat/summary'] || 0, 0, 'the page does not read the agent summary');
       assert.deepEqual(await live.page.evaluate(() => window.activityStream.opens), [STREAM], 'one stream for the whole time');
       // A lost connection reconnects (after a 1 s backoff) and the new stream's snapshot is used.
       await live.page.evaluate(url => window.activityStream.drop(url), STREAM);

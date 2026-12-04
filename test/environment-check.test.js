@@ -24,7 +24,6 @@ const healthy = (extra = {}) => ({
   finders: { claude: finder('/bin/claude'), git: finder('/usr/bin/git'), pm2: finder('/usr/bin/pm2') },
   run: async () => ({ ok: true, stdout: 'tool 1.2.3\n', stderr: '' }),
   request: async () => OK_ANSWER,
-  claudeProbe: async () => ({ models: 3, account: { subscriptionType: 'Pro' } }),
   statfs: () => ({ bavail: 50 * 1024 * 1024, bsize: 4096 }),
   ...extra,
 });
@@ -36,10 +35,9 @@ const checkOf = (result, feature, id) => featureOf(result, feature).checks.find(
 test('on a healthy machine every feature works, and the report says so with what each check found', async () => {
   const result = await report(healthy());
   assert.deepEqual(result.summary, { ok: result.features.length, warn: 0, fail: 0 });
-  assert.deepEqual(result.features.map(feature => feature.id), ['terminal', 'claude-terminal', 'claude-chat', 'network', 'updates', 'oss', 'access', 'storage']);
+  assert.deepEqual(result.features.map(feature => feature.id), ['terminal', 'claude-terminal', 'network', 'updates', 'oss', 'access', 'storage']);
   assert.ok(result.features.every(feature => ['ok', 'info'].includes(feature.status)));
   assert.match(checkOf(result, 'claude-terminal', 'cli').detail, /\/bin\/claude \(tool 1\.2\.3\)/);
-  assert.match(checkOf(result, 'claude-chat', 'engine').detail, /logged in \(Pro\)/);
   assert.ok(result.features.every(feature => !/codex/i.test(JSON.stringify(feature))), 'nothing about Codex is checked');
   assert.equal(checkOf(result, 'network', 'clock').status, 'ok');
   assert.ok(result.checked_at > 0 && result.machine.node && result.machine.user);
@@ -63,21 +61,13 @@ test('a terminal that cannot start, no shell, a missing terminal user and an unw
   assert.equal(broken.summary.fail, 1);
 });
 
-test('missing agent programs, a missing login and a broken engine name what stops working and what to do', async () => {
+test('missing agent programs name what stops working and what to do', async () => {
   const none = await report(healthy({
     finders: { claude: finder(null), git: finder(null), pm2: finder(null) },
-    claudeProbe: async () => { throw new Error('binary not found'); },
   }));
   assert.equal(checkOf(none, 'claude-terminal', 'cli').impact, 'Claude sessions in terminals cannot start');
   assert.match(checkOf(none, 'claude-terminal', 'cli').fix, /CLAUDE_PATH/);
-  assert.match(checkOf(none, 'claude-chat', 'engine').detail, /Claude Code cannot start: binary not found/);
   assert.equal(featureOf(none, 'updates').status, 'warn', 'git is a convenience: a warning');
-
-  const loggedOut = await report(healthy({
-    claudeProbe: async () => ({ models: 3, account: {} }),
-  }));
-  assert.equal(checkOf(loggedOut, 'claude-chat', 'engine').status, 'warn');
-  assert.match(checkOf(loggedOut, 'claude-chat', 'engine').fix, /Run `claude`/);
 });
 
 test('network: an unreachable server is a problem of the features that need it, proxy settings are shown without credentials, and a wrong clock is found', async () => {
@@ -87,7 +77,7 @@ test('network: an unreachable server is a problem of the features that need it, 
   }));
   assert.equal(checkOf(down, 'network', 'anthropic').status, 'fail');
   assert.match(checkOf(down, 'network', 'anthropic').detail, /api\.anthropic\.com cannot be reached: Connection timed out/);
-  assert.equal(checkOf(down, 'network', 'anthropic').impact, 'Claude sessions and the Claude chat cannot work');
+  assert.equal(checkOf(down, 'network', 'anthropic').impact, 'Claude sessions cannot work');
   assert.match(checkOf(down, 'network', 'anthropic').fix, /https_proxy/);
   assert.equal(checkOf(down, 'network', 'openai'), undefined, 'there is no check of the servers of Codex');
   assert.match(checkOf(down, 'network', 'github').detail, /raw\.githubusercontent\.com cannot be reached/);
@@ -173,7 +163,7 @@ test('a check that throws or hangs is one failed check, never a failed report, a
   assert.equal(checkOf(result, 'terminal', 'pty').detail, 'The check did not finish in time');
   assert.equal(checkOf(result, 'claude-terminal', 'cli').status, 'fail');
   assert.match(checkOf(result, 'claude-terminal', 'cli').detail, /The check failed: exec exploded/);
-  assert.ok(result.features.length === 8, 'the other features are still there');
+  assert.ok(result.features.length === 7, 'the other features are still there');
 
   const missing = path.join(root, 'not', 'there', 'yet');
   await report(healthy({ tasksDir: missing, dataDir: path.join(root, 'also', 'missing') }));
@@ -185,9 +175,7 @@ test('a check that throws or hangs is one failed check, never a failed report, a
 });
 
 test('the report holds no account names, e-mail addresses or secrets', async () => {
-  const text = JSON.stringify(await report(healthy({
-    claudeProbe: async () => ({ models: 3, account: { email: 'person@example.com', organization: 'Acme', subscriptionType: 'Max' } }),
-  }), { oss: { enabled: true, bucket: 'b', region: 'oss-cn-hangzhou', accessKeyId: 'AKIDSECRET', accessKeySecret: 'SUPERSECRET' } }));
+  const text = JSON.stringify(await report(healthy(), { oss: { enabled: true, bucket: 'b', region: 'oss-cn-hangzhou', accessKeyId: 'AKIDSECRET', accessKeySecret: 'SUPERSECRET' } }));
   for (const secret of ['person@example.com', 'Acme', 'AKIDSECRET', 'SUPERSECRET', 'x'.repeat(40)]) assert.equal(text.includes(secret), false, secret);
 });
 

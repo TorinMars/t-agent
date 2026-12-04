@@ -3,9 +3,9 @@
 // it (lib/agent-session-move.js), so a terminal reopened in the new folder resumes them; then the task's records follow.
 //
 // All or nothing: each step records how to undo it, and a failure in a later step undoes the earlier ones in reverse order. The whole operation is
-// synchronous, so no terminal or chat turn can start between the busy check and the end.
+// synchronous, so no terminal can start between the busy check and the end.
 //
-// Refused: a task with a live terminal or a running chat turn (409 TASK_BUSY, with the live terminal ids), a name that is not one plain path segment
+// Refused: a task with a live terminal (409 TASK_BUSY, with the live terminal ids), a name that is not one plain path segment
 // (400 INVALID_FOLDER_NAME), a target that exists (409 FOLDER_EXISTS), a folder that the delete rules protect or that holds another task's folder
 // (409 FOLDER_NOT_RENAMABLE, from workspace-tools `taskDirectoryGuard`), and a folder that is a Git worktree, or holds a repository with linked worktrees
 // or a worktree, which a move would break (409 FOLDER_NOT_RENAMABLE): see `worktreeReason`.
@@ -92,7 +92,7 @@ function defaultAgentDirs({ env = process.env, homedir = os.homedir, terminalUse
 
 
 // The task records that name the folder: the task's paths, the start folders of terminals (task_terminals.work_dir, task_default_terminal_dirs) and the
-// cleaned repositories (repo_cleanups.path, restored there). Agent chats store no folder (they use the task's), shares and the task order are keyed by
+// cleaned repositories (repo_cleanups.path, restored there). Shares and the task order are keyed by
 // ids, so they stay. One transaction; it is the last step, so nothing runs after it that could need it undone.
 function updateRecords(db, owner, task, from, to, title) {
   const ownTasks = 'SELECT id FROM tasks WHERE user_id = ?';
@@ -117,9 +117,9 @@ function realOrNull(target) {
   try { return fs.realpathSync(target); } catch { return null; }
 }
 
-// What keeps the folder open: the live terminals of the task and a running chat turn.
+// What keeps the folder open: the live terminals of the task.
 function busyState(taskId) {
-  return { terminals: require('../routes/terminal').liveTerminalIds(taskId), chat: require('./agent-chat').getAgentChat().taskBusy(taskId) };
+  return { terminals: require('../routes/terminal').liveTerminalIds(taskId) };
 }
 
 // The JSON of a refusal or failure: the code, and the reason, live terminals or clashing path when there are any.
@@ -128,12 +128,12 @@ function errorBody(error) {
   return {
     error: code,
     ...(error.reason ? { reason: error.reason } : {}),
-    ...(Array.isArray(error.terminals) ? { terminals: error.terminals, chat: Boolean(error.chat) } : {}),
+    ...(Array.isArray(error.terminals) ? { terminals: error.terminals } : {}),
     ...(error.path ? { path: error.path } : {}),
   };
 }
 
-// options: db, owner, taskId, body ({ name, title? }), workRoot (the tasks folder of the owner), busy(taskId) -> { terminals: [ids], chat: boolean },
+// options: db, owner, taskId, body ({ name, title? }), workRoot (the tasks folder of the owner), busy(taskId) -> { terminals: [ids] },
 // agentDirs ({ claude: [...] }; the default reads the homes as above), hooks (tests: `afterStep(name)` may throw to test the rollback).
 function renameTaskFolder({ db, owner, taskId, body = {}, workRoot, busy = busyState, agentDirs = defaultAgentDirs(), hooks = {} }) {
   const task = db.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?').get(taskId, owner);
@@ -159,8 +159,8 @@ function renameTaskFolder({ db, owner, taskId, body = {}, workRoot, busy = busyS
   if (existing && !(existing.ino === stat.ino && existing.dev === stat.dev)) throw fail('FOLDER_EXISTS', 409, { path: to });
   // Last, so that a rename that cannot happen anyway does not first ask to close the terminals.
   const state = busy(task.id);
-  if ((state.terminals && state.terminals.length) || state.chat) {
-    throw fail('TASK_BUSY', 409, { terminals: state.terminals || [], chat: Boolean(state.chat) });
+  if (state.terminals && state.terminals.length) {
+    throw fail('TASK_BUSY', 409, { terminals: state.terminals });
   }
 
   const oldReal = realOrNull(from);

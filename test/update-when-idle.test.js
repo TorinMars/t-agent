@@ -11,8 +11,8 @@ const { detectSupervisor } = require('../lib/update-supervisor');
 
 const QUIET = 10 * 60_000;
 const INTERVAL = 30 * 60_000;
-const quietSnapshot = () => ({ terminals: [], chat: { running: 0, queued: 0 }, inputs: [] });
-const busySnapshot = () => ({ terminals: [], chat: { running: 1, queued: 0 }, inputs: [] });
+const quietSnapshot = () => ({ terminals: [], inputs: [] });
+const busySnapshot = () => ({ terminals: [{ state: 'running', subagents: 0, foreground: ['zsh'], shell: 'zsh' }], inputs: [] });
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 function harness(overrides = {}) {
@@ -110,7 +110,7 @@ test('any reason resets the quiet window and hides quiet_until', async () => {
   box.clock += QUIET - 1000;
   box.snapshot = busySnapshot;
   await box.idle.tick();
-  assert.deepEqual(box.state().waiting_for, [{ code: 'chat_running', count: 1 }]);
+  assert.deepEqual(box.state().waiting_for, [{ code: 'terminal_running', count: 1 }]);
   assert.equal(box.state().quiet_until, null);
   box.snapshot = quietSnapshot;
   box.clock += 2000;
@@ -131,7 +131,7 @@ test('the probe is read again immediately before applying', async () => {
   await box.idle.tick();
   assert.equal(reads, 2);
   assert.equal(box.calls.length, 0);
-  assert.equal(box.state().waiting_for[0].code, 'chat_running');
+  assert.equal(box.state().waiting_for[0].code, 'terminal_running');
 });
 
 test('no probe, or one that throws, means nothing restarts', async () => {
@@ -303,11 +303,10 @@ test('restart pending: a request restarts after the quiet window, through the re
 
 test('restart pending: any idle reason resets the quiet window', async () => {
   const reasons = [
-    { terminals: [{ state: 'running', subagents: 0, foreground: ['zsh'], shell: 'zsh' }], chat: { running: 0, queued: 0 }, inputs: [] },
-    { terminals: [{ state: 'idle', subagents: 2, foreground: ['zsh'], shell: 'zsh' }], chat: { running: 0, queued: 0 }, inputs: [] },
-    { terminals: [{ state: 'idle', subagents: 0, foreground: ['vim'], shell: 'zsh' }], chat: { running: 0, queued: 0 }, inputs: [] },
-    { terminals: [], chat: { running: 0, queued: 1 }, inputs: [] },
-    { terminals: [], chat: { running: 0, queued: 0 }, inputs: [Number.MAX_SAFE_INTEGER] },
+    { terminals: [{ state: 'running', subagents: 0, foreground: ['zsh'], shell: 'zsh' }], inputs: [] },
+    { terminals: [{ state: 'idle', subagents: 2, foreground: ['zsh'], shell: 'zsh' }], inputs: [] },
+    { terminals: [{ state: 'idle', subagents: 0, foreground: ['vim'], shell: 'zsh' }], inputs: [] },
+    { terminals: [], inputs: [Number.MAX_SAFE_INTEGER] },
   ];
   for (const snapshot of reasons) {
     const box = pendingHarness();

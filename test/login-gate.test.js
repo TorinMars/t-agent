@@ -68,9 +68,9 @@ test('logged out, the pages lead to the login entrance and come back after the l
     return result;
   }
   assert.deepEqual([...PAGE_ADDRESSES].sort(), ['/', '/h5', '/web']);
-  // The query goes along to the login, so an old /web?openChat=… link opens its chat after the login (safeReturnTo checks it again).
-  assert.equal(run('/web', { query: '?openChat=x' }).location, '/torin/hide/login?return_to=%2Fweb%3FopenChat%3Dx');
-  assert.equal(run('/', { query: '?openChat=a%20b&task=3' }).location, '/torin/hide/login?return_to=%2F%3FopenChat%3Da%2520b%26task%3D3');
+  // The query goes along to the login, so an old /web?openTerminal=… link keeps its parameter after the login (safeReturnTo checks it again).
+  assert.equal(run('/web', { query: '?openTerminal=x' }).location, '/torin/hide/login?return_to=%2Fweb%3FopenTerminal%3Dx');
+  assert.equal(run('/', { query: '?openTerminal=a%20b&task=3' }).location, '/torin/hide/login?return_to=%2F%3FopenTerminal%3Da%2520b%26task%3D3');
   assert.equal(run('/h5', { query: '?x=1' }).location, '/torin/hide/login?return_to=%2Fh5%3Fx%3D1');
   assert.equal(run('/h5').location, '/torin/hide/login?return_to=%2Fh5');
   assert.equal(run('/web').location, '/torin/hide/login?return_to=%2Fweb');

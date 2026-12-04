@@ -74,7 +74,6 @@ async function openPage(browser, wide) {
       state.answered.push(id);
       return json(answer);
     }
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     if (/\/terminal-activity$/.test(p)) return json({});
     if (/\/terminal-subagents$/.test(p)) return json({});
     if (/\/terminal\/ack$/.test(p)) return json({ success: true });

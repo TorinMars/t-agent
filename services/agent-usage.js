@@ -1,9 +1,8 @@
 // The plan usage bars of the page header (docs/design/plan-usage.md): the Claude plan windows (5 hours, 7 days) of this engine.
 //
-// The readings are the agent chat's own (services/agent-chat.js `refreshLimits` / `limitsReading`), so the chat and the bars show the same numbers and a
-// reading never runs twice for one agent. A reading is made when a GET finds the last one old, on a refresh, after a chat turn (as before), after a
-// Claude turn in a terminal (at most once a minute), and on a schedule: every minute while a session of that agent runs, otherwise before
-// the reading is 10 minutes old.
+// The readings are made here (`createLimitsReader`: a query of Claude Code that never runs a turn, lib/claude-sdk.js), and a reading never runs twice at
+// the same time for one agent. A reading is made when a GET finds the last one old, on a refresh, after a Claude turn in a terminal (at most once a
+// minute), and on a schedule: every minute while a session of that agent runs, otherwise before the reading is 10 minutes old.
 // The answer names the account only by a short hash; no email, raw account id or token is kept, logged or answered.
 const crypto = require('crypto');
 const fs = require('fs');
@@ -25,20 +24,71 @@ const ACCOUNT_FILE_MAX_BYTES = 32 * 1024 * 1024;
 // reading (from any source) is old for its state: a working one before it is 10 minutes old (okMaxMs, a hard maximum age), a failed one 1, 5, then
 // every 10 minutes after the failure (errorGapsMs, by the number of failures in a row), a signed-out one every 60 minutes. A Claude turn
 // that ends in a terminal reads that agent too, at most once a minute (turnGapMs). While a session of an agent runs (a terminal whose activity is
-// 'running', or a chat turn), a working reading of that agent is read at every tick unless it is younger than busyMinAgeMs; the waits after a failure
+// 'running'), a working reading of that agent is read at every tick unless it is younger than busyMinAgeMs; the waits after a failure
 // and for a signed-out agent still apply.
 const SCHEDULE = {
   tickMs: 60 * 1000, okMaxMs: 10 * 60 * 1000, busyMinAgeMs: 50 * 1000,
   errorGapsMs: [60 * 1000, 5 * 60 * 1000, 10 * 60 * 1000], signedOutGapMs: 60 * 60 * 1000, turnGapMs: 60 * 1000,
 };
 
-// The agents that have a running session on this engine: a terminal whose activity is 'running' (routes/terminal.js) or a chat in a turn.
-function defaultBusyAgents(chat) {
+// The agents that have a running session on this engine: a terminal whose activity is 'running' (routes/terminal.js).
+function defaultBusyAgents() {
   const agents = new Set();
   try { for (const agent of require('../routes/terminal').runningAgents()) agents.add(agent); } catch { /* no terminals */ }
-  try { for (const agent of chat().runningAgents()) agents.add(agent); } catch { /* no chats */ }
   return agents;
 }
+
+// A failed plan limits reading that says the agent is not logged in (Claude Code: "Not logged in", "Invalid API key · Please run /login").
+const SIGNED_OUT = /not (logged|signed) in|log ?in required|run \/?login|authenticat|unauthori[sz]ed|invalid api key|\b401\b/i;
+const signedOutError = error => SIGNED_OUT.test(String((error && error.message) || error || ''));
+
+const LIMITS_TTL_MS = 60 * 1000; // a reading younger than this is not made again unless it is forced
+const clipText = (value, length) => (value.length > length ? `${value.slice(0, length - 1)}…` : value);
+const cleanLimits = list => (Array.isArray(list) ? list : []).slice(0, 8).map(entry => ({
+  id: clipText(String(entry && entry.id || ''), 20), label: clipText(String(entry && entry.label || ''), 20),
+  usedPercent: Number(entry && entry.usedPercent), resetsAt: Number.isFinite(Number(entry && entry.resetsAt)) && entry.resetsAt !== null ? Math.round(Number(entry.resetsAt)) : null,
+})).filter(entry => entry.id && entry.label && Number.isFinite(entry.usedPercent) && entry.usedPercent >= 0)
+  .map(entry => ({ ...entry, usedPercent: Math.min(100, Math.round(entry.usedPercent * 10) / 10) }));
+
+// The plan limits of an account, read through `adapters[agent].loadLimits()` (default: Claude, lib/claude-sdk.js): the last values seen per agent and the
+// reading that is under way. `state`: 'ok' after a reading that worked, 'signed_out' / 'error' after one that failed (the old limits are kept).
+function createLimitsReader({ adapters = { claude: { loadLimits: () => require('../lib/claude-sdk').loadLimits() } } } = {}) {
+  const agentLimits = new Map(); // agent -> { limits, at, state }
+  const refreshing = new Map(); // agent -> promise
+
+  // Reads the plan limits again when the last reading is old. `force` skips the wait; it resolves to false when the reading failed.
+  function refreshLimits(agent, { force = false, maxAgeMs = LIMITS_TTL_MS } = {}) {
+    const adapter = adapters[agent];
+    const known = agentLimits.get(agent);
+    if (!adapter || !adapter.loadLimits || refreshing.has(agent) || (!force && known && Date.now() - known.at < maxAgeMs)) return refreshing.get(agent) || Promise.resolve(true);
+    const job = (async () => {
+      try {
+        agentLimits.set(agent, { limits: cleanLimits(await adapter.loadLimits()), at: Date.now(), state: 'ok' });
+        return true;
+      } catch (error) { // try again after the interval
+        agentLimits.set(agent, { limits: (known && known.limits) || [], at: Date.now(), state: signedOutError(error) ? 'signed_out' : 'error' });
+        return false;
+      } finally { refreshing.delete(agent); }
+    })();
+    refreshing.set(agent, job);
+    return job;
+  }
+
+  // The last reading of an agent: { supported, reading, last } (`reading`: one is under way; `last`: { limits, at, state }, null when none was made yet;
+  // `supported`: the agent's plan limits can be read at all).
+  function limitsReading(agent) {
+    const adapter = adapters[agent];
+    const known = agentLimits.get(agent);
+    return {
+      supported: Boolean(adapter && adapter.loadLimits), reading: refreshing.has(agent),
+      last: known ? { limits: known.limits.map(entry => ({ ...entry })), at: known.at, state: known.state || 'ok' } : null,
+    };
+  }
+
+  return { refreshLimits, limitsReading };
+}
+let sharedLimits = null;
+const getLimitsReader = () => sharedLimits || (sharedLimits = createLimitsReader());
 
 const hashAccount = id => (id ? crypto.createHash('sha256').update(String(id)).digest('hex').slice(0, 12) : null);
 const text = value => (typeof value === 'string' && value.trim() ? value.trim() : null);
@@ -78,7 +128,7 @@ function createAccountReader({ files = () => accountFiles() } = {}) {
   };
 }
 
-// Whether an agent's CLI is on this machine, as the chat adapters find it (CLAUDE_PATH, PATH, the usual install folders, the login shell).
+// Whether an agent's CLI is on this machine (CLAUDE_PATH, PATH, the usual install folders, the login shell).
 function defaultInstalledChecks() {
   const claude = makeFinder('claude', { envVar: 'CLAUDE_PATH', extraDirs: [path.join('.claude', 'local')] });
   return {
@@ -129,16 +179,16 @@ function scheduleEnabled(env = process.env) {
   return true;
 }
 
-// options: chat (the agent chat service, or a function that gives it), installed ({ agent: async () => boolean }), account (agent -> hash or null),
+// options: limits (a limits reader, `createLimitsReader`, or a function that gives it), installed ({ agent: async () => boolean }), account (agent -> hash or null),
 // identity () -> { engine_id, name }, now, staleMs, refreshGapMs, refreshTimeoutMs, installedTtlMs, busyAgents () -> agents with a running session,
 // schedule ({ tickMs, okMaxMs, busyMinAgeMs, errorGapsMs, signedOutGapMs, turnGapMs }).
 function createAgentUsage({
-  chat = () => require('./agent-chat').getAgentChat(), installed = defaultInstalledChecks(), account = createAccountReader(),
+  limits = getLimitsReader, installed = defaultInstalledChecks(), account = createAccountReader(),
   identity = () => require('./engine-identity').getEngineIdentity(), now = () => Date.now(),
   staleMs = STALE_MS, refreshGapMs = REFRESH_GAP_MS, refreshTimeoutMs = REFRESH_TIMEOUT_MS, installedTtlMs = INSTALLED_TTL_MS, schedule = {}, busyAgents = null,
 } = {}) {
-  const service = () => (typeof chat === 'function' ? chat() : chat);
-  const busyNow = () => { try { return new Set(busyAgents ? busyAgents() : defaultBusyAgents(service)); } catch { return new Set(); } };
+  const service = () => (typeof limits === 'function' ? limits() : limits);
+  const busyNow = () => { try { return new Set(busyAgents ? busyAgents() : defaultBusyAgents()); } catch { return new Set(); } };
   const timing = { ...SCHEDULE, ...schedule };
   const forcedAt = new Map(); // agent -> when a refresh last forced a reading
   const installedCache = new Map(); // agent -> { value, at, pending }
@@ -223,7 +273,7 @@ function createAgentUsage({
   }
 
   // One tick of the schedule: each installed agent whose last reading is old for its state is read (one reading at a time per agent, shared with the
-  // GET, the refresh and the chat). Failures in a row are counted from the readings the tick sees, whoever made them.
+  // GET and the refresh). Failures in a row are counted from the readings the tick sees, whoever made them.
   const seen = new Map(); // agent -> { at, failures }
   function dueIn(agent, last, busy) {
     const state = usageOf(agent).state;
@@ -281,4 +331,4 @@ const setAgentUsage = service => { shared = service || null; }; // tests
 // For the exit handler of the server: stops the schedule without making the instance.
 const stopShared = () => { if (shared) shared.stop(); };
 
-module.exports = { createAgentUsage, getAgentUsage, setAgentUsage, stopShared, scheduleEnabled, accountFiles, createAccountReader, hashAccount, cleanAnswer, CAPABILITY, SCHEDULE };
+module.exports = { createLimitsReader, getLimitsReader, signedOutError, createAgentUsage, getAgentUsage, setAgentUsage, stopShared, scheduleEnabled, accountFiles, createAccountReader, hashAccount, cleanAnswer, CAPABILITY, SCHEDULE };

@@ -90,10 +90,9 @@ const attentionNotify = require('./services/attention-notify').start({
   db, sessionSecret: config.sessionSecret, onChange: attentionService.onChange, getItem: id => attentionService.get(id),
   extraFolders: () => attentionPluginStore.userFolders(attentionDataDir, 'notifier'),
   // Nothing is sent for a session that is open on a screen: its terminal (the page reports presence over the terminal WebSocket; a terminal of this
-  // server counts whatever host name the listener wrote) or the agent chat that runs its session (the chat page reports presence too).
+  // server counts whatever host name the listener wrote).
   isForeground: (taskId, terminalId, since) => terminal.isTerminalForeground(taskId, terminalId, since),
   isLocalTerminal: (taskId, terminalId) => terminal.isLocalTerminal(taskId, terminalId),
-  isSessionForeground: (agent, sessionId, since) => require('./services/agent-chat').getAgentChat().isSessionForeground(agent, sessionId, since),
 });
 // One Telegram sender for the linked devices (services/attention-relay.js): a device that is not the sender relays its deliveries over the service link
 // (POST /v1/attention/notify-relay on the sender, routes/engine-v1.js). It watches the links once the server listens.
@@ -242,10 +241,8 @@ app.use('/api', (req, res, next) => {
 const authRouter = require('./routes/auth');
 app.use('/auth', authRouter);
 app.use(config.loginPath, authRouter);
-app.use('/api/tasks/:id/agent', require('./routes/agent-chat').createAgentChatRouter());
-// Shell notebooks of a task (routes/notebooks.js, docs/design/shell-notebook.md); before /api/tasks, like the chats.
+// Shell notebooks of a task (routes/notebooks.js, docs/design/shell-notebook.md); before /api/tasks.
 app.use('/api/tasks/:id/notebooks', require('./routes/notebooks').createNotebookRouter());
-app.use('/api/agent-chat', require('./routes/agent-chat').createAgentChatSummaryRouter());
 // The plan usage bars of the page header (GET /api/agent-usage, POST /api/agent-usage/refresh; docs/design/plan-usage.md).
 app.use('/api/agent-usage', require('./routes/agent-usage').createAgentUsageRouter());
 app.use('/api/tasks', require('./routes/tasks'));
@@ -564,7 +561,7 @@ function sendClientPage(req, res, page = 'h5.html') {
 
 app.get('/', (req, res) => sendClientPage(req, res));
 app.get('/h5', (req, res) => sendClientPage(req, res));
-// The query stays, so a notification link to an old address (`/web?openChat=…`) still opens its chat.
+// The query stays, so a link to an old address keeps its parameters.
 for (const oldPage of ['/web', '/index.html', '/h5.html']) {
   app.get(oldPage, (req, res) => res.redirect(`/${req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''}`));
 }
@@ -847,10 +844,9 @@ server.listen(config.port, config.host, () => {
     console.log('Run node scripts/client-auth-setup.js in a terminal on the server to complete the first binding (it can be run remotely over SSH); no initial password or setup code is needed.');
     console.log(`You can also open http://127.0.0.1:${listeningPort}/auth/setup (a local or remote address both work) and scan the QR code to bind.`);
   }
-  // Lives here because the terminal and chat modules are loaded by the routes: the update manager gets the snapshot without requiring them.
+  // Lives here because the terminal module is loaded by the routes: the update manager gets the snapshot without requiring it.
   updates.setIdleProbe(() => ({
     terminals: terminal.updateIdleTerminals(),
-    chat: require('./services/agent-chat').getAgentChat().activity(),
     inputs: require('./lib/terminal-recent-input').recentInputTimes(),
   }));
   // "Updated to v…": a version that went up since the last start leaves a notice for the person's next visit (services/updated-notice.js).
@@ -874,5 +870,5 @@ server.listen(config.port, config.host, () => {
 });
 
 // Do not let a terminal's foreground job (an agent that ignores SIGHUP holds its session lock) become an orphan after the Client exits.
-process.on('exit', () => { require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-chat').shutdown(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
+process.on('exit', () => { require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { terminal.markStopping(); process.exit(0); });

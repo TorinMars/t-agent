@@ -32,7 +32,7 @@ backend then adds its own provider variables (`claudeEnv`, "Environment and argu
 The variables of the session itself (`TA_HOOK_URL`, `TA_CLAUDE_SETTINGS`, the T-Attention variables, the peer file access variables) are set as before.
 A variable a person deliberately shares through the rules sync's shared Claude settings still applies: that is a saved setting, not the inherited environment.
 
-OpenCode terminals are unchanged (their own home and environment, as described in [terminals.md](terminals.md) and
+OpenCode terminals are unchanged (their own homes and environments, as described in [terminals.md](terminals.md) and
 [opencode-terminals.md](opencode-terminals.md)); a plain terminal of the person gets no `CLAUDE_CONFIG_DIR` either, so a `claude` typed there stays the person's own.
 
 ## Reading and resuming sessions

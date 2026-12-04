@@ -30,6 +30,8 @@ export const VISIBLE_STALE_MS = 60000; // a page shown again reads at once when 
 export const TURN_DELAY_MS = 10000; // the GET after a Claude session of the shown engine stops running
 export const TURN_GAP_MS = 30000; // at most one such extra GET in this time
 export const LOW_LEFT = 10; // percent left at or under which a plan is low (the warning colour, and its number beside the bars on a computer)
+export const USED_WARN = 80; // percent used at or over which the figure in the header button is in the warning colour
+export const USED_ERROR = 95; // ... and in the error colour
 export const AGENTS = ['claude'];
 export const AGENT_NAMES = { claude: 'Claude' };
 export const WINDOW_NAMES = { '5h': '5 hours', '7d': '7 days' };
@@ -119,7 +121,7 @@ export function windowView(entry, now, readAt = now) {
 
 // ── One agent ──
 // { agent, name, state, account, readAt, windows (state ok: the 5-hour then the 7-day window), inBars (ok or not_read: drawn in the header),
-//   outlined (not_read: bars without fill), lowText ("7d 8%": the low windows, shown beside the bars on a computer) }.
+//   outlined (not_read: bars without fill), figure (the number in the header button, `figureOf`) }.
 export function agentView(usage, now) {
   const agent = usage && usage.agent;
   const state = ['ok', 'not_read', 'signed_out', 'no_plan', 'error'].includes(usage && usage.state) ? usage.state : 'error';
@@ -131,8 +133,18 @@ export function agentView(usage, now) {
   return {
     agent, name: AGENT_NAMES[agent] || String(agent || ''), state, account: (usage && usage.account) || null, readAt, windows, inBars,
     outlined: state === 'not_read' || (state === 'ok' && !windows.length),
-    lowText: windows.filter(view => view.low).map(view => `${view.short} ${view.left}%`).join(' '),
+    figure: figureOf(windows),
   };
+}
+// The one number of the header button, with no tap: the percent USED of the window that is closer to its limit (the higher percent used; a tie goes to the
+// 5-hour window, which comes first). { window ('5h'), short, used (whole percent), level ('normal' | 'warning' | 'error': USED_WARN / USED_ERROR) }; null without a reading.
+// A window whose reset has passed counts as 0% used (its plan is full again).
+export function figureOf(windows) {
+  if (!Array.isArray(windows) || !windows.length) return null;
+  let best = windows[0];
+  for (const win of windows) if (100 - win.left > 100 - best.left) best = win;
+  const used = Math.max(0, Math.min(100, 100 - best.left));
+  return { window: best.id, short: best.short, used, level: used >= USED_ERROR ? 'error' : used >= USED_WARN ? 'warning' : 'normal' };
 }
 // The agents of an answer: Claude (an answer from an older engine may still list another agent: it is left out).
 export function agentsOf(answer, now) {
@@ -147,12 +159,19 @@ export function barsOf(view) {
   return view.windows.flatMap(win => [{ kind: 'plan', window: win.id, value: win.plan, low: win.low }, { kind: 'time', window: win.id, value: win.time, low: false }]);
 }
 
-// The name of the button (its aria-label and title): "Plan usage: Claude 5 hours 62% left, 7 days 81% left".
-// `tr` translates each piece (the page's t()).
+// The name of the button (its aria-label and title): "Plan usage: Claude 42% of the 5-hour limit (5 hours 58% left, 7 days 81% left)": the figure the button
+// shows first, then each window left. `tr` translates each piece (the page's t()).
+const FIGURE_WORDS = { '5h': '5-hour', '7d': '7-day' };
+export function figureText(figure, tr = identity) {
+  const word = figure && FIGURE_WORDS[figure.window];
+  return word ? tr(`${figure.used}% of the ${word} limit`) : '';
+}
 export function buttonLabel(agents, tr = identity) {
   const parts = agents.filter(view => view.inBars).map(view => {
     if (view.outlined) return `${view.name} ${tr('not read yet')}`;
-    return `${view.name} ${view.windows.map(win => tr(`${win.label} ${win.left}% left`)).join(', ')}`;
+    const left = view.windows.map(win => tr(`${win.label} ${win.left}% left`)).join(', ');
+    const lead = figureText(view.figure, tr);
+    return lead ? `${view.name} ${lead} (${left})` : `${view.name} ${left}`;
   });
   return parts.length ? `${tr('Plan usage')}: ${parts.join('; ')}` : tr('Plan usage');
 }

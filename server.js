@@ -898,6 +898,8 @@ server.listen(config.port, config.host, () => {
   terminal.onAgentTurnEnd((agent, where) => browserBridge.turnEnded(where));
   terminal.onTerminalEnded(where => browserBridge.terminalEnded(where));
   // The terminals that were live before this start get their shells back, one by one, with no page open (docs/design/terminals.md "Sessions after a service restart").
+  // The sessions the person deleted with Undo before this start: the due ones are deleted now, the others when their time is over (services/terminal-delete-later.js).
+  require('./services/terminal-delete-later').getDeleteLater().resume();
   terminal.restoreSessions();
 });
 

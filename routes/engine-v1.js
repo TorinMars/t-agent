@@ -192,6 +192,9 @@ function infoHandler(req, res) {
       'tasks:reorder', 'documents:create', 'documents:watch', 'files:assets', 'files:image', 'paths:validate', 'terminal:activity', 'terminal:activity-stream',
       'todos:read', 'todos:write',
       'terminal:interactive', 'terminal:control', 'terminal:multiple', 'token:pairing',
+      // terminal:delete-undo: POST /v1/terminal-sessions/:id/control takes `delete-later` (hide the session now, delete it after a few seconds) and `undo-delete`
+      // (services/terminal-delete-later.js): "Delete session" with Undo. An older Engine answers 400 INVALID_TERMINAL_ACTION, so a Client checks for this first.
+      require('../services/terminal-delete-later').CAPABILITY,
       // terminals:order: PUT /v1/tasks/:id/terminals/order stores the order of a task's terminals, and GET /v1/tasks/:id/terminals answers in it.
       'terminals:order',
       // terminal:notebook: POST /v1/tasks/:id/terminals takes agent 'notebook' (a Shell notebook), GET /v1/tasks/:id/agent-sessions?agent=notebook lists

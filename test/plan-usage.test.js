@@ -44,17 +44,36 @@ test('the bars: plan left and time left of each window, the 5-hour one first', a
   assert.ok(Math.abs(bars[3].value - 4 / 7) < 1e-9);
   assert.equal(view.inBars, true);
   assert.equal(view.outlined, false);
-  assert.equal(view.lowText, '');
+  assert.deepEqual(view.figure, { window: '5h', short: '5h', used: 38, level: 'normal' }, 'the figure is the window closer to its limit (5h 38% used > 7d 19%)');
 });
 
-test('10% or less left is low, and its number is the low text', async () => {
+test('10% or less left is low (the plan bar), and the header figure is the window closer to its limit', async () => {
   const { agentView } = await load();
   const view = agentView(usage('claude', { windows: [win5(76, NOW + 3 * HOUR), win7(92, NOW + 2 * DAY)] }), NOW);
   assert.equal(view.windows[0].low, false);
   assert.equal(view.windows[1].low, true);
-  assert.equal(view.lowText, '7d 8%');
-  assert.equal(agentView(usage('claude', { windows: [win5(90, NOW + HOUR)] }), NOW).lowText, '5h 10%', 'exactly 10% is low');
-  assert.equal(agentView(usage('claude', { windows: [win5(89.6, NOW + HOUR)] }), NOW).lowText, '', '10.4% is not');
+  assert.deepEqual(view.figure, { window: '7d', short: '7d', used: 92, level: 'warning' }, 'the weekly limit is the closer one');
+  assert.equal(agentView(usage('claude', { windows: [win5(90, NOW + HOUR)] }), NOW).windows[0].low, true, 'exactly 10% left is low');
+  assert.equal(agentView(usage('claude', { windows: [win5(89.6, NOW + HOUR)] }), NOW).windows[0].low, false, '10.4% left is not');
+});
+
+test('the figure of the header button: the higher percent used, its level, and none without a reading', async () => {
+  const { agentView, figureOf } = await load();
+  const figure = (a, b) => agentView(usage('claude', { windows: [win5(a, NOW + HOUR), win7(b, NOW + 2 * DAY)] }), NOW).figure;
+  assert.deepEqual(figure(42, 10), { window: '5h', short: '5h', used: 42, level: 'normal' });
+  assert.equal(figure(50, 50).window, '5h', 'a tie goes to the 5-hour window');
+  assert.equal(figure(10, 55).window, '7d');
+  assert.equal(figure(79.4, 0).level, 'normal');
+  assert.equal(figure(79.6, 0).level, 'warning', '80% used and over is the warning level');
+  assert.equal(figure(94.4, 0).level, 'warning');
+  assert.equal(figure(94.6, 0).level, 'error', '95% used and over is the error level');
+  assert.equal(figure(100, 3).used, 100);
+  assert.equal(figureOf([]), null);
+  assert.equal(agentView(usage('claude', { state: 'not_read', windows: [] }), NOW).figure, null, 'not read yet: no number');
+  assert.equal(agentView(usage('claude', { state: 'signed_out', windows: [] }), NOW).figure, null);
+  // A window whose reset has passed is full again: 0% used, so the other window shows.
+  const passed = agentView(usage('claude', { windows: [win5(97, at(0, 14, 30)), win7(20, NOW + 2 * DAY)] }), NOW);
+  assert.equal(passed.figure.window, '7d');
 });
 
 test('a window whose reset has passed is full again, "not read since"', async () => {
@@ -138,7 +157,8 @@ test('the button label names every agent in the bars and each window left; an ag
     usage('claude', { windows: [win5(38, NOW + 3 * HOUR), win7(19, NOW + 4 * DAY)] }),
   ]), NOW);
   assert.deepEqual(agents.map(view => view.agent), ['claude'], 'only Claude');
-  assert.equal(buttonLabel(agents), 'Plan usage: Claude 5 hours 62% left, 7 days 81% left');
+  assert.equal(buttonLabel(agents), 'Plan usage: Claude 38% of the 5-hour limit (5 hours 62% left, 7 days 81% left)');
+  assert.equal(buttonLabel(agentsOf(answer([usage('claude', { windows: [win5(10, NOW + HOUR), win7(91, NOW + 2 * DAY)] })]), NOW)), 'Plan usage: Claude 91% of the 7-day limit (5 hours 90% left, 7 days 9% left)');
   const some = agentsOf(answer([usage('claude', { state: 'not_read', windows: [] }), usage('codex', { state: 'signed_out', windows: [] })]), NOW);
   assert.equal(buttonLabel(some), 'Plan usage: Claude not read yet');
   assert.equal(buttonLabel([]), 'Plan usage');
@@ -233,5 +253,5 @@ test('every English text of the button and the details has its Chinese translati
   const missing = texts.filter(Boolean).filter(text => I18n.t(text) === text || /[A-Za-z]{3,}/.test(I18n.t(text).replace(/\b(T01|K0\d|Claude)\b/g, '')));
   assert.deepEqual(missing, []);
   const label = buttonLabel(model.agents, text => I18n.t(text));
-  assert.ok(!/left|hours|days|Plan usage/.test(label), label);
+  assert.ok(!/left|hours|days|Plan usage|limit/.test(label), label);
 });

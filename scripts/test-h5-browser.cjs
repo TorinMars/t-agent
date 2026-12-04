@@ -235,43 +235,55 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       return [...byRow.entries()].sort((a, b) => a[0] - b[0]).map(([, row]) => row.sort((a, b) => a.left - b.left));
     });
     assert.equal(rows.length, 1, 'the function keys are one row that scrolls sideways');
-    assert.deepEqual(rows[0].map(cell => cell.text), ['Esc', 'Left arrow', 'Down arrow', 'Up arrow', 'Right arrow', 'Enter', 'Backspace', 'Tab', 'Ctrl', 'Alt', 'Home', 'End', 'PgUp', 'PgDn', 'Ins', 'Del', 'Shift', '^C'], 'the order is Esc, the arrows, Enter, Backspace, then the other keys');
+    assert.deepEqual(rows[0].map(cell => cell.text), ['Esc', 'Left arrow', 'Down arrow', 'Up arrow', 'Right arrow', 'Enter', 'Backspace', 'More keys'], 'only the keys that are pressed (Esc, the arrows, Enter, Backspace), then "More keys"');
+    assert.equal(await page.locator('#h5-keys-extra').count(), 0, 'the second row of keys is closed at first');
+    assert.equal(await page.locator('#h5-keys-more').getAttribute('aria-expanded'), 'false');
+    {
+      const more = await page.locator('#h5-keys-more').boundingBox();
+      const last = await page.locator('#h5-keys-scroll button').last().boundingBox();
+      assert.ok(more.width >= 44 && more.height >= 44 && more.x + more.width <= (await page.evaluate(() => innerWidth)) + 0.5 && more.x >= last.x + last.width - 0.5, 'More keys is a 44px target at the end of the row, inside the screen');
+    }
     {
       // Function keys: the arrows, Enter, Backspace, Tab and Shift are icons (library or self-drawn; one inline SVG, currentColor, no text), the rest are short text labels; every key has an English aria-label and the same title.
       const keys = await page.evaluate(() => [...document.querySelectorAll('#h5-keys button')].map(b => ({ text: b.textContent.trim(), svg: b.querySelectorAll('svg').length, aria: b.getAttribute('aria-label'), title: b.getAttribute('title'), fill: getComputedStyle(b.querySelector('svg') || b).fill })));
       const textKeys = keys.filter(k => !k.svg).map(k => k.text);
-      assert.deepEqual(textKeys, ['Esc', 'Ctrl', 'Alt', 'Home', 'End', 'PgUp', 'PgDn', 'Ins', 'Del', '^C'], 'the keys without a clear icon keep a text label');
+      assert.deepEqual(textKeys, ['Esc'], 'the key without a clear icon keeps a text label');
       for (const k of keys.filter(k => !k.svg && k.aria)) assert.ok(k.aria === k.title, `${k.text} has an aria-label equal to its title`);
       for (const k of keys.filter(k => k.svg)) { assert.equal(k.text, '', `${k.aria} has no text`); assert.ok(k.aria && k.aria === k.title, `${k.aria} has an aria-label equal to its title`); }
-      assert.equal(await page.locator('#h5-keys svg').evaluateAll(list => new Set(list.map(el => el.innerHTML)).size), 8, 'the 8 icon keys have 8 different icons');
+      assert.equal(await page.locator('#h5-keys svg').evaluateAll(list => new Set(list.map(el => el.innerHTML)).size), 7, 'the 7 icon keys have 7 different icons');
       assert.equal(await page.evaluate(() => [...document.querySelectorAll('#h5-keys svg')].every(el => el.getAttribute('aria-hidden') === 'true' && el.querySelector('path'))), true, 'the icons are inline SVG paths');
     }
-    assert.equal(await page.evaluate(() => { const el = document.getElementById('h5-keys'); const first = el.querySelector('button').getBoundingClientRect(); return el.scrollLeft === 0 && first.left >= 0; }), true, 'the row starts scrolled to the left with Esc in view');
-    const keyStrip = await page.evaluate(() => { const el = document.getElementById('h5-keys'); return { scrolls: el.scrollWidth > el.clientWidth, overflowX: getComputedStyle(el).overflowX }; });
-    assert.ok(keyStrip.scrolls && keyStrip.overflowX === 'auto', 'the key row scrolls sideways');
-    // The function row scrolls sideways: no wrapping, no shrinking keys, no scroll bar; scrollLeft can change; a touch drag scrolls and presses no key; a tap still works.
+    // "More keys" opens the second row: Tab, the modifiers, ^C, Home, End, PgUp, PgDn, Ins, Del (never pressed in the person's use data), one tap away.
+    await page.locator('#h5-keys-more').tap();
+    await page.locator('#h5-keys-extra').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#h5-keys-more').getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('#h5-keys-more').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await page.locator('#h5-keys-extra button').evaluateAll(list => list.map(b => b.textContent.trim() || b.getAttribute('aria-label'))), ['Tab', 'Ctrl', 'Alt', 'Shift', '^C', 'Home', 'End', 'PgUp', 'PgDn', 'Ins', 'Del'], 'the second row: Tab, the modifiers, ^C, then the navigation keys');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#h5-keys-extra button')].every(b => b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44)), true, 'every key of the second row is a 44px target');
+    // A row that does not fit scrolls sideways (the second row at phone width): no wrapping, no shrinking keys, no scroll bar; scrollLeft can change; a touch drag scrolls and presses no key; a tap still works.
     {
       const keysSent = () => page.evaluate(() => window.sockets[0].sent.filter(item => !item.startsWith('{')));
-      const look = await page.evaluate(() => { const el = document.getElementById('h5-keys'); const cs = getComputedStyle(el); const widths = () => [...el.querySelectorAll('button')].map(b => Math.round(b.getBoundingClientRect().width));
-        return { wrap: cs.flexWrap, scrollbar: cs.scrollbarWidth, widths: widths(), overflowing: el.scrollWidth > el.clientWidth + 20, shrink: [...el.querySelectorAll('button')].every(b => getComputedStyle(b).flexShrink === '0') }; });
-      assert.deepEqual([look.wrap, look.scrollbar, look.overflowing, look.shrink], ['nowrap', 'none', true, true], 'the function row does not wrap, hides its scroll bar, overflows and its keys do not shrink');
+      const look = await page.evaluate(() => { const el = document.getElementById('h5-keys-extra-scroll'); const cs = getComputedStyle(el); const widths = () => [...el.querySelectorAll('button')].map(b => Math.round(b.getBoundingClientRect().width));
+        return { wrap: cs.flexWrap, scrollbar: cs.scrollbarWidth, overflowX: cs.overflowX, widths: widths(), overflowing: el.scrollWidth > el.clientWidth + 20, shrink: [...el.querySelectorAll('button')].every(b => getComputedStyle(b).flexShrink === '0'), first: el.querySelector('button').getBoundingClientRect().left, scrollLeft: el.scrollLeft }; });
+      assert.deepEqual([look.wrap, look.scrollbar, look.overflowX, look.overflowing, look.shrink], ['nowrap', 'none', 'auto', true, true], 'the second row does not wrap, hides its scroll bar, scrolls and its keys do not shrink');
+      assert.ok(look.scrollLeft === 0 && look.first >= 0, 'the row starts scrolled to the left with Tab in view');
       const sentBefore = (await keysSent()).length;
-      const box = await page.locator('#h5-keys [data-key="Escape"]').boundingBox();
+      const box = await page.locator('#h5-keys-extra [data-key="Tab"]').boundingBox();
       const cdp = await page.context().newCDPSession(page);
       const y = box.y + box.height / 2;
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2 + 100, y }] });
       for (let step = 1; step <= 10; step++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + box.width / 2 + 100 - step * 20, y }] });
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await page.waitForTimeout(300);
-      assert.ok(await page.evaluate(() => document.getElementById('h5-keys').scrollLeft) > 20, 'a touch drag scrolls the function row');
+      assert.ok(await page.evaluate(() => document.getElementById('h5-keys-extra-scroll').scrollLeft) > 20, 'a touch drag scrolls the second row');
       assert.equal((await keysSent()).length, sentBefore, 'a drag presses no key');
-      await page.evaluate(() => { document.getElementById('h5-keys').scrollLeft = 0; });
-      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-keys button')].map(b => Math.round(b.getBoundingClientRect().width))), look.widths, 'the keys keep their widths while scrolling');
-      await page.locator('#h5-keys [data-key="Escape"]').tap();
+      await page.evaluate(() => { document.getElementById('h5-keys-extra-scroll').scrollLeft = 0; });
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-keys-extra button')].map(b => Math.round(b.getBoundingClientRect().width))), look.widths, 'the keys keep their widths while scrolling');
+      await page.locator('#h5-keys-extra [data-key="Tab"]').tap();
       assert.equal((await keysSent()).length, sentBefore + 1, 'a tap on a key still sends it');
-      await page.evaluate(() => { const el = document.getElementById('h5-keys'); el.scrollLeft = el.scrollWidth; });
-      assert.ok(await page.evaluate(() => document.getElementById('h5-keys').scrollLeft) > 0, 'scrollLeft can change');
-      await page.evaluate(() => { document.getElementById('h5-keys').scrollLeft = 0; });
+      assert.deepEqual((await keysSent()).slice(-1), ['\t'], 'Tab sends a tab');
+      await page.locator('#h5-keys [data-key="Escape"]').tap();
+      assert.equal((await keysSent()).length, sentBefore + 2, 'a key of the main row sends too');
     }
     // The arrows sit in one row in the order left, down, up, right.
     const arrows = await page.evaluate(() => Object.fromEntries(['Left', 'Down', 'Up', 'Right'].map(name => { const box = document.querySelector(`#h5-keys [data-key="Arrow${name}"]`).getBoundingClientRect(); return [name, { left: box.left, top: box.top }]; })));
@@ -422,9 +434,9 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await page.locator('#h5-commands').tap(); // the saved commands menu also holds Paste text
     await page.locator('.h5-add-menu [role="menuitem"]', { hasText: 'Paste text' }).tap();
     await page.waitForFunction(() => window.sockets[0].sent.includes('git status'));
-    assert.deepEqual(await sent(), ['\x1b', '\x1b[1;2H', '\x1b', '\x1b[1;5A', '\x03', '\x03', 'git status']);
+    assert.deepEqual(await sent(), ['\t', '\x1b', '\x1b[1;2H', '\x1b', '\x1b[1;5A', '\x03', '\x03', 'git status']);
     for (const name of ['Left', 'Down', 'Up', 'Right']) await page.locator(`[data-key="Arrow${name}"]`).tap();
-    assert.deepEqual((await sent()).slice(7), ['\x1b[D', '\x1b[B', '\x1b[A', '\x1b[C'], 'each arrow sends its own sequence');
+    assert.deepEqual((await sent()).slice(8), ['\x1b[D', '\x1b[B', '\x1b[A', '\x1b[C'], 'each arrow sends its own sequence');
 
     // Tapping the terminal never asks for the system keyboard; the keyboard key shows the terminal's own keyboard (scripts/test-h5-osk-browser.cjs) and the
     // textarea keeps inputmode none and is not focused.
@@ -1640,19 +1652,18 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).waitFor();
     await page.keyboard.press('Escape');
     await page.locator('#h5-session-menu').waitFor({ state: 'detached' });
-    // Delete the current terminal (after a confirmation): the phone falls back to the remaining one.
+    // Delete the current terminal (no question, "Session deleted" with Undo; the engine hides it now and deletes it later): the phone falls back to the remaining one.
     const sentBodies = [];
     await page.route(`${ORIGIN}/api/tasks/1/terminal/control`, route => { sentBodies.push(route.request().postDataJSON()); return route.fulfill({ contentType: 'application/json', body: '{"success":true}' }); });
     await more.tap();
     await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).tap();
-    assert.match(await answerConfirm(page, false, { touch: true }), /Delete this session\?/, 'the one confirm dialog asks');
-    assert.equal(sentBodies.length, 0, 'declining the confirmation deletes nothing');
-    await page.locator('#h5-session-menu').waitFor({ state: 'detached' }); // closed by choosing the item, whatever the answer
-    await more.tap();
-    await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).tap();
-    await answerConfirm(page, true, { touch: true });
+    await page.locator('#h5-session-menu').waitFor({ state: 'detached' }); // closed by choosing the item
     await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); // the sheet closes and leaves the page once the deleted session was the shown one
-    assert.deepEqual(sentBodies, [{ action: 'delete', terminal_id: 'h5-second' }]);
+    assert.equal(await page.locator('#h5-confirm').count(), 0, 'no confirmation dialog for Delete session');
+    assert.deepEqual(sentBodies, [{ action: 'delete-later', terminal_id: 'h5-second' }]);
+    const deletedCapsule = page.locator('.h5-notice-action', { hasText: 'Session deleted' });
+    await deletedCapsule.waitFor({ timeout: 5000 });
+    assert.deepEqual(await deletedCapsule.locator('.h5-notice-action-button').allTextContents(), ['Undo'], 'the capsule offers Undo');
     await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId), 'h5-default');
 
@@ -1683,7 +1694,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     // shows both versions, and offers the update.
     const openUpdate = async () => { await page.locator('#h5-header-more').click(); await page.locator('#h5-header-update').click(); };
     await page.locator('#h5-header-more').click();
-    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-session-rename', 'h5-session-copy', 'h5-session-restart', 'h5-term-width', 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-remember', 'h5-refresh', 'h5-header-update', 'h5-session-delete'], 'More: this session\'s actions, Terminal width, the mouse ball switch (touch input), Open in VS Code, Remember this, Refresh the page, Update');
+    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, the mouse ball switch (touch input), Open in VS Code, Refresh the page, Update; the session actions are in the row menu');
     await page.locator('#h5-header-update').click();
     await page.locator('#h5-update-dialog [role="dialog"]').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-update-dialog [role="dialog"]').getAttribute('aria-modal'), 'true');
@@ -1776,9 +1787,10 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       const fit = await small.page.evaluate(() => {
         const boxes = [...document.querySelectorAll('#h5-keys button')].map(button => button.getBoundingClientRect());
         const first = boxes.slice(0, 5);
-        return { count: boxes.length, inside: first.every(box => box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && box.width >= 36 && box.height >= 32), overflow: document.documentElement.scrollWidth > innerWidth };
+        const more = boxes[boxes.length - 1]; // "More keys" is pinned at the end of the row: always on screen, never scrolled away
+        return { count: boxes.length, inside: first.every(box => box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && box.width >= 36 && box.height >= 32), moreInside: more.left >= 0 && more.right <= innerWidth && more.width >= 44 && more.height >= 44, overflow: document.documentElement.scrollWidth > innerWidth };
       });
-      assert.deepEqual(fit, { count: 18, inside: true, overflow: false }, `the first keys fit at ${viewport.width}px`);
+      assert.deepEqual(fit, { count: 8, inside: true, moreInside: true, overflow: false }, `the first keys and More keys fit at ${viewport.width}px`);
       const row2 = () => small.page.evaluate(() => [...document.querySelectorAll('#h5-actions button, #h5-actions [role="button"]')].map(b => b.getBoundingClientRect()).filter(box => box.width > 0).map(box => ({ left: box.left, right: box.right, width: box.width, height: box.height })));
       const resting = await row2();
       if (process.env.H5_SHOT_DIR && viewport.width === 320) await small.page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, 'h5-row2-320-rest.png') });
@@ -1858,6 +1870,14 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await remote.page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'New session' }).tap();
     await remote.page.waitForTimeout(300);
     assert.deepEqual(await remote.page.locator('#h5-term-menu-actions button .h5-choice-label').allTextContents(), ['Claude session', 'New Terminal', 'Shell notebook']);
+    await remote.page.evaluate(() => window.H5UI.actions.menuCancel());
+    // An engine that does not list 'terminal:delete-undo' cannot hide a session now and delete it later: for it Delete session keeps its question, and nothing is sent when it is declined.
+    const remoteControls = [];
+    await remote.page.route(`${ORIGIN}/api/remote-servers/7/tasks/9/terminal/control`, route => { remoteControls.push(route.request().postDataJSON()); return route.fulfill({ contentType: 'application/json', body: '{"success":true}' }); });
+    await remote.page.locator('#h5-tasks .h5-terminal-row').first().locator('.h5-terminal-more').tap();
+    await remote.page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).tap();
+    assert.match(await answerConfirm(remote.page, false, { touch: true }), /Delete this session\?/, 'an engine without terminal:delete-undo asks first');
+    assert.deepEqual(remoteControls, [], 'declined: nothing is sent');
     await remote.context.close();
     assert.deepEqual(pageErrors, [], 'the phone shell has no browser runtime errors');
     console.log('Phone page layout, phone terminals, keys, paste, image upload, translate-and-send and old-engine guard passed.');

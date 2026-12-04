@@ -80,6 +80,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `vscode_web_idle_minutes` | system_state | device | after how many idle minutes this machine's VS Code process stops: about the processes of this machine, set per engine | `services/vscode-web.js` |
 | `vscode_license_accepted` | system_state | device | the one-time confirmation of the VS Code Server license for the CLI of this machine (the license is accepted for each machine that runs it) | `services/vscode-web.js` |
 | `remote_engine_names_v1` | system_state | device | which `remote_servers` rows of this machine take their name from their engine (row ids are machine-relative) | `services/engine-name.js` |
+| `terminal_pending_deletes_v1` | system_state | runtime | the sessions of this machine the person deleted with Undo and their deadlines, so a restart finishes the delete instead of bringing the session back | `services/terminal-delete-later.js` |
 | `updated_running_v1` | system_state | runtime | the version this service ran at its last start, to notice an update | `services/updated-notice.js` |
 | `update_state` | system_state | runtime | the progress and result of the last update of this machine | `services/update-manager.js` |
 | `settings_sync_v1` | system_state | runtime | the settings sync's clocks and value hashes per group | `services/settings-sync.js` |

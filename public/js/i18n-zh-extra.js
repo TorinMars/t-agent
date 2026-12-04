@@ -64,6 +64,8 @@ I18n.add({
 
   // ---- New session dialog: a session kind the task's engine cannot run yet (h5.js showSessionKinds) ----
   '{1} needs an update first': '{1} 需要先更新',
+  'Switch backend: {1} needs an update first': '切换后端：{1} 需要先更新',
+  'Fork to another backend: {1} needs an update first': '分叉到其他后端：{1} 需要先更新',
 
   // ---- Usage data (Settings → Usage data, UsageData.jsx) ----
   '{1} key': '{1} 键',
@@ -266,6 +268,8 @@ I18n.add({
   '7 days': '7 天',
   '{1} d {2} h': '{1} 天 {2} 小时',
   '{1}% left': '剩余 {1}%',
+  '{1}% of the 5-hour limit': '5 小时额度已用 {1}%',
+  '{1}% of the 7-day limit': '7 天额度已用 {1}%',
   '5 hours {1}% left': '5 小时剩余 {1}%',
   '7 days {1}% left': '7 天剩余 {1}%',
   '5 hours {1}% left, 7 days {2}% left': '5 小时剩余 {1}%，7 天剩余 {2}%',

@@ -4,8 +4,9 @@
 // - one tap in the New session dialog starts a session (named when a name is typed), the chevron opens the earlier sessions, and the name field has no focus in
 //   touch input mode;
 // - a lost connection: a banner with a countdown and "Reconnect now", no status lines in the terminal output, the failed send's notice with Reconnect;
-// - the header's More menu: Rename session, Copy text, Restart session, Delete session (last, error colour) run the row menu's actions;
-// - the Draft key's dot, delete -> the next session of the task, a held arrow repeats (Tab does not), a tap on the title opens the switcher.
+// - the header's More menu has no session actions (they are in the row menu of the task list: Copy text, Rename, Restart, Delete session), and Delete session asks nothing:
+//   "Session deleted" with Undo, the engine is told `delete-later` / `undo-delete`;
+// - the Draft key's dot, delete -> the next session of the task, Undo brings it back, a held arrow repeats (Tab does not), a tap on the title opens the switcher.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -71,7 +72,7 @@ async function openPage(browser) {
     const agentSessions = p.match(/^\/api\/tasks\/(\d+)\/agent-sessions$/);
     if (agentSessions) return json([{ id: 'old1', title: 'Older Claude work', updated_at: 1700000000000 }]);
     const rename = p.match(/^\/api\/tasks\/(\d+)\/terminals\/([^/]+)$/);
-    if (rename && method === 'PATCH') { renames.push([rename[1], rename[2], route.request().postDataJSON().title]); return json({ title: route.request().postDataJSON().title }); }
+    if (rename && method === 'PATCH') { renames.push([rename[1], rename[2], route.request().postDataJSON().title]); const kept = (TERMINALS[rename[1]] || []).find(row => row.terminal_id === rename[2]); if (kept) kept.title = route.request().postDataJSON().title; return json({ title: route.request().postDataJSON().title }); }
     if (/\/terminal\/ack$/.test(p)) return json({ success: true });
     if (/\/terminal\/control$/.test(p)) { controls.push(route.request().postDataJSON()); return json({ success: true }); }
     if (p === '/api/attention') return json({ items: [{ id: 9, title: 'Unrelated', status: 'waiting_user', priority: 'none', source: 'claude', updated_at: new Date().toISOString(), created_at: new Date().toISOString() }], host: 'T01' });
@@ -192,32 +193,49 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     await pressFor('#h5-keys [data-key="ArrowLeft"]', 1000);
     assert.ok((await keysSent()) - base >= 5, `a held arrow repeats (${(await keysSent()) - base})`);
     base = await keysSent();
+    await page.locator('#h5-keys-more').tap(); // Tab is behind "More keys"
+    await page.locator('#h5-keys-extra').waitFor({ state: 'visible' });
     await pressFor('#h5-keys [data-key="Tab"]', 1000);
     assert.equal((await keysSent()) - base, 1, 'Tab does not repeat');
+    await page.locator('#h5-keys-more').tap();
+    await page.locator('#h5-keys-extra').waitFor({ state: 'detached' });
 
-    // ── The header's More menu: this session's actions ──
+    // ── The header's More menu has no session actions any more: they are in the session row's menu of the task list ──
     await page.locator('#h5-header-more').tap();
     const menu = page.locator('#h5-header-more-menu');
     await menu.waitFor({ state: 'visible' });
-    const items = await menu.locator('[role="menuitem"], [role="menuitemcheckbox"]').allTextContents();
-    assert.deepEqual(items.slice(0, 3), ['Rename session', 'Copy text', 'Restart session']);
-    assert.equal(items.at(-1), 'Delete session');
-    assert.equal(await menu.locator('#h5-session-delete').evaluate(el => getComputedStyle(el).color), 'rgb(244, 67, 54)', 'Delete session in the error colour');
+    const headerIds = await menu.locator('[role="menuitem"], [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id));
+    assert.deepEqual(headerIds.filter(id => /^h5-session-|^h5-header-remember$/.test(id)), [], 'no session action in the header menu');
+    assert.deepEqual(headerIds, ['h5-term-width', 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-workflow', 'h5-refresh', 'h5-header-update'], 'width, mouse ball, VS Code, workflow (a Claude session), Refresh, Update');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    // The same actions from the row's "⋯" in the task list.
+    const rowAction = async (name, label) => {
+      await page.waitForTimeout(400); // a sheet that was closing is gone
+      if (!(await page.evaluate(() => document.body.classList.contains('h5-tasks-open')))) await page.locator('#h5-open-tasks').tap();
+      await page.locator('#h5-tasks .h5-terminal-row', { hasText: name }).locator('.h5-terminal-more').tap();
+      await page.locator('#h5-session-menu').waitFor({ state: 'visible' });
+      await page.locator('#h5-session-menu [role="menuitem"]', { hasText: label }).tap();
+    };
+    await page.locator('#h5-open-tasks').tap();
+    await page.locator('#h5-tasks .h5-terminal-row', { hasText: 'Claude work' }).locator('.h5-terminal-more').tap();
+    await page.locator('#h5-session-menu').waitFor({ state: 'visible' });
+    const rowItems = await page.locator('#h5-session-menu [role="menuitem"]').allTextContents();
+    for (const label of ['Copy text', 'Rename', 'Remember this', 'Switch backend…', 'Fork to another backend…', 'Restart in the working directory', 'Delete session']) assert.ok(rowItems.includes(label), `the row menu has ${label} (${rowItems.join(', ')})`);
+    assert.equal(await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).evaluate(el => getComputedStyle(el).color), 'rgb(244, 67, 54)', 'Delete session in the error colour');
     // Copy text opens the copy view of the shown session.
-    await menu.locator('#h5-session-copy').tap();
+    await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Copy text' }).tap();
     await page.locator('#h5-copy-title').waitFor({ state: 'visible' });
     await page.evaluate(() => window.H5UI.actions.closeCopy && window.H5UI.actions.closeCopy());
     await page.keyboard.press('Escape');
-    // Restart session asks through the page's confirm dialog and then restarts the shown session.
+    // Restart asks through the page's confirm dialog and then restarts the session.
     const askedBefore = (await confirmSeen(page)).length;
-    await page.locator('#h5-header-more').tap();
-    await page.locator('#h5-session-restart').tap();
+    await rowAction('Claude work', 'Restart in the working directory');
     await page.waitForTimeout(300);
-    assert.equal((await confirmSeen(page)).length, askedBefore + 1, 'Restart session asked once');
+    assert.equal((await confirmSeen(page)).length, askedBefore + 1, 'Restart asked once');
     assert.deepEqual(controls.at(-1), { action: 'restart-workdir', terminal_id: 'c1' });
-    // Rename session opens the rename field of the row in the task list.
-    await page.locator('#h5-header-more').tap();
-    await page.locator('#h5-session-rename').tap();
+    // Rename opens the rename field in place of the row.
+    await rowAction('Claude work', 'Rename');
     await page.locator('#h5-term-rename-input').waitFor({ state: 'visible' });
     await page.locator('#h5-term-rename-input').fill('Renamed');
     await page.locator('#h5-term-rename button').tap();
@@ -225,16 +243,35 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     assert.deepEqual(renames.at(-1), ['1', 'c1', 'Renamed']);
     await page.evaluate(() => window.H5UI.actions.closeTasks());
 
-    // ── Delete session -> the next session in the task's list (not the first) ──
+    // ── Delete session: no question; it leaves the list at once, "Session deleted" offers Undo, and the next session of the task opens (not the first) ──
     await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
     await waitTerminal(page, 'c1');
-    await page.locator('#h5-header-more').tap();
-    await page.locator('#h5-session-delete').tap();
+    const asked = (await confirmSeen(page)).length;
+    await rowAction('Renamed', 'Delete session');
     await waitTerminal(page, 'x1'); // the list was default, c1, x1: the one after c1
-    assert.deepEqual(controls.at(-1), { action: 'delete', terminal_id: 'c1' });
-    await page.locator('#h5-header-more').tap();
-    await page.locator('#h5-session-delete').tap();
-    await waitTerminal(page, 'default'); // x1 was the last: the one before it (the n-sessions made below are not there yet)
+    assert.deepEqual(controls.at(-1), { action: 'delete-later', terminal_id: 'c1' }, 'the engine is told to delete it later, not now');
+    assert.equal((await confirmSeen(page)).length, asked, 'no confirmation dialog');
+    const deleted = page.locator('.h5-notice-action', { hasText: 'Session deleted' });
+    await deleted.waitFor({ timeout: 5000 });
+    assert.ok(await deleted.evaluate(el => el.classList.contains('h5-notice-capsule')), 'feedback: a capsule');
+    assert.deepEqual(await deleted.locator('.h5-notice-action-button').allTextContents(), ['Undo']);
+    await page.locator('#h5-open-tasks').tap();
+    assert.deepEqual(await page.locator('#h5-tasks .h5-terminal-row .h5-terminal-name').allTextContents(), ['Terminal 1', 'Third shell'], 'the session left the list at once');
+    await page.evaluate(() => window.H5UI.actions.closeTasks());
+    // Undo: the engine is asked, the row is back in its place and the session that was shown comes back.
+    await deleted.locator('.h5-notice-action-button').tap();
+    await waitTerminal(page, 'c1');
+    assert.deepEqual(controls.at(-1), { action: 'undo-delete', terminal_id: 'c1' });
+    await page.locator('#h5-open-tasks').tap();
+    assert.deepEqual(await page.locator('#h5-tasks .h5-terminal-row .h5-terminal-name').allTextContents(), ['Terminal 1', 'Renamed', 'Third shell'], 'back, in its place');
+    await page.evaluate(() => window.H5UI.actions.closeTasks());
+    // Without Undo it stays deleted; x1 was the last: the one before it opens.
+    await rowAction('Renamed', 'Delete session');
+    await waitTerminal(page, 'x1');
+    await page.waitForTimeout(300);
+    await rowAction('Third shell', 'Delete session');
+    await waitTerminal(page, 'default');
+    assert.deepEqual(controls.at(-1), { action: 'delete-later', terminal_id: 'x1' });
 
     // ── One tap starts a session; the chevron opens the earlier ones; no focus in the name field in touch mode ──
     await page.evaluate(() => window.H5UI.actions.addSession('local|1'));

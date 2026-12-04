@@ -970,7 +970,7 @@ function getLearnCoach() {
   const sync = learnSync.syncEnabled() ? learnSync.getLearnSync() : null;
   const translator = require('./translator').createTranslator({ db, sessionSecret: config.sessionSecret });
   singleton = createLearnCoach({
-    db, learn: require('./learn').sharedLearn(), sync, attention: require('./attention').defaultService(),
+    db, learn: require('./learn').sharedLearn(), sync, attention: require('./attention-main').getAttentionMain().writer(require('./attention').defaultService()),
     converse: (...args) => translator.converse(...args), converseTools: (...args) => translator.converseTools(...args),
     // No Claude engine in a test server (NODE_ENV=test, as the end-to-end tests start it) or with TAGENT_COACH_CLAUDE=off: Claude Code is never started there.
     claude: process.env.NODE_ENV === 'test' || process.env.TAGENT_COACH_CLAUDE === 'off' ? null : claudeEngine.createClaudeCoach(),

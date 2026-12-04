@@ -125,7 +125,7 @@ const attentionWidgetSettings = attentionWidgetService.createWidgetSettings({ db
 const attentionWidget = attentionWidgetService.createWidgetLauncher({ settings: attentionWidgetSettings, dataDir: attentionDataDir });
 // The widget notifier (plugins/notifiers/widget) shows bubbles only while this Mac's window can show them (services/widget-notices.js).
 require('./services/widget-notices').setWidgetState(() => attentionWidget.state());
-const attentionWidgetRoutes = require('./routes/attention-widget').createAttentionWidgetRoutes({ service: attentionService, launcher: attentionWidget, settings: attentionWidgetSettings, db });
+const attentionWidgetRoutes = require('./routes/attention-widget').createAttentionWidgetRoutes({ service: require('./services/attention-main').getAttentionMain().reader(attentionService), launcher: attentionWidget, settings: attentionWidgetSettings, db });
 // The window switch of this Mac for a linked device's page (GET / PUT /v1/device-settings/attention/widget/settings, routes/device-settings.js).
 require('./routes/device-settings').registerWidgetSettings(attentionWidgetRoutes.peerSettings);
 app.use('/api/attention/widget', attentionWidgetRoutes.bearer);

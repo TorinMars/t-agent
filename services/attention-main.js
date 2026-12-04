@@ -441,6 +441,33 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
     };
   }
 
+  // ---- The macOS window (routes/attention-widget.js): the service itself, or the main engine's tasks while another engine is the main one ----
+  // The calls the window makes, as the person ('user'). While going through, each is a request to the main engine (a failure is a RemoteAttentionError, as
+  // for a connected service); the change bus is the main engine's change feed. The window's list is the main engine's, so the page's and the window's agree.
+  function reader(local) {
+    const through = () => mode() === 'through';
+    const { RemoteAttentionError } = require('./remote-attention');
+    const call = async (method, rest, body, query = '') => {
+      const answer = await handle({ method, path: rest, query, body });
+      if (answer.status >= 400) throw new RemoteAttentionError(answer.status, answer.body);
+      return answer.body;
+    };
+    return {
+      ...local,
+      list: options => (through() ? call('GET', '/', undefined, `limit=${Number(options && options.limit) || 1000}&recent_finished=${Number(options && options.recentFinished) || 0}`).then(body => (body && Array.isArray(body.items) ? body.items : [])) : local.list(options)),
+      get: id => (through() ? call('GET', `/${mapId(id)}`).then(body => body && body.item) : local.get(id)),
+      create: (body, options) => (through() ? call('POST', '/', { ...body, source: body.source || (options && options.defaultSource) || 'user' }) : local.create(body, options)),
+      update: (id, body, options) => (through() ? call('PATCH', `/${mapId(id)}`, body) : local.update(id, body, options)),
+      move: (id, body, options) => (through() ? call('POST', `/${mapId(id)}/move`, body) : local.move(id, body, options)),
+      remove: (id, options) => (through() ? call('DELETE', `/${mapId(id)}`).then(() => true) : local.remove(id, options)),
+      onChange: listener => {
+        const own = typeof local.onChange === 'function' ? local.onChange(listener) : null;
+        const main = onChange(change => { if (through()) listener(change); });
+        return () => { if (typeof own === 'function') own(); main(); };
+      },
+    };
+  }
+
   function start() {
     alive = true;
     prune();
@@ -460,7 +487,7 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
     for (const wake of [...waiters]) wake();
   }
 
-  return { mode, firesHere, status, handle, owns: ownsRequest, changes, onChange, writer, importBatch, commit, resolve: transfer.resolve, mapId, start, stop, migrate, announce, pending: pendingList, where, FEATURE, CAPABILITY, PREFIX };
+  return { mode, firesHere, status, handle, owns: ownsRequest, changes, onChange, writer, reader, importBatch, commit, resolve: transfer.resolve, mapId, start, stop, migrate, announce, pending: pendingList, where, FEATURE, CAPABILITY, PREFIX };
 }
 
 // The prompt of a scheduled task for a session on another engine (`then_action.instance`): this engine, as the main one, asks that engine to type it, over

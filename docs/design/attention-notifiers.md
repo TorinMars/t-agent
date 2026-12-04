@@ -71,3 +71,7 @@ Tells the user on another channel when an attention item enters a status that ne
 **Third-party licenses.** gramjs (`telegram` 2.26.22, MIT) pulls in `@cryptography/aes` (GPL-3.0-or-later), which it uses at runtime (`telegram/crypto`). Accepted for this self-hosted tool: fine for self-hosted personal use; distributing the project with this dependency means the GPL terms apply to the combined work.
 
 **Security and limits.** The account 1 session is full access to that Telegram account (messages, contacts, other sessions): it is stored with AES-256-GCM under the session secret like the other per-user secrets, and anyone with the data folder and `.env` can use it. Prefer a secondary account as account 1. Automating a user account is allowed by the API terms, but Telegram may limit or ban accounts that send too much or call too often: keep the hourly limits low (defaults 20 messages, 6 calls). Account 2 must allow calls from account 1. Not tried with a real Telegram login (no credentials here): the login, message and call flows are verified against a mocked gramjs only.
+
+## With a main engine
+
+The notifiers run on the main engine only, because the tasks change there; a change made through another engine is told once, by the main. An engine that goes through the main sends nothing for it. See "Tasks on the main engine" in [attention-schedules.md](attention-schedules.md).

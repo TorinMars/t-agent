@@ -532,3 +532,29 @@ test('the page\'s feed: the engines that take part are not read, and an offline 
   assert.equal(state.attention.mainOffline, null);
   assert.equal(state.attention.status, 'ready');
 });
+
+test('the macOS window\'s service: this machine\'s own while there is no main, the main engine\'s tasks while another engine is the main one', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  const none = B.attention.reader(B.service);
+  const own = await none.create({ title: 'Own', status: 'todo' }, { actor: 'user', defaultSource: 'user' });
+  assert.equal(B.rows().length, 1);
+  assert.deepEqual((await none.list({ limit: 100, recentFinished: 5 })).map(item => item.title), ['Own']);
+  B.service.remove(own.id, { actor: 'user' });
+  markEverywhere({ A, B }, 'A');
+  const window = B.attention.reader(B.service);
+  const made = await window.create({ title: 'From the window', status: 'todo' }, { actor: 'user', defaultSource: 'user' });
+  assert.deepEqual(B.rows(), [], 'stored on the main engine only');
+  assert.equal(A.rows().length, 1);
+  assert.deepEqual((await window.list({ limit: 100, recentFinished: 5 })).map(item => item.title), ['From the window']);
+  await window.update(made.id, { status: 'done' }, { actor: 'user' });
+  assert.equal(A.rows()[0].status, 'done');
+  assert.equal((await window.get(made.id)).title, 'From the window');
+  const seen = [];
+  const stop = window.onChange(change => seen.push(change));
+  await until(() => seen.some(change => change.kind === 'owners'), 'the feed connected');
+  await window.remove(made.id, { actor: 'user' });
+  assert.deepEqual(A.rows(), []);
+  stop();
+  setOnline(B, 'A', false);
+  await assert.rejects(() => window.list({ limit: 10 }), error => error.statusCode === 503 && error.body.error === 'ATTENTION_MAIN_OFFLINE');
+});

@@ -151,7 +151,7 @@ test('the create request is validated, and a backend without a key is refused wi
   assert.throws(() => terminal.createTerminal(task.id, { agent: 'claude', backend: 'deepseek' }),
     error => error.message === 'DEEPSEEK_KEY_MISSING' && error.statusCode === 409 && /Settings, Claude backends/.test(error.detail));
   assert.throws(() => terminal.createTerminal(task.id, { agent: 'claude', backend: 'glm' }),
-    error => error.message === 'GLM_KEY_MISSING' && error.statusCode === 409 && error.detail === 'No GLM API key is saved. Set it in Settings, Agent backends, then try again.');
+    error => error.message === 'GLM_KEY_MISSING' && error.statusCode === 409 && error.detail === 'No GLM API key or Coding Plan key is saved. Set it in Settings, Agent backends, then try again.');
   assert.equal(claudeRows(), before, 'no terminal was made');
   // No backend (or an empty one) is the Anthropic Claude as before.
   const plain = terminal.createTerminal(task.id, { agent: 'claude', backend: '' });

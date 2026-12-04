@@ -449,6 +449,9 @@ test('the page navigation rail: its destinations and the one that is the current
   assert.deepEqual(railDestinations(true).map(item => item.id), ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-learn']);
   assert.deepEqual(railDestinations(false).map(item => item.id), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-learn'], 'no Columns where the view cannot be shown');
   assert.equal(railDestinations(true).find(item => item.view === 'attention').toggle, true, 'Attention toggles a panel, it is not a page');
+  assert.deepEqual(railDestinations(true, false).map(item => item.id), ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-maps'], 'English learning off: no Learn, the others in order');
+  assert.deepEqual(railDestinations(false, false).map(item => item.id), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps']);
+  assert.deepEqual(railDestinations(true, true), railDestinations(true), 'on is the default');
   assert.equal(railView({}), 'sessions');
   assert.equal(railView({ columns: null }), 'sessions', 'a framed page has no columns view');
   assert.equal(railView({ columns: { shown: false, tab: 'maps' } }), 'sessions', 'the view is off (or the screen is narrow)');
@@ -463,6 +466,7 @@ test('the page navigation rail: its destinations and the one that is the current
 test('the phone bottom navigation: the rail\'s destinations without Columns, then Settings, and the one that is shown', async () => {
   const { phoneDestinations, phoneView } = await load();
   assert.deepEqual(phoneDestinations().map(item => [item.view, item.id]), [['sessions', 'h5-bnav-sessions'], ['attention', 'h5-attention'], ['maps', 'h5-bnav-maps'], ['learn', 'h5-bnav-learn'], ['settings', 'h5-bnav-settings']]);
+  assert.deepEqual(phoneDestinations(false).map(item => [item.view, item.id]), [['sessions', 'h5-bnav-sessions'], ['attention', 'h5-attention'], ['maps', 'h5-bnav-maps'], ['settings', 'h5-bnav-settings']], 'English learning off: no Learn');
   assert.ok(phoneDestinations().every(item => !item.toggle), 'on a phone every destination is a page');
   assert.equal(phoneView({}), 'sessions');
   assert.equal(phoneView({ attentionOpen: true }), 'attention');

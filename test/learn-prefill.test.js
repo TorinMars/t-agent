@@ -174,6 +174,20 @@ test('nothing on a company computer: prefill does nothing and the scheduler does
   assert.equal(calls.length, 0);
 });
 
+test('nothing is translated ahead of time while the switch "English learning" is off', async t => {
+  const { learn, calls } = setup(t);
+  learn.addCard('me', word('latency'));
+  const state = { enabled: false };
+  const { prefill, timers } = scheduler(learn, { enabled: () => state.enabled });
+  assert.equal(await prefill.check(), 'off');
+  prefill.afterNewWords('me');
+  assert.equal(timers.timeouts().length, 0, 'no run after new words either');
+  assert.equal(calls.length, 0);
+  state.enabled = true;
+  assert.equal(await prefill.check(), 'done', 'the card is translated once it is on');
+  assert.equal(calls.length, 1);
+});
+
 test('no translator set up: the scheduler waits', async t => {
   const { learn, calls } = setup(t);
   learn.addCard('me', word('latency'));

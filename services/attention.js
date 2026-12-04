@@ -72,6 +72,7 @@ const RUN_SUMMARIES = {
   stopped: () => 'Prompt not sent: the session is not running',
   gone: () => 'Prompt not sent: the session was not found',
   skipped: () => 'Skipped: the last run is still running',
+  paused: () => 'Skipped: English learning is off',
   script: () => 'Script running',
   noStart: () => 'Script did not start',
   exit: exit => `Script exited ${exit}`,
@@ -284,7 +285,7 @@ const CONTEXT_KEYS = {
   turn_started_at: isoTime('turn_started_at'),
   turns: count('turns'),
   session: shape('session', { agent: clip('session.agent', 32), id: clip('session.id', 200), resume: clip('session.resume', 2000) }, { nullable: false }),
-  tagent: shape('tagent', { task_id: clip('tagent.task_id', 64), terminal_id: clip('tagent.terminal_id', 64) }),
+  tagent: shape('tagent', { task_id: clip('tagent.task_id', 64), terminal_id: clip('tagent.terminal_id', 64), instance: clip('tagent.instance', 64) }),
   summary: shape('summary', { text: clip('summary.text', LIMITS.summaryText), at: isoTime('summary.at'), model: clip('summary.model', 80) }, { required: ['text'] }),
 };
 // A context patch: { key: value | null }, null removes the key. Unknown keys are dropped.
@@ -338,7 +339,7 @@ function readBody(body, tagent = null) {
 function tieToTerminal(patch, current, tagent) {
   if (!tagent || patch === null || (current && current.tagent)) return patch;
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'tagent')) return patch;
-  return { ...(patch || {}), tagent: { task_id: tagent.task_id, terminal_id: tagent.terminal_id } };
+  return { ...(patch || {}), tagent: { task_id: tagent.task_id, terminal_id: tagent.terminal_id, ...(tagent.instance ? { instance: tagent.instance } : {}) } };
 }
 const parseJson = value => { if (!value) return null; try { return JSON.parse(value); } catch { return null; } };
 const contextKeysChanged = (before, after) => [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])]
@@ -430,10 +431,16 @@ function ensureScheduleColumns(db) {
 // with setSessions): { check(taskId, terminalId) -> 'idle' | 'busy' | 'stopped' | 'gone', send(taskId, terminalId, text) -> boolean (a prompt),
 // scriptTask(taskId) -> 'ok' | 'archived' | 'gone', runScript(taskId, { title, script, timeoutMs, onEnd }) -> { terminal_id } (a script run),
 // removeTerminal(taskId, terminalId), names?(taskId, terminalId) -> { task, terminal } (the titles a run record names a prompt's session by) }.
-function createAttentionService({ db, now = () => new Date(), timeZone = scheduling.systemZone, sessions = null } = {}) {
+// `paused(row)`: true while a scheduled item must not fire (the English coach's reminders while the switch "English learning" is off, services/learn-enabled.js):
+// its time moves on to the next one as for a skipped run, with a run record that says why, and nothing is sent or notified.
+function createAttentionService({ db, now = () => new Date(), timeZone = scheduling.systemZone, sessions = null, paused = null } = {}) {
   if (!db) throw new Error('createAttentionService needs a database');
   ensureScheduleColumns(db);
   let promptSessions = sessions;
+  // A prompt of a session on another engine (`then_action.instance`, "Tasks on the main engine" in docs/design/attention-schedules.md): the main engine
+  // sends it over the service link. { instance: () => this engine's id, adapter: { check(action), send(action), names(action) } }, set by server.js.
+  let remotePrompts = null;
+  const remoteAction = action => Boolean(remotePrompts && action && action.instance && action.instance !== remotePrompts.instance());
   // attention_tokens.scopes was added after schema 9 shipped (db/index.js adds it at start; a database made from an older schema.sql gets it here).
   if (!db.prepare('PRAGMA table_info(attention_tokens)').all().some(column => column.name === 'scopes')) db.exec('ALTER TABLE attention_tokens ADD COLUMN scopes TEXT');
   ensureTreeColumns(db);
@@ -604,6 +611,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       if (state !== 'ok') throw invalid('The script names a task that does not exist on this device');
       return;
     }
+    if (action && action.kind === 'prompt' && remoteAction(action)) return; // a session of another engine is checked when it is sent
     if (!action || action.kind !== 'prompt' || !promptSessions || typeof promptSessions.check !== 'function') return;
     let state = 'gone';
     try { state = promptSessions.check(Number(action.task_id), action.terminal_id); } catch { state = 'gone'; }
@@ -950,6 +958,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // The action of a row: { kind: 'prompt' | 'script', ... } or null (remind me).
   const actionOf = row => { const action = parseJson(row.then_action); return action && (action.kind === 'prompt' || action.kind === 'script') ? action : null; };
   function promptState(action) {
+    if (remoteAction(action)) { try { return remotePrompts.adapter.check(action) || 'gone'; } catch { return 'gone'; } }
     if (!promptSessions || typeof promptSessions.check !== 'function') return 'gone';
     try { return promptSessions.check(Number(action.task_id), action.terminal_id) || 'gone'; } catch { return 'gone'; }
   }
@@ -1054,7 +1063,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // "<task title> · <terminal name>" of a prompt's session (sessions.names, when the adapter has it; else the ids).
   function promptTarget(action) {
     let names = null;
-    try { names = promptSessions && typeof promptSessions.names === 'function' ? promptSessions.names(Number(action.task_id), action.terminal_id) : null; } catch { names = null; }
+    try { names = remoteAction(action) ? remotePrompts.adapter.names(action) : promptSessions && typeof promptSessions.names === 'function' ? promptSessions.names(Number(action.task_id), action.terminal_id) : null; } catch { names = null; }
     const task = (names && names.task) || `task ${action.task_id}`;
     const terminal = (names && names.terminal) || action.terminal_id;
     return `${String(task).slice(0, 80)} \u00b7 ${String(terminal).slice(0, 80)}`;
@@ -1062,14 +1071,14 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // The parts of a summary after its first one (the missed count), kept when a script's record is finished.
   const missedPart = missed => (missed > 1 ? ` \u00b7 ${RUN_SUMMARIES.missed(missed)}` : '');
   // The record of one firing (outcome as in applyFiring), inside its transaction.
-  function startRecord(before, action, outcome, { manual, atMs, missed }) {
+  function startRecord(before, action, outcome, { manual, atMs, missed, pausedNow = false }) {
     const started = { item_id: before.id, kind: action ? action.kind : 'remind', trigger: manual ? 'manual' : 'schedule', started_at: iso(atMs) };
     let fields;
     if (outcome === 'remind') fields = { outcome: 'ok', summary: RUN_SUMMARIES.remind() };
     else if (outcome === 'sent') fields = { outcome: 'ok', summary: RUN_SUMMARIES.sent(promptTarget(action)) };
     else if (outcome === 'busy') fields = { outcome: 'busy', summary: RUN_SUMMARIES.busy() };
     else if (outcome === 'stopped' || outcome === 'gone') fields = { outcome: 'failed', summary: RUN_SUMMARIES[outcome]() };
-    else if (outcome === 'skipped') fields = { outcome: 'skipped', summary: RUN_SUMMARIES.skipped() };
+    else if (outcome === 'skipped') fields = { outcome: 'skipped', summary: pausedNow ? RUN_SUMMARIES.paused() : RUN_SUMMARIES.skipped() };
     else fields = { outcome: 'running', summary: RUN_SUMMARIES.script() };
     return runStore.insert({ ...started, ...fields, missed, summary: fields.summary + missedPart(missed) });
   }
@@ -1101,6 +1110,9 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     let outcome = 'remind';
     if (action && action.kind === 'prompt') { const state = promptState(action); outcome = state === 'idle' ? 'sent' : state; }
     if (action && action.kind === 'script') outcome = openRun(first) ? 'skipped' : 'script';
+    let pausedNow = false;
+    try { pausedNow = !manual && typeof paused === 'function' && paused(first) === true; } catch { pausedNow = false; }
+    if (pausedNow) outcome = 'skipped'; // only the next time moves on; nothing is sent, run or notified
     let runId = null;
     const change = db.transaction(() => {
       const before = selectItem.get(Number(id));
@@ -1108,14 +1120,14 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       if (!manual && (!before.next_at || before.next_at > iso(atMs) || before.next_at !== expectNextAt)) return null;
       if (JSON.stringify(actionOf(before)) !== JSON.stringify(action)) return null; // changed in between: the next round decides
       const fired = applyFiring(before, { outcome, manual, actor, atMs });
-      runId = record('written', () => startRecord(before, action, outcome, { manual, atMs, missed: fired.event.data.missed || 1 }));
+      runId = record('written', () => startRecord(before, action, outcome, { manual, atMs, missed: fired.event.data.missed || 1, pausedNow }));
       return fired;
     })();
     if (!change) return null;
     const after = [];
     if (outcome === 'sent') {
       let typed = false;
-      try { typed = promptSessions.send(Number(action.task_id), action.terminal_id, action.text) === true; } catch { typed = false; }
+      try { typed = (remoteAction(action) ? remotePrompts.adapter.send(action) : promptSessions.send(Number(action.task_id), action.terminal_id, action.text)) === true; } catch { typed = false; }
       if (!typed) {
         after.push(db.transaction(() => failFiring(id, PROMPT_NOTES.stopped(scheduling.clockIn(atMs, zoneOf(first))), { actor, atMs }))());
         if (runId) record('updated', () => runStore.update(runId, { outcome: 'failed', summary: RUN_SUMMARIES.stopped() + missedPart(change.event.data.missed || 1) }));
@@ -1260,6 +1272,12 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       const before = selectItem.get(Number(id));
       if (!before || !before.snoozed_until || before.snoozed_until !== expectUntil || before.snoozed_until > iso(atMs)) return null;
       const at = iso(atMs);
+      let pausedNow = false;
+      try { pausedNow = typeof paused === 'function' && paused(before) === true; } catch { pausedNow = false; }
+      if (pausedNow) { // the later time passes without a reminder; the item waits for its rule again
+        writeFields(before.id, { snoozed_until: null, schedule_state: before.next_at ? 'waiting' : null, updated_at: at });
+        return { kind: 'updated', item: get(before.id), previous: rowToItem(before) };
+      }
       const status = FINISHED.has(before.status) ? 'todo' : before.status;
       const fields = { snoozed_until: null, schedule_state: 'due', last_fired_at: at, status, updated_at: at, sort_order: topOrder() };
       if (status !== before.status) fields.completed_at = null;
@@ -1514,16 +1532,20 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // POST /schedule/preview: the next three times and the sentence of a schedule, in this engine's zone unless it names one.
   const preview = schedule => scheduling.preview(schedule, now().getTime(), { tz: zone() });
   const setSessions = adapter => { promptSessions = adapter || null; };
+  const setRemotePrompts = value => { remotePrompts = value || null; };
 
   return { list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
-    fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, preview, setSessions, timeZone: zone,
+    fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, preview, setSessions, setRemotePrompts, timeZone: zone,
     issueTerminalToken, revokeTerminalToken, terminalTokenCount, createPairing, pairingStatus, cancelPairing, claimPairing, getGuide: guide.get, saveGuide: guide.save };
 }
 
 // The service of this server's database, made on first use (so requiring this file does not open the database).
 let shared = null;
 function defaultService() {
-  if (!shared) shared = createAttentionService({ db: require('../db') });
+  if (!shared) {
+    const db = require('../db');
+    shared = createAttentionService({ db, paused: row => require('./learn-enabled').pausesSource(db, row.source) });
+  }
   return shared;
 }
 

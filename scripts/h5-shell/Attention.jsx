@@ -45,7 +45,7 @@ import {
   MAX_INDENT, PRIORITIES, PRIORITY_LABELS, REMIND_STATUSES, STATUSES, STATUS_LABELS, buildTree, childrenOf, collapseId, contextFilePath, contextOf, engineOf, groupItems,
   groupOf, hasTree, homeDetail, homeGroups, isShownSession, jumpBack, keyOf, moveLocal, onThisMachine, overdue, parentChoices, parseKey, patchFor, readCollapsed, rollbackItems,
   linkParts, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup, stepMove, timeline,
-  WEEKDAYS, SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, applyChange, engineHas, isDueReminder, localStamp, momentOf, momentTokens, needsCount, tagItem, thenOf, timedSections, whenChoices, whenText,
+  WEEKDAYS, SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, applyChange, engineHas, isDueReminder, localInstanceOf, localStamp, momentOf, momentTokens, needsCount, tagItem, thenOf, timedSections, whenChoices, whenText,
 } from './attention-model.mjs';
 import { reasonBody, rejectBody } from './attention-undo.mjs';
 import { PickTimeDialog } from './AttentionLater.jsx';
@@ -512,7 +512,7 @@ function ContextCard({ item, state, ui, onLeave }) {
   const localHost = owner ? owner.host : engine === 'local' ? state.attention && state.attention.host : null;
   const here = onThisMachine(context, localHost);
   // `groups`: this machine's tasks of the one list, by group; `tasks`: every row of the one list (another engine's task is found there)
-  const jump = jumpBack(context, { sourceKey: engine, groups: state.taskList && state.taskList.groups, tasks: state.taskList && state.taskList.tasks, localHost });
+  const jump = jumpBack(context, { sourceKey: engine, groups: state.taskList && state.taskList.groups, tasks: state.taskList && state.taskList.tasks, localHost, localInstance: localInstanceOf(state.sources) });
   const reply = String(context.last_reply || '').trim();
   const turns = Number(context.turns) || 0;
   const place = [context.cwd, context.branch].filter(Boolean);
@@ -1336,6 +1336,9 @@ function HomeSections({ home, timed, closed, items, movable, showClosed, setShow
   );
 }
 
+// The kinds of a change that waits for the main engine (services/attention-main.js `pending`), as a line of the offline state.
+const WAITING_KINDS = { create: 'New task', update: 'Edit', delete: 'Delete', move: 'Move', snooze: 'Later', restore: 'Undo' };
+
 // The empty and the error state of the list: an MD2 empty state (an icon, a line in subtitle1, a hint in body2, and a button for the error).
 function ListState({ id, icon, title, hint, children }) {
   return (
@@ -1365,7 +1368,21 @@ function GroupList({ ui, attention, groups, home, timed, lineOf, laterOf, items,
       <Box id="h5-attention-body" ref={listRef} sx={{ position: 'relative', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', pb: 2 }}>
         {/* The first-run guide (AttentionGuide.jsx): shown until its steps are done or it is closed; read each time the panel opens. */}
         <AttentionGuide ui={ui} place="panel" active={open} />
-        {attention.status === 'error' ? (
+        {/* The tasks are on the main engine and it cannot be reached ("Tasks on the main engine" in docs/design/attention-schedules.md): they show again when it
+            is back; the changes made meanwhile wait here and are sent in order. */}
+        {attention.mainOffline ? (
+          <ListState id="h5-attention-main-offline" icon="attentionOpen" title={t(attention.mainOffline.message)}
+            hint={attention.mainOffline.pending.length ? t(attention.mainOffline.pending.length === 1 ? '1 change is waiting to be sent' : `${attention.mainOffline.pending.length} changes are waiting to be sent`) : undefined}>
+            {attention.mainOffline.pending.length ? (
+              <Box component="ul" id="h5-attention-main-waiting" sx={{ m: 0, mt: 1, pl: 2, textAlign: 'left', typography: 'body2', color: 'text.secondary', maxWidth: 320 }}>
+                {attention.mainOffline.pending.slice(0, 8).map((entry, index) => (
+                  <li key={`${entry.at}-${index}`}>{entry.title ? `${t(WAITING_KINDS[entry.kind] || 'Change')}: ${entry.title}` : t(WAITING_KINDS[entry.kind] || 'Change')}</li>
+                ))}
+              </Box>
+            ) : null}
+          </ListState>
+        ) : null}
+        {attention.status === 'error' && !attention.mainOffline ? (
           <ListState id="h5-attention-error" icon="attentionOpen" title={t('Could not read the tasks')}>
             <Button id="h5-attention-retry" variant="outlined" sx={{ mt: 1 }} onClick={() => ui.actions.attentionReload()}>{t('Try again')}</Button>
           </ListState>
@@ -1385,7 +1402,7 @@ function GroupList({ ui, attention, groups, home, timed, lineOf, laterOf, items,
             {entry.linked ? ` · ${t('Changes are sent when it is back')}` : ''}
           </Box>
         ))}
-        {attention.status === 'ready' && !items.length && !requests.length ? (
+        {attention.status === 'ready' && !attention.mainOffline && !items.length && !requests.length ? (
           <ListState id="h5-attention-empty" icon="attentionDone" title={t('No tasks yet')} hint={t('Tasks that agents report, and the ones you add above, show up here.')} />
         ) : null}
         {items.length || requests.length ? (
@@ -1523,9 +1540,9 @@ export function AttentionPanel({ state, ui }) {
     return owner ? owner.host : engine === 'local' ? attention.host : null;
   };
   const taskList = state.taskList || {};
-  const sessionFor = entry => sessionOf(contextOf(entry), { sourceKey: engineOf(entry), groups: taskList.groups, tasks: taskList.tasks, localHost: hostOf(engineOf(entry)) });
+  const sessionFor = entry => sessionOf(contextOf(entry), { sourceKey: engineOf(entry), groups: taskList.groups, tasks: taskList.tasks, localHost: hostOf(engineOf(entry)), localInstance: localInstanceOf(state.sources) });
   // The row of the session the page shows is marked on the wide layout only (on a phone the list is a page of its own).
-  const shownOf = entry => side && isShownSession(contextOf(entry), engineOf(entry), state.shownTarget);
+  const shownOf = entry => side && isShownSession(contextOf(entry), engineOf(entry), state.shownTarget, localInstanceOf(state.sources));
   // A tap on a row of a session opens it: the same as "Open terminal" of the edit view. The task's status stays as it is. On a phone the T-Attention
   // page closes (the bottom navigation shows Sessions again) and a notice names the task with a Details action that opens its edit view here again;
   // on a computer the panel stays open beside the session, whose row is then marked.

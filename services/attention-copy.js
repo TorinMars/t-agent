@@ -98,6 +98,9 @@ function createAttentionCopy(options) {
     identity, // () => { instance_id, name }
     linkKeys, // { publicKey(), linkKey(peer, publicKey) }: the settings sync's key pair and link keys
     enabled = () => true,
+    // Tasks on the main engine (services/attention-main.js): `skip(capabilities)` is true for a peer whose tasks this engine does not copy (a peer that takes part
+    // while this engine is the main one, every peer while this engine goes through it); `hide()` is true while this engine keeps no copy at all.
+    skip = () => false, hide = () => false,
     host = () => os.hostname(),
     now = Date.now, log = console,
     intervalMs = SYNC_INTERVAL_MS, pushMs = PUSH_MS, timeoutMs = REQUEST_TIMEOUT_MS, pageSize = PAGE_SIZE, quietMs = merge.QUIET_MS,
@@ -237,6 +240,7 @@ function createAttentionCopy(options) {
   // The owners this engine shows copies of: the linked peers that have the copies (online or not), and owners known only through a peer (a chain).
   // A linked peer that is older (no capability) is not one: the page reads it live, as before. [{ instance_id, name, host, engine, linked, online, as_of }]
   function owners() {
+    if (hide()) return [];
     const map = readOwners();
     const out = [];
     const direct = new Set();
@@ -515,7 +519,7 @@ function createAttentionCopy(options) {
     let applied = 0;
     try {
       const info = await call('/v1/info');
-      const supported = Boolean(info && Array.isArray(info.capabilities) && info.capabilities.includes(CAPABILITY));
+      const supported = Boolean(info && Array.isArray(info.capabilities) && info.capabilities.includes(CAPABILITY)) && !skip(Array.isArray(info.capabilities) ? info.capabilities : []);
       const before = peerState(peer.id).supported;
       updatePeer(peer.id, () => ({ supported }));
       if (before !== supported) emitOwners();
@@ -671,6 +675,8 @@ function getAttentionCopy() {
     identity,
     linkKeys: { publicKey: () => settingsSync.publicKey(), linkKey: (peer, publicKey) => settingsSync.linkKey(peer, publicKey) },
     enabled: syncEnabled,
+    skip: capabilities => { const main = require('./attention-main').getAttentionMain(); const mode = main.mode(); return mode === 'through' || (mode === 'main' && capabilities.includes(require('./attention-main').CAPABILITY)); },
+    hide: () => require('./attention-main').getAttentionMain().mode() === 'through',
   });
   return singleton;
 }

@@ -327,11 +327,11 @@ function Learn({ state, ui }) {
   if (coachSupport === null) {
     // One request decides between the coach and the home: a quiet "Loading…" until it answers (no home that turns into the coach).
     return phone ? (
-      <Dialog id="h5-learn-mode" open fullScreen onClose={close} aria-label={t('Learn English')} sx={PHONE_ROOT} slotProps={{ paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
+      <Dialog id="h5-learn-mode" data-surface="learn" open fullScreen onClose={close} aria-label={t('Learn English')} sx={PHONE_ROOT} slotProps={{ paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
         <Typography id="h5-learn-loading" variant="body2" color="text.secondary" sx={{ p: 3 }}>{t('Loading…')}</Typography>
       </Dialog>
     ) : (
-      <Box id="h5-learn" role="region" aria-label={t('Learn English')} data-layout="wide"
+      <Box id="h5-learn" data-surface="learn" role="region" aria-label={t('Learn English')} data-layout="wide"
         sx={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: state.pane ? 0 : NAV_WIDTH, zIndex: 1255, bgcolor: 'background.default', color: 'text.primary', p: 3 }}>
         <Typography id="h5-learn-loading" variant="body2" color="text.secondary">{t('Loading…')}</Typography>
       </Box>
@@ -345,7 +345,7 @@ function Learn({ state, ui }) {
     return (
       <LearnInput.Provider value={input}>
       {listenNode}
-      <Box ref={root} id="h5-learn" role="region" aria-label={t('Learn English')} data-layout="wide" data-coach="only"
+      <Box ref={root} id="h5-learn" data-surface="learn" role="region" aria-label={t('Learn English')} data-layout="wide" data-coach="only"
         sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-listen-bar, 0px)', left: state.pane ? 0 : NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
         {chat ? (
           <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex' }}>
@@ -355,7 +355,7 @@ function Learn({ state, ui }) {
           </Box>
         ) : (
           <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 4, py: 3, '@media (min-width: 1200px)': { '&:has(#h5-learn-ask[data-layout="side"])': { pr: `${ASK_WIDTH + 32}px` } } }}>
-            <Box sx={{ maxWidth: 880, mx: 'auto' }}><ViewBody key={shown.seq} view={shown} {...common} /></Box>
+            <Box data-surface="learn:mode" sx={{ maxWidth: 880, mx: 'auto' }}><ViewBody key={shown.seq} view={shown} {...common} /></Box>
           </Box>
         )}
       </Box>
@@ -370,7 +370,7 @@ function Learn({ state, ui }) {
     return (
       <LearnInput.Provider value={input}>
       {listenNode}
-      <Box ref={root} id="h5-learn" role="region" aria-labelledby="h5-learn-title" data-layout="wide"
+      <Box ref={root} id="h5-learn" data-surface="learn" role="region" aria-labelledby="h5-learn-title" data-layout="wide"
         sx={{ position: 'fixed', top: 0, right: 'var(--h5-learn-side, 0px)', bottom: 'var(--h5-listen-bar, 0px)', left: state.pane ? 0 : NAV_WIDTH, zIndex: 1255, display: 'flex', bgcolor: 'background.default', color: 'text.primary' }}>
         <Box className="h5-learn-home" sx={{ flex: '0 0 420px', width: 420, boxSizing: 'border-box', overflowY: 'auto', p: 3, display: 'flex', flexDirection: 'column', gap: 1.5, borderRight: 1, borderColor: 'divider', '& > *': { flexShrink: 0 } }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -388,7 +388,7 @@ function Learn({ state, ui }) {
           </Box>
         ) : (
           <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 4, py: 3, '@media (min-width: 1200px)': { '&:has(#h5-learn-ask[data-layout="side"])': { pr: `${ASK_WIDTH + 32}px` } } }}>
-            <Box sx={{ maxWidth: 880 }}>
+            <Box data-surface="learn:mode" sx={{ maxWidth: 880 }}>
               {view ? <ViewBody key={view.seq} view={view} {...common} /> : <HowView frame={{ phone: false, title: t('How learning works') }} />}
             </Box>
           </Box>
@@ -500,11 +500,11 @@ function CoachLearnPhone({ view, back, leave, close, ...common }) {
   if (screen) last.current = screen;
   return (
     <>
-      <Dialog id="h5-learn" open fullScreen onClose={close} aria-labelledby="h5-learn-coach-title" data-coach="only" sx={PHONE_ROOT}
+      <Dialog id="h5-learn" data-surface="learn" open fullScreen onClose={close} aria-labelledby="h5-learn-coach-title" data-coach="only" sx={PHONE_ROOT}
         slotProps={{ paper: { className: 'h5-learn-page', sx: PAPER } }}>
         <ViewBody key={chat.current.seq} view={chat.current} back={back} covered={Boolean(screen)} {...common} />
       </Dialog>
-      <Dialog id="h5-learn-mode" open={Boolean(screen)} fullScreen onClose={leave} aria-labelledby="h5-learn-view-title" sx={PHONE_ROOT}
+      <Dialog id="h5-learn-mode" data-surface="learn:mode" open={Boolean(screen)} fullScreen onClose={leave} aria-labelledby="h5-learn-view-title" sx={PHONE_ROOT}
         slots={{ transition: Slide }} slotProps={{ transition: { direction: 'left', onExited: () => { last.current = null; } }, paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
         {last.current ? <ViewBody key={last.current.seq} view={last.current} back={back} {...common} /> : null}
       </Dialog>
@@ -518,7 +518,7 @@ function PhoneLearn({ view, close, home, back, leave, ...common }) {
   // Back (and Escape) on Earlier chats returns to the chat it was opened from, a series to the coach (`leaveView` of Learn); others to the home.
   return (
     <>
-      <Dialog id="h5-learn" open fullScreen onClose={close} aria-labelledby="h5-learn-title" sx={PHONE_ROOT} slotProps={{ paper: { className: 'h5-learn-page', sx: PAPER } }}>
+      <Dialog id="h5-learn" data-surface="learn" open fullScreen onClose={close} aria-labelledby="h5-learn-title" sx={PHONE_ROOT} slotProps={{ paper: { className: 'h5-learn-page', sx: PAPER } }}>
         <AppBar position="static" color="default" enableColorOnDark elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
           <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>
             <IconButton id="h5-learn-close" onClick={close} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
@@ -527,7 +527,7 @@ function PhoneLearn({ view, close, home, back, leave, ...common }) {
         </AppBar>
         <Box className="h5-learn-home" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 } }}>{home}</Box>
       </Dialog>
-      <Dialog id="h5-learn-mode" open={Boolean(view)} fullScreen onClose={leave} aria-labelledby="h5-learn-view-title" sx={PHONE_ROOT}
+      <Dialog id="h5-learn-mode" data-surface="learn:mode" open={Boolean(view)} fullScreen onClose={leave} aria-labelledby="h5-learn-view-title" sx={PHONE_ROOT}
         slots={{ transition: Slide }} slotProps={{ transition: { direction: 'left', onExited: () => { last.current = null; } }, paper: { className: 'h5-learn-mode-page', sx: PAPER } }}>
         {last.current ? <ViewBody key={last.current.seq} view={last.current} back={back} {...common} /> : null}
       </Dialog>
@@ -664,12 +664,41 @@ function HomeAway({ device }) {
   );
 }
 
+// With a main engine marked and this engine not the main one ("Learning data on the main engine" in docs/design/learn-english.md): `device.main` of
+// GET /api/learn/summary says where the data is. While the main engine cannot be reached (`online` false) the page shows this one banner and nothing that
+// would need data it does not have; answers already given wait on their way ("<n> answers wait to be sent to <name>") and go by themselves.
+const mainAway = summary => Boolean(summary && summary.device && summary.device.main && summary.device.main.online === false);
+function MainWaiting({ main }) {
+  const waiting = Number(main && main.waiting) || 0;
+  if (!waiting || !main.name) return null;
+  return (
+    <Typography id="h5-learn-main-waiting" variant="body2" color="text.secondary">
+      <Fmt template={waiting === 1 ? '{1} answer waits to be sent to {2}' : '{1} answers wait to be sent to {2}'} values={[waiting, main.name]} />
+    </Typography>
+  );
+}
+function MainAway({ main }) {
+  return (
+    <Alert severity="info" id="h5-learn-main-away">
+      {main.name ? <Fmt template="{1}, the main engine, is offline. Learning opens again when it is back." values={[main.name]} />
+        : t('The main engine is offline. Learning opens again when it is back.')}
+    </Alert>
+  );
+}
+
 function Home({ ui, phone, data, modes, current, open }) {
   const { summary, error, reload, settings, setSettings } = data;
   const [busy, setBusy] = useState(false);
   const chats = useChatCount(summary);
   // With the coach there is one conversation: the card has no count of chats.
   const coach = useCoachSupport();
+  // While the main engine is away the summary is read again every 10 seconds, so the page opens by itself when it is back.
+  const mainIsAway = mainAway(summary);
+  useEffect(() => {
+    if (!mainIsAway) return undefined;
+    const timer = setInterval(() => { void reload(); }, 10000);
+    return () => clearInterval(timer);
+  }, [mainIsAway, reload]);
   if (error && !summary) {
     return <Alert severity="error" id="h5-learn-error" action={<Button color="inherit" size="small" onClick={() => reload()}>{t('Retry')}</Button>}>{error}</Alert>;
   }
@@ -697,8 +726,22 @@ function Home({ ui, phone, data, modes, current, open }) {
   };
   const countOf = mode => mode.id === 'fill' ? '' : count(words, 'word', 'words');
   const away = homeAway(summary);
+  // The main engine is away: the one banner, the answers that wait, and the help (it needs no data); no card, count or practice.
+  if (mainAway(summary)) {
+    return (
+      <>
+        <MainAway main={summary.device.main} />
+        <MainWaiting main={summary.device.main} />
+        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', pb: phone ? 1 : 0 }}>
+          <Button id="h5-learn-retry-main" onClick={() => reload()}>{t('Retry')}</Button>
+          <Button id="h5-learn-how" startIcon={<Icon name="learnHow" size={18} />} onClick={() => open({ kind: 'how' })}>{t('How learning works')}</Button>
+        </Box>
+      </>
+    );
+  }
   return (
     <>
+      {summary.device && summary.device.main && summary.device.main.waiting > 0 ? <MainWaiting main={summary.device.main} /> : null}
       {away ? <HomeAway device={summary.device} /> : null}
       {!words ? (
         <Card id="h5-learn-empty" sx={{ p: 2 }}>

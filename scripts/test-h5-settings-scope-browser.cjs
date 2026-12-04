@@ -123,11 +123,11 @@ async function openSheet(page) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   await settled(page);
-  // The sheet reads only the settings sync (for the tabs) and the linked devices when it opens; the groups read nothing until opened.
+  // The sheet reads only the settings sync (for the tabs), the linked devices and the main engine (for the lock of the Shared tab) when it opens; the groups read nothing until opened.
   await page.waitForFunction(() => window.calls.some(call => call.url === '/api/settings-sync'));
-  const early = await page.evaluate(() => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url))); // the header's plan usage and the first screen's usage switches are not settings reads
+  const early = await page.evaluate(() => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices', '/api/main-engine'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url))); // the header's plan usage and the first screen's usage switches are not settings reads
   // A computer shows the first group (Tasks and files) at once, so only its parts read; a phone shows the list and nothing reads.
-  const shown = (await wideLayout(page)) ? ['/auth/me', '/api/oss/agent-access', '/api/oss/config', '/api/agent-skills', '/api/claude-code', '/api/browser-ext', '/api/browser-workflows', '/api/browser-sites', '/api/agent-backends/settings'] : [];
+  const shown = (await wideLayout(page)) ? ['/auth/me', '/api/oss/agent-access', '/api/oss/config', '/api/agent-skills/wanted', '/api/agent-config', '/api/agent-skills', '/api/claude-code', '/api/browser-ext', '/api/browser-workflows', '/api/browser-sites', '/api/agent-backends/settings'] : [];
   assert.deepEqual(early.filter(url => !shown.includes(url)), [], 'no other group reads anything before it opens');
   await settled(page);
 }
@@ -167,7 +167,7 @@ async function assertFits(page, label) {
 }
 
 // Shared: only what is news. This device: nothing (every part there is "This device only").
-const TASKS = ['shared - Waiting to reach K02'];
+const TASKS = ['shared - Waiting to reach K02', 'shared - Waiting to reach K02']; // the two upload cards (Alibaba Cloud OSS, Tencent Cloud COS)
 const VOICE = ['shared - Changed on K01, 5 min ago']; // the voice switch ("This device only") needs voice-input.js: scripts/test-h5-voice-toggle-browser.cjs
 const DEVICES = [];
 const ATTENTION = ['telegram Telegram: one device sends'];
@@ -185,9 +185,9 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'tasks-files', press);
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
   assert.deepEqual(await labelsOf(page, 'tasks-files'), TASKS);
-  assert.equal(await page.locator('#h5-sec-oss .h5-scoped-heading [data-setting="oss"]').count(), 1, 'the details line sits on the heading line');
+  assert.equal(await page.locator('#h5-sec-oss .h5-scoped-heading [data-setting="oss"], #h5-sec-cos .h5-scoped-heading [data-setting="oss"]').count(), 2, 'the details line sits on the heading line of each upload card');
   assert.equal(await page.locator('#h5-sec-oss [data-setting="oss"] .h5-scope-detail').textContent(), 'Waiting to reach K02');
-  assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Image and file upload', 'Browser workflows', 'Site library', 'Agent backends'], 'only the shared parts');
+  assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Alibaba Cloud OSS', 'Tencent Cloud COS', 'Browser workflows', 'Site library', 'Agent backends', 'Defaults for new sessions'], 'only the shared parts');
   await assertFits(page, '390 Tasks and files');
   if (SHOTS) { await page.locator('#h5-set-tasks-files').scrollIntoViewIfNeeded(); await page.evaluate(() => document.getElementById('h5-set-tasks-files').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-tasks-files-390.png') }); }
   await toggleGroup(page, 'tasks-files', press);
@@ -353,11 +353,11 @@ async function testChinese(browser) {
   const { context, page, errors, press } = await openPage(browser, { width: 390, zh: true });
   await openSheet(page);
   await toggleGroup(page, 'tasks-files', press);
-  await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled') && document.querySelectorAll('#h5-set-tasks-files .h5-scope').length === 1);
+  await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled') && document.querySelectorAll('#h5-set-tasks-files .h5-scope').length === 2);
   assert.deepEqual(await page.locator('#h5-settings-tabs [role="tab"]').allInnerTexts(), ['\u5171\u4eab', '\u672c\u673a']);
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u8fd9\u91cc\u7684\u4fee\u6539\u4f1a\u590d\u5236\u5230\u6240\u6709\u5173\u8054\u8bbe\u5907');
   const texts = await page.locator('#h5-set-tasks-files .h5-scope').allInnerTexts();
-  assert.deepEqual(texts.map(text => text.replace(/\s+/g, ' ')), ['\u7b49\u5f85\u540c\u6b65\u5230 K02']);
+  assert.deepEqual(texts.map(text => text.replace(/\s+/g, ' ')), ['\u7b49\u5f85\u540c\u6b65\u5230 K02', '\u7b49\u5f85\u540c\u6b65\u5230 K02']);
   await assertFits(page, 'zh Tasks and files');
   await toggleGroup(page, 'tasks-files', press);
   await toggleGroup(page, 'devices', press);

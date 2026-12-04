@@ -102,7 +102,7 @@ module.exports = {
     },
     {
       name: 'settings',
-      sources: [H + 'Settings*.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs',
+      sources: [H + 'Settings*.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs', H + 'MainEngine.jsx', H + 'main-engine*.mjs', H + 'core-fetch.mjs',
         H + 'KeyboardSettings.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js'],
       tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs'],
     },
@@ -125,8 +125,8 @@ module.exports = {
     {
       name: 'plugins-and-tools',
       sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'VscodeInstall.jsx', H + 'vscode-install-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
-        H + 'browser-ext-model.mjs', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'ClaudeCodeSettings.jsx', H + 'SharedClaudeSettings.jsx', H + 'MacApp.jsx', H + 'VscodeLaunch.jsx',
-        H + 'screen-vscode.jsx', H + 'MouseBall.jsx', H + 'mouse-ball-model.mjs', H + 'screen-mouse-ball.jsx', 'services/browser-*.js', 'routes/browser-*.js', 'services/agent-skills.js',
+        H + 'browser-ext-model.mjs', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'WantedSkills.jsx', H + 'wanted-skills.mjs', H + 'ClaudeCodeSettings.jsx', H + 'SharedClaudeSettings.jsx', H + 'MacApp.jsx', H + 'VscodeLaunch.jsx',
+        H + 'screen-vscode.jsx', H + 'MouseBall.jsx', H + 'mouse-ball-model.mjs', H + 'screen-mouse-ball.jsx', 'services/browser-*.js', 'routes/browser-*.js', 'services/agent-skills.js', 'services/agent-skills-wanted.js',
         'routes/agent-skills.js', 'routes/claude-code.js', 'lib/claude-managed.js', 'services/vscode-*.js', 'routes/vscode-*.js', 'services/mac-app-autobuild.js', 'plugins/**', 'apps/macos/**'],
       tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs', 'scripts/test-h5-claude-code-browser.cjs',
         'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs',
@@ -212,8 +212,8 @@ module.exports = {
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {
       name: 'agent-backends',
-      sources: [H + 'agent-backend.mjs', H + 'new-session-backend.mjs', H + 'AgentBackends.jsx', 'lib/agent-backends.js', 'services/agent-backends.js', 'routes/agent-backends.js', 'lib/backend-switch.js', H + 'backend-switch.mjs', H + 'BackendSwitch.jsx', H + 'BackendBadge.jsx'],
-      tests: ['scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-agent-backends-settings-browser.cjs', 'scripts/test-h5-agent-backend-browser.cjs', 'scripts/test-h5-backend-switch-browser.cjs'],
+      sources: [H + 'agent-backend.mjs', H + 'new-session-backend.mjs', H + 'AgentBackends.jsx', 'lib/agent-backends.js', 'services/agent-backends.js', 'routes/agent-backends.js', 'lib/backend-switch.js', H + 'backend-switch.mjs', H + 'BackendSwitch.jsx', H + 'BackendBadge.jsx', H + 'SessionDefaults.jsx', H + 'session-defaults.mjs', 'lib/claude-session-defaults.js', 'services/agent-config.js'],
+      tests: ['scripts/test-h5-session-defaults-browser.cjs', 'scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-agent-backends-settings-browser.cjs', 'scripts/test-h5-agent-backend-browser.cjs', 'scripts/test-h5-backend-switch-browser.cjs'],
     },
   ],
 };

@@ -318,7 +318,7 @@ export function NewSessionDialog({ state, ui }) {
 // was created. Cancel leaves the New session dialog as it was; Open settings goes to Settings, Agent backends ("New session" in docs/design/agent-backends.md). The one dialog pattern.
 const KEY_MISSING_TEXT = {
   deepseek: 'Sessions on DeepSeek need a DeepSeek key. Add it in Settings under Agent backends, or save one for the Chinese-to-English input. Then start the session again.',
-  glm: 'Sessions on GLM need a GLM key. Add it in Settings under Agent backends, then start the session again.',
+  glm: 'Sessions on GLM need a GLM API key or a Coding Plan key. Add one in Settings under Agent backends, then start the session again.',
 };
 function KeyMissingDialog({ backend, ui }) {
   const [last, setLast] = useState(backend); // kept while the dialog fades out

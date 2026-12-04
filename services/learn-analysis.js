@@ -151,7 +151,7 @@ const weeklyRunner = (me, peers) => !peers.some(peer => typeof peer.instance_id 
 // `learn`: the learning service of this database. `chat(owner, system, user, options)`: the translator's question; `isConfigured(owner)`;
 // `modelInfo(owner)` -> { label, model }. `sync`: the learning sync (company(), reportPeers(), me(), syncAll()), or null.
 function createLearnAnalysis({
-  learn, chat, isConfigured, modelInfo = () => ({ label: '', model: '' }), sync = null, company = null,
+  learn, chat, isConfigured, modelInfo = () => ({ label: '', model: '' }), sync = null, company = null, enabled = () => true,
   owner = () => require('./single-user').ensureSingleUser().login, now = Date.now, log = console, timeoutMs = MODEL_TIMEOUT_MS,
   checkEveryMs = CHECK_EVERY_MS, firstCheckMs = FIRST_CHECK_MS, random = Math.random,
 }) {
@@ -208,6 +208,7 @@ function createLearnAnalysis({
   let reported = null;
   const afterWeekly = new Set(); // called with the owner after a weekly report was saved
   async function checkWeekly() {
+    if (!enabled()) return 'off'; // the switch "English learning" is off (services/learn-enabled.js): no weekly report by itself
     if (isCompany()) return 'company';
     const name = owner();
     const settings = learn.settings(name);
@@ -278,7 +279,7 @@ function getLearnAnalysis() {
   singleton = createLearnAnalysis({
     learn, sync, chat: (...args) => translator.chat(...args), isConfigured: owner => translator.isConfigured(owner),
     modelInfo: owner => translator.activeModel(owner),
-    company: () => require('./device-tier').getDeviceTier().isCompany(),
+    company: () => require('./learn-sync').keepsNoData(), enabled: () => require('./learn-enabled').enabledNow(),
   });
   return singleton;
 }

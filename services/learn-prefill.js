@@ -21,9 +21,9 @@ const AFTER_NEW_MS = 5000;
 const cut = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 // `learn`: the learning service (prefill, missingMeanings); `isConfigured(owner)`: a translator is set up; `sync`: the learning sync (me(), pickPeers(),
-// company()) or null; `company()`: the company computer flag; `timers`: { setTimeout, clearTimeout, setInterval, clearInterval } (tests hand in fakes).
+// company()) or null; `company()`: the company computer flag; `enabled()`: the switch "English learning" (services/learn-enabled.js; off: nothing runs by itself); `timers`: { setTimeout, clearTimeout, setInterval, clearInterval } (tests hand in fakes).
 function createLearnPrefill({
-  learn, isConfigured, sync = null, company = null, owner = () => require('./single-user').ensureSingleUser().login, log = console,
+  learn, isConfigured, sync = null, company = null, enabled = () => true, owner = () => require('./single-user').ensureSingleUser().login, log = console,
   checkEveryMs = CHECK_EVERY_MS, firstCheckMs = FIRST_CHECK_MS, afterNewMs = AFTER_NEW_MS, random = Math.random, batch = BATCH, maxPerRun = MAX_PER_RUN,
   timers = { setTimeout, clearTimeout, setInterval, clearInterval },
 }) {
@@ -44,6 +44,7 @@ function createLearnPrefill({
 
   // Why this engine does not translate now, or null.
   function blocked(name) {
+    if (!enabled()) return 'off';
     if (isCompany()) return 'company';
     if (!isConfigured(name)) return 'no-model';
     if (sync && !pickRunner(sync.me(), sync.pickPeers())) return 'other-engine';
@@ -85,7 +86,7 @@ function createLearnPrefill({
   // New word cards: a run a moment later (several in a row make one run).
   const soon = new Map(); // owner -> { timer, done, resolve }
   function afterNewWords(name) {
-    if (isCompany()) return;
+    if (isCompany() || !enabled()) return;
     let entry = soon.get(name);
     if (entry) timers.clearTimeout(entry.timer);
     else {
@@ -147,7 +148,7 @@ function getLearnPrefill() {
   const translator = require('./translator').createTranslator({ db, sessionSecret: config.sessionSecret });
   singleton = createLearnPrefill({
     learn: require('./learn').sharedLearn(), sync, isConfigured: name => translator.isConfigured(name),
-    company: () => require('./device-tier').getDeviceTier().isCompany(),
+    company: () => require('./learn-sync').keepsNoData(), enabled: () => require('./learn-enabled').enabledNow(),
   });
   return singleton;
 }

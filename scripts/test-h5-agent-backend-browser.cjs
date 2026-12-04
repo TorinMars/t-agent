@@ -251,7 +251,7 @@ async function missingChecks(browser, wide) {
     await t.press(t.rowOf('Claude session').first());
     await page.locator('#h5-key-missing').waitFor(SHORT);
     assert.equal(await page.locator('#h5-key-missing-title').textContent(), `${label} key missing`, `${size}: the dialog is named for ${label}`);
-    assert.match(await page.locator('#h5-key-missing-text').textContent(), new RegExp(`Sessions on ${label} need a ${label} key\\..*Agent backends.*start the session again`), `${size}: it says where to add the key`);
+    assert.match(await page.locator('#h5-key-missing-text').textContent(), new RegExp(`Sessions on ${label} need a ${label} (API key or a Coding Plan )?key\\..*Agent backends.*start the session again`), `${size}: it says where to add the key`);
     assert.match(await page.locator('#h5-key-missing').textContent(), /Nothing was created\./);
     assert.equal(await page.locator('#h5-new-session-error').count(), 0, `${size}: not the generic failure line`);
     assert.deepEqual(await page.locator('#h5-key-missing .MuiDialogActions-root button').allTextContents(), ['Cancel', 'Open settings']);

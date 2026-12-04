@@ -10,6 +10,7 @@
 - How they are used: inline SVG (`viewBox="0 0 1024 1024"`, `fill` is `currentColor`, `aria-hidden`), drawn by `<Icon name size />` from Material UI `SvgIcon`: 24px in row 2, 22px in row 1. Colour follows the theme, the blue pressed state and the disabled colour. Nothing is fetched at runtime.
 - Rules for new icons: see "UI icons" in `AGENTS.md`. Library icons come first; where none is clearly recognisable, a self-drawn icon or a text label is used (in 2.87.6 several keys used library substitutes that nobody could recognise as those keys, such as a cross for Esc and Backspace, a trash can for Delete).
 - Self-drawn icons: `DRAWN` in the `SELF-DRAWN ICONS` section of `scripts/h5-shell/Icons.jsx`. 24 viewBox, outlined, `stroke-width` 1.5, round caps and joins, `currentColor`, shown at 22px like the library icons.
+- "More keys" (`#h5-keys-more`, the key row's second-row button): the library's `taskMore` (three dots), 22px.
 - Text labels: Esc, Ctrl, Alt, Home, End, PgUp, PgDn, Ins, Del and ^C show a short text (14px, weight 500, centred) with the same size and alignment as the icon keys. Their `aria-label` and `title` stay the full name (Escape, Page up, Page down, Insert, Delete, ...).
 - Send and translate-and-send: both use the white round 44px button (`SEND` in `scripts/h5-shell/Terminal.jsx`) and the same `send` icon. Translate-and-send adds a 10px bold "Aa" text (`.h5-aa`, `aria-hidden`) inside the circle at the lower right. The outlined square and the `translate` icon (8094821) are no longer used and were removed from `Icons.jsx`.
 
@@ -62,7 +63,7 @@
 | Import (mind map list) | Import | 4765960 | `Import` |
 | Export (mind map editor) | export | 4765958 | `export` |
 | Recent sessions (the switch button `#h5-cycle`, the Recent sessions sheet; also a column's "Next running or pending session") | swap | 4767044 | `cycleSessions` in `Icons.jsx`; two opposite arrows for "switch between"; also inline (16px, primary) in the switcher's hint |
-| "Switch backend…" in the session header's More menu and the session row's menu | swap | 4767044 | `swap` in `Icons.jsx` (the same path as `cycleSessions`) |
+| "Switch backend…" in the session row's menu | swap | 4767044 | `swap` in `Icons.jsx` (the same path as `cycleSessions`) |
 | Close (design document sheet) | close | 4767096 | |
 | Close (full-screen picture viewer) | close | 4767096 | the same icon as the sheet's Close |
 | Zoom in (full-screen picture viewer toolbar) | zoom in | 5756284 | `zoomIn` |
@@ -144,7 +145,7 @@
 | Mind maps destination (navigation rail) | apartment | 5756280 | `mindmap`, 24px, the same icon as the mind map entry |
 | Hide / show the map list (Mind maps tab, the map's bar) | outdent / indent | 4767051 / 4767050 | `sidebarFold` / `sidebarUnfold`, the same icons as the page's sidebar fold |
 | Search mind maps (Mind maps tab, in the search field; decorative) | search | 6598347 | `search` in `Icons.jsx`, 16px |
-| Remember this (the session header's More menu) | star (Ant Design StarOutlined) | @ant-design/icons-svg 4.4.2 `outlined/star` | `star` in `Icons.jsx`, 20px |
+| Remember this (formerly in the session header's More menu, now only the row menus; the icon stays in `Icons.jsx`) | star (Ant Design StarOutlined) | @ant-design/icons-svg 4.4.2 `outlined/star` | `star` in `Icons.jsx`, 20px |
 | Learn destination (navigation rail `#h5-nav-learn`, bottom navigation `#h5-bnav-learn`) | read | 4766888 | `learn` in `Icons.jsx`, 24px: an open book |
 | Hear it, Play (the Learn page) | sound | 4766907 | `learnSound` in `learn-icons.mjs`, 20px in a text button, 22px as the icon-only "Hear it" of a phone |
 | Stop, Play slowly (the audio row of a Learn practice card on a phone) | pause-circle with a square in place of its bars (the collection has no stop-circle) / dashboard (Ant Design's PauseCircleOutlined / DashboardOutlined; iconfont.cn ids not looked up) | — | `learnStop` / `learnSlow` in `learn-icons.mjs`, 22px icon buttons |

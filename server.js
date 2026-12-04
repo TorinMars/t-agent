@@ -125,7 +125,7 @@ const attentionWidgetSettings = attentionWidgetService.createWidgetSettings({ db
 const attentionWidget = attentionWidgetService.createWidgetLauncher({ settings: attentionWidgetSettings, dataDir: attentionDataDir });
 // The widget notifier (plugins/notifiers/widget) shows bubbles only while this Mac's window can show them (services/widget-notices.js).
 require('./services/widget-notices').setWidgetState(() => attentionWidget.state());
-const attentionWidgetRoutes = require('./routes/attention-widget').createAttentionWidgetRoutes({ service: attentionService, launcher: attentionWidget, settings: attentionWidgetSettings, db });
+const attentionWidgetRoutes = require('./routes/attention-widget').createAttentionWidgetRoutes({ service: require('./services/attention-main').getAttentionMain().reader(attentionService), launcher: attentionWidget, settings: attentionWidgetSettings, db });
 // The window switch of this Mac for a linked device's page (GET / PUT /v1/device-settings/attention/widget/settings, routes/device-settings.js).
 require('./routes/device-settings').registerWidgetSettings(attentionWidgetRoutes.peerSettings);
 app.use('/api/attention/widget', attentionWidgetRoutes.bearer);
@@ -214,7 +214,7 @@ function trustedProxy() {
 }
 const accessLogService = require('./services/access-log');
 const accessLog = accessLogService.createAccessLog({
-  db, attention: () => attentionService, mode: () => getClientAuth().accessMode(), trusted: trustedProxy,
+  db, attention: () => require('./services/attention-main').getAttentionMain().writer(attentionService), mode: () => getClientAuth().accessMode(), trusted: trustedProxy,
   endSession: sid => app.locals.disconnectClientSession && app.locals.disconnectClientSession(sid),
 });
 accessLogService.setAccessLog(accessLog);
@@ -356,7 +356,17 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
     ['/attention', attentionRoutes.router],
     ['/access', require('./routes/access').createAccessRouter({ service: () => accessLog, mode: () => getClientAuth().accessMode() })],
     ['/learn', require('./routes/learn').createLearnRouter({ requireAuth: noAuth })],
+    // The T-Attention tasks the main engine serves to the other engines' pages, commands and listeners (services/attention-main.js): the item routes of /attention.
+    ['/attention-home', require('./routes/attention-home').createAttentionHomeRouter({ items: () => attentionRoutes.router, main: require('./services/attention-main').getAttentionMain() })],
+    // The person's own data the main engine serves to the others' pages (services/personal-home.js): the mind maps, through the same router as /api/mindmaps.
+    ['/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: () => (config.mindmapSyncEnabled ? require('./services/mindmap-sync').getMindmapSync() : null) })],
   ]));
+  // What the main engine runs for another engine's page, per feature (POST /v1/personal-home; the next features register here too).
+  require('./services/personal-home').getPersonalHome().register(require('./services/mindmap-sync').FEATURE, { allow: require('./services/mindmap-sync').allowsHomeRequest });
+  // The English learning data (services/learn-main.js): the same `/learn` router as the page's, only the page's own routes.
+  require('./services/personal-home').getPersonalHome().register(require('./services/learn-main').FEATURE, { allow: require('./services/learn-main').allowsHomeRequest, timeoutMs: require('./services/learn-main').timeoutMs });
+  // The T-Attention tasks (services/attention-main.js): only the page's own task routes.
+  require('./services/personal-home').getPersonalHome().register(require('./services/attention-main').FEATURE, { allow: require('./services/attention-main').allowsHomeRequest });
 }
 app.use('/api/remote/v1', require('./routes/remote-api'));
 // Standard Engine API. The Client package bundles it by default and exposes the same protocol as a standalone Engine.
@@ -805,6 +815,19 @@ server.listen(config.port, config.host, () => {
     instanceId: () => { try { return require('./services/engine-identity').getEngineIdentity().engine_id; } catch { return ''; } },
   }));
   usageDigest.start();
+  // The home of the person's own data (the main engine): its events and the outboxes of the features start here, before the features that use it.
+  // The answers and new cards that wait for the main engine (its outbox) are made before the helper starts, so a restart sends them at once.
+  require('./services/learn-main').getLearnMain().outbox();
+  require('./services/personal-home').getPersonalHome().start();
+  // The T-Attention tasks follow the main engine from here on (services/attention-main.js): a task of this engine from before moves there, and a session of
+  // another engine can get the prompt of a schedule.
+  {
+    const attentionMain = require('./services/attention-main').getAttentionMain();
+    attentionService.setRemotePrompts(require('./services/attention-main').remotePrompts({
+      serviceLinks, request: (...args) => require('./services/remote-client').request(...args), instance: () => require('./services/engine-identity').getEngineIdentity().engine_id,
+    }));
+    attentionMain.start();
+  }
   // Mind maps follow the links from here on (services/mindmap-sync.js).
   if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().start();
   // The read copies of the linked engines' T-Attention items follow the links from here on (services/attention-copy.js); this engine's own items are
@@ -835,6 +858,9 @@ server.listen(config.port, config.host, () => {
   // Never in a test run: a test server shares the person's home folder unless the test moves it, and their installed skills are not a test's to write.
   if (process.env.NODE_ENV !== 'test') setImmediate(() => {
     try { require('./services/agent-skills').getAgentSkills().autoUpdate(); } catch (error) { console.warn('[agent-skills] automatic update failed:', error && error.message); }
+    // The skills the person turned on or off for every device (services/agent-skills-wanted.js): this engine applies the shared choice to itself, after the
+    // automatic update, and again whenever the choice changes or the settings sync brings a new one. Nothing happens while no choice was ever made.
+    try { require('./services/agent-skills-wanted').getAgentSkillsWanted().apply('start'); } catch (error) { console.warn('[agent-skills] applying the skills of every device failed:', error && error.message); }
   });
   // The Telegram sender choice follows the links from here on (services/attention-relay.js).
   attentionRelay.start();
@@ -895,9 +921,11 @@ server.listen(config.port, config.host, () => {
   terminal.onAgentTurnEnd((agent, where) => browserBridge.turnEnded(where));
   terminal.onTerminalEnded(where => browserBridge.terminalEnded(where));
   // The terminals that were live before this start get their shells back, one by one, with no page open (docs/design/terminals.md "Sessions after a service restart").
+  // The sessions the person deleted with Undo before this start: the due ones are deleted now, the others when their time is over (services/terminal-delete-later.js).
+  require('./services/terminal-delete-later').getDeleteLater().resume();
   terminal.restoreSessions();
 });
 
 // Do not let a terminal's foreground job (an agent that ignores SIGHUP holds its session lock) become an orphan after the Client exits.
-process.on('exit', () => { require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
+process.on('exit', () => { require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/attention-main').getAttentionMain().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { terminal.markStopping(); process.exit(0); });

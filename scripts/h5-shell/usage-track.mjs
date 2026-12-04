@@ -25,8 +25,12 @@ export function startUsageTracking(ui, { doc = document, win = window, url = '/a
     if (recorder) recorder.press(item);
     else if (early.length < 50) early.push(item);
   };
-  doc.addEventListener('click', event => hear('click', event.target), true);
-  doc.addEventListener('keydown', event => { if ((event.key === 'Enter' || event.key === ' ') && !event.repeat && !event.isComposing) hear('keydown', event.target); }, true);
+  // Only a press of the person counts: an event made by a script (`isTrusted === false`, like the click that key-feedback.mjs sends to its hidden haptic
+  // switch on every key tap) is ignored here, and controlOf (usage-recorder.mjs) ignores what lies inside `data-track="off"`.
+  doc.addEventListener('click', event => { if (event.isTrusted !== false) hear('click', event.target); }, true);
+  doc.addEventListener('keydown', event => {
+    if (event.isTrusted !== false && (event.key === 'Enter' || event.key === ' ') && !event.repeat && !event.isComposing) hear('keydown', event.target);
+  }, true);
   const start = () => {
     if (recorder) { recorder.resume(); return; }
     if (loading) return;

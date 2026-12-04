@@ -51,3 +51,7 @@ This machine's list (`GET /api/attention?include_done=1&limit=200&copies=1`) ans
 - "As of" is the last time this engine (or a peer, for a chain) heard from the owner, not the owner's own last change.
 - The history (events) of a copy is not copied; the edit view of an offline owner's item shows none. Nor are the run records of scheduled tasks and their logs ("Run records" in [attention-schedules.md](attention-schedules.md)): the copies, the journal and the change events never carry them.
 - Queued changes wait on the engine where they were made; another engine does not see them as pending.
+
+## With a main engine
+
+When a main engine is marked and the peers list `attention:main`, the tasks live on the main and these copies are not made for such peers (`skip`); an engine that goes through the main hides all of them (`hide`). Older peers keep their copies. See "Tasks on the main engine" in [attention-schedules.md](attention-schedules.md).

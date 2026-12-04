@@ -1,4 +1,4 @@
-// Mind maps on every engine (services/mindmap.js, services/mindmap-sync.js, routes/mindmap-sync.js, routes/mindmap.js; "Mind maps on every engine"
+// Mind maps on the main engine (services/mindmap.js, services/mindmap-sync.js, routes/mindmap-sync.js, routes/mindmap.js; "Mind maps on the main engine"
 // in docs/design/mind-maps.md): the migration of existing files, and engines running in this process as real HTTP servers joined by service links
 // (the page routes, /v1/info and /v1/mindmap-sync of each, sealed with the settings sync's link keys): both ways, an echo, a conflict that keeps both,
 // a delete that travels and an edit that brings a map back, a large map paged, a chain of three, an older peer, and the company computer (hand-over,
@@ -400,7 +400,7 @@ test('a company computer hands its maps over, lists and opens through its home, 
   // The list on K is the home's; opening T's map reads it through the home and keeps it here.
   const listed = (await K.page('GET')).body;
   assert.deepEqual(listed.maps.map(map => map.title), ['From T', 'From K']);
-  assert.deepEqual({ ...listed.sync, engines: undefined }, { enabled: true, company_computer: true, cache_only: true, home_name: 'T', home_online: true, waiting: 0, engines: undefined, older: [] });
+  assert.deepEqual({ ...listed.sync, engines: undefined }, { enabled: true, company_computer: true, cache_only: true, home_name: 'T', home_online: true, waiting: 0, main: null, engines: undefined, older: [] });
   const opened = await K.page('GET', `/${onT.body.id}`);
   assert.deepEqual(opened.body.data, topic('t'));
   assert.equal(opened.body.revision, (await T.page('GET', `/${onT.body.id}`)).body.revision, 'the same revision as on the home');

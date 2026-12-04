@@ -5,7 +5,7 @@ import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { tabEntries, tabHint } from './settings-tabs.mjs';
-import { chooseTabChecked, useDeviceTargets } from './DeviceTarget.jsx';
+import { chooseTabChecked, useDeviceTargets, useMainShared } from './DeviceTarget.jsx';
 
 // The device switch of the Settings page, at the top of its group list (Settings.jsx): Shared, this device (its engine name, "This device" under it), then each linked device
 // in the order of the device list ("Settings of a linked device" in docs/design/linked-device-settings.md). Drawn only while a device is linked (DeviceTarget.jsx); Shared only
@@ -27,10 +27,11 @@ function TabLabel({ entry }) {
 
 export function SettingsTabs({ state }) {
   const { tab, devices, shared } = useDeviceTargets();
+  const main = useMainShared();
   if (tab === null) return null;
   const local = (state.sources || []).find(source => source.key === 'local');
   const entries = tabEntries(devices, { localName: (local && local.name) || '', t, shared });
-  const hint = tabHint(tab, devices, { t, shared });
+  const hint = tabHint(tab, devices, { t, shared, main: main.line });
   return (
     <Box id="h5-settings-tabs-row" sx={{ minWidth: 0, borderBottom: 1, borderColor: 'divider' }}>
       <Tabs
@@ -47,7 +48,7 @@ export function SettingsTabs({ state }) {
           />
         ))}
       </Tabs>
-      {hint ? <Typography id="h5-settings-tab-hint" variant="caption" component="p" color="text.secondary" sx={{ m: 0, px: 2, pb: 1, pt: 0.5, overflowWrap: 'anywhere' }}>{hint}</Typography> : null}
+      {hint ? <Typography id="h5-settings-tab-hint" variant="caption" component="p" color={tab === 'shared' && main.locked ? 'warning.main' : 'text.secondary'} data-main={tab === 'shared' && main.line ? (main.reason || 'ok') : undefined} role={tab === 'shared' && main.locked ? 'status' : undefined} sx={{ m: 0, px: 2, pb: 1, pt: 0.5, overflowWrap: 'anywhere' }}>{hint}</Typography> : null}
     </Box>
   );
 }

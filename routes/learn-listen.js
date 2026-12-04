@@ -59,6 +59,9 @@ function createListenRouter({ listen, company, cacheOnly, learnSync, owner, fail
     ? home(`listen-cues?${query(req, ['set', 'track', 'speed'])}`, { timeout: 240_000 })
     : listen().cues(owner(req), pick(req.query, ['set', 'track', 'speed'])))));
 
+  // A piece of a track as base64 JSON (`{ type, etag, size, part, parts, audio }`): what a linked engine's page asks of the main engine, which has the audio
+  // (the links carry JSON; services/learn-listen.js createCompanyListen puts the pieces together there).
+  router.get('/audio-part', handle(req => listen().audioPart(owner(req), pick(req.query, ['set', 'track', 'speed', 'part']))));
   router.get('/audio', async (req, res) => {
     let made;
     try {

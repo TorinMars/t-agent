@@ -50,6 +50,7 @@ function eventFromPeer(raw) {
   if (!isPlainObject(raw)) return null;
   const { uid, at, page, key, detail, surface, view, layout, input, pane, device, state, version, engine, client } = raw;
   if (typeof uid !== 'string' || !UID.test(uid) || !Number.isSafeInteger(at) || at < 0) return null;
+  if (typeof key === 'string' && usage.IGNORED_KEYS.has(key)) return null; // not a press (an engine of an older version still has these rows)
   if (typeof page !== 'string' || !usage.PAGE.test(page) || typeof key !== 'string' || !usage.KEY.test(key) || typeof surface !== 'string' || !usage.SURFACE.test(surface)) return null;
   if (detail !== null && detail !== undefined && (typeof detail !== 'string' || !usage.DETAIL.test(detail))) return null;
   if (state !== null && state !== undefined && state !== 'on' && state !== 'off') return null;
@@ -63,6 +64,7 @@ function eventFromPeer(raw) {
 function controlFromPeer(raw) {
   if (!isPlainObject(raw)) return null;
   const { key, surface, layout, first_seen: first, last_seen: last } = raw;
+  if (typeof key === 'string' && usage.IGNORED_KEYS.has(key)) return null;
   if (typeof key !== 'string' || !usage.KEY.test(key) || typeof surface !== 'string' || !usage.SURFACE.test(surface) || !usage.ENUMS.layout.includes(layout)) return null;
   if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 0 || last < first) return null;
   return { key, surface, layout, first_seen: first, last_seen: last };

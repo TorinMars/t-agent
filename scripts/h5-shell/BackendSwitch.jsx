@@ -6,26 +6,21 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
-import ListItemIcon from '@mui/material/ListItemIcon';
-import ListItemText from '@mui/material/ListItemText';
-import MenuItem from '@mui/material/MenuItem';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import Typography from '@mui/material/Typography';
 import { DialogError, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { shallowEqual } from './store.mjs';
-import { useStore } from './use-store.mjs';
-import { AGENTS, forkRuns, switchRuns } from './agent-backend.mjs';
+import { AGENTS, switchRuns } from './agent-backend.mjs';
 import { switchView } from './backend-switch.mjs';
 
 // "Switch backend" ("Switch backend" in docs/design/page-dialogs.md; the rules in docs/design/agent-backends.md): a running Claude session continues on
-// Official, DeepSeek or GLM. Two parts. The row `#h5-session-backend` of the session header's More menu (`BackendMenuItem`; the session row's menu in the task list has
-// the same entry, h5.js), and the dialog `#h5-backend-switch` (`BackendSwitchDialog`, drawn by App.jsx from `state.backendSwitch`), which the blue tag of the
+// Official, DeepSeek or GLM. Two parts. The entries "Switch backend…" and "Fork to another backend…" of the session row's menu in the task list (h5.js; the session
+// header's More menu no longer has them), and the dialog `#h5-backend-switch` (`BackendSwitchDialog`, drawn by App.jsx from `state.backendSwitch`), which the blue tag of the
 // header opens too. h5.js (`ui.actions.openBackendSwitch`, `backendSwitchPick`, `backendSwitchGo`) holds the requests; the rules of the options, the button and
 // the request body are the pure functions of agent-backend.mjs (`switchState`, `optionNote`).
 
-// The row of the header's More menu. Only a Claude session has it (a plain terminal and a notebook have no backends). An engine whose
+// Only a Claude session can switch (a plain terminal and a notebook have no backends). An engine whose
 // `/info` was read and lists no `terminal:backend-switch` shows it off, with the reason; one not read yet shows it (its proxy answers 501 in the dialog).
 const MENU = state => {
   const shown = state.shownTarget;
@@ -33,37 +28,10 @@ const MENU = state => {
   return {
     agent: shown && AGENTS.includes(state.terminalAgent) ? state.terminalAgent : '',
     off: Boolean(from && Array.isArray(from.capabilities) && !switchRuns(from)),
-    forkOff: Boolean(from && Array.isArray(from.capabilities) && !forkRuns(from)),
-    engine: from && from.key !== 'local' ? from.label || '' : '',
   };
 };
 // The blue tag of the header is a button under the same rule.
 export const backendSwitchOpen = state => { const item = MENU(state); return Boolean(item.agent) && !item.off; };
-export function BackendMenuItem({ ui, onClose }) {
-  const item = useStore(ui, MENU, shallowEqual);
-  if (!item.agent) return null;
-  return (
-    <MenuItem id="h5-session-backend" aria-haspopup="dialog" disabled={item.off} sx={{ minHeight: item.off ? 56 : 44 }}
-      onClick={() => { onClose(); ui.actions.openBackendSwitch && ui.actions.openBackendSwitch(); }}>
-      <ListItemIcon><Icon name="swap" size={20} /></ListItemIcon>
-      <ListItemText primary={t('Switch backend…')} secondary={item.off ? t(`${item.engine || 'This engine'} needs an update first`) : undefined} />
-    </MenuItem>
-  );
-}
-
-// "Fork to another backend…" (`#h5-session-fork`): a copy of the conversation continues in a NEW session; this one stays as it is ("Fork" in docs/design/agent-backends.md).
-// The same dialog as Switch, in fork mode. An engine whose `/info` lists no `terminal:fork` shows it off, with the reason.
-export function ForkMenuItem({ ui, onClose }) {
-  const item = useStore(ui, MENU, shallowEqual);
-  if (!item.agent) return null;
-  return (
-    <MenuItem id="h5-session-fork" aria-haspopup="dialog" disabled={item.forkOff} sx={{ minHeight: item.forkOff ? 56 : 44 }}
-      onClick={() => { onClose(); ui.actions.openBackendFork && ui.actions.openBackendFork(); }}>
-      <ListItemIcon><Icon name="copy" size={20} /></ListItemIcon>
-      <ListItemText primary={t('Fork to another backend…')} secondary={item.forkOff ? t(`${item.engine || 'This engine'} needs an update first`) : undefined} />
-    </MenuItem>
-  );
-}
 
 const AGENT_NAMES = { claude: 'Claude' };
 const KEEP_TEXT = 'The session restarts and continues this conversation on the new backend. The text of this terminal is cleared; the conversation is not.';

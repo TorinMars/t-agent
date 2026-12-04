@@ -5,6 +5,8 @@ import { localStorageOf } from './local-keys.mjs';
 import { Hint } from './Form.jsx';
 import { devicePath, normalizeDevices, ownPageText } from './device-target.mjs';
 import { deviceOfTab, partShown, readTab, resolveTab, tabScope, tabsShown, writeTab } from './settings-tabs.mjs';
+import { SELF_LOCKING, isCorePart, sharedState } from './main-engine.mjs';
+import { mainState, subscribe as subscribeMain } from './main-engine-store.mjs';
 
 // The tab chosen at the top of the settings sheet (SettingsTabs.jsx: Shared, this device, each linked device), and the one place that decides where the
 // per-device parts read and write ("Settings of a linked device" in docs/design/linked-device-settings.md). A per-device part takes `useDeviceTarget()`:
@@ -103,10 +105,44 @@ export function useSettingsTab() {
   return { tab, scope, shared };
 }
 
-// A part of the sheet (an id of settings-tabs.mjs PARTS), drawn only in the tabs that hold it, and always without tabs.
+// Where shared settings stand (main-engine.mjs sharedState): { locked, reason, line, main }. Drawn again when the page learns something new about the main
+// engine (main-engine-store.mjs). Nothing is locked without a Shared tab or on a server that has no main engine.
+export function useMainShared() {
+  const { shared } = useSettingsTab();
+  const known = useSyncExternalStore(subscribeMain, mainState);
+  return sharedState({ shared, view: known.view, block: known.block });
+}
+
+// The shared settings that live on the main engine, while they cannot be changed (no main engine marked yet, or the main engine is offline, not linked
+// or older): the controls are disabled and the values stay in view. `fieldset disabled` disables every native control inside, `inert` the rest (a MUI
+// select, a row that is a button). The wrapper is there whether or not it is locked (a core part), so the part inside keeps its state, its unsaved
+// edits and its feedback when the lock comes and goes; it has the same flow as a card's (the gap and the spacing of a hint under a field). `part`: an id
+// of PARTS, which locks only when it is core configuration (a part that is not core is drawn as it is; no `part`: always a core one). `note`: also say why,
+// above the content (a page that is not under the line below the tabs).
+const FLOW = { '& > :is(.MuiFormControl-root, .MuiFormControlLabel-root) + .h5-setting-hint': { mt: -0.75 }, '& > .h5-setting-hint + .h5-setting-hint': { mt: -0.5 }, '& > .MuiButton-root': { alignSelf: 'flex-end' } };
+export function CoreLock({ part, note = false, children }) {
+  const state = useMainShared();
+  if (part && !isCorePart(part)) return children;
+  const locked = state.locked;
+  return (
+    <>
+      {note && locked ? <Hint id="h5-main-lock-note" sx={{ mb: 1 }}>{t(state.line)}</Hint> : null}
+      <Box
+        component="fieldset" disabled={locked} inert={locked} className={locked ? 'h5-main-locked' : 'h5-main-lock'} data-reason={locked ? state.reason : undefined}
+        sx={{ border: 0, m: 0, p: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1.5, ...FLOW, ...(locked ? { '& .MuiCard-root, & .h5-switch-row': { opacity: 0.72 }, '& *': { cursor: 'default !important' } } : {}) }}
+      >
+        {children}
+      </Box>
+    </>
+  );
+}
+
+// A part of the sheet (an id of settings-tabs.mjs PARTS), drawn only in the tabs that hold it, and always without tabs. A core part of the Shared tab is
+// locked while shared settings cannot be changed (CoreLock).
 export function InTab({ part, children }) {
   const { scope } = useSettingsTab();
-  return partShown(part, scope) ? children : null;
+  if (!partShown(part, scope)) return null;
+  return scope === 'shared' && !SELF_LOCKING.has(part) ? <CoreLock part={part}>{children}</CoreLock> : children;
 }
 
 // The note of a part that cannot be changed from another device.

@@ -10,6 +10,9 @@
 //   settings (collect with window.LearnCollect, daily goal, starter list); Escape; Sessions closing the page; the empty states (no cards, nothing due);
 //   a browser without speech output or voice input (no Dictation, no Say it, no Hear it; in Review a sentence is Fill the gap, one without a content
 //   word gets its longest word as the gap, one without any word "no word to fill in" with Skip).
+//   The shared switch "English learning" off (GET /api/learn/enabled answers { enabled: false }): no Learn destination on the rail or the bottom navigation, the
+//   others in their order, ui.actions.openLearn and a link /h5?learn=coach stay on Sessions, an open Learn page closes when the switch goes off (here, through
+//   Settings → T-Attention, or on another device on the next read) and comes back when it is on ("English learning switch" in docs/design/learn-english-page.md).
 //   The buttons that play or help (Hear it, Show first letter, Hint, Slow) leave the focus in the answer field; no page keyboard on a computer.
 // - 390x844 (touch): the bottom navigation's Learn; the home and the modes as pages above the bar; the page's own keyboard instead of the system one
 //   (inputmode="none"; letters for Spell and Fill the gap, the full layout for Dictation; keys type at the caret, Shift, Backspace and its repeat, Hide and a tap
@@ -17,6 +20,9 @@
 //   system keyboard not covering Say it's box or Check; the grades in the pinned actions; the back button closing the mode, then the page.
 // - A company computer (390, touch): the banner while its home cannot be reached (`device.cache_only` and not `home_online`), none while the home
 //   is online, and a 503 of the Learn settings shown in the panel with the switch put back.
+// - With a main engine marked and this engine not the main one (390, touch): while it is away (`device.main.online` false) the one banner "<name>, the main
+//   engine, is offline. Learning opens again when it is back." and "<n> answers wait to be sent to <name>", no number or practice, the help only; back, the
+//   page opens again and shows no banner.
 // H5_SHOT_DIR=<dir> saves the screenshots (computer: home, Review's Fill the gap after Check, Spell; phone: Spell with the letters, Fill the gap, Dictation with the full keyboard).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -59,6 +65,12 @@ function learnMock() {
   const mock = { summary: { ...SUMMARY }, settings: { collect: true, daily_goal: 20, starter: 'dev' }, translator: false, requests: [], material: [...WORDS, ...SENTENCES].map(item => ({ ...item })) };
   mock.handle = (p, method, url, body) => {
     mock.requests.push({ method, path: p, search: url.search, body });
+    if (p === '/api/learn/enabled' && method === 'GET') return { enabled: mock.enabled !== false };
+    if (p === '/api/learn/enabled' && method === 'PUT') {
+      if (typeof body.enabled !== 'boolean') return [400, { error: 'VALIDATION_FAILED', message: 'enabled must be true or false' }];
+      mock.enabled = body.enabled;
+      return { enabled: mock.enabled };
+    }
     if (p === '/api/learn/summary') return mock.summary;
     if (p === '/api/learn/settings' && method === 'GET') return mock.settings;
     if (p === '/api/learn/settings' && method === 'PUT' && mock.settingsFail) return [503, { error: 'LEARN_HOME_OFFLINE', message: 'Learning settings are kept on a normal computer, which cannot be reached right now' }];
@@ -95,10 +107,11 @@ function learnMock() {
   return mock;
 }
 
-async function openPage(browser, { viewport, touch = false, speech = true }) {
+async function openPage(browser, { viewport, touch = false, speech = true, enabled = true, search = '' }) {
   const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: 2 } : {}) });
   const page = await context.newPage();
   const mock = learnMock();
+  mock.enabled = enabled;
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(withSpeech => {
     localStorage.setItem('h5-columns', JSON.stringify({ on: false }));
@@ -184,7 +197,7 @@ async function openPage(browser, { viewport, touch = false, speech = true }) {
     return json({ error: 'not mocked' }, 404);
   });
   await page.clock.install(); // time runs normally; the delays the page counts with timers run ahead on this clock instead of sleeps
-  await page.goto(`${ORIGIN}/h5`);
+  await page.goto(`${ORIGIN}/h5${search}`);
   return { context, page, mock };
 }
 
@@ -615,6 +628,43 @@ async function toTerminal(page) {
       assert.equal(await online.page.locator('#h5-learn-home-away').count(), 0);
       assert.equal(await online.page.locator('#h5-learn-offline-counts').count(), 0);
       await online.context.close();
+    }
+
+    // ── With a main engine marked and it away (390, touch): the one banner, the answers that wait, nothing that needs data; back, it opens by itself ──
+    {
+      const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
+      const main = { name: 'T01', instance_id: 'engine-t01', online: false, waiting: 3 };
+      mock.summary = { main_offline: true, due: 0, device: { company_computer: false, mode: 'through', cache_only: false, home_name: null, home_online: null, waiting: 0, offline_copy_at: null, main } };
+      await toTerminal(page);
+      await page.locator('#h5-bnav-learn').tap();
+      await page.locator('#h5-learn-main-away').waitFor();
+      assert.equal(await text(page, '#h5-learn-main-away'), 'T01, the main engine, is offline. Learning opens again when it is back.');
+      assert.equal(await page.locator('#h5-learn-main-away').evaluate(el => el.classList.contains('MuiAlert-colorInfo')), true, 'an info alert');
+      assert.equal(await text(page, '#h5-learn-main-waiting'), '3 answers wait to be sent to T01');
+      for (const id of ['#h5-learn-today', '#h5-learn-empty', '#h5-learn-mode-spell', '#h5-learn-mode-mistakes', '#h5-learn-material', '#h5-learn-settings', '#h5-learn-progress']) {
+        assert.equal(await page.locator(id).count(), 0, `${id}: nothing that needs data the engine does not keep`);
+      }
+      assert.equal(await page.locator('#h5-learn-how').count(), 1, 'the help needs no data');
+      await shot(page, 'learn-phone-main-away.png');
+      // One answer waits: the singular. Then the main engine is back: the page reads again by itself and shows the numbers, without the banner.
+      mock.summary = { ...mock.summary, device: { ...mock.summary.device, main: { ...main, waiting: 1 } } };
+      await page.locator('#h5-learn-retry-main').tap();
+      await waitFor(async () => (await text(page, '#h5-learn-main-waiting')) === '1 answer waits to be sent to T01', 'the singular');
+      mock.summary = { ...SUMMARY, device: { company_computer: false, mode: 'through', cache_only: false, home_name: null, home_online: null, waiting: 0, offline_copy_at: null, main: { ...main, online: true, waiting: 0 } } };
+      await page.locator('#h5-learn-retry-main').tap();
+      await page.locator('#h5-learn-due').waitFor();
+      assert.equal(await page.locator('#h5-learn-main-away').count(), 0);
+      assert.equal(await page.locator('#h5-learn-main-waiting').count(), 0);
+      await context.close();
+      // Online with answers still on their way: the numbers and the line.
+      const waiting = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
+      waiting.mock.summary = { ...SUMMARY, device: { company_computer: false, mode: 'through', cache_only: false, home_name: null, home_online: null, waiting: 0, offline_copy_at: null, main: { ...main, online: true, waiting: 2 } } };
+      await toTerminal(waiting.page);
+      await waiting.page.locator('#h5-bnav-learn').tap();
+      await waiting.page.locator('#h5-learn-due').waitFor();
+      assert.equal(await text(waiting.page, '#h5-learn-main-waiting'), '2 answers wait to be sent to T01');
+      assert.equal(await waiting.page.locator('#h5-learn-main-away').count(), 0);
+      await waiting.context.close();
     }
 
     // ── 390x844 (touch) ──
@@ -1084,6 +1134,101 @@ async function toTerminal(page) {
       await page.keyboard.type('a');
       await page.locator('#h5-learn-feedback[data-correct="false"]').waitFor({ timeout: 2000 });
       assert.match(await text(page, '#h5-learn-feedback'), /You wrote: expira/);
+      await context.close();
+    }
+    // ── The shared switch "English learning" ──
+    const railIds = page => page.locator('#h5-columns-nav .h5-nav-item[data-view]').evaluateAll(items => items.map(item => item.id).filter(id => id !== 'h5-nav-settings')); // the page destinations; Settings sits at the bottom
+    const bnavIds = page => page.locator('#h5-bnav .h5-bnav-item').evaluateAll(items => items.map(item => item.id));
+    const learnRead = (mock, count) => waitFor(() => mock.requests.filter(request => request.path === '/api/learn/enabled' && request.method === 'GET').length >= count, 'the switch was read');
+    {
+      // Computer, on: Learn is the last destination; off: it is gone and the others keep their order.
+      const on = await openPage(browser, { viewport: { width: 1440, height: 900 } });
+      await learnRead(on.mock, 1);
+      const withLearn = await railIds(on.page);
+      assert.equal(withLearn.at(-1), 'h5-nav-learn', 'Learn is the last page destination');
+      await on.context.close();
+      const { context, page, mock } = await openPage(browser, { viewport: { width: 1440, height: 900 }, enabled: false });
+      await learnRead(mock, 1);
+      await waitFor(async () => (await ui(page, 'learnEnabled')) === false, 'the page knows the switch is off');
+      assert.deepEqual(await railIds(page), withLearn.filter(id => id !== 'h5-nav-learn'), 'the rail without Learn, the others in order');
+      assert.equal(await page.locator('#h5-nav-learn').count(), 0);
+      assert.equal(await page.locator('#h5-nav-settings').count(), 1, 'Settings stays');
+      await page.evaluate(() => window.H5UI.actions.openLearn('chat'));
+      assert.equal(await ui(page, 'learnOpen'), false, 'Learn does not open while it is off');
+      assert.equal(await page.locator('#h5-nav-sessions').getAttribute('aria-current'), 'page');
+      await context.close();
+    }
+    {
+      // A link into Learn (the coach's reminder) opens Sessions while it is off, and Learn while it is on.
+      const off = await openPage(browser, { viewport: { width: 1440, height: 900 }, enabled: false, search: '?learn=chat' });
+      await learnRead(off.mock, 1);
+      await off.page.clock.runFor(500);
+      assert.equal(await ui(off.page, 'learnOpen'), false);
+      assert.equal(await ui(off.page, 'learnTarget'), null);
+      assert.equal(await off.page.locator('#h5-nav-sessions').getAttribute('aria-current'), 'page', 'Sessions');
+      assert.ok(!new URL(off.page.url()).searchParams.has('learn'), 'the address is cleaned');
+      await off.context.close();
+      const on = await openPage(browser, { viewport: { width: 1440, height: 900 }, search: '?learn=chat' });
+      await waitFor(async () => (await ui(on.page, 'learnOpen')) === true, 'the link opens Learn while it is on');
+      await on.context.close();
+    }
+    {
+      // Phone, off: four destinations in their order, filling the bar; Learn is not there.
+      const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true, enabled: false });
+      await learnRead(mock, 1);
+      await waitFor(async () => (await ui(page, 'learnEnabled')) === false, 'the page knows the switch is off');
+      await toTerminal(page); // the bar shows once a session is shown
+      assert.deepEqual(await bnavIds(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-maps', 'h5-bnav-settings']);
+      assert.equal(await page.locator('#h5-bnav-learn').count(), 0);
+      const boxes = await page.locator('#h5-bnav .h5-bnav-item').evaluateAll(items => items.map(item => { const r = item.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height) }; }));
+      assert.ok(boxes.every(box => box.h === 56 && box.w >= 44 && box.x >= 0 && box.x + box.w <= 391), `the items fit the bar: ${JSON.stringify(boxes)}`);
+      assert.ok(boxes.every(box => Math.abs(box.w - boxes[0].w) <= 1), 'they share the width');
+      await page.locator('#h5-bnav-settings').click();
+      await page.locator('#h5-settings').waitFor();
+      await page.locator('#h5-bnav-sessions').click();
+      await page.locator('#h5-settings').waitFor({ state: 'detached' });
+      await context.close();
+    }
+    {
+      // An open Learn page closes when the switch goes off; it comes back in the navigation when it is on (both widths).
+      for (const [viewport, touch, nav, ids] of [[{ width: 1440, height: 900 }, false, '#h5-nav-learn', railIds], [{ width: 390, height: 844 }, true, '#h5-bnav-learn', bnavIds]]) {
+        const { context, page, mock } = await openPage(browser, { viewport, touch });
+        if (touch) await toTerminal(page); else await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
+        await page.locator(nav).click();
+        await page.locator('#h5-learn').waitFor();
+        mock.enabled = false;
+        await page.clock.fastForward(61000); // the page reads the switch every minute while it is visible: another device turned it off
+        await waitFor(async () => (await ui(page, 'learnEnabled')) === false, 'the change of another device is read');
+        assert.equal(await ui(page, 'learnOpen'), false, 'the open Learn page closed');
+        assert.equal(await page.locator('#h5-learn').count(), 0);
+        assert.equal(await page.locator(nav).count(), 0, 'its destination is gone');
+        assert.equal((await ids(page)).includes('h5-bnav-learn') || (await ids(page)).includes('h5-nav-learn'), false);
+        mock.enabled = true;
+        await page.clock.fastForward(61000);
+        await waitFor(async () => (await ui(page, 'learnEnabled')) === true, 'on again');
+        await page.locator(nav).waitFor();
+        assert.equal(await ui(page, 'learnOpen'), false, 'Learn does not open by itself');
+        await page.locator(nav).click();
+        await page.locator('#h5-learn').waitFor();
+        await context.close();
+      }
+    }
+    {
+      // The switch in Settings → T-Attention: PUT, the page follows at once, and back.
+      const { context, page, mock } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
+      await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
+      await page.evaluate(() => window.H5UI.actions.openSettings('learn-enabled'));
+      await page.locator('#h5-learn-enabled').waitFor();
+      assert.equal(await page.locator('#h5-learn-enabled').isChecked(), true, 'on by default');
+      assert.match(await text(page, '#h5-sec-learn-enabled'), /English learning.*Show Learn and its reminders on every device\. Your progress is kept when it is off\./);
+      await page.locator('#h5-learn-enabled').click();
+      await waitFor(() => mock.requests.some(request => request.method === 'PUT' && request.path === '/api/learn/enabled' && request.body.enabled === false), 'the switch was saved');
+      await waitFor(async () => (await ui(page, 'learnEnabled')) === false, 'the page follows at once');
+      assert.equal(await page.locator('#h5-nav-learn').count(), 0);
+      await page.locator('#h5-learn-enabled').click();
+      await waitFor(async () => (await ui(page, 'learnEnabled')) === true, 'on again');
+      await page.locator('#h5-nav-learn').waitFor();
+      assert.equal(mock.enabled, true);
       await context.close();
     }
   } finally {

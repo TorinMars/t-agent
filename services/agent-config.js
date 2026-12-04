@@ -4,19 +4,24 @@ const path = require('path');
 const { claudeHome } = require('../lib/claude-home');
 const syncStore = require('./settings-sync-store');
 const { terminalUserHome } = require('../lib/terminal-user');
+const { MODEL_NAME } = require('../lib/agent-backends');
+const sessionDefaults = require('../lib/claude-session-defaults');
 
 // ── Configurable items ──────────────────────────────────────────────
 // Values are always strings in the API; empty string = leave alone (do not change the existing value on that machine).
 // type: enum (fixed options), text (free text), number (non-negative integer), list (comma separated, stored as an array).
 const SCHEMA = {
   claude: [
+    // permission, model and effort are also the defaults of a NEW Claude session (lib/claude-session-defaults.js, "Defaults for new Claude sessions" in
+    // docs/design/agent-backends.md): T-Agent passes them as flags when it starts one, and the page shows them with its own labels. `fileSkip` lists the
+    // values a push never writes into settings.json (Claude Code keeps `max` for one session).
     { key: 'permission', label: 'Default permissions', group: 'Common', type: 'enum', path: ['permissions', 'defaultMode'],
-      options: [['default', 'Default (confirm each one)'], ['acceptEdits', 'Auto-accept edits'], ['plan', 'Plan mode'], ['auto', 'Auto'], ['bypassPermissions', 'Skip all confirmations']],
+      options: [['default', 'Default (confirm each one)'], ['acceptEdits', 'Auto-accept edits'], ['plan', 'Plan mode'], ['auto', 'Auto'], ['dontAsk', 'Don’t ask'], ['bypassPermissions', 'Skip all confirmations']],
       hint: 'Permission mode for new sessions. “Skip all confirmations” is risky and only recommended on an isolated development machine.' },
-    { key: 'model', label: 'Default model', group: 'Common', type: 'text', path: ['model'], placeholder: 'sonnet / opus / haiku or a full model ID',
+    { key: 'model', label: 'Default model', group: 'Common', type: 'text', path: ['model'], placeholder: 'sonnet / opus / haiku or a full model ID', pattern: MODEL_NAME,
       hint: 'Enter an alias or a full model ID.' },
-    { key: 'effort', label: 'Default reasoning effort', group: 'Common', type: 'enum', path: ['effortLevel'],
-      options: [['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh']],
+    { key: 'effort', label: 'Default reasoning effort', group: 'Common', type: 'enum', path: ['effortLevel'], fileSkip: ['max'],
+      options: sessionDefaults.EFFORTS.map(level => [level, level]),
       hint: 'Higher is slower and more expensive but reasons more thoroughly. If the model does not support the level, Claude Code handles it.' },
     { key: 'statusLine', label: 'Status line command', group: 'Common', type: 'text', path: ['statusLine'], placeholder: 'e.g. basename "$PWD"',
       presets: [
@@ -58,6 +63,7 @@ function cleanValues(tool, values) {
     if (value && field.type === 'enum' && !field.options.some(([option]) => option === value)) throw new AgentConfigError('INVALID_VALUE', `${field.label} is not one of the allowed values`);
     if (value && field.type === 'number' && !/^\d{1,5}$/.test(value)) throw new AgentConfigError('INVALID_VALUE', `${field.label} must be a non-negative integer of at most 5 digits`);
     if (value && field.type === 'list' && !value.split(',').every(item => /^[A-Za-z0-9_.-]+$/.test(item.trim()))) throw new AgentConfigError('INVALID_VALUE', `${field.label} must be comma-separated item names`);
+    if (value && field.pattern && !field.pattern.test(value)) throw new AgentConfigError('INVALID_VALUE', `${field.label} is not a valid name`);
     if (value && field.type === 'text' && /[\r\n]/.test(value)) throw new AgentConfigError('INVALID_VALUE', `${field.label} cannot contain line breaks`);
     clean[key] = value;
   }
@@ -118,7 +124,8 @@ function writeAtomic(file, content) {
 
 // Write values into a settings file. Returns the keys that actually changed.
 function applyToFile(tool, file, values) {
-  const fields = Object.entries(values).filter(([, value]) => value !== '').map(([key, value]) => [fieldOf(tool, key), value]);
+  const fields = Object.entries(values).filter(([, value]) => value !== '').map(([key, value]) => [fieldOf(tool, key), value])
+    .filter(([field, value]) => !(field.fileSkip && field.fileSkip.includes(value)));
   const changed = [];
   if (!fields.length) return changed;
   const settings = readJson(file);
@@ -214,6 +221,13 @@ function createAgentConfigStore(database) {
   };
 }
 
+// The flags a NEW Claude session of `owner` is started with ("Defaults for new Claude sessions" in docs/design/agent-backends.md): the saved model, thinking effort
+// and approval level of the defaults, checked again here, as ' --model … --effort … --permission-mode …' or '' (nothing saved). `backend`: the provider of the
+// session (null: Official). A resume never asks: only the commands of a new session call this.
+function newSessionFlags(database, owner, { backend = null } = {}) {
+  return sessionDefaults.sessionFlags(readConfig(database, owner).defaults.claude, { backend });
+}
+
 // ── Settings sync (services/settings-sync.js) ───────────────
 // The shared value: the defaults with a value ({ claude: {...} }, empty strings left out, since they mean "leave alone" as a missing
 // key does), or null when there is none, so an engine that was never configured never wipes one that was.
@@ -243,4 +257,4 @@ function importFromSync({ db }, owner, value) {
   writeConfig(db, owner, { ...readConfig(db, owner), defaults });
 }
 
-module.exports = { SCHEMA, TOOLS, SYNC_GROUP, AgentConfigError, cleanValues, createAgentConfig, createAgentConfigStore, exportForSync, importFromSync, locations };
+module.exports = { SCHEMA, TOOLS, SYNC_GROUP, AgentConfigError, cleanValues, createAgentConfig, createAgentConfigStore, exportForSync, importFromSync, locations, newSessionFlags };

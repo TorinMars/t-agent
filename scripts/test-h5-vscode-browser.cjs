@@ -134,9 +134,9 @@ async function checkRow(t, label) {
   await showSession(t, 'local');
   await openMore(t);
   const ids = await menuIds(page);
-  const own = ['h5-session-rename', 'h5-session-copy', 'h5-session-restart', 'h5-session-backend', 'h5-session-fork']; // this session's actions (Switch backend… for an agent session) come first, Delete session last
-  const want = t.touch ? [...own, 'h5-term-width', 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-workflow', 'h5-header-remember', 'h5-refresh', 'h5-header-update', 'h5-session-delete'] : [...own, 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-workflow', 'h5-header-remember', 'h5-refresh', 'h5-session-delete'];
-  assert.deepEqual(ids, want, `${label}: Open in VS Code after the mouse ball switch, before Remember this`);
+  // The session's own actions are in the row menu of the task list, not here.
+  const want = t.touch ? ['h5-term-width', 'h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-workflow', 'h5-refresh', 'h5-header-update'] : ['h5-mouse-ball-program', 'h5-header-vscode', 'h5-header-workflow', 'h5-refresh'];
+  assert.deepEqual(ids, want, `${label}: Open in VS Code after the mouse ball switch, no session actions`);
   const row = page.locator('#h5-header-vscode');
   assert.equal(await row.textContent(), 'Open in VS Code');
   assert.equal(await row.getAttribute('role'), 'menuitem');
@@ -149,7 +149,7 @@ async function checkRow(t, label) {
   await showSession(t, 'k02');
   await openMore(t);
   assert.equal(await page.locator('#h5-header-vscode').count(), 0, `${label}: no row for an engine without vscode:web`);
-  assert.ok((await menuIds(page)).includes('h5-header-remember'), `${label}: the rest of the menu stays`);
+  assert.ok((await menuIds(page)).includes('h5-refresh'), `${label}: the rest of the menu stays`);
   await page.keyboard.press('Escape');
   await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
 }

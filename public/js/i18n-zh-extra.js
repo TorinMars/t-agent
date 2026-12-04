@@ -64,6 +64,8 @@ I18n.add({
 
   // ---- New session dialog: a session kind the task's engine cannot run yet (h5.js showSessionKinds) ----
   '{1} needs an update first': '{1} 需要先更新',
+  'Switch backend: {1} needs an update first': '切换后端：{1} 需要先更新',
+  'Fork to another backend: {1} needs an update first': '分叉到其他后端：{1} 需要先更新',
 
   // ---- Usage data (Settings → Usage data, UsageData.jsx) ----
   '{1} key': '{1} 键',
@@ -172,6 +174,17 @@ I18n.add({
   'Pasted {1} topics under \u201c{2}\u201d': '已粘贴 {1} 个主题到\u201c{2}\u201d下',
   "Updated to the version saved on {1}": '已更新为 {1} 上保存的版本',
   "This map is kept on {1}, which can't be reached right now": '这张思维导图保存在 {1} 上，现在连不上那台电脑',
+  "This map is kept on {1}, the main engine, which can't be reached right now": '这张思维导图保存在主引擎 {1} 上，现在连不上它',
+  '{1}, the main engine, is offline. Mind maps open again when it is back.': '主引擎 {1} 已离线。等它恢复后，思维导图就能再打开。',
+  // Learn on the main engine (routes/learn-main.js; the page's banner and the server's 503 text are the same sentence)
+  '{1}, the main engine, is offline. Learning opens again when it is back.': '主引擎 {1} 已离线。等它恢复后，英语学习就能再打开。',
+  '{1} answer waits to be sent to {2}': '有 {1} 条答题记录在等着发送给 {2}',
+  '{1} answers wait to be sent to {2}': '有 {1} 条答题记录在等着发送给 {2}',
+  // T-Attention tasks on the main engine (services/attention-main.js)
+  '{1}, the main engine, is offline. Tasks show again when it is back.': '主引擎 {1} 已离线。等它恢复后，任务就会再显示。',
+  '{1}, the main engine, is not linked to this device. Tasks show again when it is linked.': '主引擎 {1} 没有与这台设备连接。连接上之后，任务就会再显示。',
+  '{1} changes are waiting to be sent': '有 {1} 项改动在等待发送',
+  'The tasks of this device are on {1}': '这台设备的任务保存在 {1} 上',
   "{1} can't be reached. Your answers are kept on this computer for now and moved to {1} when it is back.": '连不上 {1}。你的答题记录先保存在这台电脑上，等 {1} 恢复后会自动转过去。',
   'The counts are those of the last copy from {1} plus what you answered here.': '这些数字来自 {1} 最近一次的副本，再加上你在这里的答题。',
   'T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with. It is installed on {1}.': 'T-Agent 可以保存自己的 Claude Code，这样每个会话启动的都是检查过的版本。它安装在 {1} 上。',
@@ -266,6 +279,8 @@ I18n.add({
   '7 days': '7 天',
   '{1} d {2} h': '{1} 天 {2} 小时',
   '{1}% left': '剩余 {1}%',
+  '{1}% of the 5-hour limit': '5 小时额度已用 {1}%',
+  '{1}% of the 7-day limit': '7 天额度已用 {1}%',
   '5 hours {1}% left': '5 小时剩余 {1}%',
   '7 days {1}% left': '7 天剩余 {1}%',
   '5 hours {1}% left, 7 days {2}% left': '5 小时剩余 {1}%，7 天剩余 {2}%',
@@ -489,4 +504,11 @@ I18n.add({
   '{2} wants to go to {1}. Allow it?': '{2} 想访问 {1}。允许吗？',
   'Needs you · {1}': '需要你 · {1}',
   'Always allow on {1}': '始终允许在 {1} 上',
+  // ---- Main engine (main-engine.mjs: the confirmation, the line under the tabs, the locked parts; core-fetch.mjs: the errors of a write) ----
+  'Make {1} the main engine?': '要把 {1} 设为主引擎吗？',
+  'Shared settings are then changed on {1} and sent to every engine. The copy on {1} becomes the one every engine uses.': '之后共享设置会在 {1} 上修改，并发送给每个引擎。{1} 上的这一份会成为所有引擎使用的设置。',
+  'Changes are saved on {1}, the main engine, and sent to every engine.': '修改会保存在主引擎 {1} 上，并发送给每个引擎。',
+  '{1}, the main engine, is offline. Shared settings can be changed when it is back.': '主引擎 {1} 已离线。等它回来后才能修改共享设置。',
+  'This device is not linked to {1}, the main engine. Link it to change shared settings.': '本机没有链接到主引擎 {1}。链接后才能修改共享设置。',
+  'Update {1} to change shared settings.': '请先升级 {1}，才能修改共享设置。',
 });

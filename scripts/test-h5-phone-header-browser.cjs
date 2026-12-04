@@ -119,6 +119,20 @@ const resizes = page => page.evaluate(() => window.sockets.flatMap(ws => ws.sent
 const widthPref = page => page.evaluate(() => { const width = window.H5UI.get().terminalWidth; return width ? `${width.mode}${width.mode === 'wide' ? ` ${width.cols}` : ''}` : null; });
 
 // The phone's line of the names: the tag whole and before the name, the name cut with an ellipsis, "· running" whole and after it, all on the line.
+// The number of the Plan usage button (`.h5-usage-figure`): the percent used of the closer window, whole and inside the button.
+async function checkFigure(page, label, { text, color }) {
+  const g = await page.evaluate(() => {
+    const button = document.getElementById('h5-usage').getBoundingClientRect();
+    const node = document.querySelector('#h5-usage .h5-usage-figure');
+    const box = node.getBoundingClientRect();
+    return { text: node.textContent, box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width }, button: { left: button.left, right: button.right, top: button.top, bottom: button.bottom }, scroll: node.scrollWidth - node.clientWidth, color: getComputedStyle(node).color };
+  });
+  assert.equal(g.text, text, `${label}: the figure`);
+  assert.ok(g.box.left >= g.button.left - 0.5 && g.box.right <= g.button.right + 0.5 && g.box.top >= g.button.top - 0.5 && g.box.bottom <= g.button.bottom + 0.5, `${label}: the figure is whole inside the button (${JSON.stringify([g.box, g.button])})`);
+  assert.ok(g.scroll <= 0, `${label}: the figure is not cut`);
+  if (color) assert.equal(g.color, color, `${label}: the figure colour`);
+}
+
 function checkLine(g, label) {
   assert.ok(g.overflow <= 0, `${label}: nothing runs past the bar (${g.overflow})`);
   assert.ok(g.tag && g.tagCut <= 0, `${label}: the engine tag is whole (${g.tagCut})`);
@@ -152,13 +166,14 @@ function checkLine(g, label) {
       assert.ok(g.usage.height >= 44, `a 44px target (${g.usage.height})`);
       assert.deepEqual(g.rows.map(item => item.agent), ['claude']);
       for (const item of g.rows) assert.ok(item.left >= g.usage.left && item.right <= g.usage.right && Math.abs((item.left + item.right) / 2 - (g.usage.left + g.usage.right) / 2) < 1.5, `${item.agent}: centred in the button`);
+      await checkFigure(page, '390', { text: '44%', color: 'rgb(255, 255, 255)' });
       assert.ok(g.bars.length === 4 && g.bars.every(([w, h]) => w === 3 && h === 14), `four bars of 3 x 14px (${JSON.stringify(g.bars)})`);
       await shot(page, 'phone-header-390.png', '.h5-header');
 
       // More: the terminal width first; it shows the width choices with a Back row; a choice sizes the PTY and the screen.
       await press(page.locator('#h5-header-more'));
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor();
-      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-session-rename', 'h5-session-copy', 'h5-session-restart', 'h5-session-backend', 'h5-session-fork', 'h5-term-width', 'h5-header-vscode', 'h5-header-workflow', 'h5-header-remember', 'h5-refresh', 'h5-header-update', 'h5-session-delete']);
+      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-header-vscode', 'h5-header-workflow', 'h5-refresh', 'h5-header-update'], 'More: the width, VS Code, the workflow, Refresh, Update; the session actions are in the row menu of the task list');
       const item = page.locator('#h5-term-width');
       assert.equal(await item.textContent(), 'Terminal width: Fit to screen');
       assert.equal(await item.locator('svg').count(), 2, 'its icon and the ›');
@@ -231,6 +246,16 @@ function checkLine(g, label) {
       console.log(`320px: the title block is ${narrow.title.width}px wide`);
       checkLine(narrow, '320');
       assert.equal(narrow.usage.width, 48, 'Plan usage stays 48px at 320');
+      await checkFigure(page, '320', { text: '44%' });
+      // The figure follows the reading: 85% used is the warning colour, 97% the error colour, 100% still fits the button.
+      for (const [used, level, text] of [[85, 'warning', '85%'], [97, 'error', '97%'], [100, 'error', '100%']]) {
+        await page.evaluate(([value]) => window.H5UI.set(state => ({ planUsage: { ...state.planUsage, readings: Object.fromEntries(Object.entries(state.planUsage.readings).map(([key, reading]) => [key, { ...reading, answer: { ...reading.answer, agents: reading.answer.agents.map(agent => ({ ...agent, windows: agent.windows.map(win => (win.id === '7d' ? { ...win, usedPercent: value } : win)) })) } }])) } })), [used]);
+        await page.waitForFunction(want => document.querySelector('#h5-usage .h5-usage-figure')?.textContent === want, text);
+        assert.equal(await page.locator('#h5-usage .h5-usage-figure').getAttribute('data-level'), level, `${used}% used is the ${level} level`);
+        assert.equal(await page.locator('#h5-usage .h5-usage-figure').getAttribute('data-window'), '7d', 'the weekly limit is the closer one');
+        await checkFigure(page, `320 ${used}%`, { text });
+      }
+      assert.match(await page.locator('#h5-usage').getAttribute('aria-label'), /^Plan usage: Claude 100% of the 7-day limit \(5 hours 56% left, 7 days 0% left\)$/, 'the name says which limit the number is of');
       await shot(page, 'phone-header-320.png', '.h5-header');
       await context.close();
     }
@@ -248,10 +273,12 @@ function checkLine(g, label) {
       assert.equal(await page.locator('#h5-term-width').getAttribute('title'), 'Terminal width: Fit to screen');
       assert.deepEqual(g.rows.map(item => item.agent), ['claude'], 'the bars of Claude only');
       assert.ok(g.bars.every(([w, h]) => w === 4 && h === 20), `bars of 4 x 20px (${JSON.stringify(g.bars)})`);
+      await checkFigure(page, '1440', { text: '5h 44%', color: 'rgb(255, 255, 255)' });
+      assert.equal(await page.locator('#h5-usage').getAttribute('aria-label'), 'Plan usage: Claude 44% of the 5-hour limit (5 hours 56% left, 7 days 80% left)', 'the name says which limit the number is of');
       assert.ok(g.tag.right <= g.task.left + 0.5 && g.tagCut <= 0, `the tag is whole and before the task name (${JSON.stringify([g.tag, g.task])})`);
       await page.locator('#h5-header-more').click();
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor();
-      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-session-rename', 'h5-session-copy', 'h5-session-restart', 'h5-session-backend', 'h5-session-fork', 'h5-header-vscode', 'h5-header-workflow', 'h5-header-remember', 'h5-refresh', 'h5-session-delete'], 'More: this session\'s actions, Open in VS Code, Remember this (a session is shown), Refresh and Delete session last');
+      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id)), ['h5-header-vscode', 'h5-header-workflow', 'h5-refresh'], 'More: Open in VS Code, the workflow and Refresh; the session actions are in the row menu of the task list');
       await page.keyboard.press('Escape');
       await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
       // The bar's switch still works: a click to Wide, a right click for the choices.

@@ -99,7 +99,7 @@ function network({ names = ['A', 'B'], links = [['A', 'B']], old = [], company =
       else if (method === 'GET' && url.pathname === '/v1/settings-sync') answer = target.service.engineDescribe(link, url.searchParams.get('public_key'));
       else if (method === 'POST' && url.pathname === '/v1/settings-sync/pull') answer = target.service.enginePull(link, body);
       else if (method === 'PUT' && url.pathname === '/v1/settings-sync') answer = target.service.enginePush(link, body);
-      else if (method === 'POST' && url.pathname === '/v1/main-settings' && !target.isOld) answer = await target.main.serve(link, body, { table: table.find, bodyFor: table.bodyFor });
+      else if (method === 'POST' && url.pathname === '/v1/main-settings' && !target.isOld) answer = await target.main.serve(link, body, { table: table.find, bodyFor: table.bodyFor, queryFor: table.queryFor });
       else throw Object.assign(new Error('NOT_FOUND'), { statusCode: 404 });
     } catch (error) {
       throw Object.assign(new Error(error.message), { statusCode: error.statusCode || 500 });
@@ -341,7 +341,7 @@ test('the view of the sync names the main and marks the core groups', async () =
 test('the registry marks exactly the core groups, and the mark is a plain group', () => {
   const registry = require('../services/settings-sync').defaultRegistry({ db: memoryDb(), sessionSecret: 'x' });
   const core = registry.filter(entry => entry.core).map(entry => entry.key).sort();
-  assert.deepEqual(core, ['access-alerts', 'agent-backends', 'agent-config', 'attention-summary', 'claude-backends', 'learn-voice', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'voice', 'widget-language']);
+  assert.deepEqual(core, ['access-alerts', 'agent-backends', 'agent-config', 'agent-skills-wanted', 'attention-summary', 'claude-backends', 'learn-enabled', 'learn-voice', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'voice', 'widget-language']);
   const plain = registry.filter(entry => !entry.core).map(entry => entry.key).sort();
   assert.deepEqual(plain, ['attention-guide', 'browser-sites', 'browser-workflows', 'main-engine', 'task-list-devices', 'usage-memories-digest', 'usage-record', 'usage-time-record']);
   // Every group of the registry says what it is on the page (scope table).
@@ -364,7 +364,7 @@ test('the mark adapter takes only an instance id and a name, and drops the rest'
 test('the table lists the writes and the reads of every core group, and matches only the page\'s exact paths', () => {
   const writes = table.TABLE.filter(entry => entry.method !== 'GET');
   const groups = [...new Set(writes.map(entry => entry.group))].sort();
-  assert.deepEqual(groups, ['access-alerts', 'agent-backends', 'agent-config', 'attention-summary', 'claude-backends', 'learn-voice', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'voice', 'widget-language']);
+  assert.deepEqual(groups, ['access-alerts', 'agent-backends', 'agent-config', 'agent-skills-wanted', 'attention-summary', 'claude-backends', 'learn-enabled', 'learn-voice', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'voice', 'widget-language']);
   const core = require('../services/settings-sync').defaultRegistry({ db: memoryDb(), sessionSecret: 'x' }).filter(entry => entry.core).map(entry => entry.key).sort();
   assert.deepEqual(groups, core, 'every core group has a write route in the table');
   for (const group of core) assert.ok(table.TABLE.some(entry => entry.method === 'GET' && entry.group === group), `${group} has a read route`);
@@ -386,6 +386,14 @@ test('the table lists the writes and the reads of every core group, and matches 
   // The window's settings: only `language` is shared, and only it is passed on.
   const widget = table.find('PUT', '/attention/widget/settings');
   assert.deepEqual(table.bodyFor(widget, { language: 'zh', enabled: true, hotkeys: false }), { language: 'zh' });
+  // Only the query names an entry lists are passed on, each with one short plain value; the other routes pass on no query at all.
+  const remove = table.find('DELETE', '/oss/config');
+  assert.equal(table.queryFor(remove, { provider: 'cos', other: 'x' }), '?provider=cos');
+  assert.equal(table.queryFor(remove, '?provider=oss&x=1'), '?provider=oss');
+  assert.equal(table.queryFor(remove, { provider: ['a', 'b'] }), '', 'a repeated name is not a plain value');
+  assert.equal(table.queryFor(remove, { provider: 'a b&c' }), '');
+  assert.equal(table.queryFor(remove, {}), '');
+  assert.equal(table.queryFor(table.find('PUT', '/translate/config'), { provider: 'cos' }), '');
   assert.equal(table.isCoreWrite('PUT', '/attention/widget/settings', { enabled: true }), null);
   assert.ok(table.isCoreWrite('PUT', '/attention/widget/settings', { enabled: true, language: 'en' }));
   // The refusal reads the path as Express does.
@@ -445,7 +453,7 @@ test('the request and the answer travel sealed under a key of their own; a wrong
   });
   const answer = await B.main.forward({ method: 'PUT', path: '/translate/config', body: { provider: 'deepseek', apiKey: secret } });
   assert.deepEqual(answer, { status: 200, body: { ok: true, saved: { provider: 'deepseek', apiKey: secret } } });
-  assert.deepEqual(A.ran, [{ method: 'PUT', path: '/translate/config', body: { provider: 'deepseek', apiKey: secret } }]);
+  assert.deepEqual(A.ran, [{ method: 'PUT', path: '/translate/config', query: '', body: { provider: 'deepseek', apiKey: secret } }]);
   assert.equal(sent.some(text => text.includes(secret)), false, 'the secret is only inside the envelope');
   assert.equal(sent.some(text => text.includes('/translate/config')), false, 'the path is sealed too');
 
@@ -480,7 +488,10 @@ test('the main engine runs only the routes of the table, cuts the body to the na
   mark(A, 'A', 5000);
   mark(B, 'A', 5000);
   assert.deepEqual(await B.main.forward({ method: 'PUT', path: '/attention/widget/settings', body: { language: 'zh', enabled: true } }), { status: 200, body: { ok: true } });
-  assert.deepEqual(A.ran[0], { method: 'PUT', path: '/attention/widget/settings', body: { language: 'zh' } });
+  assert.deepEqual(A.ran[0], { method: 'PUT', path: '/attention/widget/settings', query: '', body: { language: 'zh' } });
+  // The query of a route that lists one travels sealed and is checked again on the main: removing one storage service removes only that one there.
+  await B.main.forward({ method: 'DELETE', path: '/oss/config', query: '?provider=cos&extra=1', body: undefined });
+  assert.deepEqual(A.ran.at(-1), { method: 'DELETE', path: '/oss/config', query: '?provider=cos', body: null });
   assert.deepEqual(await B.main.forward({ method: 'PUT', path: '/oss/config', body: {} }), { status: 400, body: { error: 'VALIDATION_FAILED' } }, 'its own refusal keeps its status');
   // Outside the table: a sealed 404 from the main, and nothing runs.
   const before = A.ran.length;
@@ -538,12 +549,13 @@ test('dispatch runs a request through the routers with a session user, a parsed 
   router.use(express.json());
   router.use((req, res, next) => (req.session && req.session.user ? next() : res.status(401).json({ error: 'AUTH_REQUIRED' })));
   router.put('/config', (req, res) => res.json({ by: req.session.user.login, got: req.body, origin: req.get('x-requested-with') }));
-  router.delete('/config', (req, res) => res.status(204).end());
+  router.delete('/config', (req, res) => (req.query.provider ? res.json({ removed: req.query.provider }) : res.status(204).end()));
   router.get('/boom', () => { throw new Error('a secret sk-123 in an error'); });
   router.get('/text', (req, res) => res.type('text/plain').send('plain'));
   const app = createInnerApp([['/translate', router]], { owner: () => ({ login: 'owner' }) });
   assert.deepEqual(await dispatch(app, { method: 'PUT', path: '/translate/config', body: { provider: 'x', n: [1, 2] } }), { status: 200, body: { by: 'owner', got: { provider: 'x', n: [1, 2] }, origin: 'XMLHttpRequest' } });
   assert.deepEqual(await dispatch(app, { method: 'DELETE', path: '/translate/config' }), { status: 204, body: null });
+  assert.deepEqual(await dispatch(app, { method: 'DELETE', path: '/translate/config', query: '?provider=cos' }), { status: 200, body: { removed: 'cos' } }, 'the query reaches the router');
   assert.deepEqual(await dispatch(app, { method: 'GET', path: '/nothing' }), { status: 404, body: { error: 'MAIN_SETTING_NOT_ALLOWED' } });
   const boom = await dispatch(app, { method: 'GET', path: '/translate/boom' });
   assert.equal(boom.status, 500);

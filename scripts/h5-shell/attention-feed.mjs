@@ -24,7 +24,7 @@
 // `copy:<instance id>` for a device known only through another one); its actions go to the proxy as before, which answers from the copy while the owner
 // is offline (a queued change, shown at once with `pending`, or a refusal). An engine without copies (an older one, a plain remote) is read live.
 import { localGet, localSet } from './local-keys.mjs';
-import { SNOOZE_CAPABILITY, applyChange, attentionEngines, descendantsOf, engineHas, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem, whenText } from './attention-model.mjs';
+import { MAIN_CAPABILITY, SNOOZE_CAPABILITY, applyChange, attentionEngines, descendantsOf, engineHas, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem, whenText } from './attention-model.mjs';
 import { donePlan, doneText, rejectUndo } from './attention-undo.mjs';
 
 export const BASE = '/api/attention';
@@ -96,6 +96,9 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   // Copies of this machine's last list whose engine was not shown when it came (the task list's devices not known yet): shown from here once they are.
   let parked = [];
   let localHidden = false; // this machine is hidden in the task list: its list is read for the copies, its own items are not shown
+  // Tasks on the main engine: 'main' (this engine is it) or 'through' (another is) once this machine's list said so. The engines that take part (they list
+  // `attention:main`) are not read: their tasks are the main engine's, which this machine's list carries.
+  let mainMode = null;
 
   const current = () => ui.get().attention || {};
   const alive = entry => !stopped && entries.get(entry.key) === entry;
@@ -145,6 +148,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     const local = entries.get('local');
     attention.host = local ? local.host : null;
     attention.error = local ? local.error : null;
+    attention.mainOffline = local ? local.mainOffline || null : null;
     if (Array.isArray(attention.items)) attention.items = attention.items.filter(item => (entries.has(engineOf(item)) && !(localHidden && engineOf(item) === 'local')) || copyEngines.has(engineOf(item)));
     attention.needs = needsCount(attention.items);
     return { attention };
@@ -184,6 +188,11 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       const data = await api('GET', `${entry.base}${entry.query}`);
       if (seq !== entry.readSeq || !alive(entry)) return;
       const items = (Array.isArray(data && data.items) ? data.items : []).filter(item => item && item.id != null).map(item => tagItem(item, entry.key));
+      if (entry.local) {
+        const mode = data && data.main && (data.main.mode === 'main' || data.main.mode === 'through') ? data.main.mode : null;
+        if (mode !== mainMode) { mainMode = mode; Promise.resolve().then(() => sync(true)); }
+        entry.mainOffline = null;
+      }
       Object.assign(entry, { loaded: true, status: 'ready', error: null, loadRetry: 0, host: data && typeof data.host === 'string' ? data.host : null, instance: data && typeof data.instance_id === 'string' ? data.instance_id : null });
       if (entry.local) {
         // The read copies of this machine (an older server has none): their items replace the copies the page had, and the engines they cover are not
@@ -206,6 +215,17 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       if (entry.local && !copiesKnown) { copiesKnown = true; sync(true); } // no copies to wait for: the other engines are read live
       if (!entry.local && isUnsupported(error)) { unsupported.set(entry.key, capabilitiesOf(entry.key)); drop(entry); patch(); return; }
       entry.error = error.message;
+      if (entry.local && error.data && error.data.error === 'ATTENTION_MAIN_OFFLINE') {
+        // The tasks are on the main engine and it cannot be reached: no list, the line says so, and the changes that wait are shown.
+        entry.mainOffline = { message: String(error.data.message || ''), name: (error.data.main && error.data.main.name) || '', pending: Array.isArray(error.data.pending) ? error.data.pending : [] };
+        entry.status = 'error';
+        entry.loaded = false;
+        if (mainMode !== 'through') { mainMode = 'through'; Promise.resolve().then(() => sync(true)); }
+        parked = [];
+        patch({ items: (current().items || []).filter(item => engineOf(item) !== entry.key && !copyEngines.has(engineOf(item))) }); // no list of this machine, no copies in it either
+        return;
+      }
+      if (entry.local) entry.mainOffline = null;
       if (!entry.loaded) entry.status = 'error';
       patch();
       // Another engine's list is read again later, each time later (as its stream reconnects); this machine's waits for its stream or Try again, as before.
@@ -362,7 +382,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     const gained = copiesKnown && [...nextCopies.keys()].some(key => !before.has(key));
     copyEngines = nextCopies;
     const listed = attentionEngines(sources);
-    let wanted = listed.filter(info => !unsupported.has(info.key) && (info.key === 'local' || (copiesKnown && !covered.has(info.key) && !(info.instanceId && covered.has(`id:${info.instanceId}`)))));
+    let wanted = listed.filter(info => !unsupported.has(info.key) && (info.key === 'local' || !(mainMode && engineHas(sources, info.key, MAIN_CAPABILITY) === true)) && (info.key === 'local' || (copiesKnown && !covered.has(info.key) && !(info.instanceId && covered.has(`id:${info.instanceId}`)))));
     // This machine's list is read also while it is hidden in the task list, for the copies it carries; its own items are then not shown (hidden).
     localHidden = !listed.some(info => info.key === 'local');
     if (localHidden) wanted = [{ key: 'local', local: true, label: 'This machine', name: ((sources || []).find(source => source && source.key === 'local') || {}).name || '' }, ...wanted];

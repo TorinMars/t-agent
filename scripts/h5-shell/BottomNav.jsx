@@ -29,7 +29,7 @@ import { countRender, useStore } from './use-store.mjs';
 // is set while it is shown: the page (`.h5-app`) keeps its room free at the bottom, so the terminal refits when it comes or goes.
 // See "Bottom navigation" in docs/design/page-navigation.md.
 const BNAV = state => ({
-  pane: Boolean(state.pane), narrow: !state.wide, pointer: state.input === 'pointer',
+  pane: Boolean(state.pane), narrow: !state.wide, pointer: state.input === 'pointer', learn: state.learnEnabled !== false,
   // The coach chat takes the bar's room like a keyboard does (no `data-bnav-room`): the page ends at the bottom of the window.
   osk: Boolean(state.osk || state.learnKeys || state.learnCoach), typing: state.keyboard === 'draft' || Boolean(state.softKeyboard), soft: Boolean(state.softKeyboard),
   under: Boolean(state.tasksOpen),
@@ -119,7 +119,7 @@ export function BottomNav({ ui }) {
       sx={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 1150, display: shown ? 'flex' : 'none', justifyContent: 'center',
         boxSizing: 'border-box', height: 'calc(56px + env(safe-area-inset-bottom))', pb: 'env(safe-area-inset-bottom)', px: 'env(safe-area-inset-left)',
         bgcolor: 'background.paper', backgroundImage: overlay(1), borderTop: 1, borderColor: 'divider' }}>
-      {phoneDestinations().map(item => {
+      {phoneDestinations(state.learn).map(item => {
         const current = state.view === item.view;
         const attention = item.view === 'attention';
         const sessions = item.view === 'sessions';

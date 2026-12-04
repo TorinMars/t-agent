@@ -11,6 +11,7 @@ import TextField from './TextField.jsx';
 import { BASE } from './attention-feed.mjs';
 import { attentionSettingsSlots } from './attention-slots.mjs';
 import { AttentionGuide } from './AttentionGuide.jsx';
+import { LearnEnabledSection } from './LearnEnabledSettings.jsx';
 import { ScopeLabel, ScopedHeading, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { InTab, LocalOnly, useSettingsTab } from './DeviceTarget.jsx';
 import { partShown } from './settings-tabs.mjs';
@@ -193,6 +194,7 @@ export function AttentionSettings({ ui, request = null }) {
       {attentionSettingsSlots().filter(slot => !slot.part || partShown(slot.part, scope)).map(({ id, Component }) => (
         <SettingsCard key={id} className="h5-attention-slot" data-slot={id} sx={{ '&:not(:has(> :not([hidden])))': { display: 'none' } }}><Component ui={ui} opened={opened} /></SettingsCard>
       ))}
+      <InTab part="learn-enabled"><LearnEnabledSection ui={ui} opened={opened} /></InTab>
       <InTab part="attention-summary"><SummarySettings opened={opened} /></InTab>
       <InTab part="cli-tokens"><TokenList opened={opened} /></InTab>
     </Group>

@@ -36,7 +36,8 @@ function createMindmapBodyParser() {
 
 // `service` is the mind map service, or `getService` a function that returns it (made on first use, for a router built when its module loads).
 // `sync` (the page's /api/mindmaps only): a function that returns the mind map sync (services/mindmap-sync.js) or null when it is off. With it the
-// list says where the maps are kept (`sync`), and on a company computer the list, reads and writes go through its home. /v1/mindmaps (an older
+// list says where the maps are kept (`sync`), and on a company computer the list, reads and writes go through its home; on an engine that is not the main
+// one (once a main engine is marked) every request goes to the main engine ("Mind maps on the main engine" in docs/design/mind-maps.md). /v1/mindmaps (an older
 // linked engine reading this one's maps) uses the service alone.
 function createMindmapRouter({ service, getService, authenticate, sync = () => null } = {}) {
   if (!service && !getService) throw new Error('createMindmapRouter needs the mind map service');
@@ -63,7 +64,7 @@ function createMindmapRouter({ service, getService, authenticate, sync = () => n
     const syncing = page();
     res.set('Cache-Control', 'no-store').json(syncing ? await syncing.pageList() : { maps: await maps().list() });
   }));
-  router.post('/', parseBody, wrap(async (req, res) => res.status(201).json(await maps().create(req.body))));
+  router.post('/', parseBody, wrap(async (req, res) => { const syncing = page(); res.status(201).json(syncing ? await syncing.pageCreate(req.body) : await maps().create(req.body)); }));
   router.get('/:id', wrap(async (req, res) => { const syncing = page(); res.json(syncing ? await syncing.pageGet(req.params.id) : await maps().get(req.params.id)); }));
   // Whether an open map changed (on another engine too) and where: { id, title, revision, updated_at, by, by_name }, without the map itself.
   router.get('/:id/head', wrap(async (req, res) => { const syncing = page(); res.set('Cache-Control', 'no-store').json(syncing ? await syncing.pageHead(req.params.id) : await maps().head(req.params.id)); }));

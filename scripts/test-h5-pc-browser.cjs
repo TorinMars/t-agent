@@ -455,13 +455,18 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       await page.waitForFunction(([index, count]) => window.sockets[index].sent.filter(item => !item.startsWith('{')).length > count, [socket, before]);
       assert.deepEqual((await typed()).slice(before), ['\x0f'], 'Ctrl+O sends its control byte');
       // A latched Ctrl is not applied to the key, and it is released.
+      // Ctrl is behind "More keys" (the key row keeps only the keys that are pressed); a latched modifier stays latched while that row is open.
+      assert.equal(await page.locator('#h5-keys-main [data-modifier]').count(), 0, 'no modifier in the main key row');
+      await page.locator('#h5-keys-more').tap();
       await page.locator('#h5-keys [data-modifier="ctrl"]').tap();
-      assert.equal(await page.locator('#h5-keys button[aria-pressed="true"]').count(), 1, 'Ctrl is latched');
+      assert.equal(await page.locator('#h5-keys [data-modifier][aria-pressed="true"]').count(), 1, 'Ctrl is latched');
       before = (await typed()).length;
       await pick('Ctrl+R');
       await page.waitForFunction(([index, count]) => window.sockets[index].sent.filter(item => !item.startsWith('{')).length > count, [socket, before]);
       assert.deepEqual((await typed()).slice(before), ['\x12'], 'Ctrl+R is sent once, unchanged by the latched Ctrl');
-      assert.equal(await page.locator('#h5-keys button[aria-pressed="true"]').count(), 0, 'the latch is released');
+      assert.equal(await page.locator('#h5-keys [data-modifier][aria-pressed="true"]').count(), 0, 'the latch is released');
+      await page.locator('#h5-keys-more').tap();
+      await page.locator('#h5-keys-extra').waitFor({ state: 'detached' });
       before = (await typed()).length;
       await pick('Esc Esc');
       await page.waitForFunction(([index, count]) => window.sockets[index].sent.filter(item => !item.startsWith('{')).length >= count + 2, [socket, before]);

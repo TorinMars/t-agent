@@ -22,17 +22,20 @@ const OLD_KEY = 't-agent.settings-device'; // the device chosen in "Settings for
 export const PARTS = {
   workdir: ['tasks-files', 'device'],
   oss: ['tasks-files', 'shared'], // with the tcli switch (oss-agent-access)
-  'agent-skills': ['tasks-files', 'device'],
+  'agent-skills-wanted': ['tasks-files', 'shared'], // "Skills on every device": which of T-Agent's skills every engine installs (WantedSkills.jsx)
+  'agent-skills': ['tasks-files', 'device'], // each device's status of those skills, with its manual Install
   'claude-code': ['tasks-files', 'device'], // T-Agent's own copy of Claude Code and the choice of `claude` (ClaudeCodeSettings.jsx)
   'browser-ext': ['tasks-files', 'device'],
   'browser-workflows': ['tasks-files', 'shared'], // the steps an agent session runs again (BrowserWorkflows.jsx)
   'browser-sites': ['tasks-files', 'shared'],
   'agent-backends': ['tasks-files', 'shared'], // where Claude sessions send their requests: the DeepSeek and GLM keys and models (AgentBackends.jsx)
+  'agent-config': ['tasks-files', 'shared'], // the model, thinking effort and approval level of a new Claude session (SessionDefaults.jsx)
   voice: ['voice-translate', 'shared'], // its "Enable voice input" checkbox is this browser's, labelled so, and stays with the part
   translate: ['voice-translate', 'shared'],
   // Vibration on key taps (KeyboardSettings.jsx): kept in this browser, so it is drawn in every device tab as this device's own (its label stays
   // "This device only"), never in Shared.
   'key-haptics': ['keyboard', 'device'],
+  'main-engine': ['devices', 'shared'], // the engine that holds the core settings (MainEngine.jsx); drawn only while there is a Shared tab, and never locked
   'settings-sync': ['devices', 'shared'], // the status line of the shared settings, with "Sync now"
   'task-list-devices': ['devices', 'shared'], // "Show in task list"
   'engine-name': ['devices', 'device'], // the device list, where each row renames its own device
@@ -49,6 +52,7 @@ export const PARTS = {
   reminders: ['attention', 'device'],
   listeners: ['attention', 'device'],
   'plugin-market': ['attention', 'device'], // plugins are installed on this machine
+  'learn-enabled': ['attention', 'shared'], // the "English learning" switch (LearnEnabledSettings.jsx), one choice for every linked engine (settings sync group learn-enabled); English learning is listed as a plugin of the market
   'notifier-plugins': ['attention', 'shared'],
   telegram: ['attention', 'telegram'],
   'notify-rules': ['attention', 'shared'],
@@ -164,10 +168,11 @@ export function tabEntries(devices, { localName = '', t = plain, shared = true }
   ];
 }
 
-// The line under the tab row: what a change in the chosen tab affects.
-export function tabHint(tab, devices, { t = plain, shared = true } = {}) {
+// The line under the tab row: what a change in the chosen tab affects. `main`: the English line of the main engine (main-engine.mjs sharedState), which
+// replaces the Shared tab's own line once the page knows how shared settings are changed ('' on a server without a main engine).
+export function tabHint(tab, devices, { t = plain, shared = true, main = '' } = {}) {
   if (tab === null) return '';
-  if (tab === SHARED_TAB) return shared ? t('Changes here are copied to every linked device') : '';
+  if (tab === SHARED_TAB) return shared ? t(main || 'Changes here are copied to every linked device') : '';
   if (tab === LOCAL_TAB) return t(localText(shared));
   const device = deviceOfTab(tab, devices);
   if (!device) return '';

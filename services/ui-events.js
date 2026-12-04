@@ -30,6 +30,10 @@ const SURFACE = /^[a-z][a-z0-9-]{0,23}(?::[A-Za-z0-9#*_-]{1,48})?$/;
 const ENUMS = { view: ['sessions', 'columns', 'maps'], layout: ['wide', 'narrow'], input: ['pointer', 'touch'], device: ['local', 'remote'] };
 const CLIENTS = Object.freeze(['phone', 'computer', 'mac-app']);
 const INSTANCE_ID = /^[A-Za-z0-9-]{1,64}$/;
+// Keys that are not presses and are never stored: the hidden haptic switch that scripts/h5-shell/key-feedback.mjs toggles on every key tap. An older
+// page records it, so a batch drops it silently, a peer's row is refused and the rows already stored are deleted (dropIgnored). "What is recorded,
+// and what never is" in docs/design/usage-data.md.
+const IGNORED_KEYS = new Set(['h5-key-haptic']);
 // The client kind of a row: as recorded, or (a row from before schema 16) read from its layout.
 const CLIENT_SQL = "COALESCE(client, CASE layout WHEN 'narrow' THEN 'phone' ELSE 'computer' END)";
 
@@ -65,7 +69,7 @@ function checkBatch(batch) {
   const seen = batch.seen === undefined ? [] : batch.seen;
   if (!Array.isArray(events) || events.length > MAX_EVENTS || !events.every(validEvent)) throw invalid();
   if (!Array.isArray(seen) || seen.length > MAX_SEEN || !seen.every(validSeen)) throw invalid();
-  return { page: batch.page, sent: batch.sent, events, seen };
+  return { page: batch.page, sent: batch.sent, events: events.filter(event => !IGNORED_KEYS.has(event.key)), seen: seen.filter(item => !IGNORED_KEYS.has(item.key)) };
 }
 
 // ---- Schema 16: the sync columns, and the change numbers ----
@@ -113,6 +117,27 @@ const maxSeq = db => counterOf(db).seq;
 // Before rows are deleted: the newest number is kept.
 const keepSeq = db => writeState(db, SEQ_KEY, { seq: maxSeq(db) });
 
+// Deletes the stored rows of IGNORED_KEYS (events and controls), idempotent: nothing is written when there are none. The newest change number is kept
+// first, as for retention. Run when the service starts and with the daily retention. Returns { events, controls }.
+function dropIgnored(db) {
+  const keys = [...IGNORED_KEYS];
+  const marks = keys.map(() => '?').join(',');
+  try {
+    ensureSchema(db);
+    const has = Number(db.prepare(`SELECT (SELECT COUNT(*) FROM ui_events WHERE key IN (${marks})) + (SELECT COUNT(*) FROM ui_controls WHERE key IN (${marks}))`).pluck().get(...keys, ...keys)) || 0;
+    if (!has) return { events: 0, controls: 0 };
+    let result = { events: 0, controls: 0 };
+    db.transaction(() => {
+      keepSeq(db);
+      result = {
+        events: db.prepare(`DELETE FROM ui_events WHERE key IN (${marks})`).run(...keys).changes,
+        controls: db.prepare(`DELETE FROM ui_controls WHERE key IN (${marks})`).run(...keys).changes,
+      };
+    })();
+    return result;
+  } catch { return { events: 0, controls: 0 }; } // no tables yet (a database that is not fully made)
+}
+
 // The query of a summary (GET /api/ui-events/summary and the home's /v1/usage-sync/summary): { days, layout, engine, client } or null when invalid.
 function summaryQuery(query = {}) {
   const days = query.days === undefined ? 30 : Number(query.days);
@@ -153,6 +178,7 @@ const writeNames = (db, names) => writeState(db, NAMES_KEY, names);
 
 function createUiEvents({ db = require('../db'), now = Date.now, version = appVersion, identity = null } = {}) {
   ensureSchema(db);
+  dropIgnored(db);
   // This engine: { instance_id, name } (services/engine-identity.js), read when a summary or an export names engines.
   const self = () => {
     if (identity) return identity();
@@ -197,6 +223,7 @@ function createUiEvents({ db = require('../db'), now = Date.now, version = appVe
   // Rows older than RETENTION_DAYS days go (events, and controls not seen since then). Each engine does this itself; the sync refuses older rows.
   function prune() {
     const before = now() - RETENTION_DAYS * DAY;
+    dropIgnored(db);
     keepSeq(db);
     const events = db.prepare('DELETE FROM ui_events WHERE at < ?').run(before).changes;
     const controls = db.prepare('DELETE FROM ui_controls WHERE last_seen < ?').run(before).changes;
@@ -364,7 +391,7 @@ function importFromSync({ db }, owner, value) {
 }
 
 module.exports = {
-  createUiEvents, startRetention, checkBatch, clientOf, summaryQuery, ensureSchema, nextSeq, maxSeq, keepSeq, newUid, usageChanged, onUsageChanged, readClear, writeClear, readNames, writeNames,
+  createUiEvents, startRetention, checkBatch, clientOf, summaryQuery, ensureSchema, dropIgnored, nextSeq, maxSeq, keepSeq, newUid, usageChanged, onUsageChanged, readClear, writeClear, readNames, writeNames,
   exportForSync, importFromSync,
-  RETENTION_DAYS, MAX_EVENTS, MAX_SEEN, STATE_KEY, CLEAR_KEY, NAMES_KEY, SEQ_KEY, SYNC_GROUP, CLIENTS, CLIENT_SQL, ENUMS, KEY, SURFACE, DETAIL, PAGE, INSTANCE_ID, DAY,
+  RETENTION_DAYS, IGNORED_KEYS, MAX_EVENTS, MAX_SEEN, STATE_KEY, CLEAR_KEY, NAMES_KEY, SEQ_KEY, SYNC_GROUP, CLIENTS, CLIENT_SQL, ENUMS, KEY, SURFACE, DETAIL, PAGE, INSTANCE_ID, DAY,
 };

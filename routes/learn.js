@@ -17,6 +17,9 @@ const express = require('express');
 //   GET   /api/learn/settings, PUT /api/learn/settings { collect?, daily_goal?, starter?, audio_*?, desired_retention?, new_per_day? } -> settings
 //   GET   /api/learn/stats                            -> { streak, best_streak, week, daily, weekly, memory, total_cards, due }  (the Progress view;
 //         "Learn progress statistics" in docs/design/learn-english-stats.md; services/learn-stats.js)
+//   GET   /api/learn/enabled, PUT /api/learn/enabled { enabled: true | false } -> { enabled }  (the shared switch "English learning": the page hides Learn
+//         and its background jobs stop while it is off, the data stays; 400 VALIDATION_FAILED unless a boolean; services/learn-enabled.js, settings sync
+//         group learn-enabled; "English learning switch" in docs/design/learn-english-page.md. Answers also while it is off, and on a company computer.)
 //   GET   /api/learn/status                           -> { company_computer, cache_only, home_name, home_online, waiting }
 //   GET   /api/learn/mistakes?limit=50&before=<ISO>   -> { mistakes: [{ uid, at, mode, tag, hinted, expected, written, card }], more }
 //   GET   /api/learn/reports                          -> { reports, since: { from, mistakes, answers }, model: { ready, label, name }, running, auto }
@@ -79,7 +82,7 @@ const BAILIAN_OFFLINE = 'The Bailian voice is on a normal computer, which cannot
 // `analysis`: the mistake analysis (services/learn-analysis.js), or null for none (a test that hands in its own service gets none unless it hands one in).
 // `pick`: the level and the picking (services/learn-pick.js), or null for none (like `analysis`). `ask`: the questions about a card
 // (services/learn-ask.js), or null for none (like `analysis`). `chat`: the English chats (services/learn-chat.js), or null for none (like `analysis`).
-function createLearnRouter({ service = null, lookupWord = null, sync, analysis, pick, ask, chat, coach, speech, listen, listenCache = null, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+function createLearnRouter({ service = null, lookupWord = null, sync, main, analysis, pick, ask, chat, coach, speech, listen, listenCache = null, enabled = null, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
   const router = express.Router();
   router.use(clientOrigin, requireAuth);
   let syncService = sync === undefined ? (service ? null : undefined) : sync;
@@ -87,7 +90,19 @@ function createLearnRouter({ service = null, lookupWord = null, sync, analysis, 
     if (syncService === undefined) syncService = require('../services/learn-sync').getLearnSync();
     return syncService;
   };
+  // `enabled`: { get(), set(value) } of the switch "English learning" (tests hand in their own); by default the one of this server's database.
+  const switchOf = () => enabled || {
+    get: () => require('../services/learn-enabled').enabledNow(),
+    set: value => require('../services/learn-enabled').setEnabled(require('../db'), value),
+  };
   const cacheOnly = () => { const current = learnSync(); return Boolean(current && current.cacheOnly()); };
+  // `main`: the page's way to the main engine (services/learn-main.js; "Learning data on the main engine" in docs/design/learn-english.md), or null for none
+  // (a test that hands in its own service or sync gets none unless it hands one in).
+  let mainService = main === undefined ? (service || sync !== undefined ? null : undefined) : main;
+  const mainOf = () => {
+    if (mainService === undefined) mainService = require('../services/learn-main').getLearnMain();
+    return mainService;
+  };
   // The server's own router shares the learning service with the translation ahead of time (services/learn.js sharedLearn); the meaning of a word comes
   // from the translator the person set up, by the same path as POST /api/translate/word (services/learn.js translatorLookup).
   const learn = () => service || (service = lookupWord || sync !== undefined
@@ -156,6 +171,12 @@ function createLearnRouter({ service = null, lookupWord = null, sync, analysis, 
   // A company computer reads through its home: the cards here are brought up to date first (a few seconds at most; offline, the cache as it is).
   const fresh = async () => { if (cacheOnly()) await learnSync().refresh(); };
   const status = () => { const current = learnSync(); return current ? current.status() : { company_computer: false, cache_only: false, home_name: null, home_online: null, waiting: 0 }; };
+  // The main engine itself says so in its status too (`device.main.self`); the engines that go through it say where it is (routes/learn-main.js).
+  const withMain = value => {
+    const current = learnSync();
+    const service = mainOf();
+    return current && service && current.mode() === 'main' ? { ...value, main: { name: service.info().name, instance_id: service.info().instance_id, online: true, self: true, waiting: 0 } } : value;
+  };
   const owner = req => req.session.user.login;
   const fail = (res, error) => {
     const status = error && error.statusCode;
@@ -169,12 +190,20 @@ function createLearnRouter({ service = null, lookupWord = null, sync, analysis, 
   const handle = run => async (req, res) => {
     try { res.json(await run(req)); } catch (error) { fail(res, error); }
   };
+  // With a main engine marked and this engine not the main one, the page's requests are answered by the main engine (routes/learn-main.js).
+  router.use(require('./learn-main').createThroughHandler({ main: mainOf, fail, listenCache }));
 
   router.get('/summary', handle(async req => {
     if (cacheOnly()) return learnSync().companySummary(owner(req));
-    return { ...learn().summary(owner(req)), device: { ...status(), offline_copy_at: null } };
+    return { ...learn().summary(owner(req)), device: { ...withMain(status()), offline_copy_at: null } };
   }));
-  router.get('/status', handle(() => status()));
+  router.get('/status', handle(() => withMain(status())));
+  router.get('/enabled', handle(() => ({ enabled: switchOf().get() })));
+  router.put('/enabled', (req, res) => {
+    const value = req.body && req.body.enabled;
+    if (typeof value !== 'boolean') return res.status(400).json({ error: 'VALIDATION_FAILED', message: 'enabled must be true or false' });
+    try { switchOf().set(value); res.json({ enabled: value }); } catch (error) { fail(res, error); }
+  });
   // The Progress view: on a company computer the numbers of its home; while the home is away (503) or older (404), the cards and answers here, said as such.
   router.get('/stats', handle(async req => {
     if (!cacheOnly()) return learn().stats(owner(req));
@@ -293,6 +322,14 @@ function createLearnRouter({ service = null, lookupWord = null, sync, analysis, 
   // `head()` lines), so a refusal or a model that fails before it is the usual JSON error; a failure after it is an error line. When the page closes
   // the request (or goes away) the model's call is cancelled and nothing is stored.
   async function streamed(req, res, run, doneLine, head = () => []) {
+    // `one_piece=1` (a linked engine's page asked through the main engine, routes/learn-main.js): no stream, the answer as plain JSON, as on a company computer.
+    if (req.query.one_piece === '1') {
+      try {
+        const { done, ...answer } = doneLine(await run({ onDelta() {}, onEvent() {}, signal: new AbortController().signal }));
+        res.set('Cache-Control', 'no-store').json(answer);
+      } catch (error) { fail(res, error); }
+      return;
+    }
     const controller = new AbortController();
     res.on('close', () => { if (!res.writableFinished) controller.abort(); });
     let started = false;
@@ -395,6 +432,8 @@ function createLearnRouter({ service = null, lookupWord = null, sync, analysis, 
       } else {
         audio = await speaker().speak(owner(req), asked);
       }
+      // `as=json`: the audio as base64 inside JSON, for a linked engine's page asking through the main engine (routes/learn-main.js).
+      if (req.query.as === 'json') { res.set('Cache-Control', 'no-store').json({ type: 'audio/wav', audio: audio.toString('base64') }); return; }
       res.status(200).set({ 'Content-Type': 'audio/wav', 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' }).send(audio);
     } catch (error) { fail(res, error); }
   });

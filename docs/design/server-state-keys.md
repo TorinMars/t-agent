@@ -42,10 +42,12 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `ui_usage_v1` | system_state | shared | settings sync, group usage-record: the "Record button use" switch of the usage data | `services/ui-events.js` |
 | `usage_time_record_v1` | system_state | shared | settings sync, group usage-time-record: the "Record time" switch of the usage time | `services/usage-time.js` |
 | `usage_memories_digest_v1` | system_state | shared | settings sync, group usage-memories-digest: the "Write a weekly digest" switch of the memories | `services/usage-time.js` |
+| `learn_enabled_v1` | system_state | shared | settings sync, group learn-enabled: the "English learning" switch (Learn on or off; no row while on) | `services/learn-enabled.js` |
 | `learn-voice:<owner>` | system_state | shared | settings sync, group learn-voice (encrypted): the Bailian key and workspace id of the Learn voice | `services/learn-voice-keys.js` |
 | `claude-backends:<owner>` | system_state | shared | settings sync, group claude-backends (encrypted): the DeepSeek key and the models of Claude terminals that run on another backend | `services/claude-backends.js` |
 | `agent-backends:<owner>` | system_state | shared | settings sync, group agent-backends (encrypted): the GLM key, region and models (a "codexModel" field of an older engine is ignored and dropped on the next write); the DeepSeek key stays in claude-backends | `services/agent-backends.js` |
 | `access_alerts_v1` | system_state | shared | settings sync, group access-alerts: the "Alert me about new devices" switch of the access log | `services/access-log.js` |
+| `agent_skills_wanted_v1` | system_state | shared | settings sync, group agent-skills-wanted: which of T-Agent's own skills (t-attention, tcli, browser) every engine installs; each engine applies it to itself | `services/agent-skills-wanted.js` |
 | `page_state_v1:<owner>` | system_state | shared | the shared page state sync | `services/page-state.js` |
 | `task_order_v1` | system_state | shared | the shared task order sync, last writer wins | `services/task-order.js` |
 | `telegram_sender` | system_state | shared | the Telegram sender choice, sent to every linked device (`PUT /v1/attention/notify-relay/sender`), newest wins | `services/attention-relay.js` |
@@ -61,6 +63,8 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `agent_skills_v1` | system_state | device | what the agent skills installer wrote on this machine (a hash and time per agent and skill), so a hand-edited skill file is not replaced by the automatic update: it describes files of this machine | `services/agent-skills.js` |
 | `service_links_v1` | system_state | device | the service links of this machine and their tokens | `services/service-links.js` |
 | `settings_sync_keypair_v1` | system_state | device | this machine's key pair for the sync envelopes (the private key encrypted) | `services/settings-sync.js` |
+| `personal_outbox_v1` | system_state | device | writes of the person's own data that did not reach the main engine yet (per feature, in order, deleted once it confirms; never a copy of the data): it exists only until this machine can reach the main engine | `services/personal-home.js` |
+| `attention_main_v1` | system_state | device | T-Attention tasks on the main engine: the provisional ids this engine gave to tasks it created while the main engine was away (and the real ids they became), the ids of its own tasks from before they moved to the main engine, and whether this engine was the main one (so its ids stay on the next one); no task data | `services/attention-main.js` |
 | `device_tier_v1` | system_state | device | the "Company computer" flag of this machine | `services/device-tier.js` |
 | `sign_in_handover_v1` | system_state | device | whether this machine accepts sign-in hand-overs from its linked engines (Settings → Devices): a choice about logins to this machine | `services/sign-in-handover.js` |
 | `peer_fs_v1` | system_state | device | whether linked sessions may read this machine's files (settings sync group peer-fs: device) | `services/peer-fs-settings.js` |
@@ -78,6 +82,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `vscode_web_idle_minutes` | system_state | device | after how many idle minutes this machine's VS Code process stops: about the processes of this machine, set per engine | `services/vscode-web.js` |
 | `vscode_license_accepted` | system_state | device | the one-time confirmation of the VS Code Server license for the CLI of this machine (the license is accepted for each machine that runs it) | `services/vscode-web.js` |
 | `remote_engine_names_v1` | system_state | device | which `remote_servers` rows of this machine take their name from their engine (row ids are machine-relative) | `services/engine-name.js` |
+| `terminal_pending_deletes_v1` | system_state | runtime | the sessions of this machine the person deleted with Undo and their deadlines, so a restart finishes the delete instead of bringing the session back | `services/terminal-delete-later.js` |
 | `updated_running_v1` | system_state | runtime | the version this service ran at its last start, to notice an update | `services/updated-notice.js` |
 | `update_state` | system_state | runtime | the progress and result of the last update of this machine | `services/update-manager.js` |
 | `settings_sync_v1` | system_state | runtime | the settings sync's clocks and value hashes per group | `services/settings-sync.js` |
@@ -127,7 +132,7 @@ Moved since: `ui_usage_v1` (the "Record button use" switch) is shared through th
 
 Not key / value rows, so not in the registry; listed so the picture is whole. Tables of the person's work are owned by the engine that runs it and reached from the others through the service link (location transparency), unless named otherwise.
 
-- Personal, synced (the Learn sync): `learn_cards`, `learn_reviews`, `learn_card_moves`. Personal, synced (the usage data sync): `ui_events`, `ui_controls`. Personal, a copy on every normal engine (the mind map sync, [mind-maps.md](mind-maps.md)): the files of `<data folder>/mindmaps/` with `sync/state.json` and `sync/tombstones/`.
+- Personal, synced (the Learn sync): `learn_cards`, `learn_reviews`, `learn_card_moves`. Personal, synced (the usage data sync): `ui_events`, `ui_controls`. Personal, kept only on the main engine once one is marked (a copy on every normal engine while none is; the mind map sync, [mind-maps.md](mind-maps.md)): the files of `<data folder>/mindmaps/` with `sync/state.json` and `sync/tombstones/`.
 - Owned by their engine, reached through the link: `tasks`, `task_terminals` and the default-terminal tables, `task_todos`, `agent_conversations`, `apps` (no longer used), `repo_cleanups`.
 - This machine's connections and access: `remote_servers`, `remote_access_tokens`, `engine_access_tokens`, `engine_pairing_codes`, `attention_tokens`, `client_auth`, `client_passkeys` (per host name, [passkey-login.md](passkey-login.md)), `users` (`work_dir` is the device setting "Working directory").
 - Per engine today, with an item of the single-system-image program to change it: `attention_items` and `attention_events` (a read copy on every engine, "attention-replicated"). Also per engine: `task_groups` and `bookmarks`.

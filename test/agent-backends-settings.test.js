@@ -20,6 +20,7 @@ const syncStore = require('../services/settings-sync-store');
 const DS_KEY = 'sk-test-deepseek-OWN-KEY-0001';
 const TR_KEY = 'sk-test-deepseek-TRANSLATOR-KEY-0002';
 const GLM_KEY = 'sk-test-glm-OWN-KEY-0003';
+const PLAN_KEY = 'sk-test-glm-CODING-PLAN-KEY-0004';
 const rawRow = key => db.prepare('SELECT value FROM system_state WHERE key = ?').get(key);
 const make = (translatorKey = () => '') => createAgentBackends({ db, sessionSecret: SECRET, translatorKey });
 
@@ -57,7 +58,7 @@ test('the view shows status, the models in effect and the defaults, and never a 
     claude: { model: 'deepseek-flash[1m]', small_model: 'deepseek-flash', default_model: 'deepseek-flash[1m]', default_small_model: 'deepseek-flash' },
   });
   assert.deepEqual(empty.backends.glm, {
-    label: 'GLM', keySet: false, keySource: null, region: 'cn',
+    label: 'GLM', keySet: false, keySource: null, codingPlanKeySet: false, codingPlanKeySource: null, region: 'cn',
     regions: [{ id: 'cn', label: 'China', host: 'open.bigmodel.cn' }, { id: 'intl', label: 'International', host: 'api.z.ai' }],
     claude: { model: 'glm-5.4[1m]', small_model: 'glm-5.3-flash[1m]', default_model: 'glm-5.4[1m]', default_small_model: 'glm-5.3-flash[1m]' },
   });
@@ -81,6 +82,7 @@ test('save rules: an empty key keeps the saved one, clear removes only the key, 
   assert.equal(service.resolve('dan', 'glm').apiKey, GLM_KEY, 'an empty key keeps the saved one');
   assert.equal(service.resolve('dan', 'glm').claudeModel, 'glm-5.4', 'a field that is not sent stays');
   service.save('dan', { backend: 'glm', claude_model: '' });
+  assert.equal(service.view('dan').backends.glm.codingPlanKeySet, false);
   assert.equal(service.view('dan').backends.glm.claude.model, 'glm-5.4[1m]', 'an empty model is the default');
   service.save('dan', { backend: 'glm', clear: true });
   assert.equal(service.resolve('dan', 'glm'), null);
@@ -100,6 +102,9 @@ test('save rules: bad input is refused with an English message and nothing is wr
   refuse({ backend: 'glm', api_key: 'sk-bad\nkey' }, /invalid characters/);
   refuse({ backend: 'glm', api_key: 'sk-bad\u0000' }, /invalid characters/);
   refuse({ backend: 'glm', api_key: 'sk-bad'.padEnd(513, 'a') }, /too long \(at most 512 characters\)/);
+  refuse({ backend: 'glm', coding_plan_key: 'sk-bad key' }, /The GLM Coding Plan key contains invalid characters/);
+  refuse({ backend: 'glm', coding_plan_key: 'sk-bad\nkey' }, /invalid characters/);
+  refuse({ backend: 'glm', coding_plan_key: 'sk-bad'.padEnd(513, 'a') }, /Coding Plan key is too long \(at most 512 characters\)/);
   refuse({ backend: 'deepseek', api_key: 'sk-bad key' }, /The DeepSeek API key contains invalid characters/);
   refuse({ backend: 'glm', region: 'moon' }, /Unknown region/);
   refuse({ backend: 'glm', claude_model: 'bad model' }, /Invalid model name/);
@@ -107,6 +112,7 @@ test('save rules: bad input is refused with an English message and nothing is wr
   refuse({ backend: 'glm', claude_model: 'x'.repeat(81) }, /Invalid model name/);
   refuse({ backend: 'deepseek', claude_model: 'a b' }, /Invalid model name/);
   assert.equal(service.save('eve', { backend: 'glm', api_key: 'k'.repeat(512) }).backends.glm.keySet, true, '512 characters is allowed');
+  assert.equal(service.save('eve', { backend: 'glm', coding_plan_key: 'k'.repeat(512) }).backends.glm.codingPlanKeySet, true, '512 characters is allowed for the Coding Plan key');
   // A refused DeepSeek save leaves the old store untouched, too.
   assert.throws(() => service.save('fay', { backend: 'deepseek', api_key: DS_KEY, claude_model: 'a b' }), /Invalid model name/);
   assert.equal(service.resolve('fay', 'deepseek'), null);
@@ -145,7 +151,7 @@ test('sync: export and import round trip, and a malformed value is refused befor
   service.save('hal', { backend: 'deepseek', codex_model: 'deepseek-v4-pro' });
   assert.equal(SYNC_GROUP, 'agent-backends');
   const exported = exportForSync({ db, sessionSecret: SECRET }, 'hal');
-  assert.deepEqual(exported, { glm: { apiKey: GLM_KEY, region: 'intl', claudeModel: 'glm-5.4', claudeSmallModel: '' } });
+  assert.deepEqual(exported, { glm: { apiKey: GLM_KEY, codingPlanKey: '', region: 'intl', claudeModel: 'glm-5.4', claudeSmallModel: '' } });
   importFromSync({ db, sessionSecret: SECRET }, 'ivy', JSON.parse(JSON.stringify(exported)));
   assert.deepEqual(exportForSync({ db, sessionSecret: SECRET }, 'ivy'), exported);
   assert.deepEqual(make().resolve('ivy', 'glm'), { apiKey: GLM_KEY, keySource: 'own', region: 'intl', claudeModel: 'glm-5.4', claudeSmallModel: '' });
@@ -153,16 +159,16 @@ test('sync: export and import round trip, and a malformed value is refused befor
   importFromSync({ db, sessionSecret: SECRET }, 'ivy', null);
   assert.equal(exportForSync({ db, sessionSecret: SECRET }, 'ivy'), null);
   // Refusals leave the stored value as it was.
-  for (const bad of ['sk-plain', ['glm'], 7, { glm: { apiKey: 'a b' } }, { glm: { region: 'moon' } }, { glm: { claudeModel: 'bad model' } }, { other: {} }]) {
+  for (const bad of ['sk-plain', ['glm'], 7, { glm: { apiKey: 'a b' } }, { glm: { codingPlanKey: 'a b' } }, { glm: { region: 'moon' } }, { glm: { claudeModel: 'bad model' } }, { other: {} }]) {
     assert.throws(() => importFromSync({ db, sessionSecret: SECRET }, 'hal', bad), /INVALID_SYNC_VALUE/, JSON.stringify(bad));
   }
   assert.deepEqual(exportForSync({ db, sessionSecret: SECRET }, 'hal'), exported);
   // Unknown fields are dropped, known ones kept.
   importFromSync({ db, sessionSecret: SECRET }, 'jon', { glm: { apiKey: GLM_KEY, region: 'cn', extra: 'x' }, other: { a: 1 } });
-  assert.deepEqual(exportForSync({ db, sessionSecret: SECRET }, 'jon'), { glm: { apiKey: GLM_KEY, region: 'cn', claudeModel: '', claudeSmallModel: '' } });
+  assert.deepEqual(exportForSync({ db, sessionSecret: SECRET }, 'jon'), { glm: { apiKey: GLM_KEY, codingPlanKey: '', region: 'cn', claudeModel: '', claudeSmallModel: '' } });
   // An older engine still sends its Codex models: they are ignored, also when they are all there is, and the pull does not fail.
   importFromSync({ db, sessionSecret: SECRET }, 'kay', { glm: { apiKey: GLM_KEY, codexModel: 'glm-5-turbo' }, deepseek: { codexModel: 'deepseek-v4-pro' } });
-  assert.deepEqual(exportForSync({ db, sessionSecret: SECRET }, 'kay'), { glm: { apiKey: GLM_KEY, region: '', claudeModel: '', claudeSmallModel: '' } });
+  assert.deepEqual(exportForSync({ db, sessionSecret: SECRET }, 'kay'), { glm: { apiKey: GLM_KEY, codingPlanKey: '', region: '', claudeModel: '', claudeSmallModel: '' } });
   importFromSync({ db, sessionSecret: SECRET }, 'lee', { deepseek: { codexModel: 'deepseek-v4-pro' } });
   assert.equal(exportForSync({ db, sessionSecret: SECRET }, 'lee'), null);
 });
@@ -202,4 +208,62 @@ test('the routes answer 200 with status only, 400 with the English message, and 
     assert.equal((await call('PUT', { backend: 'glm', clear: true })).status, 200);
     assert.equal(JSON.parse((await call('GET')).text).backends.glm.keySet, false);
   } finally { await new Promise(resolve => { server.closeAllConnections?.(); server.close(resolve); }); }
+});
+
+test('GLM Coding Plan key: stored encrypted, never in a view, cleared on its own, and a Claude session gets it before the API key', () => {
+  const service = make();
+  // Only a Coding Plan key: enough to start; the session gets it.
+  service.save('mia', { backend: 'glm', coding_plan_key: PLAN_KEY, region: 'intl' });
+  assert.deepEqual(service.resolve('mia', 'glm'), { apiKey: PLAN_KEY, keySource: 'coding-plan', region: 'intl', claudeModel: '', claudeSmallModel: '' });
+  const view = service.view('mia').backends.glm;
+  assert.deepEqual([view.keySet, view.keySource, view.codingPlanKeySet, view.codingPlanKeySource], [false, null, true, 'own']);
+  assert.equal(JSON.stringify(service.view('mia')).includes(PLAN_KEY), false, 'the view never holds the key');
+  assert.equal(rawRow('agent-backends:mia').value.includes(PLAN_KEY), false, 'encrypted at rest');
+  // Both keys: the Coding Plan key wins for the Claude session, the API key is kept untouched.
+  service.save('mia', { backend: 'glm', api_key: GLM_KEY });
+  assert.equal(service.resolve('mia', 'glm').apiKey, PLAN_KEY);
+  assert.equal(service.resolve('mia', 'glm').keySource, 'coding-plan');
+  const env = registry.claudeEnv('glm', service.resolve('mia', 'glm')).set;
+  assert.equal(env.ANTHROPIC_AUTH_TOKEN, PLAN_KEY);
+  assert.equal(env.ANTHROPIC_BASE_URL, 'https://api.z.ai/api/anthropic', 'the same host per region');
+  assert.equal(exportForSync({ db, sessionSecret: SECRET }, 'mia').glm.apiKey, GLM_KEY, 'the API key is still stored for the other features');
+  // An empty Coding Plan key keeps the saved one; clearing it leaves the API key (and the other fields) alone.
+  service.save('mia', { backend: 'glm', coding_plan_key: '' });
+  assert.equal(service.resolve('mia', 'glm').apiKey, PLAN_KEY);
+  service.save('mia', { backend: 'glm', clear_coding_plan_key: true });
+  assert.deepEqual(service.resolve('mia', 'glm'), { apiKey: GLM_KEY, keySource: 'own', region: 'intl', claudeModel: '', claudeSmallModel: '' });
+  assert.equal(service.view('mia').backends.glm.codingPlanKeySet, false);
+  // `clear` removes only the API key.
+  service.save('mia', { backend: 'glm', coding_plan_key: PLAN_KEY });
+  service.save('mia', { backend: 'glm', clear: true });
+  assert.equal(service.resolve('mia', 'glm').apiKey, PLAN_KEY);
+  assert.equal(service.view('mia').backends.glm.keySet, false);
+  // Clearing the last key keeps the region; clearing everything removes the row.
+  service.save('mia', { backend: 'glm', clear_coding_plan_key: true });
+  assert.equal(service.resolve('mia', 'glm'), null);
+  assert.equal(service.view('mia').backends.glm.region, 'intl');
+  service.save('mia', { backend: 'glm', region: '' });
+  assert.equal(rawRow('agent-backends:mia'), undefined);
+  // DeepSeek has no Coding Plan key: the field is ignored.
+  service.save('mia', { backend: 'deepseek', api_key: DS_KEY, coding_plan_key: PLAN_KEY });
+  assert.equal(service.resolve('mia', 'deepseek').apiKey, DS_KEY);
+  assert.equal(rawRow('agent-backends:mia'), undefined);
+});
+
+test('GLM Coding Plan key: it travels in the agent-backends group, an entry without it still reads, and the save fires the group', () => {
+  const service = make();
+  const groups = [];
+  const off = syncStore.onSettingChanged(group => groups.push(group));
+  try { service.save('ned', { backend: 'glm', coding_plan_key: PLAN_KEY, api_key: GLM_KEY }); } finally { off(); }
+  assert.deepEqual(groups, [SYNC_GROUP], 'no new group');
+  const exported = exportForSync({ db, sessionSecret: SECRET }, 'ned');
+  assert.deepEqual(exported, { glm: { apiKey: GLM_KEY, codingPlanKey: PLAN_KEY, region: '', claudeModel: '', claudeSmallModel: '' } });
+  importFromSync({ db, sessionSecret: SECRET }, 'oli', JSON.parse(JSON.stringify(exported)));
+  assert.equal(make().resolve('oli', 'glm').apiKey, PLAN_KEY);
+  // An entry written before this field (or by an older engine) has none: the API key serves.
+  importFromSync({ db, sessionSecret: SECRET }, 'pam', { glm: { apiKey: GLM_KEY, region: 'cn' } });
+  assert.deepEqual(make().resolve('pam', 'glm'), { apiKey: GLM_KEY, keySource: 'own', region: 'cn', claudeModel: '', claudeSmallModel: '' });
+  // A Coding Plan key alone is a valid value.
+  importFromSync({ db, sessionSecret: SECRET }, 'quin', { glm: { codingPlanKey: PLAN_KEY } });
+  assert.equal(make().resolve('quin', 'glm').keySource, 'coding-plan');
 });

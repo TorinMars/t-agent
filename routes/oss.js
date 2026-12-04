@@ -27,7 +27,14 @@ function createOssRouter(options = {}) {
     res.json({ ...config, shared_from: service.isConfigured(owner(req)) ? null : linked.sharedFrom('oss') });
   });
   router.put('/config', (req, res) => res.json(service.saveConfig(owner(req), req.body)));
-  router.delete('/config', (req, res) => res.json(service.clearConfig(owner(req))));
+  // `?provider=oss|cos` removes the settings of that service only; without it both are removed.
+  router.delete('/config', (req, res) => res.json(service.clearConfig(owner(req), req.query.provider)));
+  // Which service uploads ("Two services side by side" in docs/design/upload-oss.md): { uploadProvider: 'oss' | 'cos' | '' }, at once, without Save.
+  router.put('/upload-provider', (req, res) => {
+    const value = req.body && req.body.uploadProvider;
+    if (value !== 'oss' && value !== 'cos' && value !== '') return res.status(400).json({ error: 'Invalid storage service' });
+    res.json(service.setUploadProvider(owner(req), value));
+  });
   // "Agent sessions can use OSS with tcli" (services/oss-agent-settings.js): GET / PUT { enabled }.
   const agentAccess = options.agentAccess || (() => require('../services/oss-agent-settings').ossAgentSettings());
   router.get('/agent-access', (req, res) => res.set('Cache-Control', 'no-store').json({ enabled: agentAccess().enabled() }));

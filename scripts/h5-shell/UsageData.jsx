@@ -57,7 +57,8 @@ export function nameOf(key) {
 const SURFACES = {
   header: 'Header', rail: 'Rail', 'bottom-nav': 'Bottom navigation', 'bottom-row': 'Bottom row', 'tool-row': 'Tool row', 'key-row': 'Key row', keyboard: 'On-screen keyboard',
   'task-list': 'Task list', 'task-menu': 'Session menu', attention: 'T-Attention', switcher: 'Switcher', columns: 'Columns', maps: 'Mind maps', design: 'Docs', files: 'Files',
-  chat: 'Chat', notice: 'Notice', page: 'Page', settings: 'Settings', 'menu:commands': 'Saved commands',
+  chat: 'Chat', notice: 'Notice', page: 'Page', settings: 'Settings', 'menu:commands': 'Saved commands', terminal: 'Terminal', notebook: 'Notebook',
+  learn: 'Learn', 'learn:mode': 'Learn mode', 'learn:coach': 'Learn coach', 'learn:listen': 'Learn listen', 'learn:ask': 'Learn ask', 'learn:chat': 'Learn chat',
 };
 export function surfaceName(surface) {
   if (Object.hasOwn(SURFACES, surface)) return t(SURFACES[surface]);

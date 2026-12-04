@@ -546,13 +546,13 @@ export function ChatView({ view, phone, keys, ui, open, back, openTranslator, re
             {moreButton}
           </Toolbar>
         </AppBar>
-        <Box id="h5-learn-chat" data-layout="phone" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>{conversation}</Box>
+        <Box id="h5-learn-chat" data-surface="learn:chat" data-layout="phone" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>{conversation}</Box>
         {dialogs}
       </>
     );
   }
   return (
-    <Box id="h5-learn-chat" data-layout="wide" data-readonly={readOnly ? 'true' : undefined} sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', minHeight: 0, height: '100%' }}>
+    <Box id="h5-learn-chat" data-surface="learn:chat" data-layout="wide" data-readonly={readOnly ? 'true' : undefined} sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', minHeight: 0, height: '100%' }}>
       <Box id="h5-learn-chats" sx={{ flex: '0 0 260px', width: 260, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: 1, borderColor: 'divider' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: 2, pr: 1, pt: 3, pb: 1, minHeight: 40 }}>
           <Typography variant="subtitle2" component="h2" sx={{ flex: '1 1 auto' }}>{t(readOnly ? 'Earlier chats' : 'Chats')}</Typography>

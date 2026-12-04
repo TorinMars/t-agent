@@ -469,7 +469,14 @@ function createAttentionWidgetRoutes({
   const nowMs = () => now().getTime();
   const scheduleCalls = { runNow, previewSchedule };
   // An action's answer: one item, its terminal read with routes/terminal.js terminalInfo.
-  const itemOut = (engine, item) => widgetItem(engine, item, engine === 'local' ? terminalInfo : null);
+  // A task of this machine's list whose session is on another engine (the tasks are on the main engine: context.tagent.instance names the engine of the
+  // session) has no terminal here: it shows without a session, never the terminal of this machine that has the same ids.
+  const itemOut = (engine, item) => {
+    const tagent = engine === 'local' && item && item.context && item.context.tagent;
+    let given = item;
+    if (tagent && typeof tagent === 'object' && tagent.instance && tagent.instance !== localInstanceId()) given = { ...item, context: { ...item.context, tagent: undefined } };
+    return widgetItem(engine, given, engine === 'local' ? terminalInfo : null);
+  };
   const remoteKinds = new Map(); // see remoteEngine
   const rowsOf = login => db.prepare('SELECT * FROM remote_servers WHERE owner_id = ? AND enabled = 1 ORDER BY created_at ASC, id ASC').all(login);
   // The engine of a key: this machine, or an enabled row of this owner (hidden ones too: an item the window already has stays reachable).
@@ -832,12 +839,13 @@ function createAttentionWidgetRoutes({
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     if (!text || text.length > REPLY_MAX) throw invalid(`text must be 1 to ${REPLY_MAX} characters`);
     if (key.engine !== 'local') throw new WidgetError('REPLY_REMOTE', 'Replies go only to terminals on this machine', 409);
-    const item = service.get(key.id);
+    const item = await service.get(key.id);
     if (!item) throw new WidgetError('NOT_FOUND', 'Task not found', 404);
+    if (item.context && item.context.tagent && item.context.tagent.instance && item.context.tagent.instance !== localInstanceId()) throw new WidgetError('REPLY_REMOTE', 'Replies go only to terminals on this machine', 409);
     const session = sessionOf('local', item, null);
     if (!session) throw new WidgetError('NO_SESSION', 'This task has no agent terminal', 409);
     if (!sendToTerminal(session.task_id, session.terminal_id, text)) throw new WidgetError('TERMINAL_NOT_RUNNING', "The agent's terminal is not running", 409);
-    service.update(key.id, { activity: { kind: 'note', text: REPLY_NOTE } }, { actor: 'user' });
+    await service.update(key.id, { activity: { kind: 'note', text: REPLY_NOTE } }, { actor: 'user' });
     res.json({ ok: true });
   }));
 

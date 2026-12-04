@@ -10,10 +10,13 @@ const LINK_SECONDS = 24 * 60 * 60;
 class OssImageError extends Error {
   constructor(message, statusCode = 400) { super(message); this.statusCode = statusCode; }
 }
-// `provider`: 'oss' (Alibaba Cloud OSS, what every setting made before COS existed is) or 'cos' (Tencent Cloud COS). The key fields keep their names for both:
-// `accessKeyId` holds the SecretId and `accessKeySecret` the SecretKey of COS ("Tencent Cloud COS" in docs/design/upload-oss.md).
+// Two storage services can be set up at the same time: 'oss' (Alibaba Cloud OSS) and 'cos' (Tencent Cloud COS). Each has its own region, bucket, keys,
+// path prefix and public address, and one of them (`uploadProvider`, or none) is the one that uploads, share links and tcli use ("Two services side by
+// side" in docs/design/upload-oss.md). The key fields keep their names for both: `accessKeyId` holds the SecretId and `accessKeySecret` the SecretKey of COS.
 const PROVIDERS = { oss: 'OSS', cos: 'COS' };
-const defaults = () => ({ enabled: false, provider: 'oss', region: '', bucket: '', accessKeyId: '', accessKeySecret: '', prefix: 'terminal-images/', publicBaseUrl: '' });
+const PROVIDER_IDS = Object.keys(PROVIDERS);
+const FIELD_KEYS = ['region', 'bucket', 'accessKeyId', 'accessKeySecret', 'prefix', 'publicBaseUrl'];
+const emptyService = () => ({ region: '', bucket: '', accessKeyId: '', accessKeySecret: '', prefix: 'terminal-images/', publicBaseUrl: '' });
 const text = value => typeof value === 'string' ? value.trim() : '';
 const controls = /[\x00-\x20\x7f]/;
 function publicUrl(value) {
@@ -68,15 +71,15 @@ function signPolicy(accessKeySecret, day, region, encodedPolicy) {
   const key = ['oss', 'aliyun_v4_request'].reduce((current, part) => hmac(current, part), hmac(hmac(`aliyun_v4${accessKeySecret}`, day), region));
   return crypto.createHmac('sha256', key).update(encodedPolicy).digest('hex');
 }
-// The settings as typed, checked the way Save checks them (the secret kept from `old` when the field is empty). Nothing is stored.
+// The settings of one service as typed, checked the way Save checks them (the secret kept from `old`, the saved settings of that same service, when the
+// field is empty). Nothing is stored. Whether the service is the one used for upload is not part of it (`uploadProvider`).
 function normalize(old, body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new OssImageError('Invalid OSS configuration');
-  if (body.provider !== undefined && !Object.hasOwn(PROVIDERS, body.provider)) throw new OssImageError('Invalid storage service');
+  if (body.provider !== undefined && (typeof body.provider !== 'string' || !Object.hasOwn(PROVIDERS, body.provider))) throw new OssImageError('Invalid storage service');
   const provider = body.provider || 'oss';
   const next = {
-    enabled: body.enabled === true, provider, region: text(body.region), bucket: text(body.bucket),
-    // The saved secret is kept only for the same service: a secret of one cloud is no use to the other.
-    accessKeyId: text(body.accessKeyId), accessKeySecret: text(body.accessKeySecret) || (old.provider === provider ? old.accessKeySecret : ''),
+    provider, region: text(body.region), bucket: text(body.bucket),
+    accessKeyId: text(body.accessKeyId), accessKeySecret: text(body.accessKeySecret) || old.accessKeySecret || '',
     prefix: text(body.prefix).replace(/^\/+|\/+$/g, ''), publicBaseUrl: publicUrl(body.publicBaseUrl || ''),
   };
   if (provider === 'cos') {
@@ -91,27 +94,106 @@ function normalize(old, body) {
   if (next.prefix) next.prefix += '/';
   return next;
 }
+// ---- The stored value ----
+// Stored (one encrypted `oss-images:<owner>` row, and the value that travels in the sync group `oss`):
+//   { enabled, provider, region, bucket, accessKeyId, accessKeySecret, prefix, publicBaseUrl,   // the OLD shape: what an older engine reads
+//     uploadProvider: 'oss' | 'cos' | '', providers: { oss: { ...six fields }, cos: { ...six fields } } }
+// The top-level fields mirror the service used for upload (`provider` = `uploadProvider`, `enabled` = there is one); while upload is off they mirror the
+// service the person set up last. `providers` is what this version reads; an old value (no `providers`) is the setting of its `provider`.
+const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const hasKeys = config => Boolean(config.region || config.bucket || config.accessKeyId || config.accessKeySecret);
+const isComplete = config => Boolean(config.region && config.bucket && config.accessKeyId && config.accessKeySecret);
+const pickFields = source => Object.fromEntries(FIELD_KEYS.map(key => [key, typeof source[key] === 'string' ? source[key] : emptyService()[key]]));
+// The two services and the upload choice of any stored value, old or new: { upload, mirror, providers }. An upload provider whose settings are not
+// complete cannot upload, so it counts as none.
+function fromStored(stored) {
+  const state = { upload: '', mirror: 'oss', providers: { oss: emptyService(), cos: emptyService() } };
+  if (!isObject(stored)) return state;
+  if (isObject(stored.providers)) {
+    for (const id of PROVIDER_IDS) if (isObject(stored.providers[id])) state.providers[id] = pickFields(stored.providers[id]);
+    state.upload = PROVIDER_IDS.includes(stored.uploadProvider) ? stored.uploadProvider : '';
+    state.mirror = stored.provider === 'cos' ? 'cos' : 'oss'; // a setting made before COS existed has no provider
+  } else {
+    const id = stored.provider === 'cos' ? 'cos' : 'oss';
+    state.providers[id] = pickFields(stored);
+    state.mirror = id;
+    state.upload = stored.enabled === true ? id : '';
+  }
+  if (state.upload && !isComplete(state.providers[state.upload])) state.upload = '';
+  return state;
+}
+// The mirror: the upload service, else the one last used while upload is off (and still has settings), else the other one if it has some.
+function mirrorOf(state) {
+  if (state.upload) return state.upload;
+  if (hasKeys(state.providers[state.mirror])) return state.mirror;
+  return PROVIDER_IDS.find(id => hasKeys(state.providers[id])) || state.mirror;
+}
+// The value to store, or null when nothing is set up and nothing is on.
+function toStored(state) {
+  if (!state.upload && !PROVIDER_IDS.some(id => hasKeys(state.providers[id]))) return null;
+  const provider = mirrorOf(state);
+  return {
+    enabled: Boolean(state.upload), provider, ...state.providers[provider], uploadProvider: state.upload,
+    providers: { oss: { ...state.providers.oss }, cos: { ...state.providers.cos } },
+  };
+}
+// A value from a linked device. A new-shape value replaces ours (the sync keeps the newer value of a group, as for every group). An old-shape value
+// (an engine of an older version, one service) is only the setting of ITS service: the other service here stays, and the upload choice follows the
+// old engine's `enabled` ("Two services side by side" in docs/design/upload-oss.md).
+function mergeIncoming(current, incoming) {
+  if (!isObject(incoming)) return fromStored(null);
+  if (isObject(incoming.providers)) return fromStored(incoming);
+  const old = fromStored(incoming);
+  const merged = { ...current, providers: { ...current.providers }, mirror: old.mirror };
+  merged.providers[old.mirror] = old.providers[old.mirror];
+  merged.upload = old.upload; // the old engine has one service: upload is that one, or off
+  return merged;
+}
+// The service a request body names ('oss' when it names none or something unknown; `normalize` refuses the unknown).
+const serviceOf = body => (body && typeof body.provider === 'string' && Object.hasOwn(PROVIDERS, body.provider) ? body.provider : 'oss');
+const publicService = config => { const { accessKeySecret, ...visible } = config; return { ...visible, hasAccessKeySecret: Boolean(accessKeySecret) }; };
+
 function createOssImages({ db, sessionSecret, createClient = options => new OSS(options), createCos = options => createCosClient(options) }) {
   // The client of the service the settings name; both answer the calls of services/oss-files.js and services/oss-test.js.
   const clientFor = config => (config.provider === 'cos'
     ? createCos({ region: config.region, bucket: config.bucket, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret })
     : createClient({ region: config.region, bucket: config.bucket, accessKeyId: config.accessKeyId, accessKeySecret: config.accessKeySecret, secure: true, authorizationV4: true }));
   const key = owner => `oss-images:${owner}`;
-  function read(owner) {
+  const loadServices = owner => {
     const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(key(owner));
-    if (!row) return defaults();
-    const stored = JSON.parse(decryptToken(row.value, sessionSecret));
-    return { ...defaults(), ...stored, provider: stored.provider === 'cos' ? 'cos' : 'oss' }; // a setting made before COS existed has no provider
+    return row ? fromStored(JSON.parse(decryptToken(row.value, sessionSecret))) : fromStored(null);
+  };
+  function storeServices(owner, state) {
+    const stored = toStored(state);
+    if (stored) {
+      db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(key(owner), encryptToken(JSON.stringify(stored), sessionSecret));
+    } else db.prepare('DELETE FROM system_state WHERE key = ?').run(key(owner));
+    syncStore.settingChanged(SYNC_GROUP);
   }
-  function safe(config) {
-    const { accessKeySecret, ...visible } = config;
-    return { ...visible, hasAccessKeySecret: Boolean(accessKeySecret) };
+  // The service used for upload (or the mirror one, with `enabled: false`), as one flat setting: what signing and the clients of tcli work with.
+  function read(owner) {
+    const state = loadServices(owner);
+    const provider = mirrorOf(state);
+    return { enabled: Boolean(state.upload), provider, ...state.providers[provider] };
   }
+  // What the page gets: both services, their secrets reduced to a flag, the upload choice, and the old flat fields of the mirror service.
+  function safe(state) {
+    const provider = mirrorOf(state);
+    return {
+      ...publicService({ enabled: Boolean(state.upload), provider, ...state.providers[provider] }), uploadProvider: state.upload,
+      providers: { oss: publicService(state.providers.oss), cos: publicService(state.providers.cos) },
+    };
+  }
+  const providerOf = value => {
+    if (typeof value !== 'string' || !Object.hasOwn(PROVIDERS, value)) throw new OssImageError('Invalid storage service');
+    return value;
+  };
   return {
-    getConfig(owner) { return safe(read(owner)); },
+    getConfig(owner) { return safe(loadServices(owner)); },
     // The condition `signUpload` refuses on, for the routes that may send the call to a linked service (services/linked-capabilities.js).
-    isConfigured(owner) { return Boolean(read(owner).enabled); },
-    // For services/oss-files.js: a client of the configured bucket, or null when upload is not enabled. The secret stays inside the client;
+    isConfigured(owner) { return Boolean(loadServices(owner).upload); },
+    // For services/oss-files.js: a client of the bucket used for upload, or null when upload is not enabled. The secret stays inside the client;
     // what is returned next to it holds none.
     openClient(owner) {
       const config = read(owner);
@@ -119,17 +201,39 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
       const client = clientFor(config);
       return { client, provider: config.provider, region: config.region, bucket: config.bucket, prefix: config.prefix, publicBaseUrl: config.publicBaseUrl };
     },
+    // Saves the settings of ONE service (`body.provider`, 'oss' when absent) and leaves the other one alone. `body.enabled`: true makes it the upload
+    // service (the other one is off then), false turns upload off when it was the upload service, absent leaves the choice as it is.
     saveConfig(owner, body) {
-      const next = normalize(read(owner), body);
-      db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(key(owner), encryptToken(JSON.stringify(next), sessionSecret));
-      syncStore.settingChanged(SYNC_GROUP);
-      return safe(next);
+      const state = loadServices(owner);
+      const { provider, ...fields } = normalize(state.providers[serviceOf(body)], body);
+      state.providers[provider] = fields;
+      state.mirror = provider;
+      if (body.enabled === true) state.upload = provider;
+      else if (body.enabled === false && state.upload === provider) state.upload = '';
+      storeServices(owner, state);
+      return safe(state);
     },
-    clearConfig(owner) {
-      db.prepare('DELETE FROM system_state WHERE key = ?').run(key(owner));
-      syncStore.settingChanged(SYNC_GROUP);
-      return safe(defaults());
+    // Which service uploads: 'oss', 'cos' or '' (none). A service can be chosen only with complete saved settings.
+    setUploadProvider(owner, value) {
+      const state = loadServices(owner);
+      if (value !== '' && value !== null) {
+        providerOf(value);
+        if (!isComplete(state.providers[value])) throw new OssImageError('Save the settings of this storage service first');
+      }
+      state.upload = value || '';
+      if (state.upload) state.mirror = state.upload;
+      storeServices(owner, state);
+      return safe(state);
+    },
+    // Removes the settings of one service (upload turns off when it was that one), or of both when `provider` is absent.
+    clearConfig(owner, provider) {
+      const state = loadServices(owner);
+      for (const id of provider === undefined || provider === null ? PROVIDER_IDS : [providerOf(provider)]) {
+        state.providers[id] = emptyService();
+        if (state.upload === id) state.upload = '';
+      }
+      storeServices(owner, state);
+      return safe(state);
     },
     // The browser uploads the file straight to OSS with a form POST; this only signs what that POST may contain (one object key, one
     // content type, one content disposition, exactly the announced size, valid for a few minutes), so the AccessKey secret never leaves
@@ -141,7 +245,7 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
       return signFor(config, body, {});
     },
     // The settings as typed (not stored, the saved secret kept when the field is empty) for the "Test upload" check (services/oss-test.js).
-    settingsForTest(owner, body) { return normalize(read(owner), body); },
+    settingsForTest(owner, body) { return normalize(loadServices(owner).providers[serviceOf(body)], body); },
     // A client for settings as typed ("Test upload").
     clientFor,
     // The same signing for those settings: `folder` puts the object under `<prefix><folder>`, and no download link is made.
@@ -233,7 +337,16 @@ function createOssImages({ db, sessionSecret, createClient = options => new OSS(
 // Settings sync across linked devices (services/settings-sync.js): the whole stored configuration, the AccessKey secret included, or null. Only the
 // sync calls these, and it sends the value encrypted; a page never gets it.
 const SYNC_GROUP = 'oss';
-const exportForSync = ({ db, sessionSecret }, owner) => syncStore.readState(db, `oss-images:${owner}`, sessionSecret);
-const importFromSync = ({ db, sessionSecret }, owner, value) => syncStore.writeState(db, `oss-images:${owner}`, syncStore.objectOrNull(value), sessionSecret);
+// The stored value as it is kept (old fields and `providers`), also for a row an older version wrote: it is read as the setting of its service.
+const exportForSync = ({ db, sessionSecret }, owner) => {
+  const stored = syncStore.readState(db, `oss-images:${owner}`, sessionSecret);
+  return stored === null ? null : toStored(fromStored(stored));
+};
+const importFromSync = ({ db, sessionSecret }, owner, value) => {
+  const incoming = syncStore.objectOrNull(value);
+  if (incoming === null) return syncStore.writeState(db, `oss-images:${owner}`, null, sessionSecret);
+  const current = fromStored(syncStore.readState(db, `oss-images:${owner}`, sessionSecret));
+  return syncStore.writeState(db, `oss-images:${owner}`, toStored(mergeIncoming(current, incoming)), sessionSecret);
+};
 
-module.exports = { SYNC_GROUP, exportForSync, importFromSync, createOssImages, OssImageError, MAX_IMAGE_BYTES, MAX_FILE_BYTES, ACTIVE_TYPE, signPolicy, fileName, fileType, attachment };
+module.exports = { SYNC_GROUP, fromStored, toStored, exportForSync, importFromSync, createOssImages, OssImageError, MAX_IMAGE_BYTES, MAX_FILE_BYTES, ACTIVE_TYPE, signPolicy, fileName, fileType, attachment };

@@ -252,6 +252,7 @@ I18n.add({
   "Invalid region format, e.g. ap-guangzhou": "Region 格式无效，例如 ap-guangzhou",
   "Invalid bucket name; a COS bucket name ends with its APPID, e.g. images-1250000000": "Bucket 名称无效；COS 的存储桶名称以 APPID 结尾，例如 images-1250000000",
   "Invalid storage service": "存储服务无效",
+  "Save the settings of this storage service first": "请先保存此存储服务的设置",
   "Invalid request": "请求内容不正确",
   "Invalid translation configuration": "翻译配置无效",
   "live": "live（实时）",

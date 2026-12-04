@@ -25,7 +25,9 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
       window.calls = [];
       window.makeTr = () => ({ provider: 'deepseek', providers: { deepseek: { label: 'DeepSeek', hasApiKey: true, baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' }, glm: { label: 'GLM', hasApiKey: false, baseUrl: 'https://glm.example/v4', model: 'glm-4' } } });
       window.makeVi = () => ({ keySource: 'none', region: 'cn', regions: { cn: { label: 'China', endpoint: 'wss://cn.example/ws' }, intl: { label: 'International', endpoint: 'wss://intl.example/ws' } }, language: 'zh', languages: { zh: 'Chinese', en: 'English' }, model: 'asr-1', noiseThreshold: null, hotwords: '', vocabularyId: '', endpoint: '' });
-      window.state = { tr: makeTr(), vi: makeVi(), work_dir: null, mode: 'remote', oss: { enabled: false, region: 'oss-cn-hangzhou', bucket: 'b1', accessKeyId: 'id1', prefix: 'p/', publicBaseUrl: '', hasAccessKeySecret: true } };
+      window.state = { tr: makeTr(), vi: makeVi(), work_dir: null, mode: 'remote', oss: { uploadProvider: '', providers: { oss: { region: 'oss-cn-hangzhou', bucket: 'b1', accessKeyId: 'id1', prefix: 'p/', publicBaseUrl: '', hasAccessKeySecret: true }, cos: { region: '', bucket: '', accessKeyId: '', prefix: '', publicBaseUrl: '', hasAccessKeySecret: false } } } };
+      // The server's side of /api/oss/config (services/oss-images.js): both services kept, one (or none) used for upload.
+      window.ossView = () => ({ ...state.oss, enabled: Boolean(state.oss.uploadProvider) });
       window.fetch = async (url, options = {}) => {
         const method = options.method || 'GET';
         const body = options.body ? JSON.parse(options.body) : undefined;
@@ -33,11 +35,12 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
         const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
         if (url === '/auth/me') return reply({ work_dir: state.work_dir, effective_work_dir: '/home/t/tasks', access_mode: state.mode, authenticator_bound: true, listen_host: '127.0.0.1' });
         if (url === '/auth/settings') { state.work_dir = body.work_dir; return reply({ ok: true }); }
-        if (url === '/api/oss/config' && method === 'GET') return reply(state.oss);
-        if (url === '/api/oss/config' && method === 'PUT') { state.oss = { ...state.oss, ...body, hasAccessKeySecret: true }; delete state.oss.accessKeySecret; return reply(state.oss); }
+        if (url === '/api/oss/config' && method === 'GET') return reply(ossView());
+        if (url === '/api/oss/config' && method === 'PUT') { const { provider, accessKeySecret, ...fields } = body; state.oss.providers[provider] = { ...fields, hasAccessKeySecret: state.oss.providers[provider].hasAccessKeySecret || Boolean(accessKeySecret) }; return reply(ossView()); }
+        if (url === '/api/oss/upload-provider' && method === 'PUT') { state.oss.uploadProvider = body.uploadProvider; return reply(ossView()); }
         if (url === '/api/oss/test' && method === 'POST') { if (state.ossTest === 404) return reply({ error: 'NOT_FOUND' }, 404); return reply(state.ossTest); }
         if (url === '/api/oss/test/finish' && method === 'POST') return reply({ ok: true });
-        if (url === '/api/oss/config' && method === 'DELETE') { state.oss = { enabled: false, hasAccessKeySecret: false }; return reply(state.oss); }
+        if (url.startsWith('/api/oss/config?provider=') && method === 'DELETE') { const provider = url.split('=')[1]; state.oss.providers[provider] = { region: '', bucket: '', accessKeyId: '', prefix: '', publicBaseUrl: '', hasAccessKeySecret: false }; if (state.oss.uploadProvider === provider) state.oss.uploadProvider = ''; return reply(ossView()); }
         if (url === '/api/translate/config' && method === 'GET') return reply({ provider: state.tr.provider, providers: state.tr.providers });
         if (url === '/api/translate/config' && method === 'PUT') { state.tr.provider = body.provider; Object.assign(state.tr.providers[body.provider], { baseUrl: body.baseUrl, model: body.model, hasApiKey: state.tr.providers[body.provider].hasApiKey || Boolean(body.apiKey) }); return reply({ ok: true }); }
         if (url === '/api/translate/config' && method === 'DELETE') { state.tr = makeTr(); return reply({ ok: true }); }
@@ -84,7 +87,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // Working directory: the effective default is shown; an unchanged default stays inherited, a new path is saved, clearing restores the default.
     // Its group "Tasks and files" reads both of its parts when it opens.
     await openGroup('tasks-files');
-    assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Image and file upload', 'Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends']);
+    assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Alibaba Cloud OSS', 'Tencent Cloud COS', 'Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends']);
     await page.waitForFunction(() => document.getElementById('h5-workdir').value === '/home/t/tasks');
     // Save is disabled until something in its card changed; typing the default back disables it again, so the default is never saved as a fixed path.
     assert.equal(await page.locator('#h5-workdir-save').isDisabled(), true, 'Save is disabled while nothing changed');
@@ -108,13 +111,22 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.waitForFunction(() => document.getElementById('h5-oss-bucket').value === 'b1');
     assert.equal(await page.inputValue('#h5-oss-accessKeySecret'), '');
     assert.equal(await page.locator('#h5-oss-secret-hint').textContent(), 'Secret saved; leave empty to keep it.');
-    await page.check('#h5-oss-enabled');
+    // Two cards, one per storage service, each with a switch "Use for image and file upload" that takes effect at once (turning one on turns the other off).
+    assert.deepEqual(await page.locator('#h5-sec-oss-title, #h5-sec-cos-title').allTextContents(), ['Alibaba Cloud OSS', 'Tencent Cloud COS']);
+    assert.equal(await page.locator('#h5-oss-enabled-desc').textContent(), 'Only one storage service is used for uploads.');
+    assert.equal(await page.isChecked('#h5-oss-enabled'), false);
+    assert.equal(await page.isDisabled('#h5-cos-enabled'), true, 'a service without saved settings cannot be chosen');
     await page.fill('#h5-oss-bucket', 'b2');
     await page.click('#h5-oss-save');
-    await page.waitForFunction(() => state.oss.bucket === 'b2');
+    await page.waitForFunction(() => state.oss.providers.oss.bucket === 'b2');
     const put = (await calls()).find(call => call.method === 'PUT' && call.url === '/api/oss/config');
-    assert.equal(put.body.enabled, true);
+    assert.equal(put.body.provider, 'oss');
+    assert.equal(Object.hasOwn(put.body, 'enabled'), false, 'Save does not change which service uploads');
     assert.equal(put.body.accessKeySecret, '');
+    await page.locator('.h5-notice-action-button[data-action="Enable"]').waitFor(); // saved while nothing is used for upload: the notice offers the switch
+    await page.locator('.h5-notice-action-button[data-action="Enable"]').click();
+    await page.waitForFunction(() => state.oss.uploadProvider === 'oss' && document.getElementById('h5-oss-enabled').checked);
+    assert.deepEqual((await calls()).filter(call => call.url === '/api/oss/upload-provider').map(call => call.body), [{ uploadProvider: 'oss' }]);
     // Test upload: the fields as typed go to the server (saved or not); the server names the failing step, and the page then sends one small form POST to
     // the bucket the way a real upload does, which is the CORS check. Each result has its own sentence under the card.
     const bucket = 'https://b2.oss-cn-hangzhou.aliyuncs.com/';
@@ -145,59 +157,65 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.match(await testIt({ ok: false, step: 'object' }, 'ok'), /^The key works, but writing, reading or deleting a test file failed\./);
     assert.equal(await testIt({ ok: true, cors }, 'blocked'), 'This page could not send the test file to the bucket. Add a CORS rule to the bucket that allows POST from http://app.test.');
     assert.match(await testIt({ ok: true, cors }, 'refused'), /refused the test file sent from this page \(AccessDenied\)/);
-    // Tencent Cloud COS: the service list changes the labels and empties the fields of the other service; the choice goes to the server with the form;
-    // choosing the saved service again brings its fields back.
-    assert.equal(await page.inputValue('#h5-oss-provider'), 'oss');
-    assert.deepEqual(await page.locator('#h5-oss-provider option').allTextContents(), ['Alibaba Cloud OSS', 'Tencent Cloud COS']);
-    assert.equal(await page.locator('#h5-oss-cos-hint').count(), 0);
-    await page.selectOption('#h5-oss-provider', 'cos');
-    assert.equal(await page.inputValue('#h5-oss-bucket'), '', 'the OSS bucket is not carried to COS');
-    assert.equal(await page.inputValue('#h5-oss-prefix'), 'p/', 'the path prefix is kept');
-    assert.equal(await page.locator('label[for="h5-oss-accessKeyId"]').textContent(), 'SecretId');
-    assert.equal(await page.locator('label[for="h5-oss-accessKeySecret"]').textContent(), 'SecretKey');
-    assert.equal(await page.locator('label[for="h5-oss-region"]').textContent(), 'Region (e.g. ap-guangzhou)');
-    assert.equal(await page.locator('#h5-oss-secret-hint').textContent(), 'The secret is required for first-time setup.', 'the OSS secret is not offered for COS');
-    assert.match(await page.locator('#h5-oss-cos-hint').textContent(), /straight to COS/);
-    await page.fill('#h5-oss-region', 'ap-guangzhou');
-    await page.fill('#h5-oss-bucket', 'images-1250000000');
-    await page.fill('#h5-oss-accessKeyId', 'AKIDx');
-    await page.fill('#h5-oss-accessKeySecret', 'keyy');
+    // Tencent Cloud COS has its own card (h5-cos-*): its own labels and hint, its own fields, and nothing of the OSS card is carried into it.
+    assert.equal(await page.inputValue('#h5-cos-bucket'), '', 'the OSS bucket is not carried to COS');
+    assert.equal(await page.inputValue('#h5-cos-prefix'), '');
+    assert.equal(await page.locator('label[for="h5-cos-accessKeyId"]').textContent(), 'SecretId');
+    assert.equal(await page.locator('label[for="h5-cos-accessKeySecret"]').textContent(), 'SecretKey');
+    assert.equal(await page.locator('label[for="h5-cos-region"]').textContent(), 'Region (e.g. ap-guangzhou)');
+    assert.equal(await page.locator('#h5-cos-secret-hint').textContent(), 'The secret is required for first-time setup.', 'the OSS secret is not offered for COS');
+    assert.match(await page.locator('#h5-cos-hint').textContent(), /straight to COS/);
+    assert.doesNotMatch(await page.locator('#h5-oss-hint').textContent(), /straight to COS/);
+    await page.fill('#h5-cos-region', 'ap-guangzhou');
+    await page.fill('#h5-cos-bucket', 'images-1250000000');
+    await page.fill('#h5-cos-accessKeyId', 'AKIDx');
+    await page.fill('#h5-cos-accessKeySecret', 'keyy');
     await page.evaluate(() => { window.state.ossTest = { ok: false, step: 'credentials' }; window.calls.length = 0; });
-    await page.click('#h5-oss-test');
-    await page.waitForFunction(() => document.getElementById('h5-oss-test-result').textContent.length > 0);
-    assert.match(await page.locator('#h5-oss-test-result').textContent(), /^The SecretId or SecretKey was not accepted\./);
+    await page.click('#h5-cos-test');
+    await page.waitForFunction(() => document.getElementById('h5-cos-test-result').textContent.length > 0);
+    assert.match(await page.locator('#h5-cos-test-result').textContent(), /^The SecretId or SecretKey was not accepted\./);
     const cosTest = (await calls()).find(call => call.url === '/api/oss/test');
     assert.equal(cosTest.body.provider, 'cos');
     assert.equal(cosTest.body.bucket, 'images-1250000000');
-    await page.selectOption('#h5-oss-provider', 'oss');
-    assert.equal(await page.inputValue('#h5-oss-bucket'), 'b2', 'the saved OSS fields come back');
-    assert.equal(await page.inputValue('#h5-oss-accessKeySecret'), '');
-    assert.equal(await page.locator('#h5-oss-secret-hint').textContent(), 'Secret saved; leave empty to keep it.');
-    assert.equal(await page.locator('#h5-oss-test-result').textContent(), '', 'the result of the other service is cleared');
+    assert.match(await page.locator('#h5-oss-test-result').textContent(), /refused the test file/, 'each card keeps its own test result');
+    assert.equal(await page.isDisabled('#h5-cos-enabled'), true, 'not saved yet: it cannot be chosen');
+    await page.click('#h5-cos-save');
+    await page.waitForFunction(() => state.oss.providers.cos.bucket === 'images-1250000000');
+    assert.equal(await page.inputValue('#h5-oss-bucket'), 'b2', 'the OSS card keeps its fields');
+    assert.equal(await page.locator('#h5-cos-secret-hint').textContent(), 'Secret saved; leave empty to keep it.');
+    assert.equal(await page.isChecked('#h5-oss-enabled'), true, 'saving COS does not change which service uploads');
+    await page.click('#h5-cos-enabled');
+    await page.waitForFunction(() => state.oss.uploadProvider === 'cos' && document.getElementById('h5-cos-enabled').checked && !document.getElementById('h5-oss-enabled').checked);
+    await page.click('#h5-oss-enabled');
+    await page.waitForFunction(() => state.oss.uploadProvider === 'oss' && !document.getElementById('h5-cos-enabled').checked, null, { timeout: 5000 });
     // An older server has no route: the button goes away.
     await page.evaluate(() => { window.state.ossTest = 404; });
     await page.click('#h5-oss-test');
     await page.waitForFunction(() => !document.getElementById('h5-oss-test'));
 
-    // First Save with every field but the box ticked: the after-save message is a notice whose Enable action ticks the box and saves.
-    await page.uncheck('#h5-oss-enabled');
+    // Both off means upload is off. A Save while nothing is used for upload says so with a notice whose Enable action turns the saved service on.
+    await page.click('#h5-oss-enabled');
+    await page.waitForFunction(() => state.oss.uploadProvider === '' && !document.getElementById('h5-oss-enabled').checked);
     await page.fill('#h5-oss-bucket', 'b3');
     await page.click('#h5-oss-save');
-    await page.waitForFunction(() => state.oss.bucket === 'b3' && state.oss.enabled === false);
+    await page.waitForFunction(() => state.oss.providers.oss.bucket === 'b3' && state.oss.uploadProvider === '');
     await page.locator('.h5-notice-action-button[data-action="Enable"]').waitFor();
-    assert.match(await page.locator('.h5-notice, [role="status"], [role="alert"]').filter({ hasText: 'upload is not enabled' }).first().textContent(), /Tick “Enable image and file upload”/);
+    assert.match(await page.locator('.h5-notice, [role="status"], [role="alert"]').filter({ hasText: 'upload is not enabled' }).first().textContent(), /Turn on “Use for image and file upload”/);
     await page.locator('.h5-notice-action-button[data-action="Enable"]').click();
-    await page.waitForFunction(() => state.oss.enabled === true);
+    await page.waitForFunction(() => state.oss.uploadProvider === 'oss');
     await page.waitForFunction(() => document.getElementById('h5-oss-enabled').checked);
 
     await page.click('#h5-oss-clear');
     const ossAsked = await answerConfirm(page, false, { touch: true });
     assert.match(ossAsked, /Delete the upload settings\?/);
     assert.match(ossAsked, /The bucket and its keys are removed from this device\./);
-    assert.equal(await page.evaluate(() => window.state.oss.hasAccessKeySecret), true, 'Cancel deletes nothing');
+    assert.equal(await page.evaluate(() => window.state.oss.providers.oss.hasAccessKeySecret), true, 'Cancel deletes nothing');
     await page.click('#h5-oss-clear');
     await answerConfirm(page, true, { touch: true });
-    await page.waitForFunction(() => state.oss.hasAccessKeySecret === false && document.getElementById('h5-oss-bucket').value === '');
+    await page.waitForFunction(() => state.oss.providers.oss.hasAccessKeySecret === false && document.getElementById('h5-oss-bucket').value === '');
+    assert.equal(await page.evaluate(() => state.oss.providers.cos.bucket), 'images-1250000000', 'deleting one service keeps the other');
+    assert.equal(await page.inputValue('#h5-cos-bucket'), 'images-1250000000');
+    assert.equal(await page.evaluate(() => state.oss.uploadProvider), '', 'the upload service was deleted: upload is off');
 
     // Translation (in "Voice and translation", after voice input): one key per provider; unsaved input survives switching providers; the saved key is never shown.
     await openGroup('voice-translate');
@@ -326,7 +344,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.fill('#h5-oss-bucket', 'edited-bucket');
     await backToList(page);
     await page.locator('#h5-close-settings').tap();
-    assert.match(await answerConfirm(page, false, { touch: true }), /Image and file upload has edits that are not saved\./);
+    assert.match(await answerConfirm(page, false, { touch: true }), /Alibaba Cloud OSS has edits that are not saved\./);
     await page.locator('#h5-close-settings').tap();
     await answerConfirm(page, true, { touch: true });
     await page.locator('#h5-settings').waitFor({ state: 'hidden' });

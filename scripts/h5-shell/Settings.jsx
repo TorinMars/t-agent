@@ -2,10 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Checkbox from '@mui/material/Checkbox';
 import Dialog from '@mui/material/Dialog';
 import Divider from '@mui/material/Divider';
-import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
@@ -48,17 +46,35 @@ const pagePath = () => (/^\/h5(\/|$)/.test(location.pathname) ? '/h5' : '/');
 // "<what> are removed from every linked device." while the settings are shared with a linked device, else from this device (the Delete questions).
 const removedText = (what, shared) => t(shared ? `${what} are removed from every linked device.` : `${what} are removed from this device.`);
 
-// The storage service of the upload card: Alibaba Cloud OSS (the default, and what every older setting is) or Tencent Cloud COS ("Tencent Cloud COS" in
-// docs/design/upload-oss.md). The fields are the same; their labels follow the service. `accessKeyId` holds a COS SecretId, `accessKeySecret` a SecretKey.
-const OSS_SERVICES = { oss: 'Alibaba Cloud OSS', cos: 'Tencent Cloud COS' };
-const OSS_LABELS = {
-  oss: { region: 'Region (e.g. oss-cn-hangzhou)', bucket: 'Bucket', accessKeyId: 'AccessKey ID', accessKeySecret: 'AccessKey Secret' },
-  cos: { region: 'Region (e.g. ap-guangzhou)', bucket: 'Bucket (name-APPID, e.g. images-1250000000)', accessKeyId: 'SecretId', accessKeySecret: 'SecretKey' },
+// The two storage services of "Image and file upload", each with its own card: Alibaba Cloud OSS and Tencent Cloud COS, both kept side by side, one of
+// them (or none) used for upload ("Two services side by side" in docs/design/upload-oss.md). The fields are the same; their labels follow the service.
+// `accessKeyId` holds a COS SecretId, `accessKeySecret` a SecretKey. The ids of the OSS card are `h5-oss-*`, those of the COS card `h5-cos-*`.
+const OSS_SERVICES = {
+  oss: {
+    title: 'Alibaba Cloud OSS', prefix: 'oss',
+    labels: { region: 'Region (e.g. oss-cn-hangzhou)', bucket: 'Bucket', accessKeyId: 'AccessKey ID', accessKeySecret: 'AccessKey Secret' },
+    hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.',
+  },
+  cos: {
+    title: 'Tencent Cloud COS', prefix: 'cos',
+    labels: { region: 'Region (e.g. ap-guangzhou)', bucket: 'Bucket (name-APPID, e.g. images-1250000000)', accessKeyId: 'SecretId', accessKeySecret: 'SecretKey' },
+    hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to COS, so the bucket needs a CORS rule that allows POST, with all headers, from this page’s address. Use the SecretId and SecretKey of a sub-account that may read, write and delete objects in this bucket.',
+  },
 };
 const OSS_FIELDS = [
   ['region'], ['bucket'], ['accessKeyId'], ['accessKeySecret'], ['prefix', 'Object path prefix'], ['publicBaseUrl', 'Public HTTPS address (optional)'],
 ];
-const ossLabel = (provider, key, fixed) => fixed || OSS_LABELS[provider][key];
+const EMPTY_OSS_FORM = { region: '', bucket: '', accessKeyId: '', accessKeySecret: '', prefix: '', publicBaseUrl: '' };
+// What GET /api/oss/config says about both services. A server of an older version answers one service in flat fields; that is the setting of its provider.
+function ossServices(config) {
+  const empty = { ...EMPTY_OSS_FORM, hasAccessKeySecret: false };
+  if (config && config.providers) return { oss: { ...empty, ...config.providers.oss }, cos: { ...empty, ...config.providers.cos } };
+  const provider = config && config.provider === 'cos' ? 'cos' : 'oss';
+  return { oss: { ...empty }, cos: { ...empty }, ...(config ? { [provider]: { ...empty, ...config } } : {}) };
+}
+const ossUploadProvider = config => (config && config.providers ? config.uploadProvider || '' : (config && config.enabled ? (config.provider === 'cos' ? 'cos' : 'oss') : ''));
+const ossComplete = service => Boolean(service.region && service.bucket && service.accessKeyId && service.hasAccessKeySecret);
+const ossLoadedForm = service => Object.fromEntries(OSS_FIELDS.map(([key]) => [key, key === 'accessKeySecret' ? '' : service[key] || '']));
 // A part of a group reads its data each time the group opens: `opened` counts the openings (0 before the first one).
 const useOnOpen = (opened, load) => useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
 
@@ -149,7 +165,6 @@ function OssAgentAccess({ opened }) {
   if (!setting.supported) return <span id="h5-oss-agent" hidden />;
   return (
     <Box id="h5-oss-agent" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-      <Divider sx={{ mx: -2, mb: 0.5 }} />
       <SwitchRow
         inputId="h5-oss-agent-enabled" label={t('Let agent sessions manage OSS files (tcli)')} checked={setting.enabled} disabled={!setting.loaded || busy} onChange={enabled => void change(enabled)}
         secondary={t('Claude sessions in T-Agent terminals can manage files in this bucket with tcli (list, upload, download, copy, move, delete). The access key stays on this server.')}
@@ -161,43 +176,59 @@ function OssAgentAccess({ opened }) {
   );
 }
 
+// "Image and file upload": two cards, one per storage service, and the card of the tcli switch. The parent reads `GET /api/oss/config` (both services and
+// the upload choice) each time the group opens; a card keeps its own form, Save, Test upload and Delete, and its switch "Use for image and file upload"
+// takes effect at once (`PUT /api/oss/upload-provider`: turning one on turns the other off).
 function OssSection({ opened }) {
-  const [form, setForm] = useState({ enabled: false, provider: 'oss', region: '', bucket: '', accessKeyId: '', accessKeySecret: '', prefix: '', publicBaseUrl: '' });
-  const [hasSecret, setHasSecret] = useState(false);
+  const [config, setConfig] = useState(null);
   const [shared, setShared] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const load = async () => {
+    try {
+      const answer = await api('GET', '/api/oss/config');
+      setConfig(answer);
+      setShared(answer.shared_from || null);
+      setLoadError('');
+    } catch (error) { setLoadError(failure(error)); }
+  };
+  useOnOpen(opened, load);
+  // After a save, a delete or a switch: the answer is shown at once and the settings are read again (a linked service that provides the upload may now be needed).
+  const changed = async answer => { setConfig(answer); await load(); };
+  return (
+    <>
+      {Object.keys(OSS_SERVICES).map((provider, index) => (
+        <OssServiceCard key={provider} provider={provider} config={config} shared={index === 0 ? shared : null} loadError={index === 0 ? loadError : ''} onConfig={changed} />
+      ))}
+      <Section id="oss-agent-card"><OssAgentAccess opened={opened} /></Section>
+    </>
+  );
+}
+
+function OssServiceCard({ provider, config, shared, loadError, onConfig }) {
+  const service = OSS_SERVICES[provider];
+  const loaded = config !== null;
+  const saved = useMemo(() => ossServices(config)[provider], [config, provider]);
+  const upload = ossUploadProvider(config);
+  const id = service.prefix; // the element ids: h5-oss-* and h5-cos-*
+  const [form, setForm] = useState(EMPTY_OSS_FORM);
   const [busy, setBusy] = useState(false);
   const [feedback, say, clearSaved] = useFeedback();
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState({ message: '', ok: false });
   const [testSupported, setTestSupported] = useState(true);
-  const persistRef = useRef(null);
-  const loadedRef = useRef(null); // the saved form: choosing the saved service again brings its fields back
   const [synced, track] = useSyncAfterSave('oss');
   const { shared: syncs } = useSettingsTab();
-  const guard = useUnsavedGuard(form, { title: 'Image and file upload', group: 'tasks-files' });
+  const guard = useUnsavedGuard(form, { title: service.title, group: 'tasks-files' });
   const set = key => event => { setForm(current => ({ ...current, [key]: event.target.value })); clearSaved(); };
-  // Another service has other regions, buckets and keys: those fields start empty (the path prefix and the public address are kept); the saved service's own come back.
-  const chooseService = provider => {
-    const saved = loadedRef.current;
-    setForm(current => (saved && saved.provider === provider
-      ? { ...current, provider, region: saved.region, bucket: saved.bucket, accessKeyId: saved.accessKeyId, accessKeySecret: '' }
-      : { ...current, provider, region: '', bucket: '', accessKeyId: '', accessKeySecret: '' }));
-    setHasSecret(Boolean(saved && saved.provider === provider && saved.hasSecret));
-    setTestResult({ message: '', ok: false });
-    clearSaved();
+  // The saved values come into the form when the page read them, unless there are edits that are not saved (they survive leaving the group).
+  const bring = (values, force = false) => {
+    if (!force && guard.unsaved()) return;
+    const next = ossLoadedForm(values);
+    guard.loaded(next);
+    setForm(next);
   };
-  const load = async () => {
-    try {
-      const config = await api('GET', '/api/oss/config');
-      const loaded = { enabled: Boolean(config.enabled), provider: config.provider === 'cos' ? 'cos' : 'oss', ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, key === 'accessKeySecret' ? '' : config[key] || ''])) };
-      guard.loaded(loaded);
-      loadedRef.current = { ...loaded, hasSecret: Boolean(config.hasAccessKeySecret) };
-      setForm(loaded);
-      setHasSecret(Boolean(config.hasAccessKeySecret));
-      setShared(config.shared_from || null);
-      say('');
-    } catch (error) { say(failure(error), true); }
-  };
+  useEffect(() => { if (loaded) bring(saved); }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps -- bring only reads
+  const typed = () => Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()]));
   // "Test upload": the server writes, reads back and deletes one tiny object with the fields as typed (saved or not), then this page sends a small form
   // POST of the kind a real upload makes, which is the bucket's CORS rule for this page's address ("Test upload" in docs/design/page-files-and-settings.md).
   // An answer of 404 means a server without the route: the button goes away.
@@ -206,63 +237,71 @@ function OssSection({ opened }) {
     setTestResult({ message: '', ok: false });
     const show = (message, ok = false) => setTestResult({ message: t(message), ok });
     try {
-      const payload = { enabled: form.enabled, provider: form.provider, ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()])) };
-      const answer = await api('POST', '/api/oss/test', payload);
-      if (!answer || !answer.ok) { show(stepText(answer && answer.step, { service: form.provider })); return; }
+      const answer = await api('POST', '/api/oss/test', { provider, ...typed() });
+      if (!answer || !answer.ok) { show(stepText(answer && answer.step, { service: provider })); return; }
       const probe = await probeCors(answer.cors.host, answer.cors.fields);
       void api('POST', '/api/oss/test/finish', { token: answer.cors.token }).catch(() => {});
-      if (probe.step) show(stepText(probe.step, { origin: location.origin, code: probe.code, service: form.provider }));
+      if (probe.step) show(stepText(probe.step, { origin: location.origin, code: probe.code, service: provider }));
       else show(TEST_SUCCESS, true);
     } catch (error) {
       if (error.status === 404) setTestSupported(false);
       else setTestResult({ message: failure(error), ok: false, error: true });
     } finally { setTesting(false); }
   };
-  const persist = async (remove, enableNow = false) => {
+  // The switch "Use for image and file upload": at once, without Save. The server turns the other service off.
+  const chooseUpload = async uploadProvider => {
+    setBusy(true);
+    try {
+      const answer = await api('PUT', '/api/oss/upload-provider', { uploadProvider });
+      await onConfig(answer);
+      say('Saved');
+      void track();
+    } catch (error) { say(failure(error), true); }
+    finally { setBusy(false); }
+  };
+  const persist = async remove => {
     if (remove && !await confirmAsk({ title: t('Delete the upload settings?'), body: [removedText('The bucket and its keys', syncs)], confirmLabel: t('Delete'), destructive: true })) return;
     setBusy(true);
-    const payload = { enabled: form.enabled || enableNow, provider: form.provider, ...Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()])) };
     try {
-      const saved = remove ? await api('DELETE', '/api/oss/config') : await api('PUT', '/api/oss/config', payload);
-      await load();
-      // Saved with the box unticked: the next step is one tap away, a notice whose action ticks the box and saves (the form is unchanged by the first save).
-      if (!remove && !saved.enabled) {
+      const answer = remove ? await api('DELETE', `/api/oss/config?provider=${provider}`) : await api('PUT', '/api/oss/config', { provider, ...typed() });
+      bring(ossServices(answer)[provider], true);
+      await onConfig(answer);
+      // Saved while no service is used for upload: the next step is one tap away, a notice whose action turns this service on.
+      if (!remove && !ossUploadProvider(answer)) {
         say('');
-        window.H5UI.notify(t('Settings saved, but upload is not enabled. Tick “Enable image and file upload” above and save again.'), 'warning', { action: { label: 'Enable', run: () => void persistRef.current(false, true) } });
+        window.H5UI.notify(t('Settings saved, but upload is not enabled. Turn on “Use for image and file upload” to use this service.'), 'warning', { action: { label: 'Enable', run: () => void chooseUpload(provider) } });
       } else say(remove ? 'Deleted' : 'Saved');
       void track();
     } catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
   };
-  persistRef.current = persist;
-  useOnOpen(opened, () => (guard.unsaved() ? undefined : load()));
   return (
-    <Section id="oss" title="Image and file upload" aside={<ScopeLabel id="oss" scope="shared" />}>
+    <Section id={id} title={service.title} aside={<ScopeLabel id="oss" scope="shared" />}>
       <SharedFrom id="h5-oss-shared" from={shared} />
-      {/* Part of the form below, saved with it: a checkbox, not a switch. */}
-      <FormControlLabel control={<Checkbox checked={form.enabled} onChange={event => { setForm(current => ({ ...current, enabled: event.target.checked })); clearSaved(); }} slotProps={{ input: { id: 'h5-oss-enabled' } }} />} label={t('Enable image and file upload')} />
-      <TextField id="h5-oss-provider" select label={t('Storage service')} size="small" fullWidth value={form.provider} onChange={event => chooseService(event.target.value)} slotProps={{ select: { native: true } }}>
-        {Object.entries(OSS_SERVICES).map(([id, name]) => <option key={id} value={id}>{t(name)}</option>)}
-      </TextField>
+      {loadError ? <Hint id="h5-oss-load-error">{loadError}</Hint> : null}
+      {/* Takes effect at once: a switch row, not a part of the form below. */}
+      <SwitchRow
+        inputId={`h5-${id}-enabled`} label={t('Use for image and file upload')} checked={upload === provider} disabled={!loaded || busy || (upload !== provider && !ossComplete(saved))}
+        onChange={enabled => void chooseUpload(enabled ? provider : '')} secondary={t('Only one storage service is used for uploads.')}
+      />
       {OSS_FIELDS.map(([key, fixed]) => (
-        <Field key={key} id={`h5-oss-${key}`} label={ossLabel(form.provider, key, fixed)} value={form[key]} onChange={set(key)} type={key === 'accessKeySecret' ? 'password' : 'text'} autoComplete={key === 'accessKeySecret' ? 'new-password' : 'off'} />
+        <Field key={key} id={`h5-${id}-${key}`} label={fixed || service.labels[key]} value={form[key]} onChange={set(key)} type={key === 'accessKeySecret' ? 'password' : 'text'} autoComplete={key === 'accessKeySecret' ? 'new-password' : 'off'} />
       ))}
-      <Hint id="h5-oss-secret-hint">{t(hasSecret ? 'Secret saved; leave empty to keep it.' : 'The secret is required for first-time setup.')}</Hint>
-      {form.provider === 'cos' ? <Hint id="h5-oss-cos-hint">{t('Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to COS, so the bucket needs a CORS rule that allows POST, with all headers, from this page’s address. Use the SecretId and SecretKey of a sub-account that may read, write and delete objects in this bucket.')}</Hint> : <Hint>{t('Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.')}</Hint>}
+      <Hint id={`h5-${id}-secret-hint`}>{t(saved.hasAccessKeySecret ? 'Secret saved; leave empty to keep it.' : 'The secret is required for first-time setup.')}</Hint>
+      <Hint id={`h5-${id}-hint`}>{t(service.hint)}</Hint>
       <Actions>
-        <Button id="h5-oss-clear" color="error" disabled={busy} onClick={() => void persist(true)}>{t('Delete settings')}</Button>
-        {testSupported ? <Button id="h5-oss-test" disabled={busy || testing} onClick={() => void runTest()}>{t(testing ? 'Testing…' : 'Test upload')}</Button> : null}
-        <Button id="h5-oss-save" variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void persist(false)}>{t('Save')}</Button>
+        <Button id={`h5-${id}-clear`} color="error" disabled={busy} onClick={() => void persist(true)}>{t('Delete settings')}</Button>
+        {testSupported ? <Button id={`h5-${id}-test`} disabled={busy || testing} onClick={() => void runTest()}>{t(testing ? 'Testing…' : 'Test upload')}</Button> : null}
+        <Button id={`h5-${id}-save`} variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void persist(false)}>{t('Save')}</Button>
       </Actions>
-      <Feedback id="h5-oss-feedback" feedback={feedback} />
+      <Feedback id={`h5-${id}-feedback`} feedback={feedback} />
       {testResult.message ? (
-        <Box id="h5-oss-test-result" role="status" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, color: testResult.ok ? 'success.main' : testResult.error ? 'error.main' : 'text.secondary' }}>
+        <Box id={`h5-${id}-test-result`} role="status" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, color: testResult.ok ? 'success.main' : testResult.error ? 'error.main' : 'text.secondary' }}>
           {testResult.ok ? <Icon name="attentionDone" size={20} /> : null}
           <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{testResult.message}</Typography>
         </Box>
-      ) : <span id="h5-oss-test-result" hidden />}
-      <SyncNote id="h5-oss-sync" note={synced} />
-      <OssAgentAccess opened={opened} />
+      ) : <span id={`h5-${id}-test-result`} hidden />}
+      <SyncNote id={`h5-${id}-sync`} note={synced} />
     </Section>
   );
 }
@@ -333,7 +372,7 @@ function TranslateSection({ opened }) {
 const useVoiceEnabled = Voice => useSyncExternalStore(listener => (Voice ? Voice.onEnabled(listener) : () => {}), () => !Voice || Voice.enabled);
 
 // The switch row at the top of the voice input card. The fields under it stay usable and can still be saved while it is off, like the fields under
-// "Enable image and file upload".
+// "Use for image and file upload".
 function VoiceSwitch() {
   const Voice = window.VoiceInput;
   const enabled = useVoiceEnabled(Voice);

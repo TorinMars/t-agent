@@ -791,7 +791,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
 
   function act(name) { if (current && current.editor) current.editor.actions[name](); }
   // "Picture…" of the More menu: the way on a phone, where a topic is not a place to paste into. Any picture the system offers (camera roll, files).
-  const pictureInput = el('input', { type: 'file', class: 'mm-file', accept: 'image/*', tabindex: '-1', 'aria-hidden': 'true', id: 'mm-picture-input', onChange: () => {
+  const pictureInput = el('input', { type: 'file', class: 'mm-picture-file', accept: 'image/*', tabindex: '-1', 'aria-hidden': 'true', id: 'mm-picture-input', onChange: () => {
     const file = pictureInput.files && pictureInput.files[0];
     pictureInput.value = '';
     if (file && current && current.editor) void current.editor.setPicture(file);

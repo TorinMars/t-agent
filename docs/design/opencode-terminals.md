@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-OpenCode is the third agent of task terminals, beside Claude Code and Codex ("Agent terminals" in [terminals.md](terminals.md)): agent key `opencode`,
+OpenCode is the second agent of task terminals, beside Claude Code ("Agent terminals" in [terminals.md](terminals.md)): agent key `opencode`,
 display name "OpenCode", default terminal title `OpenCode N`. Checked against opencode 1.19.6 (a Bun single binary; `ps` shows `opencode.exe`, and
 `baseName()` strips the `.exe`, so the foreground name is `opencode`). The docs at opencode.ai now describe "OpenCode 2", whose plugin API and config keys
 differ; everything below was read from the 1.19.6 binary and tried in a throwaway home, and has to be checked again when opencode is upgraded.
@@ -11,7 +11,7 @@ differ; everything below was read from the 1.19.6 binary and tried in a throwawa
 
 - New terminal: `OPENCODE_CONFIG_CONTENT="$TA_OPENCODE_CONFIG" opencode` (`withSessionHook` in `routes/terminal.js`). opencode has no way to start a session
   with a known id: the TUI opens on its home screen and makes the session (`ses_` + 26 characters) at the first prompt, so a new OpenCode terminal has no
-  `agent_session_id` until the plugin reports one (below). An OpenCode terminal that never got a prompt reopens as a fresh `opencode`, as Codex.
+  `agent_session_id` until the plugin reports one (below). An OpenCode terminal that never got a prompt reopens as a fresh `opencode`.
 - Resume (`reopenCommand`, a session picked in the New session list): `OPENCODE_CONFIG_CONTENT="$TA_OPENCODE_CONFIG" opencode -s <id>`, only when the id is
   still a root session of the terminal's directory in opencode's database; otherwise a fresh start (an unknown id makes the TUI exit with an error).
 - Without a hook endpoint (it is set when the server listens) the commands are plain `opencode` / `opencode -s <id>`.
@@ -67,7 +67,7 @@ after 1.5 s). Reports go to the existing `POST /hooks/terminal-activity?task=&te
   `lib/agent-sessions.js`). Any error (no database, locked, another schema) is no sessions.
 - A session whose title is still opencode's default (`New session - <ISO time>`) is listed with `untitled: true` and the last 8 characters of its id as its
   title; such a session does not name its terminal, which keeps `OpenCode N`. Otherwise an OpenCode terminal without `title_custom` shows its session's
-  title, as Claude and Codex terminals do. `GET …/agent-sessions?agent=opencode` answers the same shape as for Codex (`id`, `title`, `updated_at`,
+  title, as Claude terminals do. `GET …/agent-sessions?agent=opencode` answers the same shape as for Claude (`id`, `title`, `updated_at`,
   `started_at`, plus `untitled` when set); `listSessions` refuses an unknown agent (400 `INVALID_AGENT`).
 
 ## Across engines and the rest of T-Agent

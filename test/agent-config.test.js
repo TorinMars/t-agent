@@ -35,7 +35,7 @@ test('Claude: writes permissions, model, effort and status line, keeps the rest 
   assert.equal(saved.theme, 'dark');
   assert.equal('language' in saved, false);
   assert.deepEqual(service(dir).apply('claude', values).changed, []);
-  // Also write the local override file, so it is not overwritten by the remote defaults from agent-sync.py
+  // Also write the local override file, so it is not overwritten by the remote defaults
   const override = JSON.parse(fs.readFileSync(path.join(dir, '.config/t-agent/overrides/claude/settings.json'), 'utf8'));
   assert.equal(override.model, 'opus');
   assert.equal(override.permissions.defaultMode, 'plan');

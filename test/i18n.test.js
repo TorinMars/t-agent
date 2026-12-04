@@ -75,7 +75,7 @@ test('unknown text is shown unchanged rather than dropped', () => {
   assert.equal(load('zh').t('A sentence that is not in the dictionary'), 'A sentence that is not in the dictionary');
 });
 
-for (const page of ['h5.html', 'login.html', path.join('tools', 'kwai-url-parser.html')]) {
+for (const page of ['h5.html', 'login.html']) {
   test(`${page}: every static label has a Chinese translation`, () => {
     const I18n = load('zh');
     const { document } = parseHTML(fs.readFileSync(path.join(ROOT, 'public', page), 'utf8'));

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dev environment install script (macOS / Linux): Claude Code, SSH key, remote sync of user-level rules and default config, the unified command ta, and PM2 (installed to the user directory when Node.js is missing).
+# Dev environment install script (macOS / Linux): Claude Code, SSH key, and PM2 (installed to the user directory when Node.js is missing).
 #
 # Usage:
 # curl -fsSL <script-url> | bash
@@ -8,9 +8,9 @@
 # Options:
 # --check             only check the environment and what is installed; install nothing and generate no keys
 # --upgrade           reinstall already installed tools at their latest versions
-# --no-modify-path    do not modify shell config files (no PATH entry and no claude sync function)
+# --no-modify-path    do not modify shell config files (no PATH entry)
 # --passphrase        set a passphrase interactively when generating the SSH key (needs a terminal)
-# --skip NAME         skip one item; NAME is claude, ssh, sync, ta or pm2; may be repeated
+# --skip NAME         skip one item; NAME is claude, ssh or pm2; may be repeated
 # --with-apps         also install the Mac desktop apps: Maccy, Snipaste, Clash Verge (macOS only)
 # --apps-dir DIR      install directory for the desktop apps (default /Applications, ~/Applications when not writable)
 # -h, --help          show this help
@@ -22,9 +22,8 @@ main() {
   set -uo pipefail
 
   local CHECK_ONLY=0 UPGRADE=0 MODIFY_PATH=1 PASSPHRASE=0
-  local SKIP_CLAUDE=0 SKIP_SSH=0 SKIP_SYNC=0 SKIP_TA=0 SKIP_PM2=0 WITH_APPS=0 APPS_DIR=""
-  local STEP_NO=0 STEP_TOTAL=7
-  local SCRIPTS_BASE="${T_AGENT_SCRIPTS_BASE:-https://raw.githubusercontent.com/TorinMars/t-agent/main/scripts}"
+  local SKIP_CLAUDE=0 SKIP_SSH=0 SKIP_PM2=0 WITH_APPS=0 APPS_DIR=""
+  local STEP_NO=0 STEP_TOTAL=5
   local BIN_DIR="$HOME/.local/bin"
   local OS="" ARCH="" FETCH=""
   local SUMMARY="" FAILED=0
@@ -51,9 +50,9 @@ main() {
 Usage: curl -fsSL <script-url> | bash -s -- [options]
   --check             only check the environment and what is installed; install nothing and generate no keys
   --upgrade           reinstall already installed tools at their latest versions
-  --no-modify-path    do not modify shell config files (no PATH entry and no claude sync function)
+  --no-modify-path    do not modify shell config files (no PATH entry)
   --passphrase        set a passphrase interactively when generating the SSH key (needs a terminal)
-  --skip NAME         skip one item: claude, ssh, sync, ta or pm2; may be repeated
+  --skip NAME         skip one item: claude, ssh or pm2; may be repeated
   --with-apps         also install the Mac desktop apps: Maccy, Snipaste, Clash Verge (macOS only)
   --apps-dir DIR      install directory for the desktop apps (default /Applications, ~/Applications when not writable)
   -h, --help          show this help
@@ -77,12 +76,10 @@ USAGE
         case "${1:-}" in
           claude) SKIP_CLAUDE=1 ;;
           ssh) SKIP_SSH=1 ;;
-          sync) SKIP_SYNC=1 ;;
-          ta) SKIP_TA=1 ;;
           pm2) SKIP_PM2=1 ;;
-          *) fail "--skip only supports claude, ssh, sync, ta, pm2"; return 2 ;;
+          *) fail "--skip only supports claude, ssh, pm2"; return 2 ;;
         esac ;;
-      --with-apps) WITH_APPS=1; STEP_TOTAL=8 ;;
+      --with-apps) WITH_APPS=1; STEP_TOTAL=6 ;;
       --apps-dir)
         shift
         if [ -z "${1:-}" ]; then fail "--apps-dir needs a directory"; return 2; fi
@@ -292,102 +289,6 @@ USAGE
     record "SSH key" "generated" "$key.pub (add it to GitHub)"
   }
 
-
-
-  # ---------- Step: Claude user-level rules and config sync ----------
-  SYNC_DIR="$HOME/.local/share/t-agent"
-  SYNC_SCRIPT="$SYNC_DIR/agent-sync.py"
-  SYNC_BEGIN="# >>> t-agent agent-sync >>>"
-  SYNC_END="# <<< t-agent agent-sync <<<"
-
-  python_ok() {
-    have python3 && python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 6) else 1)' 2>/dev/null
-  }
-
-  # Write the claude wrapper function into the shell config: sync before starting; a failure or timeout does not block starting
-  write_sync_hook() {
-    local rc="$1" work="$TMP_DIR/rc.work"
-    if [ -f "$rc" ]; then
-      awk -v b="$SYNC_BEGIN" -v e="$SYNC_END" '$0==b{skip=1} !skip{print} $0==e{skip=0}' "$rc" > "$work" || return 1
-    else
-      : > "$work"
-    fi
-    {
-      cat "$work"
-      printf '\n%s\n' "$SYNC_BEGIN"
-      cat <<'HOOK'
-# Sync the remote user-level rules and default config before claude starts (a failure or timeout does not block starting)
-claude() { [ -f "$HOME/.local/share/t-agent/agent-sync.py" ] && command -v python3 >/dev/null 2>&1 && python3 "$HOME/.local/share/t-agent/agent-sync.py" claude; command claude "$@"; }
-HOOK
-      printf '%s\n' "$SYNC_END"
-    } > "$work.out" && cat "$work.out" > "$rc"
-  }
-
-  setup_agent_sync() {
-    step "Rules and config sync"
-    if [ "$SKIP_SYNC" -eq 1 ]; then record "Rule sync" "skipped" "--skip sync was used"; return; fi
-    if ! python_ok; then
-      warn "python3 (3.6+) is required for syncing; $(install_hint python3)"
-      record "Rule sync" "skipped" "python3 is missing"; return
-    fi
-    local rc
-    rc="$(shell_rc_file)"
-    if [ "$CHECK_ONLY" -eq 1 ]; then
-      if [ -f "$SYNC_SCRIPT" ] && grep -Fq "$SYNC_BEGIN" "$rc" 2>/dev/null; then
-        ok "Configured: sync automatically before starting claude"; record "Rule sync" "installed" "$SYNC_SCRIPT"
-      else
-        warn "Not configured"; record "Rule sync" "not installed" "not installed in --check mode"
-      fi
-      return
-    fi
-    mkdir -p "$SYNC_DIR"
-    if ! download "$SCRIPTS_BASE/agent-sync.py" "$SYNC_DIR/agent-sync.py.new"; then
-      fail "Failed to download the sync program"; record "Rule sync" "failed" "Cannot download agent-sync.py"; return
-    fi
-    chmod 755 "$SYNC_DIR/agent-sync.py.new" && mv "$SYNC_DIR/agent-sync.py.new" "$SYNC_SCRIPT"
-    ok "Sync program: $SYNC_SCRIPT"
-    python3 "$SYNC_SCRIPT" all --verbose </dev/null 2>&1 | sed 's/^/  /'
-    if [ "$MODIFY_PATH" -eq 1 ]; then
-      if write_sync_hook "$rc"; then
-        ok "Added a pre-start sync for claude to $rc (takes effect in new terminals)"
-        record "Rule sync" "installed" "Syncs automatically before claude starts; configuration is in the repository’s rules/"
-      else
-        fail "Cannot write $rc"; record "Rule sync" "failed" "Cannot write $rc"
-      fi
-    else
-      warn "--no-modify-path was used, so the pre-start sync was not written; run it manually: python3 $SYNC_SCRIPT all"
-      record "Rule sync" "installed" "Synced once; the shell config was not modified"
-    fi
-  }
-
-
-  # ---------- Step: unified command ta ----------
-  install_ta() {
-    step "Unified command ta"
-    if [ "$SKIP_TA" -eq 1 ]; then record "Unified command ta" "skipped" "--skip ta was used"; return; fi
-    local target="$BIN_DIR/ta" other
-    if [ -e "$target" ] && ! grep -q '^# t-agent:ta' "$target" 2>/dev/null; then
-      warn "$target already exists and was not installed by this script; not overwritten"
-      record "Unified command ta" "skipped" "$target is already used by another program"; return
-    fi
-    other="$(command -v ta 2>/dev/null || true)"
-    if [ -n "$other" ] && [ "$other" != "$target" ] && ! grep -q '^# t-agent:ta' "$other" 2>/dev/null; then
-      warn "Another ta (${other}) is on PATH and may take precedence over the one installed by this script"
-    fi
-    if [ "$CHECK_ONLY" -eq 1 ]; then
-      if [ -x "$target" ]; then ok "Installed: $target"; record "Unified command ta" "installed" "$target"
-      else warn "not installed"; record "Unified command ta" "not installed" "not installed in --check mode"; fi
-      return
-    fi
-    mkdir -p "$BIN_DIR"
-    if ! download "$SCRIPTS_BASE/ta.sh" "$target.new"; then
-      fail "Failed to download ta"; record "Unified command ta" "failed" "Cannot download ta.sh"; return
-    fi
-    chmod 755 "$target.new" && mv "$target.new" "$target"
-    ensure_path
-    ok "Installed: ${target} (usage: ta opens Claude, ta -h lists everything)"
-    record "Unified command ta" "installed" "${target}; starts claude"
-  }
 
 
   # ---------- Step: PM2 (install Node.js into the user directory first when missing) ----------
@@ -644,8 +545,6 @@ EOF
   path_has_bin_dir || export PATH="$BIN_DIR:$PATH"
   install_claude
   setup_ssh_key
-  setup_agent_sync
-  install_ta
   install_pm2
   if [ "$WITH_APPS" -eq 1 ]; then install_mac_apps; fi
   print_summary

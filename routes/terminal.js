@@ -170,8 +170,8 @@ function sharedClaudeSettings() {
 }
 // The same settings carry the terminal activity hooks of rules/claude/settings.json (the groups whose every command posts to $TA_HOOK_URL:
 // start, stop, the questions with their waiting kind, end), so the state of a T-Agent terminal does not depend on what ~/.claude/settings.json
-// holds ("Activity hooks come with the terminal" in docs/design/terminals.md). That file gets them only from scripts/agent-sync.py, which `ta`
-// runs and T-Agent's own terminals do not. Claude Code runs the hooks of every settings source; an identical command in the person's file
+// holds ("Activity hooks come with the terminal" in docs/design/terminals.md). The run state of a terminal, on this machine or on a linked Engine, therefore needs
+// nothing installed by hand. Claude Code runs the hooks of every settings source; an identical command in the person's file
 // runs once, and an older copy there (another command) only reports the same event again.
 const RULES_SETTINGS = path.resolve(__dirname, '..', 'rules', 'claude', 'settings.json');
 let activityHooks = null;

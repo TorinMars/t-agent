@@ -41,7 +41,7 @@ module.exports = {
     { file: 'test/install-project.test.js', inputs: ['install.sh', 'scripts/verify-node-pty.js'] },
     {
       file: 'test/install-script.test.js',
-      inputs: ['scripts/install-claude-code.sh', 'scripts/install-proxy.sh', 'scripts/setup-wizard.*', 'scripts/ta.sh', 'rules/**', 'scripts/claude-session-hook.js'],
+      inputs: ['scripts/install-claude-code.sh', 'scripts/claude-session-hook.js'],
     },
     { file: 'test/install-summary.test.js', inputs: ['install.sh'] },
   ],

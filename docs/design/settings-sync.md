@@ -89,7 +89,7 @@ Page routes (browser session and same-origin gate, like the other `/api` routes)
 | --- | --- | --- |
 | `translate` | `PUT`, `DELETE /translate/config` | `GET /translate/config` |
 | `voice` | `PUT`, `DELETE /speech/config` | `GET /speech/config` |
-| `oss` (storage service OSS or COS, tcli switch) | `PUT`, `DELETE /oss/config` | `GET /oss/config` |
+| `oss` (both storage services, OSS and COS, and which one uploads) | `PUT`, `DELETE /oss/config`; `PUT /oss/upload-provider` | `GET /oss/config` |
 | `oss-agent-access` | `PUT /oss/agent-access` | `GET /oss/agent-access` |
 | `agent-config` | `PUT /agent-config/defaults` | `GET /agent-config` (only `defaults` is shared; the rest is the main's own machine list) |
 | `attention-summary` | `PUT /attention/settings/summary` | `GET /attention/settings/summary` |
@@ -100,6 +100,7 @@ Page routes (browser session and same-origin gate, like the other `/api` routes)
 | `claude-backends` | `PUT /claude-backends/settings` | `GET` of the same |
 | `agent-backends` | `PUT /agent-backends/settings` | `GET` of the same |
 | `learn-voice` | `PUT`, `DELETE /learn/speech/bailian-key` | `GET /learn/speech/status` |
+| `learn-enabled` (the English learning switch) | `PUT /learn/enabled` | `GET /learn/enabled` |
 
 Not in the table (per device or not a setting): the window's switch and preferences, the per-server overrides and the push of agent-config, Telegram, using a service (translate, speech token, upload policy, the OSS test), removing a plugin from the market (with `purge` that clears its settings on that engine; the next round gives them back from the main).
 

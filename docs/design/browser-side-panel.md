@@ -8,7 +8,7 @@ The extension's side panel, popup, options page and the in-page pill, frame and 
 
 The extension's pages are plain HTML (no build step, no framework), light, and keep the popup's surface from before: background `#f5f7fa`, text `#243444`, white cards with a `#dde3ea` line, MD2 blue `#1565c0` as the one accent. They follow Material Design 2 in the extension's own way: an 8px grid, 8px corners on cards, notes and buttons, sentence-case buttons without elevation, the dismissive button first, buttons at least 36px high (the main ones 40 to 44px). The tokens are CSS variables in `ui.css` (`--primary`, `--warn`, `--error`, the "bg" tints), so the popup, the options page and the panel read from one place. The panel is 360px wide with a 48px header. Icons are inline SVG on the 24 grid (1.5 stroke, round caps, `currentColor`), written into `sidepanel.js`; every icon-only button has an English `aria-label` and the same `title`. The pages are English only (no translation layer; the steps are kept as `{ key, args }` in the worker so a locale layer can be added later).
 
-Agent icons are letter tiles (C for Claude, O for OpenCode, the first letter of the name for another agent): placeholders as drawn; T-Agent's real agent icons live in the page bundle and are not copied here.
+Agent icons are letter tiles (C for Claude, the first letter of the name for another agent): placeholders as drawn; T-Agent's real agent icons live in the page bundle and are not copied here.
 
 ## Panel states
 

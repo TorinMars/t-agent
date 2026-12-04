@@ -3104,7 +3104,7 @@ async function loadSessions(force = false) {
       terminal_id: str(x.terminal_id, 80),
       name: str(x.name, 60),
       task_title: str(x.task_title, 80),
-      agent: ['claude', 'opencode'].includes(x.agent) ? x.agent : null,
+      agent: ['claude'].includes(x.agent) ? x.agent : null,
       engine: str(x.engine, 40),
       state: ['running', 'waiting', 'done', 'idle'].includes(x.state) ? x.state : 'idle',
       last_browser_at: Number.isFinite(x.last_browser_at) ? x.last_browser_at : null
@@ -3151,7 +3151,7 @@ function cleanRule(x) {
     session: {
       name: str(session.name, 60),
       task_title: str(session.task_title, 80),
-      agent: ['claude', 'opencode'].includes(session.agent) ? session.agent : null
+      agent: ['claude'].includes(session.agent) ? session.agent : null
     },
     site: str(x.site, 200),
     kinds: (Array.isArray(x.kinds) ? x.kinds : []).filter(k => typeof k === 'string').slice(0, 12).map(k => k.slice(0, 40)),

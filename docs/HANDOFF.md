@@ -26,7 +26,7 @@ Not verified, because it needs a real Chrome and a real person:
 - The options page in a real extension: the table with real rules, "Session closed" after a terminal is closed, "Remove all", and that a removal takes effect for the next command of a running session.
 - T-Agent's own page in a tab of a session: that every address the person opens T-Agent with is in `own_origins` (local, LAN, published, a tunnel); an address missing there is not protected by `own_page`.
 - The self reload to 1.2.0 of an unpacked extension: no new permission is needed in this release, so no prompt is expected; it was not run.
-- Still open from Release 1: `chrome.sidePanel.open` from the popup; the shortcut being registered and firing with the focus in a page; the pill above real pages' layers and its move away from controls; real redirects and single sign-on hops; prerendered pages and discarded tabs with a handover; the feel of Stop on a real agent turn and "Interrupt the session's turn too" in Claude Code and OpenCode.
+- Still open from Release 1: `chrome.sidePanel.open` from the popup; the shortcut being registered and firing with the focus in a page; the pill above real pages' layers and its move away from controls; real redirects and single sign-on hops; prerendered pages and discarded tabs with a handover; the feel of Stop on a real agent turn and "Interrupt the session's turn too" in Claude Code.
 
 Known limits:
 
@@ -46,9 +46,15 @@ Known limits:
 
 The design document is split (2026-11-18): `DESIGN.md` is a small index (topic table, cross-cutting rules, development notes, "Recent versions"), and the text of each area is in its own file under `docs/design/` (for example `terminals.md`, `page-task-list.md`, `attention-notifiers.md`). Open only the files of your area; never read them all.
 
+## OpenCode removed (branch feat/oc-*, not released yet)
+
+- The owner ordered OpenCode sessions and code out of T-Agent, the same way as Codex: the terminal kind, its session list, the session plugin, the capability `terminal:opencode`, `TA_OPENCODE_CONFIG`, the usage rows and the page's rows, marks and names. Claude is the only agent that stays.
+- Stored data is not deleted by hand: a start-up migration turns old `agent = 'opencode'` terminal rows into plain terminals, and unknown agent values from an older engine, peer or client (and the Chrome extension and the macOS widget) are read as a plain terminal. `GET .../agent-sessions?agent=opencode` answers an empty list. Old usage-time rows of kind `opencode` stay readable. The old sessions stay in opencode's own folders, which T-Agent no longer reads or writes.
+- Words that still say OpenCode on purpose: the "Recent versions" lines of `DESIGN.md` and old notes in this file.
+
 ## Codex removed (branch feat/codex-*, not released yet)
 
-- The owner ordered everything about Codex out of T-Agent: the terminal kind, the chat adapter, the DeepSeek / GLM backends for Codex (`lib/codex-catalog.js`, `scripts/check-codex-provider.cjs`), the rules, the skills target, the plan usage reader, the clipboard shim and the settings. Claude and OpenCode stay.
+- The owner ordered everything about Codex out of T-Agent: the terminal kind, the chat adapter, the DeepSeek / GLM backends for Codex (`lib/codex-catalog.js`, `scripts/check-codex-provider.cjs`), the rules, the skills target, the plan usage reader, the clipboard shim and the settings. Claude stays.
 - Stored data is not deleted by hand: a start-up migration turns old `agent = 'codex'` terminal rows into plain terminals, and unknown agent values from an older engine or peer are read as a plain terminal. The old sessions stay in `~/.codex`, which T-Agent no longer reads or writes (the managed block it once wrote into `~/.codex/AGENTS.md` and the skills it installed there are left in place; remove them by hand if wanted). `peer-fs` still refuses `.codex` and `auth.json` on purpose.
 - Words that still say Codex on purpose: the "Recent versions" lines of `DESIGN.md`, the release history and old notes below in this file, and the deny list of `services/peer-fs.js`.
 
@@ -67,7 +73,7 @@ Design: `docs/design/browser-workflows.md`. Checked end to end with the real ser
 - A whole round on a real site: record with `open --record`, make, run with another input; how often the names of the recorder and of the snapshot differ on real pages, and how many targets are found only by position.
 - Pages that replace an element after every keystroke (the ref goes stale between finding and typing), custom selects and date pickers, content that loads late, single-page apps whose address changes without a load (the `expect_url` wait).
 - Release 2's held step inside a run (the "Waiting for the person" line in the middle of the steps, an answer after minutes, "Always allow" making the next run quiet); Stop in the side panel during a run, and whether the session then really waits instead of going on by hand.
-- The typed prompt in Claude Code and OpenCode: that each takes the pasted line with Enter while idle, and what each does with it. The fake `claude` of the end-to-end script only reads the line.
+- The typed prompt in Claude Code: that it takes the pasted line with Enter while idle, and what it does with it. The fake `claude` of the end-to-end script only reads the line.
 - The side panel line on a real run, and the `checked` state of real checkboxes, radios and ARIA switches (wave B, package E).
 - Two engines: a workflow made on one run from the page of another through the proxy; the settings sync after a run; a company computer receiving the defaults.
 - A scheduled run through a T-Attention recurring task at night (the session idle, a risky step with nobody there).

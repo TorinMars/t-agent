@@ -17,12 +17,12 @@ const site = (label) => ({ key: `https://${label}`, label });
 const session = (n, extra = {}) => ({ key: `eng|${n}|term-${n}`, task_id: String(n), terminal_id: `term-${n}`, task_title: `Task ${n}`, name: `claude-${n}`, agent: 'claude', engine: 'T01', state: 'running', last_browser_at: null, ...extra });
 const FIVE = [
   session(1, { task_title: 'Fix login redirect', name: 'claude-1', last_browser_at: Date.now() - 120000 }),
-  session(2, { task_title: 'Weekly report', name: 'build-2', agent: 'opencode' }),
+  session(2, { task_title: 'Weekly report', name: 'build-2', agent: 'claude' }),
   session(3, { task_title: 'Invoice export', name: 'claude-main', engine: 'K01' }),
-  session(4, { task_title: 'Docs cleanup', name: 'opencode-1', agent: 'opencode' }),
+  session(4, { task_title: 'Docs cleanup', name: 'docs-4', agent: 'claude' }),
   session(5, { task_title: 'Release notes', name: 'claude-2', engine: 'K01' }),
 ];
-const EIGHT = [...FIVE, session(6, { task_title: 'Billing sync', name: 'claude-6' }), session(7, { task_title: 'Search index', name: 'build-7', agent: 'opencode' }), session(8, { task_title: 'Mobile layout', name: 'claude-8' })];
+const EIGHT = [...FIVE, session(6, { task_title: 'Billing sync', name: 'claude-6' }), session(7, { task_title: 'Search index', name: 'build-7', agent: 'claude' }), session(8, { task_title: 'Mobile layout', name: 'claude-8' })];
 const bound = { key: 'eng|1|term-1', name: 'claude-1', task_title: 'Fix login redirect', agent: 'claude', engine: 'T01' };
 const tabOf = (over = {}) => ({
   tab_id: 123, title: 'Quarterly report - Acme Cloud', url: 'https://acme.example/reports', favicon: null, site: site('acme.example'), scriptable: true, kind: 'yours', session: null,
@@ -209,10 +209,10 @@ test('side panel, popup and options page', { timeout: 120000 }, async t => {
 
   await t.test('A1 an agent the panel does not know is a plain tile', async () => {
     const page = await panel();
-    await feed(page, stateOf({ sessions: { status: 'ready', list: [session(9, { task_title: 'Old agent', name: 'codex-9', agent: 'codex' })], total: 1, error: null } }));
+    await feed(page, stateOf({ sessions: { status: 'ready', list: [session(9, { task_title: 'Old agent', name: 'old-9', agent: 'opencode' })], total: 1, error: null } }));
     assert.equal(await page.locator('[role=radio] .agent.other').count(), 1);
     assert.equal(await page.locator('[role=radio] .agent.other').getAttribute('aria-label'), 'Agent');
-    assert.equal(await page.locator('[role=radio] .agent.codex').count(), 0);
+    assert.equal(await page.locator('[role=radio] .agent.opencode').count(), 0);
   });
 
   await t.test('A1 empty state, loading and error', async () => {
@@ -220,7 +220,7 @@ test('side panel, popup and options page', { timeout: 120000 }, async t => {
     await feed(page, stateOf({ sessions: { status: 'ready', list: [], total: 0, error: null } }));
     const content = await body(page);
     assert.match(content, /No agent session is running/);
-    assert.match(content, /Start Claude Code or OpenCode in a T-Agent task/);
+    assert.match(content, /Start Claude Code in a T-Agent task/);
     assert.match(content, /Connected to T-Agent on T01/);
     assert.deepEqual(await buttons(page), ['Open T-Agent', 'Check again']);
     await shot(page, 'A1-empty');
@@ -386,7 +386,7 @@ test('side panel, popup and options page', { timeout: 120000 }, async t => {
 
   await t.test('A4: a tab the session opened has Stop, Close tab and Show this tab', async () => {
     const page = await panel();
-    const tab = tabOf({ title: 'Acme Cloud - Status', url: 'https://status.acme.example/', site: site('status.acme.example'), kind: 'owned', session: { ...bound, name: 'build-2', agent: 'opencode', task_title: 'Weekly report' },
+    const tab = tabOf({ title: 'Acme Cloud - Status', url: 'https://status.acme.example/', site: site('status.acme.example'), kind: 'owned', session: { ...bound, name: 'build-2', agent: 'claude', task_title: 'Weekly report' },
       state: 'working', step_no: 2, current: { seq: 2, at: at(14, 43, 2), text: 'Reading the page', key: 'snapshot', state: 'running' }, steps: [{ seq: 2, at: at(14, 43, 2), text: 'Reading the page', key: 'snapshot', state: 'running' }, { seq: 1, at: at(14, 42, 58), text: 'Opening status.acme.example', key: 'open', state: 'done' }],
       owned: { window: 'agent', keep: false } });
     await feed(page, stateOf({ tab, counts: { tabs: 2, working: 2 } }));
@@ -408,7 +408,7 @@ test('side panel, popup and options page', { timeout: 120000 }, async t => {
     const page = await panel();
     const row = (id, title, label, kind, state, name, agent, engine) => ({ tab_id: id, title, site_label: label, favicon: null, kind, session: { name, agent, engine }, state });
     const tabs = [row(1, 'Quarterly report - Acme Cloud', 'acme.example', 'handed', 'working', 'claude-1', 'claude', 'T01'), row(2, 'Invoices - Northwind', 'northwind.example', 'handed', 'waiting', 'claude-main', 'claude', 'K01'),
-      row(3, 'Acme Cloud - Status', 'status.acme.example', 'owned', 'working', 'build-2', 'opencode', 'T01'), row(4, 'Docs - Release notes', 'docs.example', 'owned', 'idle', 'opencode-1', 'opencode', 'T01'),
+      row(3, 'Acme Cloud - Status', 'status.acme.example', 'owned', 'working', 'build-2', 'claude', 'T01'), row(4, 'Docs - Release notes', 'docs.example', 'owned', 'idle', 'docs-4', 'claude', 'T01'),
       row(5, 'Inbox - Mail', 'mail.example', 'handed', 'stopped', 'claude-2', 'claude', 'K01')];
     await feed(page, stateOf({ tabs, counts: { tabs: 5, working: 2 } }));
     await page.getByRole('button', { name: 'All T-Agent tabs' }).click();
@@ -865,8 +865,8 @@ test('side panel, popup and options page', { timeout: 120000 }, async t => {
     const DEC1 = new Date(2026, 11, 1, 12).getTime(), NOV28 = new Date(2026, 10, 28, 12).getTime(), NOV20 = new Date(2026, 10, 20, 12).getTime();
     const data = { ok: true, default_mode: 'free', rules: [
       { id: 'r1', session_key: 'eng|1|term-1', session: { name: 'claude-1', task_title: 'Fix login redirect', agent: 'claude' }, site: 'https://acme.example', kinds: ['send', 'submit'], created_at: DEC1, live: true },
-      { id: 'r2', session_key: 'eng|4|term-4', session: { name: 'opencode-1', task_title: 'Docs cleanup', agent: 'opencode' }, site: 'https://docs.example', kinds: ['delete'], created_at: NOV20, live: false }],
-      free: [{ tab_id: 77, session: { name: 'build-2', task_title: 'Weekly report', agent: 'opencode' }, site: 'northwind.example', since: NOV28 }] };
+      { id: 'r2', session_key: 'eng|4|term-4', session: { name: 'docs-4', task_title: 'Docs cleanup', agent: 'claude' }, site: 'https://docs.example', kinds: ['delete'], created_at: NOV20, live: false }],
+      free: [{ tab_id: 77, session: { name: 'build-2', task_title: 'Weekly report', agent: 'claude' }, site: 'northwind.example', since: NOV28 }] };
     const page = await openOptions(data);
     await page.waitForFunction(() => document.querySelector('#permissions table'));
     await page.waitForFunction(() => document.querySelectorAll('#keys kbd').length > 0);
@@ -886,7 +886,7 @@ test('side panel, popup and options page', { timeout: 120000 }, async t => {
     assert.match(rows[0], /Dec 1/);
     assert.doesNotMatch(rows[0], /Session closed/);
     assert.match(rows[1], /docs\.example/);
-    assert.match(rows[1], /opencode-1 · Docs cleanup/);
+    assert.match(rows[1], /docs-4 · Docs cleanup/);
     assert.match(rows[1], /Delete/);
     assert.match(rows[1], /Session closed/);
     assert.equal(await page.locator('#permissions tbody tr').nth(1).evaluate(tr => tr.classList.contains('gone')), true);

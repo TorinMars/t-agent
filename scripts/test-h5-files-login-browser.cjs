@@ -49,8 +49,6 @@ async function openPage(browser, { code = false, passkeys = [] } = {}) {
     if (url.pathname === '/api/tasks/terminal-activity' || url.pathname === '/api/tasks/terminal-subagents') return json({});
     const terminals = url.pathname.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(url.pathname)) return json([]);
-    if (url.pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     if (url.pathname === '/auth/me') return json({ work_dir: null, effective_work_dir: '/work', access_mode: 'remote', authenticator_bound: true, listen_host: '0.0.0.0' });
     if (url.pathname === '/api/access/devices') return json({ mode: 'remote', can_sign_out: true, current_device: 'abcdef123456', alerts: { enabled: true }, ip_note: null, devices: [] });

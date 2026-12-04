@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
+import { agentMark } from './agent-mark.mjs';
 import { onShared, readShared } from './shared-store.mjs';
 
 export const t = text => (typeof I18n !== 'undefined' ? I18n.t(text) : text);
@@ -32,16 +33,17 @@ export async function api(method, url, body) {
 // error code that `api` put into `error.message`.
 export const errorText = error => t((error && error.data && typeof error.data.message === 'string' && error.data.message) || (error && error.message) || '');
 
-// An icon that agent-chat.js draws as a DOM node (the agent's mark, the chat bubble): put into the React tree and left alone.
+// An icon that is drawn as a DOM node (the agent's mark): put into the React tree and left alone.
 export function DomIcon({ make }) {
   const ref = useRef(null);
   useEffect(() => {
-    if (!ref.current || typeof AgentChat === 'undefined') return;
-    ref.current.replaceChildren(make(AgentChat));
+    if (!ref.current) return;
+    ref.current.replaceChildren(make());
   }, [make]);
   return <span ref={ref} style={{ display: 'contents' }} />;
 }
-export const terminalMark = agent => AgentChat => AgentChat.icon(agent);
+
+export const terminalMark = agent => () => agentMark(agent);
 
 // The name of a device (an entry of `state.sources` or a section of the task list) for the person. A remote one has its own name (`label`). This machine
 // has its engine name (`name`, from `GET /api/system/version` `engine_name`); an older server has no name, and then it is "This machine". The small

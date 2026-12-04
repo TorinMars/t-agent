@@ -103,7 +103,6 @@ async function openPage(browser) {
     if (/^\/api\/tasks\/\d+\/terminal\/ack$/.test(pathname)) return json({ success: true });
     const terminals = pathname.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals) return json(TERMINALS[terminals[1]] || []);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(pathname)) return json([]);
     return json({ error: 'not mocked' }, 404);
   });
   await page.goto(`${ORIGIN}/h5`);
@@ -344,7 +343,7 @@ async function run() {
     await page.evaluate(() => { window.H5UI.actions.unmountMindmapTab(); window.H5UI.actions.mountMindmapTab(document.getElementById('h5-columns-maps-view'), true); });
     await page.locator('#h5-columns-maps .me-tpc', { hasText: 'Rail topic' }).waitFor({ timeout: 10000 });
 
-    // An open request (a ?openChat= link) goes to a column: the Columns tab is shown for it.
+    // An open request (a ?openTerminal= link) goes to a column: the Columns tab is shown for it.
     assert.equal(await page.evaluate(() => window.H5UI.actions.openInColumn({ sourceKey: 'local', taskId: 1, terminalId: 'default' })), true);
     await page.waitForFunction(() => window.H5UI.get().columns.tab === 'columns', null, { timeout: 3000 });
 

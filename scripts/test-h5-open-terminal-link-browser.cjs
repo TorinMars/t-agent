@@ -71,7 +71,6 @@ async function openPage(browser, wide, query) {
       const rows = ROWS[list[1] ? 'remote' : 'local'][Number(list[2])];
       return rows ? json(rows) : json({ error: 'TASK_NOT_FOUND' }, 404);
     }
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     if (/\/terminal-activity$/.test(p)) return json({});
     if (/\/terminal-subagents$/.test(p)) return json({});
     if (/\/terminal\/ack$/.test(p)) return json({ success: true });

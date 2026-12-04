@@ -47,7 +47,7 @@ Which devices use this server, from which address, and the sign-ins, so the pers
 
 - A socket peer that is not loopback is the address (`via: 'direct'`). Its forwarding headers are never read: anyone can send them.
 - A loopback peer is this machine: a local browser, or the SSH reverse tunnel / frp client that carries the VPS's reverse proxy here. Only while a proxy is set up (`trusted`), the address the proxy appended is used (`via: 'proxy'`): the RIGHT-MOST valid entry of `X-Forwarded-For` (a client can put anything at the left of the chain), then `X-Real-IP`, then the right-most `for=` of `Forwarded`. Ports and brackets are stripped, `::ffff:a.b.c.d` is shown as IPv4, and an entry that is not an IPv4 or IPv6 address is never taken (garbage where the proxy's entry should be stops the search).
-- `trusted`: `TRUSTED_PROXY` in `.env`: `auto` (default) is on while an SSH tunnel (`ssh_tunnel_config.host`), frp (`frp_config.serverAddr`) or a public page address (the T-Attention notifier rules) is set up, read again every 30 seconds; `on`; `off`.
+- `trusted`: `TRUSTED_PROXY` in `.env`: `auto` (default) is on while a public page address (the T-Attention notifier rules) is set up, read again every 30 seconds; `on`; `off`.
 
 The checks that decide whether a request is local (`isLocalInitialization` in `services/client-auth.js`, `fromThisMachine` in `lib/terminal-relay-auth.js`) are unchanged: any forwarding header still makes a request not local (`test/access-log.test.js` holds that). Express's `trust proxy` (one hop, for secure cookies and the login attempt limit's `req.ip`) is unchanged too.
 

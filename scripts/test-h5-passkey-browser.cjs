@@ -317,7 +317,6 @@ async function shellPage(browser, viewport, touch, server, { noWebAuthn = false 
     if (p === '/api/tasks/terminal-activity') return json({});
     if (/terminal-subagents$/.test(p)) return json({});
     if (p === '/api/tasks/1/terminals') return json([{ terminal_id: 'default', title: 'Terminal 1' }]);
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     return json({ error: 'not mocked' }, 404);
   });
   await page.goto(`${ORIGIN}/h5`);

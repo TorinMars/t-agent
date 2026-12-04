@@ -90,10 +90,9 @@ const attentionNotify = require('./services/attention-notify').start({
   db, sessionSecret: config.sessionSecret, onChange: attentionService.onChange, getItem: id => attentionService.get(id),
   extraFolders: () => attentionPluginStore.userFolders(attentionDataDir, 'notifier'),
   // Nothing is sent for a session that is open on a screen: its terminal (the page reports presence over the terminal WebSocket; a terminal of this
-  // server counts whatever host name the listener wrote) or the agent chat that runs its session (the chat page reports presence too).
+  // server counts whatever host name the listener wrote).
   isForeground: (taskId, terminalId, since) => terminal.isTerminalForeground(taskId, terminalId, since),
   isLocalTerminal: (taskId, terminalId) => terminal.isLocalTerminal(taskId, terminalId),
-  isSessionForeground: (agent, sessionId, since) => require('./services/agent-chat').getAgentChat().isSessionForeground(agent, sessionId, since),
 });
 // One Telegram sender for the linked devices (services/attention-relay.js): a device that is not the sender relays its deliveries over the service link
 // (POST /v1/attention/notify-relay on the sender, routes/engine-v1.js). It watches the links once the server listens.
@@ -202,16 +201,14 @@ const vscodeWeb = require('./routes/vscode-web');
 const vscodeProxy = require('./services/vscode-proxy').getVscodeProxy();
 app.use('/vscode', vscodeWeb.createVscodeWebRouter({ proxy: () => vscodeProxy }));
 // The access log (services/access-log.js, "Access log" in docs/design/access-log.md): which devices use this server and from where, on this machine
-// only. The client address of a request through the SSH tunnel or frp (a loopback peer) is the one the VPS's proxy appended, while a tunnel, frp or
-// a public page address is set up (TRUSTED_PROXY=auto) or TRUSTED_PROXY=on (lib/client-ip.js).
+// only. The client address of a request through a tunnel (a loopback peer) is the one the VPS's proxy appended, while a public page address is set up
+// (TRUSTED_PROXY=auto) or TRUSTED_PROXY=on (lib/client-ip.js).
 let trustedProxyCache = { at: 0, value: false };
 function trustedProxy() {
   if (config.trustedProxy !== 'auto') return config.trustedProxy === 'on';
   if (Date.now() - trustedProxyCache.at < 30000) return trustedProxyCache.value;
   let value = false;
-  try { value = Boolean(sshTunnelRouter.service.load().host); } catch { /* not set up */ }
-  try { value = value || Boolean(frpRouter.service.load().serverAddr); } catch { /* not set up */ }
-  try { value = value || Boolean(attentionNotify.getRules(attentionNotify.defaultOwner()).publicUrl); } catch { /* no rules */ }
+  try { value = Boolean(attentionNotify.getRules(attentionNotify.defaultOwner()).publicUrl); } catch { /* no rules */ }
   trustedProxyCache = { at: Date.now(), value };
   return value;
 }
@@ -241,17 +238,11 @@ app.use('/api', (req, res, next) => {
   clientOrigin(req, res, () => requireAuth(req, res, next));
 });
 
-app.get('/api/local-ip', (req, res) => {
-  res.json({ ip: getLocalIP(), port: config.port });
-});
-
 const authRouter = require('./routes/auth');
 app.use('/auth', authRouter);
 app.use(config.loginPath, authRouter);
-app.use('/api/tasks/:id/agent', require('./routes/agent-chat').createAgentChatRouter());
-// Shell notebooks of a task (routes/notebooks.js, docs/design/shell-notebook.md); before /api/tasks, like the chats.
+// Shell notebooks of a task (routes/notebooks.js, docs/design/shell-notebook.md); before /api/tasks.
 app.use('/api/tasks/:id/notebooks', require('./routes/notebooks').createNotebookRouter());
-app.use('/api/agent-chat', require('./routes/agent-chat').createAgentChatSummaryRouter());
 // The plan usage bars of the page header (GET /api/agent-usage, POST /api/agent-usage/refresh; docs/design/plan-usage.md).
 app.use('/api/agent-usage', require('./routes/agent-usage').createAgentUsageRouter());
 app.use('/api/tasks', require('./routes/tasks'));
@@ -267,10 +258,8 @@ app.use('/api/browser-ext', browserExtRoutes.createBrowserPageRouter({ bridge: (
 app.use('/api/browser-approvals', require('./routes/browser-approvals').createBrowserApprovalsPageRouter());
 app.use('/api/task-groups', require('./routes/task-groups'));
 app.use('/api/bookmarks', require('./routes/bookmarks'));
-// The agent skills installer (routes/agent-skills.js: t-attention and tcli), and its first routes for t-attention only (routes/attention-skill.js, for
-// older pages), mounted before the T-Attention router, which answers every other /api/attention path.
+// The agent skills installer (routes/agent-skills.js: t-attention and tcli).
 app.use('/api/agent-skills', require('./routes/agent-skills').createAgentSkillsRouter());
-app.use('/api/attention/skill', require('./routes/attention-skill').createAttentionSkillRouter());
 app.use('/api/attention/widget/settings', attentionWidgetRoutes.settings);
 app.use('/api/attention', attentionRoutes.router);
 // The same service instance as /v1/mindmaps (routes/engine-v1.js), so writes of one map run one at a time whichever path they come in by.
@@ -289,15 +278,8 @@ app.use('/api/agent-backends', require('./routes/agent-backends').createAgentBac
 app.use('/api/speech', require('./routes/speech').createSpeechRouter());
 // T-Attention notifiers (made above, next to the attention routes).
 app.use('/api/attention-notify', attentionNotify.createRouter());
-app.use('/api/pm2', require('./routes/pm2').createPm2Router());
-app.use('/api/apps', require('./routes/apps').createAppsRouter());
-const frpRouter = require('./routes/frp').createFrpRouter();
-app.use('/api/frp', frpRouter);
-const sshTunnelRouter = require('./routes/ssh-tunnel').createSshTunnelRouter();
-app.use('/api/ssh-tunnel', sshTunnelRouter);
 app.use('/api/agent-config', require('./routes/agent-config').createClientRouter({ db: require('./db'), sessionSecret: require('./config').sessionSecret }));
 app.use('/api/rule-sync', require('./routes/rule-sync').createBrowserRouter());
-app.use('/api/file-sync', require('./routes/file-sync').browser);
 app.use('/api/remote-servers', require('./routes/remote-servers'));
 app.use('/api/task-list/hidden-devices', require('./routes/task-list-prefs').createTaskListPrefsRouter());
 // Usage data of the page (services/ui-events.js, docs/design/usage-data.md): button presses recorded here, one set with the linked normal engines
@@ -579,7 +561,7 @@ function sendClientPage(req, res, page = 'h5.html') {
 
 app.get('/', (req, res) => sendClientPage(req, res));
 app.get('/h5', (req, res) => sendClientPage(req, res));
-// The query stays, so a notification link to an old address (`/web?openChat=…`) still opens its chat.
+// The query stays, so a link to an old address keeps its parameters.
 for (const oldPage of ['/web', '/index.html', '/h5.html']) {
   app.get(oldPage, (req, res) => res.redirect(`/${req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : ''}`));
 }
@@ -750,9 +732,6 @@ function startAppInfo(listeningPort) {
   const publicUrl = () => {
     try { return attentionNotify.getRules(attentionNotify.defaultOwner()).publicUrl || ''; } catch { return ''; }
   };
-  const tunnel = service => {
-    try { return { config: service.load(), status: service.status() }; } catch { return null; }
-  };
   const publisher = appInfo.createAppInfoPublisher({
     file: path.join(dataHome.paths().root, appInfo.FILE_NAME),
     collect: () => ({
@@ -760,7 +739,7 @@ function startAppInfo(listeningPort) {
       installDir: dataHome.INSTALL_DIR, supervisor, pm2Name: appInfo.pm2Name(process.env, supervisor), launchdLabel: appInfo.launchdLabel(process.env, supervisor),
       addresses: appInfo.buildAddresses({
         host: config.host, port: listeningPort, interfaces: os.networkInterfaces(),
-        remote: appInfo.remoteAddresses({ frp: tunnel(frpRouter.service), ssh: tunnel(sshTunnelRouter.service), publicUrl: publicUrl() }),
+        remote: appInfo.remoteAddresses({ publicUrl: publicUrl() }),
       }),
       // The linked engines' web addresses, remembered while they were online (services/sign-in-handover.js): the app's way out while this one is down.
       linked: (() => { try { return require('./services/sign-in-handover').getSignInHandover().linkedAddresses(); } catch { return []; } })(),
@@ -849,8 +828,6 @@ server.listen(config.port, config.host, () => {
   void attentionWidget.start({ url: attentionLocalUrl });
   // Make the brotli / gzip copies of the pages' scripts and styles now, in the background, so the first visitor already gets them.
   for (const page of ['h5.html']) { try { staticAssets.rewritePage(fs.readFileSync(path.join(__dirname, 'public', page), 'utf8')); } catch { /* the page is not there */ } }
-  frpRouter.service.autoStart();
-  sshTunnelRouter.service.autoStart();
   // <data home>/app.json for the T-Agent macOS app: where this server is, how it runs and its web addresses (services/app-info.js).
   startAppInfo(listeningPort);
   // T-Agent.app: looked at now, rebuilt about a minute later when its shell code changed; never delays or stops the server.
@@ -867,10 +844,9 @@ server.listen(config.port, config.host, () => {
     console.log('Run node scripts/client-auth-setup.js in a terminal on the server to complete the first binding (it can be run remotely over SSH); no initial password or setup code is needed.');
     console.log(`You can also open http://127.0.0.1:${listeningPort}/auth/setup (a local or remote address both work) and scan the QR code to bind.`);
   }
-  // Lives here because the terminal and chat modules are loaded by the routes: the update manager gets the snapshot without requiring them.
+  // Lives here because the terminal module is loaded by the routes: the update manager gets the snapshot without requiring it.
   updates.setIdleProbe(() => ({
     terminals: terminal.updateIdleTerminals(),
-    chat: require('./services/agent-chat').getAgentChat().activity(),
     inputs: require('./lib/terminal-recent-input').recentInputTimes(),
   }));
   // "Updated to v…": a version that went up since the last start leaves a notice for the person's next visit (services/updated-notice.js).
@@ -893,6 +869,6 @@ server.listen(config.port, config.host, () => {
   terminal.restoreSessions();
 });
 
-// Do not let frpc or a terminal's foreground job (an agent that ignores SIGHUP holds its session lock) become an orphan after the Client exits.
-process.on('exit', () => { require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-chat').shutdown(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); frpRouter.service.stop(); sshTunnelRouter.service.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
+// Do not let a terminal's foreground job (an agent that ignores SIGHUP holds its session lock) become an orphan after the Client exits.
+process.on('exit', () => { require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { terminal.markStopping(); process.exit(0); });

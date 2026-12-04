@@ -12,19 +12,19 @@ chunk). Tests: `test/task-move-files.test.js`, `test/task-move.test.js`, `test/t
 
 - **The task**: title, group (the same key on the target, else a group of the same name, else a new one with that name, else To do), priority, due
   date, creation time; terminal rows (ids, names, agent and session ids, their folders moved), the default terminal's name / removal / folder, the
-  terminal order, to-dos, agent chats, cleaned-repository records. Per-task visibility: each denied link is translated to the machine it leads to and
+  terminal order, to-dos, cleaned-repository records. Per-task visibility: each denied link is translated to the machine it leads to and
   the target denies its own link to that machine. Not carried: the share link (make a new one), running processes.
 - **The folder**: every entry, hidden files and `.git` included. Symbolic links are copied as links (their text; never followed); an absolute link into
   the old folder is pointed into the new one. Modes (`& 0777`) and modification times are kept; sockets, FIFOs and devices are skipped and counted.
   On the target the folder is `<tasks folder>/<old folder name>` (`-2`, `-3` when taken), always a direct child of the tasks folder.
 - **Documents kept outside the folder** (a technical, readme or agent document at another path): copied into the new folder under their name
   (`moved-<kind>-<name>` when taken); the originals stay on the source (they may be shared).
-- **Agent sessions**: the Claude Code session files (`projects/<project>/<id>.jsonl` and `<id>/…`) of the task's terminals and
-  chats, only when the session was started in the folder. On the target they go to the first Claude home (`defaultAgentDirs` of
+- **Agent sessions**: the Claude Code session files (`projects/<project>/<id>.jsonl` and `<id>/…`) of the task's terminals,
+  only when the session was started in the folder. On the target they go to the first Claude home (`defaultAgentDirs` of
   services/task-rename.js), under the project name of the new folder's real path; their `cwd` is rewritten, message
   text is not. A file that already exists there is not overwritten (the dialog's result counts it as not carried). Codex is gone (2026-12-04): its rollouts are
   not moved, the preview says `sessions.codex: 0`, a `codex` session item of an older source's manifest is skipped, an incoming `codex` terminal row becomes a plain
-  terminal and `codex` chat rows are left out. Not written: Claude Code's
+  terminal. Rows of the removed agent chat (`chats` in an older source's manifest) are ignored. Not written: Claude Code's
   per-folder trust in `~/.claude.json`, the prompt history. No other project's file is read or touched.
 
 ## Rules and refusals
@@ -42,8 +42,7 @@ chunk). Tests: `test/task-move-files.test.js`, `test/task-move.test.js`, `test/t
   `/v1/info`.
 - **Auth**: the page routes need the login (or, under `/v1/tasks/:id/move`, a link token: `LINKED_ONLY` otherwise); `/v1/task-move` takes link tokens
   only, a move answers only the link it is with, and the manifest, the files and the commit are refused for a task hidden from that link.
-- **Terminals**: the live terminals are closed first (the dialog says how many, and how many agents are mid-turn: closing stops that turn), running
-  chat turns are stopped, and until the move ends the task gets no terminal (`TASK_MOVING` from `createTerminal`, the WebSocket closes with 1008
+- **Terminals**: the live terminals are closed first (the dialog says how many, and how many agents are mid-turn: closing stops that turn), and until the move ends the task gets no terminal (`TASK_MOVING` from `createTerminal`, the WebSocket closes with 1008
   `TASK_MOVING`) and cannot be deleted. One move per task at a time (`MOVE_IN_PROGRESS`).
 
 ## The protocol

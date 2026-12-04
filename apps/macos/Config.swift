@@ -46,7 +46,7 @@ struct AppConfig: Equatable {
 
     static let defaultURL = URL(string: "http://127.0.0.1:3000")!
     static let defaultPm2Name = "t-agent"
-    /// The label scripts/migrate-to-git.sh used for its LaunchAgent; app.json may name another one (`launchd_label`).
+    /// The label an earlier Git install script used for its LaunchAgent; app.json may name another one (`launchd_label`).
     static let defaultLaunchdLabel = "com.tagent.client"
 
     static func defaults(_ source: ConfigSource) -> AppConfig {

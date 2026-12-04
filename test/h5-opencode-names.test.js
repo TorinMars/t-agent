@@ -50,18 +50,15 @@ test('the JSX maps name OpenCode, and the names have Chinese translations', () =
   assert.match(I18n.t('K01 needs an update first'), /^K01 /, 'with the engine name kept');
 });
 
-test('the OpenCode mark is its own (agent-chat.js icon), and an unknown agent never draws Claude\'s sparkle', () => {
+test('the OpenCode mark is its own (agent-mark.mjs), and an unknown agent never draws Claude\'s sparkle', async () => {
   const made = [];
   const node = (kind, name) => {
     const item = { kind, name, attributes: {}, children: [], setAttribute(key, value) { this.attributes[key] = value; }, append(...children) { this.children.push(...children); } };
     made.push(item);
     return item;
   };
-  const sandbox = { document: { createTextNode: text => ({ kind: 'text', text }), createElementNS: (ns, name) => node('svg', name), createElement: name => node('html', name) } };
-  sandbox.window = sandbox;
-  vm.createContext(sandbox);
-  vm.runInContext(`${read('public/js/agent-chat.js')}\nthis.AgentChat = AgentChat;`, sandbox);
-  const { icon } = sandbox.AgentChat;
+  globalThis.document = { createTextNode: text => ({ kind: 'text', text }), createElementNS: (ns, name) => node('svg', name), createElement: name => node('html', name) };
+  const { agentMark: icon } = await import('../scripts/h5-shell/agent-mark.mjs');
   assert.equal(icon('claude').text, '✳');
   assert.equal(icon('codex').text, '>_', 'the mark of a removed agent is the plain terminal mark');
   const mark = icon('opencode');

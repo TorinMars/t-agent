@@ -70,7 +70,6 @@ async function openPage(browser) {
     if (url.pathname === '/api/tasks/terminal-activity' || url.pathname === '/api/tasks/terminal-subagents') return json({});
     const terminals = url.pathname.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
-    if (url.pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     return json({ error: 'not mocked' }, 404);

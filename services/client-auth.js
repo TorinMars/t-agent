@@ -51,7 +51,7 @@ function hash(value) { return crypto.createHash('sha256').update(value).digest('
 function fail(code, status = 400) { const error = new Error(code); error.status = status; throw error; }
 // Where the page goes after the login. Only the page addresses count: `/h5` stays (an iPhone Home Screen app returns to its own start address), `/` and
 // `/web` (the old desktop page) lead to `/`, anything else (another path, another origin, `//host`, a backslash) to a bare `/`. The query of a page address is
-// kept (an old `/web?openChat=…` notification link still opens its chat); the path is always one of ours, so this is never an open redirect.
+// kept (an old `/web?openTerminal=…` notification link keeps its parameter); the path is always one of ours, so this is never an open redirect.
 const RETURN_PAGES = { '/': '/', '/web': '/', '/h5': '/h5' };
 const MAX_RETURN_QUERY = 2000;
 function safeReturnTo(value) {

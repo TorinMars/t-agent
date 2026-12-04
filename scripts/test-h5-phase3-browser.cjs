@@ -67,9 +67,7 @@ async function openPage(browser, { source = null, clock = false } = {}) {
     if (p === '/api/tasks' && method === 'GET') return json(LOCAL_TASKS);
     if (p === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }, { key: 'todo', name: 'To do', sort_order: 2 }, { key: 'done', name: 'Done', sort_order: 3 }]);
     if (/^\/api\/tasks\/\d+\/terminals$/.test(p)) return json([]);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(p)) return json([]);
     if (p === '/api/tasks/terminal-activity' || p === '/api/tasks/terminal-subagents') return json({});
-    if (p === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     return json({ error: 'not mocked' }, 404);
   });
   await page.goto(`${ORIGIN}/`);

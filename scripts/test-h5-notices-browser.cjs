@@ -39,7 +39,6 @@ async function openPage(browser, { viewport, touch, reducedMotion }) {
     if (url.pathname === '/api/tasks/terminal-activity') return json({});
     if (url.pathname === '/api/tasks/terminal-subagents') return json({});
     if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(url.pathname)) return json([]);
     return json({ error: 'not mocked' }, 404);
   });
   await page.clock.install(); // time runs normally; the checks of how long a notice stays jump over its duration instead of waiting it out

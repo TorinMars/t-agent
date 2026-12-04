@@ -9,8 +9,7 @@ import { useDeviceTarget } from './DeviceTarget.jsx';
 
 // "Agent skills", a part of the Settings group "Tasks and files" (`#h5-sec-agent-skills`): the skills that come with T-Agent (t-attention, tcli;
 // services/agent-skills.js) for Claude Code on the machine that runs this Client, from GET /api/agent-skills, read each time the group
-// opens. Install / Update writes one skill (POST /api/agent-skills/<name>/install); when the old task-tracker skill is still there,
-// "Replace the old task-tracker skill" installs t-attention and then moves the old one into the Client's backups (POST .../t-attention/remove-old).
+// opens. Install / Update writes one skill (POST /api/agent-skills/<name>/install).
 // Skill names, agent names and paths are not translated; a skill's description is the server's English text, translated by the dictionary.
 // See "Agent skills" in docs/design/attention-cli-and-listener.md.
 const BASE = '/api/agent-skills';
@@ -28,8 +27,6 @@ export function skillChip(state) {
 }
 
 const ACTIONS = { installed: 'Installed', updated: 'Updated', unchanged: 'Already up to date', refused: 'Not changed: this folder is managed elsewhere' };
-const SKIPS = { missing: 'Not found', 'not-installed': 'Kept: the new skill is not installed there', 'rule-sync': 'Kept: the rules and skills sync manages it' };
-const agentName = key => AGENTS.find(agent => agent.key === key)?.name || key;
 
 // The lines that say what an install did, per agent.
 export function installLines(result) {
@@ -104,20 +101,13 @@ function AgentSkillsPart({ opened, call, remote, name }) {
   };
   useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- read each time the group is opened
   const list = data && Array.isArray(data.skills) ? data.skills : [];
-  const old = data && data.old_task_tracker ? AGENTS.filter(agent => data.old_task_tracker[agent.key]) : [];
   const synced = list.some(skill => AGENTS.some(agent => skill[agent.key] && skill[agent.key].conflict === 'rule-sync'));
-  const run = async (skillName, replaceOld = false) => {
+  const run = async skillName => {
     setBusy(true);
     try {
       const result = await call('POST', `${BASE}/${encodeURIComponent(skillName)}/install`);
       const lines = installLines(result).map(line => `${skillName} · ${line}`);
-      let next = result.status || null;
-      if (replaceOld) {
-        const moved = await call('POST', `${BASE}/t-attention/remove-old`);
-        next = moved.status || next;
-        for (const item of moved.moved || []) lines.push(`${agentName(item.agent)}: ${t('The old task-tracker skill was moved to')} ${item.to}`);
-        for (const item of moved.skipped || []) if (item.reason !== 'missing') lines.push(`${agentName(item.agent)}: ${t(SKIPS[item.reason] || item.reason)}`);
-      }
+      const next = result.status || null;
       if (next) setData(next); else await load();
       say(lines.join('\n'), !result.ok);
     } catch (error) { say(`${t('Failed')}: ${errorText(error)}`, true); }
@@ -130,13 +120,6 @@ function AgentSkillsPart({ opened, call, remote, name }) {
         {data ? list.map(skill => <SkillCard key={skill.name} skill={skill} busy={busy} onInstall={() => void run(skill.name)} />) : <Hint id="h5-agent-skills-loading">{t('Loading…')}</Hint>}
       </Box>
       {synced ? <Hint id="h5-skill-sync-note">{t('A skill folder that the rules and skills sync manages is never overwritten here. Update the skill on the source service instead.')}</Hint> : null}
-      {old.length ? (
-        <Box id="h5-skill-old" sx={{ display: 'flex', flexDirection: 'column', gap: 1, p: 1.5, borderRadius: 1, border: 1, borderColor: 'warning.main' }}>
-          <Hint>{t('The old task-tracker skill is still installed. It teaches the earlier tracker, so agents could report to both. Replacing it installs t-attention and moves task-tracker into the backups folder of this Client (nothing is deleted).')}</Hint>
-          <Typography variant="caption" color="text.secondary" translate="no">{old.map(agent => agent.name).join(', ')}</Typography>
-          <Box><Button id="h5-skill-replace-old" color="warning" disabled={busy} onClick={() => void run('t-attention', true)}>{t('Replace the old task-tracker skill')}</Button></Box>
-        </Box>
-      ) : null}
       <Feedback id="h5-agent-skills-feedback" feedback={feedback} />
     </Section>
   );

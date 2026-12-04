@@ -56,6 +56,10 @@ The design document is split (2026-11-18): `DESIGN.md` is a small index (topic t
 
 - Codex support was taken out of T-Agent: `lib/codex-catalog.js`, the Codex provider flags, fork and the version check are gone, and `docs/design/agent-backends.md` describes Claude only. `scripts/check-codex-provider.cjs` still needs its own removal (it requires the deleted catalog module).
 
+## Headless features removed (branch feat/slim-h, not released yet)
+
+- The owner ordered the headless features whose page went in 2.88.0 deleted: file sync, the workspace import and code directory clean-up, the frp tunnel, the SSH reverse tunnel, the App list, PM2 management and `/api/local-ip`. Routes, services, `/v1` routes, remote proxies and tests are gone. What stays: the delete, rename and move rules of a task folder in `services/workspace-tools.js`, the restart supervisor detection (`lib/update-supervisor.js`, `pm2Name` in `app.json`), and the refusal of `/v1/file-sync/pair` in the service link tunnel. The tables `apps` and `repo_cleanups` and the `system_state` rows `frp_config`, `ssh_tunnel_config`, `file_sync_v1` are kept and unused. A tunnel that was set to start with the Client no longer starts (an installation that relied on it must use another way in). The capability names `pm2:manage`, `apps:manage`, `file-sync:manage` and `workspace:manage` are no longer listed by `/v1/info`; an older engine that lists them is not an error.
+
 ## Browser workflows (integration branch, not released yet)
 
 Design: `docs/design/browser-workflows.md`. Checked end to end with the real server, the real tcli and the real page, against a fake extension and a fake `claude` (`scripts/test-h5-workflows-e2e-browser.cjs`). Not verified, because it needs a real Chrome and a real person:
@@ -133,8 +137,8 @@ Design: `docs/design/browser-workflows.md`. Checked end to end with the real ser
 - MUI page size and touch targets (branch `feat/h5-opt-ui`, merged in 2.87.15): TextField / Tooltip / Chip / SwipeableDrawer replaced (bundle 654 -> 583 KB), closed sheets mounted on first open, 44px touch targets in touch mode (theme `TOUCH` rule), row 2 touching 44px slots under 380px; see `docs/design/page-bundles-and-tests.md` "Bundle size and touch targets" and `scripts/test-h5-touch-targets-browser.cjs`.
 - Phase 3 facts to remember:
   - `/` and `/h5` serve `public/h5.html` (name kept); `sendClientPage` sets the manifest link by address (`/h5` → `manifest-h5.json`, else `manifest.json`). `/web`, `/index.html`, `/h5.html` → 302 `/` (query kept). No user-agent routing.
-  - After the login: `/h5` only when `return_to` is `/h5`, else `/` (`safeReturnTo`, `public/js/auth.js`). The login gate still knows `/web`. Since 2.88.1 `return_to` keeps the page's query (`/web?openChat=x` → `/?openChat=x`); only the page paths are accepted, so it is no open redirect.
-  - `build:monaco` is a no-op script ON PURPOSE (kept again in phase 4): an update started by a Client older than 2.88.0 runs `npm run build:monaco` in the new code; without the script that update fails. The new `update-manager.js` no longer calls it. Remove it only when no Client older than 2.88.0 is left.
+  - After the login: `/h5` only when `return_to` is `/h5`, else `/` (`safeReturnTo`, `public/js/auth.js`). The login gate still knows `/web`. Since 2.88.1 `return_to` keeps the page's query (a query such as `/web?learn=coach` → `/?learn=coach`); only the page paths are accepted, so it is no open redirect.
+  - The no-op `build:monaco` script was removed in the slimming of 2026-12-04: an update started by a Client older than 2.88.0 now fails at that step (such Clients must be updated by hand).
   - Every server endpoint stays ("Endpoints kept for compatibility" in part G, `docs/design/architecture-features-and-page.md`), including PM2 / apps / frp / SSH tunnel / agent config / file sync / environment / bookmarks / workspace / todos / files / reveal / vscode / share / group editing.
   - `npm test` = `node --test --test-concurrency=2 test/*.test.js scripts/test-*-browser.cjs`.
   - Expected merge conflicts with waiting branches: `server.js` near `sendClientPage` (`feat/h5-opt-load` adds `staticAssets` next to the deleted `PHONE_USER_AGENT` line; its startup loop also names `index.html`, harmless), `scripts/h5-shell/Settings.jsx` and `TaskDrawer.jsx` (`feat/h5-opt-ui`), `services/update-manager.js` (`feat/data-home-tagent`), and `public/js/h5-shell.js` (always rebuild after merging). `voice-input.js` was edited away from the hunks of `feat/h5-opt-behaviour` (the export line is untouched).
@@ -244,7 +248,7 @@ Design: `docs/design/browser-workflows.md`. Checked end to end with the real ser
 
 ## Known limitations / leftovers
 
-- The run state of remote terminals depends on `ta` having been run once on the Engine machine (to sync the hook configuration); when you ssh into a remote machine and then run an Agent, the environment variables do not carry over, so the state can only be judged from output rhythm.
+- The run state of a terminal comes from the hooks that every T-Agent terminal gets with its Claude command (`claudeActivityHooks` in `routes/terminal.js`), so a linked Engine needs nothing installed by hand (the `ta` wrapper and `scripts/agent-sync.py` were removed in the slimming of 2026-12-04). When you ssh into a remote machine and then run an Agent, the environment variables do not carry over, so the state can only be judged from output rhythm.
 - Agent state decision: with hooks, the hook wins; Esc/Ctrl+C interruptions do not trigger the Stop hook and are covered by "running and silent for 20 seconds"; an Agent without hooks is judged by output (several outputs within 1.5 seconds means running, about 3 seconds of silence means waiting).
 - The tables `remote_servers`, `engine_*` and `remote_access_tokens` are kept in old databases and **must not be deleted** (they contain remote connections the user saved). New databases still create these tables.
 - There is also an old standalone Engine running in Docker on this server (`node apps/engine/server.js`, running for a long time). The `apps/engine` code has been deleted from the repository, so **rebuilding that image later will fail**; whether to stop it is for the user to decide, so do not touch it on your own.
@@ -255,30 +259,17 @@ Design: `docs/design/browser-workflows.md`. Checked end to end with the real ser
 
 - **Before a large deletion, list what will be deleted and have the user confirm.** v2.28.0 deleted by mistake because "standalone Engine" was understood as "the whole Engine feature", and it took a version to restore.
 - When cleaning up test processes **do not use fuzzy `pkill -f`**: it matches your own shell and may kill live processes. End them precisely by PID. The live Client is at `/www/wwwroot/t-agent/` (systemd `t-agent.service`); the directory here is a development copy.
-- The auto-mode classifier refuses operations that "change the Agent's own configuration" (such as writing `~/.claude` or changing the sync scope of `agent-sync.py`). When refused, stop and tell the user instead of working around it in another way; act after the user explicitly authorizes it.
+- The auto-mode classifier refuses operations that "change the Agent's own configuration" (such as writing `~/.claude`). When refused, stop and tell the user instead of working around it in another way; act after the user explicitly authorizes it.
 - Before pushing, check that the version fields agree and run `git diff --check`, stage only an explicit file list, and after pushing verify that `HEAD` and `origin/main` agree.
 
 ## Interface language (added in v2.62.0)
 
 - All source text is English. The Chinese UI is a translation layer (`public/js/i18n.js` + `i18n-zh-*.js`), selected with the 🌐 button in the header and on the login page and remembered in `localStorage['ta-lang']`; English is the default. See "Interface language" in `docs/design/interface-language.md`.
 - The project must stay English: `test/i18n.test.js` fails if Chinese appears outside the dictionaries and the CJK-handling test fixtures. Chinese user content must keep working everywhere.
-- Home-directory paths in file sync are written `home/...`; the Chinese prefix written by earlier versions is still read (`LEGACY_HOME_PREFIX` in `services/file-sync.js`).
 
-## Remote Agent chat (v2.80.0)
+## Agent chat removed
 
-- Added `agent-chat:manage`, the shared conversation router at `/v1/tasks/:id/agent` (Engine token principal owns the task), and Client JSON/SSE forwarding. Work, CLI credentials and session files stay on the selected Engine.
-- Desktop and phone menus enable chats only when the Engine advertises the capability. Remote chats also save/restore their open state; switching the phone Engine hides the previous chat. Deleting an Engine task aborts its running chats.
-- Based on v2.79.1; retained the recent database persistence, tool cards and Codex discovery changes. Worktree: `t-agent-worktrees/remote-agent-chat`, branch `feat/remote-agent-chat`.
-- Verification: `node --test --test-concurrency=2` passed all 531 tests (including browser scripts); JavaScript syntax and diff checks passed. Initial unrestricted parallel run had five SSH fixture timeouts; those passed in isolation and in the final full run.
-- Not verified: two physical machines with real Claude/Codex CLI turns. Update both Client and Engine to v2.80.0 or later; older Engines keep terminal sessions and hide chat entries.
-
-
-## Agent chat translation switch (v2.84.19)
-
-- Worktree: `t-agent-worktrees/agent-translate`, branch `feat/agent-translate`. The composer switch sits before the microphone and defaults off for each mounted chat.
-- Enabled: prepares message text through the Client's existing `/api/translate` before sending, steering or queueing, including remote chats. Disabled: sends the original text. Attachments are unchanged. Translation failures preserve the draft; duplicate submission is locked out, and closing the chat during translation prevents sending.
-- Reuses terminal translation settings and the existing Chinese-to-English service (4,000-character limit); no live provider call was made. Switch state resets when the chat is closed or reloaded.
-- Verification: targeted 46 tests and the chat browser regression passed; desktop and phone layouts inspected. Full regression: `node --test --test-concurrency=2` passed all 582 tests (including browser scripts). Syntax and diff checks passed. Merged with v2.84.18 before release; both features are retained. Post-merge targeted tests (46), chat browser and tabs restoration passed. The phone browser test first hit a transient null bounding box in the existing chat-icon assertion, then passed on an isolated retry.
+- The agent chat mode (the conversation view behind `?openChat=`, `agent-chat:manage`, `/api/agent-chat`, `/v1/tasks/:id/agent`) is deleted. An old `?openChat=` link opens the page as usual, and an older Engine that still advertises `agent-chat:manage` is ignored. The `agent_conversations` table is kept and unused ("Data architecture" in `docs/design/architecture-data.md`). Tap to translate (`public/js/word-translate.js`) was reachable only from the chat's options and is now dead code; remove it in a follow-up with its route and shared-state key.
 
 
 ## Usage, notifications and phone sidebar release
@@ -296,12 +287,12 @@ Design: `docs/design/browser-workflows.md`. Checked end to end with the real ser
 ## H5 Material UI shell (v2.84.46)
 
 - Continued Claude session `494563fd-3538-466b-845a-7d1280d0b275` after its DeepSeek tool-format error. The user chose React + MUI for the shell, the default MUI theme (no M3 customization), and accepted the extra bundle size. Existing uncommitted shell changes were preserved.
-- Shell source: `scripts/h5-shell/`; rebuild with `npm run build:h5-shell`. `h5.js` remains the controller through `H5UI`; old `h5-settings.js` is replaced by React settings. Terminal and agent chat implementations remain. Added safe-area padding and preserved the existing phone drawer motion that reveals the conversation, including inert background handling. Updated documentation and browser screenshots.
+- Shell source: `scripts/h5-shell/`; rebuild with `npm run build:h5-shell`. `h5.js` remains the controller through `H5UI`; old `h5-settings.js` is replaced by React settings. The terminal implementation remains. Added safe-area padding and preserved the existing phone drawer motion that reveals the conversation, including inert background handling. Updated documentation and browser screenshots.
 - Final verification: phone browser (including browser runtime-error checks), settings browser, session-redirect browser and all 15 i18n tests passed. Shell production build, modified JavaScript syntax checks and git diff checks passed. Phone drawer, phone settings and wide terminal screenshots were inspected. The user then authorized full tests, version upgrade and push: all 660 tests passed (`npm test -- --test-concurrency=2`, 143.8 seconds), and version fields were raised to v2.84.46 for origin/main. The live checkout outside this workspace was not modified.
 
 ## Phone task sidebar redesign (v2.84.50)
 
-- Source: `scripts/h5-shell/TaskDrawer.jsx` (rebuild with `npm run build:h5-shell`), `public/js/h5.js` (`ownSessions`, `peekSessions`, `renderTasks`, `ui.actions.addSession`), `services/agent-chat.js` (`pending` on conversation rows), Chinese texts in `public/js/i18n-zh-ui.js`. Details are in the v2.84.50 line of `DESIGN.md`.
+- Source: `scripts/h5-shell/TaskDrawer.jsx` (rebuild with `npm run build:h5-shell`), `public/js/h5.js` (`ownSessions`, `peekSessions`, `renderTasks`, `ui.actions.addSession`), Chinese texts in `public/js/i18n-zh-ui.js`. Details are in the v2.84.50 line of `DESIGN.md`.
 - Verified: phone browser script and the full `npm test` (680 tests) passed. Not looked at on a real phone.
 - Not done: session counts for collapsed tasks (sessions load only when a task opens), an Idle state for terminals, grouping by project, and the Running / Pending filters only see open tasks.
 - Pitfall: the first version of this work was written by mistake in `/Users/torin/Documents/torin/t-agent`, outside this workspace. Always work in `t-agent-data/SELF-TAGENT/t-agent`.

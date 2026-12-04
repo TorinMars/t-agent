@@ -65,7 +65,6 @@ async function openPage(browser, { viewport = { width: 390, height: 844 }, touch
     if (url.pathname === '/api/tasks') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }, { id: 2, title: 'Write docs', status: 'todo' }]);
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }, { key: 'todo', name: 'To do', sort_order: 2 }]);
     if (url.pathname === '/api/tasks/1/terminals') return json(terminals);
-    if (url.pathname === '/api/tasks/1/agent/conversations') return json([]);
     if (url.pathname === '/api/tasks/terminal-activity') return json({});
     if (url.pathname === '/api/tasks/terminal-subagents') return json({});
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
@@ -88,7 +87,7 @@ const asked = (log, what) => at(log, `ask ${what}`);
     assert.ok(external.length > 20, 'the page loads its scripts');
     assert.ok(external.every(attrs => /\bdefer\b/.test(attrs) || /\btype="module"/.test(attrs)), 'every script is deferred (the shell is an ES module, deferred by itself)');
     const order = external.map(attrs => /src="([^"]+)"/.exec(attrs)[1]);
-    for (const [before, after] of [['/js/i18n.js', '/js/i18n-zh-ui.js'], ['/js/i18n-zh-extra.js', '/js/h5-shell.js'], ['/vendor/xterm/xterm-5.5.0.js', '/js/h5.js'], ['/js/h5-shell.js', '/js/h5.js'], ['/js/agent-chat.js', '/js/h5.js']]) {
+    for (const [before, after] of [['/js/i18n.js', '/js/i18n-zh-ui.js'], ['/js/i18n-zh-extra.js', '/js/h5-shell.js'], ['/vendor/xterm/xterm-5.5.0.js', '/js/h5.js'], ['/js/h5-shell.js', '/js/h5.js']]) {
       assert.ok(order.indexOf(before) >= 0 && order.indexOf(before) < order.indexOf(after), `${before} runs before ${after}`);
     }
     assert.ok(tags.every(attrs => /\bsrc=/.test(attrs)), 'no inline script (it would run before the deferred ones)');
@@ -123,7 +122,6 @@ const asked = (log, what) => at(log, `ask ${what}`);
     await slow.page.locator('.xterm').waitFor();
     const servers = at(slow.log, 'done /api/remote-servers');
     for (const what of ['/api/tasks', '/api/task-groups', '/api/tasks/1/terminals']) assert.ok(asked(slow.log, what) < servers, `${what} is asked for before the Engine list answers`);
-    assert.ok(!slow.requests.includes('/api/tasks/1/agent/conversations'), 'the chat list is not read: the task list does not show chats');
     assert.ok(at(slow.log, slow.log.find(entry => entry.what.startsWith('WS ')).what) < servers, 'the socket opens before the Engine list answers');
     const sockets = await slow.page.evaluate(() => window.sockets.map(ws => ({ url: ws.url, closed: ws.closedWith })));
     assert.equal(sockets.length, 1, 'one socket: the early one is kept');
@@ -185,7 +183,7 @@ const asked = (log, what) => at(log, `ask ${what}`);
     // i18n.js itself is loaded: it is in the page's first combined script, after the registry of browser storage (public/js/local-keys.js).
     const firstCombined = english.requests.find(url => /^\/js\/combined-[0-9a-f]{12}\.js\?v=[0-9a-f]{16}$/.test(url));
     assert.ok(firstCombined && assets.combinedScript(firstCombined.split('?')[0]).files.slice(0, 2).join() === '/js/local-keys.js,/js/i18n.js', `i18n.js is loaded, in a combined script: ${english.requests.join(', ')}`);
-    assert.ok(!english.requests.some(url => /^\/js\/(i18n|toast|terminal-owner|agent-chat|mindmap)\.js/.test(url)), 'the small scripts are not asked for one by one');
+    assert.ok(!english.requests.some(url => /^\/js\/(i18n|toast|terminal-owner|mindmap)\.js/.test(url)), 'the small scripts are not asked for one by one');
     await Promise.all([english.page.waitForEvent('load'), english.page.evaluate(() => I18n.toggle())]);
     await english.page.locator('#h5-terminal').waitFor({ state: 'attached' });
     const loaded = english.requests.filter(url => url.includes('i18n-zh'));

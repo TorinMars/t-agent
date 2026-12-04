@@ -46,7 +46,6 @@ async function openPage(browser, { width = 390, wide = false, origin = ORIGIN, m
     if (pathname === '/api/task-groups') return json([{ key: 'doing', name: 'Doing', sort_order: 1 }]);
     if (pathname === '/api/tasks/terminal-activity' || pathname === '/api/tasks/terminal-subagents') return json({});
     if (/^\/api\/tasks\/\d+\/terminals$/.test(pathname)) return json([]);
-    if (pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (pathname.startsWith('/api/service-links')) {
       model.calls.push({ method, pathname, body: request.postData() ? JSON.parse(request.postData()) : undefined });
       if (model.unsupported) return json({ error: 'Not found' }, 404);

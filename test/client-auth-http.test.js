@@ -82,7 +82,7 @@ for (const [environment, allowHttp] of [['test', 'false'], ['production', 'false
   }
   const unknown = await (await call('/nonexistent')).text();
   assert.equal(await (await call('/clients')).text(), unknown.replace('/nonexistent', '/clients'), 'A protected address answers the same as a non-existent one');
-  for (const route of ['/api/tasks', '/api/local-ip', '/api/system/version', '/api/oss/config', '/api/environment/check']) {
+  for (const route of ['/api/tasks', '/api/system/version', '/api/oss/config', '/api/environment/check']) {
     assert.equal((await call(route)).status, 404, route);
   }
   assert.equal((await call('/auth/login', { body: { code: '000000' } })).status, 404);
@@ -196,7 +196,7 @@ for (const [environment, allowHttp] of [['test', 'false'], ['production', 'false
     assert.equal(response.status, 302, old);
     assert.equal(response.headers.get('location'), '/', old);
   }
-  assert.equal((await call('/web?openChat=1:abc', { cookie: boundCookie })).headers.get('location'), '/?openChat=1:abc', 'the query of an old address stays');
+  assert.equal((await call('/web?openTerminal=1:abc', { cookie: boundCookie })).headers.get('location'), '/?openTerminal=1:abc', 'the query of an old address stays');
   assert.equal((await call('/auth/settings', { cookie: boundCookie, body: { work_dir: null }, method: 'PUT', headers: { Origin: 'https://attacker.test' } })).status, 403);
 
   const loginHeaders = allowHttp === 'true' ? { Host: 'client.example.test', Origin: 'http://client.example.test' } : {};
@@ -259,12 +259,12 @@ for (const [environment, allowHttp] of [['test', 'false'], ['production', 'false
     assert.equal(new URL(response.headers.get('location'), base).pathname, LOGIN);
     assert.match(response.headers.get('location'), new RegExp(`return_to=${back}$`));
   }
-  // An old notification link keeps its query through the login: /web?openChat=… → login → /?openChat=….
-  const oldLink = await call('/web?openChat=1:abc');
+  // An old notification link keeps its query through the login: /web?openTerminal=… → login → /?openTerminal=….
+  const oldLink = await call('/web?openTerminal=1:abc');
   assert.equal(oldLink.status, 302);
   const returnTo = new URL(oldLink.headers.get('location'), base).searchParams.get('return_to');
-  assert.equal(returnTo, '/web?openChat=1:abc');
-  assert.equal(safeReturnTo(returnTo), '/?openChat=1:abc');
+  assert.equal(returnTo, '/web?openTerminal=1:abc');
+  assert.equal(safeReturnTo(returnTo), '/?openTerminal=1:abc');
   assert.equal((await call('/api/tasks')).status, 404, 'an API stays closed');
   assert.equal((await call('/h5/x')).status, 404);
 });

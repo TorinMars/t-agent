@@ -50,7 +50,7 @@ function mockServer({ devices, scopes, brokenStorage, peers, tier }) {
     Storage.prototype.getItem = function getItem(key) { if (key.startsWith('t-agent.settings-')) throw new Error('denied'); return original.call(this, key); };
     Storage.prototype.setItem = function setItem() { throw new Error('denied'); };
   }
-  const skills = home => ({ skills: ['t-attention', 'tcli'].map(name => ({ name, description: `The ${name} skill.`, claude: { installed: false, current: false, conflict: null, path: `${home}/.claude/skills/${name}/SKILL.md` } })), old_task_tracker: { claude: false }, user: null });
+  const skills = home => ({ skills: ['t-attention', 'tcli'].map(name => ({ name, description: `The ${name} skill.`, claude: { installed: false, current: false, conflict: null, path: `${home}/.claude/skills/${name}/SKILL.md` } })), user: null });
   const local = {
     '/auth/me': { work_dir: null, effective_work_dir: '/home/t/tasks', access_mode: 'remote', authenticator_bound: true, listen_host: '0.0.0.0' },
     '/api/settings-sync': peers ? { supported: true, scopes, keys: [], peers } : null,

@@ -1,5 +1,5 @@
 // The agent skills installer (services/agent-skills.js, routes/agent-skills.js) with both bundled skills, t-attention and tcli, and the text of
-// rules/skills/tcli/SKILL.md. The first t-attention installer (services/attention-skill.js) has its own tests in test/attention-skill.test.js. Every
+// rules/skills/tcli/SKILL.md. Every
 // folder is a throwaway one: HOME, CLAUDE_CONFIG_DIR and the data folder are made per test; the real ~/.claude and ~/.tagent
 // are never touched.
 const test = require('node:test');
@@ -12,8 +12,6 @@ const { execFileSync } = require('node:child_process');
 const express = require('express');
 const skills = require('../services/agent-skills');
 const { createAgentSkillsRouter } = require('../routes/agent-skills');
-const { createAttentionSkillRouter } = require('../routes/attention-skill');
-const attentionSkill = require('../services/attention-skill');
 
 const TCLI = skills.SKILLS.find(skill => skill.name === 'tcli');
 const ATTENTION = skills.SKILLS.find(skill => skill.name === 't-attention');
@@ -40,7 +38,7 @@ function sandbox({ claudeEnv = false, tcliSource = null } = {}) {
 test('the list has both skills in order, each with a description and the state for Claude', () => {
   const box = sandbox();
   const view = box.service.list();
-  assert.deepEqual(Object.keys(view).sort(), ['old_task_tracker', 'skills', 'user']);
+  assert.deepEqual(Object.keys(view).sort(), ['skills', 'user']);
   assert.deepEqual(view.skills.map(skill => skill.name), ['t-attention', 'tcli', 'browser']);
   for (const skill of view.skills) {
     assert.ok(skill.description.length > 40 && !skill.description.includes('\n'), `${skill.name}: one line`);
@@ -48,7 +46,6 @@ test('the list has both skills in order, each with a description and the state f
     assert.equal('codex' in skill, false, 'no Codex state any more');
     assert.equal(skill.cli.path, box.own[skill.name].cliPath);
   }
-  assert.deepEqual(view.old_task_tracker, { claude: false });
   assert.equal(view.user, null);
 });
 
@@ -191,34 +188,6 @@ test('an unknown skill is a 404 error, a missing source a 500 one', () => {
   assert.equal(broken.install('t-attention').ok, true, 'the other skill still installs');
 });
 
-test('remove-old moves task-tracker into the backups once t-attention is in place', () => {
-  const box = sandbox();
-  const old = path.join(box.claude, 'skills', 'task-tracker');
-  fs.mkdirSync(old, { recursive: true });
-  fs.writeFileSync(path.join(old, 'SKILL.md'), 'old');
-  assert.deepEqual(box.service.list().old_task_tracker, { claude: true });
-  box.service.install('tcli');
-  assert.deepEqual(box.service.removeOld().skipped.map(item => item.reason), ['not-installed'], 'tcli does not count');
-  box.service.install('t-attention');
-  const result = box.service.removeOld();
-  const backup = path.join(box.dataDir, 'backups', 'task-tracker-2026-11-12T10-20-30-456Z');
-  assert.deepEqual(result.moved, [{ agent: 'claude', from: old, to: path.join(backup, 'claude', 'task-tracker') }]);
-  assert.equal(fs.readFileSync(path.join(backup, 'claude', 'task-tracker', 'SKILL.md'), 'utf8'), 'old');
-  assert.deepEqual(result.status.old_task_tracker, { claude: false });
-  assert.deepEqual(result.status.skills.map(skill => skill.name), ['t-attention', 'tcli', 'browser'], 'the status is the full list');
-});
-
-test('the first installer is a view of the same files: what one installs, the other sees', () => {
-  const box = sandbox();
-  const old = attentionSkill.createAttentionSkill({ env: box.env, homedir: () => box.home, terminalUser: () => ({ user: null }), dataDir: box.dataDir, cliPath: '/opt/t agent/scripts/t-attention.js' });
-  box.service.install('t-attention');
-  const status = old.status();
-  assert.deepEqual(Object.keys(status).sort(), ['claude', 'cli', 'old_task_tracker', 'user']);
-  assert.equal(status.claude.current, true, 'the same text');
-  assert.equal(old.install().results.claude.action, 'unchanged');
-  assert.equal(attentionSkill.AttentionSkillError, skills.AgentSkillError);
-});
-
 // ---- Routes ----
 
 function listen(app) {
@@ -236,14 +205,12 @@ function request(server, method, url, headers = {}) {
   });
 }
 
-test('routes: the login is needed, writes need same-origin proof; list, install per skill, remove-old, and the old routes as aliases', async () => {
+test('routes: the login is needed, writes need same-origin proof; list and install per skill', async () => {
   const box = sandbox();
   let loggedIn = false;
   const requireAuth = (req, res, next) => (loggedIn ? next() : res.status(401).json({ error: 'AUTH_REQUIRED' }));
   const app = express();
   app.use('/api/agent-skills', createAgentSkillsRouter({ getService: () => box.service, requireAuth }));
-  const oldService = attentionSkill.createAttentionSkill({ env: box.env, homedir: () => box.home, terminalUser: () => ({ user: null }), dataDir: box.dataDir });
-  app.use('/api/attention/skill', createAttentionSkillRouter({ getService: () => oldService, requireAuth }));
   const server = await listen(app);
   const XHR = { 'X-Requested-With': 'XMLHttpRequest' };
   try {
@@ -264,35 +231,17 @@ test('routes: the login is needed, writes need same-origin proof; list, install 
     assert.equal(unknown.status, 404);
     assert.equal(unknown.body.error, 'AGENT_SKILL_UNKNOWN');
 
-    // The old routes: t-attention only, the old shape.
-    const old = await request(server, 'GET', '/api/attention/skill');
-    assert.deepEqual(Object.keys(old.body).sort(), ['claude', 'cli', 'old_task_tracker', 'user']);
-    const oldInstall = await request(server, 'POST', '/api/attention/skill/install', XHR);
-    assert.equal(oldInstall.body.results.claude.action, 'installed');
-    assert.equal(oldInstall.body.status.claude.current, true);
-    const fresh = await request(server, 'GET', '/api/agent-skills');
-    assert.equal(fresh.body.skills[0].claude.installed, true, 'the new list sees what the old route wrote');
-
-    fs.mkdirSync(path.join(box.claude, 'skills', 'task-tracker'), { recursive: true });
-    const moved = await request(server, 'POST', '/api/agent-skills/t-attention/remove-old', XHR);
-    assert.equal(moved.status, 200);
-    assert.deepEqual(moved.body.moved.map(item => item.agent), ['claude']);
-    assert.ok(Array.isArray(moved.body.status.skills));
-    fs.mkdirSync(path.join(box.claude, 'skills', 'task-tracker'), { recursive: true });
-    const movedOld = await request(server, 'POST', '/api/attention/skill/remove-old', XHR);
-    assert.deepEqual(movedOld.body.moved.map(item => item.agent), ['claude']);
-    assert.deepEqual(movedOld.body.status.old_task_tracker, { claude: false });
-    assert.equal((await request(server, 'POST', '/api/agent-skills/tcli/remove-old', XHR)).status, 404, 'remove-old belongs to t-attention');
+    assert.equal((await request(server, 'POST', '/api/agent-skills/t-attention/remove-old', XHR)).status, 404, 'the old task-tracker clean-up is gone');
   } finally { server.close(); }
 });
 
-test('server.js mounts the agent skills router, and the old routes before the T-Attention router', () => {
+test('server.js mounts the agent skills router after the login gate and before the T-Attention router', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   const mount = source.indexOf("app.use('/api/agent-skills', require('./routes/agent-skills').createAgentSkillsRouter());");
-  const old = source.indexOf("app.use('/api/attention/skill', require('./routes/attention-skill').createAttentionSkillRouter());");
   const attention = source.indexOf("app.use('/api/attention', attentionRoutes.router);");
   const gate = source.indexOf('app.use(createLoginGate(');
-  assert.ok(mount > gate && old > gate && old < attention, 'after the login gate; the old routes before the attention router');
+  assert.ok(mount > gate && mount < attention, 'after the login gate; before the attention router');
+  assert.ok(!source.includes('routes/attention-skill'), 'the first t-attention routes are gone');
 });
 
 // ---- The tcli skill text ----
@@ -406,7 +355,7 @@ test('every bundled skill has a source file whose name matches its folder', () =
     assert.match(source, new RegExp(`^---\\nname: ${skill.name}\\n`));
     assert.ok(source.includes(skill.token), `${skill.name} uses its command token`);
   }
-  assert.equal(ATTENTION.token, attentionSkill.CLI_TOKEN);
+  assert.equal(ATTENTION.token, skills.ATTENTION_TOKEN);
 });
 
 // ---- Automatic update ("Automatic update" in docs/design/attention-cli-and-listener.md) ----
@@ -438,7 +387,6 @@ test('automatic update: an unmodified installed copy is replaced at start, with 
   assert.equal(status.claude.current, true);
   assert.equal(status.claude.modified, false);
   assert.equal(status.claude.auto_updated_at, '2026-12-02T01:02:03.456Z');
-  assert.deepEqual(Object.keys(box.make().attentionStatus().claude).sort(), ['conflict', 'current', 'installed', 'path'], 'the alias keeps its first shape');
   // A manual install later clears the "automatic" mark: the last change is not automatic any more.
   box.source('tcli skill v3\n');
   box.make().install('tcli');
@@ -552,4 +500,42 @@ test('the record has a declared device key and server.js runs the update after t
   assert.equal(skills.STATE_KEY, 'agent_skills_v1');
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'lib', 'server-state-keys.js'), 'utf8'), /'agent_skills_v1', 'device'/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8'), /getAgentSkills\(\)\.autoUpdate\(\)/);
+});
+
+// ---- The t-attention skill text ----
+
+const ATTENTION_SOURCE = fs.readFileSync(ATTENTION.sourceFile, 'utf8');
+// The commands and flags of the t-attention CLI contract the skill may use (scripts/t-attention.js; `login` with --url / --token already existed).
+const ATTENTION_COMMANDS = new Set(['add', 'update', 'review', 'confirm', 'reject', 'handled', 'wait', 'work', 'fail', 'move', 'list', 'tree', 'show', 'login', 'preview', 'run-now']);
+// The schedule flags (one line of the skill: only when the user asks for a reminder or a repeating task).
+const ATTENTION_FLAGS = new Set(['parent', 'status', 'custom-status', 'result', 'notes', 'ref', 'json', 'title', 'note', 'reason', 'link', 'label', 'before', 'after', 'top', 'bottom', 'tree', 'url', 'token',
+  'at', 'every', 'time', 'duration', 'all-day', 'prompt', 'session', 'no-schedule']);
+
+test('t-attention SKILL.md: valid frontmatter, only commands and flags of the CLI contract, short enough', () => {
+  const lines = ATTENTION_SOURCE.split('\n');
+  assert.ok(lines.length < 400, `${lines.length} lines`);
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(ATTENTION_SOURCE);
+  assert.ok(match, 'frontmatter between --- lines at the top');
+  const fields = Object.fromEntries(match[1].split('\n').map(line => { const at = line.indexOf(':'); return [line.slice(0, at).trim(), line.slice(at + 1).trim()]; }));
+  assert.deepEqual(Object.keys(fields).sort(), ['description', 'name']);
+  assert.equal(fields.name, 't-attention');
+  assert.ok(fields.description.length >= 100 && fields.description.length <= 500, `description of ${fields.description.length} characters`);
+  for (const word of ['sub-agent', 'confirmation', 'tasks']) assert.ok(fields.description.includes(word), word);
+
+  // Every command after the CLI token, and every inline `command <id>` / `command --flag` mention.
+  const used = new Set();
+  for (const found of ATTENTION_SOURCE.matchAll(/"\$\{TA_ATTENTION_CLI:-t-attention\}" ([a-z-]+)/g)) used.add(found[1]);
+  for (const found of ATTENTION_SOURCE.matchAll(/`(?:t-attention )?([a-z]+) (?:<id>|--)/g)) used.add(found[1]);
+  const unknown = [...used].filter(name => !ATTENTION_COMMANDS.has(name));
+  assert.deepEqual(unknown, []);
+  for (const name of ['add', 'update', 'review', 'confirm', 'wait', 'work', 'list', 'show']) assert.ok(used.has(name), `uses ${name}`);
+  const flags = new Set([...ATTENTION_SOURCE.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map(found => found[1]));
+  assert.deepEqual([...flags].filter(flag => !ATTENTION_FLAGS.has(flag)), []);
+  for (const flag of ['link', 'label']) assert.ok(flags.has(flag), `documents --${flag}`);
+  assert.ok(ATTENTION_SOURCE.includes("--link '' --label ''"), 'says how to remove a link');
+  assert.ok(!/\b(?:done|cancel|rm|upsert|pair|plugins) <id>/.test(ATTENTION_SOURCE), 'no command outside the contract');
+  // The installer can put the path in, and nothing in the skill restarts T-Agent.
+  assert.ok(ATTENTION_SOURCE.includes(skills.ATTENTION_TOKEN));
+  assert.ok(!/pm2 (?:restart|stop|delete|reload)|systemctl|launchctl/.test(ATTENTION_SOURCE));
+  assert.ok(!/[\u4e00-\u9fff]/.test(ATTENTION_SOURCE), 'English only: headings are localized by the agent');
 });

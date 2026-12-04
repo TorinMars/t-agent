@@ -15,10 +15,10 @@ module.exports = {
   execsFreshFiles: {
     maxParallel: 2,
     files: [
-      'test/agent-chat-shutdown.test.js', 'test/agent-skills.test.js', 'test/attention-claude-context.test.js', 'test/clipboard-shims.test.js',
-      'test/data-home.test.js', 'test/frp.test.js', 'test/fs-read.test.js', 'test/install-project.test.js',
+      'test/agent-skills.test.js', 'test/attention-claude-context.test.js', 'test/clipboard-shims.test.js',
+      'test/data-home.test.js', 'test/fs-read.test.js', 'test/install-project.test.js',
       'test/install-script.test.js', 'test/mac-app-build.test.js', 'test/mac-app-swift.test.js', 'test/attention-widget-swift.test.js',
-      'test/open-link.test.js', 'test/rule-sync.test.js', 'test/ssh-tunnel.test.js', 'test/task-move.test.js', 'test/uninstall.test.js', 'test/vscode-extension-install.test.js',
+      'test/open-link.test.js', 'test/rule-sync.test.js', 'test/task-move.test.js', 'test/uninstall.test.js', 'test/vscode-extension-install.test.js',
       'scripts/test-h5-tui-wheel-browser.cjs', 'test/terminal-claude-backend.test.js', 'test/terminal-agent-backends.test.js', 'test/terminal-backend-switch.test.js',
     ],
   },
@@ -41,7 +41,7 @@ module.exports = {
     { file: 'test/install-project.test.js', inputs: ['install.sh', 'scripts/verify-node-pty.js'] },
     {
       file: 'test/install-script.test.js',
-      inputs: ['scripts/install-claude-code.sh', 'scripts/install-proxy.sh', 'scripts/setup-wizard.*', 'scripts/ta.sh', 'rules/**', 'scripts/claude-session-hook.js'],
+      inputs: ['scripts/install-claude-code.sh', 'scripts/claude-session-hook.js'],
     },
     { file: 'test/install-summary.test.js', inputs: ['install.sh'] },
   ],
@@ -58,7 +58,7 @@ module.exports = {
   ignore: ['.gitignore', '.github/**', 'LICENSE*', '.claude/**', '.codex/**'],
 
   // Sources of the page. A file here that no area claims selects a full run of the browser scripts, as does any file of "shellWide".
-  pageRoots: ['public/', 'scripts/h5-shell/', 'scripts/agent-chat/', 'scripts/mindmap/', 'scripts/notebook/'],
+  pageRoots: ['public/', 'scripts/h5-shell/', 'scripts/mindmap/', 'scripts/notebook/'],
 
   // The built page bundles ("Page bundles and chunks" in docs/design/page-bundles-and-tests.md). They are derived files: a change of an output selects no
   // browser script by itself. The browser scripts that a changed SOURCE of the bundles can affect are the ones whose last passing run loaded an output that
@@ -68,7 +68,7 @@ module.exports = {
   //   urlRoot   the folder that serves them: the URL /js/h5-shell.js is the file <urlRoot>/js/h5-shell.js
   //   freshTest the unit test that builds the bundles in memory and requires the files on disk to be exactly that
   bundle: {
-    outputs: ['public/js/h5-shell.js', 'public/js/agent-chat-ui.js', 'public/js/chunks/**'],
+    outputs: ['public/js/h5-shell.js', 'public/js/chunks/**'],
     urlRoot: 'public',
     freshTest: 'test/page-bundles-fresh.test.js',
   },
@@ -81,7 +81,7 @@ module.exports = {
     'scripts/build-page-bundles.js', 'scripts/h5-shell-test-script.cjs', 'scripts/settings-test-helper.cjs', 'scripts/browser-test-wait.cjs',
     'scripts/h5-activity-stream-mock.cjs',
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
-    H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
+    H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
     H + 'Header.jsx', H + 'pane.mjs', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'tab-drag.jsx',
   ],
 
@@ -141,7 +141,7 @@ module.exports = {
     {
       name: 'usage',
       sources: [H + 'Usage*.jsx', H + 'usage-*.mjs', H + 'PlanUsage.jsx', H + 'plan-usage*.mjs', 'services/usage-*.js', 'routes/usage-*.js', 'routes/agent-usage.js',
-        'services/agent-usage.js', 'lib/usage-events.js', 'routes/ui-events*.js', 'services/ui-events*.js'],
+        'services/agent-usage.js', 'lib/claude-sdk.js', 'lib/agent-*.js', 'lib/usage-events.js', 'routes/ui-events*.js', 'services/ui-events*.js'],
       tests: ['scripts/test-h5-usage-*-browser.cjs', 'scripts/test-h5-plan-usage-browser.cjs'],
     },
     {
@@ -153,12 +153,6 @@ module.exports = {
       name: 'notebook',
       sources: ['scripts/notebook/**', 'public/js/notebook*.js', 'routes/notebooks.js', 'services/notebook-kernels.js', 'lib/notebook-format.js'],
       tests: ['scripts/test-h5-notebook*-browser.cjs'],
-    },
-    {
-      name: 'agent-chat',
-      sources: ['scripts/agent-chat/**', 'public/js/agent-chat*.js', 'public/css/agent-chat.css', 'lib/agent-chat/**', 'routes/agent-chat.js', 'services/agent-chat.js',
-        'lib/agent-*.js'],
-      tests: ['scripts/test-agent-chat-browser.cjs', 'scripts/test-h5-no-agent-chats-browser.cjs'],
     },
     {
       name: 'login-page',
@@ -199,7 +193,7 @@ module.exports = {
     {
       name: 'viewers-and-files',
       sources: [H + 'FileTree.jsx', H + 'scroll-memory.mjs', H + 'viewer-nav.mjs', H + 'FileViewers.jsx', H + 'ImageViewer.jsx', H + 'file-*.mjs', H + 'screen-files.jsx', H + 'Design.jsx', H + 'screen-design.jsx', H + 'outline.mjs',
-        'public/js/markdown-view.js', 'scripts/markdown-view-entry.js', 'routes/task-files.js', 'routes/fs-read.js', 'routes/file-sync.js', 'services/file-*.js',
+        'public/js/markdown-view.js', 'scripts/markdown-view-entry.js', 'routes/task-files.js', 'routes/fs-read.js', 'services/file-*.js',
         'services/oss-*.js', 'routes/oss.js', 'public/js/oss-direct.js'],
       tests: ['scripts/test-h5-file-*-browser.cjs', 'scripts/test-h5-files-login-browser.cjs', 'scripts/test-h5-design-outline-browser.cjs', 'scripts/test-oss-direct-browser.cjs', 'scripts/test-h5-assets-browser.cjs'],
     },
@@ -214,7 +208,7 @@ module.exports = {
         'scripts/test-h5-updated-notice-browser.cjs', 'scripts/test-h5-cycle-browser.cjs', 'scripts/test-h5-assets-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs',
         'scripts/test-h5-link-shared-browser.cjs'],
     },
-    { name: 'misc-pages', sources: ['routes/system.js', 'routes/apps.js', 'services/apps-*.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
+    { name: 'misc-pages', sources: ['routes/system.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {
       name: 'agent-backends',

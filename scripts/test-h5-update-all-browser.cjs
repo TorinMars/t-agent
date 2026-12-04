@@ -75,14 +75,12 @@ async function openPage(browser, { status = statusOf(), pollMs = 150, servers = 
     if (pathname === '/api/service-links') return json({ supported: true, links: [] });
     if (pathname === '/api/remote-servers') return json(server.servers);
     if (/^\/api\/remote-servers\/\d+\/check-update$/.test(pathname)) return json({ status: 'available', local_version: '1.0.0', remote_version: '2.0.0', install_type: 'git' });
-    if (/^\/api\/remote-servers\/\d+\/update-when-idle$/.test(pathname)) return json({ status: 'available', local_version: '1.0.0', remote_version: '2.0.0', install_type: 'git', requested: true, update_when_idle: idleState({ requested: true, state: 'waiting', waiting_for: [{ code: 'chat_running', count: 1 }] }) });
-    if (/^\/api\/remote-servers\/\d+\/update-status$/.test(pathname)) return json({ status: 'available', local_version: '1.0.0', remote_version: '2.0.0', install_type: 'git', update_when_idle: idleState({ requested: true, state: 'waiting', waiting_for: [{ code: 'chat_running', count: 1 }] }) });
+    if (/^\/api\/remote-servers\/\d+\/update-when-idle$/.test(pathname)) return json({ status: 'available', local_version: '1.0.0', remote_version: '2.0.0', install_type: 'git', requested: true, update_when_idle: idleState({ requested: true, state: 'waiting', waiting_for: [{ code: 'terminal_running', count: 1 }] }) });
+    if (/^\/api\/remote-servers\/\d+\/update-status$/.test(pathname)) return json({ status: 'available', local_version: '1.0.0', remote_version: '2.0.0', install_type: 'git', update_when_idle: idleState({ requested: true, state: 'waiting', waiting_for: [{ code: 'terminal_running', count: 1 }] }) });
     if (pathname === '/api/tasks') return json(TASKS);
     if (pathname === '/api/task-groups') return json([{ key: 'doing', name: 'Doing', sort_order: 1 }]);
     if (pathname === '/api/tasks/terminal-activity' || pathname === '/api/tasks/terminal-subagents') return json({});
     if (/^\/api\/tasks\/\d+\/terminals$/.test(pathname)) return json([{ terminal_id: 'default', title: 'Terminal 1' }, { terminal_id: 'second', title: 'Terminal 2' }]);
-    if (/\/agent\/conversations$/.test(pathname)) return json([]);
-    if (pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (pathname === '/api/oss/config') return json({ enabled: false });
     if (/\/terminal\/ack$/.test(pathname)) return json({ success: true });
     return json({ error: 'not mocked' }, 404);
@@ -125,7 +123,7 @@ const SCENARIOS = {
     await page.locator('#h5-update-all').click();
     await waitFor(() => server.idleAsked === 1, 'this machine was asked once');
     await page.waitForFunction(() => /Waiting: 2 terminals running/.test((document.querySelector('[data-engine="local"] .h5-update-linked-state') || {}).textContent || ''));
-    await page.waitForFunction(() => /Waiting: an agent chat is running/.test((document.querySelector('[data-engine="7"] .h5-update-linked-state') || {}).textContent || ''));
+    await page.waitForFunction(() => /Waiting: 1 terminal running/.test((document.querySelector('[data-engine="7"] .h5-update-linked-state') || {}).textContent || ''));
     await stayed(server, 1, 'nothing reloads while it waits');
     // The service updated itself later and came back as a new process; the dialog is still open, so the page waits.
     server.status = statusOf({ boot_id: 'boot-b', local_version: '2.0.0' });
@@ -140,7 +138,7 @@ const SCENARIOS = {
     await openDialog(page);
     await page.locator('#h5-update-all').waitFor();
     await page.locator('#h5-update-all').click();
-    await page.waitForFunction(() => /Waiting: an agent chat is running/.test((document.querySelector('[data-engine="7"] .h5-update-linked-state') || {}).textContent || ''));
+    await page.waitForFunction(() => /Waiting: 1 terminal running/.test((document.querySelector('[data-engine="7"] .h5-update-linked-state') || {}).textContent || ''));
     assert.equal(server.idleAsked, 0, 'this machine has nothing to update, so it was not asked');
     await closeDialog(page);
     server.status = statusOf({ boot_id: 'boot-b', local_version: '2.0.0' });

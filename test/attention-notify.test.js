@@ -697,28 +697,6 @@ test('a terminal of this server is on screen whatever host name the listener wro
   assert.deepEqual(fake.calls.map(call => call.item.id), [2, 3], 'asked, and not on screen');
 });
 
-test('an item whose session runs in an agent chat of this server is on screen while the chat is', async () => {
-  let chatShown = true;
-  const asked = [];
-  const { bus, fake, service } = setup({ isSessionForeground: (agent, sessionId, since) => { asked.push([agent, sessionId, since]); return chatShown && sessionId === 'sess-chat-1'; } });
-  const session = id => ({ context: { session: { agent: 'claude', id, resume: 'claude --resume x' } } });
-  bus.emit(change('created', item(1, 'waiting_user', session('sess-chat-1')), null));
-  bus.emit(change('created', item(2, 'waiting_user', session('sess-terminal-2')), null));
-  await settle();
-  assert.deepEqual(fake.calls.map(call => call.item.id), [2]);
-  assert.equal(service.recent().find(entry => entry.item_id === 1).outcome, 'foreground');
-  assert.deepEqual(asked.map(([agent, id]) => [agent, id]), [['claude', 'sess-chat-1'], ['claude', 'sess-terminal-2']]);
-  chatShown = false;
-  bus.emit(change('created', item(3, 'review', session('sess-chat-1')), null));
-  await settle();
-  assert.deepEqual(fake.calls.map(call => call.item.id), [2, 3]);
-  // A check that throws counts as not on screen.
-  const thrower = setup({ isSessionForeground: () => { throw new Error('boom'); } });
-  thrower.bus.emit(change('created', item(1, 'review', session('sess-chat-1')), null));
-  await settle();
-  assert.equal(thrower.fake.calls.length, 1);
-});
-
 // ---- Direct messages (sendDirect, tcli notify) ----
 // Two fake notifiers that take direct messages ('fake' and 'mail') and one that does not ('legacy').
 function directSetup({ mailReady = true, ...extra } = {}) {

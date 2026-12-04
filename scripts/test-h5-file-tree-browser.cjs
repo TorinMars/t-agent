@@ -76,7 +76,6 @@ async function openPage(browser, { viewport, touch = true }) {
     if (/^\/api(\/remote-servers\/7)?\/task-groups$/.test(p)) return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     const terms = p.match(/^\/api(?:\/remote-servers\/7)?\/tasks\/(\d+)\/terminals$/);
     if (terms) return json([{ terminal_id: `t${terms[1]}`, title: 'Terminal 1' }]);
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     if (p === '/api/remote-servers/7/info') return json({ capabilities: [] });
     const content = p.match(/^(.*\/files)\/content$/);
     if (content && TREES[content[1]]) {

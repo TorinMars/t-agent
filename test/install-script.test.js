@@ -16,7 +16,9 @@ test('The install script has valid syntax and its help lists every option', () =
 test('The install script rejects unknown options and unsupported --skip items', () => {
   assert.equal(run(['--bogus']).status, 2);
   assert.equal(run(['--skip', 'homebrew']).status, 2);
-  assert.match(run(['--help']).stdout, /sync, ta or pm2/);
+  assert.equal(run(['--skip', 'sync']).status, 2);
+  assert.equal(run(['--skip', 'ta']).status, 2);
+  assert.match(run(['--help']).stdout, /claude, ssh or pm2/);
 });
 
 test('In the install script a variable name must not be directly followed by a CJK character (under UTF-8 it would be read as part of the variable name)', () => {
@@ -24,91 +26,6 @@ test('In the install script a variable name must not be directly followed by a C
   const offenders = source.split('\n').map((line, index) => [index + 1, line])
     .filter(([, line]) => /\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]/.test(line));
   assert.deepEqual(offenders, []);
-});
-
-const proxyScript = path.join(__dirname, '../scripts/install-proxy.sh');
-const runProxy = args => spawnSync('bash', [proxyScript, ...args], { encoding: 'utf8', input: '' });
-
-test('The proxy script has valid syntax, its help lists every option, and it rejects wrong options', () => {
-  assert.equal(spawnSync('bash', ['-n', proxyScript]).status, 0);
-  const help = runProxy(['--help']);
-  assert.equal(help.status, 0);
-  for (const flag of ['--update', '--status', '--core', '--reconfigure', '--upgrade', '--port', '--controller-port', '--no-service']) assert.match(help.stdout, new RegExp(flag));
-  assert.equal(runProxy(['--bogus']).status, 2);
-  assert.equal(runProxy(['--port', 'abc']).status, 2);
-  assert.equal(runProxy(['--port', '80']).status, 2);
-});
-
-test('In the proxy script a variable name must not be directly followed by a CJK character, and the subscription link is never written to the output', () => {
-  const source = require('node:fs').readFileSync(proxyScript, 'utf8');
-  assert.deepEqual(source.split('\n').filter(line => /\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]/.test(line)), []);
-  const printsUrl = source.split('\n').filter(line => /^\s*(info|ok|warn|fail|echo|printf)\b.*\$\{?SUB_URL\}?(?!\w)/.test(line) && !/#\{SUB_URL\}/.test(line) && !/printf 'url = /.test(line));
-  assert.deepEqual(printsUrl, []);
-});
-
-test('The wizard start script has valid syntax and prints help, and the wizard server compiles', () => {
-  const wizardScript = path.join(__dirname, '../scripts/setup-wizard.sh');
-  assert.equal(spawnSync('bash', ['-n', wizardScript]).status, 0);
-  const help = spawnSync('bash', [wizardScript, '--help'], { encoding: 'utf8' });
-  assert.equal(help.status, 0);
-  assert.match(help.stdout, /--port/);
-  const source = require('node:fs').readFileSync(wizardScript, 'utf8');
-  assert.deepEqual(source.split('\n').filter(line => /\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]/.test(line)), []);
-  if (spawnSync('python3', ['--version']).status === 0) {
-    assert.equal(spawnSync('python3', ['-c', 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf8").read())', path.join(__dirname, '../scripts/setup-wizard.py')]).status, 0);
-  }
-});
-
-test('the shell hook wraps claude only: it syncs before claude starts and passes the arguments on, and no codex function is written', { skip: spawnSync('python3', ['--version']).status !== 0 }, () => {
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-test-'));
-  fs.mkdirSync(path.join(home, '.local/bin'), { recursive: true });
-  for (const name of ['claude', 'codex']) { // a codex program may still be on the PATH: the hook must leave it alone
-    fs.writeFileSync(path.join(home, '.local/bin', name), `#!/bin/sh\necho "${name.toUpperCase()}: $*"\n`, { mode: 0o755 });
-  }
-  const env = {
-    HOME: home, SHELL: '/bin/bash', PATH: `${home}/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin`,
-    T_AGENT_SCRIPTS_BASE: `file://${path.join(__dirname, '../scripts')}`,
-    T_AGENT_RULES_BASE: `file://${path.join(__dirname, '../rules')}`,
-    T_AGENT_SYNC_CACHE: path.join(home, 'cache'),
-  };
-  const install = spawnSync('bash', [script, '--skip', 'ssh', '--skip', 'pm2'], { encoding: 'utf8', env, input: '' });
-  assert.equal(install.status, 0, install.stdout + install.stderr);
-  const rcFile = path.join(home, process.platform === 'darwin' ? '.bash_profile' : '.bashrc');
-  const rc = fs.readFileSync(rcFile, 'utf8');
-  assert.equal(rc.split('# >>> t-agent agent-sync >>>').length - 1, 1);
-
-  const shell = command => spawnSync('bash', ['--rcfile', rcFile, '-ic', command], { encoding: 'utf8', env }).stdout.split('\n').filter(line => /^(CLAUDE|CODEX):/.test(line));
-  assert.deepEqual(shell('claude -c'), ['CLAUDE: -c']);
-  assert.deepEqual(shell('claude --resume abc'), ['CLAUDE: --resume abc']);
-  assert.equal(/^codex\(\)/m.test(rc), false, 'no codex function in the shell config');
-  assert.deepEqual(shell('codex -c'), ['CODEX: -c'], 'the codex program runs as it is, with nothing added');
-  fs.rmSync(home, { recursive: true, force: true });
-});
-
-test('ta translates the unified -c / -p / -m into the form claude uses, and passes the other arguments through unchanged', () => {
-  const ta = path.join(__dirname, '../scripts/ta.sh');
-  const plan = (...args) => spawnSync('bash', [ta, '--dry-run', ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: '/nonexistent', LC_ALL: 'en_US.UTF-8' } });
-  const cases = [
-    [[], 'claude'],
-    [['-c'], 'claude -c'],
-    [['-c', '-m', 'opus'], 'claude -c --model opus'],
-    [['-p', '总结'], "claude -p '总结'"],
-    [['claude'], 'claude'],
-    [['claude', '--continue'], 'claude -c'],
-    [['c', '--resume', 'abc'], 'claude --resume abc'],
-    [['--', '-p', 'work'], 'claude -p work'],
-    [['-p', "it's"], "claude -p 'it'\\''s'"],
-  ];
-  for (const [args, expected] of cases) {
-    const result = plan(...args);
-    assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`);
-    assert.equal(result.stdout.trim(), expected, `ta ${args.join(' ')}`);
-  }
-  assert.equal(plan('-p').status, 2);
-  assert.equal(spawnSync('bash', [ta, '--set-default', 'nope'], { encoding: 'utf8' }).status, 2);
-  assert.equal(spawnSync('bash', ['-n', ta]).status, 0);
 });
 
 // ---- PM2 / Node.js install steps: use a local file:// fake mirror, no network ----
@@ -140,7 +57,7 @@ mkdir -p "$prefix/bin" && printf '#!/bin/sh\\necho 7.0.0-fake\\n' > "$prefix/bin
   const sum = wrongChecksum ? '0'.repeat(64) : crypto.createHash('sha256').update(fs.readFileSync(path.join(mirror, tarball))).digest('hex');
   fs.writeFileSync(path.join(mirror, 'SHASUMS256.txt'), `${sum}  ${tarball}\n`);
   if (withPm2) fs.writeFileSync(path.join(home, '.local/bin/pm2'), '#!/bin/sh\necho 6.0.0-existing\n', { mode: 0o755 });
-  const run = extra => spawnSync('bash', [script, '--skip', 'claude', '--skip', 'ssh', '--skip', 'sync', '--skip', 'ta', ...extra], {
+  const run = extra => spawnSync('bash', [script, '--skip', 'claude', '--skip', 'ssh', ...extra], {
     encoding: 'utf8', input: '',
     env: { HOME: home, SHELL: '/bin/bash', PATH: `${home}/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin`,
       T_AGENT_NODE_MIRROR: withPm2 ? 'file:///nonexistent' : `file://${path.join(root, 'mirror')}` },

@@ -326,7 +326,7 @@ export function startColumns(ui) {
     for (const message of list) { try { frame.contentWindow.postMessage(message, location.origin); } catch { /* gone */ } }
   };
   ui.actions.columnLoaded = (id, frame) => { if (frame) loadedFrames.add(frame); deliver(id); };
-  // The top page itself would select a session after load (h5.js: a ?openChat= link): while the strip is shown the hidden normal view stays as it is,
+  // The top page itself would select a session after load (h5.js: a link to a session): while the strip is shown the hidden normal view stays as it is,
   // and the focused column (else the first) is asked to show it, scrolled into view and outlined (the Columns tab is shown for it). False when the
   // strip is not shown (the caller goes on as usual) or the target is not usable.
   ui.actions.openInColumn = target => {

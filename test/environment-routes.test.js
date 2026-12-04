@@ -4,10 +4,9 @@ const express = require('express');
 const Database = require('better-sqlite3');
 const { createEnvironmentRouter } = require('../routes/environment');
 
-async function setup(t, { run, ossFor, clientAuth, frp, tools } = {}) {
+async function setup(t, { run, ossFor, clientAuth, tools } = {}) {
   const db = new Database(':memory:');
   db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)');
-  if (frp) db.prepare("INSERT INTO system_state (key, value) VALUES ('frp_config', ?)").run(JSON.stringify(frp));
   const contexts = [];
   let arrived = 0;
   const service = { run: async context => { contexts.push(context); return run ? run(context) : { features: [], summary: { ok: 0, warn: 0, fail: 0 } }; }, tools: tools || (async () => ({ tools: [] })) };
@@ -34,23 +33,20 @@ test('the report needs a signed-in browser of this page, and is never cached', a
   assert.deepEqual(await ok.json(), { features: [{ id: 'x' }], summary: { ok: 1, warn: 0, fail: 0 } });
 });
 
-test('the checks learn the address of the page, the upload settings, the login state and whether the tunnel is set up', async t => {
+test('the checks learn the address of the page, the upload settings, the login state', async t => {
   const auth = { accessMode: () => 'remote', status: () => ({ bound: true }) };
   const asked = [];
-  const { base, contexts, call } = await setup(t, { ossFor: user => { asked.push(user); return { enabled: true, bucket: 'b', region: 'oss-cn-hangzhou' }; }, clientAuth: auth, frp: { serverAddr: 'frp.example.com' } });
+  const { base, contexts, call } = await setup(t, { ossFor: user => { asked.push(user); return { enabled: true, bucket: 'b', region: 'oss-cn-hangzhou' }; }, clientAuth: auth });
   await call();
   assert.deepEqual(asked, ['alice'], 'the settings of the signed-in user');
   // (the address is the one the page was reached at: protocol and host of the request)
-  assert.deepEqual(contexts[0], { origin: new URL(base).origin, oss: { enabled: true, bucket: 'b', region: 'oss-cn-hangzhou' }, clientAuth: auth, frpConfigured: true });
+  assert.deepEqual(contexts[0], { origin: new URL(base).origin, oss: { enabled: true, bucket: 'b', region: 'oss-cn-hangzhou' }, clientAuth: auth });
   await call('/check', { Origin: new URL(base).origin });
   assert.equal(contexts[1].origin, new URL(base).origin, 'the same with the Origin header a browser sends');
 
   const bare = await setup(t);
   await bare.call();
-  assert.deepEqual([bare.contexts[0].oss, bare.contexts[0].clientAuth, bare.contexts[0].frpConfigured], [null, null, false], 'nothing is set up: nothing is assumed');
-  const empty = await setup(t, { frp: { serverAddr: '' } });
-  await empty.call();
-  assert.equal(empty.contexts[0].frpConfigured, false, 'a tunnel without a server address is not set up');
+  assert.deepEqual([bare.contexts[0].oss, bare.contexts[0].clientAuth], [null, null], 'nothing is set up: nothing is assumed');
 });
 
 test('settings that cannot be read do not stop the report, a second request while one runs shares its answer, and a failure is reported plainly', async t => {

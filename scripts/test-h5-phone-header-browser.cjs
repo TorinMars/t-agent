@@ -69,7 +69,6 @@ async function openPage(browser, { viewport, touch = false }) {
     if (p === '/api/tasks/terminal-subagents') return json({});
     if (p === '/api/tasks/1/terminals' && method === 'GET') return json([{ terminal_id: 'c1', title: SESSION, agent: 'claude' }]);
     if (/\/terminal\/(ack|control)$/.test(p)) return json({ success: true });
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(p)) return json([]);
     if (p === '/api/system/check-update' || p === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     return json({ error: 'not mocked' }, 404);
   });

@@ -3,7 +3,7 @@
 // terminal again); a reload keeps the mode, the order and the ids; add and close a column (the last one cannot be closed, at most 12, a closed pane
 // gets 'forget'); sideways scrolling when the columns do not fit; focus by a click into a column (none taken on load); pane messages
 // from a foreign origin, from the top page itself or about another column are ignored; the top page holds no terminal socket while the strip is
-// shown; the switch is not offered below the wide breakpoint, on a phone, or on a pane page. While the strip is shown, a ?openChat= link leaves the
+// shown; the switch is not offered below the wide breakpoint, on a phone, or on a pane page. While the strip is shown, a ?openTerminal= link leaves the
 // hidden normal view alone and sends `open` to the focused column (else the first).
 // Widths: up to four columns share the strip's width (the window less the 72px navigation rail); with more each one is a quarter of it (never below
 // 340px) and the strip scrolls sideways; a window resize changes the widths (1920: 462px each; 1000: 340px, so three overflow).
@@ -107,7 +107,6 @@ async function openPage(browser, { viewport, touch = false, tablet = false, tags
     if (/^\/api\/tasks\/\d+\/terminal\/ack$/.test(address.pathname)) return json({ success: true });
     const terminals = address.pathname.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(address.pathname)) return json([]);
     return json({ error: 'not mocked' }, 404);
   });
   await page.goto(`${ORIGIN}${url}`);
@@ -1010,19 +1009,18 @@ const inbox = (page, id, event) => page.evaluate(([own, kind]) => (window.paneIn
       assert.ok(fit.scroll <= fit.client + 1 && !fit.overflow, `${label}: four columns fit (${JSON.stringify(fit)})`);
       assert.ok(fit.widths.length === 4 && fit.widths.every(w => Math.abs(w - 462) <= 1), `${label}: each a quarter, 462px (${fit.widths})`);
       assert.deepEqual(await openTerminalSockets(page), []);
-      // A ?openChat= link while the strip is shown and no column is focused: the first column gets `open` once its
+      // A ?openTerminal= link while the strip is shown and no column is focused: the first column gets `open` once its
       // page has loaded; the hidden normal view still brings back its remembered terminal, shown when the strip is left.
       const shown = await frameIds(page);
-      await page.goto(`${ORIGIN}/h5?openChat=1:conv-9`);
+      await page.goto(`${ORIGIN}/h5?openTerminal=local:1:default`);
       await waitFrames(page, 4);
       await page.waitForFunction(() => (window.paneInbox || []).some(([, data]) => data.event === 'open'), null, { timeout: 10000 });
-      assert.deepEqual(await opens(page), [[shown[0], { type: 't-agent-pane', event: 'open', sourceKey: 'local', taskId: 1, conversationId: 'conv-9' }, ORIGIN]], `${label}: the link went to the first column`);
+      assert.deepEqual(await opens(page), [[shown[0], { type: 't-agent-pane', event: 'open', sourceKey: 'local', taskId: 1, terminalId: 'default' }, ORIGIN]], `${label}: the link went to the first column`);
       // (The outline is checked in the 1440 case: here the pages inside the columns, still the normal page until pane mode, take the focus on load.)
       await page.waitForTimeout(500);
       assert.equal(await terminalSocketCount(page), 0, `${label}: the top page opened no terminal socket`);
       await page.locator('#h5-nav-sessions').click();
       await shownTerminal(page, 'Terminal 1');
-      assert.equal(await page.locator('#h5-agent').isVisible(), false, `${label}: the normal view did not open the chat`);
       await page.locator('#h5-nav-columns').click();
       await waitFrames(page, 4);
       if (SHOTS) {

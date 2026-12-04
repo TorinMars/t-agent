@@ -76,7 +76,6 @@ async function openPage(browser, touch, size) {
     if (url.pathname === '/api/tasks' && route.request().method() === 'GET') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }]);
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
-    if (url.pathname === '/api/tasks/1/agent/conversations') return json([]);
     return json({ error: 'not mocked' }, 404);
   });
   await page.clock.install(); // time runs normally; the expiry test fast-forwards it

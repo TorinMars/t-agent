@@ -32,7 +32,7 @@ B's side is the security boundary. A stream runs only as a loopback request to `
 
 - the method is not GET, HEAD, POST, PUT, PATCH or DELETE;
 - the target is not a plain path under `/v1/` (refused: `..` and `.` segments, empty segments except one trailing slash (the root of VS Code in the browser is `<base>/`), `%2e`, `%2f`, `%5c`, `%25`, backslashes, absolute URLs or a host in the path, control characters, any byte outside printable ASCII, and any path character `encodeURIComponent` would not leave);
-- the path is `/v1/pair`, `/v1/service-links` or `/v1/file-sync/pair` or below them, in any case;
+- the path is `/v1/pair`, `/v1/service-links` or `/v1/file-sync/pair` (the file sync of an older engine; the feature is gone here, the refusal stays) or below them, in any case;
 - a header is not on the allowlist `authorization` (Bearer only), `content-type`, `accept`, `range`, `if-none-match`, `last-event-id`. A disallowed header refuses the request instead of being dropped.
 
 Every request still carries the Engine token A was given, so `/v1` authorisation applies and the tunnel adds no authority. Only the headers `remote-stream.js` forwards cross back, and `location` for the redirects of VS Code in the browser (`services/vscode-proxy.js` rewrites it to a path on the page's origin, see docs/design/vscode-web-proxy.md); never `set-cookie`.

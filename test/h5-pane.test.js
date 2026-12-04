@@ -106,9 +106,9 @@ test('a pane tells its parent ready, title and focus, on its own origin only, an
   win.fire('message', { source: win.parent, origin: 'http://h5.test', data: { type: 't-agent-pane', event: 'open', sourceKey: 'local', taskId: 1 } });
   win.fire('message', { source: win.parent, origin: 'http://h5.test', data: { type: 't-agent-pane', event: 'open', sourceKey: 'local', taskId: 1, conversationId: 'c1' } });
   assert.deepEqual(opened, [
-    { sourceKey: 'remote:3', taskId: 7, terminalId: 't9', conversationId: null },
-    { sourceKey: 'local', taskId: 1, terminalId: null, conversationId: null },
-    { sourceKey: 'local', taskId: 1, terminalId: null, conversationId: 'c1' },
+    { sourceKey: 'remote:3', taskId: 7, terminalId: 't9' },
+    { sourceKey: 'local', taskId: 1, terminalId: null },
+    { sourceKey: 'local', taskId: 1, terminalId: null },
   ], 'open only from the parent on this origin');
 
   const forget = { type: 't-agent-pane', event: 'forget' };

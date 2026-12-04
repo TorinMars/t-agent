@@ -37,7 +37,7 @@ async function openPage(browser, wide, remote = false) {
     Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
     window.setKeyboard = height => { keyboard = height; viewport.dispatchEvent(new Event('resize')); };
   });
-  // What the server keeps: the names given by a rename ("<task>/<terminal or chat id>"), so a list read later shows them.
+  // What the server keeps: the names given by a rename ("<task>/<terminal id>"), so a list read later shows them.
   const names = new Map();
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
@@ -46,7 +46,7 @@ async function openPage(browser, wide, remote = false) {
     if (url.pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(url.pathname)) return route.fulfill({ contentType: TYPES[path.extname(url.pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', url.pathname)) });
     if (url.pathname === '/api/remote-servers') return json(remote ? [{ id: 7, name: 'VPS' }] : []);
-    if (url.pathname === '/api/remote-servers/7/info') return json({ capabilities: ['agent-chat:manage', 'terminal:control', 'terminal:start-command'] });
+    if (url.pathname === '/api/remote-servers/7/info') return json({ capabilities: ['terminal:control', 'terminal:start-command'] });
     if (url.pathname === '/api/remote-servers/7/tasks' && method === 'GET') return json([{ id: 9, title: 'Remote 9', status: 'doing' }, { id: 10, title: 'Remote 10', status: 'doing' }]);
     if (url.pathname === '/api/remote-servers/7/task-groups') return json([{ key: 'doing', name: 'Doing', sort_order: 1 }]);
     if (url.pathname === '/api/tasks' && method === 'GET') return json(tasks);
@@ -57,10 +57,8 @@ async function openPage(browser, wide, remote = false) {
     const titled = (id, title) => names.get(`${listTask}/${id}`) || title;
     if (list && method === 'GET') return json(Array.from({ length: 4 }, (_, i) => { const id = i ? `t${listTask}-${i + 1}` : 'default'; return { terminal_id: id, title: titled(id, `Terminal ${i + 1}`) }; }));
     if (list && method === 'POST') { const body = route.request().postDataJSON(); requests.push([method, url.pathname, body]); return json({ terminal_id: 'fresh', title: body.title || 'Terminal 5' }, 201); }
-    const renamed = url.pathname.match(/^\/api(?:\/remote-servers\/7)?\/tasks\/(\d+)\/(?:terminals|agent\/conversations)\/([^/]+)$/);
+    const renamed = url.pathname.match(/^\/api(?:\/remote-servers\/7)?\/tasks\/(\d+)\/terminals\/([^/]+)$/);
     if (renamed && method === 'PATCH') { const body = route.request().postDataJSON(); requests.push([method, url.pathname, body]); names.set(`${renamed[1]}/${renamed[2]}`, body.title); return json({ title: body.title }); }
-    const chatsOf = url.pathname.match(/^\/api(?:\/remote-servers\/7)?\/tasks\/(\d+)\/agent\/conversations$/);
-    if (chatsOf && method === 'GET') return json(chatsOf[1] === '3' || chatsOf[1] === '10' ? [{ id: 'c1', agent: 'claude', title: names.get(`${chatsOf[1]}/c1`) || 'Chat 1', running: false, opened: { web: null, h5: null } }] : []);
     return json({ error: 'not mocked' }, 404);
   });
   await page.goto(`${ORIGIN}/h5`);
@@ -351,7 +349,7 @@ async function checkOtherTask({ page, requests, size, press, list, shown, base, 
       await context.close();
     }
 
-    // ── The same on a remote Engine, whose tasks and chats go through the proxy ──
+    // ── The same on a remote Engine, whose tasks go through the proxy ──
     for (const wide of [false, true]) {
       const size = `remote ${wide ? 'PC' : 'phone'}`;
       const { context, page, requests } = await openPage(browser, wide, true);

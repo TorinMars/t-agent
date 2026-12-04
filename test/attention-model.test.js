@@ -352,7 +352,7 @@ test('a change of the order alone is never a reminder', async () => {
 test('only web links and page addresses of this app can be opened', async () => {
   const { safeLink } = await load();
   assert.deepEqual(safeLink('https://example.test/pr/1'), { url: 'https://example.test/pr/1', external: true });
-  assert.deepEqual(safeLink('/?openChat=c1'), { url: '/?openChat=c1', external: false });
+  assert.deepEqual(safeLink('/?openTerminal=c1'), { url: '/?openTerminal=c1', external: false });
   for (const bad of ['javascript:alert(1)', '//evil.test/x', '/\\evil.test', 'data:text/html,x', 'ftp://x', '', null, 'https://a b']) assert.equal(safeLink(bad), null, String(bad));
 });
 
@@ -383,7 +383,7 @@ test('the edit form: the link and its label are sent when changed; emptied clear
   assert.equal(patchFor(base, same), null);
   assert.deepEqual(patchFor(base, { ...same, link_url: ' https://a.test/2 ' }), { link_url: 'https://a.test/2' });
   assert.deepEqual(patchFor(base, { ...same, link_url: '', link_label: '  ' }), { link_url: null, link_label: null });
-  assert.deepEqual(patchFor(item(2, 'todo'), { ...same, link_url: '/?openChat=c1', link_label: '' }), { title: 'T1', link_url: '/?openChat=c1' });
+  assert.deepEqual(patchFor(item(2, 'todo'), { ...same, link_url: '/?openTerminal=c1', link_label: '' }), { title: 'T1', link_url: '/?openTerminal=c1' });
   const { link_url: _u, link_label: _l, ...old } = same;
   assert.equal(patchFor(base, old), null, 'a form without them sends none');
 });

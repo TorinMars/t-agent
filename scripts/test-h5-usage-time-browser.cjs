@@ -116,7 +116,6 @@ async function openPage(browser, viewport, { touch, server }) {
     const local = p.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (local && method === 'GET') return json(TERMINALS[local[1]] || []);
     if (p === '/api/remote-servers/7/info') return json({ capabilities: ['terminal:control'] }); // an older engine: no usage:time
-    if (/\/agent\/conversations$/.test(p)) return json([]);
     return json({ error: 'not mocked' }, 404);
   });
   await page.goto(`${ORIGIN}/h5`);

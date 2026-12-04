@@ -49,37 +49,24 @@ test('lanAddresses: the private IPv4s on every interface, only the one listened 
   assert.equal(appInfo.privateIPv4('10.0.0'), false);
 });
 
-test('remoteAddresses: only running tunnels and a configured page address, never a URL with credentials, query or fragment', () => {
-  const frp = { status: 'running', config: { serverAddr: '203.0.113.7', domain: '', remotePort: 23456, tokenCipher: 'secret-cipher' } };
-  const ssh = { status: 'running', config: { host: 'jump.example.com', remotePort: 34567, bindAll: true, keyPath: '/Users/me/.ssh/id' } };
-  assert.deepEqual(appInfo.remoteAddresses({ frp, ssh, publicUrl: 'https://agent.example.com/' }), [
-    { kind: 'remote', label: 'Remote (frp)', url: 'http://203.0.113.7:23456' },
-    { kind: 'remote', label: 'Remote (SSH tunnel)', url: 'http://jump.example.com:34567' },
+test('remoteAddresses: only a configured page address, never a URL with credentials, query or fragment', () => {
+  assert.deepEqual(appInfo.remoteAddresses({ publicUrl: 'https://agent.example.com/' }), [
     { kind: 'remote', label: 'Remote (public page address)', url: 'https://agent.example.com' },
   ]);
-  // The frp domain (resolved to the frps server by the user) wins over the server address, as in its publicAddress.
-  assert.equal(appInfo.remoteAddresses({ frp: { ...frp, config: { ...frp.config, domain: 'app.example.com' } } })[0].url, 'http://app.example.com:23456');
-  assert.equal(appInfo.remoteAddresses({ frp: { ...frp, config: { ...frp.config, serverAddr: '2001:db8::1' } } })[0].url, 'http://[2001:db8::1]:23456');
-  // Not running, not configured, or bound to the server's loopback: nothing.
-  for (const status of ['stopped', 'starting', 'failed']) {
-    assert.deepEqual(appInfo.remoteAddresses({ frp: { ...frp, status }, ssh: { ...ssh, status } }), []);
-  }
-  assert.deepEqual(appInfo.remoteAddresses({ frp: { status: 'running', config: { serverAddr: '', remotePort: 1 } } }), []);
-  assert.deepEqual(appInfo.remoteAddresses({ frp: { status: 'running', config: { serverAddr: 'x.example.com', remotePort: 0 } } }), []);
-  assert.deepEqual(appInfo.remoteAddresses({ ssh: { ...ssh, config: { ...ssh.config, bindAll: false } } }), []);
+  assert.deepEqual(appInfo.remoteAddresses({}), []);
   for (const bad of ['https://user:pass@agent.example.com', 'https://agent.example.com/?token=abc', 'https://agent.example.com/#t=1', 'ftp://agent.example.com', 'javascript:alert(1)', 'not a url']) {
     assert.deepEqual(appInfo.remoteAddresses({ publicUrl: bad }), [], bad);
   }
-  const text = JSON.stringify(appInfo.remoteAddresses({ frp, ssh }));
-  assert.ok(!text.includes('secret-cipher') && !text.includes('.ssh'), 'no tunnel secret or key path is copied');
+  // The tunnel options of older callers are ignored.
+  assert.deepEqual(appInfo.remoteAddresses({ frp: { status: 'running', config: { serverAddr: '203.0.113.7', remotePort: 23456 } } }), []);
 });
 
 test('buildAddresses: this computer first, then the LAN and the remote ones, each URL once', () => {
-  const remote = [{ kind: 'remote', label: 'Remote (frp)', url: 'http://203.0.113.7:23456' }, { kind: 'remote', label: 'Again', url: 'http://203.0.113.7:23456' }];
+  const remote = [{ kind: 'remote', label: 'Remote (public page address)', url: 'https://agent.example.com' }, { kind: 'remote', label: 'Again', url: 'https://agent.example.com' }];
   assert.deepEqual(appInfo.buildAddresses({ host: '0.0.0.0', port: 3000, interfaces: { en0: IFACES.en0 }, remote }), [
     { kind: 'local', label: 'This computer', url: 'http://127.0.0.1:3000' },
     { kind: 'lan', label: 'Local network (en0)', url: 'http://192.168.1.20:3000' },
-    { kind: 'remote', label: 'Remote (frp)', url: 'http://203.0.113.7:23456' },
+    { kind: 'remote', label: 'Remote (public page address)', url: 'https://agent.example.com' },
   ]);
   // Listening on one LAN address: the app uses that address, and it is listed once.
   assert.deepEqual(appInfo.buildAddresses({ host: '192.168.1.20', port: 3000, interfaces: IFACES }), [
@@ -157,7 +144,7 @@ test('the publisher writes app.json atomically with mode 0600, again only when s
   clock += 60000;
   timers[0].fn();
   assert.equal(writes.length, 1, 'nothing changed: no write');
-  world.addresses = [...world.addresses, { kind: 'remote', label: 'Remote (frp)', url: 'http://203.0.113.7:23456' }];
+  world.addresses = [...world.addresses, { kind: 'remote', label: 'Remote (public page address)', url: 'https://agent.example.com' }];
   clock += 60000;
   publisher.refresh();
   assert.equal(writes.length, 2, 'a new address: written again');

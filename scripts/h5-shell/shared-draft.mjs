@@ -1,8 +1,7 @@
 // The unsent text of a React text box that follows its place across devices ("Drafts" in docs/design/continue-and-drafts.md): the same shared page
 // state and the same rules as the terminal's draft box (public/js/continue-drafts.js, `TAContinue.createDrafts`; key `ta-draft:<hash of
 // instance|task|terminal>`), so nothing new is registered or synced. The place is named by an engine-neutral `{ instance, task, terminal }`
-// (the English coach: `COACH_DRAFT`; an agent chat: the engine's instance id, the task id and the conversation). Used by the English coach
-// (scripts/h5-shell/LearnCoach.jsx) and the agent chat (scripts/agent-chat/ui.jsx); both bundles import this one file.
+// (the English coach: `COACH_DRAFT`). Used by the English coach (scripts/h5-shell/LearnCoach.jsx).
 // Behaviour: the text is restored when the box mounts (after leaving, a reload, another device), written at once and then at most every 2 s while
 // typing, cleared on send (an empty box), and a draft from another device is put in an empty box; a box with its own text keeps it (the terminal's
 // caption and "Use the draft" offer are not drawn here). Without the shared page state (a harness, a pane) nothing is kept.

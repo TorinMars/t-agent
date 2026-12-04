@@ -86,7 +86,6 @@ async function openPage(browser, { wide = false, model }) {
     if (pathname === '/api/task-groups') return json([{ key: 'doing', name: 'Doing', sort_order: 1 }]);
     if (pathname === '/api/tasks/terminal-activity' || pathname === '/api/tasks/terminal-subagents') return json({});
     if (/^\/api\/tasks\/\d+\/terminals$/.test(pathname)) return json([]);
-    if (pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (pathname === '/api/rule-sync/shared') {
       // The editor's calls are kept apart, so the settings checks below still see their own last call.
       const body = request.postData() ? JSON.parse(request.postData()) : undefined;

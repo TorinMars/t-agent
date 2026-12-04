@@ -9,7 +9,7 @@ test('pane ids are 1 to 16 characters of a-z and 0-9, read from ?pane=', async (
   for (const id of ['a', 'abc123', 'z'.repeat(16)]) assert.equal(isPaneId(id), true, id);
   for (const id of ['', 'A', 'a-b', 'a b', 'z'.repeat(17), '../x', null, 5]) assert.equal(isPaneId(id), false, String(id));
   assert.equal(paneIdOf('?pane=k3x9'), 'k3x9');
-  assert.equal(paneIdOf('?openChat=1:2&pane=abc'), 'abc');
+  assert.equal(paneIdOf('?openTerminal=1:2&pane=abc'), 'abc');
   assert.equal(paneIdOf('?pane=BAD'), '');
   assert.equal(paneIdOf(''), '');
 });
@@ -17,7 +17,7 @@ test('pane ids are 1 to 16 characters of a-z and 0-9, read from ?pane=', async (
 test('only a top-level page without any pane parameter offers the view', async () => {
   const { canOfferColumns } = await load();
   assert.equal(canOfferColumns('', false), true);
-  assert.equal(canOfferColumns('?openChat=1:x', false), true);
+  assert.equal(canOfferColumns('?openTerminal=1:x', false), true);
   assert.equal(canOfferColumns('?pane=abc', false), false);
   assert.equal(canOfferColumns('?pane=NOT-VALID', false), false, 'an invalid pane id is still a pane: a column never opens columns');
   assert.equal(canOfferColumns('', true), false, 'a framed page never offers it');
@@ -168,7 +168,7 @@ test('an open request: the agreed message, to the focused column or else the fir
   const { openMessage, targetColumn } = await load();
   assert.deepEqual(openMessage({ sourceKey: 'local', taskId: 2, terminalId: 'd1' }), { type: 't-agent-pane', event: 'open', sourceKey: 'local', taskId: 2, terminalId: 'd1' });
   assert.deepEqual(openMessage({ sourceKey: 'remote:3', taskId: '9' }), { type: 't-agent-pane', event: 'open', sourceKey: 'remote:3', taskId: 9 }, 'no terminalId when it is not known');
-  assert.deepEqual(openMessage({ sourceKey: 'local', taskId: 1, conversationId: 'c-1' }), { type: 't-agent-pane', event: 'open', sourceKey: 'local', taskId: 1, conversationId: 'c-1' });
+  assert.deepEqual(openMessage({ sourceKey: 'local', taskId: 1, conversationId: 'c-1' }), { type: 't-agent-pane', event: 'open', sourceKey: 'local', taskId: 1 }, 'a chat id of an older page is dropped');
   for (const bad of [{}, { sourceKey: 'local' }, { sourceKey: '', taskId: 1 }, { sourceKey: 'local', taskId: 0 }, { sourceKey: 'local', taskId: 'x' }]) assert.equal(openMessage(bad), null, JSON.stringify(bad));
   assert.equal(targetColumn(['a', 'b', 'c'], 'b'), 'b');
   assert.equal(targetColumn(['a', 'b', 'c'], null), 'a');

@@ -50,7 +50,6 @@ async function openPage(browser, server, viewport, touch) {
     if (pathname === '/api/service-links') return json({ supported: true, links: [{ id: 'l1', name: 'K01', state: 'online' }] });
     if (/\/task-groups$/.test(pathname)) return json([{ key: 'todo', name: 'To do', sort_order: 1 }]);
     if (/\/terminal-activity$/.test(pathname) || /\/terminal-subagents$/.test(pathname)) return json({});
-    if (pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (pathname === '/api/oss/config') return json({ enabled: false });
     if (pathname === '/api/tasks' && method === 'GET') return json(server.finish ? [] : [{ id: 1, title: 'Notes', status: 'todo', work_dir: '/w/notes', archived_at: null }]);
     if (pathname === '/api/tasks/1/terminals') return json([]);

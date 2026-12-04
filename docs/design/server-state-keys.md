@@ -66,10 +66,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `rule_sync_v1` | system_state | device | this machine's role in the rules and skills sync, and its state (a "codex" flag or applied entry an older version stored is ignored and dropped on the next write) | `services/rule-sync.js` |
 | `browser_ext_v1` | system_state | device | the browsers paired with this machine (token hashes) | `services/browser-bridge.js` |
 | `browser_permissions_v1` | system_state | device | the saved browser permissions of this machine's sessions and the default mode of a new handover: a rule names a session of this engine and only this engine's bridge reads it | `services/browser-approvals.js` |
-| `frp_config` | system_state | device | the frp tunnel of this machine | `services/frp.js` |
-| `ssh_tunnel_config` | system_state | device | the SSH tunnel of this machine | `services/ssh-tunnel.js` |
 | `access_log_v1` | system_state | device | when this machine's access log started (sessions signed in before it are learned without an alert); the log is this machine's own | `services/access-log.js` |
-| `file_sync_v1` | system_state | device | this machine's file sync role and file list (the files travel by the file sync itself) | `services/file-sync.js` |
 | `single_user_id` | system_state | device | the login that owns this machine's data | `services/single-user.js` |
 | `updated_notice_v1:<owner>` | system_state | device | the update of this machine the person has not acknowledged yet; the dialog of any linked page acknowledges it here through /v1/updated-notice | `services/updated-notice.js` |
 | `task_link_visibility_v1` | system_state | device | which links may see which task of this machine (its own tasks and links) | `services/task-visibility.js` |
@@ -123,12 +120,14 @@ Moved since: `ui_usage_v1` (the "Record button use" switch) is shared through th
 
 **Retired keys.** A key that is no longer declared and whose feature is gone goes into `RETIRED` of `lib/server-state-keys.js`; `removeRetired(db)` (called by `db/index.js` when the database opens) deletes its rows, so an older version's leftovers do not stay for ever. Today: `update_auto`.
 
+**Left in place, ignored.** The rows `frp_config`, `ssh_tunnel_config` and `file_sync_v1` (the frp tunnel, the SSH reverse tunnel and the file sync, removed with their routes and services) are no longer declared and nothing reads or writes them; they are not in `RETIRED` on purpose, so a configuration an installation still holds is not deleted (it may hold a tunnel token). An undeclared row is harmless: the guard only refuses new writes. The tables `apps` and `repo_cleanups` stay in the same way.
+
 ## Other stores
 
 Not key / value rows, so not in the registry; listed so the picture is whole. Tables of the person's work are owned by the engine that runs it and reached from the others through the service link (location transparency), unless named otherwise.
 
 - Personal, synced (the Learn sync): `learn_cards`, `learn_reviews`, `learn_card_moves`. Personal, synced (the usage data sync): `ui_events`, `ui_controls`. Personal, a copy on every normal engine (the mind map sync, [mind-maps.md](mind-maps.md)): the files of `<data folder>/mindmaps/` with `sync/state.json` and `sync/tombstones/`.
-- Owned by their engine, reached through the link: `tasks`, `task_terminals` and the default-terminal tables, `task_todos`, `agent_conversations`, `apps`, `repo_cleanups`.
+- Owned by their engine, reached through the link: `tasks`, `task_terminals` and the default-terminal tables, `task_todos`, `agent_conversations`, `apps` (no longer used), `repo_cleanups`.
 - This machine's connections and access: `remote_servers`, `remote_access_tokens`, `engine_access_tokens`, `engine_pairing_codes`, `attention_tokens`, `client_auth`, `client_passkeys` (per host name, [passkey-login.md](passkey-login.md)), `users` (`work_dir` is the device setting "Working directory").
 - Per engine today, with an item of the single-system-image program to change it: `attention_items` and `attention_events` (a read copy on every engine, "attention-replicated"). Also per engine: `task_groups` and `bookmarks`.
 - Audited per-owner tables ("scope-fixes", 2026-11-20), left per engine with a recommendation:

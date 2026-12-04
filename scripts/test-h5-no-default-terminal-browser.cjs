@@ -42,7 +42,6 @@ app.get('/api/remote-servers', (req, res) => res.json([]));
 app.get('/auth/me', (req, res) => res.json({ work_dir: null, effective_work_dir: process.env.TASKS_BASE_DIR }));
 app.get('/api/system/version', (req, res) => res.json({ app_version: '0.0.0', boot_id: 'b1' }));
 app.all('/api/system/*', (req, res) => res.json({ status: 'current', is_update_admin: false }));
-app.get('/api/agent-chat/summary', (req, res) => res.json({ running: 0, queued: 0, submitted: 0 }));
 app.get('/', (req, res) => res.type('html').sendFile(path.join(root, 'public/h5.html')));
 app.use(express.static(path.join(root, 'public'), { index: false }));
 app.use((req, res) => res.status(404).json({ error: 'not mocked' }));

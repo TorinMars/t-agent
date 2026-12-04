@@ -79,7 +79,6 @@ async function openPage(browser, { viewport, touch }) {
     if (url.pathname === '/api/tasks' && route.request().method() === 'GET') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }]);
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
-    if (url.pathname === '/api/tasks/1/agent/conversations') return json([]);
     if (url.pathname === '/api/tasks/1/files/image') return url.searchParams.get('path') === 'img/big.png' ? route.fulfill({ contentType: 'image/png', body: PICTURE }) : json({ error: 'FILE_NOT_FOUND' }, 404);
     if (url.pathname === '/api/tasks/1/files/content') return json({ path: 'DESIGN.md', content, revision: 'r1', eol: '\n', bom: false });
     return json({ error: 'not mocked' }, 404);

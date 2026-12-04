@@ -44,8 +44,6 @@ async function openPage(browser, wide) {
     if (pathname === '/api/tasks/terminal-activity' || pathname === '/api/tasks/terminal-subagents') return json({});
     const list = pathname.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (list) return json(LISTS[list[1]] || []);
-    if (/\/agent\/conversations$/.test(pathname)) return json([]);
-    if (pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (pathname === '/api/oss/config') return json({ enabled: false });
     if (/\/terminal\/ack$/.test(pathname)) return json({ success: true });
     return json({ error: 'not mocked' }, 404);

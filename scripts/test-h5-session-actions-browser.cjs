@@ -21,7 +21,7 @@ function freshServer(ids) {
   return { lists, writes: [], fail: null, holdLists: [], holdControl: null };
 }
 
-async function openPage(browser, { wide, remote, capabilities = ['agent-chat:manage', 'terminal:control', 'terminal:start-command'] }) {
+async function openPage(browser, { wide, remote, capabilities = ['terminal:control', 'terminal:start-command'] }) {
   const context = await browser.newContext(wide ? { viewport: { width: 1440, height: 900 } } : { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -310,7 +310,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
       }
     }
     // A remote Engine that says it cannot control terminals: those two actions are not offered.
-    const env = await openPage(browser, { wide: true, remote: true, capabilities: ['agent-chat:manage'] });
+    const env = await openPage(browser, { wide: true, remote: true, capabilities: ['tasks:read'] });
     const h = helpers({ page: env.page, wide: true });
     await setup(env, h, { remote: true });
     await h.openMenu('Beta', 'Terminal 1');

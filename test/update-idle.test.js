@@ -7,7 +7,7 @@ const QUIET = 600_000;
 const NOW = 10_000_000;
 const shell = { state: 'idle', subagents: 0, awaiting: false, foreground: ['zsh', 'zsh'], shell: 'zsh', agent: null, resumable: false };
 const agent = { ...shell, foreground: ['node', 'claude', 'node'], agent: 'claude', resumable: true };
-const blockers = (terminals = [], chat = { running: 0, queued: 0 }, inputs = []) => idleBlockers({ terminals, chat, inputs }, { quietMs: QUIET, now: NOW });
+const blockers = (terminals = [], inputs = []) => idleBlockers({ terminals, inputs }, { quietMs: QUIET, now: NOW });
 
 test('nothing going on: no reasons', () => {
   assert.deepEqual(blockers([shell, { ...shell, state: 'done' }]), []);
@@ -47,22 +47,17 @@ test('a resumable binding only covers the agent of that terminal', () => {
   assert.deepEqual(blockers([{ ...agent, foreground: ['claude', 'vim', 'vim'] }]), [{ code: 'terminal_program', count: 1 }]);
 });
 
-test('chat_running counts running turns and queued messages', () => {
-  assert.deepEqual(blockers([], { running: 1, queued: 2 }), [{ code: 'chat_running', count: 3 }]);
-  assert.deepEqual(blockers([], { running: 0, queued: 1 }), [{ code: 'chat_running', count: 1 }]);
-});
-
 test('recent_input counts only input inside the quiet window', () => {
-  assert.deepEqual(blockers([], undefined, [NOW - 1000, NOW - QUIET + 1, NOW - QUIET, NOW - QUIET * 2]), [{ code: 'recent_input', count: 2 }]);
+  assert.deepEqual(blockers([], [NOW - 1000, NOW - QUIET + 1, NOW - QUIET, NOW - QUIET * 2]), [{ code: 'recent_input', count: 2 }]);
 });
 
 test('reasons are independent', () => {
-  assert.deepEqual(blockers([{ ...shell, state: 'running', foreground: ['npm', 'test'] }], { running: 1, queued: 0 }, [NOW]).map(reason => reason.code),
-    ['terminal_running', 'terminal_program', 'chat_running', 'recent_input']);
+  assert.deepEqual(blockers([{ ...shell, state: 'running', foreground: ['npm', 'test'] }], [NOW]).map(reason => reason.code),
+    ['terminal_running', 'terminal_program', 'recent_input']);
 });
 
 test('a snapshot of the wrong shape throws instead of reading as idle', () => {
-  for (const snapshot of [null, {}, { terminals: [], chat: {} }, { terminals: [], inputs: [] }]) {
+  for (const snapshot of [null, {}, { terminals: [] }, { inputs: [] }]) {
     assert.throws(() => idleBlockers(snapshot, { quietMs: QUIET, now: NOW }), /INVALID_IDLE_SNAPSHOT/);
   }
 });

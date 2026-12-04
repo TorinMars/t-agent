@@ -53,12 +53,8 @@ function makeApp(assets, publicDir, page, seen) {
   app.get(['/api/tasks/terminal-activity', '/api/tasks/terminal-subagents'], json({}));
   app.get('/api/oss/config', json({ enabled: false }));
   app.get(['/api/system/check-update', '/api/system/update-status'], json({ status: 'current', local_version: '1.0.0' }));
-  app.get('/api/agent-chat/summary', json({ running: 0, queued: 0, submitted: 0 }));
   app.get('/api/mindmaps', json({ maps: [] }));
   app.get('/api/tasks/1/files/content', json({ path: 'DESIGN.md', content: DESIGN_MD, revision: 'r1', eol: '\n', bom: false }));
-  app.get('/api/tasks/1/agent/conversations', json([{ id: 'c1', agent: 'claude', session_id: null, title: 'New chat', mode: 'ask', running: false, opened: { web: null, h5: null } }]));
-  app.get('/api/tasks/1/agent/conversations/c1', json({ conversation: { id: 'c1' }, items: [{ id: 'u1', kind: 'user', text: 'hello agent' }, { id: 't1', kind: 'text', text: 'Hi **there**\n\n```js\nconst answer = 42;\n```' }], pending: [], status: 'idle', seq: 0 }));
-  app.get('/api/tasks/1/agent/conversations/c1/events', (req, res) => { res.type('text/event-stream'); res.end(': ok\n\n'); });
   app.use(['/js', '/css', '/vendor'], assets.precompressed);
   app.use('/vendor', compression(), express.static(path.join(publicDir, 'vendor'), { index: false, setHeaders: assets.setHeaders }));
   app.use(['/js', '/css'], compression());
@@ -149,8 +145,8 @@ async function waitFor(condition, what) {
         if (!entry.url.includes('/combined-')) assert.equal(entry.url.split('?v=')[1], hashOf(entry.url.split('?')[0]), `${entry.url}: the hash of its own content`);
       }
       assert.equal(await page.evaluate(() => I18n.get()), zh ? 'zh' : 'en');
-      // Each part of a combined script ran: the globals of the first run (i18n, toast, client auth) and of the second (the terminal helpers, chat, mind map).
-      assert.deepEqual(await page.evaluate(() => [typeof I18n, typeof Toast, typeof TerminalProtocol, typeof VoiceInput, typeof AgentChat, typeof MindMap]), Array(6).fill('object'));
+      // Each part of a combined script ran: the globals of the first run (i18n, toast, client auth) and of the second (the terminal helpers, mind map).
+      assert.deepEqual(await page.evaluate(() => [typeof I18n, typeof Toast, typeof TerminalProtocol, typeof VoiceInput, typeof MindMap]), Array(5).fill('object'));
       if (zh) assert.ok(/[\u4e00-\u9fff]/.test(await page.locator('body').innerText()), 'the Chinese page is drawn in Chinese');
       const all = seen.filter(entry => entry.url === '/h5' || isAsset(entry));
       firstLoad[zh ? 'zh' : 'en'] = { requests: all.length, bytes: all.reduce((sum, entry) => sum + entry.bytes, 0), encodings: [...new Set(loaded.map(entry => entry.encoding))].join('/') };
@@ -176,20 +172,7 @@ async function waitFor(condition, what) {
       assert.equal(entry.cacheControl, LONG, `${urlPath} is cached for a year`);
     };
     const openAll = async () => {
-      // The chat (a notification link): its bundle and its style sheet, and the chat is drawn styled.
-      let page = await open('/h5?openChat=1:c1', false);
-      await page.locator('#h5-agent .ac-bubble', { hasText: 'hello agent' }).waitFor();
-      const styled = await page.evaluate(() => {
-        const chat = document.querySelector('#h5-agent .agent-chat');
-        const links = [...document.querySelectorAll('link[rel="stylesheet"]')].map(link => new URL(link.href).pathname);
-        return { display: getComputedStyle(chat).display, bg: getComputedStyle(chat).getPropertyValue('--ac-bg').trim(), links };
-      });
-      assert.equal(styled.display, 'flex', 'the chat is laid out by agent-chat.css');
-      assert.ok(styled.bg, 'the chat has its colours');
-      assert.deepEqual(styled.links.slice(0, 3), ['/vendor/xterm/xterm-5.5.0.css', '/css/h5.css', '/css/agent-chat.css'], 'the chat style sheet goes right after the page one');
-      // The chat's code is highlighted (highlight.js from the chunk it shares with the design sheet), and it runs on the shell's React.
-      await page.locator('#h5-agent .hljs-keyword', { hasText: 'const' }).waitFor();
-      await page.close();
+      let page;
       // The mind map.
       page = await open('/h5');
       if (await page.locator('#h5-tasks').isVisible().catch(() => false)) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
@@ -214,7 +197,7 @@ async function waitFor(condition, what) {
     };
     seen.length = 0;
     await openAll();
-    for (const urlPath of ['/js/agent-chat-ui.js', '/css/agent-chat.css', '/js/mindmap-ui.js', '/vendor/marked/marked-15.0.12.min.js', '/css/markdown.css', '/vendor/mermaid/mermaid-12.1.0.min.js']) expectLazy(urlPath);
+    for (const urlPath of ['/js/mindmap-ui.js', '/vendor/marked/marked-15.0.12.min.js', '/css/markdown.css', '/vendor/mermaid/mermaid-12.1.0.min.js']) expectLazy(urlPath);
     assert.equal(lazyRequest('/js/markdown-view.js'), undefined, 'the page takes the Markdown view from its chunk, not from the share page file');
     const lazyChunks = seen.filter(entry => entry.url.startsWith('/js/chunks/'));
     for (const name of ['screen-settings', 'screen-attention', 'screen-design', 'markdown-view-entry']) assert.ok(lazyChunks.some(entry => entry.url.startsWith(`/js/chunks/${name}-`)), `the ${name} chunk was loaded`);
@@ -223,7 +206,7 @@ async function waitFor(condition, what) {
       assert.equal(entry.status, 200, entry.url);
       assert.equal(entry.cacheControl, LONG, `${entry.url} is cached for a year`);
     }
-    const lazyBytes = seen.filter(entry => /agent-chat-ui|agent-chat\.css|mindmap-ui|marked-|\/chunks\/|markdown\.css|mermaid-/.test(entry.url)).reduce((sum, entry) => sum + entry.bytes, 0);
+    const lazyBytes = seen.filter(entry => /mindmap-ui|marked-|\/chunks\/|markdown\.css|mermaid-/.test(entry.url)).reduce((sum, entry) => sum + entry.bytes, 0);
 
     // 3. The same again, as a later visit: no script or style is asked for again, the lazy ones included.
     seen.length = 0;

@@ -1,7 +1,7 @@
 // Moving a task to another engine ("Move to another machine…" in the task menu). See docs/design/task-move.md for the whole design; in short:
 //
 // - The SOURCE (the engine that has the task) checks the move, closes the task's terminals, scans and hashes its folder (lib/task-move-files.js),
-//   finds the Claude Code session files of its terminals and chats, and offers the move to the TARGET over the service link.
+//   finds the Claude Code session files of its terminals, and offers the move to the TARGET over the service link.
 // - The TARGET pulls the manifest and every file from the source (`/v1/task-move/...`, link tokens only, through the tunnel when the link has one),
 //   in chunks with Range, into a staging folder in its tasks folder; verifies every size and SHA-256 again from its disk; then puts the folder in
 //   place and creates the task rows HELD (archived_at = 'moving:<move id>', so the task is inert and listed nowhere) and asks the source to commit.
@@ -100,7 +100,6 @@ function createTaskMove(options) {
     limitBytes = () => LIMIT_DEFAULT,
     maxFiles = files.MAX_FILES_DEFAULT,
     terminals = { live: () => [], busy: () => 0, close: () => {} },
-    chat = { busy: () => false, stop: () => {} },
     folderGuard = () => null, // (task) => why the folder may not leave this engine, or null (the delete rules of workspace-tools)
     worktreeReason = () => null, // (dir) => why moving it would break a Git link, or null (services/task-rename.js)
     visibility = { isDenied: () => false, deniedLinks: () => [], setDenied: () => {}, forgetTask: () => {} },
@@ -164,7 +163,7 @@ function createTaskMove(options) {
     return null;
   }
 
-  // The session files of the task's terminals and chats: { items: [{ area: 'session', agent, id, p, t: 'f', s, m, mt }], abs: [...], carried, missing }.
+  // The session files of the task's terminals: { items: [{ area: 'session', agent, id, p, t: 'f', s, m, mt }], abs: [...], carried, missing }.
   // Only sessions started in the task's folder (or a folder inside it): their path is rewritten on the target. Nothing of another project is read.
   function findSessions(task, folderDirs) {
     const wanted = new Map();
@@ -173,9 +172,6 @@ function createTaskMove(options) {
       const rows = db.prepare(`SELECT agent, agent_session_id AS id, ${terminalColumns.has('work_dir') ? 'work_dir' : 'NULL AS work_dir'} FROM task_terminals
         WHERE task_id = ? AND agent IN ('claude', 'opencode') AND agent_session_id IS NOT NULL`).all(task.id);
       for (const row of rows) wanted.set(`${row.agent}:${row.id}`, { agent: row.agent, id: String(row.id), dir: row.work_dir || task.work_dir });
-    }
-    for (const row of db.prepare("SELECT agent, session_id AS id FROM agent_conversations WHERE task_id = ? AND session_id IS NOT NULL AND agent = 'claude'").all(task.id)) {
-      if (!wanted.has(`${row.agent}:${row.id}`)) wanted.set(`${row.agent}:${row.id}`, { agent: row.agent, id: String(row.id), dir: task.work_dir });
     }
     const dirs = agentDirs();
     const items = [];
@@ -245,7 +241,7 @@ function createTaskMove(options) {
     return { items, abs };
   }
 
-  // The rows the target needs to make the task again (no ids of this engine except terminal and chat ids, which are random).
+  // The rows the target needs to make the task again (no ids of this engine except terminal ids, which are random).
   function payloadOf(task, folderDirs) {
     const terminalColumns = columnsOf(db, 'task_terminals');
     const pick = ['terminal_id', 'title', 'agent', 'agent_session_id', 'agent_started_at', 'title_custom', 'work_dir'].filter(name => terminalColumns.has(name));
@@ -253,8 +249,6 @@ function createTaskMove(options) {
     // an older target, which does not know the agent, is never asked to list its sessions.
     const terminalsRows = db.prepare(`SELECT ${pick.join(', ')} FROM task_terminals WHERE task_id = ? ORDER BY rowid`).all(task.id)
       .map(row => (row.agent === 'opencode' && row.agent_session_id ? { ...row, agent_session_id: null } : row));
-    const chatColumns = columnsOf(db, 'agent_conversations');
-    const chatPick = ['id', 'agent', 'session_id', 'title', 'mode', 'model', 'effort', 'translate', 'collapse_keyboard', 'queue', 'created_at', 'updated_at'].filter(name => chatColumns.has(name));
     const group = db.prepare('SELECT group_key, name FROM task_groups WHERE owner_id = ? AND group_key = ?').get(task.user_id, task.status) || null;
     let order = [];
     try {
@@ -278,7 +272,6 @@ function createTaskMove(options) {
       },
       terminal_order: order,
       todos: db.prepare('SELECT content, completed, sort_order, created_at, updated_at FROM task_todos WHERE task_id = ? ORDER BY sort_order, id').all(task.id),
-      chats: db.prepare(`SELECT ${chatPick.join(', ')} FROM agent_conversations WHERE task_id = ?`).all(task.id),
       repo_cleanups: db.prepare('SELECT path, remote, branch, commit_sha, size_bytes, cleaned_at FROM repo_cleanups WHERE task_id = ?').all(task.id),
       // Per-task visibility, by the instance of the machine each denied link leads to: the target denies its own link to the same machine.
       hidden_from: denied.map(linkId => instances.get(linkId)).filter(Boolean),
@@ -411,7 +404,6 @@ function createTaskMove(options) {
     try {
       at('source:start', record);
       terminals.close(record.task_id);
-      try { chat.stop(record.task_id); } catch { /* no chat */ }
       if (settleMs) await wait(settleMs);
       if (signal.aborted) throw fault('MOVE_CANCELLED');
       setProgress(record.id, { phase: 'scanning' });
@@ -900,10 +892,6 @@ function createTaskMove(options) {
           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(`terminal_order_v1:${taskId}`, JSON.stringify(payload.terminal_order.slice(0, 500)));
       }
       for (const todo of payload.todos || []) insertRow('task_todos', { ...todo, task_id: taskId });
-      for (const chatRow of (payload.chats || []).filter(entry => entry.agent !== 'codex')) {
-        const taken = chatRow.id && db.prepare('SELECT 1 FROM agent_conversations WHERE id = ?').get(chatRow.id);
-        insertRow('agent_conversations', { ...chatRow, id: taken || !chatRow.id ? crypto.randomUUID() : chatRow.id, task_id: taskId });
-      }
       for (const cleanup of payload.repo_cleanups || []) {
         const moved = swapPath(cleanup.path, fromDirs, to);
         if (!db.prepare('SELECT 1 FROM repo_cleanups WHERE path = ?').get(moved)) insertRow('repo_cleanups', { ...cleanup, path: moved, task_id: taskId });
@@ -1205,7 +1193,6 @@ function getTaskMove() {
       busy: taskId => Object.values(terminal.activitySnapshot([taskId])[taskId] || {}).filter(state => state === 'running').length,
       close: taskId => terminal.closeTaskTerminals(taskId),
     },
-    chat: { busy: taskId => require('./agent-chat').getAgentChat().taskBusy(taskId), stop: taskId => require('./agent-chat').getAgentChat().stopTask(taskId) },
     folderGuard: task => workspaceTools.taskDirectoryGuard(db, task.user_id, task, base()),
     worktreeReason: dir => taskRename.worktreeReason(dir),
     visibility: {

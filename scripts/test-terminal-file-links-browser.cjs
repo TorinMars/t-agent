@@ -69,7 +69,6 @@ app.get('/api/remote-servers', (req, res) => res.json([]));
 app.get('/auth/me', (req, res) => res.json({ work_dir: null, effective_work_dir: process.env.TASKS_BASE_DIR }));
 app.get('/api/system/version', (req, res) => res.json({ app_version: '0.0.0', boot_id: 'b1' }));
 app.all('/api/system/*', (req, res) => res.json({ status: 'current', is_update_admin: false }));
-app.get('/api/agent-chat/summary', (req, res) => res.json({ running: 0, queued: 0, submitted: 0 }));
 // The any-path read (the contract of /api/fs/content): absolute or ~/ (here the home is scratch/home), regular files only.
 const fsReads = [];
 app.get('/api/fs/content', (req, res) => {

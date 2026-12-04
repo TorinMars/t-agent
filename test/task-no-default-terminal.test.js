@@ -15,7 +15,6 @@ const auth = require.resolve('../middleware/auth');
 require.cache[auth] = { id: auth, filename: auth, loaded: true, exports: (req, res, next) => { req.session = { user: { login: 'owner' } }; next(); } };
 const db = require('../db');
 const engine = require('../services/engine-tasks');
-const workspace = require('../services/workspace-tools');
 const { createAccessToken } = require('../services/engine-auth');
 const { asOlderTask } = require('../test-support/older-tasks');
 
@@ -97,12 +96,8 @@ test('a task made through the Engine API has no terminal, and no ticket is given
   assert.equal((await post('/v1/terminal-sessions', { task_id: task.id }, headers)).status, 404, 'no terminal named: `default` is assumed and refused');
 });
 
-test('a task made by the task service or by the bulk import has no terminal', () => {
+test('a task made by the task service has no terminal', () => {
   assertNoTerminal(engine.createTask('owner', { title: 'service new' }), 'service');
-  const parent = path.join(root, 'workspace');
-  fs.mkdirSync(path.join(parent, 'imported'), { recursive: true });
-  const [imported] = workspace.importDirs(db, 'owner', parent, [path.join(parent, 'imported')]);
-  assertNoTerminal(imported, 'import');
 });
 
 test('the first terminal is created on request, is called Terminal 1 and attaches; deleting it leaves no terminal and no new shell', () => {

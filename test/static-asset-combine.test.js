@@ -276,21 +276,21 @@ test('the real page: its two combined scripts hold the marked files as they are,
   // but its file has to be under /js, /css or /vendor).
   const map = later(english).map;
   const named = new Set();
-  for (const file of ['public/js/agent-chat.js', 'public/js/mindmap.js', 'public/js/notebook.js', 'public/js/i18n.js', 'scripts/h5-shell/Design.jsx', 'scripts/notebook/markdown.mjs']) {
+  for (const file of ['public/js/mindmap.js', 'public/js/notebook.js', 'public/js/i18n.js', 'scripts/h5-shell/Design.jsx', 'scripts/notebook/markdown.mjs']) {
     const text = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
     assert.match(text, /window\.TAAsset\(/, `${file} asks for its files through the page's hashes`);
     assert.doesNotMatch(text, /currentScript/, `${file} does not build an address from its own tag`);
     for (const [, urlPath] of text.matchAll(/'(\/(?:js|css|vendor)\/[\w./-]+\.(?:js|css))'/g)) named.add(urlPath);
   }
-  assert.deepEqual([...named].sort(), ['/css/agent-chat.css', '/css/markdown.css', '/js/agent-chat-ui.js', '/js/i18n-zh-extra.js', '/js/i18n-zh-server.js', '/js/i18n-zh-ui.js', '/js/mindmap-ui.js', '/js/notebook-ui.js', '/vendor/marked/marked-15.0.12.min.js', '/vendor/mermaid/mermaid-12.1.0.min.js']);
+  assert.deepEqual([...named].sort(), ['/css/markdown.css', '/js/i18n-zh-extra.js', '/js/i18n-zh-server.js', '/js/i18n-zh-ui.js', '/js/mindmap-ui.js', '/js/notebook-ui.js', '/vendor/marked/marked-15.0.12.min.js', '/vendor/mermaid/mermaid-12.1.0.min.js']);
   for (const urlPath of named) assert.equal(map[urlPath], hashOf(urlPath), `the page knows the hash of ${urlPath}`);
   for (const urlPath of marked) assert.equal(map[urlPath], undefined, `${urlPath} is loaded by the page`);
   assert.equal(later(chinese).map['/js/i18n-zh-ui.js'], undefined, 'the Chinese page loads its dictionaries itself');
 });
 
 // The small loaders, run with a document that only records what they add to the page.
-// `chatLinked`: the page already has a link to the chat's style sheet. The page's own style sheet (h5.css) is always there.
-function loaderPage({ withAssets, chatLinked = false }) {
+// The page's own style sheet (h5.css) is always there.
+function loaderPage({ withAssets }) {
   const added = [];
   const element = name => ({ name, attrs: {}, style: {}, setAttribute(key, value) { this.attrs[key] = value; }, remove() { added.splice(added.indexOf(this), 1); } });
   const pageSheet = { after(node) { added.push(node); node.place = 'after h5.css'; } };
@@ -299,14 +299,13 @@ function loaderPage({ withAssets, chatLinked = false }) {
     head: { append(node) { added.push(node); node.place = 'end of head'; } },
     createElement: element,
     createElementNS: (ns, name) => element(name),
-    querySelector: selector => (selector.includes('/css/h5.css') ? pageSheet : selector.includes('/css/agent-chat.css') && chatLinked ? {} : null),
+    querySelector: selector => (selector.includes('/css/h5.css') ? pageSheet : null),
   };
   const window = withAssets ? { TAAsset: urlPath => `${urlPath}?v=hash-of-${urlPath.split('/').pop()}` } : {};
   return { added, context: { document, window } };
 }
 
-test('the chat, mind map and notebook loaders ask for their bundles by the hash the page carries, and by the plain address without it', async () => {
-  const chat = fs.readFileSync(path.join(PUBLIC, 'js/agent-chat.js'), 'utf8');
+test('the mind map and notebook loaders ask for their bundles by the hash the page carries, and by the plain address without it', async () => {
   const mindmap = fs.readFileSync(path.join(PUBLIC, 'js/mindmap.js'), 'utf8');
   const notebook = fs.readFileSync(path.join(PUBLIC, 'js/notebook.js'), 'utf8');
   const container = () => ({ style: {}, textContent: '', setAttribute() {} });
@@ -320,22 +319,5 @@ test('the chat, mind map and notebook loaders ask for their bundles by the hash 
     const notebookPage = loaderPage({ withAssets });
     vm.runInNewContext(`${notebook}\nNotebook.mount(container, {});`, { ...notebookPage.context, container: container() });
     assert.deepEqual(notebookPage.added.map(node => [node.name, node.src]), [['script', url('/js/notebook-ui.js')]]);
-    // The chat: its bundle and its style sheet together, the style sheet right after the page's own.
-    const page = loaderPage({ withAssets });
-    const notices = [];
-    vm.runInNewContext(`${chat}\nthis.view = AgentChat.mount(container, { conversation: { agent: 'claude' }, notify: message => notices.push(message) });`, { ...page.context, container: container(), notices });
-    // The style sheet goes where its tag used to be, after h5.css, so rules of the same weight keep their order.
-    assert.deepEqual(page.added.map(node => [node.name, node.src || node.href, node.place]).sort(), [['link', url('/css/agent-chat.css'), 'after h5.css'], ['script', url('/js/agent-chat-ui.js'), 'end of head']]);
-    assert.equal(page.added.find(node => node.name === 'link').rel, 'stylesheet');
-    assert.equal(page.added.find(node => node.name === 'script').type, 'module', 'the chat bundle is an ES module (it imports the chunks it shares with the shell)');
-    // A style sheet that fails to load: the chat is not drawn unstyled, the person is told, and the failed tag is gone so the next chat tries again.
-    page.added.find(node => node.name === 'link').onerror();
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(notices, ['The chat view could not be loaded']);
-    assert.deepEqual(page.added.map(node => node.name), ['script']);
   }
-  // A page that links the chat's style sheet itself (a test page, a page from before): no second one.
-  const linked = loaderPage({ withAssets: true, chatLinked: true });
-  vm.runInNewContext(`${chat}\nAgentChat.mount(container, { conversation: { agent: 'claude' } });`, { ...linked.context, container: container() });
-  assert.deepEqual(linked.added.map(node => node.name), ['script']);
 });

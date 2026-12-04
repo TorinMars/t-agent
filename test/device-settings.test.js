@@ -47,7 +47,7 @@ async function until(check, label, ms = 8000) {
 test('the allowlist takes the per-device page routes only, written exactly', () => {
   const ok = [
     ['GET', '/auth/me'], ['PUT', '/auth/settings'], ['GET', '/peer-fs/settings'], ['PUT', '/peer-fs/settings'], ['GET', '/agent-skills'],
-    ['POST', '/agent-skills/tcli/install'], ['POST', '/agent-skills/t-attention/install'], ['POST', '/agent-skills/t-attention/remove-old'],
+    ['POST', '/agent-skills/tcli/install'], ['POST', '/agent-skills/t-attention/install'],
     ['GET', '/rule-sync'], ['PUT', '/rule-sync'], ['POST', '/rule-sync/push'], ['POST', '/rule-sync/reset-source'], ['POST', '/rule-sync/create-shared'],
     ['POST', '/rule-sync/remove-import'], ['POST', '/rule-sync/dismiss-local-changes'], ['GET', '/rule-sync/shared'], ['PUT', '/rule-sync/shared'],
     ['GET', '/attention/widget/settings'], ['PUT', '/attention/widget/settings'], ['GET', '/environment/tools'], ['POST', '/environment/tools'],
@@ -62,7 +62,7 @@ test('the allowlist takes the per-device page routes only, written exactly', () 
     // The listed paths with another method, case, trailing slash, query, encoding or a step out.
     ['POST', '/auth/me'], ['DELETE', '/peer-fs/settings'], ['HEAD', '/peer-fs/settings'], ['GET', '/Peer-fs/settings'], ['GET', '/peer-fs/settings/'],
     ['GET', '/peer-fs/settings?x=1'], ['GET', '/peer-fs/%73ettings'], ['GET', '/peer-fs/../oss/config'], ['POST', '/agent-skills/../../oss/install'],
-    ['POST', '/agent-skills/%2e%2e/install'], ['POST', '/agent-skills/a/b/install'], ['POST', '/agent-skills/Tcli/install'], ['POST', '/rule-sync/bundle'],
+    ['POST', '/agent-skills/%2e%2e/install'], ['POST', '/agent-skills/a/b/install'], ['POST', '/agent-skills/Tcli/install'], ['POST', '/agent-skills/t-attention/remove-old'], ['POST', '/rule-sync/bundle'],
     ['PUT', '/rule-sync/push'], ['GET', '//peer-fs/settings'], ['GET', 'peer-fs/settings'], ['GET', '/peer-fs/settings\n'], ['GET', '/peer-fs/settings '],
     ['GET', ''], [null, '/auth/me'], ['GET', null],
     // Only the tools list of the environment check: not the full check (it holds the page's address and settings), not another method.
@@ -123,7 +123,6 @@ async function peerApp() {
     agentSkills: () => createAgentSkillsRouter({ requireAuth: pass, clientOrigin: pass, getService: () => ({
       list: () => ({ skills: [{ name: 'tcli', claude: { installed: false, path: '/home/x/.claude/skills/tcli' } }] }),
       install: name => { seen.skills.push(name); return { ok: true, name, results: {} }; },
-      removeOld: () => ({ ok: true, moved: [], skipped: [] }),
     }) }),
     ruleSync: () => createBrowserRouter({ requireAuth: pass, clientOrigin: pass, getService: () => ({
       overview: () => ({ role: 'off' }),

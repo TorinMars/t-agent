@@ -143,7 +143,7 @@ function createAgentConfig({ env = process.env, home = terminalUserHome({ env })
       } catch (error) { result.errors.claude = error.code || 'READ_FAILED'; }
       return result;
     },
-    // Write the tool config and also the local override file (agent-sync.py overwrites same-named keys with the remote rules on every start; the override file wins, which is what makes the values set here last).
+    // Write the tool config and also the local override file.
     apply(tool, values) {
       const clean = cleanValues(tool, values);
       const place = where()[tool];

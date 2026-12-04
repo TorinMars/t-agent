@@ -13,7 +13,6 @@ const WIDTH = 390;
 const HEIGHT = 844;
 const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }];
 const TERMINALS = { 1: [{ terminal_id: 'h5-default', title: 'Terminal 1' }] };
-const CHATS = [{ id: 'c1', agent: 'claude', title: 'A chat' }];
 const pageErrors = [];
 const failures = [];
 let currentCase = '';
@@ -25,7 +24,7 @@ function check(ok, message) {
 }
 const near = (a, b, margin = 2) => Math.abs(a - b) <= margin;
 
-async function openPage(browser, { chat = false } = {}) {
+async function openPage(browser) {
   const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -68,20 +67,11 @@ async function openPage(browser, { chat = false } = {}) {
     if (url.pathname === '/api/tasks/terminal-activity' || url.pathname === '/api/tasks/terminal-subagents') return json({});
     const terminals = url.pathname.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
-    if (url.pathname === '/api/tasks/1/agent/conversations' && method === 'GET') return json(CHATS);
-    if (url.pathname === '/api/tasks/1/agent/conversations/c1') return json({ conversation: { id: 'c1' }, items: [{ id: 'u1', kind: 'user', text: 'hello agent' }], pending: [], status: 'idle', seq: 0 });
-    if (url.pathname === '/api/tasks/1/agent/conversations/c1/events') return route.fulfill({ contentType: 'text/event-stream', body: ': ok\n\n' });
-    if (url.pathname === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     return json({ error: 'not mocked' }, 404);
   });
   await page.clock.install(); // time runs normally; `settle` runs the page's own timers ahead instead of sleeping
-  if (chat) {
-    await page.goto(`${ORIGIN}/h5?openChat=1:c1`);
-    await page.locator('#h5-agent .agent-chat').waitFor();
-    return { context, page };
-  }
   await page.goto(`${ORIGIN}/h5`);
   await page.locator('#h5-tasks').waitFor({ state: 'visible' });
   await page.locator('.h5-task-item', { hasText: 'Fix login' }).click();
@@ -335,15 +325,6 @@ async function runCase(browser, name, options, body) {
       fullPage(after, 'recovered');
       check(after.resizes === before.resizes + 1 && after.lastResize.rows === before.lastResize.rows && after.lastResize.cols === before.lastResize.cols, `the full size is sent once after recovery (${after.rowsSent.join(', ')})`);
       check(after.screen > 400, `the terminal is drawn at its full size (${after.screen})`);
-    });
-
-    await runCase(browser, 'the chat view on a small reading', { chat: true }, async page => {
-      await setReadings(page, { visual: 200 });
-      await settle(page);
-      const box = await page.evaluate(() => { const rect = document.getElementById('h5-agent').getBoundingClientRect(); const nav = document.documentElement.hasAttribute('data-bnav') ? document.getElementById('h5-bnav').getBoundingClientRect().height : 0; return { bottom: Math.round(rect.bottom), height: Math.round(rect.height), bar: Math.round(nav) }; });
-      console.log(`  chat view: bottom ${box.bottom}, height ${box.height}`);
-      check(near(box.bottom, HEIGHT - box.bar), `the chat reaches the bottom of the screen, above the bottom navigation (${box.bottom}, bar ${box.bar})`);
-      check(box.height > 500, `the chat keeps its height (${box.height})`);
     });
 
     assert.deepEqual(pageErrors, [], 'no page errors');

@@ -107,7 +107,7 @@ The page inside the app is always the server's, so most updates need nothing fro
 
 ## Server and floating window integration
 
-> Code: `services/app-info.js` (app.json, the web addresses, the installed app), `server.js` (`startAppInfo`, at listen time), `routes/system.js` (`GET /api/system/app-info`), `services/frp.js` and `services/ssh-tunnel.js` (`status()`), `scripts/h5-shell/MacApp.jsx` (the Settings card), `widgets/macos/PartB-Actions.swift` (`appOpenLink`, `openPage`, `raisePage`). Tests: `test/app-info.test.js`, `test/attention-widget-open-terminal.test.js` (the app's page counts as a local page), `scripts/test-h5-mac-app-browser.cjs`, the widget's `--self-test`.
+> Code: `services/app-info.js` (app.json, the web addresses, the installed app), `server.js` (`startAppInfo`, at listen time), `routes/system.js` (`GET /api/system/app-info`), `scripts/h5-shell/MacApp.jsx` (the Settings card), `widgets/macos/PartB-Actions.swift` (`appOpenLink`, `openPage`, `raisePage`). Tests: `test/app-info.test.js`, `test/attention-widget-open-terminal.test.js` (the app's page counts as a local page), `scripts/test-h5-mac-app-browser.cjs`, the widget's `--self-test`.
 
 The app is a front end only: the web service is the Node server, which keeps running when the app quits, and browsers, phones and linked devices keep using it as before.
 

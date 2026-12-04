@@ -24,9 +24,6 @@ const { createOssFilesEngineRouter, CAPABILITY: OSS_FILES } = require('./tcli');
 const documents = require('../services/task-documents');
 const { resolveAsset, validateMdPath } = require('../services/task-assets');
 const { serveFileWatch } = require('../lib/file-watch-sse');
-const { createPm2Handlers } = require('./pm2');
-const { Pm2Error } = require('../services/pm2-manager');
-const { createAppsHandlers, mountAppsRoutes, defaultService: defaultAppsService } = require('./apps');
 const { getVscodeWeb } = require('../services/vscode-web');
 const vscodeWebEngine = require('./vscode-web-engine');
 
@@ -38,7 +35,6 @@ const router = express.Router();
 // Before every route, so that a route added later under /tasks/:id is covered too (middleware/task-visibility.js).
 const taskVisibility = getTaskVisibility();
 router.use(createTaskVisibilityGuard({ visibility: taskVisibility, db, serviceLinks: getServiceLinks() }));
-router.use('/file-sync', require('./file-sync').engine);
 router.use('/linked-services', require('./linked-services').createLinkedServicesRouter());
 // The shared task order between linked services (routes/task-order.js), link tokens only. It holds keys, not tasks, so per-task visibility leaves it alone.
 router.use('/task-order', require('./task-order').createEngineTaskOrderRouter());
@@ -343,7 +339,7 @@ function infoHandler(req, res) {
       // browser:approvals: the activity snapshot carries `browser_requests`, and GET /v1/browser/approvals and POST /v1/browser/approvals/:id/answer exist
       // (services/browser-approvals.js). A page shows and answers the browser requests of an engine only when it lists this.
       require('../services/browser-approvals').CAPABILITY,
-      'engine:update', 'pm2:manage', 'apps:manage', 'agent-config:manage', 'file-sync:manage', 'workspace:manage', 'agent-chat:manage',
+      'engine:update', 'agent-config:manage',
     ],
   });
 }
@@ -394,64 +390,11 @@ router.post('/update/apply', requireEngineAuth('engine:admin'), (req, res) => {
   res.status(202).json({ accepted: true, status: updates.publicState() });
 });
 
-// PM2 manages processes on the machine this Engine runs on; it is also a host administration operation and only allowed for owner tokens.
-// Errors only return an error code (the Client proxy shows the message for it) and never expose pm2's raw output.
-const pm2 = createPm2Handlers();
-const pm2Route = handler => async (req, res) => {
-  try { res.json(await handler(req)); }
-  catch (error) {
-    if (error instanceof Pm2Error) return res.status(error.statusCode).json({ error: error.code });
-    res.status(500).json({ error: 'PM2_UNAVAILABLE' });
-  }
-};
-router.get('/pm2/status', requireEngineAuth('engine:admin'), pm2Route(pm2.status));
-router.get('/pm2/:id/logs', requireEngineAuth('engine:admin'), pm2Route(pm2.logs));
-router.post('/pm2/:id/:action', requireEngineAuth('engine:admin'), pm2Route(pm2.control));
-
-// App list (service registry): a token lets a program self-register at startup (POST /v1/apps/register, idempotent by name).
-// Also a host administration capability, owner tokens only; errors only return an error code and a message.
-const appsRouter = express.Router();
-mountAppsRoutes(appsRouter, createAppsHandlers(defaultAppsService()), requireEngineAuth('engine:admin'));
-router.use('/apps', appsRouter);
-
 // Agent (Claude) default configuration: pushed from the Client's "Agent config" page, owner tokens only.
 router.use('/agent-config', require('./agent-config').createEngineRouter({ guard: requireEngineAuth('engine:admin') }));
 // Rules and skills sync (routes/rule-sync.js): GET /v1/rule-sync/status, PUT /v1/rule-sync/bundle (capability rule-sync:receive) and GET / PUT
 // /v1/rule-sync/shared (capability rule-sync:edit), admin tokens only.
 router.use('/rule-sync', require('./rule-sync').createEngineRouter({ guard: requireEngineAuth('engine:admin') }));
-// Workspace tools (import unmanaged directories, clean up code directories): shared with the local /api/tasks/workspace/* via services/workspace-tools.
-const workspaceTools = require('../services/workspace-tools');
-const workspaceError = (res, error) => res.status(error.statusCode || 500).json({
-  error: error.message, ...(error.reason ? { reason: error.reason } : {}), ...(error.path ? { path: error.path } : {}),
-});
-const workspaceWrite = requireEngineAuth('tasks:write');
-router.get('/workspace/unmanaged', requireEngineAuth('tasks:read'), (req, res) => {
-  try { res.json(workspaceTools.listUnmanaged(db, principal(req), tasks.DEFAULT_BASE)); }
-  catch (error) { workspaceError(res, error); }
-});
-router.post('/workspace/import', workspaceWrite, (req, res) => {
-  try { res.status(201).json(workspaceTools.importDirs(db, principal(req), tasks.DEFAULT_BASE, req.body && req.body.paths)); }
-  catch (error) { workspaceError(res, error); }
-});
-router.get('/workspace/cleanup', requireEngineAuth('tasks:read'), async (req, res) => {
-  try { res.json(await workspaceTools.cleanupOverview(db, principal(req), tasks.DEFAULT_BASE, hiddenFrom(req))); }
-  catch (error) { workspaceError(res, error); }
-});
-router.post('/workspace/cleanup', workspaceWrite, async (req, res) => {
-  if (!req.body || req.body.confirm !== true) return res.status(400).json({ error: 'CONFIRM_REQUIRED' });
-  try { res.json(await workspaceTools.cleanupRepos(db, principal(req), tasks.DEFAULT_BASE, req.body.repos, id => terminal.closeTaskTerminals(id), hiddenFrom(req))); }
-  catch (error) { workspaceError(res, error); }
-});
-router.post('/workspace/restore', workspaceWrite, async (req, res) => {
-  try { res.json(await workspaceTools.restoreRepo(db, principal(req), req.body && req.body.id, hiddenFrom(req))); }
-  catch (error) { workspaceError(res, error); }
-});
-
-// Reuse the local conversation API with token authentication and the token's task owner.
-router.use('/tasks/:id/agent', require('./agent-chat').createAgentChatRouter({
-  authenticate: requireEngineAuth('terminal:execute'),
-  ownerOf: principal,
-}));
 // The same for Shell notebooks (routes/notebooks.js); the task visibility guard above covers these paths and ends their event streams.
 router.use('/tasks/:id/notebooks', require('./notebooks').createNotebookRouter({
   authenticate: requireEngineAuth('terminal:execute'),

@@ -17,7 +17,7 @@ import { MoveTaskDialog } from './MoveTask.jsx';
 // The Rename dialog of the task "⋯" menu (h5.js `askTaskRename`): the title and, where the task's service can (`folderSupported`), "Also rename the folder"
 // (off by default) with the old path, the new name (the slug of the new title, as a new task gets, until the person edits it) and the new path. The checkbox is
 // shown at once when the folder still has its title's name; otherwise one tap on "Rename the folder too" shows it. A task with open terminals (`blocked`, the
-// server's TASK_BUSY) offers to close them and try again; a running chat turn has to be stopped first.
+// server's TASK_BUSY) offers to close them and try again.
 function RenameTaskDialog({ dialog, ui, service, close }) {
   const [title, setTitle] = useState(dialog.title);
   const [also, setAlso] = useState(false);
@@ -70,11 +70,10 @@ function RenameTaskDialog({ dialog, ui, service, close }) {
           {blocked ? (
             <Box id="h5-task-rename-busy" role="alert" sx={{ mt: 1.5 }}>
               <Typography variant="body2" color="warning.main" sx={{ fontWeight: 500 }}>
-                {blocked.chat ? t('A chat turn of this task is running. Stop it, then try again.')
-                  : count === 1 ? t('1 terminal of this task is open. It must be closed before the folder can be renamed.')
-                    : t(`${count} terminals of this task are open. They must be closed before the folder can be renamed.`)}
+                {count === 1 ? t('1 terminal of this task is open. It must be closed before the folder can be renamed.')
+                  : t(`${count} terminals of this task are open. They must be closed before the folder can be renamed.`)}
               </Typography>
-              {!blocked.chat && count ? (
+              {count ? (
                 <Button id="h5-task-rename-close" variant="outlined" color="warning" size="small" sx={{ mt: 1 }} disabled={dialog.busy} onClick={() => void ui.actions.taskRenameCloseRetry({ title, folder })}>
                   {t('Close terminals and rename')}
                 </Button>

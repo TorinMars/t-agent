@@ -72,8 +72,8 @@ test('after the login every device goes to the same page: /h5 when that address 
       const target = search === '?return_to=/h5' ? '/h5' : '/';
       assert.deepEqual(await logIn({ ...device, search }), { sent: target, went: target }, `${device.userAgent.slice(0, 30)} ${search}`);
     }
-    // An old /web?openChat=… notification link: the query survives the login, the path becomes /.
-    assert.deepEqual(await logIn({ ...device, search: '?return_to=%2Fweb%3FopenChat%3Dx' }), { sent: '/?openChat=x', went: '/?openChat=x' });
+    // An old /web?openTerminal=… notification link: the query survives the login, the path becomes /.
+    assert.deepEqual(await logIn({ ...device, search: '?return_to=%2Fweb%3FopenTerminal%3Dx' }), { sent: '/?openTerminal=x', went: '/?openTerminal=x' });
   }
 });
 

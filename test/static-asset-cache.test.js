@@ -82,16 +82,16 @@ test('the page names each script and style by its content hash; only that URL is
     assert.equal((await get(file)).headers['cache-control'], 'no-cache', 'without its hash it is revalidated');
     assert.equal((await get(`${file}?v=0123456789abcdef`)).headers['cache-control'], 'no-cache');
   }
-  // The files the page loads later (the chat and mind map bundles, the chat's style sheet, the Markdown renderer, mermaid, the dictionaries of an
+  // The files the page loads later (the mind map bundle, the Markdown renderer, mermaid, the dictionaries of an
   // English page): the page carries the hash of each, and the URL made from it is cached for a year too.
   const later = JSON.parse(/window\.TAAssets=(\{[^;<]*\});/.exec(html)[1]);
-  for (const file of ['/js/agent-chat-ui.js', '/css/agent-chat.css', '/js/mindmap-ui.js', '/css/markdown.css', '/vendor/marked/marked-15.0.12.min.js', '/vendor/mermaid/mermaid-12.1.0.min.js', '/js/i18n-zh-ui.js', '/js/i18n-zh-server.js', '/js/i18n-zh-extra.js']) {
+  for (const file of ['/js/mindmap-ui.js', '/css/markdown.css', '/vendor/marked/marked-15.0.12.min.js', '/vendor/mermaid/mermaid-12.1.0.min.js', '/js/i18n-zh-ui.js', '/js/i18n-zh-server.js', '/js/i18n-zh-extra.js']) {
     assert.equal(later[file], hashOf(file), `the page knows the hash of ${file}`);
     const response = await get(`${file}?v=${later[file]}`);
     assert.equal(response.status, 200, file);
     assert.equal(response.headers['cache-control'], LONG, `${file} is cached for a year when asked for by its own hash`);
   }
-  assert.equal((await get(`/js/agent-chat-ui.js?v=${hashOf('js/agent-chat.js')}`)).headers['cache-control'], 'no-cache', 'the hash of another file (what the loaders sent before) is not cached');
+  assert.equal((await get(`/js/mindmap-ui.js?v=${hashOf('js/mindmap.js')}`)).headers['cache-control'], 'no-cache', 'the hash of another file (what the loaders sent before) is not cached');
   const shell = urls.find(url => url.startsWith('/js/h5.js?'));
   const cached = await get(shell, { 'Accept-Encoding': 'gzip' });
   assert.equal(cached.status, 200);
@@ -199,14 +199,14 @@ test('every script of the phone page is deferred, in its old order, and the page
   assert.equal(order.at(-1), '/js/h5.js');
   // The scripts sent in one request (data-combine) are the small hand-written ones; the big and the vendored ones and the dictionaries stay on their own.
   const combine = scripts.filter(attrs => attrs.endsWith(' data-combine')).map(attrs => /src="([^"]+)"/.exec(attrs)[1]);
-  assert.equal(combine.length, 27);
+  assert.equal(combine.length, 26);
   for (const src of combine) {
     assert.match(src, /^\/js\/[\w.-]+\.js$/);
     assert.doesNotMatch(src, /h5-shell|\/h5\.js|i18n-zh-/, `${src} stays a request of its own`);
     assert.ok(fs.statSync(path.join(PUBLIC, src)).size < 64 * 1024, `${src} is small`);
     assert.doesNotMatch(fs.readFileSync(path.join(PUBLIC, src), 'utf8'), /currentScript/, `${src} does not read its own tag (a part of a combined script has no src)`);
   }
-  // The chat's style sheet is loaded with the chat bundle (public/js/agent-chat.js), not by the page.
+  // Only the terminal's and the page's style sheets are linked by the page.
   assert.deepEqual([...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(match => match[1]), ['/vendor/xterm/xterm-5.5.0.css', '/css/h5.css']);
   assert.match(html, /<div id="h5-root">\s*<div class="h5-skeleton"/, 'the skeleton is inside the root the shell replaces');
 });

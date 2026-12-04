@@ -160,26 +160,9 @@ function createEnvironmentCheck(deps = {}) {
       }],
     },
     {
-      id: 'claude-chat', name: 'Claude agent chat', description: 'The Claude conversation view',
-      checks: [{
-        id: 'engine', name: 'Claude Code engine and account', run: async () => {
-          try {
-            const probe = await get('claudeProbe', () => require('../lib/agent-chat/claude').probe)();
-            const account = probe.account || {};
-            if (!account.email && !account.subscriptionType && !account.apiKeySource && !account.tokenSource) {
-              return done('warn', 'Claude Code starts, but no Claude account was found', { fix: 'Run `claude` once in a terminal and log in', impact: 'Claude replies in the chat fail with an authentication error' });
-            }
-            return done('ok', account.subscriptionType ? `Claude Code starts and is logged in (${account.subscriptionType})` : 'Claude Code starts and is logged in');
-          } catch (error) {
-            return done('fail', `Claude Code cannot start: ${short(error.message)}`, { fix: 'Reinstall the Client dependencies (`npm ci`) and restart the Client', impact: 'The Claude chat view cannot start' });
-          }
-        },
-      }],
-    },
-    {
       id: 'network', name: 'Network', description: 'What the agents and the updater need to reach',
       checks: [
-        { id: 'anthropic', name: 'Claude servers (api.anthropic.com)', impact: 'Claude sessions and the Claude chat cannot work', url: 'https://api.anthropic.com' },
+        { id: 'anthropic', name: 'Claude servers (api.anthropic.com)', impact: 'Claude sessions cannot work', url: 'https://api.anthropic.com' },
         { id: 'github', name: 'GitHub (updates)', impact: 'The update check and updates cannot work', url: 'https://github.com', more: ['https://raw.githubusercontent.com'] },
       ].map(entry => ({
         id: entry.id, name: entry.name, run: async () => {
@@ -289,29 +272,6 @@ function createEnvironmentCheck(deps = {}) {
       ],
     },
     {
-      id: 'tunnel', name: 'Public tunnel (frpc)', description: 'Reaching the Client from the internet',
-      checks: [{
-        id: 'frpc', name: 'frpc', run: async ctx => {
-          const { findFrpc, probeFrpc } = get('frp', () => require('./frp'));
-          const file = findFrpc();
-          if (!file) return ctx.frpConfigured ? done('fail', 'frpc was not found although the tunnel is set up', { fix: 'Install frpc again from the Page enhancement tab', impact: 'The public tunnel cannot start' }) : done('info', 'Not installed. It is only needed for the public tunnel');
-          const probe = probeFrpc(file);
-          if (probe.error) return done(ctx.frpConfigured ? 'fail' : 'warn', probe.error, { fix: 'Install frpc again from the Page enhancement tab', impact: 'The public tunnel cannot start' });
-          if (!probe.supported) return done('warn', `frpc ${probe.version} is too old`, { fix: 'Install frpc again from the Page enhancement tab', impact: 'The public tunnel may not start' });
-          return done('ok', `frpc ${probe.version}`);
-        },
-      }],
-    },
-    {
-      id: 'apps', name: 'App list (PM2)', description: 'Starting, stopping and reading the logs of services',
-      checks: [{
-        id: 'pm2', name: 'pm2', run: async () => {
-          const found = await program(finders.pm2, 'pm2');
-          return found ? done('ok', found.version || found.file) : done('warn', 'pm2 was not found', { fix: 'Install it with `npm install -g pm2`', impact: 'The PM2 actions of the app list (start, stop, restart, logs) are unavailable' });
-        },
-      }],
-    },
-    {
       id: 'storage', name: 'Storage', description: 'The database, terminal history and task files',
       checks: [{
         id: 'disk', name: 'Data folder', run: async () => {
@@ -347,7 +307,7 @@ function createEnvironmentCheck(deps = {}) {
     promise.then(result => { clearTimeout(timer); resolve(result); }, error => { clearTimeout(timer); resolve(done('fail', `The check failed: ${short(error && error.message)}`)); });
   });
 
-  // Runs every check (in parallel); `context`: { origin, oss, clientAuth, frpConfigured } of this request.
+  // Runs every check (in parallel); `context`: { origin, oss, clientAuth } of this request.
   async function runAll(context = {}) {
     const network = features.find(feature => feature.id === 'network');
     const results = new Map();

@@ -2,12 +2,11 @@
 // Only with a valid id AND inside a frame: a top-level `?pane=` or an invalid id is the normal page. In a pane:
 // - what this view shows is remembered under `pane:<id>:<key>` (`H5Pane.key`), so panes never overwrite each other or the normal view; device-wide
 //   preferences keep their shared keys;
-// - the top page keeps the long-lived streams, the reminders and the updater (h5.js, attention-feed.mjs, Update.jsx, agent-chat.js read `H5Pane`);
+// - the top page keeps the long-lived streams, the reminders and the updater (h5.js, attention-feed.mjs, Update.jsx read `H5Pane`);
 // - the back-layer history is off (entry.jsx): the history of a frame is joined with the top page's, and a pane's `history.go` would move another column;
 // - the pane tells its parent `ready`, `focus` and `title` ({ type: 't-agent-pane', paneId, event }, posted to this origin only), and forgets its keys
 //   on `{ type: 't-agent-pane', event: 'forget' }` from its parent window on this origin (answered with `forgotten`); `{ ..., event: 'open', sourceKey,
-//   taskId, terminalId?, conversationId? }` from there opens that task and terminal as a tap in the list would, or that agent chat as a `?openChat=` link
-//   would (h5.js `ui.actions.paneOpen`); `peek` asks for the last lines of the terminal (answered with `peek` { lines }); the actions of the column's header, which the top page draws in place of this page's own header
+//   taskId, terminalId? }` from there opens that task and terminal as a tap in the list would (h5.js `ui.actions.paneOpen`); `peek` asks for the last lines of the terminal (answered with `peek` { lines }); the actions of the column's header, which the top page draws in place of this page's own header
 //   (hidden in a pane, Header.jsx): `tasks` ({ toggle? }) shows (or hides) the task sheet, `width` ({ mode?, cols? }) sets or switches the terminal
 //   width, `rename` and `restart` act on the session shown as its row's menu does (restart asks first), `reload` loads this page again (h5.js
 //   `ui.actions.paneTasks`, `paneRename`, `paneRestart`, `setTerminalWidth`, `toggleTerminalWidth`, `refresh`); each one counts as the person using
@@ -183,7 +182,7 @@ export function startPane(ui, id, { win = window, doc = document } = {}) {
     if (data.event === 'peek') { post('peek', { lines: ui.actions.paneTail ? ui.actions.paneTail(PEEK_LINES) : [] }); return; }
     if (data.event === 'open' && typeof data.sourceKey === 'string' && data.taskId != null && ui.actions.paneOpen) {
       const text = value => (typeof value === 'string' && value ? value : null);
-      const request = { sourceKey: data.sourceKey, taskId: data.taskId, terminalId: text(data.terminalId), conversationId: text(data.conversationId) };
+      const request = { sourceKey: data.sourceKey, taskId: data.taskId, terminalId: text(data.terminalId) };
       void Promise.resolve(ui.actions.paneOpen(request)).catch(() => { /* ignored quietly */ });
     }
   });

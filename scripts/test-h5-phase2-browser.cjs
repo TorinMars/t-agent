@@ -121,9 +121,7 @@ async function openPage(browser, { viewport, touch }) {
       }
     }
     if (/^\/api\/tasks\/\d+\/terminals$/.test(p)) return json([]);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(p)) return json([]);
     if (p === '/api/tasks/terminal-activity' || p === '/api/tasks/terminal-subagents') return json({});
-    if (p === '/api/agent-chat/summary') return json({ running: 0, queued: 0, submitted: 0 });
     return json({ error: 'not mocked' }, 404);
   });
   await page.goto(`${ORIGIN}/h5`);

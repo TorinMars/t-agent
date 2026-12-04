@@ -77,7 +77,7 @@ export function identityOf(el) {
 const SURFACES = [
   ['#h5-switcher', 'switcher'], ['#h5-columns-nav', 'rail'], ['#h5-bnav', 'bottom-nav'], ['.h5-add-menu', 'menu:commands'], ['#h5-keys', 'key-row'],
   ['#h5-osk', 'keyboard'], ['#h5-attention-sheet', 'attention'], ['#h5-design-sheet', 'design'], ['#h5-files-sheet', 'files'], ['#h5-mindmap,#h5-columns-maps-view', 'maps'],
-  ['#h5-agent', 'chat'], ['#h5-term-menu,#h5-session-menu', 'task-menu'],
+  ['#h5-term-menu,#h5-session-menu', 'task-menu'],
 ];
 const portalSurface = (el, selector, kind) => {
   const root = el.closest(selector);

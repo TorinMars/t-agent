@@ -31,36 +31,9 @@ router.get('/', (req, res) => {
   res.json(tasks.map(documents.resolveTask));
 });
 
-// Workspace tools: import unmanaged directories, clean up unused code directories.
+// The working folder rules of a task (delete, rename; services/workspace-tools.js).
 const workspaceTools = require('../services/workspace-tools');
 const toolWorkDir = req => req.session.user.work_dir || DEFAULT_BASE;
-const toolError = (res, error) => res.status(error.statusCode || 500).json({ error: error.message, ...(error.reason ? { reason: error.reason } : {}), ...(error.path ? { path: error.path } : {}) });
-
-router.get('/workspace/unmanaged', (req, res) => {
-  try { res.json(workspaceTools.listUnmanaged(db, ownerFilter(req), toolWorkDir(req))); }
-  catch (error) { toolError(res, error); }
-});
-
-router.post('/workspace/import', (req, res) => {
-  try { res.status(201).json(workspaceTools.importDirs(db, ownerFilter(req), toolWorkDir(req), req.body && req.body.paths)); }
-  catch (error) { toolError(res, error); }
-});
-
-router.get('/workspace/cleanup', async (req, res) => {
-  try { res.json(await workspaceTools.cleanupOverview(db, ownerFilter(req), toolWorkDir(req))); }
-  catch (error) { toolError(res, error); }
-});
-
-router.post('/workspace/cleanup', async (req, res) => {
-  if (!req.body || req.body.confirm !== true) return res.status(400).json({ error: 'CONFIRM_REQUIRED' });
-  try { res.json(await workspaceTools.cleanupRepos(db, ownerFilter(req), toolWorkDir(req), req.body.repos, id => terminal.closeTaskTerminals(id))); }
-  catch (error) { toolError(res, error); }
-});
-
-router.post('/workspace/restore', async (req, res) => {
-  try { res.json(await workspaceTools.restoreRepo(db, ownerFilter(req), req.body && req.body.id)); }
-  catch (error) { toolError(res, error); }
-});
 
 // Turn a task title into a valid directory/file name
 function titleToSlug(title) {
@@ -352,7 +325,6 @@ router.delete('/:id', (req, res) => {
     if (reason) return res.status(409).json({ error: 'DIRECTORY_NOT_SAFE_TO_DELETE', reason });
   }
   terminal.closeTaskTerminals(task.id);
-  require('../services/agent-chat').getAgentChat().stopTask(task.id);
   db.prepare('DELETE FROM tasks WHERE id = ?').run(req.params.id);
   getTaskVisibility().forgetTask(task.id);
   terminal.forgetTerminalOrder(task.id);

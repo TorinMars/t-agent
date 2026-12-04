@@ -112,25 +112,6 @@ router.get('/', (req, res) => {
   getRemoteInfo().refreshStale(rows, row => ({ baseUrl: row.base_url, token: decryptToken(row.token_cipher, config.sessionSecret) }));
 });
 
-// File-sync service on the current remote node. The path is fixed so arbitrary addresses are never forwarded to.
-router.all('/:id/file-sync', (req, res) => proxyFileSync(req, res, ''));
-router.all('/:id/file-sync/:action', (req, res) => proxyFileSync(req, res, req.params.action));
-async function proxyFileSync(req, res, action) {
-  const row = getServer(req);
-  if (!row) return res.status(404).json({ error: 'REMOTE_NOT_FOUND' });
-  if (action && !['run', 'files', 'path', 'disconnect', 'role', 'unpair', 'invite', 'join', 'resolve'].includes(action)) return res.status(404).json({ error: 'SYNC_ROUTE_NOT_FOUND' });
-  try {
-    const result = await request(row.base_url, `/v1/file-sync${action ? `/${action}` : ''}`, decryptToken(row.token_cipher, config.sessionSecret), {
-      method: req.method,
-      ...(req.method === 'GET' ? {} : { body: req.body || {} }),
-      maxBytes: 8 * 1024 * 1024,
-    });
-    res.json(result);
-  } catch (error) {
-    res.status(error.statusCode || 502).json({ error: safeError(error) });
-  }
-}
-
 router.post('/test', async (req, res) => {
   try {
     const baseUrl = normalizeBaseUrl(req.body.url, req.body.port);
@@ -297,51 +278,6 @@ router.post('/:id/update-when-idle', async (req, res) => {
   }
 });
 
-// ── PM2: manage processes on the machine of this Engine, passed through to the Engine's /v1/pm2 (owner Token only) ──
-async function proxyPm2(req, res, pathname, options) {
-  const row = getServer(req);
-  if (!row) return res.status(404).json({ error: 'REMOTE_NOT_FOUND' });
-  try {
-    res.json(await request(row.base_url, pathname, decryptToken(row.token_cipher, config.sessionSecret), options));
-  } catch (error) {
-    // An old Engine has no /v1/pm2: a missing route returns a generic 404, which must be told apart from "PM2 not installed" (PM2_NOT_INSTALLED).
-    if (error.message === 'REMOTE_HTTP_404') return res.status(501).json({ error: 'PM2_UNSUPPORTED' });
-    res.status(error.statusCode || 502).json({ error: safeError(error) });
-  }
-}
-
-router.get('/:id/pm2/status', (req, res) => proxyPm2(req, res, '/v1/pm2/status'));
-router.get('/:id/pm2/:pid/logs', (req, res) => {
-  const query = new URLSearchParams();
-  for (const key of ['stream', 'lines']) {
-    if (req.query[key] !== undefined) query.set(key, String(req.query[key]));
-  }
-  proxyPm2(req, res, `/v1/pm2/${encodeURIComponent(req.params.pid)}/logs?${query}`);
-});
-router.post('/:id/pm2/:pid/:action', (req, res) => (
-  proxyPm2(req, res, `/v1/pm2/${encodeURIComponent(req.params.pid)}/${encodeURIComponent(req.params.action)}`, { method: 'POST', body: {} })
-));
-
-// ── App list: passed through to the Engine's /v1/apps (owner Token only) ──
-async function proxyApps(req, res, pathname, options) {
-  const row = getServer(req);
-  if (!row) return res.status(404).json({ error: 'REMOTE_NOT_FOUND' });
-  try {
-    res.json(await request(row.base_url, pathname, decryptToken(row.token_cipher, config.sessionSecret), options));
-  } catch (error) {
-    // An old Engine has no /v1/apps: a missing route returns a generic 404, which is told apart from "app not found" (APP_NOT_FOUND).
-    if (error.message === 'REMOTE_HTTP_404') return res.status(501).json({ error: 'APPS_UNSUPPORTED' });
-    res.status(error.statusCode || 502).json({ error: safeError(error) });
-  }
-}
-
-const appPath = req => `/v1/apps/${encodeURIComponent(req.params.appId)}`;
-router.get('/:id/apps', (req, res) => proxyApps(req, res, '/v1/apps'));
-router.post('/:id/apps', (req, res) => proxyApps(req, res, '/v1/apps', { method: 'POST', body: req.body || {} }));
-router.post('/:id/apps/restore-hidden', (req, res) => proxyApps(req, res, '/v1/apps/restore-hidden', { method: 'POST', body: {} }));
-router.put('/:id/apps/:appId', (req, res) => proxyApps(req, res, appPath(req), { method: 'PUT', body: req.body || {} }));
-router.delete('/:id/apps/:appId', (req, res) => proxyApps(req, res, appPath(req), { method: 'DELETE' }));
-
 // ── Passthrough endpoints aligned with the local /api/tasks: an Engine's capabilities match the Client's ──
 // Returns { row, token }; if the connection is not found the 404 has already been sent.
 function remoteTarget(req, res) {
@@ -386,39 +322,6 @@ router.post('/:id/tasks/:taskId/todos', forwardJson('POST', req => `${taskPath(r
 router.put('/:id/tasks/:taskId/todos/:todoId', forwardJson('PUT', req => `${taskPath(req)}/todos/${encodeURIComponent(req.params.todoId)}`));
 router.delete('/:id/tasks/:taskId/todos/:todoId', forwardJson('DELETE', req => `${taskPath(req)}/todos/${encodeURIComponent(req.params.todoId)}`));
 
-// Chat requests execute on the selected Engine; credentials never reach the browser.
-const chatPath = req => `${taskPath(req)}/agent`;
-const conversationPath = req => `${chatPath(req)}/conversations/${encodeURIComponent(req.params.cid)}`;
-for (const [method, suffix, upstream] of [
-  ['get', '/conversations', req => `${chatPath(req)}/conversations`],
-  ['post', '/conversations', req => `${chatPath(req)}/conversations`],
-  ['get', '/sessions', req => `${chatPath(req)}/sessions?${new URLSearchParams({ agent: req.query.agent || '' })}`],
-  ['get', '/conversations/:cid', conversationPath],
-  ['patch', '/conversations/:cid', conversationPath],
-  ['delete', '/conversations/:cid', conversationPath],
-  ['get', '/conversations/:cid/models', req => `${conversationPath(req)}/models`],
-  ['post', '/conversations/:cid/messages', req => `${conversationPath(req)}/messages`],
-  ['post', '/conversations/:cid/interrupt', req => `${conversationPath(req)}/interrupt`],
-  ['post', '/conversations/:cid/fork', req => `${conversationPath(req)}/fork`],
-  ['post', '/conversations/:cid/queue', req => `${conversationPath(req)}/queue`],
-  ['post', '/conversations/:cid/queue/add', req => `${conversationPath(req)}/queue/add`],
-  ['post', '/conversations/:cid/queue/:eid/remove', req => `${conversationPath(req)}/queue/${encodeURIComponent(req.params.eid)}/remove`],
-  ['post', '/conversations/:cid/queue/:eid/edit', req => `${conversationPath(req)}/queue/${encodeURIComponent(req.params.eid)}/edit`],
-  ['post', '/conversations/:cid/queue/:eid/send', req => `${conversationPath(req)}/queue/${encodeURIComponent(req.params.eid)}/send`],
-  ['post', '/conversations/:cid/permissions/:rid', req => `${conversationPath(req)}/permissions/${encodeURIComponent(req.params.rid)}`],
-  ['post', '/conversations/:cid/presence', req => `${conversationPath(req)}/presence`],
-]) {
-  router[method](`/:id/tasks/:taskId/agent${suffix}`, forwardJson(method.toUpperCase(), upstream));
-}
-router.get('/:id/tasks/:taskId/agent/conversations/:cid/events', (req, res) => {
-  const target = remoteTarget(req, res);
-  if (!target) return;
-  const query = new URLSearchParams({ after: String(req.query.after || '0') });
-  // The page's stream id goes on, so its presence reports (POST .../presence) reach the Engine that runs the chat.
-  if (typeof req.query.viewer === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(req.query.viewer)) query.set('viewer', req.query.viewer);
-  streamRemote(req, res, target.row.base_url, target.token, `${conversationPath(req)}/events?${query}`, { sse: true });
-});
-
 // Shell notebooks run on the Engine of their task (routes/notebooks.js there); the page reaches them through these lines. A notebook can be large (its
 // outputs), so its GET may answer up to 32 MB.
 const notebookPath = req => `${taskPath(req)}/notebooks/${encodeURIComponent(req.params.tid)}`;
@@ -436,24 +339,6 @@ router.get('/:id/tasks/:taskId/notebooks/:tid/events', (req, res) => {
   if (!target) return;
   streamRemote(req, res, target.row.base_url, target.token, `${notebookPath(req)}/events`, { sse: true });
 });
-
-// Workspace tools (import unmanaged directories, clean up code directories): return 501 when an old Engine lacks these endpoints.
-async function proxyWorkspace(req, res, pathname, method = 'GET', success = 200) {
-  const target = remoteTarget(req, res);
-  if (!target) return;
-  try {
-    const options = method === 'GET' ? { method } : { method, body: req.body ?? {} };
-    res.status(success).json(await request(target.row.base_url, pathname, target.token, options));
-  } catch (error) {
-    if (error.message === 'REMOTE_HTTP_404') return res.status(501).json({ error: 'WORKSPACE_UNSUPPORTED' });
-    res.status(error.statusCode || 502).json({ error: safeError(error) });
-  }
-}
-router.get('/:id/workspace/unmanaged', (req, res) => proxyWorkspace(req, res, '/v1/workspace/unmanaged'));
-router.post('/:id/workspace/import', (req, res) => proxyWorkspace(req, res, '/v1/workspace/import', 'POST', 201));
-router.get('/:id/workspace/cleanup', (req, res) => proxyWorkspace(req, res, '/v1/workspace/cleanup'));
-router.post('/:id/workspace/cleanup', (req, res) => proxyWorkspace(req, res, '/v1/workspace/cleanup', 'POST'));
-router.post('/:id/workspace/restore', (req, res) => proxyWorkspace(req, res, '/v1/workspace/restore', 'POST'));
 
 // `?kinds=1` is passed on; an older Engine ignores it and answers the bare activity, which the page also reads.
 router.get('/:id/terminal-activity', forwardJson('GET', req => `/v1/terminal-activity${req.query.kinds === '1' ? '?kinds=1' : ''}`));
@@ -587,7 +472,7 @@ router.post('/:id/tasks/:taskId/rename-folder', async (req, res) => {
     res.status(error.statusCode || 502).json({
       error: safeError(error),
       ...(typeof peer.reason === 'string' ? { reason: peer.reason } : {}),
-      ...(Array.isArray(peer.terminals) ? { terminals: peer.terminals.filter(id => typeof id === 'string'), chat: peer.chat === true } : {}),
+      ...(Array.isArray(peer.terminals) ? { terminals: peer.terminals.filter(id => typeof id === 'string') } : {}),
       ...(typeof peer.path === 'string' ? { path: peer.path } : {}),
     });
   }

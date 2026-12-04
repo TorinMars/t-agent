@@ -35,7 +35,7 @@ test('every text of the environment checks has a Chinese translation', () => {
   const texts = userTexts(fs.readFileSync(path.join(ROOT, 'services', 'environment-check.js'), 'utf8'));
   assert.ok(texts.length > 100, `found ${texts.length} texts to look at`);
   // Sentences the checks choose between with a condition, which the scan above does not see.
-  texts.push('Claude Code starts and is logged in (Pro)', 'The clock is 300 seconds ahead of the servers', 'The clock is 300 seconds behind the servers');
+  texts.push('The clock is 300 seconds ahead of the servers', 'The clock is 300 seconds behind the servers');
   const missing = texts.filter(text => !SAME.has(text) && I18n.t(text) === text);
   assert.deepEqual(missing, [], 'add these to public/js/i18n-zh-server.js');
 });

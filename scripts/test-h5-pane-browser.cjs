@@ -99,8 +99,6 @@ async function setup(context) {
     if (p === '/api/tasks/terminal-subagents') return json({});
     const terminals = p.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
-    if (/^\/api\/tasks\/\d+\/agent\/conversations$/.test(p)) return json(p === '/api/tasks/2/agent/conversations' ? [{ id: 'beta-chat', agent: 'claude', session_id: null, title: 'Beta chat', mode: 'ask', running: false, pending: false, opened: { web: null, h5: null } }] : []);
-    if (p === '/api/tasks/2/agent/conversations/beta-chat') return json({ conversation: { id: 'beta-chat' }, items: [{ id: 'u1', kind: 'user', text: 'hello agent' }], pending: [], status: 'idle', seq: 0 });
     if (/^\/api\/tasks\/\d+\/terminal\/ack$/.test(p)) return json({ success: true });
     if (p === '/api/translate') return json({ text: 'Translated text' });
     if (p === '/api/attention') return json({ items: [], host: 'h5.test' });
@@ -272,7 +270,7 @@ const socketClient = url => new URL(url).searchParams.get('clientId');
     await b.locator('#h5-confirm').waitFor({ state: 'detached' }); // a closing dialog would take the Escape
     if (await b.evaluate(() => window.H5UI.get().tasksOpen)) { await page.keyboard.press('Escape'); await b.waitForFunction(() => window.H5UI.get().tasksOpen === false); }
 
-    // ── open: the parent asks a pane to show a task and terminal, or a chat (a `?openChat=` link the top page handles while its columns are shown) ──
+    // ── open: the parent asks a pane to show a task and terminal ──
     const openIn = (frame, request) => frame.evaluate(data => window.frames[1].postMessage({ type: 't-agent-pane', event: 'open', ...data }, location.origin), request);
     await a.evaluate(() => window.parent.frames[1].postMessage({ type: 't-agent-pane', event: 'open', sourceKey: 'local', taskId: 1, terminalId: 't1' }, location.origin)); // another pane
     await openIn(page, { sourceKey: 'remote:9', taskId: 1, terminalId: 't1' }); // an unknown service
@@ -288,18 +286,9 @@ const socketClient = url => new URL(url).searchParams.get('clientId');
     assert.equal(await a.evaluate(() => window.H5UI.get().taskName), 'Alpha');
     assert.equal(socketTerminal(await a.evaluate(() => window.sockets.at(-1).url)), 't1', 'pane a is not moved');
     await until(async () => (await page.evaluate(() => window.messages)).some(m => m.frame === 1 && m.data.event === 'title' && m.data.title === 'Alpha' && m.data.session === 'Term 2'), 'pane b tells its new title');
-    // An agent chat of a task (a `?openChat=` link handled by the top page): opened as the link would; a chat that is not there changes nothing.
-    await openIn(page, { sourceKey: 'local', taskId: 2, conversationId: 'gone-chat' });
-    await page.waitForTimeout(300);
-    assert.equal(await b.evaluate(() => window.H5UI.get().taskName), 'Alpha', 'a chat that is not there is ignored');
+    // An older top page may still send a chat id: it is ignored and the task opens as a tap on it would.
     await openIn(page, { sourceKey: 'local', taskId: 2, conversationId: 'beta-chat' });
-    await b.locator('#h5-agent .ac-bubble', { hasText: 'hello agent' }).waitFor();
-    assert.equal(await b.evaluate(() => window.H5UI.get().taskName), 'Beta');
-    assert.equal(await b.evaluate(() => window.H5UI.get().sessionName), 'Beta chat', 'the column header is told the chat');
-    await until(async () => (await page.evaluate(() => window.messages)).some(m => m.frame === 1 && m.data.event === 'title' && m.data.session === 'Beta chat' && !m.data.target), 'the title names the chat, with no terminal');
-    assert.ok(await b.evaluate(() => document.getElementById('h5-agent').getBoundingClientRect().top < 1), 'the chat starts at the top of the pane (no page header above it)');
-    assert.equal(await b.evaluate(() => window.H5UI.actions.paneRename()), false, 'rename is for a terminal, not a chat');
-    assert.equal(await b.evaluate(() => window.streams.length), 1, 'the shown chat keeps its event stream');
+    await b.waitForFunction(() => window.H5UI.get().taskName === 'Beta');
     assert.equal(await a.evaluate(() => window.H5UI.get().taskName), 'Alpha', 'pane a is not moved');
 
     // ── forget: only from the parent, only that pane ──

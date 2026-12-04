@@ -57,7 +57,7 @@ const TARestart = (() => {
     for (const entry of Array.isArray(own) ? own : []) if (entry && usable(entry)) return { entry, via: 'own' };
     return null;
   }
-  // Whether this start applies the rule: not for a deep link (`?openTerminal=`, `?openChat=`), a pane of the multi-column view and a page opened in
+  // Whether this start applies the rule: not for a deep link (`?openTerminal=`), a pane of the multi-column view and a page opened in
   // the columns view (they keep their own target).
   const startsFromRecent = ({ deepLink = false, pane = false, columns = false } = {}) => !deepLink && !pane && !columns;
 

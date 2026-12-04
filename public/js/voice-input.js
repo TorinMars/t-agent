@@ -650,7 +650,7 @@ const VoiceInput = (() => {
 
   return {
     attach, createResampler, createRecognizer, compose, follow,
-    // Keeping the microphone ready: the switch of the chat options reads and sets it; `onKeepWarm` follows changes (several chats can be open).
+    // Keeping the microphone ready: a switch reads and sets it; `onKeepWarm` follows changes.
     setKeepWarm, get keepWarm() { return warm.wanted; }, canKeepWarm: warmAvailable,
     onKeepWarm(listener) { warm.listeners.add(listener); return () => warm.listeners.delete(listener); },
     // The "Voice input" setting (Settings.jsx): `onEnabled` follows changes.

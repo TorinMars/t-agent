@@ -40,49 +40,24 @@ For implementation details see [Component architecture](docs/ARCHITECTURE.md), a
 - **One page for computers and phones** (since 2.88.0): `/` and `/h5` serve the same React / Material UI page (dark theme). From 900px wide the task list is a sidebar that can be folded, the terminal or chat fills the rest, and documents and files open in a side panel; below 900px the phone layout is used (task drawer, two-row key bar, bottom sheets). With a mouse and keyboard (pointer mode) the key bar is hidden, the draft box is always shown and typing goes to the terminal. The old desktop page (`/web`) was removed: `/web`, `/index.html` and `/h5.html` lead to `/`. The last release with two pages is tagged `v2.87.11-two-pages`.
 - The tasks of this machine and of every connected service are in **one list**, each service under its own small header (there is nothing to switch). Connect, edit, check, update and remove Engines, and choose which devices are shown ("Show in task list"), in **Settings → Devices**.
 - Create tasks (title and an optional working directory; the effective default path is shown), move a task to another group, edit its working directory and delete it (optionally with its directory) from the task "⋯" menu. Groups themselves (create / rename / delete), drag-sort, priority, due date and document paths are no longer edited in the page (the endpoints stay).
-- **Archive a task** instead of deleting it: its folder, documents, to-dos and sessions stay and it can be restored later. Archiving closes its terminals and stops its agent chats; until it is restored it starts no shell or agent, and it is out of the task list (a shared link keeps working). Endpoints: `POST {tasks}/:id/archive`, `POST {tasks}/:id/restore`, `GET {tasks}?archived=1`, on this machine and on an Engine that has the `tasks:archive` capability.
+- **Archive a task** instead of deleting it: its folder, documents, to-dos and sessions stay and it can be restored later. Archiving closes its terminals; until it is restored it starts no shell or agent, and it is out of the task list (a shared link keeps working). Endpoints: `POST {tasks}/:id/archive`, `POST {tasks}/:id/restore`, `GET {tasks}?archived=1`, on this machine and on an Engine that has the `tasks:archive` capability.
 - **Rename a task** from its ⋯ menu. Optionally the working folder is renamed too (same parent folder); its Claude Code and OpenCode sessions move with it and still resume from the new folder. The task's terminals must be closed first (the dialog offers to close them). Endpoint: `POST {tasks}/:id/rename-folder` with `{ name, title? }`, on this machine and on an Engine that has the `tasks:rename-folder` capability.
 - Read a task's `DESIGN.md` with Markdown, Mermaid and relative images (the "Docs" button of row 2; its header leads to the read-only file tree); a file path printed in a terminal opens a read-only preview of that file.
 - **T-Attention** (the "Attention" button of row 2, with a badge counting the tasks that need you): one list of the tasks agents report (for example Claude Code through its hooks) and your own, grouped as Needs you / Review / Working / To do / Done & failed on a wide screen, and on a phone as the same "Home view" as `t-attention tree` (Needs you, Working, To do with whole sub-task trees, then "Done: N"), updated live. Tap the circle to mark a task done, tap the row to see its context and edit it: what it is for, how far it got (last reply, changed files), what it needs from you (with the command), an optional 3-line AI summary (off by default; Settings → T-Attention), the folder and branch, a readable timeline, and "Open terminal" (when the session runs in a T-Agent terminal of this machine) or "Copy resume command"; then title, notes, status, priority, due date, link and delete. When a task starts to need you, fails or is ready for review the page shows a notice and plays a short sound (you can turn the sound off in **Settings → T-Attention**). T-Agent shows no system (browser / OS) notifications; to be reminded when no page is open, set up a notifier such as Telegram or email, or the bubble beside the Mac desktop window (see "T-Attention notifications (Telegram)", "T-Attention notifications (email)" and "T-Attention notifications (desktop window bubble)"). The same Settings group creates and revokes the tokens of the `t-attention` command and the listeners (a token is shown once). Each task stays on the machine that made it; the tasks of every connected service (a remote Engine or a service link) are read and edited in place there, through `/api/remote-servers/:id/attention` on this side and `/v1/attention` (capability `attention:remote`) on the owner, and nothing is copied. See "T-Attention on the page" in `docs/design/page-attention.md`.
 - **T-Attention desktop window (macOS)**: on a Mac with the Xcode command line tools (`xcode-select --install`), T-Agent builds and starts a small window that stays above other windows and shows the tasks that need you, from this machine and the connected devices. Turn it off or choose its language in **Settings → T-Attention → Desktop window (macOS)**. See "T-Attention desktop window (macOS)" in `docs/design/attention-desktop-window.md`.
 - Local, remote and share pages use one Markdown reading style: a comfortable text width, a clear heading hierarchy, tables that scroll horizontally, and dark syntax-highlighted code blocks with a language label and a copy button. Code with no language or an unsupported one is shown as plain text. After changing the highlighting module run `npm run build:markdown` to generate the local script that ships with the app. The marked, mermaid and xterm versions used by the page are pinned and self-hosted in `public/vendor` (the manifest and SHA-256 values are in `scripts/vendor-libs.json`), so no CDN is used at run time and it works offline; marked and mermaid (about 5 MB) are only loaded when a document is shown, and `/vendor` is gzip-compressed. To upgrade a version, change the version and address in the manifest, run `node scripts/fetch-vendor.js --update` to download again and write the hashes back, then update the reference paths in the page (`test/vendor-assets.test.js` checks that the two agree).
 - Every task supports several independent terminals and agent sessions: the `+` Session menu starts a new terminal or a new / resumed Claude or OpenCode session of the task directory; each terminal starts from the task's working directory and keeps its own output history.
-- Chat-style agents: a conversation view instead of a terminal. The task list no longer creates or lists chats; a chat opens from its `?openChat=` link, and stored chats are kept. Replies stream in, tool calls show as cards, tool calls are folded into a line such as "Ran 2 commands" that opens into a card of steps, Claude asks for permission in the page (Allow / Deny, with the changes of an edit shown as a diff), can ask you to choose between options and can send a plan for you to approve or send back with comments, and images and text files can be attached. Each chat has an access level (ask / accept edits / plan only / full access); Stop interrupts the turn; Cmd/Ctrl+Enter queues a message to be sent when the turn ends. Under the composer the access level, the plan limits that are left with the time until they reset (for example `5h 62.5% · 4.2h`), the model and thinking effort (click it to change them for the next messages) and a ring for how full the context window is are shown when the agent reports them. Chats run on the selected local or remote Engine (update older Engines to enable `agent-chat:manage`) and use the Claude Agent SDK with the login of the installed Claude Code on that Engine.
 - The terminal run state (running, finished and not yet seen) is shown on the sessions in the task list and pushed by the server; opening a finished terminal acknowledges it; the "next running or pending session" button jumps between them. See "Terminal run state" below.
 - **Mind maps** (the button beside Settings at the bottom of the task list): create, rename, delete and import or export `.xmind` files, edit with XMind-style keys on a computer (Tab, Enter, Shift+Enter, F2, arrows, undo, zoom...) or with the bottom bar and touch gestures on a phone. Autosaved; a save that fails because the service is restarting is retried, and a change made somewhere else is shown, not overwritten. The map is not tied to any task; the terminal stays connected underneath. Maps of every connected service are in the same list, under the name of their service, as in the task list; each map stays on its own service and is opened and saved there, and "Create on" chooses where a new or imported map goes. Every map is a tree that grows to the right of the central topic, whatever layout a stored map or an imported file had. `.xmind` keeps topics, the tree of topics, notes, labels, links, markers, folding, relationships and summaries; other sheets, images, boundaries and styles are not imported (the message after the import says which were dropped). The export was checked against the file format, not opened in a real XMind. In the multi-column view of a wide screen a navigation rail on the left switches between the columns and a "Mind maps" page (the list of maps beside the open map; the list can be folded away), and the columns stay live while the maps are shown; any column can be maximized (Cmd/Ctrl+Shift+Enter) while the other columns stay live in a narrow rail with their state. Mind map columns of 2.133 / 2.134 are dropped when the page loads.
 - Read-only share links `/share/:token` keep working (they are no longer created from the page).
 - PWA: the page can be installed (`manifest.json`, start `/`); an iPhone Home Screen app added from `/h5` keeps `manifest-h5.json` (start `/h5`).
 - Automatically checks for updates; the header "Update" button shows a red dot when a new version exists and opens the update details (install type, release link, force update, restart help).
 - **Usage data** (Settings → Usage data, on by default): the page records which buttons are pressed, where and when (never what you type, task or session names, paths or terminal text), stored only in this server's database for 90 days and never sent anywhere. The group shows the most used and the never used controls, and can clear or export the data as JSON; turn "Record button use" off to stop it. See `docs/design/usage-data.md`.
-
-### Tunnel (frp)
-
-> **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (`/api/frp`; a tunnel set to start with the Client still starts), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.
-
-The "Page enhancement" page on the left uses this machine's `frpc` to map the Client port to your frps server (a TCP tunnel).
-
-- Required: the frps server IP/domain and the frps server port (default 7000); fill in the Token as well when frps has one (stored encrypted and never echoed).
-- The remote port is generated randomly by default (range 20000-60000) and then stays stable; click "Regenerate" to change it, which restarts a running tunnel. You can also enter a fixed port (it may be outside the random range and must be within frps `allowPorts`): a manual port that is taken is not changed automatically, and clearing it and saving returns to automatic random. In automatic mode, when the port is taken by frps it is changed automatically and retried up to 3 times.
-- The domain is optional and only used to show the public address `domain:remote-port`; it is not written to the frpc configuration. Domain resolution and the reverse proxy (such as Nginx terminating HTTPS) are configured by you and forward to `server-IP:remote-port`; without a domain you can open `http://server-IP:remote-port` directly (the port must be allowed through).
-- frpc must be available on this machine (0.52 or later, TOML configuration). When it is not detected, the page shows an "Install frpc" button and asks whether an Agent should install it: choose "Yes" to copy an install prompt (paste it to an Agent to run it), or "No" to let the Client download the official release package of a pinned version (0.61.1), verify its SHA-256 and put only frpc into `bin/` of the data folder (`~/.tagent/bin/`); when GitHub is unreachable, point `T_AGENT_FRP_DOWNLOAD_BASE` at a mirror (same layout as GitHub releases, including `v0.61.1/frp_sha256_checksums.txt`). You can also install it yourself (for example `brew install frpc` on a Mac) and then click "Re-detect frpc" on the page: it looks in `T_AGENT_FRPC_BIN`, `~/.tagent/bin/`, PATH and common directories, Homebrew's `bin/`, `opt/frpc/bin` and `Cellar/frpc/<latest version>/bin` (including `/opt/homebrew` on Apple silicon, `/usr/local` on Intel and Linuxbrew), and shows the frpc path and version; a version below 0.52 (no TOML configuration support) is reported and refuses to start. Automatic install only supports macOS / Linux. You can tick "Start the tunnel automatically when the Client starts".
-- The "Install frps" card at the bottom of the page copies an frps install prompt to paste to an Agent that can operate the public server: the prompt carries the server port, the Token (when empty the Agent is asked to generate one at random) and the `allowPorts` range from the page, and includes systemd auto-start and opening the firewall / security group. The prompt contains the Token, so only send it to an Agent you trust.
-- It only manages the machine running the Client and does not go through an Engine proxy. Make sure an authenticator is bound before exposing the Client.
-
-### SSH reverse tunnel
-
-> **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (`/api/ssh-tunnel`; a tunnel set to start with the Client still starts), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.
-
-The top of the "Page enhancement" page can switch to the SSH method: `ssh -R` binds a port on a server that points to the Client port on this machine. Nothing has to be installed on the server; SSH login is enough.
-
-- Required: the server IP/domain and the username; the SSH port defaults to 22. The remote port is random by default (20000-60000) and stays stable, or can be entered manually; when it is taken the automatic mode retries with another port and the manual mode does not.
-- The private key path is optional: **leave empty to follow ssh's default lookup** (ssh-agent, `~/.ssh/id_*`, `~/.ssh/config`); **enter one to use the key at that path** (an absolute path or one starting with `~/`, with `IdentitiesOnly=yes` added). Passwordless login is required, `BatchMode` is used so no password prompt appears, the host key is trusted and recorded on first connect (`StrictHostKeyChecking=accept-new`), and the connection is refused when the host key changes.
-- By default it only binds the server's `127.0.0.1`, so forward to that port with a reverse proxy on the server; ticking "bind all interfaces" also needs `GatewayPorts yes` (or `clientspecified`) enabled in the server's sshd and `AllowTcpForwarding` allowed.
-- A tunnel that had connected and drops unexpectedly reconnects automatically after 5 seconds (at most 5 times in a row). You can tick "Start the tunnel automatically when the Client starts".
-- The `ssh` command must be available on this machine; use `T_AGENT_SSH_BIN` when it is in an unusual place. It only manages the machine running the Client.
+- **Delete the directory together with a task**: task "⋯" menu → Delete, and the dialog has an "Also delete the directory" checkbox which is **unticked by default** (only the task record and its to-dos are deleted). The workspace itself, the home directory, a directory containing other task directories or this program, and a directory shared by other tasks are always refused, and then the task is not deleted either. Local and remote Engines both support it; when the other side is older, only the task is deleted and a hint says the directory was not deleted. Directory deletion is irreversible and does not check Git state.
 
 ### Login entrance
 
-When logged out, the pages `/` and `/h5` (and the old `/web`) **lead to the login entrance** (with `return_to`, so the login brings you back to the page you opened, query included: an old `/web?openChat=…` link opens its chat after the login), and apart from the exceptions below **every other address returns 404** (exactly like a non-existent address, with no redirect and no login hint). The login entrance, which anyone who opens a page is taken to, is by default:
+When logged out, the pages `/` and `/h5` (and the old `/web`) **lead to the login entrance** (with `return_to`, so the login brings you back to the page you opened, query included), and apart from the exceptions below **every other address returns 404** (exactly like a non-existent address, with no redirect and no login hint). The login entrance, which anyone who opens a page is taken to, is by default:
 
 ```
 http://127.0.0.1:3000/torin/hide/login
@@ -93,17 +68,6 @@ http://127.0.0.1:3000/torin/hide/login
 - Exceptions still reachable when logged out: the Bearer-token machine endpoints `/v1` and `/api/remote/v1` (used to connect several t-agent instances; without a token they still return their own errors), `/health`, public share pages `/share/*` and the scripts and styles they depend on.
 - On a device where it is installed as an app (PWA): it works normally within the login validity; after a session expires the app opens at the login entrance (the page addresses lead there when logged out).
 - The old page addresses `/auth/login` and `/auth/setup` and the multi-Client workspace `/clients` have been removed (always 404 when logged out). `CLIENT_FRAME_ORIGINS` can still be used to allow other sites to embed this Client's pages.
-
-### Workspace tools: import and cleanup
-
-> **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (`/api/tasks/workspace/*`), so scripts, other Clients and older pages keep working; the text below describes the feature as it was. Deleting a task with its directory is in the task "⋯" menu of the page.
-
-Tasks are still only stored in the database. The two tools below are three icon buttons in one row at the top of the sidebar (+ new, 📁 import, 🧹 cleanup, with text shown on hover; local Client only, not available for remote Engines yet):
-
-- **Import unmanaged directories**: when the page loads it automatically checks the first-level subdirectories of the current working directory (the working directory set in the account settings, or `TASKS_BASE_DIR`, default `~/tasks`), and if some are not managed by any task it shows "N directories in the workspace are unmanaged · Import". Opening it lets you tick, select all and import in bulk; only tasks are registered (the title is the directory name, status "To do") and no files are created in the directories. Directories starting with `.` and `node_modules` are not shown; neither are directories that are already a task directory (or contain one).
-- **Clean up code directories**: a task directory is usually not a Git repository and contains several repositories. Click "Clean up code directories" to open a list that groups, by task, all repositories inside each task directory (up to 3 levels deep, not entering repositories, hidden directories or `node_modules`), showing disk usage and how many days they have been untouched; tasks and repositories are both ordered by usage, largest first, and can be ticked for bulk cleanup. Only the local repository directory is deleted; other files in the task directory, the task and its to-dos are kept. When the task directory itself is a repository only it counts. A repository can only be ticked when all of the following hold, otherwise the reason is shown: no uncommitted changes or untracked files; no stash; not a detached HEAD; it has a remote; every local branch has a remote branch and no unpushed commits; the repository directory is the repository root. The workspace itself, the home directory, a directory that contains other task directories and the directory of this program are always refused. The server re-checks before deleting and only accepts repositories that really lie inside that task directory, and the frontend asks for a second confirmation. Before cleaning, the repository address, branch and commit are recorded in the database table `repo_cleanups`, and "Restore from repo" in "Cleaned, restorable" at the bottom of the list clones it back to the original path.
-- **Delete the directory together with a task**: task "⋯" menu → Delete, and the dialog has an "Also delete the directory" checkbox which is **unticked by default** (only the task record and its to-dos are deleted). The workspace itself, the home directory, a directory containing other task directories or this program, and a directory shared by other tasks are always refused, and then the task is not deleted either. Local and remote Engines both support it; when the other side is older, only the task is deleted and a hint says the directory was not deleted. Directory deletion is irreversible and does not check Git state.
-- Note: the checks rely on the remote branch state known locally and do not go online to verify it; files ignored by `.gitignore` (dependency directories, `.env` and so on) are deleted with the directory and must be generated again after a restore. `TASK_IDLE_DAYS` (default 30) is only used for the "suggested for cleanup first" hint in the list.
 
 ## Terminal user
 
@@ -125,7 +89,7 @@ If t-agent runs as root on a Linux server, Claude Code in the web terminal refus
 - "In progress / To do / Done" are system groups that cannot be modified; a custom group can only be deleted when it has no tasks.
 - Remote interactive terminals are used through the Client proxy; the browser never stores an Engine Token.
 - The name, HTTP/HTTPS address and port of a remote connection can be changed, and the old address is overwritten only after verification succeeds.
-- The run state of a remote terminal comes from the PTY and hooks on that Engine: run `ta` once on the Engine's machine as well; see "Terminal run state".
+- The run state of a remote terminal comes from the PTY and hooks on that Engine; nothing has to be installed on its machine by hand, see "Terminal run state".
 
 ### Service links
 
@@ -223,7 +187,7 @@ A new install and an upgrade from an old version both start with no authenticato
 3. Download and keep safe the 8 one-time recovery codes the page shows. Recovery codes are shown only once and each can be used once. If a code was already used, wait for the next one before logging in on another device.
 4. When the phone and the Client are on the same LAN, change `HOST` in the Client's `.env` to `0.0.0.0` and restart the service. Open `http://<computer's LAN IP>:3000/` in the phone browser (the port depends on the actual configuration); the page is the same on every device (the phone layout below 900px wide). It offers tasks, terminals (the `+` Session menu opens a terminal or a new/resumed Claude or OpenCode session of the task directory), image upload and translate-and-send. The phone shows the same terminals as the computer, but a terminal can be attached to one device at a time: when the computer already has it open, the phone shows "This terminal is in use on another device" with a "Use this terminal here" button (and the other way round); tapping it moves the terminal to that device and the previous one is told it was taken over. Reloading a page on the same device does not count as another device.
 
-The page (`/` and `/h5`, `public/h5.html`) uses React and Material UI with its default dark theme. Below 900px, the task drawer leaves part of the conversation visible; wider windows show a permanent task sidebar that can be folded. Settings, session actions, terminal keys and upload dialogs use Material UI components. The terminal and agent chat retain their existing controllers. After editing `scripts/h5-shell/` or `scripts/agent-chat/`, install development dependencies and run `npm run build:h5-shell` to rebuild `public/js/h5-shell.js`, `public/js/agent-chat-ui.js` and their shared chunks in `public/js/chunks/` (commit all three; Settings, T-Attention and the document sheets are chunks loaded when first opened); browsers use the bundled files without loading Node packages.
+The page (`/` and `/h5`, `public/h5.html`) uses React and Material UI with its default dark theme. Below 900px, the task drawer leaves part of the conversation visible; wider windows show a permanent task sidebar that can be folded. Settings, session actions, terminal keys and upload dialogs use Material UI components. The terminal keeps its existing controller. After editing `scripts/h5-shell/`, install development dependencies and run `npm run build:h5-shell` to rebuild `public/js/h5-shell.js` and its shared chunks in `public/js/chunks/` (commit both; Settings, T-Attention and the document sheets are chunks loaded when first opened); browsers use the bundled files without loading Node packages.
 
 Production deployments require HTTPS/WSS by default; a trusted intranet can enable `CLIENT_ALLOW_HTTP=true` explicitly. For the public network use an HTTPS/WSS reverse proxy and limit the sources with a firewall. An authenticator login session is valid for 30 days and renews while in use; it only expires after 30 days of no use, and a new device, an expired session or an explicit logout needs verification again. The authenticator can be replaced in the login settings; if you lose it, log in with a recovery code and bind again, and after the replacement the old authenticator, the old recovery codes and the sessions of other devices stop working immediately. Logging out only disconnects the web terminal connection and does not terminate the programs running on the server.
 
@@ -330,7 +294,7 @@ A Claude Code session can run on Official (your own login, as before), on DeepSe
 
 ## Mind maps
 
-Mind maps are saved as one JSON file each in `<data folder>/mindmaps/` (`~/.tagent/mindmaps/` by default), through `/api/mindmaps` behind the normal login. They are independent of tasks, terminals and agent chat. A map stays on the service that made it: the mind map list also shows the maps of each connected service (a remote Engine or a service link, in the order of the task list, without the devices turned off in "Show in task list"), and such a map is opened and edited in place, through `/api/remote-servers/:id/mindmaps` on this side and `/v1/mindmaps` (capability `mindmaps`) on the owner; nothing is copied. A service too old for this (`MINDMAPS_UNSUPPORTED`) is left out of the list, and an offline one shows "Offline". Deleted maps go to `mindmaps/trash/`, and moving a file back to `mindmaps/<id>.json` restores it. The database backups taken before an update do not include these files. See "Mind maps" in `docs/design/mind-maps.md`.
+Mind maps are saved as one JSON file each in `<data folder>/mindmaps/` (`~/.tagent/mindmaps/` by default), through `/api/mindmaps` behind the normal login. They are independent of tasks and terminals. A map stays on the service that made it: the mind map list also shows the maps of each connected service (a remote Engine or a service link, in the order of the task list, without the devices turned off in "Show in task list"), and such a map is opened and edited in place, through `/api/remote-servers/:id/mindmaps` on this side and `/v1/mindmaps` (capability `mindmaps`) on the owner; nothing is copied. A service too old for this (`MINDMAPS_UNSUPPORTED`) is left out of the list, and an offline one shows "Offline". Deleted maps go to `mindmaps/trash/`, and moving a file back to `mindmaps/<id>.json` restores it. The database backups taken before an update do not include these files. See "Mind maps" in `docs/design/mind-maps.md`.
 
 ## Open in VS Code
 
@@ -380,7 +344,7 @@ t-attention import-tasks-md ~/SELF-ATTENTION/TASKS.md --dry-run   # import a SEL
 - Statuses can also be given the SELF-ATTENTION way (`"In Progress"`, `"Completed - Confirmed"`, ...).
 - Every command takes `--json`. Exit codes: 0 ok, 1 usage (also a value the server refuses), 2 not logged in or token refused, 3 not found, 4 server or network error.
 - Config: `--url` / `--token` > `TA_ATTENTION_URL` / `TA_ATTENTION_TOKEN` > `~/.tagent/attention-client.json` (mode 600, written by `login`; `TAGENT_HOME` moves the folder).
-- `login` also records where the Claude Code listener lives (`~/.tagent/listeners/claude-hook.path`) and adds the listener hooks to `~/.claude/settings.json` (it keeps everything else there and makes a `.t-agent.bak` copy before the first change; `--no-hooks` skips this; `ta` syncs the same hooks). With that, every Claude Code session becomes one task: working while it runs, Needs you on a permission prompt or a question, Review when the turn ends, Failed on an API error. Without a login the hook does nothing.
+- `login` also records where the Claude Code listener lives (`~/.tagent/listeners/claude-hook.path`) and adds the listener hooks to `~/.claude/settings.json` (it keeps everything else there and makes a `.t-agent.bak` copy before the first change; `--no-hooks` skips this). With that, every Claude Code session becomes one task: working while it runs, Needs you on a permission prompt or a question, Review when the turn ends, Failed on an API error. Without a login the hook does nothing.
 
 Easier ways to connect Claude Code:
 
@@ -468,7 +432,7 @@ location / {
 }
 ```
 
-The access log (Settings → Account and access → Devices and sign-ins) shows the visitor's address from the right-most `X-Forwarded-For` entry, which the proxy appends (`$remote_addr`), when the request reaches the Client from the loopback and a proxy is set up: `TRUSTED_PROXY=auto` (default) trusts it while an SSH tunnel, frp or a public page address is configured; set `TRUSTED_PROXY=on` for a proxy on the same machine without those, or `off`. Headers from any other address are never used. See `docs/design/access-log.md`.
+The access log (Settings → Account and access → Devices and sign-ins) shows the visitor's address from the right-most `X-Forwarded-For` entry, which the proxy appends (`$remote_addr`), when the request reaches the Client from the loopback and a proxy is set up: `TRUSTED_PROXY=auto` (default) trusts it while a public page address is configured; set `TRUSTED_PROXY=on` for a proxy on the same machine without those, or `off`. Headers from any other address are never used. See `docs/design/access-log.md`.
 
 BT Panel users can set the target URL to `http://127.0.0.1:3000` under the site's "Reverse proxy", enable WebSocket, and confirm that the generated site configuration contains the `Upgrade`, `Connection` and long-timeout settings above. It is also recommended to enable forced HTTPS and keep only TLS 1.2/1.3.
 
@@ -564,7 +528,7 @@ The service never installs an update or restarts itself on its own; it only chec
 **Update all** (the Update dialog, when other engines are linked) asks each engine with an update, this machine included, to update when nothing is going on, because **a restart ends every terminal and loses the terminal text kept in memory**:
 
 - An update that only touches the frontend, static assets and documents is applied at once: nothing restarts.
-- An update that needs a restart waits for a quiet time: `UPDATE_IDLE_QUIET_SECONDS` (default 10 minutes) with nothing going on, checked about once a minute while the request is open. These reset the wait: a terminal that is running something or has running sub-agents, an agent waiting for your answer to a permission prompt, a program in a terminal that cannot come back after a restart (vim, ssh, tmux, less ...), a chat that is working or has queued messages, and typing in a terminal (local or remote) during the window.
+- An update that needs a restart waits for a quiet time: `UPDATE_IDLE_QUIET_SECONDS` (default 10 minutes) with nothing going on, checked about once a minute while the request is open. These reset the wait: a terminal that is running something or has running sub-agents, an agent waiting for your answer to a permission prompt, a program in a terminal that cannot come back after a restart (vim, ssh, tmux, less ...), and typing in a terminal (local or remote) during the window.
 - A Claude terminal that is not working does not block when its session can be resumed: the terminal resumes that session the next time it is opened. Its screen text is gone, and an agent terminal with no resumable session (for example one that never got a message) counts as a program that blocks.
 - It works only under a process manager that starts the service again (PM2, systemd or launchd): without one, the exit at the end of an update would end the service for good, so the request is refused.
 - Local uncommitted changes stop it for that version and are never forced aside. Other failures are retried at most 3 times, one check interval apart.
@@ -592,17 +556,6 @@ node scripts/verify-node-pty.js
 
 `--omit=dev` leaves out the build and test tools, which the service does not need; leave it out in a checkout where you also run the tests. Then restart the service for the current system, and force-refresh static assets in the browser with `Command/Ctrl + Shift + R`.
 
-### Migrate a package install to a Git install
-
-A newer install directory can use the general migration script directly. The script keeps `.env`, `data/`, `logs/` and `tasks/`, and makes a full backup of the original install in a sibling directory:
-
-```bash
-# Client
-T_AGENT_REF=main ./scripts/migrate-to-git.sh
-```
-
-When an old package does not have the general script yet, first download the script from the target branch into the current project's `scripts/` directory. During migration a systemd or launchd service is stopped and registered again automatically; a Linux environment without systemd needs the current process stopped by hand first. After confirming that the configuration and tasks of the new install are fine, deal with the backup yourself.
-
 ## Service management
 
 ### PM2 (the Client default)
@@ -615,7 +568,7 @@ pm2 stop t-agent            # stop
 pm2 startup && pm2 save     # start on boot: run the command printed by pm2 startup, then save the process list
 ```
 
-The PM2 and App list pages were removed in 2.88.0 (their endpoints `/api/pm2` and `/api/apps` stay); use `pm2 status`, `pm2 logs t-agent` and `pm2 restart t-agent` on the machine. To migrate from an old LaunchAgent/systemd: `./install.sh --pm2`. The macOS / Linux sections below apply to old installs that keep using a system service.
+The PM2 and App list pages and their endpoints were removed; use `pm2 status`, `pm2 logs t-agent` and `pm2 restart t-agent` on the machine. To migrate from an old LaunchAgent/systemd: `./install.sh --pm2`. The macOS / Linux sections below apply to old installs that keep using a system service.
 
 #### PM2 log rotation
 
@@ -796,7 +749,7 @@ Since this change the runtime data of a machine lives in **`~/.tagent`** (the ho
 ├── db.sqlite           # SQLite (+ -wal / -shm): tasks, sessions, remote connections, settings, update state (0600)
 ├── session-secret      # the key that encrypts saved tokens, settings and the authenticator (0600)
 ├── backups/            # database backups taken before each update
-├── bin/frpc, frpc.toml # the tunnel client and its config (0600)
+├── frpc.toml           # left by the removed frp tunnel (0600), no longer used
 ├── server.lock         # the running server: pid, port, version, start time
 └── migrated-from.json  # written once when the data was copied from the old <install>/data
 ```
@@ -927,7 +880,7 @@ Setup: open **Settings → T-Attention**, tap the row **telegram** under Plugins
 3. Enter account 2 as a username (`@name`) or a numeric user id, and the ring time (default 30 s). Use **Send test message** and **Test call**.
 4. Choose per status: **Message**, **Call** or **Off**; the wait before a message (default 3 minutes, 0 = at once: the message is sent only if the item is still in that status and you did not look at the session meanwhile; "Needs you" waits too), optionally "call only if still in that status after M minutes", quiet hours, the hourly limits (default 20 messages and 6 calls) and the page address used to make links absolute.
 
-Nothing is sent for a session you can see: its T-Agent terminal, or the agent chat that runs it, is shown on a page you used in the last 5 minutes (a hidden, left or frozen page does not count).
+Nothing is sent for a session you can see: its T-Agent terminal is shown on a page you used in the last 5 minutes (a hidden, left or frozen page does not count).
 
 Agent sessions in T-Agent terminals can send you a short message themselves with `tcli notify "<text>"` (for example when a long build finished or they need your decision): it goes to every notifier that takes messages (Telegram, email and the desktop window bubble) with the task and terminal it came from, and a link to the page when "Page address for links" is set. Quiet hours and the hourly limit apply, the same message is sent once a minute at most, and "Let agent sessions send messages (tcli notify)" in **Message and call rules** turns it off. Agent messages show as "Agent message" under Recent notifications. See "Direct messages" under "T-Attention notifiers" in `docs/design/attention-notifiers.md`.
 
@@ -960,14 +913,14 @@ On a Mac, the same messages (and `tcli notify` messages) can show as a bubble be
 
 > **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (`/api/environment`), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.
 
-The **Environment** tab (below "File sync") checks the machine running the Client and says which features will have problems. It is grouped by feature, the ones that will not work come first and are open, and each problem says what stops working and what to do about it:
+The **Environment** tab checks the machine running the Client and says which features will have problems. It is grouped by feature, the ones that will not work come first and are open, and each problem says what stops working and what to do about it:
 
 - **Terminals**: the terminal engine (node-pty) starts, a shell exists, the terminal user, the task folder is writable.
-- **Claude Code, in terminals and in the chat view**: the `claude` command is found (on PATH, in the usual install folders and through your login shell), the chat engine starts, and you are logged in. When `claude` is not found, set `CLAUDE_PATH` in `.env`.
+- **Claude Code, in terminals**: the `claude` command is found (on PATH, in the usual install folders and through your login shell), and you are logged in. When `claude` is not found, set `CLAUDE_PATH` in `.env`.
 - **Network**: the Claude and GitHub servers can be reached from this machine (asked with `curl`, so the proxy variables of the Client are followed; a proxy set only in your own terminal is not), the proxy in use, and whether the clock is right (authenticator codes depend on it).
 - **Image upload (OSS)**, when it is set up: the bucket can be reached and its CORS rule lets this page upload.
 - **Login and remote access**: a strong `SESSION_SECRET`, an authenticator is bound, HTTPS for other devices.
-- **Updates (git)**, the **public tunnel (frpc)**, the **app list (PM2)** and **storage** (the data folder is writable and the disk has room).
+- **Updates (git)** and **storage** (the data folder is writable and the disk has room).
 
 The page checks the machine running the Client (not a remote engine), starts when the tab is opened and again with "Check again" (a few seconds, since it starts the agents once). It only reads: it changes nothing, and what it shows holds no account names or secrets.
 
@@ -1005,81 +958,22 @@ When an Agent is interrupted midway with Esc or Ctrl+C, the end hook is not trig
 
 **Linked engines in sessions**: while "Sessions can read files on linked devices" (Settings → Devices) is on, Claude started in a T-Agent terminal also gets the read-only MCP server `t-agent-peers` (`scripts/peer-mcp.js`) for that process only, with `--mcp-config "$TA_MCP_CONFIG"`. Its tools `list_engines`, `list_dir`, `read_file` and `search` read the files of linked engines through this engine (home folder only, sensitive files left out); nothing in `~/.claude` is changed, and your own MCP servers keep working. The switch applies to sessions started after the change.
 
-- Run `ta` (or `claude` with the sync function) once on the target machine, and only then is the configuration written to `~/.claude/settings.json`.
-- Claude started in a T-Agent terminal gets the activity hooks with `--settings "$TA_CLAUDE_SETTINGS"` as well, so its state does not depend on that file. A session that waits at a question shows "Needs selection" (it asks you to choose or enter something) or "Needs acceptance" (it waits for your approval: a permission, the plan); "Needs you" stays for a finished turn you have not seen.
+- Claude started in a T-Agent terminal gets the activity hooks with `--settings "$TA_CLAUDE_SETTINGS"`, so its state does not depend on `~/.claude/settings.json` and nothing has to be installed on the machine. A session that waits at a question shows "Needs selection" (it asks you to choose or enter something) or "Needs acceptance" (it waits for your approval: a permission, the plan); "Needs you" stays for a finished turn you have not seen.
 - When you ssh into a remote machine and then run an Agent, the environment variables are not carried over, and in that case the state is decided by output.
 - Requires `curl`.
 
 ## Dev environment install script
 
-> **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (the scripts in `scripts/`; the "Utilities" tab that copied the command is gone), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.
-
-The command copied by the "Utilities" tab at the top of the page runs `scripts/install-claude-code.sh`. It suits macOS and Linux, installs everything into the current user's directory, and uses neither Homebrew nor `sudo`:
+`scripts/install-claude-code.sh` suits macOS and Linux, installs everything into the current user's directory, and uses neither Homebrew nor `sudo`:
 
 1. Check the system, architecture, `curl`/`wget`, `tar`, `git`, and whether `claude.ai` and `github.com` are reachable.
 2. Install Claude Code (the official native installer); skipped when already installed.
 3. When there is no SSH key, generate an `ed25519` key (no passphrase by default) and show only the public key; an existing key of any kind is never overwritten.
-4. Install the sync program to `~/.local/share/t-agent/agent-sync.py`, sync once, and write a `claude` wrapper function into the shell config (see "User-level rules and default configuration sync" below); `--skip sync` skips it, and with `--no-modify-path` it only syncs once and writes no wrapper functions.
-5. Install the unified command `ta` to `~/.local/bin/ta` (see "Unified command ta" below); `--skip ta` skips it, and an existing program of the same name is never overwritten.
-6. Install PM2 (see "PM2 process management" below); `--skip pm2` skips it.
-7. With `--with-apps` (macOS local desktop session only), download and install Maccy, Snipaste and Clash Verge Rev: all are official Apple-notarized packages whose code signature and system version requirement are verified before installing, installed to `/Applications` by default (`~/Applications` when it is not writable, or choose with `--apps-dir`); installed ones are skipped, and over an SSH login they are skipped automatically. The "Accessibility" and "Screen Recording" permissions needed on first launch must be granted by hand.
-8. Append `~/.local/bin` to the shell config file (only once) and finally summarize the result of each item; if any item fails the exit code is 1.
+4. Install PM2 (see "PM2 install" below); `--skip pm2` skips it.
+5. With `--with-apps` (macOS local desktop session only), download and install Maccy, Snipaste and Clash Verge Rev: all are official Apple-notarized packages whose code signature and system version requirement are verified before installing, installed to `/Applications` by default (`~/Applications` when it is not writable, or choose with `--apps-dir`); installed ones are skipped, and over an SSH login they are skipped automatically. The "Accessibility" and "Screen Recording" permissions needed on first launch must be granted by hand.
+6. Append `~/.local/bin` to the shell config file (only once) and finally summarize the result of each item; if any item fails the exit code is 1.
 
-Options: `--check` (check only), `--upgrade`, `--no-modify-path`, `--passphrase`, `--skip claude|ssh|sync|ta|pm2`, `--with-apps`, `--apps-dir DIR`, for example `curl -fsSL <script-url> | bash -s -- --check`.
-
-## Proxy install and subscription setup
-
-> **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (the script; the "Utilities" tab is gone), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.
-
-The "Configure proxy" command on the "Utilities" page runs `scripts/install-proxy.sh`, which only prompts for the subscription link and needs no `sudo`:
-
-- **macOS (default)**: checks that Clash Verge is installed (install it first with `install-claude-code.sh --with-apps`) and imports the subscription into Clash Verge with a `clash://install-config` deep link; the "System Proxy" switch must be turned on by hand in the app.
-- **Linux / macOS with `--core`**: downloads the latest mihomo core to `~/.local/bin`, fetches the subscription to `~/.config/mihomo/config.yaml`, forces it to listen on this machine only (mixed port 7890 by default and controller 127.0.0.1:9090 by default, changeable with `--port` and `--controller-port`), validates the configuration, and runs it as a `systemd --user` service; without a systemd user service it falls back to a background process. It also generates `~/.config/mihomo/proxy-env.sh`, and after `source` you switch the proxy environment variables of the current terminal with `proxy_on` / `proxy_off`.
-- **Subscription link**: only read as hidden input from the terminal (or from `T_AGENT_PROXY_SUB_URL` when there is no terminal) and saved to a file with mode 600; it is never printed and never appears in process arguments or logs. The subscription content must be in Clash/mihomo format, otherwise a hint is shown.
-- Other options: `--update` (fetch again with the saved subscription and restart), `--status`, `--reconfigure`, `--upgrade`, `--no-service`.
-
-## Local install wizard
-
-> **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (the script; the "Utilities" tab is gone), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.
-
-The "Copy wizard start command" on the "Utilities" page runs `scripts/setup-wizard.sh`: it downloads `setup-wizard.py`, `setup-wizard.html` and the two install scripts into a temporary directory (deleted on exit) and starts a web wizard where you can tick the dev environment and Mac apps, enter the subscription link and watch the output live. It needs Python 3.6+ (standard library only), with the options `--port N` (default 8765), `--no-browser` and `--idle-timeout seconds`.
-
-Security constraints:
-- It only listens on `127.0.0.1`. When running on a remote server, follow the terminal prompt and run `ssh -L 8765:127.0.0.1:8765 <username>@<server>` on your own computer, then open the printed address in a browser.
-- A random token is generated at every start and wiped from the address bar after the page loads; every endpoint checks the token, `Host` and `Origin`, POST only accepts JSON, and no access log is written.
-- Only the two install scripts can be run, the arguments are built from an allowlist, the page cannot submit arbitrary commands, and only one task runs at a time.
-- The subscription link is only passed to child processes through an environment variable, is automatically replaced by `***` in the output and is not kept by the server; the input box is cleared right after the page submits it.
-- It exits automatically after 30 minutes without activity (and with no task running), and "Quit wizard" can also be clicked on the page.
-
-## User-level rules and default configuration sync
-
-`scripts/agent-sync.py` (the install script puts it in `~/.local/share/t-agent/`) pulls the user-level rules and default configuration from this repository's `rules/` directory before every start of `claude` and merges them into the machine; see `rules/README.md` for details. Current defaults:
-
-- Claude Code: model `sonnet`, `permissions.defaultMode = auto` (permission requests are reviewed automatically), and the terminal state reporting hook.
-
-Key points:
-- Rule files only replace the `<!-- t-agent:managed:begin/end -->` block and local rules outside the block are kept; the configuration only overwrites the keys listed remotely, and the other local keys, comments and `[tables]` are kept; a `.t-agent.bak` backup is made before the first modification.
-- The trigger is a shell function: `claude() { …sync…; command claude "$@"; }`. The t-agent web terminal starts an interactive shell, so it takes effect there too; running the binary directly without going through the shell does not trigger it.
-- Network access uses ETag conditional requests with a total limit of about 5 seconds; after a failure there is no network access for 10 minutes and the last cache is used, so it never blocks the tool from starting. When GitHub is unreachable there is at most one delay of about 3 seconds every 10 minutes.
-- To pin some keys of one machine to different values: create `~/.config/t-agent/overrides/claude/settings.json` on that machine (same format as the remote file, writing only the keys to pin); the override wins over the remote, see `rules/README.md`.
-- A corrupted local file (that cannot be parsed) is not overwritten, only reported. After a remote change is pushed to `main`, each machine picks it up the next time it starts the tool.
-- To undo: delete the content between `# >>> t-agent agent-sync >>>` and `# <<< t-agent agent-sync <<<` in the shell config.
-
-## Unified command ta
-
-`ta` is a standalone script that does not depend on the shell config (`scripts/ta.sh`, installed to `~/.local/bin/ta`), so you only need to remember this one command:
-
-| Command | What actually runs |
-|---|---|
-| `ta` | `claude` (the default tool) |
-| `ta -c` | `claude -c` (resume the latest session in the current directory) |
-| `ta -p "prompt"` | `claude -p "prompt"` (non-interactive run) |
-| `ta -m opus` | `claude --model opus` |
-
-- The tool name `claude` (`c`) can be written first; when omitted the default tool, `claude`, is used.
-- Only `-c/--continue`, `-p/--prompt` and `-m/--model` are translated and the other arguments are passed through unchanged; what follows `--` is always passed through unchanged.
-- `ta --dry-run …` only prints the command that would run. The remote rules and configuration are synced before starting as well (a failure or a missing Python does not block starting).
-- The original `claude` command keeps working.
+Options: `--check` (check only), `--upgrade`, `--no-modify-path`, `--passphrase`, `--skip claude|ssh|pm2`, `--with-apps`, `--apps-dir DIR`, for example `curl -fsSL <script-url> | bash -s -- --check`. Shared rules and skills are not set up here: use "Rules and skills sync" in Settings -> Devices.
 
 ## Agent config (default settings for several servers)
 
@@ -1098,54 +992,13 @@ The "Agent config" page (⚙️) in the main navigation maintains one **global d
 - **Empty = leave alone**: items that are not filled in do not change the existing values on the target machine; a push writes only the items that were filled in, and everything else, including comments, is kept as it is. A value that was already written cannot currently be removed by emptying it.
 - **Global default + per-server override**: items filled in the override win over the global default; choosing "Leave unmanaged on this server" means that item is not changed on that server when pushing. "View current" reads the actual configuration on the target machine for comparison.
 - **Push**: "Save and push to all servers", or "Push" on a single server row. The result (time, success / failure reason) is shown in the server list. Remote servers are written through the existing Engine connection (`PUT /v1/agent-config`, capability `agent-config:manage`, which needs an owner token); an old Engine asks you to upgrade first.
-- **Relation to rule sync**: every time `claude` starts, `agent-sync.py` overwrites same-named keys with the values in the repository's `rules/`. To make the values set here last, a push writes, besides the tool config, the machine's local override file as well (`~/.config/t-agent/overrides/claude/settings.json`; see "User-level rules and default configuration sync").
+- **Local override file**: a push writes, besides the tool config, the machine's local override file as well (`~/.config/t-agent/overrides/claude/settings.json`).
 - **Security**: high-privilege values such as "Skip all confirmations" and "Full access", and the status line command, take effect on the target machine, so only push to servers you trust. When a configuration file is not valid JSON, that tool is skipped this time without changes and the reason is shown. Global defaults and overrides are stored in the Client's `system_state` table (key `agent-config:<login name>`).
 - Status line item names and effort levels depend on the installed Claude Code version, and values they do not recognize are ignored or flagged by the tool itself.
 
-## App list
-
-> **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (`/api/apps`, `/v1/apps`), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.
-
-The "App list" page next to "Utilities" in the main navigation records which services exist on the machine of the current engine and how to reach them, and clicking an address opens it in a new tab:
-
-- **There are three sources**: PM2 processes are **registered automatically** (synced every time the page is opened, after which the description, domain and so on can be edited); **added manually**; **self-registration by programs** (the service calls `POST /v1/apps/register` at startup, an idempotent update by name; an example command is at the bottom of the page and the token is generated with `node scripts/create-engine-token.js owner service-name`). A manual app and a PM2 process with the same name are merged into one row automatically.
-- **Each row shows**: name / description, PM2 status (CPU, memory, uptime, restart count), port and access address. The port is detected automatically for the PM2 process and its children with `lsof` (or `ss` when it is missing), distinguishing "local-only listeners" (only a `127.0.0.1` link is given, never a LAN address that others cannot open); the IP defaults to this machine's LAN address and can be entered by hand; the domain must be entered by hand (a bare domain or a full `https://…` address), a custom full address wins over the domain, and the domain wins over the IP.
-- **Apps linked to PM2** can be started, stopped, restarted, reloaded and have their logs viewed directly, through the current engine's `/pm2` endpoint; stop and restart ask for a second confirmation (restarting or stopping t-agent itself interrupts the current page).
-- **The edit form only echoes saved values**: an auto-detected port/IP is only shown as a placeholder in the input and never becomes a fixed value just because you opened the editor and saved; leave it empty to keep detecting automatically.
-- **Delete**: manual and program-registered apps are deleted outright; an auto-registered service that is still in PM2 is only **hidden from the list** (the PM2 process is unaffected, so the next sync does not register it again), and the page then shows "Restore N hidden".
-- **Follows the engine**: like "Utilities" it belongs to the current engine, and a remote engine is proxied by the Client to its `/v1/apps` (capability `apps:manage`, which needs the engine upgraded to v2.31.0 or later; older ones show "not supported yet"). The data is stored in each engine's own database table `apps`. See `docs/ENGINE_API.md` for the endpoints.
-- **Security**: `url` and `domain` only accept http(s) without credentials (they become clickable links), all text on the page is rendered with `textContent`, and the program registration endpoint needs a valid access token.
-
-## File sync
-
-> **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (`/api/file-sync`, `/v1/file-sync/*`; a configured sync keeps running), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.
-
-The "File sync" page in the main navigation belongs to the current engine, and file sync uses a master / slave structure. "This node's role" at the top of the page switches between **Master** and **Slave** (the default is master with an empty file list; switching clears the sync list and keeps local files). Add the files to sync on the master, for example `~/.claude/settings.json`, `home/.claude/CLAUDE.md`, and absolute paths are also accepted. The home-directory form resolves on each node to the home directory of the user running T-Agent there, which suits Macs and Linux machines whose home directories differ. When the master uses an absolute path, the slave can choose "Change local path" in the file table and set its own `~/.claude/settings.json` or an absolute path; clear the input to restore the default path. If an absolute path of the master does not exist on the slave, the first connection waits for a local path to be set and never creates the master's original path on the slave. Only the master can change the sync file list.
-
-The connection is initiated by the slave: the master usually has a fixed public address and the slave can be on an internal network, so the master does not need to reach the slave. On the master's "File sync" page click **Generate connection string** to get a string starting with `TAFS1:` right away (the address defaults to the one the master is currently accessed with; if the slave needs another address, change it under "Advanced" and generate again), which contains the master's address and a one-time pairing code (valid for 10 minutes, single use, one generated per slave). Copy it to the slave's "File sync" page (first set "This node's role" to slave), paste it and click **Connect to master**; the slave then uses the pairing code in the string to exchange for a token from the master (`POST /v1/file-sync/pair`, authenticated by the pairing code, no Token required, rate limited), downloads the files immediately, and afterwards the slave polls the master. The string is equivalent to a one-time access credential: send it only to your own server, and use an HTTPS address across the public internet. "Unlink" on the slave notifies the master to revoke the token, after which a new string can be pasted to reconnect.
-
-A file sync connection **does not borrow engine connections**: the master address and token (encrypted) are stored in file sync's own state, do not appear in the "Connect remote" list and do not use an engine token; the sync token (prefix `tfs_`) can only reach the file sync manifest, file and heartbeat endpoints, and cannot manage the list or roles or access other engine endpoints. Slaves built through an engine connection in 2.46.0 and earlier keep working (the master still accepts their engine token) and use a sync token after reconnecting. The old `/v1/file-sync/pairing`, `/connect` and `/servers` endpoints have been removed. Only the master adds and removes files in the list; after connecting, the slave downloads the list and the existing files. After the master or any slave modifies a file, the service checks about every 3 seconds; a slave submits its local change to the master and the other nodes then pull the new version. While a node is offline its local files are kept, and checking continues once the connection is back.
-
-The master page lists the slaves' names, instance IDs, online state, last sync and contact times, and sync errors. A slave registers right after connecting successfully and sends a heartbeat in every sync round afterwards; about 15 seconds without a heartbeat shows it as offline. A normal unlink removes it from the master's list; when unlinking while offline the master cannot be notified, the old record stays in the list marked offline, and the token is not revoked until the master switches roles.
-
-If the first download would overwrite different content already on the slave, it is backed up first to `~/.t-agent/file-sync-backups/` on that node, and the backup path is shown in the file table. When both sides modify on top of the same version at the same time, the slave's change is not overwritten automatically; the page shows a conflict and the user can merge by hand first, or choose "Back up the conflicting local file and use the master version". Removing a file from the list or restoring the master role never deletes local files. A file can be at most 1 MiB, and directories and symbolic links cannot be synced files. When a master file does not exist yet, a file of the same name on a slave is neither created nor deleted.
-
-"Last check" updates with every poll, and the version number only increases when the file content hash changes. A round that finds nothing new reads no file, downloads no content and writes nothing to the database (between two nodes of this version; next to an older master, an idle slave downloads the manifest every 15 seconds instead of every 3). The old `agent-sync.py` startup script also merges the Claude configuration and may rewrite the same file back and forth with node file sync; the new script skips the configuration merge while node file sync manages that configuration, and rule files still sync as usual. Nodes that already installed the startup script need to run `install-claude-code.sh --upgrade` again to update their copy of the script. After node file sync has been stopped for more than about a minute, the startup script resumes its original configuration merge behavior.
-
-File content is transferred between master and slaves and may contain Claude credentials; use an HTTPS address across untrusted networks. Old nodes do not have the `file-sync:manage` capability and must be upgraded before they can use it. State and versions are stored in each node's `system_state` table, and the file content stays at its original path.
-
-## PM2 process management
+## PM2 install
 
 **Install**: the PM2 step of `install-claude-code.sh` is skipped when `pm2` already exists. Without Node.js, it downloads the official Node 24 LTS prebuilt package (`https://nodejs.org/dist/latest-v22.x/`) to `~/.local/node`, verifies the SHA-256 against the official `SHASUMS256.txt` (installation is refused on a mismatch), and writes `~/.local/node/bin` into the shell config; on networks in China you can set `T_AGENT_NODE_MIRROR=https://npmmirror.com/mirrors/node`. It then runs `npm install -g pm2` (installing into `~/.local` when the global directory is not writable). No sudo is used; the official package does not apply to musl systems such as Alpine, which are told to use system packages instead. Start on boot needs you to run `pm2 startup` (the sudo command in it is printed by pm2) and `pm2 save` yourself.
-
-**Web management**: the status, start, stop, restart, reload and logs of PM2 processes are all in the "App list" page (see the previous section) and belong to the current engine; the "PM2 process management" panel that used to be on the "Utilities" page was removed in v2.33.0. The endpoints `/api/pm2/*` (for a remote engine the Client proxies to that Engine's `/v1/pm2/*`, capability `pm2:manage`) are kept, and the PM2 actions of the app list use them; like the other `/api/*` endpoints they need login and an origin check. The install command, the proxy setup and the install wizard are generic commands run in a terminal on the target machine and do not change with the engine.
-
-Security constraints:
-- Only the four actions `start`, `stop`, `restart` and `reload` are allowed; processes cannot be deleted and no arbitrary command can be started; the process id must exist in `pm2 jlist`.
-- The returned fields are an allowlist and **the environment variables and command-line arguments of a process are not returned**; the log path only comes from pm2's own records and a path from the request is never accepted, and at most the tail of 256 KiB / 1000 lines is read.
-- Stopping any process, and restarting or stopping the t-agent that hosts the current page, ask for a second confirmation.
-- When the PM2 daemon is not running only a hint is shown, and a query never starts it.
-- The management scope is the machine of the currently selected engine; switching the engine clears the previous engine's process table and logs and discards old requests that have not returned yet.
 
 ## Interface language
 

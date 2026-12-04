@@ -1,16 +1,16 @@
-// The page side of "Agent backends" ("Agent backends" in docs/design/agent-backends.md): Claude and Codex sessions on Official, DeepSeek or GLM. Pure
+// The page side of "Agent backends" ("Agent backends" in docs/design/agent-backends.md): Claude sessions on Official, DeepSeek or GLM. Pure
 // functions, so test/h5-agent-backend.test.js can run them. The server is lib/agent-backends.js; the words of its errors are the codes below.
 
 // The backends besides Official. `badge` is the tag drawn on a session of it; `via` the caption of the agent's row in the New session list.
 export const BACKENDS = Object.freeze({
-  deepseek: Object.freeze({ badge: 'DeepSeek', via: Object.freeze({ claude: 'Claude Code through the DeepSeek API', codex: 'Codex through the DeepSeek API' }) }),
-  glm: Object.freeze({ badge: 'GLM', via: Object.freeze({ claude: 'Claude Code through the GLM API', codex: 'Codex through the GLM API' }) }),
+  deepseek: Object.freeze({ badge: 'DeepSeek', via: Object.freeze({ claude: 'Claude Code through the DeepSeek API' }) }),
+  glm: Object.freeze({ badge: 'GLM', via: Object.freeze({ claude: 'Claude Code through the GLM API' }) }),
 });
 // The choice chips of the New session dialog, in order, and their labels. 'official' is a choice, never a value of `backend` in a request.
 export const CHOICES = Object.freeze(['official', 'deepseek', 'glm']);
 export const CHOICE_LABELS = Object.freeze({ official: 'Official', deepseek: 'DeepSeek', glm: 'GLM' });
 // The agents that have backends (OpenCode, a plain terminal and a notebook have none).
-export const AGENTS = Object.freeze(['claude', 'codex']);
+export const AGENTS = Object.freeze(['claude']);
 
 // The capability of an Engine that starts `agent` on `backend` (the same names as lib/agent-backends.js `capabilityOf`), and the one for the two switch routes.
 export const capabilityOf = (agent, backend) => (agent === 'claude' && backend === 'deepseek' ? 'terminal:claude-backend' : `terminal:backend:${agent}:${backend}`);
@@ -91,15 +91,14 @@ export function optionNote(option, engineName) {
 }
 
 // ── The settings card of a backend ──
-// `saved`: one entry of GET /api/agent-backends/settings `.backends` ({ keySet, keySource, region?, claude: { model, small_model, default_model, default_small_model },
-// codex: { model, default_model } }); `draft`: { key, region, claudeModel, claudeSmall, codexModel }.
+// `saved`: one entry of GET /api/agent-backends/settings `.backends` ({ keySet, keySource, region?, claude: { model, small_model, default_model, default_small_model } });
+// `draft`: { key, region, claudeModel, claudeSmall }.
 const shown = (value, fallback) => (value && value !== fallback ? value : '');
 export const emptyDraft = saved => ({
   key: '',
   region: saved && saved.region ? saved.region : '',
   claudeModel: shown(saved && saved.claude && saved.claude.model, saved && saved.claude && saved.claude.default_model),
   claudeSmall: shown(saved && saved.claude && saved.claude.small_model, saved && saved.claude && saved.claude.default_small_model),
-  codexModel: shown(saved && saved.codex && saved.codex.model, saved && saved.codex && saved.codex.default_model),
 });
 // The text a model field shows when empty is the server's default; the value kept is '' (the default again).
 export function cardState(saved, draft) {
@@ -107,12 +106,12 @@ export function cardState(saved, draft) {
   const translator = Boolean(saved && saved.keySet && saved.keySource === 'translator');
   const base = emptyDraft(saved);
   const changed = draft.key.trim() !== '' || (draft.region || '') !== base.region || draft.claudeModel.trim() !== base.claudeModel
-    || draft.claudeSmall.trim() !== base.claudeSmall || draft.codexModel.trim() !== base.codexModel;
+    || draft.claudeSmall.trim() !== base.claudeSmall;
   // line: 'own' (an own key is saved), 'translator' (the Chinese-to-English key is used, DeepSeek only), 'none' (no key anywhere).
   return { own, translator, line: own ? 'own' : translator ? 'translator' : 'none', changed, canClear: own };
 }
-// The body of the PUT: the key only when typed (an empty one keeps the saved key), the region when there is one, the three models always (empty is the default).
+// The body of the PUT: the key only when typed (an empty one keeps the saved key), the region when there is one, the two models always (empty is the default).
 export const saveBody = (backend, draft) => ({
   backend, ...(draft.key.trim() ? { api_key: draft.key.trim() } : {}), ...(draft.region ? { region: draft.region } : {}),
-  claude_model: draft.claudeModel.trim(), claude_small_model: draft.claudeSmall.trim(), codex_model: draft.codexModel.trim(),
+  claude_model: draft.claudeModel.trim(), claude_small_model: draft.claudeSmall.trim(),
 });

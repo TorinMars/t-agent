@@ -12,7 +12,7 @@ const TASKS = [
 ];
 const LIST = [
   entry('local', '1', 'c1', { title: 'main dev', agent: 'claude', lastUsed: 100 }),
-  entry('local', '1', 'x1', { title: '', agent: 'codex', lastUsed: 90 }),
+  entry('local', '1', 'x1', { title: '', agent: 'opencode', lastUsed: 90 }),
   entry('remote:7', '3', 'm', { title: 'MAIN', agent: 'claude', lastUsed: 80 }),
   entry('remote:7', '3', 't', { title: 'Terminal 1' }),
 ];
@@ -30,7 +30,7 @@ test('the rows follow the switcher: the shown session first, then the most recen
   });
   const asking = recentRows(LIST, { tasks: TASKS, statusOf, kindOf: item => (item.terminalId === 'm' ? 'select' : null) });
   assert.deepEqual(asking.map(row => row.waiting), [null, null, 'select', null], 'the kind of a question rides on its row');
-  assert.deepEqual([rows[2].name, rows[2].named], ['Codex session', false], 'no name: the kind, for the page to translate');
+  assert.deepEqual([rows[2].name, rows[2].named], ['OpenCode session', false], 'no name: the kind, for the page to translate');
   assert.deepEqual([rows[3].lastUsed, rows[3].status], [null, 'idle'], 'an old entry has no time');
   const none = recentRows(LIST, { shown: null, tasks: TASKS, statusOf });
   assert.deepEqual(none.map(row => row.terminalId), ['c1', 'x1', 'm', 't'], 'under a chat: the order of the list, none current');
@@ -51,7 +51,7 @@ test('search matches the session or task name; Running and Needs you keep the se
   assert.deepEqual(ids(filterRecent(rows, '', 'all')), ['c1', 'x1', 'm', 't']);
   assert.deepEqual(ids(filterRecent(rows, 'MAIN', 'all')), ['c1', 'm'], 'any case, in the session name ("main dev", "MAIN")');
   assert.deepEqual(ids(filterRecent(rows, ' popup ', 'all')), ['m', 't'], 'in the task name, trimmed');
-  assert.deepEqual(ids(filterRecent(rows, 'codex', 'all')), ['x1'], 'an unnamed session by its kind');
+  assert.deepEqual(ids(filterRecent(rows, 'opencode', 'all')), ['x1'], 'an unnamed session by its kind');
   assert.deepEqual(ids(filterRecent(rows, '', 'running')), ['c1']);
   assert.deepEqual(ids(filterRecent(rows, '', 'pending')), ['m']);
   assert.deepEqual(ids(filterRecent(rows, 'self', 'pending')), [], 'both at once');
@@ -75,10 +75,10 @@ test('the words for when a session was last used', async () => {
   assert.deepEqual(recentWhen(ago(2 * 24 * 60), now), { count: 2, word: 'days ago' });
 });
 
-test('a row carries the backend tag of Claude and Codex entries; the stored official is never a tag', async () => {
+test('a row carries the backend tag of Claude entries; the stored official is never a tag', async () => {
   const { recentRows } = await load();
   const rows = recentRows([
-    { sourceKey: 'local', taskId: '1', terminalId: 'a', title: 'A', agent: 'codex', backend: 'glm', lastUsed: 9 },
+    { sourceKey: 'local', taskId: '1', terminalId: 'a', title: 'A', agent: 'claude', backend: 'glm', lastUsed: 9 },
     { sourceKey: 'local', taskId: '1', terminalId: 'b', title: 'B', agent: 'claude', backend: 'official', lastUsed: 8 },
   ], { tasks: [{ source: 'local', id: '1', title: 'T' }] });
   assert.deepEqual(rows.map(row => row.backend), ['glm', null]);

@@ -43,7 +43,7 @@ const run = (id, extra) => ({
 const stopped = id => run(id, { outcome: 'stopped', steps_done: 3, failed: { step: 4, code: 'WORKFLOW_TARGET_NOT_FOUND', message: 'Step 4 of 7: no button named “Apply filters” is on the page' }, started_at: Date.now() - 2 * DAY, finished_at: Date.now() - 2 * DAY + 60000 });
 const RECORDINGS = [
   { recording_id: 'rec_1111111111', started_at: Date.now() - HOUR, stopped_at: Date.now() - 50 * 60000, origins: ['https://acme.example'], actions: 38, by: { task_title: 'Weekly report', name: 'claude-1' } },
-  { recording_id: 'rec_2222222222', started_at: Date.now() - 2 * DAY, stopped_at: Date.now() - 2 * DAY + 600000, origins: ['https://chat.northwind.example'], actions: 21, by: { task_title: 'Standup', name: 'codex-2' } },
+  { recording_id: 'rec_2222222222', started_at: Date.now() - 2 * DAY, stopped_at: Date.now() - 2 * DAY + 600000, origins: ['https://chat.northwind.example'], actions: 21, by: { task_title: 'Standup', name: 'oc-2' } },
   { recording_id: 'rec_3333333333', started_at: Date.now() - 5 * DAY, stopped_at: Date.now() - 5 * DAY + 600000, origins: ['https://billing.example'], actions: 1, by: null },
 ];
 const DEFAULT_STATE = () => ({
@@ -324,7 +324,7 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
       const recordings = await page.locator('.h5-workflow-recording').evaluateAll(rows => rows.map(row => row.textContent));
       assert.equal(recordings.length, 3);
       assert.match(recordings[0], /^acme\.example((Today|Yesterday) \d\d:\d\d|[A-Z][a-z]{2} \d+ \d\d:\d\d) · 38 actions · recorded by claude-1$/);
-      assert.match(recordings[1], /^chat\.northwind\.example.* · 21 actions · recorded by codex-2$/);
+      assert.match(recordings[1], /^chat\.northwind\.example.* · 21 actions · recorded by oc-2$/);
       assert.match(recordings[2], /^billing\.example.* · 1 action$/, 'no "recorded by" for a recording nobody names');
       assert.equal(await page.locator('.h5-workflow-recording input:checked').count(), 1, 'the newest is chosen');
       assert.equal(await page.locator('#h5-workflow-new-next').textContent(), 'Continue');

@@ -28,7 +28,7 @@ async function startServer(temp, env) {
       ...process.env, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: 'local', SESSION_SECRET: 'deepseek-recent-e2e-test-secret-'.repeat(2),
       T_AGENT_DATA_DIR: data, TAGENT_HOME: data, T_AGENT_DB_PATH: path.join(data, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'),
       SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', HOME: path.join(temp, 'home'), ZDOTDIR: path.join(temp, 'home'),
-      CLAUDE_CONFIG_DIR: path.join(temp, 'home', '.claude'), CODEX_HOME: path.join(temp, 'home', '.codex'), ...env,
+      CLAUDE_CONFIG_DIR: path.join(temp, 'home', '.claude'), ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

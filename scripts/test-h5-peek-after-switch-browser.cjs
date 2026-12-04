@@ -18,7 +18,7 @@ const LOCAL_TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title:
 const REMOTE_TASKS = [{ id: 5, title: 'Far one', status: 'doing' }, { id: 6, title: 'Far two', status: 'doing' }];
 const startRows = () => ({
   1: [shell('a1', 'Alpha shell'), claude('a2', 'Alpha Claude')],
-  2: [claude('b1', 'Beta Claude'), { terminal_id: 'b2', title: 'Beta Codex', agent: 'codex' }, shell('b3', 'Beta shell')],
+  2: [claude('b1', 'Beta Claude'), { terminal_id: 'b2', title: 'Beta OpenCode', agent: 'opencode' }, shell('b3', 'Beta shell')],
   3: [], // a task with no terminal
   4: [shell('d1', 'Delta shell')],
   5: [shell('r1', 'Far shell'), claude('r2', 'Far Claude')],
@@ -137,12 +137,12 @@ async function scenario(browser, wide) {
   releaseAll(state);
   await listed(page, 'Alpha', ['Alpha shell', 'Alpha Claude'], 2, `${label}: the task left, after its read`);
 
-  // A task selected before, with its Claude and Codex terminals, and another one selected from its own expanded row.
+  // A task selected before, with its Claude and OpenCode terminals, and another one selected from its own expanded row.
   await pick(opened, 'Beta');
   await listed(page, 'Delta', ['Delta shell'], 1, `${label}: Delta left`);
-  await listed(page, 'Beta', ['Beta Claude', 'Beta Codex', 'Beta shell'], 3, `${label}: Beta selected`);
+  await listed(page, 'Beta', ['Beta Claude', 'Beta OpenCode', 'Beta shell'], 3, `${label}: Beta selected`);
   await pick(opened, 'Delta');
-  await listed(page, 'Beta', ['Beta Claude', 'Beta Codex', 'Beta shell'], 3, `${label}: agent terminals stay listed`);
+  await listed(page, 'Beta', ['Beta Claude', 'Beta OpenCode', 'Beta shell'], 3, `${label}: agent terminals stay listed`);
   await pick(opened, 'Alpha');
   await listed(page, 'Alpha', ['Alpha shell', 'Alpha Claude'], 2, `${label}: selected again`);
   await listed(page, 'Delta', ['Delta shell'], 1, `${label}: Delta left again`);
@@ -157,7 +157,7 @@ async function scenario(browser, wide) {
 
   // A failed read of the task left: the failure note, no count; the next open reads again.
   await pick(opened, 'Beta');
-  await listed(page, 'Beta', ['Beta Claude', 'Beta Codex', 'Beta shell'], 3, `${label}: Beta before the failure`);
+  await listed(page, 'Beta', ['Beta Claude', 'Beta OpenCode', 'Beta shell'], 3, `${label}: Beta before the failure`);
   state.failing.add(2);
   await pick(opened, 'Alpha');
   const failed = await noted(page, 'Beta', FAILED, `${label}: a failed read`);
@@ -166,7 +166,7 @@ async function scenario(browser, wide) {
   await toggle(opened, 'Beta');
   await until(page, 'Beta', list => !list.rows.length && !list.note, `${label}: collapsed`);
   await toggle(opened, 'Beta');
-  await listed(page, 'Beta', ['Beta Claude', 'Beta Codex', 'Beta shell'], 3, `${label}: read again on the next open`);
+  await listed(page, 'Beta', ['Beta Claude', 'Beta OpenCode', 'Beta shell'], 3, `${label}: read again on the next open`);
 
   // The selected task whose own read fails says so too, and the next open of its list reads again.
   state.failing.add(4);
@@ -189,7 +189,7 @@ async function scenario(browser, wide) {
   await pick(opened, 'Alpha'); // its own read was dropped; the read of the list is held
   await noted(page, 'Beta', LOADING, `${label}: a slow read`);
   releaseAll(state);
-  await listed(page, 'Beta', ['Beta Claude', 'Beta Codex', 'Beta shell'], 3, `${label}: the slow read arrived`);
+  await listed(page, 'Beta', ['Beta Claude', 'Beta OpenCode', 'Beta shell'], 3, `${label}: the slow read arrived`);
 
   // A read that does not answer at all does not stay on "Loading…"; the next open reads again. Delta is collapsed first, so nothing is known (as Beta above).
   await toggle(opened, 'Delta');
@@ -211,7 +211,7 @@ async function scenario(browser, wide) {
 
   // A to B to A: the first read of A is the oldest and arrives last. It must not bring back its old rows or attach twice.
   await pick(opened, 'Beta');
-  await listed(page, 'Beta', ['Beta Claude', 'Beta Codex', 'Beta shell'], 3, `${label}: before A to B to A`);
+  await listed(page, 'Beta', ['Beta Claude', 'Beta OpenCode', 'Beta shell'], 3, `${label}: before A to B to A`);
   state.holdNext.add(4);
   await pick(opened, 'Delta'); // A, read held with the old rows
   await page.waitForTimeout(50);

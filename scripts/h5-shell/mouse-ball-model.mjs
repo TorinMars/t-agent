@@ -112,7 +112,7 @@ export function selectionRange(a, b, cols) {
 // The text of a selection, joined the way a person reads it ("Copy" in docs/design/page-terminal-mouse-ball.md). `rows`: one entry per buffer row
 // of the selection, { text (the selected part of the row), wrapped (xterm soft-wrapped it onto the row before), full (the selection runs to the end
 // of the row), length (the length of the whole row without its trailing blanks) }; `cols`: the terminal width. A soft-wrapped row continues the one
-// before it as it is. A row that a program wrapped itself (Claude Code and Codex cut their lines at the width) is one line again when the row before
+// before it as it is. A row that a program wrapped itself (Claude Code cuts its lines at the width) is one line again when the row before
 // runs to the right edge (within HARD_WRAP_SLACK columns: a long word, a path or an address cut in the middle) or when the first word of this row
 // would not have fitted after it (a break at a space): joined with one space, or with nothing after a cut word. A row that starts a list item, a
 // quote, a heading or a table row, a blank row and a row after a short row are new lines.

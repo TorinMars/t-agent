@@ -894,13 +894,13 @@ async function testStartWith(browser, wide) {
   await t.sheet();
   await t.press(page.locator('#h5-add-task'));
   await page.locator('#h5-new-task-start').waitFor();
-  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude session', 'Codex session', 'OpenCode session', 'Terminal', 'Nothing'], `${label}: the kinds of this machine`);
+  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude session', 'OpenCode session', 'Terminal', 'Nothing'], `${label}: the kinds of this machine`);
   assert.equal(await page.locator('#h5-new-task-start').inputValue(), 'claude', `${label}: Claude session by default`);
   assert.equal((await page.locator('#h5-new-task-start-help').textContent()).trim(), 'Remembered for next time');
   // A service without OpenCode does not offer it.
   await page.locator('#h5-new-task-on').selectOption('remote:7');
-  await page.waitForFunction(() => document.querySelectorAll('#h5-new-task-start option').length === 4);
-  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude session', 'Codex session', 'Terminal', 'Nothing'], `${label}: no OpenCode on an older service`);
+  await page.waitForFunction(() => document.querySelectorAll('#h5-new-task-start option').length === 3);
+  assert.deepEqual(await page.locator('#h5-new-task-start option').allTextContents(), ['Claude session', 'Terminal', 'Nothing'], `${label}: no OpenCode on an older service`);
   await t.press(page.locator('#h5-new-task-cancel'));
   await page.locator('#h5-new-task-dialog').waitFor({ state: 'detached' });
   // The default starts a Claude session at once.
@@ -908,14 +908,14 @@ async function testStartWith(browser, wide) {
   await page.waitForFunction(() => true);
   await pollTerminal(world, terminalWrites, 1);
   assert.deepEqual(terminalWrites().at(-1)[2], { agent: 'claude' }, `${label}: the default starts a Claude session`);
-  // Codex: remembered for next time.
-  await create('Task two', 'codex');
+  // OpenCode: remembered for next time.
+  await create('Task two', 'opencode');
   await pollTerminal(world, terminalWrites, 2);
-  assert.deepEqual(terminalWrites().at(-1)[2], { agent: 'codex' }, `${label}: Codex session`);
+  assert.deepEqual(terminalWrites().at(-1)[2], { agent: 'opencode' }, `${label}: OpenCode session`);
   await t.sheet();
   await t.press(page.locator('#h5-add-task'));
   await page.locator('#h5-new-task-start').waitFor();
-  assert.equal(await page.locator('#h5-new-task-start').inputValue(), 'codex', `${label}: the choice is remembered`);
+  assert.equal(await page.locator('#h5-new-task-start').inputValue(), 'opencode', `${label}: the choice is remembered`);
   await t.press(page.locator('#h5-new-task-cancel'));
   await page.locator('#h5-new-task-dialog').waitFor({ state: 'detached' });
   // Terminal.

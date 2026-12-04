@@ -322,12 +322,12 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       await context.close();
     }
 
-    // Saved commands follow the kind of the open terminal: Claude Code slash commands in a Claude terminal, Codex slash commands in a Codex terminal,
+    // Saved commands follow the kind of the open terminal: Claude Code slash commands in a Claude terminal, OpenCode slash commands in an OpenCode terminal,
     // and the "Start an agent" shell list in a plain terminal. Paste text is always first. A click SENDS a preset (then Enter); the pencil, shown on hover
     // and keyboard focus with a mouse, types it without Enter; used presets come first in their own kind's list only.
     {
       const saved = TERMINALS[2];
-      TERMINALS[2] = [{ terminal_id: 'd1', title: 'Docs shell' }, { terminal_id: 'dc', title: 'Claude docs', agent: 'claude' }, { terminal_id: 'dx', title: 'Codex docs', agent: 'codex' }];
+      TERMINALS[2] = [{ terminal_id: 'd1', title: 'Docs shell' }, { terminal_id: 'dc', title: 'Claude docs', agent: 'claude' }, { terminal_id: 'dx', title: 'OpenCode docs', agent: 'opencode' }, { terminal_id: 'do', title: 'Old agent docs', agent: 'codex' }];
       activity = {};
       const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
       await page.locator('#h5-tasks').waitFor({ state: 'visible' });
@@ -352,7 +352,7 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       const shell = await menu();
       assert.deepEqual(shell.head, ['Start an agent']);
       assert.deepEqual(shell.keys, [], 'a plain terminal has no key group');
-      assert.deepEqual(shell.commands, ['claude', 'claude --continue', 'claude --resume', 'codex', 'codex resume', 'opencode', 'opencode -c', 'git status'], 'a plain terminal lists the commands that start an agent');
+      assert.deepEqual(shell.commands, ['claude', 'claude --continue', 'claude --resume', 'opencode', 'opencode -c', 'git status'], 'a plain terminal lists the commands that start an agent');
       await closeMenu();
       await openTerminal(page, 'Write docs', 'Claude docs');
       await history(page);
@@ -402,26 +402,33 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
         await page.screenshot({ path: path.join(SHOTS, 'commands-recent-1440.png') });
       }
       await closeMenu();
-      await openTerminal(page, 'Write docs', 'Codex docs');
+      await openTerminal(page, 'Write docs', 'OpenCode docs');
       await history(page);
-      const codex = await menu();
-      assert.deepEqual(codex.head, ['Codex commands', 'Keys'], 'the Codex list keeps its own order: nothing used there yet');
+      const opencode = await menu();
+      assert.deepEqual(opencode.head, ['OpenCode commands', 'Keys'], 'the OpenCode list keeps its own order: nothing used there yet');
       assert.equal(await page.locator('.h5-add-menu-divider').count(), 0);
-      assert.deepEqual(codex.commands, ['/new', '/resume', '/compact', '/model', '/permissions', '/status', '/diff', '/review', '/mention', '/plan', '/init', '/mcp'], 'a Codex terminal lists Codex slash commands');
-      assert.deepEqual(codex.keys, ['Shift+Tab', 'Shift+Left', 'Esc', 'Esc Esc', 'Ctrl+C', 'Ctrl+R', 'Ctrl+T', 'Ctrl+G', 'Ctrl+J'], 'a Codex terminal lists its key combinations after the commands');
+      assert.ok(opencode.commands.includes('/new') && !opencode.commands.includes('/context'), 'an OpenCode terminal lists OpenCode slash commands');
+      assert.ok(opencode.keys.length > 0, 'an OpenCode terminal lists its key combinations after the commands');
+      await closeMenu();
+      // A terminal of an agent the page no longer has (an older engine, old data) is a plain terminal: the "Start an agent" list.
+      await openTerminal(page, 'Write docs', 'Old agent docs');
+      await history(page);
+      const old = await menu();
+      assert.deepEqual(old.head, ['Start an agent'], 'an agent the page does not know gets the plain terminal list');
+      assert.deepEqual(old.keys, [], 'and no key group');
       await closeMenu();
       await context.close();
       TERMINALS[2] = saved;
     }
 
-    // The "Keys" group on a phone (touch) in a Codex terminal: a tap SENDS the key bytes at once and closes the list; a latched Ctrl from row 1 is
+    // The "Keys" group on a phone (touch) in a Claude terminal: a tap SENDS the key bytes at once and closes the list; a latched Ctrl from row 1 is
     // dropped, not added to the key (and not left for the next character); Esc Esc arrives as two separate presses.
     {
       const saved = TERMINALS[2];
-      TERMINALS[2] = [{ terminal_id: 'dx', title: 'Codex docs', agent: 'codex' }];
+      TERMINALS[2] = [{ terminal_id: 'dc', title: 'Claude docs', agent: 'claude' }];
       const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
       await page.locator('#h5-tasks').waitFor({ state: 'visible' });
-      await openTerminal(page, 'Write docs', 'Codex docs', 'tap');
+      await openTerminal(page, 'Write docs', 'Claude docs', 'tap');
       await history(page);
       const socket = await page.evaluate(() => window.sockets.length - 1);
       const typed = () => page.evaluate(index => window.sockets[index].sent.filter(item => !item.startsWith('{')), socket);
@@ -439,7 +446,7 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
         await page.locator('#h5-commands').tap();
         await page.locator('.h5-add-menu').waitFor();
         await page.evaluate(() => { const menu = document.querySelector('.h5-add-menu'); const head = [...menu.querySelectorAll('.h5-add-menu-head')].at(-1); menu.scrollTop = head.offsetTop - 120; });
-        await page.screenshot({ path: path.join(SHOTS, 'agent-keys-codex-390.png') });
+        await page.screenshot({ path: path.join(SHOTS, 'agent-keys-claude-390.png') });
         await page.locator('#h5-commands').tap();
         await page.locator('.h5-add-menu').waitFor({ state: 'detached' });
       }
@@ -448,9 +455,9 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       await page.waitForFunction(([index, count]) => window.sockets[index].sent.filter(item => !item.startsWith('{')).length > count, [socket, before]);
       assert.deepEqual((await typed()).slice(before), ['\x1b[Z'], 'Shift+Tab sends the back-tab sequence, without Enter');
       before = (await typed()).length;
-      await pick('Shift+Left');
+      await pick('Ctrl+O');
       await page.waitForFunction(([index, count]) => window.sockets[index].sent.filter(item => !item.startsWith('{')).length > count, [socket, before]);
-      assert.deepEqual((await typed()).slice(before), ['\x1b[1;2D'], 'Shift+Left sends its xterm sequence');
+      assert.deepEqual((await typed()).slice(before), ['\x0f'], 'Ctrl+O sends its control byte');
       // A latched Ctrl is not applied to the key, and it is released.
       await page.locator('#h5-keys [data-modifier="ctrl"]').tap();
       assert.equal(await page.locator('#h5-keys button[aria-pressed="true"]').count(), 1, 'Ctrl is latched');

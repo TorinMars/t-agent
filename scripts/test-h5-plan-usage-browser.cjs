@@ -1,12 +1,12 @@
 // Browser test of "Plan usage" in the session header ("Plan usage: the page" in docs/design/plan-usage-page.md), with the server stubbed by routes
 // (`GET /api/agent-usage`, `POST /api/agent-usage/refresh`, a linked engine K01 with 'agent-usage:read' through `/api/remote-servers/7/…`) and the
 // page's clock faked (Playwright `page.clock`), so the polls are seen without waiting.
-// 1440x900 (pointer): `#h5-usage` before More with 8 bars and its label, the low number ("7d 8%"); a click opens the popover with the rows, the reset
-// times, the pace line and the lines of K01; Escape closes it; Refresh posts; the GET every 5 minutes, every 60 s while a Claude or Codex session of
+// 1440x900 (pointer): `#h5-usage` before More with 4 bars and its label, the low number ("7d 8%"); a click opens the popover with the rows, the reset
+// times, the pace line and the lines of K01; Escape closes it; Refresh posts; the GET every 5 minutes, every 60 s while a Claude session of
 // the shown engine runs, about 10 s after it stops (at most one in 30 s), at once when the page is shown again after more than 60 s; the states not
-// read yet, not signed in, offline (dimmed) and no answer (hidden).
-// 390x844 touch: the bars without the number, stacked (Claude's row above Codex's, bars of 3 x 14px) in one 48px button with a 44px target; one agent:
-// one centred row (outlined while not read); the bottom sheet with the rows, closed by back.
+// read yet, offline (dimmed) and no answer (hidden).
+// 390x844 touch: the bars without the number (Claude's row, bars of 3 x 14px) in one 48px button with a 44px target; not read yet:
+// one centred row (outlined); the bottom sheet with the rows, closed by back.
 // SHOTS=<folder> saves screenshots.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -32,7 +32,8 @@ const windows = (now, five, seven) => [
 ];
 const ANSWERS = {
   ok: now => ({ engine: { instance_id: T01_ID, name: 'T01' }, agents: [
-    { agent: 'claude', state: 'ok', account: 'aaaaaaaaaaaa', read_at: now - 2 * MIN, windows: windows(now, [30, 3 * HOUR + 10 * MIN + 30000], [19, 4 * DAY]) },
+    { agent: 'claude', state: 'ok', account: 'aaaaaaaaaaaa', read_at: now - 2 * MIN, windows: windows(now, [30, 3 * HOUR + 10 * MIN + 30000], [92, 2 * DAY + 19 * HOUR]) },
+    // An older engine may still list another agent: the page leaves it out.
     { agent: 'codex', state: 'ok', account: 'cccccccccccc', read_at: now - 2 * MIN, windows: windows(now, [76, 3 * HOUR + 30 * MIN], [92, 2 * DAY + 19 * HOUR]) },
   ] }),
   states: now => ({ engine: { instance_id: T01_ID, name: 'T01' }, agents: [
@@ -107,11 +108,11 @@ async function computer(browser) {
   const world = { local: 'ok', k01: 'k01', calls: [] };
   const { context, page, errors } = await open(browser, world, { viewport: { width: 1440, height: 900 } });
   const button = page.locator('#h5-usage');
-  // The button: in the header, right before More, with 8 bars, two marks and its label; the low 7-day plan of Codex with its number.
+  // The button: in the header, right before More, with 4 bars, one mark and its label; the low 7-day plan with its number (another agent of an older engine is left out).
   assert.equal(await page.evaluate(() => document.getElementById('h5-usage').nextElementSibling.id), 'h5-header-more');
-  assert.equal(await button.locator('.h5-usage-bar').count(), 8);
-  assert.deepEqual(await button.locator('.h5-usage-agent').evaluateAll(nodes => nodes.map(node => node.dataset.agent)), ['claude', 'codex']);
-  const label = 'Plan usage: Claude 5 hours 70% left, 7 days 81% left; Codex 5 hours 24% left, 7 days 8% left';
+  assert.equal(await button.locator('.h5-usage-bar').count(), 4);
+  assert.deepEqual(await button.locator('.h5-usage-agent').evaluateAll(nodes => nodes.map(node => node.dataset.agent)), ['claude']);
+  const label = 'Plan usage: Claude 5 hours 70% left, 7 days 8% left';
   assert.equal(await button.getAttribute('aria-label'), label);
   assert.equal(await button.getAttribute('title'), label);
   assert.equal(await button.locator('.h5-usage-low').textContent(), '7d 8%');
@@ -131,20 +132,18 @@ async function computer(browser) {
   assert.equal(await details.getAttribute('role'), 'dialog');
   assert.equal(await page.locator('#h5-usage-title').textContent(), 'Plan usage');
   assert.equal(await page.locator('#h5-usage-read').textContent(), 'T01 · read 2 min ago');
-  assert.equal(await details.locator('.h5-usage-row').count(), 4);
-  assert.deepEqual(await details.locator('.h5-usage-left').allTextContents(), ['70% left', '81% left', '24% left', '8% left']);
+  assert.equal(await details.locator('.h5-usage-row').count(), 2);
+  assert.deepEqual(await details.locator('.h5-usage-left').allTextContents(), ['70% left', '8% left']);
   const resets = await details.locator('.h5-usage-reset').allTextContents();
   assert.match(resets[0], /^resets in 3 h 1\d min · 18:3\d$/);
-  assert.match(resets[1], /^resets Sun 15:2\d$/);
-  assert.match(resets[2], /^resets in 3 h \d+ min · 18:5\d$/);
-  assert.match(resets[3], /^resets Sat 10:2\d$/);
+  assert.match(resets[1], /^resets Sat 10:2\d$/);
   assert.deepEqual(await details.locator('.h5-usage-pace').allTextContents(), [
-    'At this pace it runs out about 3 h before the reset', 'At this pace it runs out about 2 days before the reset',
+    'At this pace it runs out about 2 days before the reset',
   ]);
   await waitGets(page, world, 1, '/api/remote-servers/7/agent-usage');
-  await page.locator('.h5-usage-other').nth(1).waitFor();
+  await page.locator('.h5-usage-other').first().waitFor();
   assert.deepEqual(await page.locator('.h5-usage-other').allTextContents(), [
-    'K01 uses the same Claude account.', 'Codex on K01: another account, 5 hours 71% left, 7 days 66% left.',
+    'K01 uses the same Claude account.',
   ]);
   const box = await details.boundingBox();
   const at = await button.boundingBox();
@@ -177,7 +176,7 @@ async function computer(browser) {
   await quiet();
   assert.equal(gets(world), before + 2, 'shown again within 60 s: no GET');
 
-  // A Claude or Codex session of the shown engine runs: a GET every 60 s; it stops: one GET about 10 s later, at most one in 30 s.
+  // A Claude session of the shown engine runs: a GET every 60 s; it stops: one GET about 10 s later, at most one in 30 s.
   const push = async snapshot => {
     world.activity = snapshot.activity;
     await page.waitForFunction(([url, snap]) => window.activityStream.push(url, snap), [STREAM, snapshot]);
@@ -214,19 +213,19 @@ async function computer(browser) {
   await button.click();
   await details.waitFor();
   await page.locator('#h5-usage-refresh').click();
-  await page.waitForFunction(() => document.querySelectorAll('#h5-usage .h5-usage-bar').length === 4);
+  await page.waitForFunction(() => document.getElementById('h5-usage').getAttribute('aria-label') === 'Plan usage: Claude not read yet');
   assert.deepEqual(await button.locator('.h5-usage-agent').evaluateAll(nodes => nodes.map(node => node.dataset.agent)), ['claude']);
   assert.equal(await button.locator('.h5-usage-fill').count(), 0, 'outlined bars, no fill');
   assert.equal(await button.getAttribute('aria-label'), 'Plan usage: Claude not read yet');
-  assert.deepEqual(await details.locator('.h5-usage-message').allTextContents(), ['Not read yet', 'Codex is not signed in on T01']);
+  assert.deepEqual(await details.locator('.h5-usage-message').allTextContents(), ['Not read yet']);
   // Offline: the last reading stays, dimmed, "T01 is offline · read …".
   world.local = 'ok';
   await page.locator('#h5-usage-refresh').click();
-  await page.waitForFunction(() => document.querySelectorAll('#h5-usage .h5-usage-bar').length === 8);
+  await page.waitForFunction(() => document.getElementById('h5-usage').getAttribute('aria-label') === 'Plan usage: Claude 5 hours 70% left, 7 days 8% left');
   world.local = 'offline';
   await page.locator('#h5-usage-refresh').click();
   await page.waitForFunction(() => document.getElementById('h5-usage').dataset.offline === 'true');
-  assert.equal(await button.locator('.h5-usage-bar').count(), 8);
+  assert.equal(await button.locator('.h5-usage-bar').count(), 4);
   assert.equal(Number(await button.evaluate(node => getComputedStyle(node).opacity)), 0.38);
   assert.match(await page.locator('#h5-usage-read').textContent(), /^T01 is offline · read (just now|\d+ min ago)$/);
   await page.keyboard.press('Escape');
@@ -247,16 +246,15 @@ async function phone(browser) {
   await settle(page);
   assert.equal(await page.evaluate(() => document.documentElement.dataset.input), 'touch');
   assert.equal(await page.evaluate(() => document.getElementById('h5-usage').nextElementSibling.id), 'h5-header-more');
-  assert.equal(await button.locator('.h5-usage-bar').count(), 8);
+  assert.equal(await button.locator('.h5-usage-bar').count(), 4);
   assert.equal(await button.locator('.h5-usage-low').count(), 0, 'the phone shows the bars only');
   assert.equal(await button.locator('.h5-usage-bar[data-low="true"]').count(), 1, 'the low bar is still in the warning colour');
   const hit = await button.boundingBox();
   assert.ok(hit.height >= 44 && hit.width === 48, JSON.stringify(hit));
-  // Stacked: Claude's row above Codex's, each centred in the button; bars of 3 x 14px.
+  // Claude's row centred in the button; bars of 3 x 14px.
   const rows = () => button.locator('.h5-usage-agent').evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return { agent: node.dataset.agent, top: box.top, bottom: box.bottom, centre: box.left + box.width / 2 }; }));
   const stacked = await rows();
-  assert.deepEqual(stacked.map(row => row.agent), ['claude', 'codex']);
-  assert.ok(stacked[0].bottom <= stacked[1].top + 0.5, `Claude above Codex (${JSON.stringify(stacked)})`);
+  assert.deepEqual(stacked.map(row => row.agent), ['claude']);
   for (const row of stacked) assert.ok(Math.abs(row.centre - (hit.x + hit.width / 2)) < 1.5, `${row.agent}: centred (${JSON.stringify([row, hit])})`);
   const sizes = await button.locator('.h5-usage-bar').evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return [box.width, box.height]; }));
   assert.ok(sizes.every(([width, height]) => width === 3 && height === 14), JSON.stringify(sizes));
@@ -269,13 +267,13 @@ async function phone(browser) {
   assert.equal(await details.getAttribute('data-layout'), 'sheet');
   const sheet = await details.boundingBox();
   assert.ok(Math.abs(sheet.y + sheet.height - 844) < 2 && sheet.width === 390, JSON.stringify(sheet));
-  assert.equal(await details.locator('.h5-usage-row').count(), 4);
+  assert.equal(await details.locator('.h5-usage-row').count(), 2);
   assert.ok((await page.locator('#h5-usage-refresh').boundingBox()).height >= 44, 'Refresh: a 44px target');
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'plan-usage-390.png') });
-  // One agent (Codex not signed in, Claude not read yet): one centred row of outlined bars.
+  // Claude not read yet: one centred row of outlined bars.
   world.local = 'states';
   await page.locator('#h5-usage-refresh').tap();
-  await page.waitForFunction(() => document.querySelectorAll('#h5-usage .h5-usage-bar').length === 4);
+  await page.waitForFunction(() => document.getElementById('h5-usage').getAttribute('aria-label') === 'Plan usage: Claude not read yet');
   const one = await rows();
   assert.deepEqual(one.map(row => row.agent), ['claude']);
   const middle = (hit.y + hit.height / 2);

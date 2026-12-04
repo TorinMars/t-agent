@@ -20,7 +20,7 @@ import {
   DOT_SX, DeviceTag, HOVER_SX, REVEAL_SX, RenameRow, SELECTED_SX, STATE_DOT, STATE_TEXT, STATE_WORDS, SessionKindIcon, VISUALLY_HIDDEN,
 } from './TaskDrawer.jsx';
 
-const KIND_NAMES = { claude: 'Claude session', codex: 'Codex session', opencode: 'OpenCode session', notebook: 'Shell notebook' };
+const KIND_NAMES = { claude: 'Claude session', opencode: 'OpenCode session', notebook: 'Shell notebook' };
 // "Current", "2 min ago", "yesterday", ... (translated piece by piece: the number stays as it is).
 export function whenText(row, now) {
   if (row.current) return t('Current');

@@ -1,13 +1,13 @@
 // The room in the phone's session header ("Session header" in docs/design/page-navigation.md), in real Chromium with every route mocked: this machine
 // with an instance id and a task order (so the header shows its engine tag), one task with a running Claude session whose name is long, and plan usage
-// for Claude and Codex.
-// - 390x844 (touch): the 56px app bar holds Tasks, the names, "Plan usage" (one 48px button, Claude's bars above Codex's) and More; no "Wide terminal"
+// for Claude.
+// - 390x844 (touch): the 56px app bar holds Tasks, the names, "Plan usage" (one 48px button with Claude's bars) and More; no "Wide terminal"
 //   in the bar. The names get at least 230px; the engine tag is not shrunk and does not overlap the session name, which ends with an ellipsis; "· running"
 //   is whole. More starts with the terminal width ("Terminal width: Fit to screen" with a ›): it replaces the menu with the width choices (Fit to
 //   screen, 200, 500, 1000, 2000 columns, the current one ticked) and a Back row; a choice sizes the PTY (2000 columns reach the socket) and the screen.
 // - 320x640: nothing in the header overlaps or runs past its line.
 // - 1440x900 (pointer): the computer's header as before: the width switch in the bar before "Plan usage" (its name now says the current width, its
-//   menu ticks the current choice), the bars in one row, More with Refresh only.
+//   menu ticks the current choice), the bars of Claude, More with Refresh only.
 // H5_SHOT_DIR=<dir> saves the headers and the menus.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -26,6 +26,7 @@ const windows = (now, five, seven) => [
   { id: '5h', label: '5h', usedPercent: five, resetsAt: now + 3 * 3600000 },
   { id: '7d', label: '7d', usedPercent: seven, resetsAt: now + 4 * 86400000 },
 ];
+// An older engine may still list a second agent: the page shows Claude only.
 const USAGE = now => ({ engine: { instance_id: LOCAL_ID, name: 'T01' }, agents: [
   { agent: 'claude', state: 'ok', account: 'aaaaaaaaaaaa', read_at: now - 60000, windows: windows(now, 44, 20) },
   { agent: 'codex', state: 'ok', account: 'cccccccccccc', read_at: now - 60000, windows: windows(now, 2, 22) },
@@ -147,13 +148,12 @@ function checkLine(g, label) {
         ['h5-open-tasks', 'h5-title-switch', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens Recent sessions), Plan usage and More');
       assert.ok(g.title.width >= 230, `the names get at least 230px (${g.title.width})`);
       checkLine(g, '390');
-      // Plan usage: one 48px button (44px high), Claude's row above Codex's, each centred, bars of 3 x 14px.
+      // Plan usage: one 48px button (44px high), Claude's row centred, bars of 3 x 14px (an agent the page does not have is left out).
       assert.equal(g.usage.width, 48, `Plan usage is 48px wide (${g.usage.width})`);
       assert.ok(g.usage.height >= 44, `a 44px target (${g.usage.height})`);
-      assert.deepEqual(g.rows.map(item => item.agent), ['claude', 'codex']);
-      assert.ok(g.rows[0].bottom <= g.rows[1].top + 0.5, `Claude's row above Codex's (${JSON.stringify(g.rows)})`);
+      assert.deepEqual(g.rows.map(item => item.agent), ['claude']);
       for (const item of g.rows) assert.ok(item.left >= g.usage.left && item.right <= g.usage.right && Math.abs((item.left + item.right) / 2 - (g.usage.left + g.usage.right) / 2) < 1.5, `${item.agent}: centred in the button`);
-      assert.ok(g.bars.length === 8 && g.bars.every(([w, h]) => w === 3 && h === 14), `eight bars of 3 x 14px (${JSON.stringify(g.bars)})`);
+      assert.ok(g.bars.length === 4 && g.bars.every(([w, h]) => w === 3 && h === 14), `four bars of 3 x 14px (${JSON.stringify(g.bars)})`);
       await shot(page, 'phone-header-390.png', '.h5-header');
 
       // More: the terminal width first; it shows the width choices with a Back row; a choice sizes the PTY and the screen.
@@ -247,8 +247,7 @@ function checkLine(g, label) {
       assert.equal(await page.locator('#h5-term-width').getAttribute('aria-pressed'), 'false');
       assert.equal(await page.locator('#h5-term-width').getAttribute('aria-label'), 'Terminal width: Fit to screen', 'its name says the current width');
       assert.equal(await page.locator('#h5-term-width').getAttribute('title'), 'Terminal width: Fit to screen');
-      assert.equal(g.rows.length, 2);
-      assert.ok(Math.abs(g.rows[0].top - g.rows[1].top) < 1 && g.rows[0].right <= g.rows[1].left, `the bars in one row (${JSON.stringify(g.rows)})`);
+      assert.deepEqual(g.rows.map(item => item.agent), ['claude'], 'the bars of Claude only');
       assert.ok(g.bars.every(([w, h]) => w === 4 && h === 20), `bars of 4 x 20px (${JSON.stringify(g.bars)})`);
       assert.ok(g.tag.right <= g.task.left + 0.5 && g.tagCut <= 0, `the tag is whole and before the task name (${JSON.stringify([g.tag, g.task])})`);
       await page.locator('#h5-header-more').click();

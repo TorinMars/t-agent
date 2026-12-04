@@ -16,7 +16,7 @@ function makeServer() {
   const server = { pageErrors: [], bodies: [], progressReads: 0, finish: false };
   server.preview = {
     task: { id: 1, title: 'Notes' }, self: { instance_id: '11111111-1111-4111-8111-111111111111', name: 'T01', company_computer: false },
-    folder: { path: '/w/notes', files: 148, dirs: 12, links: 1, bytes: 3_200_000, skipped: 0, truncated: null }, sessions: { claude: 1, codex: 1, missing: 0 },
+    folder: { path: '/w/notes', files: 148, dirs: 12, links: 1, bytes: 3_200_000, skipped: 0, truncated: null }, sessions: { claude: 1, missing: 0 },
     limit_bytes: 2 * 1024 ** 3, refusal: null, terminals: { running: 2, busy: 1 }, active: null,
     targets: [
       { instance_id: M2, name: 'M2', online: false, supported: null, company_computer: null, free_bytes: null, refusal: { error: 'MOVE_TARGET_OFFLINE' } },

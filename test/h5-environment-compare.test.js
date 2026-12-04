@@ -11,9 +11,9 @@ const { pathToFileURL } = require('node:url');
 process.env.T_AGENT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-env-compare-'));
 const load = () => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h5-shell', 'environment-compare.mjs')).href);
 
-const tool = (id, value, status = 'ok', extra = {}) => ({ id, name: { node: 'Node.js', claude: 'Claude Code', codex: 'Codex', git: 'git', tcli: 'tcli', shell: 'Shell', swift: 'Swift (Mac app)' }[id] || id, status, value, ...extra });
-const T01 = { key: 'local', name: 'T01', state: 'ready', report: { tools: [tool('node', 'v24.22.0'), tool('claude', '2.1.323'), tool('codex', '0.167.1'), tool('git', '2.50.1'), tool('tcli', ''), tool('swift', '6.0'), tool('shell', 'zsh')] } };
-const K01 = { key: 'remote:2', name: 'K01', state: 'ready', report: { tools: [tool('node', '24.22.0'), tool('claude', '2.1.310'), tool('codex', '', 'missing', { fix: 'Install Codex' }), tool('git', '2.39.5'), tool('tcli', ''), tool('swift', '6.0'), tool('shell', 'zsh')] } };
+const tool = (id, value, status = 'ok', extra = {}) => ({ id, name: { node: 'Node.js', claude: 'Claude Code', opencode: 'OpenCode', git: 'git', tcli: 'tcli', shell: 'Shell', swift: 'Swift (Mac app)' }[id] || id, status, value, ...extra });
+const T01 = { key: 'local', name: 'T01', state: 'ready', report: { tools: [tool('node', 'v24.22.0'), tool('claude', '2.1.323'), tool('opencode', '0.167.1'), tool('git', '2.50.1'), tool('tcli', ''), tool('swift', '6.0'), tool('shell', 'zsh')] } };
+const K01 = { key: 'remote:2', name: 'K01', state: 'ready', report: { tools: [tool('node', '24.22.0'), tool('claude', '2.1.310'), tool('opencode', '', 'missing', { fix: 'Install OpenCode' }), tool('git', '2.39.5'), tool('tcli', ''), tool('swift', '6.0'), tool('shell', 'zsh')] } };
 
 test('the mockup: two differences (older versions orange), one missing (red with its hint), the rest the same', async () => {
   const { compareTools, summaryText, missingHints } = await load();
@@ -22,7 +22,7 @@ test('the mockup: two differences (older versions orange), one missing (red with
   assert.deepEqual(result.rows.map(row => [row.name, ...row.cells.map(cell => `${cell.text}:${cell.tone}`)]), [
     ['Node.js', 'v24.22.0:same', '24.22.0:same'],
     ['Claude Code', '2.1.323:same', '2.1.310:diff'],
-    ['Codex', '0.167.1:same', 'not installed:missing'],
+    ['OpenCode', '0.167.1:same', 'not installed:missing'],
     ['git', '2.50.1:same', '2.39.5:diff'],
     ['tcli', 'ok:same', 'ok:same'],
     ['Swift (Mac app)', '6.0:same', '6.0:same'],
@@ -30,7 +30,7 @@ test('the mockup: two differences (older versions orange), one missing (red with
   ]);
   assert.deepEqual([result.differences, result.missing, result.ready], [2, 1, 2]);
   assert.equal(summaryText(result), '2 differences · 1 missing');
-  assert.deepEqual(missingHints(columns, result.rows), [{ key: 'codex:remote:2', machine: 'K01', tool: 'Codex', fix: 'Install Codex' }]);
+  assert.deepEqual(missingHints(columns, result.rows), [{ key: 'opencode:remote:2', machine: 'K01', tool: 'OpenCode', fix: 'Install OpenCode' }]);
 });
 
 test('the newest version is the reference wherever it is; numbers compare by value, not as text', async () => {

@@ -50,7 +50,7 @@ function mockServer({ devices, scopes, brokenStorage, peers, tier }) {
     Storage.prototype.getItem = function getItem(key) { if (key.startsWith('t-agent.settings-')) throw new Error('denied'); return original.call(this, key); };
     Storage.prototype.setItem = function setItem() { throw new Error('denied'); };
   }
-  const skills = home => ({ skills: ['t-attention', 'tcli'].map(name => ({ name, description: `The ${name} skill.`, claude: { installed: false, current: false, conflict: null, path: `${home}/.claude/skills/${name}/SKILL.md` }, codex: { installed: false, current: false, conflict: null, path: `${home}/.codex/skills/${name}/SKILL.md` } })), old_task_tracker: { claude: false, codex: false }, user: null });
+  const skills = home => ({ skills: ['t-attention', 'tcli'].map(name => ({ name, description: `The ${name} skill.`, claude: { installed: false, current: false, conflict: null, path: `${home}/.claude/skills/${name}/SKILL.md` } })), old_task_tracker: { claude: false }, user: null });
   const local = {
     '/auth/me': { work_dir: null, effective_work_dir: '/home/t/tasks', access_mode: 'remote', authenticator_bound: true, listen_host: '0.0.0.0' },
     '/api/settings-sync': peers ? { supported: true, scopes, keys: [], peers } : null,
@@ -64,7 +64,7 @@ function mockServer({ devices, scopes, brokenStorage, peers, tier }) {
     '/api/system/version': { app_version: '2.119.0', boot_id: 'b1' },
     '/api/system/engine-name': { name: 'Home Mac', default_name: 'home-mac', custom: true },
     '/api/peer-fs/settings': { enabled: false },
-    '/api/rule-sync': { role: 'off', codex: false, local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/home/t/.claude/CLAUDE.md', import_line: '@shared.md' },
+    '/api/rule-sync': { role: 'off', local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/home/t/.claude/CLAUDE.md', import_line: '@shared.md' },
     '/api/rule-sync/shared': { source: { local: true, name: 'Home Mac' } },
     '/api/remote-tokens': [],
     '/api/attention/tokens': { tokens: [] },
@@ -80,7 +80,7 @@ function mockServer({ devices, scopes, brokenStorage, peers, tier }) {
     '/auth/settings': { success: true, work_dir: '/k01/new' },
     '/peer-fs/settings': { enabled: true },
     '/agent-skills': skills('/Users/k'),
-    '/rule-sync': { role: 'receive', codex: true, local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/Users/k/.claude/CLAUDE.md', import_line: '@shared.md', following: null, received: { conflicts: [] } },
+    '/rule-sync': { role: 'receive', local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/Users/k/.claude/CLAUDE.md', import_line: '@shared.md', following: null, received: { conflicts: [] } },
     '/rule-sync/shared': { source: { local: false, name: 'Home Mac' } },
     '/attention/widget/settings': { enabled: false, language: 'auto', platform_supported: true, swiftc: true, running: false, building: false, last_error: null },
   };

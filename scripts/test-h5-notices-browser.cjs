@@ -156,7 +156,7 @@ async function phone(browser) {
   assert.deepEqual(await page.evaluate(() => window.ran), ['Due now · Call the bank:Later'], 'a row runs its action');
   assert.equal(await page.locator('.h5-notice-dim').count(), 0);
   // The dimming layer closes an opened banner on a tap; a long press opens one too.
-  await event(page, 'Link from ONCALL-CODEX', 'https://preview.example.dev/pr/42', { kind: 'link' });
+  await event(page, 'Link from ONCALL-OPEN', 'https://preview.example.dev/pr/42', { kind: 'link' });
   await page.locator(banner).waitFor();
   await settle(page);
   at = await rect(page, banner);

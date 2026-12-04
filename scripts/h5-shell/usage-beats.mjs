@@ -14,7 +14,7 @@ export const FLUSH_MS = 2 * 60 * 1000; // a batch goes this long after its first
 export const ACTIVITY = ['keydown', 'pointerdown', 'pointermove', 'touchstart', 'wheel'];
 export const MESSAGE = 't-agent-activity';
 export const SURFACES = ['sessions', 'learn', 'mindmaps', 'attention', 'settings', 'other'];
-const KINDS = new Set(['claude', 'codex', 'opencode', 'notebook']);
+const KINDS = new Set(['claude', 'opencode', 'notebook']);
 
 // Whether the clock runs at `now`: visible, and the last activity at most IDLE_MS ago (0: none yet).
 export const isActive = (now, lastActivity, visible) => Boolean(visible) && lastActivity > 0 && now - lastActivity >= 0 && now - lastActivity <= IDLE_MS;

@@ -175,7 +175,7 @@ I18n.add({
   "This map is kept on {1}, which can't be reached right now": '这张思维导图保存在 {1} 上，现在连不上那台电脑',
   "{1} can't be reached. Your answers are kept on this computer for now and moved to {1} when it is back.": '连不上 {1}。你的答题记录先保存在这台电脑上，等 {1} 恢复后会自动转过去。',
   'The counts are those of the last copy from {1} plus what you answered here.': '这些数字来自 {1} 最近一次的副本，再加上你在这里的答题。',
-  'Skills teach Claude Code and Codex to use T-Agent’s commands. They are installed on {1}, for both agents.': '技能让 Claude Code 和 Codex 学会使用 T-Agent 的命令。它们会安装在 {1} 上，两个智能体都可使用。',
+  'Skills teach Claude Code to use T-Agent’s commands. They are installed on {1}.': '技能让 Claude Code 学会使用 T-Agent 的命令。它们会安装在 {1} 上。',
   'A small window that stays above other windows on {1} and shows the tasks that need you, from that machine and its connected devices.': '一个停留在 {1} 其他窗口上方的小窗口，显示那台机器及其连接设备上需要你处理的任务。',
 
   // ---- Mac app card: the automatic rebuild after an update (MacApp.jsx) ----

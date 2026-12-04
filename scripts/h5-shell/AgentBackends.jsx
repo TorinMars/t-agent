@@ -12,9 +12,9 @@ import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { useSettingsTab } from './DeviceTarget.jsx';
 import { cardState, emptyDraft, saveBody } from './agent-backend.mjs';
 
-// "Agent backends" in Settings, Shared ("Agent backends" in docs/design/agent-backends.md): where Claude Code and Codex sessions send their requests.
-// Official is the person's own login and has nothing to set; DeepSeek and GLM each have a card with an own key, the Claude model, the Claude fast model
-// and the Codex model (the server's defaults show as the placeholders). One shared setting: the settings sync copies it to every linked engine, so the
+// "Agent backends" in Settings, Shared ("Agent backends" in docs/design/agent-backends.md): where Claude Code sessions send their requests.
+// Official is the person's own login and has nothing to set; DeepSeek and GLM each have a card with an own key, the Claude model and the Claude fast model
+// (the server's defaults show as the placeholders). One shared setting: the settings sync copies it to every linked engine, so the
 // cards read and save this machine's copy through /api/agent-backends/settings. A key is a secret: it goes to the server once and is never in an answer,
 // so a key field is never filled back (the dots of a saved key are a placeholder text, not the key). Each card saves by itself: Save is off until
 // something changes; Clear key is off without an own key and in the error colour when on. An older server without the route says so (nothing is hidden).
@@ -37,7 +37,7 @@ const LOOKS = {
 };
 const SUBTITLE = { deepseek: 'Shared by all your engines', glm: 'Zhipu AI · shared by all your engines' };
 const NOTE = {
-  deepseek: 'Claude: /model opus switches to DeepSeek Pro (no images). Codex: deepseek-flash takes images, deepseek-v4-pro does not; web search is off.',
+  deepseek: 'Claude: /model opus switches to DeepSeek Pro (no images).',
   glm: 'Defaults are used while a field is empty.',
 };
 const CLEAR_TITLE = { deepseek: 'Clear the DeepSeek key?', glm: 'Clear the GLM key?' };
@@ -78,7 +78,7 @@ function BackendCard({ id, label, saved, onAnswer }) {
     if (ok) await run({ backend: id, clear: true }, 'Key cleared');
   };
   const look = LOOKS[state.line];
-  const defaults = saved || { claude: {}, codex: {} };
+  const defaults = saved || { claude: {} };
   const regions = (saved && saved.regions) || [];
   const keyLabel = id === 'deepseek' ? (state.own ? 'Own DeepSeek key' : 'Own DeepSeek key (optional)') : 'GLM key';
   const keyHelp = id === 'deepseek'
@@ -120,7 +120,6 @@ function BackendCard({ id, label, saved, onAnswer }) {
       />
       {field('claude-model', 'Claude model', 'claudeModel', defaults.claude.default_model)}
       {field('claude-small', 'Claude fast model', 'claudeSmall', defaults.claude.default_small_model)}
-      {field('codex-model', 'Codex model', 'codexModel', defaults.codex.default_model)}
       <Hint id={`h5-backend-${id}-note`}>{t(NOTE[id])}</Hint>
       <Actions>
         <Button id={`h5-backend-${id}-clear`} color={state.canClear ? 'error' : undefined} disabled={busy || !state.canClear} onClick={() => void clearKey()}>{t('Clear key')}</Button>
@@ -147,13 +146,13 @@ export function AgentBackendsSection({ opened }) {
   useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
   return (
     <Section id="agent-backends" title="Agent backends" aside={<ScopeLabel id="agent-backends" scope="shared" />}>
-      <Hint>{t('Where Claude and Codex sessions send their requests. Choose it in New session, or switch a running session from its More menu.')}</Hint>
+      <Hint>{t('Where Claude sessions send their requests. Choose it in New session, or switch a running session from its More menu.')}</Hint>
       <Box className="h5-backend-official" sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, px: 1.5, py: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
         <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1 }}>
           <Typography variant="subtitle2" component="span">{t('Official')}</Typography>
           <Typography variant="caption" component="span" color="text.secondary">{t('Nothing to set')}</Typography>
         </Box>
-        <Typography variant="body2" component="p" color="text.secondary">{t('Claude: your Anthropic login. Codex: your OpenAI login and your own Codex config. Unchanged.')}</Typography>
+        <Typography variant="body2" component="p" color="text.secondary">{t('Claude: your Anthropic login. Unchanged.')}</Typography>
       </Box>
       {!supported ? (
         <Hint id="h5-backend-older" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>

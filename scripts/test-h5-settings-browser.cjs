@@ -205,12 +205,12 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.locator('#h5-vi-effective').textContent(), 'Address in use: wss://mine.example/ws');
     await page.fill('#h5-vi-key', 'dash-secret');
     await page.fill('#h5-vi-noise', '0.3');
-    await page.fill('#h5-vi-hotwords', 'Claude\nCodex');
+    await page.fill('#h5-vi-hotwords', 'Claude\nOpenCode');
     await page.selectOption('#h5-vi-language', 'en');
     await page.click('#h5-vi-save');
     await page.waitForFunction(() => state.vi.keySource === 'saved');
     const viPut = (await calls()).find(call => call.method === 'PUT' && call.url === '/api/speech/config');
-    assert.deepEqual(viPut.body, { apiKey: 'dash-secret', region: 'intl', language: 'en', model: 'asr-1', endpoint: 'wss://mine.example/ws', noiseThreshold: '0.3', hotwords: 'Claude\nCodex', vocabularyId: '' });
+    assert.deepEqual(viPut.body, { apiKey: 'dash-secret', region: 'intl', language: 'en', model: 'asr-1', endpoint: 'wss://mine.example/ws', noiseThreshold: '0.3', hotwords: 'Claude\nOpenCode', vocabularyId: '' });
     await page.waitForFunction(() => document.getElementById('h5-vi-key').value === '' && document.getElementById('h5-vi-key').placeholder === 'Saved; leave empty to keep it');
     assert.equal(await page.inputValue('#h5-vi-noise'), '0.3');
     // Delete the voice settings: its own question (title, what is removed and from where); Cancel keeps them, Delete removes them.

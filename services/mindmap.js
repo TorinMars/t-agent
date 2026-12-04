@@ -10,7 +10,7 @@
 // - A corrupt file is left alone and treated as absent, with one log line naming only the id. Map content is never logged: not even a JSON.parse
 //   message, which can quote it.
 //
-// Copies on every engine ("Mind maps on every engine" in docs/design/mind-maps.md; the rules are services/mindmap-merge.js, the transport
+// Copies on every engine ("Mind maps on the main engine" in docs/design/mind-maps.md; the rules are services/mindmap-merge.js, the transport
 // services/mindmap-sync.js). Each map carries `sync`: { vv, at, by, by_name, seq, conflict_of? }:
 // - vv / at / by / by_name: its version (a version vector, the time on this folder's hybrid clock, the engine and its name). A save here adds one to
 //   this engine's number in vv; the clock never goes back (max(now, the newest time seen + 1)).
@@ -668,6 +668,18 @@ function createMindmapService({
     return (await readAll()).filter(entry => entry.sync).map(entry => ({ ...pageSummary(entry), vv: entry.sync.vv }));
   }
 
+  // The versions of some ids, without their content: [{ id, kind: 'map' | 'tomb', vv }] (what an engine that hands its maps over asks the main engine).
+  async function exportVersions(ids) {
+    await prepare();
+    const out = [];
+    for (const id of ids) {
+      if (typeof id !== 'string' || !UUID.test(id)) continue;
+      const entry = await entryOf(id);
+      if (entry) out.push({ id, kind: entry.kind, vv: entry.sync.vv });
+    }
+    return out;
+  }
+
   // What this folder holds, for a company computer: [{ id, kind, seq, vv, opened_at, summary }].
   async function localEntries() {
     await prepare();
@@ -706,11 +718,39 @@ function createMindmapService({
     return removed;
   }
 
+  // An engine that is not the main one hands its maps over to the main engine ("Mind maps on the main engine" in docs/design/mind-maps.md): once the
+  // main engine has a version that equals or descends from this one's, the file moves to trash/ (not a tombstone: nothing that would delete the map on
+  // the main engine) and a tombstone of a delete the main engine has seen is dropped. `confirmed`: [{ id, vv }], the version that was checked; an entry
+  // saved here since (another version) stays. Returns how many entries left the folder.
+  async function release(confirmed) {
+    await prepare();
+    let released = 0;
+    for (const item of Array.isArray(confirmed) ? confirmed : []) {
+      if (!item || typeof item.id !== 'string' || !UUID.test(item.id)) continue;
+      const vv = merge.cleanVector(item.vv);
+      if (!vv) continue;
+      await serial(item.id, async () => {
+        const record = await load(item.id);
+        const sync = record ? syncOf(record) : null;
+        if (record && sync && merge.sameVector(sync.vv, vv)) {
+          await fs.rename(fileOf(item.id), path.join(trashDir, `${item.id}-${now().toISOString().replace(/[:.]/g, '-')}.json`));
+          known.delete(item.id);
+          released += 1;
+          return;
+        }
+        const tomb = tombs.get(item.id);
+        if (!record && tomb && merge.sameVector(tomb.sync.vv, vv)) { await dropTomb(item.id); released += 1; }
+      });
+    }
+    if (released) { await syncFolder(dir); await syncFolder(trashDir); }
+    return released;
+  }
+
   const onChanged = listener => { listeners.add(listener); return () => listeners.delete(listener); };
 
   return {
     list, get, head, create, update, remove, dir, trashDir, syncDir,
-    maxSeq, applyEntries, exportPage, exportIds, exportSummaries, localEntries, noteOpened, forget, purgeTombs, onChanged, prepare, settled,
+    maxSeq, applyEntries, exportPage, exportIds, exportVersions, exportSummaries, localEntries, noteOpened, forget, release, purgeTombs, onChanged, prepare, settled,
     identity: me,
   };
 }

@@ -1,4 +1,4 @@
-// The merge rules of the mind map copies kept on every normal linked engine ("Mind maps on every engine" in docs/design/mind-maps.md). Pure: no files,
+// The merge rules of the mind map copies kept on every normal linked engine ("Mind maps on the main engine" in docs/design/mind-maps.md). Pure: no files,
 // no clock, no network. services/mindmap.js stores what these functions decide; services/mindmap-sync.js carries the entries between engines.
 //
 // An entry is a map { kind: 'map', id, title, data, revision, created_at, updated_at, sync } or a tombstone { kind: 'tomb', id, deleted_at, revision,

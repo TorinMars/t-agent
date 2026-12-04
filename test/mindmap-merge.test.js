@@ -1,4 +1,4 @@
-// The merge rules of the mind map copies (services/mindmap-merge.js; "Mind maps on every engine" in docs/design/mind-maps.md). Pure: no files.
+// The merge rules of the mind map copies (services/mindmap-merge.js; "Mind maps on the main engine" in docs/design/mind-maps.md). Pure: no files.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

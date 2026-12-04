@@ -1,8 +1,11 @@
-// Mind maps on every engine ("Mind maps on every engine" in docs/design/mind-maps.md), in real Chromium with every route mocked here: this engine's
+// Mind maps on the main engine ("Mind maps on the main engine" in docs/design/mind-maps.md), in real Chromium with every route mocked here: this engine's
 // /api/mindmaps answers with `sync` (it keeps a copy of every map), so the list is this engine's own copy only, each row tagged with the engine it was
 // edited on last; a linked engine that keeps the copies too is never read for maps, an older one (`older`) still is, with its own tag; there is no
 // "Create on"; a company computer whose home is away says so above the list. An open map that changed on another engine reloads by itself when there
 // are no unsaved edits, and offers "Reload the newer version" when there are. At 390px (a touch phone) and 1440px.
+// With a main engine marked (the maps are kept only there, "Mind maps on the main engine") the list says "<name>, the main engine, is offline. Mind maps
+// open again when it is back." while it cannot be reached, with no rows and no "No mind maps yet"; opening a map says "This map is kept on <name>, the
+// main engine, which can't be reached right now"; a map open when it goes away keeps its edits and saves when it is back.
 // MINDMAP_SHOTS=<dir> saves screenshots (maps-list-*.png, maps-newer-*.png, maps-company-offline-390.png). MINDMAP_ONLY=<text> runs the matching cases.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -27,6 +30,7 @@ function makeWorld({ sync = {} } = {}) {
   const world = {
     servers: [OFFICE, OLD], log: [], maps: new Map(), oldMaps: new Map(), putFails: false,
     sync: { enabled: true, company_computer: false, cache_only: false, home_name: null, home_online: null, waiting: 0, engines: [SELF, { instance_id: OFFICE.instance_id, name: OFFICE.name }], older: [OLD.instance_id], ...sync },
+    mainDown: false, // the main engine cannot be reached (only with `sync.main`)
   };
   world.make = (store, title, data, by, minutes) => {
     n += 1;
@@ -51,6 +55,11 @@ async function serve(world, route) {
   if (pathname.startsWith('/api/mindmaps')) {
     world.log.push(`${method} ${pathname}`);
     const tail = pathname.slice('/api/mindmaps'.length);
+    if (world.mainDown) {
+      if (!tail && method === 'GET') return json({ maps: [], sync: { ...world.sync, main: { ...world.sync.main, online: false } } });
+      const name = world.sync.main.name;
+      return json({ error: 'MINDMAP_HOME_OFFLINE', message: !tail ? `${name}, the main engine, is offline. Mind maps open again when it is back.` : `This map is kept on ${name}, the main engine, which can't be reached right now` }, 503);
+    }
     if (!tail && method === 'GET') return json({ maps: [...world.maps.values()].map(summary).sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1)), sync: world.sync });
     if (!tail && method === 'POST') return json(world.make(world.maps, body.title, body.data || null, SELF, 0), 201);
     const [, id, part] = tail.match(/^\/([^/]+)(?:\/(head))?$/) || [];
@@ -194,7 +203,54 @@ async function newerCase(browser, touch) {
   await t.context.close();
 }
 
+const MAIN = { instance_id: 'engine-office', name: 'Office Mac', self: false, online: true };
+const mainSync = { engines: [{ instance_id: MAIN.instance_id, name: MAIN.name }], older: [], main: MAIN };
+
+async function mainCase(browser, touch) {
+  const world = makeWorld({ sync: mainSync });
+  const map = world.make(world.maps, 'Kept on the main', doc('first'), { instance_id: MAIN.instance_id, name: MAIN.name }, 5);
+  const t = await openPage(browser, world, { touch });
+  await t.openView();
+  await t.row('Kept on the main').waitFor({ timeout: 6000 });
+  check(await t.page.locator('.mm-banner').count() === 0, 'no note while the main engine answers');
+
+  // Open map, then the main engine goes away: the edit stays (the saver retries), the page does not lose it.
+  await t.press(t.row('Kept on the main').locator('.mm-row-open'));
+  await t.page.locator('.me-tpc', { hasText: 'first' }).waitFor();
+  world.mainDown = true;
+  await t.page.locator('.mm-canvas .map-container').focus();
+  if (touch) { await t.page.locator('.me-tpc', { hasText: 'Root' }).tap(); await t.press(t.page.locator('#mm-action-child')); await t.page.locator('#input-box').waitFor(); await t.page.keyboard.type('Typed offline'); await t.page.keyboard.press('Enter'); }
+  else { await t.page.keyboard.press('Home'); await t.page.keyboard.press('Tab'); await t.page.locator('#input-box').waitFor(); await t.page.keyboard.type('Typed offline'); await t.page.keyboard.press('Enter'); }
+  await t.page.waitForFunction(() => !document.querySelector('#input-box'));
+  await t.page.locator('.mm-status[data-state="retrying"]').waitFor({ timeout: 8000 });
+  check(await t.page.locator('.me-tpc', { hasText: 'Typed offline' }).count() === 1, 'the typed topic is still on the page');
+  const draft = await t.page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('h5-mindmap-draft:')).length);
+  check(draft >= 1, 'the unsaved edit is kept as a draft in this browser');
+  world.mainDown = false;
+  await t.page.locator('.mm-status[data-state="saved"]').waitFor({ timeout: 20000 });
+  check(JSON.stringify(map.data).includes('Typed offline'), 'the edit reached the main engine when it was back');
+  await t.press(t.page.locator('#mm-back'));
+  await t.page.locator('.mm-list').waitFor({ state: 'visible' });
+
+  // The main engine away: the list is empty with one clear line, and opening a map says where it is kept.
+  world.mainDown = true;
+  await t.page.reload();
+  await t.page.waitForFunction(() => typeof window.notify === 'function');
+  await t.openView();
+  await t.page.locator('.mm-banner[data-part="main-offline"]').waitFor({ timeout: 6000 });
+  const text = await t.page.locator('.mm-banner').textContent();
+  check(text === 'Office Mac, the main engine, is offline. Mind maps open again when it is back.', `the line: ${text}`);
+  check(await t.page.locator('.mm-row').count() === 0, 'no rows: this engine keeps no map');
+  check(await t.page.locator('.mm-note').count() === 0, 'no "No mind maps yet" under the line');
+  await t.shot(`maps-main-offline-${touch ? 390 : 1440}.png`);
+  const width = await t.page.evaluate(() => ({ page: document.documentElement.scrollWidth, inner: window.innerWidth }));
+  check(width.page <= width.inner, `nothing scrolls sideways: ${JSON.stringify(width)}`);
+  await t.context.close();
+}
+
 const CASES = {
+  'phone: the main engine keeps the maps; away, the list says so and an open map keeps its edits': browser => mainCase(browser, true),
+  'computer: the main engine keeps the maps; away, the list says so and an open map keeps its edits': browser => mainCase(browser, false),
   'phone: the list is this engine\'s copy, tagged by where each map was edited': browser => listCase(browser, true),
   'computer: the list is this engine\'s copy, tagged by where each map was edited': browser => listCase(browser, false),
   'phone: an open map gets a newer version': browser => newerCase(browser, true),
@@ -226,5 +282,5 @@ const CASES = {
   }
   assert.deepEqual(failures, [], 'all checks pass');
   assert.deepEqual(pageErrors, [], 'no page errors');
-  console.log('Mind maps on every engine passed.');
+  console.log('Mind maps on the main engine passed.');
 })().catch(error => { console.error(error); console.error(failures); process.exit(1); });

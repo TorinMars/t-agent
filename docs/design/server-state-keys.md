@@ -62,6 +62,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `agent_skills_v1` | system_state | device | what the agent skills installer wrote on this machine (a hash and time per agent and skill), so a hand-edited skill file is not replaced by the automatic update: it describes files of this machine | `services/agent-skills.js` |
 | `service_links_v1` | system_state | device | the service links of this machine and their tokens | `services/service-links.js` |
 | `settings_sync_keypair_v1` | system_state | device | this machine's key pair for the sync envelopes (the private key encrypted) | `services/settings-sync.js` |
+| `personal_outbox_v1` | system_state | device | writes of the person's own data that did not reach the main engine yet (per feature, in order, deleted once it confirms; never a copy of the data): it exists only until this machine can reach the main engine | `services/personal-home.js` |
 | `device_tier_v1` | system_state | device | the "Company computer" flag of this machine | `services/device-tier.js` |
 | `sign_in_handover_v1` | system_state | device | whether this machine accepts sign-in hand-overs from its linked engines (Settings → Devices): a choice about logins to this machine | `services/sign-in-handover.js` |
 | `peer_fs_v1` | system_state | device | whether linked sessions may read this machine's files (settings sync group peer-fs: device) | `services/peer-fs-settings.js` |
@@ -128,7 +129,7 @@ Moved since: `ui_usage_v1` (the "Record button use" switch) is shared through th
 
 Not key / value rows, so not in the registry; listed so the picture is whole. Tables of the person's work are owned by the engine that runs it and reached from the others through the service link (location transparency), unless named otherwise.
 
-- Personal, synced (the Learn sync): `learn_cards`, `learn_reviews`, `learn_card_moves`. Personal, synced (the usage data sync): `ui_events`, `ui_controls`. Personal, a copy on every normal engine (the mind map sync, [mind-maps.md](mind-maps.md)): the files of `<data folder>/mindmaps/` with `sync/state.json` and `sync/tombstones/`.
+- Personal, synced (the Learn sync): `learn_cards`, `learn_reviews`, `learn_card_moves`. Personal, synced (the usage data sync): `ui_events`, `ui_controls`. Personal, kept only on the main engine once one is marked (a copy on every normal engine while none is; the mind map sync, [mind-maps.md](mind-maps.md)): the files of `<data folder>/mindmaps/` with `sync/state.json` and `sync/tombstones/`.
 - Owned by their engine, reached through the link: `tasks`, `task_terminals` and the default-terminal tables, `task_todos`, `agent_conversations`, `apps` (no longer used), `repo_cleanups`.
 - This machine's connections and access: `remote_servers`, `remote_access_tokens`, `engine_access_tokens`, `engine_pairing_codes`, `attention_tokens`, `client_auth`, `client_passkeys` (per host name, [passkey-login.md](passkey-login.md)), `users` (`work_dir` is the device setting "Working directory").
 - Per engine today, with an item of the single-system-image program to change it: `attention_items` and `attention_events` (a read copy on every engine, "attention-replicated"). Also per engine: `task_groups` and `bookmarks`.

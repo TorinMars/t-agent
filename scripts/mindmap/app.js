@@ -40,7 +40,7 @@ const CODE_MESSAGES = {
   MINDMAP_LIMIT: 'No more maps can be created (limit reached)',
 };
 // While a map or the list is shown, the page asks this engine every POLL_MS whether the open map changed (on any engine: maps are copied to every
-// linked engine, "Mind maps on every engine" in docs/design/mind-maps.md), and reads the list again every LIST_EVERY polls.
+// linked engine, "Mind maps on the main engine" in docs/design/mind-maps.md), and reads the list again every LIST_EVERY polls.
 const POLL_MS = 10000;
 const LIST_EVERY = 3;
 const STATE_TEXT = { saved: 'Saved', dirty: 'Saving...', saving: 'Saving...', retrying: 'Not saved, retrying...', conflict: 'Conflict: not saved', rejected: 'Not saved' };
@@ -217,7 +217,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   const lists = new Map();
   // Where this engine keeps the maps (`sync` of its list answer, services/mindmap-sync.js): undefined until it answered, null when it does not say
   // (the sync is off, or an older server: every service is listed as before), else { enabled, engines, older, cache_only, home_name, home_online,
-  // waiting }. With the sync every map is in this engine's own list; a linked engine is read itself only when it is too old to keep a copy (`older`).
+  // waiting, main }; `main` ({ name, self, online }) is set once a main engine is marked: the maps are kept only there. With the sync every map is in this engine's own list; a linked engine is read itself only when it is too old to keep a copy (`older`).
   let syncInfo;
   let loadSeq = 0;
   // The map that was open last (the shared page state, the same on every device): opened once the lists have answered, unless the person opened or made
@@ -524,7 +524,14 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       const text = `${tr(`${syncInfo.home_name} can't be reached. These are the maps opened on this computer lately; changes are kept here and move to ${syncInfo.home_name} when it is back.`)}${waitingCount ? ` ${tr(`${waitingCount} changes wait.`)}` : ''}`;
       parts.push(el('p', { class: 'mm-banner', role: 'status', 'data-part': 'home-offline', text }));
     }
+    // The main engine keeps the maps and cannot be reached: this engine keeps none, so the list is empty and says why (no "No mind maps yet" under it).
+    const mainAway = syncOn() && Boolean(syncInfo.main) && syncInfo.main.self === false && syncInfo.main.online === false;
+    if (mainAway) {
+      const name = syncInfo.main.name || tr('The main engine');
+      parts.push(el('p', { class: 'mm-banner', role: 'status', 'data-part': 'main-offline', text: tr(`${name}, the main engine, is offline. Mind maps open again when it is back.`) }));
+    }
     if (maps.length) parts.push(el('div', { class: 'mm-section-rows', role: 'list' }, ...maps.map(({ src, map }) => mapRow(src, map, tagged))));
+    else if (mainAway && !waiting.length) { /* the banner says it */ }
     else if (waiting.length === shown.length && waiting.every(src => listOf(src).status === 'loading')) parts.push(note(tr('Loading...')));
     else if (query && all.length) parts.push(note(tr('No maps match')));
     else if (!waiting.length || !all.length) parts.push(note(tr(waiting.length ? 'No mind maps' : 'No mind maps yet. Create one or import a file.')));

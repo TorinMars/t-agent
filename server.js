@@ -356,7 +356,11 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
     ['/attention', attentionRoutes.router],
     ['/access', require('./routes/access').createAccessRouter({ service: () => accessLog, mode: () => getClientAuth().accessMode() })],
     ['/learn', require('./routes/learn').createLearnRouter({ requireAuth: noAuth })],
+    // The person's own data the main engine serves to the others' pages (services/personal-home.js): the mind maps, through the same router as /api/mindmaps.
+    ['/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: () => (config.mindmapSyncEnabled ? require('./services/mindmap-sync').getMindmapSync() : null) })],
   ]));
+  // What the main engine runs for another engine's page, per feature (POST /v1/personal-home; the next features register here too).
+  require('./services/personal-home').getPersonalHome().register(require('./services/mindmap-sync').FEATURE, { allow: require('./services/mindmap-sync').allowsHomeRequest });
 }
 app.use('/api/remote/v1', require('./routes/remote-api'));
 // Standard Engine API. The Client package bundles it by default and exposes the same protocol as a standalone Engine.
@@ -805,6 +809,8 @@ server.listen(config.port, config.host, () => {
     instanceId: () => { try { return require('./services/engine-identity').getEngineIdentity().engine_id; } catch { return ''; } },
   }));
   usageDigest.start();
+  // The home of the person's own data (the main engine): its events and the outboxes of the features start here, before the features that use it.
+  require('./services/personal-home').getPersonalHome().start();
   // Mind maps follow the links from here on (services/mindmap-sync.js).
   if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().start();
   // The read copies of the linked engines' T-Attention items follow the links from here on (services/attention-copy.js); this engine's own items are
@@ -899,5 +905,5 @@ server.listen(config.port, config.host, () => {
 });
 
 // Do not let a terminal's foreground job (an agent that ignores SIGHUP holds its session lock) become an orphan after the Client exits.
-process.on('exit', () => { require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
+process.on('exit', () => { require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { terminal.markStopping(); process.exit(0); });

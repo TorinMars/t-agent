@@ -42,6 +42,8 @@ router.use('/task-order', require('./task-order').createEngineTaskOrderRouter())
 router.use('/settings-sync', require('./settings-sync').createEngineSettingsSyncRouter());
 // Writes of the core settings forwarded to this engine as the main one (routes/main-settings.js), link tokens only; request and answer travel sealed.
 router.use('/main-settings', require('./main-settings').createEngineMainSettingsRouter());
+// The person's own data on the main engine (routes/personal-home.js), link tokens only; request and answer travel sealed.
+router.use('/personal-home', require('./personal-home').createEnginePersonalHomeRouter());
 // The English learning sync between linked services (routes/learn-sync.js), link tokens only; the rows travel sealed for the link.
 router.use('/learn-sync', require('./learn-sync').createEngineLearnSyncRouter());
 // The usage data sync between linked services (routes/ui-events-sync.js), link tokens only; the rows travel sealed for the link.
@@ -262,6 +264,9 @@ function infoHandler(req, res) {
       // settings:main: POST /v1/main-settings, the writes of core settings that another linked engine forwards to this one when it is the main engine
       // (services/main-engine.js); with the sync off this engine cannot be one.
       ...(require('../services/settings-sync').syncEnabled() ? [require('../services/main-engine').CAPABILITY] : []),
+      // personal:home: POST /v1/personal-home, the requests for the person's own data (mind maps now) that another linked engine sends to this one when it is
+      // the main engine (services/personal-home.js); with the sync off this engine cannot be one.
+      ...(require('../services/settings-sync').syncEnabled() ? [require('../services/personal-home').CAPABILITY] : []),
       // learn:sync: GET|PUT /v1/learn-sync, POST /v1/learn-sync/pull and the home routes of a company computer (routes/learn-sync.js), the English
       // learning data linked services keep as one set (link tokens only). Off with SETTINGS_SYNC_ENABLED=false or LEARN_SYNC_ENABLED=false.
       ...(require('../services/learn-sync').syncEnabled() ? [require('../services/learn-sync').CAPABILITY] : []),

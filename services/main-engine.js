@@ -41,8 +41,16 @@ function importFromSync({ db }, owner, value) {
   const object = syncStore.objectOrNull(value);
   const mark = object === null ? null : cleanMark(object);
   if (object !== null && !mark) throw fault('INVALID_SYNC_VALUE', 400);
+  const before = cleanMark(syncStore.readState(db, STATE_KEY));
   syncStore.writeState(db, STATE_KEY, mark);
+  if ((before && before.instance_id) !== (mark && mark.instance_id)) notifyMarkChange(db);
 }
+
+// Listeners of a change of WHICH engine is the main one (the mark came in from a peer, or this engine chose): the features whose data lives on the main
+// engine ("The home of personal data" in docs/design/settings-sync.md) move or look again. `db` tells a test's database from the real one.
+const markListeners = new Set();
+const onMarkChange = listener => { markListeners.add(listener); return () => markListeners.delete(listener); };
+function notifyMarkChange(db) { for (const listener of [...markListeners]) { try { listener(db); } catch { /* a listener's own failure */ } } }
 
 function createMainEngine(options) {
   const {
@@ -138,7 +146,9 @@ function createMainEngine(options) {
     if (!found) throw fault('VALIDATION_FAILED', 400);
     if (found.company_computer) throw fault('MAIN_ENGINE_COMPANY', 400);
     if (found.supported === false) throw fault('MAIN_ENGINE_UNSUPPORTED', 400);
+    const before = mark();
     syncStore.writeState(db, STATE_KEY, cleanMark({ instance_id: found.instance_id, name: found.name }));
+    if (!before || before.instance_id !== found.instance_id) notifyMarkChange(db);
     // The mark gets its version at once (a round must not see the old mark as the newer one) and syncs through the normal save hook.
     try { settingsSync.reconcile(['main-engine']); } catch { /* the hook below looks again */ }
     syncStore.settingChanged('main-engine');
@@ -234,4 +244,4 @@ function getMainEngine() {
   return singleton;
 }
 
-module.exports = { createMainEngine, getMainEngine, exportForSync, importFromSync, cleanMark, mainKeyFrom, aadOf, STATE_KEY, CAPABILITY };
+module.exports = { createMainEngine, getMainEngine, exportForSync, importFromSync, cleanMark, mainKeyFrom, aadOf, onMarkChange, STATE_KEY, CAPABILITY };

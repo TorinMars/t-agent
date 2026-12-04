@@ -23,7 +23,7 @@ const SECTIONS = {
   workdir: 'tasks-files', oss: 'tasks-files', 'agent-skills': 'tasks-files', 'claude-code': 'tasks-files', 'browser-ext': 'tasks-files', 'browser-workflows': 'tasks-files', 'agent-backends': 'tasks-files', 'agent-config': 'tasks-files',
   voice: 'voice-translate', translate: 'voice-translate',
   'key-haptics': 'keyboard',
-  link: 'devices', 'peer-fs': 'devices', 'sign-in': 'devices', 'public-address': 'devices', 'rule-sync': 'devices', advanced: 'devices', connect: 'devices', remote: 'devices',
+  'main-engine': 'devices', link: 'devices', 'peer-fs': 'devices', 'sign-in': 'devices', 'public-address': 'devices', 'rule-sync': 'devices', advanced: 'devices', connect: 'devices', remote: 'devices',
   access: 'account', authenticator: 'account', passkeys: 'account', 'access-devices': 'account', 'access-alerts': 'account',
   'usage-record': 'usage-data', 'usage-top': 'usage-data', 'usage-unused': 'usage-data', 'usage-store': 'usage-data',
   'usage-time': 'usage-data', 'usage-time-record': 'usage-data', 'usage-memories': 'usage-data', 'usage-digest': 'usage-data',

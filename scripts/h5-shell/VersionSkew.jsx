@@ -16,6 +16,7 @@ export const PHRASES = {
   'learn:sync': 'Learn progress',
   'page-state:sync': 'Recent sessions and layout',
   'settings:sync': 'Shared settings',
+  'settings:main': 'Main engine',
   'task-order': 'Task order',
   'updated-notice': 'Update notices',
   'notify:relay': 'Notification sending',

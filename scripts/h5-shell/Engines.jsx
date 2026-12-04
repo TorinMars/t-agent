@@ -31,6 +31,7 @@ import { EnvironmentSection } from './EnvironmentCompare.jsx';
 import { ADVANCED_SECTIONS } from './settings-target.mjs';
 import { ScopeLabel, SettingsSyncStatus, SyncNote, refreshSettingsSync, useSyncAfterSave } from './ScopeLabel.jsx';
 import { orderDevices } from './device-order.mjs';
+import { MainEngineSection } from './MainEngine.jsx';
 import { InTab, LocalOnly, refreshDeviceTargets, useDeviceTargets, useSettingsTab } from './DeviceTarget.jsx';
 import { tierBlock, tierCaption, tierHome } from './device-target.mjs';
 import { errorLabel } from './engine-errors.mjs';
@@ -686,6 +687,7 @@ export function DevicesGroup({ state, ui, request = null }) {
   const environment = <InTab part="environment"><EnvironmentSection opened={opened} localName={sourceName} /></InTab>;
   return (
     <Group id="devices" title="Devices" request={request} onOpen={() => { void load(); setTierShown({}); setOpened(count => count + 1); }}>
+      <InTab part="main-engine"><MainEngineSection opened={opened} /></InTab>
       <InTab part="settings-sync"><SettingsSyncStatus opened={opened} /></InTab>
       {shownList ? <ShownDevices placed={placed} localName={localName} showProps={showProps}>{status}</ShownDevices> : null}
       {listShown ? (

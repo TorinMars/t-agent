@@ -20,6 +20,7 @@ export const PART_INFO = {
   voice: { title: 'Voice input', hint: 'Applies at once on this device, without Save. When off, the microphone buttons are hidden and the microphone is not used.', keywords: ['voice', 'microphone', 'speech', 'dictation', 'Alibaba Cloud', 'DashScope', 'hot words', 'noise'] },
   translate: { title: 'Translation', hint: 'One key per provider, stored encrypted on the client and never sent to the browser or remote engines. The selected provider is used after saving. Only input with Chinese is translated; terminals on remote engines work too.', keywords: ['translate', 'API key', 'provider', 'endpoint', 'model'] },
   'key-haptics': { title: 'Vibration on key taps', keywords: ['haptic', 'vibrate', 'keyboard', 'keys'] },
+  'main-engine': { title: 'Main engine', hint: 'The engine that holds the shared settings. They are changed on it and sent to every engine.', keywords: ['primary engine', 'shared settings', 'which engine', 'linked devices'] },
   'settings-sync': { title: 'Settings sync', keywords: ['sync', 'shared', 'copy settings', 'linked devices'] },
   'task-list-devices': { title: 'Show in task list', hint: 'Which devices the task list shows. One choice for all linked devices.', keywords: ['hide device', 'visible', 'task list'] },
   'engine-name': { title: 'Devices', hint: 'The machines whose tasks and terminals this page shows, by name. To add one, link it below.', keywords: ['device list', 'rename', 'engine', 'restart', 'company computer', 'update'] },

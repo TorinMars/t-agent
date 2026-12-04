@@ -489,4 +489,11 @@ I18n.add({
   '{2} wants to go to {1}. Allow it?': '{2} 想访问 {1}。允许吗？',
   'Needs you · {1}': '需要你 · {1}',
   'Always allow on {1}': '始终允许在 {1} 上',
+  // ---- Main engine (main-engine.mjs: the confirmation, the line under the tabs, the locked parts; core-fetch.mjs: the errors of a write) ----
+  'Make {1} the main engine?': '要把 {1} 设为主引擎吗？',
+  'Shared settings are then changed on {1} and sent to every engine. The copy on {1} becomes the one every engine uses.': '之后共享设置会在 {1} 上修改，并发送给每个引擎。{1} 上的这一份会成为所有引擎使用的设置。',
+  'Changes are saved on {1}, the main engine, and sent to every engine.': '修改会保存在主引擎 {1} 上，并发送给每个引擎。',
+  '{1}, the main engine, is offline. Shared settings can be changed when it is back.': '主引擎 {1} 已离线。等它回来后才能修改共享设置。',
+  'This device is not linked to {1}, the main engine. Link it to change shared settings.': '本机没有链接到主引擎 {1}。链接后才能修改共享设置。',
+  'Update {1} to change shared settings.': '请先升级 {1}，才能修改共享设置。',
 });

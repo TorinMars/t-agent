@@ -10,6 +10,8 @@
 // - Any failure (the network, an error status, no key, an engine without the route, audio that cannot be decoded) reads that play with this
 //   device's voice instead and calls `onNotice(reason)`; the page shows one short notice per page load. No key (409) and no route (404) stay for
 //   the page load: later plays use this device's voice at once.
+import { coreFetch } from './core-fetch.mjs';
+
 
 export const SPEECH_URL = '/api/learn/speech';
 export const STATUS_URL = '/api/learn/speech/status';
@@ -78,8 +80,9 @@ export function voiceState(status) {
     hasKey: part.has_key === true, workspace: typeof part.workspace === 'string' ? part.workspace : '',
   };
 }
+// The key and the status are core settings: `coreFetch` (core-fetch.mjs) sends them to the main engine once one is marked, and says why when it cannot.
 // Saves ({ api_key, workspace }) or removes (null) the Bailian key: the new status, or throws an Error with the server's message and `status`.
-export async function saveBailianKey(body, fetchImpl = (...args) => fetch(...args)) {
+export async function saveBailianKey(body, fetchImpl = (...args) => coreFetch(...args)) {
   const init = body
     ? { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(body) }
     : { method: 'DELETE', headers: { 'X-Requested-With': 'XMLHttpRequest' } };
@@ -92,7 +95,7 @@ export async function saveBailianKey(body, fetchImpl = (...args) => fetch(...arg
 
 // Asks the server whether the Bailian voice can read: { bailian }, { unsupported: true } for an engine without the route (404), or
 // { ready: false, reason: 'failed' } when the question fails.
-export async function fetchVoiceStatus(fetchImpl = (...args) => fetch(...args)) {
+export async function fetchVoiceStatus(fetchImpl = (...args) => coreFetch(...args)) {
   try {
     const res = await fetchImpl(STATUS_URL, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
     if (res.status === 404) return { unsupported: true };

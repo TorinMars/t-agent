@@ -184,7 +184,7 @@ async function menuRow(t, label) {
   const ids = await menuIds(page);
   assert.ok(ids.indexOf('h5-header-workflow') > -1, `${label}: the row is there (${ids})`);
   assert.equal(ids[ids.indexOf('h5-header-workflow') - 1], 'h5-header-vscode', `${label}: right after Open in VS Code`);
-  assert.equal(ids[ids.indexOf('h5-header-workflow') + 1], 'h5-header-remember', `${label}: before Remember this`);
+  assert.equal(ids[ids.indexOf('h5-header-workflow') + 1], 'h5-refresh', `${label}: before Refresh the page`);
   const row = page.locator('#h5-header-workflow');
   assert.equal(await row.textContent(), 'Run browser workflow…');
   assert.equal(await row.getAttribute('role'), 'menuitem');
@@ -196,7 +196,7 @@ async function menuRow(t, label) {
   await showSession(t, 'shell');
   await openMore(t);
   assert.equal(await page.locator('#h5-header-workflow').count(), 0, `${label}: no row in a plain shell`);
-  assert.ok((await menuIds(page)).includes('h5-header-remember'), `${label}: the rest of the menu stays`);
+  assert.ok((await menuIds(page)).includes('h5-refresh'), `${label}: the rest of the menu stays`);
   await page.keyboard.press('Escape');
   await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
 }

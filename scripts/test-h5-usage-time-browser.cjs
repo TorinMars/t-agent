@@ -313,7 +313,7 @@ async function checkMemories(page, server, { touch, wide }) {
   await wait(() => server.digest === true, 'the digest switch saved');
   await press(page, touch, page.locator('#h5-memories-digest-again'));
   await wait(() => server.requests.some(r => r.method === 'POST' && r.path === '/api/memories/digest' && JSON.parse(r.body).week === '2026-W47'), 'write it again');
-  assert.equal(await page.locator('#h5-memories-list .h5-memory').first().locator('.h5-memory-text').textContent(), 'From the header');
+  assert.equal(await page.locator('#h5-memories-list .h5-memory').first().locator('.h5-memory-text').textContent(), 'Board deck goes out on Friday');
   assert.equal(await page.locator('#h5-memories-list .h5-memory[data-uid="d1"]').count(), 0, 'the digest is the card, not a row');
   // More as the end of the list comes into view.
   await page.locator('#h5-memories-more').scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {}); // it may have loaded already
@@ -397,19 +397,19 @@ async function checkRemember(page, server, { touch }) {
     await press(page, touch, page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Remember this' }));
   }, 'Board deck goes out on Friday');
   assert.deepEqual(note, { text: 'Board deck goes out on Friday', task: 'inst-home|2' });
-  // The session header's More, while a session is shown.
+  // The session header's More menu does not have it any more (it is in the row menu of the session).
   if (touch) await page.evaluate(() => window.H5UI.actions.closeTasks && window.H5UI.actions.closeTasks());
   await page.waitForFunction(() => Boolean(window.H5UI.get().shownTarget));
-  note = await remember(page, server, touch, async () => {
-    await press(page, touch, page.locator('#h5-header-more'));
-    await press(page, touch, page.locator('#h5-header-remember'));
-  }, 'From the header');
-  assert.equal(note.task, 'inst-home|1');
-  assert.match(note.session, /^inst-home\|1\|/);
+  await press(page, touch, page.locator('#h5-header-more'));
+  await page.locator('#h5-header-more-menu').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-header-remember').count(), 0, 'no Remember this in the header menu');
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
   // Cancel saves nothing.
   const count = server.notes.length;
-  await press(page, touch, page.locator('#h5-header-more'));
-  await press(page, touch, page.locator('#h5-header-remember'));
+  await tasks();
+  await press(page, touch, page.locator('.h5-terminal-row[data-session="c1"] .h5-terminal-more'));
+  await press(page, touch, page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Remember this' }));
   await page.locator('#h5-task-dialog.h5-remember-dialog').waitFor({ state: 'visible' });
   await page.locator('#h5-remember-text').fill('not this one');
   await press(page, touch, page.locator('#h5-task-dialog-cancel'));

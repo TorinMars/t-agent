@@ -1,16 +1,16 @@
 // "Switch backend" in the page ("Switch backend" in docs/design/agent-backends.md), in real Chromium with every route mocked (no real provider, no key: the keys
 // below do not exist), at computer size (1440x900, a mouse) and phone size (390x844, touch):
-// - Who has it: the session header's More menu row `#h5-session-backend` for a Claude session, none for a plain terminal or a row of an agent the page no longer has (codex, opencode); the session row's
+// - Who has it: the session row's menu of the task list has "Switch backend…" for a Claude session (the header's More menu has no session actions any more), none for a plain terminal or a row of an agent the page no longer has (codex, opencode); the session row's
 //   menu of the task list has "Switch backend…" for the same sessions; the blue tag of the header is a button "Switch backend" that opens the same dialog.
 // - The dialog: the options with their notes (Official's login, "<model> · key saved", "No key yet" with "Add key", the engine's reason for an unavailable
 //   one); the current one marked "now"; Switch stays off until another backend is chosen; "Add key" goes to Settings, Agent backends.
 // - Idle: POST { backend }. Working (the answer's state): the warning, "Stop and switch", POST { backend, force: true }. A 409 AGENT_BUSY of an idle-looking
 //   session turns the dialog into that state. While the request runs: "Restarting on <Label>…" and the buttons are off. A failure is said in the dialog and the
 //   tag is unchanged. Success: the dialog closes, the tag follows, the capsule "Now on <Label>", the terminal reconnects; Official clears the tag, also in Recent.
-// - Fork ("Fork" in docs/design/agent-backends.md): the row `#h5-session-fork` ("Fork to another backend…", also in the session row's menu) opens the same dialog in fork mode: title "Fork session",
+// - Fork ("Fork" in docs/design/agent-backends.md): the entry "Fork to another backend…" of the session row's menu opens the same dialog in fork mode: title "Fork session",
 //   starts on the first other usable backend, no warning and no force even while the session works, the button "Fork"; POST …/terminals { agent, backend?, fork_from }; the NEW session opens and the old one is
-//   not touched; a refusal is said in the dialog; an engine without `terminal:fork` has the row off with the reason.
-// - A linked engine goes through the proxy routes; one without `terminal:backend-switch` has the row off with the reason, and a pair it cannot run is off.
+//   not touched; a refusal is said in the dialog; an engine without `terminal:fork` has the entry off with the reason ("Switch backend: K01 needs an update first").
+// - A linked engine goes through the proxy routes; one without `terminal:backend-switch` has the entry off with the reason ("Switch backend: K01 needs an update first"), and a pair it cannot run is off.
 // SCREENSHOTS=<dir> saves the dialogs.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -159,9 +159,19 @@ async function openPage(browser, wide) {
     await settled(page);
   };
   const closeMenu = async () => { await page.keyboard.press('Escape'); await page.locator('#h5-header-more-menu').waitFor({ state: 'detached', ...SHORT }); };
-  const openDialog = async () => {
-    await more();
-    await press(page.locator('#h5-session-backend'));
+  // The session's actions are in the row menu of the task list (the header's More menu has none): the menu of the SHOWN session's row.
+  const rowMenu = async () => {
+    await openSheet();
+    const row = page.locator('#h5-tasks .h5-terminal-row:has(.h5-terminal-main[aria-current="true"])').first();
+    await row.waitFor(SHORT);
+    await press(row.locator('.h5-terminal-more'));
+    await page.locator('#h5-session-menu-actions').waitFor(SHORT);
+    await settled(page);
+  };
+  const rowItem = label => page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: label }).first();
+  const openDialog = async (label = 'Switch backend…') => {
+    await rowMenu();
+    await press(rowItem(label));
     await page.locator('#h5-backend-switch').waitFor(SHORT);
     await page.locator('#h5-backend-switch .h5-backend-option').first().waitFor(SHORT);
     await settled(page);
@@ -174,7 +184,7 @@ async function openPage(browser, wide) {
     node.dataset.backend, node.querySelector('input').disabled, node.querySelector('.h5-backend-note').textContent, Boolean(node.querySelector('.h5-backend-now')),
   ]));
   const tag = () => page.locator('.h5-header .h5-backend-badge');
-  return { context, page, server, pageErrors, wide, press, openSheet, closeSheet, show, more, closeMenu, openDialog, closeDialog, notes, tag };
+  return { context, page, server, pageErrors, wide, press, openSheet, closeSheet, show, more, closeMenu, rowMenu, rowItem, openDialog, closeDialog, notes, tag };
 }
 
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name) }); };
@@ -184,19 +194,19 @@ async function whoChecks(t) {
   const { page, wide, show, more, closeMenu, tag } = t;
   const size = wide ? 'computer' : 'phone';
   await show('Claude 1');
+  // The header's More menu has no backend rows any more; the row menu of the shown session has them, before the stopping items.
   await more();
-  const labels = await page.locator('#h5-header-more-menu [role="menuitem"]').allTextContents();
-  const at = labels.findIndex(text => /^Restart session/.test(text));
-  assert.match(labels[at + 1] || '', /^Switch backend…/, `${size}: "Switch backend…" comes right after Restart session`);
-  assert.equal(await page.locator('#h5-session-backend').isEnabled(), true, `${size}: a local Claude session can switch`);
+  assert.equal(await page.locator('#h5-session-backend, #h5-session-fork').count(), 0, `${size}: the header menu has no backend rows`);
   await closeMenu();
+  await t.rowMenu();
+  const labels = await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();
+  assert.equal(labels[labels.indexOf('Switch backend…') + 1], 'Fork to another backend…', `${size}: Fork comes right after Switch backend`);
+  assert.ok(labels.indexOf('Switch backend…') < labels.indexOf('Restart in the working directory'), `${size}: before the stopping items`);
+  assert.equal(await t.rowItem('Switch backend…').getAttribute('aria-disabled'), null, `${size}: a local Claude session can switch`);
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
+  await t.closeSheet();
   assert.equal(await tag().count(), 0, `${size}: Official has no tag`);
-  for (const title of ['Old agent 2', 'Terminal 1', 'Old agent 1']) {
-    await show(title);
-    await more();
-    assert.equal(await page.locator('#h5-session-backend').count(), 0, `${size}: ${title} has no "Switch backend…"`);
-    await closeMenu();
-  }
   // The session row's menu in the task list.
   await t.openSheet();
   for (const [title, has] of [['Claude 1', true], ['Old agent 2', false], ['Terminal 1', false], ['Old agent 1', false]]) {
@@ -251,6 +261,7 @@ async function switchChecks(t) {
   await shot(page, `${size}-2-after.png`);
   assert.ok((await page.evaluate(() => window.sockets.length)) >= 2, `${size}: the terminal connected again`);
   // The tag opens the dialog: DeepSeek is the current one now.
+  await t.closeSheet(); // the phone's task sheet (where the row menu was) would cover the header
   await press(tag());
   await page.locator('#h5-backend-switch .h5-backend-option').first().waitFor(SHORT);
   assert.deepEqual((await notes()).map(row => [row[0], row[3]]), [['official', false], ['deepseek', true], ['glm', false]], `${size}: the tag opens the dialog on the current backend`);
@@ -356,11 +367,11 @@ async function forkChecks(t) {
   await page.evaluate(() => window.H5UI.actions.openRow('local|1', { kind: 'terminal', id: 'cl1' }));
   await page.waitForFunction(() => { const ui = window.H5UI.get(); return ui.shownTarget && ui.shownTarget.sourceKey === 'local' && ui.shownTarget.terminalId === 'cl1'; }, null, SHORT);
   await settled(page);
-  await more();
-  const labels = await page.locator('#h5-header-more-menu [role="menuitem"]').allTextContents();
-  assert.ok(labels.findIndex(text => /^Fork to another backend…/.test(text)) === labels.findIndex(text => /^Switch backend…/.test(text)) + 1, `${size}: "Fork to another backend…" comes right after "Switch backend…"`);
-  assert.equal(await page.locator('#h5-session-fork').isEnabled(), true);
-  await press(page.locator('#h5-session-fork'));
+  await t.rowMenu();
+  const labels = await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();
+  assert.ok(labels.indexOf('Fork to another backend…') === labels.indexOf('Switch backend…') + 1, `${size}: "Fork to another backend…" comes right after "Switch backend…"`);
+  assert.equal(await t.rowItem('Fork to another backend…').getAttribute('aria-disabled'), null);
+  await press(t.rowItem('Fork to another backend…'));
   await page.locator('#h5-backend-switch .h5-backend-option').first().waitFor(SHORT);
   await settled(page);
   assert.equal(await page.locator('#h5-backend-switch-title').textContent(), 'Fork session', `${size}: the dialog is in fork mode`);
@@ -402,7 +413,7 @@ async function forkChecks(t) {
     await press(page.locator('#h5-tasks .h5-terminal-row', { hasText: title }).first().locator('.h5-terminal-more'));
     await page.locator('#h5-session-menu-actions').waitFor(SHORT);
     const items = await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();
-    assert.equal(items.includes('Fork to another backend…'), has, `${size}: the row menu of ${title} ${has ? 'has' : 'has no'} the fork row`);
+    assert.equal(items.some(item => item.startsWith('Fork to another backend')), has, `${size}: the row menu of ${title} ${has ? 'has' : 'has no'} the fork row`);
     await page.keyboard.press('Escape');
     await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
   }
@@ -411,7 +422,7 @@ async function forkChecks(t) {
 
 // A linked engine: K02 through the proxy (a pair it cannot run is off); K01 without the capability has the row off.
 async function engineChecks(t) {
-  const { page, server, wide, press, openSheet, more, closeMenu, openDialog, closeDialog, notes } = t;
+  const { page, server, wide, press, openSheet, openDialog, closeDialog, notes } = t;
   const size = wide ? 'computer' : 'phone';
   server.keys = { deepseek: true, glm: true };
   const showRemote = async (taskTitle, session) => {
@@ -445,8 +456,8 @@ async function engineChecks(t) {
   await page.locator('.h5-header .h5-backend-badge').waitFor(SHORT);
   assert.equal(await page.locator('.h5-header .h5-backend-badge').textContent(), 'GLM', `${size}: the tag is GLM`);
   // K02 forks through the proxy's create route (its session is the one shown: it was just switched to GLM).
-  await more();
-  await press(page.locator('#h5-session-fork'));
+  await t.rowMenu();
+  await press(t.rowItem('Fork to another backend…'));
   await page.locator('#h5-backend-switch .h5-backend-option').first().waitFor(SHORT);
   await settled(page);
   await press(page.locator('#h5-backend-switch-go'));
@@ -456,11 +467,13 @@ async function engineChecks(t) {
   // K01 lists no terminal:backend-switch: the row is off, with the reason; the session shows no tag button.
   await showRemote('Remote 7', 'Claude 1');
   await page.waitForFunction(() => { const from = window.H5UI.get().sources.find(item => item.label === 'K01'); return from && Array.isArray(from.capabilities); }, null, SHORT); // its /info was read
-  await more();
-  const item = page.locator('#h5-session-backend');
+  await t.rowMenu();
+  const item = t.rowItem('Switch backend');
   assert.equal(await item.getAttribute('aria-disabled'), 'true', `${size}: the row is off on K01`);
-  assert.match(await item.textContent(), /Switch backend…K01 needs an update first/, `${size}: with the reason`);
-  await closeMenu();
+  assert.equal((await item.textContent()).trim(), 'Switch backend: K01 needs an update first', `${size}: with the reason`);
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
+  await t.closeSheet();
   const before = server.posts.length;
   await page.evaluate(() => window.H5UI.actions.openBackendSwitch());
   await page.locator('#h5-backend-switch-error').waitFor(SHORT);
@@ -469,11 +482,13 @@ async function engineChecks(t) {
   assert.equal(server.posts.length, before, `${size}: nothing was sent`);
   await closeDialog();
   // The fork row is off on K01 too (no terminal:fork), with the reason; nothing is sent when it is opened anyway.
-  await more();
-  const forkItem = page.locator('#h5-session-fork');
+  await t.rowMenu();
+  const forkItem = t.rowItem('Fork to another backend');
   assert.equal(await forkItem.getAttribute('aria-disabled'), 'true', `${size}: the fork row is off on K01`);
-  assert.match(await forkItem.textContent(), /Fork to another backend…K01 needs an update first/);
-  await closeMenu();
+  assert.equal((await forkItem.textContent()).trim(), 'Fork to another backend: K01 needs an update first', `${size}: with the reason`);
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
+  await t.closeSheet();
   await page.evaluate(() => window.H5UI.actions.openBackendFork());
   await page.locator('#h5-backend-switch-error').waitFor(SHORT);
   assert.equal(await page.locator('#h5-backend-switch-error').textContent(), 'This engine needs an update before a session can be forked.');

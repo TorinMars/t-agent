@@ -731,20 +731,26 @@ const SINGLE_INPUT = {
   '& fieldset': { borderColor: 'transparent' }, '&:hover fieldset, &.Mui-focused fieldset': { borderColor: 'transparent' },
 };
 
-// Row 1, one row that scrolls sideways. Order: Esc, the four arrows, Enter, then all the other keys. Keys with `icon` draw that icon from `Icons.jsx` (Ant Design Official Icon Library, see "UI icons" in AGENTS.md)
+// The key row (`KeyBar`): the keys the person presses (Esc, the four arrows, Enter, Backspace: `KEYS`) in one row that scrolls sideways when the phone is too
+// narrow, and at its end the button "More keys" (`#h5-keys-more`, pinned: it never scrolls away) that opens a second row (`MORE_KEYS`: Tab, the latched
+// Ctrl / Alt / Shift, Ctrl+C, Home, End, Page up / down, Insert, Delete) right under it ("Key row" in docs/design/page-terminal-and-bottom-bar.md). The use data of 16 days
+// showed that those keys are never pressed, so they are one tap away instead of a long scroll. Keys with `icon` draw that icon from `Icons.jsx` (Ant Design Official Icon Library, see "UI icons" in AGENTS.md)
 // and need `aria` (the English accessible name, also used as the title). The self-drawn Tab and Shift outlines are drawn a little larger (`iconSize`) so they look as big as the filled arrows. Keys without an icon (the set has none that fits Ctrl, Alt, Ins or ^C) keep a short text label in the same size and weight.
 const KEYS = [
   { key: 'Escape', label: 'Esc', aria: 'Escape' },
   { key: 'ArrowLeft', icon: 'keyArrowLeft', aria: 'Left arrow' }, { key: 'ArrowDown', icon: 'keyArrowDown', aria: 'Down arrow' }, { key: 'ArrowUp', icon: 'keyArrowUp', aria: 'Up arrow' }, { key: 'ArrowRight', icon: 'keyArrowRight', aria: 'Right arrow' },
   { key: 'Enter', icon: 'keyEnter', aria: 'Enter' }, { key: 'Backspace', icon: 'keyBackspace', aria: 'Backspace' },
-  { key: 'Tab', icon: 'keyTab', aria: 'Tab', iconSize: 26 }, { modifier: 'ctrl', label: 'Ctrl' }, { modifier: 'alt', label: 'Alt' },
-  { key: 'Home', label: 'Home', aria: 'Home' }, { key: 'End', label: 'End', aria: 'End' }, { key: 'PageUp', label: 'PgUp', aria: 'Page up' }, { key: 'PageDown', label: 'PgDn', aria: 'Page down' }, { key: 'Insert', label: 'Ins', aria: 'Insert' },
-  { key: 'Delete', label: 'Del', aria: 'Delete' }, { modifier: 'shift', icon: 'keyShift', aria: 'Shift', iconSize: 26 },
-  { shortcut: 'ctrl-c', label: '^C', aria: 'Send Ctrl+C' },
 ];
+const MORE_KEYS = [
+  { key: 'Tab', icon: 'keyTab', aria: 'Tab', iconSize: 26 }, { modifier: 'ctrl', label: 'Ctrl' }, { modifier: 'alt', label: 'Alt' }, { modifier: 'shift', icon: 'keyShift', aria: 'Shift', iconSize: 26 },
+  { shortcut: 'ctrl-c', label: '^C', aria: 'Send Ctrl+C' },
+  { key: 'Home', label: 'Home', aria: 'Home' }, { key: 'End', label: 'End', aria: 'End' }, { key: 'PageUp', label: 'PgUp', aria: 'Page up' }, { key: 'PageDown', label: 'PgDn', aria: 'Page down' }, { key: 'Insert', label: 'Ins', aria: 'Insert' },
+  { key: 'Delete', label: 'Del', aria: 'Delete' },
+];
+const ALL_KEYS = [...KEYS, ...MORE_KEYS];
 
 // A row that scrolls sideways fades out at its right edge only while there is more to the right: `data-more` is set on the row while it is
-// not scrolled to its end (and not when everything fits), so the last key (^C) is never dimmed once the row is at its end.
+// not scrolled to its end (and not when everything fits), so the last key of a row is never dimmed once the row is at its end.
 const FADE = 'linear-gradient(to right, #000 calc(100% - 28px), transparent)';
 export const EDGE_FADE = { '&[data-more]': { WebkitMaskImage: FADE, maskImage: FADE } };
 function useEdgeFade() {
@@ -783,32 +789,13 @@ const tickKey = event => { if (event.button <= 0 && event.target.closest && even
 // the row (the pointer is cancelled or moves away) presses nothing; a key held until its first repeat has pressed already, and its click is dropped.
 const REPEAT_KEYS = new Set(['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight', 'Backspace']);
 const HOLD_SLOP = 10;
-export function KeyBar({ state, ui }) {
+// One scrolling row of keys (`items`), with its own fade at the right edge. `id` names the row for the tests and the screen reader.
+function KeyRow({ items, state, ui, id, label }) {
   const fade = useEdgeFade();
-  const hold = useRef({ timer: 0, fired: false, x: 0, y: 0 });
-  const stop = () => { clearTimeout(hold.current.timer); hold.current.timer = 0; };
-  useEffect(() => stop, []);
-  const down = event => {
-    tickKey(event);
-    stop();
-    hold.current.fired = false;
-    const button = event.button <= 0 && event.target.closest ? event.target.closest('button[data-key]') : null;
-    const item = button ? KEYS.find(entry => entry.key === button.dataset.key) : null;
-    if (!item || !REPEAT_KEYS.has(item.key)) return;
-    hold.current.x = event.clientX;
-    hold.current.y = event.clientY;
-    const again = () => { hold.current.fired = true; ui.actions.key(item); hold.current.timer = setTimeout(again, REPEAT_EVERY_MS); };
-    hold.current.timer = setTimeout(again, REPEAT_DELAY_MS);
-  };
-  const move = event => { if (hold.current.timer && Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) > HOLD_SLOP) stop(); };
   return (
-    <Box
-      ref={fade} className="h5-keys" id="h5-keys" role="toolbar" aria-label={t('Terminal keys')}
-      onMouseDown={event => event.preventDefault()} onPointerDown={down} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop}
-      onClickCapture={event => { if (hold.current.fired) { hold.current.fired = false; event.stopPropagation(); event.preventDefault(); } }}
-      sx={{ display: 'flex', gap: 1, px: 1, py: 0, overflowX: 'auto', overscrollBehaviorX: 'contain', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, ...EDGE_FADE }}
-    >
-      {KEYS.map(item => {
+    <Box ref={fade} className="h5-keys-row" id={id} role="group" aria-label={label}
+      sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', gap: 0.5, px: 0.5, py: 0, overflowX: 'auto', overscrollBehaviorX: 'contain', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, ...EDGE_FADE }}>
+      {items.map(item => {
         const name = item.aria ? t(item.aria) : undefined;
         const common = { key: item.aria || item.label, size: 'small', 'aria-label': name, title: name, sx: KEY };
         const face = item.icon ? <Icon name={item.icon} size={item.iconSize || 22} /> : item.label;
@@ -819,6 +806,48 @@ export function KeyBar({ state, ui }) {
         }
         return <Button {...common} {...data} variant="text" color="inherit" onClick={() => ui.actions.key(item)}>{face}</Button>;
       })}
+    </Box>
+  );
+}
+
+// `#h5-keys`: the main row (`#h5-keys-main`, the keys that are pressed, then "More keys") and, while "More keys" is open, the second row under it
+// (`#h5-keys-extra`). The open state is this bar's own (it closes with the page; nothing to store). A latched Ctrl / Alt / Shift stays latched while the second
+// row is closed, and the button shows it (`data-latched`, the primary colour) so a forgotten modifier is seen.
+export function KeyBar({ state, ui }) {
+  const [more, setMore] = useState(false);
+  const hold = useRef({ timer: 0, fired: false, x: 0, y: 0 });
+  const stop = () => { clearTimeout(hold.current.timer); hold.current.timer = 0; };
+  useEffect(() => stop, []);
+  const down = event => {
+    tickKey(event);
+    stop();
+    hold.current.fired = false;
+    const button = event.button <= 0 && event.target.closest ? event.target.closest('button[data-key]') : null;
+    const item = button ? ALL_KEYS.find(entry => entry.key === button.dataset.key) : null;
+    if (!item || !REPEAT_KEYS.has(item.key)) return;
+    hold.current.x = event.clientX;
+    hold.current.y = event.clientY;
+    const again = () => { hold.current.fired = true; ui.actions.key(item); hold.current.timer = setTimeout(again, REPEAT_EVERY_MS); };
+    hold.current.timer = setTimeout(again, REPEAT_DELAY_MS);
+  };
+  const move = event => { if (hold.current.timer && Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) > HOLD_SLOP) stop(); };
+  const latched = !more && Object.values(state.mods || {}).some(Boolean);
+  const moreLabel = t('More keys');
+  return (
+    <Box
+      className="h5-keys" id="h5-keys" role="toolbar" aria-label={t('Terminal keys')}
+      onMouseDown={event => event.preventDefault()} onPointerDown={down} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop}
+      onClickCapture={event => { if (hold.current.fired) { hold.current.fired = false; event.stopPropagation(); event.preventDefault(); } }}
+      sx={{ display: 'flex', flexDirection: 'column' }}
+    >
+      <Box id="h5-keys-main" sx={{ display: 'flex', alignItems: 'center', pr: 0.5 }}>
+        <KeyRow items={KEYS} state={state} ui={ui} id="h5-keys-scroll" label={t('Terminal keys')} />
+        <ToggleButton id="h5-keys-more" size="small" value="more" selected={more} aria-pressed={more} aria-expanded={more} aria-controls="h5-keys-extra" aria-label={moreLabel} title={moreLabel}
+          data-latched={latched ? 'true' : undefined} onClick={() => setMore(value => !value)} sx={{ ...KEY, ml: 0.5, ...(latched ? { color: 'primary.main' } : null) }}>
+          <Icon name="taskMore" size={22} />
+        </ToggleButton>
+      </Box>
+      {more ? <Box id="h5-keys-extra" sx={{ display: 'flex', pr: 0.5 }}><KeyRow items={MORE_KEYS} state={state} ui={ui} id="h5-keys-extra-scroll" label={moreLabel} /></Box> : null}
     </Box>
   );
 }

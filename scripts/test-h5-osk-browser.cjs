@@ -162,6 +162,7 @@ const terminalText = page => page.evaluate(() => document.querySelector('.h5-xte
       assert.deepEqual(now.typed.slice(8), ['1', '|', ' ', '~']);
 
       // A latched Ctrl of row 1 applies to the next key of the custom keyboard: Ctrl + c sends \x03, then Ctrl is released. Ctrl + r is \x12.
+      if (!(await page.locator('#h5-keys-extra').count())) await page.locator('#h5-keys-more').tap(); // Ctrl is behind "More keys"
       await page.locator('[data-modifier="ctrl"]').tap();
       assert.equal(await page.locator('[data-modifier="ctrl"]').getAttribute('aria-pressed'), 'true');
       await page.locator('#h5-osk [data-char="c"]').tap();
@@ -169,6 +170,8 @@ const terminalText = page => page.evaluate(() => document.querySelector('.h5-xte
       assert.equal(await page.locator('[data-modifier="ctrl"]').getAttribute('aria-pressed'), 'false', 'Ctrl is one-shot');
       await page.locator('[data-modifier="ctrl"]').tap();
       await pressKeys(page, ['[data-char="r"]']);
+      await page.locator('#h5-keys-more').tap(); // close the second row again: the terminal gets its rows back
+      await page.locator('#h5-keys-extra').waitFor({ state: 'detached' });
       // Row 1 keys still work with the keyboard open.
       await page.locator('#h5-keys [data-key="Escape"]').tap();
       now = await page.evaluate(state);

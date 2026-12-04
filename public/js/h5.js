@@ -2253,7 +2253,7 @@
     refreshStartCommandMenu(target, () => openOtherMenu(from, item, row, entry, anchor, { recent }));
   }
   // ── "Remember this" ("Remember this" in docs/design/usage-time-page.md): a note of the person's own with the time, the task and the session ──
-  // From a session's "⋯" (its row, or the session header's More while it is shown) or a task's "⋯": the dialog of the task dialogs chunk
+  // From a session's "⋯" (its row) or a task's "⋯": the dialog of the task dialogs chunk
   // (TaskDialogs.jsx `RememberDialog`), saved with POST /api/memories on this page's server. The task and session are named by engine-neutral ids
   // (`<instance id>|<task id>[|<terminal id>]`, usage-beats.mjs), so a note opens its session from any device; a device whose instance id is not
   // known yet saves the note without them. Never the terminal text.
@@ -2263,11 +2263,6 @@
     const task = instance ? `${instance}|${item.id}` : null;
     ui.set({ taskDialog: dialogFor('remember', from, item, { task, session: task && terminal ? `${task}|${terminal}` : null, sessionTitle: sessionTitle || '' }) });
   }
-  // The session the page shows (the session header's More, h5-shell/Header.jsx).
-  ui.actions.rememberShown = () => {
-    const row = task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
-    if (row) askRemember(source, task, row.terminal_id, row.title);
-  };
   // The title of a waiting session that the Recent list does not hold, for "Next session that needs you · <name>" (`state.waitNames`, waiting.mjs): read once
   // from its task's sessions (the shown task's own list, else a read).
   const waitAsked = new Set();
@@ -2280,18 +2275,6 @@
     try { if (!rows) rows = await api('GET', `${hit.from.tasksBase}/${hit.item.id}/terminals`); } catch { waitAsked.delete(next.key); return; }
     const row = (Array.isArray(rows) ? rows : []).find(entry => String(entry.terminal_id) === next.terminalId);
     if (row && row.title) ui.set(state => ({ waitNames: { ...(state.waitNames || {}), [next.key]: row.title } }));
-  };
-  // "This session's actions" of the session header's More menu ("Session actions" in docs/design/page-terminal-and-bottom-bar.md): the actions of the session
-  // row's menu, for the session shown. Restart and Delete ask whatever restartTerminal / deleteTerminal ask; the row menu's own functions run.
-  ui.actions.sessionAction = name => {
-    const row = task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
-    if (!row) return;
-    const target = { from: source, taskId: task.id, row };
-    if (name === 'rename') { menuRow = row; menuScope = target; ui.actions.openTasks(); showMenu(row.title, []); askRename(row.title); return; }
-    if (name === 'copy') { if (session && !session.disposed) { closeTerminalMenu(); closeTasks(); openCopy(); } return; }
-    if (!controlsTerminals(source)) { tell('This computer needs an update first', 'error'); return; }
-    if (name === 'restart') void restartTerminal(target);
-    else if (name === 'delete') void deleteTerminal(target);
   };
   ui.actions.rememberSave = async text => {
     const dialog = ui.get().taskDialog;
@@ -2368,8 +2351,64 @@
       else showPeekChange(target); // no view is left: the next Open connects to the new shell
     } catch (error) { tell(`Could not restart the terminal: ${error.message}`, 'error'); }
   }
+  // "Delete session" ("Delete with Undo" in docs/design/terminals.md): no confirmation. The session leaves every list at once and a capsule "Session deleted" offers Undo
+  // for UNDO_MS. Ending a session kills its terminal process, which cannot be undone, so the ENGINE only hides it and deletes it for real when its own, slightly longer
+  // time is over (control action `delete-later`; `undo-delete` takes the mark away): it works when this page closes and on every device. An engine that does not list
+  // 'terminal:delete-undo' (an older version, a linked engine not updated yet) cannot do that, so for it the question "Delete this session?" is asked as before.
+  const UNDO_MS = 8000;
+  async function deleteUndoRuns(from) {
+    if (from.key === 'local') return true;
+    if (!Array.isArray(from.capabilities)) await readInfo(from).catch(() => {});
+    return Array.isArray(from.capabilities) && from.capabilities.includes('terminal:delete-undo');
+  }
+  // The row leaves the lists (this page's own and the Recent list); `restore` puts them back. Answers what undo needs.
+  function hideDeleted(target, wasCurrent) {
+    const { row } = target;
+    const key = ui.recent.key({ sourceKey: target.from.key, taskId: String(target.taskId), terminalId: String(row.terminal_id) });
+    const recentEntry = PANE ? null : sharedEntry(recentList.find(item => ui.recent.key(item) === key));
+    changeRecent(target, row.terminal_id, null);
+    const undo = { recentEntry, at: -1, opened: null };
+    if (!isSelected(target)) { showPeekChange(target, 'terminal'); return undo; }
+    undo.at = terminals.findIndex(item => item.terminal_id === row.terminal_id);
+    terminals = terminals.filter(item => item.terminal_id !== row.terminal_id);
+    // The next session in the task's list opens (the one before it when the deleted one was the last), not the first.
+    if (wasCurrent && terminals.length) {
+      const next = terminals[Math.max(0, Math.min(undo.at, terminals.length - 1))];
+      switchTerminal(next);
+      closeTasks();
+      undo.opened = next.terminal_id;
+    } else {
+      if (wasCurrent) showNoTerminal();
+      renderTabs();
+    }
+    return undo;
+  }
+  async function undoDelete(target, wasCurrent, hidden) {
+    const { row, from, taskId } = target;
+    try {
+      await trackAction(target, api('POST', `${from.tasksBase}/${taskId}/terminal/control`, { action: 'undo-delete', terminal_id: row.terminal_id }));
+    } catch (error) {
+      tell(`${tr('Could not undo')}: ${tr(error.status === 404 ? 'The session is already deleted' : error.message)}`, 'error');
+      return;
+    }
+    if (hidden.recentEntry && PageState) PageState.noteRecent([hidden.recentEntry]); // the times come back as they were
+    if (!isSelected(target)) { showPeekChange(target); return; }
+    if (!terminals.some(item => item.terminal_id === row.terminal_id)) terminals.splice(hidden.at < 0 ? terminals.length : Math.min(hidden.at, terminals.length), 0, row);
+    // Back to it only when the person has not gone anywhere else since: the session the delete opened by itself, or none.
+    if (wasCurrent && (!terminalId || terminalId === hidden.opened)) { switchTerminal(row); closeTasks(); }
+    else renderTabs();
+  }
   async function deleteTerminal(target) {
     const { row } = target;
+    if (await deleteUndoRuns(target.from)) {
+      closeTerminalMenu();
+      let wasCurrent;
+      try { wasCurrent = await controlTerminal(target, 'delete-later'); }
+      catch (error) { tell(`Could not delete the terminal: ${error.message}`, 'error'); return; }
+      const hidden = hideDeleted(target, wasCurrent);
+      ui.notify('Session deleted', 'info', { action: { label: 'Undo', run: () => void undoDelete(target, wasCurrent, hidden) }, ms: UNDO_MS });
+      return;
+    }
     if (!await ui.confirm({ title: tr('Delete this session?'), body: [...whichSession(target), tr('It ends the programs in it. Its terminal and the history on this page are removed.')], confirmLabel: tr('Delete'), destructive: true })) return;
     closeTerminalMenu();
     try {
@@ -2393,21 +2432,26 @@
   ui.actions.menuKeyDismiss = () => ui.set(state => ({ menu: state.menu && { ...state.menu, keyMissing: null } }));
   ui.actions.menuKeySettings = () => { closeTerminalMenu(); closeTasks(); ui.actions.openSettings('agent-backends'); };
   // ── Switch backend ("Switch backend" in docs/design/agent-backends.md): a running Claude session continues on Official, DeepSeek or GLM ──
-  // The dialog is `state.backendSwitch` (BackendSwitch.jsx, App.jsx); its rules are `ui.backendSwitch` (entry.jsx: agent-backend.mjs and backend-switch.mjs). Four ways
-  // in: the session header's More menu, its blue tag, and the menu of a session row (this task's or another task's). The routes are the terminal's own
+  // The dialog is `state.backendSwitch` (BackendSwitch.jsx, App.jsx); its rules are `ui.backendSwitch` (entry.jsx: agent-backend.mjs and backend-switch.mjs). Two ways
+  // in: its blue tag and the menu of a session row (this task's or another task's). The routes are the terminal's own
   // (`GET …/terminals/:id/backends`, `POST …/backend`, through the proxy for a linked engine); the server starts the new shell itself, so after an answer this page
   // only reads the list again and connects.
   const BACKEND_NAMES = { official: 'Official', deepseek: 'DeepSeek', glm: 'GLM' };
   let backendSwitchSeq = 0;
   const hasBackends = row => Boolean(row) && row.agent === 'claude';
-  // The menu entry of a session row: only a Claude session; off when the engine's `/info` was read and lists no `terminal:backend-switch`.
-  const switchBackendStep = (from, item, row) => (hasBackends(row)
-    ? [['Switch backend…', () => openBackendSwitch(from, item, row), null, false, null, Array.isArray(from.capabilities) && !ui.backendSwitch.switchRuns(from)]]
-    : []);
+  // The menu entry of a session row: only a Claude session; off when the engine's `/info` was read and lists no `terminal:backend-switch`. An entry that is off says why
+  // in its own label (the session header's More menu used to have the reason as a second line; its row menu has one line per entry).
+  const switchBackendStep = (from, item, row) => {
+    if (!hasBackends(row)) return [];
+    const off = Array.isArray(from.capabilities) && !ui.backendSwitch.switchRuns(from);
+    return [[off ? `Switch backend: ${from.label || 'This engine'} needs an update first` : 'Switch backend…', () => openBackendSwitch(from, item, row), null, false, null, off]];
+  };
   // The same for the fork entry: off when the engine's `/info` was read and lists no `terminal:fork`.
-  const forkStep = (from, item, row) => (hasBackends(row)
-    ? [['Fork to another backend…', () => openBackendSwitch(from, item, row, 'fork'), null, false, null, Array.isArray(from.capabilities) && !ui.backendSwitch.forkRuns(from)]]
-    : []);
+  const forkStep = (from, item, row) => {
+    if (!hasBackends(row)) return [];
+    const off = Array.isArray(from.capabilities) && !ui.backendSwitch.forkRuns(from);
+    return [[off ? `Fork to another backend: ${from.label || 'This engine'} needs an update first` : 'Fork to another backend…', () => openBackendSwitch(from, item, row, 'fork'), null, false, null, off]];
+  };
   const patchBackendSwitch = (seq, patch) => {
     const now = ui.get().backendSwitch;
     if (now && now.seq === seq) ui.set({ backendSwitch: { ...now, ...(typeof patch === 'function' ? patch(now) : patch) } });

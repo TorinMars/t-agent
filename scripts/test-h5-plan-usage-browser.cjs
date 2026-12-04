@@ -112,10 +112,12 @@ async function computer(browser) {
   assert.equal(await page.evaluate(() => document.getElementById('h5-usage').nextElementSibling.id), 'h5-header-more');
   assert.equal(await button.locator('.h5-usage-bar').count(), 4);
   assert.deepEqual(await button.locator('.h5-usage-agent').evaluateAll(nodes => nodes.map(node => node.dataset.agent)), ['claude']);
-  const label = 'Plan usage: Claude 5 hours 70% left, 7 days 8% left';
+  const label = 'Plan usage: Claude 92% of the 7-day limit (5 hours 70% left, 7 days 8% left)';
   assert.equal(await button.getAttribute('aria-label'), label);
   assert.equal(await button.getAttribute('title'), label);
-  assert.equal(await button.locator('.h5-usage-low').textContent(), '7d 8%');
+  // The number needs no tap: the percent used of the window closer to its limit (here the 7-day one), in the warning colour from 80% used.
+  assert.equal(await button.locator('.h5-usage-figure').textContent(), '7d 92%');
+  assert.equal(await button.locator('.h5-usage-figure').getAttribute('data-level'), 'warning');
   assert.equal(await button.locator('.h5-usage-bar[data-low="true"]').count(), 1);
   const sizes = await button.locator('.h5-usage-bar').evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return [box.width, box.height]; }));
   assert.ok(sizes.every(([width, height]) => width === 4 && height === 20), JSON.stringify(sizes));
@@ -221,7 +223,7 @@ async function computer(browser) {
   // Offline: the last reading stays, dimmed, "T01 is offline · read …".
   world.local = 'ok';
   await page.locator('#h5-usage-refresh').click();
-  await page.waitForFunction(() => document.getElementById('h5-usage').getAttribute('aria-label') === 'Plan usage: Claude 5 hours 70% left, 7 days 8% left');
+  await page.waitForFunction(() => document.getElementById('h5-usage').getAttribute('aria-label') === 'Plan usage: Claude 92% of the 7-day limit (5 hours 70% left, 7 days 8% left)');
   world.local = 'offline';
   await page.locator('#h5-usage-refresh').click();
   await page.waitForFunction(() => document.getElementById('h5-usage').dataset.offline === 'true');
@@ -247,7 +249,7 @@ async function phone(browser) {
   assert.equal(await page.evaluate(() => document.documentElement.dataset.input), 'touch');
   assert.equal(await page.evaluate(() => document.getElementById('h5-usage').nextElementSibling.id), 'h5-header-more');
   assert.equal(await button.locator('.h5-usage-bar').count(), 4);
-  assert.equal(await button.locator('.h5-usage-low').count(), 0, 'the phone shows the bars only');
+  assert.equal(await button.locator('.h5-usage-figure').textContent(), '92%', 'the phone shows just the percent under the bars');
   assert.equal(await button.locator('.h5-usage-bar[data-low="true"]').count(), 1, 'the low bar is still in the warning colour');
   const hit = await button.boundingBox();
   assert.ok(hit.height >= 44 && hit.width === 48, JSON.stringify(hit));

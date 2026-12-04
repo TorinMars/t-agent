@@ -825,7 +825,8 @@ router.post('/:id/tasks/:taskId/terminal/control', async (req, res) => {
   const row = getServer(req);
   if (!row) return res.status(404).json({ error: 'REMOTE_NOT_FOUND' });
   try {
-    await assertRemoteTerminal(row.base_url, decryptToken(row.token_cipher, config.sessionSecret), req.params.taskId, req.body && req.body.terminal_id);
+    // `undo-delete` names a session that is hidden from the engine's lists, so the list check would refuse it; the engine checks it itself.
+    if (!req.body || req.body.action !== 'undo-delete') await assertRemoteTerminal(row.base_url, decryptToken(row.token_cipher, config.sessionSecret), req.params.taskId, req.body && req.body.terminal_id);
     res.json(await request(
       row.base_url,
       `/v1/terminal-sessions/${encodeURIComponent(req.params.taskId)}/control`,

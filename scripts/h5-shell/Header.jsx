@@ -25,7 +25,7 @@ import { countRender, useStore } from './use-store.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { openVscode, openWorkflowRun } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
-import { BackendMenuItem, ForkMenuItem, backendSwitchOpen } from './BackendSwitch.jsx';
+import { backendSwitchOpen } from './BackendSwitch.jsx';
 
 // The device of the shown task, as the task list tags it: its row's own engine tag (h5.js tags the rows whenever the order can be changed or more than one
 // device is listed), drawn by the same DeviceTag in its closed look. Without a tag (one device and no sorting, or a task its list does not show) the
@@ -285,8 +285,8 @@ function StateWord({ ui }) {
 // at each press; "Who gets the button" in docs/design/page-terminal-mouse-ball.md). A tap flips it and the row shows it at once; the menu stays.
 // Then, while a terminal session is shown and its engine is not known to lack it (`vscode`), "Open in VS Code" (`#h5-header-vscode`): lazy-screens.jsx
 // `openVscode` ("Page" in docs/design/vscode-web-proxy.md).
-// While a terminal session is shown (`remember`), "Remember this" (a note with the time, the task and the session; h5.js `rememberShown`) comes
-// before Refresh the page ("Remember this" in docs/design/usage-time-page.md).
+// The session's own actions (Rename, Copy text, Restart, Switch backend, Fork, Remember this, Delete session) are not here: they are in the session row's
+// menu in the task list, on a phone and on a computer ("Session actions" in docs/design/page-terminal-and-bottom-bar.md).
 function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, vscode = false }) {
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
@@ -309,15 +309,6 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
       </IconButton>
       <Menu id="h5-header-more-menu" anchorEl={anchor.current} open={open} onClose={() => setOpen(false)} slotProps={{ list: { 'aria-label': label, dense: !phone }, transition: { onExited: afterClose } }}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-        {remember ? SESSION_ITEMS.map(([name, text, iconName]) => (
-          <MenuItem key={name} id={`h5-session-${name}`} className="h5-session-action" data-action={name} onClick={() => { setOpen(false); ui.actions.sessionAction && ui.actions.sessionAction(name); }} sx={{ minHeight: 44 }}>
-            <ListItemIcon><Icon name={iconName} size={20} /></ListItemIcon>
-            <ListItemText>{t(text)}</ListItemText>
-          </MenuItem>
-        )) : null}
-        {remember ? <BackendMenuItem ui={ui} onClose={() => setOpen(false)} /> : null}
-        {remember ? <ForkMenuItem ui={ui} onClose={() => setOpen(false)} /> : null}
-        {remember ? <Divider /> : null}
         {widthItem ? (
           <MenuItem id="h5-term-width" aria-haspopup="menu" data-mode={widthItem.mode} data-cols={wideNow ? widthItem.cols : undefined}
             onClick={() => { setOpen(false); setWidthOpen(true); }} sx={{ minHeight: 44 }}>
@@ -348,12 +339,6 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
           </MenuItem>
         )) : null}
         {notebook ? <Divider /> : null}
-        {remember ? (
-          <MenuItem id="h5-header-remember" aria-haspopup="dialog" onClick={() => { setOpen(false); if (ui.actions.rememberShown) ui.actions.rememberShown(); }} sx={{ minHeight: 44 }}>
-            <ListItemIcon><Icon name="star" size={20} /></ListItemIcon>
-            <ListItemText>{t('Remember this')}</ListItemText>
-          </MenuItem>
-        ) : null}
         <MenuItem id="h5-refresh" onClick={() => { setOpen(false); ui.actions.refresh(); }} sx={{ minHeight: 44 }}>
           <ListItemIcon><Icon name="reload" size={20} /></ListItemIcon>
           <ListItemText>{t('Refresh the page')}</ListItemText>
@@ -365,13 +350,6 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <ListItemText>{t('Update')}</ListItemText>
           </MenuItem>
         ) : null}
-        {remember ? <Divider /> : null}
-        {remember ? (
-          <MenuItem id="h5-session-delete" className="h5-session-action" data-action="delete" onClick={() => { setOpen(false); ui.actions.sessionAction && ui.actions.sessionAction('delete'); }} sx={{ minHeight: 44, color: 'error.main' }}>
-            <ListItemIcon sx={{ color: 'error.main' }}><Icon name="delete" size={20} /></ListItemIcon>
-            <ListItemText>{t('Delete session')}</ListItemText>
-          </MenuItem>
-        ) : null}
       </Menu>
       {widthItem ? (
         <WidthMenu anchorEl={anchor.current} open={widthOpen} width={widthItem} ui={ui} onClose={() => setWidthOpen(false)} onBack={() => { setWidthOpen(false); setOpen(true); }}
@@ -381,8 +359,6 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
   );
 }
 
-// The actions of the shown session, the same as its row's menu in the task list (h5.js `sessionAction`); Delete session comes last, in the error colour.
-const SESSION_ITEMS = [['rename', 'Rename session', 'edit'], ['copy', 'Copy text', 'copy'], ['restart', 'Restart session', 'reload']];
 // Per device (public/js/local-keys.js): 'off' or absent (absent = on); MouseBall.jsx `PROGRAM_KEY` reads it.
 const PROGRAM_KEY = 'h5-mouse-ball-program';
 // A menu row with a helper line wraps within the menu (MenuItem keeps one line by default).

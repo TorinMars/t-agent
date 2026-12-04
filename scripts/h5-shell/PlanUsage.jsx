@@ -17,8 +17,9 @@ import { useStore } from './use-store.mjs';
 // "Plan usage" in the session header ("Plan usage: the page" in docs/design/plan-usage-page.md): `#h5-usage`, before More, on every kind of session
 // and with none shown. Per agent (Claude) its mark and four thin bars: 5h plan, 5h time, 7d plan, 7d time (20px high, 4px wide, 2px apart,
 // 6px between the windows, 8px between the agents; on a phone the agents stack in one 48px button: 14px high, 3px wide,
-// 2px apart, 3px between the windows, a 10px mark). The plan fill is primary, the warning colour at 10% or less left (and on a computer its number
-// beside the bars, "7d 8%", so it is not colour alone); the time fill is on-surface 45% over a 14% track. Not read yet: outlined bars without fill. An
+// 2px apart, 3px between the windows, a 10px mark). Under the phone's bars, and beside a computer's, the one number that matters (`Figure`: "5h 42%" on a computer,
+// "42%" on a phone): the percent used of the window closer to its limit, in the warning colour from 80% and the error colour from 95%. The plan fill is primary and
+// the warning colour at 10% or less left; the time fill is on-surface 45% over a 14% track. Not read yet: outlined bars without fill. An
 // agent that is not signed in or could not be read is left out (the details say why). An offline engine: its last reading, dimmed. A click opens the
 // details: a menu-like popover on a computer, a bottom sheet on a phone (a modal, so back.mjs closes it with the back gesture; Escape too).
 // The readings come from plan-usage-feed.mjs (`state.planUsage`).
@@ -73,6 +74,18 @@ function Bars({ view, small = false }) {
   );
 }
 
+// The number of the button, so the details need no tap: the percent used of the window closer to its limit ("5h 42%"; on a phone only "42%", the label says
+// which window). The colour follows `figure.level`: the warning colour from 80% used, the error colour from 95% (a number, so never colour alone).
+const FIGURE_COLORS = { normal: 'text.primary', warning: 'warning.light', error: 'error.light' };
+function Figure({ figure, phone }) {
+  return (
+    <Typography className="h5-usage-figure" component="span" data-level={figure.level} data-window={figure.window} data-used={figure.used}
+      sx={{ fontSize: 11, fontWeight: 500, lineHeight: '12px', color: FIGURE_COLORS[figure.level], whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+      {phone ? `${figure.used}%` : `${figure.short} ${figure.used}%`}
+    </Typography>
+  );
+}
+
 export function PlanUsageButton({ ui, phone }) {
   const anchor = useRef(null);
   const { slice, usage, model } = useModel(ui);
@@ -96,12 +109,12 @@ export function PlanUsageButton({ ui, phone }) {
         })}>
         {groups.map(view => (
           <Box key={view.agent} component="span" className="h5-usage-agent" data-agent={view.agent} data-state={view.state}
-            sx={{ display: 'inline-flex', alignItems: 'center', gap: phone ? '3px' : '4px', opacity: view.marksOnly ? 0.6 : 1 }}>
-            <Mark agent={view.agent} size={phone ? 10 : 14} />
-            {view.marksOnly ? null : <Bars view={view} small={phone} />}
-            {!phone && !view.marksOnly && view.lowText ? (
-              <Typography className="h5-usage-low" component="span" sx={{ fontSize: 11, fontWeight: 500, lineHeight: 1, color: 'warning.light', whiteSpace: 'nowrap' }}>{view.lowText}</Typography>
-            ) : null}
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: phone ? '1px' : '4px', flexDirection: phone ? 'column' : 'row', opacity: view.marksOnly ? 0.6 : 1 }}>
+            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: phone ? '3px' : '4px' }}>
+              <Mark agent={view.agent} size={phone ? 10 : 14} />
+              {view.marksOnly ? null : <Bars view={view} small={phone} />}
+            </Box>
+            {!view.marksOnly && view.figure ? <Figure figure={view.figure} phone={phone} /> : null}
           </Box>
         ))}
       </ButtonBase>

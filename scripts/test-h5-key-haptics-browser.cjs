@@ -111,6 +111,8 @@ async function closeSettings(page) {
   await page.evaluate(() => window.H5UI.actions.closeSettings());
   await page.locator('#h5-settings').waitFor({ state: 'detached' });
 }
+// Tab and Ctrl are behind "More keys" (the second row of the key row): open it when it is closed.
+const moreKeys = async page => { if (!(await page.locator('#h5-keys-extra').count())) { await page.evaluate(() => document.getElementById('h5-keys-more').click()); await page.locator('#h5-keys-extra').waitFor(); } };
 const choices = page => page.locator('#h5-key-haptics input[type="radio"]').evaluateAll(nodes => nodes.map(node => ({ value: node.value, checked: node.checked })));
 const chosen = async page => (await choices(page)).filter(item => item.checked).map(item => item.value);
 const stored = page => page.evaluate(() => window.TALocalKeys.get('h5-key-haptics'));
@@ -157,6 +159,7 @@ async function android(browser) {
 
   // The key row and the keyboard follow at once, on the press, once per press.
   assert.deepEqual(await added(page, () => press(page, '#h5-keys [data-key="Enter"]')), [28], 'the key row: Enter');
+  await moreKeys(page);
   assert.deepEqual(await added(page, () => press(page, '#h5-keys [data-modifier="ctrl"]')), [28], 'the key row: Ctrl');
   assert.deepEqual(await added(page, () => press(page, '#h5-keys [data-key="Backspace"]', 900)), [28], 'a held key of the key row ticks once');
   assert.deepEqual(await added(page, () => press(page, '#h5-osk [data-char="w"]')), [28], 'the keyboard: a letter');
@@ -168,6 +171,7 @@ async function android(browser) {
   await openKeyboardGroup(page);
   assert.deepEqual(await added(page, () => page.locator('#h5-key-haptics [data-strength="medium"]').click()), [15], 'Medium plays 15 ms');
   await closeSettings(page);
+  await moreKeys(page);
   assert.deepEqual(await added(page, () => press(page, '#h5-keys [data-key="Tab"]')), [15]);
   await openKeyboardGroup(page);
   assert.deepEqual(await added(page, () => page.locator('#h5-key-haptics [data-strength="off"]').click()), [], 'Off plays nothing');
@@ -228,6 +232,7 @@ async function ios(browser) {
   await closeSettings(page);
   ticks = await switchTicks(page);
   await press(page, '#h5-osk [data-char="s"]');
+  await moreKeys(page);
   await press(page, '#h5-keys [data-key="Tab"]');
   assert.equal(await switchTicks(page), ticks + 2, 'on: one tap per press');
   await context.close();

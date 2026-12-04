@@ -167,13 +167,16 @@ const CASES = {
     // Every export reads back as the same tree (through the page's own Import, as a person would).
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mindmap-io-'));
     try {
-      // Each file has its own name, so the wait below sees this import's map and not the one opened by the import before it.
+      // A map made by Import is named after its first root topic (here "Q1 launch" every time), not after the file. So each import starts from the list: the title field is visible again only when this import's map is open, not the one opened by the import before it.
       for (const [name, bytes] of [['back-xmind.xmind', xmind.bytes], ['back-md.md', md.bytes], ['back-opml.opml', Buffer.from(opml)], ['back-mm.mm', Buffer.from(mm)], ['back-txt.txt', Buffer.from(txt)]]) {
         const file = path.join(dir, name);
         fs.writeFileSync(file, bytes);
+        await backToList(page);
+        await page.locator('.mm-title').waitFor({ state: 'hidden' });
         const before = server.maps.size;
         await page.locator('.mm-file').setInputFiles(file);
-        await page.waitForFunction(title => document.querySelector('.mm-title') && document.querySelector('.mm-title').value === title, path.basename(name, path.extname(name)));
+        await page.locator('.mm-title').waitFor({ state: 'visible' });
+        check(await page.locator('.mm-title').inputValue() === 'Q1 launch', `${name} is named after its first root topic, not the file`);
         check(server.maps.size === before + 1, `${name} made a map`);
         const map = lastMap(server);
         check(JSON.stringify(tree(map.data.nodeData)) === JSON.stringify(EXPECTED), `${name} reads back as the same tree: ${JSON.stringify(tree(map.data.nodeData))}`);
@@ -210,7 +213,7 @@ const CASES = {
       fs.writeFileSync(opml, '<?xml version="1.0"?><opml version="2.0"><head><title>Reading</title></head><body><outline text="Books"><outline text="Dune" _note="Herbert"/><outline text="Emma"/></outline></body></opml>');
       await page.locator('.mm-file').setInputFiles(opml);
       await page.locator('.me-tpc', { hasText: 'Dune' }).waitFor();
-      check(lastMap(server).title === 'Reading' && lastMap(server).data.nodeData.topic === 'Books' && lastMap(server).data.nodeData.children[0].note === 'Herbert', `OPML in a .txt: ${JSON.stringify(lastMap(server))}`);
+      check(lastMap(server).title === 'Books' && lastMap(server).data.nodeData.topic === 'Books' && lastMap(server).data.nodeData.children[0].note === 'Herbert', `OPML in a .txt is named after its first root topic, not its head title or file name:${JSON.stringify(lastMap(server))}`);
       await backToList(page);
 
       // A file that cannot be a map says so and makes nothing.
@@ -232,6 +235,16 @@ const CASES = {
       await page.locator('.me-tpc', { hasText: 'Vendor delay' }).waitFor();
       check(JSON.stringify(tree(lastMap(server).data.nodeData)) === JSON.stringify({ t: 'Q1 launch', c: [{ t: 'Scope', c: [{ t: 'Login page', c: [] }, { t: 'Payments', c: [] }] }, { t: 'Timeline', c: [] }, { t: 'Risks', c: [{ t: 'Vendor delay', c: [] }] }] }), `from text: ${JSON.stringify(tree(lastMap(server).data.nodeData))}`);
       check(lastMap(server).title === 'Q1 launch', 'the title is the root topic');
+      await backToList(page);
+
+      // From text with several top-level lines: the root is made up ("Imported map"), the name is the first line.
+      await page.locator('#mm-import').click();
+      await page.locator('#mm-import-text').click();
+      await page.locator('#mm-import-text-input').fill('Groceries\n  Milk\nChores\n  Laundry');
+      await page.waitForFunction(() => /root: Imported map/.test(document.querySelector('#mm-import-count').textContent));
+      await page.locator('.mm-dialog .mm-btn-primary').click();
+      await page.locator('.me-tpc', { hasText: 'Laundry' }).waitFor();
+      check(lastMap(server).title === 'Groceries' && lastMap(server).data.nodeData.topic === 'Imported map', `several roots: named after the first, ${JSON.stringify([lastMap(server).title, lastMap(server).data.nodeData.topic])}`);
       await backToList(page);
 
       // From the clipboard: an HTML list (a copy from a document or a web page).

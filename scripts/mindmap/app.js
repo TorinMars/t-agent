@@ -7,7 +7,7 @@ import { createEditor } from './editor.js';
 import { createSaver } from './saver.mjs';
 import { blankDoc, countTopics, sanitizeDoc, DocError } from './doc.mjs';
 import { buildXmind, describeLost, XmindError, XMIND_LIMITS } from './xmind.mjs';
-import { FormatError, docFromNodes, importFile, parseOutline, toFreeMind, toMarkdown, toOpml, toOutlineText } from './formats.mjs';
+import { FormatError, docFromNodes, firstRootTitle, importFile, parseOutline, toFreeMind, toMarkdown, toOpml, toOutlineText } from './formats.mjs';
 import { PasteError, topicsFromClipboard } from './clipboard.mjs';
 import { LAST_KEY, VIEWS_KEY, formatLast, parseLast, parseViews, rememberView, resolveLast, viewOf } from './view-memory.mjs';
 
@@ -649,8 +649,9 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     if (!(await makeRoom())) return;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const { doc, lost } = importFile({ name: file.name, bytes, parseXml });
-      await createFromDoc(src, clipTitle(file.name.replace(IMPORT_EXT, '')), doc, lost);
+      const { doc, lost, title } = importFile({ name: file.name, bytes, parseXml });
+      // The name is the first root topic's text; the file name is only the last choice (`importFile` already ends with it).
+      await createFromDoc(src, clipTitle(title || file.name.replace(IMPORT_EXT, '')), doc, lost);
     } catch (error) { say(messageFor(error, src), 'error'); }
   }
   // A new map on `src` with `doc`, opened at once. `lost`: what the source had that the map cannot keep, said in the message.
@@ -677,7 +678,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     // The page may not read the clipboard (http, or the browser asks first and was refused): the person pastes into the text box instead.
     if (!found) { openTextImport(forms ? 'The clipboard has no topics or outline in it. Paste one here.' : 'The clipboard cannot be read here. Paste the outline into the box.'); return; }
     if (!(await makeRoom())) return;
-    try { await createFromDoc(src, '', docFromNodes(found.nodes, tr('Imported map')), null); } catch (error) { say(messageFor(error, src), 'error'); }
+    try { await createFromDoc(src, clipTitle(firstRootTitle(found.nodes)), docFromNodes(found.nodes, tr('Imported map')), null); } catch (error) { say(messageFor(error, src), 'error'); }
   }
   // New map from text: an outline typed or pasted, with a live count of what the map will be.
   function openTextImport(lead = 'Paste an outline: Markdown headings or lists, or lines indented with tabs or spaces.') {
@@ -685,14 +686,16 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const input = el('textarea', { id: 'mm-import-text-input', class: 'mm-input mm-outline-input', rows: '10', spellcheck: 'false', translate: 'no', 'aria-label': tr('Outline'), placeholder: '# Q1 launch\n- Scope\n  - Login page\n- Risks' });
     const summary = el('p', { id: 'mm-import-count', class: 'mm-dialog-caption', role: 'status' });
     let doc = null;
+    let name = '';
     const handle = openDialog(tr('New map from text'), el('div', { class: 'mm-import-text' }, el('p', { class: 'mm-dialog-text', text: tr(lead) }), input, summary),
       [{ label: tr('Cancel') }, { label: tr('Create map'), primary: true, keepOpen: true, run: close => {
         if (!doc) return;
         const made = doc;
+        const madeName = clipTitle(name);
         close();
         void (async () => {
           if (!(await makeRoom())) return;
-          try { await createFromDoc(src, '', made, null); } catch (error) { say(messageFor(error, src), 'error'); }
+          try { await createFromDoc(src, madeName, made, null); } catch (error) { say(messageFor(error, src), 'error'); }
         })();
       } }]);
     const create = handle.box.querySelector('.mm-btn-primary');
@@ -700,12 +703,13 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const update = () => {
       timer = null;
       doc = null;
+      name = '';
       summary.textContent = '';
       summary.removeAttribute('data-error');
       if (input.value.trim()) {
         try {
           const { nodes } = parseOutline(input.value);
-          if (nodes.length) doc = docFromNodes(nodes, tr('Imported map'));
+          if (nodes.length) { doc = docFromNodes(nodes, tr('Imported map')); name = firstRootTitle(nodes); }
         } catch (error) { summary.textContent = messageFor(error, src); summary.dataset.error = '1'; }
       }
       if (doc) {

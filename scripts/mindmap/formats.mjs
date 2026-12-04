@@ -136,6 +136,12 @@ const finish = raw => {
   }
 };
 
+// The name a map made from `nodes` is given: the text of the first top-level topic (the map's own root when there is one, else the first of the several that were put under a made-up root); '' when it has no text.
+export function firstRootTitle(nodes) {
+  const first = Array.isArray(nodes) ? nodes[0] : null;
+  return first ? oneLine(first.topic).trim() : '';
+}
+
 export function docFromNodes(nodes, fallbackTitle) {
   const list = Array.isArray(nodes) ? nodes : [];
   if (!list.length) throw new FormatError('This file has no topics in it');
@@ -399,7 +405,7 @@ function fromOpml(text, parseXml, fallbackTitle) {
     return node;
   };
   const nodes = body ? kids(body, 'outline').map(el => toTopic(el, 0)) : [];
-  return { doc: docFromNodes(nodes, headTitle || fallbackTitle), lost, headTitle };
+  return { doc: docFromNodes(nodes, headTitle || fallbackTitle), lost, headTitle, rootTitle: firstRootTitle(nodes) };
 }
 
 // The text of FreeMind rich content (XHTML): one line per paragraph, the rest of the whitespace collapsed.
@@ -493,8 +499,8 @@ export function importFile({ name, bytes, parseXml } = {}) {
   const text = decodeText(data);
   const tag = firstTag(text);
   if (tag === 'opml') {
-    const { doc, lost, headTitle } = fromOpml(text, parseXml, fileTitle);
-    return { doc, lost, format: 'opml', title: titleOf(headTitle, doc.nodeData.topic, fileTitle) };
+    const { doc, lost, headTitle, rootTitle } = fromOpml(text, parseXml, fileTitle);
+    return { doc, lost, format: 'opml', title: titleOf(rootTitle, headTitle, fileTitle) };
   }
   if (tag === 'map') {
     const { doc, lost } = fromFreeMind(text, parseXml);
@@ -503,7 +509,7 @@ export function importFile({ name, bytes, parseXml } = {}) {
   if (tag) throw new FormatError('This file cannot be read as a mind map');
   const { nodes, marked } = parseLines(text);
   const doc = docFromNodes(nodes, fileTitle);
-  return { doc, lost: emptyLost(), format: marked ? 'markdown' : 'text', title: titleOf(doc.nodeData.topic, fileTitle) };
+  return { doc, lost: emptyLost(), format: marked ? 'markdown' : 'text', title: titleOf(firstRootTitle(nodes), fileTitle) };
 }
 
 export { XmindError };

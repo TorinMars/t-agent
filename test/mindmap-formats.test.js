@@ -196,7 +196,7 @@ test('OPML: export and import keep texts, order, nesting, notes with line breaks
   assert.ok(!opml.includes('\u0001'), 'characters XML does not allow are dropped');
   const { doc, lost, format, title } = formats.importFile({ name: 'export.opml', bytes: bytesOf(opml), parseXml });
   assert.equal(format, 'opml');
-  assert.equal(title, 'My <map>');
+  assert.equal(title, 'Root', 'the map is named after its first root topic, not the OPML head title');
   const expected = shape(sampleRoot(), ['note', 'hyperLink']);
   expected.children[2].topic = 'Quote " amp & lt < gt > apos \' tab\tend';
   assert.deepEqual(shape(doc.nodeData, ['note', 'hyperLink']), expected);
@@ -209,8 +209,8 @@ test('OPML from other apps: several top-level outlines, title attributes, feed l
     <outline text="News" _note="n"><outline title="Feed" type="rss" xmlUrl="https://example.com/feed.xml"/><outline text="Page" htmlUrl="http://example.com/"/></outline>
     <outline text="Local" url="file:///etc/passwd"/></body></opml>`;
   const { doc, lost, title } = formats.importFile({ name: 'feeds.txt', bytes: bytesOf(opml), parseXml });
-  assert.equal(title, 'Feeds list');
-  assert.equal(doc.nodeData.topic, 'Feeds list', 'several top-level outlines get a root with the title');
+  assert.equal(title, 'News', 'several top-level outlines: the name is the first one');
+  assert.equal(doc.nodeData.topic, 'Feeds list', 'several top-level outlines still get a root with the head title');
   assert.deepEqual(shapes(doc.nodeData.children, ['hyperLink', 'note']), [
     { topic: 'News', note: 'n', children: [{ topic: 'Feed', hyperLink: 'https://example.com/feed.xml', children: [] }, { topic: 'Page', hyperLink: 'http://example.com/', children: [] }] },
     { topic: 'Local', children: [] },
@@ -219,6 +219,10 @@ test('OPML from other apps: several top-level outlines, title attributes, feed l
   assert.equal(xmind.describeLost(lost).length, 1);
   const untitled = formats.importFile({ name: 'C:\\x\\two roots.opml', bytes: bytesOf('<opml><body><outline text="A"/><outline text="B"/></body></opml>'), parseXml });
   assert.equal(untitled.doc.nodeData.topic, 'two roots', 'or the file name');
+  assert.equal(untitled.title, 'A');
+  assert.equal(formats.firstRootTitle([{ topic: ' First\nline ' }, { topic: 'B' }]), 'First line');
+  assert.equal(formats.firstRootTitle([{ topic: '' }]), '');
+  assert.equal(formats.firstRootTitle([]), '');
   assert.throws(() => formats.importFile({ name: 'e.opml', bytes: bytesOf('<opml><head/><body/></opml>'), parseXml }), { name: 'Error', message: 'This file has no topics in it' });
 });
 
@@ -278,7 +282,7 @@ test('a reader is chosen by content, and by name only for .xmind', async () => {
   const text = formats.importFile({ name: 'list.txt', bytes: bytesOf('One\n\tTwo\nThree'), parseXml });
   assert.equal(text.format, 'text');
   assert.equal(text.doc.nodeData.topic, 'list', 'several top-level lines get a root named after the file');
-  assert.equal(text.title, 'list');
+  assert.equal(text.title, 'One', 'the name is the first top-level line, the root keeps the file name');
   assert.deepEqual(text.doc.nodeData.children.map(n => n.topic), ['One', 'Three']);
   assert.throws(() => formats.importFile({ name: 'page.html', bytes: bytesOf('<!doctype html><html><body><ul><li>x</li></ul></body></html>'), parseXml }), { message: 'This file cannot be read as a mind map' });
   assert.throws(() => formats.importFile({ name: 'x.svg', bytes: bytesOf('<svg/>'), parseXml }), err => err instanceof formats.FormatError);

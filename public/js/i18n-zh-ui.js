@@ -3752,4 +3752,13 @@ I18n.add({
   "On this computer": "这台电脑上",
   "CLAUDE_PATH or CLAUDE_CONFIG_DIR is set for the server, so it uses that Claude Code and ignores this part.": "服务器设置了 CLAUDE_PATH 或 CLAUDE_CONFIG_DIR，所以它使用那个 Claude Code，不理会这一部分。",
   "Use T-Agent’s copy when it is installed": "已安装时使用 T-Agent 的副本",
+  "Picture\u2026": "图片…",
+  "Remove picture": "移除图片",
+  "Select one topic for the picture": "请只选择一个主题来放图片",
+  "This is not a picture the map can use": "这不是脑图能用的图片",
+  "This picture is too large (limit: 20 MB)": "这张图片太大（上限 20 MB）",
+  "The picture could not be read": "无法读取这张图片",
+  "This picture could not be made small enough": "无法把这张图片压缩到足够小",
+  "This map holds as many pictures as it can. Remove one first.": "这张脑图的图片已经放满了。请先移除一张。",
+  "The picture could not be added": "无法添加图片",
 });

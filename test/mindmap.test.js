@@ -364,3 +364,32 @@ test('arrow navigation picks the topic that lies that way on the screen', async 
   const column = [{ id: 'wide', left: 100, right: 500, top: 200, bottom: 220 }, { id: 'above', left: 100, right: 140, top: 120, bottom: 140 }, { id: 'childOfAbove', left: 260, right: 340, top: 170, bottom: 190 }];
   assert.equal(pickDirectional(column, 'wide', 'up'), 'above');
 });
+
+test('pictures on topics: only an embedded PNG, JPEG, WebP or GIF passes; an address, an SVG, a bad size or a huge one is dropped; the budget counts the characters', async () => {
+  const image = await import('../scripts/mindmap/image.mjs');
+  const { doc } = await modules;
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  assert.deepEqual(image.safeImage({ url: png, width: 40.4, height: 30 }), { url: png, width: 40, height: 30 }, 'sizes are whole numbers');
+  for (const type of ['jpeg', 'webp', 'gif']) assert.ok(image.safeImage({ url: `data:image/${type};base64,AAAA`, width: 10, height: 10 }), type);
+  for (const url of ['https://example.com/a.png', 'http://x/y', 'data:image/svg+xml;base64,PHN2Zy8+', 'data:text/html;base64,AAAA', 'javascript:alert(1)', 'data:image/png;base64,AA AA', 'data:image/png;utf8,<svg>', `data:image/png;base64,${'A'.repeat(300100)}`, '', null, 5]) {
+    assert.equal(image.safeImage({ url, width: 10, height: 10 }), null, String(url).slice(0, 40));
+  }
+  for (const [width, height] of [[0, 10], [10, 0], [1001, 10], [10, 5000], ['x', 10], [NaN, 4], [-5, 5]]) assert.equal(image.safeImage({ url: png, width, height }), null, `${width}x${height}`);
+  assert.equal(image.safeImage(null), null);
+  // The sanitizer keeps a clean picture on any topic and drops the rest, the topic itself stays.
+  const clean = doc.sanitizeDoc({ nodeData: { id: 'r', topic: 'Root', image: { url: png, width: 20, height: 20 }, children: [
+    { id: 'a', topic: 'Address', image: { url: 'https://example.com/t.png', width: 20, height: 20 }, children: [] },
+    { id: 'b', topic: 'Svg', image: { url: 'data:image/svg+xml;base64,PHN2Zy8+', width: 20, height: 20 }, children: [] },
+  ] } });
+  assert.deepEqual(clean.nodeData.image, { url: png, width: 20, height: 20 });
+  assert.deepEqual(clean.nodeData.children.map(node => [node.topic, 'image' in node]), [['Address', false], ['Svg', false]]);
+  assert.deepEqual(doc.plainDoc(clean).nodeData.image, clean.nodeData.image, 'what is stored keeps it');
+  // The budget is the characters of the pictures under a topic.
+  assert.equal(image.imageChars(clean.nodeData), png.length);
+  assert.equal(image.imageChars({ image: { url: 'x'.repeat(10) }, children: [{ image: { url: 'y'.repeat(5) }, children: [{ children: [] }] }] }), 15);
+  assert.equal(image.imageChars(null), 0);
+  assert.deepEqual(image.fitSize(1200, 800, 640), { width: 640, height: 427 });
+  assert.deepEqual(image.fitSize(300, 900, 450), { width: 150, height: 450 });
+  assert.deepEqual(image.fitSize(100, 50, 640), { width: 100, height: 50 }, 'never scaled up');
+  assert.deepEqual(image.fitSize(1, 5000, 10), { width: 1, height: 10 });
+});

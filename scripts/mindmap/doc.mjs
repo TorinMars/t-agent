@@ -1,6 +1,7 @@
 // The document format of a mind map, and the rules that make any document (from the server, a .xmind file, the clipboard) safe to draw.
 // A document is what the editor library (mind-elixir) reads: { nodeData, arrows, summaries, direction }. The server stores it as opaque JSON.
 // Extra topic fields: `note` (plain text), `markers` (XMind marker ids, kept for the round trip).
+import { safeImage } from './image.mjs';
 export const LIMITS = { topics: 20000, depth: 200, text: 20000, label: 200 };
 export const RIGHT_ONLY = 1; // the library's value for a tree that grows to the right of the root: the one layout of every map
 
@@ -24,8 +25,8 @@ export function blankDoc(title) {
   return { nodeData: { id: newId(), topic: String(title || '').trim() || 'Central Topic', children: [] }, arrows: [], summaries: [], direction: RIGHT_ONLY };
 }
 
-// Keeps only the fields the editor needs, as plain data of the right type. What the library would draw as HTML or fetch (`dangerouslySetInnerHTML`, `image`, `style`) is
-// dropped, and so is `direction`, the side of a first-level topic in the both-sides layout that older maps may carry. A topic id that could not go into a selector, or is
+// Keeps only the fields the editor needs, as plain data of the right type. What the library would draw as HTML or fetch (`dangerouslySetInnerHTML`, `style`, a picture
+// that is not an embedded data URL: `safeImage` in image.mjs) is dropped, and so is `direction`, the side of a first-level topic in the both-sides layout that older maps may carry. A topic id that could not go into a selector, or is
 // used twice, is replaced; `ids` maps old ids to new ones for the arrows and summaries.
 function cleanTopic(raw, depth, state) {
   if (!raw || typeof raw !== 'object') throw new DocError('A topic is not valid');
@@ -52,6 +53,8 @@ function cleanTopic(raw, depth, state) {
     const markers = raw.markers.map(marker => clip(marker, 64)).filter(Boolean).slice(0, 20);
     if (markers.length) node.markers = markers;
   }
+  const image = safeImage(raw.image);
+  if (image) node.image = image;
   if (raw.expanded === false) node.expanded = false;
   node.children = Array.isArray(raw.children) ? raw.children.map(child => cleanTopic(child, depth + 1, state)) : [];
   return node;

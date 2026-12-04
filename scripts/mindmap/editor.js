@@ -6,6 +6,7 @@ import { attachTouch } from './touch.js';
 import { RIGHT_ONLY, escapeHtml, plainDoc, safeLink, sanitizeDoc } from './doc.mjs';
 import { CLIPBOARD_TYPE, clipboardPayload, topicsFromClipboard } from './clipboard.mjs';
 import { parseTransform, transformOf } from './view-memory.mjs';
+import { IMAGE, ImageError, compressImage, imageChars } from './image.mjs';
 
 const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]';
@@ -279,11 +280,44 @@ export async function createEditor(host, doc, handlers) {
     actions.copyTopics();
     if (event.type === 'cut') actions.remove();
   }
+  // A picture on the selected topic: scaled down and kept in the map ("Pictures on topics" in docs/design/mind-maps.md). One topic at a time; the pictures of a map
+  // share a budget (the map's own limit is 8 MB), and a topic's old picture is not counted when it is replaced. One undo step, like any other change.
+  async function setPicture(blob) {
+    if (disposed) return false;
+    if (selection().length > 1) { handlers.notify(handlers.t('Select one topic for the picture')); return false; }
+    const tpc = ensure();
+    if (!tpc) return false;
+    finishEdit();
+    try {
+      const used = imageChars(mind.nodeData) - imageChars({ image: tpc.nodeObj.image });
+      const image = await compressImage(blob);
+      if (used + image.url.length > IMAGE.budgetChars) throw new ImageError('This map holds as many pictures as it can. Remove one first.');
+      if (disposed) return false;
+      await mind.reshapeNode(tpc, { image });
+      changed();
+      return true;
+    } catch (error) {
+      handlers.notify(handlers.t(error instanceof ImageError ? error.message : 'The picture could not be added'));
+      return false;
+    }
+  }
+  async function removePicture() {
+    const tpc = current();
+    if (!tpc || !tpc.nodeObj.image) return;
+    finishEdit();
+    await mind.reshapeNode(tpc, { image: undefined });
+    changed();
+  }
   function onPaste(event) {
     if (disposed || handlers.isBlocked() || !ownsEvent(event) || isTextTarget(event) || !event.clipboardData) return;
     const data = event.clipboardData;
     const get = type => { try { return data.getData(type) || ''; } catch { return ''; } };
     const forms = { custom: get(CLIPBOARD_TYPE), html: get('text/html'), text: get('text/plain') };
+    // A picture alone (a screenshot, "Copy image") goes on the selected topic. Text with a picture (a page copied from a browser) stays text, as before.
+    if (!forms.custom && !forms.text.trim()) {
+      const file = [...(data.files || [])].find(item => /^image\//.test(item.type));
+      if (file) { event.preventDefault(); event.stopPropagation(); void setPicture(file); return; }
+    }
     if (!forms.custom && !forms.html && !forms.text.trim()) return;
     event.preventDefault();
     event.stopPropagation();
@@ -336,6 +370,9 @@ export async function createEditor(host, doc, handlers) {
     canUndo: () => Boolean(mind.historyStack && mind.historyStack.canUndo),
     canRedo: () => Boolean(mind.historyStack && mind.historyStack.canRedo),
     // Sets note, labels or link of the selected topic through the library, so it can be undone.
+    setPicture,
+    removePicture,
+    hasPicture() { const tpc = current(); return Boolean(tpc && tpc.nodeObj.image); },
     async setInfo(tpc, patch) {
       const clean = { ...patch };
       if ('hyperLink' in clean) clean.hyperLink = safeLink(clean.hyperLink);

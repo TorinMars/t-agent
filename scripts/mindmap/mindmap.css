@@ -139,3 +139,6 @@
 .mm-editor[data-empty] .mm-canvas, .mm-editor[data-empty] .mm-bar { display: none; }
 .mm-editor[data-empty] .mm-top-gap { display: block; flex: 1; }
 .mm-editor[data-empty] .mm-empty { display: block; flex: 1; margin: 0; padding: 48px 24px; color: rgba(255, 255, 255, .6); font-size: 14px; text-align: center; }
+
+/* A picture on a topic (image.mjs): its size is set by the library from `image.width` and `image.height`; the corners match the topic's. */
+.mm-canvas .me-tpc img { display: block; max-width: none; border-radius: 6px; margin: 2px auto 4px; object-fit: contain; }

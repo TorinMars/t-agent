@@ -790,6 +790,13 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   layout();
 
   function act(name) { if (current && current.editor) current.editor.actions[name](); }
+  // "Picture…" of the More menu: the way on a phone, where a topic is not a place to paste into. Any picture the system offers (camera roll, files).
+  const pictureInput = el('input', { type: 'file', class: 'mm-file', accept: 'image/*', tabindex: '-1', 'aria-hidden': 'true', id: 'mm-picture-input', onChange: () => {
+    const file = pictureInput.files && pictureInput.files[0];
+    pictureInput.value = '';
+    if (file && current && current.editor) void current.editor.setPicture(file);
+  } });
+  root.append(pictureInput);
 
   function updateBar() {
     if (!current || !current.editor) return;
@@ -1061,6 +1068,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       item('Note', () => act('note'), !hasSel),
       item('Labels', () => act('label'), !hasSel),
       item('Link', () => act('link'), !hasSel),
+      item('Picture\u2026', () => pictureInput.click(), !hasSel),
+      editor.hasPicture() ? item('Remove picture', () => { void editor.removePicture(); }) : null,
       item('Copy topic', () => act('copyTopics'), !hasSel),
       item('Cut topic', () => act('cutTopics'), !hasSel),
       item('Paste topic', () => act('pasteTopics'), !hasSel),

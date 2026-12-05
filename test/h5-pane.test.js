@@ -271,3 +271,22 @@ test('whether the column is the focused one comes from the parent; a press or th
   assert.equal(ui.get().paneFocused, true);
   assert.equal(focusPosts(), 3);
 });
+
+test('the top page\'s browser requests reach the pane as paneBrowserRequests, only from the parent and on its own origin', async () => {
+  const { startPane } = await load();
+  const win = fakeWindow({ search: '?pane=a' });
+  const doc = fakeDoc();
+  const ui = fakeUi({ taskName: '', sessionName: '', paneBrowserRequests: [] });
+  startPane(ui, 'a', { win, doc });
+  doc.fire('DOMContentLoaded');
+  const send = (data, from = win.parent, origin = 'http://h5.test') => win.fire('message', { source: from, origin, data: { type: 't-agent-pane', ...data } });
+  const one = { id: 'ap_one', source: 'local', task_id: '1', terminal_id: 't2' };
+  send({ event: 'browser-requests', requests: [one] }, {});
+  send({ event: 'browser-requests', requests: [one] }, win.parent, 'http://evil.test');
+  assert.deepEqual(ui.get().paneBrowserRequests, [], 'from elsewhere or another origin: nothing');
+  send({ event: 'browser-requests', requests: [one, null, 'x'] });
+  assert.deepEqual(ui.get().paneBrowserRequests, [one], 'only objects are kept');
+  send({ event: 'browser-requests', requests: 'bad' });
+  assert.deepEqual(ui.get().paneBrowserRequests, []);
+  assert.equal(ui.get().browserRequests, undefined, 'the pane\'s own list (and its counts) is left alone');
+});

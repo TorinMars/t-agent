@@ -351,6 +351,18 @@ export function startColumns(ui) {
     if (shown) paneNoticeIds.set(`${id}:${notice.id}`, shown);
   };
 
+  // The browser requests of the top page, for the card above each column's terminal (Terminal.jsx `SessionRequest`; a pane keeps no feeds): the whole
+  // list to every column, which shows those of its own session. Sent when a column is ready and whenever the list changes.
+  const requestsMessage = () => ({ event: 'browser-requests', requests: Array.isArray(ui.get().browserRequests) ? ui.get().browserRequests : [] });
+  let requestsSent = null;
+  ui.subscribe(() => {
+    const list = ui.get().browserRequests;
+    if (list === requestsSent) return;
+    requestsSent = list;
+    const message = requestsMessage();
+    for (const frame of frames()) postTo(frame.dataset.paneId, message);
+  });
+
   // Messages from the panes: same origin only, and only from one of the strip's own iframes, about itself.
   window.addEventListener('message', event => {
     if (event.origin !== location.origin || !get() || !get().shown) return;
@@ -358,7 +370,7 @@ export function startColumns(ui) {
     const message = frame && readPaneMessage(event.data);
     if (!message || message.paneId !== frame.dataset.paneId) return;
     const id = message.paneId;
-    if (message.event === 'ready') { put({ ready: { ...get().ready, [id]: true } }); ui.actions.columnLoaded(id, frame); postTo(id, { event: 'focused', on: get().focus === id }); }
+    if (message.event === 'ready') { put({ ready: { ...get().ready, [id]: true } }); ui.actions.columnLoaded(id, frame); postTo(id, { event: 'focused', on: get().focus === id }); postTo(id, requestsMessage()); }
     else if (message.event === 'focus') ui.actions.focusColumn(id);
     else if (message.event === 'scroll-x') scrollStrip(message.dx);
     else if (message.event === 'step') ui.actions.stepColumn(message.step);

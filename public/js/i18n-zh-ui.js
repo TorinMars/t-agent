@@ -1721,6 +1721,7 @@ I18n.add({
   "This plugin was not found on this Client.": "在这个客户端上没有找到这个插件。",
   "now": "刚刚",
   "{1} min ago": "{1} 分钟前",
+  "{1} more after this one": "后面还有 {1} 个",
   "{1} notices": "{1} 条通知",
   "Clear all": "全部清除",
   "Show the full notice": "显示完整通知",

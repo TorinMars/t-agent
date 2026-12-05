@@ -12,13 +12,14 @@ import MenuItem from '@mui/material/MenuItem';
 import OutlinedInput from '@mui/material/OutlinedInput';
 import Paper from '@mui/material/Paper';
 import ToggleButton from '@mui/material/ToggleButton';
-import { Pill, named, t } from './common.jsx';
+import { Pill, api, named, t } from './common.jsx';
 import CircularProgress from '@mui/material/CircularProgress';
 import { Icon } from './Icons.jsx';
 import LinearProgress from '@mui/material/LinearProgress';
 import Typography from '@mui/material/Typography';
 import { overlay } from './Columns.jsx';
-import { needsTotal } from './attention-browser-requests.mjs';
+import { needsTotal, requestKey, requestsOfSession, sendAnswer } from './attention-browser-requests.mjs';
+import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
 import { rowLabel, sizeText } from './upload-model.mjs';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
@@ -29,7 +30,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 
 // The terminal area. h5.js puts the xterm element in after these; React draws only the note and the copy bars (the mouse handle, which also
 // scrolls, is drawn by the mouse ball's chunk, MouseBall.jsx).
-const TERMINAL_KEYS = ['empty', 'emptyCreate', 'clipboard', 'openLink', 'link', 'shownTarget'];
+const TERMINAL_KEYS = ['empty', 'emptyCreate', 'clipboard', 'openLink', 'link', 'shownTarget', 'browserRequests', 'paneBrowserRequests'];
 export function TerminalArea({ ui }) {
   const state = useStoreKeys(ui, TERMINAL_KEYS);
   countRender('TerminalArea');
@@ -50,6 +51,7 @@ export function TerminalArea({ ui }) {
       {state.clipboard ? <ClipboardBar key={state.clipboard.id} bar={state.clipboard} ui={ui} /> : null}
       {state.openLink ? <OpenLinkBar key={state.openLink.id} bar={state.openLink} ui={ui} /> : null}
       {linkLost(state.link, state.shownTarget) ? <LostBanner link={state.link} ui={ui} /> : null}
+      <SessionRequest state={state} ui={ui} />
     </Box>
   );
 }
@@ -78,6 +80,36 @@ function LostBanner({ link, ui }) {
       {seconds === null && !link.trying ? null : <CircularProgress size={20} thickness={5} aria-hidden="true" sx={{ flex: '0 0 auto', color: 'warning.main' }} />}
       <Box component="span" className="h5-lost-text" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', color: 'text.primary' }}>{text}</Box>
       <Button id="h5-reconnect-now" size="small" onClick={() => ui.actions.reconnectNow()} sx={{ flex: '0 0 auto', ml: 'auto', [TOUCH]: { minHeight: 44 } }}>{t('Reconnect now')}</Button>
+    </Box>
+  );
+}
+
+// The browser request of the session shown ("Browser requests" in docs/design/page-attention.md): a risky action of this session's browser work waits
+// for the person, so it is answered where the person is looking, without opening T-Attention or the extension. The same card as in "Needs you"
+// (AttentionBrowserRequests.jsx), at the bottom of the terminal, over the agent's output and under the copy and link bars at the top; the oldest
+// request first, with how many more wait after it. The top page reads `browserRequests`; a column of the multi-column view gets the top page's list
+// from Columns.jsx as `paneBrowserRequests` (a pane keeps no feeds). The answer is the person's click, through the page's own answer route.
+const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, zIndex: 3, display: 'flex', flexDirection: 'column', gap: 0.5 };
+function SessionRequest({ state, ui }) {
+  const [busy, setBusy] = useState(null);
+  const all = [...(state.browserRequests || []), ...(state.paneBrowserRequests || [])];
+  const mine = requestsOfSession(all, state.shownTarget);
+  if (!mine.length) return null;
+  const request = mine[0];
+  const key = requestKey(request);
+  const answer = async value => {
+    if (busy) return;
+    setBusy(key);
+    try { await sendAnswer(ui, request, value, { api, t }); } finally { setBusy(null); }
+  };
+  return (
+    <Box className="h5-session-request" id="h5-session-request" sx={REQUEST_SPOT} onMouseDown={event => event.preventDefault()}>
+      <BrowserRequestCard key={key} request={request} busy={busy === key} onAnswer={value => { void answer(value); }} />
+      {mine.length > 1 ? (
+        <Typography className="h5-session-request-more" variant="caption" component="div" sx={{ alignSelf: 'center', px: 1, borderRadius: 1, bgcolor: 'background.paper', color: 'text.secondary' }}>
+          {t('{1} more after this one').replace('{1}', String(mine.length - 1))}
+        </Typography>
+      ) : null}
     </Box>
   );
 }

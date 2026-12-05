@@ -173,6 +173,8 @@ export function startPane(ui, id, { win = window, doc = document } = {}) {
     if (data.event === 'forget') { pane.forget(); post('forgotten'); return; }
     // The top page's focused column changed (or this pane just said `ready`): the compact bottom area shows its tools only in the focused column.
     if (data.event === 'focused') { const on = data.on === true; if (ui.get().paneFocused !== on) ui.set({ paneFocused: on }); return; }
+    // The top page's browser requests (Columns.jsx): the card above this column's terminal shows those of its session (Terminal.jsx `SessionRequest`).
+    if (data.event === 'browser-requests') { ui.set({ paneBrowserRequests: Array.isArray(data.requests) ? data.requests.filter(r => r && typeof r === 'object') : [] }); return; }
     // A tap on an action of a notice this pane sent to the top page (`notice`): run it here, where its function is.
     if (data.event === 'notice-action') { engage(); if (ui.paneNoticeAction) ui.paneNoticeAction(Number(data.noticeId), Number(data.index)); return; }
     // An action of the column's header (the top page draws it in place of this page's header).

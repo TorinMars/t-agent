@@ -148,6 +148,15 @@ export function noticeOf(request, { phone = false, t = identity, tf = identityTf
   return { title, message, actions };
 }
 
+// The requests of the session a page shows (`state.shownTarget`: { sourceKey, taskId, terminalId }), in their order (oldest first), for the card above
+// its terminal ("Browser requests" in docs/design/page-attention.md): the same source, task and terminal. None without a session shown.
+export function requestsOfSession(requests, target) {
+  if (!target || !Array.isArray(requests)) return [];
+  const task = String(target.taskId);
+  const terminal = String(target.terminalId);
+  return requests.filter(request => request && request.source === target.sourceKey && String(request.task_id) === task && String(request.terminal_id) === terminal);
+}
+
 // The count on every "needs you" reader: the T-Attention tasks that need the person plus every browser request.
 export const needsTotal = (attentionNeeds, requests) => (Number(attentionNeeds) || 0) + (Array.isArray(requests) ? requests.length : 0);
 
@@ -187,13 +196,17 @@ export async function sendAnswer(ui, request, answer, { api, t = identity } = {}
 }
 
 // Raises one event notice per new browser request and takes it back when the request leaves the snapshot (answered, refused, expired, resolved in
-// the side panel). A pane draws no notice and raises none (`passive`). Returns a function that stops it.
+// the side panel). A request of the session on screen (the single view's `shownTarget`, not while the multi-column view is shown) has the card above
+// its terminal instead (Terminal.jsx `SessionRequest`): it raises no notice, its notice goes when its session is opened, and it gets one when the
+// person leaves that session unanswered. A pane draws no notice and raises none (`passive`). Returns a function that stops it.
 export function startBrowserRequests(ui, { api, t = identity, tf = identityTf, passive = false } = {}) {
   if (passive) return () => {};
   const raised = new Set();
   const sync = () => {
     const state = ui.get();
-    const requests = Array.isArray(state.browserRequests) ? state.browserRequests : [];
+    const shown = state.columns && state.columns.shown ? null : state.shownTarget;
+    const onScreen = new Set(requestsOfSession(state.browserRequests, shown).map(requestKey));
+    const requests = (Array.isArray(state.browserRequests) ? state.browserRequests : []).filter(request => !onScreen.has(requestKey(request)));
     const live = new Set(requests.map(requestKey));
     for (const key of [...raised]) {
       if (live.has(key)) continue;

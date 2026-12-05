@@ -6,7 +6,10 @@
 //   the error colour); "Allow" on the card posts { answer: 'allow_once' } to /api/browser-approvals/<id>/answer and shows "Allowed"; the next snapshot
 //   without the request takes the cards and the count back; "won: false" shows "Already answered" and a 404 "This request is gone"; a request of a
 //   linked engine (K01) posts to /api/remote-servers/<n>/browser-approvals/<id>/answer; with the page in Chinese one card is translated;
-// - computer 1440x900 (mouse): the notice card's three buttons in the order Deny, Always allow, Allow once, the last filled.
+// - computer 1440x900 (mouse): the notice card's three buttons in the order Deny, Always allow, Allow once, the last filled;
+// - in the session (Terminal.jsx `SessionRequest`), on a computer and on a phone: with session t2 shown, its request is a card at the bottom of the
+//   terminal (above the bottom bar, inside the window) and a request of another terminal is not; two requests of t2 show the oldest with "1 more after
+//   this one" and raise no notice (the request of the other terminal has one); "Allow" there posts { answer: 'allow_once' } for that request; the snapshot without it takes the card back.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -300,12 +303,45 @@ async function computer(browser) {
   await context.close();
 }
 
+async function inSession(browser, { viewport, touch }) {
+  const { context, page, answers } = await openPage(browser, { viewport, touch });
+  await waitTasks(page, touch);
+  await page.evaluate(() => window.H5UI.actions.openTerminalLink({ sourceKey: 'local', taskId: 1, terminalId: 't2' }));
+  await page.waitForFunction(() => { const target = window.H5UI.get().shownTarget; return target && target.sourceKey === 'local' && String(target.taskId) === '1' && target.terminalId === 't2'; }, null, { timeout: 8000 });
+  const spot = page.locator('#h5-session-request');
+  await push(page, STREAM, [actionRequest({ terminal_id: 't9', id: 'ap_elsewhere' })]);
+  await settle(page);
+  assert.equal(await spot.count(), 0, 'a request of another terminal has no card in this session');
+  await page.locator('.h5-notice-banner, .h5-notice-card').first().waitFor({ timeout: 8000 }); // it has its notice
+  await push(page, STREAM, [siteRequest({ created_at: Date.now() - 5000 }), actionRequest()]);
+  await spot.locator('.h5-browser-request[data-request-id="ap_site_1"]').waitFor({ timeout: 8000 });
+  assert.equal((await spot.locator('.h5-session-request-more').textContent()).trim(), '1 more after this one');
+  await settle(page);
+  assert.equal(await page.locator('.h5-notice-banner, .h5-notice-card').count(), 0, 'the requests of the session on screen raise no notice: they have the card');
+  await push(page, STREAM, [actionRequest()]);
+  const card = spot.locator('.h5-browser-request[data-request-id="ap_action_1"]');
+  await card.waitFor({ timeout: 8000 });
+  assert.equal(await spot.locator('.h5-session-request-more').count(), 0);
+  const box = await card.boundingBox();
+  const bottom = await page.locator('#h5-bottom').boundingBox();
+  assert.ok(box && bottom && box.y >= 0 && box.y + box.height <= bottom.y + 1, `the card is in view, above the bottom bar: ${JSON.stringify({ box, bottom })}`);
+  await card.locator('.h5-browser-request-button[data-answer="allow_once"]').click();
+  await page.waitForTimeout(200);
+  assert.deepEqual(answers.map(a => [a.path, a.body]), [['/api/browser-approvals/ap_action_1/answer', { answer: 'allow_once' }]]);
+  await pushEmpty(page, STREAM);
+  await gone(page, '#h5-session-request');
+  assert.deepEqual(pageErrors, []);
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
     await phone(browser);
     await chinese(browser);
     await computer(browser);
+    await inSession(browser, { viewport: { width: 1440, height: 900 }, touch: false });
+    await inSession(browser, { viewport: { width: 390, height: 844 }, touch: true });
     console.log('attention browser requests browser test passed');
   } finally {
     await browser.close();

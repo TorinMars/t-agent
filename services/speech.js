@@ -1,8 +1,11 @@
 // Backend of the voice input. The browser streams the microphone straight to Alibaba Cloud Model Studio real-time speech recognition (Fun-ASR), so no audio passes through this server.
 // This service only keeps the configuration and hands the browser a short-lived token, so the real API key never leaves the server.
 // Configuration is saved per user in system_state, the API key is stored encrypted and never sent back to the frontend. DASHSCOPE_API_KEY in the server environment is used when no key is saved.
+// The key is the Bailian key of Alibaba Cloud, kept once in the learn-voice store (services/learn-voice-keys.js, "One key per provider" in docs/design/settings-sync.md):
+// that key wins here; the key of this row is the older copy (copied there at the first read, kept in place for an older linked engine).
 const { encryptToken, decryptToken } = require('../lib/token-crypto');
 const syncStore = require('./settings-sync-store');
+const { createProviderKeys } = require('./provider-keys');
 
 const REGIONS = {
   beijing: { label: 'China (Beijing)', endpoint: 'wss://dashscope.aliyuncs.com/api-ws/v1/inference' },
@@ -60,49 +63,63 @@ const tokenUrl = endpoint => `https://${new URL(endpoint).host}/api/v1/tokens?ex
 
 function createSpeech({ db, sessionSecret, env = process.env, fetchImpl = (...args) => fetch(...args) }) {
   const key = owner => `speech:${owner}`;
+  const providerKeys = createProviderKeys({ db, sessionSecret });
   function read(owner) {
     const base = defaults();
     const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(key(owner));
     if (!row) return base;
     const stored = JSON.parse(decryptToken(row.value, sessionSecret));
     return {
-      ...base, ...stored,
+      ...base, ...stored, saved: true,
       region: Object.hasOwn(REGIONS, stored.region) ? stored.region : DEFAULT_REGION,
       language: Object.hasOwn(LANGUAGES, stored.language) ? stored.language : DEFAULT_LANGUAGE,
     };
   }
   const envKey = () => text(env.DASHSCOPE_API_KEY);
-  const safe = config => ({
+  // The key in use: the Bailian key of the learn-voice store, else the key of this row, else the environment's. `from` is 'bailian' for the first.
+  function keyOf(owner, config) {
+    const resolved = providerKeys.resolve(owner, 'bailian', config.apiKey);
+    if (resolved.key) return { key: resolved.key, from: resolved.from, source: 'saved' };
+    return envKey() ? { key: envKey(), from: '', source: 'environment' } : { key: '', from: '', source: 'none' };
+  }
+  const safe = (config, owner) => ({
     enabled: config.enabled, region: config.region, model: config.model, language: config.language,
     noiseThreshold: config.noiseThreshold === undefined ? null : config.noiseThreshold, vocabularyId: config.vocabularyId || '', hotwords: config.hotwords || '',
     // Echo the custom endpoint (blank = the region default) and also say which address is really in effect.
     endpoint: config.endpoint, effectiveEndpoint: config.endpoint || REGIONS[config.region].endpoint,
-    hasApiKey: Boolean(config.apiKey), keySource: config.apiKey ? 'saved' : (envKey() ? 'environment' : 'none'),
+    // `has_key` / `key_from`: the key is the Bailian key of Alibaba Cloud (key_from 'bailian'), typed once there; null when it is the older copy or the environment's.
+    // `hasApiKey` and `keySource` keep their old meaning for an older page.
+    ...(() => { const used = keyOf(owner, config); return { hasApiKey: Boolean(used.key) && used.source === 'saved', has_key: Boolean(used.key), key_from: used.from || null, keySource: used.source }; })(),
     regions: Object.fromEntries(Object.entries(REGIONS).map(([id, item]) => [id, { label: item.label, endpoint: item.endpoint }])),
     languages: LANGUAGES,
   });
   // The settings that voice input really uses; null when it is not available.
   function resolve(owner) {
     const config = read(owner);
-    const apiKey = config.apiKey || envKey();
-    if (!apiKey || (!config.enabled && config.apiKey)) return null;
+    const used = keyOf(owner, config);
+    const apiKey = used.key;
+    // Voice input is something the person turns on (saves its settings), also when the Bailian key is already there; the environment's key alone is
+    // enough as it always was. A saved configuration that is switched off is off.
+    if (!apiKey || (used.source === 'saved' && !(config.saved && config.enabled))) return null;
     return { apiKey, url: config.endpoint || REGIONS[config.region].endpoint, model: config.model, language: config.language, noiseThreshold: config.noiseThreshold, vocabularyId: config.vocabularyId, hotwords: config.hotwords };
   }
 
   return {
-    getConfig: owner => safe(read(owner)),
+    getConfig: owner => safe(read(owner), owner),
     // The condition `createToken` refuses on, for the routes that may send the call to a linked service (services/linked-capabilities.js).
     isConfigured: owner => Boolean(resolve(owner)),
     saveConfig(owner, body) {
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new SpeechError('Invalid voice input configuration');
       const current = read(owner);
+      // The key of the learn-voice store counts as saved: a form without a key field saves, and a row that has no key of its own gets a copy of it (for an older engine).
+      const shared = providerKeys.resolve(owner, 'bailian', '').key;
       const region = text(body.region) || current.region;
       if (!Object.hasOwn(REGIONS, region)) throw new SpeechError('Unsupported region');
       const language = body.language === undefined ? current.language : text(body.language);
       if (!Object.hasOwn(LANGUAGES, language)) throw new SpeechError('Unsupported language');
       const next = {
         // An empty key keeps the key already saved.
-        apiKey: text(body.apiKey) || current.apiKey,
+        apiKey: text(body.apiKey) || current.apiKey || shared,
         region, language,
         endpoint: body.endpoint === undefined ? current.endpoint : endpointUrl(body.endpoint),
         model: text(body.model) || DEFAULT_MODEL,
@@ -117,12 +134,15 @@ function createSpeech({ db, sessionSecret, env = process.env, fetchImpl = (...ar
       db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(key(owner), encryptToken(JSON.stringify(next), sessionSecret));
       syncStore.settingChanged(SYNC_GROUP);
-      return safe(next);
+      // A key typed here becomes the Bailian key too (one key; a form of an older page or an older engine's call still types it here).
+      if (text(body.apiKey)) providerKeys.put(owner, 'bailian', next.apiKey);
+      return safe(read(owner), owner);
     },
+    // Removes this service's settings (region, model, hot words ...). The Bailian key stays where it is kept: it is not this service's to remove.
     clearConfig(owner) {
       db.prepare('DELETE FROM system_state WHERE key = ?').run(key(owner));
       syncStore.settingChanged(SYNC_GROUP);
-      return safe(defaults());
+      return safe(read(owner), owner);
     },
     // Asks Alibaba for a short-lived token and returns what the browser needs to open the WebSocket by itself.
     async createToken(owner) {

@@ -3,7 +3,10 @@
 // (services/translator.js). The key never leaves this process: view() says only whether a key is usable and where it comes from; the one reader of the
 // key is resolve(), called by the terminal launch (routes/terminal.js), which puts it into the PTY environment of that terminal and nowhere else.
 // The settings sync carries the whole row between linked engines (group claude-backends, sent encrypted), as it does the translator's keys.
+// The DeepSeek key lives here and nowhere else for the users ("One key per provider" in docs/design/settings-sync.md): the translator reads it from here, and
+// a key that was typed for the translator first is copied here at the first read (services/provider-keys.js).
 const syncStore = require('./settings-sync-store');
+const { createProviderKeys } = require('./provider-keys');
 const { BACKENDS, MODEL_NAME, isBackend } = require('../lib/claude-backends');
 
 const SYNC_GROUP = 'claude-backends';
@@ -41,7 +44,11 @@ const clean = value => {
 // `translatorKey(owner)`: the DeepSeek key saved for the Chinese-to-English input, or ''. Injected so a test needs no translator.
 function createClaudeBackends({ db, sessionSecret, translatorKey = null }) {
   if (!db) throw new Error('createClaudeBackends needs db');
-  const read = owner => clean(syncStore.readState(db, stateKey(owner), sessionSecret)) || {};
+  const providerKeys = createProviderKeys({ db, sessionSecret });
+  const read = owner => {
+    providerKeys.ensure(owner, 'deepseek');
+    return clean(syncStore.readState(db, stateKey(owner), sessionSecret)) || {};
+  };
   const fromTranslator = owner => {
     try {
       if (translatorKey) return translatorKey(owner) || '';
@@ -49,7 +56,7 @@ function createClaudeBackends({ db, sessionSecret, translatorKey = null }) {
       return (config && config.apiKey) || '';
     } catch { return ''; }
   };
-  // Where the key of a backend comes from: the one saved here wins; the translator's is the fallback ("reuse the key already saved").
+  // Where the key of a backend comes from: the one saved here wins; the translator's is the fallback for a key that could not be copied here.
   const source = (owner, id, entry) => {
     if (id !== 'deepseek') return null;
     if (entry.apiKey) return 'own';
@@ -106,6 +113,8 @@ function createClaudeBackends({ db, sessionSecret, translatorKey = null }) {
       if (next.apiKey || next.model || next.smallModel) all[id] = next; else delete all[id];
       syncStore.writeState(db, stateKey(owner), Object.keys(all).length ? all : null, sessionSecret);
       syncStore.settingChanged(SYNC_GROUP);
+      // The key was removed here: the translator's old copy goes too, or it would be copied back at the next read.
+      if (id === 'deepseek' && value.clear === true) providerKeys.forget(owner, 'deepseek');
       return this.view(owner);
     },
   };

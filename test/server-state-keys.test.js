@@ -171,6 +171,8 @@ function patternOf(arg, file, text) {
 // Wrappers that pass on a key their caller chose (the callers are checked): the file and the argument.
 const PASS_THROUGH = new Set([
   'services/settings-sync-store.js key', 'services/attention-notify.js key', 'services/attention-widget.js key', 'routes/task-list-prefs.js key',
+  // The provider keys: the rows of the providers' own places (declared by their services), the key the wrappers pass on.
+  'services/provider-keys.js key', 'services/provider-keys.js rowKey(provider, owner)',
 ]);
 // The helpers that take a key (settings-sync-store's readState / writeState and the local wrappers of the same shape), and the database arguments
 // that come before it.

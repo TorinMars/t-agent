@@ -263,6 +263,22 @@ async function serve(t, { speech, sync } = {}) {
   return `http://127.0.0.1:${server.address().port}/api/learn`;
 }
 
+test('one key per provider: a key typed for the voice input first has no workspace, so the Learn voice is not ready until one is entered', async t => {
+  const { speech, keys, db, fetchImpl } = make(t, { saved: null });
+  require('../services/speech').importFromSync({ db, sessionSecret: SECRET }, 'me', { enabled: true, apiKey: KEY, region: 'beijing', model: 'fun-asr-realtime', language: 'zh' });
+  const status = speech.status('me').bailian;
+  assert.deepEqual([status.ready, status.reason, status.has_key, status.workspace], [false, 'no_key', true, '']);
+  await rejectsWith(speech.speak('me', { text: 'Hello.', engine: 'bailian' }), 409, BAILIAN_NO_KEY);
+  assert.equal(fetchImpl.calls.length, 0);
+  const saved = speech.saveBailianKey('me', { workspace: 'llm-abc123' });
+  assert.deepEqual([saved.bailian.ready, saved.bailian.has_key], [true, true]);
+  assert.deepEqual(keys.bailian('me'), { apiKey: KEY, workspace: 'llm-abc123' });
+  // Removing the key also empties the voice input's old copy.
+  speech.removeBailianKey('me');
+  assert.equal(require('../services/speech').exportForSync({ db, sessionSecret: SECRET }, 'me').apiKey, '');
+  assert.equal(speech.status('me').bailian.has_key, false);
+});
+
 test('the routes: Bailian audio as audio/wav, the key saved and removed but never answered, the status', async t => {
   const { speech } = make(t, { saved: null });
   const base = await serve(t, { speech });

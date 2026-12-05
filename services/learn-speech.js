@@ -262,8 +262,10 @@ function createLearnSpeech({
 
   function bailianStatus(owner) {
     const view = keys && typeof keys.view === 'function' ? keys.view(owner) : { has_key: false, workspace: '' };
+    // Usable needs the workspace id too: a key that was typed for the voice input first (services/provider-keys.js) has none yet.
+    const ready = Boolean(view.has_key && view.workspace);
     return {
-      ready: Boolean(view.has_key), reason: view.has_key ? null : 'no_key', has_key: Boolean(view.has_key), workspace: view.workspace || '',
+      ready, reason: ready ? null : 'no_key', has_key: Boolean(view.has_key), workspace: view.workspace || '',
       voices: [...BAILIAN_VOICES], regions: Object.keys(BAILIAN_REGIONS),
     };
   }

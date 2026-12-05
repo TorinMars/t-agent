@@ -560,6 +560,52 @@ function deviceDb(own, rows, { reported = {}, links = [] } = {}) {
   return memory;
 }
 
+test('one key per provider: a key that was only in the old place is copied once, travels in the provider\'s group, and every old group keeps its key', () => {
+  const engine = () => {
+    const memory = new Database(':memory:');
+    memory.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
+    return { memory, registry: Object.fromEntries(defaultRegistry({ db: memory, sessionSecret: SECRET }).map(entry => [entry.key, entry])) };
+  };
+  const owner = 'one-key';
+  const a = engine();
+  // Engine A holds the keys the way an older version saved them: in the translator row and the voice row only.
+  a.registry.translate.write(owner, { enabled: true, provider: 'deepseek', providers: { deepseek: { apiKey: 'sk-ONCE-ds', baseUrl: 'https://api.deepseek.com', model: 'm' }, glm: { apiKey: 'sk-ONCE-glm', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'g' } } });
+  a.registry.voice.write(owner, { enabled: true, apiKey: 'sk-ONCE-ali', region: 'beijing', model: 'fun-asr-realtime', language: 'zh' });
+  for (const key of ['learn-voice', 'claude-backends', 'agent-backends']) assert.equal(a.registry[key].read(owner), null);
+  const use = ({ memory }) => ({
+    translator: require('../services/translator').createTranslator({ db: memory, sessionSecret: SECRET }),
+    speech: require('../services/speech').createSpeech({ db: memory, sessionSecret: SECRET, env: {} }),
+  });
+  assert.equal(use(a).translator.getConfig(owner).key_from, 'deepseek');
+  assert.equal(use(a).speech.getConfig(owner).key_from, 'bailian');
+  const groups = Object.fromEntries(['translate', 'voice', 'learn-voice', 'claude-backends', 'agent-backends'].map(key => [key, a.registry[key].read(owner)]));
+  assert.equal(groups['claude-backends'].deepseek.apiKey, 'sk-ONCE-ds');
+  assert.equal(groups['agent-backends'].glm.apiKey, 'sk-ONCE-glm');
+  assert.deepEqual(groups['learn-voice'], { bailian: { apiKey: 'sk-ONCE-ali', workspace: '' } });
+  assert.equal(groups.translate.providers.deepseek.apiKey, 'sk-ONCE-ds', 'the old group keeps its key');
+  assert.equal(groups.voice.apiKey, 'sk-ONCE-ali', 'the old group keeps its key');
+  // Engine B receives the groups: first only the old ones (an older engine sent nothing else), then the provider groups too. Nothing is lost either way.
+  const b = engine();
+  for (const key of ['translate', 'voice']) b.registry[key].write(owner, groups[key]);
+  assert.equal(use(b).translator.isConfigured(owner), true);
+  assert.equal(use(b).speech.isConfigured(owner), true);
+  for (const key of ['learn-voice', 'claude-backends', 'agent-backends']) b.registry[key].write(owner, groups[key]);
+  assert.deepEqual(['translate', 'voice', 'learn-voice', 'claude-backends', 'agent-backends'].map(key => b.registry[key].read(owner)), Object.values(groups), 'the same values after both orders');
+  // An engine that gets a provider group but never the old groups (the old key is gone there) still works.
+  const c = engine();
+  c.registry['claude-backends'].write(owner, groups['claude-backends']);
+  c.registry.translate.write(owner, { enabled: true, provider: 'deepseek', providers: { deepseek: { apiKey: '', baseUrl: 'https://api.deepseek.com', model: 'm' } } });
+  assert.equal(use(c).translator.getConfig(owner).key_from, 'deepseek');
+  assert.equal(use(c).translator.providerConfig(owner, 'deepseek').apiKey, 'sk-ONCE-ds');
+  // Two engines that hold different keys: each keeps its own provider key (the group's conflict rule, or the main engine, decides which one travels).
+  const d = engine();
+  d.registry.translate.write(owner, { enabled: true, provider: 'deepseek', providers: { deepseek: { apiKey: 'sk-ONCE-other', baseUrl: 'https://api.deepseek.com', model: 'm' } } });
+  assert.equal(use(d).translator.providerConfig(owner, 'deepseek').apiKey, 'sk-ONCE-other');
+  d.registry['claude-backends'].write(owner, groups['claude-backends']);
+  assert.equal(use(d).translator.providerConfig(owner, 'deepseek').apiKey, 'sk-ONCE-ds', 'the provider\'s group is the one key');
+  assert.equal(d.registry.translate.read(owner).providers.deepseek.apiKey, 'sk-ONCE-other', 'and the old copy is left in place');
+});
+
 test('hidden devices travel as instance ids: this device is "local" on one side and a remote row on the other, both ways', async () => {
   const prefs = require('../routes/task-list-prefs');
   const ID_C = '33333333-3333-4333-8333-333333333333';

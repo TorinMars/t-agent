@@ -2,6 +2,7 @@
 // Each provider stores its own {apiKey, baseUrl, model}; switching providers only changes "currently used" and never overwrites or loses the other provider's saved key.
 const { encryptToken, decryptToken } = require('../lib/token-crypto');
 const syncStore = require('./settings-sync-store');
+const { createProviderKeys } = require('./provider-keys');
 
 // The whole text of one request may be long (a pasted log or document); one provider call gets at most CHUNK_CHARS of it.
 // Longer text is split at line breaks (a very long line at a sentence end) and translated piece by piece, in order.
@@ -87,9 +88,22 @@ function baseUrl(value, fallback) {
   } catch { throw new TranslatorError('The endpoint must be an HTTPS URL without credentials or query parameters'); }
 }
 
+// "One key per provider" (docs/design/settings-sync.md): the API key of DeepSeek and of GLM is kept in the provider's own place (Agent backends: services/
+// claude-backends.js and services/agent-backends.js) and the translator only chooses the provider and the model. `read` (what every use goes through) puts the
+// provider's key into each provider's `apiKey` and says where it came from in `keyFrom` (the provider's id, or '' for the key of this row that could not be copied);
+// `readRaw` is the row as it is stored, the one `saveConfig` changes. The key of this row stays in place, so an older linked engine keeps working with it.
 function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(...args) }) {
   const key = owner => `translator:${owner}`;
+  const providerKeys = createProviderKeys({ db, sessionSecret });
   function read(owner) {
+    const all = readRaw(owner);
+    for (const id of Object.keys(all.providers)) {
+      const resolved = providerKeys.resolve(owner, id, all.providers[id].apiKey);
+      all.providers[id] = { ...all.providers[id], apiKey: resolved.key, keyFrom: resolved.from };
+    }
+    return all;
+  }
+  function readRaw(owner) {
     const base = defaults();
     const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(key(owner));
     if (!row) return base;
@@ -110,9 +124,10 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
     const active = config.providers[config.provider];
     return {
       enabled: config.enabled, provider: config.provider,
-      providers: Object.fromEntries(Object.entries(config.providers).map(([id, item]) => [id, { label: PROVIDERS[id].label, hasApiKey: Boolean(item.apiKey), baseUrl: item.baseUrl, model: item.model }])),
+      // `has_key` / `key_from`: the key is the provider's own (key_from names the provider whose group holds it, '' + null when the key is not there).
+      providers: Object.fromEntries(Object.entries(config.providers).map(([id, item]) => [id, { label: PROVIDERS[id].label, hasApiKey: Boolean(item.apiKey), has_key: Boolean(item.apiKey), key_from: item.keyFrom || null, baseUrl: item.baseUrl, model: item.model }])),
       // The currently used provider, kept compatible with the old response shape.
-      hasApiKey: Boolean(active.apiKey), baseUrl: active.baseUrl, model: active.model,
+      hasApiKey: Boolean(active.apiKey), has_key: Boolean(active.apiKey), key_from: active.keyFrom || null, baseUrl: active.baseUrl, model: active.model,
     };
   };
 
@@ -336,13 +351,14 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
     providerConfig: (owner, id) => (Object.hasOwn(PROVIDERS, id) ? { ...read(owner).providers[id] } : null),
     saveConfig(owner, body) {
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new TranslatorError('Invalid translation configuration');
-      const next = read(owner);
+      const next = readRaw(owner);
       const id = providerId(body.provider);
       const entry = next.providers[id];
-      // Only change this provider: an empty key keeps the key already saved for it, and the other provider's configuration is kept as-is.
+      // Only change this provider: an empty key keeps the key already saved for it, and the other provider's configuration is kept as-is. The key of the
+      // provider's own place counts as saved: a form without a key field saves, and a row that has no key of its own gets a copy of it (for an older engine).
       const enteredKey = text(body.apiKey);
       const updated = {
-        apiKey: enteredKey || entry.apiKey,
+        apiKey: enteredKey || entry.apiKey || providerKeys.resolve(owner, id, '').key,
         baseUrl: baseUrl(body.baseUrl, PROVIDERS[id].baseUrl),
         model: text(body.model) || PROVIDERS[id].model,
       };
@@ -356,12 +372,15 @@ function createTranslator({ db, sessionSecret, fetchImpl = (...args) => fetch(..
       db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(key(owner), encryptToken(JSON.stringify(next), sessionSecret));
       syncStore.settingChanged(SYNC_GROUP);
-      return safe(next);
+      // A key typed here becomes the provider's key too (one key; a form of an older page or an older engine's call still types it here).
+      if (enteredKey) providerKeys.put(owner, id, enteredKey);
+      return safe(read(owner));
     },
+    // Removes this service's settings (the provider and the models). The provider keys stay where they are kept: they are not this service's to remove.
     clearConfig(owner) {
       db.prepare('DELETE FROM system_state WHERE key = ?').run(key(owner));
       syncStore.settingChanged(SYNC_GROUP);
-      return safe(defaults());
+      return safe(read(owner));
     },
     translate: async (owner, input) => {
       const source = typeof input === 'string' ? input.trim() : '';

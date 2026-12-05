@@ -55,7 +55,7 @@
     },
     {
       "key": "security",
-      "label": "Security",
+      "label": "Encryption",
       "type": "select",
       "default": "ssl",
       "options": [

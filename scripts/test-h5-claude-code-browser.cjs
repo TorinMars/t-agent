@@ -1,4 +1,4 @@
-// Settings -> Tasks and files -> "Claude Code" (scripts/h5-shell/ClaudeCodeSettings.jsx) in real Chromium, against a mocked /api/claude-code:
+// Settings -> Info -> "Claude Code" (scripts/h5-shell/ClaudeCodeSettings.jsx) in real Chromium, against a mocked /api/claude-code:
 // - phone 390x844 (touch): the part says the claude of this computer is in use and nothing is installed; Install starts the install (a POST, the part says
 //   "Installing…" and asks again every 2 s) and, once the server says it is done, shows T-Agent's copy in use and "Up to date"; the switch (on) turns off with a PUT
 //   { source: 'system' } and the chip says the claude of this computer is used; a failed install shows its message.
@@ -107,7 +107,7 @@ const chipText = page => page.locator('#h5-claude-code-chip').innerText();
     {
       const model = modelOf();
       const { context, page, errors, tap, shot, openGroup } = await openPage(browser, { model });
-      await openGroup('tasks-files');
+      await openGroup('info');
       await page.locator('#h5-claude-code-chip').waitFor();
       assert.equal(await page.locator('#h5-sec-claude-code-title').innerText(), 'Claude Code');
       assert.equal(await chipText(page), 'Using the claude of this computer');
@@ -137,7 +137,7 @@ const chipText = page => page.locator('#h5-claude-code-chip').innerText();
     {
       const model = modelOf(); model.outcome = 'fail';
       const { context, page, errors, tap, openGroup } = await openPage(browser, { model });
-      await openGroup('tasks-files');
+      await openGroup('info');
       await page.locator('#h5-claude-code-chip').waitFor();
       await tap('#h5-claude-code-install');
       await page.waitForFunction(() => document.getElementById('h5-claude-code-chip').innerText === 'Install failed', null, { timeout: 15000 });
@@ -147,7 +147,7 @@ const chipText = page => page.locator('#h5-claude-code-chip').innerText();
       await context.close();
       const operator = modelOf(status({ overridden: true }));
       const second = await openPage(browser, { model: operator });
-      await second.openGroup('tasks-files');
+      await second.openGroup('info');
       await second.page.locator('#h5-claude-code-chip').waitFor();
       assert.equal(await chipText(second.page), 'Set by the operator');
       assert.equal(await second.page.locator('#h5-claude-code-managed').isDisabled(), true);
@@ -159,7 +159,7 @@ const chipText = page => page.locator('#h5-claude-code-chip').innerText();
     {
       const model = modelOf();
       const { context, page, errors, shot, openGroup } = await openPage(browser, { model, chinese: true });
-      await openGroup('tasks-files');
+      await openGroup('info');
       await page.locator('#h5-claude-code-chip').waitFor();
       const part = await page.locator('#h5-sec-claude-code').innerText();
       assert.ok(part.includes('\u4f7f\u7528\u8fd9\u53f0\u7535\u8111\u4e0a\u7684 claude'), part);

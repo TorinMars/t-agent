@@ -1,4 +1,4 @@
-// Browser test of Settings → Tasks and files → Browser extension (scripts/h5-shell/BrowserExtSettings.jsx), headless, with the routes mocked: nothing is
+// Browser test of Settings → Plugin management → Browser extension (scripts/h5-shell/BrowserExtSettings.jsx), headless, with the routes mocked: nothing is
 // read until the group opens; the empty state; "Pair a browser" shows the code in two groups, the countdown, the steps with the real extension
 // folder and the server address (each with Copy), and notices the paired browser; the list row (Online, "Commands go here", the detail line);
 // Rename (PATCH) and Remove (DELETE, after a confirmation); the warning when the folder is missing; an older server (404) shows nothing; the
@@ -59,10 +59,14 @@ async function openPage(browser, { supported = true, present = true, browsers = 
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   const extCalls = () => page.evaluate(() => window.calls.filter(call => call.url.startsWith('/api/browser-ext')));
+  // The pairing is in Plugin management of a device tab; the browser skill switch is in the Plugin market group of the Shared tab.
   const openGroup = async () => {
-    await openSettingsGroup(page, 'tasks-files');
+    await openSettingsGroup(page, 'plugin-management');
   };
-  return { page, errors, extCalls, openGroup };
+  const openShared = async () => {
+    await openSettingsGroup(page, 'plugins');
+  };
+  return { page, errors, extCalls, openGroup, openShared };
 }
 
 async function assertFits(page, label) {
@@ -78,18 +82,19 @@ async function assertFits(page, label) {
   try {
     // Nothing paired yet; pair one.
     {
-      const { page, errors, extCalls, openGroup } = await openPage(browser);
+      const { page, errors, extCalls, openGroup, openShared } = await openPage(browser);
       assert.equal((await extCalls()).length, 0, 'nothing is read until the group opens');
       await openGroup();
       await page.locator('#h5-browser-empty').waitFor();
       assert.equal(await page.locator('#h5-sec-browser-ext-title').textContent(), 'Browser extension');
       assert.match(await page.locator('#h5-sec-browser-ext').textContent(), /tcli browser/);
       assert.match(await page.locator('#h5-sec-browser-ext').textContent(), /Cookies, tokens and passwords are hidden/);
-      const headings = await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents();
-      assert.deepEqual(headings.slice(-6), ['Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends', 'Defaults for new sessions'], 'the last parts of Tasks and files');
+      const headings = await page.locator('#h5-set-plugin-management .h5-setting-subheading').allTextContents();
+      assert.ok(headings.includes('Browser extension'), `the pairing is a part of Plugin management: ${headings}`);
       await assertFits(page, 'empty');
 
       // The browser skill: the same choice as the Browser row of "Skills on every device" (one source of truth, saved at once on the shared route).
+      await openShared();
       await page.waitForFunction(() => document.getElementById('h5-browser-skill') && !document.getElementById('h5-browser-skill').disabled);
       assert.equal(await page.locator('#h5-browser-skill').isChecked(), false);
       assert.equal(await page.locator('#h5-browser-skill-row .h5-switch-label').textContent(), 'Browser skill');
@@ -98,9 +103,11 @@ async function assertFits(page, label) {
       await page.waitForFunction(() => document.getElementById('h5-browser-skill').checked);
       assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'PUT' && call.url === '/api/agent-skills/wanted'))).map(call => call.body), [{ skills: { browser: true } }]);
       assert.equal(await page.locator('#h5-wanted-skill-browser').isChecked(), true, 'the card of the shared part shows the same choice');
+      await openSettingsGroup(page, 'claude'); // "Skills on every device" is in the Claude group
       await page.locator('#h5-wanted-skill-browser').click();
       await page.waitForFunction(() => !document.getElementById('h5-browser-skill').checked);
       assert.deepEqual((await page.evaluate(() => window.wanted.skills)), { browser: false });
+      await openGroup();
       await assertFits(page, 'skill switch');
 
       await page.click('#h5-browser-pair');
@@ -187,6 +194,9 @@ async function assertFits(page, label) {
       const { page, errors, openGroup } = await openPage(browser, { wantedSupported: false });
       await openGroup();
       await page.locator('#h5-browser-empty').waitFor();
+      await openSettingsGroup(page, 'plugins');
+      await openSettingsGroup(page, 'claude'); // each group reads when it is shown
+      await page.waitForTimeout(300);
       assert.equal(await page.locator('#h5-browser-skill').count(), 0);
       assert.equal(await page.locator('#h5-sec-agent-skills-wanted').count(), 0);
       assert.deepEqual(errors, []);
@@ -195,13 +205,15 @@ async function assertFits(page, label) {
 
     // Chinese.
     {
-      const { page, errors, openGroup } = await openPage(browser, { zh: true });
+      const { page, errors, openGroup, openShared } = await openPage(browser, { zh: true });
       await openGroup();
       await page.locator('#h5-browser-empty').waitFor();
+      await openShared();
       await page.locator('#h5-browser-skill').waitFor();
       assert.equal(await page.locator('#h5-browser-skill-row .h5-switch-label').textContent(), '\u6d4f\u89c8\u5668 skill');
       const zhText = english => page.evaluate(text => I18n.t(text), english);
       assert.notEqual(await zhText('Browser extension'), 'Browser extension', 'the dictionary has the heading');
+      await openGroup();
       assert.equal(await page.locator('#h5-sec-browser-ext-title').textContent(), await zhText('Browser extension'));
       assert.equal(await page.locator('#h5-browser-pair').textContent(), await zhText('Pair a browser'));
       await page.click('#h5-browser-pair');

@@ -146,7 +146,7 @@ export function sharedState({ shared, view, block = null }) {
 // changed. The other parts of the Shared tab (browser workflows and sites, "Show in task list", the usage switches, Telegram's sender, the sync status) are
 // not core: they travel peer to peer as before and stay usable.
 export const CORE_PARTS = Object.freeze(new Set([
-  'oss', 'agent-skills-wanted', 'agent-backends', 'agent-config', 'voice', 'translate', 'learn-enabled', 'notifier-plugins', 'notify-rules', 'widget-language', 'attention-summary', 'access-alerts',
+  'oss', 'cos', 'bailian', 'agent-skills-wanted', 'deepseek', 'glm', 'agent-config', 'voice', 'translate', 'learn-enabled', 'notifier-plugins', 'notify-rules', 'widget-language', 'attention-summary', 'access-alerts',
 ]));
 export const isCorePart = id => CORE_PARTS.has(id);
 // Core parts that lock their own controls (a part with a control of this browser in it, such as the voice input switch, which must stay usable).

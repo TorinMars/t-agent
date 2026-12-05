@@ -97,7 +97,7 @@ Called with the plugin's stored settings and the user. It returns an object for 
 | App password or authorization code | Required secret. Gmail: an app password (2-Step Verification first, then https://myaccount.google.com/apppasswords). 163: the authorization code from Settings -> POP3/SMTP/IMAP after turning on the SMTP service. Never the login password. |
 | Send to (optional) | Comma separated, at most 10. Empty: the sender address itself. |
 | Sender name | Default `T-Agent`. |
-| SMTP server, Security, Port | Only for Other SMTP server (`showWhen`). Security `ssl` (implicit TLS, default port 465), `starttls` (required STARTTLS, 587) or `none` (only for a server on this computer, 25). |
+| SMTP server, Encryption, Port | Only for Other SMTP server (`showWhen`). Encryption `ssl` (implicit TLS, default port 465), `starttls` (required STARTTLS, 587) or `none` (only for a server on this computer, 25). |
 
 - Presets: Gmail `smtp.gmail.com:465` and 163 `smtp.163.com:465`, both implicit TLS; they win over the server fields. A sender address on another domain is not refused; the Test result adds a hint (for Gmail it may be a Google Workspace mailbox).
 - `modes: ["message", "off"]`: email cannot ring. A call that still arrives returns `{ fallback: 'message', error: 'Email cannot make calls' }`.

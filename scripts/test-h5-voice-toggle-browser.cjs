@@ -54,7 +54,7 @@ const measure = page => page.evaluate(() => {
 async function openSwitch(page) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openSettingsGroup(page, 'voice-translate');
+  await openSettingsGroup(page, 'translation');
   return page.locator('#h5-vi-enabled');
 }
 async function closeSettings(page) {

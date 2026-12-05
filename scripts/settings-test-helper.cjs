@@ -13,12 +13,26 @@ const groupShown = (target, id) => target.evaluate(group => {
 }, id);
 const pageOf = target => (typeof target.page === 'function' ? target.page() : target);
 
-// Shows group `id` ('tasks-files', 'voice-translate', 'devices', 'attention', 'account') and waits until it is drawn and nothing moves any more.
-async function openGroup(target, id) {
+// The groups of the Shared tab (settings-tabs.mjs SHARED_GROUPS); the other groups are drawn in a device tab.
+const SHARED_GROUPS = ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
+
+// Shows group `id` ('info', 'connection', 'translation', 'plugins', ...) and waits until it is drawn and nothing moves any more. When the page has tabs and the group
+// belongs to the other one, the tab is chosen first (Shared for a shared group, this device for a device group); `tab` names another tab to use.
+async function openGroup(target, id, tab = null) {
   await target.locator('#h5-settings').waitFor({ state: 'visible' });
-  await target.locator(`#h5-settings-group-${id}`).waitFor({ state: 'visible' }).catch(() => {}); // the phone's list is under an open page
+  await target.locator(`#h5-settings-group-${id}`).waitFor({ state: 'visible', timeout: 1500 }).catch(() => {}); // the phone's list is under an open page
   if (await groupShown(target, id)) return;
   if (!(await wideLayout(target))) await backToList(target);
+  if (!(await target.locator(`#h5-settings-group-${id}`).count())) {
+    const wanted = tab || (SHARED_GROUPS.includes(id) ? 'shared' : 'local');
+    const button = target.locator(`#h5-settings-tab-${wanted}`);
+    if (await button.count()) {
+      await button.scrollIntoViewIfNeeded();
+      await button.click();
+      await target.waitForFunction(value => document.getElementById(`h5-settings-tab-${value}`).getAttribute('aria-selected') === 'true', wanted);
+      await settled(pageOf(target));
+    }
+  }
   await target.locator(`#h5-settings-group-${id}`).click();
   await target.waitForFunction(group => {
     const node = document.getElementById(`h5-set-${group}`);

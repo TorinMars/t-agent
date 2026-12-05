@@ -1,6 +1,6 @@
 // The settings card "Defaults for new sessions" ("Defaults for new Claude sessions" in docs/design/agent-backends.md), in real Chromium with the routes mocked exactly as
 // routes/agent-config.js answers, at computer size (1440x900, a mouse) and phone size (390x844, touch):
-// - One card `#h5-sec-agent-config` in Tasks and files with three selects: Default model, Default thinking effort, Default approval level; each starts on
+// - One card `#h5-sec-agent-config` in Claude with three selects: Default model, Default thinking effort, Default approval level; each starts on
 //   "Claude Code's default" (no value); Save is off until something changes.
 // - The model select offers Opus, Sonnet, Haiku and "Other model ID…" (a text field for a full name, checked before saving).
 // - The PUT body is the saved `defaults.claude` with the three choices replaced (the other saved keys stay); empty = no value.

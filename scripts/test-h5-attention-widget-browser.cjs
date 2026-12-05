@@ -70,12 +70,14 @@ async function openPage(browser, { wide = false, chinese = false, model }) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   await settled();
-  const openGroup = () => openSettingsGroup(page, 'attention');
+  // The switch and the status are in Plugin management of a device tab, the language of the window in the Plugin market group of the Shared tab.
+  const openGroup = () => openSettingsGroup(page, 'plugin-management');
+  const openShared = () => openSettingsGroup(page, 'plugins');
   // Leaves the group: back to the list on a phone, another group on a computer (its data is read again when it is shown again).
-  const closeGroup = async () => { if (wide) await openSettingsGroup(page, 'account'); else await backToList(page); };
+  const closeGroup = async () => { if (wide) await openSettingsGroup(page, 'account-security'); else await backToList(page); };
   const status = () => page.locator('#h5-attention-widget-status').innerText();
   const shot = async name => { if (SHOTS) { await page.locator('#h5-attention-widget').scrollIntoViewIfNeeded(); await settled(); await page.screenshot({ path: path.join(SHOTS, `attention-widget-${name}.png`) }); } };
-  return { context, page, errors, openGroup, closeGroup, press, status, shot, settled };
+  return { context, page, errors, openGroup, openShared, closeGroup, press, status, shot, settled };
 }
 
 async function assertFits(page, label) {
@@ -95,17 +97,22 @@ async function assertFits(page, label) {
     // Phone: running, then off, language, a refused save, on again with a build.
     {
       const model = { setting: { ...BASE_SETTING }, calls: [], reads: 0 };
-      const { context, page, errors, openGroup, closeGroup, press, status, shot } = await openPage(browser, { model });
+      const { context, page, errors, openGroup, openShared, closeGroup, press, status, shot } = await openPage(browser, { model });
       assert.deepEqual(model.calls, [], 'nothing is read until the group opens');
       await openGroup();
       await page.waitForFunction(() => { const input = document.getElementById('h5-attention-widget-enabled'); return input && !input.disabled && input.checked; });
       assert.equal(await page.getAttribute('#h5-attention-widget-enabled', 'aria-label'), 'Desktop window (macOS)');
       assert.equal(await status(), 'Status: Running');
+      await openShared();
+      await page.waitForFunction(() => document.getElementById('h5-attention-widget-language'));
       assert.equal(await page.inputValue('#h5-attention-widget-language'), 'auto');
+      await openGroup();
+      await page.waitForFunction(() => { const input = document.getElementById('h5-attention-widget-enabled'); return input && !input.disabled; });
       assert.match(await page.locator('#h5-attention-widget').innerText(), /stays above other windows/);
-      // The slot sits in the T-Attention group, after the plugins and before the skill pointer.
-      const slots = await page.evaluate(() => [...document.querySelectorAll('#h5-set-attention .h5-attention-slot')].map(node => node.dataset.slot));
-      assert.ok(slots.indexOf('widget') >= 0 && slots.indexOf('widget') < slots.indexOf('skill'), slots.join(','));
+      // The slot sits in Plugin management, after the plugin list; the language is not drawn there.
+      const slots = await page.evaluate(() => [...document.querySelectorAll('#h5-set-plugin-management .h5-attention-slot')].map(node => node.dataset.slot));
+      assert.ok(slots.indexOf('widget') > slots.indexOf('plugins'), slots.join(','));
+      assert.equal(await page.locator('#h5-set-plugin-management #h5-attention-widget-language').count(), 0, 'the language is in the Plugin market group');
       // The window preferences: echoed, saved at once one by one.
       for (const id of ['hotkeys', 'dim-when-idle', 'show-activity']) assert.equal(await page.isChecked(`#h5-attention-widget-${id}`), true, id);
       assert.equal(await page.getAttribute('#h5-attention-widget-hotkeys', 'aria-label'), 'Global shortcuts (Ctrl+Option+T panel, Ctrl+Option+N new task)');
@@ -133,16 +140,21 @@ async function assertFits(page, label) {
       assert.equal(model.calls.at(-1), 'PUT {"enabled":false}');
       assert.equal(await page.locator('#h5-attention-widget-feedback').innerText(), 'Saved');
 
+      await openShared();
+      await page.waitForFunction(() => { const select = document.getElementById('h5-attention-widget-language'); return select && !select.disabled; });
       await page.selectOption('#h5-attention-widget-language', 'zh');
       await page.waitForFunction(() => window.H5UI && document.getElementById('h5-attention-widget-language').value === 'zh');
-      await page.waitForFunction(count => document.getElementById('h5-attention-widget-feedback').innerText === 'Saved', model.calls.length);
+      await page.waitForFunction(count => document.getElementById('h5-attention-widget-feedback-shared').innerText === 'Saved', model.calls.length);
       assert.equal(model.calls.at(-1), 'PUT {"language":"zh"}');
 
       model.failPut = true;
       await page.selectOption('#h5-attention-widget-language', 'en');
-      await page.waitForFunction(() => /Failed/.test(document.getElementById('h5-attention-widget-feedback').innerText));
+      await page.waitForFunction(() => /Failed/.test(document.getElementById('h5-attention-widget-feedback-shared').innerText));
       await page.waitForFunction(() => document.getElementById('h5-attention-widget-language').value === 'zh');
-      assert.equal(await page.locator('#h5-attention-widget-feedback').innerText(), 'Failed: VALIDATION_FAILED');
+      assert.equal(await page.locator('#h5-attention-widget-feedback-shared').innerText(), 'Failed: VALIDATION_FAILED');
+      model.failPut = false;
+      await openGroup();
+      await page.waitForFunction(() => { const input = document.getElementById('h5-attention-widget-enabled'); return input && !input.disabled; });
 
       // On again: a build runs, the status says so and is read again until the window runs.
       model.reads = 0;
@@ -176,11 +188,13 @@ async function assertFits(page, label) {
     }
     {
       const model = { setting: { ...BASE_SETTING, platform_supported: false, swiftc: false, running: false }, calls: [], reads: 0 };
-      const { context, page, errors, openGroup, status } = await openPage(browser, { wide: true, model });
+      const { context, page, errors, openGroup, openShared, status } = await openPage(browser, { wide: true, model });
       await openGroup();
       await page.waitForFunction(() => Boolean(document.getElementById('h5-attention-widget-status')));
       assert.equal(await status(), 'Status: Not supported on this system');
       assert.equal(await page.isDisabled('#h5-attention-widget-enabled'), true);
+      await openShared();
+      await page.waitForFunction(() => document.getElementById('h5-attention-widget-language'));
       assert.equal(await page.isDisabled('#h5-attention-widget-language'), true);
       for (const id of ['hotkeys', 'dim-when-idle', 'show-activity']) assert.equal(await page.isDisabled(`#h5-attention-widget-${id}`), true, id);
       assert.deepEqual(errors, []);
@@ -203,7 +217,7 @@ async function assertFits(page, label) {
       const model = { setting: null, calls: [], reads: 0 };
       const { context, page, errors, openGroup } = await openPage(browser, { wide: true, model });
       await openGroup();
-      await page.waitForFunction(() => window.H5UI && document.querySelector('#h5-set-attention .h5-attention-slot[data-slot="widget"]'));
+      await page.waitForFunction(() => window.H5UI && document.querySelector('#h5-set-plugin-management .h5-attention-slot[data-slot="widget"]'));
       await page.waitForFunction(() => { const node = document.getElementById('h5-attention-widget'); return node && node.hidden; });
       assert.deepEqual(model.calls, ['GET']);
       assert.deepEqual(errors, []);
@@ -213,15 +227,18 @@ async function assertFits(page, label) {
     // Chinese phone.
     {
       const model = { setting: { ...BASE_SETTING, enabled: false, running: false }, calls: [], reads: 0 };
-      const { context, page, errors, openGroup, status, shot } = await openPage(browser, { chinese: true, model });
+      const { context, page, errors, openGroup, openShared, status, shot } = await openPage(browser, { chinese: true, model });
+      await openShared();
+      await page.waitForFunction(() => document.getElementById('h5-attention-widget-language'));
+      const options = await page.locator('#h5-attention-widget-language option').allInnerTexts();
+      assert.ok(options.every(option => !/[A-Za-z]{3}/.test(option)), options.join(','));
+      assert.ok(!/Window language/.test(await page.locator('#h5-attention-widget-shared').innerText()));
       await openGroup();
       await page.waitForFunction(() => Boolean(document.getElementById('h5-attention-widget-status')));
       const text = await page.locator('#h5-attention-widget').innerText();
       assert.ok(!/Desktop window|stays above|Window language|Same as this page|Global shortcuts|Fade when idle|working agents|opens with T-Agent/.test(text), text);
       assert.match(text, /\u684c\u9762\u6d6e\u7a97/);
       assert.match(await status(), /\u5173\u95ed/);
-      const options = await page.locator('#h5-attention-widget-language option').allInnerTexts();
-      assert.ok(options.every(option => !/[A-Za-z]{3}/.test(option)), options.join(','));
       await assertFits(page, 'phone, Chinese');
       await shot('phone-zh');
       assert.deepEqual(errors, []);

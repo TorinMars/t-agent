@@ -426,7 +426,7 @@ export function ChatView({ view, phone, keys, ui, open, back, openTranslator, re
       <Box ref={scroller} className="h5-learn-chat-scroll" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', px: phone ? 2 : 3, py: 2, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         {away ? <Typography id="h5-learn-chat-away" variant="body2" color="text.secondary" component="p">{t(AWAY[away])}</Typography> : null}
         {!translator && !away ? (
-          <TranslatorNotice id="h5-learn-chat-no-translator" onOpen={openTranslator} text="English chat needs a translator. Set one up in Settings → Voice and translation." />
+          <TranslatorNotice id="h5-learn-chat-no-translator" onOpen={openTranslator} text="English chat needs a translator. Set one up in Settings → Translation." />
         ) : null}
         {loaded.state === 'error' ? (
           <Alert severity="error" id="h5-learn-chat-load-error" action={<Button color="inherit" size="small" onClick={() => setReloads(n => n + 1)}>{t('Try again')}</Button>}>{loaded.error}</Alert>

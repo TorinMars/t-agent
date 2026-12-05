@@ -214,7 +214,7 @@ export function AskPanel({ open, onClose, phone, card, exercise, result, answer,
         </Box>
         {away ? <Typography id="h5-learn-ask-away" variant="body2" color="text.secondary" component="p">{t(AWAY[away])}</Typography> : null}
         {!translator && !away ? (
-          <TranslatorNotice id="h5-learn-ask-no-translator" onOpen={openTranslator} text="Asking about a question needs a translator. Set one up in Settings → Voice and translation." />
+          <TranslatorNotice id="h5-learn-ask-no-translator" onOpen={openTranslator} text="Asking about a question needs a translator. Set one up in Settings → Translation." />
         ) : null}
         {loaded.state === 'error' ? (
           <Alert severity="error" id="h5-learn-ask-load-error" action={<Button color="inherit" size="small" onClick={() => load()}>{t('Try again')}</Button>}>{loaded.error}</Alert>

@@ -232,7 +232,7 @@ async function checkUpdateModal(page, label, touch) {
 }
 
 async function checkEngines(page, label, touch) {
-  await openSettingsGroup(page, touch, 'devices');
+  await openSettingsGroup(page, touch, 'connection');
   await page.locator('.h5-engine-row[data-engine="7"]').waitFor();
   assert.equal(await page.locator('#h5-engine-local-version').textContent(), 'v2.87.12');
   const row = page.locator('.h5-engine-row[data-engine="7"]');
@@ -333,7 +333,7 @@ async function checkEngines(page, label, touch) {
   // The shown Engine is removed: the task list goes back to this machine.
   await openSidebar(page, touch);
   await page.locator('.h5-task-item', { hasText: 'Task on Cloud box' }).waitFor();
-  await openSettingsGroup(page, touch, 'devices');
+  await openSettingsGroup(page, touch, 'connection');
   await page.locator('.h5-engine-row[data-engine="7"]').waitFor();
   await engineAction(page, 7, 'h5-engine-remove');
   await answerConfirm(page, true);

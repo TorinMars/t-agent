@@ -1,4 +1,4 @@
-// The pure parts of Settings → Tasks and files → Browser workflows (scripts/h5-shell/browser-workflows-model.mjs).
+// The pure parts of Settings → Plugin market → Browser extension → Browser workflows (scripts/h5-shell/browser-workflows-model.mjs).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');

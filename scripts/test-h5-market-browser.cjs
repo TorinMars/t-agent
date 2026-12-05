@@ -1,4 +1,4 @@
-// The plugin marketplace on the MUI page (Settings → T-Attention → Plugins → Marketplace: scripts/h5-shell/PluginMarket.jsx, MarketDialogs.jsx,
+// The plugin marketplace on the MUI page (Settings → Plugin management → Plugins → Marketplace: scripts/h5-shell/PluginMarket.jsx, MarketDialogs.jsx,
 // market-model.mjs) in real Chromium, with the API (/api/attention*) stubbed by Playwright routes after the contract "H — final API":
 // - phone 390x844 (touch): the Installed / Marketplace tabs (the market is read only when its tab is chosen); cards with version, kind,
 //   description, author, tags and the Built-in / Installed / Update available / Dev badges; the debounced search (one request after typing)
@@ -179,11 +179,11 @@ async function openPage(browser, { viewport, touch = true, vscode = false }) {
   return { context, page, how, errors, calls, db, vsc };
 }
 
-// Opens Settings → T-Attention, waits for the Installed rows, then chooses the Marketplace tab and waits for its cards.
+// Opens Settings → Plugin management, waits for the Installed rows, then chooses the Marketplace tab and waits for its cards.
 async function openMarket(page, how, calls) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openSettingsGroup(page, 'attention');
+  await openSettingsGroup(page, 'plugin-management');
   await page.locator('#h5-plugins .h5-plugin').first().waitFor();
   // The Installed tab lists the VS Code extensions in place with its own read of the listing (kind=vscode); it is not the Marketplace tab's read.
   await page.locator('#h5-plugins-vscode').waitFor();

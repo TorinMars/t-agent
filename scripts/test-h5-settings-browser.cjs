@@ -1,5 +1,5 @@
-// Browser test of the settings groups on a phone (the Material UI shell, scripts/h5-shell/Settings.jsx): the group list, then Tasks and files (working
-// directory, image upload), Voice and translation, the remote access part of Devices → Advanced, and Account and access, each on its own page. The
+// Browser test of the settings groups on a phone (the Material UI shell, scripts/h5-shell/Settings.jsx): the group list, then Info (working
+// directory), Alibaba Cloud and Tencent Cloud (image upload), Translation (with voice input), the remote access part of Connection → Advanced, and Account and security, each on its own page. The
 // computer layout, the order, the aliases of the old group ids, 320 / 390 px and Chinese are in scripts/test-h5-settings-layout-browser.cjs.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
@@ -74,20 +74,21 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // sync, which decide whether the tabs at the top are drawn (here: no linked device, no tabs).
     const calls = () => page.evaluate(() => window.calls.filter(call => !call.url.startsWith('/api/system/') && !call.url.startsWith('/api/service-links') && call.url !== '/api/device-settings/devices' && call.url !== '/api/settings-sync' && call.url !== '/api/main-engine' && !/^\/api\/attention(\?|$)/.test(call.url) && !call.url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(call.url))); // the first screen reads the two usage switches (usage-track.mjs, usage-time.mjs)
     assert.equal(await page.locator('#h5-settings-tabs').count(), 0, 'no tabs without a linked device');
+    const GROUPS = ['Info', 'Plugin management', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data']; // this device's groups, then the shared ones (Main engine has nothing without the settings sync)
     assert.equal((await calls()).length, 0, 'nothing is read until a group is opened');
-    assert.deepEqual(await listedTitles(page), ['Tasks and files', 'Voice and translation', 'Keyboard', 'Devices', 'T-Attention', 'Account and access', 'Usage data']);
+    assert.deepEqual(await listedTitles(page), ['Info', 'Plugin management', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data']);
     // The first page: the groups as two-line rows (a 44px touch target at least), then Language and Log out, Log out last.
     const rows = await page.evaluate(() => [...document.querySelectorAll('#h5-settings .h5-settings-group-item, #h5-settings .h5-setting-row')].map(el => ({ id: el.id, height: Math.round(el.getBoundingClientRect().height), text: el.querySelector('.MuiListItemText-primary').textContent })));
-    assert.deepEqual(rows.map(row => row.text), ['Tasks and files', 'Voice and translation', 'Keyboard', 'Devices', 'T-Attention', 'Account and access', 'Usage data', 'Language', 'Log out']);
+    assert.deepEqual(rows.map(row => row.text), [...GROUPS, 'Language', 'Log out']);
     assert.equal(rows.at(-1).id, 'h5-logout', 'the Log out row itself is the button');
     assert.ok(rows.every(row => row.height >= 44), `every row is a 44px touch target: ${JSON.stringify(rows)}`);
     assert.equal(await page.locator('#h5-settings').getByText('Log out', { exact: true }).count(), 1, 'the Log out text is not repeated');
     assert.equal(await page.locator('#h5-settings-page').isVisible(), false, 'no group page is open yet');
 
     // Working directory: the effective default is shown; an unchanged default stays inherited, a new path is saved, clearing restores the default.
-    // Its group "Tasks and files" reads both of its parts when it opens.
-    await openGroup('tasks-files');
-    assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Alibaba Cloud OSS', 'Tencent Cloud COS', 'Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends', 'Defaults for new sessions']);
+    // Its group "Info" reads its parts when it opens.
+    await openGroup('info');
+    assert.equal(await page.locator('#h5-set-info .h5-setting-subheading').first().textContent(), 'Working directory');
     await page.waitForFunction(() => document.getElementById('h5-workdir').value === '/home/t/tasks');
     // Save is disabled until something in its card changed; typing the default back disables it again, so the default is never saved as a fixed path.
     assert.equal(await page.locator('#h5-workdir-save').isDisabled(), true, 'Save is disabled while nothing changed');
@@ -107,12 +108,13 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.inputValue('#h5-workdir'), '/home/t/tasks', 'clearing the path shows the default in effect');
     assert.equal(await page.evaluate(() => state.work_dir), null);
 
-    // Image and file upload (the second part of the same group): values are echoed, the secret is never shown, and an empty secret is sent so the server keeps the saved one.
+    // Image and file upload (Alibaba Cloud OSS, then Tencent Cloud COS: one group each): values are echoed, the secret is never shown, and an empty secret is sent so the server keeps the saved one.
+    await openGroup('alibaba-cloud');
     await page.waitForFunction(() => document.getElementById('h5-oss-bucket').value === 'b1');
     assert.equal(await page.inputValue('#h5-oss-accessKeySecret'), '');
     assert.equal(await page.locator('#h5-oss-secret-hint').textContent(), 'Secret saved; leave empty to keep it.');
     // Two cards, one per storage service, each with a switch "Use for image and file upload" that takes effect at once (turning one on turns the other off).
-    assert.deepEqual(await page.locator('#h5-sec-oss-title, #h5-sec-cos-title').allTextContents(), ['Alibaba Cloud OSS', 'Tencent Cloud COS']);
+    assert.deepEqual(await page.locator('#h5-sec-oss-title, #h5-sec-cos-title').allTextContents(), ['Tencent Cloud COS', 'Alibaba Cloud OSS']);
     assert.equal(await page.locator('#h5-oss-enabled-desc').textContent(), 'Only one storage service is used for uploads.');
     assert.equal(await page.isChecked('#h5-oss-enabled'), false);
     assert.equal(await page.isDisabled('#h5-cos-enabled'), true, 'a service without saved settings cannot be chosen');
@@ -157,7 +159,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.match(await testIt({ ok: false, step: 'object' }, 'ok'), /^The key works, but writing, reading or deleting a test file failed\./);
     assert.equal(await testIt({ ok: true, cors }, 'blocked'), 'This page could not send the test file to the bucket. Add a CORS rule to the bucket that allows POST from http://app.test.');
     assert.match(await testIt({ ok: true, cors }, 'refused'), /refused the test file sent from this page \(AccessDenied\)/);
-    // Tencent Cloud COS has its own card (h5-cos-*): its own labels and hint, its own fields, and nothing of the OSS card is carried into it.
+    // Tencent Cloud COS has its own group and card (h5-cos-*): its own labels and hint, its own fields, and nothing of the OSS card is carried into it.
+    await openGroup('tencent-cloud');
     assert.equal(await page.inputValue('#h5-cos-bucket'), '', 'the OSS bucket is not carried to COS');
     assert.equal(await page.inputValue('#h5-cos-prefix'), '');
     assert.equal(await page.locator('label[for="h5-cos-accessKeyId"]').textContent(), 'SecretId');
@@ -186,6 +189,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.isChecked('#h5-oss-enabled'), true, 'saving COS does not change which service uploads');
     await page.click('#h5-cos-enabled');
     await page.waitForFunction(() => state.oss.uploadProvider === 'cos' && document.getElementById('h5-cos-enabled').checked && !document.getElementById('h5-oss-enabled').checked);
+    await openGroup('alibaba-cloud');
     await page.click('#h5-oss-enabled');
     await page.waitForFunction(() => state.oss.uploadProvider === 'oss' && !document.getElementById('h5-cos-enabled').checked, null, { timeout: 5000 });
     // An older server has no route: the button goes away.
@@ -217,9 +221,9 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.inputValue('#h5-cos-bucket'), 'images-1250000000');
     assert.equal(await page.evaluate(() => state.oss.uploadProvider), '', 'the upload service was deleted: upload is off');
 
-    // Translation (in "Voice and translation", after voice input): one key per provider; unsaved input survives switching providers; the saved key is never shown.
-    await openGroup('voice-translate');
-    assert.deepEqual(await page.locator('#h5-set-voice-translate .h5-setting-subheading').allTextContents(), ['Voice input', 'Translation']);
+    // Translation (the first card of its group, before voice input): one key per provider; unsaved input survives switching providers; the saved key is never shown.
+    await openGroup('translation');
+    assert.deepEqual(await page.locator('#h5-set-translation .h5-setting-subheading').allTextContents(), ['Translation', 'Voice input']);
     await page.waitForFunction(() => document.getElementById('h5-tr-model').value === 'deepseek-chat');
     assert.deepEqual(await page.locator('#h5-tr-provider option').allTextContents(), ['DeepSeek (Key saved)', 'GLM']);
     assert.equal(await page.inputValue('#h5-tr-key'), '');
@@ -281,14 +285,14 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // Unsaved edits survive leaving a group and coming back (a card with edits is not read again); a card without edits is read again; "Saved" goes at the next edit.
     await page.fill('#h5-vi-model', 'asr-edited');
     await page.fill('#h5-tr-model', 'draft-model');
-    await openGroup('devices');
-    await openGroup('voice-translate');
+    await openGroup('connection');
+    await openGroup('translation');
     assert.equal(await page.inputValue('#h5-vi-model'), 'asr-edited', 'voice edit kept');
     assert.equal(await page.inputValue('#h5-tr-model'), 'draft-model', 'translation edit kept');
     await page.fill('#h5-vi-model', 'asr-1');
     await page.evaluate(() => { state.vi.model = 'asr-9'; });
-    await openGroup('devices');
-    await openGroup('voice-translate');
+    await openGroup('connection');
+    await openGroup('translation');
     await page.waitForFunction(() => document.getElementById('h5-vi-model').value === 'asr-9');
     assert.equal(await page.inputValue('#h5-tr-model'), 'draft-model', 'the other card is still edited');
     await page.fill('#h5-vi-model', 'asr-save');
@@ -296,16 +300,19 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.waitForFunction(() => !document.getElementById('h5-vi-feedback').hidden);
     await page.fill('#h5-vi-model', 'asr-10');
     assert.equal(await page.locator('#h5-vi-feedback').isHidden(), true, 'the Saved line goes at the next edit');
-    await openGroup('tasks-files');
+    await openGroup('info');
     await page.fill('#h5-workdir', '/tmp/draft-dir');
+    await openGroup('alibaba-cloud');
     await page.fill('#h5-oss-bucket', 'draft-bucket');
-    await openGroup('devices');
-    await openGroup('tasks-files');
+    await openGroup('connection');
+    await openGroup('info');
     assert.equal(await page.inputValue('#h5-workdir'), '/tmp/draft-dir', 'working directory edit kept');
+    await openGroup('alibaba-cloud');
     assert.equal(await page.inputValue('#h5-oss-bucket'), 'draft-bucket', 'upload edit kept');
+    await openGroup('info');
     await page.fill('#h5-workdir', '/home/t/tasks');
-    await openGroup('devices');
-    await openGroup('tasks-files');
+    await openGroup('connection');
+    await openGroup('info');
     assert.equal(await page.locator('#h5-workdir-save').isDisabled(), true, 'an unmodified default cannot be saved as a fixed path');
     await page.fill('#h5-workdir', '/y');
     await page.click('#h5-workdir-save');
@@ -313,6 +320,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.fill('#h5-workdir', '/x');
     assert.equal(await page.locator('#h5-workdir-feedback').isHidden(), true, 'Saved goes at the next edit (working directory)');
     await page.fill('#h5-workdir', '');
+    await openGroup('alibaba-cloud');
     await page.fill('#h5-oss-bucket', 'b1');
 
     // Leaving with edits asks first: closing the page with several cards edited, then with one; Keep editing stays, Discard closes and drops the edits.
@@ -321,7 +329,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
       window.H5UI.actions.openSettings = group => window.H5UI.set({ settingsOpen: true, settingsTarget: typeof group === 'string' && group ? { id: group, seq: ++seq } : null });
       window.H5UI.actions.closeSettings = () => window.H5UI.set({ settingsOpen: false, settingsTarget: null });
     });
-    await openGroup('voice-translate');
+    await openGroup('translation');
     await page.fill('#h5-vi-model', 'asr-edit-again');
     await backToList(page);
     await page.locator('#h5-close-settings').tap();
@@ -338,7 +346,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     const readsBefore = await ossReads();
     await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
-    await openGroup('tasks-files');
+    await openGroup('alibaba-cloud');
     await page.waitForFunction(before => window.calls.filter(call => call.url === '/api/oss/config' && call.method === 'GET').length > before, readsBefore); // read again: the discarded edit is gone
     await page.waitForTimeout(150);
     await page.fill('#h5-oss-bucket', 'edited-bucket');
@@ -365,7 +373,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.locator('#h5-settings-result-passkeys').waitFor();
     assert.equal(await page.locator('#h5-settings-groups').count(), 0, 'the results replace the group list');
     assert.equal(await page.locator('#h5-settings-result-passkeys mark').innerText(), 'Pass', 'the match is marked');
-    assert.equal(await page.locator('#h5-settings-result-passkeys').innerText(), 'Passkeys \u00b7 Account and access', 'no tab name without tabs');
+    assert.equal(await page.locator('#h5-settings-result-passkeys').innerText(), 'Passkeys \u00b7 Account and security', 'no tab name without tabs');
     await search.fill('2FA');
     await page.locator('#h5-settings-result-authenticator').waitFor();
     await search.fill('bucket');
@@ -378,16 +386,16 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.locator('#h5-settings').isVisible(), true, 'Escape in the field does not close the page');
     await search.fill('access mode');
     await page.locator('#h5-settings-result-access').tap();
-    await page.waitForFunction(() => { const node = document.getElementById('h5-set-account'); return node && !node.hidden; });
+    await page.waitForFunction(() => { const node = document.getElementById('h5-set-account-security'); return node && !node.hidden; });
     assert.equal(await page.locator('#h5-settings-search').inputValue(), '', 'a choice empties the field');
     await backToList(page);
     await search.fill('x');
     await page.locator('#h5-settings-search-clear').tap();
     assert.equal(await search.inputValue(), '', 'the clear button empties the field');
 
-    // Let other clients connect to this one (Devices → Advanced, folded at first; until the sheet was tidied up the group "Remote service"): tokens are
+    // Let other clients connect to this one (Connection → Advanced, folded at first; until the sheet was tidied up the group "Remote service"): tokens are
     // drawn as text, a pairing code can be made, a token can be revoked. The list is read only when "Advanced" unfolds.
-    await openGroup('devices');
+    await openGroup('connection');
     assert.equal(await page.getAttribute('#h5-devices-advanced-toggle', 'aria-expanded'), 'false');
     assert.equal(await page.locator('#h5-token-create').isVisible(), false, 'the one-way options are folded away');
     assert.equal((await calls()).filter(call => call.url === '/api/remote-tokens').length, 0, 'nothing of Advanced is read while it is folded');
@@ -404,9 +412,9 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.waitForFunction(() => !document.querySelector('.h5-token-row'));
     assert.equal(await page.locator('#h5-token-list').textContent(), 'No tokens created yet');
 
-    // Access mode (in "Account and access"): external access is on; switching to local access only asks first, and a refused code is explained.
-    await openGroup('account');
-    assert.deepEqual(await page.locator('#h5-set-account .h5-setting-subheading').allTextContents(), ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'Recent events']);
+    // Access mode (in "Account and security"): external access is on; switching to local access only asks first, and a refused code is explained.
+    await openGroup('account-security');
+    assert.deepEqual(await page.locator('#h5-set-account-security .h5-setting-subheading').allTextContents(), ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'Recent events', 'CLI tokens']);
     await page.waitForFunction(() => document.getElementById('h5-access-switch').textContent !== '');
     assert.equal(await page.locator('#h5-access-title').textContent(), 'Authenticator + allow external access');
     assert.match(await page.locator('#h5-access-hint').textContent(), /listens only on 127\.0\.0\.1/);
@@ -423,8 +431,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.deepEqual((await calls()).find(call => call.url === '/auth/mode').body, { mode: 'local' });
     // The code field takes a pasted "123 456" and keeps only digits.
     await page.evaluate(() => { state.mode = 'local'; });
-    await openGroup('devices');
-    await openGroup('account');
+    await openGroup('connection');
+    await openGroup('account-security');
     await page.waitForFunction(() => !document.getElementById('h5-access-code-row').hidden);
     await page.fill('#h5-access-code', '12 34-56 78');
     assert.equal(await page.inputValue('#h5-access-code'), '123456');

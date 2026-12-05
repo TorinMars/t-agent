@@ -3,14 +3,14 @@
 // are scripts/test-h5-settings-scope-browser.cjs.
 // - phone 390: the tabs are Shared, this device (its engine name with "This device" under it), K01, an older device (disabled, "Update Old Mac
 //   first"), a device that is offline and not known (disabled, "Offline") and one that is offline but has the feature (enabled, "Offline", and the
-//   line under the tabs says so). Each tab shows exactly its parts, and a group with nothing in the tab is hidden. The arrow keys move between tabs.
+//   line under the tabs says so). Each tab lists exactly its groups (Shared: the shared groups; a device tab: Info, Plugin management, Sound and vibration, Connection, Account and security) with exactly their parts. The arrow keys move between tabs.
 // - a remembered tab of a device that cannot be chosen now falls back to Shared and stays remembered.
 // - `ui.actions.openSettings(id)` moves to the tab that holds the part (a per-device part: this device's tab) and opens it; a whole group stays on
-//   the chosen tab when it has parts there.
+//   the chosen tab when it belongs to it (a device group on a device tab, a shared group moves to Shared).
 // - phone 320 and 390: the tab row scrolls with its scroll buttons, nothing is wider than the screen, every button and tab is a 44px target.
 // - Chinese 320: the tabs, the notes and the line under them are translated; device names are not.
 // - the settings sync turned off (GET /api/settings-sync answers `off()` of routes/settings-sync.js) while the device list has K01: no Shared tab;
-//   this device's tab draws every part, K01 can be chosen and shows its per-device parts, no pill says a change is copied, a remembered Shared tab
+//   this device's tab lists the device groups, then the shared ones (no Main engine) and draws every part, K01 can be chosen and shows its per-device parts, no pill says a change is copied, a remembered Shared tab
 //   falls back to this device and stays remembered, and `openSettings` of a shared part stays on this device.
 // H5_SHOT_DIR=<dir> saves 390px (3x) screenshots of the sheet in each tab.
 const { chromium } = require('playwright');
@@ -154,13 +154,21 @@ const partsOf = (page, id) => page.evaluate(groupId => {
 }, id);
 
 const groupsReady = {
-  'tasks-files': () => document.getElementById('h5-workdir') || document.getElementById('h5-oss-save'),
-  'voice-translate': () => document.getElementById('h5-tr-model') && document.getElementById('h5-tr-model').value === 'deepseek-chat',
-  devices: () => document.getElementById('h5-engine-list') ? document.getElementById('h5-rule-sync-role') && document.getElementById('h5-peer-fs-enabled') : document.querySelectorAll('.h5-shown-device').length === 5,
-  attention: () => document.querySelector('#h5-plugins-listeners, #h5-plugins-notifiers') && document.querySelector('#h5-attention-widget-enabled, #h5-attention-widget-language'),
-  account: () => document.getElementById('h5-access-title') || document.getElementById('h5-access-remote') || document.getElementById('h5-access-alerts'),
+  'main-engine': () => document.getElementById('h5-main-engine') || document.getElementById('h5-sec-main-engine'),
+  'tencent-cloud': () => document.getElementById('h5-cos-save') || document.getElementById('h5-sec-cos'),
+  'alibaba-cloud': () => document.getElementById('h5-oss-save') || document.getElementById('h5-sec-oss'),
+  deepseek: () => document.getElementById('h5-sec-deepseek'),
+  glm: () => document.getElementById('h5-sec-glm'),
+  translation: () => document.getElementById('h5-tr-model') && document.getElementById('h5-tr-model').value === 'deepseek-chat',
+  security: () => document.getElementById('h5-access-alerts'),
+  claude: () => document.getElementById('h5-sec-agent-config'),
+  plugins: () => document.querySelector('#h5-plugins-notifiers') && document.querySelector('#h5-attention-widget-language'),
   'usage-data': () => document.getElementById('h5-usage-enabled') || document.getElementById('h5-usage-data'),
-  keyboard: () => document.getElementById('h5-sec-key-haptics'),
+  info: () => document.getElementById('h5-info-version') || document.getElementById('h5-workdir'),
+  'plugin-management': () => document.querySelector('#h5-plugins-listeners') && document.querySelector('#h5-attention-widget-enabled, #h5-attention-widget-language'),
+  'sound-vibration': () => document.getElementById('h5-sec-key-haptics'),
+  connection: () => document.getElementById('h5-engine-list') ? document.getElementById('h5-rule-sync-role') && document.getElementById('h5-peer-fs-enabled') : false,
+  'account-security': () => document.getElementById('h5-access-title') || document.getElementById('h5-access-remote'),
 };
 async function partsOfTab(page) {
   const result = {};
@@ -172,31 +180,38 @@ async function partsOfTab(page) {
   return result;
 }
 
+// The groups of each tab: the Shared tab the shared groups, a device tab (this device or a linked one) the device groups.
+const SHARED_LIST = ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
+const DEVICE_LIST = ['info', 'plugin-management', 'sound-vibration', 'connection', 'account-security'];
+const SHARED_GROUPS_OF = { shared: SHARED_LIST, local: DEVICE_LIST, 2: DEVICE_LIST };
 const EXPECTED = {
   shared: {
-    'tasks-files': { headings: ['Alibaba Cloud OSS', 'Tencent Cloud COS', 'Skills on every device', 'Browser workflows', 'Site library', 'Agent backends', 'Defaults for new sessions'], marks: [] },
-    'voice-translate': { headings: ['Voice input', 'Translation'], marks: [] },
-    devices: { headings: ['Settings sync', 'Show in task list', 'Environment'], marks: ['#h5-shown-devices', '#h5-settings-sync'] },
-    attention: { headings: ['Plugins', 'Desktop window (macOS)', 'AI summary'], marks: ['#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-attention-widget-language'] },
+    'main-engine': { headings: ['Settings sync'], marks: ['#h5-settings-sync'] },
+    'tencent-cloud': { headings: ['Tencent Cloud COS'], marks: [] },
+    'alibaba-cloud': { headings: ['Alibaba Cloud OSS', 'Bailian'], marks: [] },
+    deepseek: { headings: ['DeepSeek'], marks: [] },
+    glm: { headings: ['GLM'], marks: [] },
+    translation: { headings: ['Translation', 'Voice input'], marks: [] },
     // "Alert me about new devices" is shared (settings sync group access-alerts); the access log itself is this device's.
-    account: { headings: [], marks: ['#h5-access-alerts'] },
+    security: { headings: [], marks: ['#h5-access-alerts'] },
+    claude: { headings: ['Defaults for new sessions', 'Shared rules and settings', 'Skills on every device'], marks: [] },
+    plugins: { headings: ['Browser workflows', 'Site library', 'Notifications', 'Desktop window (macOS)', 'AI summary', 'Learn settings'], marks: ['#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-attention-widget-language', '#h5-guide-show'] },
     // The switch is shared; the data is one set for the linked machines, so its cards are in every tab.
     'usage-data': { headings: ['Most used \u00b7 last 30 days', 'Not used in 30 days', 'Data'], marks: [] },
   },
   local: {
-    'tasks-files': { headings: ['Working directory', 'Agent skills', 'Claude Code', 'Browser extension'], marks: [] },
-    // Vibration on key taps is kept in this browser: drawn in every device tab as this device's own.
-    keyboard: { headings: ['Vibration on key taps'], marks: [] },
-    devices: { headings: ['Environment', 'Link a device', 'Public address', 'Rules and skills sync', 'Advanced'], marks: ['#h5-engine-list'] },
-    attention: { headings: ['Reminders on this device', 'Plugins', 'Desktop window (macOS)', 'CLI tokens'], marks: ['#h5-plugins-listeners', '#h5-plugins-tab-market', '#h5-attention-widget-enabled', '#h5-guide-show', '#h5-skill-pointer', '#h5-attention-token-create', '#h5-attention-sound'] },
-    account: { headings: ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins'], marks: [] },
-    'usage-data': { headings: ['Most used \u00b7 last 30 days', 'Not used in 30 days', 'Data'], marks: [] },
+    info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code'], marks: ['#h5-shown-devices'] },
+    'plugin-management': { headings: ['Plugins', 'Browser extension', 'Desktop window (macOS)', 'Agent skills'], marks: ['#h5-plugins-listeners', '#h5-plugins-tab-market', '#h5-attention-widget-enabled'] },
+    // Vibration on key taps and the reminder sound are kept in this browser: drawn in every device tab as this device's own.
+    'sound-vibration': { headings: ['Vibration on key taps', 'Reminders on this device'], marks: ['#h5-attention-sound'] },
+    connection: { headings: ['Link a device', 'Rules and skills sync', 'Environment', 'Advanced'], marks: ['#h5-engine-list'] },
+    'account-security': { headings: ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'CLI tokens'], marks: ['#h5-attention-token-create'] },
   },
 };
-// K01: the same parts, read on K01 or replaced by the note; the marketplace and the token form are this device's and are left out.
 EXPECTED['2'] = {
   ...EXPECTED.local,
-  attention: { headings: ['Reminders on this device', 'Plugins', 'Desktop window (macOS)', 'CLI tokens'], marks: ['#h5-plugins-listeners', '#h5-attention-widget-enabled', '#h5-skill-pointer', '#h5-attention-sound'] },
+  'plugin-management': { headings: ['Plugins', 'Browser extension', 'Desktop window (macOS)', 'Agent skills'], marks: ['#h5-plugins-listeners', '#h5-attention-widget-enabled'] },
+  'account-security': { headings: ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'CLI tokens'], marks: [] },
 };
 
 // Nothing in the sheet is wider than the screen (a tab scrolled out of the tab row is clipped by its scroller), and every visible button, tab and
@@ -239,8 +254,7 @@ async function testTabs(browser) {
 
   for (const value of ['shared', 'local', '2']) {
     if (await chosenTab(page) !== value) await chooseTab(page, value);
-    const groups = Object.keys(EXPECTED[value]);
-    assert.deepEqual(await shownGroups(page), groups, `${value}: the groups that have parts in the tab`);
+    assert.deepEqual(await shownGroups(page), SHARED_GROUPS_OF[value], `${value}: the groups of the tab`);
     await backToList(page);
     assert.equal(await page.locator('#h5-lang').isVisible(), true, `${value}: Language`);
     assert.equal(await page.locator('#h5-logout').count(), 1, `${value}: Log out`);
@@ -258,7 +272,7 @@ async function testTabs(browser) {
   assert.equal(await chosenTab(page), '2', 'an older device cannot be chosen');
   await chooseTab(page, '5');
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'Sleeping is offline. Its settings can be read and saved again once it is back online.');
-  await openGroup(page, 'devices');
+  await openGroup(page, 'connection');
   await page.waitForFunction(() => /offline/i.test((document.getElementById('h5-peer-fs-feedback') || {}).textContent || '') || !document.getElementById('h5-peer-fs-enabled'));
 
   // The arrow keys move between the tabs, Enter chooses one (the tabs are on the group list).
@@ -283,30 +297,44 @@ async function testRememberedDisabled(browser) {
 
 async function testOpenSettings(browser) {
   const { context, page, errors } = await openPage(browser, { stored: '2' });
+  const groupOpen = id => page.waitForFunction(group => !document.getElementById(`h5-set-${group}`).hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden'), id);
+  const tabChosen = value => page.waitForFunction(id => document.getElementById(`h5-settings-tab-${id}`).getAttribute('aria-selected') === 'true', value);
   // A per-device part from code: this device's tab, even with K01 remembered; the group opens on the part.
   await openSheet(page, { id: 'workdir', seq: 1 });
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
-  await page.waitForFunction(() => (!document.getElementById('h5-set-tasks-files').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden')) && document.getElementById('h5-workdir').value === '/home/t/tasks');
-  assert.deepEqual(await openGroups(page), ['tasks-files']);
+  await tabChosen('local');
+  await page.waitForFunction(() => (!document.getElementById('h5-set-info').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden')) && document.getElementById('h5-workdir').value === '/home/t/tasks');
+  assert.deepEqual(await openGroups(page), ['info']);
   // A shared part: Shared.
   await page.evaluate(() => window.H5UI.actions.openSettings('translate'));
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-shared').getAttribute('aria-selected') === 'true');
-  await page.waitForFunction(() => (!document.getElementById('h5-set-voice-translate').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden')));
+  await tabChosen('shared');
+  await groupOpen('translation');
   await page.waitForFunction(() => document.getElementById('h5-sec-translate').getBoundingClientRect().top < 400);
   // An old alias of a per-device part: this device's tab, with Link a device.
   await page.evaluate(() => window.H5UI.actions.openSettings('service-links'));
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true' && (!document.getElementById('h5-set-devices').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden')) && document.getElementById('h5-sec-link'));
-  // A whole group stays on the chosen tab when it has parts there: Account has the alert switch in Shared.
+  await tabChosen('local');
+  await groupOpen('connection');
+  await page.waitForFunction(() => document.getElementById('h5-sec-link'));
+  // A device group stays on the chosen device's tab.
   await chooseTab(page, '2');
-  await page.evaluate(() => window.H5UI.actions.openSettings('attention'));
-  await page.waitForFunction(() => (!document.getElementById('h5-set-attention').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden')));
+  await page.evaluate(() => window.H5UI.actions.openSettings('plugin-management'));
+  await groupOpen('plugin-management');
   assert.equal(await chosenTab(page), '2');
-  await chooseTab(page, 'shared');
+  // A shared group opened from code, even an old group id (T-Attention), moves to Shared.
+  await page.evaluate(() => window.H5UI.actions.openSettings('attention'));
+  await tabChosen('shared');
+  await groupOpen('plugins');
+  // The old Account group is the device group Account and security: this device's tab; its alert switch is the Security group of Shared.
   await page.evaluate(() => window.H5UI.actions.openSettings('account'));
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-shared').getAttribute('aria-selected') === 'true' && (!document.getElementById('h5-set-account').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden')));
-  // A per-device part of Account moves to this device's tab.
+  await tabChosen('local');
+  await groupOpen('account-security');
+  await page.evaluate(() => window.H5UI.actions.openSettings('access-alerts'));
+  await tabChosen('shared');
+  await groupOpen('security');
+  // A per-device part of Account and security moves to this device's tab.
   await page.evaluate(() => window.H5UI.actions.openSettings('access-devices'));
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true' && (!document.getElementById('h5-set-account').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden')) && document.getElementById('h5-sec-access-devices'));
+  await tabChosen('local');
+  await groupOpen('account-security');
+  await page.waitForFunction(() => document.getElementById('h5-sec-access-devices'));
   // Once placed, a request does not hold the tab: the person can move on.
   await chooseTab(page, 'shared');
   await page.waitForTimeout(300);
@@ -315,7 +343,7 @@ async function testOpenSettings(browser) {
   await context.close();
 }
 
-// Find a setting across the tabs, the pointer line at the end of a group, and the question before a tab change loses an edit.
+// Find a setting across the tabs, and the question before a tab change loses an edit.
 async function testSearchAndPointer(browser) {
   const { context, page, errors } = await openPage(browser, { stored: 'shared' });
   await openSheet(page);
@@ -324,31 +352,20 @@ async function testSearchAndPointer(browser) {
   // A result names its group and its tab; it opens the tab that holds the part, even from another tab.
   await search.fill('passkey');
   await page.locator('#h5-settings-result-passkeys').waitFor();
-  assert.equal(await page.locator('#h5-settings-result-passkeys').innerText(), 'Passkeys \u00b7 Account and access \u00b7 T01');
+  assert.equal(await page.locator('#h5-settings-result-passkeys').innerText(), 'Passkeys \u00b7 Account and security \u00b7 T01');
   await search.fill('bucket');
-  assert.equal(await page.locator('#h5-settings-result-oss').innerText(), 'Image and file upload \u00b7 Tasks and files \u00b7 Shared');
+  assert.equal(await page.locator('#h5-settings-result-oss').innerText(), 'Alibaba Cloud OSS \u00b7 Alibaba Cloud \u00b7 Shared');
+  assert.equal(await page.locator('#h5-settings-result-cos').innerText(), 'Tencent Cloud COS \u00b7 Tencent Cloud \u00b7 Shared');
   await search.fill('passkey');
   await page.locator('#h5-settings-result-passkeys').tap();
   await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
-  await page.waitForFunction(() => { const node = document.getElementById('h5-set-account'); return node && !node.hidden && document.getElementById('h5-sec-passkeys').getBoundingClientRect().top < 600; });
+  await page.waitForFunction(() => { const node = document.getElementById('h5-set-account-security'); return node && !node.hidden && document.getElementById('h5-sec-passkeys').getBoundingClientRect().top < 600; });
   assert.equal(await search.inputValue(), '', 'a choice empties the field');
-  // The pointer line: Shared holds the upload, this device holds the rest of the group.
-  await chooseTab(page, 'shared');
-  await openGroup(page, 'tasks-files');
-  const pointer = page.locator('#h5-set-tasks-files-other-tab');
-  await pointer.waitFor();
-  assert.equal(await pointer.innerText(), 'Also on T01: Working directory, Agent skills, Claude Code, Browser extension');
-  await pointer.tap();
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
-  assert.equal(await page.locator('#h5-set-tasks-files-other-tab').innerText(), 'Also on Shared: Image and file upload, Skills on every device, Browser workflows, Site library, Agent backends, Defaults for new sessions');
-  assert.equal((await openGroups(page)).includes('tasks-files'), true, 'the same group stays open');
-  // Linked device K01 points to Shared as well.
-  await chooseTab(page, '2');
-  await openGroup(page, 'tasks-files');
-  assert.match(await page.locator('#h5-set-tasks-files-other-tab').innerText(), /^Also on Shared: /);
+  // A group is in one tab only: there is no line that points to the other tab.
+  assert.equal(await page.locator('[id$="-other-tab"]').count(), 0);
   // An edit that the change of tab would lose is asked about: Keep editing stays, Discard changes the tab.
   await chooseTab(page, 'shared');
-  await openGroup(page, 'tasks-files');
+  await openGroup(page, 'alibaba-cloud');
   await page.locator('#h5-oss-bucket').waitFor();
   await page.fill('#h5-oss-bucket', 'edited-bucket');
   await backToList(page);
@@ -362,7 +379,7 @@ async function testSearchAndPointer(browser) {
   await answerConfirm(page, true, { touch: true });
   await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
   // A search result in another tab asks as well.
-  await openGroup(page, 'tasks-files');
+  await openGroup(page, 'info');
   await page.fill('#h5-workdir', '/edited/dir');
   await backToList(page);
   await search.fill('bucket');
@@ -373,17 +390,8 @@ async function testSearchAndPointer(browser) {
   await context.close();
 }
 
-// The settings sync turned off on this service, K01 still linked: the tabs are this device, K01 and the others, without Shared.
-const ALL_LOCAL = {
-  'tasks-files': { headings: ['Working directory', 'Alibaba Cloud OSS', 'Tencent Cloud COS', 'Skills on every device', 'Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends', 'Defaults for new sessions'], marks: [] },
-  'voice-translate': { headings: ['Voice input', 'Translation'], marks: [] },
-  keyboard: { headings: ['Vibration on key taps'], marks: [] },
-  devices: { headings: ['Environment', 'Link a device', 'Public address', 'Rules and skills sync', 'Advanced'], marks: ['#h5-engine-list'] },
-  // The desktop window is one card again, with its switch and its language (as without tabs).
-  attention: { headings: ['Reminders on this device', 'Plugins', 'Desktop window (macOS)', 'AI summary', 'CLI tokens'], marks: ['#h5-plugins-listeners', '#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-plugins-tab-market', '#h5-attention-widget-enabled', '#h5-attention-widget-language', '#h5-guide-show', '#h5-skill-pointer', '#h5-attention-token-create', '#h5-attention-sound'] },
-  account: { headings: ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins'], marks: ['#h5-access-alerts'] },
-  'usage-data': { headings: ['Most used \u00b7 last 30 days', 'Not used in 30 days', 'Data'], marks: [] },
-};
+// The settings sync turned off on this service, K01 still linked: the tabs are this device, K01 and the others, without Shared; this device's tab has the device groups, then the shared ones.
+const ALL_LOCAL = { ...EXPECTED.local, ...Object.fromEntries(Object.entries(EXPECTED.shared).filter(([id]) => id !== 'main-engine')) };
 async function testSyncOff(browser) {
   let { context, page, errors } = await openPage(browser, { syncOff: true });
   await openSheet(page);
@@ -395,7 +403,7 @@ async function testSyncOff(browser) {
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'Changes here are saved on this device');
   assert.equal(await page.getAttribute('#h5-settings-tab-local', 'title'), 'Changes here are saved on this device');
   // This device's tab draws every part (the shared ones are this device's own now); no status line of the sync and no pill.
-  assert.deepEqual(await shownGroups(page), ['tasks-files', 'voice-translate', 'keyboard', 'devices', 'attention', 'account', 'usage-data']);
+  assert.deepEqual(await shownGroups(page), [...DEVICE_LIST, ...SHARED_LIST.filter(id => id !== 'main-engine')], 'the device groups, then the shared ones; Main engine has nothing to show');
   assert.deepEqual(await partsOfTab(page), ALL_LOCAL);
   assert.equal(await page.locator('#h5-sec-settings-sync').count(), 0, 'no "Settings sync" status line');
   assert.equal(await page.locator('.h5-scope').count(), 0, 'no pill says a change is copied');
@@ -404,7 +412,7 @@ async function testSyncOff(browser) {
   await shot(page, 'settings-tabs-sync-off-local-390');
   // K01 can be chosen: its per-device parts, read on K01.
   await chooseTab(page, '2');
-  assert.deepEqual(await shownGroups(page), Object.keys(EXPECTED['2']));
+  assert.deepEqual(await shownGroups(page), DEVICE_LIST);
   assert.deepEqual(await partsOfTab(page), EXPECTED['2']);
   assert.equal(await page.locator('#h5-workdir').inputValue(), '/k01/work');
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'These settings are read and saved on K01');
@@ -414,7 +422,7 @@ async function testSyncOff(browser) {
   await shot(page, 'settings-tabs-sync-off-k01-390');
   // A shared part opened from code stays on this device: there is no Shared tab to move to.
   await page.evaluate(() => window.H5UI.actions.openSettings('translate'));
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true' && (!document.getElementById('h5-set-voice-translate').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden')));
+  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true' && (!document.getElementById('h5-set-translation').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden')));
   assert.equal(await page.locator('#h5-settings-tab-shared').count(), 0);
   assert.deepEqual(errors, []);
   await context.close();
@@ -455,9 +463,9 @@ async function testNarrow(browser, zh) {
     assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u53ea\u6709\u672c\u673a\u4f7f\u7528\u8fd9\u4e9b\u8bbe\u7f6e');
     await chooseTab(page, '5');
     assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'Sleeping \u5df2\u79bb\u7ebf\u3002\u7b49\u5b83\u91cd\u65b0\u4e0a\u7ebf\u540e\u624d\u80fd\u518d\u8bfb\u53d6\u548c\u4fdd\u5b58\u5b83\u7684\u8bbe\u7f6e\u3002');
-    await chooseTab(page, 'shared');
-    await openGroup(page, 'devices');
-    await page.waitForFunction(() => document.querySelectorAll('.h5-shown-device').length === 5);
+    await chooseTab(page, '2');
+    await openGroup(page, 'info');
+    await page.waitForFunction(() => document.querySelectorAll('.h5-shown-device').length === 1);
     assert.equal(await page.locator('#h5-sec-task-list-devices-title').innerText(), '\u5728\u4efb\u52a1\u5217\u8868\u4e2d\u663e\u793a');
     assert.equal(await page.locator('.h5-shown-device[data-device="remote:2"] .h5-engine-visible-input').getAttribute('aria-label'), '\u5728\u4efb\u52a1\u5217\u8868\u4e2d\u663e\u793a K01');
   }

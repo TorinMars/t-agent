@@ -7,17 +7,15 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
-import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
-import Switch from '@mui/material/Switch';
 import Collapse from '@mui/material/Collapse';
 import Typography from '@mui/material/Typography';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { DeviceName, Pill, api, confirmAsk, deviceText, errorText, named, t } from './common.jsx';
-import { Actions, EngineDialog, Feedback, Field, Group, Hint, INPUT_INSIDE, Section, SubHeading, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
+import { Actions, EngineDialog, Feedback, Field, Group, Hint, Section, SubHeading, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { ServiceLinksSection, UnlinkDialog, linkEngineKey, readLinks } from './ServiceLinks.jsx';
 import { RestartButton, restartInfo } from './Restart.jsx';
@@ -27,20 +25,22 @@ import { PublicAddress } from './PublicAddress.jsx';
 import { RuleSyncSection } from './RuleSync.jsx';
 import { RemoteAccessSection } from './RemoteAccess.jsx';
 import { MacAppSection, compareVersions } from './MacApp.jsx';
+import { WorkdirSection } from './WorkdirSettings.jsx';
+import { ClaudeCodeSection } from './ClaudeCodeSettings.jsx';
 import { EnvironmentSection } from './EnvironmentCompare.jsx';
 import { ADVANCED_SECTIONS } from './settings-target.mjs';
-import { ScopeLabel, SettingsSyncStatus, SyncNote, refreshSettingsSync, useSyncAfterSave } from './ScopeLabel.jsx';
+import { ScopeLabel, SyncNote, refreshSettingsSync, useSyncAfterSave } from './ScopeLabel.jsx';
 import { orderDevices } from './device-order.mjs';
-import { MainEngineSection } from './MainEngine.jsx';
-import { InTab, LocalOnly, refreshDeviceTargets, useDeviceTargets, useSettingsTab } from './DeviceTarget.jsx';
+import { InTab, LocalOnly, refreshDeviceTargets, useDeviceTarget, useDeviceTargets } from './DeviceTarget.jsx';
 import { tierBlock, tierCaption, tierHome } from './device-target.mjs';
 import { errorLabel } from './engine-errors.mjs';
 
-// Settings "Devices" (until the sheet was tidied up the groups "Engines", "Linked services", "Rules and skills sync" and "Remote service"), top to
-// bottom: the device list (this machine and every remote Engine this Client is connected to, linked ones included, by name), "Link a device"
-// (ServiceLinks.jsx, the recommended way to add one), the peer file access switch (PeerFs.jsx), "Rules and skills sync" (RuleSync.jsx), and the
-// folded "Advanced" part with the one-way options: "Connect a remote engine" (the connect form below) and "Let other clients connect to this one"
-// (RemoteAccess.jsx). The device list was ported from the old desktop page's engine tabs in 2.87.13.
+// Settings "Info" and "Connection" (`DeviceGroups`, one set of data for both; until the sheet was sorted into Shared and device groups the one group "Devices", and before it
+// "Engines", "Linked services", "Rules and skills sync" and "Remote service"). Info, top to bottom: the card of the device of the tab (its name, version, "Company computer", Restart,
+// Rename and Check for updates), then its "Show in task list" switch, Working directory, Public address, Claude Code and the Mac app. Connection: the device list (this machine and every
+// remote Engine this Client is connected to, linked ones included, by name), "Link a device" (ServiceLinks.jsx, the recommended way to add one), the peer file access switch
+// (PeerFs.jsx), sign-in, "Rules and skills sync" (RuleSync.jsx), the Environment table and the folded "Advanced" part with the one-way options: "Connect a remote engine" (the
+// connect form below) and "Let other clients connect to this one" (RemoteAccess.jsx). The device list was ported from the old desktop page's engine tabs in 2.87.13.
 // The /api/remote-servers endpoints, their validation and their error texts: connect with an address and a pairing code or token (POST /api/remote-servers), edit
 // the name and address (PUT, the saved token is reused and never sent to the browser), remove (DELETE), check (POST /:id/check), and update a remote
 // Engine (/:id/check-update, /:id/apply-update, then /:id/update-status until it is back). After every change the task list is
@@ -50,13 +50,12 @@ import { errorLabel } from './engine-errors.mjs';
 // `PUT /api/remote-servers/:id/name`, which renames that engine itself, or only the row here when the engine is too old (`name_source: 'local'`). A server
 // without these routes shows no Rename for this machine, and the remote rows keep the name field of "Edit connection" (no `can_rename`).
 // "Restart T-Agent" is on the row of this machine (Restart.jsx), from the `restart` field of `/api/system/version`; not in a pane of the multi-column view.
-// With the tabs of the sheet (SettingsTabs.jsx), Shared holds the "Settings sync" status line and "Show in task list" (one switch per device, in a
-// list of its own); a device tab holds the device list (without the switches), Link a device, the file access switch, Rules and skills sync and Advanced.
+// With the tabs of the sheet (SettingsTabs.jsx) both groups belong to the device tabs: Info draws the switch of that device only (the data is the one list for all linked devices),
+// Connection the device list without the switches. The "Settings sync" status line is in the Main engine group (SettingsGroups.jsx).
 // "Company computer" ("Device tier" in docs/design/linked-device-settings.md) is a switch in the row of this machine and of each linked device, in
 // every tab (it belongs to that machine, never to the settings sync): this machine through /api/device-tier, a linked one through
 // /api/device-settings/<id>/device-tier, its value from the device list of DeviceTarget.jsx. A marked machine has a "Company computer" pill.
-// "Environment" (EnvironmentCompare.jsx) compares the tools of every machine: one table, the same in every tab, under the device list (under "Show in
-// task list" in Shared).
+// "Environment" (EnvironmentCompare.jsx) compares the tools of every machine: one table, the same in every tab, under the device list.
 
 // The error texts live in engine-errors.mjs (the Update dialog needs them without this file).
 export { errorLabel };
@@ -360,38 +359,10 @@ function UpdateDialog({ state, server, onClose, onUpdated }) {
   );
 }
 
-// "Show in task list" of one device, on its row: the label and the switch (the whole label toggles it). The last visible device cannot be hidden: its
-// switch is disabled.
-function ShowInList({ device, hidden, last, onChange }) {
-  const label = t('Show in task list');
-  return (
-    <FormControlLabel
-      className="h5-engine-visible" data-device={device} labelPlacement="start" sx={{ m: 0, gap: 0.5, flexShrink: 0 }} label={<Typography variant="body2" component="span" color="text.secondary">{label}</Typography>}
-      control={<Switch checked={!hidden} disabled={last} onChange={event => onChange(device, event.target.checked)} slotProps={{ input: { className: 'h5-engine-visible-input', 'aria-label': label, style: INPUT_INSIDE } }} />}
-    />
-  );
-}
-
-// "Company computer" of one device, on its row under "Show in task list": the label and the switch (the whole label toggles it), and the line under
-// them that says what the choice means, or why it cannot be changed now. `tier`: { device, checked, disabled, caption, onChange }.
-function CompanySwitch({ device, checked, disabled, caption, onChange }) {
-  const label = t('Company computer');
-  const noteId = `h5-engine-company-note-${device.replace(':', '-')}`;
-  return (
-    <>
-      <FormControlLabel
-        className="h5-engine-company" data-device={device} labelPlacement="start" disabled={disabled} sx={{ m: 0, gap: 0.5 }}
-        label={<Typography variant="body2" component="span" color={disabled ? 'text.disabled' : 'text.secondary'}>{label}</Typography>}
-        control={<Switch checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} slotProps={{ input: { className: 'h5-engine-company-input', 'aria-label': label, 'aria-describedby': noteId, style: INPUT_INSIDE } }} />}
-      />
-      <Typography id={noteId} className="h5-engine-company-note" variant="caption" component="p" color="text.secondary" sx={{ m: 0, maxWidth: '18rem', textAlign: 'right', textWrap: 'pretty', overflowWrap: 'anywhere' }}>{caption}</Typography>
-    </>
-  );
-}
 const CompanyPill = () => <Pill className="h5-engine-company-pill" tone="warning" label={t('Company computer')} sx={{ flexShrink: 0 }} />;
 
-// "Show in task list" in the Shared tab: the name of each device and its switch, one switch row each (the device list itself is in the device tabs).
-// `placed`: the devices in the one order of devices (device-order.mjs), this machine among them.
+// "Show in task list" in the Info group of a device tab: the switch row of that device (`placed`: the devices to list, here the one of the tab; they come in the one
+// order of devices, device-order.mjs). Which devices the task list shows is one choice for all linked devices, whichever tab it is changed in.
 function ShownDevices({ placed, localName, showProps, children }) {
   const rows = placed.map(({ key, server }) => ({ key, source: server ? { key, label: server.name } : { key: 'local', name: localName ? localName.name : '' } }));
   return (
@@ -439,10 +410,9 @@ function RowMenu({ engine, name, actions }) {
   );
 }
 
-// One row of the device list (MD2 two-line list item): the name with its status, the address and version under it, then at the right "Show in task
-// list" (when it is shown), "Company computer" with its line under it (when the device has it) and the "more" button. `children`: drawn under the
-// text (Restart on this machine's row).
-function DeviceRow({ engine, title, meta, show, tier, menu, children }) {
+// One row of the device list (MD2 two-line list item): the name with its status, the address and version under it, then the "more" button. `children`: drawn under
+// the text.
+function DeviceRow({ engine, title, meta, menu, children }) {
   return (
     <Box component="li" className="h5-engine-row" data-engine={engine} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 2, rowGap: 0.5, py: 1.5, minWidth: 0, listStyle: 'none' }}>
       <Box sx={{ flex: '1 1 12rem', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
@@ -450,25 +420,16 @@ function DeviceRow({ engine, title, meta, show, tier, menu, children }) {
         {meta}
         {children}
       </Box>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, ml: 'auto', flexShrink: 0, maxWidth: '100%' }}>
-        {show || tier ? (
-          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.5, minWidth: 0 }}>
-            {show ? <ShowInList {...show} /> : null}
-            {tier ? <CompanySwitch {...tier} /> : null}
-          </Box>
-        ) : null}
-        {menu}
-      </Box>
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, ml: 'auto', flexShrink: 0, maxWidth: '100%' }}>{menu}</Box>
     </Box>
   );
 }
 
 // `link`: this Engine is a linked service (ServiceLinks.jsx). Its address and token belong to the link, so they cannot be edited, and removing it ends the link.
-// `show`: the props of its "Show in task list" switch, or null when the switches do not appear.
 // `onRename`: null when this row cannot be renamed (an older server).
-// `tier`: the props of its "Company computer" switch, or null when it has none (a remote Engine that is not linked).
+// `tier`: the props of its "Company computer" switch (only `checked` is used here: the pill), or null when it has none (a remote Engine that is not linked).
 // `signIn`: { peer, pagePath, onDone } for "Sign in on <name> too" (SignInHandover.jsx), or null (not linked, or an older server).
-function EngineRow({ server, link, busy, show, tier, older, signIn = null, onCheck, onUpdate, onEdit, onRename, onRemove, feedback }) {
+function EngineRow({ server, link, busy, tier, older, signIn = null, onCheck, onUpdate, onEdit, onRename, onRemove, feedback }) {
   const actions = [
     ...(onRename ? [{ key: 'rename', className: 'h5-engine-rename', label: t('Rename'), onClick: onRename }] : []),
     { key: 'check', className: 'h5-engine-check', label: t('Test connection'), onClick: onCheck, disabled: busy },
@@ -478,7 +439,7 @@ function EngineRow({ server, link, busy, show, tier, older, signIn = null, onChe
   ];
   return (
     <DeviceRow
-      engine={server.id} show={show} tier={tier} menu={<RowMenu engine={server.id} name={server.name} actions={actions} />}
+      engine={server.id} menu={<RowMenu engine={server.id} name={server.name} actions={actions} />}
       title={<>
         <Box component="strong" sx={NAME}><DeviceName source={{ key: `remote:${server.id}`, label: server.name }} className="h5-engine-name" /></Box>
         {link ? <Typography className="h5-engine-linked" variant="caption" color="text.secondary" sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{t('Linked')}</Typography> : null}
@@ -497,7 +458,7 @@ function EngineRow({ server, link, busy, show, tier, older, signIn = null, onChe
   );
 }
 
-// The folded "Advanced" card of the Devices group. Its content stays mounted while it is folded; `onToggle` reports a new state.
+// The folded "Advanced" card of the Connection group. Its content stays mounted while it is folded; `onToggle` reports a new state.
 // The toggle is the card's 48px title row; the unfolded content holds parts inside the card (level 4).
 function Advanced({ open, onToggle, children }) {
   return (
@@ -518,13 +479,16 @@ function Advanced({ open, onToggle, children }) {
   );
 }
 
-// `request`: { section, seq } from `ui.actions.openSettings(id)` (settings-target.mjs); a part inside "Advanced" unfolds it too.
-export function DevicesGroup({ state, ui, request = null }) {
+// The two device groups of a device tab, from one set of data and dialogs: Info (this device or the linked device of the tab: its name, "Company computer", version,
+// check for updates, Restart, "Show in task list", working directory, public address, Claude Code, the Mac app) and Connection (the device list, "Link a device", file
+// access, sign-in hand-over, rules and skills sync, the environment table and the folded Advanced part). `infoRequest` and `request`: { section, seq } from
+// `ui.actions.openSettings(id)` (settings-target.mjs); a part inside "Advanced" unfolds it too.
+export function DeviceGroups({ state, ui, infoRequest = null, request = null }) {
   // The device list and "Link a device" show the same links: a change in one makes both read again.
   const [linksVersion, setLinksVersion] = useState(0);
   // A link that comes or goes also changes the tabs of the sheet (DeviceTarget.jsx) and the devices of the settings sync.
   const onLinksChanged = () => { setLinksVersion(version => version + 1); void refreshDeviceTargets(); void refreshSettingsSync(); };
-  const { scope: tabScope } = useSettingsTab(); // null without tabs: every part, as before
+  const tabDevice = useDeviceTarget().device; // the device of the tab: null for this device (or without tabs)
   const wantsAdvanced = target => Boolean(target) && ADVANCED_SECTIONS.has(target.section);
   const [advanced, setAdvanced] = useState(() => wantsAdvanced(request));
   const [advancedOpened, setAdvancedOpened] = useState(0);
@@ -544,7 +508,8 @@ export function DevicesGroup({ state, ui, request = null }) {
   const [updating, setUpdating] = useState(null);
   const [feedback, say] = useFeedback();
   const [shownSynced, trackShown] = useSyncAfterSave('task-list-devices');
-  const [opened, setOpened] = useState(0); // goes up each time the group opens: the parts below read their data again
+  const [opened, setOpened] = useState(0); // goes up each time the Connection group opens: the parts below read their data again
+  const [infoOpened, setInfoOpened] = useState(0); // the same for the Info group
   const { devices: linkedDevices } = useDeviceTargets(); // the linked devices with their "Company computer" flag (GET /api/device-settings/devices)
   const [localTier, setLocalTier] = useState(null); // this machine's flag (GET /api/device-tier), or null on an older server (no switch)
   const [tierShown, setTierShown] = useState({}); // device key -> the value shown while a change is saved, and after it until the group opens again
@@ -657,11 +622,7 @@ export function DevicesGroup({ state, ui, request = null }) {
   };
   // The remote access list is read when "Advanced" unfolds, and again each time the group opens while it is unfolded.
   const remoteOpened = advanced ? opened + advancedOpened : 0;
-  // In the Shared tab the switches are a list of their own; in a device tab the rows have none.
-  const rowSwitches = switches && tabScope === null;
-  const listShown = tabScope !== 'shared';
   const status = <><Feedback id="h5-engines-feedback" feedback={feedback} /><SyncNote id="h5-engines-sync" note={shownSynced} /></>;
-  const shownList = tabScope === 'shared' && switches;
   const localSource = (state.sources || []).find(source => source.key === 'local') || {};
   const sourceName = localSource.name || (localName ? localName.name : '');
   // The rows in the one order of devices, by name (device-order.mjs; "Devices in one order" in docs/design/entry-symmetry.md): this machine has no
@@ -679,31 +640,74 @@ export function DevicesGroup({ state, ui, request = null }) {
   };
   const engineRow = server => (
     <EngineRow
-      key={server.id} server={server} link={linkOf(server)} busy={checking === server.id} older={isOlder(server.remote_version, versions)} show={rowSwitches ? showProps(`remote:${server.id}`) : null} tier={tierProps(server)} signIn={signInProps(server)} feedback={rowFeedback[server.id] || { message: '', error: false }}
+      key={server.id} server={server} link={linkOf(server)} busy={checking === server.id} older={isOlder(server.remote_version, versions)} tier={tierProps(server)} signIn={signInProps(server)} feedback={rowFeedback[server.id] || { message: '', error: false }}
       onCheck={() => void check(server)} onUpdate={() => setUpdating(server)} onEdit={() => setEditing(server)} onRemove={() => void remove(server)}
       onRename={server.can_rename ? () => setRenaming({ kind: 'remote', server }) : null}
     />
   );
+  // The Info group draws the device of the tab: this device, or the linked device whose tab is chosen (its row of the device list).
+  const infoServer = tabDevice ? servers.find(server => server.id === tabDevice.id) || null : null;
+  const infoKey = infoServer ? `remote:${infoServer.id}` : 'local';
+  const infoTier = infoServer ? tierProps(infoServer) : localTierRow;
+  const infoLink = infoServer ? linkOf(infoServer) : null;
+  const infoFeedback = rowFeedback[infoServer ? infoServer.id : 'local'] || { message: '', error: false };
+  const infoName = infoServer
+    ? <DeviceName source={{ key: infoKey, label: infoServer.name }} className="h5-info-name" />
+    : <DeviceName source={{ key: 'local', name: localName ? localName.name : '' }} className="h5-info-name" hintClassName="h5-info-hint" hint />;
+  const infoMeta = infoServer
+    ? [infoLink ? infoLink.peer_url : infoServer.base_url, versionText(infoServer.remote_version), infoServer.last_checked_at ? `${t('Last checked')} ${infoServer.last_checked_at}` : ''].filter(Boolean).join(' · ')
+    : null;
+  const canRename = infoServer ? Boolean(infoServer.can_rename) : Boolean(localName);
+  const rename = () => setRenaming(infoServer ? { kind: 'remote', server: infoServer } : { kind: 'local', current: localName });
+  const checkUpdate = () => (infoServer ? setUpdating(infoServer) : ui.actions.openUpdate && ui.actions.openUpdate());
+  const info = tabDevice && !infoServer ? <span id="h5-sec-device-info" hidden /> : (
+    <Section id="device-info">
+      <Box className="h5-info-device" data-engine={infoKey} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0 }}>
+        <Box component="strong" sx={NAME}>{infoName}</Box>
+        {infoServer ? <Pill className="h5-info-status" tone={statusColor(infoServer.status)} label={t(statusLabel(infoServer.status))} /> : <Pill tone="success" label={t('Local')} sx={{ flexShrink: 0 }} />}
+        {infoTier && infoTier.checked ? <CompanyPill /> : null}
+        {isOlder(infoServer ? infoServer.remote_version : localVersion, versions) ? <OlderPill /> : null}
+      </Box>
+      <Typography className="h5-info-meta" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{infoMeta === null ? <span id="h5-info-version">{versionText(localVersion)}</span> : infoMeta}</Typography>
+      {infoServer && infoServer.last_error && infoServer.status !== 'online' ? <Typography className="h5-info-error" variant="body2" color="error">{t(errorLabel(infoServer.last_error))}</Typography> : null}
+      {infoTier ? (
+        <SwitchRow
+          className="h5-engine-company" data-device={infoTier.device} inputId="h5-info-company" inputClassName="h5-engine-company-input" label={t('Company computer')}
+          secondary={infoTier.caption} checked={infoTier.checked} disabled={infoTier.disabled} onChange={infoTier.onChange}
+        />
+      ) : null}
+      <Actions>
+        {/* Restart keeps its own button and confirmation dialog (Restart.jsx); it is for this machine only. */}
+        {!infoServer && restartHere ? <RestartButton restart={localRestart} bootId={localRestart.bootId} /> : null}
+        {canRename ? <Button id="h5-info-rename" onClick={rename}>{t('Rename')}</Button> : null}
+        {infoServer || ui.actions.openUpdate ? <Button id="h5-info-update" onClick={checkUpdate}>{t('Check for updates')}</Button> : null}
+      </Actions>
+      <Feedback feedback={infoFeedback} />
+    </Section>
+  );
   const environment = <InTab part="environment"><EnvironmentSection opened={opened} localName={sourceName} /></InTab>;
   return (
-    <Group id="devices" title="Devices" request={request} onOpen={() => { void load(); setTierShown({}); setOpened(count => count + 1); }}>
-      <InTab part="main-engine"><MainEngineSection opened={opened} /></InTab>
-      <InTab part="settings-sync"><SettingsSyncStatus opened={opened} /></InTab>
-      {shownList ? <ShownDevices placed={placed} localName={localName} showProps={showProps}>{status}</ShownDevices> : null}
-      {listShown ? (
-        <>
-          {/* The device list: one card, one row per device (by name), each with its "more" menu. */}
+    <>
+      <Group id="info" title="Info" request={infoRequest} onOpen={() => { void load(); setTierShown({}); setInfoOpened(count => count + 1); }}>
+        {info}
+        {switches ? <InTab part="task-list-devices"><ShownDevices placed={placed.filter(entry => entry.key === infoKey)} localName={localName} showProps={showProps}>{status}</ShownDevices></InTab> : status}
+        <InTab part="workdir"><WorkdirSection opened={infoOpened} /></InTab>
+        <InTab part="public-address"><PublicAddress opened={infoOpened} name={sourceName} /></InTab>
+        <InTab part="claude-code"><ClaudeCodeSection opened={infoOpened} /></InTab>
+        <InTab part="mac-app"><MacAppSection opened={infoOpened} /></InTab>
+      </Group>
+      <Group id="connection" title="Connection" request={request} onOpen={() => { void load(); setOpened(count => count + 1); }}>
+        {/* The device list: one card, one row per device (by name), each with its "more" menu. */}
+        <InTab part="engine-name">
           <Section id="engine-name">
             <Hint>{t('The machines whose tasks and terminals this page shows, by name. To add one, link it below.')}</Hint>
-            {/* What the list changes: the names (and Restart) are this device's own; which devices the task list shows is one set for all linked devices. */}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, '&:empty': { display: 'none' } }}>
               <ScopeLabel id="engine-name" subject="Device names" follow={false} />
-              {rowSwitches ? <ScopeLabel id="task-list-devices" scope="shared" subject="Show in task list" /> : null}
             </Box>
             <Box component="ul" id="h5-engine-list" sx={{ display: 'flex', flexDirection: 'column', m: 0, p: 0, '& > li + li': { borderTop: 1, borderColor: 'divider' } }}>
               {placed.slice(0, localAt).map(entry => engineRow(entry.server))}
               <DeviceRow
-                engine="local" show={rowSwitches ? showProps('local') : null} tier={localTierRow}
+                engine="local"
                 menu={<RowMenu engine="local" name={localName ? localName.name : t('This machine')} actions={localName ? [{ key: 'rename', className: 'h5-engine-rename', label: t('Rename'), onClick: () => setRenaming({ kind: 'local', current: localName }) }] : []} />}
                 title={<>
                   <Box component="strong" sx={NAME}><DeviceName source={{ key: 'local', name: localName ? localName.name : '' }} className="h5-engine-name" hintClassName="h5-engine-hint" hint /></Box>
@@ -713,23 +717,20 @@ export function DevicesGroup({ state, ui, request = null }) {
                 </>}
                 meta={<Typography className="h5-engine-meta" variant="body2" color="text.secondary"><span id="h5-engine-local-version">{versionText(localVersion)}</span></Typography>}
               >
-                {/* Restart keeps its own button and confirmation dialog (Restart.jsx), under the version line of this machine. */}
-                {restartHere ? <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mt: 0.5 }}><RestartButton restart={localRestart} bootId={localRestart.bootId} /></Box> : null}
                 <Feedback feedback={rowFeedback.local || { message: '', error: false }} />
               </DeviceRow>
               {placed.slice(localAt + 1).map(entry => engineRow(entry.server))}
             </Box>
             {servers.length ? null : <Hint id="h5-engine-empty">{t('No other devices yet')}</Hint>}
-            {status}
+            <Feedback id="h5-engines-list-feedback" feedback={feedback} />
           </Section>
-          {environment}
-          {/* The T-Agent macOS app on this Mac and the web addresses of this service (read only; only on a macOS server). */}
-          <MacAppSection opened={opened} />
-          <ServiceLinksSection state={state} ui={ui} version={linksVersion} opened={opened} onChanged={onLinksChanged} />
-          <PeerFsSwitch opened={opened} />
-          <SignInSwitch opened={opened} />
-          <PublicAddress opened={opened} name={sourceName} />
-          <RuleSyncSection state={state} opened={opened} />
+        </InTab>
+        <InTab part="link"><ServiceLinksSection state={state} ui={ui} version={linksVersion} opened={opened} onChanged={onLinksChanged} /></InTab>
+        <InTab part="peer-fs"><PeerFsSwitch opened={opened} /></InTab>
+        <InTab part="sign-in"><SignInSwitch opened={opened} /></InTab>
+        <InTab part="rule-sync"><RuleSyncSection state={state} opened={opened} /></InTab>
+        {environment}
+        <InTab part="advanced">
           <Advanced open={advanced} onToggle={toggleAdvanced}>
             <LocalOnly id="h5-devices-advanced-remote">
               <Hint id="h5-devices-advanced-hint">{t('One-way connections, for a device that should not see this one or runs an older version. Linking above is the recommended way.')}</Hint>
@@ -740,15 +741,13 @@ export function DevicesGroup({ state, ui, request = null }) {
               <RemoteAccessSection opened={remoteOpened} />
             </LocalOnly>
           </Advanced>
-        </>
-      ) : null}
-      {listShown ? null : environment}
-      {!shownList && !listShown ? status : null}
+        </InTab>
+      </Group>
       <ConnectDialog state={state} open={connecting} onClose={() => setConnecting(false)} onDone={created => { setConnecting(false); void changed(null); say(`${t('Connected')}: ${created && created.name ? created.name : ''}`); }} />
       <EditDialog state={state} server={editing} onClose={() => setEditing(null)} onDone={server => { setEditing(null); void changed(`remote:${server.id}`); say('Saved'); }} />
       <UnlinkDialog link={unlinking} onClose={() => setUnlinking(null)} onDone={async link => { setUnlinking(null); onLinksChanged(); if (ui.actions.enginesChanged) await ui.actions.enginesChanged(linkEngineKey(link)); say('Unlinked'); }} />
       <RenameDialog target={renaming} onClose={() => setRenaming(null)} onDone={renamed} />
       <UpdateDialog state={state} server={updating} onClose={() => { setUpdating(null); void load(); }} onUpdated={server => void changed(`remote:${server.id}`)} />
-    </Group>
+    </>
   );
 }

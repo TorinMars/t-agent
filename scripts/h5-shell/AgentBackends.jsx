@@ -12,9 +12,9 @@ import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { useSettingsTab } from './DeviceTarget.jsx';
 import { cardState, emptyDraft, saveBody } from './agent-backend.mjs';
 
-// "Agent backends" in Settings, Shared ("Agent backends" in docs/design/agent-backends.md): where Claude Code sessions send their requests.
-// Official is the person's own login and has nothing to set; DeepSeek and GLM each have a card with an own key, the Claude model and the Claude fast model
-// (the server's defaults show as the placeholders). One shared setting: the settings sync copies it to every linked engine, so the
+// The cards DeepSeek and GLM in Settings, Shared ("Agent backends" in docs/design/agent-backends.md): where Claude Code sessions send their requests.
+// Official is the person's own login and has nothing to set; DeepSeek (the group DeepSeek) and GLM (the group GLM) each have a card with an own key, the Claude
+// model and the Claude fast model (the server's defaults show as the placeholders). One shared setting: the settings sync copies it to every linked engine, so the
 // cards read and save this machine's copy through /api/agent-backends/settings. A key is a secret: it goes to the server once and is never in an answer,
 // so a key field is never filled back (the dots of a saved key are a placeholder text, not the key). Each card saves by itself: Save is off until
 // something changes; Clear key is off without an own key and in the error colour when on. An older server without the route says so (nothing is hidden).
@@ -36,7 +36,6 @@ const LOOKS = {
   translator: { icon: 'infoCircle', color: 'info.light' },
   none: { icon: 'infoCircle', color: 'warning.light' },
 };
-const SUBTITLE = { deepseek: 'Shared by all your engines', glm: 'Zhipu AI · shared by all your engines' };
 const NOTE = {
   deepseek: 'Claude: /model opus switches to DeepSeek Pro (no images).',
   glm: 'Defaults are used while a field is empty.',
@@ -51,7 +50,7 @@ function BackendCard({ id, label, saved, onAnswer }) {
   const [feedback, say, clearSaved] = useFeedback();
   const [synced, track] = useSyncAfterSave(SYNC[id]);
   const { shared: syncs } = useSettingsTab();
-  const guard = useUnsavedGuard(draft, { title: label, group: 'tasks-files' });
+  const guard = useUnsavedGuard(draft, { title: label, group: id === 'glm' ? 'glm' : 'deepseek' });
   const reset = entry => { const base = emptyDraft(entry); setDraft(base); guard.loaded(base); };
   // A fresh answer replaces the form unless the person has typed something here (an answer to the other card must not wipe it).
   useEffect(() => { if (saved && !guard.unsaved()) reset(saved); }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps -- reset only reads
@@ -99,11 +98,7 @@ function BackendCard({ id, label, saved, onAnswer }) {
     <Field id={`h5-backend-${id}-${name}`} label={text} value={draft[key]} onChange={edit(key)} placeholder={placeholder || ''} disabled={busy || !saved} slotProps={RAISED} helperText={help} />
   );
   return (
-    <Box id={`h5-backend-${id}`} sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, p: 1.5, borderRadius: 1, bgcolor: 'action.hover' }}>
-      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
-        <Typography variant="subtitle2" component="h4" translate="no">{label}</Typography>
-        <Typography variant="caption" component="span" color="text.secondary">{t(SUBTITLE[id])}</Typography>
-      </Box>
+    <Box id={`h5-backend-${id}`} sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
       {id === 'glm' && regions.length ? (
         <Box>
           <Typography id="h5-backend-glm-region-label" variant="caption" component="div" color="text.secondary">{t('Region (a key works in one region only)')}</Typography>
@@ -151,7 +146,8 @@ function BackendCard({ id, label, saved, onAnswer }) {
   );
 }
 
-export function AgentBackendsSection({ opened }) {
+// The saved settings of both backends, read each time the group opens (`opened`); an older server without the route says so. Each card of a group reads them for itself.
+function useBackends(opened) {
   const [backends, setBackends] = useState(null);
   const [supported, setSupported] = useState(true);
   const [feedback, say] = useFeedback();
@@ -164,28 +160,25 @@ export function AgentBackendsSection({ opened }) {
   };
   // Opened again: read again (a card with typed text keeps it, see BackendCard).
   useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
+  return { backends, setBackends, supported, feedback };
+}
+
+function BackendSection({ id, label, opened }) {
+  const { backends, setBackends, supported, feedback } = useBackends(opened);
   return (
-    <Section id="agent-backends" title="Agent backends" aside={<ScopeLabel id="agent-backends" scope="shared" />}>
+    <Section id={id} title={label} aside={<ScopeLabel id="agent-backends" scope="shared" />}>
       <Hint>{t('Where Claude sessions send their requests. Choose it in New session, or switch a running session from its More menu.')}</Hint>
-      <Box className="h5-backend-official" sx={{ display: 'flex', flexDirection: 'column', gap: 0.25, px: 1.5, py: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
-        <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1 }}>
-          <Typography variant="subtitle2" component="span">{t('Official')}</Typography>
-          <Typography variant="caption" component="span" color="text.secondary">{t('Nothing to set')}</Typography>
-        </Box>
-        <Typography variant="body2" component="p" color="text.secondary">{t('Claude: your Anthropic login. Unchanged.')}</Typography>
-      </Box>
       {!supported ? (
-        <Hint id="h5-backend-older" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
+        <Hint id={`h5-backend-${id}-older`} sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
           <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mt: '2px' }}><Icon name="infoCircle" size={16} /></Box>
           <span>{t('This engine runs an older version that cannot keep this setting. Update it first.')}</span>
         </Hint>
-      ) : (
-        <>
-          <BackendCard id="deepseek" label="DeepSeek" saved={backends && backends.deepseek} onAnswer={answer => setBackends(answer.backends)} />
-          <BackendCard id="glm" label="GLM" saved={backends && backends.glm} onAnswer={answer => setBackends(answer.backends)} />
-        </>
-      )}
-      <Feedback id="h5-backend-feedback" feedback={feedback} />
+      ) : <BackendCard id={id} label={label} saved={backends && backends[id]} onAnswer={answer => setBackends(answer.backends)} />}
+      <Feedback id={`h5-backend-${id}-load-feedback`} feedback={feedback} />
     </Section>
   );
 }
+
+// The card of the group DeepSeek (`#h5-sec-deepseek`) and the one of the group GLM (`#h5-sec-glm`).
+export const DeepSeekSection = ({ opened }) => <BackendSection id="deepseek" label="DeepSeek" opened={opened} />;
+export const GlmSection = ({ opened }) => <BackendSection id="glm" label="GLM" opened={opened} />;

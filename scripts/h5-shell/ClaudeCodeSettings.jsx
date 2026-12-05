@@ -9,7 +9,7 @@ import { Feedback, Hint, Section, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 
-// "Claude Code", a part of the Settings group "Tasks and files" (`#h5-sec-claude-code`): T-Agent's own copy of Claude Code on the machine chosen in "Settings for"
+// "Claude Code", a part of the Settings group "Info" (`#h5-sec-claude-code`): T-Agent's own copy of Claude Code on the machine chosen in "Settings for"
 // ("Claude Code of T-Agent" in docs/design/agent-homes.md). GET /api/claude-code says which version is installed and which `claude` the next session starts;
 // Install / Update fetches the pinned version from npm in the background (the part asks again every 2 s until it is done); the switch chooses between that copy and
 // the `claude` already on the computer. Nothing is downloaded until the person presses the button. Paths and versions are not translated.

@@ -1,4 +1,4 @@
-// The pure parts of Settings → Tasks and files → Browser workflows (BrowserWorkflows.jsx), tested in test/browser-workflows-model.test.js: which chip and
+// The pure parts of Settings → Plugin market → Browser workflows (BrowserWorkflows.jsx), tested in test/browser-workflows-model.test.js: which chip and
 // words a workflow's last run gets, the time text, the form of the workflow dialog and what a save sends, the sentences of the steps with their inputs
 // marked, the rows of "New from a recording" and the suggested name. See "Settings: Browser workflows" in docs/design/browser-workflows.md.
 // `t` translates the whole English sentence (public/js/i18n.js); every text is assembled in English first so that one dictionary entry covers it.

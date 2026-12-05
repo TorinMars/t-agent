@@ -24,16 +24,16 @@ import { TOUCH } from './theme.mjs';
 
 const SMALL = { [TOUCH]: { minHeight: 44, minWidth: 44 } };
 
-// Telegram's page of the plugin list, in Settings → T-Attention (the login is on that page). From the panel on a phone the sheet closes first.
+// Telegram's page of the plugin list, in Settings → Plugin market (the login is on that page). From the panel on a phone the sheet closes first.
 function openTelegramSetup(ui, place) {
   const openPage = () => openAttentionPluginPage({ kind: 'notifier', name: 'telegram' });
   if (place === 'settings') { openPage(); return; }
   if (!ui.get().wide && ui.actions.closeAttention) ui.actions.closeAttention();
-  ui.actions.openSettings('attention'); // opens Settings on the T-Attention group (settings-target.mjs)
+  ui.actions.openSettings('attention'); // opens Settings on the Plugin market group, where Telegram's row is (settings-target.mjs)
   let tries = 0;
   const step = () => {
     tries += 1;
-    if (document.querySelector('#h5-set-attention:not([hidden])') && openPage()) return; // the group is shown (Settings.jsx)
+    if (document.querySelector('#h5-set-plugins:not([hidden])') && openPage()) return; // the group is shown (Settings.jsx)
     if (tries < 40) setTimeout(step, 75);
   };
   setTimeout(step, 0);

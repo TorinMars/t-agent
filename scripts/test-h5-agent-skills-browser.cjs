@@ -1,11 +1,11 @@
-// Settings -> Tasks and files -> "Agent skills" (scripts/h5-shell/AgentSkillsSettings.jsx), the pointer to it in T-Attention (AttentionSkillSettings.jsx)
-// and the tcli switch of "Image and file upload" (Settings.jsx OssAgentAccess) in real Chromium, against a mocked /api/agent-skills and /api/oss/agent-access:
+// Settings -> Plugin management -> "Agent skills" (scripts/h5-shell/AgentSkillsSettings.jsx), `openSettings('agent-skills')` opening it
+// and the tcli switch of Alibaba Cloud OSS (StorageSettings.jsx OssAgentAccess) in real Chromium, against a mocked /api/agent-skills and /api/oss/agent-access:
 // - phone 390x844 (touch): both skills listed in order, nothing installed: chips, paths; Install of t-attention installs only t-attention and Install of
 //   tcli only tcli; the OSS switch is on, turning it off
 //   sends PUT { enabled: false }, a failed PUT shows the error and what is really in effect. Everything fits, the buttons are 44px high.
 // - phone 320x700: everything still fits.
 // - computer 1440x900 (mouse): tcli is out of date for Claude and Update is refused because the rules and skills sync manages the folder: the refusal is reported; an older
-//   server without /api/oss/agent-access (404): no switch; the pointer in T-Attention opens Tasks and files at "Agent skills".
+//   server without /api/oss/agent-access (404): no switch; `openSettings('agent-skills')` opens Plugin management at "Agent skills".
 // - phone 390x844 in Chinese: the texts of the part, the descriptions and the switch are translated.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
 const { chromium } = require('playwright');
@@ -143,7 +143,7 @@ async function assertFits(page, label) {
         },
       };
       const { context, page, errors, tap, shot, openGroup } = await openPage(browser, { model });
-      await openGroup('tasks-files');
+      await openGroup('plugin-management');
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
       assert.deepEqual(await page.locator('#h5-agent-skills .h5-agent-skill').evaluateAll(nodes => nodes.map(node => node.dataset.skill)), ['t-attention', 'tcli']);
       assert.equal(await page.locator('#h5-sec-agent-skills-title').innerText(), 'Agent skills');
@@ -155,6 +155,7 @@ async function assertFits(page, label) {
       assert.deepEqual(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-wanted').allInnerTexts(), ['Turned off for every device']);
       assert.equal(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-wanted-failed').evaluate(node => getComputedStyle(node).color !== getComputedStyle(document.querySelector('.h5-skill-path')).color), true, 'a failure is shown as an error');
       // "Skills on every device", the shared part: one switch per skill, a helper line, nothing is saved by opening it.
+      await openGroup('claude'); // the shared choice of skills is in the Claude group
       assert.equal(await page.locator('#h5-sec-agent-skills-wanted-title').innerText(), 'Skills on every device');
       assert.deepEqual(await page.locator('#h5-agent-skills-wanted .h5-wanted-skill').evaluateAll(nodes => nodes.map(node => node.dataset.skill)), ['t-attention', 'tcli', 'browser']);
       assert.deepEqual(await page.locator('#h5-agent-skills-wanted .h5-switch-label').allInnerTexts(), ['t-attention', 'tcli', 'Browser']);
@@ -178,7 +179,8 @@ async function assertFits(page, label) {
       await shot('phone-wanted', '#h5-sec-agent-skills-wanted');
       assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-agent[data-agent="claude"] .h5-skill-path').innerText(), where('claude', 'tcli'));
       assert.equal(await page.locator(button('tcli')).innerText(), 'Install');
-      // The OSS switch, in "Image and file upload".
+      // The OSS switch, in the Alibaba Cloud group (with the OSS settings).
+      await openGroup('alibaba-cloud');
       await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled') && !document.getElementById('h5-oss-agent-enabled').disabled);
       assert.equal(await page.locator('#h5-oss-agent-enabled').isChecked(), true);
       assert.equal(await page.locator('#h5-oss-agent-enabled').evaluate(node => node.closest('#h5-sec-oss-agent-card') !== null), true, 'the switch is a part of the upload storage settings (its own card after the two services)');
@@ -187,9 +189,10 @@ async function assertFits(page, label) {
       await shot('phone-before');
       await shot('phone-oss', '#h5-oss-agent');
 
+      await openGroup('plugin-management');
       await tap(button('t-attention'));
       await page.locator('#h5-agent-skills-feedback', { hasText: 't-attention · Claude Code' }).waitFor();
-      assert.deepEqual(model.calls.filter(call => call.includes('agent-skills')), ['GET /api/agent-skills', 'POST /api/agent-skills/t-attention/install']);
+      assert.deepEqual(model.calls.filter(call => call.includes('agent-skills')), ['GET /api/agent-skills', 'GET /api/agent-skills', 'POST /api/agent-skills/t-attention/install'], 'each showing of the group reads the status again');
       assert.equal(await page.locator('#h5-agent-skills-feedback').innerText(), 't-attention · Claude Code: Installed');
       assert.equal(await chip(page, 't-attention', 'claude'), 'Installed');
       assert.equal(await chip(page, 'tcli', 'claude'), 'Not installed', 'only t-attention was installed');
@@ -203,6 +206,7 @@ async function assertFits(page, label) {
       assert.equal(await page.locator(button('tcli')).isDisabled(), true);
 
       // Off, then a failed save shows the error and what is in effect.
+      await openGroup('alibaba-cloud');
       await tap('#h5-oss-agent-enabled');
       await page.locator('#h5-oss-agent-feedback', { hasText: 'Saved' }).waitFor();
       assert.ok(model.calls.includes('PUT /api/oss/agent-access {"enabled":false}'), model.calls.join(', '));
@@ -222,10 +226,11 @@ async function assertFits(page, label) {
     {
       const model = { calls: [], access: { enabled: false }, view: view([skill('t-attention', done), skill('tcli', { conflict: 'rule-sync', installed: true, sync_source: 'Studio' })]), install: () => { throw new Error('not expected'); } };
       const { context, page, errors, openGroup, shot } = await openPage(browser, { width: 320, height: 700, model });
-      await openGroup('tasks-files');
-      await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
+      await openGroup('alibaba-cloud');
       await page.locator('#h5-oss-agent-enabled').waitFor();
       assert.equal(await page.locator('#h5-oss-agent-enabled').isChecked(), false);
+      await openGroup('plugin-management');
+      await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
       assert.equal(await chip(page, 'tcli', 'claude'), 'Managed by the rules and skills sync');
       assert.ok(await page.locator('#h5-skill-sync-note').isVisible());
       await assertFits(page, 'phone 320');
@@ -234,7 +239,7 @@ async function assertFits(page, label) {
       await context.close();
     }
 
-    // ── Computer 1440x900: an update with a refusal, no switch on an older server, the pointer in T-Attention ──
+    // ── Computer 1440x900: an update with a refusal, no switch on an older server, opened from code ──
     {
       const after = view([skill('t-attention', done), skill('tcli', { installed: true, current: false, conflict: 'rule-sync', sync_source: 'Studio' })]);
       const model = {
@@ -244,12 +249,9 @@ async function assertFits(page, label) {
         install: name => ({ ok: false, name, results: { claude: { action: 'refused', path: where('claude', name), conflict: 'rule-sync', sync_source: 'Studio' } }, status: after }),
       };
       const { context, page, errors, tap, openGroup, settled } = await openPage(browser, { wide: true, model });
-      // The pointer in T-Attention opens Tasks and files at Agent skills.
-      await openGroup('attention');
-      assert.equal(await page.locator('[data-slot="skill"]').innerText().then(text => text.replace(/\s+/g, ' ').trim()), 'Agent skill: Settings → Tasks and files → Agent skills Open');
-      assert.equal(await page.locator('[data-slot="skill"] .h5-agent-skill').count(), 0, 'no card in T-Attention any more');
-      await tap('#h5-skill-open');
-      await page.waitForFunction(() => !document.getElementById('h5-set-tasks-files').hidden);
+      // `openSettings('agent-skills')` (the old pointer in T-Attention is gone) opens Plugin management at Agent skills.
+      await page.evaluate(() => window.H5UI.set({ settingsTarget: { id: 'agent-skills', seq: 1 } }));
+      await page.waitForFunction(() => !document.getElementById('h5-set-plugin-management').hidden);
       await page.waitForTimeout(450); // the second look of the reveal (Form.jsx Group)
       await settled();
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
@@ -271,7 +273,9 @@ async function assertFits(page, label) {
       assert.deepEqual(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-wanted').allInnerTexts(), ['Turned off for every device', 'Kept: this copy was changed by hand']);
       assert.deepEqual(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-wanted').allInnerTexts(), ['Turned on for every device'], 'a quiet apply says nothing more');
       // An older engine without the shared choice: no card of it, and the per-device part works as it did.
+      await openGroup('claude');
       assert.equal(await page.locator('#h5-sec-agent-skills-wanted').count(), 0);
+      await openGroup('plugin-management');
       assert.equal(await page.locator(button('tcli')).isDisabled(), false);
       assert.equal(await page.locator(button('t-attention')).innerText(), 'Up to date');
       assert.equal(await page.locator(button('tcli')).innerText(), 'Update');
@@ -282,11 +286,12 @@ async function assertFits(page, label) {
       assert.equal(await page.locator('#h5-agent-skills-feedback').evaluate(node => getComputedStyle(node).color !== getComputedStyle(document.querySelector('#h5-agent-skills .h5-skill-path')).color), true, 'a refusal is shown as an error');
       assert.equal(await page.locator(button('tcli')).isDisabled(), true, 'nothing writable is left');
       // An older server: no switch, and nothing else is missing from the upload settings.
+      await openGroup('alibaba-cloud');
       assert.equal(await page.locator('#h5-oss-agent-enabled').count(), 0);
       assert.equal(await page.locator('#h5-oss-agent').isHidden(), true);
       assert.ok(await page.locator('#h5-oss-save').isVisible());
-      // A computer shows Tasks and files when Settings opens and again from the pointer: each showing reads it, nothing is saved.
-      assert.deepEqual(model.calls.filter(call => call.includes('agent-access')), ['GET /api/oss/agent-access', 'GET /api/oss/agent-access']);
+      // Alibaba Cloud shows its switch each time it is shown; nothing is saved.
+      assert.deepEqual(model.calls.filter(call => call.includes('agent-access')), ['GET /api/oss/agent-access']);
       assert.deepEqual(errors, []);
       await context.close();
     }
@@ -295,9 +300,8 @@ async function assertFits(page, label) {
     {
       const model = { calls: [], wanted: wanted({ tcli: true }), access: { enabled: true }, view: view([skill('t-attention', auto, { wanted: null, last: null }), skill('tcli', { installed: true, current: false, modified: true }, { wanted: true, last: { at: AUTO_AT, action: 'failed', code: 'EACCES' } })]), install: name => ({ ok: true, name, results: { claude: { action: 'installed', path: where('claude', name) } }, status: view([skill('t-attention', done), skill('tcli', done)]) }) };
       const { context, page, errors, tap, shot, openGroup } = await openPage(browser, { chinese: true, model });
-      await openGroup('tasks-files');
+      await openGroup('plugin-management');
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
-      await page.locator('#h5-oss-agent-enabled').waitFor();
       const part = await page.locator('#h5-sec-agent-skills').innerText();
       assert.ok(part.includes('\u667a\u80fd\u4f53\u6280\u80fd'), 'the heading is translated');
       assert.equal(await chip(page, 't-attention', 'claude'), '\u5df2\u5b89\u88c5');
@@ -305,6 +309,7 @@ async function assertFits(page, label) {
       assert.ok(part.includes('\u5df2\u81ea\u52a8\u66f4\u65b0') && part.includes('\u8fd9\u4efd\u6280\u80fd\u88ab\u624b\u52a8\u6539\u8fc7'), 'the two new texts are translated');
       assert.ok(part.includes('tcli') && part.includes('t-attention') && part.includes('Claude Code'), 'names stay as they are');
       assert.ok(!/Teaches|Skills teach|Agent skills|Not installed|Up to date|Install\b|changed by hand|Updated automatically|Turned on|last automatic|Installed with/.test(part), `no English left: ${part}`);
+      await openGroup('claude');
       const everywhere = await page.locator('#h5-sec-agent-skills-wanted').innerText();
       assert.ok(everywhere.includes('\u5728\u6bcf\u53f0\u8bbe\u5907\u4e0a\u5b89\u88c5\u7684 Skills'), 'the heading of the shared part is translated');
       assert.ok(everywhere.includes('\u6253\u5f00\u7684 skill \u4f1a\u5b89\u88c5\u5230\u6bcf\u53f0\u5df2\u8fde\u63a5\u7684\u8bbe\u5907\uff1b\u5173\u95ed\u7684\u4f1a\u88ab\u79fb\u9664\u3002'), 'the helper line is translated');
@@ -312,19 +317,18 @@ async function assertFits(page, label) {
       assert.ok(!/Skills on every device|Turned-on|No choice yet|Browser/.test(everywhere), `no English left: ${everywhere}`);
       assert.ok(part.includes('\u5df2\u4e3a\u6240\u6709\u8bbe\u5907\u6253\u5f00') && part.includes('\u4e0a\u4e00\u6b21\u81ea\u52a8\u66f4\u6539\u5931\u8d25: EACCES'), 'the device status lines are translated');
       assert.ok(part.includes('\u5b89\u88c5\u65f6\u7684 T-Agent \u7248\u672c 2.207.1'), 'the version line is translated');
+      await openGroup('alibaba-cloud');
+      await page.locator('#h5-oss-agent-enabled').waitFor();
       const access = await page.locator('#h5-oss-agent').innerText();
       assert.ok(access.includes('\u5141\u8bb8\u667a\u80fd\u4f53\u4f1a\u8bdd\u7ba1\u7406 OSS \u6587\u4ef6\uff08tcli\uff09'), `the switch is translated: ${access}`);
       assert.ok(!/Let agent sessions|The access key never/.test(access), access);
       await assertFits(page, 'phone zh');
       await shot('phone-zh');
+      await openGroup('plugin-management');
       await tap(button('tcli'));
       await page.locator('#h5-agent-skills-feedback', { hasText: 'tcli' }).waitFor();
       const said = await page.locator('#h5-agent-skills-feedback').innerText();
       assert.ok(said.startsWith('tcli · Claude Code: ') && !/Installed/.test(said), `translated lines: ${said}`);
-      // The pointer in T-Attention.
-      await openGroup('attention');
-      const pointer = await page.locator('[data-slot="skill"]').innerText();
-      assert.ok(pointer.includes('\u667a\u80fd\u4f53\u6280\u80fd\uff1a\u8bbe\u7f6e') && !/Agent skill|Open/.test(pointer), `the pointer is translated: ${pointer}`);
       assert.deepEqual(errors, []);
       await context.close();
     }

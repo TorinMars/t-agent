@@ -1,4 +1,4 @@
-// The passkeys of Settings → Account and access (Passkeys.jsx; "The page" in docs/design/passkey-login.md): the requests to the server, in one place,
+// The passkeys of Settings → Account and security (Passkeys.jsx; "The page" in docs/design/passkey-login.md): the requests to the server, in one place,
 // and the words of a row. No React. `request(method, url, body)` is common.jsx `api` (passed in, so the unit test needs no fetch); `credentials` is
 // `navigator.credentials`; `t` translates.
 import { creationOptions, creationResult } from './passkey-codec.mjs';

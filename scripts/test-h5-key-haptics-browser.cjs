@@ -1,13 +1,13 @@
-// Vibration on key taps ("Vibration on key taps" in docs/design/key-haptics.md) on the real page in Chromium: Settings → Keyboard
+// Vibration on key taps ("Vibration on key taps" in docs/design/key-haptics.md) on the real page in Chromium: Settings → Sound and vibration
 // (KeyboardSettings.jsx), the key row of the bottom bar (Terminal.jsx `KeyBar`) and the terminal's own keyboard (Osk.jsx), all played by
 // key-feedback.mjs with the strength kept for this device (key-haptics.mjs).
-// - An Android-like phone (390 x 844, touch, navigator.vibrate stubbed and recorded): Light (8 ms) by default; the Keyboard group sits between Voice
+// - An Android-like phone (390 x 844, touch, navigator.vibrate stubbed and recorded): Light (8 ms) by default; the Sound and vibration group sits between Plugin management
 //   and translation and Devices, with Off / Light / Medium / Strong; choosing one plays it once; "Try it" ticks with it; the key row and the keyboard
 //   vibrate with the chosen duration on the press and not on a held key's repeats; Off stops it; the value survives a reload, is kept in this
 //   browser only (no request carries it) and another device starts at Light.
 // - An iPhone-like phone (no navigator.vibrate, the `switch` input supported, the hidden label's click recorded): one switch, ticks only while on.
 // - A computer (no touch screen; desktop Chrome still has navigator.vibrate): "This device cannot vibrate".
-// The server is mocked (no data folder is used). H5_SHOT_DIR=<dir> saves 3x screenshots of the Keyboard group.
+// The server is mocked (no data folder is used). H5_SHOT_DIR=<dir> saves 3x screenshots of the Sound and vibration group.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -105,7 +105,7 @@ async function added(page, action) {
 async function openKeyboardGroup(page) {
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openGroup(page, 'keyboard');
+  await openGroup(page, 'sound-vibration');
 }
 async function closeSettings(page) {
   await page.evaluate(() => window.H5UI.actions.closeSettings());
@@ -131,13 +131,13 @@ async function android(browser) {
   await page.locator('#h5-osk').waitFor();
   assert.deepEqual(await added(page, () => press(page, '#h5-osk [data-char="q"]')), [8], 'a key of the keyboard ticks 8 ms by default');
 
-  // The Keyboard group: between Voice and translation and Devices, its summary, four choices with Light chosen, Try it.
+  // The Sound and vibration group: between Plugin management and Connection, its summary, four choices with Light chosen, Try it.
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings-groups').waitFor({ state: 'visible' });
   const groups = await listedGroups(page);
-  assert.deepEqual(groups.slice(groups.indexOf('voice-translate'), groups.indexOf('voice-translate') + 3), ['voice-translate', 'keyboard', 'devices']);
-  assert.match(await page.locator('#h5-settings-group-keyboard').innerText(), /Keyboard\s+Vibration on key taps/);
-  await openGroup(page, 'keyboard');
+  assert.deepEqual(groups.slice(groups.indexOf('plugin-management'), groups.indexOf('plugin-management') + 3), ['plugin-management', 'sound-vibration', 'connection']);
+  assert.match(await page.locator('#h5-settings-group-sound-vibration').innerText(), /Sound and vibration\s+Key vibration, reminder sound/);
+  await openGroup(page, 'sound-vibration');
   assert.equal(await page.locator('#h5-sec-key-haptics-title').innerText(), 'Vibration on key taps');
   assert.deepEqual(await choices(page), [{ value: 'off', checked: false }, { value: 'light', checked: true }, { value: 'medium', checked: false }, { value: 'strong', checked: false }]);
   assert.deepEqual(await page.locator('#h5-key-haptics .h5-radio-row').evaluateAll(rows => rows.map(row => row.innerText.replace(/\s+/g, ' ').trim())),
@@ -242,11 +242,11 @@ async function ios(browser) {
 async function computer(browser) {
   const { context, page } = await openPage(browser, 'computer');
   assert.equal(await page.evaluate(() => typeof navigator.vibrate), 'function', 'desktop Chrome has navigator.vibrate');
-  await page.evaluate(() => window.H5UI.actions.openSettings('keyboard'));
+  await page.evaluate(() => window.H5UI.actions.openSettings('sound-vibration'));
   await page.locator('#h5-settings[data-layout="wide"]').waitFor({ state: 'visible' });
-  await page.waitForFunction(() => document.getElementById('h5-set-keyboard') && !document.getElementById('h5-set-keyboard').hidden);
+  await page.waitForFunction(() => document.getElementById('h5-set-sound-vibration') && !document.getElementById('h5-set-sound-vibration').hidden);
   const groups = await listedGroups(page);
-  assert.equal(groups[groups.indexOf('voice-translate') + 1], 'keyboard', 'the same group list as a phone');
+  assert.equal(groups[groups.indexOf('plugin-management') + 1], 'sound-vibration', 'the same group list as a phone');
   assert.equal(await page.locator('#h5-key-haptics-none').innerText(), 'This device cannot vibrate');
   assert.equal(await page.locator('#h5-sec-key-haptics input').count(), 0, 'no choices');
   assert.equal(await page.locator('#h5-key-haptics-switch').count(), 0);

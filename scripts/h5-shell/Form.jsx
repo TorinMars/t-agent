@@ -17,6 +17,10 @@ import { registerCard } from './unsaved-cards.mjs';
 // outlined small text field with a label (`Field`), the buttons of a card sit at its bottom right (`Actions`). See "Settings page" in
 // docs/design/page-files-and-settings.md.
 export const failure = error => `${t('Failed')}: ${error.message}`;
+// A part of a group reads its data each time the group opens: `opened` counts the openings (0 before the first one).
+export const useOnOpen = (opened, load) => useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
+// "<what> are removed from every linked device." while the settings are shared with a linked device, else from this device (the Delete questions).
+export const removedText = (what, shared) => t(shared ? `${what} are removed from every linked device.` : `${what} are removed from this device.`);
 
 // A line under a card's buttons: what was saved, or why it was not. Nothing is drawn when there is nothing to say.
 export function useFeedback() {
@@ -52,6 +56,17 @@ export function Feedback({ id, feedback }) {
 // own as a hint. Test hook: `.h5-setting-hint`.
 export const HINT = {};
 export const Hint = ({ children, id, sx, component }) => <Typography id={id} component={component} variant="body2" color="text.secondary" className="h5-setting-hint" sx={{ overflowWrap: 'anywhere', ...sx }}>{children}</Typography>;
+
+// The first lines of a settings part whose feature this service gets from a linked service (`shared_from` of its config, which an older server does not send).
+export function SharedFrom({ id, from }) {
+  if (!from) return null;
+  return (
+    <>
+      <Hint id={id}>{t(from.online === false ? `Provided by ${from.name} (offline)` : `Provided by ${from.name}`)}</Hint>
+      <Hint>{t('Usage is charged to that service’s account; saving settings here makes this device use its own.')}</Hint>
+    </>
+  );
+}
 
 // The buttons of a card, on one row at its bottom right that wraps. One rule for every card: at most one main action, contained and last (at the
 // right: Save, Generate…); every other action is a text button before it (at its left), a destructive one in the error colour (it still asks first).
@@ -89,7 +104,7 @@ export function SwitchRow({ id, inputId, inputClassName, inputLabel, label, seco
   );
 }
 
-// One dialog for the forms of the Devices group (remote engines and linked services): full screen on a phone, a normal dialog on a wide screen.
+// One dialog for the forms of the Connection group (remote engines and linked services): full screen on a phone, a normal dialog on a wide screen.
 export function EngineDialog({ state, id, title, open, onClose, locked = false, children, actions }) {
   return (
     <Dialog id={id} open={open} onClose={locked ? undefined : onClose} fullScreen={!state.wide} fullWidth maxWidth="sm" aria-labelledby={`${id}-title`}>
@@ -115,8 +130,6 @@ export const onAnyGroupOpen = listener => { groupOpened = listener; };
 export const GroupShown = createContext(null);
 // The group the page shows (Settings.jsx): { current: a group id or null (the list on a phone), wide }. Without a provider every group is shown.
 export const SettingsNav = createContext(null);
-// What a group draws at its end (Settings.jsx: the line that points to the other tab): `group id => node`. Without a provider nothing.
-export const GroupFooter = createContext(null);
 
 // One group: a page of cards. Every group is mounted while the page is open and only the chosen one is shown, so an edit that is not saved yet is
 // kept when another group or device is chosen and the person comes back. Its data is read each time it is shown (`onOpen`): a group that is never
@@ -126,7 +139,6 @@ export const GroupFooter = createContext(null);
 export function Group({ id, title, onOpen, request = null, children }) {
   const shown = useContext(GroupShown);
   const nav = useContext(SettingsNav);
-  const footer = useContext(GroupFooter);
   const hidden = Boolean(shown) && !shown(id);
   const selected = !hidden && (!nav || nav.current === id);
   const wide = !nav || nav.wide;
@@ -160,7 +172,6 @@ export function Group({ id, title, onOpen, request = null, children }) {
         </Box>
       ) : info ? <Typography variant="body2" color="text.secondary" className="h5-group-description">{t(info.description)}</Typography> : null}
       {children}
-      {footer && selected ? footer(id) : null}
     </Box>
   );
 }

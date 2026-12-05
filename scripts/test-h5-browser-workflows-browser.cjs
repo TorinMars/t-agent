@@ -1,4 +1,4 @@
-// Browser test of Settings → Tasks and files → Browser workflows (scripts/h5-shell/BrowserWorkflows.jsx), headless, with the page routes of "Routes" in
+// Browser test of Settings → Plugin market → Browser extension → Browser workflows (scripts/h5-shell/BrowserWorkflows.jsx), headless, with the page routes of "Routes" in
 // docs/design/browser-workflows.md mocked in the page: nothing is read until the group opens; the list from an answer (name, site, counts, the chip of the
 // last run, "Not run yet"); the empty state; an older engine; opening a workflow (name, inputs, the steps with the inputs marked, the last runs); Save off
 // until a change and off again when the value is typed back; the body of the save; a failed save shows the message and keeps the dialog; Delete asks first
@@ -123,7 +123,7 @@ async function openPage(browser, { viewport = PHONE, touch = true, zh = false, s
 }
 
 const apiCalls = page => page.evaluate(() => window.calls.filter(call => call.url.startsWith('/api/browser-workflows')));
-const openGroup = async page => { await openSettingsGroup(page, 'tasks-files'); };
+const openGroup = async page => { await openSettingsGroup(page, 'plugins'); };
 const shot = async (page, name) => {
   if (!SHOTS) return;
   fs.mkdirSync(SHOTS, { recursive: true });
@@ -173,8 +173,8 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
       await page.locator('.h5-workflow-row').first().waitFor();
       assert.equal(await page.locator('#h5-sec-browser-workflows-title').textContent(), 'Browser workflows');
       assert.match(await page.locator('#h5-sec-browser-workflows').textContent(), /tcli browser workflow make/);
-      const headings = await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents();
-      assert.ok(headings.indexOf('Browser workflows') > 0 && headings.indexOf('Browser workflows') === headings.indexOf('Site library') - 1, `${label}: the part sits directly above Site library: ${headings}`);
+      const headings = await page.locator('#h5-set-plugins .h5-setting-subheading').allTextContents();
+      assert.ok(headings.indexOf('Browser workflows') >= 0 && headings.indexOf('Browser workflows') === headings.indexOf('Site library') - 1, `${label}: the part sits directly above Site library: ${headings}`);
       const rows = await rowTexts(page);
       assert.equal(rows.length, 3);
       assert.deepEqual(rows.map(row => [row.name, row.counts, row.chip, row.tone]), [

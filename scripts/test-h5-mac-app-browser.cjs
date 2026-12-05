@@ -1,4 +1,4 @@
-// "Mac app" in Settings \u2192 Devices (scripts/h5-shell/MacApp.jsx) in real Chromium at 390px, with GET /api/system/app-info mocked: the installed
+// "Mac app" in Settings → Info (scripts/h5-shell/MacApp.jsx) in real Chromium at 390px, with GET /api/system/app-info mocked: the installed
 // app's version against the server ("Up to date" / "Older than the server: rebuild it"), not installed, the build command with the install folder
 // and a Copy button, the web addresses with their labels and Copy buttons, nothing on a server that is not macOS (`app: null`) or on an older
 // server (404), and no horizontal overflow on a phone; the status line of the automatic rebuild (rebuilding, updated with or without a restart
@@ -78,7 +78,7 @@ async function openDevices(page) {
   await page.locator('#h5-open-tasks').waitFor();
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openGroup(page, 'devices');
+  await openGroup(page, 'info');
   await page.waitForFunction(() => (document.getElementById('h5-engine-local-version') || {}).textContent === 'v2.101.0');
 }
 const text = (page, selector) => page.locator(selector).textContent();
@@ -210,7 +210,7 @@ const SCENARIOS = {
     await page.locator('#h5-open-tasks').waitFor();
     await page.evaluate(() => window.H5UI.actions.openSettings());
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
-    await openGroup(page, 'devices');
+    await openGroup(page, 'info');
     await page.locator('#h5-sec-mac-app').waitFor();
     assert.equal(await text(page, '#h5-sec-mac-app-title'), 'Mac \u5e94\u7528');
     assert.equal(await text(page, '#h5-mac-app-state'), '\u6bd4\u670d\u52a1\u65e7\uff1a\u8bf7\u91cd\u65b0\u6784\u5efa');
@@ -229,7 +229,7 @@ const SCENARIOS = {
       await opened.page.locator('#h5-open-tasks').waitFor();
       await opened.page.evaluate(() => window.H5UI.actions.openSettings());
       await opened.page.locator('#h5-settings').waitFor({ state: 'visible' });
-      await openGroup(opened.page, 'devices');
+      await openGroup(opened.page, 'info');
       await opened.page.locator('#h5-mac-app-autobuild').waitFor();
       await opened.page.waitForFunction(value => document.getElementById('h5-mac-app-autobuild-text').textContent === value, expected).catch(() => {});
       assert.equal(await text(opened.page, '#h5-mac-app-autobuild-text'), expected);

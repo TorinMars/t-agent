@@ -111,7 +111,7 @@ export function MistakesView({ frame, ui, open, openTranslator }) {
         {state && !state.offline && !ready ? (
           <Alert severity="info" id="h5-learn-analyze-no-model" sx={{ mt: 1.5 }}
             action={<Button color="inherit" size="small" id="h5-learn-analyze-settings" onClick={openTranslator}>{t('Open Settings')}</Button>}>
-            {t('The analysis needs an AI translation model (DeepSeek or GLM) in Settings → Voice and translation. The list and the tags work without it.')}
+            {t('The analysis needs an AI translation model (DeepSeek or GLM) in Settings → Translation. The list and the tags work without it.')}
           </Alert>
         ) : null}
         {failed ? <Alert severity="error" id="h5-learn-analyze-error" role="alert" sx={{ mt: 1.5 }}>{failed}</Alert> : null}

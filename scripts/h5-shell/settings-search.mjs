@@ -3,19 +3,23 @@
 // alone is not enough ("passkey", "2FA", "OSS", "bucket", "microphone"), in English and, with the Chinese interface language, in Chinese (`t`
 // translates the title, the hint and the keywords; the English words always match too). Pure functions, no React.
 import { GROUPS } from './settings-target.mjs';
-import { PARTS, SHARED_TAB, LOCAL_TAB, tabForTarget, tabEntries } from './settings-tabs.mjs';
+import { PARTS, tabForTarget, tabEntries } from './settings-tabs.mjs';
 
 // The words of every part: `title` (the heading of its card, or of its switch), `hint` (a line of its text; an existing UI text, so it has a Chinese
 // entry), `keywords` (English words people may type instead of the title). Every id of PARTS has one (test/settings-search.test.js).
 export const PART_INFO = {
   workdir: { title: 'Working directory', hint: 'Root directory for md files of new tasks; created if missing. Clear it to restore the default.', keywords: ['folder', 'path', 'new task'] },
-  oss: { title: 'Image and file upload', hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.', keywords: ['OSS', 'bucket', 'AccessKey', 'region', 'CORS', 'tcli', 'upload'] },
+  cos: { title: 'Tencent Cloud COS', hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to COS, so the bucket needs a CORS rule that allows POST, with all headers, from this page’s address. Use the SecretId and SecretKey of a sub-account that may read, write and delete objects in this bucket.', keywords: ['COS', 'Tencent', 'bucket', 'SecretId', 'SecretKey', 'region', 'CORS', 'upload', 'image and file upload'] },
+  oss: { title: 'Alibaba Cloud OSS', hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.', keywords: ['OSS', 'Alibaba', 'bucket', 'AccessKey', 'region', 'CORS', 'tcli', 'upload', 'image and file upload'] },
+  bailian: { title: 'Bailian', hint: 'Used by the Bailian voice of English learning. The key and the workspace must belong to the region chosen here.', keywords: ['Alibaba Cloud', 'Model Studio', 'DashScope', 'API key', 'workspace', 'voice', 'region', 'Learn'] },
+  deepseek: { title: 'DeepSeek', hint: 'Where Claude sessions send their requests. Choose it in New session, or switch a running session from its More menu.', keywords: ['API key', 'model', 'Claude Code', 'backend', 'provider', 'Anthropic'] },
+  glm: { title: 'GLM', hint: 'Where Claude sessions send their requests. Choose it in New session, or switch a running session from its More menu.', keywords: ['Zhipu', 'API key', 'Coding Plan', 'model', 'region', 'Claude Code', 'backend', 'provider'] },
   'agent-skills-wanted': { title: 'Skills on every device', hint: 'Turned-on skills are installed on every linked device; turned-off ones are removed.', keywords: ['skill', 'Claude', 'tcli', 't-attention', 'browser', 'install'] },
   'agent-skills': { title: 'Agent skills', keywords: ['skill', 'Claude', 'tcli', 't-attention'] },
   'claude-code': { title: 'Claude Code', hint: 'T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with.', keywords: ['Claude', 'Claude Code', 'update'] },
   'browser-ext': { title: 'Browser extension', keywords: ['Chrome', 'tcli browser', 'extension'] },
-  'agent-backends': { title: 'Agent backends', hint: 'Where Claude sessions send their requests. Choose it in New session, or switch a running session from its More menu.', keywords: ['DeepSeek', 'GLM', 'Zhipu', 'Anthropic', 'API key', 'model', 'Claude Code', 'backend', 'provider', 'region'] },
   'agent-config': { title: 'Defaults for new sessions', hint: 'What a new Claude session starts with. A session you resume keeps what it had. \u201cClaude Code\u2019s default\u201d passes nothing, so Claude Code decides.', keywords: ['model', 'Opus', 'Sonnet', 'Haiku', 'Claude Code', 'thinking effort', 'approval level', 'permission mode', 'plan mode', 'new session'] },
+  'browser-skill': { title: 'Browser skill', keywords: ['skill', 'Claude', 'tcli browser', 'browser', 'install'] },
   'browser-workflows': { title: 'Browser workflows', keywords: ['workflow', 'recording', 'tcli browser workflow', 'browser'] },
   'browser-sites': { title: 'Site library', keywords: ['site', 'website', 'tcli site', 'browser'] },
   voice: { title: 'Voice input', hint: 'Applies at once on this device, without Save. When off, the microphone buttons are hidden and the microphone is not used.', keywords: ['voice', 'microphone', 'speech', 'dictation', 'Alibaba Cloud', 'DashScope', 'hot words', 'noise'] },
@@ -24,6 +28,8 @@ export const PART_INFO = {
   'main-engine': { title: 'Main engine', hint: 'The engine that holds the shared settings. They are changed on it and sent to every engine.', keywords: ['primary engine', 'shared settings', 'which engine', 'linked devices'] },
   'settings-sync': { title: 'Settings sync', keywords: ['sync', 'shared', 'copy settings', 'linked devices'] },
   'task-list-devices': { title: 'Show in task list', hint: 'Which devices the task list shows. One choice for all linked devices.', keywords: ['hide device', 'visible', 'task list'] },
+  'device-info': { title: 'Device name and version', keywords: ['rename', 'name', 'version', 'update', 'restart', 'company computer', 'device'] },
+  'mac-app': { title: 'Mac app', keywords: ['macOS', 'app', 'menu bar'] },
   'engine-name': { title: 'Devices', hint: 'The machines whose tasks and terminals this page shows, by name. To add one, link it below.', keywords: ['device list', 'rename', 'engine', 'restart', 'company computer', 'update'] },
   link: { title: 'Link a device', hint: 'Linked services see and operate each other’s tasks, terminals and sessions. Generate a code on one and join with it on the other.', keywords: ['pair', 'join', 'code', 'address', 'connect two devices'] },
   'peer-fs': { title: 'Sessions can read files on linked devices', keywords: ['file access', 'peer', 'read files'] },
@@ -38,6 +44,7 @@ export const PART_INFO = {
   reminders: { title: 'Reminders on this device', keywords: ['sound', 'notification', 'alert', 'bell'] },
   listeners: { title: 'Listeners', keywords: ['hooks', 'Claude hooks', 'plugin', 'T-Attention'] },
   'plugin-market': { title: 'Plugins', keywords: ['market', 'install', 'plugin'] },
+  'learn-settings': { title: 'Learn settings', keywords: ['level', 'review plan', 'coach', 'voice', 'English learning'] },
   'learn-enabled': { title: 'English learning', hint: 'Show Learn and its reminders on every device. Your progress is kept when it is off.', keywords: ['learn', 'english', 'plugin', 'reminders', 'switch'] },
   'notifier-plugins': { title: 'Notifiers', keywords: ['notify', 'message', 'push', 'plugin'] },
   telegram: { title: 'Telegram', keywords: ['bot', 'chat', 'call', 'notify', 'login'] },
@@ -45,7 +52,6 @@ export const PART_INFO = {
   'widget-enabled': { title: 'Show the desktop window', keywords: ['widget', 'floating window', 'Mac', 'desktop'] },
   'widget-language': { title: 'Window language', keywords: ['widget', 'language', 'desktop window'] },
   'attention-summary': { title: 'AI summary', keywords: ['summary', 'model', 'translate', 'T-Attention'] },
-  'attention-skill': { title: 'Agent skills', keywords: ['t-attention', 'skill'] },
   'cli-tokens': { title: 'CLI tokens', keywords: ['token', 't-attention command', 'revoke', 'API'] },
   access: { title: 'Access mode', keywords: ['local only', 'authenticator', 'external access', 'code', 'security'] },
   authenticator: { title: 'Authenticator', keywords: ['2FA', 'two-factor', 'TOTP', 'code', 'recovery codes', 'replace'] },
@@ -139,17 +145,4 @@ export function searchSettings(query, { t = plain, tab = null, shared = true, de
   });
   found.sort((a, b) => b.score - a.score || a.order - b.order);
   return found.map(({ score, order, ...result }) => result);
-}
-
-// The parts of a group that only another tab draws, for the line at the end of the group ("Also on Shared: Image and file upload"): { tab, label, parts: [id] },
-// or null. In Shared the other tab is this device; in a device tab it is Shared. Parts drawn the same in every tab are not listed.
-export function otherTabParts(group, tab, { shared = true, devices = [], localName = '', t = plain } = {}) {
-  if (tab === null || tab === undefined || !shared) return null;
-  const here = tab === SHARED_TAB ? 'shared' : 'device';
-  const other = tab === SHARED_TAB ? LOCAL_TAB : SHARED_TAB;
-  const wanted = other === SHARED_TAB ? ['shared', 'telegram'] : ['device'];
-  const parts = Object.entries(PARTS).filter(([id, [of, scope]]) => of === group && wanted.includes(scope) && Object.hasOwn(PART_INFO, id) && here !== (scope === 'telegram' ? 'shared' : scope)).map(([id]) => id);
-  if (!parts.length) return null;
-  const label = (tabEntries(devices, { localName, t, shared }).find(entry => entry.value === other) || {}).label || '';
-  return { tab: other, label, parts };
 }

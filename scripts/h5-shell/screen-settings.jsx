@@ -4,7 +4,6 @@
 // shell-core.mjs is imported only to keep the first screen's modules in one shared chunk (see there).
 import './shell-core.mjs';
 import './PluginSettings.jsx';
-import './AttentionSkillSettings.jsx';
 import './AttentionWidgetSettings.jsx';
 
 export { SettingsDrawer } from './Settings.jsx';

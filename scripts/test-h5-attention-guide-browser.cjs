@@ -4,8 +4,8 @@
 //   this machine" (POST /plugins/claude/install) finishes step 1; step 2 offers no system notifications; "This page only" (PUT { pageOnly })
 //   finishes step 2; "Test this page" shows a toast, plays the sound, makes no system notification and saves { tested };
 //   "All set" stays until the panel closes; opened again, the guide is gone.
-// - phone 320x640 (touch): the guide fits; Close (aria-label = title "Hide setup guide") saves { dismissed }; Settings → T-Attention has
-//   "Show setup guide", which brings it back there (PUT { dismissed: false }); "Set up Telegram" from the panel opens Settings → T-Attention.
+// - phone 320x640 (touch): the guide fits; Close (aria-label = title "Hide setup guide") saves { dismissed }; Settings → Plugin market has
+//   "Show setup guide", which brings it back there (PUT { dismissed: false }); "Set up Telegram" from the panel opens Settings → Plugin market.
 // - computer 1440x900 (mouse): "Another machine…" opens the pairing dialog, the claim saves { paired }; a Telegram that is set up finishes step 2;
 //   a failed notifier test shows its message and does not finish step 3, a working one does.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
@@ -188,10 +188,10 @@ async function openPanel(page, how) {
       assert.deepEqual(puts(calls), [{ dismissed: true }]);
       await page.locator('#h5-attention-close')[how]();
       await page.locator('#h5-attention-sheet .h5-attention-panel').waitFor({ state: 'hidden' });
-      // Settings → T-Attention: "Show setup guide" brings it back.
+      // Settings → Plugin market: "Show setup guide" brings it back.
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
-      await openGroup(page, 'attention');
+      await openGroup(page, 'plugins');
       await page.locator('#h5-guide-show').waitFor();
       await page.locator('#h5-guide-show')[how]();
       await page.locator('#h5-guide-settings').waitFor();
@@ -207,13 +207,13 @@ async function openPanel(page, how) {
       await page.locator('#h5-guide-settings .h5-guide-step[data-step="notify"] .h5-guide-step-head')[how]();
       await page.evaluate(() => window.H5UI.set({ settingsOpen: false }));
       await page.locator('#h5-settings').waitFor({ state: 'hidden' });
-      // In the panel again (not closed any more); "Set up Telegram" closes the sheet and opens Settings → T-Attention.
+      // In the panel again (not closed any more); "Set up Telegram" closes the sheet and opens Settings → Plugin market.
       await openPanel(page, how);
       await guide(page).waitFor();
       await page.locator('#h5-guide .h5-guide-step[data-step="notify"] .h5-guide-step-head')[how]();
       await page.locator('#h5-guide-telegram')[how]();
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
-      await page.waitForFunction(() => !document.getElementById('h5-set-attention').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden'));
+      await page.waitForFunction(() => !document.getElementById('h5-set-plugins').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden'));
       assert.equal(await page.evaluate(() => window.H5UI.get().attention.open), false, 'the phone sheet closed');
       await page.locator('.h5-plugin-page[data-name="telegram"] #h5-tg-qr-start').waitFor();
       assert.equal(await page.locator('.h5-plugin-page-title').textContent(), 'telegram', 'the guide lands on Telegram\'s page');

@@ -88,7 +88,7 @@ async function openEngines(frame) {
   await frame.locator('#h5-app').waitFor();
   await frame.evaluate(() => window.H5UI.actions.openSettings());
   await frame.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openGroup(frame, 'devices');
+  await openGroup(frame, 'info');
   await frame.waitForFunction(() => (document.getElementById('h5-engine-local-version') || {}).textContent === 'v2.101.0');
 }
 const dialog = page => page.locator('#h5-restart-dialog [role="dialog"]');
@@ -98,7 +98,7 @@ const SCENARIOS = {
     const w = world();
     const { context, page } = await open(browser, w);
     await openEngines(page);
-    const button = page.locator('.h5-engine-row[data-engine="local"] #h5-restart');
+    const button = page.locator('#h5-sec-device-info #h5-restart');
     await button.waitFor();
     assert.equal(await button.textContent(), 'Restart T-Agent');
     assert.equal(await button.isDisabled(), false);
@@ -149,7 +149,7 @@ const SCENARIOS = {
     const w = world({ restart: undefined });
     const { context, page } = await open(browser, w);
     await openEngines(page);
-    await page.locator('.h5-engine-row[data-engine="local"] .h5-engine-more').waitFor();
+    await page.locator('#h5-sec-device-info .h5-info-device').waitFor();
     assert.equal(await page.locator('#h5-restart').count(), 0);
     await context.close();
   },
@@ -186,7 +186,7 @@ const SCENARIOS = {
     await waitFor(() => (frame = page.frames().find(item => item.url().includes('pane=a'))), 'the pane frame');
     await frame.waitForFunction(() => Boolean(window.H5Pane));
     await openEngines(frame);
-    await frame.locator('.h5-engine-row[data-engine="local"] .h5-engine-more').waitFor();
+    await frame.locator('#h5-sec-device-info .h5-info-device').waitFor();
     assert.equal(await frame.locator('#h5-restart').count(), 0);
     await context.close();
   },

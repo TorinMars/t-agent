@@ -182,18 +182,17 @@ async function settingsView(page, name) {
   await page.locator('#h5-settings-tabs [role="tab"]').first().waitFor();
   await settled(page);
   const tabs = await page.locator('#h5-settings-tabs [role="tab"]').evaluateAll(nodes => nodes.map(node => ({ label: node.querySelector('.h5-settings-tab-name').textContent, note: (node.querySelector('.h5-settings-tab-note') || {}).textContent || '' })));
-  // Shared: "Show in task list" and the Environment table.
-  await openGroup(page, 'devices');
-  await page.waitForFunction(() => document.querySelectorAll('#h5-env-table thead th').length > 1 && !document.querySelector('#h5-env-check[disabled]'), null, { timeout: 10000 });
-  const shown = await page.locator('#h5-shown-devices .h5-engine-name').allTextContents();
-  const environment = await page.locator('#h5-env-table thead th').allInnerTexts();
-  // This device's tab: the device list.
-  await backToList(page);
+  // This device's tab: "Show in task list" (this device's own switch, in Info), the device list and the Environment table (Connection).
   const tab = page.locator('#h5-settings-tab-local');
   await tab.scrollIntoViewIfNeeded();
   await tab.tap();
   await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
-  await openGroup(page, 'devices');
+  await openGroup(page, 'info');
+  await page.locator('#h5-shown-devices .h5-engine-name').first().waitFor();
+  const shown = await page.locator('#h5-shown-devices .h5-engine-name').allTextContents();
+  await openGroup(page, 'connection');
+  await page.waitForFunction(() => document.querySelectorAll('#h5-env-table thead th').length > 1 && !document.querySelector('#h5-env-check[disabled]'), null, { timeout: 10000 });
+  const environment = await page.locator('#h5-env-table thead th').allInnerTexts();
   await page.locator('#h5-engine-list .h5-engine-name').nth(2).waitFor();
   const devices = await page.locator('#h5-engine-list .h5-engine-name').allTextContents();
   const hints = await page.locator('#h5-engine-list .h5-engine-hint').allTextContents();
@@ -301,8 +300,8 @@ async function visibleTo(page, title) {
     assert.deepEqual(setB.tabs.map(tab => tab.label), setA.tabs.map(tab => tab.label), 'the same tab row on both pages');
     assert.deepEqual(setA.tabs.filter(tab => tab.note).map(tab => [tab.label, tab.note]), [['T01', 'This device']], 'T01\'s page: its own tab says "This device"');
     assert.deepEqual(setB.tabs.filter(tab => tab.note).map(tab => [tab.label, tab.note]), [['K01', 'This device']], 'K01\'s page: its own tab says "This device"');
-    assert.deepEqual(setA.shown, ['K01', 'M05', 'T01'], '"Show in task list" by name, no hint');
-    assert.deepEqual(setB.shown, setA.shown);
+    assert.deepEqual(setA.shown, ['T01'], '"Show in task list" in Info: the switch of this device only, by name, no hint');
+    assert.deepEqual(setB.shown, ['K01']);
     assert.deepEqual(setA.devices, ['K01', 'M05', 'T01'], 'the device list by name');
     assert.deepEqual(setB.devices, setA.devices);
     assert.deepEqual([setA.hints, setB.hints], [['· This machine'], ['· This machine']], 'the one small "This machine" label, on each page\'s own row');

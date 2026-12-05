@@ -1,6 +1,6 @@
-// The settings card "Agent backends" ("Settings: Agent backends" in docs/design/agent-backends.md), in real Chromium with the routes mocked exactly as
+// The DeepSeek and GLM groups of Settings ("Settings: Agent backends" in docs/design/agent-backends.md), in real Chromium with the routes mocked exactly as
 // services/agent-backends.js answers (never a real provider: the keys below are made up), at computer size (1440x900, a mouse) and phone size (390x844, touch):
-// - One section with three blocks: Official (nothing to set), DeepSeek and GLM, found as `#h5-sec-agent-backends`; the old part id `claude-backends` opens it too.
+// - Two groups with one section each, DeepSeek (`#h5-sec-deepseek`) and GLM (`#h5-sec-glm`); the old part id `claude-backends` opens the DeepSeek group, and there is no Official box.
 // - Each block: the key line for its state (DeepSeek: own, translator, none; GLM: own, none), the key field (a password field, never filled back), the
 //   Claude model and the Claude fast model with the server's defaults as placeholders; GLM also has the Region radio (China, International).
 // - Save is off until something changes; the PUT body carries the key only when typed, the region, and the three models (empty = default).
@@ -110,18 +110,17 @@ async function cardChecks(browser, wide) {
   const { page, server, press } = t;
   const field = id => page.locator(`#${id}`);
   const source = id => page.locator(`#h5-backend-${id}-key-line`).getAttribute('data-source');
-  // The old part id still opens the card.
+  // The old part id still opens the DeepSeek group; GLM has a group of its own.
   await t.open('claude-backends');
-  await page.locator('#h5-sec-agent-backends').waitFor(SHORT);
-  await page.waitForFunction(() => document.getElementById('h5-backend-glm-key-line')?.dataset.source, null, SHORT);
-  const card = page.locator('#h5-sec-agent-backends');
+  await page.locator('#h5-sec-deepseek').waitFor(SHORT);
+  await page.waitForFunction(() => document.getElementById('h5-backend-deepseek-key-line')?.dataset.source, null, SHORT);
+  const card = page.locator('#h5-sec-deepseek');
   await card.scrollIntoViewIfNeeded();
   await settled(page);
-  assert.equal(await page.locator('#h5-sec-agent-backends-title').textContent(), 'Agent backends', `${size}: the card is named`);
-  assert.match(await card.textContent(), /Where Claude sessions send their requests\. Choose it in New session, or switch a running session from its More menu\./);
-  assert.match(await card.locator('.h5-backend-official').textContent(), /OfficialNothing to setClaude: your Anthropic login\. Unchanged\./, `${size}: Official has nothing to set`);
-  assert.equal(await page.locator('#h5-backend-deepseek, #h5-backend-glm').count(), 2, `${size}: two provider blocks`);
-  assert.deepEqual(await page.locator('#h5-sec-agent-backends h4').allTextContents(), ['DeepSeek', 'GLM'], `${size}: DeepSeek then GLM`);
+  assert.equal(await page.locator('#h5-sec-deepseek-title').textContent(), 'DeepSeek', `${size}: the section is named`);
+  assert.equal(await page.locator('.h5-backend-official').count(), 0, `${size}: no Official box (nothing to set)`);
+  assert.equal(await page.locator('#h5-backend-deepseek, #h5-backend-glm').count(), 2, `${size}: two provider blocks, one in each group`);
+  assert.equal(await page.locator('#h5-set-deepseek #h5-backend-glm').count(), 0, `${size}: GLM is not in the DeepSeek group`);
 
   // DeepSeek: the translator key is in use; the two models show the defaults as placeholders; Save and Clear key are off.
   assert.equal(await source('deepseek'), 'translator', `${size}: the translator key is in use`);
@@ -137,6 +136,10 @@ async function cardChecks(browser, wide) {
   assert.equal(await field('h5-backend-deepseek-clear').isDisabled(), true, `${size}: Clear key is off without an own key`);
   assert.equal(await page.locator('#h5-backend-deepseek-region').count(), 0, `${size}: DeepSeek has no region`);
 
+  await t.open('glm');
+  await page.locator('#h5-sec-glm').waitFor(SHORT);
+  await page.waitForFunction(() => document.getElementById('h5-backend-glm-key-line')?.dataset.source, null, SHORT);
+  assert.equal(await page.locator('#h5-sec-glm-title').textContent(), 'GLM', `${size}: the GLM section is named`);
   // GLM: no key; the region is a radio inside the form (China is the default); the same two models.
   assert.equal(await source('glm'), 'none', `${size}: GLM has no key`);
   assert.equal((await page.locator('#h5-backend-glm-key-line').textContent()).trim(), 'No key yet. Sessions on GLM cannot start.');
@@ -227,6 +230,9 @@ async function cardChecks(browser, wide) {
   assert.equal(server.puts.at(-1).claude_small_model, '', `${size}: empty means the default`);
 
   // DeepSeek: type a key and a model.
+  await t.open('deepseek');
+  await page.locator('#h5-sec-deepseek').waitFor(SHORT);
+  await page.waitForFunction(() => document.getElementById('h5-backend-deepseek-key')?.getAttribute('type') === 'password' && !document.getElementById('h5-backend-deepseek-key').disabled, null, SHORT);
   await field('h5-backend-deepseek-key').fill(DS_KEY);
   await field('h5-backend-deepseek-claude-small').fill('deepseek-v4-lite');
   await press(field('h5-backend-deepseek-save'));
@@ -255,6 +261,8 @@ async function cardChecks(browser, wide) {
   await page.waitForFunction(() => document.getElementById('h5-backend-deepseek-key-line')?.dataset.source === 'translator', null, SHORT);
   assert.deepEqual(server.puts.at(-1), { backend: 'deepseek', clear: true }, `${size}: Clear key asks the server to remove the key`);
   assert.equal(await field('h5-backend-deepseek-clear').isDisabled(), true, `${size}: nothing more to clear`);
+  await t.open('glm');
+  await page.waitForFunction(() => !document.getElementById('h5-backend-glm-clear')?.disabled, null, SHORT);
   await press(field('h5-backend-glm-clear'));
   await page.locator('#h5-confirm').waitFor(SHORT);
   assert.equal(await page.locator('#h5-confirm-title').textContent(), 'Clear the GLM key?');
@@ -277,8 +285,10 @@ async function cardChecks(browser, wide) {
   // An older server has no such route: the card says so and shows no form.
   const old = await openPage(browser, wide, { older: true });
   await old.open('agent-backends');
-  await old.page.locator('#h5-backend-older').waitFor(SHORT);
-  assert.match(await old.page.locator('#h5-backend-older').textContent(), /older version that cannot keep this setting/, `${size}: an older server is named`);
+  await old.page.locator('#h5-backend-deepseek-older').waitFor(SHORT);
+  assert.match(await old.page.locator('#h5-backend-deepseek-older').textContent(), /older version that cannot keep this setting/, `${size}: an older server is named`);
+  await old.open('glm');
+  await old.page.locator('#h5-backend-glm-older').waitFor(SHORT);
   assert.equal(await old.page.locator('#h5-backend-deepseek, #h5-backend-glm').count(), 0, `${size}: no block on an older server`);
   assert.deepEqual(old.pageErrors, [], `${size}: no browser runtime errors on an older server`);
   await old.context.close();
@@ -289,7 +299,7 @@ async function cardChecks(browser, wide) {
   const browser = await chromium.launch();
   try {
     for (const wide of [true, false]) await cardChecks(browser, wide);
-    console.log('The Agent backends settings card passed: Official, DeepSeek and GLM blocks, the key lines, the save bodies, Clear key, no key left in the page and the older server note.');
+    console.log('The DeepSeek and GLM settings passed: the two groups, the key lines, the save bodies, Clear key, no key left in the page and the older server note.');
   } finally {
     await browser.close();
     fs.rmSync(TEMP, { recursive: true, force: true });

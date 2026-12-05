@@ -348,7 +348,7 @@ async function main() {
     assert.equal(listed.body.workflows.length, 1);
     assert.equal(listed.body.workflows[0].last_run.outcome, 'stopped');
     await page.locator('#h5-nav-settings').click();
-    await openGroup(page, 'tasks-files');
+    await openGroup(page, 'plugins');
     await page.locator('#h5-browser-workflows .h5-workflow-row').first().waitFor(WAIT);
     const rowText = await page.locator('#h5-browser-workflows .h5-workflow-row').first().textContent();
     assert.ok(rowText.includes('Export the weekly report') && rowText.includes('acme.example'), `Settings lists the workflow: ${rowText}`);
@@ -418,7 +418,7 @@ async function main() {
 
     // 3d. New from a recording (Settings): the recording is listed, the preview and the name go to the real routes, the new row appears.
     await page.locator('#h5-nav-settings').click();
-    await openGroup(page, 'tasks-files');
+    await openGroup(page, 'plugins');
     await page.locator('#h5-browser-workflows-new').click();
     await page.locator('#h5-workflow-recordings input').first().waitFor(WAIT);
     await page.locator('#h5-workflow-recordings input').first().check();

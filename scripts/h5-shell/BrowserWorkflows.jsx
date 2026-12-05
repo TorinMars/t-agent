@@ -24,7 +24,7 @@ import {
   sourceLine, stepLines, suggestedName, warningLines, withValues,
 } from './browser-workflows-model.mjs';
 
-// "Browser workflows", a part of the Settings group "Tasks and files" (`#h5-sec-browser-workflows`), directly above the Site library ("Settings: Browser
+// "Browser workflows", a part of the Settings group "Plugin market" (`#h5-sec-browser-workflows`), directly above the Site library ("Settings: Browser
 // workflows" in docs/design/browser-workflows.md): the steps an agent session runs again. The list (GET /api/browser-workflows, read each time the group
 // opens and every 4 s while a run is open and the group is shown), the workflow dialog (name, the starting value of each input, the steps as sentences, the
 // last runs; PATCH /:id, DELETE /:id), and "New from a recording" (the recordings of the engine that serves the page, then the preview of what the fixed

@@ -19,7 +19,7 @@ import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { LocalOnly } from './DeviceTarget.jsx';
 import { TOUCH } from './theme.mjs';
 
-// "Devices and sign-ins" of Settings → Account and access (docs/design/page-files-and-settings.md): the devices that used this service (from the
+// "Devices and sign-ins" of Settings → Account and security (docs/design/page-files-and-settings.md): the devices that used this service (from the
 // `X-TA-Device` id of each browser, public/js/client-auth.js), the recent sign-in events, and the switch "Alert me about new devices". The log is
 // kept by this machine's own server (/api/access/*) and is not synced; the switch is a shared setting (settings sync group 'access-alerts').
 // Both parts read their data each time the group opens (`opened`, a count from AccountGroup in Settings.jsx).

@@ -3,7 +3,7 @@ import { api, errorText, t } from './common.jsx';
 import { Feedback, Section, SwitchRow, useFeedback } from './Form.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 
-// The switch "English learning" (`#h5-sec-learn-enabled`), in the T-Attention group beside the plugin list (English learning is one of its plugins): Learn and its
+// The switch "English learning" (`#h5-sec-learn-enabled`), in the Plugin market group, under the heading "English learning" (one of the plugins): Learn and its
 // reminders on or off for the person, on every linked engine and every device. One choice for every linked engine (settings sync group learn-enabled), so it is
 // in the Shared tab. GET / PUT /api/learn/enabled; the page follows it at once through `ui.actions.setLearnEnabled` (the Learn destination goes from the rail and
 // the bottom navigation, an open Learn page closes), other devices on their next read. See "English learning switch" in docs/design/learn-english-page.md.

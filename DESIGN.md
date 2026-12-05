@@ -366,3 +366,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.209.2 The Test workflow on GitHub stops a run after 15 minutes instead of GitHub's default of 6 hours.
 > v2.209.3 CI runs the unit tests through the project's test runner, so a hung file is stopped after its own time limit and named.
 > v2.210.0 A browser request is answered in its own session too: the card at the bottom of that session's terminal, in the single and the multi-column view, with no notice while the session is on screen. A shell that misses its SIGHUP (bash still starting) gets it again and is then killed, so a terminal closed right after it opened leaves no shell behind and CI no longer hangs on it.
+> v2.211.0 Shared rules replace the rules and skills sync: one shared setting (Settings > Claude > Shared rules) that every linked engine writes to its CLAUDE.shared.md; the main engine also serves /agent-skills

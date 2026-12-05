@@ -314,7 +314,7 @@ async function testJoin(browser) {
   await tap('#h5-link-next-show');
   await page.waitForFunction(() => document.querySelector('#h5-link-next-show-input').checked);
   assert.deepEqual(model.hidden, []);
-  assert.match(await page.locator('#h5-link-next-rules').innerText(), /Rules and skills sync/);
+  assert.equal(await page.locator('#h5-link-next-rules').count(), 0, 'no rules sync to set up: the shared rules come with the shared settings');
   assert.deepEqual(await page.locator('#h5-link-join-dialog .MuiDialogActions-root button').allInnerTexts(), ['Done']);
   await page.waitForFunction(() => window.H5UI.get().sources.some(item => item.key === 'remote:42'));
   await shot('join-done');
@@ -324,10 +324,9 @@ async function testJoin(browser) {
   await page.locator('.h5-link-row[data-link="new-join"]').waitFor({ state: 'attached' });
   assert.match(await page.locator('.h5-link-row[data-link="new-join"] .h5-link-direction').innerText(), /Joined using a code/);
   assert.deepEqual(model.calls.filter(call => call.pathname.endsWith('/join')).at(-1).body, { url: 'http://10.0.0.9', code: '123456', confirm: true }, 'without a port, no port is sent');
-  // "Rules and skills sync" closes the dialog and opens that part of Settings.
-  await tap('#h5-link-next-rules');
+  // Done closes the dialog.
+  await tap('#h5-link-join-done');
   await page.locator('#h5-link-join-dialog').waitFor({ state: 'detached' });
-  await page.waitForFunction(() => window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id === 'rule-sync');
   await context.close();
 }
 

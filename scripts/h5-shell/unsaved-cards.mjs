@@ -1,6 +1,6 @@
 // The settings cards that have edits which are not saved, and the one question that asks before they are lost ("Unsaved edits" in
 // docs/design/page-files-and-settings.md). A card with `useUnsavedGuard(value, { title, group })` (Form.jsx) registers here while it is drawn; closing the Settings
-// page and switching the tab ask first through `leaveSettings`, and the editor of the shared rules (RuleSync.jsx) asks the
+// page and switching the tab ask first through `leaveSettings`, and the editor of the shared rules (SharedRules.jsx) asks the
 // same question through `discardQuestion`. Pure functions, no React; the question itself is the one confirm dialog (`ui.confirm`, Confirm.jsx).
 const cards = new Set();
 

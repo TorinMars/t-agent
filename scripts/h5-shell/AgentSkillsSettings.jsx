@@ -22,7 +22,8 @@ const AGENTS = [{ key: 'claude', name: 'Claude Code' }];
 // One agent's state as a chip: { label, tone }.
 export function skillChip(state) {
   if (!state) return { label: 'Unknown', tone: 'default' };
-  if (state.conflict === 'rule-sync') return { label: 'Managed by the rules and skills sync', tone: 'warning' };
+  // A folder with the marker of the removed rules and skills sync (services/agent-skills.js SYNC_MARKER): left alone, like the person's own.
+  if (state.conflict === 'rule-sync') return { label: 'Copied by the former rules and skills sync', tone: 'warning' };
   if (state.conflict) return { label: 'Not a plain folder', tone: 'warning' };
   if (!state.installed) return { label: 'Not installed', tone: 'default' };
   if (state.modified && !state.current) return { label: 'Changed by hand', tone: 'warning' };
@@ -132,7 +133,7 @@ function AgentSkillsPart({ opened, call, remote, name }) {
       <Box id="h5-agent-skills" aria-busy={data ? 'false' : 'true'} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         {data ? list.map(skill => <SkillCard key={skill.name} skill={skill} busy={busy} onInstall={() => void run(skill.name)} />) : <Hint id="h5-agent-skills-loading">{t('Loading…')}</Hint>}
       </Box>
-      {synced ? <Hint id="h5-skill-sync-note">{t('A skill folder that the rules and skills sync manages is never overwritten here. Update the skill on the source service instead.')}</Hint> : null}
+      {synced ? <Hint id="h5-skill-sync-note">{t('A skill folder that the former rules and skills sync copied is never overwritten here. Delete the folder to install T-Agent’s own copy.')}</Hint> : null}
       <Feedback id="h5-agent-skills-feedback" feedback={feedback} />
     </Section>
   );

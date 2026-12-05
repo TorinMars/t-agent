@@ -86,7 +86,7 @@ function mockServer({ scopes, initial, peers }) {
     if (pathname === '/api/device-settings/devices') return reply({ devices: [{ id: 2, name: 'K01', online: true, supported: true }] });
     const known = { ...data.local, '/auth/me': { work_dir: null, effective_work_dir: '/home/t/tasks', access_mode: 'remote', authenticator_bound: true, listen_host: '0.0.0.0' }, '/api/system/version': { app_version: '2.121.0', boot_id: 'b1' } }[pathname];
     if (known && (method === 'GET' || method === 'PUT')) return reply(known);
-    if (method === 'GET' && /^\/api\/(access\/|attention|remote-|service-links|rule-sync|peer-fs|agent-skills|browser|system\/)/.test(pathname)) return reply({});
+    if (method === 'GET' && /^\/api\/(access\/|attention|remote-|service-links|shared-rules|peer-fs|agent-skills|browser|system\/)/.test(pathname)) return reply({});
     return reply({ error: 'NOT_FOUND' }, 404);
   };
 }

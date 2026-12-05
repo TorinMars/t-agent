@@ -3,7 +3,7 @@
 //
 // - Registry: one entry per setting group, { key, read(owner) -> value | null, write(owner, value | null), secret }. Each adapts the store of its own
 //   service (exportForSync / importFromSync there). Settings that belong to one device (working directory, access mode, authenticator, device name,
-//   the desktop window switch, peer file access, restart, rules sync) are not in it, and Telegram keeps its own settings per device.
+//   the desktop window switch, peer file access, restart) are not in it, and Telegram keeps its own settings per device.
 // - Metadata: system_state `settings_sync_v1` { keys: { <key>: { updated_at, updated_by, hash } } }. updated_at is a hybrid clock in milliseconds
 //   (never behind the newest time seen, always ahead of it for a local change), updated_by the instance id of the device that made the value, hash an
 //   HMAC of the value under a key from the session secret (so the table never holds a plain hash of a secret), null when there is no value. A value
@@ -50,9 +50,9 @@ const SCOPES = Object.freeze({
   'attention-summary': 'shared', 'attention-guide': 'shared', 'notify-rules': 'shared',
   'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'usage-record': 'shared',
   'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-enabled': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
-  'agent-skills-wanted': 'shared', 'main-engine': 'shared',
+  'agent-skills-wanted': 'shared', 'shared-rules': 'shared', 'main-engine': 'shared',
   workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device',
-  restart: 'device', 'rule-sync': 'device',
+  restart: 'device',
   telegram: 'telegram',
 });
 
@@ -702,6 +702,8 @@ function defaultRegistry({ db, sessionSecret }) {
     entry('agent-backends', () => require('./agent-backends'), { secret: true, core: true }),
     // Which of T-Agent's own skills every engine installs (services/agent-skills-wanted.js); each engine applies the value to itself when it arrives.
     entry('agent-skills-wanted', () => require('./agent-skills-wanted'), { core: true }),
+    // The Claude rules shared by every engine (services/shared-rules.js); each engine writes the text to its shared rules file when it arrives.
+    entry('shared-rules', () => require('./shared-rules'), { core: true }),
     // Which engine holds the core groups above (services/main-engine.js). Travels with the plain rules in every round, so all engines agree on the main.
     entry('main-engine', () => require('./main-engine')),
   ];

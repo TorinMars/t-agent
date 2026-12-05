@@ -25,9 +25,11 @@ test('the old group ids open the group and part that took their place', async ()
     // parts keep their ids, in their new group
     workdir: ['info', 'workdir'], oss: ['alibaba-cloud', 'oss'], cos: ['tencent-cloud', 'cos'], bailian: ['alibaba-cloud', 'bailian'],
     voice: ['translation', 'voice'], translate: ['translation', 'translate'],
-    engines: ['connection', ''], 'service-links': ['connection', 'link'], 'rule-sync': ['connection', 'rule-sync'], remote: ['connection', 'remote'],
+    engines: ['connection', ''], 'service-links': ['connection', 'link'], remote: ['connection', 'remote'],
     access: ['account-security', 'access'], 'access-alerts': ['security', 'access-alerts'], 'cli-tokens': ['account-security', 'cli-tokens'],
     'attention-skill': ['plugin-management', 'agent-skills'], 'claude-backends': ['deepseek', ''], 'agent-backends': ['deepseek', ''], 'agent-config': ['claude', 'agent-config'],
+    // the removed rules and skills sync opens the shared rules that replaced it
+    'rule-sync': ['claude', 'shared-rules'], 'shared-rules': ['claude', 'shared-rules'],
     'plugin-market': ['plugin-management', 'plugin-market'], 'notifier-plugins': ['plugins', 'notifier-plugins'], 'attention-guide': ['plugins', 'attention-guide'], telegram: ['plugins', 'telegram'],
     'key-haptics': ['sound-vibration', 'key-haptics'], reminders: ['sound-vibration', 'reminders'], 'task-list-devices': ['info', 'task-list-devices'], 'learn-enabled': ['plugins', 'learn-enabled'],
   };

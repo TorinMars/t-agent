@@ -44,7 +44,7 @@ test('one place decides the URL: this device keeps the page path, a linked one g
   assert.equal(devicePath(null, '/auth/me'), '/auth/me');
   assert.equal(devicePath(k01, '/api/peer-fs/settings'), '/api/device-settings/7/peer-fs/settings');
   assert.equal(devicePath(k01, '/api/agent-skills/tcli/install'), '/api/device-settings/7/agent-skills/tcli/install');
-  assert.equal(devicePath(k01, '/api/rule-sync'), '/api/device-settings/7/rule-sync');
+  assert.equal(devicePath(k01, '/api/claude-code'), '/api/device-settings/7/claude-code');
   assert.equal(devicePath(k01, '/auth/me'), '/api/device-settings/7/auth/me');
   assert.equal(devicePath(k01, '/auth/settings'), '/api/device-settings/7/auth/settings');
   assert.equal(devicePath(k01, '/apiary/x'), '/api/device-settings/7/apiary/x', 'only a whole /api segment is taken off');

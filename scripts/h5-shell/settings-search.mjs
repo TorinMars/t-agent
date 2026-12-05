@@ -35,7 +35,7 @@ export const PART_INFO = {
   'peer-fs': { title: 'Sessions can read files on linked devices', keywords: ['file access', 'peer', 'read files'] },
   'sign-in': { title: 'Accept sign-in from linked devices', keywords: ['sign in', 'login', 'hand-over', 'code'] },
   'public-address': { title: 'Public address', hint: 'The address links use when you reach T-Agent through a reverse proxy.', keywords: ['proxy', 'reverse proxy', 'domain', 'url', 'VS Code', 'nginx', 'origin'] },
-  'rule-sync': { title: 'Rules and skills sync', keywords: ['rules', 'CLAUDE.md', 'AGENTS.md', 'skills', 'sync'] },
+  'shared-rules': { title: 'Shared rules', hint: 'Claude rules for every linked device.', keywords: ['rules', 'CLAUDE.md', 'Claude', 'sync'] },
   advanced: { title: 'Advanced', keywords: ['one-way', 'remote', 'connect'] },
   environment: { title: 'Environment', keywords: ['tools', 'versions', 'node', 'compare machines'] },
   connect: { title: 'Connect a remote engine', hint: 'Enter the other client’s address and a pairing code made there under “Let other clients connect to this one”. Only this side sees the other.', keywords: ['pairing code', 'token', 'remote', 'one-way'] },

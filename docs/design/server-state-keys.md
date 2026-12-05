@@ -47,6 +47,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `claude-backends:<owner>` | system_state | shared | settings sync, group claude-backends (encrypted): the DeepSeek key (the one key: the translator uses it too) and the models of Claude terminals that run on another backend | `services/claude-backends.js` |
 | `agent-backends:<owner>` | system_state | shared | settings sync, group agent-backends (encrypted): the GLM key (the one key: the translator uses it too), region and models (a "codexModel" field of an older engine is ignored and dropped on the next write); the DeepSeek key stays in claude-backends | `services/agent-backends.js` |
 | `access_alerts_v1` | system_state | shared | settings sync, group access-alerts: the "Alert me about new devices" switch of the access log | `services/access-log.js` |
+| `shared_rules_v1` | system_state | shared | settings sync, group shared-rules: the Claude rules shared by every engine ({ content }); each engine writes them to its shared rules file and imports it in CLAUDE.md | `services/shared-rules.js` |
 | `agent_skills_wanted_v1` | system_state | shared | settings sync, group agent-skills-wanted: which of T-Agent's own skills (t-attention, tcli, browser) every engine installs; each engine applies it to itself | `services/agent-skills-wanted.js` |
 | `page_state_v1:<owner>` | system_state | shared | the shared page state sync | `services/page-state.js` |
 | `task_order_v1` | system_state | shared | the shared task order sync, last writer wins | `services/task-order.js` |
@@ -68,7 +69,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `device_tier_v1` | system_state | device | the "Company computer" flag of this machine | `services/device-tier.js` |
 | `sign_in_handover_v1` | system_state | device | whether this machine accepts sign-in hand-overs from its linked engines (Settings → Connection): a choice about logins to this machine | `services/sign-in-handover.js` |
 | `peer_fs_v1` | system_state | device | whether linked sessions may read this machine's files (settings sync group peer-fs: device) | `services/peer-fs-settings.js` |
-| `rule_sync_v1` | system_state | device | this machine's role in the rules and skills sync, and its state (a "codex" flag or applied entry an older version stored is ignored and dropped on the next write) | `services/rule-sync.js` |
+| `rule_sync_v1` | system_state | device | the role of the removed rules and skills sync, left by an older version: read once at start (a former source carries its shared rules file over into shared_rules_v1), then deleted | `services/shared-rules.js` |
 | `browser_ext_v1` | system_state | device | the browsers paired with this machine (token hashes) | `services/browser-bridge.js` |
 | `browser_permissions_v1` | system_state | device | the saved browser permissions of this machine's sessions and the default mode of a new handover: a rule names a session of this engine and only this engine's bridge reads it | `services/browser-approvals.js` |
 | `access_log_v1` | system_state | device | when this machine's access log started (sessions signed in before it are learned without an alert); the log is this machine's own | `services/access-log.js` |

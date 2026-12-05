@@ -328,12 +328,6 @@ function infoHandler(req, res) {
       require('../services/public-address').CAPABILITY,
       // environment:tools: /v1/device-settings/environment/tools, the tools agent sessions rely on, for Settings → Connection → Environment.
       require('../services/environment-check').TOOLS_CAPABILITY,
-      // rule-sync:receive: GET /v1/rule-sync/status and PUT /v1/rule-sync/bundle (routes/rule-sync.js); the bundle is applied only when this Engine's role is receive.
-      require('../services/rule-sync').CAPABILITY,
-      // rule-sync:edit: GET / PUT /v1/rule-sync/shared read and write the shared rules file while this Engine is the source (routes/rule-sync.js).
-      require('../services/rule-sync').EDIT_CAPABILITY,
-      // rule-sync:claude-settings: a bundle may carry `claude_settings` (shared Claude settings, injected at session start); older receivers get bundles without it.
-      require('../services/rule-sync').SETTINGS_CAPABILITY,
       // update:nudge: POST /v1/update/nudge, a linked engine on a newer version asks this one to check for updates now (link tokens only).
       // update:when-idle: POST /v1/update/when-idle, "Update all" of the Update dialog: update under this engine's own idle rule (services/version-skew.js).
       versionSkew.NUDGE_CAPABILITY, versionSkew.WHEN_IDLE_CAPABILITY,
@@ -408,9 +402,6 @@ router.post('/update/apply', requireEngineAuth('engine:admin'), (req, res) => {
 
 // Agent (Claude) default configuration: pushed from the Client's "Agent config" page, owner tokens only.
 router.use('/agent-config', require('./agent-config').createEngineRouter({ guard: requireEngineAuth('engine:admin') }));
-// Rules and skills sync (routes/rule-sync.js): GET /v1/rule-sync/status, PUT /v1/rule-sync/bundle (capability rule-sync:receive) and GET / PUT
-// /v1/rule-sync/shared (capability rule-sync:edit), admin tokens only.
-router.use('/rule-sync', require('./rule-sync').createEngineRouter({ guard: requireEngineAuth('engine:admin') }));
 // The same for Shell notebooks (routes/notebooks.js); the task visibility guard above covers these paths and ends their event streams.
 router.use('/tasks/:id/notebooks', require('./notebooks').createNotebookRouter({
   authenticate: requireEngineAuth('terminal:execute'),

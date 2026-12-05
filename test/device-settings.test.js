@@ -49,8 +49,6 @@ test('the allowlist takes the per-device page routes only, written exactly', () 
     ['GET', '/auth/me'], ['PUT', '/auth/settings'], ['GET', '/peer-fs/settings'], ['PUT', '/peer-fs/settings'], ['GET', '/agent-skills'],
     ['POST', '/agent-skills/tcli/install'], ['POST', '/agent-skills/t-attention/install'],
     ['GET', '/claude-code'], ['PUT', '/claude-code'], ['POST', '/claude-code/install'],
-    ['GET', '/rule-sync'], ['PUT', '/rule-sync'], ['POST', '/rule-sync/push'], ['POST', '/rule-sync/reset-source'], ['POST', '/rule-sync/create-shared'],
-    ['POST', '/rule-sync/remove-import'], ['POST', '/rule-sync/dismiss-local-changes'], ['GET', '/rule-sync/shared'], ['PUT', '/rule-sync/shared'],
     ['GET', '/attention/widget/settings'], ['PUT', '/attention/widget/settings'], ['GET', '/environment/tools'], ['POST', '/environment/tools'],
   ];
   for (const [method, route] of ok) assert.ok(allowedRoute(method, route), `${method} ${route}`);
@@ -60,6 +58,8 @@ test('the allowlist takes the per-device page routes only, written exactly', () 
     ['GET', '/attention/telegram/status'], ['POST', '/attention/telegram/logout'], ['GET', '/attention/tokens'], ['POST', '/attention/tokens'],
     ['GET', '/remote-tokens'], ['POST', '/remote-tokens/pairing'], ['POST', '/service-links/code'], ['POST', '/auth/mode'], ['POST', '/system/restart'],
     ['GET', '/pm2/status'], ['GET', '/settings-sync'], ['GET', '/attention/plugins'], ['POST', '/attention/plugins/claude/install'],
+    // The removed rules and skills sync, and the shared rules (a shared setting, written on this device's own page).
+    ['GET', '/rule-sync'], ['PUT', '/rule-sync'], ['POST', '/rule-sync/push'], ['GET', '/rule-sync/shared'], ['PUT', '/rule-sync/shared'], ['GET', '/shared-rules'], ['PUT', '/shared-rules'],
     // The listed paths with another method, case, trailing slash, query, encoding or a step out.
     ['POST', '/auth/me'], ['DELETE', '/peer-fs/settings'], ['HEAD', '/peer-fs/settings'], ['GET', '/Peer-fs/settings'], ['GET', '/peer-fs/settings/'],
     ['GET', '/claude-code/'], ['POST', '/claude-code'], ['DELETE', '/claude-code'], ['POST', '/claude-code/install/now'],
@@ -79,8 +79,8 @@ test('a body is cut down to the fields of its entry', () => {
   assert.deepEqual(bodyFor(widget, { enabled: false, language: 'zh', extra: 1 }), { enabled: false }, 'the shared language is not taken from a peer');
   assert.deepEqual(bodyFor(widget, { hotkeys: false, dim_when_idle: true, show_activity: false }), { hotkeys: false, dim_when_idle: true, show_activity: false }, 'the window preferences are per device');
   assert.deepEqual(bodyFor(allowedRoute('PUT', '/auth/settings'), { work_dir: '/x', username: 'root' }), { work_dir: '/x' });
-  assert.deepEqual(bodyFor(allowedRoute('POST', '/rule-sync/push'), { anything: true }), {});
-  assert.equal(bodyFor(allowedRoute('GET', '/rule-sync'), { a: 1 }), undefined, 'a read sends no body');
+  assert.deepEqual(bodyFor(allowedRoute('POST', '/agent-skills/tcli/install'), { anything: true }), {});
+  assert.equal(bodyFor(allowedRoute('GET', '/peer-fs/settings'), { a: 1 }), undefined, 'a read sends no body');
   assert.deepEqual(bodyFor(allowedRoute('PUT', '/peer-fs/settings'), ['enabled']), {}, 'an array is no object');
   assert.deepEqual(bodyFor(allowedRoute('PUT', '/peer-fs/settings'), Object.create({ enabled: true })), {}, 'own fields only');
   assert.equal(CAPABILITY, 'settings:device');
@@ -107,9 +107,8 @@ const LINKS = { linkForToken: id => ({ 1: { id: 'link-1', revoked: false }, 2: {
 
 async function peerApp() {
   const memory = memoryDb();
-  const seen = { skills: [], rule: [], widget: [] };
+  const seen = { skills: [], widget: [] };
   const { createAgentSkillsRouter } = require('../routes/agent-skills');
-  const { createBrowserRouter } = require('../routes/rule-sync');
   const { createPeerFsSettingsRouter } = require('../routes/peer-fs');
   const { createAttentionWidgetRoutes } = require('../routes/attention-widget');
   const { createWidgetSettings } = require('../services/attention-widget');
@@ -125,11 +124,6 @@ async function peerApp() {
     agentSkills: () => createAgentSkillsRouter({ requireAuth: pass, clientOrigin: pass, getWanted: () => ({ view: () => ({ configured: true, skills: { tcli: true }, last: {}, applied_at: null }) }), getService: () => ({
       list: () => ({ skills: [{ name: 'tcli', claude: { installed: false, path: '/home/x/.claude/skills/tcli' } }] }),
       install: name => { seen.skills.push(name); return { ok: true, name, results: {} }; },
-    }) }),
-    ruleSync: () => createBrowserRouter({ requireAuth: pass, clientOrigin: pass, getService: () => ({
-      overview: () => ({ role: 'off' }),
-      update: body => { seen.rule.push(body); return { role: body.role || 'off' }; },
-      pushNow: async () => ({ role: 'source' }),
     }) }),
     widget: () => widget.peerSettings,
   });
@@ -173,13 +167,11 @@ test('/v1/device-settings: only a live link token, only the allowlist; bodies ar
   assert.equal((await call(url, 'PUT', '/v1/device-settings/auth/settings', { work_dir: 5 }, auth(1))).body.error, 'INVALID_WORK_DIRECTORY');
   assert.equal((await call(url, 'PUT', '/v1/device-settings/auth/settings', { work_dir: '' }, auth(1))).body.work_dir, null, 'empty is the default again');
 
-  // Agent skills and rules sync go to the page's own routers.
+  // Agent skills go to the page's own router; the removed rules sync is gone.
   assert.equal((await call(url, 'GET', '/v1/device-settings/agent-skills', undefined, auth(1))).body.skills[0].name, 'tcli');
   assert.equal((await call(url, 'POST', '/v1/device-settings/agent-skills/tcli/install', {}, auth(1))).body.ok, true);
   assert.deepEqual(seen.skills, ['tcli']);
-  assert.deepEqual((await call(url, 'PUT', '/v1/device-settings/rule-sync', { role: 'receive', codex: true, secret: 'x' }, auth(1))).body, { role: 'receive' });
-  assert.deepEqual(seen.rule, [{ role: 'receive', codex: true }]);
-  assert.equal((await call(url, 'POST', '/v1/device-settings/rule-sync/push', {}, auth(1))).body.role, 'source');
+  assert.deepEqual(await call(url, 'PUT', '/v1/device-settings/rule-sync', { role: 'receive' }, auth(1)).then(r => [r.status, r.body]), [404, { error: 'DEVICE_SETTING_NOT_ALLOWED' }]);
 
   // The window: the switch is taken, the shared language is not, and the page language of this machine is never noted.
   const widget = await call(url, 'GET', '/v1/device-settings/attention/widget/settings', undefined, { ...auth(1), 'Accept-Language': 'zh-CN' });
@@ -291,8 +283,8 @@ test('/api/device-settings/:id/*: only the allowlist, only linked devices, bodie
   assert.deepEqual([calls.at(-1).options.method, calls.at(-1).options.body], ['POST', {}]);
 
   // The peer's own error passes as its page would see it.
-  next = () => { throw peerError(409, { error: 'RULE_SYNC_SHARED_CHANGED', current: { content_revision: 'r2' } }); };
-  assert.deepEqual(await call(url, 'PUT', '/api/device-settings/7/rule-sync/shared', { content: 'x', base_revision: 'r1' }).then(r => [r.status, r.body]), [409, { error: 'RULE_SYNC_SHARED_CHANGED', current: { content_revision: 'r2' } }]);
+  next = () => { throw peerError(409, { error: 'CLAUDE_CODE_BUSY', current: { state: 'installing' } }); };
+  assert.deepEqual(await call(url, 'PUT', '/api/device-settings/7/claude-code', { source: 'managed' }).then(r => [r.status, r.body]), [409, { error: 'CLAUDE_CODE_BUSY', current: { state: 'installing' } }]);
   next = () => { throw peerError(400, { error: 'Failed to create the working directory: EACCES' }); };
   assert.deepEqual(await call(url, 'PUT', '/api/device-settings/7/auth/settings', { work_dir: '/root/x' }).then(r => [r.status, r.body.error]), [400, 'Failed to create the working directory: EACCES']);
   // An older peer: a plain 404 or a redirect to its page.
@@ -321,7 +313,7 @@ function spawnService(t, env) {
     env: {
       ...process.env, TAGENT_HOME: '', HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', T_AGENT_DATA_DIR: temp, T_AGENT_DB_PATH: path.join(temp, 'db.sqlite'),
       TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', ACCESS_MODE: 'local', TA_WIDGET_DISABLED: '1',
-      // Agent skills and the rules sync read and write the home folder: a temporary one, never the real ~/.claude.
+      // Agent skills and the shared rules read and write the home folder: a temporary one, never the real ~/.claude.
       HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
       ...env,
     },
@@ -383,7 +375,7 @@ test('two real services over a real link: A changes B\'s per-device settings, A\
   assert.equal((await b('GET', '/auth/me')).body.work_dir, workDir);
   assert.equal((await a('GET', '/auth/me')).body.work_dir || null, null);
 
-  // Agent skills and the rules sync of B (its temporary home folder).
+  // Agent skills of B (its temporary home folder).
   const skills = await onB('GET', '/agent-skills');
   assert.equal(skills.status, 200);
   assert.ok(skills.body.skills.every(skill => !skill.claude || skill.claude.path.startsWith(serverB.home)), 'B\'s own folders');
@@ -391,15 +383,10 @@ test('two real services over a real link: A changes B\'s per-device settings, A\
   assert.equal(installed.status, 200, installed.text);
   assert.ok(fs.existsSync(path.join(serverB.home, '.claude', 'skills', 'tcli', 'SKILL.md')), 'written on B');
   assert.equal(fs.existsSync(path.join(serverA.home, '.claude', 'skills', 'tcli')), false, 'not on A');
-  const ruleB = (await onB('GET', '/rule-sync')).body;
-  const roleA = (await a('GET', '/api/rule-sync')).body.role;
-  assert.equal(ruleB.role, 'off');
-  assert.equal('codex' in ruleB, false, 'no Codex switch any more');
-  assert.equal((await onB('PUT', '/rule-sync', { role: 'receive', codex: true })).body.role, 'receive', 'the Codex field of an older page is accepted and ignored');
-  assert.equal((await b('GET', '/api/rule-sync')).body.role, 'receive');
-  assert.equal('codex' in (await b('GET', '/api/rule-sync')).body, false);
-  assert.equal(fs.existsSync(path.join(serverB.home, '.codex')), false, 'nothing is written for Codex on B');
-  assert.equal((await a('GET', '/api/rule-sync')).body.role, roleA, 'A keeps its own');
+  // The removed rules and skills sync is not a setting of B any more; the shared rules are a shared setting, not one of B's own.
+  assert.deepEqual((await onB('GET', '/rule-sync')).body, { error: 'DEVICE_SETTING_NOT_ALLOWED' });
+  assert.deepEqual((await onB('GET', '/shared-rules')).body, { error: 'DEVICE_SETTING_NOT_ALLOWED' });
+  assert.equal((await b('GET', '/api/shared-rules')).body.configured, false);
 
   // The window switch (never started in test mode).
   const window = await onB('PUT', '/attention/widget/settings', { enabled: false, language: 'zh' });

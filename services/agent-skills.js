@@ -9,9 +9,8 @@
 //   tcli         manage files in the OSS bucket of "Image and file upload". Per machine: `${TA_TCLI:+node} "${TA_TCLI:-tcli}"` becomes
 //                `node "${TA_TCLI:-<checkout>/scripts/tcli.js}"`.
 // Both commands also work outside a T-Agent terminal that way, where the variable is not set (routes/terminal.js sets it in every T-Agent shell).
-// A skill folder that the rules and skills sync owns (it carries .t-agent-sync.json, services/rule-sync.js) is never overwritten: it is reported, and so
-// is a symlinked folder or a file at that name. These skills are never shared by the sync (SKILL_NAMES); a receiver replaces a copy it received before
-// with this install (see "T-Agent's own skills" in docs/design/rules-and-skills-sync.md)..
+// A skill folder that the former rules and skills sync copied (it carries .t-agent-sync.json; the sync was removed in 2.211.0, its folders stay) is never overwritten: it is reported, and so
+// is a symlinked folder or a file at that name. ("Shared rules" in docs/design/shared-rules.md.)
 // Automatic update: an installed skill is replaced by the new rendering when T-Agent's copy changes (autoUpdate, once at server start). The installer records the hash
 // of every text it writes (STATE_KEY); a copy whose hash differs from the record was edited by hand and is kept (`modified`). See "Automatic update" in
 // docs/design/attention-cli-and-listener.md.
@@ -23,7 +22,7 @@ const { resolveTerminalUser, terminalEnvFor } = require('../lib/terminal-user');
 const { claudeHome } = require('../lib/claude-home');
 
 const ROOT = path.resolve(__dirname, '..');
-// The marker file of the rules and skills sync (services/rule-sync.js MARKER), named here so that loading this module never loads the sync.
+// The marker file of the former rules and skills sync. Folders it copied may still be on disk, and they are not T-Agent's to replace.
 const SYNC_MARKER = '.t-agent-sync.json';
 const AGENTS = Object.freeze(['claude']);
 // What the installer wrote, per agent and skill: { <agent>: { <skill>: { hash, at, auto } } } (device scope: it describes files of this machine).
@@ -204,7 +203,7 @@ function createAgentSkills({ env = process.env, homedir = os.homedir, terminalUs
   // inspect() adds the text and the record for the callers inside this module; the answers leave them out.
   const publicState = ({ text, record, ...state }) => state; // eslint-disable-line no-unused-vars
 
-  // One agent's install state. conflict: 'rule-sync' (the sync owns the folder), 'symlink' (the folder is a link), 'not-a-directory'.
+  // One agent's install state. conflict: 'rule-sync' (the former sync copied the folder), 'symlink' (the folder is a link), 'not-a-directory'.
   function inspect(root, name, content, agent = null) {
     const dir = path.join(root, 'skills', name);
     const file = path.join(dir, 'SKILL.md');

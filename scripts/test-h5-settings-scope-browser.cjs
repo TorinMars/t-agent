@@ -25,7 +25,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 const SHARED = ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices'];
-const DEVICE = ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart', 'rule-sync'];
+const DEVICE = ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart'];
 
 // `sync`: 'linked' (two peers), 'alone' (supported, no peer) or 'missing' (404).
 function mockServer({ sync, scopes }) {
@@ -66,7 +66,7 @@ function mockServer({ sync, scopes }) {
     '/api/system/version': { app_version: '2.116.0', boot_id: 'b1' },
     '/api/system/engine-name': { name: 'Home Mac', default_name: 'home-mac', custom: true },
     '/api/peer-fs/settings': { enabled: false },
-    '/api/rule-sync': { role: 'off', local_changes: [], targets: [], claude_md_path: '~/.claude/CLAUDE.md', import_line: '@shared.md' },
+    '/api/shared-rules': { configured: true, content: '# Shared\n', content_revision: '1'.repeat(64), size: 9, max_bytes: 262144, path: '/home/t/.claude/shared/CLAUDE.shared.md', claude_md_path: '/home/t/.claude/CLAUDE.md', import_line: '@~/.claude/shared/CLAUDE.shared.md', import_line_present: true, last: null },
     '/api/attention/tokens': { tokens: [] },
     '/api/attention/settings/summary': { enabled: false, provider: 'deepseek', model: '', providers: [{ id: 'deepseek', label: 'DeepSeek', hasApiKey: true }] },
     '/api/attention/settings/guide': { dismissed: true, pageOnly: false, paired: false, tested: false, updatedAt: null },
@@ -248,12 +248,12 @@ async function testLinkedPhone(browser) {
   await assertFits(page, '390 Main engine');
   if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-main-engine').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-main-engine-390.png') }); }
   await toggleGroup(page, 'main-engine', press);
-  // Connection in This device: the list (no switches), Link a device, the file access switch, Rules and skills sync, the Environment table and Advanced, no pill.
+  // Connection in This device: the list (no switches), Link a device, the file access switch, the Environment table and Advanced, no pill.
   await chooseTab(page, 'local', press);
   await toggleGroup(page, 'connection', press);
-  await page.waitForFunction(() => document.querySelector('.h5-link-row') && document.getElementById('h5-rule-sync-role') && document.getElementById('h5-peer-fs-enabled'));
+  await page.waitForFunction(() => document.querySelector('.h5-link-row') && document.getElementById('h5-peer-fs-enabled'));
   const own = await page.evaluate(() => [...document.getElementById('h5-set-connection').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
-  assert.deepEqual(own, ['h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-rule-sync', 'h5-sec-environment', 'h5-sec-advanced']);
+  assert.deepEqual(own, ['h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-environment', 'h5-sec-advanced']);
   assert.deepEqual(await labelsOf(page, 'connection'), []);
   assert.equal(await page.locator('#h5-engine-list .h5-engine-visible').count(), 0, 'the "Show in task list" switches are in Info');
   await assertFits(page, '390 Connection');
@@ -328,7 +328,7 @@ async function testHidden(browser, sync) {
   // The Connection parts in their order.
   await openSettingsGroup(page, 'connection');
   const parts = await page.evaluate(() => [...document.getElementById('h5-set-connection').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
-  assert.deepEqual(parts, ['h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-rule-sync', 'h5-sec-environment', 'h5-sec-advanced']);
+  assert.deepEqual(parts, ['h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-environment', 'h5-sec-advanced']);
   // A save says Saved and nothing about copying.
   await openSettingsGroup(page, 'translation');
   await page.locator('#h5-tr-model').fill('edited-again');

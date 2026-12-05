@@ -35,7 +35,7 @@
 | [plan-usage.md](docs/design/plan-usage.md) | Plan usage bars, server side: Claude plan windows (5 hours, 7 days) read through the Claude Agent SDK helper `lib/claude-sdk.js`, states, account hashes, the schedule and turn-end reads, `GET/POST …/agent-usage` on `/api`, `/v1` and the forward, `agent-usage:read`. | 7 KB |
 | [tcli.md](docs/design/tcli.md) | The `tcli` command of agent sessions: environment, relay, `tcli oss`, `tcli notify`, exit codes, reading browser recordings (`record items` filters, `record requests`), `browser status`, browser tabs (`open --keep`, dialogs, closing), the site entry schema. | 19 KB |
 | [agent-rule-files.md](docs/design/agent-rule-files.md) | `AGENTS.md` and `CLAUDE.md` of new and existing tasks. | 1 KB |
-| [rules-and-skills-sync.md](docs/design/rules-and-skills-sync.md) | Sharing Claude rules and skills across linked services: roles, layers, bundle, shared Claude settings. | 26 KB |
+| [shared-rules.md](docs/design/shared-rules.md) | The Claude rules shared by every linked engine: a shared setting edited in Settings → Claude, written into each engine's shared rules file; replaced the rules and skills sync. | 9 KB |
 
 ### Linked devices
 

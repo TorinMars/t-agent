@@ -13,6 +13,7 @@ import { VoiceSection } from './VoiceSettings.jsx';
 import { AccessAlertsSection } from './AccessLog.jsx';
 import { SessionDefaultsSection } from './SessionDefaults.jsx';
 import { BrowserSkillSwitch, SkillsEverywhereSection } from './WantedSkills.jsx';
+import { SharedRulesSection } from './SharedRules.jsx';
 import { BrowserWorkflowsSection } from './BrowserWorkflows.jsx';
 import { BrowserSitesSection } from './BrowserSites.jsx';
 import { BrowserExtSection } from './BrowserExtSettings.jsx';
@@ -110,16 +111,13 @@ export function SecurityGroup({ request }) {
   );
 }
 
-// "Claude": the defaults of a new session, the shared rules (their card is per device: the line points to it), and the skills every device installs.
-export function ClaudeGroup({ ui, request }) {
+// "Claude": the defaults of a new session, the rules every device shares, and the skills every device installs.
+export function ClaudeGroup({ state, request }) {
   const [opened, setOpened] = useState(0);
   return (
     <Group id="claude" title="Claude" onOpen={() => setOpened(count => count + 1)} request={request}>
       <InTab part="agent-config"><SessionDefaultsSection opened={opened} /></InTab>
-      <Section id="rules-pointer" title="Shared rules and settings">
-        <Hint>{t('The shared rules, CLAUDE.md and the shared Claude settings are set up on each device, in its Connection group.')}</Hint>
-        <Actions><Button id="h5-rules-open" onClick={() => ui.actions.openSettings('rule-sync')}>{t('Open')}</Button></Actions>
-      </Section>
+      <InTab part="shared-rules"><SharedRulesSection state={state} opened={opened} /></InTab>
       <InTab part="agent-skills-wanted"><SkillsEverywhereSection opened={opened} /></InTab>
     </Group>
   );

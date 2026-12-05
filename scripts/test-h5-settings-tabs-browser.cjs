@@ -27,7 +27,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 const SHARED = ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-skills-wanted', 'attention-summary', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-workflows', 'browser-sites', 'agent-backends'];
-const DEVICE = ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart', 'rule-sync'];
+const DEVICE = ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart'];
 const DEVICES = { devices: [
   { id: 2, name: 'K01', online: true, supported: true },
   { id: 3, name: 'Old Mac', online: true, supported: false },
@@ -57,8 +57,7 @@ function mockServer({ scopes, devices, syncOff }) {
     '/api/system/version': { app_version: '2.121.0', boot_id: 'b1' },
     '/api/system/engine-name': { name: 'T01', default_name: 't01', custom: true },
     '/api/peer-fs/settings': { enabled: false },
-    '/api/rule-sync': { role: 'off', local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/home/t/.claude/CLAUDE.md', import_line: '@shared.md' },
-    '/api/rule-sync/shared': { source: { local: true, name: 'T01' } },
+    '/api/shared-rules': { configured: true, content: '# Shared\n', content_revision: '1'.repeat(64), size: 9, max_bytes: 262144, path: '/home/t/.claude/shared/CLAUDE.shared.md', claude_md_path: '/home/t/.claude/CLAUDE.md', import_line: '@~/.claude/shared/CLAUDE.shared.md', import_line_present: true, last: null },
     '/api/remote-tokens': [],
     '/api/attention/tokens': { tokens: [] },
     '/api/attention/settings/summary': { enabled: false, provider: 'deepseek', model: '', providers: [{ id: 'deepseek', label: 'DeepSeek', hasApiKey: true }] },
@@ -75,8 +74,6 @@ function mockServer({ scopes, devices, syncOff }) {
     '/auth/me': { work_dir: '/k01/work', effective_work_dir: '/k01/work' },
     '/peer-fs/settings': { enabled: true },
     '/agent-skills': skills('/Users/k'),
-    '/rule-sync': { role: 'off', local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/Users/k/.claude/CLAUDE.md', import_line: '@shared.md' },
-    '/rule-sync/shared': { source: { local: false, name: 'T01' } },
     '/attention/widget/settings': { enabled: false, language: 'auto', platform_supported: true, swiftc: true, running: false, building: false, last_error: null },
   };
   window.fetch = async (url, options = {}) => {
@@ -161,13 +158,13 @@ const groupsReady = {
   glm: () => document.getElementById('h5-sec-glm'),
   translation: () => document.getElementById('h5-tr-model') && document.getElementById('h5-tr-model').value === 'deepseek-chat',
   security: () => document.getElementById('h5-access-alerts'),
-  claude: () => document.getElementById('h5-sec-agent-config'),
+  claude: () => document.getElementById('h5-sec-agent-config') && document.getElementById('h5-shared-rules-state'),
   plugins: () => document.querySelector('#h5-plugins-notifiers') && document.querySelector('#h5-attention-widget-language'),
   'usage-data': () => document.getElementById('h5-usage-enabled') || document.getElementById('h5-usage-data'),
   info: () => document.getElementById('h5-info-version') || document.getElementById('h5-workdir'),
   'plugin-management': () => document.querySelector('#h5-plugins-listeners') && document.querySelector('#h5-attention-widget-enabled, #h5-attention-widget-language'),
   'sound-vibration': () => document.getElementById('h5-sec-key-haptics'),
-  connection: () => document.getElementById('h5-engine-list') ? document.getElementById('h5-rule-sync-role') && document.getElementById('h5-peer-fs-enabled') : false,
+  connection: () => document.getElementById('h5-engine-list') ? document.getElementById('h5-peer-fs-enabled') : false,
   'account-security': () => document.getElementById('h5-access-title') || document.getElementById('h5-access-remote'),
 };
 async function partsOfTab(page) {
@@ -194,7 +191,7 @@ const EXPECTED = {
     translation: { headings: ['Translation', 'Voice input'], marks: [] },
     // "Alert me about new devices" is shared (settings sync group access-alerts); the access log itself is this device's.
     security: { headings: [], marks: ['#h5-access-alerts'] },
-    claude: { headings: ['Defaults for new sessions', 'Shared rules and settings', 'Skills on every device'], marks: [] },
+    claude: { headings: ['Defaults for new sessions', 'Shared rules', 'Skills on every device'], marks: [] },
     plugins: { headings: ['Browser workflows', 'Site library', 'Notifications', 'Desktop window (macOS)', 'AI summary', 'Learn settings'], marks: ['#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-attention-widget-language', '#h5-guide-show'] },
     // The switch is shared; the data is one set for the linked machines, so its cards are in every tab.
     'usage-data': { headings: ['Most used \u00b7 last 30 days', 'Not used in 30 days', 'Data'], marks: [] },
@@ -204,7 +201,7 @@ const EXPECTED = {
     'plugin-management': { headings: ['Plugins', 'Browser extension', 'Desktop window (macOS)', 'Agent skills'], marks: ['#h5-plugins-listeners', '#h5-plugins-tab-market', '#h5-attention-widget-enabled'] },
     // Vibration on key taps and the reminder sound are kept in this browser: drawn in every device tab as this device's own.
     'sound-vibration': { headings: ['Vibration on key taps', 'Reminders on this device'], marks: ['#h5-attention-sound'] },
-    connection: { headings: ['Link a device', 'Rules and skills sync', 'Environment', 'Advanced'], marks: ['#h5-engine-list'] },
+    connection: { headings: ['Link a device', 'Environment', 'Advanced'], marks: ['#h5-engine-list'] },
     'account-security': { headings: ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'CLI tokens'], marks: ['#h5-attention-token-create'] },
   },
 };

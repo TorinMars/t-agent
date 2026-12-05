@@ -1,14 +1,17 @@
 // Collection hooks of English learning ("Collection hooks" in docs/design/learn-english.md): a sentence sent with translate-and-send (h5.js) and a word
 // whose meaning tap to translate showed (word-translate.js) become study cards (POST /api/learn/cards). Fire and forget: nothing waits for it, nothing
 // is shown when it fails. The switch "collect" is read once per page load, at the first use (GET /api/learn/settings); the Learn page calls
-// LearnCollect.set(on) after it changes it. The server checks the switch and the text again.
+// LearnCollect.set(on) after it changes it. A read that fails (the main engine is away) leaves the switch unknown: the card is sent anyway and the
+// server decides (it waits for the main engine, which applies its own switch). The server checks the switch and the text again.
 const LearnCollect = (() => {
   const headers = { 'X-Requested-With': 'XMLHttpRequest' };
-  let collecting = null; // a promise of the switch, or null until the first use (and again after a failed read)
+  let collecting = null; // a promise of the switch, or null until the first use (and again after a failed read, which leaves it unknown)
   const seen = new Set(); // what this page load already sent
+  // true: send the card. A switch that could not be read is unknown, not off: it is sent and the server decides (tried again to read at the next card).
+  const unknown = () => { collecting = null; return true; };
   const on = () => collecting || (collecting = fetch('/api/learn/settings', { headers })
     .then(response => (response.ok ? response.json() : null))
-    .then(settings => Boolean(settings && settings.collect !== false), () => { collecting = null; return false; }));
+    .then(settings => (settings && typeof settings === 'object' ? settings.collect !== false : unknown()), unknown));
   function add(card) {
     const key = `${card.kind}|${card.en.toLowerCase()}`;
     if (seen.has(key)) return;

@@ -1,7 +1,8 @@
 // The collection hooks of English learning in real Chromium ("Collection hooks" in docs/design/learn-english.md; public/js/learn-collect.js):
 // translate-and-send (computer row and phone) posts one sentence card with the typed Chinese and the sent English, without delaying the send even
 // while the learning API is slow; "send as typed", text the translator left as it was and collect=false post nothing; tap to translate posts a word
-// card in its dictionary form. The server is mocked (no data folder is used).
+// card in its dictionary form; a switch that cannot be read (the main engine is away, 503) is unknown, not off: the card is sent and the server decides.
+// The server is mocked (no data folder is used).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -44,11 +45,12 @@ async function openPage(browser, device, { collect = true } = {}) {
     if (url.pathname === '/api/translate' && method === 'POST') {
       const text = route.request().postDataJSON().text;
       // English typed into the box is sent unchanged, as the real translator does (translated: false).
-      return json(/[\u4e00-\u9fff]/.test(text) ? { text: EN, translated: true } : { text, translated: false });
+      return json(/[\u4e00-\u9fff]/.test(text) ? { text: text.includes('\u4e86') ? `${EN} again` : EN, translated: true } : { text, translated: false });
     }
     if (url.pathname === '/api/learn/settings' && method === 'GET') {
       learn.settings += 1;
       await new Promise(resolve => setTimeout(resolve, SLOW_MS));
+      if (collect === 'away') return json({ error: 'A, the main engine, is offline. Learning opens again when it is back.', code: 'LEARN_HOME_OFFLINE' }, 503);
       return json({ collect, daily_goal: 20, starter: 'dev' });
     }
     if (url.pathname === '/api/learn/cards' && method === 'POST') {
@@ -123,6 +125,21 @@ async function collectOff(browser) {
   await context.close();
 }
 
+// The main engine is away: the switch cannot be read, the cards are sent anyway (the engine queues them, the main applies its own switch), and the
+// switch is tried again at the next card.
+async function mainAway(browser) {
+  const { context, page, input, learn } = await openPage(browser, DESKTOP, { collect: 'away' });
+  const { sent } = await press(page, input, '#h5-translate-button', ZH);
+  assert.deepEqual(sent, [EN, '\r']);
+  await settle(page);
+  assert.deepEqual(learn.cards, [{ kind: 'sentence', en: EN, zh: ZH, source: 'translation', context: 'Fix login' }], 'switch unknown: the card is sent');
+  assert.equal(learn.settings, 1);
+  await press(page, input, '#h5-translate-button', `${ZH}\u4e86`);
+  await settle(page);
+  assert.equal(learn.settings, 2, 'a switch that could not be read is read again at the next card');
+  await context.close();
+}
+
 // Tap to translate (word-translate.js) in a chat-like page: a shown meaning posts a word card, in its dictionary form.
 async function tapFlow(browser) {
   const scripts = ['public/js/local-keys.js', 'public/js/learn-collect.js', 'public/js/word-translate.js'].map(file => fs.readFileSync(path.join(root, file), 'utf8')).join('\n');
@@ -184,6 +201,7 @@ const css = '.agent-chat { display: flex; flex-direction: column; width: 100%; m
     await translateFlow(browser, DESKTOP, 'computer');
     await translateFlow(browser, PHONE, 'phone');
     await collectOff(browser);
+    await mainAway(browser);
     await tapFlow(browser);
     assert.deepEqual(pageErrors, [], 'no page errors');
     console.log('h5 learning collection hooks: all checks passed');

@@ -190,6 +190,15 @@ function createLearnRouter({ service = null, lookupWord = null, sync, main, anal
   const handle = run => async (req, res) => {
     try { res.json(await run(req)); } catch (error) { fail(res, error); }
   };
+  // A collected card (a translation, a looked-up word) is not kept, and not queued for the main engine, while the switch "English learning" is off: the
+  // switch is shared by every engine, so it is known here even while the main engine is away ("Collection hooks" in docs/design/learn-english.md).
+  router.post('/cards', (req, res, next) => {
+    const source = req.body && req.body.source;
+    if (source !== 'translation' && source !== 'lookup') return next();
+    let on = true;
+    try { on = switchOf().get() !== false; } catch { /* unknown: the main engine's own check decides */ }
+    return on ? next() : res.json({ card: null, created: false, collecting: false });
+  });
   // With a main engine marked and this engine not the main one, the page's requests are answered by the main engine (routes/learn-main.js).
   router.use(require('./learn-main').createThroughHandler({ main: mainOf, fail, listenCache }));
 

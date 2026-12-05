@@ -33,8 +33,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Run only the unit and integration tests in test/. scripts/test-*-browser.cjs needs Chromium and is run manually on a local machine.
-      # The files are named by a shell glob, as in `npm test`: Node 22 and later read `node --test test/` as one file named test/ and fail, and Node 20
-      # also ran the helpers in test/fixtures and test/helpers as tests.
+      # Run only the unit and integration tests in test/ (`--unit`). scripts/test-*-browser.cjs needs Chromium and is run manually on a local machine.
+      # Through the project's runner, as AGENTS.md asks of every test run: each file gets its own time limit and process group, so a file that hangs
+      # is stopped and named in the summary instead of holding the whole job (a bare `node --test test/*.test.js` hung once on v2.209.1, in
+      # test/terminal-agent-backends.test.js, and printed nothing about it). A fresh checkout has no runner cache, so every file runs.
       - name: Run tests
-        run: node --test test/*.test.js
+        run: node scripts/run-tests.js --unit --quiet

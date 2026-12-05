@@ -25,6 +25,7 @@ const { createSettingsSync } = require('../services/settings-sync');
 const { createEngineSettingsSyncRouter } = require('../routes/settings-sync');
 const { createDeviceTier, CAPABILITY: TIER_CAPABILITY } = require('../services/device-tier');
 const mainEngineModule = require('../services/main-engine');
+const learnEnabled = require('../services/learn-enabled');
 const { createPersonalHome, CAPABILITY: HOME_CAPABILITY } = require('../services/personal-home');
 const { createEnginePersonalHomeRouter } = require('../routes/personal-home');
 const { createInnerApp, dispatch } = require('../routes/main-settings');
@@ -131,7 +132,7 @@ async function makeNetwork(t, names, { links: pairs, capabilities = {}, company 
       status: () => ({ bailian: { ready: true, reason: null, has_key: true, workspace: '' } }),
       speak: async (owner, body) => tinyWav(`${name}:${body.text}`),
     };
-    const routerOptions = () => ({ service: side.learn, sync: side.sync, main: side.learnMain, chat: side.chat, speech: side.speech, requireAuth: (req, res, next) => { req.session = { user: { login: 'me' } }; next(); }, clientOrigin: pass });
+    const routerOptions = () => ({ service: side.learn, sync: side.sync, main: side.learnMain, chat: side.chat, speech: side.speech, enabled: { get: () => learnEnabled.isEnabled(db), set: value => learnEnabled.setEnabled(db, value) }, requireAuth: (req, res, next) => { req.session = { user: { login: 'me' } }; next(); }, clientOrigin: pass });
     routerApp = createInnerApp([['/learn', createLearnRouter(routerOptions())]], { owner: () => ({ login: 'me' }) });
     const app = express();
     app.use(express.json({ limit: '32mb' }));
@@ -321,6 +322,72 @@ test('the main away: the page says so, answers wait in order and are sent when i
   assert.equal((await B.page('GET', '/summary')).body.device.main.waiting, 0);
   assert.ok(B.empty());
   assert.ok(B.logs.every(message => !/first|second/.test(message)), 'the log holds codes only');
+});
+
+const collected = (en, source = 'lookup') => ({ kind: 'word', en, source, zh: ZH });
+
+test('a word or sentence collected while the main is away waits in the outbox and arrives once when it is back', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  await noStarter(B);
+  setOnline(B, 'A', false);
+  assert.equal((await B.page('GET', '/settings')).status, 503, 'the switch of collecting cannot be read now');
+  const looked = await B.page('POST', '/cards', collected('merge'));
+  const sentence = await B.page('POST', '/cards', { kind: 'sentence', en: 'Please fix the login page', zh: ZH, source: 'translation', context: 'Fix login' });
+  assert.deepEqual([looked.status, looked.body.queued, sentence.status, sentence.body.queued], [202, true, 202, true], 'both wait for the main engine');
+  assert.deepEqual(B.home.outbox('learn').pending().map(entry => entry.body.source), ['lookup', 'translation']);
+  assert.ok(B.empty(), 'nothing of it is kept as learning data here');
+  assert.deepEqual(A.words(), []);
+
+  // The page that was open meanwhile sends the same word again (a second tap, another window): one card on the main in the end.
+  await B.page('POST', '/cards', collected('merge'));
+  setOnline(B, 'A', true);
+  assert.deepEqual(await B.home.outbox('learn').flush(), { delivered: 3, left: 0 });
+  assert.deepEqual(A.words(), ['merge', 'please fix the login page']);
+  assert.equal(A.db.prepare("SELECT COUNT(*) FROM learn_cards WHERE norm = 'merge'").pluck().get(), 1, 'no duplicate');
+  assert.equal(A.db.prepare("SELECT source FROM learn_cards WHERE norm = 'merge'").pluck().get(), 'lookup');
+  assert.ok(B.empty());
+});
+
+test('collecting is off on the main: a queued card is dropped by the main when it is delivered', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  await noStarter(B);
+  assert.equal((await B.page('PUT', '/settings', { collect: false })).status, 200);
+  setOnline(B, 'A', false);
+  const queued = await B.page('POST', '/cards', collected('merge'));
+  assert.deepEqual([queued.status, queued.body.queued], [202, true], 'this engine cannot know, so it waits');
+  setOnline(B, 'A', true);
+  assert.deepEqual(await B.home.outbox('learn').flush(), { delivered: 1, left: 0 });
+  assert.deepEqual(A.words(), [], 'the main applied its own switch');
+  // A manual card is not collected material: it is kept whatever the switch says.
+  setOnline(B, 'A', false);
+  await B.page('POST', '/cards', word('manual-word'));
+  setOnline(B, 'A', true);
+  await B.home.outbox('learn').flush();
+  assert.deepEqual(A.words(), ['manual-word']);
+});
+
+test('English learning is off: collected cards are neither kept nor queued, on the main or on another engine, whether the main is away or not', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  await noStarter(B);
+  learnEnabled.setEnabled(B.db, false); // the shared switch reaches every engine with the settings sync
+  learnEnabled.setEnabled(A.db, false);
+  const online = await B.page('POST', '/cards', collected('merge'));
+  assert.deepEqual([online.status, online.body], [200, { card: null, created: false, collecting: false }]);
+  setOnline(B, 'A', false);
+  const away = await B.page('POST', '/cards', collected('deploy', 'translation'));
+  assert.deepEqual([away.status, away.body.collecting], [200, false]);
+  assert.equal(B.home.outbox('learn').pending().length, 0, 'nothing waits');
+  assert.deepEqual((await A.page('POST', '/cards', collected('merge'))).body, { card: null, created: false, collecting: false });
+  setOnline(B, 'A', true);
+  assert.deepEqual(A.words(), []);
+  // Turned on again, collecting works as before.
+  learnEnabled.setEnabled(B.db, true);
+  learnEnabled.setEnabled(A.db, true);
+  assert.equal((await B.page('POST', '/cards', collected('merge'))).body.created, true);
+  assert.deepEqual(A.words(), ['merge']);
 });
 
 test('writes stay in order behind an earlier one that waits, and an answer for a card that is gone is dropped without blocking the rest', async t => {

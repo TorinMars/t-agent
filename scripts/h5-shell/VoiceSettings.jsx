@@ -6,6 +6,7 @@ import { api, confirmAsk, t } from './common.jsx';
 import { Actions, Feedback, Field, Hint, Section, SharedFrom, SwitchRow, failure, removedText, useFeedback, useOnOpen, useUnsavedGuard } from './Form.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { CoreLock, useSettingsTab } from './DeviceTarget.jsx';
+import { KeyFrom } from './KeyFrom.jsx';
 
 // "Voice input" (`#h5-sec-voice`), the second card of the Translation group of the Shared tab: the service, language and hot words of voice input, and the switch
 // that turns it on in this browser. Says when a linked service provides it (SharedFrom).
@@ -32,8 +33,8 @@ function VoiceSwitch() {
 }
 
 export function VoiceSection({ opened }) {
-  const [config, setConfig] = useState({ regions: {}, languages: {}, keySource: 'none', shared: null });
-  const [form, setForm] = useState({ apiKey: '', region: '', language: '', model: '', noise: '', hotwords: '', vocab: '', url: '' });
+  const [config, setConfig] = useState({ regions: {}, languages: {}, keySource: 'none', keyFrom: null, hasKey: false, shared: null });
+  const [form, setForm] = useState({ region: '', language: '', model: '', noise: '', hotwords: '', vocab: '', url: '' });
   const [busy, setBusy] = useState(false);
   const [feedback, say, clearSaved] = useFeedback();
   const [synced, track] = useSyncAfterSave('voice');
@@ -43,8 +44,8 @@ export function VoiceSection({ opened }) {
   const load = async () => {
     try {
       const data = await api('GET', '/api/speech/config');
-      setConfig({ regions: data.regions || {}, languages: data.languages || {}, keySource: data.keySource, shared: data.shared_from || null });
-      const loaded = { apiKey: '', region: data.region || '', language: data.language || '', model: data.model || '', noise: data.noiseThreshold === null || data.noiseThreshold === undefined ? '' : String(data.noiseThreshold), hotwords: data.hotwords || '', vocab: data.vocabularyId || '', url: data.endpoint || '' };
+      setConfig({ regions: data.regions || {}, languages: data.languages || {}, keySource: data.keySource, keyFrom: data.key_from || null, hasKey: data.has_key !== undefined ? data.has_key === true : data.keySource !== 'none', shared: data.shared_from || null });
+      const loaded = { region: data.region || '', language: data.language || '', model: data.model || '', noise: data.noiseThreshold === null || data.noiseThreshold === undefined ? '' : String(data.noiseThreshold), hotwords: data.hotwords || '', vocab: data.vocabularyId || '', url: data.endpoint || '' };
       guard.loaded(loaded);
       setForm(loaded);
       say('');
@@ -55,7 +56,7 @@ export function VoiceSection({ opened }) {
     setBusy(true);
     try {
       if (remove) await api('DELETE', '/api/speech/config');
-      else await api('PUT', '/api/speech/config', { apiKey: form.apiKey.trim(), region: form.region, language: form.language, model: form.model.trim(), endpoint: form.url.trim(), noiseThreshold: form.noise.trim(), hotwords: form.hotwords, vocabularyId: form.vocab.trim() });
+      else await api('PUT', '/api/speech/config', { region: form.region, language: form.language, model: form.model.trim(), endpoint: form.url.trim(), noiseThreshold: form.noise.trim(), hotwords: form.hotwords, vocabularyId: form.vocab.trim() });
       await load();
       say(remove ? 'Voice input settings deleted' : 'Voice input settings saved');
       void track();
@@ -65,14 +66,16 @@ export function VoiceSection({ opened }) {
   useOnOpen(opened, () => (guard.unsaved() ? undefined : load()));
   const labelOf = item => (typeof item === 'string' ? item : item.label);
   const region = config.regions[form.region];
-  const keyHint = config.keySource === 'saved' ? 'Saved; leave empty to keep it' : config.keySource === 'environment' ? 'Using DASHSCOPE_API_KEY from the server; enter a key here to override it' : 'API Key';
+  // The key is the Bailian key of Alibaba Cloud, typed once in Alibaba Cloud > Bailian. An old answer has only keySource ('saved' = a key of this row).
+  const keyText = config.keySource === 'environment' && !config.keyFrom ? 'Using DASHSCOPE_API_KEY from the server. Add a key in Alibaba Cloud › Bailian to use that one instead.'
+    : config.hasKey ? 'Key from Alibaba Cloud › Bailian' : 'No key yet. Add it in Alibaba Cloud › Bailian.';
   return (
     <Section id="voice" title="Voice input" aside={<ScopeLabel id="voice" scope="shared" />}>
       <SharedFrom id="h5-vi-shared" from={config.shared} />
       <VoiceSwitch />
       {/* The switch above is this browser's own and stays usable; the rest is core configuration (locked while shared settings cannot be changed). */}
       <CoreLock part="voice">
-        <Field id="h5-vi-key" label="Alibaba Cloud API Key" type="password" autoComplete="new-password" value={form.apiKey} onChange={set('apiKey')} placeholder={t(keyHint)} />
+        <KeyFrom id="h5-vi-key" text={keyText} target="bailian" />
         <TextField id="h5-vi-region" select label={t('Region')} size="small" fullWidth value={form.region} onChange={set('region')} slotProps={{ select: { native: true } }}>
           {Object.entries(config.regions).map(([key, item]) => <option key={key} value={key}>{labelOf(item)}</option>)}
         </TextField>
@@ -89,7 +92,7 @@ export function VoiceSection({ opened }) {
         <Field id="h5-vi-url" label="Endpoint (optional)" value={form.url} onChange={set('url')} />
         {/* While a linked service provides voice input, the address it uses is not known here. */}
         {config.shared ? null : <Hint id="h5-vi-effective">{`${t('Address in use:')} ${form.url.trim() || (region && region.endpoint) || ''}`}</Hint>}
-        <Hint>{t('The key is stored encrypted on the client; the browser gets a one-minute token and sends the audio straight to Alibaba Cloud Model Studio. A key works only in its region, so choose the region it was created in. Leave the endpoint empty to use the region’s address.')}</Hint>
+        <Hint>{t('The browser gets a one-minute token and sends the audio straight to Alibaba Cloud Model Studio. A key works only in its region, so choose the region it was created in. Leave the endpoint empty to use the region’s address.')}</Hint>
         <Actions>
           <Button id="h5-vi-clear" color="error" disabled={busy} onClick={() => void save(true)}>{t('Delete all settings')}</Button>
           <Button id="h5-vi-save" variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void save(false)}>{t('Save')}</Button>

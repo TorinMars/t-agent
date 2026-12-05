@@ -1,4 +1,4 @@
-// /api/access: the access log of this machine for Settings → Account and access → Devices and sign-ins (services/access-log.js, "Access log" in
+// /api/access: the access log of this machine for Settings → Account and security → Devices and sign-ins (services/access-log.js, "Access log" in
 // docs/design/access-log.md). Behind the page's session and origin checks (server.js mounts it under /api). The current device is the one the
 // session was bound to at login, or the X-TA-Device header of this request.
 const express = require('express');

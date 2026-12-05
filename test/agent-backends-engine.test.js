@@ -45,7 +45,7 @@ function fakeEngine(name, capabilities) {
   app.get('/v1/tasks/:id/terminals', (req, res) => res.json([{ terminal_id: 'c1', agent: 'claude' }, { terminal_id: 'p1', agent: 'plain' }]));
   app.post('/v1/tasks/:id/terminals', (req, res) => {
     if (req.body.backend === 'glm' && req.body.agent === 'claude' && req.body.title === 'nokey') {
-      return res.status(409).json({ error: 'GLM_KEY_MISSING', message: 'No GLM API key is saved. Set it in Settings, Agent backends, then try again.', secret: 'must not pass' });
+      return res.status(409).json({ error: 'GLM_KEY_MISSING', message: 'No GLM API key is saved. Set it in Settings → GLM, then try again.', secret: 'must not pass' });
     }
     return res.status(201).json({ terminal_id: 'new', agent: req.body.agent, backend: req.body.backend, got: req.body });
   });
@@ -173,7 +173,7 @@ test('the proxy forwards a create with a backend to an Engine that has the pair,
   assert.equal((await call('POST', viaProxy(oldId, '/terminals'), { agent: 'claude', backend: 'official' })).status, 201);
   assert.deepEqual(hits.old, ['POST /v1/tasks/' + task.id + '/terminals', 'POST /v1/tasks/' + task.id + '/terminals']);
   const refused = await call('POST', viaProxy(fullId, '/terminals'), { agent: 'claude', backend: 'glm', title: 'nokey' });
-  assert.deepEqual([refused.status, refused.body], [409, { error: 'GLM_KEY_MISSING', message: 'No GLM API key is saved. Set it in Settings, Agent backends, then try again.' }]);
+  assert.deepEqual([refused.status, refused.body], [409, { error: 'GLM_KEY_MISSING', message: 'No GLM API key is saved. Set it in Settings → GLM, then try again.' }]);
 });
 
 test('the two switch routes need terminal:backend-switch: 501 before anything is sent', async () => {

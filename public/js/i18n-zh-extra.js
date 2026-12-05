@@ -154,7 +154,7 @@ I18n.add({
   // ---- Settings of a linked device (DeviceTarget.jsx, device-target.mjs, the tabs of SettingsTabs.jsx and settings-tabs.mjs) ----
   '{1} only': '仅 {1}',
   'Update {1} first': '请先升级 {1}',
-  // Settings → Devices → Environment (environment-compare.mjs summaryText)
+  // Settings → Connection → Environment (environment-compare.mjs summaryText)
   '{1} differences': '{1} 处不同',
   '{1} missing': '缺少 {1} 项',
   'Only {1} uses this. Changes here are saved on {2}.': '只有 {1} 使用这项设置。这里的修改保存在 {2} 上。',
@@ -341,7 +341,7 @@ I18n.add({
   "{1} of {2}": "第 {1} 个，共 {2} 个",
   "You are at {1} of {2}. You can continue later from the coach.": "你在第 {1} 个，共 {2} 个。之后可以从教练处继续。",
 
-  // ---- Settings → Account and access → Devices and sign-ins (AccessLog.jsx) ----
+  // ---- Settings → Account and security → Devices and sign-ins (AccessLog.jsx) ----
   "{1} addresses": "{1} 个地址",
   "Sign out {1}?": "登出 {1}？",
   "Forget {1}?": "忘记 {1}？",

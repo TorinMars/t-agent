@@ -296,7 +296,7 @@ test('tcli SKILL.md: valid frontmatter, only commands and flags of the CLI contr
 
   // The installer can put the path in; the safety rules, the error messages and where to send the user are there.
   assert.ok(TCLI_SOURCE.includes(skills.TCLI_TOKEN));
-  for (const text of ['OSS_NOT_CONFIGURED', 'OSS_AGENT_ACCESS_OFF', 'Settings → Tasks and files → Image and file upload', 'Let agent sessions manage OSS files (tcli)', 'agent/<YYYY-MM-DD>/', 'Never delete without confirmation', 'Never overwrite without confirmation', 'Never move without confirmation', 'credentials']) {
+  for (const text of ['OSS_NOT_CONFIGURED', 'OSS_AGENT_ACCESS_OFF', 'Settings → Alibaba Cloud', 'Let agent sessions manage OSS files (tcli)', 'agent/<YYYY-MM-DD>/', 'Never delete without confirmation', 'Never overwrite without confirmation', 'Never move without confirmation', 'credentials']) {
     assert.ok(TCLI_SOURCE.includes(text), text);
   }
   assert.ok(!/pm2 (?:restart|stop|delete|reload)|systemctl|launchctl/.test(TCLI_SOURCE));
@@ -328,7 +328,7 @@ test('browser SKILL.md: front matter, short, English only, the rules before the 
   for (const word of ['browser', 'site entry', 'tcli site']) assert.ok(fields.description.includes(word), word);
   assert.ok(BROWSER_SOURCE.includes(skills.TCLI_TOKEN));
   // The rules that must never be lost.
-  for (const text of ['browser status', 'No browser is connected', 'Settings → Tasks and files → Browser extension', 'TAB_NOT_ALLOWED', 'TAB_NOT_SCRIPTABLE', 'TAB_AMBIGUOUS', '"T-Agent"', 'TAB_HANDED_TO_OTHER', 'SITE_NOT_ALLOWED', 'STOPPED_BY_USER', 'Never retry', '<redacted:N>', '--raw', 'Ask before anything that changes something', 'CAPTCHA', 'Never store real secrets', 'SITE_HAS_SECRET', 'snapshot', 'instead of sleeping', '--keep', 'tcli browser help <topic>']) {
+  for (const text of ['browser status', 'No browser is connected', 'Settings → Plugin management → Browser extension', 'TAB_NOT_ALLOWED', 'TAB_NOT_SCRIPTABLE', 'TAB_AMBIGUOUS', '"T-Agent"', 'TAB_HANDED_TO_OTHER', 'SITE_NOT_ALLOWED', 'STOPPED_BY_USER', 'Never retry', '<redacted:N>', '--raw', 'Ask before anything that changes something', 'CAPTCHA', 'Never store real secrets', 'SITE_HAS_SECRET', 'snapshot', 'instead of sleeping', '--keep', 'tcli browser help <topic>']) {
     assert.ok(BROWSER_SOURCE.includes(text), text);
   }
   // Every help topic of the command is in the table, and the skill names only commands that exist.

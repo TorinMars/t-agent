@@ -309,7 +309,7 @@ async function macApp(browser) {
   assert.deepEqual(await t.page.evaluate(() => window.appOpened), [`${ORIGIN}${open}`], 'the Mac app opens the address itself');
   assert.equal((await t.page.evaluate(() => window.openCalls)).length, 0, 'no blank tab in the Mac app');
   assert.equal(t.popups.length, 0);
-  // With a public address (Settings → Devices → Public address) the app opens that address, not the page's own origin.
+  // With a public address (Settings → Info → Public address) the app opens that address, not the page's own origin.
   vscode.reply = () => ({ state: 'ready', open_url: open, engine_id: LOCAL_ID, public_origin: 'https://t01.example.com' });
   await chooseVscode(t);
   await t.page.waitForFunction(() => window.appOpened.length === 2, null, WAIT);

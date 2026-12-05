@@ -10,7 +10,7 @@ import { Hint, MinorHeading, Section } from './Form.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { copyText } from './copy-text.mjs';
 
-// "Mac app", a part of Settings → Devices under the list of devices (`#h5-sec-mac-app`; "Server and floating window integration" in
+// "Mac app", a part of Settings → Info (`#h5-sec-mac-app`; "Server and floating window integration" in
 // docs/design/mac-app.md): read only. GET /api/system/app-info, read each time the group opens: whether T-Agent.app is installed on
 // this Mac (~/Applications, then /Applications) and its version against the server's, the command that builds and installs it in the
 // install folder, and the web addresses of this service (the same list the app's menu bar item shows), each with a Copy button. One status

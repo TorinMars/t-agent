@@ -8,7 +8,7 @@ import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { addressState, linkExample } from './public-address.mjs';
 
-// "Public address" in Settings → Devices (`#h5-sec-public-address`; "Public address" in docs/design/vscode-web-proxy.md): the web address people reach this engine
+// "Public address" in Settings → Info (`#h5-sec-public-address`; "Public address" in docs/design/vscode-web-proxy.md): the web address people reach this engine
 // at behind a reverse proxy. Links the page builds (VS Code in the browser, also the one the Mac app opens) use it instead of the page's own origin.
 // Empty means the page's own origin, as before. Per engine (device scope): a linked device's address is read and saved through
 // /api/device-settings/<id>/public-address/settings, like the other parts of its tab, and is used when that engine serves the page.

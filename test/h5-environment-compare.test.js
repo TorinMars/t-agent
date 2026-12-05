@@ -1,4 +1,4 @@
-// The table of Settings → Devices → Environment (scripts/h5-shell/environment-compare.mjs): rows per tool, columns per machine by name, the
+// The table of Settings → Connection → Environment (scripts/h5-shell/environment-compare.mjs): rows per tool, columns per machine by name, the
 // newest version as the reference (others orange), missing tools red with their hint, the summary of the Devices row, and the column notes. The
 // real table is scripts/test-h5-environment-browser.cjs; the tools list itself test/environment-check.test.js.
 const test = require('node:test');

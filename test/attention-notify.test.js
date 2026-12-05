@@ -763,7 +763,7 @@ test('sendDirect respects the switch, the plugin switch and ready, and refuses w
   assert.deepEqual((await service.sendDirect({ text: 'hi' })).results, [{ notifier: 'fake', outcome: 'sent' }, { notifier: 'mail', outcome: 'skipped', detail: 'not set up' }]);
   assert.equal(mail.calls.length, 0);
   service.savePluginConfig('fake', 'owner', { enabled: false });
-  await assert.rejects(service.sendDirect({ text: 'hi again' }), error => error.code === 'NOTIFY_NOT_CONFIGURED' && error.statusCode === 409 && /Set up Telegram or email in Settings → T-Attention/.test(error.message));
+  await assert.rejects(service.sendDirect({ text: 'hi again' }), error => error.code === 'NOTIFY_NOT_CONFIGURED' && error.statusCode === 409 && /Set up Telegram or email in Settings → Plugin market → T-Attention/.test(error.message));
   service.savePluginConfig('fake', 'owner', { enabled: true });
   // The rules switch: off refuses with 403, and a missing field is on.
   assert.equal(service.getRules('owner').agentMessages, true);

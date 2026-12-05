@@ -1,4 +1,4 @@
-// Browser test of Settings → Devices → Environment (scripts/h5-shell/EnvironmentCompare.jsx, environment-compare.mjs) in real Chromium, with the
+// Browser test of Settings → Connection → Environment (scripts/h5-shell/EnvironmentCompare.jsx, environment-compare.mjs) in real Chromium, with the
 // server mocked:
 // - 1440: the Devices row of the group list says "2 differences · 1 missing" before the group is opened; the table has a row per tool and a column
 //   per machine by name (K01 before T01, whichever engine serves the page), the older versions orange, the missing tool red with its install hint

@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography';
 import { api, confirmAsk, t } from './common.jsx';
 import { Actions, Feedback, Hint, Section, failure, useFeedback } from './Form.jsx';
 
-// "Let other clients connect to this one", in Settings → Devices → Advanced (Engines.jsx; until the sheet was tidied up the group "Remote service"):
+// "Let other clients connect to this one", in Settings → Connection → Advanced (Engines.jsx; until the sheet was tidied up the group "Remote service"):
 // this machine's connect address, the pairing codes (POST /api/remote-tokens/pairing, valid for 10 minutes, single use) and the engine tokens made
 // with them (GET /api/remote-tokens, revoke with DELETE /api/remote-tokens/:id). It is one-way: the other client sees this one, not the other way round.
 // The list is read each time "Advanced" opens (`opened` goes up).

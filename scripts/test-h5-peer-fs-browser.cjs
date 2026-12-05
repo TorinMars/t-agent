@@ -1,4 +1,4 @@
-// Browser test of the peer file access switch in Settings → Devices (scripts/h5-shell/PeerFs.jsx), with the routes mocked: it is read when the
+// Browser test of the peer file access switch in Settings → Connection (scripts/h5-shell/PeerFs.jsx), with the routes mocked: it is read when the
 // group opens and echoes the server's value, a change is saved at once, a refused save shows the error and the value in effect, it is read
 // again each time the group opens, an older server (404) shows nothing, and the Chinese page shows the dictionary text.
 const { chromium } = require('playwright');

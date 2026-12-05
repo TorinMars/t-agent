@@ -1,7 +1,7 @@
 // The environment check: GET /api/environment/check says which features of this machine will have problems; GET /api/environment/tools lists the
 // tools agent sessions rely on with their versions (kept for a while), POST /api/environment/tools probes them again ("Check again"). The tools list
 // of a linked device is read through /v1/device-settings/environment/tools (routes/device-settings.js, `createEnvironmentToolsRouter` below);
-// Settings → Devices → Environment compares them ("Environment" in docs/design/environment-compare.md).
+// Settings → Connection → Environment compares them ("Environment" in docs/design/environment-compare.md).
 const express = require('express');
 const clientOrigin = require('../middleware/client-origin');
 const { getEnvironmentCheck } = require('../services/environment-check');

@@ -1,4 +1,4 @@
-// The table of Settings → Devices → Environment ("Environment" in docs/design/environment-compare.md): the tools agent sessions rely on, a row per
+// The table of Settings → Connection → Environment ("Environment" in docs/design/environment-compare.md): the tools agent sessions rely on, a row per
 // tool and a column per machine, from each machine's own tools list (GET /api/environment/tools here, /api/device-settings/<id>/environment/tools for
 // a linked device). Pure functions, no React; English texts (the page translates them).
 //

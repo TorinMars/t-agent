@@ -13,7 +13,7 @@ import { Hint, Section } from './Form.jsx';
 import { deviceTargets } from './DeviceTarget.jsx';
 import { columnNote, compareTools, deviceState, missingHints, orderColumns, summaryText } from './environment-compare.mjs';
 
-// Settings → Devices → Environment ("Environment" in docs/design/environment-compare.md): the tools agent sessions rely on, a row per tool and a
+// Settings → Connection → Environment ("Environment" in docs/design/environment-compare.md): the tools agent sessions rely on, a row per tool and a
 // column per machine (this one and every linked device, by name), from each machine's own environment check: GET /api/environment/tools here and
 // /api/device-settings/<id>/environment/tools for a linked device (POST to probe again, "Check again"). A version that is not the newest is orange, a
 // missing tool red with the install hint of the check under the table. A linked device that is offline or too old says so in its column's header.

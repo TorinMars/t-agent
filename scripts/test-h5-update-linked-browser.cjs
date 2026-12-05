@@ -252,7 +252,7 @@ const SCENARIOS = {
     await waitRow(page, 8, 'waiting');
     assert.equal(await rowText(page, 7), 'Waiting: 2 terminals running');
     await waitRow(page, 9, 'ready');
-    assert.equal(await rowText(page, 9), '1.0.0 → 2.0.0 · Too old to update when idle: update it in Settings → Devices');
+    assert.equal(await rowText(page, 9), '1.0.0 → 2.0.0 · Too old to update when idle: update it in Settings → Info');
     assert.equal(await page.locator('#h5-update-all').count(), 0, 'pressed once per opening');
     assert.equal(w.log.some(entry => /apply-update$/.test(entry.pathname)), false, 'nothing is applied at once');
     assert.equal(w.log.some(entry => entry.pathname === '/api/system/update-when-idle'), false, 'this machine is up to date');

@@ -1,4 +1,4 @@
-// The switch "English learning" (Settings → T-Attention → "English learning"): turns the whole Learn feature on or off for the person, on every linked
+// The switch "English learning" (Settings → Plugin market → "English learning"): turns the whole Learn feature on or off for the person, on every linked
 // engine and every device. One `system_state` row, `learn_enabled_v1`, carried by the settings sync group `learn-enabled` ("English learning switch" in
 // docs/design/learn-english-page.md): { enabled: false } while it is off, no row while it is on (the default). Nothing of the learning is deleted: the
 // cards, progress and settings are kept and are there again when it is turned on. While it is off the page hides the Learn destination, and what Learn

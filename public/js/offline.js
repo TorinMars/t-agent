@@ -5,7 +5,7 @@
 //   public/js/local-keys.js, written by public/js/h5.js from GET /api/sign-in-handover/peers). Nothing here is live data of an engine.
 // - Each remembered address is tried with a request without credentials (`/health`, no-cors: only "it answered" is learnt); the first that answers
 //   per engine gets a contained "Continue on <engine>" button, which opens that engine's page at the same page path (/ or /h5). There this browser is
-//   signed in when it has that engine's cookie (for example after "Sign in on <engine> too" in Settings → Devices); this engine cannot hand a login
+//   signed in when it has that engine's cookie (for example after "Sign in on <engine> too" in Settings → Connection); this engine cannot hand a login
 //   over while it is down, so otherwise that engine asks for its own code.
 // - This engine is asked (`/health`) every 5 s and on "Try again"; once it answers, the page loads again by itself (the normal page, or the login).
 (function (global) {

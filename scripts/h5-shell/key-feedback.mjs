@@ -2,7 +2,7 @@
 // a haptic tick on every key press and, while a character key of a keyboard is held, a bubble above it with the character drawn larger, like a phone
 // keyboard. A small chunk of its own, loaded the first time a key is pressed (Osk.jsx `feel` / `keyTick`), so the first screen only carries the call.
 // See "The page's own keyboard" in docs/design/learn-english-page.md and "Vibration on key taps" in docs/design/key-haptics.md.
-// - Haptic (`tick`): as strong as Settings → Keyboard says for this device (key-haptics.mjs: Off, Light 8 ms, Medium 15 ms, Strong 28 ms; Light by
+// - Haptic (`tick`): as strong as Settings → Sound and vibration says for this device (key-haptics.mjs: Off, Light 8 ms, Medium 15 ms, Strong 28 ms; Light by
 //   default). navigator.vibrate(ms) where the device can vary it (Android); iOS Safari has no Vibration API, so on iOS 17.4+ a visually hidden
 //   <input type="checkbox" switch> is toggled through its <label> (the switch plays the system haptic), only while the setting is not Off.
 //   A computer plays nothing (key-haptics.mjs `hapticKind`). Feature-detected, never throws, keeps the focus where it was and never scrolls.

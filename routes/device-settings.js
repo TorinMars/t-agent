@@ -46,7 +46,7 @@ const ALLOWLIST = Object.freeze([
   // The "Company computer" flag (routes/device-tier.js, services/device-tier.js).
   { method: 'GET', path: /^\/device-tier$/, body: null },
   { method: 'PUT', path: /^\/device-tier$/, body: ['company_computer'] },
-  // The tools agent sessions rely on, for Settings → Devices → Environment (routes/environment.js; capability `environment:tools`). Read only;
+  // The tools agent sessions rely on, for Settings → Connection → Environment (routes/environment.js; capability `environment:tools`). Read only;
   // POST probes again. The probes take a few seconds (a login shell may be asked where a program is).
   // Whether this device accepts sign-in hand-overs from its linked devices (routes/sign-in-handover.js).
   { method: 'GET', path: /^\/sign-in-handover\/settings$/, body: null },

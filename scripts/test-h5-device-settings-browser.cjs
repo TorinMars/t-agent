@@ -250,7 +250,7 @@ async function testChooseK01(browser) {
   assert.equal(await page.locator('#h5-plugins-tab-market').count(), 0, 'no marketplace of this device in K01\'s tab');
   await toggleGroup(page, 'plugin-management');
 
-  // Account and access: notes only.
+  // Account and security: notes only.
   await toggleGroup(page, 'account-security');
   assert.equal(await page.locator('#h5-attention-tokens-remote').innerText(), 'Open K01’s own page to change this');
   assert.equal(await page.locator('#h5-attention-token-create').count(), 0);

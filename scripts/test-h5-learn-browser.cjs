@@ -12,7 +12,7 @@
 //   word gets its longest word as the gap, one without any word "no word to fill in" with Skip).
 //   The shared switch "English learning" off (GET /api/learn/enabled answers { enabled: false }): no Learn destination on the rail or the bottom navigation, the
 //   others in their order, ui.actions.openLearn and a link /h5?learn=coach stay on Sessions, an open Learn page closes when the switch goes off (here, through
-//   Settings → T-Attention, or on another device on the next read) and comes back when it is on ("English learning switch" in docs/design/learn-english-page.md).
+//   Settings → Plugin market → English learning, or on another device on the next read) and comes back when it is on ("English learning switch" in docs/design/learn-english-page.md).
 //   The buttons that play or help (Hear it, Show first letter, Hint, Slow) leave the focus in the answer field; no page keyboard on a computer.
 // - 390x844 (touch): the bottom navigation's Learn; the home and the modes as pages above the bar; the page's own keyboard instead of the system one
 //   (inputmode="none"; letters for Spell and Fill the gap, the full layout for Dictation; keys type at the caret, Shift, Backspace and its repeat, Hide and a tap
@@ -1214,7 +1214,7 @@ async function toTerminal(page) {
       }
     }
     {
-      // The switch in Settings → T-Attention: PUT, the page follows at once, and back.
+      // The switch in Settings → Plugin market: PUT, the page follows at once, and back.
       const { context, page, mock } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
       await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
       await page.evaluate(() => window.H5UI.actions.openSettings('learn-enabled'));

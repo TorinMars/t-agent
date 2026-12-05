@@ -3,7 +3,7 @@
 // - Who has it: the session row's menu of the task list has "Switch backend…" for a Claude session (the header's More menu has no session actions any more), none for a plain terminal or a row of an agent the page no longer has (codex, opencode); the session row's
 //   menu of the task list has "Switch backend…" for the same sessions; the blue tag of the header is a button "Switch backend" that opens the same dialog.
 // - The dialog: the options with their notes (Official's login, "<model> · key saved", "No key yet" with "Add key", the engine's reason for an unavailable
-//   one); the current one marked "now"; Switch stays off until another backend is chosen; "Add key" goes to Settings, Agent backends.
+//   one); the current one marked "now"; Switch stays off until another backend is chosen; "Add key" goes to the group of that provider in Settings (DeepSeek or GLM).
 // - Idle: POST { backend }. Working (the answer's state): the warning, "Stop and switch", POST { backend, force: true }. A 409 AGENT_BUSY of an idle-looking
 //   session turns the dialog into that state. While the request runs: "Restarting on <Label>…" and the buttons are off. A failure is said in the dialog and the
 //   tag is unchanged. Success: the dialog closes, the tag follows, the capsule "Now on <Label>", the terminal reconnects; Official clears the tag, also in Recent.
@@ -240,10 +240,10 @@ async function switchChecks(t) {
   assert.equal(await page.locator('#h5-backend-switch-working').count(), 0, `${size}: an idle session has no warning`);
   assert.deepEqual(server.gets.slice(-1), ['/api/tasks/1/terminals/cl1/backends'], `${size}: the options come from the terminal's own route`);
   await shot(page, `${size}-1-dialog.png`);
-  // "Add key": Settings, Agent backends; nothing was sent.
+  // "Add key": the group of that provider (GLM) in Settings; nothing was sent.
   await press(page.locator('#h5-backend-switch .h5-backend-add-key'));
   await page.locator('#h5-backend-switch').waitFor({ state: 'detached', ...SHORT });
-  assert.equal(await page.evaluate(() => window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id), 'agent-backends', `${size}: Add key opens Settings at Agent backends`);
+  assert.equal(await page.evaluate(() => window.H5UI.get().settingsTarget && window.H5UI.get().settingsTarget.id), 'glm', `${size}: Add key opens Settings at the GLM group`);
   assert.equal(server.posts.length, 0, `${size}: nothing was switched`);
   await page.evaluate(() => window.H5UI.set({ settingsOpen: false }));
   await page.locator('#h5-settings').waitFor({ state: 'hidden', timeout: 4000 }).catch(() => {});

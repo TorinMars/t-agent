@@ -11,7 +11,10 @@
 // the one group agent-backends. An older engine does not know `codingPlanKey`: it drops the field when it next writes the entry.
 // The key never leaves this process: view() says only whether a key is usable and where it comes from; the one reader of a key is resolve(), called by the
 // terminal launch, which puts it into the environment of the one PTY that runs on that backend.
+// "One key per provider" (docs/design/settings-sync.md): the GLM API key is kept here and the translator reads it from here; a key that was typed for the
+// translator first is copied here at the first read (services/provider-keys.js). The DeepSeek key is kept by the old store, the same way.
 const syncStore = require('./settings-sync-store');
+const { createProviderKeys } = require('./provider-keys');
 const registry = require('../lib/agent-backends');
 
 const { BACKENDS, MODEL_NAME, regionOf } = registry;
@@ -57,7 +60,11 @@ const blank = id => cleanEntry(id, {});
 function createAgentBackends({ db, sessionSecret, translatorKey = null }) {
   if (!db) throw new Error('createAgentBackends needs db');
   const claudeStore = require('./claude-backends').createClaudeBackends({ db, sessionSecret, translatorKey });
-  const read = owner => clean(syncStore.readState(db, stateKey(owner), sessionSecret)) || {};
+  const providerKeys = createProviderKeys({ db, sessionSecret });
+  const read = owner => {
+    providerKeys.ensure(owner, 'glm');
+    return clean(syncStore.readState(db, stateKey(owner), sessionSecret)) || {};
+  };
   const entryOf = (stored, id) => stored[id] || blank(id);
 
   const view = owner => {
@@ -143,6 +150,8 @@ function createAgentBackends({ db, sessionSecret, translatorKey = null }) {
       if (isEmpty(next)) delete all[id]; else all[id] = next;
       syncStore.writeState(db, stateKey(owner), Object.keys(all).length ? all : null, sessionSecret);
       syncStore.settingChanged(SYNC_GROUP);
+      // The key was removed here: the translator's old copy goes too, or it would be copied back at the next read.
+      if (id === 'glm' && value.clear === true) providerKeys.forget(owner, 'glm');
       return this.view(owner);
     },
   };

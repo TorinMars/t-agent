@@ -1,5 +1,5 @@
 // Claude backends (docs/design/claude-backends.md): the environment of a backend terminal (lib/claude-backends.js), the saved key and models
-// (services/claude-backends.js: encrypted, never in a view, the translator's key as the fallback), the settings routes and the settings sync value.
+// (services/claude-backends.js: encrypted, never in a view, a key typed for the translator copied here once), the settings routes and the settings sync value.
 // No terminal is started and no provider is called.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -105,20 +105,23 @@ test('validation: odd keys and model names are refused before anything is writte
   for (const good of ['deepseek-flash[1m]', 'deepseek-v4-pro', 'vendor/model:tag']) assert.doesNotThrow(() => service.save('carol', { model: good }), good);
 });
 
-test('the translator\'s DeepSeek key is the fallback while no key is saved here; a key saved here wins', () => {
+test('a DeepSeek key typed for the translator is copied here once, the translator\'s copy stays, and a key saved here wins', () => {
   const translator = createTranslator({ db, sessionSecret: SECRET });
   translator.saveConfig('dave', { provider: 'deepseek', apiKey: TRANSLATOR_KEY });
   const service = createClaudeBackends({ db, sessionSecret: SECRET });
   const view = service.view('dave').deepseek;
-  assert.deepEqual([view.keySet, view.keySource], [true, 'translator']);
+  assert.deepEqual([view.keySet, view.keySource], [true, 'own'], 'the key is kept here now');
   assert.equal(JSON.stringify(service.view('dave')).includes(TRANSLATOR_KEY), false);
   assert.equal(service.resolve('dave', 'deepseek').apiKey, TRANSLATOR_KEY);
-  assert.equal(service.resolve('dave', 'deepseek').keySource, 'translator');
-  assert.equal(rawRow('dave'), undefined, 'the translator\'s key is read, never copied');
+  assert.ok(rawRow('dave'), 'copied here');
+  assert.equal(translator.providerConfig('dave', 'deepseek').apiKey, TRANSLATOR_KEY, 'the translator still has its key');
   service.save('dave', { api_key: KEY });
   assert.deepEqual([service.view('dave').deepseek.keySource, service.resolve('dave', 'deepseek').apiKey], ['own', KEY]);
+  assert.equal(translator.providerConfig('dave', 'deepseek').apiKey, KEY, 'the translator uses the key of this place');
+  // Removing the key here removes the translator's old copy too, or it would be copied back.
   service.save('dave', { clear: true });
-  assert.equal(service.view('dave').deepseek.keySource, 'translator', 'clearing the own key goes back to the translator\'s');
+  assert.deepEqual([service.view('dave').deepseek.keySet, service.view('dave').deepseek.keySource], [false, null]);
+  assert.equal(translator.providerConfig('dave', 'deepseek').apiKey, '');
 });
 
 test('the settings routes answer status only, accept the key and the models, and refuse a bad value', async () => {

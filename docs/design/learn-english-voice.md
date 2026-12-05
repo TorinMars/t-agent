@@ -117,6 +117,10 @@ v2.169.0; a card's repeat with one request per text, Hear it, Play slowly as Bai
 real cost are unknown; whether `dashscope.aliyuncs.com` would also serve this model is not documented and not tried; autoplay and the silent unlock
 on a real iPhone are untested.
 
+## One key per provider (2026-12)
+
+The Bailian key is the one key of Alibaba Cloud: the voice input (`services/speech.js`) uses it too ("One key per provider" in [settings-sync.md](settings-sync.md)). A key that was typed for the voice input first is copied into `learn-voice:<owner>` with an empty workspace id; the status then says `has_key: true`, `ready: false` until the workspace id is entered. Removing the key here also empties the voice input's old copy.
+
 ## The log names the reason (v2.170.1)
 
 A failed Bailian call logs `[learn-speech] Bailian: <status> (<reason>)`, for example `502 (network ENOTFOUND)` (the workspace host does not resolve), `502 (http 418)`, `502 (answer has no audio (keys: ...))`, `502 (audio is not wav)`, `422 (http 400 InvalidParameter)`. The reason is a short code: never the key, the text, the workspace id or a response body.

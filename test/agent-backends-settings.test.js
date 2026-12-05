@@ -267,3 +267,50 @@ test('GLM Coding Plan key: it travels in the agent-backends group, an entry with
   importFromSync({ db, sessionSecret: SECRET }, 'quin', { glm: { codingPlanKey: PLAN_KEY } });
   assert.equal(make().resolve('quin', 'glm').keySource, 'coding-plan');
 });
+
+// ---- One key per provider ("One key per provider" in docs/design/settings-sync.md) ----
+const translatorModule = require('../services/translator');
+const { createProviderKeys } = require('../services/provider-keys');
+const oldTranslatorRow = (owner, value) => translatorModule.importFromSync({ db, sessionSecret: SECRET }, owner, value);
+
+test('one key: a GLM key typed for the translator first is copied here once and shows as the key of GLM; removing it here removes the old copy', () => {
+  oldTranslatorRow('opal', { enabled: true, provider: 'glm', providers: { glm: { apiKey: GLM_KEY, baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'm' } } });
+  assert.equal(rawRow('agent-backends:opal'), undefined);
+  const service = make();
+  const view = service.view('opal').backends.glm;
+  assert.deepEqual([view.keySet, view.keySource, view.codingPlanKeySet], [true, 'own', false]);
+  assert.equal(service.resolve('opal', 'glm').apiKey, GLM_KEY);
+  const copy = rawRow('agent-backends:opal').value;
+  service.view('opal'); service.resolve('opal', 'glm');
+  assert.equal(rawRow('agent-backends:opal').value, copy, 'copied once');
+  assert.equal(translatorModule.exportForSync({ db, sessionSecret: SECRET }, 'opal').providers.glm.apiKey, GLM_KEY, 'the old copy stays');
+  // The settings of GLM are saved without the key: it stays.
+  service.save('opal', { backend: 'glm', region: 'intl' });
+  assert.equal(service.resolve('opal', 'glm').apiKey, GLM_KEY);
+  service.save('opal', { backend: 'glm', clear: true });
+  assert.equal(service.view('opal').backends.glm.keySet, false);
+  assert.equal(translatorModule.exportForSync({ db, sessionSecret: SECRET }, 'opal').providers.glm.apiKey, '', 'not copied back');
+  assert.equal(service.resolve('opal', 'glm'), null);
+});
+
+test('one key: the provider keys module keeps the rest of the row, refuses to copy a key its place would refuse, and never copies over a key', () => {
+  const keys = createProviderKeys({ db, sessionSecret: SECRET });
+  const service = make();
+  service.save('pia', { backend: 'glm', coding_plan_key: PLAN_KEY, region: 'intl', claude_model: 'glm-5.4' });
+  assert.equal(keys.put('pia', 'glm', GLM_KEY), true);
+  assert.deepEqual(service.resolve('pia', 'glm'), { apiKey: PLAN_KEY, keySource: 'coding-plan', region: 'intl', claudeModel: 'glm-5.4', claudeSmallModel: '' });
+  assert.equal(service.view('pia').backends.glm.keySet, true);
+  // A key with a space or too long is not copied: the translator row keeps serving the translator.
+  for (const bad of ['a b', 'k'.repeat(513)]) {
+    oldTranslatorRow('ugo', { enabled: true, provider: 'glm', providers: { glm: { apiKey: bad, baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'm' } } });
+    assert.equal(keys.ensure('ugo', 'glm'), false);
+    assert.deepEqual(keys.resolve('ugo', 'glm', bad), { key: bad, from: '' });
+    assert.equal(rawRow('agent-backends:ugo'), undefined);
+  }
+  // A key that is there is never replaced by an old copy.
+  oldTranslatorRow('rae', { enabled: true, provider: 'glm', providers: { glm: { apiKey: 'sk-translator-other', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'm' } } });
+  service.save('rae', { backend: 'glm', api_key: GLM_KEY });
+  assert.equal(keys.resolve('rae', 'glm').key, GLM_KEY);
+  assert.equal(keys.ensure('rae', 'glm'), false);
+  assert.deepEqual([keys.resolve('rae', 'nonsense', 'x'), keys.get('rae', 'toString')], [{ key: 'x', from: '' }, '']);
+});

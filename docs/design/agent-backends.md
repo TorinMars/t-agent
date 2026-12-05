@@ -77,6 +77,8 @@ createAgentBackends({ db, sessionSecret, translatorKey? }) -> {
 exportForSync / importFromSync / SYNC_GROUP = 'agent-backends'      // only the new store
 ```
 
+**One key per provider** ("One key per provider" in [settings-sync.md](settings-sync.md)): the GLM API key is kept here and the translator reads it from there; a GLM key that only the translator has is copied here at the first read (`view()`, `resolve()`, `save()`), the translator's copy stays for an older engine, and `clear: true` removes it too. The Coding Plan key is a different key and is never used by the translator. The DeepSeek key is kept in the old store (below) and used the same way.
+
 State: `agent-backends:<owner>` = `{ glm?: { apiKey, codingPlanKey, region, claudeModel, claudeSmallModel } }` (strings, '' = none; `codingPlanKey` is optional and an entry without it reads as ''; an older `codexModel` field in the store or in a sync from an older engine is read and dropped; `region` 'cn' | 'intl' | ''). Encrypted through `settings-sync-store`. `claude-backends:<owner>` is not changed in shape or meaning.
 
 `GET /api/agent-backends/settings` →

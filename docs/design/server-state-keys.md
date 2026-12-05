@@ -23,8 +23,8 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 
 | Key | Store | Scope | Synced by / why it stays here | Owner |
 | --- | --- | --- | --- | --- |
-| `translator:<owner>` | system_state | shared | settings sync, group translate (encrypted) | `services/translator.js` |
-| `speech:<owner>` | system_state | shared | settings sync, group voice (encrypted) | `services/speech.js` |
+| `translator:<owner>` | system_state | shared | settings sync, group translate (encrypted); its DeepSeek and GLM keys are the older copies of the provider keys (see claude-backends and agent-backends) | `services/translator.js` |
+| `speech:<owner>` | system_state | shared | settings sync, group voice (encrypted); its key is the older copy of the Bailian key (see learn-voice) | `services/speech.js` |
 | `oss-images:<owner>` | system_state | shared | settings sync, group oss (encrypted) | `services/oss-images.js` |
 | `oss_agent_access_v1` | system_state | shared | settings sync, group oss-agent-access | `services/oss-agent-settings.js` |
 | `agent-config:<owner>` | system_state | shared | settings sync, group agent-config: the Claude defaults (a "codex" part an older engine still sends is ignored and dropped on the next write); the per-server overrides and push results in the same row stay here (keyed by `local` and this machine's `remote_servers` row ids) | `services/agent-config.js` |
@@ -43,9 +43,9 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `usage_time_record_v1` | system_state | shared | settings sync, group usage-time-record: the "Record time" switch of the usage time | `services/usage-time.js` |
 | `usage_memories_digest_v1` | system_state | shared | settings sync, group usage-memories-digest: the "Write a weekly digest" switch of the memories | `services/usage-time.js` |
 | `learn_enabled_v1` | system_state | shared | settings sync, group learn-enabled: the "English learning" switch (Learn on or off; no row while on) | `services/learn-enabled.js` |
-| `learn-voice:<owner>` | system_state | shared | settings sync, group learn-voice (encrypted): the Bailian key and workspace id of the Learn voice | `services/learn-voice-keys.js` |
-| `claude-backends:<owner>` | system_state | shared | settings sync, group claude-backends (encrypted): the DeepSeek key and the models of Claude terminals that run on another backend | `services/claude-backends.js` |
-| `agent-backends:<owner>` | system_state | shared | settings sync, group agent-backends (encrypted): the GLM key, region and models (a "codexModel" field of an older engine is ignored and dropped on the next write); the DeepSeek key stays in claude-backends | `services/agent-backends.js` |
+| `learn-voice:<owner>` | system_state | shared | settings sync, group learn-voice (encrypted): the Bailian key (the one key of Alibaba Cloud: the voice input uses it too) and the workspace id of the Learn voice (empty while only the key is known) | `services/learn-voice-keys.js` |
+| `claude-backends:<owner>` | system_state | shared | settings sync, group claude-backends (encrypted): the DeepSeek key (the one key: the translator uses it too) and the models of Claude terminals that run on another backend | `services/claude-backends.js` |
+| `agent-backends:<owner>` | system_state | shared | settings sync, group agent-backends (encrypted): the GLM key (the one key: the translator uses it too), region and models (a "codexModel" field of an older engine is ignored and dropped on the next write); the DeepSeek key stays in claude-backends | `services/agent-backends.js` |
 | `access_alerts_v1` | system_state | shared | settings sync, group access-alerts: the "Alert me about new devices" switch of the access log | `services/access-log.js` |
 | `agent_skills_wanted_v1` | system_state | shared | settings sync, group agent-skills-wanted: which of T-Agent's own skills (t-attention, tcli, browser) every engine installs; each engine applies it to itself | `services/agent-skills-wanted.js` |
 | `page_state_v1:<owner>` | system_state | shared | the shared page state sync | `services/page-state.js` |

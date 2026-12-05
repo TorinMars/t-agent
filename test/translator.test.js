@@ -496,3 +496,109 @@ function createTranslatorWith(answer) {
   service.saveConfig('o', { apiKey: 'k' });
   return service;
 }
+
+// ---- One key per provider ("One key per provider" in docs/design/settings-sync.md) ----
+// The DeepSeek and GLM keys live in the provider's own place (Agent backends: services/claude-backends.js, services/agent-backends.js); the translator reads them from there.
+const keyStores = () => ({
+  claude: require('../services/claude-backends'),
+  agent: require('../services/agent-backends'),
+});
+const rowOf = (db, key) => db.prepare('SELECT value FROM system_state WHERE key = ?').get(key);
+// A translator row as an older engine (or the sync) leaves it: written without touching the provider stores.
+const oldRow = (db, owner, value) => require('../services/translator').importFromSync({ db, sessionSecret: SECRET }, owner, value);
+const row = (provider, apiKey, extra = {}) => ({ enabled: true, provider, providers: { [provider]: { apiKey, baseUrl: PROVIDER_URL[provider], model: 'm' } }, ...extra });
+const PROVIDER_URL = { deepseek: 'https://api.deepseek.com', glm: 'https://open.bigmodel.cn/api/paas/v4' };
+
+test('One key: the provider\'s key is used by the translator, with no key of its own in the translator row', async () => {
+  const { db, service, calls } = setup(() => reply(200, { choices: [{ message: { content: 'Hello' } }] }));
+  const { claude } = keyStores();
+  claude.createClaudeBackends({ db, sessionSecret: SECRET }).save('owner', { backend: 'deepseek', api_key: 'sk-provider-deepseek' });
+  // A form without a key field: it saves, and the key shown comes from the provider.
+  const saved = service.saveConfig('owner', { provider: 'deepseek', model: 'deepseek-flash' });
+  assert.deepEqual([saved.has_key, saved.key_from, saved.hasApiKey], [true, 'deepseek', true]);
+  assert.deepEqual([saved.providers.deepseek.has_key, saved.providers.deepseek.key_from, saved.providers.glm.has_key, saved.providers.glm.key_from], [true, 'deepseek', false, null]);
+  assert.equal(JSON.stringify(saved).includes('sk-provider-deepseek'), false);
+  assert.equal(service.isConfigured('owner'), true);
+  assert.equal(await service.chat('owner', 'sys', 'hi'), 'Hello');
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer sk-provider-deepseek');
+  // The key of the provider's place is later changed there: the translator follows.
+  claude.createClaudeBackends({ db, sessionSecret: SECRET }).save('owner', { backend: 'deepseek', api_key: 'sk-provider-two' });
+  await service.chat('owner', 'sys', 'hi');
+  assert.equal(calls[1].options.headers.Authorization, 'Bearer sk-provider-two');
+});
+
+test('One key, GLM: the key of Agent backends > GLM serves the translator; the Coding Plan key never does', async () => {
+  const { db, service, calls } = setup(() => reply(200, { choices: [{ message: { content: 'Hi' } }] }));
+  const { agent } = keyStores();
+  const backends = agent.createAgentBackends({ db, sessionSecret: SECRET });
+  backends.save('owner', { backend: 'glm', coding_plan_key: 'sk-plan-only' });
+  assert.equal(service.saveConfig('owner', { provider: 'glm', apiKey: 'sk-glm-typed' }).key_from, 'glm', 'a key typed here lands in the provider\'s place');
+  assert.equal(backends.resolve('owner', 'glm').keySource, 'coding-plan');
+  assert.equal(backends.view('owner').backends.glm.keySet, true);
+  await service.chat('owner', 'sys', 'hi');
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer sk-glm-typed');
+});
+
+test('One key, migration: a key only the translator row has is copied to the provider\'s place once, and the old copy stays', () => {
+  const { db, service } = setup(() => reply(200, {}));
+  const { claude, agent } = keyStores();
+  oldRow(db, 'owner', { enabled: true, provider: 'deepseek', providers: { deepseek: { apiKey: 'sk-old-ds', baseUrl: PROVIDER_URL.deepseek, model: 'm' }, glm: { apiKey: 'sk-old-glm', baseUrl: PROVIDER_URL.glm, model: 'g' } } });
+  assert.equal(rowOf(db, 'claude-backends:owner'), undefined);
+  const config = service.getConfig('owner');
+  assert.deepEqual([config.has_key, config.key_from, config.providers.glm.key_from], [true, 'deepseek', 'glm']);
+  const sources = { deepseek: claude.createClaudeBackends({ db, sessionSecret: SECRET }).resolve('owner', 'deepseek'), glm: agent.createAgentBackends({ db, sessionSecret: SECRET }).resolve('owner', 'glm') };
+  assert.deepEqual([sources.deepseek.apiKey, sources.deepseek.keySource, sources.glm.apiKey, sources.glm.keySource], ['sk-old-ds', 'own', 'sk-old-glm', 'own']);
+  // Idempotent: reading again changes nothing, and the translator row keeps its keys (an older engine reads them there).
+  const before = [rowOf(db, 'claude-backends:owner').value, rowOf(db, 'agent-backends:owner').value];
+  service.getConfig('owner'); service.isConfigured('owner');
+  assert.deepEqual([rowOf(db, 'claude-backends:owner').value, rowOf(db, 'agent-backends:owner').value], before);
+  assert.equal(require('../services/translator').exportForSync({ db, sessionSecret: SECRET }, 'owner').providers.deepseek.apiKey, 'sk-old-ds');
+  // The old flat row of the first versions is a DeepSeek key too.
+  oldRow(db, 'flat', { apiKey: 'sk-flat', model: 'deepseek-flash', enabled: true });
+  assert.equal(service.providerConfig('flat', 'deepseek').keyFrom, 'deepseek');
+  assert.equal(claude.createClaudeBackends({ db, sessionSecret: SECRET }).resolve('flat', 'deepseek').apiKey, 'sk-flat');
+});
+
+test('One key, both present and different: the provider\'s key wins for the users and the translator row\'s key is left alone', async () => {
+  const { db, service, calls } = setup(() => reply(200, { choices: [{ message: { content: 'ok' } }] }));
+  const { claude } = keyStores();
+  claude.createClaudeBackends({ db, sessionSecret: SECRET }).save('owner', { backend: 'deepseek', api_key: 'sk-provider' });
+  oldRow(db, 'owner', row('deepseek', 'sk-translator-old'));
+  assert.equal(service.getConfig('owner').key_from, 'deepseek');
+  await service.chat('owner', 'sys', 'hi');
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer sk-provider');
+  assert.equal(service.providerConfig('owner', 'deepseek').apiKey, 'sk-provider');
+  // A save of the form does not overwrite the old copy either.
+  service.saveConfig('owner', { provider: 'deepseek', model: 'deepseek-flash' });
+  assert.equal(require('../services/translator').exportForSync({ db, sessionSecret: SECRET }, 'owner').providers.deepseek.apiKey, 'sk-translator-old');
+  // A key typed in the form is a new key for the provider: one key, the typed one.
+  service.saveConfig('owner', { provider: 'deepseek', apiKey: 'sk-typed' });
+  assert.equal(claude.createClaudeBackends({ db, sessionSecret: SECRET }).resolve('owner', 'deepseek').apiKey, 'sk-typed');
+});
+
+test('One key, older peer: a key typed in the old form reaches the provider\'s place; an engine that reads only the translator row still has its key', () => {
+  const { db, service } = setup(() => reply(200, {}));
+  const { claude } = keyStores();
+  // A form without a key field on a row with no key: the provider's key is mirrored into the row, so an older engine receiving it works.
+  claude.createClaudeBackends({ db, sessionSecret: SECRET }).save('owner', { backend: 'deepseek', api_key: 'sk-provider' });
+  service.saveConfig('owner', { provider: 'deepseek' });
+  assert.equal(require('../services/translator').exportForSync({ db, sessionSecret: SECRET }, 'owner').providers.deepseek.apiKey, 'sk-provider');
+  // Removing the key in the provider's place removes the old copy: it is not copied back.
+  claude.createClaudeBackends({ db, sessionSecret: SECRET }).save('owner', { backend: 'deepseek', clear: true });
+  assert.equal(service.getConfig('owner').has_key, false);
+  assert.equal(service.isConfigured('owner'), false);
+  assert.equal(rowOf(db, 'claude-backends:owner'), undefined);
+  assert.throws(() => service.saveConfig('owner', { provider: 'deepseek' }), /API key/);
+});
+
+test('One key: the old behavior without a provider key is unchanged, and removing the translator settings keeps the provider key', () => {
+  const { db, service } = setup(() => reply(200, {}));
+  const saved = service.saveConfig('owner', { provider: 'deepseek', apiKey: 'sk-1' });
+  assert.deepEqual([saved.hasApiKey, saved.key_from], [true, 'deepseek']);
+  const cleared = service.clearConfig('owner');
+  assert.equal(cleared.enabled, false);
+  assert.equal(cleared.has_key, true, 'the key is DeepSeek\'s, not the translator\'s');
+  assert.equal(service.isConfigured('owner'), false, 'switched off');
+  assert.equal(service.saveConfig('owner', { provider: 'deepseek' }).enabled, true, 'it can be switched on again without typing the key');
+  assert.ok(rowOf(db, 'claude-backends:owner'));
+});

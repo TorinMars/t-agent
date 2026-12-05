@@ -3,7 +3,11 @@
 // the translation service (services/translator.js). The key never leaves this process: view() says only whether one is saved and the workspace id
 // (not a secret: it is part of the API host). The settings sync carries the whole row between linked engines (group learn-voice, sent encrypted),
 // as it does the translator's keys; a page never gets it.
+// This is the one place of the Bailian (DashScope) key ("One key per provider" in docs/design/settings-sync.md): the voice input (services/speech.js) uses it
+// too, and a key that was typed there first is copied here (services/provider-keys.js). Such a key has no workspace id yet (`workspace: ''`): the voice
+// input does not need one, the Learn voice does and says so until one is entered.
 const syncStore = require('./settings-sync-store');
+const { createProviderKeys } = require('./provider-keys');
 
 const SYNC_GROUP = 'learn-voice';
 const MAX_KEY = 512;
@@ -30,15 +34,21 @@ function workspaceId(value) {
 const stateKey = owner => `learn-voice:${owner}`;
 const clean = value => {
   const bailian = value && typeof value === 'object' && value.bailian && typeof value.bailian === 'object' ? value.bailian : null;
-  if (!bailian || typeof bailian.apiKey !== 'string' || !bailian.apiKey || typeof bailian.workspace !== 'string' || !WORKSPACE.test(bailian.workspace)) return null;
+  if (!bailian || typeof bailian.apiKey !== 'string' || !bailian.apiKey) return null;
+  if (typeof bailian.workspace !== 'string' || (bailian.workspace !== '' && !WORKSPACE.test(bailian.workspace))) return null;
   return { apiKey: bailian.apiKey, workspace: bailian.workspace };
 };
 
 function createVoiceKeys({ db, sessionSecret }) {
   if (!db) throw new Error('createVoiceKeys needs db');
-  const read = owner => clean(syncStore.readState(db, stateKey(owner), sessionSecret));
+  const providerKeys = createProviderKeys({ db, sessionSecret });
+  // A key that only the voice input has is copied here first (once; nothing happens when this place has a key).
+  const read = owner => {
+    providerKeys.ensure(owner, 'bailian');
+    return clean(syncStore.readState(db, stateKey(owner), sessionSecret));
+  };
   return {
-    // Server side only (services/learn-speech.js): { apiKey, workspace } or null.
+    // Server side only (services/learn-speech.js): { apiKey, workspace } or null. The workspace is '' while only the key is known.
     bailian: owner => read(owner),
     // What a page may see.
     view(owner) {
@@ -64,6 +74,8 @@ function createVoiceKeys({ db, sessionSecret }) {
     removeBailian(owner) {
       syncStore.writeState(db, stateKey(owner), null);
       syncStore.settingChanged(SYNC_GROUP);
+      // The voice input's old copy goes too, or it would be copied back at the next read.
+      providerKeys.forget(owner, 'bailian');
       return this.view(owner);
     },
   };

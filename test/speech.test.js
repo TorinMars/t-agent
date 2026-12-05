@@ -32,7 +32,10 @@ test('The API key is encrypted when saving, and reading the configuration does n
   assert.equal(db.prepare('SELECT value FROM system_state').get().value.includes('sk-secret-123'), false, 'stored encrypted');
   assert.equal(service.saveConfig('owner', { region: 'singapore' }).hasApiKey, true, 'an empty key keeps the saved key');
   assert.equal(service.getConfig('other').hasApiKey, false, 'config is per user');
-  assert.equal(service.clearConfig('owner').hasApiKey, false);
+  // Removing the voice settings does not remove the Bailian key (it is kept once, for Learn too): voice input is off again, the key is still there.
+  const cleared = service.clearConfig('owner');
+  assert.deepEqual([cleared.enabled, cleared.has_key, cleared.key_from], [false, true, 'bailian']);
+  assert.equal(service.isConfigured('owner'), false);
 });
 
 test('The configuration echoes the address that is really in effect, and a blank endpoint keeps the region default', () => {
@@ -956,4 +959,84 @@ test('Voice input setting: turning it off in another tab applies here too', asyn
   await h.ticks();
   assert.equal(h.live(), 1);
   h.sandbox.VoiceInput.setKeepWarm(false);
+});
+
+// ---- One key per provider ("One key per provider" in docs/design/settings-sync.md): the key is the Bailian key of the learn-voice store ----
+const { createVoiceKeys } = require('../services/learn-voice-keys');
+const speechModule = require('../services/speech');
+const keysOf = db => createVoiceKeys({ db, sessionSecret: SECRET });
+const speechRow = (db, owner) => db.prepare('SELECT value FROM system_state WHERE key = ?').get(`speech:${owner}`);
+const voiceRow = (db, owner) => db.prepare('SELECT value FROM system_state WHERE key = ?').get(`learn-voice:${owner}`);
+// A speech row as an older engine (or the sync) leaves it: written without touching the learn-voice store.
+const oldSpeech = (db, owner, value) => speechModule.importFromSync({ db, sessionSecret: SECRET }, owner, value);
+
+test('One key: the Bailian key of Learn serves voice input; the settings are saved without typing a key', async () => {
+  const { db, service, calls } = setup();
+  keysOf(db).saveBailian('owner', { api_key: 'sk-bailian-once', workspace: 'llm-abc' });
+  const before = service.getConfig('owner');
+  assert.deepEqual([before.has_key, before.key_from, before.keySource, before.enabled], [true, 'bailian', 'saved', false]);
+  assert.equal(service.isConfigured('owner'), false, 'voice input is something the person turns on');
+  const saved = service.saveConfig('owner', { region: 'singapore', model: 'fun-asr-realtime' });
+  assert.deepEqual([saved.has_key, saved.key_from, saved.enabled], [true, 'bailian', true]);
+  assert.equal(JSON.stringify(saved).includes('sk-bailian-once'), false);
+  await service.createToken('owner');
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer sk-bailian-once');
+  assert.match(calls[0].url, /dashscope-intl/);
+  // The key is changed in the Bailian place: voice input follows.
+  keysOf(db).saveBailian('owner', { api_key: 'sk-bailian-two' });
+  await service.createToken('owner');
+  assert.equal(calls[1].options.headers.Authorization, 'Bearer sk-bailian-two');
+  // Switched off in its own settings: off, whatever keys there are.
+  service.saveConfig('owner', { enabled: false });
+  assert.equal(service.isConfigured('owner'), false);
+});
+
+test('One key, migration: a key only the voice settings have is copied to the Bailian place once, without a workspace, and the old copy stays', () => {
+  const { db, service } = setup();
+  oldSpeech(db, 'owner', { enabled: true, apiKey: 'sk-voice-old', region: 'beijing', model: 'fun-asr-realtime', language: 'zh' });
+  assert.equal(voiceRow(db, 'owner'), undefined);
+  const config = service.getConfig('owner');
+  assert.deepEqual([config.has_key, config.key_from, service.isConfigured('owner')], [true, 'bailian', true]);
+  const view = keysOf(db).view('owner');
+  assert.deepEqual([view.has_key, view.workspace], [true, ''], 'the Learn voice has the key and asks for the workspace');
+  assert.equal(keysOf(db).bailian('owner').apiKey, 'sk-voice-old');
+  // Idempotent, and the voice row keeps its key (an older engine reads it there).
+  const copy = voiceRow(db, 'owner').value;
+  service.getConfig('owner'); service.isConfigured('owner'); keysOf(db).view('owner');
+  assert.equal(voiceRow(db, 'owner').value, copy);
+  assert.equal(speechModule.exportForSync({ db, sessionSecret: SECRET }, 'owner').apiKey, 'sk-voice-old');
+  // Entering the workspace afterwards keeps the key.
+  assert.deepEqual([keysOf(db).saveBailian('owner', { workspace: 'llm-xyz' }).has_key, keysOf(db).bailian('owner')], [true, { apiKey: 'sk-voice-old', workspace: 'llm-xyz' }]);
+});
+
+test('One key, both present and different: the Bailian key wins for voice input and the voice row\'s key is left alone', async () => {
+  const { db, service, calls } = setup();
+  keysOf(db).saveBailian('owner', { api_key: 'sk-bailian', workspace: 'llm-abc' });
+  oldSpeech(db, 'owner', { enabled: true, apiKey: 'sk-voice-old', region: 'beijing', model: 'fun-asr-realtime', language: 'zh' });
+  await service.createToken('owner');
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer sk-bailian');
+  service.saveConfig('owner', { language: 'en' });
+  assert.equal(speechModule.exportForSync({ db, sessionSecret: SECRET }, 'owner').apiKey, 'sk-voice-old', 'not overwritten');
+  // A key typed in the voice form is a new Bailian key: one key.
+  service.saveConfig('owner', { apiKey: 'sk-typed' });
+  assert.equal(keysOf(db).bailian('owner').apiKey, 'sk-typed');
+  assert.equal(keysOf(db).bailian('owner').workspace, 'llm-abc', 'the workspace stays');
+  await service.createToken('owner');
+  assert.equal(calls[1].options.headers.Authorization, 'Bearer sk-typed');
+});
+
+test('One key, older peer and removal: an old row still works alone; removing the Bailian key removes the old copy; the environment key is unchanged', async () => {
+  const { db, service, calls } = setup(undefined, { DASHSCOPE_API_KEY: 'sk-env' });
+  assert.deepEqual([service.getConfig('owner').keySource, service.getConfig('owner').key_from, service.isConfigured('owner')], ['environment', null, true]);
+  keysOf(db).saveBailian('owner', { api_key: 'sk-bailian', workspace: 'llm-abc' });
+  service.saveConfig('owner', { language: 'zh' });
+  assert.equal(speechModule.exportForSync({ db, sessionSecret: SECRET }, 'owner').apiKey, 'sk-bailian', 'mirrored into the row for an older engine');
+  keysOf(db).removeBailian('owner');
+  assert.equal(speechModule.exportForSync({ db, sessionSecret: SECRET }, 'owner').apiKey, '', 'the old copy is emptied, or it would come back');
+  assert.equal(service.getConfig('owner').has_key, true);
+  assert.equal(service.getConfig('owner').key_from, null);
+  await service.createToken('owner');
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer sk-env');
+  assert.equal(voiceRow(db, 'owner'), undefined);
+  assert.ok(speechRow(db, 'owner'));
 });

@@ -23,7 +23,7 @@ import { addPasskey, listPasskeys, nameProblem, noLogin, passkeyErrorText, passk
 // The words of a failed request: the passkey error codes in words, else what common.jsx makes of it.
 const failText = error => (passkeyErrorText(error) ? t(passkeyErrorText(error)) : errorText(error));
 
-// "Passkeys" of Settings → Account and access ("The page" in docs/design/passkey-login.md): the passkeys that sign in to this address beside the
+// "Passkeys" of Settings → Account and security ("The page" in docs/design/passkey-login.md): the passkeys that sign in to this address beside the
 // 6-digit code, each with Rename and Remove, and "Add a passkey". A passkey belongs to the address of this server (its host name), so the part is this
 // device's own. Not drawn in local-access mode (there is no login). Read each time the group opens (`opened`, a count from AccountGroup).
 

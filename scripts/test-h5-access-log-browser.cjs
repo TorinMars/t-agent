@@ -1,4 +1,4 @@
-// "Devices and sign-ins" of Settings → Account and access (scripts/h5-shell/AccessLog.jsx; "Devices and sign-ins" in
+// "Devices and sign-ins" of Settings → Account and security (scripts/h5-shell/AccessLog.jsx; "Devices and sign-ins" in
 // docs/design/page-files-and-settings.md) in real Chromium with a stubbed server that follows the /api/access/* contract, on a computer (1440x900,
 // a mouse) and a phone (390x844, touch). Checks: every same-origin request carries X-TA-Device (the id of `ta-device-id`) and a cross-origin one
 // does not; the terminal socket names the device; the list with "This device", "Signed out", an unconfirmed device with "It was me"; Rename (the
@@ -102,11 +102,18 @@ const row = (page, id) => page.locator(`.h5-access-device[data-device="${id}"]`)
 async function openAccount(page) {
   if (await page.evaluate(() => window.H5UI.get().settingsOpen)) {
     await page.evaluate(() => window.H5UI.actions.closeSettings());
-    await page.waitForFunction(() => !document.querySelector('#h5-set-account') || !document.querySelector('#h5-set-account').checkVisibility());
+    await page.waitForFunction(() => !document.querySelector('#h5-set-account-security') || !document.querySelector('#h5-set-account-security').checkVisibility());
   }
   await page.evaluate(() => window.H5UI.actions.openSettings('access-devices'));
-  await page.locator('#h5-set-account').waitFor({ state: 'visible' });
+  await page.locator('#h5-set-account-security').waitFor({ state: 'visible' });
   await page.locator('#h5-access-devices .h5-access-device').first().waitFor({ state: 'visible' });
+  await settled(page);
+}
+// The alert switch is in the group Security (shared), not with the devices of Account and security.
+async function openSecurity(page) {
+  await page.evaluate(() => window.H5UI.actions.openSettings('access-alerts'));
+  await page.locator('#h5-set-security').waitFor({ state: 'visible' });
+  await page.locator('#h5-access-alerts').waitFor({ state: 'visible' });
   await settled(page);
 }
 async function menuItems(page, touch, id) {
@@ -207,6 +214,7 @@ async function checkRemote(page, server, { touch }) {
   await page.locator('#h5-access-events-more').waitFor({ state: 'detached' });
 
   // The alert switch: PUT on change.
+  await openSecurity(page);
   await page.waitForFunction(() => !document.querySelector('#h5-access-alerts').disabled);
   assert.equal(await page.locator('#h5-access-alerts').isChecked(), true);
   await press(page, touch, page.locator('#h5-access-alerts'));
@@ -214,6 +222,7 @@ async function checkRemote(page, server, { touch }) {
   assert.deepEqual(JSON.parse(server.requests.find(r => r.method === 'PUT').body), { access_alerts: false });
   assert.equal(server.alerts, false);
   await page.waitForFunction(() => !document.querySelector('#h5-access-alerts').checked);
+  await openAccount(page);
 
   // Layout: no sideways scroll; touch targets.
   const width = await page.evaluate(() => document.documentElement.scrollWidth);

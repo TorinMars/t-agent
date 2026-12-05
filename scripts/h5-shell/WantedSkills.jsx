@@ -4,7 +4,7 @@ import { Feedback, Hint, Section, SwitchRow, useFeedback } from './Form.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { WANTED_SKILLS, isWanted, wantedNote } from './wanted-skills.mjs';
 
-// "Skills on every device" (`#h5-sec-agent-skills-wanted`), a shared part of the Settings group "Tasks and files": which of T-Agent's own skills (t-attention,
+// "Skills on every device" (`#h5-sec-agent-skills-wanted`), a shared part of the Settings group "Claude": which of T-Agent's own skills (t-attention,
 // tcli, browser) are installed on every linked device. One choice, kept on the server (GET and PUT /api/agent-skills/wanted, settings sync group
 // agent-skills-wanted); every engine applies it to itself, so the device tabs only show the result (AgentSkillsSettings.jsx). The browser skill has a second
 // switch in the Browser extension part (`BrowserSkillSwitch`) that reads and writes the same choice. See "Skills on every device" in

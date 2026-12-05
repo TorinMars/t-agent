@@ -2,9 +2,9 @@
 // server mocked. On a computer: the page right of the navigation rail (left = NAV_WIDTH, no backdrop), the group list as a vertical tab list (arrow keys,
 // the chosen group's title takes the focus), every group's cards, Escape closing it with the focus back on the opener. On a phone: the group list, then
 // one full-screen page per group, left with its back arrow, Escape and the back button. Both: the order of the groups and of the cards, "Advanced" in
-// Devices folded with the one-way options inside, the old group ids opening the group and part that took their place, switches for the options that
+// Connection folded with the one-way options inside, the old group ids opening the group and part that took their place, switches for the options that
 // take effect at once, the "more" menu of a device row, no horizontal overflow and 44px touch targets at 320 and 390 px, and the Chinese titles.
-// H5_SHOT_DIR=<dir> saves screenshots: the phone list, Devices and Advanced at 390px (3x), and Devices at 1440px.
+// H5_SHOT_DIR=<dir> saves screenshots: the phone list, Connection and Advanced at 390px (3x), and Connection at 1440px.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
 const { openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions } = require('./settings-test-helper.cjs');
@@ -18,8 +18,10 @@ const SHOTS = process.env.H5_SHOT_DIR || '';
 const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
-const GROUPS = ['Tasks and files', 'Voice and translation', 'Keyboard', 'Devices', 'T-Attention', 'Account and access', 'Usage data'];
-const ZH_GROUPS = ['\u4efb\u52a1\u548c\u6587\u4ef6', '\u8bed\u97f3\u548c\u7ffb\u8bd1', '\u952e\u76d8', '\u8bbe\u5907', 'T-Attention', '\u8d26\u53f7\u548c\u8bbf\u95ee', '\u4f7f\u7528\u6570\u636e'];
+// Here no device is linked, so there are no tabs: this device's groups, then the shared ones (Main engine has nothing to show without the settings sync).
+const GROUP_IDS = ['info', 'plugin-management', 'sound-vibration', 'connection', 'account-security', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
+const GROUPS = ['Info', 'Plugin management', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data'];
+const ZH_GROUPS = ['\u4fe1\u606f', '\u63d2\u4ef6\u7ba1\u7406', '\u58f0\u97f3\u548c\u9707\u52a8', '\u8fde\u63a5', '\u8d26\u53f7\u548c\u5b89\u5168', '\u817e\u8baf\u4e91', '\u963f\u91cc\u4e91', 'DeepSeek', 'GLM', '\u7ffb\u8bd1', '\u5b89\u5168', 'Claude', '\u63d2\u4ef6\u5e02\u573a', '\u4f7f\u7528\u6570\u636e'];
 
 // The fetch of the page: enough for every group to draw its parts. A linked service and one plain remote engine make the device list a real one.
 function mockServer() {
@@ -145,28 +147,37 @@ async function testPhone(browser, width) {
   await assertFits(page, `${width} list`);
 
   // The cards of each group, in order, each on its own page.
-  await openGroup(page, 'tasks-files');
-  assert.equal(await page.locator('#h5-settings-page-title').textContent(), 'Tasks and files', 'the app bar names the group');
-  assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Alibaba Cloud OSS', 'Tencent Cloud COS', 'Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends', 'Defaults for new sessions']);
-  await page.waitForFunction(() => document.querySelectorAll('#h5-agent-skills .h5-agent-skill').length === 2 && document.getElementById('h5-oss-agent-enabled') && document.querySelector('.h5-browser-row'));
-  await assertSwitches(page, ['h5-oss-agent-enabled'], 'Tasks and files');
-  assert.deepEqual((await checkboxesOf(page, 'tasks-files')).filter(id => !CHECKBOXES_ALLOWED.includes(id)), [], 'no checkbox for an option that takes effect at once');
-  await assertFits(page, `${width} Tasks and files`);
+  await openGroup(page, 'info');
+  assert.equal(await page.locator('#h5-settings-page-title').textContent(), 'Info', 'the app bar names the group');
+  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Working directory', 'Public address', 'Claude Code']);
+  await assertFits(page, `${width} Info`);
   await backToList(page);
-  await openGroup(page, 'voice-translate');
-  assert.deepEqual(await page.locator('#h5-set-voice-translate .h5-setting-subheading').allTextContents(), ['Voice input', 'Translation']);
+  await openGroup(page, 'plugin-management');
+  assert.deepEqual(await page.locator('#h5-set-plugin-management .h5-setting-subheading').allTextContents(), ['Plugins', 'Browser extension', 'Agent skills']);
+  await page.waitForFunction(() => document.querySelectorAll('#h5-agent-skills .h5-agent-skill').length === 2 && document.querySelector('.h5-browser-row'));
+  await assertFits(page, `${width} Plugin management`);
+  await backToList(page);
+  await openGroup(page, 'alibaba-cloud');
+  assert.deepEqual(await page.locator('#h5-set-alibaba-cloud .h5-setting-subheading').allTextContents(), ['Alibaba Cloud OSS', 'Bailian']);
+  await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
+  await assertSwitches(page, ['h5-oss-agent-enabled'], 'Alibaba Cloud');
+  assert.deepEqual((await checkboxesOf(page, 'alibaba-cloud')).filter(id => !CHECKBOXES_ALLOWED.includes(id)), [], 'no checkbox for an option that takes effect at once');
+  await assertFits(page, `${width} Alibaba Cloud`);
+  await backToList(page);
+  await openGroup(page, 'translation');
+  assert.deepEqual(await page.locator('#h5-set-translation .h5-setting-subheading').allTextContents(), ['Translation', 'Voice input']);
   await page.waitForFunction(() => document.getElementById('h5-tr-model').value === 'deepseek-chat');
-  await assertFits(page, `${width} Voice and translation`);
+  await assertFits(page, `${width} Translation`);
 
   // Devices: the list (this machine first), Link a device, the file access switch, Rules and skills sync, then Advanced (folded).
-  await openGroup(page, 'devices');
+  await openGroup(page, 'connection');
   await page.waitForFunction(() => document.querySelectorAll('#h5-engine-list .h5-engine-row').length === 3 && document.querySelector('.h5-link-row'));
   await page.locator('#h5-rule-sync-role').waitFor();
   assert.deepEqual(await page.locator('#h5-engine-list .h5-engine-row').evaluateAll(rows => rows.map(row => row.dataset.engine)), ['local', '2', '3']);
-  assert.deepEqual(await cardsOf(page, 'devices'), ['h5-sec-engine-name', 'h5-sec-environment', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-public-address', 'h5-sec-rule-sync', 'h5-sec-advanced']);
-  assert.deepEqual(await page.locator('#h5-set-devices h3.h5-setting-subheading').allTextContents(), ['Environment', 'Link a device', 'Public address', 'Rules and skills sync', 'Advanced']);
+  assert.deepEqual(await cardsOf(page, 'connection'), ['h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-rule-sync', 'h5-sec-environment', 'h5-sec-advanced']);
+  assert.deepEqual(await page.locator('#h5-set-connection h3.h5-setting-subheading').allTextContents(), ['Link a device', 'Rules and skills sync', 'Environment', 'Advanced']);
   assert.equal(await page.locator('#h5-peer-fs .h5-switch-label').textContent(), 'Sessions can read files on linked devices');
-  await assertSwitches(page, ['h5-peer-fs-enabled'], 'Devices');
+  await assertSwitches(page, ['h5-peer-fs-enabled'], 'Connection');
   assert.equal(await page.getAttribute('#h5-devices-advanced-toggle', 'aria-expanded'), 'false', 'Advanced is folded by default');
   assert.equal(await page.locator('#h5-engine-connect-open').isVisible(), false);
   assert.equal(await page.locator('#h5-token-create').isVisible(), false);
@@ -183,7 +194,7 @@ async function testPhone(browser, width) {
   assert.equal(await page.inputValue('#h5-engine-edit-url'), 'http://10.0.0.3');
   await page.locator('#h5-engine-edit-cancel').tap();
   await page.locator('#h5-engine-edit').waitFor({ state: 'detached' });
-  await assertFits(page, `${width} Devices`);
+  await assertFits(page, `${width} Connection`);
   // Advanced unfolds: the one-line explanation, Connect a remote engine, and Let other clients connect to this one.
   await page.locator('#h5-devices-advanced-toggle').scrollIntoViewIfNeeded();
   await page.locator('#h5-devices-advanced-toggle').tap();
@@ -201,30 +212,34 @@ async function testPhone(browser, width) {
   await page.locator('#h5-engine-connect-cancel').tap();
   await page.locator('#h5-engine-connect').waitFor({ state: 'detached' });
 
-  // T-Attention: the guide, the reminders, the plugins, the pointer to the agent skills, the AI summary, the CLI tokens.
-  await openGroup(page, 'attention');
-  const order = await page.evaluate(() => [...document.querySelectorAll('#h5-set-attention > *')].map(el => (el.dataset.slot ? `slot:${el.dataset.slot}` : el.tagName === 'SECTION' && el.querySelector('h3') ? el.querySelector('h3').textContent : '')).filter(Boolean));
+  // Plugin market: the settings of the plugins, shared by every device, under the plugin they belong to.
+  await openGroup(page, 'plugins');
+  assert.deepEqual(await page.locator('#h5-set-plugins [id^="h5-plugins-for-"]').allTextContents(), ['Browser extension', 'T-Attention', 'English learning']);
+  const order = await page.evaluate(() => [...document.querySelectorAll('#h5-set-plugins > *')].map(el => (el.dataset.slot ? `slot:${el.dataset.slot}` : el.tagName === 'SECTION' && el.querySelector('h3') ? el.querySelector('h3').textContent : '')).filter(Boolean));
   const at = name => order.indexOf(name);
-  assert.ok(at('Reminders on this device') >= 0 && at('AI summary') > at('Reminders on this device') && at('CLI tokens') > at('AI summary'), `T-Attention order: ${order}`);
-  for (const slot of order.filter(item => item.startsWith('slot:'))) assert.ok(at(slot) > at('Reminders on this device') && at(slot) < at('AI summary'), `the slots sit between the reminders and the AI summary: ${order}`);
-  if (order.includes('slot:plugins') && order.includes('slot:skill')) assert.ok(at('slot:plugins') < at('slot:skill'), 'the plugins come before the agent skill');
-  await assertSwitches(page, ['h5-attention-sound'], 'T-Attention');
+  assert.ok(at('AI summary') > at('slot:plugins'), `the AI summary comes after the notifiers: ${order}`);
 
-  await openGroup(page, 'account');
-  assert.deepEqual(await page.locator('#h5-set-account h3.h5-setting-subheading').allTextContents(), ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins']);
+  // Sound and vibration: the reminder sound is a switch.
+  await openGroup(page, 'sound-vibration');
+  assert.deepEqual(await page.locator('#h5-set-sound-vibration h3.h5-setting-subheading').allTextContents(), ['Vibration on key taps', 'Reminders on this device']);
+  await assertSwitches(page, ['h5-attention-sound'], 'Sound and vibration');
+
+  await openGroup(page, 'account-security');
+  assert.deepEqual(await page.locator('#h5-set-account-security h3.h5-setting-subheading').allTextContents(), ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'CLI tokens']);
   await page.locator('#h5-access-events-title', { hasText: 'Recent events' }).waitFor();
-  await assertFits(page, `${width} Account and access`);
+  await assertFits(page, `${width} Account and security`);
 
   // Back: the back arrow, Escape and the phone's back button go from a group's page to the list, then close Settings.
   await backToList(page);
   assert.equal(await shownGroup(page), null);
   assert.equal(await page.locator('#h5-settings-groups').isVisible(), true);
-  await openGroup(page, 'voice-translate');
+  await openGroup(page, 'translation');
+  await page.waitForFunction(() => document.getElementById('h5-tr-model').value === 'deepseek-chat'); // the group has read its settings: Escape then goes to a page that is at rest
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden'));
   assert.equal(await page.locator('#h5-settings').isVisible(), true, 'Escape on a group page goes back to the list');
   await settled(page);
-  await openGroup(page, 'account');
+  await openGroup(page, 'account-security');
   await page.waitForTimeout(100); // back.mjs adds the history entry of the new page after the page has drawn it
   await page.goBack();
   await page.waitForFunction(() => document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden'));
@@ -256,40 +271,45 @@ async function testWide(browser) {
   // The group list is a vertical tab list; the first group is shown and its tab has the focus.
   assert.equal(await page.getAttribute('#h5-settings-groups', 'role'), 'tablist');
   assert.equal(await page.getAttribute('#h5-settings-groups', 'aria-orientation'), 'vertical');
-  assert.deepEqual(await listedGroups(page), ['tasks-files', 'voice-translate', 'keyboard', 'devices', 'attention', 'account', 'usage-data']);
-  assert.equal(await shownGroup(page), 'tasks-files', 'a computer always shows a group');
-  assert.equal(await page.getAttribute('#h5-settings-group-tasks-files', 'aria-selected'), 'true');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-tasks-files', 'the focus moves into the page');
-  assert.equal(await page.locator('#h5-set-tasks-files-title').textContent(), 'Tasks and files');
-  assert.equal(await page.locator('#h5-set-tasks-files .h5-group-description').isVisible(), true, 'a one-line description under the title');
+  assert.deepEqual(await listedGroups(page), GROUP_IDS);
+  assert.equal(await shownGroup(page), 'info', 'a computer always shows a group');
+  assert.equal(await page.getAttribute('#h5-settings-group-info', 'aria-selected'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-info', 'the focus moves into the page');
+  assert.equal(await page.locator('#h5-set-info-title').textContent(), 'Info');
+  assert.equal(await page.locator('#h5-set-info .h5-group-description').isVisible(), true, 'a one-line description under the title');
   // Arrow keys move the focus through the list; Enter chooses, and the chosen group's title takes the focus.
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-keyboard');
-  assert.equal(await shownGroup(page), 'tasks-files', 'moving the focus does not change the group yet');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-sound-vibration');
+  assert.equal(await shownGroup(page), 'info', 'moving the focus does not change the group yet');
   await page.keyboard.press('End');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-usage-data');
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-tasks-files', 'it wraps around');
-  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-info', 'it wraps around');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-set-attention-title');
-  assert.equal(await shownGroup(page), 'attention');
-  assert.equal(await page.getAttribute('#h5-settings-group-attention', 'aria-selected'), 'true');
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-set-plugins-title');
+  assert.equal(await shownGroup(page), 'plugins');
+  assert.equal(await page.getAttribute('#h5-settings-group-plugins', 'aria-selected'), 'true');
   // Each group shows its cards, at most 720px wide, as elevated cards.
   const expected = {
-    'tasks-files': ['Working directory', 'Alibaba Cloud OSS', 'Tencent Cloud COS', 'Agent skills', 'Claude Code', 'Browser extension', 'Browser workflows', 'Site library', 'Agent backends', 'Defaults for new sessions'],
-    'voice-translate': ['Voice input', 'Translation'],
-    keyboard: ['Vibration on key taps'],
-    devices: ['Environment', 'Link a device', 'Public address', 'Rules and skills sync', 'Advanced'],
-    account: ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins'],
+    info: ['Working directory', 'Public address', 'Claude Code'],
+    'plugin-management': ['Plugins', 'Browser extension', 'Agent skills'],
+    'sound-vibration': ['Vibration on key taps', 'Reminders on this device'],
+    connection: ['Link a device', 'Rules and skills sync', 'Environment', 'Advanced'],
+    'account-security': ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'CLI tokens'],
+    'tencent-cloud': ['Tencent Cloud COS'],
+    'alibaba-cloud': ['Alibaba Cloud OSS', 'Bailian'],
+    deepseek: ['DeepSeek'],
+    glm: ['GLM'],
+    translation: ['Translation', 'Voice input'],
+    claude: ['Defaults for new sessions', 'Shared rules and settings'],
     'usage-data': ['Most used \u00b7 last 30 days', 'Not used in 30 days', 'Data'],
   };
   for (const [id, headings] of Object.entries(expected)) {
     await openGroup(page, id);
-    if (id === 'devices') await page.locator('#h5-rule-sync-role').waitFor();
+    if (id === 'connection') await page.locator('#h5-rule-sync-role').waitFor();
     assert.deepEqual(await page.locator(`#h5-set-${id} h3.h5-setting-subheading`).allTextContents(), headings, `${id}: its cards`);
     const cards = await page.locator(`#h5-set-${id} .h5-setting-card`).evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().height > 0).map(node => ({ width: node.getBoundingClientRect().width, radius: getComputedStyle(node).borderTopLeftRadius, shadow: getComputedStyle(node).boxShadow !== 'none' })));
     assert.ok(cards.length >= headings.length - 1, `${id}: cards`);
@@ -301,11 +321,11 @@ async function testWide(browser) {
   }
   await assertSwitches(page, [], 'wide');
   if (SHOTS) {
-    await openGroup(page, 'devices');
-    await page.screenshot({ path: path.join(SHOTS, 'settings-page-devices-1440.png') });
+    await openGroup(page, 'connection');
+    await page.screenshot({ path: path.join(SHOTS, 'settings-page-connection-1440.png') });
   }
   // Escape closes the page, and the focus goes back to the button that opened it.
-  await page.locator('#h5-settings-group-account').focus();
+  await page.locator('#h5-settings-group-account-security').focus();
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
   await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'opener');
@@ -321,11 +341,12 @@ async function testWide(browser) {
 async function testAliases(browser, wide) {
   const { context, page, errors } = await openPage(browser, wide ? { width: 1440, height: 900, touch: false } : { width: 390 });
   const cases = [
-    ['workdir', 'tasks-files', 'workdir'], ['oss', 'tasks-files', 'oss'], ['voice', 'voice-translate', 'voice'], ['translate', 'voice-translate', 'translate'],
-    ['engines', 'devices', ''], ['service-links', 'devices', 'link'], ['rule-sync', 'devices', 'rule-sync'], ['peer-fs', 'devices', 'peer-fs'],
-    ['remote', 'devices', 'remote'], ['advanced', 'devices', 'advanced'], ['access', 'account', 'access'], ['attention', 'attention', ''],
-    ['devices', 'devices', ''], ['account', 'account', ''], ['agent-skills', 'tasks-files', 'agent-skills'], ['attention-skill', 'tasks-files', 'agent-skills'], ['browser-ext', 'tasks-files', 'browser-ext'],
-    ['keyboard', 'keyboard', ''], ['key-haptics', 'keyboard', 'key-haptics'],
+    ['workdir', 'info', 'workdir'], ['oss', 'alibaba-cloud', 'oss'], ['cos', 'tencent-cloud', 'cos'], ['bailian', 'alibaba-cloud', 'bailian'], ['voice', 'translation', 'voice'], ['translate', 'translation', 'translate'],
+    ['engines', 'connection', ''], ['service-links', 'connection', 'link'], ['rule-sync', 'connection', 'rule-sync'], ['peer-fs', 'connection', 'peer-fs'],
+    ['remote', 'connection', 'remote'], ['advanced', 'connection', 'advanced'], ['access', 'account-security', 'access'], ['cli-tokens', 'account-security', 'cli-tokens'], ['access-alerts', 'security', 'access-alerts'],
+    ['attention', 'plugins', ''], ['devices', 'connection', ''], ['account', 'account-security', ''], ['tasks-files', 'info', ''], ['voice-translate', 'translation', ''],
+    ['agent-skills', 'plugin-management', 'agent-skills'], ['attention-skill', 'plugin-management', 'agent-skills'], ['browser-ext', 'plugin-management', 'browser-ext'],
+    ['keyboard', 'sound-vibration', ''], ['key-haptics', 'sound-vibration', 'key-haptics'], ['agent-backends', 'deepseek', ''], ['claude-backends', 'deepseek', ''], ['glm', 'glm', 'glm'], ['agent-config', 'claude', 'agent-config'],
   ];
   const label = wide ? 'wide' : 'phone';
   let seq = 0;
@@ -338,7 +359,7 @@ async function testAliases(browser, wide) {
     assert.equal(await shownGroup(page), group, `${label}: ${id} opens ${group}`);
     assert.equal(await groupShown(page, group), true);
     const advanced = await page.getAttribute('#h5-devices-advanced-toggle', 'aria-expanded').catch(() => null);
-    if (group === 'devices') assert.equal(advanced, ['remote', 'advanced'].includes(id) ? 'true' : 'false', `${label} ${id}: Advanced`);
+    if (group === 'connection') assert.equal(advanced, ['remote', 'advanced'].includes(id) ? 'true' : 'false', `${label} ${id}: Advanced`);
     if (section) {
       await page.locator(`#h5-sec-${section}`).waitFor();
       await page.clock.runFor(450); // the second look of the reveal (Form.jsx Group: a timer of 400 ms)
@@ -353,11 +374,11 @@ async function testAliases(browser, wide) {
   }
   // The target is used once: the page opened again without one starts as it does without a target.
   await openSheet(page);
-  assert.equal(await shownGroup(page), wide ? 'tasks-files' : null);
+  assert.equal(await shownGroup(page), wide ? 'info' : null);
   await closeSheet(page);
   // An unknown id opens the page as without a target.
   await openSheet(page, { id: 'no-such-group', seq: 99 });
-  assert.equal(await shownGroup(page), wide ? 'tasks-files' : null);
+  assert.equal(await shownGroup(page), wide ? 'info' : null);
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -367,10 +388,10 @@ async function takeShots(browser) {
   const { context, page } = await openPage(browser, { width: 390, scale: 3 });
   await openSheet(page);
   await page.screenshot({ path: path.join(SHOTS, 'settings-list-390.png') });
-  await openGroup(page, 'devices');
+  await openGroup(page, 'connection');
   await page.waitForFunction(() => document.querySelectorAll('#h5-engine-list .h5-engine-row').length === 3 && document.querySelector('.h5-link-row') && document.querySelector('#h5-rule-sync-role'));
   await settled(page);
-  await page.screenshot({ path: path.join(SHOTS, 'settings-devices-390.png') });
+  await page.screenshot({ path: path.join(SHOTS, 'settings-connection-390.png') });
   await page.locator('#h5-devices-advanced-toggle').scrollIntoViewIfNeeded();
   await page.locator('#h5-devices-advanced-toggle').click();
   await page.waitForSelector('.h5-token-row');
@@ -384,15 +405,15 @@ async function testChinese(browser) {
   assert.equal(await page.evaluate(() => I18n.get()), 'zh');
   await openSheet(page);
   assert.deepEqual(await listedTitles(page), ZH_GROUPS);
-  await openGroup(page, 'devices');
+  await openGroup(page, 'connection');
   await page.locator('#h5-rule-sync-role').waitFor();
-  assert.equal(await page.locator('#h5-settings-page-title').textContent(), '\u8bbe\u5907');
-  assert.deepEqual(await page.locator('#h5-set-devices h3.h5-setting-subheading').allTextContents(), ['\u73af\u5883', '\u5173\u8054\u8bbe\u5907', '\u516c\u5f00\u5730\u5740', '\u89c4\u5219\u548c\u6280\u80fd\u540c\u6b65', '\u9ad8\u7ea7']);
+  assert.equal(await page.locator('#h5-settings-page-title').textContent(), '\u8fde\u63a5');
+  assert.deepEqual(await page.locator('#h5-set-connection h3.h5-setting-subheading').allTextContents(), ['\u5173\u8054\u8bbe\u5907', '\u89c4\u5219\u548c\u6280\u80fd\u540c\u6b65', '\u73af\u5883', '\u9ad8\u7ea7']);
   await page.locator('#h5-devices-advanced-toggle').tap();
   await page.waitForSelector('.h5-token-row');
   await settled(page);
   assert.deepEqual(await page.locator('#h5-devices-advanced h4.h5-setting-subheading').allTextContents(), ['\u8fde\u63a5\u8fdc\u7a0b\u5f15\u64ce', '\u8ba9\u5176\u4ed6\u5ba2\u6237\u7aef\u8fde\u63a5\u5230\u8fd9\u53f0']);
-  await assertFits(page, 'Chinese 320 Devices');
+  await assertFits(page, 'Chinese 320 Connection');
   assert.deepEqual(errors, []);
   await context.close();
 }

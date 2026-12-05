@@ -82,7 +82,7 @@ function helpers(page, wide) {
   const openSettings = async () => { await page.evaluate(() => window.H5UI.set({ settingsOpen: true })); await page.locator('#h5-settings').waitFor({ state: 'visible' }); await settled(); };
   // "engines" (the device list) and "service-links" (Link a device) are both in the Devices group: a group that is already open stays open.
   const openGroup = async part => {
-    const id = { engines: 'devices', 'service-links': 'devices' }[part] || part;
+    const id = { engines: 'connection', 'service-links': 'connection' }[part] || part;
     await openSettingsGroup(page, id);
     if (part === 'service-links') { await page.locator('#h5-sec-link').waitFor(); await page.locator('#h5-sec-link').scrollIntoViewIfNeeded(); }
   };
@@ -111,7 +111,7 @@ async function testOldServer(browser) {
   const { context, page } = await openPage(browser, { model });
   const { openSettings, openGroup } = helpers(page, false);
   await openSettings();
-  await page.waitForFunction(() => document.querySelector('#h5-set-devices'));
+  await page.waitForFunction(() => document.querySelector('#h5-set-connection'));
   await page.waitForFunction(() => performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/api/service-links') && entry.responseEnd > 0));
   assert.equal(await page.locator('#h5-sec-link').count(), 0, 'an older server shows no Link a device part');
   model.servers.push(server(7, 'Plain'));

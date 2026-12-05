@@ -14,7 +14,7 @@
 // - "Company computer" (390): the switch of this machine and of each linked device in the device list, its line, the pill of a marked machine and the
 //   note of its tab, the PUT of this machine (/api/device-tier) and of K01 (/api/device-settings/2/device-tier), a failed save putting the switch back
 //   with the reason on the row, and the disabled switch of a device that is too old or offline.
-// - "Public address" (Settings → Devices): empty, valid, invalid and an older K01 (disabled with the reason), the saved value normalised, K01's through
+// - "Public address" (Settings → Info): empty, valid, invalid and an older K01 (disabled with the reason), the saved value normalised, K01's through
 //   /api/device-settings/2/public-address/settings, and the Chinese texts.
 // H5_SHOT_DIR=<dir> saves 390px (3x) screenshots of the sheet with K01 chosen.
 const { chromium } = require('playwright');
@@ -196,12 +196,11 @@ async function testChooseK01(browser) {
   await chooseTab(page, '2');
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'These settings are read and saved on K01');
   assert.equal(await page.evaluate(() => localStorage.getItem('t-agent.settings-tab')), '2');
-  assert.equal(await page.locator('#h5-set-voice-translate').isVisible(), false, 'nothing of Voice and translation is per device');
+  assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'nothing of Translation is per device');
 
-  // Tasks and files: the working directory and the skills are K01's; the upload settings are not in this tab.
-  await toggleGroup(page, 'tasks-files');
+  // Info and Plugin management: the working directory and the skills are K01's; the upload settings are not in this tab.
+  await toggleGroup(page, 'info');
   await page.waitForFunction(() => document.getElementById('h5-workdir').value === '/k01/work');
-  await page.waitForFunction(() => document.querySelector('.h5-skill-path') && document.querySelector('.h5-skill-path').textContent.startsWith('/Users/k'));
   assert.equal(await page.locator('#h5-sec-workdir .h5-scope').count(), 0, 'no pill repeats "K01 only"');
   assert.equal(await page.locator('#h5-sec-oss').count(), 0, 'the shared upload settings are in Shared');
   assert.equal((await callsTo(page, '/api/oss/config')).length, 0);
@@ -209,19 +208,23 @@ async function testChooseK01(browser) {
   await page.locator('#h5-workdir-save').tap();
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/device-settings/2/auth/settings'));
   assert.equal((await callsTo(page, '/auth/settings')).length, 0, 'not saved on this device');
+  await assertFits(page, 'Info on K01');
+  await shot(page, 'device-settings-info');
+  await toggleGroup(page, 'info');
+  await toggleGroup(page, 'plugin-management');
+  await page.waitForFunction(() => document.querySelector('.h5-skill-path') && document.querySelector('.h5-skill-path').textContent.startsWith('/Users/k'));
   await page.locator('#h5-agent-skill-install-tcli').tap();
   await page.waitForFunction(() => window.calls.some(call => call.method === 'POST' && call.url === '/api/device-settings/2/agent-skills/tcli/install'));
-  await assertFits(page, 'Tasks and files on K01');
+  await assertFits(page, 'Plugin management on K01');
   await shot(page, 'device-settings-tasks');
-  await toggleGroup(page, 'tasks-files');
 
   // Devices: peer file access and the rules sync are K01's; linking and Advanced are changed on K01's own page; device names stay this device's.
-  await toggleGroup(page, 'devices');
+  await toggleGroup(page, 'connection');
   await page.waitForFunction(() => document.getElementById('h5-peer-fs-enabled') && document.getElementById('h5-peer-fs-enabled').checked === true);
   await page.waitForFunction(() => document.getElementById('h5-rule-sync-role-receive') && document.getElementById('h5-rule-sync-role-receive').checked);
   assert.equal(await page.locator('#h5-sec-peer-fs .h5-scope').count(), 0);
   assert.equal(await page.locator('#h5-sec-rule-sync .h5-scope').count(), 0);
-  assert.equal(await page.locator('#h5-set-devices .h5-scope[data-setting="engine-name"] .h5-scope-label').innerText(), 'Device names: This device only', 'a pill that says something else stays');
+  assert.equal(await page.locator('#h5-set-connection .h5-scope[data-setting="engine-name"] .h5-scope-label').innerText(), 'Device names: This device only', 'a pill that says something else stays');
   assert.equal(await page.locator('#h5-sec-settings-sync').count(), 0, 'the sync status is in Shared');
   assert.equal(await page.locator('#h5-link-remote').innerText(), 'Open K01’s own page to change this');
   assert.equal(await page.locator('#h5-link-generate').count(), 0);
@@ -234,46 +237,46 @@ async function testChooseK01(browser) {
   assert.deepEqual((await callsTo(page, '/api/peer-fs/settings')), [], 'this device\'s switch is never read or written');
   await assertFits(page, 'Devices on K01');
   await shot(page, 'device-settings-devices');
-  await toggleGroup(page, 'devices');
+  await toggleGroup(page, 'connection');
 
-  // T-Attention: the window switch is K01's, the guide, the listeners and the CLI tokens are notes; the window language is in Shared.
-  await toggleGroup(page, 'attention');
+  // Plugin management: the window switch is K01's and the listeners are a note; the guide and the window language are in Shared, the CLI tokens a note of Account and security.
+  await toggleGroup(page, 'plugin-management');
   await page.waitForFunction(() => document.getElementById('h5-attention-widget-enabled') && document.getElementById('h5-attention-widget-enabled').checked === false);
   assert.ok((await callsTo(page, '/api/device-settings/2/attention/widget/settings')).length > 0);
-  for (const id of ['#h5-guide-settings-remote', '#h5-attention-tokens-remote', '#h5-plugins-listeners-remote']) {
-    assert.equal(await page.locator(id).innerText(), 'Open K01’s own page to change this', id);
-  }
-  assert.equal(await page.locator('#h5-attention-token-create').count(), 0);
+  assert.equal(await page.locator('#h5-plugins-listeners-remote').innerText(), 'Open K01’s own page to change this');
   assert.equal(await page.locator('#h5-attention-widget-language').count(), 0);
-  assert.equal(await page.locator('#h5-plugins-notifiers').count(), 0, 'the notifiers are in Shared');
+  assert.equal(await page.locator('#h5-guide-settings-remote').count(), 0, 'the setup guide is in Shared');
+  assert.equal(await page.locator('#h5-plugins-shared').count(), 0, 'the notifiers are in Shared');
   assert.equal(await page.locator('#h5-plugins-tab-market').count(), 0, 'no marketplace of this device in K01\'s tab');
-  await toggleGroup(page, 'attention');
+  await toggleGroup(page, 'plugin-management');
 
   // Account and access: notes only.
-  await toggleGroup(page, 'account');
+  await toggleGroup(page, 'account-security');
+  assert.equal(await page.locator('#h5-attention-tokens-remote').innerText(), 'Open K01’s own page to change this');
+  assert.equal(await page.locator('#h5-attention-token-create').count(), 0);
   assert.equal(await page.locator('#h5-access-remote').innerText(), 'Open K01’s own page to change this');
   assert.equal(await page.locator('#h5-authenticator-remote').innerText(), 'Open K01’s own page to change this');
   assert.equal(await page.locator('#h5-access-switch').count(), 0);
   await assertFits(page, 'Account on K01');
-  await toggleGroup(page, 'account');
+  await toggleGroup(page, 'account-security');
 
   // Shared: this device's /api routes, the window language included.
   await chooseTab(page, 'shared');
-  await toggleGroup(page, 'tasks-files');
+  await toggleGroup(page, 'alibaba-cloud');
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
   assert.ok((await callsTo(page, '/api/oss/config')).length > 0, 'shared parts read this device');
-  await toggleGroup(page, 'tasks-files');
-  await toggleGroup(page, 'attention');
+  await toggleGroup(page, 'alibaba-cloud');
+  await toggleGroup(page, 'plugins');
   await page.locator('#h5-attention-widget-language').waitFor();
   await page.locator('#h5-attention-widget-language').selectOption('zh');
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/attention/widget/settings' && call.body.language === 'zh'));
   assert.equal((await page.evaluate(() => window.calls.filter(call => call.method === 'PUT' && call.url.startsWith('/api/device-settings/') && call.body && call.body.language))).length, 0, 'the shared language is saved here');
   assert.equal(await page.locator('#h5-attention-widget-enabled').count(), 0, 'the switch is in the device tabs');
-  await toggleGroup(page, 'attention');
+  await toggleGroup(page, 'plugins');
 
   // This device: the parts read this device again.
   await chooseTab(page, 'local');
-  await toggleGroup(page, 'devices');
+  await toggleGroup(page, 'connection');
   await page.waitForFunction(() => window.calls.some(call => call.url === '/api/peer-fs/settings'));
   assert.equal(await page.locator('#h5-sec-peer-fs .h5-scope').count(), 0, 'no pill repeats "This device only"');
   assert.equal(await page.locator('#h5-link-generate').count(), 1);
@@ -316,7 +319,7 @@ async function testHidden(browser, { peers, devices }, label) {
   const { context, page, errors } = await openPage(browser, { peers, devices, stored: '2' });
   await openSheet(page);
   assert.equal(await page.locator('#h5-settings-tabs').count(), 0, `${label}: no tabs`);
-  await toggleGroup(page, 'devices');
+  await toggleGroup(page, 'connection');
   await page.waitForFunction(() => window.calls.some(call => call.url === '/api/peer-fs/settings'));
   assert.equal((await callsTo(page, '/api/device-settings/2/')).length, 0, `${label}: nothing goes to K01`);
   assert.deepEqual(errors, []);
@@ -331,7 +334,7 @@ async function testWithoutSyncPeers(browser) {
   const tabs = await page.locator('#h5-settings-tabs [role="tab"]').evaluateAll(nodes => nodes.map(node => [node.dataset.tab, node.disabled || node.getAttribute('aria-disabled') === 'true']));
   assert.deepEqual(tabs, [['2', false], ['3', true], ['local', false]], 'the devices by name ("This device" of an older server after K01 and Old Mac)');
   assert.equal(await chosenTab(page), '2', 'the remembered K01 tab');
-  await toggleGroup(page, 'devices');
+  await toggleGroup(page, 'connection');
   await page.waitForFunction(() => window.calls.some(call => call.url === '/api/device-settings/2/peer-fs/settings'));
   assert.equal((await callsTo(page, '/api/peer-fs/settings')).length, 0, 'nothing is read on this device for K01');
   await chooseTab(page, 'local');
@@ -340,8 +343,8 @@ async function testWithoutSyncPeers(browser) {
   await context.close();
 }
 
-// "Company computer" in the device list of this device's tab: Home Mac (this machine), K01 (linked, online), Old Mac (too old) and Away (offline,
-// marked when it was last seen).
+// "Company computer" in the Info group of each device's tab (Engines.jsx): the switch of the device of the tab only (this machine in "This device", K01 in K01's tab), with the
+// pill in the device list of Connection. Old Mac (too old) and Away (offline) have no tab to change it in; their pills are still listed. Home Mac is this machine.
 async function testCompanyComputer(browser) {
   const servers = [
     { id: 2, name: 'K01', base_url: 'tunnel://l1', status: 'online', remote_version: '2.142.0', can_rename: true, name_source: 'engine' },
@@ -356,77 +359,83 @@ async function testCompanyComputer(browser) {
   const { context, page, errors } = await openPage(browser, { devices, stored: 'local', tier: { local: false, servers } });
   await openSheet(page);
   await page.locator('#h5-settings-tabs').waitFor({ state: 'visible' });
-  await toggleGroup(page, 'devices');
-  const row = engine => page.locator(`.h5-engine-row[data-engine="${engine}"]`);
-  const input = engine => row(engine).locator('.h5-engine-company-input');
-  const caption = engine => row(engine).locator('.h5-engine-company-note').innerText();
-  const pill = engine => row(engine).locator('.h5-engine-company-pill').count();
-  await input('local').waitFor({ state: 'attached' });
-  await input('2').waitFor({ state: 'attached' });
+  // The Info group of a tab (the Connection group lists the pills of all devices).
+  const infoOf = async tab => {
+    await chooseTab(page, tab);
+    await openSettingsGroup(page, 'info');
+    await page.locator('#h5-info-company').waitFor({ state: 'attached' });
+  };
+  const input = page.locator('#h5-info-company');
+  const caption = () => page.locator('#h5-info-company-desc').innerText();
+  const infoPill = () => page.locator('.h5-info-device .h5-engine-company-pill').count();
+  const listPill = async engine => { await openSettingsGroup(page, 'connection'); return page.locator(`.h5-engine-row[data-engine="${engine}"] .h5-engine-company-pill`).count(); };
   const KEEPS = 'Keeps your personal data, such as learning progress.';
-  assert.equal(await input('local').isChecked(), false);
-  assert.equal(await input('local').isDisabled(), false);
-  assert.equal(await caption('local'), KEEPS);
-  assert.equal(await input('2').isChecked(), false);
-  assert.equal(await input('2').isDisabled(), false);
-  assert.equal(await caption('2'), KEEPS);
-  assert.equal(await input('local').getAttribute('aria-label'), 'Company computer');
-  assert.equal(await input('3').isDisabled(), true, 'too old: disabled');
-  assert.equal(await caption('3'), 'Update Old Mac first');
-  assert.equal(await input('4').isDisabled(), true, 'offline: disabled');
-  assert.equal(await input('4').isChecked(), true, 'the last known value');
-  assert.equal(await caption('4'), 'Away is offline. This can be changed once it is back online.');
-  assert.deepEqual([await pill('local'), await pill('2'), await pill('3'), await pill('4')], [0, 0, 0, 1], 'only the marked machine has the pill');
-  assert.equal(await row('4').locator('.h5-engine-company-pill').innerText(), 'Company computer');
+  await infoOf('local');
+  assert.equal(await input.isChecked(), false);
+  assert.equal(await input.isDisabled(), false);
+  assert.equal(await caption(), KEEPS);
+  assert.equal(await input.getAttribute('aria-label'), 'Company computer');
+  assert.equal(await page.locator('#h5-sec-device-info .h5-engine-company').count(), 1, 'one switch: the device of the tab');
+  await infoOf('2');
+  assert.equal(await input.isChecked(), false);
+  assert.equal(await input.isDisabled(), false);
+  assert.equal(await caption(), KEEPS);
+  assert.deepEqual([await listPill('local'), await listPill('2'), await listPill('3'), await listPill('4')], [0, 0, 0, 1], 'only the marked machine has the pill');
+  assert.equal(await page.locator('.h5-engine-row[data-engine="4"] .h5-engine-company-pill').innerText(), 'Company computer');
+  assert.equal(await page.locator('#h5-set-connection .h5-engine-company-input').count(), 0, 'the switches are in Info, not in the device list');
 
   // K01 is marked: the PUT goes through the link, the pill and the line follow, the list is read again and K01's tab says so.
   const listReads = () => page.evaluate(() => window.calls.filter(call => call.url === '/api/device-settings/devices').length);
+  await infoOf('2');
   const readsBefore = await listReads();
-  await row('2').locator('.h5-engine-company').tap();
+  await page.locator('#h5-sec-device-info .h5-engine-company').tap();
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/device-settings/2/device-tier' && call.body.company_computer === true));
-  await page.waitForFunction(() => document.querySelector('.h5-engine-row[data-engine="2"] .h5-engine-company-pill'));
-  assert.equal(await input('2').isChecked(), true);
-  assert.equal(await caption('2'), 'Personal data stays on Home Mac. Kept here only while no other machine can be reached.');
+  await page.waitForFunction(() => document.querySelector('.h5-info-device .h5-engine-company-pill'));
+  assert.equal(await input.isChecked(), true);
+  assert.equal(await caption(), 'Personal data stays on Home Mac. Kept here only while no other machine can be reached.');
   await page.waitForFunction(count => window.calls.filter(call => call.url === '/api/device-settings/devices').length > count, readsBefore);
   assert.equal((await callsTo(page, '/api/device-tier')).filter(call => call.startsWith('PUT')).length, 0, 'this machine is not changed');
-  await assertFits(page, 'Devices with K01 marked');
-  await page.locator('#h5-engine-list').scrollIntoViewIfNeeded();
-  await settled(page);
+  await assertFits(page, 'Info with K01 marked');
   await shot(page, 'device-tier-list');
   await page.waitForFunction(() => document.querySelector('#h5-settings-tab-2 .h5-settings-tab-note[data-company="true"]'));
   assert.equal(await page.locator('#h5-settings-tab-2 .h5-settings-tab-note').innerText(), 'Company computer');
+  assert.equal(await listPill('2'), 1, 'the pill in the device list');
 
-  // A failed save puts the switch back and says why on the row.
+  // A failed save puts the switch back and says why on the card.
   await page.evaluate(() => { window.failTier = true; });
-  await row('local').locator('.h5-engine-company').tap();
+  await infoOf('local');
+  await page.locator('#h5-sec-device-info .h5-engine-company').tap();
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/device-tier'));
-  await row('local').locator('[role="status"]').waitFor();
-  assert.equal(await row('local').locator('[role="status"]').innerText(), 'The flag could not be saved');
-  await page.waitForFunction(() => document.querySelector('.h5-engine-row[data-engine="local"] .h5-engine-company-input').checked === false);
-  assert.equal(await pill('local'), 0);
-  await row('2').locator('.h5-engine-company').tap();
+  await page.locator('#h5-sec-device-info [role="status"]').waitFor();
+  assert.equal(await page.locator('#h5-sec-device-info [role="status"]').innerText(), 'The flag could not be saved');
+  await page.waitForFunction(() => document.getElementById('h5-info-company').checked === false);
+  assert.equal(await infoPill(), 0);
+  await infoOf('2');
+  await page.locator('#h5-sec-device-info .h5-engine-company').tap();
   await page.waitForFunction(() => window.calls.filter(call => call.method === 'PUT' && call.url === '/api/device-settings/2/device-tier').length === 2);
-  await page.waitForFunction(() => document.querySelector('.h5-engine-row[data-engine="2"] .h5-engine-company-input').checked === true);
-  assert.equal(await pill('2'), 1, 'K01 stays marked');
-  assert.ok(await row('2').locator('.MuiTypography-root[role="status"]').innerText(), 'the reason is on K01\'s row');
+  await page.waitForFunction(() => document.getElementById('h5-info-company').checked === true);
+  assert.equal(await infoPill(), 1, 'K01 stays marked');
+  assert.ok(await page.locator('#h5-sec-device-info [role="status"]').innerText(), 'the reason is on K01\'s card');
 
   // This machine is marked too: no normal machine is known, so the line names none.
   await page.evaluate(() => { window.failTier = false; });
-  await row('local').locator('.h5-engine-company').tap();
-  await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/device-tier' && call.body.company_computer === true) && document.querySelector('.h5-engine-row[data-engine="local"] .h5-engine-company-pill'));
+  await infoOf('local');
+  await page.locator('#h5-sec-device-info .h5-engine-company').tap();
+  await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/device-tier' && call.body.company_computer === true) && document.querySelector('.h5-info-device .h5-engine-company-pill'));
   assert.equal(await page.evaluate(() => window.localTier), true);
   const GENERIC = 'Personal data stays on your other machines. Kept here only while none of them can be reached.';
-  assert.equal(await caption('local'), GENERIC);
-  assert.equal(await caption('2'), GENERIC);
+  assert.equal(await caption(), GENERIC);
+  await infoOf('2');
+  assert.equal(await caption(), GENERIC);
   assert.deepEqual(errors, []);
   await context.close();
 }
 
-// "Public address" (PublicAddress.jsx, "Public address" in docs/design/vscode-web-proxy.md): the four states of the card, drawn in Settings → Devices.
+// "Public address" (PublicAddress.jsx, "Public address" in docs/design/vscode-web-proxy.md): the four states of the card, drawn in Settings → Info.
 async function testPublicAddress(browser) {
   const { context, page, errors } = await openPage(browser, { stored: 'local' });
   await openSheet(page);
-  await toggleGroup(page, 'devices');
+  await toggleGroup(page, 'info');
   const input = page.locator('#h5-public-address-input');
   const save = page.locator('#h5-public-address-save');
   const helper = page.locator('#h5-public-address-helper');
@@ -479,7 +488,7 @@ async function testPublicAddress(browser) {
   // K01 runs an older version: the field and Save are disabled with the reason, nothing is hidden.
   await page.evaluate(() => { window.k01Old = true; });
   await chooseTab(page, '2');
-  await openSettingsGroup(page, 'devices');
+  await openSettingsGroup(page, 'info');
   const older = page.locator('#h5-public-address-older');
   await older.waitFor();
   assert.equal((await older.innerText()).trim(), 'K01 runs an older version that cannot keep this setting. Update K01, then set its address here.');
@@ -493,7 +502,7 @@ async function testPublicAddress(browser) {
   await page.evaluate(() => { window.k01Old = false; });
   await chooseTab(page, 'local');
   await chooseTab(page, '2');
-  await openSettingsGroup(page, 'devices');
+  await openSettingsGroup(page, 'info');
   await page.waitForFunction(() => { const node = document.getElementById('h5-public-address-input'); return node && !node.disabled; });
   assert.equal(await page.locator('#h5-public-address-older').count(), 0);
   assert.equal((await helper.innerText()).trim(), 'Not set: links use the address of the page they are opened from.');
@@ -508,7 +517,7 @@ async function testPublicAddress(browser) {
   // Chinese.
   const zh = await openPage(browser, { stored: 'local', zh: true });
   await openSheet(zh.page);
-  await toggleGroup(zh.page, 'devices');
+  await toggleGroup(zh.page, 'info');
   await zh.page.locator('#h5-public-address-input').waitFor();
   assert.equal(await zh.page.locator('#h5-sec-public-address-title').innerText(), '\u516c\u5f00\u5730\u5740');
   assert.match(await zh.page.locator('#h5-public-address-helper').innerText(), /^\u94fe\u63a5\u5c06\u6253\u5f00\u4e3a http:\/\/app\.test\/vscode\//);
@@ -526,12 +535,13 @@ async function testChinese(browser) {
   const tabs = await page.locator('#h5-settings-tabs [role="tab"]').allInnerTexts();
   assert.deepEqual(tabs.map(text => text.replace(/\s+/g, ' ').trim()), ['\u5171\u4eab', 'K01', 'Old Mac \u8bf7\u5148\u5347\u7ea7 Old Mac', '\u672c\u673a'], 'by name; an older server without an engine name is placed by its label');
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u8fd9\u4e9b\u8bbe\u7f6e\u4f1a\u8bfb\u53d6\u5e76\u4fdd\u5b58\u5230 K01');
-  await toggleGroup(page, 'devices');
+  await toggleGroup(page, 'connection');
   await page.waitForFunction(() => document.getElementById('h5-link-remote'));
   assert.equal(await page.locator('#h5-link-remote').innerText(), '\u8bf7\u6253\u5f00 K01 \u81ea\u5df1\u7684\u9875\u9762\u6765\u4fee\u6539\u8fd9\u9879\u8bbe\u7f6e');
-  assert.equal(await page.locator('.h5-engine-row[data-engine="2"] .h5-engine-company-note').innerText(), '\u8bf7\u5148\u5347\u7ea7 K01', 'K01 without device:tier: "Update K01 first"');
-  assert.equal(await page.locator('.h5-engine-row[data-engine="2"] .h5-engine-company').innerText(), '\u516c\u53f8\u7535\u8111');
-  await assertFits(page, 'zh Devices on K01');
+  await openSettingsGroup(page, 'info');
+  assert.equal(await page.locator('#h5-info-company-desc').innerText(), '\u8bf7\u5148\u5347\u7ea7 K01', 'K01 without device:tier: "Update K01 first"');
+  assert.equal(await page.locator('#h5-info-company').getAttribute('aria-label'), '\u516c\u53f8\u7535\u8111');
+  await assertFits(page, 'zh Info on K01');
   assert.deepEqual(errors, []);
   await context.close();
 }

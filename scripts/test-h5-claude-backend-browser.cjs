@@ -4,7 +4,7 @@
 //   creates { agent: 'claude', backend: 'deepseek' } (and the typed name); on an engine without 'terminal:claude-backend' the row is greyed with
 //   "<engine> needs an update first" and is not a choice; an engine that lists the capability sends the create through its proxy route.
 // - No key: the create is refused with 409 DEEPSEEK_KEY_MISSING and the page shows the dialog "DeepSeek key missing" instead of the generic failure (nothing created);
-//   Cancel leaves the New session dialog, Open settings opens Settings at the card "Agent backends" (the settings card itself: test-h5-agent-backends-settings-browser.cjs).
+//   Cancel leaves the New session dialog, Open settings opens Settings at the DeepSeek group (the settings card itself: test-h5-agent-backends-settings-browser.cjs).
 // - The blue "DeepSeek" tag after the engine tag: the session header, the task row, the Recent tab; none on an Anthropic session.
 // - An earlier DeepSeek session is resumed with `backend` (an Anthropic one without it); 409 BACKEND_MISMATCH says so in the dialog.
 // SCREENSHOTS=<dir> saves the dialogs and the card.
@@ -210,9 +210,9 @@ async function keyChecks(t) {
   await page.locator('#h5-key-missing').waitFor(SHORT);
   await t.press(page.locator('#h5-key-missing-settings'));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
-  await page.locator('#h5-sec-agent-backends').waitFor(SHORT);
-  assert.equal(await page.locator('#h5-sec-agent-backends-title').textContent(), 'Agent backends', `${size}: Open settings shows the card`);
-  assert.deepEqual(await page.evaluate(() => window.opened), ['agent-backends'], `${size}: Open settings goes to Agent backends`);
+  await page.locator('#h5-sec-deepseek').waitFor(SHORT);
+  assert.equal(await page.locator('#h5-sec-deepseek-title').textContent(), 'DeepSeek', `${size}: Open settings shows the card`);
+  assert.deepEqual(await page.evaluate(() => window.opened), ['agent-backends'], `${size}: Open settings goes to the DeepSeek group (the old id agent-backends)`);
   assert.equal(await page.locator('#h5-key-missing').count(), 0, `${size}: the dialog is gone`);
 }
 

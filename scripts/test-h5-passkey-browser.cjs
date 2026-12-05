@@ -2,7 +2,7 @@
 // Chromium's own virtual authenticator (CDP WebAuthn), on a phone (390x844, touch) and a computer (1440x900, a mouse). The login page
 // (public/login.html, public/js/auth.js): exactly the code form without passkeys, without `usable` and without WebAuthn (plain http); with one, the
 // passkey button above the code form and the divider; a sign-in posts an assertion of the authenticator (its challenge, origin and user handle) and
-// goes where the answer says; a cancel says nothing; 429 shows the lockout text; another failure the plain message. Settings → Account and access
+// goes where the answer says; a cancel says nothing; 429 shows the lockout text; another failure the plain message. Settings → Account and security
 // (scripts/h5-shell/Passkeys.jsx): the rows, Add a passkey (the attestation posted, the list read again, the notice), Rename, Remove (the error
 // coloured confirmation), not usable (the server's reason, Add disabled), no WebAuthn in the browser, local-access mode (no card), touch targets.
 // H5_SHOT_DIR=<dir> saves screenshots.
@@ -257,7 +257,7 @@ async function checkLogin(browser, viewport, touch) {
   }
 }
 
-// ---- Settings → Account and access ---------------------------------------------------------------------------------------------------------------
+// ---- Settings → Account and security ---------------------------------------------------------------------------------------------------------------
 
 // As services/passkeys.js answers: ISO times, null when never used.
 const PASSKEYS = () => [
@@ -327,10 +327,10 @@ async function shellPage(browser, viewport, touch, server, { noWebAuthn = false 
 async function openPasskeys(page) {
   if (await page.evaluate(() => window.H5UI.get().settingsOpen)) {
     await page.evaluate(() => window.H5UI.actions.closeSettings());
-    await page.waitForFunction(() => !document.querySelector('#h5-set-account') || !document.querySelector('#h5-set-account').checkVisibility());
+    await page.waitForFunction(() => !document.querySelector('#h5-set-account-security') || !document.querySelector('#h5-set-account-security').checkVisibility());
   }
   await page.evaluate(() => window.H5UI.actions.openSettings('passkeys'));
-  await page.locator('#h5-set-account').waitFor({ state: 'visible' });
+  await page.locator('#h5-set-account-security').waitFor({ state: 'visible' });
   await page.locator('#h5-sec-access-devices').waitFor({ state: 'visible' });
   await settled(page);
 }
@@ -358,7 +358,7 @@ async function checkSettings(browser, viewport, touch) {
   assert.equal(await row(page, 'pk1').locator('.h5-passkey-synced').textContent(), 'Synced passkey');
   assert.equal(await row(page, 'pk2').locator('.h5-passkey-synced').count(), 0);
   // Its place: after the authenticator, before the devices.
-  const order = await page.evaluate(() => [...document.querySelectorAll('#h5-set-account .h5-setting-section')].map(node => node.id));
+  const order = await page.evaluate(() => [...document.querySelectorAll('#h5-set-account-security .h5-setting-section')].map(node => node.id));
   assert.ok(order.indexOf('h5-sec-authenticator') < order.indexOf('h5-sec-passkeys') && order.indexOf('h5-sec-passkeys') < order.indexOf('h5-sec-access-devices'), order.join());
   if (SHOTS) await page.locator('#h5-sec-passkeys').screenshot({ path: path.join(SHOTS, `passkey-settings-${label}.png`) });
 

@@ -7,29 +7,21 @@ import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { KEY, keyTick } from './Osk.jsx';
-import { Group, Hint, Section, SwitchRow } from './Form.jsx';
+import { Hint, Section, SwitchRow } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
-import { InTab } from './DeviceTarget.jsx';
 import { STRENGTHS, hapticKind, hapticsOn, readStrength, writeStrength } from './key-haptics.mjs';
 
-// Settings → Keyboard ("Vibration on key taps" in docs/design/key-haptics.md): how strongly the page's own keys vibrate on this device
+// Settings → Sound and vibration ("Vibration on key taps" in docs/design/key-haptics.md): how strongly the page's own keys vibrate on this device
 // (the terminal keyboard, the key row of the bottom bar and the Learn keyboards; key-feedback.mjs plays it). Kept in this browser (key-haptics.mjs),
 // so the label says "This device only" whichever device tab is chosen (`follow={false}`). It takes effect at once: no Save button.
 // What the section shows follows what the device can play (key-haptics.mjs `hapticKind`):
 // - 'vibrate' (Android): an MD2 radio list Off / Light / Medium / Strong; choosing one plays it once; "Try it" keys tick with the chosen strength.
 // - 'switch' (iPhone, iPad): one switch row, since a web page there can play only the system's one tap.
 // - 'none' (a computer): "This device cannot vibrate". The group stays in the list, so every device shows the same groups in the same order.
-export function KeyboardGroup({ request }) {
-  return (
-    <Group id="keyboard" title="Keyboard" onOpen={() => {}} request={request}>
-      <InTab part="key-haptics"><KeyHapticsSection /></InTab>
-    </Group>
-  );
-}
-
+// The part is drawn by SoundGroup (SettingsGroups.jsx), with the reminder sound of this page.
 const USED_BY = 'Choosing one plays it once. It is used by the page’s own keys: the terminal keyboard, the key row (Esc, arrows, Enter, Backspace, Tab…) and the Learn letter keyboard. The system keyboard has its own setting in the phone’s settings.';
 
-function KeyHapticsSection() {
+export function KeyHapticsSection() {
   const [kind] = useState(() => hapticKind());
   const [strength, setStrength] = useState(() => readStrength());
   // Kept for this device, then played once inside the tap that chose it. A browser that refuses to keep it (private mode) still shows the choice

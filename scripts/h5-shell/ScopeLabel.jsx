@@ -116,7 +116,7 @@ export function SyncNote({ id, note }) {
   return <Typography id={id} className="h5-sync-note" data-state={note.state} role="status" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{t(outcomeText(note))}</Typography>;
 }
 
-// "Settings sync" at the top of the Devices group: each linked device with online / last sync / error, and "Sync now" (POST /api/settings-sync/now).
+// "Settings sync" in the Main engine group: each linked device with online / last sync / error, and "Sync now" (POST /api/settings-sync/now).
 // Hidden on an older server and with no linked device, like the labels.
 export function SettingsSyncStatus({ opened }) {
   const { sync } = useSettingsSync();

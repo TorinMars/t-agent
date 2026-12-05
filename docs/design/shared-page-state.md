@@ -131,13 +131,13 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | `h5-mouse-handle` | local | hardware | where the mouse handle sits on this screen, `{"edge":"right","y":0.8}` (its edge and height, set by moving it with a long press; [page-terminal-mouse-ball.md](page-terminal-mouse-ball.md)): a place for the finger on this touch screen |
 | `h5-mouse-ball-program` | local | hardware | the mouse ball sends its hover, press and drag to a program with mouse reporting on (on by default; `off`, set by the switch "Mouse ball sends the mouse to programs" in the More menu of the phone and the computer, makes the page select) ([page-terminal-mouse-ball.md](page-terminal-mouse-ball.md)); a choice for this device |
 | `voice-enabled`, `voice-keep-mic` | local | hardware | this device's microphone and its permission |
-| `h5-key-haptics` | local | hardware | how strongly the page's own keys vibrate (Settings → Keyboard, "This device only"): what this device's vibration motor can play; a phone and a tablet want their own |
+| `h5-key-haptics` | local | hardware | how strongly the page's own keys vibrate (Settings → Sound and vibration, "This device only"): what this device's vibration motor can play; a phone and a tablet want their own |
 | `h5-attention-sound` | local | device-setting | Settings offers it as "Reminders on this device" (scope device): a phone in a meeting and a computer at home want different sounds |
 | `t-agent.settings-tab`, `t-agent.settings-device` | local | browser | the device whose settings the open form edits, chosen where it is edited, so a save never goes to a machine another device picked (the second is the old name, read once) |
 | `h5-mindmap-draft:<map>` | local | browser | this browser's unsaved edits of a map (a crash copy); the saved map is on its service |
 | `h5-mindmap` | local, pane | browser | kept by mind map columns of v2.133 and v2.134: read only to drop them |
 | `ta-linked-engines` | local | cache-of-shared-state | this engine's name and the web addresses of its linked engines, for the offline page's "Continue on" while this engine is down (the server keeps them too) |
-| `ta-device-id` | local | browser | a random id of this browser: it names this device in the access log of Settings → Account and access, and keeps the "Continue" hint and the drafts from offering this device its own session or text |
+| `ta-device-id` | local | browser | a random id of this browser: it names this device in the access log of Settings → Account and security, and keeps the "Continue" hint and the drafts from offering this device its own session or text |
 | `terminal-client-id` | session, pane | browser | names this tab as one terminal client |
 | `h5-auto-reloaded-versions` | session | browser | the auto-reload guard of this tab |
 | `ta-code-login` | session | browser | the one-time marker the login page leaves in this tab after a sign-in with an authenticator code; the page reads and removes it at start, to offer a passkey once (a passkey works per browser and address) |

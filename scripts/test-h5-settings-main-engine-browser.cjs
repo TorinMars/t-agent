@@ -125,7 +125,7 @@ const isDisabled = (page, selector) => page.evaluate(id => document.querySelecto
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); };
 
 async function openTranslate(page) {
-  await openGroup(page, 'voice-translate');
+  await openGroup(page, 'translation');
   await page.waitForFunction(() => document.getElementById('h5-tr-model') && document.getElementById('h5-tr-model').value !== '');
 }
 const modelOf = page => page.locator('#h5-tr-model').inputValue();
@@ -161,7 +161,7 @@ async function testNoMain(browser) {
   assert.deepEqual((await calls(page)).filter(call => call.startsWith('GET /api/main-settings')), [], 'nothing is asked of a main engine that does not exist');
   await shot(page, 'main-engine-none-locked-390');
   // The card works.
-  await openGroup(page, 'devices');
+  await openGroup(page, 'main-engine');
   await page.locator('#h5-sec-main-engine').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#h5-main-engine-none').innerText(), 'No main engine chosen yet');
   assert.notEqual(await page.getAttribute('#h5-main-engine-select', 'aria-disabled'), 'true', 'the select works');
@@ -228,10 +228,15 @@ async function testThroughMain(browser) {
   assert.equal(await page.evaluate(() => window.calls.find(call => call.method === 'PUT' && call.url === '/api/main-settings/translate/config').body.model), 'new-model');
   // The defaults of new sessions: the main engine's page, with this engine's own fields kept.
   await clearCalls(page);
-  await openGroup(page, 'tasks-files');
+  await openGroup(page, 'claude');
   await page.waitForFunction(() => document.getElementById('h5-session-defaults-model'));
   seen = await calls(page);
   assert.ok(seen.includes('GET /api/main-settings/agent-config') && seen.includes('GET /api/agent-config'), `both pages are read: ${seen}`);
+  // The upload settings and the tcli switch (Alibaba Cloud): the main engine's page.
+  await clearCalls(page);
+  await openGroup(page, 'alibaba-cloud');
+  await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
+  seen = await calls(page);
   assert.ok(seen.includes('GET /api/main-settings/oss/config') && seen.includes('GET /api/main-settings/oss/agent-access'));
   assert.ok(!seen.includes('GET /api/oss/config'));
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled') && !document.getElementById('h5-oss-agent-enabled').disabled);
@@ -263,7 +268,7 @@ async function testNotReachable(browser) {
     assert.deepEqual((await calls(page)).filter(call => call.includes('main-settings')), [], `${name}: the main engine is not asked`);
     if (name === 'offline') await shot(page, 'main-engine-offline-390');
     // The card still works, and shows the state of the main engine.
-    await openGroup(page, 'devices');
+    await openGroup(page, 'main-engine');
     const state = await page.locator('#h5-main-engine-current .h5-main-engine-state').innerText();
     assert.equal(state, name === 'not linked' ? 'Not linked' : name === 'offline' ? 'Offline' : 'Online');
     assert.deepEqual(errors, [], name);
@@ -301,7 +306,7 @@ async function testSelfAndNoTab(browser) {
   await page.waitForFunction(() => document.getElementById('h5-tr-feedback').textContent === 'Translation settings saved');
   assert.ok((await calls(page)).every(call => !call.includes('main-settings')), 'this device is the main engine: its own routes');
   assert.ok((await calls(page)).includes('PUT /api/translate/config'));
-  await openGroup(page, 'devices');
+  await openGroup(page, 'main-engine');
   assert.equal(await page.locator('#h5-main-engine-current .h5-main-engine-self').innerText(), 'This device');
   assert.deepEqual(errors, []);
   await context.close();
@@ -321,7 +326,7 @@ async function testChinese(browser) {
   const { context, page, errors } = await openPage(browser, { zh: true, main: null });
   await openSheet(page);
   assert.equal(await hint(page), '\u8bf7\u5148\u9009\u62e9\u4e3b\u5f15\u64ce\u3002\u5171\u4eab\u8bbe\u7f6e\u5728\u5b83\u4e0a\u9762\u4fee\u6539\uff0c\u518d\u53d1\u9001\u7ed9\u6bcf\u4e2a\u5f15\u64ce\u3002');
-  await openGroup(page, 'devices');
+  await openGroup(page, 'main-engine');
   assert.equal(await page.locator('#h5-sec-main-engine-title').innerText(), '\u4e3b\u5f15\u64ce');
   assert.equal(await page.locator('#h5-main-engine-none').innerText(), '\u8fd8\u6ca1\u6709\u9009\u62e9\u4e3b\u5f15\u64ce');
   await page.locator('#h5-main-engine-select').tap();
@@ -358,7 +363,7 @@ async function testWide(browser) {
   const { context, page, errors } = await openPage(browser, { width: 1440, main: null });
   await openSheet(page);
   assert.equal(await hint(page), LINE.none);
-  await openGroup(page, 'devices');
+  await openGroup(page, 'main-engine');
   await page.locator('#h5-sec-main-engine').waitFor({ state: 'visible' });
   await assertFits(page, '1440 card', false);
   await shot(page, 'main-engine-card-1440');

@@ -27,6 +27,7 @@ test('the search matches titles, hints and keywords, best first, in every tab', 
   assert.deepEqual(ids('passkey'), ['passkeys']);
   assert.ok(ids('2FA').includes('authenticator'));
   assert.ok(ids('bucket').includes('oss'));
+  assert.ok(ids('bucket').includes('cos'));
   assert.ok(ids('OSS').includes('oss'));
   assert.ok(ids('microphone').includes('voice'));
   assert.ok(ids('Microphone').includes('voice'), 'case does not matter');
@@ -48,13 +49,13 @@ test('a result names its group and tab, and opens the tab that holds the part', 
   const [passkeys] = searchSettings('pass', { ...options, tab: 'shared' });
   const found = searchSettings('passkey', options)[0];
   assert.ok(passkeys);
-  assert.equal(found.groupTitle, 'Account and access');
+  assert.equal(found.groupTitle, 'Account and security');
   assert.equal(found.tab, 'local');
   assert.equal(found.tabLabel, 'T01');
   assert.equal(searchSettings('bucket', options)[0].tab, 'shared');
   assert.equal(searchSettings('bucket', options)[0].tabLabel, 'Shared');
   assert.equal(searchSettings('bucket', { ...options, tab: null })[0].tabLabel, '', 'without tabs there is no tab to name');
-  assert.deepEqual(settingsTarget(found.id), { group: 'account', section: 'passkeys' }, 'the result opens through openSettings');
+  assert.deepEqual(settingsTarget(found.id), { group: 'account-security', section: 'passkeys' }, 'the result opens through openSettings');
   for (const result of searchSettings('a', options)) assert.ok(settingsTarget(result.id), result.id);
 });
 
@@ -62,7 +63,7 @@ test('the matching words of a title are marked, and the Chinese labels are searc
   const { searchSettings, highlight } = await load('settings-search.mjs');
   assert.deepEqual(highlight('Passkeys', ['pass']), [{ text: 'Pass', hit: true }, { text: 'keys', hit: false }]);
   assert.deepEqual(highlight('Access mode', ['xyz']), [{ text: 'Access mode', hit: false }]);
-  const zh = { Passkeys: 'Passkeys', 'Account and access': '\u8d26\u53f7\u548c\u8bbf\u95ee', Authenticator: '\u9a8c\u8bc1\u5668', 'Access mode': '\u8bbf\u95ee\u6a21\u5f0f' };
+  const zh = { Passkeys: 'Passkeys', 'Account and security': '\u8d26\u53f7\u548c\u5b89\u5168', Authenticator: '\u9a8c\u8bc1\u5668', 'Access mode': '\u8bbf\u95ee\u6a21\u5f0f' };
   const t = text => zh[text] || text;
   const results = searchSettings('\u9a8c\u8bc1', { t });
   assert.deepEqual(results.map(result => result.id), ['authenticator']);
@@ -70,24 +71,6 @@ test('the matching words of a title are marked, and the Chinese labels are searc
   assert.ok(results[0].pieces.some(piece => piece.hit && piece.text === '\u9a8c\u8bc1'));
   assert.ok(searchSettings('authenticator', { t }).length, 'the English words still match in the Chinese interface');
   assert.ok(searchSettings('\u8d26\u53f7', { t }).some(result => result.id === 'passkeys'), 'the group name is searched');
-});
-
-test('a group that has parts only in the other tab points to it', async () => {
-  const { otherTabParts } = await load('settings-search.mjs');
-  const options = { shared: true, localName: 'T01', devices: [] };
-  const fromShared = otherTabParts('tasks-files', 'shared', options);
-  assert.equal(fromShared.tab, 'local');
-  assert.equal(fromShared.label, 'T01');
-  assert.deepEqual(fromShared.parts.slice(0, 2), ['workdir', 'agent-skills']);
-  const fromDevice = otherTabParts('tasks-files', 'local', options);
-  assert.equal(fromDevice.tab, 'shared');
-  assert.equal(fromDevice.label, 'Shared');
-  assert.deepEqual(fromDevice.parts, ['oss', 'agent-skills-wanted', 'browser-workflows', 'browser-sites', 'agent-backends', 'agent-config']);
-  assert.equal(otherTabParts('tasks-files', '7', options).tab, 'shared', 'a linked device tab points to Shared too');
-  assert.equal(otherTabParts('keyboard', 'shared', options).parts[0], 'key-haptics');
-  assert.equal(otherTabParts('tasks-files', null, options), null, 'no tabs, no pointer');
-  assert.equal(otherTabParts('tasks-files', 'local', { ...options, shared: false }), null, 'without a Shared tab this device draws everything');
-  assert.equal(otherTabParts('usage-data', 'local', options).parts.includes('usage-top'), false, 'a part drawn in every tab is not listed');
 });
 
 test('the question before unsaved edits are lost', async () => {

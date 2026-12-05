@@ -75,11 +75,11 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
     const notifyCalls = () => page.evaluate(() => window.calls.filter(call => call.url.startsWith('/api/attention-notify')));
     assert.equal((await notifyCalls()).length, 0, 'nothing is read before the group opens');
-    await openSettingsGroup(page, 'attention');
+    await openSettingsGroup(page, 'plugins');
     // The list: a row for Telegram and for the rules, no form, and nothing of the notifier settings is read yet.
-    const telegramRow = page.locator('#h5-plugins .h5-plugin-notifier[data-name="telegram"]');
+    const telegramRow = page.locator('#h5-plugins-shared .h5-plugin-notifier[data-name="telegram"]');
     await telegramRow.waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#h5-plugins-panel-installed input, #h5-plugins-panel-installed select, #h5-plugins-panel-installed textarea, #h5-tg-qr').count(), 0, 'no config fields on the list');
+    assert.equal(await page.locator('#h5-plugins-panel-installed-shared input, #h5-plugins-panel-installed-shared select, #h5-plugins-panel-installed-shared textarea, #h5-tg-qr').count(), 0, 'no config fields on the list');
     assert.equal(await telegramRow.locator('.h5-plugin-summary').textContent(), 'Not logged in');
     assert.equal(await page.locator('#h5-notifier-settings').count(), 0);
     assert.equal((await notifyCalls()).length, 0, 'the list reads no notifier settings');
@@ -251,7 +251,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // The email page: the manifest form. Gmail first, with its app password steps and a link; the server fields only for another SMTP server.
     await back().tap();
     await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
-    await page.locator('#h5-plugins .h5-plugin-notifier[data-name="email"]').tap();
+    await page.locator('#h5-plugins-shared .h5-plugin-notifier[data-name="email"]').tap();
     await page.locator('#h5-plugin-config-email-provider').waitFor({ state: 'visible' });
     assert.equal(await page.inputValue('#h5-plugin-config-email-provider'), 'gmail');
     const emailForm = page.locator('.h5-plugin-config[data-name="email"]');
@@ -287,7 +287,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // The desktop window page: why it is not ready, the "Show for" choice and a test that says why it cannot send.
     await back().tap();
     await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
-    const widgetRow = page.locator('#h5-plugins .h5-plugin-notifier[data-name="widget"]');
+    const widgetRow = page.locator('#h5-plugins-shared .h5-plugin-notifier[data-name="widget"]');
     assert.match(await widgetRow.textContent(), /Turn on the desktop window/);
     await widgetRow.tap();
     await page.locator('#h5-plugin-config-widget-seconds').waitFor({ state: 'visible' });

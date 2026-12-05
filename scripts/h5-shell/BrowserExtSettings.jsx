@@ -10,12 +10,11 @@ import { Pill, api, errorText, t } from './common.jsx';
 import { Feedback, Field, Hint, Section, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { LocalOnly } from './DeviceTarget.jsx';
-import { BrowserSkillSwitch } from './WantedSkills.jsx';
 import { copyText } from './copy-text.mjs';
 import { countdownText, secondsLeft } from './plugins-model.mjs';
 import { browserDetail, newlyPaired, normalizeStatus, pairCodeText, sidePanelNote } from './browser-ext-model.mjs';
 
-// "Browser extension", a part of the Settings group "Tasks and files" (`#h5-sec-browser-ext`; "Browser extension" in docs/design/browser-extension.md): the browsers
+// "Browser extension", a part of the Settings group "Plugin management" (`#h5-sec-browser-ext`; "Browser extension" in docs/design/browser-extension.md): the browsers
 // paired with this T-Agent (GET /api/browser-ext, read each time the group opens), "Pair a browser" (POST /pair-code: a one-time code with a
 // countdown and the steps to load the extension from this install's `extensions/chrome` folder), Rename (PATCH /:id) and Remove (DELETE /:id,
 // which revokes the token and closes its connection). It always shows this device: the extension pairs only with the T-Agent on its own
@@ -237,7 +236,6 @@ function BrowserExtPart({ opened }) {
             </Box>
           ) : <Hint id="h5-browser-empty">{t('No browser is paired yet.')}</Hint>}
           <Box><Button id="h5-browser-pair" variant="contained" onClick={() => setPairing(true)}>{t('Pair a browser')}</Button></Box>
-          <BrowserSkillSwitch opened={opened} />
           <Hint>{t('The extension acts with your logged-in browser. Pair only a browser on this computer that you want T-Agent’s sessions to use.')}</Hint>
           <Feedback id="h5-browser-ext-feedback" feedback={feedback} />
         </Box>

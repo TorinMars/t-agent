@@ -68,7 +68,7 @@ async function openPage(browser, { width, accepting = true }) {
   for (const file of ['public/js/local-keys.js', 'public/js/i18n.js', 'public/js/i18n-zh-ui.js']) await page.addScriptTag({ content: read(file) });
   await addShell(page);
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
-  await openGroup(page, 'devices');
+  await openGroup(page, 'connection');
   await page.locator('.h5-engine-row[data-engine="2"] .h5-engine-sign-in, .h5-engine-row[data-engine="2"] .h5-engine-sign-in-off').first().waitFor();
   return { context, page, errors };
 }

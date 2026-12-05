@@ -10,7 +10,7 @@ import { useSettingsTab } from './DeviceTarget.jsx';
 import { CONFIRM_LABEL, candidateOptions, chooseError, confirmText, confirmTitle } from './main-engine.mjs';
 import { chooseMainEngine, mainState, refreshMainEngine, subscribe } from './main-engine-store.mjs';
 
-// "Main engine" (`#h5-sec-main-engine`), the first part of the Devices group in the Shared tab: which linked engine holds the core settings ("Main engine" in
+// "Main engine" (`#h5-sec-main-engine`), the first part of the Main engine group in the Shared tab: which linked engine holds the core settings ("Main engine" in
 // docs/design/settings-sync.md, "The Shared tab and the main engine" in docs/design/linked-device-settings.md). GET / PUT /api/main-engine through
 // main-engine-store.mjs. It shows the main engine (its name, "This device", online or offline) and a select of this engine and the linked devices: a company
 // computer and an engine that is too old are disabled with the reason. Choosing one asks first, then PUT. It is drawn only while there is a Shared tab, and

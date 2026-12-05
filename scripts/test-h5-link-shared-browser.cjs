@@ -226,7 +226,7 @@ async function openSettings(page) {
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
 }
 // The parts and the groups that hold them since the settings sheet was tidied up: opening a group that is already open leaves it open.
-const GROUP_OF = { oss: 'tasks-files', translate: 'voice-translate', voice: 'voice-translate' };
+const GROUP_OF = { oss: 'alibaba-cloud', translate: 'translation', voice: 'translation' };
 const openGroup = async (page, part) => {
   const id = GROUP_OF[part] || part;
   await openSettingsGroup(page, id);
@@ -291,7 +291,7 @@ async function settingsNothing(browser, shared) {
   await page.locator('#h5-oss-secret-hint', { hasText: 'required for first-time' }).waitFor();
   await openGroup(page, 'translate');
   await page.locator('#h5-tr-provider option', { hasText: 'DeepSeek' }).waitFor({ state: 'attached' });
-  assert.equal(await page.locator('#h5-oss-shared, #h5-tr-shared, #h5-vi-shared').count(), 0, `${label}: no "Provided by" line`);
+  assert.equal(await page.locator('#h5-oss-shared, #h5-cos-shared, #h5-tr-shared, #h5-vi-shared').count(), 0, `${label}: no "Provided by" line`);
   assert.equal(await page.getByText(CHARGE).count(), 0, `${label}: no charge sentence`);
   noErrors(errors);
   await context.close();

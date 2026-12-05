@@ -312,7 +312,7 @@ function LinkRow({ link, onUnlink }) {
   );
 }
 
-// `version` goes up after a change made here or in the device list above, which shows the same links; `opened` goes up each time the Devices group opens.
+// `version` goes up after a change made here or in the device list above, which shows the same links; `opened` goes up each time the Connection group opens.
 export function ServiceLinksSection({ state, ui, version, opened, onChanged }) {
   const [links, setLinks] = useState(null); // null: not read yet, or a server without linking; the part is then not drawn at all
   const [generating, setGenerating] = useState(false);

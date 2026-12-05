@@ -104,7 +104,7 @@ Design: `docs/design/browser-workflows.md`. Checked end to end with the real ser
 
 - What: `services/access-log.js`, `lib/client-ip.js`, `routes/access.js`, schema 27 tables `access_devices`, `access_device_ips`, `access_events`; page `scripts/h5-shell/AccessLog.jsx`. Design: `docs/design/access-log.md`.
 - Device id = `ta-device-id` sent as `X-TA-Device` (and `device=` on the terminal socket); sessions are bound to it at login (`session.access`), sign-out deletes those sessions.
-- Unverified: a real VPS proxy for torinmoon.icu through the SSH tunnel (tests only send the headers). After deploying, open Settings → Account and access and check the caption: "All visits come from the tunnel" means the VPS proxy does not set X-Forwarded-For.
+- Unverified: a real VPS proxy for torinmoon.icu through the SSH tunnel (tests only send the headers). After deploying, open Settings → Account and security and check the caption: "All visits come from the tunnel" means the VPS proxy does not set X-Forwarded-For.
 - Caveat: while TRUSTED_PROXY is on (auto with a tunnel), a local process can spoof X-Forwarded-For; the address is a label only. The "is this request local" checks are unchanged.
 
 ## Browser extension, tcli browser and the site library (v2.121.0, 2026-11-12)

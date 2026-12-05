@@ -120,7 +120,7 @@ function Targets({ targets, revision }) {
 }
 
 function SourcePart({ data, busy, save, act }) {
-  // T-Agent's own skills (`bundled`) are listed apart and never shared: every T-Agent installs them itself (Settings → Tasks and files → Agent skills).
+  // T-Agent's own skills (`bundled`) are listed apart and never shared: every T-Agent installs them itself (Settings → Plugin management → Agent skills).
   const own = data.skills.filter(skill => !skill.bundled);
   const bundled = data.skills.filter(skill => skill.bundled);
   const chosen = own.filter(skill => skill.shared).map(skill => skill.name);
@@ -163,7 +163,7 @@ function SourcePart({ data, busy, save, act }) {
               label={<span translate="no">{skill.name}</span>}
             />
           ))}
-          <Hint id="h5-rule-sync-bundled-note">{t('Each T-Agent installs and updates these itself (Settings → Tasks and files → Agent skills), with the paths of that machine, so they are not shared.')}</Hint>
+          <Hint id="h5-rule-sync-bundled-note">{t('Each T-Agent installs and updates these itself (Settings → Plugin management → Agent skills), with the paths of that machine, so they are not shared.')}</Hint>
         </Box>
       ) : null}
       <SharedClaudeSettings data={data} busy={busy} save={save} />
@@ -335,7 +335,7 @@ function LocalChanges({ changes, busy, act }) {
   );
 }
 
-// `opened` goes up each time the Devices group opens: the settings are read again then. The settings are those of the device chosen in
+// `opened` goes up each time the Connection group opens: the settings are read again then. The settings are those of the device chosen in
 // "Settings for" (DeviceTarget.jsx): this one, or a linked one through the link.
 export function RuleSyncSection(props) {
   const device = useDeviceTarget();

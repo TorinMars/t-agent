@@ -48,10 +48,10 @@ async function openPage(browser, { supported = true, enabled = false, zh = false
   const peerCalls = () => page.evaluate(() => window.calls.filter(call => call.url === '/api/peer-fs/settings'));
   // Leaves Devices when it is shown (back to the list on a phone, another group on a computer), else shows it.
   const toggleGroup = async () => {
-    if (!(await groupShown(page, 'devices'))) { await openSettingsGroup(page, 'devices'); return; }
-    if (await wideLayout(page)) await openSettingsGroup(page, 'account'); else await backToList(page);
+    if (!(await groupShown(page, 'connection'))) { await openSettingsGroup(page, 'connection'); return; }
+    if (await wideLayout(page)) await openSettingsGroup(page, 'account-security'); else await backToList(page);
   };
-  const openGroup = () => openSettingsGroup(page, 'devices');
+  const openGroup = () => openSettingsGroup(page, 'connection');
   return { page, errors, peerCalls, openGroup, toggleGroup };
 }
 
@@ -92,7 +92,7 @@ async function openPage(browser, { supported = true, enabled = false, zh = false
       await page.evaluate(() => { window.peer.enabled = false; });
       const before = (await peerCalls()).filter(call => call.method === 'GET').length;
       await toggleGroup();
-      assert.equal(await groupShown(page, 'devices'), false);
+      assert.equal(await groupShown(page, 'connection'), false);
       await openGroup();
       await page.waitForFunction(count => window.calls.filter(call => call.url === '/api/peer-fs/settings' && call.method === 'GET').length > count, before);
       await page.waitForFunction(() => !document.getElementById('h5-peer-fs-enabled').checked);

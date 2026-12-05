@@ -6,25 +6,21 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { api, confirmAsk, errorText, t } from './common.jsx';
-import { Actions, Feedback, Field, Group, Hint, Section, SettingsCard, SubHeading, SwitchRow, failure, useFeedback } from './Form.jsx';
+import { Actions, Feedback, Field, Hint, Section, SubHeading, SwitchRow, failure, useFeedback } from './Form.jsx';
 import TextField from './TextField.jsx';
 import { BASE } from './attention-feed.mjs';
-import { attentionSettingsSlots } from './attention-slots.mjs';
 import { AttentionGuide } from './AttentionGuide.jsx';
-import { LearnEnabledSection } from './LearnEnabledSettings.jsx';
 import { ScopeLabel, ScopedHeading, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
-import { InTab, LocalOnly, useSettingsTab } from './DeviceTarget.jsx';
-import { partShown } from './settings-tabs.mjs';
+import { LocalOnly } from './DeviceTarget.jsx';
 
-// The "T-Attention" group of the settings sheet: the reminders of this page (the in-page notice and the sound; remembered in this browser) and the
-// CLI tokens (`Authorization: Bearer tatt_...` for the `t-attention` CLI and the listener plugins; only /api/attention* accepts them).
-// The token endpoints take the browser session only. A new token is shown once, here, and never again.
-// Order: the setup guide, the reminders, the components other parts registered (attention-slots.mjs: the plugin list with the notifiers, then the agent
-// skill), the AI summary, the CLI tokens. With the tabs of the sheet each is drawn in the tab that holds it (settings-tabs.mjs); a slot that names its
-// `part` is drawn only in that part's tabs, the others split their own controls (the plugin list, the desktop window).
+// The parts that came from the old "T-Attention" group of the settings sheet, drawn by the groups of SettingsGroups.jsx: the setup guide, the AI summary and the
+// notifiers (Plugin market, Shared tab), the reminders of this page (the in-page notice and the sound; remembered in this browser: Sound and vibration) and the
+// CLI tokens (`Authorization: Bearer tatt_...` for the `t-attention` CLI and the listener plugins; only /api/attention* accepts them: Account and security).
+// The token endpoints take the browser session only. A new token is shown once, here, and never again. The components other parts registered
+// (attention-slots.mjs: the plugin list, the desktop window) are drawn by SettingsGroups.jsx too.
 const when = value => { const at = Date.parse(value || ''); return Number.isFinite(at) ? new Date(at).toLocaleString() : ''; };
 
-function TokenList({ opened }) {
+export function TokenList({ opened }) {
   const [tokens, setTokens] = useState(null);
   const [name, setName] = useState('');
   const [created, setCreated] = useState(null); // { name, token } shown once
@@ -102,14 +98,14 @@ function TokenList({ opened }) {
 }
 
 // The AI summary (off by default): GET / PUT /api/attention/settings/summary { enabled, provider, model, providers }. The providers are the translation
-// providers and their saved keys (Settings → Voice and translation → Translation): the server sends `providers` as a list [{ id, label, hasApiKey, model }] (never a key);
+// providers and their saved keys (Settings → Translation → Translation): the server sends `providers` as a list [{ id, label, hasApiKey, model }] (never a key);
 // a map { id: { label, hasApiKey } } and GET /api/translate/config (when `providers` is missing) are read too. A refused save shows the server's
 // message (409 SUMMARY_PROVIDER_NOT_CONFIGURED: no key saved for that provider).
 const providerMap = list => {
   if (Array.isArray(list)) return Object.fromEntries(list.filter(entry => entry && typeof entry.id === 'string').map(entry => [entry.id, entry]));
   return list && typeof list === 'object' ? list : null;
 };
-function SummarySettings({ opened }) {
+export function SummarySettings({ opened }) {
   const [form, setForm] = useState({ enabled: false, provider: '', model: '' });
   const [providers, setProviders] = useState({});
   const [loaded, setLoaded] = useState(false);
@@ -146,7 +142,7 @@ function SummarySettings({ opened }) {
         {ids.map(id => <option key={id} value={id}>{`${(providers[id] && providers[id].label) || id}${providers[id] && providers[id].hasApiKey === false ? ` (${t('no key saved')})` : ''}`}</option>)}
       </TextField>
       <Field id="h5-attention-summary-model" label="Model (optional)" value={form.model} disabled={!loaded} onChange={event => setForm(current => ({ ...current, model: event.target.value }))} placeholder={t('The provider’s default model')} />
-      <Hint id="h5-attention-summary-privacy">{t('When on, the task’s goal, latest prompt and reply, pending question, changed file names and recent session messages are sent to the chosen provider, with the translation key from Voice and translation. Nothing is sent while off.')}</Hint>
+      <Hint id="h5-attention-summary-privacy">{t('When on, the task’s goal, latest prompt and reply, pending question, changed file names and recent session messages are sent to the chosen provider, with the translation key from Translation. Nothing is sent while off.')}</Hint>
       <Actions><Button id="h5-attention-summary-save" variant="contained" disabled={busy || !loaded} onClick={() => void save()}>{t('Save')}</Button></Actions>
       <Feedback id="h5-attention-summary-feedback" feedback={feedback} />
       <SyncNote id="h5-attention-summary-sync" note={synced} />
@@ -156,7 +152,7 @@ function SummarySettings({ opened }) {
 
 // The reminders of this page: the in-page notice and the sound. There are no system notifications; reminders away from the page come from the
 // notifiers set up under Plugins (Telegram).
-function Reminders({ ui, prefs, setPrefs }) {
+export function Reminders({ ui, prefs, setPrefs }) {
   return (
     <Section id="reminders">
       <ScopedHeading label={<ScopeLabel follow={false} />}><SubHeading>{t('Reminders on this device')}</SubHeading></ScopedHeading>
@@ -167,36 +163,14 @@ function Reminders({ ui, prefs, setPrefs }) {
   );
 }
 
-// `request`: { section, seq } from `ui.actions.openSettings('attention')` (settings-target.mjs) opens the group from outside.
-export function AttentionSettings({ ui, request = null }) {
-  const [prefs, setPrefs] = useState(() => ui.actions.attentionPrefs ? ui.actions.attentionPrefs() : { sound: true });
-  const [opened, setOpened] = useState(0);
-  const { scope } = useSettingsTab();
-  const open = () => {
-    if (ui.actions.attentionPrefs) setPrefs(ui.actions.attentionPrefs());
-    setOpened(count => count + 1);
-  };
+// The setup guide, or its "Show setup guide" button once it is closed or done (AttentionGuide.jsx), at the top of the T-Attention part of the Plugin market group. Its
+// steps act on this machine, but whether it is shown or closed is one choice for every linked device (settings sync group attention-guide): the label says so.
+export function GuideSection({ ui, opened }) {
   return (
-    <Group id="attention" title="T-Attention" onOpen={open} request={request}>
-      {/* The first-run guide, or its "Show setup guide" button once it is closed or done (AttentionGuide.jsx). Its steps act on this machine, so it is a
-          part of the device tab, but whether it is shown or closed is one choice for every linked device (settings sync group attention-guide): the
-          label says so. */}
-      <InTab part="attention-guide">
-        {/* The guide draws its own outlined box (AttentionGuide.jsx), so it is not put in a card. */}
-        <Box id="h5-sec-attention-guide" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 1, '& > #h5-guide-show': { alignSelf: 'flex-start' }, '&:not(:has(> :not([hidden])))': { display: 'none' } }}>
-          <ScopeLabel id="attention-guide" subject="Setup guide shown or hidden" sx={{ alignSelf: 'flex-start' }} />
-          <LocalOnly id="h5-guide-settings-remote"><AttentionGuide ui={ui} place="settings" active={opened} /></LocalOnly>
-        </Box>
-      </InTab>
-      <InTab part="reminders"><Reminders ui={ui} prefs={prefs} setPrefs={setPrefs} /></InTab>
-      {/* SLOT: the settings of other T-Attention parts (attention-slots.mjs: the plugin list, then the agent skill). Nothing is drawn when none is registered. */}
-      {/* Each slot is a card; a card whose component draws nothing visible (an older server) is not shown. */}
-      {attentionSettingsSlots().filter(slot => !slot.part || partShown(slot.part, scope)).map(({ id, Component }) => (
-        <SettingsCard key={id} className="h5-attention-slot" data-slot={id} sx={{ '&:not(:has(> :not([hidden])))': { display: 'none' } }}><Component ui={ui} opened={opened} /></SettingsCard>
-      ))}
-      <InTab part="learn-enabled"><LearnEnabledSection ui={ui} opened={opened} /></InTab>
-      <InTab part="attention-summary"><SummarySettings opened={opened} /></InTab>
-      <InTab part="cli-tokens"><TokenList opened={opened} /></InTab>
-    </Group>
+    // The guide draws its own outlined box (AttentionGuide.jsx), so it is not put in a card.
+    <Box id="h5-sec-attention-guide" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 1, '& > #h5-guide-show': { alignSelf: 'flex-start' }, '&:not(:has(> :not([hidden])))': { display: 'none' } }}>
+      <ScopeLabel id="attention-guide" subject="Setup guide shown or hidden" sx={{ alignSelf: 'flex-start' }} />
+      <LocalOnly id="h5-guide-settings-remote"><AttentionGuide ui={ui} place="settings" active={opened} /></LocalOnly>
+    </Box>
   );
 }

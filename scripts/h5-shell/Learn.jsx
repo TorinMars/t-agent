@@ -39,7 +39,9 @@ import { AUTO_CHECK_MS, alignSpelling, diffWords, hintText, mistakeTag, nearMiss
 import { BUILD_HIDDEN, availableModes, builtAnswer, exerciseFor, exerciseKey, gapFor, goalProgress, hintTile, levelNote, gapLayout, maskedContext, minutesFor, modeOf, pickedNote, sentenceGap, slotLayout, tilesFor } from './learn-model.mjs';
 import { attachVoice, canSpeak, isSpeaking, speakOnce, stopSpeaking, voiceWay } from './learn-speech.mjs';
 import { audioOptions, autoPlays, beginMixedPlayback, createPlayer, studyReadings } from './learn-audio.mjs';
-import { BAILIAN_VOICES, SERVER_ENGINES, TRY_TEXT, createServerVoice, createVoiceEngine, fetchVoiceStatus, saveBailianKey, voiceOptions, voiceState } from './learn-voice.mjs';
+import { BAILIAN_VOICES, SERVER_ENGINES, TRY_TEXT, createServerVoice, createVoiceEngine, fetchVoiceStatus, voiceOptions, voiceState } from './learn-voice.mjs';
+import { BailianKey } from './BailianSettings.jsx';
+import { emitVoiceStatus, onVoiceStatus } from './bailian-status.mjs';
 import { MistakesView, NewReportLine, ReportView, ReportsView } from './LearnMistakes.jsx';
 import { ASK_WIDTH, AskPanel } from './LearnAsk.jsx';
 import { POSITION_KEY, continueParts, decodePosition } from './learn-listen.mjs';
@@ -172,20 +174,20 @@ function voiceNotice(ui, reason) {
 // What the status says for the player of one engine: 404 (no route, an older home), 409 (no key) or null (it may read).
 const downOf = state => (state.reason === 'unsupported' || state.reason === 'home_older' ? 404 : state.reason === 'no_key' ? 409 : null);
 // The status a Bailian key save answered, handed to every useVoiceStatus of the page (the settings and the page's own player).
-const voiceStatusListeners = new Set();
+// A key saved in Settings (BailianSettings.jsx) comes through the same channel (bailian-status.mjs), so a player that was down for the missing key reads again.
 function voiceStatusChanged(next) {
   const player = getServerVoice();
   if (player) player.setDown(downOf(voiceState(next)));
-  for (const listener of voiceStatusListeners) listener(next);
+  emitVoiceStatus(next);
 }
+onVoiceStatus(next => { if (serverVoice) serverVoice.setDown(downOf(voiceState(next))); });
 // Whether a server voice can read (GET /api/learn/speech/status), asked when one is chosen and again with `again`, and taken from a key save
 // (voiceStatusChanged). No key and an engine without the voice make every play of that engine use this device's voice at once (`setDown`).
 function useVoiceStatus(engine, again = 0) {
   const [status, setStatus] = useState(null);
   const server = SERVER_ENGINES.includes(engine);
   useEffect(() => {
-    voiceStatusListeners.add(setStatus);
-    return () => { voiceStatusListeners.delete(setStatus); };
+    return onVoiceStatus(setStatus);
   }, []);
   useEffect(() => {
     if (!server) return undefined;
@@ -246,7 +248,7 @@ function Learn({ state, ui }) {
   const [listen, setListen] = useState(null);
   const [listenResume, setListenResume] = useState(false);
   const open = next => { if (next && next.kind === 'listen') { setListenResume(Boolean(next.resume)); setListen('full'); return; } setView({ ...next, seq: Date.now() }); };
-  const openTranslator = () => { ui.actions.closeLearn(); ui.actions.openSettings('voice-translate'); };
+  const openTranslator = () => { ui.actions.closeLearn(); ui.actions.openSettings('translation'); };
   const modes = availableModes(speech);
   // Leaving a practice series (back arrow, back button, Escape) goes through the series, which posts what was answered and returns to the coach.
   const seriesLeave = useRef(null);
@@ -296,8 +298,7 @@ function Learn({ state, ui }) {
       setListenResume(false);
       setListen('full');
     };
-    voiceStatusListeners.add(onStatus);
-    return () => { voiceStatusListeners.delete(onStatus); };
+    return onVoiceStatus(onStatus);
   }, []);
   const listenNode = listen ? (
     <ListenSlot key="listen" phone={phone} settings={data.settings} setSettings={data.setSettings} ui={ui} hush={hush} autoResume={listenResume} hear={hearWord}
@@ -2259,7 +2260,7 @@ function SentenceWithGap({ cloze, result, compact = false, card = null }) {
 }
 
 // `text`: what needs the translator (an English dictionary key); word meanings unless told otherwise.
-export function TranslatorNotice({ onOpen, sx, id = 'h5-learn-no-translator', text = 'Word meanings need a translator. Set one up in Settings → Voice and translation.' }) {
+export function TranslatorNotice({ onOpen, sx, id = 'h5-learn-no-translator', text = 'Word meanings need a translator. Set one up in Settings → Translation.' }) {
   return (
     <Alert severity="info" id={id} sx={sx} action={<Button color="inherit" size="small" id="h5-learn-open-translator" onClick={onOpen}>{t('Open Settings')}</Button>}>
       {t(text)}
@@ -2741,7 +2742,7 @@ function SettingsView({ frame, ui, data, openTranslator, open, focus = '' }) {
       {/* Coach: shown by a server whose learning settings have the coach's fields ("Coach settings" in docs/design/learn-english-coach-page.md). */}
       {settings && typeof current.coach_memory === 'boolean' ? <CoachSettings current={current} busy={busy} save={save} ui={ui} focus={focus === 'coach'} /> : null}
       <Card sx={{ p: 2 }}>
-        <Typography variant="body2" color="text.secondary">{t('Word meanings come from the translator in Settings → Voice and translation.')}</Typography>
+        <Typography variant="body2" color="text.secondary">{t('Word meanings come from the translator in Settings → Translation.')}</Typography>
         <Button id="h5-learn-translator-settings" sx={{ mt: 1, ml: -1 }} onClick={openTranslator}>{t('Open Settings')}</Button>
       </Card>
     </ViewFrame>
@@ -2862,56 +2863,6 @@ const VOICE_FAILURES = {
   media: 'This browser could not play the Bailian audio.',
   other: 'The Bailian voice is not available right now',
 };
-// The Bailian key: a workspace id and a write-only key with Save, or "Key saved" with Remove once the server has one.
-function BailianKey({ state, busy, onSaved }) {
-  const [workspace, setWorkspace] = useState('');
-  const [key, setKey] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const send = async body => {
-    setSaving(true);
-    setError('');
-    try {
-      const next = await saveBailianKey(body);
-      setKey('');
-      if (body) setWorkspace('');
-      onSaved(next);
-    } catch (failure) {
-      setError(failure && failure.message ? failure.message : 'The Bailian voice is not available right now');
-    } finally {
-      setSaving(false);
-    }
-  };
-  if (state.hasKey) {
-    return (
-      <Box id="h5-learn-voice-key-part" data-saved="true" sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minHeight: 44 }}>
-        <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-          <Typography id="h5-learn-voice-key-saved" variant="body2">{t('Key saved')}</Typography>
-          {state.workspace ? <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{tf('Workspace {1}', state.workspace)}</Typography> : null}
-        </Box>
-        <Button id="h5-learn-voice-key-remove" color="error" disabled={busy || saving} onClick={() => void send(null)} sx={{ minHeight: 44 }}>{t('Remove')}</Button>
-        {error ? <Typography id="h5-learn-voice-key-error" variant="body2" color="error" sx={{ flexBasis: '100%' }}>{t(error)}</Typography> : null}
-      </Box>
-    );
-  }
-  const ready = Boolean(workspace.trim() && key.trim());
-  return (
-    <Box id="h5-learn-voice-key-part" data-saved="false" component="form" autoComplete="off"
-      onSubmit={event => { event.preventDefault(); if (ready && !saving) void send({ api_key: key, workspace }); }}
-      sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <TextField id="h5-learn-voice-workspace" size="small" label={t('Workspace ID')} value={workspace} disabled={busy || saving}
-        onChange={event => setWorkspace(event.target.value)} autoComplete="off" spellCheck={false}
-        helperText={t('From the API Host of your workspace in the Bailian console; you can paste the whole host.')} />
-      <TextField id="h5-learn-voice-key" size="small" type="password" label={t('Bailian API key')} value={key} disabled={busy || saving}
-        onChange={event => setKey(event.target.value)} autoComplete="new-password" spellCheck={false}
-        helperText={t('Kept on the server and never shown again.')} />
-      <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <Button id="h5-learn-voice-key-save" type="submit" variant="contained" disabled={busy || saving || !ready} sx={{ minHeight: 44 }}>{saving ? t('Saving…') : t('Save')}</Button>
-      </Box>
-      {error ? <Typography id="h5-learn-voice-key-error" variant="body2" color="error">{t(error)}</Typography> : null}
-    </Box>
-  );
-}
 function VoiceChoice({ current, busy, save }) {
   const chosen = voiceOptions(current);
   const options = audioOptions(current);

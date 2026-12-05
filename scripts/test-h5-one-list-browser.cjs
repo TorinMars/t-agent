@@ -9,7 +9,7 @@
 // status line of each session and the counts on the filter chips.
 // H5_SHOT_DIR=<dir> saves screenshots of a list with two services.
 const { chromium } = require('playwright');
-const { openGroup: openSettingsGroup, engineActions } = require('./settings-test-helper.cjs');
+const { openGroup: openSettingsGroup, backToList, engineActions } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -60,6 +60,9 @@ async function serve(world, route) {
   if (world.ids && pathname === '/api/system/version') return json(route, { app_version: '2.103.0', boot_id: 'b1', engine_name: 'MacBook', instance_id: LOCAL_ID });
   if (world.ids && pathname === '/api/task-order') return json(route, { order: [], updated_at: 1 });
   if (pathname === '/api/service-links') return json(route, { supported: true, links: world.linked ? [{ id: 'l1', remote_server_id: 7, peer_url: 'http://peer.test', peer_name: 'VPS', role: 'initiator', online: true, state: 'online', shared: {} }] : [] });
+  // The linked device has a tab in Settings (its own "Show in task list" switch is in the Info group of its tab).
+  if (pathname === '/api/device-settings/devices') return json(route, { devices: world.remote ? [{ id: 7, name: 'VPS', online: true, supported: true, company_computer: false }] : [] });
+  if (pathname === '/api/settings-sync') return json(route, { supported: true, scopes: {}, keys: [], peers: world.remote ? [{ name: 'VPS', online: true, supported: true, last_sync_at: new Date().toISOString(), last_error: null }] : [] });
   if (pathname === '/api/task-list/hidden-devices') {
     if (!world.hiddenRoute) return json(route, { error: 'not found' }, 404);
     if (method === 'PUT') {
@@ -166,10 +169,22 @@ function tools(page, wide) {
   const openEngines = async () => {
     await page.evaluate(() => window.H5UI.actions.openSettings());
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
-    await openSettingsGroup(page, 'devices');
+    await openSettingsGroup(page, 'connection');
+  };
+  // The Info group of a device's tab ('local' or '7'): its own "Show in task list" switch.
+  const openShown = async tab => {
+    await page.evaluate(() => window.H5UI.actions.openSettings());
+    await page.locator('#h5-settings').waitFor({ state: 'visible' });
+    await backToList(page);
+    const button = page.locator(`#h5-settings-tab-${tab}`);
+    await button.scrollIntoViewIfNeeded();
+    await button.click();
+    await page.waitForFunction(id => document.getElementById(`h5-settings-tab-${id}`).getAttribute('aria-selected') === 'true', tab);
+    await openSettingsGroup(page, 'info');
+    await page.locator('#h5-shown-devices .h5-engine-visible').first().waitFor({ state: 'attached' });
   };
   const closeSettings = async () => { await page.evaluate(() => window.H5UI.actions.closeSettings()); await page.locator('#h5-settings').waitFor({ state: 'hidden' }); };
-  return { press, section, row, sheet, socketPath, waitSocket, shownName, service, openTask, taskMenu, menuItem, addSession, notice, openEngines, closeSettings };
+  return { press, section, row, sheet, socketPath, waitSocket, shownName, service, openTask, taskMenu, menuItem, addSession, notice, openEngines, openShown, closeSettings };
 }
 const lastWrite = (world, method, pathname) => world.writes.filter(([m, p]) => m === method && p === pathname).at(-1);
 const count = (list, item) => list.filter(entry => entry === item).length;
@@ -495,6 +510,7 @@ async function testOneService(browser, wide) {
   assert.equal(await page.locator('#h5-archived-toggle').count(), 1, `${label}: Archived is there`);
   await t.openEngines();
   await page.locator('#h5-engine-empty').waitFor();
+  await openSettingsGroup(page, 'info');
   assert.equal(await page.locator('.h5-engine-visible').count(), 0, `${label}: the setting is absent with one device`);
   assert.deepEqual(world.pageErrors, [], `${label}: no page errors`);
   await context.close();
@@ -574,12 +590,17 @@ async function testHidden(browser, wide) {
   assert.equal((await engineActions(page, 7)).includes('h5-engine-edit'), false, `${label}: a linked row cannot be edited`);
   const remoteSwitch = page.locator('.h5-engine-visible[data-device="remote:7"] input');
   const localSwitch = page.locator('.h5-engine-visible[data-device="local"] input');
+  // Each tab's Info group has the switch of its own device only: the linked device's in its tab, this machine's in "This device".
+  await t.openShown('7');
   await remoteSwitch.waitFor({ state: 'attached' });
+  assert.equal(await page.locator('.h5-engine-visible').count(), 1, `${label}: one switch in a tab`);
   assert.equal(await remoteSwitch.isChecked(), true, `${label}: shown by default`);
-  assert.equal(await localSwitch.isDisabled(), false, `${label}: two devices can be switched`);
+  assert.equal(await remoteSwitch.isDisabled(), false, `${label}: two devices can be switched`);
   await remoteSwitch.click();
   await page.waitForFunction(() => window.H5UI.get().hiddenDevices.keys.includes('remote:7'));
   assert.deepEqual(world.hidden, ['remote:7'], `${label}: saved on the service`);
+  await t.openShown('local');
+  await localSwitch.waitFor({ state: 'attached' });
   assert.equal(await localSwitch.isDisabled(), true, `${label}: the last visible device cannot be hidden`);
   await t.closeSettings();
 
@@ -634,7 +655,7 @@ async function testHidden(browser, wide) {
   void opensBefore;
 
   // Shown again: rows, count and feed come back; the switch works from a reload.
-  await t.openEngines();
+  await t.openShown('7');
   await page.locator('.h5-engine-visible[data-device="remote:7"] input').click();
   await page.waitForFunction(() => !window.H5UI.get().hiddenDevices.keys.includes('remote:7'));
   await t.closeSettings();
@@ -647,9 +668,10 @@ async function testHidden(browser, wide) {
   await page.waitForFunction(() => window.H5UI.get().activeCount === 2);
 
   // Hiding this machine, the service remains alone: no tags, only its rows.
-  await t.openEngines();
+  await t.openShown('local');
   await page.locator('.h5-engine-visible[data-device="local"] input').click();
   await page.waitForFunction(() => window.H5UI.get().hiddenDevices.keys.includes('local'));
+  await t.openShown('7');
   assert.equal(await page.locator('.h5-engine-visible[data-device="remote:7"] input').isDisabled(), true, `${label}: the last visible one, the other way round`);
   await t.closeSettings();
   await t.sheet();
@@ -669,6 +691,7 @@ async function testOlderServer(browser, wide) {
   await t.row('remote:7', 'Alpha').waitFor();
   await t.openEngines();
   await page.locator('.h5-engine-row[data-engine="7"]').waitFor();
+  await openSettingsGroup(page, 'info');
   assert.equal(await page.locator('.h5-engine-visible').count(), 0, `${label}: an older server has no switches`);
   assert.deepEqual(world.pageErrors, [], `${label}: no page errors`);
   await context.close();

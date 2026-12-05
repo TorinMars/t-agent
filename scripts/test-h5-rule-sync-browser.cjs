@@ -132,7 +132,7 @@ function helpers(page, wide) {
     // The old group id still opens its part, now in Settings → Devices (h5.js openSettings, settings-target.mjs).
     await page.evaluate(() => window.H5UI.actions.openSettings('rule-sync'));
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
-    await page.waitForFunction(() => { const group = document.getElementById('h5-set-devices'); const pageNode = document.getElementById('h5-settings-page'); return group && !group.hidden && (!pageNode || !pageNode.contains(group) || !pageNode.classList.contains('MuiModal-hidden')); });
+    await page.waitForFunction(() => { const group = document.getElementById('h5-set-connection'); const pageNode = document.getElementById('h5-settings-page'); return group && !group.hidden && (!pageNode || !pageNode.contains(group) || !pageNode.classList.contains('MuiModal-hidden')); });
     await page.locator('#h5-rule-sync-role').waitFor();
     await page.locator('#h5-sec-rule-sync').scrollIntoViewIfNeeded();
     await settled();
@@ -183,7 +183,7 @@ async function testSource(browser, { wide = false } = {}) {
     assert.equal(await page.locator(`#h5-rule-sync-skill-${name}`).isChecked(), false, `${name} is never shared`);
     assert.equal(await page.locator(`.h5-rule-sync-skill[data-skill="${name}"]`).innerText(), name, `${name} has no note`);
   }
-  assert.equal(await page.locator('#h5-rule-sync-bundled-note').innerText(), 'Each T-Agent installs and updates these itself (Settings → Tasks and files → Agent skills), with the paths of that machine, so they are not shared.');
+  assert.equal(await page.locator('#h5-rule-sync-bundled-note').innerText(), 'Each T-Agent installs and updates these itself (Settings → Plugin management → Agent skills), with the paths of that machine, so they are not shared.');
   assert.equal(await page.locator('.h5-rule-sync-target').count(), 3);
   assert.equal(await page.locator('.h5-rule-sync-target[data-target="l1"] .h5-rule-sync-status').innerText(), 'Up to date');
   assert.match(await page.locator('.h5-rule-sync-target[data-target="l1"]').innerText(), /Revision a1b2c3d4/);

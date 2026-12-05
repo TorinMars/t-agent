@@ -124,7 +124,7 @@ function tools(page) {
     return [...seen.values()];
   });
   const group = async part => {
-    const id = { engines: 'devices', 'service-links': 'devices' }[part] || part; // both are in Devices since the settings sheet was tidied up
+    const id = { engines: 'connection', 'service-links': 'connection' }[part] || part; // both are in Connection since the settings sheet was tidied up
     await openSettingsGroup(page, id);
   };
   const openEngines = async () => {
@@ -192,10 +192,10 @@ async function testNamesShown(browser) {
   assert.deepEqual(await page.locator('.h5-engine-row .h5-engine-name').allTextContents(), ['MacBook', 'Old box', 'Peer', 'VPS'], 'Engines: the names, by name');
   for (const key of ['local', 7, 8, 9]) assert.ok((await engineActions(page, key)).includes('h5-engine-rename'), `Engines: Rename on every row, this machine and the linked one too (${key})`);
   assert.equal((await engineActions(page, 9)).includes('h5-engine-edit'), false, 'Engines: a linked row still cannot edit its connection');
-  assert.equal(await page.locator('.h5-engine-row .h5-engine-visible').count(), 4, 'Engines: "Show in task list" on every row');
+  assert.equal(await page.locator('.h5-engine-row .h5-engine-visible').count(), 0, 'Engines: "Show in task list" is not in the device list');
   const box = await t.engineRow('local').locator('.h5-engine-more').boundingBox();
   assert.ok(box.height >= 44 && box.width >= 44, `Engines: the "more" button is a 44px target (${box.height})`);
-  if (SHOTS) await page.locator('#h5-set-devices').screenshot({ path: path.join(SHOTS, 'engine-name-engines-390.png') });
+  if (SHOTS) await page.locator('#h5-set-connection').screenshot({ path: path.join(SHOTS, 'engine-name-engines-390.png') });
 
   // "Edit connection" of a row that can be renamed has no name field any more: the name has one way to change.
   await engineAction(page, 7, 'h5-engine-edit');
@@ -203,6 +203,11 @@ async function testNamesShown(browser) {
   assert.equal(await page.locator('#h5-engine-edit-name').count(), 0, 'Edit connection: no name field with Rename');
   await page.locator('#h5-engine-edit-cancel').tap();
   await page.locator('#h5-engine-edit [role="dialog"]').waitFor({ state: 'hidden' });
+
+  // Info: the switch of the device of the tab only (this machine), under its own name.
+  await t.group('info');
+  assert.equal(await page.locator('#h5-set-info .h5-engine-visible').count(), 1, 'Info: "Show in task list" for the device of the tab');
+  assert.equal(await page.locator('#h5-set-info .h5-engine-visible .h5-engine-name').textContent(), 'MacBook', 'Info: the switch of this machine, by its name');
 
   await t.group('service-links');
   await page.locator('.h5-link-row .h5-link-name').waitFor();
@@ -411,7 +416,7 @@ async function testLongNames(browser) {
   assert.equal(await cut('.h5-engine-row[data-engine="7"] .h5-engine-name'), true, 'Engines: a remote name is cut');
   assert.equal(await t.engineRow(7).locator('.h5-engine-name').getAttribute('title'), long);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 320), 'no horizontal scroll');
-  if (SHOTS) await page.locator('#h5-set-devices').screenshot({ path: path.join(SHOTS, 'engine-name-long-320.png') });
+  if (SHOTS) await page.locator('#h5-set-connection').screenshot({ path: path.join(SHOTS, 'engine-name-long-320.png') });
   await t.openRename(7);
   assert.equal(await page.locator('#h5-engine-rename-current').textContent(), long, 'dialog: the full name');
   const wraps = await page.evaluate(() => { const node = document.getElementById('h5-engine-rename-current'); return node.scrollWidth <= node.clientWidth; });

@@ -1,7 +1,7 @@
 // The tabs at the top of the settings sheet ("Settings of a linked device" in docs/design/linked-device-settings.md): Shared, then every device by name (this
 // device among them, with "This device" under its name; the one order of devices of device-order.mjs). A tab
-// shows only the parts whose changes belong to it: Shared holds the parts copied to every linked device (and Telegram, one setting with one sender),
-// a device tab holds the "This device only" parts of that device (a linked device's are read and saved through /api/device-settings, DeviceTarget.jsx).
+// shows only the groups whose changes belong to it: Shared holds the groups of the settings copied to every linked device (and Telegram, one setting with one
+// sender), a device tab holds the groups of that device (a linked device's are read and saved through /api/device-settings, DeviceTarget.jsx).
 // The Shared tab exists only while the settings sync shares with a linked device (`shared`, DeviceTarget.jsx). Without it (the sync is turned off,
 // or no linked device takes part in it) the tabs are this device and each linked device, and this device's tab draws every part: the shared ones
 // are then this device's own. Pure functions, no React: which part is in which tab, which group has anything in a tab, the tab a part opened from
@@ -17,57 +17,35 @@ export const LOCAL_TAB = 'local';
 export const TAB_KEY = 't-agent.settings-tab';
 const OLD_KEY = 't-agent.settings-device'; // the device chosen in "Settings for" before the tabs (a row id)
 
-// Every part of the sheet: its group and its scope ('shared', 'telegram', 'device', or 'all' for a part drawn the same in every tab). The ids are the setting ids of GET /api/settings-sync where
+// Every part of the sheet: its group (settings-target.mjs GROUPS) and its scope ('shared', 'telegram', 'device', or 'all' for a part drawn the same in every tab).
+// The scope says in which tab the part is drawn, so a group holds parts of one scope only (test/h5-settings-tabs.test.js): the Shared tab's groups hold
+// 'shared', 'telegram' and 'all' parts, a device tab's groups hold 'device' and 'all' parts. The ids are the setting ids of GET /api/settings-sync where
 // there is one, and the part ids of settings-target.mjs (every one of those is here, so opening a part from code knows its tab).
 export const PARTS = {
-  workdir: ['tasks-files', 'device'],
-  oss: ['tasks-files', 'shared'], // with the tcli switch (oss-agent-access)
-  'agent-skills-wanted': ['tasks-files', 'shared'], // "Skills on every device": which of T-Agent's skills every engine installs (WantedSkills.jsx)
-  'agent-skills': ['tasks-files', 'device'], // each device's status of those skills, with its manual Install
-  'claude-code': ['tasks-files', 'device'], // T-Agent's own copy of Claude Code and the choice of `claude` (ClaudeCodeSettings.jsx)
-  'browser-ext': ['tasks-files', 'device'],
-  'browser-workflows': ['tasks-files', 'shared'], // the steps an agent session runs again (BrowserWorkflows.jsx)
-  'browser-sites': ['tasks-files', 'shared'],
-  'agent-backends': ['tasks-files', 'shared'], // where Claude sessions send their requests: the DeepSeek and GLM keys and models (AgentBackends.jsx)
-  'agent-config': ['tasks-files', 'shared'], // the model, thinking effort and approval level of a new Claude session (SessionDefaults.jsx)
-  voice: ['voice-translate', 'shared'], // its "Enable voice input" checkbox is this browser's, labelled so, and stays with the part
-  translate: ['voice-translate', 'shared'],
-  // Vibration on key taps (KeyboardSettings.jsx): kept in this browser, so it is drawn in every device tab as this device's own (its label stays
-  // "This device only"), never in Shared.
-  'key-haptics': ['keyboard', 'device'],
-  'main-engine': ['devices', 'shared'], // the engine that holds the core settings (MainEngine.jsx); drawn only while there is a Shared tab, and never locked
-  'settings-sync': ['devices', 'shared'], // the status line of the shared settings, with "Sync now"
-  'task-list-devices': ['devices', 'shared'], // "Show in task list"
-  'engine-name': ['devices', 'device'], // the device list, where each row renames its own device
-  link: ['devices', 'device'],
-  'peer-fs': ['devices', 'device'],
-  'sign-in': ['devices', 'device'], // whether this device accepts sign-in hand-overs from its linked devices (SignInHandover.jsx)
-  'public-address': ['devices', 'device'], // the web address of this device behind a reverse proxy (PublicAddress.jsx)
-  'rule-sync': ['devices', 'device'],
-  advanced: ['devices', 'device'],
-  environment: ['devices', 'all'], // a table of every machine (EnvironmentCompare.jsx): the same whichever tab is chosen
-  connect: ['devices', 'device'],
-  remote: ['devices', 'device'],
-  'attention-guide': ['attention', 'device'],
-  reminders: ['attention', 'device'],
-  listeners: ['attention', 'device'],
-  'plugin-market': ['attention', 'device'], // plugins are installed on this machine
-  'learn-enabled': ['attention', 'shared'], // the "English learning" switch (LearnEnabledSettings.jsx), one choice for every linked engine (settings sync group learn-enabled); English learning is listed as a plugin of the market
-  'notifier-plugins': ['attention', 'shared'],
-  telegram: ['attention', 'telegram'],
-  'notify-rules': ['attention', 'shared'],
-  'widget-enabled': ['attention', 'device'],
-  'widget-language': ['attention', 'shared'],
-  'attention-summary': ['attention', 'shared'],
-  'attention-skill': ['attention', 'device'], // the line that points to Agent skills
-  'cli-tokens': ['attention', 'device'],
-  access: ['account', 'device'],
-  authenticator: ['account', 'device'],
-  passkeys: ['account', 'device'], // a passkey belongs to the address (host name) of one server (Passkeys.jsx)
-  // Devices and sign-ins (AccessLog.jsx): the access log of this machine's own server, not synced; the alert switch is one choice for every linked
-  // engine (settings sync group access-alerts).
-  'access-devices': ['account', 'device'],
-  'access-alerts': ['account', 'shared'],
+  // ---- Shared tab ----
+  'main-engine': ['main-engine', 'shared'], // the engine that holds the core settings (MainEngine.jsx); drawn only while there is a Shared tab, and never locked
+  'settings-sync': ['main-engine', 'shared'], // the status line of the shared settings, with "Sync now"
+  cos: ['tencent-cloud', 'shared'], // Tencent Cloud COS: keys, bucket and "Use for image and file upload" (StorageSettings.jsx)
+  oss: ['alibaba-cloud', 'shared'], // Alibaba Cloud OSS with the tcli switch (oss-agent-access)
+  bailian: ['alibaba-cloud', 'shared'], // the Bailian key and workspace of the Learn voice, and its region (BailianSettings.jsx)
+  deepseek: ['deepseek', 'shared'], // the DeepSeek key and Claude models (AgentBackends.jsx)
+  glm: ['glm', 'shared'], // the GLM key, region, Coding Plan key and Claude models (AgentBackends.jsx)
+  translate: ['translation', 'shared'],
+  voice: ['translation', 'shared'], // its "Enable voice input" checkbox is this browser's, labelled so, and stays with the part
+  'access-alerts': ['security', 'shared'], // one choice for every linked engine (settings sync group access-alerts)
+  'agent-config': ['claude', 'shared'], // the model, thinking effort and approval level of a new Claude session (SessionDefaults.jsx)
+  'agent-skills-wanted': ['claude', 'shared'], // "Skills on every device": which of T-Agent's skills every engine installs (WantedSkills.jsx)
+  'browser-skill': ['plugins', 'shared'], // the browser skill switch: the same choice as its row of "Skills on every device"
+  'browser-workflows': ['plugins', 'shared'], // the steps an agent session runs again (BrowserWorkflows.jsx)
+  'browser-sites': ['plugins', 'shared'],
+  'attention-guide': ['plugins', 'shared'], // whether the setup guide is shown or closed is one choice for every linked device (settings sync group attention-guide); its steps act on this machine
+  'notifier-plugins': ['plugins', 'shared'],
+  telegram: ['plugins', 'telegram'],
+  'notify-rules': ['plugins', 'shared'],
+  'widget-language': ['plugins', 'shared'],
+  'attention-summary': ['plugins', 'shared'],
+  'learn-enabled': ['plugins', 'shared'], // the "English learning" switch (LearnEnabledSettings.jsx), one choice for every linked engine (settings sync group learn-enabled)
+  'learn-settings': ['plugins', 'shared'], // the line that opens the Learn settings (the learning settings are shared and live in Learn)
   // Usage data (UsageData.jsx): the switch is one choice for every linked engine (settings sync group usage-record); the data is one set for the
   // linked normal engines, so its cards are the same in every tab.
   'usage-record': ['usage-data', 'shared'],
@@ -80,7 +58,45 @@ export const PARTS = {
   'usage-time-record': ['usage-data', 'all'],
   'usage-memories': ['usage-data', 'all'],
   'usage-digest': ['usage-data', 'all'],
+  // ---- Device tabs ----
+  'device-info': ['info', 'device'], // the device itself: its name, "Company computer", version, check for updates, Restart (Engines.jsx)
+  'task-list-devices': ['info', 'device'], // "Show in task list" of this device. Its data stays one choice for all linked devices (the label says so), it is drawn in the device's tab
+  workdir: ['info', 'device'],
+  'public-address': ['info', 'device'], // the web address of this device behind a reverse proxy (PublicAddress.jsx)
+  'claude-code': ['info', 'device'], // T-Agent's own copy of Claude Code and the choice of `claude` (ClaudeCodeSettings.jsx)
+  'mac-app': ['info', 'device'], // the T-Agent macOS app on this Mac (MacApp.jsx); drawn on a macOS server only
+  'plugin-market': ['plugin-management', 'device'], // plugins are installed on this machine: the marketplace and the installed plugins (PluginSettings.jsx)
+  'browser-ext': ['plugin-management', 'device'],
+  'widget-enabled': ['plugin-management', 'device'],
+  listeners: ['plugin-management', 'device'],
+  'agent-skills': ['plugin-management', 'device'], // each device's status of the shared skills, with its manual Install
+  // Vibration on key taps (KeyboardSettings.jsx): kept in this browser, so it is drawn in every device tab as this device's own (its label stays
+  // "This device only"), never in Shared.
+  'key-haptics': ['sound-vibration', 'device'],
+  reminders: ['sound-vibration', 'device'],
+  'engine-name': ['connection', 'device'], // the device list, where each row renames its own device
+  link: ['connection', 'device'],
+  'peer-fs': ['connection', 'device'],
+  'sign-in': ['connection', 'device'], // whether this device accepts sign-in hand-overs from its linked devices (SignInHandover.jsx)
+  'rule-sync': ['connection', 'device'], // each device chooses its own role (RuleSync.jsx); Claude in the Shared tab points to it
+  environment: ['connection', 'all'], // a table of every machine (EnvironmentCompare.jsx): the same whichever tab is chosen
+  advanced: ['connection', 'device'],
+  connect: ['connection', 'device'],
+  remote: ['connection', 'device'],
+  access: ['account-security', 'device'],
+  authenticator: ['account-security', 'device'],
+  passkeys: ['account-security', 'device'], // a passkey belongs to the address (host name) of one server (Passkeys.jsx)
+  // Devices and sign-ins (AccessLog.jsx): the access log of this machine's own server, not synced.
+  'access-devices': ['account-security', 'device'],
+  'cli-tokens': ['account-security', 'device'],
 };
+
+// The groups of the page in their order (settings-target.mjs gives each its title and words): the ones of the Shared tab, then the ones of a device tab. A group
+// belongs to one kind of tab. Without a Shared tab this device's tab draws the device groups followed by the shared groups.
+export const SHARED_GROUPS = ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
+export const DEVICE_GROUPS = ['info', 'plugin-management', 'sound-vibration', 'connection', 'account-security'];
+// The scope of the tab that draws a group: 'shared' or 'device' (null for an unknown group).
+export const groupTab = group => (SHARED_GROUPS.includes(group) ? 'shared' : DEVICE_GROUPS.includes(group) ? 'device' : null);
 
 // Whether the tabs are drawn, and whether one of them is Shared. `loaded`: the device list was read; `linked`: what the settings sync said (true: it
 // shares with a linked device, false: it does not, or it is turned off; null: not read yet); `devices`: the linked devices of the device list. The
@@ -105,22 +121,22 @@ export function partShown(id, scope) {
   if (!scope || !Object.hasOwn(PARTS, id)) return true;
   return holds(scope, PARTS[id][1]);
 }
-// Whether a group has any part in a tab of that scope (a group with nothing there is hidden).
+// Whether a group is drawn in a tab of that scope: the Shared tab draws the shared groups, a device tab the device groups, no tabs (null) every group.
 export function groupShown(group, scope) {
   if (!scope) return true;
-  return Object.values(PARTS).some(([of, partScope]) => of === group && holds(scope, partScope));
+  return groupTab(group) === scope;
 }
 
 // The tab a target of `ui.actions.openSettings(id)` ({ group, section }, settings-target.mjs) needs, from the current tab. A part: the tab that holds
-// it (a per-device part opens on this device's tab, whichever device was shown). A whole group: the current tab when it has parts of that group, else
-// Shared when the group has shared parts, else this device. Without a Shared tab, this device's tab holds what Shared would. No tabs: null.
+// it (a part of a device group opens on this device's tab, whichever device was shown). A whole group: the current tab when it draws that group, else
+// Shared for a shared group, else this device. Without a Shared tab, this device's tab holds what Shared would. No tabs: null.
 export function tabForTarget(target, current, { shared = true } = {}) {
   if (current === null || current === undefined) return null;
   if (!target) return current;
   const home = shared ? SHARED_TAB : LOCAL_TAB;
-  if (target.section && Object.hasOwn(PARTS, target.section)) return holds('shared', PARTS[target.section][1]) ? home : LOCAL_TAB;
+  if (target.section && Object.hasOwn(PARTS, target.section)) return groupTab(PARTS[target.section][0]) === 'shared' ? home : LOCAL_TAB;
   if (groupShown(target.group, tabScope(current, { shared }))) return current;
-  return groupShown(target.group, 'shared') ? home : LOCAL_TAB;
+  return groupTab(target.group) === 'shared' ? home : LOCAL_TAB;
 }
 
 // The tab to show: the remembered one when it still means something, else the first tab (Shared, or this device without a Shared tab). A device that

@@ -4,7 +4,7 @@
 
 ## Access log
 
-Which devices use this server, from which address, and the sign-ins, so the person can spot use that is not theirs, get an alert in T-Attention and sign a device out (the user's request, 2026-11-25). Server: `services/access-log.js`, `lib/client-ip.js`, `routes/access.js` (`/api/access`), the hooks in `server.js` and `routes/auth.js`. Page: Settings → Account and access → "Devices and sign-ins" ([page-files-and-settings.md](page-files-and-settings.md)).
+Which devices use this server, from which address, and the sign-ins, so the person can spot use that is not theirs, get an alert in T-Attention and sign a device out (the user's request, 2026-11-25). Server: `services/access-log.js`, `lib/client-ip.js`, `routes/access.js` (`/api/access`), the hooks in `server.js` and `routes/auth.js`. Page: Settings → Account and security → "Devices and sign-ins" ([page-files-and-settings.md](page-files-and-settings.md)).
 
 **Where it lives.** On this machine only, never synced: a company computer or another engine keeps its own log of the visits it gets. Only the switch "Alert me about new devices" is shared (settings sync group `access-alerts`, `access_alerts_v1`, [settings-sync.md](settings-sync.md)). `/v1/info` lists `access:log` (nothing is served on `/v1`).
 

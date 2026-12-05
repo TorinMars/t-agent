@@ -9,7 +9,7 @@ import { Actions, Feedback, Field, Hint, Section, failure, useFeedback, useUnsav
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { DANGEROUS, EFFORTS, MODELS, MODEL_EXAMPLE, PERMISSIONS, WARNING, changed, chooseModel, draftOf, modelChoice, modelProblem, needsConfirm, saveValues } from './session-defaults.mjs';
 
-// "Defaults for new sessions", a part of the Settings group "Tasks and files" (`#h5-sec-agent-config`; "Defaults for new Claude sessions" in docs/design/agent-backends.md):
+// "Defaults for new sessions", a part of the Settings group "Claude" (`#h5-sec-agent-config`; "Defaults for new Claude sessions" in docs/design/agent-backends.md):
 // the model, the thinking effort and the approval level T-Agent gives a NEW Claude session. One shared setting (the settings sync group `agent-config`): the
 // choices are the `defaults.claude` of GET and PUT /api/agent-config, so the other keys saved there stay as they are. "Claude Code's default" is no value.
 // The dangerous approval level is in the error colour, has a warning line under it, and asks once more before it is saved. Save is off until something changes.
@@ -38,7 +38,7 @@ export function SessionDefaultsSection({ opened }) {
   const [busy, setBusy] = useState(false);
   const [feedback, say, clearSaved] = useFeedback();
   const [synced, track] = useSyncAfterSave('agent-config');
-  const guard = useUnsavedGuard(draft, { title: 'Defaults for new sessions', group: 'tasks-files' });
+  const guard = useUnsavedGuard(draft, { title: 'Defaults for new sessions', group: 'claude' });
   const reset = claude => { const base = draftOf(claude); setSaved(claude); setDraft(base); guard.loaded(base); };
   const load = async () => {
     try {

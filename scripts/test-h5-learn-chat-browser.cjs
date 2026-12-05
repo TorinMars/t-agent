@@ -457,7 +457,7 @@ const menuGone = page => page.waitForFunction(() => !document.querySelector('#h5
       await page.locator('#h5-learn-chat-send').tap();
       await page.locator('#h5-learn-chat-no-translator').waitFor();
       assert.deepEqual(mock.sends().at(-1).body, { chat: null, question: 'Which words do I keep getting wrong?', topic: 'mistakes' });
-      assert.equal(await text(page, '#h5-learn-chat-no-translator .MuiAlert-message'), 'English chat needs a translator. Set one up in Settings → Voice and translation.');
+      assert.equal(await text(page, '#h5-learn-chat-no-translator .MuiAlert-message'), 'English chat needs a translator. Set one up in Settings → Translation.');
       assert.equal(await page.locator('#h5-learn-chat-input').inputValue(), 'Which words do I keep getting wrong?');
       assert.equal(await page.locator('.h5-learn-chat-chip').first().isDisabled(), true);
       assert.equal(await text(page, '#h5-learn-chat-title'), 'New chat', 'no chat was made');

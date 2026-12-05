@@ -64,7 +64,7 @@ End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server a
   pre-warning on the row about a missing key. The row is greyed with "<engine> needs an update first" (the `backendRuns` pattern) while the engine's `/info` lacks
   `terminal:claude-backend`; it is not a keyboard choice then. A linked engine goes through the existing proxy route (`/api/remote-servers/<id>/tasks/<task>/terminals`), which carries `backend`.
 - **No key.** 409 `DEEPSEEK_KEY_MISSING` (read from `error.data.error`, `keyMissingBackend`) shows the dialog "DeepSeek key missing" over the New session dialog (the one dialog pattern: Cancel,
-  Open settings), not the generic "Could not create the terminal". Cancel returns to the list; Open settings closes the dialog and opens Settings at `claude-backends` (Tasks and files, Shared tab).
+  Open settings), not the generic "Could not create the terminal". Cancel returns to the list; Open settings closes the dialog and opens Settings at `claude-backends` (the DeepSeek group, Shared tab).
   `BACKEND_MISMATCH` and `CLAUDE_BACKEND_UNSUPPORTED` have their own failure lines under the choices.
 - **Resume.** The earlier Claude sessions (`agent-sessions`) include DeepSeek ones; their rows say "DeepSeek · <time>" and a tap sends `session_id` with the listed `backend`
   (`resumeOptions`); an Anthropic session sends none. A terminal that is opened again from the task list, the Recent list or the switcher is the same terminal row, so the server keeps its backend.
@@ -72,7 +72,7 @@ End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server a
   `title` message, `columns.mjs`), the session rows of the task list, the Recent tab rows and the Recent sessions sheet. It is read from the terminal's `backend` (`sessionRow`, state key
   `terminalBackend`). The Recent entries carry it too (`backend`, only for agent `claude` and a known backend): `recent-sessions.mjs`, `public/js/page-state.js`, and on the server
   `services/page-state-merge.js` (`backendOn`; an older engine drops the unknown field, so the tag is simply missing there). Anthropic sessions have no tag.
-- **Settings.** (Replaced by the card "Agent backends", `#h5-sec-agent-backends`; see "Settings page" in agent-backends.md. What follows is the older card.) "Claude backends" card (`#h5-sec-claude-backends`, part `claude-backends` in Tasks and files, scope shared; found by Settings search): an Anthropic row ("Today's login,
+- **Settings.** (Replaced by the card "Agent backends", `#h5-sec-agent-backends`; see "Settings page" in agent-backends.md. What follows is the older card.) "Claude backends" card (`#h5-sec-claude-backends`, part `claude-backends` in the DeepSeek group, scope shared; found by Settings search): an Anthropic row ("Today's login,
   unchanged") and a DeepSeek block with the key line (own key saved / using the key from Chinese-to-English input / no key yet), the own key field (password; never filled back: the dots of a saved
   key are a placeholder), Model and Fast model with the server defaults as placeholders, one note (`#h5-backend-images`) on the tiers and on Pro: a session starts on Flash, `/model opus` switches to Pro (billed at the Pro price), `/model sonnet` goes back, Pro drops images, set Model to `deepseek-v4-pro[1m]` to start on Pro, Clear key (after a question; the error colour when on, off
   without an own key) and Save (off until something changes; the key is only sent when typed). `GET/PUT /api/claude-backends/settings`; the value reaches linked engines through the settings sync.

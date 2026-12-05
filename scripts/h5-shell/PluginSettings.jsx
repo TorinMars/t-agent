@@ -24,7 +24,7 @@ import { canUninstall, installAction, installSummary, showManualSteps } from './
 import { PairingDialog } from './PairingDialog.jsx';
 import PluginMarket from './PluginMarket.jsx';
 import { ScopeLabel, ScopedHeading } from './ScopeLabel.jsx';
-import { CoreLock, OwnPageNote, useDeviceTarget, useSettingsTab } from './DeviceTarget.jsx';
+import { CoreLock, OwnPageNote, useDeviceTarget } from './DeviceTarget.jsx';
 
 // The "Plugins" section of the Settings group "T-Attention", in two levels. The list: one compact row per plugin of this Client (name, kind, chips and one
 // short line), from GET /api/attention/plugins (services/attention-plugins.js), read when the group opens, with the Refresh button and on the way back from
@@ -279,14 +279,15 @@ function Tabs({ tab, onTab }) {
   );
 }
 
-// With the tabs of the sheet (SettingsTabs.jsx) the list is split: Shared holds the notifiers and their rules; a device tab holds the listeners and the
-// marketplace (plugins are installed on this machine), and a linked device's tab only says to open that device's own page for them.
-function PluginSlot({ ui, opened }) {
+// The list is drawn twice (`side`, attention-slots.mjs): 'shared' in the Plugin market group of the Shared tab holds the notifiers and their rules; 'device' in the Plugin
+// management group of a device tab holds the listeners and the marketplace (plugins are installed on this machine), and a linked device's tab only says to open that
+// device's own page for them.
+function PluginSlot({ ui, opened, side }) {
   const device = useDeviceTarget(); // the listeners are each device's own: in a linked device's tab they are changed on its own page
-  const { scope } = useSettingsTab();
-  const listeners = scope !== 'shared';
-  const notifiers = scope !== 'device';
-  const market = scope === null || (scope === 'device' && !device.remote);
+  const listeners = side === 'device';
+  const notifiers = side === 'shared';
+  const market = side === 'device' && !device.remote;
+  const suffix = notifiers ? '-shared' : ''; // the element ids of the list drawn for the Shared tab (the two lists are both in the page)
   const [tab, setTab] = useState('installed');
   const [pages, setPages] = useState([]); // the open pages; more than one when the rules are opened from a notifier's page
   const [loggingIn, setLoggingIn] = useState(false); // a Telegram login was left half way: the row says so (the server keeps it until it times out)
@@ -310,7 +311,11 @@ function PluginSlot({ ui, opened }) {
   };
   useEffect(() => { if (opened) { void load(); if (market) void loadVscode(); } }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- read each time the group is opened
   // The first-run guide opens a plugin's page directly (attention-slots.mjs).
-  useEffect(() => setAttentionPluginPageOpener(page => { setPages([page]); return true; }), []);
+  useEffect(() => setAttentionPluginPageOpener(page => {
+    if (notifiers ? page.kind !== 'notifier' && page.kind !== RULES_PAGE.kind : page.kind === 'notifier' || page.kind === RULES_PAGE.kind) return false; // the other list's page
+    setPages([page]);
+    return true;
+  }), []); // eslint-disable-line react-hooks/exhaustive-deps -- the side never changes
   // A page lives on top of the sheet: it cannot stay behind when the sheet closes by itself.
   useEffect(() => ui.subscribe(() => { if (!ui.get().settingsOpen) setPages(current => (current.length ? [] : current)); }), [ui]);
   const open = page => setPages(current => [...current, page]);
@@ -318,14 +323,14 @@ function PluginSlot({ ui, opened }) {
   return (
     <>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, my: -0.5 }}>
-        <SubHeading>{t('Plugins')}</SubHeading>
-        <IconButton id="h5-plugins-refresh" size="small" disabled={loading || !opened} onClick={() => { void load(); if (market) void loadVscode(); setMarketRefresh(n => n + 1); }} {...named(t('Refresh'))} sx={{ mr: -0.5 }}><Icon name="reload" size={20} /></IconButton>
+        <SubHeading>{t(notifiers ? 'Notifications' : 'Plugins')}</SubHeading>
+        <IconButton id={`h5-plugins-refresh${suffix}`} size="small" disabled={loading || !opened} onClick={() => { void load(); if (market) void loadVscode(); setMarketRefresh(n => n + 1); }} {...named(t('Refresh'))} sx={{ mr: -0.5 }}><Icon name="reload" size={20} /></IconButton>
       </Box>
       {market ? <Tabs tab={tab} onTab={key => { setTab(key); if (key === 'market') setMarketShown(true); }} /> : null}
-      <Box id="h5-plugins-panel-installed" role={market ? 'tabpanel' : undefined} aria-labelledby={market ? 'h5-plugins-tab-installed' : undefined} hidden={market && tab !== 'installed'} sx={{ display: !market || tab === 'installed' ? 'flex' : 'none', flexDirection: 'column', gap: 1.5 }}>
+      <Box id={`h5-plugins-panel-installed${suffix}`} role={market ? 'tabpanel' : undefined} aria-labelledby={market ? 'h5-plugins-tab-installed' : undefined} hidden={market && tab !== 'installed'} sx={{ display: !market || tab === 'installed' ? 'flex' : 'none', flexDirection: 'column', gap: 1.5 }}>
       <Hint>{t('Listeners report what the agents do; notifiers send the reminders. The checks are about the machine that runs this Client.')}</Hint>
-      <Box id="h5-plugins" aria-busy={loading ? 'true' : 'false'} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-        {!data && loading ? <Hint id="h5-plugins-loading">{t('Loading…')}</Hint> : null}
+      <Box id={`h5-plugins${suffix}`} aria-busy={loading ? 'true' : 'false'} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        {!data && loading ? <Hint id={`h5-plugins-loading${suffix}`}>{t('Loading…')}</Hint> : null}
         {data ? (
           <>
             {listeners ? (
@@ -359,7 +364,7 @@ function PluginSlot({ ui, opened }) {
           </>
         ) : null}
       </Box>
-      <Feedback id="h5-plugins-feedback" feedback={feedback} />
+      <Feedback id={`h5-plugins-feedback${suffix}`} feedback={feedback} />
       </Box>
       {market ? (
         <Box id="h5-plugins-panel-market" role="tabpanel" aria-labelledby="h5-plugins-tab-market" hidden={tab !== 'market'} sx={{ display: tab === 'market' ? 'block' : 'none' }}>

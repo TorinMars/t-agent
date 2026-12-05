@@ -6,7 +6,7 @@ import { Feedback, Hint, SubHeading, SwitchRow, failure, useFeedback } from './F
 import TextField from './TextField.jsx';
 import { registerAttentionSettings } from './attention-slots.mjs';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
-import { CoreLock, useDeviceTarget, useSettingsTab } from './DeviceTarget.jsx';
+import { CoreLock, useDeviceTarget } from './DeviceTarget.jsx';
 
 // The "Desktop window (macOS)" part of the Settings group "T-Attention": the switch of the native floating window (services/attention-widget.js), the
 // language it shows, the window's preferences (global shortcuts, fading when idle, the working agents section) and a status line. GET / PUT
@@ -35,13 +35,13 @@ export function widgetStatus(setting) {
 
 // The window of the device whose tab is chosen (DeviceTarget.jsx): its switch and status are read and saved there. The language is one setting for all
 // linked devices and is always saved here (settings sync copies it); a linked device takes only the switch (routes/device-settings.js). With the tabs
-// of the sheet the part is split: the switch, its hint and the status in the device tabs, the language (under the part's name) in Shared.
+// of the sheet the part is split (`side`, attention-slots.mjs): the switch, its hint and the status in Plugin management of a device tab ('device'), the language
+// in the T-Attention part of the Plugin market group of Shared ('shared').
 function WidgetSettings(props) {
   const device = useDeviceTarget();
   return <WidgetPart key={device.key} {...props} call={device.api} remote={device.remote} name={device.name} />;
 }
-function WidgetPart({ opened, call, remote, name }) {
-  const { scope } = useSettingsTab();
+function WidgetPart({ opened, call, remote, name, side }) {
   const [setting, setSetting] = useState(null); // null until read; { missing: true } on an older server
   const [busy, setBusy] = useState(false);
   const [feedback, say] = useFeedback();
@@ -77,16 +77,16 @@ function WidgetPart({ opened, call, remote, name }) {
     catch (error) { say(failure(error), true); await load(); }
     finally { setBusy(false); }
   };
-  if (!setting) return <span id="h5-attention-widget" hidden />;
-  if (setting.missing) return <span id="h5-attention-widget" hidden />;
+  const suffix = side === 'shared' ? '-shared' : ''; // the part is drawn twice in the page (both tabs are mounted), so the ids of the shared half differ
+  if (!setting || setting.missing) return <span id={`h5-attention-widget${suffix}`} hidden />;
   const label = t('Desktop window (macOS)');
   const status = widgetStatus(setting);
   const usable = setting.platform_supported;
-  const switchShown = scope !== 'shared';
-  const languageShown = scope !== 'device';
+  const switchShown = side === 'device';
+  const languageShown = side === 'shared';
   return (
-    <Box id="h5-attention-widget" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <SubHeading id="h5-attention-widget-title">{label}</SubHeading>
+    <Box id={`h5-attention-widget${suffix}`} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+      <SubHeading id={`h5-attention-widget-title${suffix}`}>{label}</SubHeading>
       {switchShown ? (
         <>
           {/* The switch is this Mac's own; the language of the window is one setting for all linked devices. */}
@@ -119,8 +119,8 @@ function WidgetPart({ opened, call, remote, name }) {
           {`${t('Status')}: ${t(status.text)}`}
         </Typography>
       ) : null}
-      <Feedback id="h5-attention-widget-feedback" feedback={feedback} />
-      <SyncNote id="h5-attention-widget-sync" note={synced} />
+      <Feedback id={`h5-attention-widget-feedback${suffix}`} feedback={feedback} />
+      <SyncNote id={`h5-attention-widget-sync${suffix}`} note={synced} />
     </Box>
   );
 }

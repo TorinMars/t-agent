@@ -8,7 +8,7 @@ import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { deviceLines } from './wanted-skills.mjs';
 
-// "Agent skills", a part of the Settings group "Tasks and files" (`#h5-sec-agent-skills`): the skills that come with T-Agent (t-attention, tcli;
+// "Agent skills", a part of the Settings group "Plugin management" (`#h5-sec-agent-skills`): the skills that come with T-Agent (t-attention, tcli;
 // services/agent-skills.js) for Claude Code on the machine that runs this Client, from GET /api/agent-skills, read each time the group
 // opens. Install / Update writes one skill (POST /api/agent-skills/<name>/install).
 // Each card is also the status of this device for "Skills on every device" (WantedSkills.jsx): the chip (installed / not installed / update available ...), the T-Agent

@@ -5,16 +5,16 @@
 // scripts/test-h5-device-settings-browser.cjs.
 // - phone 390: in each tab every group shows exactly the labels that say something new, in order: in Shared the details lines ("Waiting to reach
 //   K02", "Changed on K01, 5 min ago") and Telegram's sender; in This device none. The "Settings
-//   sync" status line at the top of Devices in Shared, with "Sync now"; after a shared save "Copied to linked devices", or "Will be copied when K02
+//   sync" status line of the Main engine group in Shared, with "Sync now"; after a shared save "Copied to linked devices", or "Will be copied when K02
 //   is online" for an offline device; nothing wider than the screen.
 // - phone 320: the same parts fit (the labels wrap under their headings).
 // - no linked device, and an older server (404): no label, no status line and no tabs.
 // - computer 1440: a details line sits on the heading line.
 // - Chinese 390: the labels and the status line are translated.
-// H5_SHOT_DIR=<dir> saves 390px (3x) screenshots of Tasks and files, T-Attention and Devices with the labels.
+// H5_SHOT_DIR=<dir> saves 390px (3x) screenshots of Alibaba Cloud, Plugin market and Main engine with the labels.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup: openSettingsGroup, backToList, groupShown, wideLayout } = require('./settings-test-helper.cjs');
+const { openGroup: openSettingsGroup, backToList, groupShown, listedGroups, wideLayout } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -126,8 +126,8 @@ async function openSheet(page) {
   // The sheet reads only the settings sync (for the tabs), the linked devices and the main engine (for the lock of the Shared tab) when it opens; the groups read nothing until opened.
   await page.waitForFunction(() => window.calls.some(call => call.url === '/api/settings-sync'));
   const early = await page.evaluate(() => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices', '/api/main-engine'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url))); // the header's plan usage and the first screen's usage switches are not settings reads
-  // A computer shows the first group (Tasks and files) at once, so only its parts read; a phone shows the list and nothing reads.
-  const shown = (await wideLayout(page)) ? ['/auth/me', '/api/oss/agent-access', '/api/oss/config', '/api/agent-skills/wanted', '/api/agent-config', '/api/agent-skills', '/api/claude-code', '/api/browser-ext', '/api/browser-workflows', '/api/browser-sites', '/api/agent-backends/settings'] : [];
+  // A computer shows the first group at once: until the tabs are known it is Info (the first group of this device), then Main engine of the Shared tab, which reads only the main engine; a phone shows the list and nothing reads.
+  const shown = (await wideLayout(page)) ? ['/api/remote-servers', '/api/device-tier', '/api/sign-in-handover/peers', '/auth/me', '/api/public-address/settings', '/api/claude-code', '/api/mac-app'] : [];
   assert.deepEqual(early.filter(url => !shown.includes(url)), [], 'no other group reads anything before it opens');
   await settled(page);
 }
@@ -167,12 +167,12 @@ async function assertFits(page, label) {
 }
 
 // Shared: only what is news. This device: nothing (every part there is "This device only").
-const TASKS = ['shared - Waiting to reach K02', 'shared - Waiting to reach K02']; // the two upload cards (Alibaba Cloud OSS, Tencent Cloud COS)
+const UPLOAD = ['shared - Waiting to reach K02']; // an upload card (Alibaba Cloud OSS, Tencent Cloud COS): both follow the one `oss` setting
 const VOICE = ['shared - Changed on K01, 5 min ago']; // the voice switch ("This device only") needs voice-input.js: scripts/test-h5-voice-toggle-browser.cjs
-const DEVICES = [];
+const INFO = ['shared Shared across devices'];
 const ATTENTION = ['telegram Telegram: one device sends'];
 // The tab of each group, and the groups each tab hides.
-const TAB_OF = { 'tasks-files': 'shared', 'voice-translate': 'shared', devices: 'shared', attention: 'shared', account: 'local' };
+const TAB_OF = { 'main-engine': 'shared', 'tencent-cloud': 'shared', 'alibaba-cloud': 'shared', translation: 'shared', plugins: 'shared', info: 'local', connection: 'local', 'account-security': 'local' };
 
 async function testLinkedPhone(browser) {
   const { context, page, errors, press } = await openPage(browser, { width: 390 });
@@ -180,31 +180,41 @@ async function testLinkedPhone(browser) {
   await page.locator('#h5-settings-tabs').waitFor();
   assert.deepEqual(await page.locator('#h5-settings-tabs [role="tab"]').evaluateAll(nodes => nodes.map(node => node.dataset.tab)), ['shared', 'local'], 'no device list here: Shared and This device');
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'Changes here are copied to every linked device');
-  assert.equal(await page.locator('#h5-set-account').isVisible(), false, 'Account and access has nothing shared');
-  // Tasks and files in Shared: Image and file upload (waiting for K02, so its details line stays), the tcli switch and the site library.
-  await toggleGroup(page, 'tasks-files', press);
+  assert.equal(await page.locator('#h5-set-account-security').isVisible(), false, 'Account and security is a group of this device');
+  // Alibaba Cloud and Tencent Cloud in Shared: the upload cards (waiting for K02, so their details line stays), the tcli switch of OSS.
+  await toggleGroup(page, 'alibaba-cloud', press);
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
-  assert.deepEqual(await labelsOf(page, 'tasks-files'), TASKS);
-  assert.equal(await page.locator('#h5-sec-oss .h5-scoped-heading [data-setting="oss"], #h5-sec-cos .h5-scoped-heading [data-setting="oss"]').count(), 2, 'the details line sits on the heading line of each upload card');
+  assert.deepEqual(await labelsOf(page, 'alibaba-cloud'), UPLOAD);
+  assert.equal(await page.locator('#h5-sec-oss .h5-scoped-heading [data-setting="oss"]').count(), 1, 'the details line sits on the heading line of the card');
   assert.equal(await page.locator('#h5-sec-oss [data-setting="oss"] .h5-scope-detail').textContent(), 'Waiting to reach K02');
-  assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Alibaba Cloud OSS', 'Tencent Cloud COS', 'Browser workflows', 'Site library', 'Agent backends', 'Defaults for new sessions'], 'only the shared parts');
-  await assertFits(page, '390 Tasks and files');
-  if (SHOTS) { await page.locator('#h5-set-tasks-files').scrollIntoViewIfNeeded(); await page.evaluate(() => document.getElementById('h5-set-tasks-files').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-tasks-files-390.png') }); }
-  await toggleGroup(page, 'tasks-files', press);
-  // The same group in This device: the per-device parts, and no pill at all.
+  assert.deepEqual(await page.locator('#h5-set-alibaba-cloud .h5-setting-subheading').allTextContents(), ['Alibaba Cloud OSS', 'Bailian']);
+  await assertFits(page, '390 Alibaba Cloud');
+  if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-alibaba-cloud').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-alibaba-cloud-390.png') }); }
+  await toggleGroup(page, 'alibaba-cloud', press);
+  await toggleGroup(page, 'tencent-cloud', press);
+  await page.waitForFunction(() => document.getElementById('h5-sec-cos'));
+  assert.deepEqual(await labelsOf(page, 'tencent-cloud'), UPLOAD);
+  assert.equal(await page.locator('#h5-sec-cos .h5-scoped-heading [data-setting="oss"]').count(), 1, 'the details line sits on the heading line of the card');
+  await toggleGroup(page, 'tencent-cloud', press);
+  // The device groups of This device: no pill at all.
   await chooseTab(page, 'local', press);
-  await toggleGroup(page, 'tasks-files', press);
-  await page.waitForFunction(() => document.querySelectorAll('#h5-agent-skills .h5-agent-skill').length === 2 && document.getElementById('h5-workdir'));
-  assert.deepEqual(await labelsOf(page, 'tasks-files'), []);
-  assert.deepEqual(await page.locator('#h5-set-tasks-files .h5-setting-subheading').allTextContents(), ['Working directory', 'Agent skills', 'Claude Code'], 'headings keep their text'); // Browser extension renders only once its loopback route answers
-  assert.equal(await page.locator('#h5-set-voice-translate').isVisible(), false, 'Voice and translation has nothing per device');
-  await toggleGroup(page, 'tasks-files', press);
+  await toggleGroup(page, 'info', press);
+  await page.waitForFunction(() => document.getElementById('h5-workdir') && document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1);
+  assert.deepEqual(await labelsOf(page, 'info'), INFO); // "Show in task list" is a shared setting drawn in the device tab: its pill says so
+  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Show in task list', 'Working directory', 'Public address', 'Claude Code'], 'headings keep their text'); // the Mac app renders only on a Mac
+  assert.deepEqual(await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Show Home Mac in task list'], 'only this device\'s own switch');
+  assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'Translation is a group of Shared');
+  await toggleGroup(page, 'info', press);
+  await toggleGroup(page, 'plugin-management', press);
+  await page.waitForFunction(() => document.querySelectorAll('#h5-agent-skills .h5-agent-skill').length === 2);
+  assert.deepEqual(await labelsOf(page, 'plugin-management'), []);
+  await toggleGroup(page, 'plugin-management', press);
   await chooseTab(page, 'shared', press);
 
-  // Voice and translation: both shared; translation was last changed on K01.
-  await toggleGroup(page, 'voice-translate', press);
+  // Translation: the translation service and voice input, both shared; translation was last changed on K01.
+  await toggleGroup(page, 'translation', press);
   await page.waitForFunction(() => document.getElementById('h5-tr-model').value === 'deepseek-chat');
-  assert.deepEqual(await labelsOf(page, 'voice-translate'), VOICE);
+  assert.deepEqual(await labelsOf(page, 'translation'), VOICE);
   assert.equal(await page.locator('#h5-sec-translate .h5-scope-detail').textContent(), 'Changed on K01, 5 min ago');
   assert.equal(await page.locator('#h5-sec-voice .h5-scope-detail').count(), 0, 'a change made on this device is not news');
   // A shared save: Saved, then "Copied to linked devices" once K01 has it.
@@ -219,68 +229,64 @@ async function testLinkedPhone(browser) {
   await page.waitForFunction(() => (document.getElementById('h5-vi-sync') || {}).textContent === 'Will be copied when K02 is online', null, { timeout: 12000 });
   assert.equal(await page.locator('#h5-vi-feedback').textContent(), 'Voice input settings saved');
   assert.equal(await page.locator('#h5-sec-voice .h5-scope-detail').textContent(), 'Waiting to reach K02', 'the label follows the new state');
-  await assertFits(page, '390 Voice and translation');
-  await toggleGroup(page, 'voice-translate', press);
+  await assertFits(page, '390 Translation');
+  await toggleGroup(page, 'translation', press);
 
-  // Devices in Shared: the status line first, then "Show in task list", one switch per device; the list itself is in This device.
-  await toggleGroup(page, 'devices', press);
-  await page.waitForFunction(() => document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 2 && document.getElementById('h5-settings-sync-now'));
-  const parts = await page.evaluate(() => [...document.getElementById('h5-set-devices').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id && !/-other-tab$/.test(id)));
-  assert.deepEqual(parts, ['h5-sec-settings-sync', 'h5-sec-task-list-devices', 'h5-sec-environment'], 'the status line is at the top of Devices');
-  assert.match(await page.locator('#h5-set-devices-other-tab').innerText(), /^Also on .+: Devices, /, 'the group ends with the pointer to the other tab');
+  // Main engine in Shared: the status line of the settings sync, with "Sync now" and its peers.
+  await toggleGroup(page, 'main-engine', press);
+  await page.waitForFunction(() => document.getElementById('h5-settings-sync-now'));
+  const parts = await page.evaluate(() => [...document.getElementById('h5-set-main-engine').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
+  assert.deepEqual(parts, ['h5-sec-settings-sync'], 'the status line is in Main engine');
   assert.deepEqual(await page.locator('.h5-settings-sync-peer').allInnerTexts(), ['K01 · Online · Synced 2 min ago', 'K02 · Offline · Synced 2 h ago · Error: REMOTE_TIMEOUT']);
-  assert.deepEqual(await labelsOf(page, 'devices'), DEVICES);
-  assert.deepEqual(await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Show Home Mac in task list', 'Show K01 in task list'], 'by name; the "This machine" hint is only on the device list');
+  assert.deepEqual(await labelsOf(page, 'main-engine'), []);
   const posts = () => page.evaluate(() => window.calls.filter(call => call.url === '/api/settings-sync/now').length);
   assert.equal(await posts(), 0);
   await press(page.locator('#h5-settings-sync-now'));
   await page.waitForFunction(() => document.getElementById('h5-settings-sync-feedback').textContent === 'Synced');
   assert.equal(await posts(), 1);
   await page.waitForFunction(() => /K01 · Online · Synced just now/.test(document.getElementById('h5-settings-sync-peers').innerText));
-  await assertFits(page, '390 Devices');
-  if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-devices').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-devices-390.png') }); }
-  await toggleGroup(page, 'devices', press);
-  // Devices in This device: the list (no switches), Link a device, the file access switch, Rules and skills sync and Advanced, no pill.
+  await assertFits(page, '390 Main engine');
+  if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-main-engine').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-main-engine-390.png') }); }
+  await toggleGroup(page, 'main-engine', press);
+  // Connection in This device: the list (no switches), Link a device, the file access switch, Rules and skills sync, the Environment table and Advanced, no pill.
   await chooseTab(page, 'local', press);
-  await toggleGroup(page, 'devices', press);
+  await toggleGroup(page, 'connection', press);
   await page.waitForFunction(() => document.querySelector('.h5-link-row') && document.getElementById('h5-rule-sync-role') && document.getElementById('h5-peer-fs-enabled'));
-  const own = await page.evaluate(() => [...document.getElementById('h5-set-devices').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id && !/-other-tab$/.test(id)));
-  assert.deepEqual(own, ['h5-sec-engine-name', 'h5-sec-environment', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-public-address', 'h5-sec-rule-sync', 'h5-sec-advanced']);
-  assert.deepEqual(await labelsOf(page, 'devices'), []);
-  assert.equal(await page.locator('#h5-engine-list .h5-engine-visible').count(), 0, 'the switches are in Shared');
-  await assertFits(page, '390 Devices, This device');
-  await toggleGroup(page, 'devices', press);
+  const own = await page.evaluate(() => [...document.getElementById('h5-set-connection').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
+  assert.deepEqual(own, ['h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-rule-sync', 'h5-sec-environment', 'h5-sec-advanced']);
+  assert.deepEqual(await labelsOf(page, 'connection'), []);
+  assert.equal(await page.locator('#h5-engine-list .h5-engine-visible').count(), 0, 'the "Show in task list" switches are in Info');
+  await assertFits(page, '390 Connection');
+  await toggleGroup(page, 'connection', press);
   await chooseTab(page, 'shared', press);
 
-  // T-Attention in Shared: the notifiers, their rules, the window language and the summary; Telegram's pill says who sends.
-  await toggleGroup(page, 'attention', press);
+  // Plugin market in Shared: the guide, the notifiers, their rules, the window language and the summary; Telegram's pill says who sends.
+  await toggleGroup(page, 'plugins', press);
   await page.waitForFunction(() => document.querySelector('.h5-plugin-notifier[data-name="telegram"]') && document.getElementById('h5-attention-widget-language') && document.getElementById('h5-attention-summary-save'));
-  assert.deepEqual(await labelsOf(page, 'attention'), ATTENTION);
-  for (const id of ['#h5-attention-widget-enabled', '#h5-guide-show', '#h5-attention-token-create', '#h5-plugins-listeners', '#h5-plugins-tab-market', '#h5-skill-pointer']) assert.equal(await page.locator(id).count(), 0, `${id} is in This device`);
+  assert.deepEqual(await labelsOf(page, 'plugins'), ATTENTION);
+  for (const id of ['#h5-attention-widget-enabled', '#h5-attention-token-create', '#h5-plugins-listeners', '#h5-plugins-tab-market']) assert.equal(await page.locator(id).count(), 0, `${id} is in This device`);
   assert.equal(await page.locator('.h5-plugin-notifier[data-name="telegram"] .h5-scope').getAttribute('data-scope'), 'telegram');
-  await assertFits(page, '390 T-Attention');
-  if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-attention').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-attention-390.png') }); await page.evaluate(() => document.getElementById('h5-attention-widget').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-attention-2-390.png') }); }
-  // The page of the rules carries the shared label at its top.
+  await assertFits(page, '390 Plugin market');
+  if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-plugins').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-plugins-390.png') }); }
   // The page of the rules, opened from Shared, has no pill that repeats it.
   await press(page.locator('#h5-plugins-rules-open'));
   await page.locator('.h5-plugin-page[data-kind="rules"] #h5-notify-save').waitFor();
   assert.equal(await page.locator('.h5-plugin-page[data-kind="rules"] .h5-plugin-page-body > .h5-scope').count(), 0);
   await press(page.locator('.h5-plugin-page[data-kind="rules"] .h5-plugin-page-back'));
   await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
-  await toggleGroup(page, 'attention', press);
+  await toggleGroup(page, 'plugins', press);
 
-  // T-Attention and Account in This device: the guide, reminders, listeners, the marketplace, the window switch and the tokens. One pill: the guide
-  // acts on this machine, but whether it is shown is shared.
+  // Plugin management, Sound and vibration and Account and security in This device: the listeners, the marketplace, the window switch, the reminders and the tokens.
   await chooseTab(page, 'local', press);
-  await toggleGroup(page, 'attention', press);
-  await page.waitForFunction(() => document.getElementById('h5-attention-widget-enabled') && document.getElementById('h5-guide-show') && document.getElementById('h5-plugins-tab-market'));
-  assert.deepEqual(await labelsOf(page, 'attention'), ['shared Setup guide shown or hidden: Shared across devices']);
-  assert.equal(await page.locator('#h5-sec-attention-guide .h5-scope').getAttribute('data-setting'), 'attention-guide');
-  await assertFits(page, '390 T-Attention, This device');
-  for (const id of ['#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-attention-widget-language', '#h5-attention-summary-save']) assert.equal(await page.locator(id).count(), 0, `${id} is in Shared`);
-  await toggleGroup(page, 'attention', press);
-  await toggleGroup(page, 'account', press);
-  assert.deepEqual(await labelsOf(page, 'account'), []);
+  await toggleGroup(page, 'plugin-management', press);
+  await page.waitForFunction(() => document.getElementById('h5-attention-widget-enabled') && document.getElementById('h5-plugins-tab-market'));
+  assert.deepEqual(await labelsOf(page, 'plugin-management'), []);
+  await assertFits(page, '390 Plugin management');
+  for (const id of ['#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-attention-widget-language', '#h5-attention-summary-save', '#h5-guide-show']) assert.equal(await page.locator(id).count(), 0, `${id} is in Shared`);
+  await toggleGroup(page, 'plugin-management', press);
+  await toggleGroup(page, 'account-security', press);
+  await page.waitForFunction(() => document.getElementById('h5-attention-token-create'));
+  assert.deepEqual(await labelsOf(page, 'account-security'), []);
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -290,11 +296,12 @@ async function testNarrow(browser) {
   await openSheet(page);
   await page.locator('#h5-settings-tabs').waitFor();
   for (const [id, expected, ready] of [
-    ['tasks-files', TASKS, () => document.getElementById('h5-oss-agent-enabled')],
-    ['voice-translate', VOICE, () => document.getElementById('h5-tr-model').value === 'deepseek-chat'],
-    ['devices', DEVICES, () => document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 2 && document.getElementById('h5-settings-sync-now')],
-    ['attention', ATTENTION, () => document.querySelector('.h5-plugin-notifier[data-name="telegram"]') && document.getElementById('h5-attention-widget-language')],
-    ['account', [], () => document.getElementById('h5-access-title').textContent],
+    ['alibaba-cloud', UPLOAD, () => document.getElementById('h5-oss-agent-enabled')],
+    ['translation', VOICE, () => document.getElementById('h5-tr-model').value === 'deepseek-chat'],
+    ['main-engine', [], () => document.getElementById('h5-settings-sync-now')],
+    ['plugins', ATTENTION, () => document.querySelector('.h5-plugin-notifier[data-name="telegram"]') && document.getElementById('h5-attention-widget-language')],
+    ['info', INFO, () => document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1],
+    ['account-security', [], () => document.getElementById('h5-access-title').textContent],
   ]) {
     if (await page.getAttribute(`#h5-settings-tab-${TAB_OF[id]}`, 'aria-selected') !== 'true') await chooseTab(page, TAB_OF[id], press);
     await toggleGroup(page, id, press);
@@ -311,17 +318,19 @@ async function testHidden(browser, sync) {
   const { context, page, errors, press } = await openPage(browser, { width: 390, sync });
   await openSheet(page);
   assert.equal(await page.locator('#h5-settings-tabs').count(), 0, `${sync}: no tabs`);
-  for (const id of ['tasks-files', 'voice-translate', 'devices', 'attention', 'account']) await toggleGroup(page, id, press);
+  // No tabs: the groups of this device, then the shared ones; Main engine has nothing without the sync.
+  assert.deepEqual(await listedGroups(page), ['info', 'plugin-management', 'sound-vibration', 'connection', 'account-security', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data']);
+  for (const id of ['alibaba-cloud', 'translation', 'info', 'connection', 'plugins', 'plugin-management', 'account-security']) await toggleGroup(page, id, press);
   await page.waitForFunction(() => document.querySelector('.h5-link-row') && document.querySelector('.h5-plugin-notifier[data-name="telegram"]') && document.getElementById('h5-attention-widget-enabled'));
   assert.equal(await page.locator('.h5-scope').count(), 0, `${sync}: no label`);
   assert.equal(await page.locator('#h5-sec-settings-sync').count(), 0, `${sync}: no status line`);
   assert.equal(await page.locator('#h5-settings-sync').evaluate(node => node.hidden), true);
-  // The page is as before: the Devices parts in their old order.
-  await openSettingsGroup(page, 'devices');
-  const parts = await page.evaluate(() => [...document.getElementById('h5-set-devices').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id && !/-other-tab$/.test(id)));
-  assert.deepEqual(parts, ['h5-sec-engine-name', 'h5-sec-environment', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-public-address', 'h5-sec-rule-sync', 'h5-sec-advanced']);
+  // The Connection parts in their order.
+  await openSettingsGroup(page, 'connection');
+  const parts = await page.evaluate(() => [...document.getElementById('h5-set-connection').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
+  assert.deepEqual(parts, ['h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-rule-sync', 'h5-sec-environment', 'h5-sec-advanced']);
   // A save says Saved and nothing about copying.
-  await openSettingsGroup(page, 'voice-translate');
+  await openSettingsGroup(page, 'translation');
   await page.locator('#h5-tr-model').fill('edited-again');
   await page.locator('#h5-tr-save').scrollIntoViewIfNeeded();
   await press(page.locator('#h5-tr-save'));
@@ -335,11 +344,11 @@ async function testHidden(browser, sync) {
 async function testDesktop(browser) {
   const { context, page, errors, press } = await openPage(browser, { wide: true });
   await openSheet(page);
-  await toggleGroup(page, 'tasks-files', press);
+  await toggleGroup(page, 'alibaba-cloud', press);
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
-  assert.deepEqual(await labelsOf(page, 'tasks-files'), TASKS);
+  assert.deepEqual(await labelsOf(page, 'alibaba-cloud'), UPLOAD);
   // On a wide sheet the details line is on the same line as its heading.
-  const same = await page.evaluate(() => [...document.querySelectorAll('#h5-set-tasks-files .h5-scoped-heading')].filter(row => row.querySelector('.h5-scope')).every(row => {
+  const same = await page.evaluate(() => [...document.querySelectorAll('#h5-set-alibaba-cloud .h5-scoped-heading')].filter(row => row.querySelector('.h5-scope')).every(row => {
     const heading = row.querySelector('.h5-setting-subheading').getBoundingClientRect();
     const label = row.querySelector('.h5-scope').getBoundingClientRect();
     return label.left > heading.right - 1 && Math.abs((label.top + label.bottom) / 2 - (heading.top + heading.bottom) / 2) < 6;
@@ -352,29 +361,29 @@ async function testDesktop(browser) {
 async function testChinese(browser) {
   const { context, page, errors, press } = await openPage(browser, { width: 390, zh: true });
   await openSheet(page);
-  await toggleGroup(page, 'tasks-files', press);
-  await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled') && document.querySelectorAll('#h5-set-tasks-files .h5-scope').length === 2);
+  await toggleGroup(page, 'alibaba-cloud', press);
+  await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled') && document.querySelectorAll('#h5-set-alibaba-cloud .h5-scope').length === 1);
   assert.deepEqual(await page.locator('#h5-settings-tabs [role="tab"]').allInnerTexts(), ['\u5171\u4eab', '\u672c\u673a']);
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u8fd9\u91cc\u7684\u4fee\u6539\u4f1a\u590d\u5236\u5230\u6240\u6709\u5173\u8054\u8bbe\u5907');
-  const texts = await page.locator('#h5-set-tasks-files .h5-scope').allInnerTexts();
-  assert.deepEqual(texts.map(text => text.replace(/\s+/g, ' ')), ['\u7b49\u5f85\u540c\u6b65\u5230 K02', '\u7b49\u5f85\u540c\u6b65\u5230 K02']);
-  await assertFits(page, 'zh Tasks and files');
-  await toggleGroup(page, 'tasks-files', press);
-  await toggleGroup(page, 'devices', press);
+  const texts = await page.locator('#h5-set-alibaba-cloud .h5-scope').allInnerTexts();
+  assert.deepEqual(texts.map(text => text.replace(/\s+/g, ' ')), ['\u7b49\u5f85\u540c\u6b65\u5230 K02']);
+  await assertFits(page, 'zh Alibaba Cloud');
+  await toggleGroup(page, 'alibaba-cloud', press);
+  await toggleGroup(page, 'main-engine', press);
   await page.waitForFunction(() => document.getElementById('h5-settings-sync-now'));
   const status = await page.locator('#h5-sec-settings-sync').innerText();
   assert.match(status, /\u8bbe\u7f6e\u540c\u6b65/);
   assert.match(status, /\u7acb\u5373\u540c\u6b65/);
   assert.match(status, /K01 · \u5728\u7ebf · \u4e0a\u6b21\u540c\u6b65\uff1a2 \u5206\u949f\u524d/);
   assert.ok(!/Settings sync|Sync now|Online|Offline|Synced/.test(status), status);
-  await toggleGroup(page, 'devices', press);
-  await toggleGroup(page, 'attention', press);
+  await toggleGroup(page, 'main-engine', press);
+  await toggleGroup(page, 'plugins', press);
   await page.waitForFunction(() => document.querySelector('.h5-plugin-notifier[data-name="telegram"] .h5-scope'));
   const telegram = await page.locator('.h5-plugin-notifier[data-name="telegram"] .h5-scope-label').innerText();
   assert.equal(telegram, 'Telegram\uff1a\u7531\u4e00\u53f0\u8bbe\u5907\u53d1\u9001');
-  const all = (await page.locator('#h5-set-attention .h5-scope').allInnerTexts()).join('\n');
+  const all = (await page.locator('#h5-set-plugins .h5-scope').allInnerTexts()).join('\n');
   assert.ok(!/Shared across|This device only|Setup guide|Window language|On or off/.test(all), all);
-  await assertFits(page, 'zh T-Attention');
+  await assertFits(page, 'zh Plugin market');
   assert.deepEqual(errors, []);
   await context.close();
 }

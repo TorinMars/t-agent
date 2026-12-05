@@ -1,11 +1,11 @@
-// SLOT for other parts of T-Attention in the Settings group "T-Attention" (AttentionSettings.jsx), for example the plugins (PluginSettings.jsx).
+// SLOT for other parts of T-Attention in the Settings page (SettingsGroups.jsx draws them in its groups), for example the plugins (PluginSettings.jsx).
 // A part registers its component once, from its own module:
 //
 //   import { registerAttentionSettings } from './attention-slots.mjs';
 //   registerAttentionSettings({ id: 'plugins', order: 30, Component: PluginSlot });
 //
-// `part` (optional) is its id in settings-tabs.mjs PARTS: with the tabs of the sheet the component is drawn only in the tabs that hold that part. A
-// component without it is drawn in every tab and splits its own controls (useSettingsTab of DeviceTarget.jsx).
+// The component gets `side` too: 'shared' (the settings of the Shared tab: the notifiers, the language of the desktop window) or 'device' (what is installed on a device:
+// the listeners, the marketplace, the desktop window's switch), and draws only that half of its controls.
 // The module is imported for that side effect in screen-settings.jsx (the Settings chunk, loaded before the sheet is first drawn). The component gets { ui, opened } (the
 // page store: `ui.notify`, `ui.actions`; `opened` counts the openings of the group, 0 before the first one: the group's content stays mounted while it
 // is closed, so a component reads nothing while `opened` is 0) and draws its own content inside the group (headings, fields, buttons; reuse Form.jsx). When nothing is
@@ -19,11 +19,12 @@ export function registerAttentionSettings({ id, order = 100, Component, part = '
 
 export const attentionSettingsSlots = () => [...slots.values()].sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
 
-// Opens one plugin's page ({ kind, name }, see plugins-model.mjs) from outside the plugin list, for example the first-run guide. False while the list is not
-// drawn yet (Settings was never opened). The list registers the opener and removes it with the function it gets back.
-let pageOpener = null;
+// Opens one plugin's page ({ kind, name }, see plugins-model.mjs) from outside the plugin list, for example the first-run guide. False while no list takes the
+// page (Settings was never opened). The plugin list is drawn twice, the notifiers in the Plugin market group and what is installed in Plugin management; each
+// registers an opener that answers whether the page is its own, and removes it with the function it gets back.
+const pageOpeners = new Set();
 export function setAttentionPluginPageOpener(opener) {
-  pageOpener = opener;
-  return () => { if (pageOpener === opener) pageOpener = null; };
+  pageOpeners.add(opener);
+  return () => { pageOpeners.delete(opener); };
 }
-export const openAttentionPluginPage = page => Boolean(pageOpener && pageOpener(page));
+export const openAttentionPluginPage = page => [...pageOpeners].some(opener => opener(page) === true);

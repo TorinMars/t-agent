@@ -384,7 +384,7 @@ async function toTerminal(page) {
       await waitFor(() => mock.posts(/\/answer$/).length === 4, 'the second spell answer');
       assert.deepEqual(lastAnswer(mock), { id: '2', mode: 'spell', grade: 'hard', correct: true, answer: 'deploy' });
       await page.locator('#h5-learn-done').waitFor();
-      // The link to the translator closes Learn and opens Settings on Voice and translation.
+      // The link to the translator closes Learn and opens Settings on Translation.
       await page.locator('#h5-learn-again').click();
       await page.locator('#h5-learn-meaning').waitFor();
       await page.locator('#h5-learn-skip').count();

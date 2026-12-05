@@ -349,6 +349,30 @@ require('node:test')('sleeps', () => new Promise(() => setInterval(() => {}, 100
   } finally { fs.rmSync(marker, { force: true }); box.cleanup(); }
 });
 
+// A runner that is killed outright (SIGKILL: no clean-up of its own) or loses its terminal (SIGHUP) leaves no test process behind: the watchdog
+// preload (scripts/test-watchdog.cjs) ends the group of a runner that is gone ("Runner gone" in docs/design/page-bundles-and-tests.md).
+for (const signal of ['SIGKILL', 'SIGHUP']) {
+  test(`a runner ended by ${signal} leaves no test process behind`, async () => {
+    const marker = path.join(os.tmpdir(), `ta-gone-pid-${signal}-${process.pid}`);
+    const box = fixture({
+      'test/sleep.test.js': `
+require('fs').writeFileSync(${JSON.stringify(marker)}, String(process.pid));
+require('node:test')('sleeps', () => new Promise(() => setInterval(() => {}, 1000)));
+`,
+    });
+    try {
+      const child = spawn(process.execPath, [path.join(ROOT, 'scripts/run-tests.js'), '--root', box.dir, '--cache-dir', box.cache, 'test/sleep.test.js'], { stdio: 'ignore' });
+      const exited = new Promise(resolve => child.on('exit', () => resolve()));
+      for (let i = 0; i < 100 && !fs.existsSync(marker); i++) await new Promise(r => setTimeout(r, 100));
+      const sleeper = Number(fs.readFileSync(marker, 'utf8'));
+      assert.ok(alive(sleeper));
+      child.kill(signal);
+      await exited;
+      assert.ok(await waitDead(sleeper), 'the test process is gone');
+    } finally { fs.rmSync(marker, { force: true }); box.cleanup(); }
+  });
+}
+
 // ---------------------------------------------------------------- globs and the selection
 
 test('globs: *, ** (with and without a slash), ? and {a,b}', () => {

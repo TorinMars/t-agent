@@ -51,7 +51,7 @@ module.exports = {
     { globs: ['package.json', 'package-lock.json'], kinds: ['unit', 'browser'], reason: 'dependencies or scripts changed' },
     { globs: ['db/schema.sql', 'db/index.js'], kinds: ['unit', 'browser'], reason: 'the database changed' },
     { globs: ['server.js'], kinds: ['unit', 'browser'], reason: 'the server entry changed' },
-    { globs: ['scripts/run-tests.js', 'scripts/test-manifest.js', 'scripts/test-select.js'], kinds: ['unit', 'browser'], reason: 'the test runner itself changed' },
+    { globs: ['scripts/run-tests.js', 'scripts/test-manifest.js', 'scripts/test-select.js', 'scripts/test-watchdog.cjs'], kinds: ['unit', 'browser'], reason: 'the test runner itself changed' },
   ],
 
   // Changed files that no test can be affected by.

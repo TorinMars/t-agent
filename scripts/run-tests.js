@@ -262,6 +262,8 @@ function describeProcesses(list) {
 // ---------------------------------------------------------------- one file
 
 const BROWSER_PRELOAD = path.join(__dirname, 'test-browser-preload.cjs');
+// Loaded into every test process: it ends the process group once this runner is gone ("Runner gone" in docs/design/page-bundles-and-tests.md).
+const WATCHDOG = path.join(__dirname, 'test-watchdog.cjs');
 const COUNT_KEYS = ['tests', 'pass', 'fail', 'skipped', 'cancelled', 'todo'];
 const ANSI = /\u001b\[[0-9;]*m/g;
 function parseCounts(rawOutput) {
@@ -285,8 +287,9 @@ function runFile({ root, file, timeoutSec, graceMs = 3000, drainMs = 1500, env =
     delete childEnv.CLAUDE_CONFIG_DIR;
     delete childEnv.FORCE_COLOR;
     delete childEnv.NODE_TEST_CONTEXT;   // set when this runner itself runs inside `node --test` (its own test): the child must be a top-level run
+    childEnv.TA_TEST_RUNNER_PID = String(process.pid); // read by the watchdog (scripts/test-watchdog.cjs)
     // `preload` (browser scripts only) goes in as `--require`, not NODE_OPTIONS: NODE_OPTIONS would reach every process the script starts.
-    const nodeArgs = ['--test', '--test-reporter=spec', ...(preload ? ['--require', preload] : []), file];
+    const nodeArgs = ['--test', '--test-reporter=spec', '--require', WATCHDOG, ...(preload ? ['--require', preload] : []), file];
     const child = spawn(process.execPath, nodeArgs, { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });
     const pid = child.pid;
     if (!pid) {
@@ -578,6 +581,7 @@ async function main(argv, { write = s => process.stdout.write(s), manifest = req
   if (handleSignals) {
     process.once('SIGINT', () => onSignal('SIGINT'));
     process.once('SIGTERM', () => onSignal('SIGTERM'));
+    process.once('SIGHUP', () => onSignal('SIGHUP')); // the terminal or the tool that started the run went away
     process.on('exit', () => killAllActive('SIGKILL'));
   }
   const heartbeat = setInterval(() => {

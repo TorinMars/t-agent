@@ -42,6 +42,8 @@ export const CORE_ROUTES = Object.freeze([
   { method: 'DELETE', path: /^\/learn\/speech\/bailian-key$/, group: 'learn-voice' },
   { method: 'GET', path: /^\/agent-skills\/wanted$/, group: 'agent-skills-wanted' },
   { method: 'PUT', path: /^\/agent-skills\/wanted$/, group: 'agent-skills-wanted' },
+  { method: 'GET', path: /^\/shared-rules$/, group: 'shared-rules' },
+  { method: 'PUT', path: /^\/shared-rules$/, group: 'shared-rules' },
   { method: 'GET', path: /^\/learn\/enabled$/, group: 'learn-enabled' },
   { method: 'PUT', path: /^\/learn\/enabled$/, group: 'learn-enabled' },
 ]);
@@ -146,7 +148,7 @@ export function sharedState({ shared, view, block = null }) {
 // changed. The other parts of the Shared tab (browser workflows and sites, "Show in task list", the usage switches, Telegram's sender, the sync status) are
 // not core: they travel peer to peer as before and stay usable.
 export const CORE_PARTS = Object.freeze(new Set([
-  'oss', 'cos', 'bailian', 'agent-skills-wanted', 'deepseek', 'glm', 'agent-config', 'voice', 'translate', 'learn-enabled', 'notifier-plugins', 'notify-rules', 'widget-language', 'attention-summary', 'access-alerts',
+  'oss', 'cos', 'bailian', 'agent-skills-wanted', 'shared-rules', 'deepseek', 'glm', 'agent-config', 'voice', 'translate', 'learn-enabled', 'notifier-plugins', 'notify-rules', 'widget-language', 'attention-summary', 'access-alerts',
 ]));
 export const isCorePart = id => CORE_PARTS.has(id);
 // Core parts that lock their own controls (a part with a control of this browser in it, such as the voice input switch, which must stay usable).

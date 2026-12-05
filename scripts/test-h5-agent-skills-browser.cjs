@@ -231,7 +231,7 @@ async function assertFits(page, label) {
       assert.equal(await page.locator('#h5-oss-agent-enabled').isChecked(), false);
       await openGroup('plugin-management');
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
-      assert.equal(await chip(page, 'tcli', 'claude'), 'Managed by the rules and skills sync');
+      assert.equal(await chip(page, 'tcli', 'claude'), 'Copied by the former rules and skills sync');
       assert.ok(await page.locator('#h5-skill-sync-note').isVisible());
       await assertFits(page, 'phone 320');
       await shot('phone-320');
@@ -282,7 +282,7 @@ async function assertFits(page, label) {
       await tap(button('tcli'));
       await page.locator('#h5-agent-skills-feedback', { hasText: 'managed elsewhere' }).waitFor();
       assert.equal(await page.locator('#h5-agent-skills-feedback').innerText(), 'tcli · Claude Code: Not changed: this folder is managed elsewhere');
-      assert.equal(await chip(page, 'tcli', 'claude'), 'Managed by the rules and skills sync');
+      assert.equal(await chip(page, 'tcli', 'claude'), 'Copied by the former rules and skills sync');
       assert.equal(await page.locator('#h5-agent-skills-feedback').evaluate(node => getComputedStyle(node).color !== getComputedStyle(document.querySelector('#h5-agent-skills .h5-skill-path')).color), true, 'a refusal is shown as an error');
       assert.equal(await page.locator(button('tcli')).isDisabled(), true, 'nothing writable is left');
       // An older server: no switch, and nothing else is missing from the upload settings.

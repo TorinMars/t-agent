@@ -285,7 +285,8 @@ app.use('/api/speech', require('./routes/speech').createSpeechRouter());
 // T-Attention notifiers (made above, next to the attention routes).
 app.use('/api/attention-notify', attentionNotify.createRouter());
 app.use('/api/agent-config', require('./routes/agent-config').createClientRouter({ db: require('./db'), sessionSecret: require('./config').sessionSecret }));
-app.use('/api/rule-sync', require('./routes/rule-sync').createBrowserRouter());
+// The Claude rules shared by every linked engine (services/shared-rules.js, docs/design/shared-rules.md); a core setting of the settings sync.
+app.use('/api/shared-rules', require('./routes/shared-rules').createSharedRulesRouter());
 app.use('/api/remote-servers', require('./routes/remote-servers'));
 app.use('/api/task-list/hidden-devices', require('./routes/task-list-prefs').createTaskListPrefsRouter());
 // Usage data of the page (services/ui-events.js, docs/design/usage-data.md): button presses recorded here, one set with the linked normal engines
@@ -356,6 +357,9 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
     ['/attention', attentionRoutes.router],
     ['/access', require('./routes/access').createAccessRouter({ service: () => accessLog, mode: () => getClientAuth().accessMode() })],
     ['/learn', require('./routes/learn').createLearnRouter({ requireAuth: noAuth })],
+    // Which of T-Agent's skills every engine installs, and the shared rules (their table entries in lib/main-settings-routes.js).
+    ['/agent-skills', require('./routes/agent-skills').createAgentSkillsRouter({ requireAuth: noAuth, clientOrigin: noAuth })],
+    ['/shared-rules', require('./routes/shared-rules').createSharedRulesRouter({ requireAuth: noAuth, clientOrigin: noAuth })],
     // The T-Attention tasks the main engine serves to the other engines' pages, commands and listeners (services/attention-main.js): the item routes of /attention.
     ['/attention-home', require('./routes/attention-home').createAttentionHomeRouter({ items: () => attentionRoutes.router, main: require('./services/attention-main').getAttentionMain() })],
     // The person's own data the main engine serves to the others' pages (services/personal-home.js): the mind maps, through the same router as /api/mindmaps.
@@ -852,8 +856,9 @@ server.listen(config.port, config.host, () => {
   if (config.settingsSyncEnabled) require('./services/page-state').getPageState().start();
   // Moves of tasks to other engines stopped by a crash are finished or undone, and the trash of moved folders is swept (services/task-move.js).
   require('./services/task-move').getTaskMove().startService().catch(error => console.warn('[task-move] start:', error.message));
-  // The rules and skills sync watches the shared layer and the links from here on (services/rule-sync.js).
-  require('./services/rule-sync').getRuleSync().start();
+  // The shared rules (services/shared-rules.js): the former rules and skills sync is carried over once, then the shared text is written to this machine.
+  // Nothing is written while no shared text was ever saved.
+  require('./services/shared-rules').getSharedRules().start();
   // Installed agent skills follow T-Agent's own copy (services/agent-skills.js autoUpdate): after the start, never blocking it, a failure is one log line.
   // Never in a test run: a test server shares the person's home folder unless the test moves it, and their installed skills are not a test's to write.
   if (process.env.NODE_ENV !== 'test') setImmediate(() => {

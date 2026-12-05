@@ -34,6 +34,7 @@ export const PARTS = {
   voice: ['translation', 'shared'], // its "Enable voice input" checkbox is this browser's, labelled so, and stays with the part
   'access-alerts': ['security', 'shared'], // one choice for every linked engine (settings sync group access-alerts)
   'agent-config': ['claude', 'shared'], // the model, thinking effort and approval level of a new Claude session (SessionDefaults.jsx)
+  'shared-rules': ['claude', 'shared'], // the Claude rules of every device (SharedRules.jsx)
   'agent-skills-wanted': ['claude', 'shared'], // "Skills on every device": which of T-Agent's skills every engine installs (WantedSkills.jsx)
   'browser-skill': ['plugins', 'shared'], // the browser skill switch: the same choice as its row of "Skills on every device"
   'browser-workflows': ['plugins', 'shared'], // the steps an agent session runs again (BrowserWorkflows.jsx)
@@ -78,7 +79,6 @@ export const PARTS = {
   link: ['connection', 'device'],
   'peer-fs': ['connection', 'device'],
   'sign-in': ['connection', 'device'], // whether this device accepts sign-in hand-overs from its linked devices (SignInHandover.jsx)
-  'rule-sync': ['connection', 'device'], // each device chooses its own role (RuleSync.jsx); Claude in the Shared tab points to it
   environment: ['connection', 'all'], // a table of every machine (EnvironmentCompare.jsx): the same whichever tab is chosen
   advanced: ['connection', 'device'],
   connect: ['connection', 'device'],

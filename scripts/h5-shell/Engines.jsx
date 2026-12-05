@@ -22,7 +22,6 @@ import { RestartButton, restartInfo } from './Restart.jsx';
 import { PeerFsSwitch } from './PeerFs.jsx';
 import { SignInOnButton, SignInSwitch } from './SignInHandover.jsx';
 import { PublicAddress } from './PublicAddress.jsx';
-import { RuleSyncSection } from './RuleSync.jsx';
 import { RemoteAccessSection } from './RemoteAccess.jsx';
 import { MacAppSection, compareVersions } from './MacApp.jsx';
 import { WorkdirSection } from './WorkdirSettings.jsx';
@@ -39,7 +38,7 @@ import { errorLabel } from './engine-errors.mjs';
 // "Engines", "Linked services", "Rules and skills sync" and "Remote service"). Info, top to bottom: the card of the device of the tab (its name, version, "Company computer", Restart,
 // Rename and Check for updates), then its "Show in task list" switch, Working directory, Public address, Claude Code and the Mac app. Connection: the device list (this machine and every
 // remote Engine this Client is connected to, linked ones included, by name), "Link a device" (ServiceLinks.jsx, the recommended way to add one), the peer file access switch
-// (PeerFs.jsx), sign-in, "Rules and skills sync" (RuleSync.jsx), the Environment table and the folded "Advanced" part with the one-way options: "Connect a remote engine" (the
+// (PeerFs.jsx), sign-in, the Environment table and the folded "Advanced" part with the one-way options: "Connect a remote engine" (the
 // connect form below) and "Let other clients connect to this one" (RemoteAccess.jsx). The device list was ported from the old desktop page's engine tabs in 2.87.13.
 // The /api/remote-servers endpoints, their validation and their error texts: connect with an address and a pairing code or token (POST /api/remote-servers), edit
 // the name and address (PUT, the saved token is reused and never sent to the browser), remove (DELETE), check (POST /:id/check), and update a remote
@@ -728,7 +727,6 @@ export function DeviceGroups({ state, ui, infoRequest = null, request = null }) 
         <InTab part="link"><ServiceLinksSection state={state} ui={ui} version={linksVersion} opened={opened} onChanged={onLinksChanged} /></InTab>
         <InTab part="peer-fs"><PeerFsSwitch opened={opened} /></InTab>
         <InTab part="sign-in"><SignInSwitch opened={opened} /></InTab>
-        <InTab part="rule-sync"><RuleSyncSection state={state} opened={opened} /></InTab>
         {environment}
         <InTab part="advanced">
           <Advanced open={advanced} onToggle={toggleAdvanced}>

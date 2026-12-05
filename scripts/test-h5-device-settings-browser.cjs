@@ -1,7 +1,7 @@
 // Browser test of a linked device's tab at the top of the settings sheet (scripts/h5-shell/DeviceTarget.jsx, SettingsTabs.jsx, settings-tabs.mjs,
 // device-target.mjs) in real Chromium, with the server mocked:
 // - phone 390: the tabs are Shared, This device, K01 and an older device (disabled, "Update Old Mac first"); the K01 tab makes the per-device parts
-//   read and write through /api/device-settings/2/... (peer file access, working directory, agent skills, rules sync, the desktop window switch), the
+//   read and write through /api/device-settings/2/... (peer file access, working directory, agent skills, the desktop window switch), the
 //   pills that would only repeat "K01 only" are left out, the shared parts are not in the tab (Shared reads and saves this device's /api routes, the
 //   window language too), and the parts that cannot be changed from here (link a device, Advanced, access mode, authenticator, CLI tokens, setup
 //   guide, listeners) show "Open K01's own page to change this". Nothing is wider than the screen.
@@ -30,7 +30,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 const SHARED = ['translate', 'voice', 'oss', 'oss-agent-access', 'attention-summary', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices'];
-const DEVICE = ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart', 'rule-sync'];
+const DEVICE = ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart'];
 
 // `devices`: the answer of GET /api/device-settings/devices, or null for an older server (404).
 // `peers`: the linked devices of the settings sync, or null for an older server (404).
@@ -64,8 +64,6 @@ function mockServer({ devices, scopes, brokenStorage, peers, tier }) {
     '/api/system/version': { app_version: '2.119.0', boot_id: 'b1' },
     '/api/system/engine-name': { name: 'Home Mac', default_name: 'home-mac', custom: true },
     '/api/peer-fs/settings': { enabled: false },
-    '/api/rule-sync': { role: 'off', local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/home/t/.claude/CLAUDE.md', import_line: '@shared.md' },
-    '/api/rule-sync/shared': { source: { local: true, name: 'Home Mac' } },
     '/api/remote-tokens': [],
     '/api/attention/tokens': { tokens: [] },
     '/api/attention/settings/summary': { enabled: false, provider: 'deepseek', model: '', providers: [{ id: 'deepseek', label: 'DeepSeek', hasApiKey: true }] },
@@ -80,8 +78,6 @@ function mockServer({ devices, scopes, brokenStorage, peers, tier }) {
     '/auth/settings': { success: true, work_dir: '/k01/new' },
     '/peer-fs/settings': { enabled: true },
     '/agent-skills': skills('/Users/k'),
-    '/rule-sync': { role: 'receive', local_changes: [], targets: [], skills: [], warnings: [], claude_md_path: '/Users/k/.claude/CLAUDE.md', import_line: '@shared.md', following: null, received: { conflicts: [] } },
-    '/rule-sync/shared': { source: { local: false, name: 'Home Mac' } },
     '/attention/widget/settings': { enabled: false, language: 'auto', platform_supported: true, swiftc: true, running: false, building: false, last_error: null },
   };
   window.fetch = async (url, options = {}) => {
@@ -218,12 +214,11 @@ async function testChooseK01(browser) {
   await assertFits(page, 'Plugin management on K01');
   await shot(page, 'device-settings-tasks');
 
-  // Devices: peer file access and the rules sync are K01's; linking and Advanced are changed on K01's own page; device names stay this device's.
+  // Devices: peer file access is K01's; linking and Advanced are changed on K01's own page; device names stay this device's.
   await toggleGroup(page, 'connection');
   await page.waitForFunction(() => document.getElementById('h5-peer-fs-enabled') && document.getElementById('h5-peer-fs-enabled').checked === true);
-  await page.waitForFunction(() => document.getElementById('h5-rule-sync-role-receive') && document.getElementById('h5-rule-sync-role-receive').checked);
   assert.equal(await page.locator('#h5-sec-peer-fs .h5-scope').count(), 0);
-  assert.equal(await page.locator('#h5-sec-rule-sync .h5-scope').count(), 0);
+  assert.equal(await page.locator('#h5-sec-rule-sync').count(), 0, 'the removed rules sync is gone');
   assert.equal(await page.locator('#h5-set-connection .h5-scope[data-setting="engine-name"] .h5-scope-label').innerText(), 'Device names: This device only', 'a pill that says something else stays');
   assert.equal(await page.locator('#h5-sec-settings-sync').count(), 0, 'the sync status is in Shared');
   assert.equal(await page.locator('#h5-link-remote').innerText(), 'Open K01’s own page to change this');

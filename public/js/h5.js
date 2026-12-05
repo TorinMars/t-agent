@@ -1045,7 +1045,7 @@
     location.reload();
   };
   // The settings themselves are the shell's (scripts/h5-shell/Settings.jsx). `group` (optional) opens one group of the sheet and shows one part of it:
-  // a group id (connection, translation, ...), a part id (remote, rule-sync, ...) or a group id from before the sheet was tidied up (engines, translate,
+  // a group id (connection, translation, ...), a part id (remote, shared-rules, ...) or a group id from before the sheet was tidied up (engines, translate,
   // access, ...); see scripts/h5-shell/settings-target.mjs. Without it the sheet opens with every group folded.
   let settingsSeq = 0;
   ui.actions.openSettings = group => ui.set({ settingsOpen: true, settingsTarget: typeof group === 'string' && group ? { id: group, seq: ++settingsSeq } : null });

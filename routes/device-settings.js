@@ -19,7 +19,6 @@ const express = require('express');
 
 const CAPABILITY = 'settings:device';
 const SKILL_NAME = '[a-z0-9][a-z0-9-]{0,63}';
-const RULE_SYNC_ACTIONS = 'create-shared|push|reset-source|remove-import|dismiss-local-changes';
 
 // method, path pattern (anchored, case-sensitive; a path is checked as the request wrote it, so `..`, `%2e`, a trailing slash or another case never
 // match), the body fields passed on (null: no body), and how long the device on the page waits for the answer.
@@ -34,12 +33,6 @@ const ALLOWLIST = Object.freeze([
   { method: 'GET', path: /^\/claude-code$/, body: null },
   { method: 'POST', path: /^\/claude-code\/install$/, body: [] },
   { method: 'PUT', path: /^\/claude-code$/, body: ['source'] },
-  { method: 'GET', path: /^\/rule-sync$/, body: null },
-  // `codex` is still forwarded: an older page sends it and an older engine reads it; this version accepts and ignores it.
-  { method: 'PUT', path: /^\/rule-sync$/, body: ['role', 'codex', 'skills', 'claude_settings_keys', 'keep_local'], timeoutMs: 30_000 },
-  { method: 'POST', path: new RegExp(`^/rule-sync/(?:${RULE_SYNC_ACTIONS})$`), body: [], timeoutMs: 60_000 },
-  { method: 'GET', path: /^\/rule-sync\/shared$/, body: null, timeoutMs: 20_000, maxBytes: 16 * 1024 * 1024 },
-  { method: 'PUT', path: /^\/rule-sync\/shared$/, body: ['content', 'base_revision'], timeoutMs: 20_000 },
   { method: 'GET', path: /^\/attention\/widget\/settings$/, body: null },
   // The window switch and its preferences only: its language is a shared setting (settings sync), changed on this device's page.
   { method: 'PUT', path: /^\/attention\/widget\/settings$/, body: ['enabled', 'hotkeys', 'dim_when_idle', 'show_activity'], timeoutMs: 20_000 },
@@ -89,7 +82,6 @@ function createEngineDeviceSettingsRouter(options = {}) {
     peerFsSettings = () => require('./peer-fs').createPeerFsSettingsRouter(),
     agentSkills = () => require('./agent-skills').createAgentSkillsRouter({ requireAuth: pass, clientOrigin: pass }),
     claudeCode = () => require('./claude-code').createClaudeCodeRouter({ requireAuth: pass, clientOrigin: pass }),
-    ruleSync = () => require('./rule-sync').createBrowserRouter({ requireAuth: pass, clientOrigin: pass }),
     widget = () => widgetRouter,
     deviceTier = () => require('./device-tier').createDeviceTierRouter(),
     environment = () => require('./environment').createEnvironmentToolsRouter(),
@@ -121,7 +113,6 @@ function createEngineDeviceSettingsRouter(options = {}) {
   router.use('/peer-fs', peerFsSettings());
   router.use('/agent-skills', agentSkills());
   router.use('/claude-code', claudeCode());
-  router.use('/rule-sync', ruleSync());
   router.use('/device-tier', deviceTier());
   router.use('/environment', environment());
   router.use('/sign-in-handover', signIn());

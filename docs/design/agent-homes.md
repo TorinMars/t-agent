@@ -6,7 +6,7 @@ A T-Agent agent session does not use the default login state or the default envi
 A Claude session runs on a Claude home that T-Agent manages, with an environment T-Agent builds; the person's own `~/.claude` is neither read nor written by a session.
 This file states the home, the environment rules, how sessions are read and resumed, and what stays the person's own. Code: `lib/claude-home.js` (the paths and the
 environment filter), `routes/terminal.js` (`terminalLaunch`, `sessionHome`), `lib/agent-sessions.js` (transcripts), `services/agent-config.js`,
-`services/agent-skills.js`, `services/agent-usage.js`, `services/rule-sync.js`, `services/task-rename.js`, `lib/listener-install.js`.
+`services/agent-skills.js`, `services/agent-usage.js`, `services/shared-rules.js`, `services/task-rename.js`, `lib/listener-install.js`.
 
 ## The Claude home of a session
 
@@ -30,7 +30,7 @@ uses that login. The login is independent of the person's own account in `~/.cla
 `CLAUDE_CONFIG_DIR` as above. So a key, a base URL, a model or an OAuth token that the service itself was started with cannot reach the session by accident; a
 backend then adds its own provider variables (`claudeEnv`, "Environment and arguments" in [agent-backends.md](agent-backends.md)), which is unchanged.
 The variables of the session itself (`TA_HOOK_URL`, `TA_CLAUDE_SETTINGS`, the T-Attention variables, the peer file access variables) are set as before.
-A variable a person deliberately shares through the rules sync's shared Claude settings still applies: that is a saved setting, not the inherited environment.
+
 
 A plain terminal of the person gets no `CLAUDE_CONFIG_DIR` either, so a `claude` typed there stays the person's own.
 
@@ -48,9 +48,9 @@ the session hook's subagent count, task rename, and the plan usage's account fil
 
 ## What the managed home starts with
 
-A new managed home would be empty: no status line, no model choice and, on a source of the rules sync, no shared rules file (the owner's report, 2026-12-04: after the change the status line and the default permission mode were gone). So the first Claude session of a home takes over, once, from the person's own home (`~/.claude` of the terminal user), in `lib/claude-home.js` `seedClaudeHome` (called by `terminalLaunch`):
+A new managed home would be empty: no status line, no model choice and, on a source of the former rules sync, no shared rules file (the owner's report, 2026-12-04: after the change the status line and the default permission mode were gone). So the first Claude session of a home takes over, once, from the person's own home (`~/.claude` of the terminal user), in `lib/claude-home.js` `seedClaudeHome` (called by `terminalLaunch`):
 
-- `shared/CLAUDE.shared.md`, the shared rules file, when the managed home has none (up to 256 KB). The rules sync reads and writes the managed home only ("The rules and skills sync" below), so the source of the sync is this copy, and a receiver gets its rules into its own managed home.
+- `shared/CLAUDE.shared.md`, the shared rules file, when the managed home has none (up to 256 KB). The shared rules are written into the managed home only ("The shared rules" below), so the copy is what the first engine carried over from the former rules and skills sync, and every engine gets the shared text in its own managed home.
 - These keys of `settings.json`, each only when the managed settings do not have it yet: `statusLine`, `model`, `modelSettings`, `effortLevel`, `switchModelsOnFlag`, `theme`.
 - Never: a login or credentials, `hooks` (T-Agent installs its own), `env`, and everything about permissions (`permissions`, `skipDangerousModePermissionPrompt`). The person sets the permission mode in Settings, Claude settings, for T-Agent's sessions.
 
@@ -76,12 +76,12 @@ Peer file access (`services/peer-fs.js`) refuses `<home>/.config/t-agent/claude/
 ## What stays the person's own
 
 - `~/.claude` and `~/.claude.json` are not modified by T-Agent after this change: not by a session, not by the settings page, not by the skills install, not by the
-  rules sync, not by the T-Attention listener install. A person's own Claude keeps whatever it had.
+  shared rules, not by the T-Attention listener install. A person's own Claude keeps whatever it had.
 - **Settings → Claude settings** edits `<CLAUDE_CONFIG_DIR>/settings.json`, the settings of T-Agent's sessions, not the person's file. The page and its labels do not
   change; this paragraph is where the difference is written down.
 - **Agent skills** (the `tcli`, `browser` and T-Attention skills) are installed into `<CLAUDE_CONFIG_DIR>/skills`, so sessions see them and the person's own Claude
   keeps only what it had. The automatic update follows the same home, and so do the install and the removal of "Skills on every device" ([agent-skills-everywhere.md](agent-skills-everywhere.md)).
-- **The rules and skills sync** writes the shared rules, shared Claude settings and shared skills into the managed home.
+- **The shared rules** ([shared-rules.md](shared-rules.md)) are written into the managed home: `shared/CLAUDE.shared.md` and the import line of its `CLAUDE.md`.
 - **The T-Attention listener install** of T-Agent (`t-attention login`, the Settings button) writes the listener hooks into
   `<CLAUDE_CONFIG_DIR>/settings.json`, so sessions report to T-Attention. The plugin overview's "tool hooks" check looks at the same file.
 

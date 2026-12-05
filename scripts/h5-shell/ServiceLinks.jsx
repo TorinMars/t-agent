@@ -12,7 +12,6 @@ import Typography from '@mui/material/Typography';
 import { Pill, api, t } from './common.jsx';
 import { copyText } from './copy-text.mjs';
 import { Actions, Feedback, Field, Hint, Section, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
-import { Icon } from './Icons.jsx';
 import { SignInOnButton } from './SignInHandover.jsx';
 import { linkLine, parseLinkPaste } from './link-paste.mjs';
 import { ScopeLabel } from './ScopeLabel.jsx';
@@ -144,7 +143,7 @@ function CodeDialog({ open, onClose, onLinked }) {
 
 // "Link a device": one dialog. The address and the code shown on the other device (the port is under "More"); the warning is plain text above the buttons.
 // Pasting what the Copy button of the other side's code dialog made ("<address> <code>", link-paste.mjs) into either field fills both. On success the same
-// dialog says "Linked: <name>" and lists what to do next: sign in on it too (SignInHandover.jsx), show it in the task list, and the rules sync.
+// dialog says "Linked: <name>" and lists what to do next: sign in on it too (SignInHandover.jsx) and show it in the task list.
 function JoinDialog({ state, ui, open, onClose, onJoined }) {
   const [form, setForm] = useState({ url: '', port: '', code: '' });
   const [more, setMore] = useState(false);
@@ -193,7 +192,6 @@ function JoinDialog({ state, ui, open, onClose, onJoined }) {
   const show = async visible => {
     try { await ui.actions.setDeviceVisible(key, visible); say(''); } catch (failed) { say(failure(failed), true); }
   };
-  const openRules = () => { onClose(); ui.actions.openSettings('rule-sync'); };
   return (
     <Dialog id="h5-link-join-dialog" open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="h5-link-join-dialog-title">
       {link ? (
@@ -214,10 +212,6 @@ function JoinDialog({ state, ui, open, onClose, onJoined }) {
                   onChange={on => void show(on)} sx={{ minHeight: 48 }}
                 />
               ) : null}
-              <ButtonBase id="h5-link-next-rules" onClick={openRules} sx={{ minHeight: 48, justifyContent: 'space-between', gap: 1, font: 'inherit', textAlign: 'left', width: '100%' }}>
-                <Typography variant="body1" component="span">{t('Rules and skills sync')}</Typography>
-                <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary' }}><Icon name="treeChevron" size={16} /></Box>
-              </ButtonBase>
             </Box>
             <Feedback id="h5-link-next-feedback" feedback={feedback} />
           </DialogContent>

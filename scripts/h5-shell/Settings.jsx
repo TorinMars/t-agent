@@ -381,7 +381,7 @@ function SettingsPage({ state, ui }) {
         <GlmGroup request={requestFor('glm')} />
         <TranslationGroup request={requestFor('translation')} />
         <SecurityGroup request={requestFor('security')} />
-        <ClaudeGroup ui={ui} request={requestFor('claude')} />
+        <ClaudeGroup state={state} request={requestFor('claude')} />
         <PluginsGroup state={state} ui={ui} request={requestFor('plugins')} />
         <UsageDataGroup ui={ui} request={requestFor('usage-data')} />
         <DeviceGroups state={state} ui={ui} infoRequest={requestFor('info')} request={requestFor('connection')} />

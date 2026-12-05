@@ -208,7 +208,6 @@ const REVIEWED_ROUTES = new Set([
 ]);
 // /mindmaps: maps belong to no task. /task-order: a list of keys (instance id and task id), never a task's content, and link tokens only.
 // /peer-fs: files of the home folder by path, like /fs; the task list of GET /peer-fs/info is filtered with visibleTo.
-// /rule-sync: Claude and Codex rules and skills, no task.
 // /attention: T-Attention items, which are not tasks and never read a task, a work directory or a terminal (routes/attention.js).
 // /oss/files: objects of this service's own OSS bucket (routes/tcli.js), never a task, a work directory or a terminal.
 // /settings-sync: the settings linked services keep as one set (routes/settings-sync.js), never a task, and link tokens only.
@@ -235,7 +234,7 @@ const REVIEWED_ROUTES = new Set([
 // and link tokens only.
 // /personal-home: the person's own data kept on the main engine (routes/personal-home.js, services/personal-home.js): a sealed request that runs only
 // the page routes a registered feature allows (mind maps, Learn, T-Attention items; never a path under /tasks or /terminal-sessions), and link tokens only.
-const REVIEWED_MOUNTS = new Set(['/personal-home', '/linked-services', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/mindmaps', '/rule-sync', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/vscode/web', '/browser/workflows']);
+const REVIEWED_MOUNTS = new Set(['/personal-home', '/linked-services', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/mindmaps', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/vscode/web', '/browser/workflows']);
 const GUARDED = /^\/(tasks|terminal-sessions)\/:id(\/|$)/;
 
 test('every /v1 route has been reviewed, and the guard runs before all of them', () => {

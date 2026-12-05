@@ -166,15 +166,6 @@ const SESSION_HOOK_SCRIPT = path.resolve(__dirname, '..', 'scripts', 'claude-ses
 const shellQuote = value => `'${String(value).replace(/'/g, `'\\''`)}'`;
 // With peer file access on, the same settings also allow the read-only tools of the `t-agent-peers` MCP server, so reading
 // a linked engine's file does not ask each time.
-// On a machine that receives the rules and skills sync, the shared Claude settings (<claude>/shared/claude-settings.json, without the keys kept
-// local; "Shared Claude settings (injected at session start)" in docs/design/rules-and-skills-sync.md) come first and T-Agent's own parts go on top, so the hook and the
-// peer permission are never lost. Shared settings cannot hold hooks or permission rules; `permissions.defaultMode` shares the `permissions` object.
-function sharedClaudeSettings() {
-  try { return require('../services/rule-sync').sessionClaudeSettings({ db }); } catch (error) {
-    console.warn(`[terminal] could not read the shared Claude settings: ${error.message}`);
-    return {};
-  }
-}
 // The same settings carry the terminal activity hooks of rules/claude/settings.json (the groups whose every command posts to $TA_HOOK_URL:
 // start, stop, the questions with their waiting kind, end), so the state of a T-Agent terminal does not depend on what ~/.claude/settings.json
 // holds ("Activity hooks come with the terminal" in docs/design/terminals.md). The run state of a terminal, on this machine or on a linked Engine, therefore needs
@@ -200,14 +191,13 @@ function claudeActivityHooks() {
 }
 function claudeSettings(peer = false, backendEnv = null, mdExcludes = []) {
   const command = `${shellQuote(process.execPath)} ${shellQuote(SESSION_HOOK_SCRIPT)} >/dev/null 2>&1 || true`;
-  const shared = sharedClaudeSettings();
   const activity = claudeActivityHooks();
-  const settings = { ...shared, hooks: { ...activity, SessionStart: [...(activity.SessionStart || []), { hooks: [{ type: 'command', command, timeout: 10 }] }] } };
-  if (peer) settings.permissions = { ...(shared.permissions || {}), allow: [`mcp__${PEER_MCP_NAME}`] };
+  const settings = { hooks: { ...activity, SessionStart: [...(activity.SessionStart || []), { hooks: [{ type: 'command', command, timeout: 10 }] }] } };
+  if (peer) settings.permissions = { allow: [`mcp__${PEER_MCP_NAME}`] };
   // The person's own ~/.claude/CLAUDE.md is not read by a session of the managed home ("Instruction files of the person" in docs/design/agent-homes.md).
-  if (mdExcludes.length) settings.claudeMdExcludes = [...new Set([...(Array.isArray(shared.claudeMdExcludes) ? shared.claudeMdExcludes : []), ...mdExcludes])];
+  if (mdExcludes.length) settings.claudeMdExcludes = [...new Set(mdExcludes)];
   // A terminal on another backend repeats the variables that are no secret (never the key), so an `env` of the person's own Claude settings cannot send it back.
-  if (backendEnv) settings.env = { ...(shared.env && typeof shared.env === 'object' ? shared.env : {}), ...backendEnv };
+  if (backendEnv) settings.env = { ...backendEnv };
   return JSON.stringify(settings);
 }
 

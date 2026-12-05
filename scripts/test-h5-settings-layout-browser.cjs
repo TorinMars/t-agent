@@ -44,13 +44,11 @@ function mockServer() {
     '/api/system/version': { app_version: '2.109.0', boot_id: 'b1', restart: { supported: true } },
     '/api/system/engine-name': { name: 'Home Mac', default_name: 'home-mac', custom: true },
     '/api/peer-fs/settings': { enabled: false },
-    '/api/rule-sync': { role: 'off', local_changes: [], targets: [], claude_md_path: '~/.claude/CLAUDE.md', import_line: '@shared.md' },
+    '/api/shared-rules': { configured: true, content: '# Shared\n\nShort sentences.\n', content_revision: '1'.repeat(64), size: 26, max_bytes: 262144, path: '~/.claude/shared/CLAUDE.shared.md', claude_md_path: '~/.claude/CLAUDE.md', import_line: '@~/.claude/shared/CLAUDE.shared.md', import_line_present: true, last: null },
     '/api/remote-tokens': [{ id: 5, name: 'laptop', token_prefix: 'tae_ab', scopes: 'engine' }],
     '/api/attention/tokens': { tokens: [] },
     '/api/attention/settings/summary': { enabled: false, provider: 'deepseek', model: '', providers: [{ id: 'deepseek', label: 'DeepSeek', hasApiKey: true }] },
   };
-  // A Client that is not the rules source yet: the Rules and skills sync card has no switch row.
-  routes['/api/rule-sync'] = { ...routes['/api/rule-sync'], role: 'receive', following: null, received: null };
   window.fetch = async (url, options = {}) => {
     const method = options.method || 'GET';
     window.calls.push({ method, url });
@@ -169,13 +167,13 @@ async function testPhone(browser, width) {
   await page.waitForFunction(() => document.getElementById('h5-tr-model').value === 'deepseek-chat');
   await assertFits(page, `${width} Translation`);
 
-  // Devices: the list (this machine first), Link a device, the file access switch, Rules and skills sync, then Advanced (folded).
+  // Devices: the list (this machine first), Link a device, the file access switch, the Environment table, then Advanced (folded).
   await openGroup(page, 'connection');
   await page.waitForFunction(() => document.querySelectorAll('#h5-engine-list .h5-engine-row').length === 3 && document.querySelector('.h5-link-row'));
-  await page.locator('#h5-rule-sync-role').waitFor();
+  await page.locator('#h5-peer-fs-enabled').waitFor();
   assert.deepEqual(await page.locator('#h5-engine-list .h5-engine-row').evaluateAll(rows => rows.map(row => row.dataset.engine)), ['local', '2', '3']);
-  assert.deepEqual(await cardsOf(page, 'connection'), ['h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-rule-sync', 'h5-sec-environment', 'h5-sec-advanced']);
-  assert.deepEqual(await page.locator('#h5-set-connection h3.h5-setting-subheading').allTextContents(), ['Link a device', 'Rules and skills sync', 'Environment', 'Advanced']);
+  assert.deepEqual(await cardsOf(page, 'connection'), ['h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-environment', 'h5-sec-advanced']);
+  assert.deepEqual(await page.locator('#h5-set-connection h3.h5-setting-subheading').allTextContents(), ['Link a device', 'Environment', 'Advanced']);
   assert.equal(await page.locator('#h5-peer-fs .h5-switch-label').textContent(), 'Sessions can read files on linked devices');
   await assertSwitches(page, ['h5-peer-fs-enabled'], 'Connection');
   assert.equal(await page.getAttribute('#h5-devices-advanced-toggle', 'aria-expanded'), 'false', 'Advanced is folded by default');
@@ -297,19 +295,20 @@ async function testWide(browser) {
     info: ['Working directory', 'Public address', 'Claude Code'],
     'plugin-management': ['Plugins', 'Browser extension', 'Agent skills'],
     'sound-vibration': ['Vibration on key taps', 'Reminders on this device'],
-    connection: ['Link a device', 'Rules and skills sync', 'Environment', 'Advanced'],
+    connection: ['Link a device', 'Environment', 'Advanced'],
     'account-security': ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'CLI tokens'],
     'tencent-cloud': ['Tencent Cloud COS'],
     'alibaba-cloud': ['Alibaba Cloud OSS', 'Bailian'],
     deepseek: ['DeepSeek'],
     glm: ['GLM'],
     translation: ['Translation', 'Voice input'],
-    claude: ['Defaults for new sessions', 'Shared rules and settings'],
+    claude: ['Defaults for new sessions', 'Shared rules'],
     'usage-data': ['Most used \u00b7 last 30 days', 'Not used in 30 days', 'Data'],
   };
   for (const [id, headings] of Object.entries(expected)) {
     await openGroup(page, id);
-    if (id === 'connection') await page.locator('#h5-rule-sync-role').waitFor();
+    if (id === 'connection') await page.locator('#h5-peer-fs-enabled').waitFor();
+    if (id === 'claude') await page.locator('#h5-shared-rules-state').waitFor();
     assert.deepEqual(await page.locator(`#h5-set-${id} h3.h5-setting-subheading`).allTextContents(), headings, `${id}: its cards`);
     const cards = await page.locator(`#h5-set-${id} .h5-setting-card`).evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().height > 0).map(node => ({ width: node.getBoundingClientRect().width, radius: getComputedStyle(node).borderTopLeftRadius, shadow: getComputedStyle(node).boxShadow !== 'none' })));
     assert.ok(cards.length >= headings.length - 1, `${id}: cards`);
@@ -342,7 +341,7 @@ async function testAliases(browser, wide) {
   const { context, page, errors } = await openPage(browser, wide ? { width: 1440, height: 900, touch: false } : { width: 390 });
   const cases = [
     ['workdir', 'info', 'workdir'], ['oss', 'alibaba-cloud', 'oss'], ['cos', 'tencent-cloud', 'cos'], ['bailian', 'alibaba-cloud', 'bailian'], ['voice', 'translation', 'voice'], ['translate', 'translation', 'translate'],
-    ['engines', 'connection', ''], ['service-links', 'connection', 'link'], ['rule-sync', 'connection', 'rule-sync'], ['peer-fs', 'connection', 'peer-fs'],
+    ['engines', 'connection', ''], ['service-links', 'connection', 'link'], ['rule-sync', 'claude', 'shared-rules'], ['shared-rules', 'claude', 'shared-rules'], ['peer-fs', 'connection', 'peer-fs'],
     ['remote', 'connection', 'remote'], ['advanced', 'connection', 'advanced'], ['access', 'account-security', 'access'], ['cli-tokens', 'account-security', 'cli-tokens'], ['access-alerts', 'security', 'access-alerts'],
     ['attention', 'plugins', ''], ['devices', 'connection', ''], ['account', 'account-security', ''], ['tasks-files', 'info', ''], ['voice-translate', 'translation', ''],
     ['agent-skills', 'plugin-management', 'agent-skills'], ['attention-skill', 'plugin-management', 'agent-skills'], ['browser-ext', 'plugin-management', 'browser-ext'],
@@ -389,7 +388,7 @@ async function takeShots(browser) {
   await openSheet(page);
   await page.screenshot({ path: path.join(SHOTS, 'settings-list-390.png') });
   await openGroup(page, 'connection');
-  await page.waitForFunction(() => document.querySelectorAll('#h5-engine-list .h5-engine-row').length === 3 && document.querySelector('.h5-link-row') && document.querySelector('#h5-rule-sync-role'));
+  await page.waitForFunction(() => document.querySelectorAll('#h5-engine-list .h5-engine-row').length === 3 && document.querySelector('.h5-link-row') && document.querySelector('#h5-peer-fs-enabled'));
   await settled(page);
   await page.screenshot({ path: path.join(SHOTS, 'settings-connection-390.png') });
   await page.locator('#h5-devices-advanced-toggle').scrollIntoViewIfNeeded();
@@ -406,9 +405,9 @@ async function testChinese(browser) {
   await openSheet(page);
   assert.deepEqual(await listedTitles(page), ZH_GROUPS);
   await openGroup(page, 'connection');
-  await page.locator('#h5-rule-sync-role').waitFor();
+  await page.locator('#h5-peer-fs-enabled').waitFor();
   assert.equal(await page.locator('#h5-settings-page-title').textContent(), '\u8fde\u63a5');
-  assert.deepEqual(await page.locator('#h5-set-connection h3.h5-setting-subheading').allTextContents(), ['\u5173\u8054\u8bbe\u5907', '\u89c4\u5219\u548c\u6280\u80fd\u540c\u6b65', '\u73af\u5883', '\u9ad8\u7ea7']);
+  assert.deepEqual(await page.locator('#h5-set-connection h3.h5-setting-subheading').allTextContents(), ['\u5173\u8054\u8bbe\u5907', '\u73af\u5883', '\u9ad8\u7ea7']);
   await page.locator('#h5-devices-advanced-toggle').tap();
   await page.waitForSelector('.h5-token-row');
   await settled(page);

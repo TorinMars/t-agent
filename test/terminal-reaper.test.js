@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const childProcess = require('node:child_process');
-const { foregroundGroups, readProcessTable, readProcessTableAsync, reapSync, reap } = require('../services/terminal-reaper');
+const { foregroundGroups, readProcessTable, readProcessTableAsync, reapSync, reap, hangUpSync } = require('../services/terminal-reaper');
 
 const row = (pid, ppid, pgid, tpgid) => `${pid} ${ppid} ${pgid} ${tpgid}`;
 const esrch = () => Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
@@ -73,6 +73,32 @@ test('reapSync sends SIGTERM first and SIGKILL only to groups that stay alive', 
   assert.ok(calls.some(([pid, sig]) => pid === -300 && sig === 0));
   assert.ok(!calls.some(([pid, sig]) => pid === -200 && sig === 'SIGKILL'));
   assert.ok(slept > 0);
+});
+
+test('hangUpSync sends SIGHUP once more halfway, kills the shells still there at the end, and leaves bad pids alone', () => {
+  // 10 missed the first SIGHUP and ends on the second; 11 never ends; 12 is gone already.
+  const alive = new Set([10, 11]);
+  const calls = [];
+  const kill = (pid, sig) => {
+    calls.push([pid, sig]);
+    if (!alive.has(pid)) throw esrch();
+    if (sig === 'SIGKILL' || (pid === 10 && sig === 'SIGHUP')) alive.delete(pid);
+  };
+  let clock = 0;
+  const killed = hangUpSync([10, 11, 12, 'x', 1, process.pid], { graceMs: 600, kill, sleep: ms => { clock += ms; }, now: () => clock });
+  assert.deepEqual(killed, [11]);
+  assert.deepEqual(calls.filter(([, sig]) => sig === 'SIGHUP'), [[10, 'SIGHUP'], [11, 'SIGHUP']], 'one more SIGHUP each, halfway');
+  assert.deepEqual(calls[calls.length - 1], [11, 'SIGKILL']);
+  assert.ok(!calls.some(([pid]) => pid === 1 || pid === 'x' || pid === process.pid), 'never init, a bad pid or itself');
+  assert.ok(clock >= 600 && clock < 700);
+});
+
+test('hangUpSync returns at once when every shell is gone, and never throws', () => {
+  let slept = 0;
+  assert.deepEqual(hangUpSync([20, 21], { kill: () => { throw esrch(); }, sleep: () => { slept += 1; } }), []);
+  assert.equal(slept, 0);
+  assert.deepEqual(hangUpSync(null), []);
+  assert.deepEqual(hangUpSync([20], { kill: () => {}, sleep: () => {}, now: () => { throw new Error('clock'); } }), []);
 });
 
 test('reapSync stops waiting once every group is gone', () => {

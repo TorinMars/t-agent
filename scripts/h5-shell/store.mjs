@@ -140,6 +140,9 @@ export const initialState = () => ({
   // each with `source`, `engine_name` and `answer_base`): the cards at the top of "Needs you" and their notices ("Browser requests" in
   // docs/design/page-attention.md; attention-browser-requests.mjs). Empty on a pane, which keeps no feeds.
   browserRequests: [],
+  // A column of the multi-column view: the top page's `browserRequests`, sent by Columns.jsx, read only by the card above the terminal (Terminal.jsx
+  // `SessionRequest`), so a pane's own counts stay as they are. Empty on the top page.
+  paneBrowserRequests: [],
   attentionLater: null, // the Later menu of a due reminder: { key, x, y, align, nonce } (AttentionLater.jsx)
   // Plan usage (plan-usage-feed.mjs, PlanUsage.jsx): the last reading of each engine { status: 'ok' | 'offline' | 'missing', answer, fetchedAt }, by
   // its key; `open`: the details are shown; `refreshing`: a Refresh is on its way.

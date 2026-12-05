@@ -179,6 +179,20 @@ test('the count of every "needs you" reader adds the requests to the tasks', asy
   assert.equal(needsTotal('2', undefined), 2);
 });
 
+test('the card in a session shows only the requests of that session, of that source, oldest first', async () => {
+  const { requestsOfSession } = await model();
+  const first = request({ source: 'local' });
+  const second = request({ id: 'ap_second1', source: 'local', task_id: 21 });
+  const otherTerminal = request({ id: 'ap_other1', source: 'local', terminal_id: 'term-c' });
+  const otherTask = request({ id: 'ap_other2', source: 'local', task_id: '22' });
+  const otherEngine = request({ id: 'ap_other3', source: 'remote:1' });
+  const all = [first, otherTerminal, second, otherTask, otherEngine];
+  assert.deepEqual(requestsOfSession(all, { sourceKey: 'local', taskId: 21, terminalId: 'term-b' }).map(r => r.id), ['ap_k3f9x2m1q8', 'ap_second1']);
+  assert.deepEqual(requestsOfSession(all, { sourceKey: 'remote:1', taskId: '21', terminalId: 'term-b' }).map(r => r.id), ['ap_other3']);
+  assert.deepEqual(requestsOfSession(all, null), []);
+  assert.deepEqual(requestsOfSession(null, { sourceKey: 'local', taskId: 21, terminalId: 'term-b' }), []);
+});
+
 test('the feedback of an answer, and "Already answered" when another answer won', async () => {
   const { feedbackOf } = await model();
   assert.equal(feedbackOf('allow_once', { won: true }), 'Allowed');
@@ -243,6 +257,21 @@ test('a notice is raised for each new request, kept while it changes, and taken 
   state = { ...state, browserRequests: [] };
   for (const listener of listeners) listener();
   assert.deepEqual(dismissed, [requestKey(request())]);
+  // A request of the session on screen has its card there and no notice; leaving the session raises it, opening it again takes it back.
+  const here = request({ source: 'local' });
+  state = { ...state, shownTarget: { sourceKey: 'local', taskId: 21, terminalId: 'term-b' }, browserRequests: [here] };
+  for (const listener of listeners) listener();
+  assert.equal(notices.has(requestKey(here)), false, 'no notice for the session on screen');
+  state = { ...state, shownTarget: { sourceKey: 'local', taskId: 21, terminalId: 'term-c' } };
+  for (const listener of listeners) listener();
+  assert.equal(notices.has(requestKey(here)), true, 'a notice once the person left that session');
+  state = { ...state, shownTarget: { sourceKey: 'local', taskId: 21, terminalId: 'term-b' } };
+  for (const listener of listeners) listener();
+  assert.equal(notices.has(requestKey(here)), false, 'taken back when the session is opened again');
+  // While the multi-column view is shown, the single view's session is not on screen: the notice is raised.
+  state = { ...state, columns: { shown: true } };
+  for (const listener of listeners) listener();
+  assert.equal(notices.has(requestKey(here)), true);
   stop();
   assert.equal(listeners.size, 0);
 });

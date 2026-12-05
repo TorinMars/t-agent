@@ -9,7 +9,7 @@
 // - the mind map list (one list by last edit, each row with its engine tag);
 // - T-Attention: the engine a new task goes to and the "on" choices;
 // - "Visible to" of a task of the page's own engine: its linked machines by name.
-// ENTRY_SHOTS=<dir> saves 390px screenshots of both pages' task list, Settings → Devices and mind map list (entry-<engine>-<part>.png).
+// ENTRY_SHOTS=<dir> saves 390px screenshots of both pages' task list, Settings → Connection and mind map list (entry-<engine>-<part>.png).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');

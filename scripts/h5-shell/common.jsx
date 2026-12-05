@@ -49,7 +49,7 @@ export const terminalMark = agent => () => agentMark(agent);
 
 // The name of a device (an entry of `state.sources` or a section of the task list) for the person. A remote one has its own name (`label`). This machine
 // has its engine name (`name`, from `GET /api/system/version` `engine_name`); an older server has no name, and then it is "This machine". The small
-// "This machine" hint after the name is only for the device list of Settings → Devices (`hint`): everywhere else the page of every engine names a
+// "This machine" hint after the name is only for the device list of Settings → Connection (`hint`): everywhere else the page of every engine names a
 // device alike ("Labels" in docs/design/entry-symmetry.md).
 export function deviceParts(source, { hint = false } = {}) {
   if (!source || !(source.local || source.key === 'local')) return { name: (source && source.label) || '', hint: '' };

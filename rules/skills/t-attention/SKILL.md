@@ -253,7 +253,7 @@ none
 ## When something goes wrong
 
 - Exit code `4`, or a connection error: T-Attention is not reachable. Tell the user once, in one line, and go on with the work. Do not retry in a loop. Nothing is queued, so the update is lost; send it again once the server is back if it still matters.
-- Exit code `2`: the token is missing, wrong or revoked. Outside a T-Agent terminal the user can run `t-attention login --url <server> --token <token>` (a token comes from Settings, T-Attention, CLI tokens). Tell the user; do not look for tokens yourself.
+- Exit code `2`: the token is missing, wrong or revoked. Outside a T-Agent terminal the user can run `t-attention login --url <server> --token <token>` (a token comes from Settings → Account and security → CLI tokens). Tell the user; do not look for tokens yourself.
 - Exit code `127`: the command is not installed here. Tell the user once and go on.
 - Exit code `3`: the id or ref is wrong. Check it with `list --json`.
 - Never start, stop or restart T-Agent, its server or its processes (pm2 or any other way) to make T-Attention work. They belong to the user and may be running other agents.

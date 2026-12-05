@@ -54,7 +54,7 @@ const deviceLine = device => [
   device.ips_seen_count > 1 ? t(`${device.ips_seen_count} addresses`) : '',
 ].filter(Boolean).join(' · ');
 
-// The "more" button of a device row and its menu (like the device rows of Settings → Devices). `actions`: [{ key, className, label, onClick, danger }].
+// The "more" button of a device row and its menu (like the device rows of Settings → Connection). `actions`: [{ key, className, label, onClick, danger }].
 function RowMenu({ device, actions }) {
   const [anchor, setAnchor] = useState(null);
   const menuId = `h5-access-menu-${device.id}`;

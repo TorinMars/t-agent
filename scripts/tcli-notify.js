@@ -36,8 +36,8 @@ The text is at most ${TEXT_MAX} characters. The
 message says which task and terminal it is from.
 Quiet hours, the hourly limit and the switch
 "Let agent sessions send messages (tcli notify)"
-are the user's choice (Settings → T-Attention →
-Rules): do not try to get around them. Never put
+are the user's choice (Settings → Plugin market →
+T-Attention → Rules): do not try to get around them. Never put
 secrets in a message.
 
 Exit codes: 0 sent (or relayed) on at least one
@@ -79,7 +79,7 @@ function formatResults(results) {
 function formatStatus(status) {
   const quiet = status.quietHours || {};
   const quietText = !quiet.enabled ? 'off' : `${quiet.start}-${quiet.end}${quiet.timeZone ? ` ${quiet.timeZone}` : ''}${quiet.active ? ', now (nothing is sent)' : ', not now'}`;
-  const rows = [['Agent messages', status.agentMessages ? 'on' : 'off (Settings → T-Attention → Rules)'], ['Quiet hours', quietText]];
+  const rows = [['Agent messages', status.agentMessages ? 'on' : 'off (Settings → Plugin market → T-Attention → Rules)'], ['Quiet hours', quietText]];
   const notifiers = Array.isArray(status.notifiers) ? status.notifiers : [];
   for (const notifier of notifiers) {
     const state = !notifier.enabled ? 'turned off' : !notifier.ready ? 'not set up' : notifier.via ? `ready (through ${notifier.via})` : 'ready';

@@ -623,14 +623,14 @@ test('a receiver puts the notice on top of the shared rules; the bundle revision
   b.service.receive(bundle);
   const text = read(b.paths.sharedRules);
   assert.equal(text.split('\n')[0], HOME_NOTICE);
-  assert.match(HOME_NOTICE, /^<!-- Synced by T-Agent from Home Mac\. Edit it on Home Mac or in the T-Agent page \(Settings > Devices > Rules and skills sync\); changes made here are replaced\. -->$/);
+  assert.match(HOME_NOTICE, /^<!-- Synced by T-Agent from Home Mac\. Edit it on Home Mac or in the T-Agent page \(Settings > Connection > Rules and skills sync\); changes made here are replaced\. -->$/);
   assert.equal(b.service.receiverStatus().revision, revisionOf('Rule one.\n', []));
   assert.equal(bundle.revision, revisionOf('Rule one.\n', []), 'the header is not in the revision');
   // A receiver that becomes the source sends the rules without its old notice, so the revision is the same.
   b.service.update({ role: 'source' });
   assert.equal(b.service.overview().revision, bundle.revision);
   assert.equal(b.service.readShared().content, 'Rule one.\n');
-  assert.equal(syncedNotice('Evil --> name\nnext'), '<!-- Synced by T-Agent from Evil - name next. Edit it on Evil - name next or in the T-Agent page (Settings > Devices > Rules and skills sync); changes made here are replaced. -->', 'a name cannot end the comment or break the line');
+  assert.equal(syncedNotice('Evil --> name\nnext'), '<!-- Synced by T-Agent from Evil - name next. Edit it on Evil - name next or in the T-Agent page (Settings > Connection > Rules and skills sync); changes made here are replaced. -->', 'a name cannot end the comment or break the line');
   assert.match(syncedNotice(''), /from the source\./);
 });
 
@@ -1143,7 +1143,7 @@ test('claude settings: the receiver writes claude-settings.json with the notice,
   const file = sharedFileOf(b);
   assert.deepEqual(Object.keys(file), ['_comment', 'statusLine', 'model', 'permissions', 'spinnerTipsEnabled'], 'the notice is the first key');
   assert.match(file._comment, /^Synced by T-Agent from Home Mac and injected into the Claude Code sessions T-Agent starts \(--settings\); settings\.json is not changed\./);
-  assert.match(file._comment, /Choose the keys on Home Mac \(Settings > Devices > Rules and skills sync\)/);
+  assert.match(file._comment, /Choose the keys on Home Mac \(Settings > Connection > Rules and skills sync\)/);
   assert.deepEqual(file.permissions, { defaultMode: 'acceptEdits' });
   assert.equal(read(path.join(b.paths.claudeDir, 'settings.json')), '{ "model": "sonnet" }\n', 'the receiver\'s settings.json is never written');
   assert.equal(exists(path.join(a.paths.claudeDir, 'shared', 'claude-settings.json')), false, 'the source keeps no copy');

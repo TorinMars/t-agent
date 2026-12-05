@@ -7,7 +7,7 @@ description: The tcli command of T-Agent. Use it to manage files in the user's o
 
 `tcli` is the command line of T-Agent, the service that runs this terminal. Its command groups:
 
-- `oss`: files in the object storage bucket that the user set up in T-Agent (Settings → Tasks and files → Image and file upload).
+- `oss`: files in the object storage bucket that the user set up in T-Agent (Settings → Alibaba Cloud).
 - `browser`: the user's Chrome, through the T-Agent browser extension. Load the `browser` skill before you use it. See "Browser" below.
 - `notify`: a short message to the user on the notifiers they set up in T-Attention. See "Notify the user" below.
 - `attention`: the user's T-Attention task list (the `t-attention` command). Follow the t-attention skill.
@@ -84,7 +84,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" notify --via telegram --file ./summary.md   
 - Keep it short (at most 3000 characters, title at most 200): what happened and what you need. `--link URL` adds a link, `-` reads standard input, `--via` takes `telegram`, `email`, `widget`.
 - Never put secrets or private data in a message.
 - Quiet hours, the hourly limit and the switch "Let agent sessions send messages (tcli notify)" are the user's choice. When a message is skipped, do not try again, reword it or use another way to get around them; tell the user in the conversation instead.
-- Exit codes: `0` sent on at least one notifier; `1` everything skipped (quiet hours, the same message within a minute, the hourly limit), nothing set up (`NOTIFY_NOT_CONFIGURED`: tell the user to set up Telegram or email in Settings → T-Attention), or wrong usage; `2` not in a T-Agent terminal, or the user turned agent messages off (`NOTIFY_AGENT_ACCESS_OFF`: do not ask them to turn it on just for you); `4` the server, the network or every notifier failed (do not repeat it more than once).
+- Exit codes: `0` sent on at least one notifier; `1` everything skipped (quiet hours, the same message within a minute, the hourly limit), nothing set up (`NOTIFY_NOT_CONFIGURED`: tell the user to set up Telegram or email in Settings → Plugin market → T-Attention), or wrong usage; `2` not in a T-Agent terminal, or the user turned agent messages off (`NOTIFY_AGENT_ACCESS_OFF`: do not ask them to turn it on just for you); `4` the server, the network or every notifier failed (do not repeat it more than once).
 
 ## Browser
 
@@ -105,8 +105,8 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" browser help actions    # one topic
 | `3` | No such object | For `stat` before an upload this is the good answer. Otherwise tell the user which key was not found. |
 | `4` | The server or the network failed | Try once more. Then tell the user that T-Agent or the storage could not be reached. |
 
-- **`OSS_NOT_CONFIGURED`** (409): image and file upload is not set up. Tell the user: "Set it up in T-Agent: Settings → Tasks and files → Image and file upload." Do not ask them for keys.
-- **`OSS_AGENT_ACCESS_OFF`** (403, exit `2`): the user turned agent access off. Tell the user: "Turn on 'Let agent sessions manage OSS files (tcli)' in Settings → Tasks and files → Image and file upload." Do not try another way.
+- **`OSS_NOT_CONFIGURED`** (409): image and file upload is not set up. Tell the user: "Set it up in T-Agent: Settings → Alibaba Cloud (OSS) or Tencent Cloud (COS)." Do not ask them for keys.
+- **`OSS_AGENT_ACCESS_OFF`** (403, exit `2`): the user turned agent access off. Tell the user: "Turn on 'Let agent sessions manage OSS files (tcli)' in Settings → Alibaba Cloud." Do not try another way.
 - Exit `2` without that message: not in a T-Agent terminal. Ask the user to run the session in one.
 
 Never start, stop or restart T-Agent yourself.

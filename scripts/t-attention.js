@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // t-attention: the command line of T-Attention (the attention hub). It talks to /api/attention of a T-Agent Client
-// with a token (Settings -> T-Attention -> CLI tokens) through lib/attention-client.js.
+// with a token (Settings -> Account and security -> CLI tokens) through lib/attention-client.js.
 // See "T-Attention: CLI and Claude listener" in docs/design/attention-cli-and-listener.md. Node built-ins only.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -868,7 +868,7 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     const hooks = syncHooks(flags, env);
     const result = { config: file, url, token_name: claimed.name || null, claude_hook: hooks.pointer, hooks: hooks.result };
     show(result, [
-      `Paired: this machine has the token "${claimed.name || 'claude listener'}" (revoke it under Settings -> T-Attention -> CLI tokens)`,
+      `Paired: this machine has the token "${claimed.name || 'claude listener'}" (revoke it under Settings -> Account and security -> CLI tokens)`,
       `Saved ${file} (mode 600)`,
       `Server: ${url} (token works)`,
       ...hooks.lines,
@@ -1231,7 +1231,7 @@ async function main(argv = process.argv.slice(2), options = {}) {
         const env = options.env || process.env;
         const fromTerminal = env.TA_ATTENTION_TOKEN && !argv.some(arg => arg === '--token' || arg.startsWith('--token='));
         message = fromTerminal
-          ? `${message} (this terminal's token ends with its terminal and with a T-Agent restart: open a new terminal, or give a background job a CLI token from Settings -> T-Attention with t-attention login)`
+          ? `${message} (this terminal's token ends with its terminal and with a T-Agent restart: open a new terminal, or give a background job a CLI token from Settings -> Account and security with t-attention login)`
           : `${message} (check the token: t-attention login)`;
       } else if (error && error.kind === 'auth' && error.status && error.status !== 403) message = `${message} (check the token: t-attention login)`;
       if (error && error.kind === 'conflict' && error.body && error.body.id) message = `${message} (#${error.body.id})`;

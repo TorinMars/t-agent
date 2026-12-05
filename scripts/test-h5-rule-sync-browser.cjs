@@ -1,4 +1,4 @@
-// Settings → Devices → "Rules and skills sync" (scripts/h5-shell/RuleSync.jsx) in real Chromium at 390px (touch) and 1440px (mouse), against a mocked /api/rule-sync:
+// Settings → Connection → "Rules and skills sync" (scripts/h5-shell/RuleSync.jsx) in real Chromium at 390px (touch) and 1440px (mouse), against a mocked /api/rule-sync:
 // the role echo and change, the source part (shared file path, Create it, skill checkboxes, T-Agent's own skills listed apart and never chosen,
 // receivers, Sync now, a cap error), the receiver part (the
 // followed source, Reset, conflicts), the leftover import line when off, an error notice, the editor of the shared rules (load, save with the base
@@ -129,7 +129,7 @@ function helpers(page, wide) {
   const press = locator => (wide ? locator.click() : locator.tap());
   const settled = () => page.waitForFunction(() => !document.getAnimations().some(animation => animation.playState === 'running' && animation.effect.getComputedTiming().iterations !== Infinity));
   const open = async () => {
-    // The old group id still opens its part, now in Settings → Devices (h5.js openSettings, settings-target.mjs).
+    // The old group id still opens its part, now in Settings → Connection (h5.js openSettings, settings-target.mjs).
     await page.evaluate(() => window.H5UI.actions.openSettings('rule-sync'));
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
     await page.waitForFunction(() => { const group = document.getElementById('h5-set-connection'); const pageNode = document.getElementById('h5-settings-page'); return group && !group.hidden && (!pageNode || !pageNode.contains(group) || !pageNode.classList.contains('MuiModal-hidden')); });

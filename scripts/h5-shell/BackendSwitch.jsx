@@ -38,7 +38,7 @@ const KEEP_TEXT = 'The session restarts and continues this conversation on the n
 const FORK_TEXT = 'A copy of this conversation opens as a new session on the chosen backend. This session stays as it is and keeps running.';
 const FORK_FRESH_TEXT = 'No message has been sent in this session yet, so there is nothing to copy. Start a new session instead.';
 const FRESH_TEXT = 'No message has been sent in this session yet, so it starts new on the new backend.';
-const KEY_TEXT = 'Add key opens Settings, Agent backends. Nothing changes until you choose Switch or Fork.';
+const KEY_TEXT = 'Add key opens Settings → DeepSeek or Settings → GLM. Nothing changes until you choose Switch or Fork.';
 const UNAVAILABLE_TEXT = 'A backend that cannot run on this engine stays in the list with its reason. Keys are shared by all your engines.';
 
 // The line under an option: Official names whose login it is; a provider its model and key state, or why it cannot be chosen (`optionNote`).
@@ -124,7 +124,7 @@ export function BackendSwitchDialog({ state, ui }) {
                   )}
                 />
                 {option.id && option.key_set === false && option.available !== false ? (
-                  <Button className="h5-backend-add-key" size="small" disabled={busy} onClick={() => ui.actions.backendSwitchAddKey()} sx={{ flex: '0 0 auto', minHeight: 36 }}>{t('Add key')}</Button>
+                  <Button className="h5-backend-add-key" size="small" disabled={busy} onClick={() => ui.actions.backendSwitchAddKey(option.id)} sx={{ flex: '0 0 auto', minHeight: 36 }}>{t('Add key')}</Button>
                 ) : null}
               </Box>
             );

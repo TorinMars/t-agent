@@ -220,7 +220,7 @@ test('a backend without a key is refused with 409 and makes no row; an agent wit
   for (const [agent, backend, code] of [['claude', 'glm', 'GLM_KEY_MISSING'], ['claude', 'deepseek', 'DEEPSEEK_KEY_MISSING']]) {
     assert.throws(() => terminal.createTerminal(keyless.id, { agent, backend }), error => error.message === code && error.statusCode === 409 && /key is saved/.test(error.detail), `${agent} ${backend}`);
   }
-  assert.throws(() => terminal.createTerminal(keyless.id, { agent: 'claude', backend: 'glm' }), error => error.detail === 'No GLM API key or Coding Plan key is saved. Set it in Settings, Agent backends, then try again.');
+  assert.throws(() => terminal.createTerminal(keyless.id, { agent: 'claude', backend: 'glm' }), error => error.detail === 'No GLM API key or Coding Plan key is saved. Set it in Settings → GLM, then try again.');
   assert.equal(rows(), before, 'no terminal was made');
   const owned = task('invalid backends');
   for (const body of [{ agent: 'notebook', backend: 'deepseek' }, { backend: 'glm' }, { agent: 'claude', backend: 'gpt' }, { agent: 'codex', backend: 'glm' }, { agent: 'claude', backend: 7 }]) {

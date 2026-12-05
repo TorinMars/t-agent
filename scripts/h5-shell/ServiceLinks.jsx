@@ -20,7 +20,7 @@ import { LocalOnly } from './DeviceTarget.jsx';
 import { codeGroups, countdownText, secondsLeft } from './plugins-model.mjs';
 import { LIST, readLinks } from './service-links-read.mjs';
 
-// "Link a device" in Settings → Devices (until the sheet was tidied up the group "Linked services"): two T-Agent services that see and operate each
+// "Link a device" in Settings → Connection (until the sheet was tidied up the group "Linked services"): two T-Agent services that see and operate each
 // other's tasks, terminals and sessions. Service A generates a 6-digit code (POST /api/service-links/code), service B enters A's address and the code
 // (POST /api/service-links/join with confirm: true). A linked service is then an ordinary remote Engine in /api/remote-servers (its row is matched by
 // `remote_server_id`), so the rest of the page does not change. See "Settings, Devices and Update" in docs/design/page-files-and-settings.md. After a join or an unlink the task list is
@@ -119,7 +119,7 @@ function CodeDialog({ open, onClose, onLinked }) {
         ) : null}
         {made && !linked ? (
           <>
-            <Typography variant="body2" color="text.secondary">{t('On the other service, open Settings → Devices → Link a device (Settings → Linked services on older versions) and enter this address and code.')}</Typography>
+            <Typography variant="body2" color="text.secondary">{t('On the other service, open Settings → Connection → Link a device (Settings → Linked services on older versions) and enter this address and code.')}</Typography>
             <Typography variant="body2" component="div" sx={{ overflowWrap: 'anywhere' }}>
               {t('Address of this service:')} <Box component="code" id="h5-link-address" translate="no" sx={{ userSelect: 'all' }}>{address}</Box>
             </Typography>

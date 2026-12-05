@@ -194,7 +194,7 @@ async function keyChecks(t) {
   await t.press(rowOf(choices, 'Claude session'));
   await page.locator('#h5-key-missing').waitFor(SHORT);
   assert.equal(await page.locator('#h5-key-missing-title').textContent(), 'DeepSeek key missing', `${size}: the dialog is named`);
-  assert.match(await page.locator('#h5-key-missing-text').textContent(), /Sessions on DeepSeek need a DeepSeek key.*Agent backends.*Chinese-to-English input.*start the session again/, `${size}: it says where to add the key`);
+  assert.match(await page.locator('#h5-key-missing-text').textContent(), /Sessions on DeepSeek need a DeepSeek key.*Settings → DeepSeek.*start the session again/, `${size}: it says where to add the key`);
   assert.match(await page.locator('#h5-key-missing').textContent(), /Nothing was created\./, `${size}: nothing was created`);
   assert.equal(await page.locator('#h5-new-session-error').count(), 0, `${size}: not the generic failure line`);
   assert.deepEqual(await page.locator('#h5-key-missing .MuiDialogActions-root button').allTextContents(), ['Cancel', 'Open settings'], `${size}: Cancel first, then Open settings`);
@@ -205,14 +205,14 @@ async function keyChecks(t) {
   await page.locator('#h5-key-missing').waitFor({ state: 'detached', ...SHORT });
   assert.equal(await page.locator('#h5-new-session').isVisible(), true, `${size}: Cancel keeps the New session dialog`);
   assert.equal(await choices.filter({ hasText: 'Claude session' }).first().isEnabled(), true, `${size}: and its rows can be pressed again`);
-  // Open settings goes to Settings, Agent backends (the part id; the card itself is built by the settings package).
+  // Open settings goes to Settings → DeepSeek (the group id; the card itself is built by the settings package).
   await t.press(rowOf(choices, 'Claude session'));
   await page.locator('#h5-key-missing').waitFor(SHORT);
   await t.press(page.locator('#h5-key-missing-settings'));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
   await page.locator('#h5-sec-deepseek').waitFor(SHORT);
   assert.equal(await page.locator('#h5-sec-deepseek-title').textContent(), 'DeepSeek', `${size}: Open settings shows the card`);
-  assert.deepEqual(await page.evaluate(() => window.opened), ['agent-backends'], `${size}: Open settings goes to the DeepSeek group (the old id agent-backends)`);
+  assert.deepEqual(await page.evaluate(() => window.opened), ['deepseek'], `${size}: Open settings goes to the DeepSeek group`);
   assert.equal(await page.locator('#h5-key-missing').count(), 0, `${size}: the dialog is gone`);
 }
 

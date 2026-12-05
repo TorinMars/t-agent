@@ -1,4 +1,4 @@
-// "Sign in on <engine> too" (Settings → Devices): the page's side of a hand-over ("One login for linked engines" in
+// "Sign in on <engine> too" (Settings → Connection): the page's side of a hand-over ("One login for linked engines" in
 // docs/design/failover-and-one-login.md). Pure apart from what is passed in, so test/h5-sign-in-handover.test.js runs it in Node.
 //
 // 1. A tab is opened at once, inside the click (a browser blocks a window opened later); it stays blank until the address is known.

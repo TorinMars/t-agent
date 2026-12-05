@@ -216,8 +216,8 @@ async function notConfigured(browser, shared) {
 
 const GROUPS = [
   { group: 'oss', line: 'h5-oss-shared', save: 'h5-oss-save', clear: 'h5-oss-clear', empties: ['h5-oss-bucket', 'h5-oss-accessKeyId', 'h5-oss-accessKeySecret'] },
-  { group: 'translate', line: 'h5-tr-shared', save: 'h5-tr-save', clear: 'h5-tr-clear', empties: ['h5-tr-key'] },
-  { group: 'voice', line: 'h5-vi-shared', save: 'h5-vi-save', clear: 'h5-vi-clear', empties: ['h5-vi-key', 'h5-vi-hotwords'] },
+  { group: 'translate', line: 'h5-tr-shared', save: 'h5-tr-save', clear: 'h5-tr-clear', empties: ['h5-tr-model'] },
+  { group: 'voice', line: 'h5-vi-shared', save: 'h5-vi-save', clear: 'h5-vi-clear', empties: ['h5-vi-model', 'h5-vi-hotwords'] },
 ];
 const CHARGE = 'Usage is charged to that service’s account; saving settings here makes this device use its own.';
 async function openSettings(page) {

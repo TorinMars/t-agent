@@ -782,7 +782,7 @@ const KEY = {
 
 // Row 1: the function keys. A tap keeps the focus where it is (mouse down is stopped), so it neither opens nor closes the on-screen keyboard. They stay visible while the on-screen keyboard is open.
 // The row is 44px: 44px targets with the 36px keys drawn in them, 8px apart.
-// Each key ticks on its press (pointerdown, once per press; the arrows and Backspace repeat while held, below) as strongly as Settings → Keyboard says for this
+// Each key ticks on its press (pointerdown, once per press; the arrows and Backspace repeat while held, below) as strongly as Settings → Sound and vibration says for this
 // device, like the keys of the page's own keyboard (Osk.jsx `keyTick`; "Vibration on key taps" in docs/design/key-haptics.md).
 const tickKey = event => { if (event.button <= 0 && event.target.closest && event.target.closest('button')) keyTick(); };
 // Holding an arrow or Backspace repeats it, with the timing of the on-screen keyboard's Backspace (Osk.jsx). A key is pressed by its click, so a scroll of

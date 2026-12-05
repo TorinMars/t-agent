@@ -202,7 +202,7 @@ test('request() reads the status and headers of an answer, for HEAD and for a CO
   assert.ok(refused.error && refused.error.length > 0, 'the reason is given');
 });
 
-// ── the tools list (Settings → Devices → Environment) ──
+// ── the tools list (Settings → Connection → Environment) ──
 const versions = {
   '/usr/bin/node': 'v24.22.0\n', '/usr/bin/git': 'git version 2.50.1\n', '/bin/claude': '2.1.323 (Claude Code)\n',
   '/usr/bin/swift': 'swift-driver version: 1.115 Apple Swift version 6.0.3 (swiftlang-6.0.3.1.10 clang-1600.0.30.1)\n', '/usr/bin/pm2': '6.0.8\n',

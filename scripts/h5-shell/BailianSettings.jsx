@@ -15,7 +15,7 @@ import { REGIONS, fetchVoiceStatus, saveBailianKey, voiceState } from './learn-v
 const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));
 const VOICE_FAILURE = 'The Bailian voice is not available right now';
 
-// The Bailian key: a workspace id and a write-only key with Save, or "Key saved" with Remove once the server has one.
+// The Bailian key: a workspace id and a write-only key with Save, or "Key saved" with Remove once the server has one (a key without a workspace id asks for it).
 export function BailianKey({ state, busy, onSaved }) {
   const [workspace, setWorkspace] = useState('');
   const [key, setKey] = useState('');
@@ -35,6 +35,24 @@ export function BailianKey({ state, busy, onSaved }) {
       setSaving(false);
     }
   };
+  // A key that was typed for the voice input first has no workspace id yet ("One key per provider" in docs/design/settings-sync.md): the Learn voice asks for it.
+  if (state.hasKey && !state.workspace) {
+    return (
+      <Box id="h5-learn-voice-key-part" data-saved="partial" component="form" autoComplete="off"
+        onSubmit={event => { event.preventDefault(); if (workspace.trim() && !saving) void send({ workspace }); }}
+        sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        <Typography id="h5-learn-voice-key-saved" variant="body2">{t('Key saved. Enter the workspace ID to use the Bailian voice.')}</Typography>
+        <TextField id="h5-learn-voice-workspace" size="small" label={t('Workspace ID')} value={workspace} disabled={busy || saving}
+          onChange={event => setWorkspace(event.target.value)} autoComplete="off" spellCheck={false}
+          helperText={t('From the API Host of your workspace in the Bailian console; you can paste the whole host.')} />
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+          <Button id="h5-learn-voice-key-remove" color="error" disabled={busy || saving} onClick={() => void send(null)} sx={{ minHeight: 44 }}>{t('Remove')}</Button>
+          <Button id="h5-learn-voice-key-save" type="submit" variant="contained" disabled={busy || saving || !workspace.trim()} sx={{ minHeight: 44 }}>{saving ? t('Saving…') : t('Save')}</Button>
+        </Box>
+        {error ? <Typography id="h5-learn-voice-key-error" variant="body2" color="error">{t(error)}</Typography> : null}
+      </Box>
+    );
+  }
   if (state.hasKey) {
     return (
       <Box id="h5-learn-voice-key-part" data-saved="true" sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', minHeight: 44 }}>
@@ -92,7 +110,7 @@ export function BailianSection({ opened }) {
   const missing = state.reason === 'unsupported' || state.reason === 'home_older';
   return (
     <Section id="bailian" title="Bailian" aside={<ScopeLabel scope="shared" />}>
-      <Hint>{t('Used by the Bailian voice of English learning. The key and the workspace must belong to the region chosen here.')}</Hint>
+      <Hint>{t('Used by the Bailian voice of English learning and by voice input. The key and the workspace must belong to the region chosen here.')}</Hint>
       {region ? (
         <TextField id="h5-bailian-region" select size="small" fullWidth label={t('Region')} value={region} disabled={busy} slotProps={{ select: { native: true } }} onChange={event => { if (event.target.value !== region) void chooseRegion(event.target.value); }}>
           <option value="beijing">{t('Beijing')}</option>

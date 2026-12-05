@@ -1,4 +1,4 @@
-// Browser test of one login for linked engines in Settings → Devices (scripts/h5-shell/SignInHandover.jsx, Engines.jsx; "One login for linked
+// Browser test of one login for linked engines in Settings → Connection (scripts/h5-shell/SignInHandover.jsx, Engines.jsx; "One login for linked
 // engines" in docs/design/failover-and-one-login.md), with the server mocked, at 1440px and 390px:
 // - the row of linked K01 has "Sign in on K01 too"; a click opens a tab inside the click, tries K01's address without credentials, posts only the
 //   nonce hash, and the tab goes to K01's address with the token and the nonce in the fragment; the row says so. A refusal puts its reason on the

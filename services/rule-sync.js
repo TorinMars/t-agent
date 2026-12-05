@@ -152,7 +152,7 @@ function withoutImportLine(text, importLine) {
 // The notice a receiver puts on top of the shared rules file. The name cannot end the comment or break the line. It names
 // the place in the page (SETTINGS_PLACE); a file written by an older version says "Settings > Rules and skills sync" and is still ours: NOTICE_LINE
 // takes any notice line, the guard compares with the notice kept in the applied bundle, and the next bundle writes the new one.
-const SETTINGS_PLACE = 'Settings > Devices > Rules and skills sync';
+const SETTINGS_PLACE = 'Settings > Connection > Rules and skills sync';
 function syncedNotice(name) {
   const clean = String(name || '').replace(/[\r\n\t]+/g, ' ').replace(/-{2,}/g, '-').replace(/[<>]/g, '').trim().slice(0, LIMITS.nameLength) || 'the source';
   return `<!-- Synced by T-Agent from ${clean}. Edit it on ${clean} or in the T-Agent page (${SETTINGS_PLACE}); changes made here are replaced. -->`;

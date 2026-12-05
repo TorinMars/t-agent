@@ -1,5 +1,5 @@
 // Vibration on key taps ("Vibration on key taps" in docs/design/key-haptics.md): how strongly the page's own keys vibrate on this device
-// (the keyboards of Osk.jsx and the key row of Terminal.jsx, played by key-feedback.mjs `tick`), chosen in Settings → Keyboard (KeyboardSettings.jsx).
+// (the keyboards of Osk.jsx and the key row of Terminal.jsx, played by key-feedback.mjs `tick`), chosen in Settings → Sound and vibration (KeyboardSettings.jsx).
 // Pure parts and the stored choice, no React: the strengths and their durations, the stored value and its default, and what this device can play.
 // Kept in this browser (`h5-key-haptics`, public/js/local-keys.js): vibration is a property of the device in the hand, so each device keeps its own
 // choice (allowed per-device state in "One experience on every device and engine" of AGENTS.md).

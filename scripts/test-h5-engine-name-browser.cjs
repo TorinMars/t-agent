@@ -157,7 +157,7 @@ async function testNamesShown(browser) {
   await t.sheet();
   await t.waitHeader('local', 'MacBook');
   assert.equal(await t.headerName('local'), 'MacBook', 'list: the tag of this machine is its name');
-  assert.equal(await t.header('local').getAttribute('title'), 'MacBook', 'list: the full name is the title; no "This machine" hint outside Settings → Devices');
+  assert.equal(await t.header('local').getAttribute('title'), 'MacBook', 'list: the full name is the title; no "This machine" hint outside Settings → Connection');
   assert.deepEqual(await t.tagTitles(), ['MacBook', 'Old box', 'Peer', 'VPS'], 'list: each device by its name, the devices in the one order (by name)');
   assert.equal(await t.header('remote:7').getAttribute('title'), 'VPS', 'list: a remote device has no hint');
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.locator('#h5-tasks').screenshot({ path: path.join(SHOTS, 'engine-name-list-390.png') }); }

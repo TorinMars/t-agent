@@ -24,7 +24,7 @@ const IDLE_POLL_MS = 5000; // "Update all": an engine may wait for idle terminal
 const LOCAL = 'local';
 // Why an engine cannot update by itself: the codes of POST .../update-when-idle.
 const UNSUPPORTED_WHY = { NO_PROCESS_MANAGER: 'Needs a process manager such as PM2 to restart the service', CHECKS_DISABLED: 'Version checks are turned off on this service' };
-const TOO_OLD = 'Too old to update when idle: update it in Settings → Devices';
+const TOO_OLD = 'Too old to update when idle: update it in Settings → Info';
 // The codes of a service that does not answer (remote-client.js, the service-link tunnel): "Offline" says it better than the technical text.
 const OFFLINE = /^(REMOTE_CONNECTION_FAILED|REMOTE_TIMEOUT|TUNNEL_(CLOSED|CONNECT_FAILED|DROPPED|STOPPED|REPLACED))$/;
 const failedReason = error => {
@@ -222,7 +222,7 @@ function progressText(row) {
 }
 const BOX = 44; // the checkbox and the spinner take the same room, so every name lines up
 
-// The pill at the right of a row (as in Settings → Devices): what the engine's version is, before anything was started.
+// The pill at the right of a row (as in Settings → Connection): what the engine's version is, before anything was started.
 function pillOf(row) {
   if (row.phase === 'ready') return { tone: 'warning', label: 'Update available' };
   if (row.phase === 'unavailable' && row.reason === 'Up to date') return { tone: 'success', label: 'Up to date' };

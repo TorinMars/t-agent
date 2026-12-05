@@ -319,7 +319,7 @@ The app is only a front end: the web service is the same Node server as before. 
 
 ## T-Attention from the command line (`t-attention`)
 
-`t-attention` creates and updates T-Attention tasks (the "Needs you" list) from any terminal, script or agent. It needs Node.js and this checkout; run `npm link` in the install directory (or call `node scripts/t-attention.js`). Create a token in Settings -> T-Attention -> CLI tokens, then log in once:
+`t-attention` creates and updates T-Attention tasks (the "Needs you" list) from any terminal, script or agent. It needs Node.js and this checkout; run `npm link` in the install directory (or call `node scripts/t-attention.js`). Create a token in Settings -> Account and security -> CLI tokens, then log in once:
 
 ```bash
 t-attention login --url https://your-client.example.com --token tatt_...
@@ -348,7 +348,7 @@ t-attention import-tasks-md ~/SELF-ATTENTION/TASKS.md --dry-run   # import a SEL
 
 Easier ways to connect Claude Code:
 
-- **This machine**: Settings -> T-Attention -> Plugins -> claude -> "Install on this machine". It makes a token, saves the login and adds the hooks in one step (for the terminal user when the service runs as root).
+- **This machine**: Settings -> Plugin management -> claude -> "Install on this machine". It makes a token, saves the login and adds the hooks in one step (for the terminal user when the service runs as root).
 - **T-Agent terminals** connect by themselves: each terminal gets its own short-lived token in `TA_ATTENTION_URL` / `TA_ATTENTION_TOKEN` (ended when the terminal closes), so Claude started there reports once the hooks are in `~/.claude/settings.json`.
 - **Another machine** (with T-Agent installed): click "Another machine…" to get a 6-digit code (10 minutes, works once), then run there:
 
@@ -356,7 +356,7 @@ Easier ways to connect Claude Code:
 t-attention pair 123456 --url https://your-client.example.com
 ```
 
-More plugins (marketplace): Settings -> T-Attention -> Plugins -> Marketplace, or from the command line with a token that has "Can manage plugins" turned on (off by default):
+More plugins (marketplace): Settings -> Plugin management -> Marketplace, or from the command line with a token that has "Can manage plugins" turned on (off by default):
 
 ```bash
 t-attention plugins search bell --kind notifier
@@ -863,9 +863,9 @@ Agent sessions in T-Agent terminals can drive Chrome on the computer that runs T
 
 Risky actions wait for you: before a session clicks a button that sends, deletes or pays, uploads or downloads a file, submits a form, sends a request that is not GET, types into a password field, runs a script on a page you handed over, accepts a page dialog or acts on T-Agent's own page, extension 1.2.0 asks you in the side panel or on the T-Agent page and the command waits. "Always allow" saves that permission for the session and the site, and the extension's options page lists and removes what is saved. A page you hand over has a mode too: "Ask before risky actions" (the default) or "Act without asking", changeable in the side panel.
 
-Set it up in Settings → Plugin management → Browser extension → "Pair a browser": open `chrome://extensions`, turn on Developer mode, "Load unpacked" and choose the `extensions/chrome` folder of this install (the page shows its full path with a Copy button), then open the extension's options and enter the server address (`http://127.0.0.1:<port>`) and the 8-character code (valid 5 minutes, single use). Pairing and the extension's connection are accepted only from this computer. The same part lists paired browsers (online, version, last seen) with Rename and Remove (which disconnects the extension at once). Recordings are kept in `~/.tagent/browser-recordings/` for 14 days (at most 2 GiB). The `browser` agent skill (Settings → Tasks and files → Agent skills) teaches agents the rules before they start, and `tcli browser help <topic>` describes every command, option and error. See "Browser extension" in `docs/design/browser-extension.md`.
+Set it up in Settings → Plugin management → Browser extension → "Pair a browser": open `chrome://extensions`, turn on Developer mode, "Load unpacked" and choose the `extensions/chrome` folder of this install (the page shows its full path with a Copy button), then open the extension's options and enter the server address (`http://127.0.0.1:<port>`) and the 8-character code (valid 5 minutes, single use). Pairing and the extension's connection are accepted only from this computer. The same part lists paired browsers (online, version, last seen) with Rename and Remove (which disconnects the extension at once). Recordings are kept in `~/.tagent/browser-recordings/` for 14 days (at most 2 GiB). The `browser` agent skill (Settings → Plugin management → Agent skills) teaches agents the rules before they start, and `tcli browser help <topic>` describes every command, option and error. See "Browser extension" in `docs/design/browser-extension.md`.
 
-**Site library.** As part of the browser feature (a paired Chrome extension lets agent sessions drive your own browser), T-Agent keeps a site library: one entry per website (like `github.com`) with what agents have learnt about it — a summary, the useful pages, the actions (how to do a thing) and the APIs. Entries build up over time, so a later session does not start from zero, and they are shared across your linked devices. Agents read and write them with `tcli site list|show|save|edit|rm|search`; you can read and delete them in Settings → Tasks and files → Site library. Entries never hold real secrets: the server redacts every saved entry and refuses one that still looks like a token (`SITE_HAS_SECRET`). See "Site library" in `docs/design/site-library.md`.
+**Site library.** As part of the browser feature (a paired Chrome extension lets agent sessions drive your own browser), T-Agent keeps a site library: one entry per website (like `github.com`) with what agents have learnt about it — a summary, the useful pages, the actions (how to do a thing) and the APIs. Entries build up over time, so a later session does not start from zero, and they are shared across your linked devices. Agents read and write them with `tcli site list|show|save|edit|rm|search`; you can read and delete them in Settings → Plugin market → Site library. Entries never hold real secrets: the server redacts every saved entry and refuses one that still looks like a token (`SITE_HAS_SECRET`). See "Site library" in `docs/design/site-library.md`.
 
 ### T-Attention notifications (Telegram)
 

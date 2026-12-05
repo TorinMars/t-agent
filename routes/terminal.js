@@ -923,10 +923,10 @@ function claudeBackendSettings() {
   return backendSettings;
 }
 // Where the person sets the key: DeepSeek's key is also the one of the Chinese-to-English input, so its message says so (the text the older pages translate).
-const KEY_HELP = { deepseek: 'Settings, Claude backends (or save it for the Chinese-to-English input)', glm: 'Settings, Agent backends' };
+const KEY_HELP = { deepseek: 'Settings → DeepSeek', glm: 'Settings → GLM' };
 const keyMissing = backend => Object.assign(new Error(`${String(backend).toUpperCase()}_KEY_MISSING`), {
   statusCode: 409,
-  detail: `No ${agentBackends.BACKENDS[backend].label} API key${backend === 'glm' ? ' or Coding Plan key' : ''} is saved. Set it in ${KEY_HELP[backend] || 'Settings, Agent backends'}, then try again.`,
+  detail: `No ${agentBackends.BACKENDS[backend].label} API key${backend === 'glm' ? ' or Coding Plan key' : ''} is saved. Set it in ${KEY_HELP[backend] || 'Settings → GLM'}, then try again.`,
 });
 function backendConfig(taskId, backend) {
   const task = db.prepare('SELECT user_id FROM tasks WHERE id = ?').get(Number(taskId));

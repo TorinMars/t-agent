@@ -1,4 +1,4 @@
-// Settings -> T-Attention -> "Desktop window (macOS)" (scripts/h5-shell/AttentionWidgetSettings.jsx) in real Chromium, against a mocked
+// Settings -> Plugin management -> "Desktop window (macOS)" (scripts/h5-shell/AttentionWidgetSettings.jsx) in real Chromium, against a mocked
 // /api/attention/widget/settings:
 // - phone 390x844 (touch): nothing is read until the group opens; the switch echoes the server (on), the status says Running; turning it off sends
 //   PUT { enabled: false } and shows Off; the language select sends PUT { language: 'zh' }; a refused PUT shows the error and what is in effect; while a

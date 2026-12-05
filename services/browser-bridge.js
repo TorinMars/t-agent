@@ -129,7 +129,7 @@ class BridgeError extends Error {
   constructor(code, message, status = 400, extra = {}) { super(message); this.code = code; this.status = status; Object.assign(this, extra); }
 }
 const ERRORS = {
-  BROWSER_NOT_CONNECTED: (message = 'No browser with the T-Agent extension is connected. Pair one in Settings → Tasks and files → Browser extension.') => new BridgeError('BROWSER_NOT_CONNECTED', message, 503),
+  BROWSER_NOT_CONNECTED: (message = 'No browser with the T-Agent extension is connected. Pair one in Settings → Plugin management → Browser extension.') => new BridgeError('BROWSER_NOT_CONNECTED', message, 503),
   BROWSER_TIMEOUT: method => new BridgeError('BROWSER_TIMEOUT', `The browser did not answer ${method} in time`, 504),
   METHOD_NOT_ALLOWED: method => new BridgeError('METHOD_NOT_ALLOWED', `${String(method).slice(0, 64)} is not a browser method`, 400),
   PAIR_CODE_INVALID: () => new BridgeError('PAIR_CODE_INVALID', 'The pairing code is wrong, used or expired. Make a new one in T-Agent Settings.', 400),

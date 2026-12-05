@@ -1,4 +1,4 @@
-// Reads the linked services (Settings → Devices → Link a device, ServiceLinks.jsx; "Also update" of the Update dialog, LinkedUpdates.jsx). A module of
+// Reads the linked services (Settings → Connection → Link a device, ServiceLinks.jsx; "Also update" of the Update dialog, LinkedUpdates.jsx). A module of
 // its own, so the Update button (loaded with the page) does not pull the Settings chunk into the first download.
 import { api } from './common.jsx';
 

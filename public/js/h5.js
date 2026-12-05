@@ -1069,7 +1069,7 @@
     ui.set({ learnOpen: true, ...(typeof view === 'string' && LEARN_VIEWS.test(view) ? { learnTarget: { view, seq: ++learnSeq } } : {}) });
   };
   ui.actions.closeLearn = () => ui.set({ learnOpen: false });
-  // The switch is one choice for every device and engine (GET /api/learn/enabled, written by Settings → T-Attention → English learning). It is read at start, when the tab becomes
+  // The switch is one choice for every device and engine (GET /api/learn/enabled, written by Settings → Plugin market → English learning). It is read at start, when the tab becomes
   // visible or gets the focus (at most every 3 s) and every 60 s while visible, so a change made on another device shows without a reload. A failed read keeps what was known
   // (an older server without the route: on). Turned off, the Learn page closes and its destination goes from the rail and the bottom navigation.
   const LEARN_ENABLED_POLL_MS = 60000;
@@ -2457,9 +2457,9 @@
   ui.actions.menuRun = index => { const run = menuRuns[index]; if (run && !(ui.get().menu || {}).busy) run(); }; // nothing more while a new terminal is being made
   ui.actions.menuCancel = closeTerminalMenu;
   // The dialog "<Backend> key missing" over the New session dialog (`menu.keyMissing`: the backend id, NewSessionDialog): Cancel leaves the list as it was; Open settings
-  // goes to Settings, Agent backends (the New session dialog closes; nothing was created).
+  // goes to Settings → DeepSeek or Settings → GLM (the New session dialog closes; nothing was created).
   ui.actions.menuKeyDismiss = () => ui.set(state => ({ menu: state.menu && { ...state.menu, keyMissing: null } }));
-  ui.actions.menuKeySettings = () => { closeTerminalMenu(); closeTasks(); ui.actions.openSettings('agent-backends'); };
+  ui.actions.menuKeySettings = () => { const backend = (ui.get().menu || {}).keyMissing; closeTerminalMenu(); closeTasks(); ui.actions.openSettings(backend === 'glm' ? 'glm' : 'deepseek'); };
   // ── Switch backend ("Switch backend" in docs/design/agent-backends.md): a running Claude session continues on Official, DeepSeek or GLM ──
   // The dialog is `state.backendSwitch` (BackendSwitch.jsx, App.jsx); its rules are `ui.backendSwitch` (entry.jsx: agent-backend.mjs and backend-switch.mjs). Two ways
   // in: its blue tag and the menu of a session row (this task's or another task's). The routes are the terminal's own
@@ -2526,8 +2526,8 @@
     ui.set({ backendSwitch: { ...now, picked: id ? String(id) : 'official', error: '' } });
   };
   ui.actions.backendSwitchClose = () => { const now = ui.get().backendSwitch; if (now && !now.busy) ui.set({ backendSwitch: null }); };
-  // "Add key": a provider with no key (Settings, Agent backends). Nothing was changed on the session.
-  ui.actions.backendSwitchAddKey = () => { const now = ui.get().backendSwitch; if (!now || now.busy) return; ui.set({ backendSwitch: null }); closeTasks(); ui.actions.openSettings('agent-backends'); };
+  // "Add key": a provider with no key opens its own group (Settings → DeepSeek or Settings → GLM). Nothing was changed on the session.
+  ui.actions.backendSwitchAddKey = id => { const now = ui.get().backendSwitch; if (!now || now.busy) return; ui.set({ backendSwitch: null }); closeTasks(); ui.actions.openSettings(id === 'glm' ? 'glm' : 'deepseek'); };
   // The tag of the session in the Recent list follows the switch (the explicit 'official' clears it on every device); the session's own entry only.
   function changeRecentBackend(target, terminal, backend) {
     if (PANE) return;

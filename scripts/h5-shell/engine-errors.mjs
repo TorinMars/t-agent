@@ -1,4 +1,4 @@
-// The text of an error code of the remote Engine endpoints (Settings → Devices, and "Also update" of the Update dialog). A module of its own, so the
+// The text of an error code of the remote Engine endpoints (Settings → Connection, and "Also update" of the Update dialog). A module of its own, so the
 // Update button (loaded with the page) does not pull the Engines settings (a chunk loaded when Settings opens) into the first download.
 export function errorLabel(code) {
   return ({

@@ -16,7 +16,7 @@ import { PairingDialog } from './PairingDialog.jsx';
 import { TOUCH } from './theme.mjs';
 
 // The T-Attention first-run guide: three steps (Connect Claude, Choose notifications, Send a test) at the top of the T-Attention panel
-// (Attention.jsx, place "panel") and of Settings → T-Attention (AttentionSettings.jsx, place "settings"). Each step's done state comes from
+// (Attention.jsx, place "panel") and of Settings → Plugin market → T-Attention (AttentionSettings.jsx, place "settings"). Each step's done state comes from
 // GET /api/attention/plugins and GET /api/attention/settings/guide (guide-model.mjs); the flags the overview cannot see (closed, "page only",
 // paired, a test worked) are saved with PUT /api/attention/settings/guide. It reuses the existing calls: the one-click install
 // (POST /plugins/claude/install), the pairing dialog, the notifier test (POST /plugins/:name/test) and this page's reminders (ui.actions.attention*).

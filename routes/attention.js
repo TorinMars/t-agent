@@ -253,7 +253,7 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   const marketAccess = (req, res, next) => {
     const auth = req.attentionAuth;
     if (auth.kind === 'session' || (auth.kind === 'token' && Array.isArray(auth.scopes) && auth.scopes.includes('market'))) return next();
-    return sendError(res, 403, 'TOKEN_NOT_ALLOWED', 'This token cannot manage plugins; make a token with "Can manage plugins" under Settings -> T-Attention -> CLI tokens');
+    return sendError(res, 403, 'TOKEN_NOT_ALLOWED', 'This token cannot manage plugins; make a token with "Can manage plugins" under Settings -> Account and security -> CLI tokens');
   };
   const marketCall = handler => (req, res) => {
     if (!market) return sendError(res, 404, 'NOT_FOUND', 'Not found');

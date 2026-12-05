@@ -101,7 +101,7 @@ function createAccessLog({ db, now = Date.now, attention = () => null, mode = ()
       return null;
     }
   }
-  const NOTES = 'If it was you, mark this task done, or press "It was me" in Settings → Account and access → Devices and sign-ins.\n'
+  const NOTES = 'If it was you, mark this task done, or press "It was me" in Settings → Account and security → Devices and sign-ins.\n'
     + 'If it was not, sign the device out there and replace the authenticator.';
   function alertDevice(row, title) {
     if (mode() !== 'remote' || !alertsEnabled()) return false;

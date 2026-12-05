@@ -179,7 +179,7 @@ function createLearnAnalysis({
     try {
       raw = await chat(name, system, user, { json: true, timeoutMs, temperature: 0.2 });
     } catch (error) {
-      if (error && error.statusCode === 409) throw new LearnError('Mistake analysis needs a translation model. Set one up in Settings → Voice and translation.', 503);
+      if (error && error.statusCode === 409) throw new LearnError('Mistake analysis needs a translation model. Set one up in Settings → Translation.', 503);
       throw new LearnError(error && error.message ? error.message : 'The model could not be reached', Number.isInteger(error && error.statusCode) && error.statusCode >= 500 ? error.statusCode : 502);
     }
     const body = parseReport(raw, items, kindCounts(data.mistakes));
@@ -196,7 +196,7 @@ function createLearnAnalysis({
     if (running.has(name)) throw new LearnError('An analysis is already running', 409);
     // A company computer never sends the person's mistakes anywhere itself: its page asks its home (services/learn-sync.js askHome).
     if (isCompany()) throw new LearnError('Mistake reports are made on a normal computer. Link one to this computer first.', 409);
-    if (!isConfigured(name)) throw new LearnError('Mistake analysis needs a translation model. Set one up in Settings → Voice and translation.', 503);
+    if (!isConfigured(name)) throw new LearnError('Mistake analysis needs a translation model. Set one up in Settings → Translation.', 503);
     const lang = body && body.lang === 'zh' ? 'zh' : body && body.lang === 'en' ? 'en' : learn.settings(name).report_lang;
     const uid = auto ? `auto-${weekKey(now())}` : crypto.randomUUID();
     const work = run(name, { lang, auto, uid }).finally(() => running.delete(name));

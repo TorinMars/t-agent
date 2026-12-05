@@ -14,7 +14,7 @@ Colours come from your theme: the grammar uses standard TextMate scopes (`keywor
 
 ## Install
 
-From T-Agent: Settings, T-Attention, Plugins, Marketplace, `t-agent-vscode`; then put it into VS Code with the server API or `t-attention plugins install-vscode t-agent-vscode` (see "Installing into VS Code" in `docs/design/attention-cli-and-listener.md`).
+From T-Agent: Settings → Plugin management, the plugin market, `t-agent-vscode`; then put it into VS Code with the server API or `t-attention plugins install-vscode t-agent-vscode` (see "Installing into VS Code" in `docs/design/attention-cli-and-listener.md`).
 
 By hand: build the package with `node scripts/build-vsix.js plugins/vscode/t-agent-vscode` and run `code --install-extension <file>.vsix`.
 

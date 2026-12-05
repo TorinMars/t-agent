@@ -8,7 +8,7 @@ import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { handoverError, signInOn } from './sign-in-handover.mjs';
 
-// One login for linked engines in Settings → Devices ("One login for linked engines" in docs/design/failover-and-one-login.md):
+// One login for linked engines in Settings → Connection ("One login for linked engines" in docs/design/failover-and-one-login.md):
 // - `SignInSwitch`: whether the device of the chosen tab accepts sign-in hand-overs from its linked devices (device scope, on by default; a linked
 //   device's switch through /api/device-settings/<id>/sign-in-handover/settings). A part of its own (`#h5-sec-sign-in`), like the file access switch.
 // - `SignInOnButton`: "Sign in on K01 too" on the row of each linked device that can take one: signs this browser in there now, in a new tab, so the

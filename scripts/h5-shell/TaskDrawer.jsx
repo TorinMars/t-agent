@@ -315,10 +315,10 @@ export function NewSessionDialog({ state, ui }) {
 }
 
 // "<Backend> key missing" over the New session dialog: the server refused a session on a backend that has no key (409 DEEPSEEK_KEY_MISSING / GLM_KEY_MISSING) and nothing
-// was created. Cancel leaves the New session dialog as it was; Open settings goes to Settings, Agent backends ("New session" in docs/design/agent-backends.md). The one dialog pattern.
+// was created. Cancel leaves the New session dialog as it was; Open settings goes to Settings → DeepSeek or Settings → GLM, by the backend ("New session" in docs/design/agent-backends.md). The one dialog pattern.
 const KEY_MISSING_TEXT = {
-  deepseek: 'Sessions on DeepSeek need a DeepSeek key. Add it in Settings under Agent backends, or save one for the Chinese-to-English input. Then start the session again.',
-  glm: 'Sessions on GLM need a GLM API key or a Coding Plan key. Add one in Settings under Agent backends, then start the session again.',
+  deepseek: 'Sessions on DeepSeek need a DeepSeek key. Add it in Settings → DeepSeek, then start the session again.',
+  glm: 'Sessions on GLM need a GLM API key or a Coding Plan key. Add one in Settings → GLM, then start the session again.',
 };
 function KeyMissingDialog({ backend, ui }) {
   const [last, setLast] = useState(backend); // kept while the dialog fades out

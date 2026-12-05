@@ -112,7 +112,7 @@ function ListenerPage({ listener, onChanged }) {
           <Secondary>{t('To use it on the machine that runs this Client:')}</Secondary>
           {steps.login ? (
             <>
-              <Secondary>{t('1. Create a token under CLI tokens in Settings \u2192 T-Attention.')}</Secondary>
+              <Secondary>{t('1. Create a token under CLI tokens in Settings → Account and security.')}</Secondary>
               <Secondary>{t('2. Log in with it (put the token in place of <token>):')}</Secondary>
               <Command id={`h5-plugin-login-${listener.name}`} text={loginCommand(origin)} />
             </>

@@ -1102,9 +1102,9 @@ function createAttentionNotify(options) {
     const message = normalizeDirect({ title, text, from, link });
     const chosen = selectVia(via);
     const rules = getRules(owner);
-    if (rules.agentMessages === false) throw directError('NOTIFY_AGENT_ACCESS_OFF', 'Agent messages are turned off in Settings → T-Attention → Rules for all notifiers', 403);
+    if (rules.agentMessages === false) throw directError('NOTIFY_AGENT_ACCESS_OFF', 'Agent messages are turned off in Settings → Plugin market → T-Attention → Rules for all notifiers', 403);
     const routes = await Promise.all(directPlugins().filter(plugin => !chosen || chosen.has(plugin.name)).map(plugin => directRoute(plugin, owner)));
-    if (!routes.some(route => route.ready)) throw directError('NOTIFY_NOT_CONFIGURED', 'No notifier can send messages. Set up Telegram or email in Settings → T-Attention', 409);
+    if (!routes.some(route => route.ready)) throw directError('NOTIFY_NOT_CONFIGURED', 'No notifier can send messages. Set up Telegram or email in Settings → Plugin market → T-Attention', 409);
     for (const [key, at] of directSent) if (now() - at >= DIRECT_DEDUPE_MS) directSent.delete(key);
     const quiet = inQuietHours(rules.quietHours, new Date(now()));
     const entries = await Promise.all(routes.map(route => directOne({ route, owner, rules, message, quiet })));

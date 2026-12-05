@@ -2,7 +2,7 @@
 // device whose tab is chosen at the top of the sheet (DeviceTarget.jsx, settings-tabs.mjs). Data: GET /api/device-settings/devices
 //   { devices: [{ id, name, online, supported, company_computer, environment }] }   (`id` is the remote_servers row; `supported` true, false for an
 //   older version, null when unknown; `company_computer` the device's "Company computer" flag, null when unknown or too old; `environment` whether
-//   its tools list can be read for Settings → Devices → Environment, null when unknown)
+//   its tools list can be read for Settings → Connection → Environment, null when unknown)
 // A call of a part goes to its own /api path for this device, and to /api/device-settings/<id><path without /api> for a linked one, which the
 // server forwards to that device's allowlisted /v1/device-settings routes (routes/device-settings.js). Pure functions, no React; `t` translates.
 
@@ -34,7 +34,7 @@ export const deviceScopeTitle = name => (name ? `Only ${name} uses this. Changes
 // The note of a part that cannot be changed from another device.
 export const ownPageText = name => `Open ${name}’s own page to change this`;
 
-// The "Company computer" switch of a device row in Settings → Devices ("Device tier" in docs/design/linked-device-settings.md; the meaning in
+// The "Company computer" switch of a device row in Settings → Connection ("Device tier" in docs/design/linked-device-settings.md; the meaning in
 // "Company computer" of docs/design/learn-english.md). Why a linked device's switch cannot be used: 'offline' (not online, or not known),
 // 'update' (too old: no `settings:device`, or its /v1/info has no `device:tier`), '' when it can.
 export function tierBlock(device) {

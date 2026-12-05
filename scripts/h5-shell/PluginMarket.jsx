@@ -11,7 +11,7 @@ import VscodeInstall from './VscodeInstall.jsx';
 import { ConfirmInstallDialog, GitUrlDialog, LinkDialog, RemoveDialog, SourcesDialog } from './MarketDialogs.jsx';
 import { KINDS, KIND_LABELS, SEARCH_DEBOUNCE_MS, applyUpdates, entryActions, entryBadges, filterEntries, marketQuery, normalizeMarket, updatesSummary, versionText } from './market-model.mjs';
 
-// The "Marketplace" tab of Settings → T-Attention → Plugins (PluginSettings.jsx): the plugins of the official index and the extra sources,
+// The "Marketplace" tab of Settings → Plugin management (PluginSettings.jsx): the plugins of the official index and the extra sources,
 // merged with what is installed (GET /api/attention/market?q=&kind=), a search box (asked again 300 ms after the last key), the kind filter,
 // and the Install / Update / Remove actions; a plugin of kind `vscode` that is in place also has the status line and "Install into VS Code" (VscodeInstall.jsx). Install and Update always go through ConfirmInstallDialog (MarketDialogs.jsx). Plugin names,
 // versions, descriptions, authors and tags are plugin content: not translated. `onChanged` reads the Installed tab again.

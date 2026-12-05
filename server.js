@@ -256,7 +256,7 @@ app.use('/api/fs', require('./routes/fs-read').createFsReadRouter());
 app.use('/api/peer-fs', peerFsRoutes.createPeerFsSettingsRouter());
 // The "Company computer" flag of this machine (GET / PUT /api/device-tier, routes/device-tier.js), behind the login like every setting.
 app.use('/api/device-tier', require('./routes/device-tier').createDeviceTierRouter());
-// Settings → Tasks and files → Browser extension: paired browsers, pairing codes, rename and remove.
+// Settings → Plugin management → Browser extension: paired browsers, pairing codes, rename and remove.
 app.use('/api/browser-ext', browserExtRoutes.createBrowserPageRouter({ bridge: () => browserBridge, localUrl: () => attentionLocalUrl }));
 // A base line of Release 2 (browser requests).
 app.use('/api/browser-approvals', require('./routes/browser-approvals').createBrowserApprovalsPageRouter());
@@ -331,7 +331,7 @@ app.use('/api/main-settings', require('./routes/main-settings').createMainSettin
 // The per-device settings of a linked device, read and written from this page (routes/device-settings.js).
 app.use('/api/device-settings', require('./routes/device-settings').createDeviceSettingsRouter());
 app.use('/api/remote-tokens', require('./routes/remote-tokens'));
-// Settings → Account and access → Devices and sign-ins (routes/access.js).
+// Settings → Account and security → Devices and sign-ins (routes/access.js).
 app.use('/api/access', require('./routes/access').createAccessRouter({ service: () => accessLog, mode: () => getClientAuth().accessMode() }));
 app.use('/api/service-links', require('./routes/service-links'));
 // One login for linked engines (routes/sign-in-handover.js): the switch, the linked engines' addresses and the hand-over a page asks for.
@@ -890,7 +890,7 @@ server.listen(config.port, config.host, () => {
   console.log(`             LAN: http://${getLocalIP()}:${listeningPort}`);
   const clientAuth = getClientAuth();
   if (clientAuth.accessMode() === 'local') {
-    console.log('Access mode: local access only (no verification). Change it to authenticator + external access under Settings → Account and access.');
+    console.log('Access mode: local access only (no verification). Change it to authenticator + external access under Settings → Account and security.');
   } else if (clientAuth.accessMode() === 'unset') {
     console.log(`Access mode not chosen yet: open http://127.0.0.1:${listeningPort}/ in a browser on this machine and choose “Authenticator + external access” or “Local access only”.`);
     console.log('If you cannot open a browser on this machine (for example on a remote server), run node scripts/client-auth-setup.js in a terminal on the server to bind an authenticator and enable external access.');

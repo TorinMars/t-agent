@@ -322,6 +322,22 @@ async function toLearn(page) {
       assert.equal(await page.locator('#h5-learn-voice-system').isChecked(), true);
       await context.close();
     }
+    {
+      // One key per provider: a key typed for the voice input first has no workspace id yet (has_key true, workspace '', ready false): the card asks for the workspace only.
+      const partial = { bailian: { ready: false, reason: 'no_key', has_key: true, workspace: '', voices: [], regions: ['beijing', 'singapore'] } };
+      const { context, page, mock } = await openPage(browser, { settings: { voice_engine: 'bailian' }, status: partial });
+      await toLearn(page);
+      await page.locator('#h5-learn-settings').tap();
+      await page.locator('#h5-learn-voice-key-part[data-saved="partial"]').waitFor();
+      assert.match(await text(page, '#h5-learn-voice-key-saved'), /Key saved\. Enter the workspace ID/);
+      assert.equal(await page.locator('#h5-learn-voice-key').count(), 0, 'the key is not asked again');
+      assert.equal(await page.locator('#h5-learn-voice-key-save').isDisabled(), true, 'Save waits for the workspace');
+      await page.locator('#h5-learn-voice-workspace').fill('llm-partial');
+      await page.locator('#h5-learn-voice-key-save').tap();
+      await page.locator('#h5-learn-voice-key-part[data-saved="true"]').waitFor();
+      assert.deepEqual(mock.requests.filter(item => item.path === '/api/learn/speech/bailian-key' && item.method === 'PUT').at(-1).body, { workspace: 'llm-partial' });
+      await context.close();
+    }
     // ── Fallback: the speech route fails, this device's voice reads, one notice ──
     {
       const { context, page, mock } = await openPage(browser, { settings: { voice_engine: 'bailian' } });

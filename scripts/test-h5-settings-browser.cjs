@@ -23,8 +23,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.addStyleTag({ content: fs.readFileSync(path.join(root, 'public/css/h5.css'), 'utf8') });
     await page.evaluate(() => {
       window.calls = [];
-      window.makeTr = () => ({ provider: 'deepseek', providers: { deepseek: { label: 'DeepSeek', hasApiKey: true, baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' }, glm: { label: 'GLM', hasApiKey: false, baseUrl: 'https://glm.example/v4', model: 'glm-4' } } });
-      window.makeVi = () => ({ keySource: 'none', region: 'cn', regions: { cn: { label: 'China', endpoint: 'wss://cn.example/ws' }, intl: { label: 'International', endpoint: 'wss://intl.example/ws' } }, language: 'zh', languages: { zh: 'Chinese', en: 'English' }, model: 'asr-1', noiseThreshold: null, hotwords: '', vocabularyId: '', endpoint: '' });
+      window.makeTr = () => ({ provider: 'deepseek', providers: { deepseek: { label: 'DeepSeek', hasApiKey: true, has_key: true, key_from: 'deepseek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' }, glm: { label: 'GLM', hasApiKey: false, has_key: false, key_from: null, baseUrl: 'https://glm.example/v4', model: 'glm-4' } } });
+      window.makeVi = () => ({ keySource: 'none', has_key: false, key_from: null, region: 'cn', regions: { cn: { label: 'China', endpoint: 'wss://cn.example/ws' }, intl: { label: 'International', endpoint: 'wss://intl.example/ws' } }, language: 'zh', languages: { zh: 'Chinese', en: 'English' }, model: 'asr-1', noiseThreshold: null, hotwords: '', vocabularyId: '', endpoint: '' });
       window.state = { tr: makeTr(), vi: makeVi(), work_dir: null, mode: 'remote', oss: { uploadProvider: '', providers: { oss: { region: 'oss-cn-hangzhou', bucket: 'b1', accessKeyId: 'id1', prefix: 'p/', publicBaseUrl: '', hasAccessKeySecret: true }, cos: { region: '', bucket: '', accessKeyId: '', prefix: '', publicBaseUrl: '', hasAccessKeySecret: false } } } };
       // The server's side of /api/oss/config (services/oss-images.js): both services kept, one (or none) used for upload.
       window.ossView = () => ({ ...state.oss, enabled: Boolean(state.oss.uploadProvider) });
@@ -42,10 +42,10 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
         if (url === '/api/oss/test/finish' && method === 'POST') return reply({ ok: true });
         if (url.startsWith('/api/oss/config?provider=') && method === 'DELETE') { const provider = url.split('=')[1]; state.oss.providers[provider] = { region: '', bucket: '', accessKeyId: '', prefix: '', publicBaseUrl: '', hasAccessKeySecret: false }; if (state.oss.uploadProvider === provider) state.oss.uploadProvider = ''; return reply(ossView()); }
         if (url === '/api/translate/config' && method === 'GET') return reply({ provider: state.tr.provider, providers: state.tr.providers });
-        if (url === '/api/translate/config' && method === 'PUT') { state.tr.provider = body.provider; Object.assign(state.tr.providers[body.provider], { baseUrl: body.baseUrl, model: body.model, hasApiKey: state.tr.providers[body.provider].hasApiKey || Boolean(body.apiKey) }); return reply({ ok: true }); }
+        if (url === '/api/translate/config' && method === 'PUT') { state.tr.provider = body.provider; Object.assign(state.tr.providers[body.provider], { baseUrl: body.baseUrl, model: body.model, }); return reply({ ok: true }); }
         if (url === '/api/translate/config' && method === 'DELETE') { state.tr = makeTr(); return reply({ ok: true }); }
         if (url === '/api/speech/config' && method === 'GET') return reply(state.vi);
-        if (url === '/api/speech/config' && method === 'PUT') { Object.assign(state.vi, { region: body.region, language: body.language, model: body.model, endpoint: body.endpoint, hotwords: body.hotwords, vocabularyId: body.vocabularyId, noiseThreshold: body.noiseThreshold === '' ? null : Number(body.noiseThreshold), keySource: body.apiKey ? 'saved' : state.vi.keySource }); return reply(state.vi); }
+        if (url === '/api/speech/config' && method === 'PUT') { Object.assign(state.vi, { region: body.region, language: body.language, model: body.model, endpoint: body.endpoint, hotwords: body.hotwords, vocabularyId: body.vocabularyId, noiseThreshold: body.noiseThreshold === '' ? null : Number(body.noiseThreshold), }); return reply(state.vi); }
         if (url === '/api/speech/config' && method === 'DELETE') { state.vi = makeVi(); return reply({ ok: true }); }
         if (url === '/api/remote-tokens' && method === 'GET') return reply(state.tokens || [{ id: 5, name: '<img src=x onerror="window.pwned=1">', token_prefix: 'tok_ab', scopes: 'engine' }]);
         if (url === '/api/remote-tokens/pairing') return reply({ code: 'ABCD-1234' });
@@ -53,7 +53,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
         if (url === '/auth/logout') return reply({ ok: true });
         if (url === '/auth/mode') return reply(state.modeReply || { error: 'AUTH_CODE_INVALID' }, state.modeReply ? 200 : 400);
         if (url === '/api/remote-servers') return reply([]);
-        // Devices and sign-ins (AccessLog.jsx, read when Account and access opens): one device, no events; scripts/test-h5-access-log-browser.cjs tests the part.
+        // Devices and sign-ins (AccessLog.jsx, read when Account and security opens): one device, no events; scripts/test-h5-access-log-browser.cjs tests the part.
         if (url === '/api/access/devices') return reply({ mode: state.mode, can_sign_out: true, current_device: 'abcdef123456', alerts: { enabled: true }, ip_note: null, devices: [{ id: 'abcdef123456', name: 'Chrome on macOS', custom_name: null, first_seen: 1764000000000, last_seen: 1764000000000, last_ip: '192.168.1.5', ips_seen_count: 1, confirmed: true, revoked_at: null, current: true, sessions: 1, loopback: false }] });
         if (url.startsWith('/api/access/events')) return reply({ events: [], more: false });
         if (url === '/api/access/settings') return reply({ access_alerts: true });
@@ -226,50 +226,61 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.deepEqual(await page.locator('#h5-set-translation .h5-setting-subheading').allTextContents(), ['Translation', 'Voice input']);
     await page.waitForFunction(() => document.getElementById('h5-tr-model').value === 'deepseek-chat');
     assert.deepEqual(await page.locator('#h5-tr-provider option').allTextContents(), ['DeepSeek (Key saved)', 'GLM']);
-    assert.equal(await page.inputValue('#h5-tr-key'), '');
-    assert.equal(await page.getAttribute('#h5-tr-key', 'placeholder'), 'Saved; leave empty to keep it');
+    // One key per provider: no key field; the line says where the key comes from and opens that group.
+    assert.equal(await page.locator('#h5-sec-translate input[type="password"]').count(), 0, 'no API key field');
+    assert.equal(await page.locator('#h5-tr-key').textContent(), 'Key from DeepSeek settings');
     await page.fill('#h5-tr-model', 'deepseek-reasoner');
     await page.selectOption('#h5-tr-provider', 'glm');
     assert.equal(await page.inputValue('#h5-tr-model'), 'glm-4');
-    await page.fill('#h5-tr-key', 'glm-secret');
+    assert.equal(await page.locator('#h5-tr-key').textContent(), 'No GLM key yet. Add it in GLM settings.');
     await page.selectOption('#h5-tr-provider', 'deepseek');
     assert.equal(await page.inputValue('#h5-tr-model'), 'deepseek-reasoner', 'input that is not saved yet is kept');
     await page.selectOption('#h5-tr-provider', 'glm');
-    assert.equal(await page.inputValue('#h5-tr-key'), 'glm-secret');
+    await page.evaluate(() => { window.opened = []; const real = window.H5UI.actions.openSettings; window.H5UI.actions.openSettings = id => { window.opened.push(id); }; window.restoreOpen = () => { window.H5UI.actions.openSettings = real; }; });
+    await page.click('#h5-tr-key-open');
+    assert.deepEqual(await page.evaluate(() => window.opened), ['glm'], 'the link opens the group of the provider');
+    await page.evaluate(() => window.restoreOpen());
     await page.click('#h5-tr-save');
-    await page.waitForFunction(() => state.tr.provider === 'glm' && state.tr.providers.glm.hasApiKey);
+    await page.waitForFunction(() => state.tr.provider === 'glm');
     const trPut = (await calls()).find(call => call.method === 'PUT' && call.url === '/api/translate/config');
-    assert.deepEqual(trPut.body, { provider: 'glm', apiKey: 'glm-secret', baseUrl: 'https://glm.example/v4', model: 'glm-4' });
-    await page.waitForFunction(() => document.getElementById('h5-tr-key').value === '');
+    assert.deepEqual(trPut.body, { provider: 'glm', baseUrl: 'https://glm.example/v4', model: 'glm-4' }, 'no key is sent');
     assert.equal(await page.locator('#h5-tr-provider').inputValue(), 'glm', 'the provider in use is selected after saving');
     await page.click('#h5-tr-clear');
     assert.match(await answerConfirm(page, true, { touch: true }), /Delete the translation settings\?/);
-    await page.waitForFunction(() => state.tr.provider === 'deepseek' && !state.tr.providers.glm.hasApiKey);
+    await page.waitForFunction(() => state.tr.provider === 'deepseek');
 
     // Voice input: the key is never echoed, the address in use follows the region and a custom endpoint, an empty noise filter is the service default.
     await page.waitForFunction(() => document.getElementById('h5-vi-model').value === 'asr-1');
-    assert.equal(await page.getAttribute('#h5-vi-key', 'placeholder'), 'API Key');
+    assert.equal(await page.locator('#h5-sec-voice input[type="password"]').count(), 0, 'no API key field');
+    assert.equal(await page.locator('#h5-vi-key').textContent(), 'No key yet. Add it in Alibaba Cloud › Bailian.');
     assert.equal(await page.locator('#h5-vi-effective').textContent(), 'Address in use: wss://cn.example/ws');
     await page.selectOption('#h5-vi-region', 'intl');
     assert.equal(await page.locator('#h5-vi-effective').textContent(), 'Address in use: wss://intl.example/ws');
     await page.fill('#h5-vi-url', 'wss://mine.example/ws');
     assert.equal(await page.locator('#h5-vi-effective').textContent(), 'Address in use: wss://mine.example/ws');
-    await page.fill('#h5-vi-key', 'dash-secret');
     await page.fill('#h5-vi-noise', '0.3');
     await page.fill('#h5-vi-hotwords', 'Claude\nT-Agent');
     await page.selectOption('#h5-vi-language', 'en');
+    // The Bailian key is in the provider's place (Alibaba Cloud > Bailian): once the answer says so, the line says where it comes from.
+    await page.evaluate(() => { state.vi.has_key = true; state.vi.key_from = 'bailian'; state.vi.keySource = 'saved'; });
     await page.click('#h5-vi-save');
-    await page.waitForFunction(() => state.vi.keySource === 'saved');
+    await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/speech/config'));
     const viPut = (await calls()).find(call => call.method === 'PUT' && call.url === '/api/speech/config');
-    assert.deepEqual(viPut.body, { apiKey: 'dash-secret', region: 'intl', language: 'en', model: 'asr-1', endpoint: 'wss://mine.example/ws', noiseThreshold: '0.3', hotwords: 'Claude\nT-Agent', vocabularyId: '' });
-    await page.waitForFunction(() => document.getElementById('h5-vi-key').value === '' && document.getElementById('h5-vi-key').placeholder === 'Saved; leave empty to keep it');
+    assert.deepEqual(viPut.body, { region: 'intl', language: 'en', model: 'asr-1', endpoint: 'wss://mine.example/ws', noiseThreshold: '0.3', hotwords: 'Claude\nT-Agent', vocabularyId: '' });
+    await page.waitForFunction(() => document.getElementById('h5-vi-key').textContent === 'Key from Alibaba Cloud › Bailian');
+    // With only the server's environment key the line says so (key_from is null).
+    await page.evaluate(() => { state.vi.has_key = true; state.vi.key_from = null; state.vi.keySource = 'environment'; });
+    await page.fill('#h5-vi-model', 'asr-1');
+    await page.fill('#h5-vi-model', 'asr-2');
+    await page.click('#h5-vi-save');
+    await page.waitForFunction(() => document.getElementById('h5-vi-key').textContent.startsWith('Using DASHSCOPE_API_KEY'));
     assert.equal(await page.inputValue('#h5-vi-noise'), '0.3');
     // Delete the voice settings: its own question (title, what is removed and from where); Cancel keeps them, Delete removes them.
     await page.click('#h5-vi-clear');
     const viAsked = await answerConfirm(page, false, { touch: true });
     assert.match(viAsked, /Delete the voice settings\?/);
     assert.match(viAsked, /The key and the region are removed from this device\./);
-    assert.equal(await page.evaluate(() => window.state.vi.keySource), 'saved', 'Cancel deletes nothing');
+    assert.equal(await page.evaluate(() => window.state.vi.region), 'intl', 'Cancel deletes nothing');
     await page.click('#h5-vi-clear');
     const box = page.locator('#h5-confirm');
     await box.waitFor({ state: 'visible' });
@@ -277,10 +288,10 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-confirm-cancel', 'a destructive question starts on Cancel');
     await page.keyboard.press('Escape');
     await box.waitFor({ state: 'hidden' });
-    assert.equal(await page.evaluate(() => window.state.vi.keySource), 'saved', 'Escape cancels');
+    assert.equal(await page.evaluate(() => window.state.vi.region), 'intl', 'Escape cancels');
     await page.click('#h5-vi-clear');
     await answerConfirm(page, true, { touch: true });
-    await page.waitForFunction(() => state.vi.keySource === 'none' && document.getElementById('h5-vi-region').value === 'cn' && document.getElementById('h5-vi-noise').value === '');
+    await page.waitForFunction(() => state.vi.region === 'cn' && document.getElementById('h5-vi-region').value === 'cn' && document.getElementById('h5-vi-noise').value === '');
 
     // Unsaved edits survive leaving a group and coming back (a card with edits is not read again); a card without edits is read again; "Saved" goes at the next edit.
     await page.fill('#h5-vi-model', 'asr-edited');

@@ -123,14 +123,14 @@ test('the switch off is 403, nothing set up is 409, and bad input is 400 or 413'
   service.saveRules('owner', { agentMessages: false });
   const off = await call('POST', '/notify', { body: { text: 'x' } });
   assert.equal(off.status, 403);
-  assert.deepEqual(off.body, { error: 'NOTIFY_AGENT_ACCESS_OFF', message: 'Agent messages are turned off in Settings → T-Attention → Rules for all notifiers' });
+  assert.deepEqual(off.body, { error: 'NOTIFY_AGENT_ACCESS_OFF', message: 'Agent messages are turned off in Settings → Plugin market → T-Attention → Rules for all notifiers' });
   assert.equal((await call('GET', '/notify/status')).body.agentMessages, false, 'the status still answers');
   service.saveRules('owner', { agentMessages: true });
   behaviour.fake.ready = false;
   behaviour.mail.ready = false;
   const none = await call('POST', '/notify', { body: { text: 'x' } });
   assert.equal(none.status, 409);
-  assert.deepEqual(none.body, { error: 'NOTIFY_NOT_CONFIGURED', message: 'No notifier can send messages. Set up Telegram or email in Settings → T-Attention' });
+  assert.deepEqual(none.body, { error: 'NOTIFY_NOT_CONFIGURED', message: 'No notifier can send messages. Set up Telegram or email in Settings → Plugin market → T-Attention' });
   behaviour.fake.ready = true;
   for (const [body, code] of [[{}, 'TEXT_REQUIRED'], [{ text: 'x'.repeat(3001) }, 'TEXT_TOO_LONG'], [{ text: 'x', via: 'Bad!' }, 'INVALID_VIA'], [{ text: 'x', link: 'file:///etc/passwd' }, 'INVALID_LINK']]) {
     const refused = await call('POST', '/notify', { body });
@@ -207,7 +207,7 @@ test('CLI: the switch off exits 2, nothing set up exits 1, outside a terminal ex
   service.saveRules('owner', { agentMessages: false });
   const off = await run(['notify', 'x']);
   assert.equal(off.code, 2);
-  assert.match(off.err, /Agent messages are turned off in Settings → T-Attention → Rules for all notifiers \(NOTIFY_AGENT_ACCESS_OFF\)/);
+  assert.match(off.err, /Agent messages are turned off in Settings → Plugin market → T-Attention → Rules for all notifiers \(NOTIFY_AGENT_ACCESS_OFF\)/);
   const offJson = await run(['notify', 'x', '--json']);
   assert.equal(JSON.parse(offJson.err).error, 'NOTIFY_AGENT_ACCESS_OFF');
   service.saveRules('owner', { agentMessages: true });
@@ -215,7 +215,7 @@ test('CLI: the switch off exits 2, nothing set up exits 1, outside a terminal ex
   behaviour.mail.ready = false;
   const none = await run(['notify', 'x']);
   assert.equal(none.code, 1);
-  assert.match(none.err, /No notifier can send messages\. Set up Telegram or email in Settings → T-Attention \(NOTIFY_NOT_CONFIGURED\)/);
+  assert.match(none.err, /No notifier can send messages\. Set up Telegram or email in Settings → Plugin market → T-Attention \(NOTIFY_NOT_CONFIGURED\)/);
   const outside = await run(['notify', 'x'], { env: { PATH: process.env.PATH, HOME: work } });
   assert.equal(outside.code, 2);
   assert.match(outside.err, /tcli works inside a T-Agent terminal/);

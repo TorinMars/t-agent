@@ -326,7 +326,7 @@ function infoHandler(req, res) {
       require('../services/sign-in-handover').CAPABILITY,
       // public-address:links: /v1/device-settings/public-address/settings, the web address of this engine behind a reverse proxy (services/public-address.js).
       require('../services/public-address').CAPABILITY,
-      // environment:tools: /v1/device-settings/environment/tools, the tools agent sessions rely on, for Settings → Devices → Environment.
+      // environment:tools: /v1/device-settings/environment/tools, the tools agent sessions rely on, for Settings → Connection → Environment.
       require('../services/environment-check').TOOLS_CAPABILITY,
       // rule-sync:receive: GET /v1/rule-sync/status and PUT /v1/rule-sync/bundle (routes/rule-sync.js); the bundle is applied only when this Engine's role is receive.
       require('../services/rule-sync').CAPABILITY,

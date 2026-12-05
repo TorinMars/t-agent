@@ -36,7 +36,7 @@ export function vscodePath(target) {
   return remote ? `/api/remote-servers/${encodeURIComponent(remote[1])}/tasks/${ids}` : `/api/tasks/${ids}`;
 }
 
-// The origin a launch opens at: the public address of the engine that serves this page (`public_origin` of the answer, set in Settings → Devices →
+// The origin a launch opens at: the public address of the engine that serves this page (`public_origin` of the answer, set in Settings → Info →
 // Public address; "Public address" in docs/design/vscode-web-proxy.md), else this page's own origin. Only an http(s) origin is taken; the ticket in
 // `open_url` is bound to the page server that answered, so this is always an address of that server.
 export function launchBase(publicOrigin, own = (typeof location === 'undefined' ? 'http://localhost' : location.origin)) {

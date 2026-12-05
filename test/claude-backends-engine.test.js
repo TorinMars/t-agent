@@ -99,7 +99,7 @@ test('the Engine API advertises terminal:claude-backend and answers the create w
   const missing = await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'claude', backend: 'deepseek' }, auth);
   assert.equal(missing.status, 409);
   assert.equal(missing.body.error, 'DEEPSEEK_KEY_MISSING');
-  assert.match(missing.body.message, /Settings, Claude backends/);
+  assert.match(missing.body.message, /Settings → DeepSeek/);
   assert.deepEqual(await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'claude', backend: 'gpt' }, auth), { status: 400, body: { error: 'INVALID_BACKEND' } });
   assert.deepEqual(await call('POST', `${engine}/v1/tasks/${task.id}/terminals`, { agent: 'opencode', backend: 'deepseek' }, auth), { status: 400, body: { error: 'INVALID_BACKEND' } });
   assert.equal(claudeRows(), before, 'nothing was made');

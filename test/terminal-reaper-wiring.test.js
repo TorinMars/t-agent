@@ -113,11 +113,35 @@ test('closing a task with several terminals reads one process table, in the back
   for (const id of ids.slice(1)) terminal.controlSession(task.id, 'delete', id);
 });
 
+// A shell that missed its SIGHUP ("Shells that miss the hang-up" in docs/design/terminals.md: bash still starting, on Linux) is stood in for by a
+// shell that ignores SIGHUP. The marker is split in the typed text, so the echo never matches.
+async function deafShell(id) {
+  const ws = await openShell(id);
+  ws.emit('message', `trap '' HUP; echo DEAF''PID:$$\r`);
+  const pid = Number(await until(() => (ws.text().match(/DEAFPID:(\d+)/) || [])[1], 10000, 'the shell that ignores SIGHUP'));
+  strays.add(pid);
+  return pid;
+}
+
+test('a closed terminal whose shell missed the SIGHUP gets it again and is then killed', { skip, timeout: 30000 }, async () => {
+  const id = terminal.createTerminal(task.id).terminal_id;
+  const shell = await deafShell(id);
+  const started = Date.now();
+  terminal.controlSession(task.id, 'close', id);
+  await sleep(1500);
+  assert.equal(alive(shell), true, 'it is not killed at once: a shell that ends on the second SIGHUP never needs SIGKILL');
+  await until(() => !alive(shell), 8000, 'the shell to be killed after the second SIGHUP');
+  assert.ok(Date.now() - started >= 2500, 'killed only after the retry');
+  terminal.controlSession(task.id, 'delete', id);
+});
+
 test('shutdownTerminals ends every foreground job synchronously and is idempotent', { skip, timeout: 30000 }, async () => {
   const ws = await openShell();
   const { foreground, background } = await startJobs(ws);
+  const deaf = await deafShell(terminal.createTerminal(task.id).terminal_id);
   const started = Date.now();
   terminal.shutdownTerminals();
+  await until(() => !alive(deaf), 2000, 'the shell that missed the SIGHUP to be gone when shutdownTerminals returns');
   assert.ok(Date.now() - started < 3000, 'shutdownTerminals must finish within its short grace period');
   // SIGKILL has been sent when it returns; allow a moment for the kernel to end the process.
   await until(() => !alive(foreground), 2000, 'the foreground job to end after shutdownTerminals');

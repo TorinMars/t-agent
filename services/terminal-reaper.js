@@ -144,4 +144,27 @@ function reap(shellPids, { graceMs = 3000, kill = process.kill, table = readProc
   });
 }
 
-module.exports = { foregroundGroups, readProcessTable, readProcessTableAsync, reapSync, reap };
+// The exit handler's check after it sent SIGHUP to the shells ("Shells that miss the hang-up" in docs/design/terminals.md): waits up to graceMs for
+// them to end, sends SIGHUP once more halfway, and SIGKILLs the ones still there at the end. Synchronous, for process.on('exit'). node-pty reaps its
+// children on a thread of its own, so an ended shell is gone from the process table while this waits. Answers the pids it had to kill.
+function hangUpSync(shellPids, { graceMs = 600, kill = process.kill, sleep = sleepSync, now = Date.now } = {}) {
+  const alive = pid => { try { kill(pid, 0); return true; } catch { return false; } };
+  try {
+    let left = (Array.isArray(shellPids) ? shellPids : []).map(Number).filter(pid => Number.isInteger(pid) && pid > 1 && pid !== process.pid).filter(alive);
+    const start = now();
+    let again = false;
+    while (left.length && now() - start < graceMs) {
+      sleep(POLL_MS);
+      left = left.filter(alive);
+      if (!again && now() - start >= graceMs / 2) {
+        again = true;
+        for (const pid of left) { try { kill(pid, 'SIGHUP'); } catch {} }
+      }
+    }
+    return left.filter(pid => { try { kill(pid, 'SIGKILL'); return true; } catch { return false; } });
+  } catch {
+    return [];
+  }
+}
+
+module.exports = { foregroundGroups, readProcessTable, readProcessTableAsync, reapSync, reap, hangUpSync };

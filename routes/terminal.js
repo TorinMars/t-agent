@@ -19,7 +19,7 @@ const { terminalColorEnv } = require('../lib/terminal-color-env');
 const { processCwd, cwdInRoot } = require('../lib/terminal-cwd');
 const { peerFsSettings } = require('../services/peer-fs-settings');
 const { createPresence } = require('../lib/terminal-presence');
-const { reap, reapSync } = require('../services/terminal-reaper');
+const { reap, reapSync, hangUpSync } = require('../services/terminal-reaper');
 const { sharedClock } = require('../lib/terminal-poll');
 const { createAgentRenamer } = require('../lib/agent-rename');
 const { createTurnEndWatch } = require('../lib/agent-turn-end');
@@ -106,6 +106,10 @@ function runningAgents() {
 const sessions = new Map();
 // Shells taken out of `sessions` that wait for the reaper's look at the process table before they are killed (endShells).
 const ending = new Set();
+// Shells that were sent SIGHUP and have not ended yet (hangUp): asked again, then killed; the exit handler includes them.
+const dying = new Set();
+const HANG_UP_AGAIN_MS = 1000;
+const HANG_UP_KILL_MS = 3000;
 // Close codes the browser uses to tell "someone else is using this terminal" from a lost connection.
 const TERMINAL_IN_USE_CLOSE = 4009;
 const TERMINAL_TAKEN_CLOSE = 4010;
@@ -1266,6 +1270,9 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     // The parser queue also owns live delivery. Drain its last bytes before
     // closing a naturally exited shell; explicit control remains immediate.
     s.exiting = true;
+    s.exited = true;
+    dying.delete(s);
+    for (const timer of s.hangUpTimers || []) clearTimeout(timer);
     s.cancelStartCommand?.();
     stopFlowWatch();
     s.stopShellWatch();
@@ -1309,6 +1316,26 @@ function detachSession(taskId, id, reason) {
   return session;
 }
 
+// SIGHUP to a shell, and the check that it ended ("Shells that miss the hang-up" in docs/design/terminals.md): a shell that is still starting can
+// lose the SIGHUP and then waits at its prompt for good, holding its terminal (bash about 150 ms old on Linux, 2026-12-05: a terminal closed right
+// after it was opened; in the tests it kept the test process alive). So a shell that has not ended after HANG_UP_AGAIN_MS gets SIGHUP again, and
+// SIGKILL after HANG_UP_KILL_MS. The pid is only signalled while node-pty has not reported the shell's end, so it is never another process's.
+function hangUp(session) {
+  try { session.pty.kill(); } catch {}
+  if (session.exited || !session.pty || !Number.isInteger(session.pty.pid)) return;
+  dying.add(session);
+  const later = (ms, signal) => {
+    const timer = setTimeout(() => {
+      if (session.exited) return;
+      try { session.pty.kill(signal); } catch {}
+      if (signal === 'SIGKILL') dying.delete(session);
+    }, ms);
+    if (timer.unref) timer.unref();
+    return timer;
+  };
+  session.hangUpTimers = [later(HANG_UP_AGAIN_MS, 'SIGHUP'), later(HANG_UP_KILL_MS, 'SIGKILL')];
+}
+
 // Ends the shells of detached sessions. pty.kill() only sends SIGHUP to the shell, and an agent in the foreground may ignore it and keep its
 // session lock, so the foreground jobs are ended first (services/terminal-reaper.js). The reaper must see the process table while the shells
 // still run; it reads one table for all of them without blocking the server, and the shells are killed as soon as their foreground groups
@@ -1321,7 +1348,7 @@ function endShells(list) {
   const kill = () => {
     for (const session of live) {
       if (!ending.delete(session)) continue; // killed already
-      try { session.pty.kill(); } catch {}
+      hangUp(session);
     }
   };
   try {
@@ -2213,12 +2240,15 @@ function shutdownTerminals() {
   if (restoring) restoring.cancel();
   try { flushLive(); } catch { /* the database is closed */ }
   try {
-    const live = [...sessions.values(), ...ending];
+    const live = [...sessions.values(), ...ending, ...dying];
     agentRenames.stop();
     sessions.clear();
     ending.clear();
+    dying.clear();
     reapSync(live.map(session => session.pty && session.pty.pid));
-    for (const session of live) { try { session.pty.kill(); } catch {} }
+    for (const session of live) { for (const timer of session.hangUpTimers || []) clearTimeout(timer); try { session.pty.kill(); } catch {} }
+    // A shell that was still starting can miss that SIGHUP (hangUp): asked again, then killed, before the process goes.
+    hangUpSync(live.filter(session => !session.exited).map(session => session.pty && session.pty.pid));
   } catch {}
   try { if (notebookKernels) notebookKernels.shutdown(); } catch {}
 }

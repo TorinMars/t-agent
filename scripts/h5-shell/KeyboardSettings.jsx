@@ -15,7 +15,7 @@ import { STRENGTHS, hapticKind, hapticsOn, readStrength, writeStrength } from '.
 // (the terminal keyboard, the key row of the bottom bar and the Learn keyboards; key-feedback.mjs plays it). Kept in this browser (key-haptics.mjs),
 // so the label says "This device only" whichever device tab is chosen (`follow={false}`). It takes effect at once: no Save button.
 // What the section shows follows what the device can play (key-haptics.mjs `hapticKind`):
-// - 'vibrate' (Android): an MD2 radio list Off / Light / Medium / Strong; choosing one plays it once; "Try it" keys tick with the chosen strength.
+// - 'vibrate' (Android) and 'app' (the iPhone app, apps/ios): an MD2 radio list Off / Light / Medium / Strong; choosing one plays it once; "Try it" keys tick with the chosen strength.
 // - 'switch' (iPhone, iPad): one switch row, since a web page there can play only the system's one tap.
 // - 'none' (a computer): "This device cannot vibrate". The group stays in the list, so every device shows the same groups in the same order.
 // The part is drawn by SoundGroup (SettingsGroups.jsx), with the reminder sound of this page.
@@ -29,7 +29,7 @@ export function KeyHapticsSection() {
   const choose = value => { writeStrength(value); setStrength(value); keyTick(value); };
   return (
     <Section id="key-haptics" title="Vibration on key taps" aside={<ScopeLabel scope="device" follow={false} />}>
-      {kind === 'vibrate' ? <Strengths strength={strength} onChoose={choose} />
+      {kind === 'vibrate' || kind === 'app' ? <Strengths strength={strength} onChoose={choose} />
         : kind === 'switch' ? (
           <>
             <SwitchRow

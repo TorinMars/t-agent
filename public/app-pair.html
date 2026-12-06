@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>T-Agent · Signing in</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/auth.css">
+  <script src="/js/local-keys.js"></script>
+  <script src="/js/i18n.js"></script>
+  <script src="/js/i18n-zh-ui.js"></script>
+  <script src="/js/app-pair.js" defer></script>
+</head>
+<body>
+  <!-- The iPhone app opens this page with #code=<pairing code> ("Pairing" in docs/design/ios-app.md); public/js/app-pair.js signs in with it. -->
+  <main class="auth-card" aria-labelledby="pair-title">
+    <span class="brand">T-Agent</span>
+    <h1 id="pair-title">Signing in the iPhone app…</h1>
+    <p id="pair-description">One moment.</p>
+    <p id="pair-error" role="alert" hidden></p>
+  </main>
+</body>
+</html>

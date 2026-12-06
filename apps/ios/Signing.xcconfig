@@ -1,0 +1,12 @@
+// Signing settings of the iPhone app. Nothing personal is committed here: create `Signing.local.xcconfig` next to this file (it is
+// ignored by git) with your own values, for example
+//
+//   TAGENT_TEAM = ABCDE12345
+//   TAGENT_BUNDLE_ID = com.example.tagent
+//
+// A free Apple ID needs a bundle id that nobody else has used with a free account, so pick your own. The team id is in
+// Xcode > Settings > Accounts (select the team) or on developer.apple.com under Membership.
+TAGENT_BUNDLE_ID = local.t-agent.ios
+TAGENT_TEAM =
+
+#include? "Signing.local.xcconfig"

@@ -50,6 +50,10 @@ test('what a device can play: Android vibrates, an iPhone has the switch, a comp
   const vibrate = () => true;
   assert.equal(hapticKind({ navigator: { maxTouchPoints: 5, vibrate }, document: doc(false) }), 'vibrate', 'Android');
   assert.equal(hapticKind({ navigator: { maxTouchPoints: 5 }, document: doc(true) }), 'switch', 'iPhone / iPad (iOS 17.4+)');
+  const handler = { postMessage() {} };
+  assert.equal(hapticKind({ navigator: { maxTouchPoints: 5 }, document: doc(true), webkit: { messageHandlers: { tagentHaptic: handler } } }), 'app', 'the iPhone app (apps/ios)');
+  assert.equal(hapticKind({ navigator: { maxTouchPoints: 0 }, document: doc(true), webkit: { messageHandlers: { tagentHaptic: handler } } }), 'none', 'no touch screen, handler or not');
+  assert.equal(hapticKind({ navigator: { maxTouchPoints: 5 }, document: doc(true), webkit: { messageHandlers: { tagentOpen: handler } } }), 'switch', 'the Mac app handler is not a haptic one');
   assert.equal(hapticKind({ navigator: { maxTouchPoints: 5 }, document: doc(false) }), 'none', 'an older iPhone');
   assert.equal(hapticKind({ navigator: { maxTouchPoints: 0, vibrate }, document: doc(false) }), 'none', 'desktop Chrome: navigator.vibrate without a touch screen');
   assert.equal(hapticKind({ navigator: { maxTouchPoints: 0 }, document: doc(true) }), 'none', 'Safari on a Mac: the switch without a haptic');

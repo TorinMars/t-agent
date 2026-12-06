@@ -30,6 +30,7 @@ export const PART_INFO = {
   'task-list-devices': { title: 'Show in task list', hint: 'Which devices the task list shows. One choice for all linked devices.', keywords: ['hide device', 'visible', 'task list'] },
   'device-info': { title: 'Device name and version', keywords: ['rename', 'name', 'version', 'update', 'restart', 'company computer', 'device'] },
   'mac-app': { title: 'Mac app', keywords: ['macOS', 'app', 'menu bar'] },
+  'iphone-app': { title: 'iPhone app', keywords: ['iOS', 'phone', 'app', 'pairing', 'QR code', 'scan'] },
   'engine-name': { title: 'Devices', hint: 'The machines whose tasks and terminals this page shows, by name. To add one, link it below.', keywords: ['device list', 'rename', 'engine', 'restart', 'company computer', 'update'] },
   link: { title: 'Link a device', hint: 'Linked services see and operate each other’s tasks, terminals and sessions. Generate a code on one and join with it on the other.', keywords: ['pair', 'join', 'code', 'address', 'connect two devices'] },
   'peer-fs': { title: 'Sessions can read files on linked devices', keywords: ['file access', 'peer', 'read files'] },

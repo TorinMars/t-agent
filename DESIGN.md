@@ -125,6 +125,7 @@
 | [machine-tools.md](docs/design/machine-tools.md) | Tools whose pages were removed in 2.88.0 and whose routes stay (environment check, agent config, bookmarks); the frp, SSH tunnel, PM2, App list, file sync and workspace tools were deleted later. | 1 KB |
 | [update-check-and-versions.md](docs/design/update-check-and-versions.md) | Version source, update check and apply, release rule, no automatic update (the idle wait of Update all), refresh after an update, the "Updated to v…" notice, engines on different versions (banner, nudge, Update all). | 29 KB |
 | [mac-app.md](docs/design/mac-app.md) | The macOS shell app T-Agent.app: why, window and web view, menu bar and web addresses, deep links, not-running view, service control, self-test, build and install, the automatic rebuild of an installed app after an update, app.json and the web addresses the server publishes, the Mac app card, the floating window opening pages in the app, English input while spelling. | 38 KB |
+| [ios-app.md](docs/design/ios-app.md) | The iPhone app (`apps/ios`, UIKit shell around the page): why, building on T01 with Xcode (free or paid Apple ID), the screens, pairing with a one-time QR code (`/api/system/app-pairing`, `<login path>/app-pair`), the script messages between the page and the app (open, haptic, keyboard, settings), limits. | 10 KB |
 
 ## H. Cross-cutting rules
 

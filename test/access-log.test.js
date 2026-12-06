@@ -116,6 +116,7 @@ test('device names are one line derived from the User-Agent', () => {
   assert.equal(deviceName(MAC_CHROME), 'Mac · Chrome');
   assert.equal(deviceName(`${IPHONE.replace('Version/18.1', 'CriOS/131.0')}`), 'iPhone · Chrome');
   assert.equal(deviceName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) T-AgentApp/2.166.1'), 'T-Agent Mac App');
+  assert.equal(deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 T-AgentiOS/2.213.0'), 'T-Agent iPhone App');
   assert.equal(deviceName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0'), 'Windows · Edge');
   assert.equal(deviceName('Mozilla/5.0 (Linux; Android 14) Gecko/131.0 Firefox/131.0'), 'Android · Firefox');
   assert.equal(deviceName(''), 'Unknown device');

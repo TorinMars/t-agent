@@ -130,6 +130,35 @@ router.get('/app-info', async (req, res) => {
   });
 });
 
+// For the "iPhone app" part of Settings › Info (IphoneApp.jsx; "Pairing" in docs/design/ios-app.md): a new one-time pairing code as a
+// `t-agent://pair?d=…` link and its QR code (SVG). The code names this engine, the addresses a phone can use (the one the page is open on first,
+// then app.json's local network and remote ones, never loopback), the sign-in page under the login path and the linked engines the app may open
+// while this one is down. Only with a login to sign in to (authenticator mode): 409 APP_PAIR_NOT_AVAILABLE otherwise, 409 APP_PAIR_NO_ADDRESS when
+// no address is left. `origin` is the page's own address (the same-origin check of /api has compared it with this request already).
+router.post('/app-pairing', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { getClientAuth } = require('../services/client-auth');
+    const auth = getClientAuth();
+    if (auth.accessMode() !== 'remote' || !auth.status(req.session).bound) return res.status(409).json({ error: 'APP_PAIR_NOT_AVAILABLE' });
+    const pairing = require('../services/app-pairing');
+    const publisher = require('../services/app-info').sharedPublisher();
+    const info = publisher ? publisher.refresh() : null;
+    const urls = pairing.pairUrls({ origin: req.get('origin') || `${req.protocol}://${req.get('host')}`, addresses: info ? info.addresses : [] });
+    if (!urls.length) return res.status(409).json({ error: 'APP_PAIR_NO_ADDRESS' });
+    const linked = pairing.pairLinked(info ? info.linked : []);
+    const { code, expires_at: expiresAt } = pairing.getAppPairing().issue();
+    const link = pairing.pairLink({
+      name: engineName.engineNameState(db()).name, id: instanceId(), urls, pairPath: `${require('../config').loginPath}/app-pair`, code, expiresAt, linked,
+    });
+    const qr = await require('qrcode').toString(link, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 });
+    res.json({ link, qr_svg: qr, expires_at: expiresAt, urls, linked: linked.map(entry => entry.name) });
+  } catch (error) {
+    console.warn(`App pairing: ${error.message}`);
+    res.status(500).json({ error: 'APP_PAIR_FAILED' });
+  }
+});
+
 // Tests replace the lookup of the installed app (services/app-info.js createMacAppProbe).
 router.setMacAppProbe = probe => { macApp = probe; };
 

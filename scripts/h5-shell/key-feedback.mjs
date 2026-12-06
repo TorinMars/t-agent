@@ -12,7 +12,7 @@
 // Like the screen chunks, this chunk names the modules of the first screen (shell-core.mjs), so local-keys.mjs, which key-haptics.mjs reads the
 // setting through, stays in the one shared chunk of the first screen instead of a small chunk of its own (test/page-bundles.test.js).
 import './shell-core.mjs';
-import { durationOf, hapticKind, readStrength } from './key-haptics.mjs';
+import { appHaptic, durationOf, hapticKind, normalizeStrength, readStrength } from './key-haptics.mjs';
 
 let iosSwitch = null;
 function hapticSwitch() {
@@ -40,13 +40,14 @@ function hapticSwitch() {
 let kind = null; // what this device can play, found once (key-haptics.mjs `hapticKind`)
 
 // One tick of `strength` (the stored choice of this device when not given: Settings passes the one just chosen). Answers how it was played:
-// 'vibrate', 'switch', or null (Off, or nothing to play it with).
+// 'app', 'vibrate', 'switch', or null (Off, or nothing to play it with).
 export function tick(strength = readStrength()) {
   try {
     const ms = durationOf(strength);
     if (!ms) return null;
     if (kind === null) kind = hapticKind();
     if (kind === 'vibrate') { navigator.vibrate(ms); return 'vibrate'; }
+    if (kind === 'app') { const handler = appHaptic(); if (!handler) return null; handler.postMessage(normalizeStrength(strength)); return 'app'; }
     if (kind !== 'switch') return null;
     const label = hapticSwitch();
     if (!label) return null;

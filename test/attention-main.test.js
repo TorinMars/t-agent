@@ -21,6 +21,7 @@ const { createAttentionHomeRouter } = require('../routes/attention-home');
 const { createAttentionMain, allowsHomeRequest, ownsRequest, remotePrompts, FEATURE, CAPABILITY, TEMP_BASE } = require('../services/attention-main');
 const { createTransfer } = require('../services/attention-transfer');
 const { createAttentionScheduler } = require('../services/attention-scheduler');
+const { createScriptHost } = require('../services/attention-script-host');
 const { createSettingsSync } = require('../services/settings-sync');
 const { createEngineSettingsSyncRouter } = require('../routes/settings-sync');
 const mainEngineModule = require('../services/main-engine');
@@ -58,7 +59,7 @@ async function makeNetwork(t, names, { links: pairs, capabilities = {} } = {}) {
     t.after(() => db.close());
     const instanceId = `engine-${name.toLowerCase()}-${crypto.randomBytes(3).toString('hex')}`;
     const side = {
-      name, db, dir, instanceId, peers: [], issued: new Map(), linkByToken: new Map(), requests: [], logs: [], clock: NOW, prompts: [],
+      name, db, dir, instanceId, peers: [], issued: new Map(), linkByToken: new Map(), requests: [], logs: [], clock: NOW, prompts: [], scripts: [], removed: [], missingTasks: new Set(),
       capabilities: capabilities[name] || [HOME_CAPABILITY, mainEngineModule.CAPABILITY, CAPABILITY],
     };
     const identity = () => ({ instance_id: instanceId, name });
@@ -114,7 +115,16 @@ async function makeNetwork(t, names, { links: pairs, capabilities = {} } = {}) {
       service: side.service, authenticate: engineAuth(), instanceId: () => instanceId,
       through: () => (side.attention.mode() === 'through' ? { instance_id: side.attention.status().instance_id, name: side.attention.status().name } : null),
       prompt: ({ task_id: taskId, terminal_id: terminalId, text }) => { side.prompts.push({ taskId, terminalId, text }); return 'sent'; },
+      scriptHost: () => side.scriptHost,
     }));
+    // The terminals of this engine, as the script host and a local run see them: each run is kept in `scripts` with its onEnd, so a test ends it.
+    side.sessions = {
+      runScript: (taskId, options) => { const run = { taskId, ...options, terminal_id: `${name.toLowerCase()}-run-${side.scripts.length + 1}` }; side.scripts.push(run); return { terminal_id: run.terminal_id }; },
+      scriptTaskState: taskId => (side.missingTasks.has(Number(taskId)) ? 'gone' : 'ok'),
+      removeTerminal: (taskId, terminalId) => { side.removed.push(`${taskId}:${terminalId}`); return true; },
+      check: () => 'idle', send: () => true,
+    };
+    side.scriptHost = createScriptHost({ sessions: side.sessions });
     const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     t.after(() => new Promise(resolve => { side.attention.stop(); side.home.stop(); server.closeAllConnections(); server.close(resolve); }));
     side.base = `http://127.0.0.1:${server.address().port}`;
@@ -220,9 +230,10 @@ test('with a main: the page, the command and an agent write through it; the othe
   assert.equal((await B.page('PATCH', '/9999', { title: 'x' })).status, 404);
   assert.equal((await B.page('DELETE', `/${cli.body.id}`)).status, 204);
   assert.equal(A.rows().length, 3);
-  // A script is a task of the engine it runs on: refused when it would name a task of another engine.
+  // A script names a task of the engine whose page set it: it is kept on the main with that engine, where it will run.
   const script = await B.page('POST', '', { title: 'Script', schedule: { kind: 'once', at: '2026-12-06T10:00' }, then_action: { kind: 'script', task_id: '3', script: 'echo 1' } });
-  assert.deepEqual([script.status, script.body.error], [409, 'ATTENTION_SCRIPT_ON_MAIN']);
+  assert.equal(script.status, 201);
+  assert.deepEqual(script.body.then_action, { kind: 'script', task_id: '3', script: 'echo 1', timeout_min: 30, instance: B.instanceId });
   assert.deepEqual([B.rows(), C.rows()], [[], []]);
   // The main itself: its own list says it is the main one.
   assert.equal((await A.page('GET')).body.main.mode, 'main');
@@ -384,6 +395,112 @@ test('schedules fire once, on the main, and a prompt for a session of another en
   await until(() => B.prompts.length === 1, 'the prompt reached B');
   assert.deepEqual(B.prompts[0], { taskId: 5, terminalId: 'term-5', text: 'continue' });
   assert.ok(A.requests.some(line => line === 'POST B /v1/attention/session-prompt'));
+});
+
+// "A script on another engine" in docs/design/attention-schedules.md: the main fires the item, the engine that holds the task runs it, and the main
+// records its end and log; nothing runs on the main.
+test('a script for a task of another engine runs there: started over the link, its end and log read back, the earlier terminal removed there', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  A.service.setSessions(A.sessions);
+  A.service.setRemotePrompts(remotePrompts({ serviceLinks: A.links, request: A.request, instance: () => A.instanceId, waitS: 1, retryMs: 20, now: () => A.clock }));
+  const made = await B.page('POST', '', { title: 'Nightly', schedule: { kind: 'repeat', rule: { freq: 'daily', time: '09:30' } }, then_action: { kind: 'script', task_id: '8', script: 'echo hi', timeout_min: 5 } });
+  assert.equal(made.status, 201);
+  const id = made.body.id;
+  A.clock = Date.parse(A.service.get(id).next_at) + 1000; // 09:30 in this machine's zone
+  createAttentionScheduler({ service: A.service, active: () => A.attention.firesHere(), now: () => A.clock, log: () => {} }).start();
+  createAttentionScheduler({ service: B.service, active: () => B.attention.firesHere(), now: () => A.clock, log: () => {} }).start();
+  await until(() => B.scripts.length === 1, 'B runs the script');
+  assert.deepEqual(A.scripts, [], 'nothing ran on the main');
+  assert.deepEqual([B.scripts[0].taskId, B.scripts[0].script, B.scripts[0].timeoutMs], [8, 'echo hi', 5 * 60 * 1000]);
+  assert.match(B.scripts[0].title, /^Nightly · \d\d:\d\d$/);
+  const started = await until(() => { const item = A.service.get(id); return item.script_runs.length ? item : null; }, 'the run is recorded on the main');
+  assert.deepEqual(started.context.tagent, { task_id: '8', terminal_id: 'b-run-1', instance: B.instanceId }, '"Open terminal" opens B\'s terminal');
+  assert.equal(started.script_runs[0].instance, B.instanceId);
+  assert.equal(A.db.prepare('SELECT outcome, terminal_id FROM attention_runs WHERE item_id = ?').get(id).outcome, 'running');
+  // Run now while it runs: refused, as for a local run.
+  assert.equal((await A.page('POST', `/${id}/run-now`)).status, 409);
+
+  // It ends on B: the main records the exit and the log.
+  B.scripts[0].onEnd({ outcome: 'exit', exit: 0, duration_ms: 1200, terminal_id: 'b-run-1', log: { log: 'hi\n', truncated: false, bytes: 3 } });
+  const ended = await until(() => { const run = A.db.prepare('SELECT * FROM attention_runs WHERE item_id = ?').get(id); return run.outcome !== 'running' ? run : null; }, 'the end reaches the main');
+  assert.deepEqual([ended.outcome, ended.exit_code, ended.summary, ended.log, ended.duration_ms], ['ok', 0, 'Script exited 0', 'hi\n', 1200]);
+  assert.equal(A.service.get(id).status, 'todo', 'a repeating task waits for its next time');
+
+  // Run again: the earlier terminal goes on B, the new run starts there.
+  const again = await A.page('POST', `/${id}/run-now`);
+  assert.equal(again.status, 200);
+  await until(() => B.scripts.length === 2, 'the second run starts on B');
+  assert.deepEqual(B.removed, ['8:b-run-1']);
+  B.scripts[1].onEnd({ outcome: 'exit', exit: 2, duration_ms: 50, terminal_id: 'b-run-2', log: { log: 'boom\n', truncated: false, bytes: 5 } });
+  const failed = await until(() => { const item = A.service.get(id); return item.status === 'waiting_user' ? item : null; }, 'a failed run needs the person');
+  assert.match(failed.attention_reason, /^Script failed \(exit 2\) at \d\d:\d\d$/);
+  assert.deepEqual(failed.context.tagent, { task_id: '8', terminal_id: 'b-run-2', instance: B.instanceId });
+
+  // The text of the script edited on the main's page (its form sends no engine): it still runs on B.
+  const edited = await A.page('PATCH', `/${id}`, { then_action: { kind: 'script', task_id: '8', script: 'echo bye', timeout_min: 5 } });
+  assert.equal(edited.body.then_action.instance, B.instanceId);
+  assert.deepEqual(A.scripts, []);
+});
+
+test('a script on another engine that cannot run says why: the engine is offline, the task is gone, the engine forgot the run, the main restarted', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  A.service.setSessions(A.sessions);
+  A.service.setRemotePrompts(remotePrompts({ serviceLinks: A.links, request: A.request, instance: () => A.instanceId, waitS: 1, retryMs: 20, now: () => A.clock }));
+  const make = async (title, taskId) => (await B.page('POST', '', { title, then_action: { kind: 'script', task_id: String(taskId), script: 'true' } })).body.id;
+  const summaryOf = id => until(() => { const run = A.db.prepare('SELECT summary, outcome FROM attention_runs WHERE item_id = ? ORDER BY id DESC').get(id); return run && run.outcome !== 'running' ? run : null; }, `the run of ${id} ends`);
+
+  setOnline(A, 'B', false);
+  const offline = await make('Offline', 8);
+  assert.equal((await A.page('POST', `/${offline}/run-now`)).status, 200);
+  assert.deepEqual(await summaryOf(offline), { summary: 'Script did not start: B could not be reached', outcome: 'failed' });
+  assert.match(A.service.get(offline).attention_reason, /^Script could not start at \d\d:\d\d$/);
+  setOnline(A, 'B', true);
+
+  B.missingTasks.add(9);
+  const gone = await make('Gone', 9);
+  await A.page('POST', `/${gone}/run-now`);
+  assert.deepEqual(await summaryOf(gone), { summary: 'Script did not start: its task is not on B', outcome: 'failed' });
+
+  // B restarts while the script runs: it no longer knows the run, which ends as stopped.
+  const lost = await make('Lost', 8);
+  await A.page('POST', `/${lost}/run-now`);
+  await until(() => B.scripts.length === 1, 'B runs it');
+  B.scriptHost = createScriptHost({ sessions: B.sessions });
+  assert.deepEqual(await summaryOf(lost), { summary: 'Script stopped: B no longer knows the run', outcome: 'stopped' });
+  assert.equal(A.service.get(lost).status, 'waiting_user');
+
+  // The main restarts while a script runs on B: the run stays open and its end is read again.
+  const kept = await make('Kept', 8);
+  await A.page('POST', `/${kept}/run-now`);
+  await until(() => B.scripts.length === 2 && A.service.get(kept).script_runs.length === 1, 'B runs the second one');
+  const restarted = createAttentionService({ db: A.db, now: () => new Date(A.clock) });
+  restarted.setRemotePrompts(remotePrompts({ serviceLinks: A.links, request: A.request, instance: () => A.instanceId, waitS: 1, retryMs: 20, now: () => A.clock }));
+  restarted.recoverScripts();
+  assert.equal(A.db.prepare('SELECT outcome FROM attention_runs WHERE item_id = ?').get(kept).outcome, 'running', 'not ended by the restart');
+  B.scripts[1].onEnd({ outcome: 'exit', exit: 0, duration_ms: 10, terminal_id: B.scripts[1].terminal_id, log: null });
+  assert.deepEqual(await summaryOf(kept), { summary: 'Script exited 0', outcome: 'ok' });
+  assert.deepEqual(A.scripts, [], 'nothing ran on the main');
+  assert.ok(A.logs.every(line => !line.includes('true')), 'no script text in the log');
+});
+
+test('actions saved before they named their engine get it at start: a handed-over task keeps its engine, any other one is this engine\'s', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  const insert = action => A.db.prepare("INSERT INTO attention_items (title, status, source, sort_order, then_action, created_at, updated_at) VALUES ('x', 'todo', 'manual', 1, ?, '2026-12-01', '2026-12-01')").run(JSON.stringify(action)).lastInsertRowid;
+  const handed = insert({ kind: 'script', task_id: '8', script: 'x', timeout_min: 30 });
+  const own = insert({ kind: 'script', task_id: '2', script: 'y', timeout_min: 30 });
+  const prompt = insert({ kind: 'prompt', task_id: '2', terminal_id: 't', text: 'go' });
+  const named = insert({ kind: 'script', task_id: '4', script: 'z', timeout_min: 30, instance: 'engine-other' });
+  A.db.prepare('INSERT INTO attention_aliases (origin, old_id, item_id, at) VALUES (?, ?, ?, ?)').run(B.instanceId, 49, handed, '2026-12-04T00:00:00Z');
+  assert.equal(A.transfer.tagActions(A.instanceId), 3);
+  const instanceOf = id => JSON.parse(A.db.prepare('SELECT then_action FROM attention_items WHERE id = ?').get(id).then_action).instance;
+  assert.deepEqual([instanceOf(handed), instanceOf(own), instanceOf(prompt), instanceOf(named)], [B.instanceId, A.instanceId, A.instanceId, 'engine-other']);
+  assert.equal(A.transfer.tagActions(A.instanceId), 0, 'once');
+  // A hand-over names the engine the script runs on.
+  const own2 = B.db.prepare("INSERT INTO attention_items (title, status, source, sort_order, then_action, created_at, updated_at) VALUES ('s', 'todo', 'manual', 1, ?, '2026-12-01', '2026-12-01')").run(JSON.stringify({ kind: 'script', task_id: '8', script: 'x', timeout_min: 30 })).lastInsertRowid;
+  const packed = B.transfer.batches([own2], B.instanceId).flatMap(batch => batch.items).find(item => item.title === 's');
+  assert.equal(JSON.parse(packed.then_action).instance, B.instanceId);
 });
 
 test('a notifier hears a change once: on the main, never on the engine that sent it', async t => {

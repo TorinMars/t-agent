@@ -51,7 +51,7 @@ import { reasonBody, rejectBody } from './attention-undo.mjs';
 import { PickTimeDialog } from './AttentionLater.jsx';
 import {
   DURATIONS, FREQUENCIES, MIDNIGHT_ERROR, OCCASIONS, durationApplies, durationChoice, durationFromEnd, durationOn, formEnd, hasSchedule, retryActions, scheduleForm, scheduleFromForm,
-  schedulePatch, scriptTerminal, sessionTasks, targetName, yearlyOn, rowLine,
+  schedulePatch, scriptTerminal, sessionTasks, targetName, actionEngine, yearlyOn, rowLine,
 } from './attention-schedule.mjs';
 import { TOP_LEVEL, changedOutside, deleteChildrenOn, editChanges, editForm, isDirty, parentOptions, reloadMerge, subtaskCount, timePassed } from './attention-edit.mjs';
 import { MONTHS, lunarParts } from './calendar-model.mjs';
@@ -792,7 +792,11 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
   const allDay = timing && form.allDay;
   const put = (key, value) => setForm(current => ({ ...current, [key]: value }));
   const preview = useSchedulePreview(engine, form);
-  const tasks = useSessionTasks(state, engine, form.when !== 'none' && form.then === 'prompt');
+  // The sessions and tasks of the engine the saved action names (another engine's, with the tasks on the main engine), else of the item's engine.
+  const taskEngine = actionEngine(form.actionInstance, (state.taskList || {}).tasks, engine);
+  const tasks = useSessionTasks(state, taskEngine, form.when !== 'none' && form.then === 'prompt');
+  const deviceRow = taskEngine !== engine ? ((state.taskList || {}).tasks || []).find(row => row && row.source === taskEngine && row.device) : null;
+  const onDevice = taskEngine !== engine ? (deviceRow ? deviceRow.device.name || deviceRow.device.label || '' : t('another device')) : '';
   const listed = tasks.some(task => (task.sessions || []).some(session => `${task.taskId}|${session.id}` === form.session));
   const next = preview && Array.isArray(preview.next) && preview.next.length ? momentOf(preview.next[0]) : null;
   return (
@@ -915,7 +919,7 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
             <>
               <TextField
                 id="h5-attention-then-task" select label={t('In task')} size="small" value={form.scriptTask} onChange={set('scriptTask')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
-                helperText={tasks.length ? null : t('No tasks of this device are in the task list')}
+                helperText={onDevice ? t('Runs on {1}').replace('{1}', onDevice) : tasks.length ? null : t('No tasks of this device are in the task list')}
               >
                 <option value="">{t('Choose a task')}</option>
                 {form.scriptTask && !tasks.some(task => String(task.taskId) === form.scriptTask) ? <option value={form.scriptTask}>{t('The saved task')}</option> : null}

@@ -533,7 +533,7 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
 // - Event actor: 'user'. An Engine token is the same person on another device, as in the browser; it is not a CLI or listener token.
 // - The stream ends when `tokenActive(tokenId)` turns false (the token was revoked or its service link removed), checked at every heartbeat.
 // - `getService` / `getSummary` are asked on each request, so the router can be made when routes/engine-v1.js loads, before server.js made the summary.
-function createEngineAttentionRouter({ through = () => null, prompt = null, service = null, getService = null, summary = null, getSummary = null, authenticate, instanceId = () => null, tokenActive = () => true, owner = () => require('../services/single-user').ensureSingleUser().login, heartbeatMs = 25000 } = {}) {
+function createEngineAttentionRouter({ through = () => null, prompt = null, scriptHost = null, service = null, getService = null, summary = null, getSummary = null, authenticate, instanceId = () => null, tokenActive = () => true, owner = () => require('../services/single-user').ensureSingleUser().login, heartbeatMs = 25000 } = {}) {
   if (!service && !getService) throw new Error('createEngineAttentionRouter needs the attention service');
   if (typeof authenticate !== 'function') throw new Error('createEngineAttentionRouter needs authenticate');
   const items = () => service || getService();
@@ -560,6 +560,25 @@ function createEngineAttentionRouter({ through = () => null, prompt = null, serv
     if (typeof prompt !== 'function' || typeof body.text !== 'string' || !body.text.trim() || body.text.length > 4000 || !/^\d{1,15}$/.test(String(body.task_id)) || !/^[A-Za-z0-9_-]{1,64}$/.test(String(body.terminal_id))) return sendError(res, 400, 'VALIDATION_FAILED', 'A prompt needs a session and a text');
     const state = prompt({ task_id: Number(body.task_id), terminal_id: String(body.terminal_id), text: body.text });
     return state === 'sent' ? res.json({ sent: true }) : sendError(res, 409, state === 'busy' ? 'SESSION_BUSY' : state === 'gone' ? 'SESSION_NOT_FOUND' : 'SESSION_NOT_RUNNING', 'The session cannot take the prompt now');
+  }));
+  // A script of the main engine's scheduled task that runs in a task of this engine (then_action.instance; services/attention-script-host.js): the
+  // main starts it here and then asks for its end with a long poll. Running a script is host administration, so the scope is engine:admin.
+  const admin = scope('engine:admin');
+  const hostOf = () => (typeof scriptHost === 'function' ? scriptHost() : scriptHost);
+  const hostError = (res, error) => (error && error.code && error.statusCode ? sendError(res, error.statusCode, error.code, error.message) : sendError(res, 500, 'SCRIPT_NOT_STARTED', 'The script did not start'));
+  router.post('/script-runs', admin, parseJson, wrap((req, res) => {
+    const host = hostOf();
+    if (!host) return sendError(res, 503, 'SCRIPT_HOST_UNAVAILABLE', 'Scripts cannot run on this device');
+    try { return res.json(host.start(req.body)); } catch (error) { return hostError(res, error); }
+  }));
+  router.get('/script-runs/:terminalId', admin, wrap(async (req, res) => {
+    const host = hostOf();
+    if (!host) return sendError(res, 503, 'SCRIPT_HOST_UNAVAILABLE', 'Scripts cannot run on this device');
+    const wait = Math.max(0, Math.min(25, Number(req.query.wait) || 0)) * 1000;
+    let answer = null;
+    try { answer = await host.status(req.params.terminalId, wait); } catch (error) { return sendFailure(res, error); }
+    if (res.headersSent) return undefined;
+    return answer ? res.json(answer) : sendError(res, 404, 'SCRIPT_RUN_NOT_FOUND', 'This device does not know that script run');
   }));
   // While another engine is the main one the tasks are not here: a list is empty and nothing can be changed (409), so no page lists them twice.
   router.use((req, res, next) => {

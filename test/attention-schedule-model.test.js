@@ -122,7 +122,7 @@ test('the form echoes a saved schedule and starts from sensible defaults for a t
   const fresh = scheduleForm(item(1, 'todo'), NOW);
   assert.deepEqual(fresh, {
     when: 'none', onceDate: '2026-11-21', onceTime: '09:00', freq: 'weekly', time: '09:00', days: [5], day: '20', interval: '2', starts: '2026-11-20',
-    endsKind: 'never', endsDate: '', endsCount: '10', then: 'remind', session: '', prompt: '', scriptTask: '', script: '', timeoutMin: '30',
+    endsKind: 'never', endsDate: '', endsCount: '10', then: 'remind', session: '', prompt: '', scriptTask: '', script: '', timeoutMin: '30', actionInstance: '',
     calendar: 'solar', month: '11', yearDay: '20', leap: false, occasion: '', year: '', duration: '', durationCustom: false, allDay: false,
   });
   const scripted = scheduleForm(item(5, 'todo', { schedule: WEEKDAYS, then_action: { kind: 'script', task_id: '4', script: './backup.sh', timeout_min: 45 } }), NOW);
@@ -196,6 +196,8 @@ test('the PATCH body takes "When" and "Then" only when they changed, compared by
   const prompted = { ...saved, then_action: { kind: 'prompt', task_id: 7, terminal_id: 't1', text: 'Go' } };
   assert.deepEqual(patchFor(prompted, { ...form, ...scheduleForm(prompted, NOW), when: 'none' }), { schedule: null, then_action: null }, 'No date clears a prompt too');
   assert.deepEqual(patchFor(saved, { ...form, then: 'script', scriptTask: '4', script: './backup.sh', timeoutMin: '30' }), { then_action: { kind: 'script', task_id: 4, script: './backup.sh', timeout_min: 30 } });
+  // A saved action of another engine is sent back with it.
+  assert.deepEqual(patchFor(saved, { ...form, then: 'script', scriptTask: '4', script: './backup.sh', timeoutMin: '30', actionInstance: 'engine-k01' }), { then_action: { kind: 'script', task_id: 4, script: './backup.sh', timeout_min: 30, instance: 'engine-k01' } });
   const scripted = { ...saved, then_action: { kind: 'script', task_id: '4', script: './backup.sh', timeout_min: 30 } };
   assert.equal(patchFor(scripted, { ...form, ...scheduleForm(scripted, NOW) }), null, 'a saved script (the server keeps the task id as text) is not sent again');
   assert.equal(patchFor(saved, { ...form, days: [] }), null, 'a form with an error sends no schedule (the edit view shows the error first)');
@@ -232,6 +234,16 @@ test('the sessions a prompt can go to are those of the item\'s owner engine, fro
   assert.deepEqual(scriptTerminal({ tagent: { task_id: '9', terminal_id: 'h5-new' } }, 'local', rows), { taskId: 'local|9', terminalId: 'h5-new' });
   assert.equal(scriptTerminal({ tagent: { task_id: 5, terminal_id: 'x' } }, 'local', rows), null);
   assert.equal(scriptTerminal({}, 'local', rows), null);
+  // With the tasks on the main engine an action names its engine (`instance`): that engine's task rows, whatever engine holds the item.
+  const { actionEngine } = await load();
+  const tagged = [{ id: 8, ref: 'local|8', source: 'local', title: 'Sandbox', device: { instanceId: 'engine-t01' } }, { id: 8, ref: 'remote:1|8', source: 'remote:1', title: 'ONCALL', device: { instanceId: 'engine-k01', name: 'K01' } }];
+  assert.equal(actionEngine('engine-k01', tagged, 'local'), 'remote:1');
+  assert.equal(actionEngine('engine-t01', tagged, 'remote:1'), 'local');
+  assert.equal(actionEngine('', tagged, 'local'), 'local');
+  assert.equal(actionEngine('engine-gone', tagged, 'local'), 'instance:engine-gone', 'an engine not in the task list has no tasks to offer');
+  assert.equal(promptSessionName({ kind: 'script', task_id: 8, script: 'x', instance: 'engine-k01' }, tagged, 'local'), 'ONCALL', 'not the main\'s task 8');
+  assert.deepEqual(scriptTerminal({ tagent: { task_id: '8', terminal_id: 'k-run', instance: 'engine-k01' } }, 'local', tagged), { taskId: 'remote:1|8', terminalId: 'k-run' });
+  assert.equal(promptSessionName({ kind: 'script', task_id: 8, script: 'x', instance: 'engine-gone' }, tagged, 'local'), '');
   assert.equal(hasSchedule([item(1, 'todo')]), true);
   assert.equal(hasSchedule([{ id: 1, status: 'todo' }]), false, 'an older engine');
 });

@@ -142,8 +142,8 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
       }
       const action = out.then_action;
       if (action && typeof action === 'object') {
-        if (action.kind === 'script') throw Object.assign(fault('ATTENTION_SCRIPT_ON_MAIN', 409), { body: { error: 'ATTENTION_SCRIPT_ON_MAIN', message: 'A script runs on the main engine only: set it on the main engine, or ask for a reminder or a prompt here.' } });
-        if (action.kind === 'prompt' && !action.instance) out.then_action = { ...action, instance: me() };
+        // A prompt is typed into a session of this engine, a script runs in a task of it: the main sends them here when their time comes.
+        if ((action.kind === 'prompt' || action.kind === 'script') && !action.instance) out.then_action = { ...action, instance: me() };
       }
       for (const key of ['parent_id', 'before', 'after']) if (out[key] !== undefined && out[key] !== null) out[key] = mapId(out[key]);
     }
@@ -471,6 +471,9 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
   function start() {
     alive = true;
     prune();
+    // Prompts and scripts saved before they named their engine get it now: a task handed over by another engine keeps that engine (its alias), any
+    // other one is this engine's. Once every action names one, this finds nothing.
+    try { const tagged = transfer.tagActions(me()); if (tagged) log.log(`[attention-main] ${tagged} prompt or script action(s) now name their engine`); } catch (error) { log.warn(`[attention-main] actions not tagged: ${error.message}`); }
     try { outbox().kick(); } catch { /* no outbox yet */ }
     noteMain();
     const onHome = () => { noteMain(); migrateTries = 0; void migrate(); pumpDelay(); if (wake) wake(); };
@@ -492,11 +495,49 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
 
 // The prompt of a scheduled task for a session on another engine (`then_action.instance`): this engine, as the main one, asks that engine to type it, over
 // the service link (POST /v1/attention/session-prompt). The check is optimistic (the engine is linked and online); the answer of the send is only logged.
-function remotePrompts({ serviceLinks, request, instance, log = console }) {
+// A script for a task of another engine is started there (POST /v1/attention/script-runs, services/attention-script-host.js) and its end read back with a
+// long poll (GET /v1/attention/script-runs/:terminal_id?wait=20) until it ends, that engine forgets it (404: it restarted) or `deadlineMs` passes; while
+// the engine cannot be reached the poll is tried again every `retryMs`. ("A script on another engine" in docs/design/attention-schedules.md.)
+function remotePrompts({ serviceLinks, request, instance, log = console, retryMs = 30_000, waitS = 20, now = () => Date.now(), sleep = ms => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); }) }) {
   const peerOf = action => { try { return serviceLinks.peers().find(peer => peer.instanceId === action.instance) || null; } catch { return null; } };
+  const fail = (code, message) => Object.assign(new Error(message || code), { code });
+  // An engine without the routes (an older version) answers 404 without a code of its own, or 409 ATTENTION_ON_MAIN from its list guard.
+  const older = error => error && ((error.statusCode === 404 && !/^SCRIPT_/.test(String(error.message))) || error.message === 'ATTENTION_ON_MAIN' || error.statusCode === 405);
+  async function startScript(action, { title, remove = [] }) {
+    const peer = peerOf(action);
+    if (!peer || !peer.online) throw fail('OFFLINE', 'The engine of the script\'s task cannot be reached');
+    try {
+      return await request(peer.baseUrl, '/v1/attention/script-runs', peer.token, { method: 'POST', body: { task_id: Number(action.task_id), script: action.script, timeout_min: action.timeout_min, title, remove }, timeoutMs: 20_000 });
+    } catch (error) {
+      log.warn(`[attention-main] a script for another engine was not started (${codeOf(error)})`);
+      if (older(error)) throw fail('OLD_ENGINE');
+      if (error && (error.message === 'SCRIPT_TASK_NOT_FOUND' || error.message === 'SCRIPT_TASK_ARCHIVED')) throw fail(error.message);
+      if (error && error.statusCode) throw fail(codeOf(error));
+      throw fail('OFFLINE');
+    }
+  }
+  async function watchScript(action, terminalId, { deadlineMs }) {
+    for (;;) {
+      if (now() > deadlineMs) return { state: 'lost' };
+      const peer = peerOf(action);
+      if (peer && peer.online) {
+        try {
+          const answer = await request(peer.baseUrl, `/v1/attention/script-runs/${encodeURIComponent(terminalId)}?wait=${waitS}`, peer.token, { timeoutMs: (waitS + 15) * 1000 });
+          if (answer && answer.state === 'ended') return answer;
+          if (answer && answer.state === 'running') continue;
+        } catch (error) {
+          if (error && error.statusCode === 404) return { state: 'lost' };
+        }
+      }
+      await sleep(retryMs);
+    }
+  }
   return {
     instance,
     adapter: {
+      startScript,
+      watchScript,
+      engineName: action => { const peer = peerOf(action); return peer ? peer.name : null; },
       check: action => { const peer = peerOf(action); return peer && peer.online ? 'idle' : 'gone'; },
       send: action => {
         const peer = peerOf(action);

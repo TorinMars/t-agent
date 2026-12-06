@@ -82,7 +82,7 @@ function createTransfer({ db, now = () => new Date(), instance = () => '', dataD
       item.context = JSON.stringify(context);
     }
     const action = parse(item.then_action);
-    if (action && action.kind === 'prompt' && !action.instance) item.then_action = JSON.stringify({ ...action, instance: origin });
+    if (action && (action.kind === 'prompt' || action.kind === 'script') && !action.instance) item.then_action = JSON.stringify({ ...action, instance: origin });
     item.events = db.prepare('SELECT * FROM attention_events WHERE item_id = ? ORDER BY id').all(id).map(event => Object.fromEntries(EVENT_COLUMNS.map(column => [column, event[column] === undefined ? null : event[column]])));
     item.run_records = db.prepare('SELECT * FROM attention_runs WHERE item_id = ? ORDER BY id').all(id).map(run => Object.fromEntries(RUN_COLUMNS.map(column => [column, run[column] === undefined ? null : run[column]])));
     return item;
@@ -166,7 +166,27 @@ function createTransfer({ db, now = () => new Date(), instance = () => '', dataD
     return { file, count: items.length };
   }
 
-  return { resolve, parseAlias, aliasRows, count, plan, batches, importBatch, missing, retire, ID };
+  // Every prompt or script action without `instance` gets one: the engine a task was handed over from (its newest alias), else `self`. A script of a
+  // task handed over by an older version named that engine's task but ran on this one ("A script on another engine" in docs/design/attention-schedules.md).
+  // -> the number of actions changed.
+  function tagActions(self) {
+    if (!self) return 0;
+    const rows = db.prepare("SELECT id, then_action FROM attention_items WHERE then_action IS NOT NULL AND then_action NOT LIKE '%\"instance\"%'").all();
+    const originOf = db.prepare('SELECT origin FROM attention_aliases WHERE item_id = ? ORDER BY at DESC LIMIT 1');
+    const write = db.prepare('UPDATE attention_items SET then_action = ? WHERE id = ? AND then_action = ?');
+    let count = 0;
+    db.transaction(() => {
+      for (const row of rows) {
+        const action = parse(row.then_action);
+        if (!action || (action.kind !== 'prompt' && action.kind !== 'script') || action.instance) continue;
+        const alias = originOf.get(row.id);
+        const origin = alias && alias.origin ? alias.origin : self;
+        count += write.run(JSON.stringify({ ...action, instance: origin }), row.id, row.then_action).changes;
+      }
+    })();
+    return count;
+  }
+  return { resolve, parseAlias, aliasRows, count, plan, batches, importBatch, missing, retire, tagActions, ID };
 }
 
 module.exports = { createTransfer, ALIAS, BATCH_ITEMS };

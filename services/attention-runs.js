@@ -108,8 +108,10 @@ function createRunStore({ db, now = () => new Date(), error }) {
   const openScript = (itemId, terminalId) => db.prepare("SELECT id, started_at FROM attention_runs WHERE item_id = ? AND outcome = 'running' AND (terminal_id = ? OR terminal_id IS NULL) ORDER BY (terminal_id IS NULL), id DESC LIMIT 1")
     .get(itemId, terminalId === undefined || terminalId === null ? null : String(terminalId)) || null;
   // Every record still open (at start, after the script runs were ended): stopped.
-  function endOpen(at, summary) {
-    const open = db.prepare("SELECT id, started_at FROM attention_runs WHERE outcome = 'running'").all();
+  // keepTerminals: the terminal ids of runs that go on elsewhere (a script on another engine), left open.
+  function endOpen(at, summary, { keepTerminals = [] } = {}) {
+    const keep = new Set(keepTerminals.map(String));
+    const open = db.prepare("SELECT id, started_at, terminal_id FROM attention_runs WHERE outcome = 'running'").all().filter(row => !keep.has(String(row.terminal_id)));
     for (const row of open) update(row.id, { outcome: 'stopped', finished_at: at, duration_ms: Math.max(0, Date.parse(at) - Date.parse(row.started_at)), summary });
     return open.length;
   }

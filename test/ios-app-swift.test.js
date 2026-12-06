@@ -27,7 +27,7 @@ const importsOf = file => [...fs.readFileSync(file, 'utf8').matchAll(/^import (\
 const PURE = APP_SOURCES.filter(file => importsOf(file).length > 0 && importsOf(file).every(name => name === 'Foundation'));
 const UI = APP_SOURCES.filter(file => !PURE.includes(file));
 // CJK punctuation, kana, Han, Hangul and full-width forms.
-const CJK = /[⺀-〿぀-ヿ㄀-鿿가-힯豈-﫿︰-﹏＀-￯]/;
+const CJK = /[\u2e80-\u303f\u3040-\u30ff\u3100-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/;
 
 function walk(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]));

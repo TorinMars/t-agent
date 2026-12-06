@@ -77,6 +77,8 @@ const engineAttention = require('./attention').createEngineAttentionRouter({
   tokenActive: tokenId => Boolean(db.prepare('SELECT 1 FROM engine_access_tokens WHERE id = ? AND revoked_at IS NULL').get(tokenId)),
   // While another engine is the main one this engine has no tasks (services/attention-main.js): its list is empty and a change is refused.
   through: () => { const main = require('../services/attention-main').getAttentionMain(); if (main.mode() !== 'through') return null; const status = main.status(); return { instance_id: status.instance_id, name: status.name }; },
+  // A script of the main engine's scheduled task that runs in a task here (services/attention-script-host.js).
+  scriptHost: () => require('../services/attention-script-host').getScriptHost(),
   // A prompt of the main engine's scheduled task for a session here.
   prompt: ({ task_id: taskId, terminal_id: terminalId, text }) => { const terminal = require('./terminal'); const state = terminal.promptState(taskId, terminalId); return state !== 'idle' ? state : terminal.sendPrompt(taskId, terminalId, text) ? 'sent' : 'stopped'; },
 });
@@ -250,6 +252,9 @@ function infoHandler(req, res) {
       // attention:runs: GET /v1/attention/:id/runs and /v1/attention/:id/runs/:runId/log (the run records of scheduled tasks, a script's output log),
       // and `run` in the answer of run now. The proxy answers 501 ATTENTION_RUNS_UNSUPPORTED for an engine without it.
       require('../services/attention-runs').CAPABILITY,
+      // attention:remote-script: POST /v1/attention/script-runs and GET /v1/attention/script-runs/:terminal_id (a script of the main engine's scheduled
+      // task that runs in a task of this engine). Without it the main ends such a run as "did not start: <name> needs an update".
+      require('../services/attention-script-host').CAPABILITY,
       // browser:workflows: the browser workflows (services/browser-workflows.js); GET /v1/browser/workflows/targets and POST /v1/browser/workflows/:id/run.
       require('../services/browser-workflows').CAPABILITY,
       // attention:delete-children: DELETE /v1/attention/:id?children=lift|delete (move the sub-tasks up a level, or delete them too; without it a task with

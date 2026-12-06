@@ -430,6 +430,27 @@ async function testChinese(browser) {
   await context.close();
 }
 
+// With the tasks on the main engine a script names its engine (`then_action.instance`, "A script on another engine" in docs/design/attention-schedules.md):
+// the row line and the edit view use K01's task 1 ("Deploy site"), not this engine's task 1, and a changed script is sent back with K01.
+async function testOtherEngine(browser) {
+  const world = makeWorld();
+  world.dbs['/api/attention'].items.push(node(9, 'K01 nightly', 'todo', 5, { schedule: repeat('daily', '04:00'), schedule_state: 'waiting', next_at: local(11, 21, 4), then_action: { kind: 'script', task_id: '1', script: './restart.sh', timeout_min: 30, instance: 'inst-k01' } }));
+  const { context, page } = await openPage(browser, world, { viewport: { width: 390, height: 844 } });
+  await openSheet(page, 'tap');
+  await page.waitForFunction(() => /Deploy site/.test((document.querySelector('.h5-attention-row[data-key="local:9"] .h5-attention-schedule') || {}).textContent || ''));
+  assert.equal(await lineOf(page, 'local:9'), 'Every day 04:00 · next tomorrow 04:00 · runs a script in Deploy site');
+  await editView(page, 'local:9', 'tap');
+  assert.equal(await page.locator('#h5-attention-then-task').inputValue(), '1');
+  assert.equal(await page.locator('#h5-attention-then-task option:checked').innerText(), 'Deploy site', 'K01\'s task, not this engine\'s "Fix login"');
+  assert.match(await page.locator('#h5-attention-schedule').innerText(), /Runs on K01/);
+  await page.locator('#h5-attention-then-script').fill('./restart.sh --soft');
+  await page.locator('#h5-attention-edit-save').tap();
+  await page.locator('#h5-attention-edit').waitFor({ state: 'hidden' });
+  assert.deepEqual(last(world, 'PATCH').body, { then_action: { kind: 'script', task_id: 1, script: './restart.sh --soft', timeout_min: 30, instance: 'inst-k01' } });
+  assert.deepEqual(world.errors, []);
+  await context.close();
+}
+
 async function testOlder(browser) {
   const world = makeWorld({ remotes: false, old: true });
   const { context, page } = await openPage(browser, world, { viewport: { width: 390, height: 844 } });
@@ -447,7 +468,7 @@ async function testOlder(browser) {
 (async () => {
   const browser = await chromium.launch();
   try {
-    for (const [name, run] of [['phone 390 touch', testPhone], ['computer 1440 mouse', testComputer], ['Chinese', testChinese], ['an older engine', testOlder]]) {
+    for (const [name, run] of [['phone 390 touch', testPhone], ['computer 1440 mouse', testComputer], ['Chinese', testChinese], ['a script on another engine', testOtherEngine], ['an older engine', testOlder]]) {
       await run(browser);
       console.log(`  ${name}: ok`);
     }

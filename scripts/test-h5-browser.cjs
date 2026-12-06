@@ -823,7 +823,8 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       await page.waitForFunction(count => window.sockets[0].sent.filter(item => item === '\r').length > count, before);
       assert.deepEqual((await sent()).slice(-2), ['ls -la[2J \r  second   line', '\r'], 'as typed: ESC dropped, spaces and the line break kept, one Enter');
       assert.equal(translateRequests.length, requests, 'the send arrow makes no translate request');
-      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-translate-input', 'the send arrow keeps the focus in the box');
+      // The send arrow on a phone closes the on-screen keyboard too, like translate-and-send (the user's rule, 2026-12-06).
+      assert.notEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-translate-input', 'the send arrow blurs the box on a phone');
       assert.equal(await input.inputValue(), '');
       await page.evaluate(() => window.sockets[0].emit('\x1b[?2004h'));
       await page.waitForTimeout(100);

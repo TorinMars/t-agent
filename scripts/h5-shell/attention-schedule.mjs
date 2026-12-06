@@ -84,7 +84,9 @@ export function retryActions(item) {
 export function scriptTerminal(context, engine, tasks) {
   const tagent = context && context.tagent;
   if (!tagent || tagent.task_id == null || !tagent.terminal_id) return null;
-  const row = (tasks || []).find(entry => entry && entry.source === engine && String(entry.id) === String(tagent.task_id));
+  // A run on another engine (`tagent.instance`) opens that engine's terminal.
+  const where = actionEngine(tagent.instance, tasks, engine);
+  const row = (tasks || []).find(entry => entry && entry.source === where && String(entry.id) === String(tagent.task_id));
   return row ? { taskId: row.ref != null ? row.ref : row.id, terminalId: String(tagent.terminal_id) } : null;
 }
 
@@ -103,11 +105,20 @@ export function sessionTasks(tasks, engine, read = new Map()) {
     taskId: row.id, title: String(row.title || ''), sessions: listedTerminals(row) || read.get(String(row.id)) || null,
   }));
 }
+// The task list source whose session or task an action names: the device whose instance id is `instance` (with the tasks on the main engine, a prompt
+// or script names its engine: "A script on another engine" in docs/design/attention-schedules.md), else `engine`, the item's own. An engine that is
+// not in the task list is `instance:<id>`, a source with no tasks (the edit view then shows "The saved task").
+export function actionEngine(instance, tasks, engine) {
+  if (!instance) return engine;
+  const row = (tasks || []).find(entry => entry && entry.device && entry.device.instanceId === instance);
+  return row ? row.source : `instance:${instance}`;
+}
 // What a row line names (`scheduleLine`'s `targetName`): a prompt's session (its name in the task list, or as read, else its task's title), a
-// script's task (its title); '' when not known.
+// script's task (its title); '' when not known. `read` belongs to `engine`.
 export function targetName(then, tasks, engine, read = new Map()) {
   if (!then || (then.kind !== 'prompt' && then.kind !== 'script')) return '';
-  const task = sessionTasks(tasks, engine, read).find(entry => String(entry.taskId) === String(then.task_id));
+  const where = actionEngine(then.instance, tasks, engine);
+  const task = sessionTasks(tasks, where, where === engine ? read : new Map()).find(entry => String(entry.taskId) === String(then.task_id));
   if (!task) return '';
   if (then.kind === 'script') return task.title;
   const session = (task.sessions || []).find(entry => entry.id === String(then.terminal_id));
@@ -150,6 +161,8 @@ export function scheduleForm(item, now = new Date()) {
     then: then.kind, session: then.kind === 'prompt' ? sessionValue(then.task_id, then.terminal_id) : '', prompt: then.kind === 'prompt' ? String(then.text || '') : '',
     scriptTask: then.kind === 'script' && then.task_id != null ? String(then.task_id) : '', script: then.kind === 'script' ? String(then.script || '') : '',
     timeoutMin: String((then.kind === 'script' && then.timeout_min) || 30),
+    // The engine of the saved prompt's session or script's task (`then_action.instance`): the edit view lists that engine's tasks, and a save names it.
+    actionInstance: (then.kind === 'prompt' || then.kind === 'script') && typeof then.instance === 'string' ? then.instance : '',
     // Duration and All day ('' and false for a schedule without them, which the calendar draws 1 hour long).
     duration: schedule && Number.isInteger(schedule.duration) ? String(schedule.duration) : '', durationCustom: false,
     allDay: Boolean(schedule && schedule.all_day === true),
@@ -235,7 +248,7 @@ export function scheduleFromForm(form) {
     const timeout = inRange(form.timeoutMin, 1, 720);
     if (timeout === null) return { error: 'The time limit is 1 to 720 minutes' };
     const task = String(form.scriptTask);
-    return { schedule, then_action: { kind: 'script', task_id: Number.isFinite(Number(task)) ? Number(task) : task, script, timeout_min: timeout } };
+    return { schedule, then_action: { kind: 'script', task_id: Number.isFinite(Number(task)) ? Number(task) : task, script, timeout_min: timeout, ...(form.actionInstance ? { instance: form.actionInstance } : {}) } };
   }
   if (form.then !== 'prompt') return { schedule, then_action: { kind: 'remind' } };
   const [task, ...terminal] = String(form.session || '').split('|');
@@ -243,7 +256,7 @@ export function scheduleFromForm(form) {
   const text = String(form.prompt || '').trim();
   if (!text) return { error: 'Write the prompt to send' };
   if (text.length > 4000) return { error: 'The prompt is longer than 4000 characters' };
-  return { schedule, then_action: { kind: 'prompt', task_id: Number.isFinite(Number(task)) ? Number(task) : task, terminal_id: terminal.join('|'), text } };
+  return { schedule, then_action: { kind: 'prompt', task_id: Number.isFinite(Number(task)) ? Number(task) : task, terminal_id: terminal.join('|'), text, ...(form.actionInstance ? { instance: form.actionInstance } : {}) } };
 }
 // Two schedules (or actions) compared by what they mean: the zone, an end of "never" and the fields the server adds are left out, the days sorted.
 function sameSchedule(schedule) {

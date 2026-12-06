@@ -233,6 +233,11 @@ function normalizeSchedule(value, { tz, starts } = {}) {
 
 // then_action body value -> null (remind me: the default), { kind: 'prompt', task_id, terminal_id, text } (a session of the owner engine) or
 // { kind: 'script', task_id, script, timeout_min } (run in a new terminal of a task of the owner engine; the time limit defaults to 30 minutes).
+// then_action.instance: the engine whose session a prompt is typed into, or whose task a script runs in (with the tasks on the main engine, "Tasks on the
+// main engine" in docs/design/attention-schedules.md); none = the engine that holds the item.
+function checkInstance(value) {
+  if (value.instance !== undefined && value.instance !== null && (typeof value.instance !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(value.instance))) throw invalid('then_action.instance must be the instance id of an engine');
+}
 function normalizeThenAction(value) {
   if (value === undefined || value === null || value === '') return null;
   if (!isPlainObject(value)) throw invalid('then_action must be a JSON object');
@@ -241,7 +246,8 @@ function normalizeThenAction(value) {
     return null;
   }
   if (value.kind === 'script') {
-    only(value, ['kind', 'task_id', 'script', 'timeout_min'], 'then_action');
+    only(value, ['kind', 'task_id', 'script', 'timeout_min', 'instance'], 'then_action');
+    checkInstance(value);
     const scriptTask = typeof value.task_id === 'string' && /^\d{1,15}$/.test(value.task_id) ? Number(value.task_id) : value.task_id;
     if (!Number.isSafeInteger(scriptTask) || scriptTask < 1) throw invalid('A script needs the task to run it in (then_action.task_id)');
     if (typeof value.script !== 'string' || !value.script.trim()) throw invalid('The script cannot be empty');
@@ -249,11 +255,11 @@ function normalizeThenAction(value) {
     if (CONTROL.test(value.script)) throw invalid('The script contains disallowed control characters');
     const minutes = value.timeout_min === undefined || value.timeout_min === null || value.timeout_min === '' ? SCRIPT_TIMEOUT_DEFAULT : value.timeout_min;
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > SCRIPT_TIMEOUT_MAX) throw invalid(`then_action.timeout_min must be a number of minutes from 1 to ${SCRIPT_TIMEOUT_MAX}`);
-    return { kind: 'script', task_id: String(scriptTask), script: value.script, timeout_min: minutes };
+    return { kind: 'script', task_id: String(scriptTask), script: value.script, timeout_min: minutes, ...(value.instance ? { instance: value.instance } : {}) };
   }
   if (value.kind !== 'prompt') throw invalid("then_action.kind must be 'remind', 'prompt' or 'script'");
   only(value, ['kind', 'task_id', 'terminal_id', 'text', 'instance'], 'then_action');
-  if (value.instance !== undefined && value.instance !== null && (typeof value.instance !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(value.instance))) throw invalid('then_action.instance must be the instance id of an engine');
+  checkInstance(value);
   const taskId = typeof value.task_id === 'string' && /^\d{1,15}$/.test(value.task_id) ? Number(value.task_id) : value.task_id;
   if (!Number.isSafeInteger(taskId) || taskId < 1 || typeof value.terminal_id !== 'string' || !TERMINAL_ID.test(value.terminal_id)) {
     throw invalid('A prompt needs the session to send it to (then_action.task_id and then_action.terminal_id)');

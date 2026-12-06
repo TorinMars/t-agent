@@ -1487,6 +1487,7 @@ I18n.add({
   "Prompt": "提示",
   "In task": "所在任务",
   "The saved task": "已保存的任务",
+  "Runs on {1}": "在 {1} 上运行",
   "No tasks of this device are in the task list": "任务列表里没有这台设备的任务",
   "Script": "脚本",
   "Stop after (minutes)": "超时停止（分钟）",

@@ -66,6 +66,7 @@ export const PARTS = {
   'public-address': ['info', 'device'], // the web address of this device behind a reverse proxy (PublicAddress.jsx)
   'claude-code': ['info', 'device'], // T-Agent's own copy of Claude Code and the choice of `claude` (ClaudeCodeSettings.jsx)
   'mac-app': ['info', 'device'], // the T-Agent macOS app on this Mac (MacApp.jsx); drawn on a macOS server only
+  'iphone-app': ['info', 'device'], // pairing the T-Agent iPhone app with this device, or the app's own settings inside the app (IphoneApp.jsx)
   'plugin-market': ['plugin-management', 'device'], // plugins are installed on this machine: the marketplace and the installed plugins (PluginSettings.jsx)
   'browser-ext': ['plugin-management', 'device'],
   'widget-enabled': ['plugin-management', 'device'],

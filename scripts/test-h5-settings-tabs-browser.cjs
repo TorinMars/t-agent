@@ -197,7 +197,8 @@ const EXPECTED = {
     'usage-data': { headings: ['Most used \u00b7 last 30 days', 'Not used in 30 days', 'Data'], marks: [] },
   },
   local: {
-    info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code'], marks: ['#h5-shown-devices'] },
+    // "iPhone app" pairs the app with this device (IphoneApp.jsx): this device's tab only.
+    info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code', 'iPhone app'], marks: ['#h5-shown-devices'] },
     'plugin-management': { headings: ['Plugins', 'Browser extension', 'Desktop window (macOS)', 'Agent skills'], marks: ['#h5-plugins-listeners', '#h5-plugins-tab-market', '#h5-attention-widget-enabled'] },
     // Vibration on key taps and the reminder sound are kept in this browser: drawn in every device tab as this device's own.
     'sound-vibration': { headings: ['Vibration on key taps', 'Reminders on this device'], marks: ['#h5-attention-sound'] },
@@ -207,6 +208,7 @@ const EXPECTED = {
 };
 EXPECTED['2'] = {
   ...EXPECTED.local,
+  info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code'], marks: ['#h5-shown-devices'] },
   'plugin-management': { headings: ['Plugins', 'Browser extension', 'Desktop window (macOS)', 'Agent skills'], marks: ['#h5-plugins-listeners', '#h5-attention-widget-enabled'] },
   'account-security': { headings: ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'CLI tokens'], marks: [] },
 };

@@ -200,6 +200,13 @@ function createClientAuth(database, { sessionSecret, ownerId, now = Date.now, in
     if (accessMode() !== 'remote' || !row.secret_cipher) fail('HANDOVER_NOT_AVAILABLE', 409);
     return { ...sessionGrant(row.version), authenticatedAt: 0, handover: { from: String(from || '').slice(0, 64) } };
   }
+  // A login of the iPhone app with a pairing code that a logged-in page made (services/app-pairing.js; "Pairing" in docs/design/ios-app.md): the same
+  // session as a code login, but never a recent verification, like a hand-over. Only in authenticator mode with an authenticator bound.
+  function appPairGrant() {
+    const row = read();
+    if (accessMode() !== 'remote' || !row.secret_cipher) fail('APP_PAIR_NOT_AVAILABLE', 409);
+    return { ...sessionGrant(row.version), authenticatedAt: 0, appPair: true };
+  }
   function beginSetup(session, ip) {
     secureConfiguration();
     const row = read();
@@ -239,7 +246,7 @@ function createClientAuth(database, { sessionSecret, ownerId, now = Date.now, in
     return { auth: sessionGrant(version), recoveryCodes };
   }
   return {
-    authenticated, authenticate, authenticatePasskey, renew, beginSetup, confirmSetup, handoverGrant,
+    authenticated, authenticate, authenticatePasskey, renew, beginSetup, confirmSetup, handoverGrant, appPairGrant,
     sessionActive(sid) {
       const row = database.prepare('SELECT sess, expired FROM sessions WHERE sid = ?').get(sid);
       try { return Boolean(row && row.expired > now() && authenticated(JSON.parse(row.sess))); } catch { return false; }

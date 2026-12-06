@@ -17,7 +17,7 @@ module.exports = {
     files: [
       'test/agent-skills.test.js', 'test/attention-claude-context.test.js', 'test/clipboard-shims.test.js',
       'test/data-home.test.js', 'test/fs-read.test.js', 'test/install-project.test.js',
-      'test/install-script.test.js', 'test/mac-app-build.test.js', 'test/mac-app-swift.test.js', 'test/attention-widget-swift.test.js',
+      'test/install-script.test.js', 'test/mac-app-build.test.js', 'test/mac-app-swift.test.js', 'test/ios-app-swift.test.js', 'test/attention-widget-swift.test.js',
       'test/open-link.test.js', 'test/task-move.test.js', 'test/uninstall.test.js', 'test/vscode-extension-install.test.js',
       'scripts/test-h5-tui-wheel-browser.cjs', 'test/terminal-claude-backend.test.js', 'test/terminal-agent-backends.test.js', 'test/terminal-backend-switch.test.js', 'test/terminal-fork.test.js',
     ],
@@ -33,6 +33,7 @@ module.exports = {
       toolchain: ['swiftc', '--version'], env: ['TA_SKIP_SWIFT_APP'],
     },
     { file: 'test/mac-app-swift.test.js', inputs: ['apps/macos/**'], toolchain: ['swiftc', '--version'] },
+    { file: 'test/ios-app-swift.test.js', inputs: ['apps/ios/**', 'scripts/ios-app/**'], toolchain: ['swiftc', '--version'] },
     {
       file: 'test/attention-widget-swift.test.js',
       inputs: ['widgets/macos/**', 'services/attention-widget.js', 'services/settings-sync-store.js', 'lib/swift-toolchain.js', 'public/js/i18n*.js'],
@@ -125,11 +126,11 @@ module.exports = {
     {
       name: 'plugins-and-tools',
       sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'VscodeInstall.jsx', H + 'vscode-install-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
-        H + 'browser-ext-model.mjs', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'WantedSkills.jsx', H + 'wanted-skills.mjs', H + 'ClaudeCodeSettings.jsx', H + 'SharedRules.jsx', H + 'MacApp.jsx', H + 'VscodeLaunch.jsx',
+        H + 'browser-ext-model.mjs', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'WantedSkills.jsx', H + 'wanted-skills.mjs', H + 'ClaudeCodeSettings.jsx', H + 'SharedRules.jsx', H + 'MacApp.jsx', H + 'IphoneApp.jsx', H + 'VscodeLaunch.jsx',
         H + 'screen-vscode.jsx', H + 'MouseBall.jsx', H + 'mouse-ball-model.mjs', H + 'screen-mouse-ball.jsx', 'services/browser-*.js', 'routes/browser-*.js', 'services/agent-skills.js', 'services/agent-skills-wanted.js',
-        'routes/agent-skills.js', 'services/shared-rules.js', 'routes/shared-rules.js', 'routes/claude-code.js', 'lib/claude-managed.js', 'services/vscode-*.js', 'routes/vscode-*.js', 'services/mac-app-autobuild.js', 'plugins/**', 'apps/macos/**'],
+        'routes/agent-skills.js', 'services/shared-rules.js', 'routes/shared-rules.js', 'routes/claude-code.js', 'lib/claude-managed.js', 'services/vscode-*.js', 'routes/vscode-*.js', 'services/mac-app-autobuild.js', 'plugins/**', 'apps/macos/**', 'apps/ios/**', 'scripts/ios-app/**', 'services/app-pairing.js', 'public/js/app-pair.js', 'public/app-pair.html'],
       tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs', 'scripts/test-h5-shared-rules-browser.cjs', 'scripts/test-h5-claude-code-browser.cjs',
-        'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs',
+        'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-iphone-app-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs',
         'scripts/test-h5-telegram-relay-browser.cjs'],
     },
     {

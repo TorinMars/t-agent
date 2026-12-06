@@ -1,0 +1,5 @@
+# Your own team id and bundle id (see Signing.xcconfig).
+Signing.local.xcconfig
+# Xcode's per-user state.
+xcuserdata/
+*.xcuserstate

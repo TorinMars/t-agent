@@ -29,6 +29,8 @@ test('a draft key names one session: a valid shared key name, the same for the s
 
 test('the client kind: the Mac app, a Home Screen app, a phone, a computer', () => {
   assert.equal(C.clientKind({ app: true, standalone: false, platform: 'other' }), 'mac');
+  assert.equal(C.clientKind({ app: true, standalone: false, platform: 'ios' }), 'iphone', 'the iPhone app has the same tagentOpen handler');
+  assert.equal(C.clientLabel('iphone'), 'iPhone app');
   assert.equal(C.clientKind({ app: false, standalone: true, platform: 'ios' }), 'home');
   assert.equal(C.clientKind({ app: false, standalone: false, platform: 'ios' }), 'phone');
   assert.equal(C.clientKind({ app: false, standalone: false, platform: 'android' }), 'phone');

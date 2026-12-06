@@ -16,6 +16,7 @@ const webauthn = require('../lib/webauthn');
 function createAuthRouter({
   clientAuth = getClientAuth, handover = () => require('../services/sign-in-handover').getSignInHandover(), accessLog = () => require('../services/access-log').getAccessLog(),
   passkeys = () => require('../services/passkeys').getPasskeys(), engineName = () => require('../services/engine-name').engineNameState(db).name,
+  appPairing = () => require('../services/app-pairing').getAppPairing(),
 } = {}) {
   const router = express.Router();
   router.use(require('../middleware/client-origin'));
@@ -144,6 +145,28 @@ function createAuthRouter({
       if (error) return errorResponse(res, error);
       res.json({ success: true, from: accepted.from.name, redirect: safeReturnTo(body.return_to) });
     }, 'Handed over by a linked device');
+  });
+
+  // ---- The iPhone app ("Pairing" in docs/design/ios-app.md) ----
+  // GET <login path>/app-pair: the page the app opens with #code=<code>; public/js/app-pair.js posts the code below and goes to the page.
+  router.get('/app-pair', (req, res) => {
+    res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.set('Referrer-Policy', 'no-referrer');
+    res.sendFile(path.join(__dirname, '..', 'public', 'app-pair.html'));
+  });
+  // POST <login path>/app-pair { code }: a one-time code made by a logged-in page (POST /api/system/app-pairing). The same session cookie as a code
+  // login. The login must be possible first (authenticator mode), so a refused grant does not use up the code.
+  router.post('/app-pair', (req, res) => {
+    let grant;
+    try { grant = clientAuth().appPairGrant(); } catch (error) { return errorResponse(res, error); }
+    try { appPairing().redeem((req.body || {}).code); } catch (error) {
+      record(log => log.loginFailed(req, { limited: false }));
+      return errorResponse(res, error);
+    }
+    saveLogin(req, res, grant, error => {
+      if (error) return errorResponse(res, error);
+      res.json({ success: true, redirect: '/' });
+    }, 'Signed in by the iPhone app with a pairing code');
   });
 
   // ---- Passkeys ("Passkey login" in docs/design/passkey-login.md) ----

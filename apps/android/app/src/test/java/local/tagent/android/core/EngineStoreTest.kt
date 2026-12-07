@@ -114,4 +114,18 @@ class EngineStoreTest {
         assertNull(store.engine)
         assertTrue(store.lockEnabled)
     }
+
+    @Test
+    fun autoInstallSwitchIsOnByDefaultAndStaysAfterSignOut() {
+        val backing = MemoryStore()
+        val store = EngineStore(backing)
+        assertTrue("on by default", store.autoInstallUpdates)
+        store.autoInstallUpdates = false
+        assertFalse(EngineStore(backing).autoInstallUpdates)
+        store.save(engine)
+        store.wipe()
+        assertFalse("a setting of this phone, not of the login", EngineStore(backing).autoInstallUpdates)
+        store.autoInstallUpdates = true
+        assertTrue(EngineStore(backing).autoInstallUpdates)
+    }
 }

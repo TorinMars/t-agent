@@ -12,7 +12,7 @@ import { SkipRulesSection } from './SkipRules.jsx';
 // this device's tab only (the file and the code come from the engine of this page).
 // - In a browser: "Get the app" offers the app of this engine (GET /api/system/android-app: its own build, or the one of its version fetched from
 //   the GitHub Release; the file at /api/system/android-app/apk), says it is being fetched (asked again every few seconds), or why there is none; "Sign in the app" is the one-time pairing code (AppPairing.jsx), with "Open in the app" on an Android phone, so the app on
-//   this phone signs in without a scan.
+//   this phone signs in without a scan. "Release page" (the answer's `release_url`, a GitHub page) is a text link next to Download, or under the hint when there is no app.
 // - In the Android app itself (its `tagentApp` web message listener): "App settings" opens the app's own settings instead.
 // - Under either, the rule card of the skipping of splash ads and pop-ups (SkipRules.jsx; "Rule files" in docs/design/android-app.md).
 // - In the iPhone app: nothing (the iPhone part is the one that applies there).
@@ -34,6 +34,12 @@ export const megabytes = size => `${(Math.max(0, Number(size) || 0) / (1024 * 10
 
 // While the engine fetches the app, the part asks again this often.
 export const FETCH_POLL_MS = 3000;
+
+// The engine's `release_url`: the GitHub Release page of its version (the way to the app by hand), or null when it gave none or not a GitHub page.
+export const releasePageUrl = apk => {
+  const url = apk && typeof apk.release_url === 'string' ? apk.release_url : '';
+  return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/tag\/v\d+\.\d+\.\d+$/.test(url) ? url : null;
+};
 
 const iphoneApp = (win = globalThis) => {
   try { return Boolean(win.webkit && win.webkit.messageHandlers && win.webkit.messageHandlers.tagentApp); } catch { return false; }
@@ -73,6 +79,10 @@ export function AndroidAppSection({ opened }) {
     );
   }
   const available = Boolean(apk && apk.available && typeof apk.version === 'string');
+  const release = releasePageUrl(apk);
+  const releaseLink = release ? (
+    <Button id="h5-android-app-release" variant="text" component="a" href={release} target="_blank" rel="noopener noreferrer">{t('Release page')}</Button>
+  ) : null;
   return (
     <>
     <Section id="android-app" title="Android app">
@@ -81,15 +91,27 @@ export function AndroidAppSection({ opened }) {
       {available ? (
         <Box id="h5-android-app-apk" sx={{ display: 'flex', flexDirection: 'column', gap: 1, alignItems: 'flex-start' }}>
           <Typography id="h5-android-app-version" variant="body2" color="text.secondary">{t(`Version ${apk.version} · ${megabytes(apk.size)}`)}</Typography>
-          <Button id="h5-android-app-download" variant="contained" component="a" href="/api/system/android-app/apk" download={apk.file_name || 't-agent.apk'}>{t('Download the app')}</Button>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+            <Button id="h5-android-app-download" variant="contained" component="a" href="/api/system/android-app/apk" download={apk.file_name || 't-agent.apk'}>{t('Download the app')}</Button>
+            {releaseLink}
+          </Box>
           <Hint>{t('Android asks once to allow installs from this browser. The app comes only from your own engine, not from a store.')}</Hint>
         </Box>
       ) : apk && apk.fetching ? (
-        <Hint id="h5-android-app-fetching">{t('Getting the app of this version from GitHub…')}</Hint>
+        <>
+          <Hint id="h5-android-app-fetching">{t('Getting the app of this version from GitHub…')}</Hint>
+          {releaseLink}
+        </>
       ) : apk && apk.fetch_error ? (
-        <Hint id="h5-android-app-none">{t(`The app of this version could not be downloaded from GitHub (${apk.fetch_error}). It is tried again in 15 minutes. Or, on the computer that runs this engine, in the install folder: npm run build:android`)}</Hint>
+        <>
+          <Hint id="h5-android-app-none">{t(`The app of this version could not be downloaded from GitHub (${apk.fetch_error}). It is tried again in 15 minutes. Or, on the computer that runs this engine, in the install folder: npm run build:android`)}</Hint>
+          {releaseLink}
+        </>
       ) : apk ? (
-        <Hint id="h5-android-app-none">{t('No app is built on this engine yet. On the computer that runs it, in the install folder: npm run build:android')}</Hint>
+        <>
+          <Hint id="h5-android-app-none">{t('No app is built on this engine yet. On the computer that runs it, in the install folder: npm run build:android')}</Hint>
+          {releaseLink}
+        </>
       ) : null}
       <MinorHeading id="h5-android-app-sign-title">{t('Sign in the app')}</MinorHeading>
       <PairingCode prefix="h5-android-app" code={code} openInApp={onAndroid()} />

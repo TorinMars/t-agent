@@ -107,6 +107,7 @@ class EngineStore(private val store: KeyValueStore) {
     companion object {
         const val ENGINE_KEY = "tagent.engine.v1"
         const val LOCK_KEY = "tagent.lock.enabled"
+        const val AUTO_INSTALL_KEY = "tagent.update.autoInstall"
         const val NOTIFY_ENABLED_KEY = "tagent.notify.enabled"
         const val NOTIFY_SEQ_KEY = "tagent.notify.seq"
         const val NOTIFY_BASE_KEY = "tagent.notify.base"
@@ -129,6 +130,15 @@ class EngineStore(private val store: KeyValueStore) {
     var lockEnabled: Boolean
         get() = store.getBoolean(LOCK_KEY, false)
         set(value) = store.putBoolean(LOCK_KEY, value)
+
+    /**
+     * The switch "Install updates automatically" of App settings: on by default. Per device on purpose (the reason of "One experience on every
+     * device and engine" in AGENTS.md): it controls how the app installed on THIS phone is replaced, which is tied to this device and to what
+     * Android allows it. It stays when the person signs out (it is about the phone, not the login).
+     */
+    var autoInstallUpdates: Boolean
+        get() = store.getBoolean(AUTO_INSTALL_KEY, true)
+        set(value) = store.putBoolean(AUTO_INSTALL_KEY, value)
 
     /** The switch "Notifications" of App settings: on after the sign-in. */
     var notificationsEnabled: Boolean

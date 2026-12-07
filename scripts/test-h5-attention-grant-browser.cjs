@@ -359,7 +359,7 @@ async function testComputer(browser) {
 (async () => {
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   try {
-    for (const [name, test] of [['phone 390 touch', testPhone], ['computer 1440 mouse', testComputer], ['history reason in English', b => testHistoryLanguage(b, null, 'Script permissions revoked: The script changed')], ['history reason in Chinese', b => testHistoryLanguage(b, 'zh', '已撤销脚本权限: 脚本已更改')]]) {
+    for (const [name, test] of [['phone 390 touch', testPhone], ['computer 1440 mouse', testComputer], ['history reason in English', b => testHistoryLanguage(b, null, 'Script permissions revoked: The script changed')], ['history reason in Chinese', b => testHistoryLanguage(b, 'zh', '\u5df2\u64a4\u9500\u811a\u672c\u6743\u9650: \u811a\u672c\u5df2\u66f4\u6539')]]) {
       await test(browser);
       console.log(`  ${name}: ok`);
     }

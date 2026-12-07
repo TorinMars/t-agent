@@ -11,7 +11,7 @@ const { GRANT_REASONS } = require('../services/attention');
 const auth = require('../lib/terminal-relay-auth');
 
 const JS = path.join(__dirname, '..', 'public', 'js');
-const HAN = /[一-鿿]/;
+const HAN = /[\u4e00-\u9fff]/;
 
 function zh() {
   const sandbox = { TALocalKeys: { get: () => 'zh', set() {} } };
@@ -47,12 +47,12 @@ test('every reason a grant can end with has a Chinese text, alone and inside the
     const { message } = auth.refusal({ error: 'GRANT_REVOKED', grant: { item_title: 'Nightly', revoked_reason: reason } });
     const text = I18n.t(message);
     assert.ok(HAN.test(text), message);
-    assert.equal(text, `定时任务 “Nightly” 的授权已被撤销：${I18n.t(reason)}`, message);
+    assert.equal(text, `\u5b9a\u65f6\u4efb\u52a1 \u201cNightly\u201d \u7684\u6388\u6743\u5df2\u88ab\u64a4\u9500\uff1a${I18n.t(reason)}`, message);
     assert.ok(!text.includes(reason.charAt(0).toLowerCase() + reason.slice(1)), `no English reason is left: ${text}`);
   }
 });
 
 test('the revoke message without a reason is translated too', () => {
   const { message } = auth.refusal({ error: 'GRANT_REVOKED', grant: { item_title: 'Nightly', revoked_reason: '' } });
-  assert.equal(zh().t(message), '定时任务 “Nightly” 的授权已被撤销');
+  assert.equal(zh().t(message), '\u5b9a\u65f6\u4efb\u52a1 \u201cNightly\u201d \u7684\u6388\u6743\u5df2\u88ab\u64a4\u9500');
 });

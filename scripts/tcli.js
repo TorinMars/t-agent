@@ -56,6 +56,8 @@ TA_HOOK_URL and TA_HOOK_TOKEN, which T-Agent
 sets in every shell it starts. tcli attention
 uses t-attention's login instead, so it also
 works elsewhere (tcli attention login).
+A scheduled script has its own authorization:
+T-Agent sets TA_SCHEDULE_TOKEN for its run.
 
 Exit codes: 0 ok, 1 usage or request error,
 2 not in a T-Agent terminal or refused,
@@ -112,6 +114,14 @@ function parseArgs(argv, { values = [], bools = [] } = {}) {
 
 function relayFromEnv(env) {
   const notHere = () => new CliError('tcli works inside a T-Agent terminal (TA_HOOK_URL and TA_HOOK_TOKEN are not set)', EXIT.auth);
+  // A scheduled script (T-Attention) has its own authorization, TA_SCHEDULE_TOKEN: it is sent instead of the terminal's headers, and the relay
+  // answers TCLI_GRANT_INVALID, TCLI_GRANT_REVOKED or TCLI_GRANT_SCOPE (exit code 2 with the message).
+  if (env.TA_SCHEDULE_TOKEN) {
+    let base;
+    try { base = new URL(env.TA_SCHEDULE_URL || env.TA_HOOK_URL); } catch { throw notHere(); }
+    if (!['http:', 'https:'].includes(base.protocol)) throw notHere();
+    return { origin: base.origin, headers: { 'X-T-Agent-Grant': env.TA_SCHEDULE_TOKEN } };
+  }
   if (!env.TA_HOOK_URL || !env.TA_HOOK_TOKEN) throw notHere();
   let url;
   try { url = new URL(env.TA_HOOK_URL); } catch { throw notHere(); }

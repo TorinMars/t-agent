@@ -139,6 +139,8 @@ export function onceDefault(day, now = new Date()) {
   return { onceDate: day, onceTime: `${pad2(hour)}:00` };
 }
 // The fields of the form from the item (or the defaults for a task without a schedule, from `now`): strings and lists, as the inputs hold them.
+// The scopes a script may be given for tcli (its schedule grant): the order and the names of the server (services/attention-schedule.js GRANT_SCOPES).
+export const GRANT_SCOPES = ['browser', 'oss', 'notify', 'mindmap'];
 export function scheduleForm(item, now = new Date()) {
   const schedule = scheduleOf(item);
   const rule = (schedule && schedule.rule) || {};
@@ -161,6 +163,8 @@ export function scheduleForm(item, now = new Date()) {
     then: then.kind, session: then.kind === 'prompt' ? sessionValue(then.task_id, then.terminal_id) : '', prompt: then.kind === 'prompt' ? String(then.text || '') : '',
     scriptTask: then.kind === 'script' && then.task_id != null ? String(then.task_id) : '', script: then.kind === 'script' ? String(then.script || '') : '',
     timeoutMin: String((then.kind === 'script' && then.timeout_min) || 30),
+    // What the script may use of tcli (`then_action.grant_scopes`): all four until the person unchecks one.
+    grantScopes: then.kind === 'script' && Array.isArray(then.grant_scopes) ? GRANT_SCOPES.filter(scope => then.grant_scopes.includes(scope)) : [...GRANT_SCOPES],
     // The engine of the saved prompt's session or script's task (`then_action.instance`): the edit view lists that engine's tasks, and a save names it.
     actionInstance: (then.kind === 'prompt' || then.kind === 'script') && typeof then.instance === 'string' ? then.instance : '',
     // Duration and All day ('' and false for a schedule without them, which the calendar draws 1 hour long).
@@ -248,7 +252,9 @@ export function scheduleFromForm(form) {
     const timeout = inRange(form.timeoutMin, 1, 720);
     if (timeout === null) return { error: 'The time limit is 1 to 720 minutes' };
     const task = String(form.scriptTask);
-    return { schedule, then_action: { kind: 'script', task_id: Number.isFinite(Number(task)) ? Number(task) : task, script, timeout_min: timeout, ...(form.actionInstance ? { instance: form.actionInstance } : {}) } };
+    // All four is the default and is not sent (an older engine does not know the field); a list is sent only when the person unchecked one.
+    const scopes = Array.isArray(form.grantScopes) ? GRANT_SCOPES.filter(scope => form.grantScopes.includes(scope)) : [...GRANT_SCOPES];
+    return { schedule, then_action: { kind: 'script', task_id: Number.isFinite(Number(task)) ? Number(task) : task, script, timeout_min: timeout, ...(scopes.length === GRANT_SCOPES.length ? {} : { grant_scopes: scopes }), ...(form.actionInstance ? { instance: form.actionInstance } : {}) } };
   }
   if (form.then !== 'prompt') return { schedule, then_action: { kind: 'remind' } };
   const [task, ...terminal] = String(form.session || '').split('|');
@@ -281,7 +287,11 @@ function sameSchedule(schedule) {
 }
 function sameThen(then) {
   if (then && then.kind === 'prompt') return { kind: 'prompt', task: String(then.task_id), terminal: String(then.terminal_id), text: String(then.text || '') };
-  if (then && then.kind === 'script') return { kind: 'script', task: String(then.task_id), script: String(then.script || ''), timeout: Number(then.timeout_min) || 30 };
+  if (then && then.kind === 'script') {
+    // A script saved before the permissions existed has none: it counts as all four, which is what the form shows for it.
+    const scopes = Array.isArray(then.grant_scopes) ? GRANT_SCOPES.filter(scope => then.grant_scopes.includes(scope)) : [...GRANT_SCOPES];
+    return { kind: 'script', task: String(then.task_id), script: String(then.script || ''), timeout: Number(then.timeout_min) || 30, scopes };
+  }
   return { kind: 'remind' };
 }
 

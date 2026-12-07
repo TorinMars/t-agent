@@ -66,6 +66,15 @@ async function openPage(browser, viewport, { touch, server }) {
         const list = EVENTS.filter(event => event.id < before);
         return json({ events: list.slice(0, limit), more: list.length > limit });
       }
+      if (p === '/api/access/tcli-failures') {
+        return json({
+          count: 53, since: '2026-12-07T08:00:00.000Z',
+          recent: [
+            { at: '2026-12-07T09:30:00.000Z', relay: 'oss', code: 'TCLI_AUTH_INVALID', task_id: '12', terminal_id: 'term-gone', task_title: 'Reports', schedule_title: null },
+            { at: '2026-12-07T09:00:00.000Z', relay: 'mindmap', code: 'TCLI_GRANT_REVOKED', task_id: null, terminal_id: null, grant_id: 'g_0123456789abcdef', scope: 'mindmap', task_title: null, schedule_title: 'Nightly backup' },
+          ],
+        });
+      }
       if (p === '/api/access/settings' && method === 'GET') return json({ access_alerts: server.alerts });
       if (p === '/api/access/settings' && method === 'PUT') { server.alerts = JSON.parse(body).access_alerts; return json({ access_alerts: server.alerts }); }
       const one = p.match(/^\/api\/access\/devices\/([a-z0-9]+)(?:\/(rename|confirm|revoke))?$/);
@@ -159,6 +168,17 @@ async function checkRemote(page, server, { touch }) {
   assert.equal(await row(page, DEVICE).locator('.h5-access-unconfirmed').count(), 0);
   assert.match(await page.locator('#h5-access-ip-note').textContent(), /^All visits come from the tunnel/);
   assert.equal(await page.locator('#h5-access-local-hint').count(), 0);
+
+  // The refusals of the tcli relays of this machine: the hint, the count, one line each with the task or the scheduled task.
+  await page.locator('#h5-access-tcli-failures').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-access-tcli-title').textContent(), 'tcli authorization failures');
+  assert.equal(await page.locator('#h5-access-tcli-hint').textContent(), 'A program is using an old terminal token: restart it in a terminal, or make it a scheduled task');
+  assert.equal(await page.locator('#h5-access-tcli-count').textContent(), '53 refusals since this machine started (the last 2 are listed)');
+  const failures = await page.locator('.h5-access-tcli-failure').allTextContents();
+  assert.equal(failures.length, 2);
+  assert.match(failures[0], /The terminal token is not valid · Relay: oss · Task: Reports$/);
+  assert.match(failures[1], /A scheduled task authorization that was revoked · Scope: mindmap · Relay: mindmap · Scheduled task: Nightly backup$/);
+  assert.equal(failures.join(' ').includes('term-gone'), false, 'no terminal id on the page');
 
   // The menus: this device can only be renamed; a signed-out device cannot be signed out again.
   assert.deepEqual(await menuItems(page, touch, DEVICE), ['h5-access-rename']);

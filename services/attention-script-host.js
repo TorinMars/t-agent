@@ -4,7 +4,10 @@
 // poll). The run itself is the same as a local one (routes/terminal.js runScript: a new terminal of the task, the time limit, the output log); this
 // module only keeps each run's end until the main has read it.
 //
-// createScriptHost({ sessions: { runScript, scriptTaskState, removeTerminal }, now }) -> { start(body), status(terminalId, waitMs), size() }.
+// A start may carry `grant` (the schedule grant of the script, "Schedule grants" in docs/design/attention-schedules.md): this engine makes it when it has none,
+// runs the script with its token (TA_SCHEDULE_TOKEN) and answers `grant: { id, change, scopes }`; the end of the run carries the tcli refusals of the run.
+//
+// createScriptHost({ sessions: { runScript, scriptTaskState, removeTerminal }, grants, now }) -> { start(body), status(terminalId, waitMs), size() }.
 // The runs live in memory: a restart of this engine ends its shells, and the main then hears 404 and ends the run as stopped.
 
 const CAPABILITY = 'attention:remote-script';
@@ -30,10 +33,19 @@ function cleanStart(body) {
   const remove = (Array.isArray(given.remove) ? given.remove : []).slice(0, MAX_REMOVE)
     .filter(entry => entry && TASK_ID.test(String(entry.task_id)) && TERMINAL_ID.test(String(entry.terminal_id)))
     .map(entry => ({ task_id: Number(entry.task_id), terminal_id: String(entry.terminal_id) }));
-  return { task_id: Number(given.task_id), script: given.script, timeout_min: timeout, title, remove };
+  // The grant of the script, when the main engine sent one (an older main sends none: the run has no grant of its own).
+  let grant = null;
+  if (given.grant !== undefined && given.grant !== null) {
+    try { grant = require('./schedule-grants').cleanRequest(given.grant); } catch (error) { throw new ScriptHostError('VALIDATION_FAILED', error.message); }
+  }
+  return { task_id: Number(given.task_id), script: given.script, timeout_min: timeout, title, remove, grant };
 }
+// The refusals of a run as the main reads them: [{ at, code, scope, message }], at most 20, no more than the fields of a refusal.
+const cleanRefusals = list => (Array.isArray(list) ? list : []).slice(0, 20).map(entry => ({
+  at: String((entry && entry.at) || '').slice(0, 30), code: String((entry && entry.code) || '').slice(0, 40), scope: entry && entry.scope ? String(entry.scope).slice(0, 20) : null, message: String((entry && entry.message) || '').slice(0, 300),
+}));
 
-function createScriptHost({ sessions, now = () => Date.now() } = {}) {
+function createScriptHost({ sessions, grants = null, now = () => Date.now() } = {}) {
   const runs = new Map(); // terminal_id -> { ended: null | result, endedAt, waiters: Set }
   const prune = () => {
     const at = now();
@@ -57,18 +69,29 @@ function createScriptHost({ sessions, now = () => Date.now() } = {}) {
     let terminalId = null;
     const onEnd = result => {
       const ended = { outcome: result.outcome, exit: Number.isInteger(result.exit) ? result.exit : null, duration_ms: Number.isFinite(result.duration_ms) ? result.duration_ms : null, log: result.log || null };
+      const refusals = cleanRefusals(result.refusals);
+      if (refusals.length) ended.refusals = refusals; // only a run that tcli refused has the field
       if (!terminalId) { early = ended; return; }
       run.ended = ended;
       run.endedAt = now();
       for (const wake of run.waiters) wake();
       run.waiters.clear();
     };
-    const started = adapter.runScript(order.task_id, { title: order.title, script: order.script, timeoutMs: order.timeout_min * 60 * 1000, onEnd });
+    // The grant: made now when it is missing here (an old schedule, or one saved while this engine was away).
+    let grant = null;
+    const service = typeof grants === 'function' ? grants() : grants;
+    if (order.grant && service) {
+      try {
+        const result = service.ensure(order.grant);
+        grant = { id: result.grant.id, change: result.change, scopes: result.grant.scopes };
+      } catch (error) { console.warn(`[attention] the grant of a script could not be made: ${error.message}`); }
+    }
+    const started = adapter.runScript(order.task_id, { title: order.title, script: order.script, timeoutMs: order.timeout_min * 60 * 1000, onEnd, ...(grant ? { grantId: grant.id } : {}) });
     if (!started || !started.terminal_id) throw new ScriptHostError('SCRIPT_NOT_STARTED', 'The script did not start', 500);
     terminalId = String(started.terminal_id);
     runs.set(terminalId, run);
     if (early) onEnd(early);
-    return { terminal_id: terminalId };
+    return { terminal_id: terminalId, ...(grant ? { grant } : {}) };
   }
 
   // The state of a run -> { state: 'running' } | { state: 'ended', outcome, exit, duration_ms, log } | null (not known here). Waits up to waitMs for its end.
@@ -97,6 +120,7 @@ function getScriptHost() {
         const terminal = require('../routes/terminal');
         return { runScript: terminal.runScript, scriptTaskState: terminal.scriptTaskState, removeTerminal: terminal.removeScriptTerminal };
       },
+      grants: () => require('./schedule-grants').getScheduleGrants(),
     });
   }
   return shared;

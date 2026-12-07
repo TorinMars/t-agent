@@ -174,6 +174,43 @@ function EventRow({ event }) {
   );
 }
 
+// The refusals of the tcli relays of this machine since it started (`GET /api/access/tcli-failures`, "tcli authorization failures" in docs/design/tcli.md):
+// a program that uses a terminal token whose terminal is gone (or a wrong one), or a scheduled task whose authorization was revoked. Never a token.
+const FAILURE_HINT = 'A program is using an old terminal token: restart it in a terminal, or make it a scheduled task';
+const FAILURE_CODES = {
+  TCLI_AUTH_INVALID: 'The terminal token is not valid', TCLI_AUTH_REQUIRED: 'No terminal token was sent', TCLI_GRANT_INVALID: 'A scheduled task authorization that is not known',
+  TCLI_GRANT_REVOKED: 'A scheduled task authorization that was revoked', TCLI_GRANT_SCOPE: 'A scheduled task used something it is not allowed to',
+};
+function failureLine(entry) {
+  const who = entry.grant_id ? (entry.schedule_title ? `${t('Scheduled task')}: ${entry.schedule_title}` : t('A scheduled task')) : entry.task_title ? `${t('Task')}: ${entry.task_title}` : entry.task_id ? `${t('Task')} ${entry.task_id}` : '';
+  return [shortTime(Date.parse(entry.at)), t(FAILURE_CODES[entry.code] || entry.code), entry.scope ? `${t('Scope')}: ${entry.scope}` : '', `${t('Relay')}: ${entry.relay}`, who].filter(Boolean).join(' · ');
+}
+function TcliFailures({ opened }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    if (!opened) return;
+    api('GET', '/api/access/tcli-failures').then(setData, () => setData({ count: 0, recent: [], failed: true }));
+  }, [opened]);
+  return (
+    <>
+      <SubHeading id="h5-access-tcli-title" level={4}>{t('tcli authorization failures')}</SubHeading>
+      {!data ? <Hint>{t('Loading…')}</Hint> : data.failed ? <Hint id="h5-access-tcli-error">{t('Could not read the failures')}</Hint> : data.recent && data.recent.length ? (
+        <>
+          <Hint id="h5-access-tcli-hint">{t(FAILURE_HINT)}</Hint>
+          <Hint id="h5-access-tcli-count">{t('{1} refusals since this machine started (the last {2} are listed)').replace('{1}', String(data.count)).replace('{2}', String(data.recent.length))}</Hint>
+          <List id="h5-access-tcli-failures" aria-labelledby="h5-access-tcli-title" disablePadding>
+            {data.recent.map((entry, index) => (
+              <ListItem key={`${entry.at}-${index}`} className="h5-access-tcli-failure" disableGutters divider sx={{ py: 0.5 }}>
+                <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{failureLine(entry)}</Typography>
+              </ListItem>
+            ))}
+          </List>
+        </>
+      ) : <Hint id="h5-access-tcli-empty">{t('No refusals since this machine started.')}</Hint>}
+    </>
+  );
+}
+
 // The device list and the recent events (`#h5-sec-access-devices`). In a linked device's tab: the note that this part is set on that device's own page.
 export function AccessDevicesSection({ opened }) {
   const [data, setData] = useState(null);
@@ -246,6 +283,7 @@ export function AccessDevicesSection({ opened }) {
           </List>
         ) : <Hint id="h5-access-events-empty">{t('No events yet.')}</Hint>}
         {events && events.more ? <Button id="h5-access-events-more" disabled={busy} onClick={() => void more()}>{t('Load more')}</Button> : null}
+        <TcliFailures opened={opened} />
         <RenameDialog device={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); void load(); }} />
         <ConfirmDialog
           id={shownAsk.kind === 'revoke' ? 'h5-access-revoke-dialog' : 'h5-access-forget-dialog'} open={Boolean(asking)} busy={busy} error={askError}

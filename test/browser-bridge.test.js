@@ -762,3 +762,41 @@ test('onHeld gets the cleaned brief once and both events still reach the onEvent
     off();
   } finally { await close(); }
 });
+
+// "Schedule session" in docs/design/browser-permissions.md: the relay turns a schedule grant into ONE fixed session, the same on every run.
+test('a scheduled script is one session of its schedule: the same key on every run, the schedule\'s labels, never from the HTTP body', async () => {
+  const express = require('express');
+  const { createBrowserRelayRouter } = require('../routes/browser-ext');
+  const { createScheduleGrants } = require('../services/schedule-grants');
+  const { memoryDb } = require('./helpers/fake-browser-ext');
+  const db = memoryDb();
+  db.exec('CREATE TABLE engine_identity (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME)');
+  db.exec('CREATE TABLE task_terminals (task_id INTEGER, terminal_id TEXT)');
+  db.exec('ALTER TABLE tasks ADD COLUMN title TEXT');
+  db.prepare("INSERT INTO tasks (id, user_id, title) VALUES (21, 'owner', 'Reports')").run();
+  const grants = createScheduleGrants({ db });
+  const { grant } = grants.ensure({ ownerInstance: 'inst-9f2c', itemId: 4, itemTitle: 'Nightly report', taskId: 21, scriptHash: 'a'.repeat(64), scopes: ['browser'] });
+  const other = grants.ensure({ ownerInstance: 'inst-9f2c', itemId: 5, itemTitle: 'No browser', taskId: 21, scriptHash: 'b'.repeat(64), scopes: ['oss'] }).grant;
+  const holder = {};
+  const app = express();
+  app.use('/api/tcli/browser', createBrowserRelayRouter({ bridge: () => holder.bridge, db, isLocal: () => true, verifyToken: () => false, grants }));
+  const { bridge, wsUrl, base, close } = await bridgeServer({ app, db, bridgeOptions: sessionOptions() });
+  holder.bridge = bridge;
+  try {
+    const ext = await fakeExtension(wsUrl, pairOnce(bridge).token, { features: SESSION_FEATURES });
+    const post = (grantToken, body) => fetch(`${base}/api/tcli/browser/cmd`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-t-agent-grant': grantToken }, body: JSON.stringify(body) });
+    const token = grants.tokenFor(grant.id);
+    assert.equal((await post(token, { method: 'tabs.list', params: {}, session: { key: 'forged|9|x', name: 'boss' } })).status, 200);
+    assert.equal((await post(token, { method: 'tabs.list', params: {} })).status, 200);
+    const keys = ext.commands.map(command => command.session.key);
+    assert.deepEqual(keys, [`inst-9f2c|schedule|${grant.id}`, `inst-9f2c|schedule|${grant.id}`], 'the same session on both runs');
+    assert.equal(ext.commands[0].session.name, 'Nightly report');
+    assert.equal(ext.commands[0].session.task_title, 'Reports');
+    // A grant without the browser scope, and a revoked one, never reach the extension.
+    const refused = await post(grants.tokenFor(other.id), { method: 'tabs.list', params: {} });
+    assert.deepEqual([refused.status, (await refused.json()).error], [403, 'TCLI_GRANT_SCOPE']);
+    grants.revokeItem('inst-9f2c', 4, 'Revoked by you');
+    assert.equal((await post(token, { method: 'tabs.list', params: {} })).status, 403);
+    assert.equal(ext.commands.length, 2);
+  } finally { await close(); }
+});

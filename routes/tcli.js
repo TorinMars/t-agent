@@ -12,7 +12,7 @@ const http = require('http');
 const https = require('https');
 const express = require('express');
 const { ERRORS, OssFilesError, errorBody, MAX_PUT_BYTES } = require('../services/oss-files');
-const { fromThisMachine, isTerminalRequest, verifyTerminalRequest } = require('../lib/terminal-relay-auth');
+const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
 
 const CAPABILITY = 'oss:files';
 const ENGINE_BASE = '/v1/oss/files';
@@ -250,17 +250,18 @@ function createTcliRelayRouter({
   linked = () => require('../services/linked-capabilities').getLinkedCapabilities(),
   request = defaultRequest,
   now = Date.now,
+  grants = undefined,
 } = {}) {
   const router = express.Router();
   const capable = new Map(); // peer id -> time the capability was seen
 
   router.use('/oss', (req, res, next) => {
     if (!isTerminalRequest(req, isLocal)) return next('router');
-    const { error } = verifyTerminalRequest(req, { db, verifyToken });
-    if (error) {
-      const [status, message] = RELAY_ERRORS[`TCLI_${error}`];
+    const checked = verifyTerminalRequest(req, { db, verifyToken, relay: 'oss', scope: 'oss', grants });
+    if (checked.error) {
+      const { status, code, message } = refusal(checked);
       if (!req.complete) res.set('Connection', 'close');
-      return res.status(status).json({ error: `TCLI_${error}`, message });
+      return res.status(status).json({ error: code, message });
     }
     if (!settings().enabled()) {
       if (!req.complete) res.set('Connection', 'close');

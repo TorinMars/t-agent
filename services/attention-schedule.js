@@ -38,6 +38,7 @@ const RANGE_DAYS = 400; // occurrencesIn: the longest range of one call
 const MAX_MISSED = 10000;
 const PROMPT_MAX = 4000;
 const SCRIPT_MAX = 4000;
+const GRANT_SCOPES = ['browser', 'oss', 'notify', 'mindmap']; // services/schedule-grants.js SCOPES (not required here: this file stays pure)
 const SCRIPT_TIMEOUT_DEFAULT = 30; // minutes
 const SCRIPT_TIMEOUT_MAX = 720;
 const TERMINAL_ID = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -246,8 +247,17 @@ function normalizeThenAction(value) {
     return null;
   }
   if (value.kind === 'script') {
-    only(value, ['kind', 'task_id', 'script', 'timeout_min', 'instance'], 'then_action');
+    only(value, ['kind', 'task_id', 'script', 'timeout_min', 'instance', 'grant_scopes'], 'then_action');
     checkInstance(value);
+    // What the script may use of tcli: some of browser, oss, notify, mindmap (its schedule grant, "Schedule grants" in docs/design/attention-schedules.md).
+    // Not given: all of them.
+    let grantScopes = null;
+    if (value.grant_scopes !== undefined && value.grant_scopes !== null) {
+      if (!Array.isArray(value.grant_scopes) || value.grant_scopes.some(name => typeof name !== 'string' || !GRANT_SCOPES.includes(name))) {
+        throw invalid(`then_action.grant_scopes must list some of ${GRANT_SCOPES.join(', ')}`);
+      }
+      grantScopes = GRANT_SCOPES.filter(name => value.grant_scopes.includes(name));
+    }
     const scriptTask = typeof value.task_id === 'string' && /^\d{1,15}$/.test(value.task_id) ? Number(value.task_id) : value.task_id;
     if (!Number.isSafeInteger(scriptTask) || scriptTask < 1) throw invalid('A script needs the task to run it in (then_action.task_id)');
     if (typeof value.script !== 'string' || !value.script.trim()) throw invalid('The script cannot be empty');
@@ -255,7 +265,7 @@ function normalizeThenAction(value) {
     if (CONTROL.test(value.script)) throw invalid('The script contains disallowed control characters');
     const minutes = value.timeout_min === undefined || value.timeout_min === null || value.timeout_min === '' ? SCRIPT_TIMEOUT_DEFAULT : value.timeout_min;
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > SCRIPT_TIMEOUT_MAX) throw invalid(`then_action.timeout_min must be a number of minutes from 1 to ${SCRIPT_TIMEOUT_MAX}`);
-    return { kind: 'script', task_id: String(scriptTask), script: value.script, timeout_min: minutes, ...(value.instance ? { instance: value.instance } : {}) };
+    return { kind: 'script', task_id: String(scriptTask), script: value.script, timeout_min: minutes, ...(value.instance ? { instance: value.instance } : {}), ...(grantScopes ? { grant_scopes: grantScopes } : {}) };
   }
   if (value.kind !== 'prompt') throw invalid("then_action.kind must be 'remind', 'prompt' or 'script'");
   only(value, ['kind', 'task_id', 'terminal_id', 'text', 'instance'], 'then_action');

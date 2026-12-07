@@ -76,6 +76,7 @@ function queueRule(method, sub, body, { hasItem = true } = {}) {
   if (method === 'POST' && sub === '/summarize') return refusal('A summary can only be made while the device the task belongs to is online');
   if (method === 'POST' && sub === '/run-now') return refusal('A scheduled task can only be run while the device it belongs to is online');
   if (method === 'GET' && String(sub).startsWith('/runs')) return refusal('Run records can only be read while the device the task belongs to is online');
+  if (String(sub).startsWith('/grant')) return refusal('The permissions of a script can only be read or changed while the device the task belongs to is online');
   if (method !== 'PATCH' || sub) return refusal('This can only be done while the device the task belongs to is online');
   if (!isPlainObject(body)) return { refuse: { status: 400, error: 'VALIDATION_FAILED', message: 'The request body must be a JSON object' } };
   if (UNSAFE_FIELDS.some(key => Object.prototype.hasOwnProperty.call(body, key))) return refusal('This change can only be made while the device the task belongs to is online');

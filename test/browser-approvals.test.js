@@ -35,7 +35,7 @@ const site = (over = {}) => ({
   ...over,
 });
 
-async function setup({ features = FEATURES, describe = () => LABELS, liveSessions, now = () => CLOCK, confirmMs } = {}) {
+async function setup({ features = FEATURES, describe = () => LABELS, liveSessions, now = () => CLOCK, confirmMs, schedule, scheduleIds } = {}) {
   const env = await bridgeServer({ bridgeOptions: { engine: () => ENGINE } });
   const paired = env.bridge.pair({ code: env.bridge.createPairCode().code, name: 'Chrome', version: '1.2.0' });
   let notified = 0;
@@ -44,6 +44,8 @@ async function setup({ features = FEATURES, describe = () => LABELS, liveSession
     now,
     ...(describe ? { describe } : {}),
     ...(liveSessions ? { liveSessions } : {}),
+    ...(schedule ? { schedule } : {}),
+    ...(scheduleIds ? { scheduleIds } : {}),
     notify: () => { notified += 1; },
     ...(confirmMs ? { confirmMs } : {}),
   });
@@ -441,5 +443,33 @@ test('the resolved requests are kept for 10 minutes, the latest 100', async () =
     assert.equal(env.approvals.get(ids[104]).outcome, 'denied');
     clock += 10 * 60_000 + 1;
     assert.equal(env.approvals.get(ids[104]), null, 'after ten minutes');
+  } finally { await teardown(env); }
+});
+
+// "Schedule session" in docs/design/browser-permissions.md: a scheduled script is one fixed session of its schedule, so "Always allow" rules carry over to
+// the next run, and they are live as long as the schedule's grant is.
+test('a schedule is one session: its rule is kept under the schedule key, named after the schedule, still there for the next run, and live while the grant is', async () => {
+  const GRANT = 'g_0123456789abcdef';
+  const SCHEDULE_KEY = `${ENGINE.instance_id}|schedule|${GRANT}`;
+  let ids = [GRANT];
+  const env = await setup({
+    liveSessions: () => [], scheduleIds: () => ids,
+    schedule: id => (id === GRANT && ids.includes(GRANT) ? { name: 'Nightly report', task_id: '12', task_title: 'Reports' } : null),
+  });
+  try {
+    assert.equal(env.bridge.sessionKey({ grant_id: GRANT }), SCHEDULE_KEY);
+    assert.equal(env.bridge.sessionKey({ grant_id: 'not-a-grant' }), null);
+    env.ext.event('approval.requested', action({ id: 'ap_sched0001', session_key: SCHEDULE_KEY }));
+    await waitFor(() => env.approvals.list([12]).length === 1);
+    const [open] = env.approvals.list([12]);
+    assert.deepEqual([open.task_id, open.terminal_id, open.session.name, open.session.task_title], ['12', GRANT, 'Nightly report', 'Reports']);
+    env.ext.event('approval.resolved', resolvedEvent('ap_sched0001', { scope: 'always' }));
+    await waitFor(() => env.approvals.rulesFor(SCHEDULE_KEY).length === 1);
+    // The next run is the same session: its rule is found at once, with no question.
+    assert.deepEqual(env.approvals.rulesFor(env.bridge.sessionKey({ grant_id: GRANT })), [{ site: 'https://acme.example', kinds: ['send'] }]);
+    const listed = (await env.ask('rules.list')).result;
+    assert.deepEqual(listed.rules.map(rule => [rule.session_key, rule.session.name, rule.live]), [[SCHEDULE_KEY, 'Nightly report', true]]);
+    ids = [];
+    assert.equal((await env.ask('rules.list')).result.rules[0].live, false, 'the schedule is gone: its rule is no longer live');
   } finally { await teardown(env); }
 });

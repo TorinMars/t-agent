@@ -5,11 +5,11 @@ const { adaptDeepSeekHistory } = require('../lib/deepseek-history');
 const { fromThisMachine, verifyTerminalRequest } = require('../lib/terminal-relay-auth');
 const agent = new https.Agent({ keepAlive: true, proxyEnv: process.env });
 
-function createDeepSeekCompatRouter({ db, verifyToken, request = https.request } = {}) {
+function createDeepSeekCompatRouter({ db, verifyToken, request = https.request, grants = undefined } = {}) {
   const router = express.Router();
   router.use((req, res, next) => {
     if (!fromThisMachine(req)) return res.sendStatus(404);
-    const checked = verifyTerminalRequest(req, { db: db || require('../db'), verifyToken: verifyToken || require('./terminal').verifyHookToken });
+    const checked = verifyTerminalRequest(req, { db: db || require('../db'), verifyToken: verifyToken || require('./terminal').verifyHookToken, relay: 'deepseek-compat', scope: null, what: 'the model relay', grants });
     if (checked.error) return res.sendStatus(403);
     return next();
   });

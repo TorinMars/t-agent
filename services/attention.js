@@ -58,9 +58,18 @@ const SCRIPT_NOTES = {
   timeout: (minutes, time) => `Script stopped after ${minutes} min at ${time}`,
   ended: (_, time) => `Script stopped at ${time}`,
   start: (_, time) => `Script could not start at ${time}`,
+  // A tcli call of the run was refused (its schedule grant was revoked, lacks the scope or is not known; "Schedule grants" in docs/design/attention-schedules.md).
+  refused: (message, time) => `tcli was refused at ${time}: ${message}`,
+};
+// Why a schedule grant ended (English; Chinese in public/js/i18n-zh-server.js). The relays show it: "The authorization of the scheduled task “X” was revoked: <reason>".
+const GRANT_REASONS = {
+  deleted: 'The scheduled task was deleted',
+  removed: 'The script was removed',
+  changed: 'The action changed',
+  moved: 'The script moved to another engine',
 };
 // A note of a firing (cleared again when a later run goes well or the run is done).
-const PROMPT_NOTE = /^(The session was (busy|not running|not found) at \d\d:\d\d; the prompt was not sent|Script (failed \(exit \d+\)|stopped after \d+ min|stopped|could not start) at \d\d:\d\d)$/;
+const PROMPT_NOTE = /^(The session was (busy|not running|not found) at \d\d:\d\d; the prompt was not sent|Script (failed \(exit \d+\)|stopped after \d+ min|stopped|could not start) at \d\d:\d\d|tcli was refused at \d\d:\d\d: [^\n]*)$/;
 // The script terminals one item keeps (older ones are removed when a run starts).
 const SCRIPT_RUNS_KEPT = 5;
 // The one-line summaries of run records ("Run records" in docs/design/attention-schedules.md; Chinese in public/js/i18n-zh-server.js). A missed
@@ -448,6 +457,53 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // Items whose script another engine is asked to start right now (startRemoteScript): their run counts as open until the answer.
   const remoteStarting = new Set();
   const remoteAction = action => Boolean(remotePrompts && action && action.instance && action.instance !== remotePrompts.instance());
+
+  // ---- Schedule grants ("Schedule grants" in docs/design/attention-schedules.md, services/schedule-grants.js) ----
+  // The own authorization of a script action for tcli, kept on the engine that runs the script. Saving a script action issues it (or brings its scopes and title
+  // up to date), a changed script text replaces it, deleting the item, removing the action, changing its kind or moving it to another engine revokes it. Another
+  // engine is asked over the service link (adapter.syncGrant, adapter.revokeGrant); a save never fails for a grant, and an engine that is away issues it at the
+  // next firing. { service: the grants of this engine, instance: () => this engine's instance id }, set by server.js.
+  let grantHook = null;
+  const grantWork = new Set(); // the calls to other engines that are still going (settleGrants, for tests)
+  const selfInstance = () => { try { return grantHook ? grantHook.instance() || null : null; } catch { return null; } };
+  const scriptActionOf = item => { const action = item && item.then_action; return action && action.kind === 'script' ? action : null; };
+  const grantBody = (item, action) => ({
+    owner_instance: selfInstance(), item_id: Number(item.id), item_title: String(item.title || ''), task_id: Number(action.task_id),
+    script_hash: require('./schedule-grants').hashScript(action.script), scopes: Array.isArray(action.grant_scopes) ? action.grant_scopes : null,
+  });
+  const ensureLocal = (body, { force = false } = {}) => grantHook.service.ensure({ ownerInstance: body.owner_instance, itemId: body.item_id, itemTitle: body.item_title, taskId: body.task_id, scriptHash: body.script_hash, scopes: body.scopes, force });
+  function trackGrant(promise) {
+    grantWork.add(promise);
+    promise.then(() => grantWork.delete(promise), () => grantWork.delete(promise));
+    return promise;
+  }
+  const quiet = error => { if (!error || !['OFFLINE', 'OLD_ENGINE'].includes(error.code)) console.warn(`T-Attention: a schedule grant could not be updated: ${(error && error.message) || error}`); };
+  // One grant call for `action`'s engine: local (a function that runs now) or remote (a promise that is only logged when it fails).
+  function grantCall(action, local, remote) {
+    try {
+      if (remoteAction(action)) { trackGrant(Promise.resolve().then(remote).catch(quiet)); return; }
+      local();
+    } catch (error) { quiet(error); }
+  }
+  const revokeRemote = (action, item, reason) => remotePrompts.adapter.revokeGrant(action, { owner_instance: selfInstance(), item_id: Number(item.id), reason });
+  // After a change was stored: `before` and `after` are items (parsed, or null); `deleted`: the item is gone.
+  function syncGrants(before, after, { deleted = false } = {}) {
+    if (!grantHook || !selfInstance()) return;
+    const was = scriptActionOf(before);
+    const is = deleted ? null : scriptActionOf(after);
+    const same = Boolean(was && is) && Boolean(remoteAction(was)) === Boolean(remoteAction(is)) && (!remoteAction(was) || was.instance === is.instance);
+    if (was && is && same && before.title === after.title && JSON.stringify(was) === JSON.stringify(is)) return;
+    if (was && (!is || !same)) {
+      const reason = deleted ? GRANT_REASONS.deleted : !is ? (after && after.then_action ? GRANT_REASONS.changed : GRANT_REASONS.removed) : GRANT_REASONS.moved;
+      grantCall(was, () => grantHook.service.revokeItem(selfInstance(), before.id, reason), () => revokeRemote(was, before, reason));
+    }
+    if (is) {
+      const body = grantBody(after, is);
+      grantCall(is, () => ensureLocal(body), () => remotePrompts.adapter.syncGrant(is, body));
+    }
+  }
+  const settleGrants = () => Promise.all([...grantWork]).then(() => undefined);
+  function setGrants(value) { grantHook = value || null; }
   // attention_tokens.scopes was added after schema 9 shipped (db/index.js adds it at start; a database made from an older schema.sql gets it here).
   if (!db.prepare('PRAGMA table_info(attention_tokens)').all().some(column => column.name === 'scopes')) db.exec('ALTER TABLE attention_tokens ADD COLUMN scopes TEXT');
   ensureTreeColumns(db);
@@ -614,9 +670,12 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   function keepInstance(text, beforeText) {
     const action = parseJson(text);
     const saved = parseJson(beforeText);
-    if (!action || !saved || action.instance || !saved.instance || action.kind !== saved.kind || String(action.task_id) !== String(saved.task_id)) return text;
+    if (!action || !saved || action.kind !== saved.kind || String(action.task_id) !== String(saved.task_id)) return text;
     if (action.kind === 'prompt' && action.terminal_id !== saved.terminal_id) return text;
-    return JSON.stringify({ ...action, instance: saved.instance });
+    // A script sent back without `grant_scopes` (the CLI, an older page) keeps the saved ones: an edit never widens what the script may use.
+    const scopes = action.kind === 'script' && !action.grant_scopes && saved.grant_scopes ? { grant_scopes: saved.grant_scopes } : {};
+    const instance = !action.instance && saved.instance ? { instance: saved.instance } : {};
+    return Object.keys({ ...scopes, ...instance }).length ? JSON.stringify({ ...action, ...scopes, ...instance }) : text;
   }
   // An action without `instance` names this engine's session or task: it says so (once the engines are linked, so a task handed over or read on the
   // main engine later still runs here).
@@ -806,6 +865,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const parts = readBody(body, tagent);
     const change = db.transaction(() => insertItem(parts, actor, defaultSource))();
     emit(change, parts);
+    syncGrants(null, change.item);
     return change.item;
   }
 
@@ -816,7 +876,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       if (!before) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
       return updateRow(before, parts, actor) || { unchanged: true, item: rowToItem(before) };
     })();
-    if (!change.unchanged) emit(change, parts);
+    if (!change.unchanged) { emit(change, parts); syncGrants(change.previous, change.item); }
     return change.item;
   }
 
@@ -831,7 +891,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       if (!before) return insertItem({ ...parts, fields: { ...parts.fields, external_ref: externalRef } }, actor, defaultSource);
       return updateRow(before, parts, actor) || { unchanged: true, item: rowToItem(before) };
     })();
-    if (!change.unchanged) emit(change, parts);
+    if (!change.unchanged) { emit(change, parts); syncGrants(change.previous, change.item); }
     return { created: change.kind === 'created', item: change.item };
   }
 
@@ -870,6 +930,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       return out;
     })();
     for (const change of changes) emit(change);
+    for (const change of changes) if (change.kind === 'deleted') syncGrants(change.previous, null, { deleted: true });
     return true;
   }
 
@@ -1112,7 +1173,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     return runStore.insert({ ...started, ...fields, missed, summary: fields.summary + missedPart(missed) });
   }
   // The end of a script's record (finishScript), inside its transaction. reason 'restart': ended by recoverScripts.
-  function finishRecord(itemId, { outcome, exit, duration, terminalId, timeoutMin, log, reason, lostName = null, at }) {
+  function finishRecord(itemId, { outcome, exit, duration, terminalId, timeoutMin, log, reason, lostName = null, at, refused = null }) {
     const open = runStore.openScript(itemId, terminalId);
     if (!open) return;
     const current = runStore.get(open.id);
@@ -1121,6 +1182,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     if (outcome === 'exit' && Number.isInteger(exit)) fields = { outcome: exit === 0 ? 'ok' : 'failed', exit_code: exit, summary: RUN_SUMMARIES.exit(exit) };
     else if (outcome === 'timeout') fields = { outcome: 'stopped', summary: RUN_SUMMARIES.timeout(timeoutMin || 0) };
     else fields = { outcome: 'stopped', summary: reason === 'restart' ? RUN_SUMMARIES.restart() : reason === 'lost' ? RUN_SUMMARIES.lost(lostName || 'the other device') : RUN_SUMMARIES.ended() };
+    // A refused tcli call: the record is failed, and the refusal is a part of its summary (after " \u00b7 ").
+    if (refused) fields = { ...fields, outcome: 'failed', summary: `${fields.summary} \u00b7 ${refused}` };
     runStore.update(open.id, {
       ...fields, summary: fields.summary + rest, finished_at: at, terminal_id: terminalId,
       duration_ms: Number.isFinite(duration) ? duration : Math.max(0, Date.parse(at) - Date.parse(open.started_at)),
@@ -1179,19 +1242,41 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     if (remoteAction(action)) { startRemoteScript(id, action, { actor, atMs, runId, title, time }); return []; }
     let started = null;
     let failure = null;
+    // The script's own authorization for tcli: made now when the item has none yet (an old schedule, or one saved while this engine was away).
+    const issued = [];
+    let grantId = null;
+    if (grantHook && selfInstance()) {
+      try {
+        const result = ensureLocal(grantBody(row, action));
+        grantId = result.grant.id;
+        if (result.change === 'issued' || result.change === 'replaced') issued.push(...grantIssuedChange(id, result.grant, atMs, actor));
+      } catch (error) { quiet(error); }
+    }
     try {
       if (!promptSessions || typeof promptSessions.runScript !== 'function') throw new Error('Scripts cannot run on this device');
       started = promptSessions.runScript(Number(action.task_id), {
         title,
         script: action.script,
         timeoutMs: action.timeout_min * 60 * 1000,
+        ...(grantId ? { grantId } : {}),
         onEnd: result => { try { finishScript(id, result, { timeoutMin: action.timeout_min }); } catch (error) { console.warn(`T-Attention: a script run of item ${id} could not be recorded: ${error.message}`); } },
       });
     } catch (error) { failure = error; }
-    if (!started || !started.terminal_id) return [scriptNotStarted(id, failure, { actor, atMs, runId, time })];
+    if (!started || !started.terminal_id) return [...issued, scriptNotStarted(id, failure, { actor, atMs, runId, time })];
     const { change, removed } = scriptStarted(id, action, started.terminal_id, { actor, atMs, runId });
     for (const run of removed) { try { promptSessions.removeTerminal(Number(run.task_id || action.task_id), run.terminal_id); } catch { /* gone already */ } }
-    return [change];
+    return [...issued, change];
+  }
+  // The event "an authorization was made for the script at its firing" (grant_issued), without the token: -> the changes to publish.
+  function grantIssuedChange(id, grant, atMs, actor, when = 'firing') {
+    const change = db.transaction(() => {
+      const current = selectItem.get(Number(id));
+      if (!current) return null;
+      const event = writeEvent(current.id, iso(atMs), actorOf(actor), 'grant_issued', current.status, current.status, { grant: grant.id, scopes: grant.scopes, when });
+      const item = rowToItem(current);
+      return { kind: 'updated', item, previous: item, event };
+    })();
+    return change ? [change] : [];
   }
   // A run that did not start: its record failed (`summary`), the item Needs you with "Script could not start at HH:mm". -> the change.
   function scriptNotStarted(id, failure, { actor, atMs, runId, time, summary = RUN_SUMMARIES.noStart() }) {
@@ -1231,11 +1316,16 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const remove = earlier.filter(run => !run.instance || run.instance === action.instance).map(run => ({ task_id: Number(run.task_id || action.task_id), terminal_id: run.terminal_id }));
     remoteStarting.add(Number(id));
     let request;
-    try { request = Promise.resolve(adapter.startScript(action, { title, remove })); } catch (error) { request = Promise.reject(error); }
+    // The grant of the script goes with the start: that engine makes it when it has none (an old schedule, or one saved while it was away).
+    const grant = grantHook && selfInstance() && before ? grantBody(before, action) : null;
+    try { request = Promise.resolve(adapter.startScript(action, { title, remove, ...(grant ? { grant } : {}) })); } catch (error) { request = Promise.reject(error); }
     request.then(started => {
       remoteStarting.delete(Number(id));
       if (!started || !started.terminal_id) throw Object.assign(new Error('not started'), { code: 'SCRIPT_NOT_STARTED' });
       const { change, removed } = scriptStarted(id, action, String(started.terminal_id), { actor, atMs, runId, instance: action.instance });
+      if (started.grant && (started.grant.change === 'issued' || started.grant.change === 'replaced') && typeof started.grant.id === 'string') {
+        for (const extra of grantIssuedChange(id, { id: started.grant.id, scopes: Array.isArray(started.grant.scopes) ? started.grant.scopes : [] }, atMs, actor)) emit(extra);
+      }
       // The earlier runs on this engine (an older version ran them here) are removed here; the other engine removed its own.
       for (const run of removed) {
         if (run.instance && run.instance !== remotePrompts.instance()) continue;
@@ -1262,7 +1352,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     Promise.resolve(remotePrompts.adapter.watchScript(action, run.terminal_id, { deadlineMs })).then(result => {
       const ended = result && typeof result === 'object' ? result : { outcome: 'ended' };
       const lost = ended.state === 'lost';
-      finishScript(id, { outcome: lost ? 'ended' : ended.outcome, exit: ended.exit, duration_ms: ended.duration_ms, terminal_id: run.terminal_id, log: ended.log || null },
+      finishScript(id, { outcome: lost ? 'ended' : ended.outcome, exit: ended.exit, duration_ms: ended.duration_ms, terminal_id: run.terminal_id, log: ended.log || null, refusals: Array.isArray(ended.refusals) ? ended.refusals : [] },
         { timeoutMin: action.timeout_min, reason: lost ? 'lost' : null, lostName: lost ? remotePrompts.adapter.engineName(action) : null });
     }).catch(error => console.warn(`T-Attention: the end of a script run of item ${id} could not be read: ${error.message}`));
   }
@@ -1270,7 +1360,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // The end of a script run (sessions.runScript's onEnd): exit 0 counts the run as done; another status, the time limit or a terminal that ended
   // first is Needs you with the note, due again, its terminal on the item. Only the open run of that terminal is ended, once.
   // The run's record is ended in the same transaction, with the output log the terminal collected (`log`: { log, truncated, bytes }).
-  function finishScript(id, { outcome, exit = null, duration_ms: duration = null, terminal_id: terminalId, log = null } = {}, { timeoutMin = null, actor = 'schedule', reason = null, lostName = null } = {}) {
+  function finishScript(id, { outcome, exit = null, duration_ms: duration = null, terminal_id: terminalId, log = null, refusals = [] } = {}, { timeoutMin = null, actor = 'schedule', reason = null, lostName = null } = {}) {
     const atMs = now().getTime();
     const at = iso(atMs);
     const change = db.transaction(() => {
@@ -1281,16 +1371,21 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       if (!run || run.ended_at) return null;
       Object.assign(run, { ended_at: at, outcome, exit: Number.isInteger(exit) ? exit : null, duration_ms: Number.isFinite(duration) ? duration : null });
       const limitMin = timeoutMin || (actionOf(before) || {}).timeout_min || 0;
-      record('ended', () => finishRecord(before.id, { outcome, exit, duration, terminalId, timeoutMin: limitMin, log, reason, lostName, at }));
+      // A tcli call of the run was refused (its grant was revoked or lacks the scope): the run is failed with that reason, whatever its exit status was, so the
+      // item goes to Needs you (R7 of "Schedule grants" in docs/design/attention-schedules.md).
+      const first = Array.isArray(refusals) && refusals.length && refusals[0] && typeof refusals[0] === 'object' ? refusals[0] : null;
+      const refusedAt = first ? scheduling.clockIn(Number.isFinite(Date.parse(first.at)) ? Date.parse(first.at) : atMs, zoneOf(before)) : null;
+      const refusedText = first ? SCRIPT_NOTES.refused(String(first.message || first.code || 'refused').replace(/\s+/g, ' ').trim().slice(0, 200), refusedAt) : null;
+      record('ended', () => finishRecord(before.id, { outcome, exit, duration, terminalId, timeoutMin: limitMin, log, reason, lostName, at, refused: refusedText }));
       const fields = { script_runs: JSON.stringify(runs), updated_at: at };
-      const ok = outcome === 'exit' && exit === 0;
+      const ok = outcome === 'exit' && exit === 0 && !first;
       let status;
       if (ok) {
         status = runDone(before, fields, at);
       } else {
         const time = scheduling.clockIn(atMs, zoneOf(before));
         status = 'waiting_user';
-        fields.attention_reason = outcome === 'exit' ? SCRIPT_NOTES.exit(exit, time) : outcome === 'timeout' ? SCRIPT_NOTES.timeout(timeoutMin || (actionOf(before) || {}).timeout_min || 0, time) : SCRIPT_NOTES.ended(null, time);
+        fields.attention_reason = first ? refusedText : outcome === 'exit' ? SCRIPT_NOTES.exit(exit, time) : outcome === 'timeout' ? SCRIPT_NOTES.timeout(timeoutMin || (actionOf(before) || {}).timeout_min || 0, time) : SCRIPT_NOTES.ended(null, time);
         if (before.schedule) fields.schedule_state = 'due';
         fields.context = withTerminal(before, run.task_id || (actionOf(before) || {}).task_id, terminalId, run.instance || null);
         fields.sort_order = topOrder();
@@ -1299,7 +1394,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       if (status !== before.status) fields.completed_at = FINISHED.has(status) ? at : null;
       writeFields(before.id, fields);
       const item = get(before.id);
-      const data = { terminal_id: terminalId, outcome, exit: run.exit, duration_ms: run.duration_ms };
+      const data = { terminal_id: terminalId, outcome, exit: run.exit, duration_ms: run.duration_ms, ...(first ? { refused: true } : {}) };
       const event = writeEvent(before.id, at, actorOf(actor), ok ? 'script_done' : 'script_failed', before.status, item.status, data);
       return { kind: 'updated', item, previous: rowToItem(before), event };
     })();
@@ -1490,6 +1585,75 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     return { item: fired.item, run };
   }
 
+  // ---- The page's view of a script's grant (GET /:id/grant, POST /:id/grant/revoke and /reissue; "Schedule grants" in docs/design/attention-schedules.md) ----
+  // -> { item_id, action: 'remind' | 'prompt' | 'script', state, engine?, scopes?, grant? }. state: 'none' (no script, or no grant yet), 'active', 'revoked',
+  // 'offline' (the engine that runs the script cannot be reached), 'unsupported' (that engine runs an older version, or no grants here). A prompt uses the
+  // permissions of its session (`uses_session`). The token is never in it.
+  const grantFailure = (error, action) => {
+    const name = remotePrompts && remotePrompts.adapter.engineName(action) || 'The other device';
+    if (error && error.code === 'OLD_ENGINE') return new AttentionError('GRANT_ENGINE_OLD', `${name} needs an update to give this script its own permissions`, 409);
+    if (error && error.code === 'OFFLINE') return new AttentionError('GRANT_ENGINE_OFFLINE', `${name} cannot be reached`, 409);
+    return error instanceof AttentionError ? error : new AttentionError('GRANT_FAILED', 'The authorization could not be changed', 502);
+  };
+  async function grantInfo(id) {
+    const row = selectItem.get(Number(id));
+    if (!row) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
+    const action = actionOf(row);
+    const base = { item_id: row.id, action: action ? action.kind : 'remind' };
+    if (!action || action.kind !== 'script') return { ...base, state: 'none', ...(action ? { uses_session: true } : {}) };
+    const scopes = Array.isArray(action.grant_scopes) ? action.grant_scopes : require('./schedule-grants').SCOPES.slice();
+    const remote = remoteAction(action);
+    const engine = remote ? { instance: action.instance, name: remotePrompts.adapter.engineName(action) || null, local: false } : { instance: selfInstance(), name: null, local: true };
+    if (!grantHook || !selfInstance()) return { ...base, state: 'unsupported', engine, scopes };
+    try {
+      const grant = remote ? ((await remotePrompts.adapter.readGrant(action, { owner_instance: selfInstance(), item_id: row.id })) || {}).grant || null : grantHook.service.forItem(selfInstance(), row.id);
+      return { ...base, engine, scopes, grant, state: !grant ? 'none' : grant.revoked_at ? 'revoked' : 'active' };
+    } catch (error) {
+      return { ...base, engine, scopes, grant: null, state: error && error.code === 'OLD_ENGINE' ? 'unsupported' : 'offline' };
+    }
+  }
+  // A timeline entry for a grant change the person made (no token in it).
+  function grantEvent(id, type, data) {
+    const change = db.transaction(() => {
+      const current = selectItem.get(Number(id));
+      if (!current) return null;
+      const event = writeEvent(current.id, stamp(), 'user', type, current.status, current.status, data);
+      const item = rowToItem(current);
+      return { kind: 'updated', item, previous: item, event };
+    })();
+    if (change) emit(change);
+  }
+  function scriptRow(id, tagent) {
+    if (tagent) throw scriptNeedsPerson();
+    const row = selectItem.get(Number(id));
+    if (!row) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
+    const action = actionOf(row);
+    if (!action || action.kind !== 'script') throw new AttentionError('NOT_A_SCRIPT', 'Only a script has its own permissions', 409);
+    if (!grantHook || !selfInstance()) throw new AttentionError('GRANT_UNSUPPORTED', 'Permissions of scripts are not available here', 409);
+    return { row, action };
+  }
+  async function revokeGrant(id, { tagent = null } = {}) {
+    const { row, action } = scriptRow(id, tagent);
+    const reason = grantHook.service.REVOKED_BY_PERSON;
+    try {
+      if (remoteAction(action)) await remotePrompts.adapter.revokeGrant(action, { owner_instance: selfInstance(), item_id: row.id, reason });
+      else grantHook.service.revokeItem(selfInstance(), row.id, reason);
+    } catch (error) { throw grantFailure(error, action); }
+    grantEvent(row.id, 'grant_revoked', { reason });
+    return grantInfo(id);
+  }
+  async function reissueGrant(id, { tagent = null } = {}) {
+    const { row, action } = scriptRow(id, tagent);
+    const body = grantBody(row, action);
+    let result;
+    try {
+      result = remoteAction(action) ? await remotePrompts.adapter.syncGrant(action, body, { force: true }) : ensureLocal(body, { force: true });
+    } catch (error) { throw grantFailure(error, action); }
+    const grant = result && result.grant;
+    grantEvent(row.id, 'grant_issued', { grant: grant ? grant.id : null, scopes: grant ? grant.scopes : [], when: 'person' });
+    return grantInfo(id);
+  }
+
   // GET /:id/runs and /:id/runs/:runId/log: the records of an item of this engine (404 for an item that is not here).
   function runs(id, query = {}) {
     const row = selectItem.get(Number(id));
@@ -1628,7 +1792,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const setRemotePrompts = value => { remotePrompts = value || null; };
 
   return { list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
-    fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, preview, setSessions, setRemotePrompts, timeZone: zone,
+    fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, preview, setSessions, setRemotePrompts, setGrants, settleGrants, grantInfo, revokeGrant, reissueGrant, timeZone: zone,
     issueTerminalToken, revokeTerminalToken, terminalTokenCount, createPairing, pairingStatus, cancelPairing, claimPairing, getGuide: guide.get, saveGuide: guide.save };
 }
 
@@ -1644,7 +1808,7 @@ function defaultService() {
 
 module.exports = {
   createAttentionService, defaultService, ensureTreeColumns, ensureScheduleColumns, rowToItem, groupOf, GROUPS, AttentionError, PAIRING, TOKEN_SCOPES, ACTIVITY_KINDS, PENDING_KINDS, STATUSES, PRIORITIES, FINISHED, LIMITS, TOKEN_PATTERN, hashToken,
-  recentFinishedOf, DELETE_CHILDREN_CAPABILITY,
+  recentFinishedOf, DELETE_CHILDREN_CAPABILITY, GRANT_REASONS,
   // In-process subscribers (notifiers) of this server's list.
   onChange: fn => defaultService().onChange(fn),
 };

@@ -372,6 +372,10 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   // ATTENTION_OWNER_OFFLINE for a linked owner) or 404 for an unknown item, never an empty list.
   router.get('/copies/:owner/:itemId/runs', copyCall('GET', '/runs'));
   router.get('/copies/:owner/:itemId/runs/:runId/log', copyCall('GET', '/runs/log'));
+  // The permissions of a script are read and changed on the owner too: a copy answers the owner's refusal (409), never a state.
+  router.get('/copies/:owner/:itemId/grant', copyCall('GET', '/grant'));
+  router.post('/copies/:owner/:itemId/grant/revoke', copyCall('POST', '/grant/revoke'));
+  router.post('/copies/:owner/:itemId/grant/reissue', copyCall('POST', '/grant/reissue'));
 
   router.post('/', wrap((req, res) => res.status(201).json(service.create(req.body, { actor: actor(req), defaultSource: defaultSource(req), tagent: tagentOf(req) }))));
 
@@ -441,6 +445,17 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   // Run records ("Run records" in docs/design/attention-schedules.md): the session and every token, a terminal's own token included (reading them
   // changes nothing; the script's source is never in them).
   runRoutes(router, () => service);
+
+  // The permissions of a script ("Schedule grants" in docs/design/attention-schedules.md): the state of its grant (never the token) for the session and every
+  // token; revoking and issuing a new one are the person's (the page, a CLI token made in Settings), a terminal's own token gets 403 SCRIPT_NEEDS_PERSON.
+  const grantRoute = handler => (req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return Promise.resolve().then(() => handler(id, req)).then(answer => res.json(answer)).catch(error => sendFailure(res, error));
+  };
+  router.get('/:id/grant', grantRoute(id => service.grantInfo(id)));
+  router.post('/:id/grant/revoke', grantRoute((id, req) => service.revokeGrant(id, { tagent: tagentOf(req) })));
+  router.post('/:id/grant/reissue', grantRoute((id, req) => service.reissueGrant(id, { tagent: tagentOf(req) })));
 
   router.use((req, res) => sendError(res, 404, 'NOT_FOUND', 'Not found'));
 
@@ -533,7 +548,7 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
 // - Event actor: 'user'. An Engine token is the same person on another device, as in the browser; it is not a CLI or listener token.
 // - The stream ends when `tokenActive(tokenId)` turns false (the token was revoked or its service link removed), checked at every heartbeat.
 // - `getService` / `getSummary` are asked on each request, so the router can be made when routes/engine-v1.js loads, before server.js made the summary.
-function createEngineAttentionRouter({ through = () => null, prompt = null, scriptHost = null, service = null, getService = null, summary = null, getSummary = null, authenticate, instanceId = () => null, tokenActive = () => true, owner = () => require('../services/single-user').ensureSingleUser().login, heartbeatMs = 25000 } = {}) {
+function createEngineAttentionRouter({ through = () => null, prompt = null, scriptHost = null, grants = null, service = null, getService = null, summary = null, getSummary = null, authenticate, instanceId = () => null, tokenActive = () => true, owner = () => require('../services/single-user').ensureSingleUser().login, heartbeatMs = 25000 } = {}) {
   if (!service && !getService) throw new Error('createEngineAttentionRouter needs the attention service');
   if (typeof authenticate !== 'function') throw new Error('createEngineAttentionRouter needs authenticate');
   const items = () => service || getService();
@@ -580,6 +595,35 @@ function createEngineAttentionRouter({ through = () => null, prompt = null, scri
     if (res.headersSent) return undefined;
     return answer ? res.json(answer) : sendError(res, 404, 'SCRIPT_RUN_NOT_FOUND', 'This device does not know that script run');
   }));
+  // The schedule grants of the scripts that run on this engine ("Schedule grants" in docs/design/attention-schedules.md, capability attention:schedule-grants):
+  // the main engine makes, reads and revokes the grant of a script action here. engine:admin, like the script runs. The answer never has the token.
+  const grantsOf = () => (typeof grants === 'function' ? grants() : grants);
+  const grantError = (res, error) => (error && error.code && error.statusCode ? sendError(res, error.statusCode, error.code, error.message) : sendError(res, 500, 'GRANT_FAILED', 'The authorization could not be changed'));
+  const grantKey = source => {
+    const owner = typeof source.owner === 'string' ? source.owner : source.owner_instance;
+    const item = Number(source.item !== undefined ? source.item : source.item_id);
+    if (typeof owner !== 'string' || !/^[A-Za-z0-9._:-]{1,100}$/.test(owner) || !Number.isSafeInteger(item) || item < 1) throw Object.assign(new Error('Name the scheduled task'), { code: 'VALIDATION_FAILED', statusCode: 400 });
+    return { owner, item };
+  };
+  router.put('/schedule-grants', admin, parseJson, wrap((req, res) => {
+    const service = grantsOf();
+    if (!service) return sendError(res, 404, 'GRANT_UNAVAILABLE', 'Schedule grants are not available on this device');
+    try { const result = service.ensure(require('../services/schedule-grants').cleanRequest(req.body)); return res.json({ change: result.change, grant: result.grant }); } catch (error) { return grantError(res, error); }
+  }));
+  router.get('/schedule-grants', admin, wrap((req, res) => {
+    const service = grantsOf();
+    if (!service) return sendError(res, 404, 'GRANT_UNAVAILABLE', 'Schedule grants are not available on this device');
+    try { const { owner, item } = grantKey(req.query); return res.json({ grant: service.forItem(owner, item) }); } catch (error) { return grantError(res, error); }
+  }));
+  router.post('/schedule-grants/revoke', admin, parseJson, wrap((req, res) => {
+    const service = grantsOf();
+    if (!service) return sendError(res, 404, 'GRANT_UNAVAILABLE', 'Schedule grants are not available on this device');
+    try {
+      const { owner, item } = grantKey(req.body && typeof req.body === 'object' ? req.body : {});
+      const reason = typeof req.body.reason === 'string' && req.body.reason.trim() ? req.body.reason.trim().slice(0, 200) : 'Revoked';
+      return res.json({ grant: service.revokeItem(owner, item, reason) });
+    } catch (error) { return grantError(res, error); }
+  }));
   // While another engine is the main one the tasks are not here: a list is empty and nothing can be changed (409), so no page lists them twice.
   router.use((req, res, next) => {
     const note = through();
@@ -614,6 +658,15 @@ function createEngineAttentionRouter({ through = () => null, prompt = null, scri
   }));
   // Run records (capability attention:runs).
   runRoutes(router, items, read);
+  // The permissions of a script on this engine, for the page of a linked engine (the proxy): read with attention:read, changed with attention:write.
+  const engineGrant = (handler, guard) => router[handler.method](handler.path, guard, wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return Promise.resolve().then(() => handler.run(id)).then(answer => res.json(answer)).catch(error => sendFailure(res, error));
+  }));
+  engineGrant({ method: 'get', path: '/:id/grant', run: id => items().grantInfo(id) }, read);
+  engineGrant({ method: 'post', path: '/:id/grant/revoke', run: id => items().revokeGrant(id) }, write);
+  engineGrant({ method: 'post', path: '/:id/grant/reissue', run: id => items().reissueGrant(id) }, write);
   router.get('/:id', read, wrap((req, res) => {
     const id = idOf(req.params.id);
     const found = id === null ? null : items().detail(id);

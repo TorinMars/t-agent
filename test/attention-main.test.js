@@ -22,6 +22,7 @@ const { createAttentionMain, allowsHomeRequest, ownsRequest, remotePrompts, FEAT
 const { createTransfer } = require('../services/attention-transfer');
 const { createAttentionScheduler } = require('../services/attention-scheduler');
 const { createScriptHost } = require('../services/attention-script-host');
+const { createScheduleGrants } = require('../services/schedule-grants');
 const { createSettingsSync } = require('../services/settings-sync');
 const { createEngineSettingsSyncRouter } = require('../routes/settings-sync');
 const mainEngineModule = require('../services/main-engine');
@@ -50,7 +51,8 @@ function folder(t, prefix) {
 }
 
 // Engines in this process. `capabilities`: what an engine lists in /v1/info (default: the sync, the home and the tasks on the main engine).
-async function makeNetwork(t, names, { links: pairs, capabilities = {} } = {}) {
+// `grants`: the names of the engines that give a script its own authorization (the others stand for an older version without the routes).
+async function makeNetwork(t, names, { links: pairs, capabilities = {}, grants = [] } = {}) {
   const sides = {};
   for (const name of names) {
     const dir = folder(t, `t-agent-attention-main-${name}-`);
@@ -83,6 +85,8 @@ async function makeNetwork(t, names, { links: pairs, capabilities = {} } = {}) {
       return body;
     };
     side.service = createAttentionService({ db, now: () => new Date(side.clock) });
+    side.grants = grants.includes(name) ? createScheduleGrants({ db }) : null;
+    if (side.grants) side.service.setGrants({ service: side.grants, instance: () => instanceId });
     side.main = mainEngineModule.createMainEngine({
       db, settingsSync: side.settingsSync, serviceLinks: side.links, request: side.request, identity, isCompany: () => Boolean(side.company),
       readInfo: peer => side.request(peer.baseUrl, '/v1/info', peer.token),
@@ -116,6 +120,7 @@ async function makeNetwork(t, names, { links: pairs, capabilities = {} } = {}) {
       through: () => (side.attention.mode() === 'through' ? { instance_id: side.attention.status().instance_id, name: side.attention.status().name } : null),
       prompt: ({ task_id: taskId, terminal_id: terminalId, text }) => { side.prompts.push({ taskId, terminalId, text }); return 'sent'; },
       scriptHost: () => side.scriptHost,
+      grants: side.grants,
     }));
     // The terminals of this engine, as the script host and a local run see them: each run is kept in `scripts` with its onEnd, so a test ends it.
     side.sessions = {
@@ -124,7 +129,7 @@ async function makeNetwork(t, names, { links: pairs, capabilities = {} } = {}) {
       removeTerminal: (taskId, terminalId) => { side.removed.push(`${taskId}:${terminalId}`); return true; },
       check: () => 'idle', send: () => true,
     };
-    side.scriptHost = createScriptHost({ sessions: side.sessions });
+    side.scriptHost = createScriptHost({ sessions: side.sessions, grants: side.grants });
     const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     t.after(() => new Promise(resolve => { side.attention.stop(); side.home.stop(); server.closeAllConnections(); server.close(resolve); }));
     side.base = `http://127.0.0.1:${server.address().port}`;
@@ -166,13 +171,16 @@ const markEverywhere = (sides, mainName) => { for (const side of Object.values(s
 test('the requests the main engine runs for another engine: the item routes and nothing else', () => {
   const yes = [['GET', '/attention-home'], ['POST', '/attention-home'], ['GET', '/attention-home?limit=5'], ['GET', '/attention-home/12'], ['PATCH', '/attention-home/12'], ['DELETE', '/attention-home/12?children=lift'],
     ['POST', '/attention-home/12/move'], ['POST', '/attention-home/12/snooze'], ['POST', '/attention-home/engine-a-1f:7/restore'], ['GET', '/attention-home/by-ref/claude:x'], ['PUT', '/attention-home/by-ref/claude:x'],
-    ['GET', '/attention-home/12/runs'], ['GET', '/attention-home/12/runs/3/log'], ['POST', '/attention-home/schedule/preview'], ['GET', '/attention-home/changes?after=-'], ['POST', '/attention-home/import'], ['POST', '/attention-home/import/commit']];
+    ['GET', '/attention-home/12/runs'], ['GET', '/attention-home/12/runs/3/log'], ['GET', '/attention-home/12/grant'], ['POST', '/attention-home/12/grant/revoke'], ['POST', '/attention-home/12/grant/reissue'], ['POST', '/attention-home/schedule/preview'], ['GET', '/attention-home/changes?after=-'], ['POST', '/attention-home/import'], ['POST', '/attention-home/import/commit']];
   const no = [['GET', '/attention'], ['GET', '/attention-home/tokens'], ['POST', '/attention-home/tokens'], ['GET', '/attention-home/settings/summary'], ['GET', '/attention-home/plugins'], ['PUT', '/attention-home'], ['DELETE', '/attention-home'],
-    ['POST', '/attention-home/12'], ['GET', '/attention-home/../api/tasks'], ['GET', '/attention-home/market'], ['POST', '/attention-home/pairing'], ['GET', '/attention-home/12/x'], ['GET', undefined]];
+    ['POST', '/attention-home/12'], ['GET', '/attention-home/../api/tasks'], ['GET', '/attention-home/market'], ['POST', '/attention-home/pairing'], ['GET', '/attention-home/12/x'], ['POST', '/attention-home/12/grant'], ['GET', '/attention-home/12/grant/revoke'], ['POST', '/attention-home/12/grant/other'], ['GET', undefined]];
   for (const [method, route] of yes) assert.equal(allowsHomeRequest(method, route), true, `${method} ${route}`);
   for (const [method, route] of no) assert.equal(allowsHomeRequest(method, route), false, `${method} ${route}`);
   assert.equal(ownsRequest('GET', '/'), true);
   assert.equal(ownsRequest('POST', '/5/move'), true);
+  assert.equal(ownsRequest('GET', '/5/grant'), true);
+  assert.equal(ownsRequest('POST', '/5/grant/revoke'), true);
+  assert.equal(ownsRequest('GET', '/changes'), false);
   assert.equal(ownsRequest('GET', '/tokens'), false);
   assert.equal(ownsRequest('GET', '/stream'), false);
   assert.equal(ownsRequest('GET', '/copies/x'), false);
@@ -674,4 +682,141 @@ test('the macOS window\'s service: this machine\'s own while there is no main, t
   stop();
   setOnline(B, 'A', false);
   await assert.rejects(() => window.list({ limit: 10 }), error => error.statusCode === 503 && error.body.error === 'ATTENTION_MAIN_OFFLINE');
+});
+
+// "Schedule grants" in docs/design/attention-schedules.md: the item is on the main engine, the script runs on another engine, and the grant is made on the
+// engine that runs it. The page reads and changes it through the main, and a tcli refusal of the run comes back with the end of the run.
+async function scriptNetwork(t, { grants = ['A', 'B'] } = {}) {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']], grants });
+  markEverywhere({ A, B }, 'A');
+  A.service.setSessions(A.sessions);
+  A.service.setRemotePrompts(remotePrompts({ serviceLinks: A.links, request: A.request, instance: () => A.instanceId, waitS: 1, retryMs: 20, now: () => A.clock }));
+  return { A, B };
+}
+const scriptBody = (extra = {}) => ({ title: 'Nightly', schedule: { kind: 'repeat', rule: { freq: 'daily', time: '09:30' } }, then_action: { kind: 'script', task_id: '8', script: 'echo hi', timeout_min: 5, ...extra } });
+
+test('a script on another engine gets its own grant there: made at save, read and changed through the main, refused calls come back with the end of the run', async t => {
+  const { A, B } = await scriptNetwork(t);
+  const made = await B.page('POST', '', scriptBody({ grant_scopes: ['oss'] }));
+  assert.equal(made.status, 201);
+  const id = made.body.id;
+  assert.deepEqual(made.body.then_action.grant_scopes, ['oss']);
+  const first = await until(() => B.grants.forItem(A.instanceId, id), 'the grant is made on B at save');
+  assert.deepEqual([first.scopes, first.item_title, first.task_id, first.revoked_at], [['oss'], 'Nightly', 8, null]);
+  assert.equal(A.grants.forItem(A.instanceId, id), null, 'nothing is made on the main');
+
+  // The page of either engine reads it through the main; no token in it.
+  for (const side of [A, B]) {
+    const info = await side.page('GET', `/${id}/grant`);
+    assert.equal(info.status, 200, JSON.stringify(info.body));
+    assert.deepEqual([info.body.state, info.body.action, info.body.engine.local, info.body.engine.instance, info.body.grant.id, info.body.scopes], ['active', 'script', false, B.instanceId, first.id, ['oss']]);
+    assert.equal(JSON.stringify(info.body).includes('tsg_'), false);
+  }
+  assert.equal((await A.cli('GET', `/${id}/grant`)).status, 200);
+
+  // The run on B carries the grant, and the main hears the refusals with its end.
+  const run = await A.page('POST', `/${id}/run-now`);
+  assert.equal(run.status, 200);
+  await until(() => B.scripts.length === 1, 'B runs the script');
+  assert.equal(B.scripts[0].grantId, first.id);
+  B.scripts[0].onEnd({
+    outcome: 'exit', exit: 0, duration_ms: 20, terminal_id: 'b-run-1', log: { log: 'ok\n', truncated: false, bytes: 3 },
+    refusals: [{ at: '2026-12-05T09:30:01.000Z', code: 'TCLI_GRANT_SCOPE', scope: 'browser', message: 'The scheduled task “Nightly” is not allowed to use browser' }],
+  });
+  const refused = await until(() => { const item = A.service.get(id); return item.status === 'waiting_user' ? item : null; }, 'a refused run needs the person');
+  assert.match(refused.attention_reason, /^tcli was refused at \d\d:\d\d: The scheduled task “Nightly” is not allowed to use browser$/);
+  const record = A.db.prepare('SELECT outcome, summary FROM attention_runs WHERE item_id = ? ORDER BY id DESC').get(id);
+  assert.equal(record.outcome, 'failed');
+  assert.match(record.summary, /tcli was refused at \d\d:\d\d/);
+
+  // Revoke by the person (from B's page, through the main), then a new one.
+  const revoked = await B.page('POST', `/${id}/grant/revoke`, {});
+  assert.deepEqual([revoked.status, revoked.body.state, revoked.body.grant.revoked_reason], [200, 'revoked', 'Revoked by you']);
+  assert.equal(B.grants.verify(B.grants.tokenFor(first.id)).error, 'GRANT_REVOKED');
+  assert.ok(A.service.get(id) && (await A.page('GET', `/${id}`)).body.events.some(event => event.type === 'grant_revoked'));
+  const second = await A.page('POST', `/${id}/grant/reissue`, {});
+  assert.deepEqual([second.status, second.body.state, second.body.grant.id === first.id], [200, 'active', false]);
+
+  // The script text changes: a new grant, the old one revoked.
+  const edited = await A.page('PATCH', `/${id}`, { then_action: { kind: 'script', task_id: '8', script: 'echo bye', timeout_min: 5, grant_scopes: ['oss'] } });
+  assert.equal(edited.status, 200, JSON.stringify(edited.body));
+  const third = await until(() => { const grant = B.grants.forItem(A.instanceId, id); return grant && grant.id !== second.body.grant.id && !grant.revoked_at ? grant : null; }, 'a new grant for the new text');
+  assert.equal(B.grants.get(second.body.grant.id).revoked_reason, 'The script changed');
+
+  // The script moves to a task of the main itself: B's grant ends ("moved"), the main makes its own.
+  const moved = await A.page('PATCH', `/${id}`, { then_action: { kind: 'script', task_id: '3', script: 'echo bye', timeout_min: 5, instance: A.instanceId } });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  await until(() => B.grants.get(third.id).revoked_at, 'B revokes its grant');
+  assert.equal(B.grants.get(third.id).revoked_reason, 'The script moved to another engine');
+  assert.ok(A.grants.forItem(A.instanceId, id) && !A.grants.forItem(A.instanceId, id).revoked_at, 'the main holds the grant now');
+
+  // The action becomes a prompt: the script's grant ends ("changed"), and a prompt has none.
+  const back = await A.page('PATCH', `/${id}`, { then_action: { kind: 'prompt', task_id: '7', terminal_id: 'term-1', text: 'hi' } });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.equal(A.grants.forItem(A.instanceId, id).revoked_reason, 'The action changed');
+  const info = await A.page('GET', `/${id}/grant`);
+  assert.deepEqual([info.body.state, info.body.uses_session], ['none', true]);
+  assert.equal((await A.page('POST', `/${id}/grant/revoke`, {})).status, 409);
+});
+
+test('deleting the task or removing the script revokes the grant on the engine that runs it; a prompt has no grant', async t => {
+  const { A, B } = await scriptNetwork(t);
+  const one = (await B.page('POST', '', scriptBody())).body.id;
+  const two = (await B.page('POST', '', { ...scriptBody(), title: 'Second' })).body.id;
+  const g1 = await until(() => B.grants.forItem(A.instanceId, one), 'grant one');
+  const g2 = await until(() => B.grants.forItem(A.instanceId, two), 'grant two');
+  assert.deepEqual(g1.scopes, ['browser', 'oss', 'notify', 'mindmap']);
+  assert.equal((await B.page('DELETE', `/${one}`)).status, 204);
+  await until(() => B.grants.get(g1.id).revoked_at, 'the delete reaches B');
+  assert.equal(B.grants.get(g1.id).revoked_reason, 'The scheduled task was deleted');
+  assert.equal((await B.page('PATCH', `/${two}`, { then_action: null, schedule: null })).status, 200);
+  await until(() => B.grants.get(g2.id).revoked_at, 'the removal reaches B');
+  assert.equal(B.grants.get(g2.id).revoked_reason, 'The script was removed');
+  const prompt = (await A.page('POST', '', { title: 'Ask', schedule: { kind: 'once', at: '2026-12-06T10:00' }, then_action: { kind: 'prompt', task_id: '7', terminal_id: 'term-1', text: 'hi' } })).body.id;
+  const info = await A.page('GET', `/${prompt}/grant`);
+  assert.deepEqual([info.status, info.body.state, info.body.action, info.body.uses_session], [200, 'none', 'prompt', true]);
+  assert.equal((await A.page('POST', `/${prompt}/grant/revoke`, {})).status, 409);
+});
+
+test('an agent token cannot revoke or reissue a grant; the engine API of grants needs the link', async t => {
+  const { A, B } = await scriptNetwork(t);
+  const id = (await B.page('POST', '', scriptBody())).body.id;
+  await until(() => B.grants.forItem(A.instanceId, id), 'the grant');
+  for (const verb of ['revoke', 'reissue']) {
+    const refused = await A.agent('POST', `/${id}/grant/${verb}`, {});
+    assert.deepEqual([refused.status, refused.body.error], [403, 'SCRIPT_NEEDS_PERSON'], verb);
+  }
+  assert.equal(B.grants.forItem(A.instanceId, id).revoked_at, null);
+  const bare = await fetch(`${B.base}/v1/attention/schedule-grants?owner=${A.instanceId}&item=${id}`);
+  assert.equal(bare.status, 401);
+});
+
+test('an engine without the grant routes runs the script without a grant and says so on the page', async t => {
+  const { A, B } = await scriptNetwork(t, { grants: ['A'] });
+  const made = await B.page('POST', '', scriptBody());
+  const id = made.body.id;
+  assert.equal(made.status, 201);
+  const run = await A.page('POST', `/${id}/run-now`);
+  assert.equal(run.status, 200);
+  await until(() => B.scripts.length === 1, 'B runs the script without a grant');
+  assert.equal(B.scripts[0].grantId, undefined);
+  const info = await A.page('GET', `/${id}/grant`);
+  assert.deepEqual([info.status, info.body.state, info.body.engine.name], [200, 'unsupported', 'B']);
+  const revoke = await A.page('POST', `/${id}/grant/revoke`, {});
+  assert.deepEqual([revoke.status, revoke.body.error], [409, 'GRANT_ENGINE_OLD']);
+  assert.match(revoke.body.message, /needs an update to give this script its own permissions/);
+});
+
+test('an engine that is offline: the grant of its script cannot be read or changed, and a script started before is not lost', async t => {
+  const { A, B } = await scriptNetwork(t);
+  const id = (await B.page('POST', '', scriptBody())).body.id;
+  const grant = await until(() => B.grants.forItem(A.instanceId, id), 'the grant');
+  setOnline(A, 'B', false);
+  const info = await A.page('GET', `/${id}/grant`);
+  assert.deepEqual([info.status, info.body.state], [200, 'offline']);
+  const revoke = await A.page('POST', `/${id}/grant/revoke`, {});
+  assert.deepEqual([revoke.status, revoke.body.error], [409, 'GRANT_ENGINE_OFFLINE']);
+  assert.equal(B.grants.get(grant.id).revoked_at, null);
+  setOnline(A, 'B', true);
+  assert.equal((await A.page('GET', `/${id}/grant`)).body.state, 'active');
 });

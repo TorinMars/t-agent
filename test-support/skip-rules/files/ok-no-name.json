@@ -1,0 +1,13 @@
+{
+  "format": "t-agent-skip-rules",
+  "version": 1,
+  "rules": [
+    {
+      "id": "a.b-c_1",
+      "app": "*",
+      "desc": [
+        "Skip"
+      ]
+    }
+  ]
+}

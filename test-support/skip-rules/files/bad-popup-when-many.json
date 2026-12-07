@@ -1,0 +1,48 @@
+{
+  "format": "t-agent-skip-rules",
+  "version": 1,
+  "name": "Fixture",
+  "rules": [
+    {
+      "id": "p1",
+      "kind": "popup",
+      "app": "com.example.app",
+      "when": [
+        {
+          "text": "Hi"
+        },
+        {
+          "text": "Hi"
+        },
+        {
+          "text": "Hi"
+        },
+        {
+          "text": "Hi"
+        },
+        {
+          "text": "Hi"
+        },
+        {
+          "text": "Hi"
+        },
+        {
+          "text": "Hi"
+        },
+        {
+          "text": "Hi"
+        },
+        {
+          "text": "Hi"
+        },
+        {
+          "text": "Hi"
+        },
+        {
+          "text": "Hi"
+        }
+      ],
+      "click": "back"
+    }
+  ]
+}

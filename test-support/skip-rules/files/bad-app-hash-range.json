@@ -1,0 +1,14 @@
+{
+  "format": "t-agent-skip-rules",
+  "version": 1,
+  "name": "Fixture",
+  "rules": [
+    {
+      "id": "r1",
+      "app_hash": 2147483648,
+      "text": [
+        "Skip"
+      ]
+    }
+  ]
+}

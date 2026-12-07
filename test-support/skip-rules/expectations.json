@@ -1,0 +1,633 @@
+{
+  "files": {
+    "ok-minimal.json": {
+      "ok": true,
+      "ids": [
+        "r1"
+      ]
+    },
+    "ok-no-name.json": {
+      "ok": true,
+      "ids": [
+        "a.b-c_1"
+      ]
+    },
+    "ok-full.json": {
+      "ok": true,
+      "ids": [
+        "splash-all",
+        "splash-hash",
+        "popup-text",
+        "popup-hash-back",
+        "popup-id"
+      ]
+    },
+    "ok-nulls-ignored.json": {
+      "ok": true,
+      "ids": [
+        "r1"
+      ]
+    },
+    "bad-top-level-array.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": null,
+          "field": null,
+          "code": "NOT_OBJECT"
+        }
+      ]
+    },
+    "bad-format.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": null,
+          "field": null,
+          "code": "BAD_FORMAT"
+        }
+      ]
+    },
+    "bad-version.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": null,
+          "field": null,
+          "code": "BAD_VERSION"
+        }
+      ]
+    },
+    "bad-rules-missing.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": null,
+          "field": null,
+          "code": "RULES_MISSING"
+        }
+      ]
+    },
+    "bad-name-type.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": null,
+          "field": "name",
+          "code": "INVALID_TYPE"
+        }
+      ]
+    },
+    "bad-name-long.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": null,
+          "field": "name",
+          "code": "TOO_LONG"
+        }
+      ]
+    },
+    "bad-rule-not-object.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": null,
+          "code": "NOT_OBJECT"
+        }
+      ]
+    },
+    "bad-id-missing.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "id",
+          "code": "MISSING"
+        }
+      ]
+    },
+    "bad-id-chars.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "id",
+          "code": "INVALID_VALUE"
+        }
+      ]
+    },
+    "bad-id-duplicate.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 1,
+          "field": "id",
+          "code": "DUPLICATE_ID"
+        }
+      ]
+    },
+    "bad-app-missing.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "app",
+          "code": "MISSING"
+        }
+      ]
+    },
+    "bad-app-name.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "app",
+          "code": "INVALID_VALUE"
+        }
+      ]
+    },
+    "bad-app-conflict.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "app_hash",
+          "code": "CONFLICT"
+        }
+      ]
+    },
+    "bad-app-hash-range.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "app_hash",
+          "code": "OUT_OF_RANGE"
+        }
+      ]
+    },
+    "bad-app-hash-type.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "app_hash",
+          "code": "INVALID_TYPE"
+        }
+      ]
+    },
+    "bad-activity.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "activity",
+          "code": "INVALID_VALUE"
+        }
+      ]
+    },
+    "bad-kind.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "kind",
+          "code": "INVALID_VALUE"
+        }
+      ]
+    },
+    "bad-no-matcher.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": null,
+          "code": "NO_MATCHER"
+        }
+      ]
+    },
+    "bad-text-type.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "text",
+          "code": "INVALID_TYPE"
+        }
+      ]
+    },
+    "bad-text-empty-list.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "text",
+          "code": "INVALID_VALUE"
+        }
+      ]
+    },
+    "bad-text-digits-only.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "text",
+          "code": "EMPTY_TEXT"
+        }
+      ]
+    },
+    "bad-text-long.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "text",
+          "code": "TOO_LONG"
+        }
+      ]
+    },
+    "bad-text-many.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "text",
+          "code": "TOO_MANY"
+        }
+      ]
+    },
+    "bad-desc-item-type.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "desc",
+          "code": "INVALID_TYPE"
+        }
+      ]
+    },
+    "bad-view-id-blank.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "view_id",
+          "code": "INVALID_VALUE"
+        }
+      ]
+    },
+    "bad-regex-compile.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "text_regex",
+          "code": "BAD_REGEX"
+        }
+      ]
+    },
+    "bad-regex-lookahead.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "text_regex",
+          "code": "BAD_REGEX"
+        }
+      ]
+    },
+    "bad-regex-backref.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "text_regex",
+          "code": "BAD_REGEX"
+        }
+      ]
+    },
+    "bad-regex-long.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "text_regex",
+          "code": "TOO_LONG"
+        }
+      ]
+    },
+    "bad-regex-type.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "text_regex",
+          "code": "INVALID_TYPE"
+        }
+      ]
+    },
+    "bad-window-range.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "window_s",
+          "code": "OUT_OF_RANGE"
+        }
+      ]
+    },
+    "bad-window-fraction.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "window_s",
+          "code": "OUT_OF_RANGE"
+        }
+      ]
+    },
+    "bad-taps-range.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "max_taps",
+          "code": "OUT_OF_RANGE"
+        }
+      ]
+    },
+    "bad-area-range.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "max_area",
+          "code": "OUT_OF_RANGE"
+        }
+      ]
+    },
+    "bad-area-type.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "max_area",
+          "code": "INVALID_TYPE"
+        }
+      ]
+    },
+    "bad-enabled-type.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "enabled",
+          "code": "INVALID_TYPE"
+        }
+      ]
+    },
+    "bad-popup-star.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "app",
+          "code": "INVALID_VALUE"
+        }
+      ]
+    },
+    "bad-popup-when-missing.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "when",
+          "code": "MISSING"
+        }
+      ]
+    },
+    "bad-popup-when-empty.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "when",
+          "code": "INVALID_VALUE"
+        }
+      ]
+    },
+    "bad-popup-when-entry.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "when",
+          "code": "INVALID_VALUE"
+        }
+      ]
+    },
+    "bad-popup-when-type.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "when",
+          "code": "INVALID_TYPE"
+        }
+      ]
+    },
+    "bad-popup-when-many.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "when",
+          "code": "TOO_MANY"
+        }
+      ]
+    },
+    "bad-popup-when-long.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "when",
+          "code": "TOO_LONG"
+        }
+      ]
+    },
+    "bad-popup-click-missing.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "click",
+          "code": "MISSING"
+        }
+      ]
+    },
+    "bad-popup-click-word.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "click",
+          "code": "INVALID_VALUE"
+        }
+      ]
+    },
+    "bad-popup-times.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "times",
+          "code": "OUT_OF_RANGE"
+        }
+      ]
+    },
+    "bad-popup-tap.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 0,
+          "field": "tap",
+          "code": "INVALID_VALUE"
+        }
+      ]
+    },
+    "bad-several.json": {
+      "ok": false,
+      "errors": [
+        {
+          "index": 1,
+          "field": "id",
+          "code": "MISSING"
+        },
+        {
+          "index": 1,
+          "field": "window_s",
+          "code": "OUT_OF_RANGE"
+        },
+        {
+          "index": 2,
+          "field": "click",
+          "code": "INVALID_VALUE"
+        },
+        {
+          "index": 2,
+          "field": "times",
+          "code": "OUT_OF_RANGE"
+        }
+      ]
+    }
+  },
+  "normalize": [
+    [
+      "\u8df3\u8fc7",
+      "\u8df3\u8fc7"
+    ],
+    [
+      "\u8df3\u8fc7 3",
+      "\u8df3\u8fc7"
+    ],
+    [
+      "3s \u8df3\u8fc7",
+      "\u8df3\u8fc7"
+    ],
+    [
+      "\u8df3\u8fc7(5)",
+      "\u8df3\u8fc7"
+    ],
+    [
+      "5 \u79d2\u540e\u8df3\u8fc7",
+      "\u8df3\u8fc7"
+    ],
+    [
+      "\u8df3\u8fc7\uff083\uff09",
+      "\u8df3\u8fc7"
+    ],
+    [
+      "\u8df3\u8fc7\u5e7f\u544a | 3",
+      "\u8df3\u8fc7\u5e7f\u544a"
+    ],
+    [
+      "\uff13s \u8df3\u8fc7",
+      "\u8df3\u8fc7"
+    ],
+    [
+      "  \u8df3\u8fc7  ",
+      "\u8df3\u8fc7"
+    ],
+    [
+      "Skip",
+      "skip"
+    ],
+    [
+      "SKIP",
+      "skip"
+    ],
+    [
+      "Skip Ad",
+      "skipad"
+    ],
+    [
+      "skip ads",
+      "skipads"
+    ],
+    [
+      "Skip 5s",
+      "skip"
+    ],
+    [
+      "skip (3)",
+      "skip"
+    ],
+    [
+      "5S Skip",
+      "skip"
+    ],
+    [
+      "Skip 3 sec",
+      "skip"
+    ],
+    [
+      "Skip ads: 3/5",
+      "skipads"
+    ],
+    [
+      "skip | 3",
+      "skip"
+    ],
+    [
+      "sKiP>",
+      "skip"
+    ],
+    [
+      "ships 3",
+      "ships"
+    ],
+    [
+      "3 ships",
+      "ships"
+    ],
+    [
+      "",
+      ""
+    ],
+    [
+      "12 34",
+      ""
+    ],
+    [
+      "(  )",
+      ""
+    ],
+    [
+      "\u8df3\u8fc7\u6b64\u6b65\u9aa4",
+      "\u8df3\u8fc7\u6b64\u6b65\u9aa4"
+    ]
+  ]
+}

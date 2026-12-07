@@ -40,7 +40,7 @@ function walk(dir) {
 
 test('the sources: core files import no android or androidx, the screens are outside core', () => {
   const names = CORE_FILES.map(file => path.basename(file));
-  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt']) {
+  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt']) {
     assert.ok(names.includes(expected), `${expected} is missing from core/: ${names.join(' ')}`);
   }
   for (const file of CORE_FILES) {
@@ -50,7 +50,7 @@ test('the sources: core files import no android or androidx, the screens are out
     assert.match(code, /^package local\.tagent\.android\.core$/m, `${path.basename(file)} has the wrong package`);
   }
   const uiNames = UI_FILES.map(file => path.basename(file));
-  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'BootReceiver.kt']) {
+  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt']) {
     assert.ok(uiNames.includes(expected), `${expected} is missing`);
   }
   // The unit tests exercise the pure files only.
@@ -104,8 +104,9 @@ test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no 
   assert.match(manifest, /android:configChanges="[^"]*orientation[^"]*screenSize[^"]*keyboard/);
   // The camera is not required: a phone without one can still type an address.
   assert.match(manifest, /android\.hardware\.camera" android:required="false"/);
-  // Only the main activity and the boot receiver (a protected broadcast of the system) are exported.
-  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 2);
+  // Only the main activity, the boot receiver (a protected broadcast of the system) and the accessibility service (only the system can bind it: it holds
+  // BIND_ACCESSIBILITY_SERVICE, which only the system can hold) are exported.
+  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 3);
   assert.match(manifest, /<receiver\s+android:name="\.BootReceiver"\s+android:exported="true">/);
   assert.ok(fs.existsSync(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml')), 'the adaptive icon');
   const icon = read(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml'));
@@ -402,4 +403,56 @@ test('Gradle runs the unit tests and builds the debug APK', { skip: skip || fals
   }
   assert.equal(failures, 0);
   assert.ok(tests >= 60, `only ${tests} unit tests ran`);
+});
+
+test('skipping of splash ads and pop-ups: the service, its configuration and its walls', () => {
+  const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
+  assert.match(manifest, /<service\s+android:name="\.SkipAdService"\s+android:exported="true"\s+android:label="@string\/skip_ads_service_label"\s+android:permission="android\.permission\.BIND_ACCESSIBILITY_SERVICE">/);
+  assert.match(manifest, /<action android:name="android\.accessibilityservice\.AccessibilityService" \/>/);
+  assert.match(manifest, /android:resource="@xml\/skip_ad_service"/);
+  // No permission was added for it, and the app cannot list every package (the package queries are the ones the screens need).
+  assert.doesNotMatch(manifest, /QUERY_ALL_PACKAGES|SYSTEM_ALERT_WINDOW|BIND_ACCESSIBILITY_SERVICE" \/>/);
+  assert.match(manifest, /<queries>[\s\S]*CATEGORY_HOME|<queries>[\s\S]*category\.HOME/);
+  const config = read(path.join(MAIN, 'res', 'xml', 'skip_ad_service.xml'));
+  assert.match(config, /android:accessibilityEventTypes="typeWindowStateChanged\|typeWindowContentChanged"/);
+  assert.match(config, /android:accessibilityFeedbackType="feedbackGeneric"/);
+  assert.match(config, /android:canRetrieveWindowContent="true"/);
+  assert.match(config, /android:canPerformGestures="true"/);
+  assert.match(config, /flagReportViewIds/);
+  assert.match(config, /android:notificationTimeout="\d+"/);
+  assert.match(config, /android:description="@string\/skip_ads_service_description"/);
+  assert.doesNotMatch(config, /typeAllMask|typeViewTextChanged|typeViewTextSelectionChanged|flagRequestFilterKeyEvents|canRequestFilterKeyEvents|flagRetrieveInteractiveWindows|canRequestTouchExplorationMode|canTakeScreenshot/);
+  const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
+  const description = /<string name="skip_ads_service_description">([^<]*)<\/string>/.exec(strings);
+  assert.ok(description, 'the service description exists');
+  assert.match(description[1], /Skip/);
+  assert.match(description[1], /reads nothing else/);
+  assert.match(description[1], /nothing leaves the phone/);
+  for (const name of ['settings_skip_ads', 'settings_skip_state_on', 'settings_skip_state_off', 'settings_skip_open', 'settings_skip_restricted_detail', 'settings_skip_counts', 'settings_skip_reset_title', 'settings_skip_rules_manage']) {
+    assert.ok(strings.includes(`name="${name}"`), `strings.xml lacks ${name}`);
+  }
+  assert.match(strings, /Allow restricted settings/);
+  // The walls of the service: it can reach no network, web view, bridge, engine, notification or login code, and it reads only its own two stores.
+  const service = read(path.join(KOTLIN, 'SkipAdService.kt'));
+  const code = service.split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+  for (const word of ['HttpCall', 'HttpURLConnection', 'java.net', 'okhttp', 'Socket', 'WebView', 'WebPage', 'CookieManager', 'JavascriptInterface', 'addJavascriptInterface', 'Live',
+    'SkipRulesSync', 'NotificationService', 'Notifier', 'NotificationManager', 'EngineStore', 'SavedEngine', 'startActivity', 'sendBroadcast', 'startService', 'ContentResolver',
+    'Settings.Secure', 'ClipboardManager', 'getSharedPreferences', 'SecretStore', 'AppLock']) {
+    assert.ok(!code.includes(word), `SkipAdService.kt refers to ${word}`);
+  }
+  assert.match(code, /PrefsStore\(this, SkipAdFiles\.PREFS\)/, 'the counts are in the file of their own');
+  assert.match(code, /SkipRulesFile\(this\)/, 'the rules are read from the copy on the phone');
+  assert.match(code, /AccessibilityService\(\)/);
+  // The file of the copy and of the fetch hold no network code either side of the wall: only SkipRulesSync fetches, and the app (not the service) calls it.
+  const sync = read(path.join(KOTLIN, 'SkipRulesSync.kt'));
+  assert.match(sync, /CookieManager/);
+  assert.doesNotMatch(read(path.join(KOTLIN, 'SkipRulesFile.kt')), /HttpCall|HttpURLConnection|java\.net|CookieManager/);
+  for (const file of [...CORE_FILES, ...UI_FILES].filter(name => !/(SkipRulesSync|SettingsActivity|MainActivity)\.kt$/.test(name))) {
+    assert.doesNotMatch(read(file), /SkipRulesSync\./, `${path.basename(file)} uses SkipRulesSync`);
+  }
+  // The counts file is not the file of the engine's settings.
+  assert.doesNotMatch(read(path.join(KOTLIN, 'SkipRulesFile.kt')), /"tagent"/);
+  assert.match(read(path.join(CORE, 'SkipAdStats.kt')), /per phone|per device|this phone/i, 'a comment says why the counts are kept per device');
+  // The pure files read nothing from the screen: the one node comes in as data (SkipNode), and nothing is written but a count.
+  assert.match(read(path.join(CORE, 'SkipAd.kt')), /class SkipNode\(/);
 });

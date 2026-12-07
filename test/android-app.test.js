@@ -50,7 +50,7 @@ test('the sources: core files import no android or androidx, the screens are out
     assert.match(code, /^package local\.tagent\.android\.core$/m, `${path.basename(file)} has the wrong package`);
   }
   const uiNames = UI_FILES.map(file => path.basename(file));
-  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt']) {
+  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt']) {
     assert.ok(uiNames.includes(expected), `${expected} is missing`);
   }
   // The unit tests exercise the pure files only.
@@ -157,15 +157,15 @@ test('the Material Design 2 theme: Material Components, dark, the project colour
   assert.match(themes, /cornerRadius">8dp/);
 });
 
-test('the page bridge: exactly four listeners, named as the page calls them', () => {
+test('the page bridge: exactly five listeners, named as the page calls them', () => {
   const policy = read(path.join(CORE, 'UrlPolicy.kt'));
-  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP\)/);
-  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp']]) {
+  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE\)/);
+  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp'], ['MESSAGE_GESTURE', 'tagentGesture']]) {
     assert.ok(policy.includes(`const val ${constant} = "${name}"`), `${constant} is not ${name}`);
   }
   // No other tagent* name is defined anywhere in the Kotlin code.
   const all = [...CORE_FILES, ...UI_FILES].map(read).join('\n');
-  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"']);
+  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentGesture"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"']);
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
   assert.match(page, /WebViewFeature\.WEB_MESSAGE_LISTENER/);
   assert.match(page, /addWebMessageListener\(webView, name, setOf\(rule\)\)/);
@@ -177,6 +177,29 @@ test('the page bridge: exactly four listeners, named as the page calls them', ()
   assert.match(page, /onShowFileChooser/);
   assert.match(page, /grantsMediaCapture/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentApp` \| `settings` \|/);
+  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentGesture` \|/);
+  // The handle's place leaves the system's edge swipe (Android 10+), and Back is held back for a touch that began on it.
+  assert.match(page, /systemGestureExclusionRects/);
+  const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
+  assert.match(activity, /override fun dispatchTouchEvent/);
+  assert.match(activity, /if \(backGuard\.blocks\(SystemClock\.uptimeMillis\(\)\)\) return/);
+});
+
+test('updates: the app installs the engine\'s newer app with the PackageInstaller, by itself where Android allows it', () => {
+  const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
+  assert.ok(manifest.includes('<uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />'));
+  assert.match(manifest, /<receiver\s+android:name="\.UpdateReceiver"\s+android:exported="false" \/>/);
+  const updater = read(path.join(KOTLIN, 'Updater.kt'));
+  assert.match(updater, /USER_ACTION_NOT_REQUIRED/);
+  assert.match(updater, /MessageDigest\.getInstance\("SHA-256"\)/);
+  assert.match(updater, /AppUpdate\.infoUrl\(base\)/);
+  assert.match(updater, /PendingIntent\.FLAG_MUTABLE/);
+  const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
+  assert.match(activity, /postDelayed\(installInBackground, AppUpdate\.INSTALL_DELAY_MS\)/);
+  assert.match(activity, /removeCallbacks\(installInBackground\)/);
+  // The engine's answer and file are the ones of services/android-apk.js.
+  const core = read(path.join(CORE, 'AppUpdate.kt'));
+  assert.ok(core.includes('"/api/system/android-app"') && core.includes('"/api/system/android-app/apk"'));
 });
 
 test('the pairing link contract matches the server (services/app-pairing.js)', () => {

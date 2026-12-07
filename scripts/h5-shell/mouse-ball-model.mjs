@@ -241,6 +241,18 @@ export function clampCentre(point, area, w, h) {
   const fit = (value, low, high) => (high < low ? (low + high) / 2 : clamp(value, low, high));
   return { x: fit(point.x, area.left + w / 2, area.right - w / 2), y: fit(point.y, area.top + h / 2, area.bottom - h / 2) };
 }
+// The place the Android app keeps free of the system's edge swipe, which takes a slide inward from the screen's edge as Back ("The mouse handle in
+// the Android app" in docs/design/android-app.md): the handle's touch box at `left`, `top`, widened to the screen's edge it sits on and
+// GESTURE_MARGIN taller above and below, in whole CSS pixels as "x,y,width,height" (the body of the app's `tagentGesture` listener).
+// `viewWidth`: the width of the page's viewport.
+export const GESTURE_MARGIN = 8;
+export function gestureArea({ left, top, edge, viewWidth }) {
+  const from = edge === 'left' ? 0 : Math.max(0, Math.floor(left));
+  const to = edge === 'left' ? Math.ceil(left + HANDLE.hitWidth) : Math.max(Math.ceil(viewWidth), Math.ceil(left + HANDLE.hitWidth));
+  const y = Math.max(0, Math.floor(top - GESTURE_MARGIN));
+  const bottom = Math.ceil(top + HANDLE.hitHeight + GESTURE_MARGIN);
+  return `${from},${y},${Math.max(1, to - from)},${Math.max(1, bottom - y)}`;
+}
 // The centre of the handle's bar at `place` in `area` (the visible terminal): on its edge, `inset` from it, at its height (by default HANDLE.bottom
 // above the bottom), kept so that its touch box stays inside the terminal.
 export function handleCentre(place, area) {

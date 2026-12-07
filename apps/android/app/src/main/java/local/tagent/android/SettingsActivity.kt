@@ -1,10 +1,7 @@
 package local.tagent.android
 
-import android.app.DownloadManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -16,7 +13,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
@@ -47,8 +43,7 @@ class SettingsActivity : AppCompatActivity() {
     private var engine: SavedEngine? = null
     private var connectedUrl: String? = null
     private var versionSubtitle: TextView? = null
-    private var updateId: Long = -1
-    private var receiver: BroadcastReceiver? = null
+    private var updateRow: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,11 +64,6 @@ class SettingsActivity : AppCompatActivity() {
         checkVersions()
     }
 
-    override fun onDestroy() {
-        receiver?.let { unregisterReceiver(it) }
-        receiver = null
-        super.onDestroy()
-    }
 
     // ---- Rows ----
 
@@ -114,6 +104,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun build() {
         list.removeAllViews()
         versionSubtitle = null
+        updateRow = null
 
         section(R.string.settings_engines)
         val current = engine
@@ -203,56 +194,41 @@ class SettingsActivity : AppCompatActivity() {
                 if (engineVersion != null) {
                     versionSubtitle?.text = getString(R.string.settings_version_value_engine, BuildConfig.VERSION_NAME, engineVersion)
                 }
-                if (update != null && VersionCompare.isNewer(update, BuildConfig.VERSION_NAME)) addUpdateRow(base, update)
+                val ready = Updater.get(this).ready
+                if (ready != null) addUpdateRow(base, ready)
+                else if (update != null && VersionCompare.isNewer(update, BuildConfig.VERSION_NAME)) addUpdateRow(base, update)
             }
         }
     }
 
+    // The update row: "Install version X" when the update is downloaded (Updater), else "Update to X", which downloads it first. Android's
+    // installer asks when it has to.
     private fun addUpdateRow(base: String, version: String) {
-        val item = row(getString(R.string.settings_update, version), getString(R.string.settings_update_detail)) { startUpdate(base, version) }
+        if (updateRow != null) return
+        val updater = Updater.get(this)
+        val ready = updater.ready
+        val title = if (ready != null) getString(R.string.settings_update_ready, ready) else getString(R.string.settings_update, version)
+        val detail = updater.lastError?.let { getString(R.string.settings_update_detail_error, it) } ?: getString(R.string.settings_update_detail)
+        val item = row(title, detail) { startUpdate(base) }
         item.title.setTextColor(getColor(R.color.primary))
+        updateRow = item.view
     }
 
-    private fun startUpdate(base: String, version: String) {
-        if (!packageManager.canRequestPackageInstalls()) {
-            Toast.makeText(this, R.string.settings_update_allow_install, Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-            return
-        }
-        try {
-            updateId = Downloads.enqueueApk(this, base + "/api/system/android-app/apk", version, "T-AgentAndroid/" + BuildConfig.VERSION_NAME)
-        } catch (e: Exception) {
-            Toast.makeText(this, R.string.settings_update_failed, Toast.LENGTH_LONG).show()
+    private fun startUpdate(base: String) {
+        val updater = Updater.get(this)
+        if (updater.ready != null) {
+            updater.install(byPerson = true)
+            Toast.makeText(this, R.string.settings_update_install, Toast.LENGTH_SHORT).show()
             return
         }
         Toast.makeText(this, R.string.settings_update_downloading, Toast.LENGTH_SHORT).show()
-        if (receiver == null) {
-            val done = object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1)
-                    if (id == updateId) openInstaller(id)
-                }
+        updater.check(base, force = true) { version ->
+            if (isFinishing || isDestroyed) return@check
+            if (version != null && updater.install(byPerson = true)) {
+                Toast.makeText(this, R.string.settings_update_install, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, R.string.settings_update_failed, Toast.LENGTH_LONG).show()
             }
-            ContextCompat.registerReceiver(this, done, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), ContextCompat.RECEIVER_EXPORTED)
-            receiver = done
         }
-    }
-
-    private fun openInstaller(id: Long) {
-        val manager = Downloads.manager(this)
-        val ok = manager.query(DownloadManager.Query().setFilterById(id)).use { cursor ->
-            cursor.moveToFirst() && cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL
-        }
-        val uri = if (ok) manager.getUriForDownloadedFile(id) else null
-        if (uri == null) {
-            Toast.makeText(this, R.string.settings_update_failed, Toast.LENGTH_LONG).show()
-            return
-        }
-        Toast.makeText(this, R.string.settings_update_install, Toast.LENGTH_SHORT).show()
-        startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, Downloads.APK_MIME)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
     }
 }

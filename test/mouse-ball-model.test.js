@@ -327,3 +327,23 @@ test('scrolling with the handle: the pull is clamped to 42% of the terminal, the
   assert.equal(lines + Math.round(carry), 8);
   assert.deepEqual(scrollStep(0, springSpeed(23, 17), 1000), { lines: 8, carry: 0 });
 });
+
+test('gestureArea: the handle\'s touch box widened to its screen edge and 8px taller above and below, in whole CSS pixels', async () => {
+  const { gestureArea, GESTURE_MARGIN, HANDLE } = await load();
+  assert.equal(GESTURE_MARGIN, 8);
+  assert.equal(HANDLE.hitWidth, 44);
+  assert.equal(HANDLE.hitHeight, 72);
+  // On the right edge: from the box's left to the width of the view; 8px more above and below the 72px box.
+  assert.equal(gestureArea({ left: 346, top: 100, edge: 'right', viewWidth: 390 }), '346,92,44,88');
+  // On the left edge: from x 0 to the box's right side.
+  assert.equal(gestureArea({ left: 0, top: 100, edge: 'left', viewWidth: 390 }), '0,92,44,88');
+  assert.equal(gestureArea({ left: 2, top: 100, edge: 'left', viewWidth: 390 }), '0,92,46,88', 'a box a little inside the edge is still reached from the edge');
+  // Near the top of the view the margin stops at 0 and the height shrinks with it.
+  assert.equal(gestureArea({ left: 346, top: 3, edge: 'right', viewWidth: 390 }), '346,0,44,83');
+  assert.equal(gestureArea({ left: 346, top: 0, edge: 'right', viewWidth: 390 }), '346,0,44,80');
+  // Fractions grow the area outward, never inward.
+  assert.equal(gestureArea({ left: 345.4, top: 100.3, edge: 'right', viewWidth: 390.4 }), '345,92,46,89');
+  assert.equal(gestureArea({ left: 0.6, top: 100.3, edge: 'left', viewWidth: 390 }), '0,92,45,89');
+  // A box wider than the view's edge still has a width of at least 1.
+  assert.equal(gestureArea({ left: 400, top: 10, edge: 'right', viewWidth: 390 }), '400,2,44,88');
+});

@@ -4,6 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -17,9 +21,12 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import local.tagent.android.core.AddressRow
+import local.tagent.android.core.AppUpdate
+import local.tagent.android.core.BackGuard
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.LockPolicy
 import local.tagent.android.core.OfflineInfo
@@ -62,6 +69,14 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     private var authenticating = false
     private var authenticateWhenResumed = false
     private var deferredLink: String? = null
+
+    private lateinit var updater: Updater
+    private val main = Handler(Looper.getMainLooper())
+    /** Installs a ready update once the app has been in the background for a while (posted in onStop, removed in onStart). */
+    private val installInBackground = Runnable { if (::updater.isInitialized) updater.install(byPerson = false) }
+    /** The version whose "ready" message was shown in this run of the app. */
+    private var offeredVersion: String? = null
+    private val backGuard = BackGuard()
 
     private var permissionCallback: ((Map<String, Boolean>) -> Unit)? = null
     private var chooserCallback: ((Int, Intent?) -> Unit)? = null
@@ -109,6 +124,9 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         }
 
         page = WebPage(this, findViewById(R.id.web_container), this)
+        updater = Updater.get(this)
+        updater.tidy()
+        updater.listener = { offerUpdate() }
         setUpConnectView()
         setUpOfflineView()
         cancelSignIn.setOnClickListener { cancelSigningIn() }
@@ -130,6 +148,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     override fun onStart() {
         super.onStart()
+        main.removeCallbacks(installInBackground)
         val away = backgroundedAtMs
         if (away != null) {
             if (LockPolicy.locksOnReturn(store.lockEnabled, away, System.currentTimeMillis())) {
@@ -154,6 +173,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
             authenticateWhenResumed = false
             authenticate()
         }
+        checkForUpdate()
+        offerUpdate()
     }
 
     override fun onPause() {
@@ -164,12 +185,14 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     override fun onStop() {
         backgroundedAtMs = System.currentTimeMillis()
+        if (updater.ready != null) main.postDelayed(installInBackground, AppUpdate.INSTALL_DELAY_MS)
         // Cover the page when the app goes to the background, so the app switcher does not show it.
         if (store.lockEnabled && lockView.visibility != View.VISIBLE) showLock(authenticate = false)
         super.onStop()
     }
 
     override fun onDestroy() {
+        updater.listener = null
         controller?.stop()
         round?.cancel()
         if (isFinishing) page.destroy()
@@ -349,6 +372,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         val pending = signingIn
         if (pending == null) {
             Urls.pagePath(url, server)?.let { if (!it.contains("/app-pair")) lastPath = it }
+            checkForUpdate()
             return
         }
         if (!Urls.isSignedInPage(url, server)) return
@@ -542,9 +566,42 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         }
     }
 
+    // ---- Updates ("Updates" in docs/design/android-app.md) ----
+
+    /** Asks the engine the page comes from for a newer app (Updater keeps to once every 30 minutes). */
+    private fun checkForUpdate() {
+        val base = (controller?.state as? ReachabilityState.Showing)?.url ?: return
+        if (signingIn == null) updater.check(base)
+    }
+
+    /** Once per version and run of the app: a message that the update is ready, with Install. */
+    private fun offerUpdate() {
+        val version = updater.ready ?: return
+        if (version == offeredVersion || lockView.visibility == View.VISIBLE || content.visibility != View.VISIBLE) return
+        offeredVersion = version
+        val person = updater.needsPerson
+        Snackbar.make(content, getString(if (person) R.string.update_ready_person else R.string.update_ready_later, version), 10_000)
+            .setAction(if (person) R.string.update_install else R.string.update_install_now) { updater.install(byPerson = true) }
+            .show()
+    }
+
     // ---- Back ----
 
+    // Every touch is seen here first: one that begins on the page's mouse handle keeps Back from acting (BackGuard), for phones whose own
+    // gestures ignore the handle's exclusion from the edge swipe.
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (::page.isInitialized) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> backGuard.touchDown(page.onMouseHandle(event.rawX, event.rawY))
+                MotionEvent.ACTION_UP -> backGuard.touchUp(SystemClock.uptimeMillis())
+                MotionEvent.ACTION_CANCEL -> backGuard.touchCancel(SystemClock.uptimeMillis())
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     private fun onBack() {
+        if (backGuard.blocks(SystemClock.uptimeMillis())) return
         when {
             lockView.visibility == View.VISIBLE -> moveTaskToBack(true)
             signingIn != null -> cancelSigningIn()

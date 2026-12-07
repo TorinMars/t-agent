@@ -71,7 +71,7 @@ class UrlPolicyTest {
 
     @Test
     fun bridgeNamesAreExact() {
-        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp"), UrlPolicy.MESSAGE_NAMES)
+        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp", "tagentGesture"), UrlPolicy.MESSAGE_NAMES)
     }
 
     @Test

@@ -39,7 +39,7 @@ import { keyTick } from './Osk.jsx';
 import { localGet, localSet } from './local-keys.mjs';
 import {
   BALL_SIZE, DWELL_IDLE, GLIDE_MS, HANDLE, HOLD_MS, SNAP_MS, SPRING_MS, STALE_MS, ballFor, barAnchor, buttonMode, cellFromPoint, clampCentre, cursorFor,
-  dwellProgress, dwellStep, glideTarget, handleAxis, handleCentre, heldStill, intersect, joinSelection, parsePlace, programReports, scrollSpeed,
+  dwellProgress, dwellStep, gestureArea, glideTarget, handleAxis, handleCentre, heldStill, intersect, joinSelection, parsePlace, programReports, scrollSpeed,
   scrollStep, selectionRange, serializePlace, snapPlace, springPull, springSpeed, stretchProgress, stretchShape,
 } from './mouse-ball-model.mjs';
 
@@ -413,12 +413,26 @@ function control(nodes, ui) {
     const h = moving ? HANDLE.moveHeight : HANDLE.height;
     const left = moving ? c.x - HANDLE.hitWidth / 2 : edge === 'left' ? area.left : area.right - HANDLE.hitWidth;
     const top = c.y - HANDLE.hitHeight / 2;
+    if (!moving) reportGesture(gestureArea({ left, top, edge, viewWidth: document.documentElement.clientWidth }));
     handle.style.transform = `translate(${left}px, ${top}px)`;
     bar.style.left = `${c.x - w / 2 - left}px`;
     bar.style.top = `${c.y - h / 2 - top}px`;
     bar.style.width = `${w}px`;
     bar.style.height = `${h}px`;
     bar.style.borderRadius = `${w / 2 + 1}px`;
+  }
+  // The Android app (apps/android) keeps the handle's place free of the system's edge swipe (Back): it is told where the handle is, or 'none'
+  // while it is hidden, through its `tagentGesture` web message listener (on the window); nothing in a browser or the other apps.
+  let reported = '';
+  function reportGesture(value) {
+    if (value === reported) return;
+    let app = null;
+    try {
+      app = Object.prototype.hasOwnProperty.call(window, 'tagentGesture') ? window.tagentGesture : null;
+      if (!app || app === window || typeof app.postMessage !== 'function') return;
+      reported = value;
+      app.postMessage(value);
+    } catch { /* the app went away */ }
   }
   // Where the handle may be: the visible terminal above the bottom bar, which grows up over the terminal's box (the draft box with its Send
   // buttons) without making the box smaller. null while no terminal is shown.
@@ -437,6 +451,7 @@ function control(nodes, ui) {
     const geo = handleGeometry();
     if (!geo) {
       if (handle.style.display !== 'none') { cancelHold(); handle.style.display = 'none'; }
+      reportGesture('none');
       return null;
     }
     handle.dataset.edge = place.edge;
@@ -714,6 +729,7 @@ function control(nodes, ui) {
       cancel();
       settle();
       hideHint();
+      reportGesture('none');
       document.removeEventListener('pointerdown', touched, true);
       window.removeEventListener('pagehide', away);
       window.removeEventListener('blur', blurred);

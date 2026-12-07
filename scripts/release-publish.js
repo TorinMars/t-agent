@@ -6,14 +6,19 @@
 //   node scripts/release-publish.js --dry-run       print what it would do and change nothing
 //   node scripts/release-publish.js --no-release    the tag only (no GitHub Release)
 //   node scripts/release-publish.js --no-push       keep the tag local (also skips the GitHub Release, which needs the tag on the remote)
+//   node scripts/release-publish.js --no-android    the GitHub Release without the Android app
 //   node scripts/release-publish.js --backfill      tags for every earlier version that has none (no GitHub Releases), from the history of
 //                                                   VERSION.json: the first commit of the main line that carries a version is its release commit
 //
 // It never moves or deletes a tag: a version that is tagged already is left as it is. The update check does not use tags or GitHub Releases
-// (it reads VERSION.json on main); they are for people who read the history.
+// (it reads VERSION.json on main); they are for people who read the history, and for the Android app: the Release of each version carries
+// t-agent-<version>.apk and t-agent-<version>.json, which every engine of that version fetches to update the phones ("Updates" in
+// docs/design/android-app.md).
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
+const { execFileSync, spawnSync } = require('node:child_process');
 
 const root = process.env.RELEASE_ROOT || path.resolve(__dirname, '..'); // the override is for the test
 const VERSION = /^\d+\.\d+\.\d+$/;
@@ -82,7 +87,46 @@ function backfill({ dryRun, push, branch, remote }) {
   console.log(`Pushed ${missing.length} tags to ${remote}`);
 }
 
-function publish({ dryRun, push, release, branch, remote }) {
+// The Android app of this version as two assets of its GitHub Release: built first (scripts/android-app/build.js) when apps/android/dist does not
+// hold this version, then t-agent-<version>.apk and its description t-agent-<version>.json (the APK first, so an engine never finds a description
+// without its file). Returns a line for the log; a failure is reported there and does not undo the release. Only T01 builds the phone apps (its
+// key signs every version, so each one installs over the last).
+function attachAndroidApp(tag, version, gh) {
+  const appDir = path.join(root, 'apps', 'android');
+  if (!fs.existsSync(appDir)) return null;
+  let assets;
+  try {
+    assets = JSON.parse(execFileSync(gh, ['release', 'view', tag, '--json', 'assets'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).assets.map(asset => asset.name);
+  } catch { return `The Android app was not attached: the assets of ${tag} could not be read`; }
+  const names = { apk: `t-agent-${version}.apk`, meta: `t-agent-${version}.json` };
+  if (assets.includes(names.apk) && assets.includes(names.meta)) return `The Android app ${version} is attached already`;
+  const dist = path.join(appDir, 'dist');
+  const read = () => { try { return JSON.parse(fs.readFileSync(path.join(dist, 't-agent.json'), 'utf8')); } catch { return null; } };
+  let meta = read();
+  if (!meta || meta.version !== version) {
+    const builder = process.env.RELEASE_ANDROID_BUILD || path.join(root, 'scripts', 'android-app', 'build.js');
+    const build = spawnSync(process.execPath, [builder], { cwd: root, stdio: ['ignore', process.stderr, 'inherit'] });
+    meta = read();
+    if (build.status !== 0 || !meta || meta.version !== version) return `The Android app was not attached: the build of ${version} failed`;
+  }
+  let bytes;
+  try { bytes = fs.readFileSync(path.join(dist, 't-agent.apk')); } catch { return 'The Android app was not attached: apps/android/dist/t-agent.apk is missing'; }
+  if (bytes.length !== meta.size || crypto.createHash('sha256').update(bytes).digest('hex') !== meta.sha256) {
+    return 'The Android app was not attached: apps/android/dist/t-agent.apk does not match t-agent.json';
+  }
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-release-android-'));
+  try {
+    fs.writeFileSync(path.join(temp, names.apk), bytes);
+    fs.writeFileSync(path.join(temp, names.meta), `${JSON.stringify({ version, version_code: meta.version_code, built_at: meta.built_at, size: meta.size, sha256: meta.sha256 }, null, 2)}\n`);
+    for (const name of [names.apk, names.meta]) {
+      execFileSync(gh, ['release', 'upload', tag, path.join(temp, name), '--clobber'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
+    }
+  } catch { return `The Android app was not attached: the upload to ${tag} failed`; }
+  finally { fs.rmSync(temp, { recursive: true, force: true }); }
+  return `Attached the Android app ${version} (${meta.size} bytes)`;
+}
+
+function publish({ dryRun, push, release, android, branch, remote }) {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'VERSION.json'), 'utf8')).app_version;
   if (!VERSION.test(version)) throw new Error(`The version in VERSION.json is not X.Y.Z: ${version}`);
   const tag = `v${version}`;
@@ -114,18 +158,21 @@ function publish({ dryRun, push, release, branch, remote }) {
     try { execFileSync(gh, ['release', 'view', tag], { cwd: root, stdio: 'ignore' }); } catch { exists = false; }
     if (exists) console.log(`The GitHub Release ${tag} exists already`);
     else execFileSync(gh, ['release', 'create', tag, '--verify-tag', '--title', tag, '--notes', note || tag], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
+    const attached = android ? attachAndroidApp(tag, version, gh) : null;
+    if (attached) console.log(attached);
   }
   console.log(`${tag} at ${entry.commit.slice(0, 8)}: ${steps.join(', ') || 'nothing to do'}`);
 }
 
 function main(argv) {
-  const known = ['--dry-run', '--no-release', '--no-push', '--backfill'];
+  const known = ['--dry-run', '--no-release', '--no-push', '--no-android', '--backfill'];
   const unknown = argv.find(arg => !known.includes(arg));
-  if (unknown) throw new Error(`Unknown option ${unknown}. Usage: node scripts/release-publish.js [--dry-run] [--no-release] [--no-push] [--backfill]`);
+  if (unknown) throw new Error(`Unknown option ${unknown}. Usage: node scripts/release-publish.js [--dry-run] [--no-release] [--no-push] [--no-android] [--backfill]`);
   const options = {
     dryRun: argv.includes('--dry-run'),
     push: !argv.includes('--no-push'),
     release: !argv.includes('--no-release'),
+    android: !argv.includes('--no-android'),
     branch: process.env.RELEASE_BRANCH || 'main',
     remote: process.env.RELEASE_REMOTE || 'origin',
   };
@@ -136,4 +183,4 @@ if (require.main === module) {
   try { main(process.argv.slice(2)); } catch (error) { console.error(error.message); process.exit(1); }
 }
 
-module.exports = { noteFor };
+module.exports = { noteFor, attachAndroidApp };

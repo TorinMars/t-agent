@@ -33,7 +33,10 @@ async function serve(w, route) {
     if (w.answer) return json(route, w.answer.body, w.answer.status);
     return json(route, { link: `${LINK}${w.pairs}`, qr_svg: QR, expires_at: Date.now() + (w.ttl || 5 * 60 * 1000), urls: ['https://t01.example.com', 'http://192.168.1.20:3000'], linked: ['K01'] });
   }
-  if (pathname === '/api/system/android-app') return json(route, w.apk);
+  if (pathname === '/api/system/android-app') {
+    w.asks = (w.asks || 0) + 1;
+    return json(route, w.answers ? w.answers[Math.min(w.asks, w.answers.length) - 1] : w.apk); // `answers`: one answer per ask, the last one stays
+  }
   if (pathname === '/api/system/app-info') return json(route, { addresses: [], app: null, server: { version: '2.101.0', install_dir: '/srv/t-agent' } });
   if (pathname === '/api/system/version') return json(route, { app_version: '2.101.0', boot_id: 'boot-a', engine_name: 'T01', restart: { supported: true, reason: null } });
   if (pathname === '/api/system/update-status' || pathname === '/api/system/check-update') return json(route, { status: 'current', local_version: '2.101.0', remote_version: '2.101.0', boot_id: 'boot-a', install_type: 'git', is_update_admin: true, log: [] });
@@ -136,6 +139,43 @@ const SCENARIOS = {
     await page.locator('#h5-android-app-qr').waitFor();
     assert.equal(await page.locator('#h5-android-app-open').count(), 0, 'Open in the app only on an Android phone');
     await context.close();
+  },
+  async 'the engine is getting the app from GitHub: a hint, asked again, then the download'(browser) {
+    const ready = { available: true, version: '2.215.0', size: 6396314, built_at: '2026-12-07T04:00:00.000Z', sha256: null, file_name: 't-agent-2.215.0.apk', source: 'github' };
+    const w = world({ answers: [{ available: false, fetching: true }, { available: false, fetching: true }, ready] });
+    const { context, page } = await open(browser, w);
+    await openInfo(page);
+    await page.locator('#h5-android-app-fetching').waitFor();
+    assert.equal(await text(page, '#h5-android-app-fetching'), 'Getting the app of this version from GitHub\u2026');
+    assert.equal(await page.locator('#h5-android-app-download').count(), 0, 'no download while it is fetched');
+    assert.equal(await page.locator('#h5-android-app-none').count(), 0);
+    // It asks again every 3 seconds until the engine has the app.
+    await page.locator('#h5-android-app-download').waitFor({ timeout: 15000 });
+    assert.equal(await page.locator('#h5-android-app-fetching').count(), 0);
+    assert.equal(await text(page, '#h5-android-app-version'), 'Version 2.215.0 \u00b7 6.1 MB');
+    assert.ok(w.asks >= 3, `asked ${w.asks} times`);
+    const asks = w.asks;
+    await page.waitForTimeout(3500);
+    assert.equal(w.asks, asks, 'no more asking once the app is there');
+    await context.close();
+  },
+  async 'a failed fetch says why and how to build the app; the Chinese text'(browser) {
+    const w = world({ apk: { available: false, fetch_error: 'ANDROID_APP_NOT_RELEASED' } });
+    const { context, page } = await open(browser, w);
+    await openInfo(page);
+    await page.locator('#h5-android-app-none').waitFor();
+    assert.equal(await text(page, '#h5-android-app-none'), 'The app of this version could not be downloaded from GitHub (ANDROID_APP_NOT_RELEASED). It is tried again in 15 minutes. Or, on the computer that runs this engine, in the install folder: npm run build:android');
+    assert.equal(await page.locator('#h5-android-app-fetching').count(), 0);
+    const asks = w.asks;
+    await page.waitForTimeout(3500);
+    assert.equal(w.asks, asks, 'a failure is not asked again');
+    await context.close();
+    const zh = world({ answers: [{ available: false, fetching: true }] });
+    const chinese = await open(browser, zh, { lang: 'zh' });
+    await openInfo(chinese.page);
+    await chinese.page.locator('#h5-android-app-fetching').waitFor();
+    assert.match(await text(chinese.page, '#h5-android-app-fetching'), /[\u4e00-\u9fff]/, 'translated');
+    await chinese.context.close();
   },
   async 'a refused request says why, in the Android app\'s words'(browser) {
     const w = world({ answer: { status: 409, body: { error: 'APP_PAIR_NOT_AVAILABLE' } } });

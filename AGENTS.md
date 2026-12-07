@@ -60,6 +60,8 @@ The goal of the project: the person hardly notices which engine (T01, K01, ...) 
 6. When tests lack dependencies, install the dependencies declared by the project, including the dev dependencies the tests need. When blocked by permissions, network or the environment, state the actual reason; a check that was not run or did not pass must not be reported as passed.
 7. When done, briefly state the result, how it was verified and the remaining limitations. When features, configuration or interfaces change, update the necessary documentation such as `README.md` and the topic files in `docs/design/` (see "Design document").
 
+- Agent skills (`rules/skills/*/SKILL.md`) are indexes loaded on every use: a new tcli command group adds one line to the tcli skill; its detail lives in `tcli <group> help`. `test/agent-skills.test.js` enforces it.
+
 ## Requirement batches
 
 Automatic release is the default. If the user explicitly asks to hold changes for a batch, run targeted tests as each requirement is completed and keep the changes local. The version bump and push wait for the user's release instruction for that batch. When the user releases the batch, run the verification of "Releases and pushing" (`npm run test:changed`, or the full `npm test` when it is due) and follow that section.

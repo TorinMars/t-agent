@@ -34,18 +34,49 @@ Options
 
 The text is at most ${TEXT_MAX} characters. The
 message says which task and terminal it is from.
-Quiet hours, the hourly limit and the switch
-"Let agent sessions send messages (tcli notify)"
-are the user's choice (Settings → Plugin market →
-T-Attention → Rules): do not try to get around them. Never put
-secrets in a message.
 
-Exit codes: 0 sent (or relayed) on at least one
-notifier, 1 usage, nothing set up, or everything
-skipped (quiet hours, duplicate, limit), 2 not in
-a T-Agent terminal or agent messages turned off,
-4 server or network error, or every attempt
-failed.
+When to send
+  A long task finished or failed while the user
+  may be away, or you need a decision and
+  cannot go on. Not for every step: at most a
+  few messages per task. Keep it short: what
+  happened and what you need.
+
+Examples
+  tcli notify "The release build finished:
+    412 tests pass."
+  tcli notify --title "Decision needed" "Keep
+    the old API or remove it? I stopped until
+    you answer."
+  tcli notify --via telegram --file ./summary.md
+
+Rules
+  Never put secrets or private data in a
+  message. Quiet hours, the hourly limit and
+  the switch "Let agent sessions send messages
+  (tcli notify)" are the user's choice
+  (Settings → Plugin market → T-Attention →
+  Rules). When a message is skipped, do not try
+  again, reword it or use another way to get
+  around them: tell the user in the
+  conversation instead.
+
+Exit codes and what to tell the user
+  0  sent on at least one notifier.
+  1  skipped by the user's rules (quiet hours,
+     the same message within a minute, the
+     hourly limit): do not try again, tell the
+     user in the conversation. Nothing set up
+     (NOTIFY_NOT_CONFIGURED): tell the user to
+     set up Telegram or email in Settings →
+     Plugin market → T-Attention. Or wrong
+     usage: fix the command once.
+  2  not in a T-Agent terminal, or agent
+     messages are off (NOTIFY_AGENT_ACCESS_OFF):
+     do not ask the user to turn it on.
+  4  the server, the network or every notifier
+     failed: retry once at most, then tell the
+     user.
 `;
 
 const OUTCOME_TEXT = {

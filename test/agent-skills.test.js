@@ -1,7 +1,6 @@
-// The agent skills installer (services/agent-skills.js, routes/agent-skills.js) with both bundled skills, t-attention and tcli, and the text of
-// rules/skills/tcli/SKILL.md. Every
-// folder is a throwaway one: HOME, CLAUDE_CONFIG_DIR and the data folder are made per test; the real ~/.claude and ~/.tagent
-// are never touched.
+// The agent skills installer (services/agent-skills.js, routes/agent-skills.js) with the bundled skills, the text of rules/skills/tcli/SKILL.md (an
+// index) and the `tcli <group> help` texts that hold its detail. Every folder is a throwaway one: HOME, CLAUDE_CONFIG_DIR and the data
+// folder are made per test; the real ~/.claude and ~/.tagent are never touched.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -58,7 +57,7 @@ test('install writes each skill for Claude with this machine\'s CLI path, and is
   assert.equal(tcli.results.claude.action, 'installed');
   const written = fs.readFileSync(box.file(box.claude, 'tcli'), 'utf8');
   assert.equal(fs.existsSync(path.join(box.home, '.codex')), false, 'nothing is written for Codex');
-  assert.ok(written.includes('node "${TA_TCLI:-/opt/t agent/scripts/tcli.js}" oss ls'), 'node runs the script of this install, or $TA_TCLI');
+  assert.ok(written.includes('node "${TA_TCLI:-/opt/t agent/scripts/tcli.js}" help'), 'node runs the script of this install, or $TA_TCLI');
   assert.ok(!written.includes(skills.TCLI_TOKEN), 'no plain fallback is left');
   assert.ok(!written.includes('${TA_TCLI:+node}'));
   assert.equal(written, skills.renderSkill('tcli', TCLI_SOURCE, '/opt/t agent/scripts/tcli.js'));
@@ -265,58 +264,115 @@ for (const flag of NOTIFY.values) FLAGS.add(flag);
 // `tcli mindmap` (scripts/tcli-mindmap.js): the options its commands take; the skill uses a few of them.
 for (const flag of ['from', 'format', 'note', 'link', 'before', 'after', 'text', 'search', 'depth']) FLAGS.add(flag);
 
-test('tcli SKILL.md: valid frontmatter, only commands and flags of the CLI contract, short enough', () => {
-  // The skill is loaded whole into the agent's context each time it triggers, so its size is a limit ("Help topics and the two skills" in docs/design/tcli.md).
-  assert.ok(Buffer.byteLength(TCLI_SOURCE) <= 10 * 1024, `${Buffer.byteLength(TCLI_SOURCE)} bytes`);
+// The tcli skill is an INDEX ("Help topics and the two skills" in docs/design/tcli.md): an agent loads the whole file each time the skill triggers, so
+// its size is a cost on every use. Do not raise this ceiling to fit new text: a new command group adds one line to the "Groups" part, and its detail
+// goes into `tcli <group> help` (the help texts are tested below, where the rules that left the skill are kept).
+const TCLI_SKILL_MAX_BYTES = 5 * 1024;
+const TCLI_SKILL_SECTIONS = ['The command', 'Groups', 'Rules for every group', 'Exit codes'];
+const GROUP_NAMES = Object.keys(require('../scripts/tcli.js').GROUPS);
+
+test('tcli SKILL.md: an index with valid frontmatter, at most 5 KB, one line per group, no section of its own for a group', () => {
+  assert.ok(Buffer.byteLength(TCLI_SOURCE) <= TCLI_SKILL_MAX_BYTES, `${Buffer.byteLength(TCLI_SOURCE)} bytes`);
   const match = /^---\n([\s\S]*?)\n---\n/.exec(TCLI_SOURCE);
   assert.ok(match, 'frontmatter between --- lines at the top');
   const fields = Object.fromEntries(match[1].split('\n').map(line => { const at = line.indexOf(':'); return [line.slice(0, at).trim(), line.slice(at + 1).trim()]; }));
   assert.deepEqual(Object.keys(fields).sort(), ['description', 'name']);
   assert.equal(fields.name, 'tcli');
   assert.ok(fields.description.length >= 100 && fields.description.length <= 500, `description of ${fields.description.length} characters`);
-  for (const word of ['OSS', 'upload', 'download', 'link', 'image']) assert.ok(fields.description.includes(word), word);
+  // The description decides when the skill triggers: trim words, never a trigger.
+  for (const word of ['OSS', 'object storage', 'upload', 'download', 'link', 'image', 'Chrome', 'browser skill', 'site library', 'Telegram', 'email', 'mind map', 'T-Attention']) assert.ok(fields.description.includes(word), `the description names ${word}`);
 
-  // Every command after the CLI token, and every inline `oss <command>` mention.
-  const calls = [...TCLI_SOURCE.matchAll(/\$\{TA_TCLI:\+node\} "\$\{TA_TCLI:-tcli\}" ([a-z]+)(?: ([a-z]+))?(?: ([a-z]+))?/g)];
-  assert.ok(calls.length >= 10);
-  for (const [, group, command, sub] of calls) {
-    assert.ok(group === 'oss' || group === 'browser' || group === 'notify' || group === 'mindmap' || group === 'help', `group ${group}`);
-    if (group === 'notify') assert.ok(command === undefined || command === 'status', `notify ${command}`);
-    if (group === 'oss') assert.ok(OSS_COMMANDS.has(command), `oss ${command}`);
-    if (group === 'mindmap') assert.ok(MINDMAP_COMMANDS.has(command), `mindmap ${command}`);
-    if (group === 'browser') assert.ok(BROWSER_COMMANDS.has(command), `browser ${command}`);
-    if (group === 'browser' && BROWSER_SUBCOMMANDS[command]) assert.ok(BROWSER_SUBCOMMANDS[command].has(sub), `browser ${command} ${sub}`);
-  }
-  const used = new Set([...TCLI_SOURCE.matchAll(/`oss ([a-z]+)/g)].map(found => found[1]));
-  assert.deepEqual([...used].filter(name => !OSS_COMMANDS.has(name)), []);
-  for (const name of OSS_COMMANDS) assert.ok(used.has(name), `explains oss ${name}`);
-  const flags = new Set([...TCLI_SOURCE.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map(found => found[1]));
-  assert.deepEqual([...flags].filter(flag => !FLAGS.has(flag)), []);
-  const shorts = new Set([...TCLI_SOURCE.matchAll(/(?<=[\s`])-([a-zA-Z])(?=[\s`])/g)].map(found => found[1]));
-  assert.deepEqual([...shorts].filter(flag => !SHORT_FLAGS.has(flag)), []);
-  // Every rm is confirmed with --yes, and every --expires is inside 60..604800.
-  for (const [line] of TCLI_SOURCE.matchAll(/^.*"\$\{TA_TCLI:-tcli\}" oss rm .*$/gm)) assert.ok(line.includes('--yes'), line);
-  for (const [, seconds] of TCLI_SOURCE.matchAll(/--expires (\d+)/g)) assert.ok(Number(seconds) >= 60 && Number(seconds) <= 604800, seconds);
-
-  // The installer can put the path in; the safety rules, the error messages and where to send the user are there.
+  // Only the sections of an index: a group never gets a section of its own.
+  const headings = [...TCLI_SOURCE.matchAll(/^## (.+)$/gm)].map(found => found[1]);
+  assert.deepEqual(headings, TCLI_SKILL_SECTIONS);
   assert.ok(TCLI_SOURCE.includes(skills.TCLI_TOKEN));
-  for (const text of ['OSS_NOT_CONFIGURED', 'OSS_AGENT_ACCESS_OFF', 'Settings → Alibaba Cloud', 'Let agent sessions manage OSS files (tcli)', 'agent/<YYYY-MM-DD>/', 'Never delete without confirmation', 'Never overwrite without confirmation', 'Never move without confirmation', 'credentials']) {
-    assert.ok(TCLI_SOURCE.includes(text), text);
+
+  // "Groups": exactly one list line per group of GROUPS, naming `tcli <group> help`; no other line names a group's help.
+  const groups = TCLI_SOURCE.slice(TCLI_SOURCE.indexOf('## Groups'), TCLI_SOURCE.indexOf('## Rules for every group'));
+  const items = groups.split('\n').filter(line => line.startsWith('- '));
+  assert.equal(items.length, GROUP_NAMES.length, 'a group is missing a line, or a line is not a group of GROUPS');
+  for (const name of GROUP_NAMES) {
+    const own = items.filter(line => line.startsWith(`- \`${name}\`:`));
+    assert.equal(own.length, 1, `exactly one line for ${name}`);
+    assert.ok(own[0].trimEnd().endsWith(`\`tcli ${name} help\``), `${name}: the line ends with tcli ${name} help`);
+    assert.equal(TCLI_SOURCE.split('\n').filter(line => line.includes(`tcli ${name} help`)).length, 1, `only the group line names tcli ${name} help`);
   }
+  assert.ok(groups.includes('read `tcli <group> help`'), 'the rule: read the help before the first use of a group');
+  assert.ok(groups.includes('Load the `browser` skill first'));
+  assert.ok(groups.includes('Follow the t-attention skill'));
+
+  // The shell calls are the exact form of the installer, and only `help` (the detail is in the help texts).
+  const calls = [...TCLI_SOURCE.matchAll(/\$\{TA_TCLI:\+node\} "\$\{TA_TCLI:-tcli\}" ([a-z]+)/g)];
+  assert.ok(calls.length >= 1);
+  for (const [, command] of calls) assert.equal(command, 'help');
+  for (const text of ['Outside a T-Agent terminal', 'exit `2`', 'tcli only works in a T-Agent terminal', '`127`']) assert.ok(TCLI_SOURCE.includes(text), text);
+
+  // The rules of every group and the exit codes.
+  for (const text of ['## Rules for every group', 'Never print, store or send secrets', 'Ask the user before anything that deletes, sends, publishes or overwrites', '`--yes`', '`--force`', 'quiet hours', 'do not retry it another way', 'Give the user the links, keys and ids', 'Never start, stop or restart T-Agent yourself']) assert.ok(TCLI_SOURCE.includes(text), text);
+  for (const code of ['0', '1', '2', '3', '4']) assert.match(TCLI_SOURCE, new RegExp(`^\\| \`${code}\` \\|`, 'm'), `exit code ${code}`);
+  // Flags the skill names exist in the CLI.
+  for (const flag of new Set([...TCLI_SOURCE.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map(found => found[1]))) assert.ok(FLAGS.has(flag), `--${flag}`);
+  // What moved out must not come back into the index.
+  for (const text of ['OSS_NOT_CONFIGURED', 'OSS_AGENT_ACCESS_OFF', 'NOTIFY_NOT_CONFIGURED', 'TAB_NOT_ALLOWED', 'agent/<YYYY-MM-DD>/', 'Which link to give', 'Large files', 'Safe practice', 'oss ls', 'mindmap show']) assert.ok(!TCLI_SOURCE.includes(text), `${text} lives in a help text`);
   assert.ok(!/pm2 (?:restart|stop|delete|reload)|systemctl|launchctl/.test(TCLI_SOURCE));
   assert.ok(!/accessKeySecret|ALIBABA_CLOUD|OSS_ACCESS_KEY/i.test(TCLI_SOURCE), 'no hint at where the secret is kept');
   assert.ok(!/[\u4e00-\u9fff]/.test(TCLI_SOURCE), 'English only');
-  // The browser part: the tab rule, the redaction rule and where to pair.
-  // The notify part: when to use it, no secrets, the user's rules are not worked around, its errors.
-  for (const text of ['## Notify the user', 'NOTIFY_NOT_CONFIGURED', 'NOTIFY_AGENT_ACCESS_OFF', 'Never put secrets', 'do not try again', 'Let agent sessions send messages (tcli notify)', 'at most a few messages per task']) {
-    assert.ok(TCLI_SOURCE.includes(text), text);
+});
+
+// The detail that used to be in the skill is in `tcli <group> help`. An agent reads it before anything else, so it must work with no T-Agent terminal
+// (no TA_HOOK_*): the child gets an environment with only PATH. A phrase is matched after the line breaks are made single spaces.
+const TCLI_SCRIPT = path.join(__dirname, '..', 'scripts', 'tcli.js');
+function helpOf(...args) {
+  const out = execFileSync(process.execPath, [TCLI_SCRIPT, ...args], { env: { PATH: process.env.PATH }, encoding: 'utf8', timeout: 20000 });
+  return out.replace(/\s+/g, ' ');
+}
+// The key rules of each group (moved out of the skill, or the ones its Groups line promises), by topic ('' is the first screen).
+const HELP_RULES = {
+  oss: {
+    '': ['relative to the root of the bucket', 'with / between folder names', 'No leading /', 'only a key prefix that ends with /', 'The "Object path prefix" of the upload settings is not added', 'write the full key',
+      'always give -o <file> or -o -', 'print only small text files', 'not overwritten unless you add --force', 'a file you made yourself in this conversation', 'put prints the key and a URL: give the user both', 'An existing key is replaced',
+      'replace an existing target; mv removes the source', 'Without --yes nothing is deleted', 'a deleted object cannot be brought back', 'exit 3: no such object',
+      'Delete, overwrite and move only after the user said yes', 'Never delete a whole prefix', 'tcli oss help safety',
+      'OSS_NOT_CONFIGURED', 'Settings → Alibaba Cloud (OSS) or Tencent Cloud (COS)', 'Do not ask them for keys', 'OSS_AGENT_ACCESS_OFF', 'Let agent sessions manage OSS files (tcli)', 'Do not try another way', 'agent/2026-11-12/report.pdf', 'links which link to give the user', 'large big files and folders'],
+    safety: ['Never delete without confirmation', 'Never overwrite without confirmation', 'Never move without confirmation', 'a move breaks old links', 'agent/<YYYY-MM-DD>/<file name>', 'date +%F', 'ls, stat, get and url change nothing',
+      'Never try to read T-Agent\'s configuration or credentials', 'do not work around it with other tools or another access key', 'Do not upload secrets, keys, .env files or private data'],
+    links: ['Public HTTPS address', 'Expires and Signature', 'Say when it expires', 'Never build links from the bucket name or region', 'ask before you share links to private files'],
+    large: ['over about 100 MB', 'one big transfer at a time', 'tar -czf', 'Never print a large or binary file'],
+  },
+  notify: {
+    '': ['at most a few messages per task', 'A long task finished or failed while the user may be away', 'you need a decision and cannot go on', 'at most 3000 characters', '--via', 'telegram, email, widget', 'Never put secrets', 'Let agent sessions send messages (tcli notify)',
+      'quiet hours', 'do not try again, reword it or use another way', 'NOTIFY_NOT_CONFIGURED', 'set up Telegram or email in Settings → Plugin market → T-Attention', 'NOTIFY_AGENT_ACCESS_OFF', 'do not ask the user to turn it on', 'retry once at most'],
+  },
+  mindmap: {
+    '': ['An open page shows a change within 10 seconds', 'an id or an exact title', 'is unique in the map', 'Several matches: exit 1, with the ids', 'Ask the user before rm and topic rm', 'need --yes', 'topic add', 'topic mv'],
+  },
+  site: { '': ['SITE_HAS_SECRET', 'Entries never hold raw secrets', 'schema the entry format'] },
+  attention: { '': ['Usage: tcli attention <command>', 'run-now'] },
+  browser: { '': ['help topic', 'tcli browser help'], tabs: ['TAB_NOT_ALLOWED'], secrets: ['<redacted:N>'] },
+};
+
+test('tcli <group> help works with no T-Agent terminal, for every group, and holds the rules that left the skill', () => {
+  assert.deepEqual(Object.keys(HELP_RULES).sort(), [...GROUP_NAMES].sort(), 'every group of GROUPS has its rules here');
+  for (const [group, topics] of Object.entries(HELP_RULES)) {
+    for (const [topic, phrases] of Object.entries(topics)) {
+      const text = helpOf(group, 'help', ...(topic ? [topic] : []));
+      assert.ok(text.length > 200, `${group} help ${topic}`);
+      for (const phrase of phrases) assert.ok(text.includes(phrase), `tcli ${group} help ${topic}: "${phrase}"`);
+    }
   }
-  // The browser part is short: what it is, that the browser skill comes first, and the help command (the rules moved to the browser skill, the detail to `tcli browser help`).
-  // The mind map part is short: when to use it, the main commands, the help command, and asking before a delete.
-  for (const text of ['## Mind maps', '"${TA_TCLI:-tcli}" mindmap help', 'Ask the user before `rm` or `topic rm`']) assert.ok(TCLI_SOURCE.includes(text), text);
-  for (const text of ['## Browser', 'Load the `browser` skill before', '"${TA_TCLI:-tcli}" browser help']) assert.ok(TCLI_SOURCE.includes(text), text);
-  assert.ok(!TCLI_SOURCE.includes('TAB_NOT_ALLOWED'), 'the browser rules are in the browser skill');
-  for (const word of ['storage', 'Chrome', 'Telegram']) assert.ok(TCLI_SOURCE.slice(0, TCLI_SOURCE.indexOf('\n---\n', 4)).includes(word), `the description names ${word}`);
+  // An unknown topic of oss is a usage error that names the topics.
+  assert.throws(() => execFileSync(process.execPath, [TCLI_SCRIPT, 'oss', 'help', 'nope'], { env: { PATH: process.env.PATH }, encoding: 'utf8', stdio: 'pipe' }), error => error.status === 1 && /the topics are safety, links, large/.test(error.stderr));
+});
+
+test('the oss help names every oss command, its examples are valid, and its topics are listed on the first screen', () => {
+  const { GROUPS } = require('../scripts/tcli.js');
+  const first = GROUPS.oss.help;
+  for (const name of OSS_COMMANDS) assert.match(first, new RegExp(`^  ${name} `, 'm'), `oss ${name}`);
+  for (const [line] of first.matchAll(/^ *tcli oss rm .*$/gm)) assert.ok(line.includes('--yes'), line);
+  for (const [, seconds] of first.matchAll(/--expires (\d+)/g)) assert.ok(Number(seconds) >= 60 && Number(seconds) <= 604800, seconds);
+  const { ossHelp } = require('../scripts/tcli-oss-help');
+  for (const topic of ossHelp({ listAllLimit: 1 }).TOPIC_NAMES) assert.match(first, new RegExp(`^  ${topic} `, 'm'), `the first screen lists the topic ${topic}`);
+  for (const text of [first, ...Object.values(ossHelp({ listAllLimit: 1 }).TOPICS)]) assert.ok(!/accessKeySecret|ALIBABA_CLOUD|OSS_ACCESS_KEY/i.test(text), 'no hint at where the secret is kept');
 });
 
 const BROWSER_SKILL = skills.SKILLS.find(skill => skill.name === 'browser');

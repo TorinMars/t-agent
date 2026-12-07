@@ -104,7 +104,7 @@ test('every sentence of a reason has a Chinese translation, with the service mes
   vm.createContext(sandbox);
   for (const file of ['i18n.js', 'i18n-zh-ui.js', 'i18n-zh-server.js', 'i18n-zh-extra.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', file), 'utf8'), sandbox);
   const { t } = sandbox.I18n;
-  const HAN = /[一-鿿]/;
+  const HAN = /[\u4e00-\u9fff]/;
   const samples = [
     ['AccessDenied', 'You are denied by bucket referer policy.'],
     ['AccessDenied', 'Invalid according to Policy: Policy Condition failed: [&quot;content-length-range&quot;, 5, 5]'],

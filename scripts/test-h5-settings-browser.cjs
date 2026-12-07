@@ -20,6 +20,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     page.on('pageerror', error => errors.push(error.message));
     await page.route('http://app.test/', route => route.fulfill({ contentType: 'text/html', body: html }));
     await page.goto('http://app.test/');
+    await page.addScriptTag({ path: path.join(root, 'public/js/oss-direct.js') }); // the page's own script (stripped above): "Test upload" explains a refusal with its `explain`
     await page.addStyleTag({ content: fs.readFileSync(path.join(root, 'public/css/h5.css'), 'utf8') });
     await page.evaluate(() => {
       window.calls = [];

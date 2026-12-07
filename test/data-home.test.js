@@ -919,7 +919,7 @@ test('a schema 29 database gets the T-Attention run records table (schema 30), w
   const after = new Database(file);
   assert.equal(after.pragma('user_version', { simple: true }), CODE_SCHEMA);
   assert.equal(after.prepare('SELECT title FROM attention_items').pluck().get(), 'kept item');
-  assert.deepEqual(after.prepare('PRAGMA table_info(attention_runs)').all().map(column => column.name), ['id', 'item_id', 'kind', 'trigger', 'started_at', 'finished_at', 'outcome', 'exit_code', 'duration_ms', 'missed', 'summary', 'terminal_id', 'log', 'log_truncated', 'log_bytes']);
+  assert.deepEqual(after.prepare('PRAGMA table_info(attention_runs)').all().map(column => column.name), ['id', 'item_id', 'kind', 'trigger', 'started_at', 'finished_at', 'outcome', 'exit_code', 'duration_ms', 'missed', 'summary', 'terminal_id', 'log', 'log_truncated', 'log_bytes', 'run_id', 'log_removed']);
   assert.deepEqual(after.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_attention_runs%'").pluck().all(), ['idx_attention_runs_item']);
   after.close();
   assert.match(fs.readdirSync(path.join(root, 'backups'))[0], new RegExp(`^db-schema-29-before-${CODE_SCHEMA}-.+\\.sqlite$`));

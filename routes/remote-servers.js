@@ -1055,7 +1055,7 @@ function checkRunId(req, res, next) {
 }
 function runsPath(req) {
   const query = new URLSearchParams();
-  for (const key of ['limit', 'before']) if (typeof req.query[key] === 'string') query.set(key, req.query[key]);
+  for (const key of ['limit', 'before', 'outcome']) if (typeof req.query[key] === 'string') query.set(key, req.query[key]);
   const search = query.toString();
   return `${attentionItemPath(req)}/runs${search ? `?${search}` : ''}`;
 }

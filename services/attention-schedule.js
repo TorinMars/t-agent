@@ -26,7 +26,15 @@ const DURATION_CAPABILITY = 'attention:duration';
 const SNOOZE_CAPABILITY = 'attention:snooze';
 const RESTORE_CAPABILITY = 'attention:restore';
 const DURATION_MAX = 24 * 60 - 1; // minutes
-const FREQS = Object.freeze(['daily', 'weekdays', 'weekly', 'monthly', 'every', 'yearly']);
+const FREQS = Object.freeze(['daily', 'weekdays', 'weekly', 'monthly', 'every', 'yearly', 'minutes', 'hours']);
+// attention:sub-daily: the rules freq 'minutes' and 'hours' ("Every N minutes and hours" in docs/design/attention-schedules.md). An older engine refuses those freqs, so a
+// page offers them only on an engine that lists it.
+const SUBDAILY_CAPABILITY = 'attention:sub-daily';
+// The shortest time between two runs of any schedule, and the longest intervals of the sub-daily rules.
+const MIN_GAP_MINUTES = 5;
+const MINUTES_INTERVAL_MAX = 1440;
+const HOURS_INTERVAL_MAX = 168;
+const TOO_FREQUENT = 'SCHEDULE_TOO_FREQUENT';
 const CALENDARS = Object.freeze(['solar', 'lunar']);
 const OCCASIONS = Object.freeze(['birthday', 'anniversary']);
 const DAY_NAMES = Object.freeze(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']);
@@ -45,7 +53,7 @@ const TERMINAL_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
 class ScheduleError extends Error {
-  constructor(message) { super(message); this.code = 'VALIDATION_FAILED'; }
+  constructor(message, code = 'VALIDATION_FAILED') { super(message); this.code = code; }
 }
 const invalid = message => new ScheduleError(message);
 const isPlainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -159,9 +167,80 @@ function lengthOf(value, time, out) {
   return out;
 }
 
+// The `ends` of a body value -> { kind: 'on', date } | { kind: 'after', count } | undefined (never, or none). startDate: the first day, when known.
+function endsOf(value, startDate) {
+  if (!given(value.ends)) return undefined;
+  if (!isPlainObject(value.ends)) throw invalid('schedule.ends must be a JSON object');
+  only(value.ends, ['kind', 'date', 'count'], 'schedule.ends');
+  const ends = value.ends;
+  if (ends.kind === 'on') {
+    if (given(ends.count)) throw invalid('schedule.ends.count is only for ends after N times');
+    if (!validDate(ends.date)) throw invalid('schedule.ends.date must be a date in the form YYYY-MM-DD');
+    if (startDate && ends.date < startDate) throw invalid('The schedule cannot end before it starts');
+    return { kind: 'on', date: ends.date };
+  }
+  if (ends.kind === 'after') {
+    if (given(ends.date)) throw invalid('schedule.ends.date is only for ends on a date');
+    if (!Number.isInteger(ends.count) || ends.count < 1 || ends.count > 9999) throw invalid('schedule.ends.count must be a number from 1 to 9999');
+    return { kind: 'after', count: ends.count };
+  }
+  if (ends.kind === 'never') {
+    if (given(ends.date) || given(ends.count)) throw invalid('An end of never has no date or count');
+    return undefined;
+  }
+  throw invalid("schedule.ends.kind must be 'never', 'on' or 'after'");
+}
+
+// ---- Every N minutes and every N hours ("Every N minutes and hours" in docs/design/attention-schedules.md) ----
+// The rule { freq: 'minutes' | 'hours', interval, starts }: `starts` is the anchor, a wall time 'YYYY-MM-DDTHH:mm' in the schedule's zone; the times are the
+// anchor plus k times the interval in ABSOLUTE time (UTC milliseconds), so a change of daylight saving time neither bunches nor skips runs.
+const isSubdaily = rule => Boolean(rule) && (rule.freq === 'minutes' || rule.freq === 'hours');
+const validDateTime = text => typeof text === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text) && validDate(text.slice(0, 10)) && validTime(text.slice(11));
+const stepMs = rule => rule.interval * (rule.freq === 'hours' ? 60 : 1) * MINUTE_MS;
+const anchorMs = schedule => { const [date, time] = schedule.rule.starts.split('T'); const [y, m, d] = date.split('-').map(Number); const [hh, mm] = time.split(':').map(Number); return localToUtc(y, m, d, hh, mm, schedule.tz); };
+// The shortest time between two occurrences of a schedule (ms). Only the sub-daily rules can be closer than a day (a daily rule keeps its wall time,
+// so daylight saving time moves two neighbours by an hour at most).
+function minGapMs(schedule) {
+  if (!schedule || schedule.kind !== 'repeat' || !schedule.rule) return Infinity;
+  if (isSubdaily(schedule.rule)) return stepMs(schedule.rule);
+  return DAY_MS - 60 * MINUTE_MS;
+}
+// The one place of the five-minute floor: a schedule whose two nearest times can be closer than MIN_GAP_MINUTES is refused.
+function checkNotTooFrequent(schedule) {
+  if (minGapMs(schedule) < MIN_GAP_MINUTES * MINUTE_MS) throw new ScheduleError(`Scheduled tasks can run at most every ${MIN_GAP_MINUTES} minutes`, TOO_FREQUENT);
+  return schedule;
+}
+function subdailySchedule(value, raw, zone, anchor) {
+  for (const key of ['time', 'days', 'day', 'calendar', 'month', 'leap', 'occasion', 'year']) {
+    if (given(raw[key])) throw invalid(`schedule.rule.${key} is not used by the rule ${raw.freq}`);
+  }
+  if (given(value.starts)) throw invalid('schedule.starts is not used by this rule: its first time is schedule.rule.starts');
+  const max = raw.freq === 'minutes' ? MINUTES_INTERVAL_MAX : HOURS_INTERVAL_MAX;
+  if (!Number.isInteger(raw.interval) || raw.interval < 1 || raw.interval > max) throw invalid(`schedule.rule.interval must be a number of ${raw.freq} from 1 to ${max}`);
+  const rule = { freq: raw.freq, interval: raw.interval };
+  const start = given(raw.starts) ? raw.starts : anchor;
+  if (!validDateTime(start)) throw invalid(given(raw.starts) ? 'schedule.rule.starts must be a date and time in the form YYYY-MM-DDTHH:mm' : `A rule that repeats every N ${raw.freq} needs schedule.rule.starts`);
+  rule.starts = start;
+  const out = { kind: 'repeat', rule };
+  const ends = endsOf(value, start.slice(0, 10));
+  if (ends) out.ends = ends;
+  out.tz = zone;
+  checkNotTooFrequent(out);
+  if (given(value.all_day) && typeof value.all_day !== 'boolean') throw invalid('schedule.all_day must be true or false');
+  if (value.all_day) throw invalid(`A schedule that repeats every N ${raw.freq} cannot last all day (schedule.all_day)`);
+  if (given(value.duration)) {
+    const minutes = stepMs(rule) / MINUTE_MS;
+    if (!Number.isInteger(value.duration) || value.duration < 1 || value.duration > DURATION_MAX) throw invalid(`schedule.duration must be a number of minutes from 1 to ${DURATION_MAX}`);
+    if (value.duration > minutes) throw invalid(`A schedule cannot last longer than the time between two runs: at most ${minutes} minutes`);
+    out.duration = value.duration;
+  }
+  return out;
+}
+
 // A schedule body value -> the canonical schedule, or null (none). `tz`: the zone used when the value names none; `starts`: the first day of an
-// "every N days" rule that names none (the anchor its days are counted from).
-function normalizeSchedule(value, { tz, starts } = {}) {
+// "every N days" rule that names none (the anchor its days are counted from); `anchor`: the same for an every-N-minutes or every-N-hours rule, a
+// 'YYYY-MM-DDTHH:mm' wall time in the zone (the save time rounded down to the minute).
+function normalizeSchedule(value, { tz, starts, anchor } = {}) {
   if (value === undefined || value === null || value === '') return null;
   if (!isPlainObject(value)) throw invalid('schedule must be a JSON object');
   only(value, ['kind', 'at', 'rule', 'starts', 'ends', 'tz', 'duration', 'all_day'], 'schedule');
@@ -178,8 +257,10 @@ function normalizeSchedule(value, { tz, starts } = {}) {
   if (given(value.at)) throw invalid('A repeating schedule has a rule, not a time (at)');
   if (!isPlainObject(value.rule)) throw invalid('A repeating schedule needs a rule');
   const raw = value.rule;
-  only(raw, ['freq', 'calendar', 'month', 'days', 'day', 'leap', 'occasion', 'year', 'interval', 'time'], 'schedule.rule');
+  only(raw, ['freq', 'calendar', 'month', 'days', 'day', 'leap', 'occasion', 'year', 'interval', 'time', 'starts'], 'schedule.rule');
   if (!FREQS.includes(raw.freq)) throw invalid(`schedule.rule.freq must be one of: ${FREQS.join(', ')}`);
+  if (raw.freq === 'minutes' || raw.freq === 'hours') return subdailySchedule(value, raw, zone, anchor);
+  if (given(raw.starts)) throw invalid('schedule.rule.starts is only for the rules minutes and hours');
   if (!validTime(raw.time)) throw invalid('schedule.rule.time must be a time in the form HH:mm');
   const rule = { freq: raw.freq };
   const extra = { days: 'weekly', day: 'monthly', interval: 'every', calendar: 'yearly', month: 'yearly', leap: 'yearly', occasion: 'yearly', year: 'yearly' };
@@ -209,27 +290,10 @@ function normalizeSchedule(value, { tz, starts } = {}) {
     if (!validDate(starts)) throw invalid('An every-N-days rule needs schedule.starts');
     out.starts = starts;
   }
-  if (given(value.ends)) {
-    if (!isPlainObject(value.ends)) throw invalid('schedule.ends must be a JSON object');
-    only(value.ends, ['kind', 'date', 'count'], 'schedule.ends');
-    const ends = value.ends;
-    if (ends.kind === 'on') {
-      if (given(ends.count)) throw invalid('schedule.ends.count is only for ends after N times');
-      if (!validDate(ends.date)) throw invalid('schedule.ends.date must be a date in the form YYYY-MM-DD');
-      if (out.starts && ends.date < out.starts) throw invalid('The schedule cannot end before it starts');
-      out.ends = { kind: 'on', date: ends.date };
-    } else if (ends.kind === 'after') {
-      if (given(ends.date)) throw invalid('schedule.ends.date is only for ends on a date');
-      if (!Number.isInteger(ends.count) || ends.count < 1 || ends.count > 9999) throw invalid('schedule.ends.count must be a number from 1 to 9999');
-      out.ends = { kind: 'after', count: ends.count };
-    } else if (ends.kind === 'never') {
-      if (given(ends.date) || given(ends.count)) throw invalid('An end of never has no date or count');
-    } else {
-      throw invalid("schedule.ends.kind must be 'never', 'on' or 'after'");
-    }
-  }
+  const ends = endsOf(value, out.starts);
+  if (ends) out.ends = ends;
   out.tz = zone;
-  return lengthOf(value, rule.time, out);
+  return checkNotTooFrequent(lengthOf(value, rule.time, out));
 }
 
 // then_action body value -> null (remind me: the default), { kind: 'prompt', task_id, terminal_id, text } (a session of the owner engine) or
@@ -335,8 +399,22 @@ function nextDay(schedule, day, last = Infinity) {
 const firstDayOf = schedule => (schedule.starts ? dateMs(schedule.starts) : -Infinity);
 const lastDayOf = schedule => (schedule.ends && schedule.ends.kind === 'on' ? dateMs(schedule.ends.date) : Infinity);
 
+// The first occurrence of an every-N-minutes or every-N-hours rule strictly after afterMs: the anchor plus k times the interval in absolute time.
+// null when the end date is passed (the end day included: its last time is before the next midnight of the zone).
+function nextFixed(schedule, afterMs) {
+  const step = stepMs(schedule.rule);
+  const anchor = anchorMs(schedule);
+  const at = afterMs < anchor ? anchor : anchor + (Math.floor((afterMs - anchor) / step) + 1) * step;
+  if (schedule.ends && schedule.ends.kind === 'on') {
+    const [y, m, d] = schedule.ends.date.split('-').map(Number);
+    if (at >= localToUtc(y, m, d + 1, 0, 0, schedule.tz)) return null;
+  }
+  return at;
+}
+
 // The first occurrence of a repeating rule strictly after afterMs, ignoring a count end (ends after N); null when the end date is passed.
 function nextRaw(schedule, afterMs) {
+  if (isSubdaily(schedule.rule)) return nextFixed(schedule, afterMs);
   const last = lastDayOf(schedule);
   let day = Math.max(localDateOf(afterMs, schedule.tz) - DAY_MS, firstDayOf(schedule));
   // The day before, the day of and the day after afterMs's local date can each hold a time at or before it; a fourth is always after it.
@@ -386,6 +464,38 @@ function upcoming(schedule, nowMs, count = 3) {
   return out;
 }
 
+// "ends after N" of an every-N-minutes or every-N-hours rule as a time: just after its Nth time counted from the anchor (the anchor is the first one), else Infinity.
+const countCutoff = schedule => (schedule.ends && schedule.ends.kind === 'after' ? anchorMs(schedule) + (schedule.ends.count - 1) * stepMs(schedule.rule) + 1 : Infinity);
+
+// The days an every-N-minutes or every-N-hours rule falls on in [from, to] (UTC midnights of its zone's dates): the first time found after the start of
+// the range, then the search goes on after the end of that day, so a rule that runs every 5 minutes costs one step per day, not one per run.
+// "ends after N": the Nth time counted from the anchor (the anchor is the first one).
+function subdailyDays(schedule, from, to) {
+  const tz = schedule.tz;
+  const [fy, fm, fd] = dateText(from).split('-').map(Number);
+  const [ty, tm, td] = dateText(to).split('-').map(Number);
+  const limit = localToUtc(ty, tm, td + 1, 0, 0, tz);
+  const cutoff = Math.min(limit, countCutoff(schedule));
+  const out = [];
+  let after = localToUtc(fy, fm, fd, 0, 0, tz) - 1;
+  while (out.length < RANGE_DAYS) {
+    const at = nextFixed(schedule, after);
+    if (at === null || at >= cutoff) break;
+    const w = wallOf(at, tz);
+    out.push(dateText(Date.UTC(w.y, w.m - 1, w.d)));
+    after = localToUtc(w.y, w.m, w.d + 1, 0, 0, tz) - 1;
+  }
+  return out;
+}
+
+// The first start time of each of those days, for the page's calendar: the instant (ms) of the first occurrence on a day ('YYYY-MM-DD'), or null.
+function firstTimeOn(schedule, date) {
+  if (!schedule || schedule.kind !== 'repeat' || !isSubdaily(schedule.rule) || !validDate(date)) return null;
+  const [y, m, d] = date.split('-').map(Number);
+  const at = nextFixed(schedule, localToUtc(y, m, d, 0, 0, schedule.tz) - 1);
+  return at !== null && at < Math.min(localToUtc(y, m, d + 1, 0, 0, schedule.tz), countCutoff(schedule)) ? at : null;
+}
+
 // The days ('YYYY-MM-DD', in the schedule's zone) the schedule falls on from fromDate to toDate, both included, for the page's calendar. A range
 // longer than RANGE_DAYS is cut there. Honors starts and an end on a date; "ends after N" counts N occurrences from the first one on or after
 // starts (from fromDate when there is no starts), which is exact only for a schedule that has not fired yet. [] for a range or schedule that is
@@ -400,6 +510,7 @@ function occurrencesIn(schedule, fromDate, toDate) {
     return day >= from && day <= to ? [dateText(day)] : [];
   }
   if (schedule.kind !== 'repeat' || !schedule.rule || !FREQS.includes(schedule.rule.freq)) return [];
+  if (isSubdaily(schedule.rule)) return subdailyDays(schedule, from, to);
   const first = firstDayOf(schedule);
   let last = Math.min(lastDayOf(schedule), to);
   if (schedule.ends && schedule.ends.kind === 'after') {
@@ -431,6 +542,7 @@ function occurrencesIn(schedule, fromDate, toDate) {
 // midnight of the zone for an all-day schedule, null for one without a length. A missing wall time (daylight saving) moves forward like a start.
 function endOf(schedule, startMs) {
   if (!schedule || !Number.isFinite(startMs) || !validZone(schedule.tz)) return null;
+  if (schedule.kind === 'repeat' && isSubdaily(schedule.rule)) return Number.isInteger(schedule.duration) ? startMs + schedule.duration * MINUTE_MS : null;
   const day = wallOf(startMs, schedule.tz);
   if (schedule.all_day) return localToUtc(day.y, day.m, day.d + 1, 0, 0, schedule.tz);
   if (!Number.isInteger(schedule.duration)) return null;
@@ -466,7 +578,7 @@ function lengthText(schedule) {
   if (minutes) words.push(minutes === 1 ? '1 minute' : `${minutes} minutes`);
   return `for ${words.join(' ')}`;
 }
-// "Every Monday at 09:00", "Once on 2026-12-01 at 10:00", "Every year on 11-15 at 09:00", "Every year on lunar month 10, day 7 at 09:00" ("lunar leap
+// "Every 10 minutes", "Every hour", "Every 2 hours" (the first time of the rule is not in the sentence), "Every Monday at 09:00", "Once on 2026-12-01 at 10:00", "Every year on 11-15 at 09:00", "Every year on lunar month 10, day 7 at 09:00" ("lunar leap
 // month 6"), parts after " · ": "birthday" or "anniversary", the length ("for 1 hour 30 minutes", "all day"), "starting <date>", "until <date>",
 // "ends after <n> times".
 function describe(schedule) {
@@ -474,7 +586,9 @@ function describe(schedule) {
   if (schedule.kind === 'once') return [`Once on ${schedule.at.slice(0, 10)} at ${schedule.at.slice(11)}`, lengthText(schedule)].filter(Boolean).join(' · ');
   const { rule } = schedule;
   let head;
-  if (rule.freq === 'daily' || (rule.freq === 'every' && rule.interval === 1) || (rule.freq === 'weekly' && rule.days.length === 7)) head = `Every day at ${rule.time}`;
+  if (rule.freq === 'minutes') head = `Every ${rule.interval === 1 ? 'minute' : `${rule.interval} minutes`}`;
+  else if (rule.freq === 'hours') head = `Every ${rule.interval === 1 ? 'hour' : `${rule.interval} hours`}`;
+  else if (rule.freq === 'daily' || (rule.freq === 'every' && rule.interval === 1) || (rule.freq === 'weekly' && rule.days.length === 7)) head = `Every day at ${rule.time}`;
   else if (rule.freq === 'weekdays' || (rule.freq === 'weekly' && rule.days.join() === '1,2,3,4,5')) head = `Every weekday at ${rule.time}`;
   else if (rule.freq === 'weekly') head = `Every ${dayList(rule.days)} at ${rule.time}`;
   else if (rule.freq === 'monthly') head = `Every month on day ${rule.day} at ${rule.time}`;
@@ -493,7 +607,7 @@ function describe(schedule) {
 // POST /api/attention/schedule/preview: { next: [up to 3 ISO UTC], text } or { next: [], text: null, error } for a schedule that is not valid.
 function preview(value, nowMs, { tz } = {}) {
   try {
-    const schedule = normalizeSchedule(value, { tz, starts: dateText(localDateOf(nowMs, validZone(tz) ? tz : 'UTC')) });
+    const schedule = normalizeSchedule(value, { tz, starts: dateText(localDateOf(nowMs, validZone(tz) ? tz : 'UTC')), anchor: anchorNow(nowMs, validZone(tz) ? tz : 'UTC') });
     if (!schedule) return { next: [], text: null, error: 'schedule must be a JSON object' };
     const next = upcoming(schedule, nowMs);
     if (!next.length && schedule.kind === 'repeat' && schedule.rule.freq === 'yearly' && !schedule.ends) {
@@ -507,11 +621,14 @@ function preview(value, nowMs, { tz } = {}) {
   }
 }
 
+// The wall time of now in a zone, rounded down to the minute: the default start of an every-N-minutes or every-N-hours rule.
+const anchorNow = (nowMs, tz) => { const w = wallOf(nowMs, tz); return `${w.y}-${pad(w.m)}-${pad(w.d)}T${pad(w.hh)}:${pad(w.mm)}`; };
+
 // The zone of this machine (TZ in the environment, else the system's).
 const systemZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
 
 module.exports = {
   CAPABILITY, YEARLY_CAPABILITY, DURATION_CAPABILITY, SNOOZE_CAPABILITY, RESTORE_CAPABILITY, DURATION_MAX, FREQS, CALENDARS, OCCASIONS, RANGE_DAYS, DAY_NAMES, PROMPT_MAX, SCRIPT_MAX, SCRIPT_TIMEOUT_DEFAULT, SCRIPT_TIMEOUT_MAX, ScheduleError,
-  normalizeSchedule, normalizeThenAction, nextOccurrence, occurrencesBetween, occurrencesIn, upcoming, describe, preview, endOf, sameTiming,
-  localToUtc, localDateOf, dateText, clockIn, validZone, systemZone,
+  normalizeSchedule, normalizeThenAction, nextOccurrence, occurrencesBetween, occurrencesIn, firstTimeOn, upcoming, describe, preview, endOf, sameTiming,
+  localToUtc, localDateOf, dateText, clockIn, validZone, systemZone, anchorNow, minGapMs, SUBDAILY_CAPABILITY, MIN_GAP_MINUTES, TOO_FREQUENT, MINUTES_INTERVAL_MAX, HOURS_INTERVAL_MAX,
 };

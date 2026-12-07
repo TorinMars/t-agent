@@ -65,7 +65,7 @@ test('fetchRuns and fetchLog go through the given request function and make the 
   assert.equal(page.runs[0].outcome, 'failed', 'an unknown outcome is shown as failed');
   assert.equal(page.runs[0].duration_ms, null);
   assert.equal(page.runs[0].summary, '');
-  assert.deepEqual(await fetchLog(request, '/api/attention', 3, 1), { log: 'hello\n', truncated: true, bytes: 6 });
+  assert.deepEqual(await fetchLog(request, '/api/attention', 3, 1), { log: 'hello\n', truncated: true, bytes: 6, running: false });
   assert.deepEqual(calls[1], ['GET', '/api/attention/3/runs/1/log']);
   assert.deepEqual((await fetchRuns(async () => null, '/api/attention', 3)), { runs: [], hasMore: false });
 });
@@ -153,4 +153,29 @@ test('logFileName keeps letters of any language and makes a safe name', async ()
   assert.equal(logFileName('../../etc/passwd', 'a/b'), 'etc-passwd-run-a_b.log');
   assert.equal(logFileName('', 3), 'task-run-3.log');
   assert.equal(logFileName('\u5907\u4efd \u811a\u672c', 1), '\u5907\u4efd-\u811a\u672c-run-1.log', 'a Chinese title stays');
+});
+
+test('the failed filter in the URL, the fields of a background run, the live log and "View log" waiting for its list', async () => {
+  const { runsUrl, normalizeRun, fetchRuns, fetchLog, showsLog, wantLog, takeWantedLog } = await load();
+  assert.equal(runsUrl('/api/attention', 7, { failed: true }), '/api/attention/7/runs?limit=20&outcome=failed');
+  assert.equal(runsUrl('/api/attention', 7, { before: 9, limit: 5, failed: true }), '/api/attention/7/runs?limit=5&before=9&outcome=failed');
+  assert.equal(runsUrl('/api/attention', 7), '/api/attention/7/runs?limit=20', 'no filter, no parameter');
+  const urls = [];
+  const request = async (method, url) => { urls.push(url); return { runs: [], has_more: false }; };
+  await fetchRuns(request, '/api/attention', 7, { failed: true });
+  assert.deepEqual(urls, ['/api/attention/7/runs?limit=20&outcome=failed']);
+  // A run in the background: its run id, no terminal; while it runs its log can be read.
+  const running = normalizeRun({ id: 5, kind: 'script', outcome: 'running', run_id: 'run_ab', terminal_id: null, has_log: false });
+  assert.deepEqual([running.run_id, running.terminal_id, running.log_live, running.log_removed, showsLog(running)], ['run_ab', null, true, false, true]);
+  const ended = normalizeRun({ id: 5, kind: 'script', outcome: 'ok', run_id: 'run_ab', has_log: true });
+  assert.deepEqual([ended.log_live, showsLog(ended)], [false, true]);
+  const removed = normalizeRun({ id: 4, kind: 'script', outcome: 'ok', has_log: false, log_removed: true });
+  assert.deepEqual([removed.log_removed, showsLog(removed)], [true, false]);
+  assert.equal(showsLog(normalizeRun({ id: 3, kind: 'remind', outcome: 'ok', has_log: true })), false, 'only a script has a log');
+  const live = await fetchLog(async () => ({ log: 'so far\n', truncated: false, bytes: 7, running: true }), '/api/attention', 7, 5);
+  assert.deepEqual([live.log, live.running], ['so far\n', true]);
+  assert.equal((await fetchLog(async () => ({ log: 'x' }), '/api/attention', 7, 5)).running, false);
+  // The request of "View log" is consumed once, by the task it names.
+  wantLog('local:7');
+  assert.deepEqual([takeWantedLog('local:8'), takeWantedLog('local:7'), takeWantedLog('local:7')], [false, true, false]);
 });

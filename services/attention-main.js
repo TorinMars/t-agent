@@ -498,7 +498,7 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
 // The prompt of a scheduled task for a session on another engine (`then_action.instance`): this engine, as the main one, asks that engine to type it, over
 // the service link (POST /v1/attention/session-prompt). The check is optimistic (the engine is linked and online); the answer of the send is only logged.
 // A script for a task of another engine is started there (POST /v1/attention/script-runs, services/attention-script-host.js) and its end read back with a
-// long poll (GET /v1/attention/script-runs/:terminal_id?wait=20) until it ends, that engine forgets it (404: it restarted) or `deadlineMs` passes; while
+// long poll (GET /v1/attention/script-runs/:id?wait=20, the run id or the terminal id of an older engine) until it ends, that engine forgets it (404: it restarted) or `deadlineMs` passes; while
 // the engine cannot be reached the poll is tried again every `retryMs`. ("A script on another engine" in docs/design/attention-schedules.md.)
 function remotePrompts({ serviceLinks, request, instance, log = console, retryMs = 30_000, waitS = 20, now = () => Date.now(), sleep = ms => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); }) }) {
   const peerOf = action => { try { return serviceLinks.peers().find(peer => peer.instanceId === action.instance) || null; } catch { return null; } };
@@ -509,7 +509,7 @@ function remotePrompts({ serviceLinks, request, instance, log = console, retryMs
     const peer = peerOf(action);
     if (!peer || !peer.online) throw fail('OFFLINE', 'The engine of the script\'s task cannot be reached');
     try {
-      return await request(peer.baseUrl, '/v1/attention/script-runs', peer.token, { method: 'POST', body: { task_id: Number(action.task_id), script: action.script, timeout_min: action.timeout_min, title, remove, ...(grant ? { grant } : {}) }, timeoutMs: 20_000 });
+      return await request(peer.baseUrl, '/v1/attention/script-runs', peer.token, { method: 'POST', body: { task_id: Number(action.task_id), script: action.script, timeout_min: action.timeout_min, title, remove, background: true, ...(grant ? { grant } : {}) }, timeoutMs: 20_000 });
     } catch (error) {
       log.warn(`[attention-main] a script for another engine was not started (${codeOf(error)})`);
       if (older(error)) throw fail('OLD_ENGINE');
@@ -534,13 +534,14 @@ function remotePrompts({ serviceLinks, request, instance, log = console, retryMs
   const syncGrant = (action, body, { force = false } = {}) => grantRequest(action, 'PUT', '/v1/attention/schedule-grants', { ...body, ...(force ? { force: true } : {}) });
   const revokeGrant = (action, { owner_instance: owner, item_id: item, reason }) => grantRequest(action, 'POST', '/v1/attention/schedule-grants/revoke', { owner_instance: owner, item_id: item, reason });
   const readGrant = (action, { owner_instance: owner, item_id: item }) => grantRequest(action, 'GET', `/v1/attention/schedule-grants?owner=${encodeURIComponent(owner)}&item=${Number(item)}`);
-  async function watchScript(action, terminalId, { deadlineMs }) {
+  // `runId`: the id the engine answered at the start (its run id, or the terminal id of an older engine).
+  async function watchScript(action, runId, { deadlineMs }) {
     for (;;) {
       if (now() > deadlineMs) return { state: 'lost' };
       const peer = peerOf(action);
       if (peer && peer.online) {
         try {
-          const answer = await request(peer.baseUrl, `/v1/attention/script-runs/${encodeURIComponent(terminalId)}?wait=${waitS}`, peer.token, { timeoutMs: (waitS + 15) * 1000 });
+          const answer = await request(peer.baseUrl, `/v1/attention/script-runs/${encodeURIComponent(runId)}?wait=${waitS}`, peer.token, { timeoutMs: (waitS + 15) * 1000 });
           if (answer && answer.state === 'ended') return answer;
           if (answer && answer.state === 'running') continue;
         } catch (error) {

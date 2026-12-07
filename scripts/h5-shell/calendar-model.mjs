@@ -141,10 +141,18 @@ export function calendarEvents(items, from, to) {
     const schedule = scheduleOf(item);
     const rule = schedule.rule || {};
     const allDay = kind === 'birthday' || kind === 'anniversary' || schedule.all_day === true;
-    const time = allDay ? null : schedule.kind === 'once' ? String(schedule.at || '').slice(11, 16) || null : rule.time || null;
+    const subdaily = rule.freq === 'minutes' || rule.freq === 'hours';
+    const time = allDay ? null : schedule.kind === 'once' ? String(schedule.at || '').slice(11, 16) || null : subdaily ? null : rule.time || null;
     const duration = !allDay && Number.isInteger(schedule.duration) && schedule.duration > 0 ? schedule.duration : null;
     const lunarRule = rule.freq === 'yearly' && rule.calendar === 'lunar' ? { month: rule.month, day: rule.day, leap: Boolean(rule.leap) } : null;
     for (const date of scheduleRules.occurrencesIn(schedule, from, to)) {
+      // Every N minutes or hours: one entry a day, at the first time of that day ("Every 10 min" is its line in the agenda); a day's first time is the only one the calendar draws.
+      if (subdaily) {
+        const first = scheduleRules.firstTimeOn(schedule, date);
+        if (first === null) continue;
+        put({ key: keyOf(item), item, kind, date, time: scheduleRules.clockIn(first, schedule.tz), years: null, lunar: null, duration, allDay: false, every: true });
+        continue;
+      }
       put({ key: keyOf(item), item, kind, date, time, years: rule.freq === 'yearly' ? yearsOn(rule, date) : null, lunar: lunarRule, duration, allDay: allDay || !time });
     }
   }

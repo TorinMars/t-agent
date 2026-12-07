@@ -51,7 +51,7 @@ import { reasonBody, rejectBody } from './attention-undo.mjs';
 import { PickTimeDialog } from './AttentionLater.jsx';
 import {
   DURATIONS, FREQUENCIES, MIDNIGHT_ERROR, OCCASIONS, durationApplies, durationChoice, durationFromEnd, durationOn, formEnd, hasSchedule, retryActions, scheduleForm, scheduleFromForm,
-  schedulePatch, scriptTerminal, sessionTasks, targetName, actionEngine, yearlyOn, rowLine,
+  schedulePatch, scriptTerminal, sessionTasks, targetName, actionEngine, yearlyOn, rowLine, subdailyOn, subdailyDefault, SUBDAILY_FREQS,
 } from './attention-schedule.mjs';
 import { TOP_LEVEL, changedOutside, deleteChildrenOn, editChanges, editForm, isDirty, parentOptions, reloadMerge, subtaskCount, timePassed } from './attention-edit.mjs';
 import { MONTHS, lunarParts } from './calendar-model.mjs';
@@ -59,7 +59,7 @@ import { AttentionCalendar } from './AttentionCalendar.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
 import { AttentionRuns } from './AttentionRuns.jsx';
 import { AttentionGrant } from './AttentionGrant.jsx';
-import { hasRuns, normalizeRun, runsOn } from './attention-runs.mjs';
+import { hasRuns, normalizeRun, runsOn, wantLog } from './attention-runs.mjs';
 import { DIALOG_RADIUS, TOUCH } from './theme.mjs';
 
 // T-Attention: the tasks agents and services report (through listener plugins, the `t-attention` CLI) and the user's own, in one list
@@ -668,7 +668,7 @@ const SCRIPT_EXAMPLE = './scripts/backup.sh && git push'; // a placeholder that 
 const THEN_CHOICES = [
   ['remind', 'Remind me', 'The task comes back to To do and you are told as for Needs you'],
   ['prompt', 'Send a prompt to a session', 'At that time the prompt is typed into the session you pick, when it is idle'],
-  ['script', 'Run a script', 'In a new terminal of the task you pick; the exit code is kept'],
+  ['script', 'Run a script', 'In the background, in the folder of the task you pick; the exit code and the log are kept'],
 ];
 const WHEN_CHOICES = [['none', 'No date'], ['once', 'Once'], ['repeat', 'Repeats']];
 const ENDS_CHOICES = [['never', 'Never'], ['on', 'On a date'], ['after', 'After N times']];
@@ -783,8 +783,9 @@ export function DurationFields({ form, setForm }) {
 
 // `fixed`: the New event dialog (AttentionCalendar.jsx) chose Once or Repeats with its own chips, so the When toggle is left out. `yearly`: the item's
 // engine takes yearly rules (`yearlyOn`); "Every year" is offered then, or when the item already has one. `duration`: the engine takes a duration and
-// all day (`durationOn`); the Duration row is shown then (or when the item already has one), for Once and for a repeat that is no birthday.
-export function ScheduleFields({ form, setForm, item, state, fixed = false, yearly = false, duration = false }) {
+// all day (`durationOn`); the Duration row is shown then (or when the item already has one), for Once and for a repeat that is no birthday. `subdaily`: the
+// engine takes "Every N minutes" and "Every N hours" (`subdailyOn`), offered then or when the item already has such a rule.
+export function ScheduleFields({ form, setForm, item, state, fixed = false, yearly = false, duration = false, subdaily = false }) {
   const engine = engineOf(item);
   const set = key => event => setForm(current => ({ ...current, [key]: event.target.value }));
   // A new start moves the end with it (the duration stays); a refused end typed before is dropped.
@@ -823,10 +824,13 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
       {form.when === 'repeat' ? (
         <>
           <Box sx={PAIR}>
-            <TextField id="h5-attention-repeat-freq" select label={t('Repeats')} size="small" value={form.freq} onChange={set('freq')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
-              {FREQUENCIES.filter(entry => entry.value !== 'yearly' || yearly || form.freq === 'yearly').map(entry => <option key={entry.value} value={entry.value}>{t(entry.label)}</option>)}
+            <TextField
+              id="h5-attention-repeat-freq" select label={t('Repeats')} size="small" value={form.freq} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+              onChange={event => { const freq = event.target.value; setForm(current => ({ ...current, freq, ...(SUBDAILY_FREQS.has(freq) && current.freq !== freq ? { subInterval: subdailyDefault(freq) } : {}) })); }}
+            >
+              {FREQUENCIES.filter(entry => (entry.value !== 'yearly' || yearly || form.freq === 'yearly') && (!SUBDAILY_FREQS.has(entry.value) || subdaily || form.freq === entry.value)).map(entry => <option key={entry.value} value={entry.value}>{t(entry.label)}</option>)}
             </TextField>
-            {allDay ? null : <TextField id="h5-attention-repeat-time" label={t('At')} size="small" type="time" value={form.time} onChange={setStart('time')} slotProps={{ inputLabel: { shrink: true } }} />}
+            {allDay || SUBDAILY_FREQS.has(form.freq) ? null : <TextField id="h5-attention-repeat-time" label={t('At')} size="small" type="time" value={form.time} onChange={setStart('time')} slotProps={{ inputLabel: { shrink: true } }} />}
           </Box>
           {timing ? <DurationFields form={form} setForm={setForm} /> : null}
           {form.freq === 'weekly' ? (
@@ -857,6 +861,13 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
               />
             </>
           ) : null}
+          {SUBDAILY_FREQS.has(form.freq) ? (
+            <TextField
+              id="h5-attention-repeat-sub-interval" label={t(form.freq === 'minutes' ? 'Every how many minutes' : 'Every how many hours')} size="small" type="number" value={form.subInterval} onChange={set('subInterval')}
+              helperText={t(form.freq === 'minutes' ? 'At least 5 minutes. The first time is when you save.' : 'The first time is when you save.')}
+              slotProps={{ htmlInput: { min: form.freq === 'minutes' ? 5 : 1, max: form.freq === 'minutes' ? 1440 : 168, inputMode: 'numeric' } }}
+            />
+          ) : null}
           {form.freq === 'every' ? (
             <TextField id="h5-attention-repeat-interval" label={t('Every how many days')} size="small" type="number" value={form.interval} onChange={set('interval')} slotProps={{ htmlInput: { min: 1, max: 365, inputMode: 'numeric' } }} />
           ) : null}
@@ -864,7 +875,7 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
             <TextField id="h5-attention-repeat-ends" select label={t('Ends')} size="small" value={form.endsKind} onChange={set('endsKind')} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
               {ENDS_CHOICES.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
             </TextField>
-            <TextField id="h5-attention-repeat-starts" label={t('Starts')} size="small" type="date" value={form.starts} onChange={set('starts')} slotProps={{ inputLabel: { shrink: true } }} />
+            {SUBDAILY_FREQS.has(form.freq) ? null : <TextField id="h5-attention-repeat-starts" label={t('Starts')} size="small" type="date" value={form.starts} onChange={set('starts')} slotProps={{ inputLabel: { shrink: true } }} />}
           </Box>
           {form.endsKind === 'on' ? <TextField id="h5-attention-repeat-ends-date" label={t('End date')} size="small" type="date" value={form.endsDate} onChange={set('endsDate')} slotProps={{ inputLabel: { shrink: true } }} /> : null}
           {form.endsKind === 'after' ? <TextField id="h5-attention-repeat-ends-count" label={t('Times')} size="small" type="number" value={form.endsCount} onChange={set('endsCount')} slotProps={{ htmlInput: { min: 1, max: 9999, inputMode: 'numeric' } }} /> : null}
@@ -1065,7 +1076,7 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
           </Box>
           {timed ? <Typography id="h5-attention-edit-due-help" variant="caption" color="text.secondary">{t('Due date is a day without a reminder. To be reminded at a time, use When › Once.')}</Typography> : null}
         </Box>
-        {timed ? <ScheduleFields form={form} setForm={setForm} item={item} state={state} yearly={yearlyOn(state.sources, engineOf(item)) === true} duration={durationOn(state.sources, engineOf(item)) === true} /> : null}
+        {timed ? <ScheduleFields form={form} setForm={setForm} item={item} state={state} yearly={yearlyOn(state.sources, engineOf(item)) === true} duration={durationOn(state.sources, engineOf(item)) === true} subdaily={subdailyOn(state.sources, engineOf(item)) === true} /> : null}
         {/* A script's own permissions for tcli (and "Uses the permissions of its session" for a prompt); the state is read from the engine that runs the script. */}
         {timed ? <AttentionGrant form={form} setForm={setForm} item={opened} saved={thenOf(opened).kind} base={baseOf(engineOf(item))} offline={Boolean(owner && owner.offline)} ui={ui} /> : null}
         <Field id="h5-attention-edit-notes" label="Notes" value={form.notes} onChange={set('notes')} multiline minRows={3} maxRows={12} htmlInput={{ maxLength: 20000 }} />
@@ -1659,7 +1670,10 @@ export function AttentionPanel({ state, ui }) {
     else if (name === 'Reject') void send(key, rejectBody(''), (before, answer) => ui.actions.attentionAnnounceReject(before, addReason)); // at once; the notice offers a reason and Undo
     else if (name === 'Send now' || name === 'Run again') void runNow(entry);
     else if (name === 'Open terminal') openScriptTerminal(entry);
+    else if (name === 'View log') viewScriptLog(entry);
   };
+  // "View log" of a failed script that ran in the background (no terminal): the task's edit view with the log of its newest run open in the Runs section.
+  const viewScriptLog = entry => { wantLog(keyOf(entry)); setEditing(keyOf(entry)); };
   // "Open terminal" of a failed script: the terminal of that run (`context.tagent`), on the item's own engine, as "Open terminal" of the edit view
   // does (on a phone the T-Attention page closes first).
   const openScriptTerminal = entry => {

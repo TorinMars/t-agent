@@ -1,4 +1,4 @@
-// Schedule grants with real terminals ("Schedule grants" in docs/design/attention-schedules.md): a script run on this engine gets the token of its
+// Schedule grants with real runs (background processes) ("Schedule grants" in docs/design/attention-schedules.md): a script run on this engine gets the token of its
 // schedule's grant in its shell's environment only (TA_SCHEDULE_TOKEN, never in a log, record, event, item or script file), a refused tcli call fails the run
 // with the reason, the grant follows the save, change and delete of the task, and a task from before gets its grant when it first fires.
 // A temporary data folder and HOME (an empty .zshrc, so the user's shell setup is never read), a task in a temporary folder, short scripts.
@@ -37,7 +37,7 @@ test.after(() => {
 
 function engine({ withGrants = true } = {}) {
   const service = createAttentionService({ db, timeZone: () => 'Asia/Taipei' });
-  service.setSessions({ check: terminal.promptState, send: terminal.sendPrompt, scriptTask: terminal.scriptTaskState, runScript: terminal.runScript, removeTerminal: terminal.removeScriptTerminal });
+  service.setSessions({ check: terminal.promptState, send: terminal.sendPrompt, scriptTask: terminal.scriptTaskState, runBackground: terminal.runBackgroundScript, liveLog: terminal.liveScriptLog, removeTerminal: terminal.removeScriptTerminal });
   if (withGrants) service.setGrants({ service: grants, instance: () => INSTANCE });
   return service;
 }
@@ -111,6 +111,9 @@ test('a script run gets the token in its shell only, and it never reaches a log,
   assert.equal(process.env.TA_SCHEDULE_TOKEN, undefined);
   const plain = await new Promise(resolve => terminal.runScript(taskId, { title: 'Plain', script: 'echo "plain:${TA_SCHEDULE_TOKEN:-none}"', onEnd: resolve }));
   assert.match(plain.log.log, /^plain:none$/m);
+  // And a run without a grant (no grant id) has none either, in the background too.
+  const bare = await new Promise(resolve => terminal.runBackgroundScript(taskId, { title: 'Bare', script: 'echo "bare:${TA_SCHEDULE_TOKEN:-none}"', onEnd: resolve }));
+  assert.match(bare.log.log, /^bare:none$/m);
 });
 
 test('a refused tcli call fails the run with the reason and sends the task to Needs you; a clean run after it is done', async () => {

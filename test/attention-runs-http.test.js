@@ -39,11 +39,14 @@ async function call(method, url, body, headers = {}) {
 
 const service = defaultService();
 const scripts = [];
+const liveLogs = new Map();
 service.setSessions({
   check: () => 'gone',
   send: () => false,
   scriptTask: () => 'ok',
   runScript: (taskId, options) => { scripts.push(options); return { terminal_id: `script-${scripts.length}` }; },
+  // The log so far of a background run: only run ids that the test has put here.
+  liveLog: runId => liveLogs.get(runId) || null,
   removeTerminal: () => true,
 });
 let local, engine, proxy, cliToken, terminalToken, engineAuth;
@@ -89,7 +92,7 @@ test.after(async () => {
 
 const bearer = token => ({ Authorization: `Bearer ${token}` });
 const weekly = { kind: 'repeat', rule: { freq: 'weekly', days: [1], time: '09:00' } };
-const RUN_KEYS = ['id', 'kind', 'trigger', 'started_at', 'finished_at', 'outcome', 'exit_code', 'duration_ms', 'missed', 'summary', 'terminal_id', 'has_log', 'log_truncated'];
+const RUN_KEYS = ['id', 'kind', 'trigger', 'started_at', 'finished_at', 'outcome', 'exit_code', 'duration_ms', 'missed', 'summary', 'terminal_id', 'run_id', 'has_log', 'log_truncated', 'log_removed'];
 
 test('run now answers the item and its record; the list pages newest first; a terminal token may read them; bad ids and limits', async () => {
   const created = await call('POST', `${local}/api/attention`, { title: 'Weekly review', schedule: weekly }, bearer(cliToken));
@@ -194,4 +197,62 @@ test('the CLI: t-attention runs prints the records (and --json the answer), t-at
   assert.equal((await cli(['log', String(created.body.id)])).code, 1, 'a usage error');
   const empty = await call('POST', `${local}/api/attention`, { title: 'Never ran' }, bearer(cliToken));
   assert.equal((await cli(['runs', String(empty.body.id)])).stdout.trim(), `No runs of #${empty.body.id} yet`);
+});
+
+test('the failed filter lists the failed and stopped runs only; a bad value is 400; the proxy and /v1 pass it on', async () => {
+  const created = await call('POST', `${local}/api/attention`, { title: 'Mixed', then_action: { kind: 'script', task_id: 1, script: 'make' } }, bearer(cliToken));
+  const results = [{ outcome: 'exit', exit: 0 }, { outcome: 'exit', exit: 2 }, { outcome: 'timeout' }, { outcome: 'exit', exit: 0 }];
+  for (const result of results) {
+    const ran = await call('POST', `${local}/api/attention/${created.body.id}/run-now`, {});
+    scripts.at(-1).onEnd({ ...result, duration_ms: 5, terminal_id: ran.body.run.terminal_id, log: { log: 'x\n', truncated: false, bytes: 2 } });
+  }
+  const all = (await call('GET', `${local}/api/attention/${created.body.id}/runs`)).body.runs;
+  assert.deepEqual(all.map(run => run.outcome), ['ok', 'stopped', 'failed', 'ok']);
+  const failed = await call('GET', `${local}/api/attention/${created.body.id}/runs?outcome=failed`, undefined, bearer(terminalToken));
+  assert.deepEqual([failed.status, failed.body.runs.map(run => run.outcome), failed.body.has_more], [200, ['stopped', 'failed'], false]);
+  const paged = await call('GET', `${local}/api/attention/${created.body.id}/runs?outcome=failed&limit=1`);
+  assert.deepEqual([paged.body.runs.map(run => run.outcome), paged.body.has_more], [['stopped'], true]);
+  const bad = await call('GET', `${local}/api/attention/${created.body.id}/runs?outcome=ok`);
+  assert.deepEqual([bad.status, bad.body.error], [400, 'VALIDATION_FAILED']);
+  // /v1 of this engine: the same service.
+  const info = (await call('GET', `${engine}/v1/info`, undefined, engineAuth)).body.capabilities;
+  assert.ok(info.includes('attention:background-script') && info.includes('attention:sub-daily'));
+});
+
+test('the log so far of a background run: running: true while it is open, the stored log after; a run that has no live log is 404 LOG_NOT_FOUND', async () => {
+  const sessions = { check: () => 'gone', send: () => false, scriptTask: () => 'ok', runBackground: (taskId, options) => { scripts.push(options); return { run_id: `run_live${scripts.length}` }; }, liveLog: runId => liveLogs.get(runId) || null, removeTerminal: () => true };
+  service.setSessions(sessions);
+  try {
+    const created = await call('POST', `${local}/api/attention`, { title: 'Live', then_action: { kind: 'script', task_id: 1, script: 'make' } }, bearer(cliToken));
+    const ran = await call('POST', `${local}/api/attention/${created.body.id}/run-now`, {});
+    assert.deepEqual([ran.body.run.outcome, ran.body.run.terminal_id, ran.body.run.run_id], ['running', null, `run_live${scripts.length}`]);
+    const runUrl = `${local}/api/attention/${created.body.id}/runs/${ran.body.run.id}/log`;
+    assert.equal((await call('GET', runUrl)).body.error, 'LOG_NOT_FOUND', 'nothing yet');
+    liveLogs.set(ran.body.run.run_id, { log: 'half done\n', truncated: false, bytes: 10 });
+    const live = await call('GET', runUrl, undefined, bearer(terminalToken));
+    assert.deepEqual([live.status, live.body], [200, { log: 'half done\n', truncated: false, bytes: 10, running: true }]);
+    scripts.at(-1).onEnd({ outcome: 'exit', exit: 0, duration_ms: 5, run_id: ran.body.run.run_id, log: { log: 'half done\nall done\n', truncated: false, bytes: 19 } });
+    liveLogs.delete(ran.body.run.run_id);
+    const done = await call('GET', runUrl);
+    assert.deepEqual(done.body, { log: 'half done\nall done\n', truncated: false, bytes: 19 });
+    assert.equal(JSON.stringify((await call('GET', `${local}/api/attention/${created.body.id}/runs`)).body).includes('half done'), false, 'the list has no log');
+  } finally {
+    service.setSessions({ check: () => 'gone', send: () => false, scriptTask: () => 'ok', runScript: (taskId, options) => { scripts.push(options); return { terminal_id: `script-${scripts.length}` }; }, liveLog: runId => liveLogs.get(runId) || null, removeTerminal: () => true });
+  }
+});
+
+test('the CLI: t-attention runs --failed asks for the failed and stopped runs', async () => {
+  const created = await call('POST', `${local}/api/attention`, { title: 'CLI failed', then_action: { kind: 'script', task_id: 1, script: 'make' } }, bearer(cliToken));
+  for (const exit of [0, 3, 0]) {
+    const ran = await call('POST', `${local}/api/attention/${created.body.id}/run-now`, {});
+    scripts.at(-1).onEnd({ outcome: 'exit', exit, duration_ms: 5, terminal_id: ran.body.run.terminal_id, log: null });
+  }
+  const failed = await cli(['runs', String(created.body.id), '--failed']);
+  assert.equal(failed.code, 0, failed.stderr);
+  const lines = failed.stdout.trim().split('\n');
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /script \(run now\) failed \u00b7 0\.0s \u00b7 Script exited 3/);
+  const paged = await cli(['runs', String(created.body.id), '--failed', '--limit', '1']);
+  assert.doesNotMatch(paged.stdout, /More:/, 'one failed run: nothing more');
+  assert.equal((await cli(['runs', String(created.body.id), '--failed', '--json'])).code, 0);
 });

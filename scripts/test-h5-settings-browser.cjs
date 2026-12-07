@@ -20,6 +20,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     page.on('pageerror', error => errors.push(error.message));
     await page.route('http://app.test/', route => route.fulfill({ contentType: 'text/html', body: html }));
     await page.goto('http://app.test/');
+    await page.addScriptTag({ path: path.join(root, 'public/js/oss-direct.js') }); // the page's own script (stripped above): "Test upload" explains a refusal with its `explain`
     await page.addStyleTag({ content: fs.readFileSync(path.join(root, 'public/css/h5.css'), 'utf8') });
     await page.evaluate(() => {
       window.calls = [];
@@ -137,7 +138,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.route(bucket, route => {
       if (bucketMode === 'blocked') return route.abort();
       const headers = { 'Access-Control-Allow-Origin': '*' };
-      if (bucketMode === 'refused') return route.fulfill({ status: 403, headers, contentType: 'application/xml', body: '<Error><Code>AccessDenied</Code></Error>' });
+      if (bucketMode === 'refused') return route.fulfill({ status: 403, headers, contentType: 'application/xml', body: '<Error><Code>AccessDenied</Code><Message>You are denied by bucket referer policy.</Message></Error>' });
       return route.fulfill({ status: 200, headers, body: '' });
     });
     const testIt = async (answer, mode) => {
@@ -158,7 +159,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.match(await testIt({ ok: false, step: 'bucket' }, 'ok'), /^The bucket was not found or did not answer\./);
     assert.match(await testIt({ ok: false, step: 'object' }, 'ok'), /^The key works, but writing, reading or deleting a test file failed\./);
     assert.equal(await testIt({ ok: true, cors }, 'blocked'), 'This page could not send the test file to the bucket. Add a CORS rule to the bucket that allows POST from http://app.test.');
-    assert.match(await testIt({ ok: true, cors }, 'refused'), /refused the test file sent from this page \(AccessDenied\)/);
+    const refused = await testIt({ ok: true, cors }, 'refused');
+    assert.match(refused, /refused the test file sent from this page · OSS rejected the upload \(AccessDenied\) · The bucket's hotlink protection does not allow uploads from http:\/\/app\.test\. In the OSS console, add http:\/\/app\.test to the Referer whitelist of the bucket, or allow an empty Referer · OSS said: “You are denied by bucket referer policy\.”$/, 'the test says why the bucket refused it');
     // Tencent Cloud COS has its own group and card (h5-cos-*): its own labels and hint, its own fields, and nothing of the OSS card is carried into it.
     await openGroup('tencent-cloud');
     assert.equal(await page.inputValue('#h5-cos-bucket'), '', 'the OSS bucket is not carried to COS');

@@ -136,6 +136,20 @@ test('a file that is not an image is an attachment under its original name, with
   assert.match(claimed.fields['Content-Disposition'], /^attachment; /);
   await assert.rejects(service.signUpload('other', { kind: 'file', type: 'text/plain', size: 5, name: 'a.txt' }), /not enabled/);
 });
+test('a file whose type the browser does not know or the sniffer cannot tell (HEIC, HEIF, none) is signed with a type that equals the form field and is never empty', async t => {
+  const { service } = setup(t, signer);
+  service.saveConfig('a', input);
+  const expected = { '': 'application/octet-stream', 'image/heic': 'image/heic', 'image/heif': 'image/heif', 'image/heic-sequence': 'image/heic-sequence', 'image/avif': 'image/avif', 'application/octet-stream': 'application/octet-stream' };
+  for (const [type, signedType] of Object.entries(expected)) {
+    const result = await service.signUpload('a', { kind: 'file', type, size: 4096, name: 'IMG_0001.HEIC' });
+    const condition = decode(result.fields).conditions.find(item => Array.isArray(item) && item[1] === '$Content-Type');
+    assert.equal(result.fields['Content-Type'], signedType, `form field for "${type}"`);
+    assert.deepEqual(condition, ['eq', '$Content-Type', result.fields['Content-Type']], 'the condition is the field');
+    assert.ok(condition[2].length > 0, 'never an empty condition');
+    assert.match(result.fields['Content-Disposition'], /^attachment; filename="IMG_0001\.HEIC"/);
+    assert.ok(result.fields.key.endsWith('.heic'));
+  }
+});
 test('active content is never stored with its own type, and every non-image is an attachment', async t => {
   const { service } = setup(t, signer);
   service.saveConfig('a', input);

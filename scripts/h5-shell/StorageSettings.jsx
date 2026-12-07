@@ -19,12 +19,12 @@ const OSS_SERVICES = {
   oss: {
     title: 'Alibaba Cloud OSS', prefix: 'oss',
     labels: { region: 'Region (e.g. oss-cn-hangzhou)', bucket: 'Bucket', accessKeyId: 'AccessKey ID', accessKeySecret: 'AccessKey Secret' },
-    hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address.',
+    hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address. If the bucket has hotlink protection (a Referer whitelist), add this page’s address to it as well.',
   },
   cos: {
     title: 'Tencent Cloud COS', prefix: 'cos',
     labels: { region: 'Region (e.g. ap-guangzhou)', bucket: 'Bucket (name-APPID, e.g. images-1250000000)', accessKeyId: 'SecretId', accessKeySecret: 'SecretKey' },
-    hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to COS, so the bucket needs a CORS rule that allows POST, with all headers, from this page’s address. Use the SecretId and SecretKey of a sub-account that may read, write and delete objects in this bucket.',
+    hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to COS, so the bucket needs a CORS rule that allows POST, with all headers, from this page’s address. If the bucket has hotlink protection (a Referer whitelist), add this page’s address to it as well. Use the SecretId and SecretKey of a sub-account that may read, write and delete objects in this bucket.',
   },
 };
 const OSS_FIELDS = [
@@ -163,9 +163,9 @@ function OssServiceCard({ provider, config, shared, loadError, onConfig }) {
     try {
       const answer = await api('POST', '/api/oss/test', { provider, ...typed() });
       if (!answer || !answer.ok) { show(stepText(answer && answer.step, { service: provider })); return; }
-      const probe = await probeCors(answer.cors.host, answer.cors.fields);
+      const probe = await probeCors(answer.cors.host, answer.cors.fields, { service: provider, origin: location.origin });
       void api('POST', '/api/oss/test/finish', { token: answer.cors.token }).catch(() => {});
-      if (probe.step) show(stepText(probe.step, { origin: location.origin, code: probe.code, service: provider }));
+      if (probe.step) show(stepText(probe.step, { origin: location.origin, code: probe.code, detail: probe.detail, service: provider }));
       else show(TEST_SUCCESS, true);
     } catch (error) {
       if (error.status === 404) setTestSupported(false);

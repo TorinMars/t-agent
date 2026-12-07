@@ -3,9 +3,13 @@
 // secret never reaches the browser. The bucket needs a CORS rule that allows POST from this page's origin.
 // An image (PNG, JPEG, GIF, WebP, told from its first bytes) is shown inline, up to 10 MiB; any other file is a download (attachment)
 // under its original name, up to 100 MiB.
+// A file up to 32 MiB is read into memory first and sent from there: the size the policy signs is then the size of the bytes that go up, whatever
+// the picker (an Android content provider, a cloud gallery) reported. A rejected upload says why: `explain` turns the XML error into a sentence
+// ("Why a rejected upload is explained" in docs/design/upload-oss.md).
 const OssDirect = (() => {
   const MAX_BYTES = 10 * 1024 * 1024;
   const MAX_FILE_BYTES = 100 * 1024 * 1024;
+  const MEMORY_BYTES = 32 * 1024 * 1024; // up to this size a picked file is read into memory before it is signed and sent
   const NAME_CHARS = 255; // the server keeps at most 200; this only keeps the request small
   const TIMEOUT_MS = 120000;
   const ascii = (bytes, from, to) => String.fromCharCode(...bytes.subarray(from, to));
@@ -45,20 +49,92 @@ const OssDirect = (() => {
     return body;
   }
 
-  // OSS answers a rejected form POST with an XML error; its code (AccessDenied, EntityTooLarge ...) tells what to fix.
-  function failure(xhr, cos) {
-    const code = /<Code>([A-Za-z]+)<\/Code>/.exec(xhr.responseText || '');
-    if (cos) return new Error(code ? `COS rejected the upload (${code[1]}). Check the bucket permissions and the SecretId and SecretKey` : `COS rejected the upload (HTTP ${xhr.status})`);
-    return new Error(code ? `OSS rejected the upload (${code[1]}). Check the bucket permissions and the AccessKey` : `OSS rejected the upload (HTTP ${xhr.status})`);
+  // OSS and COS answer a rejected form POST with an XML error: <Code>, <Message> and ids. The Code and the Message say what to fix.
+  const ENTITIES = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&#39;': "'", '&amp;': '&' };
+  const MESSAGE_CHARS = 200;
+  // The form fields that hold nothing private: their value may be shown. Every other field of the signed form (the key, the policy, the signature,
+  // the credential) is removed from a message wherever it appears.
+  const OPEN_FIELDS = /^\$?(?:content-type|content-disposition|success_action_status|bucket|x-oss-signature-version|q-sign-algorithm)$/i;
+  // The message of the service as a short, safe line: no control characters, no signature, policy, credential or object key.
+  function scrub(raw, fields) {
+    let text = String(raw).replace(/&(?:lt|gt|quot|apos|#39|amp);/g, entity => ENTITIES[entity]).replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (fields && typeof fields === 'object') {
+      for (const [name, value] of Object.entries(fields)) {
+        if (OPEN_FIELDS.test(name) || typeof value !== 'string' || value.length < 6) continue;
+        text = text.split(value).join('\u2026');
+      }
+    }
+    // A failed condition names its field and the value that was sent: ["eq", "$key", "..."] or {"x-oss-credential": "..."}.
+    text = text.replace(/\[\s*"?(eq|starts-with)"?\s*,\s*"?(\$[\w-]+)"?\s*,\s*"((?:[^"\\]|\\.)*)"\s*\]/gi, (all, op, field, value) => (OPEN_FIELDS.test(field) ? all : `["${op}", "${field}", "\u2026"]`));
+    text = text.replace(/\{\s*"([\w-]+)"\s*:\s*"[^"]*"\s*\}/g, (all, field) => (OPEN_FIELDS.test(field) ? all : `{"${field}": "\u2026"}`));
+    text = text.replace(/\b(?:LTAI|AKID)[A-Za-z0-9]{8,}/g, '\u2026');
+    text = text.replace(/\b(signature|credential|secret|token|key|authorization|policy|q-ak|q-signature|x-oss-signature|x-oss-credential)\b(\s*[:=]\s*)[^\s,;"']{12,}/gi, (all, name, glue) => `${name}${glue}\u2026`);
+    text = text.replace(/[A-Za-z0-9+/_=-]{32,}/g, '\u2026');
+    const chars = [...text];
+    return chars.length > MESSAGE_CHARS ? `${chars.slice(0, MESSAGE_CHARS).join('').trim()}\u2026` : text;
   }
 
-  function post(policy, file, ui, noun, signal) {
+  // What a rejected upload means, from the answer of OSS (`cos` false) or COS (`cos` true): { code, message, kind, hint, text }.
+  // `status` and `text` (the response body) are those of the XHR; `origin` is this page's address (the Referer whitelist names it); `fields` are the
+  // fields of the signed form, whose values never appear in the text. `kind` is `referer`, `size`, `condition`, `clock`, `permission` or `other`.
+  // `text` is the sentence the person sees: the code, the hint, and the service's own message, apart by " \u00b7" so each part translates alone.
+  function explain({ status = 0, text = '', cos = false, origin = '', fields = null } = {}) {
+    const service = cos ? 'COS' : 'OSS';
+    const body = String(text || '');
+    const codeMatch = /<Code>\s*([A-Za-z0-9._-]{1,64})\s*<\/Code>/.exec(body);
+    const messageMatch = /<Message>([\s\S]*?)<\/Message>/.exec(body);
+    const code = codeMatch ? codeMatch[1] : '';
+    const message = messageMatch ? scrub(messageMatch[1], fields) : '';
+    const result = { code, message, kind: 'other', hint: '', text: '' };
+    const parts = [code ? `${service} rejected the upload (${code})` : `${service} rejected the upload (HTTP ${status})`];
+    if (code) {
+      const condition = /Policy Condition failed:?\s*(\[[^\]]*\])/i.exec(message);
+      if (/referer|referrer|hotlink|\u9632\u76d7\u94fe/i.test(message)) {
+        result.kind = 'referer';
+        result.hint = cos
+          ? `The bucket's hotlink protection does not allow uploads from ${origin}. In the COS console, add ${origin} to the hotlink protection whitelist of the bucket, or allow an empty Referer`
+          : `The bucket's hotlink protection does not allow uploads from ${origin}. In the OSS console, add ${origin} to the Referer whitelist of the bucket, or allow an empty Referer`;
+      } else if (/^Entity(?:TooLarge|TooSmall)$/.test(code) || /content-length-range|exceeds the maximum allowed size|smaller than the minimum allowed size/i.test(message)) {
+        result.kind = 'size';
+        result.hint = "The file's size changed while it was being read. Pick the file again";
+      } else if (/expired|not yet valid/i.test(message) || /^(?:RequestTimeTooSkewed|ExpiredToken|SecurityTokenExpired)$/.test(code)) {
+        result.kind = 'clock';
+        result.hint = cos
+          ? "The signature has expired or is not valid yet. Check the SecretId and SecretKey, and that this device's clock is right"
+          : "The signature has expired or is not valid yet. Check the AccessKey, and that this device's clock is right";
+      } else if (condition || /policy condition|invalid policy|InvalidPolicy/i.test(`${code} ${message}`)) {
+        result.kind = 'condition';
+        result.hint = `${service} refused the signed upload form: ${condition ? condition[1] : (message || code)}`;
+      } else if (/^(?:SignatureDoesNotMatch|InvalidAccessKeyId|InvalidSecretId|AccessKeyDisabled|InvalidSecurityToken|MalformedAccessKeyId|InvalidSignature)$/.test(code) || /signature/i.test(message)) {
+        result.kind = 'clock';
+        result.hint = cos
+          ? "The signature was not accepted. Check the SecretId and SecretKey, and that this device's clock is right"
+          : "The signature was not accepted. Check the AccessKey, and that this device's clock is right";
+      } else if (code === 'AccessDenied') {
+        result.kind = 'permission';
+        result.hint = cos
+          ? 'The SecretId may not be allowed to upload. Check its CAM permissions (cos:PostObject on the bucket)'
+          : 'The AccessKey may not be allowed to upload. Check its RAM permissions (oss:PutObject on the bucket)';
+      } else {
+        result.hint = cos ? 'Check the bucket permissions and the SecretId and SecretKey' : 'Check the bucket permissions and the AccessKey';
+      }
+      parts.push(result.hint);
+      if (message) parts.push(`${service} said: \u201c${message}\u201d`);
+    }
+    result.text = parts.join(' \u00b7 ');
+    return result;
+  }
+
+  const failure = (xhr, cos, fields) => new Error(explain({ status: xhr.status, text: xhr.responseText, cos, origin: location.origin, fields }).text);
+
+  // `name` is the file's name for the form (a Blob read into memory has none).
+  function post(policy, file, name, ui, noun, signal) {
     const cos = policy.service === 'COS';
     return new Promise((resolve, reject) => {
       if (signal && signal.aborted) { reject(cancelled()); return; }
       const form = new FormData();
       for (const [name, value] of Object.entries(policy.fields)) form.append(name, String(value));
-      form.append('file', file); // OSS requires the file to be the last field
+      form.append('file', file, name); // OSS requires the file to be the last field
       const xhr = new XMLHttpRequest();
       xhr.open('POST', policy.host);
       xhr.timeout = TIMEOUT_MS;
@@ -75,7 +151,7 @@ const OssDirect = (() => {
         if (cos) ui.status(noun === 'image' ? 'COS is processing the image…' : 'COS is processing the file…');
         else ui.status(noun === 'image' ? 'OSS is processing the image…' : 'OSS is processing the file…');
       };
-      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(failure(xhr, cos)));
+      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(failure(xhr, cos, policy.fields)));
       // A blocked cross-origin request and a lost connection look the same to the page.
       xhr.onerror = () => reject(new Error(cos
         ? `Could not upload to COS. Check your network, and that the bucket's CORS rules allow POST from ${location.origin}`
@@ -89,25 +165,43 @@ const OssDirect = (() => {
 
   // ui: { status(text), progress(percent | null), bytes?(loaded, total) }. `signal` (an AbortSignal) stops the upload: the promise rejects with an error whose
   // `cancelled` is true. Resolves { url, expiresAt, image } once the object is in the bucket.
+  // A picked file's own size cannot be trusted: on Android a `content://` file reports the size its provider keeps, and a gallery that converts a photo
+  // (HEIC to JPEG) or streams it from the cloud sends other bytes than it said. The policy allows exactly the size that was announced, so up to
+  // MEMORY_BYTES the file is read first and the policy is signed for the bytes that really go up. A larger file is sent as it is, with `file.size`.
+  async function materialize(file) {
+    if (!(file.size <= MEMORY_BYTES)) return { data: file, size: file.size, name: file.name };
+    let buffer;
+    try { buffer = await file.arrayBuffer(); }
+    catch { throw new Error('Could not read the file. Pick it again'); }
+    const data = new Blob([buffer], { type: typeof file.type === 'string' ? file.type : '' });
+    return { data, size: data.size, name: file.name };
+  }
+
+  // ui: { status(text), progress(percent | null), bytes?(loaded, total) }. `signal` (an AbortSignal) stops the upload: the promise rejects with an error whose
+  // `cancelled` is true. Resolves { url, expiresAt, image } once the object is in the bucket.
   async function upload(file, ui, { signal } = {}) {
-    if (!file || file.size <= 0) throw new Error('The file is empty');
-    const type = await sniff(file);
-    if (type && file.size > MAX_BYTES) throw new Error('The image cannot exceed 10 MiB');
-    if (!type && file.size > MAX_FILE_BYTES) throw new Error('The file cannot exceed 100 MiB');
+    if (!file) throw new Error('The file is empty');
+    const { data, size, name } = await materialize(file);
+    if (!(size > 0)) throw new Error('The file is empty');
+    if (signal && signal.aborted) throw cancelled();
+    const type = await sniff(data); // the bytes that are sent, not the file the picker named
+    if (type && size > MAX_BYTES) throw new Error('The image cannot exceed 10 MiB');
+    if (!type && size > MAX_FILE_BYTES) throw new Error('The file cannot exceed 100 MiB');
     ui.status('Preparing the upload…');
     ui.progress(null);
     // An image keeps the request it always had; a file says so and sends the browser's type and its name (the server checks both).
-    const request = type ? { type, size: file.size }
-      : { kind: 'file', type: typeof file.type === 'string' ? file.type : '', size: file.size, name: [...String(file.name || '')].slice(-NAME_CHARS).join('') };
+    const request = type ? { type, size }
+      : { kind: 'file', type: typeof file.type === 'string' ? file.type : '', size, name: [...String(name || '')].slice(-NAME_CHARS).join('') };
     const policy = await policyFor(request, signal);
     if (signal && signal.aborted) throw cancelled();
     const noun = type ? 'image' : 'file';
     ui.progress(0);
     if (policy.service === 'COS') ui.status(type ? 'Uploading image to COS…' : 'Uploading file to COS…');
     else ui.status(type ? 'Uploading image to OSS…' : 'Uploading file to OSS…');
-    await post(policy, file, ui, noun, signal);
+    await post(policy, data, name || (type ? 'image' : 'file'), ui, noun, signal);
     return { url: policy.url, expiresAt: policy.expiresAt || null, image: Boolean(type) };
   }
 
-  return { upload, sniff, MAX_BYTES, MAX_FILE_BYTES };
+  return { upload, sniff, explain, MAX_BYTES, MAX_FILE_BYTES, MEMORY_BYTES };
 })();
+if (typeof module !== 'undefined' && module.exports) module.exports = OssDirect; // the unit tests of `explain` load it in Node

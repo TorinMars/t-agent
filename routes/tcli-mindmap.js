@@ -8,8 +8,7 @@
 // router reads its own bodies, after the credential check.
 const express = require('express');
 const { createMindmapRouter } = require('./mindmap');
-const { RELAY_ERRORS } = require('./browser-sites');
-const { fromThisMachine, isTerminalRequest, verifyTerminalRequest } = require('../lib/terminal-relay-auth');
+const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
 
 function createMindmapRelayRouter({
   db = require('../db'),
@@ -18,16 +17,17 @@ function createMindmapRelayRouter({
   service,
   getService = () => require('../services/mindmap').getMindmapService(),
   sync = () => null,
+  grants = undefined,
 } = {}) {
   const router = express.Router();
 
   const gate = (req, res, next) => {
     if (!isTerminalRequest(req, isLocal)) return next('router');
-    const { error } = verifyTerminalRequest(req, { db, verifyToken });
-    if (error) {
-      const [status, message] = RELAY_ERRORS[`TCLI_${error}`];
+    const checked = verifyTerminalRequest(req, { db, verifyToken, relay: 'mindmap', scope: 'mindmap', grants });
+    if (checked.error) {
+      const { status, code, message } = refusal(checked);
       if (!req.complete) res.set('Connection', 'close');
-      return res.status(status).json({ error: `TCLI_${error}`, message });
+      return res.status(status).json({ error: code, message });
     }
     return next();
   };

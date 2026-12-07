@@ -19,14 +19,15 @@ const { Readable } = require('node:stream');
 const express = require('express');
 const { parseItemFilter, parseRequestOptions } = require('../lib/browser-recording-query');
 const { createBrowserWaits } = require('../lib/browser-waits');
-const { fromThisMachine, isTerminalRequest, verifyTerminalRequest } = require('../lib/terminal-relay-auth');
+const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
 
 const EXTENSION_DIR = path.resolve(__dirname, '..', 'extensions', 'chrome');
-const RELAY_ERRORS = {
-  AUTH_REQUIRED: [401, 'The terminal headers X-T-Agent-Task, X-T-Agent-Terminal and X-T-Agent-Token are required'],
-  AUTH_INVALID: [403, 'The terminal token is not valid'],
-};
 const CMD_BODY_LIMIT = '8mb';
+
+// The title of the task a script runs in (the label of its session in the extension).
+function taskTitleOf(db, taskId) {
+  try { const row = db.prepare('SELECT title FROM tasks WHERE id = ?').get(taskId); return row && row.title ? String(row.title).slice(0, 80) : ''; } catch { return ''; }
+}
 
 function sendError(res, error) {
   const status = Number.isInteger(error && error.status) ? error.status : 500;
@@ -100,18 +101,23 @@ function createBrowserRelayRouter({
   db = null,
   verifyToken = (...args) => require('./terminal').verifyHookToken(...args),
   isLocal = fromThisMachine,
+  grants = undefined,
 } = {}) {
   const router = express.Router();
   const waits = createBrowserWaits();
   router.use((req, res, next) => {
     if (!isTerminalRequest(req, isLocal)) return next('router');
-    const { error, task } = verifyTerminalRequest(req, { db: db || require('../db'), verifyToken });
-    if (error) {
-      const [status, message] = RELAY_ERRORS[error];
+    const checked = verifyTerminalRequest(req, { db: db || require('../db'), verifyToken, relay: 'browser', scope: 'browser', grants });
+    if (checked.error) {
+      const { status, code, message } = refusal(checked);
       if (!req.complete) res.set('Connection', 'close');
-      return res.status(status).json({ error: `TCLI_${error}`, message });
+      return res.status(status).json({ error: code, message });
     }
-    req.terminalContext = { task_id: task.id, terminal_id: req.get('x-t-agent-terminal') };
+    // A scheduled script (a grant) is ONE fixed session of the browser extension: the same key on every run, so "Always allow" rules carry over
+    // ("Schedule session" in docs/design/browser-permissions.md). Its labels are the scheduled task's title and the script's task.
+    req.terminalContext = checked.grant
+      ? { task_id: checked.task.id, terminal_id: checked.grant.id, grant_id: checked.grant.id, labels: { name: checked.grant.item_title, task_title: taskTitleOf(db || require('../db'), checked.task.id) } }
+      : { task_id: checked.task.id, terminal_id: checked.terminalId };
     res.set('Cache-Control', 'no-store');
     return next();
   });

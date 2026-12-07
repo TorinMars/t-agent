@@ -39,6 +39,20 @@ const cleanText = (value, max) => (typeof value === 'string' ? value.replace(/[\
 const isPlainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const finiteOr = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 
+// The grant behind a schedule session key (`<engine>|schedule|<grant id>`), with the labels the page shows: { name: the schedule's title, task_id, task_title }.
+function scheduleOf(db, id) {
+  let grant = null;
+  try { grant = db.prepare('SELECT item_title, task_id FROM schedule_grants WHERE id = ? AND revoked_at IS NULL').get(String(id)); } catch { grant = null; }
+  if (!grant) return null;
+  let title = '';
+  try { const row = db.prepare('SELECT title FROM tasks WHERE id = ?').get(grant.task_id); title = row && row.title ? row.title : ''; } catch { title = ''; }
+  return { name: grant.item_title, task_id: String(grant.task_id), task_title: title };
+}
+function scheduleIdsOf(db) {
+  try { return db.prepare('SELECT id FROM schedule_grants WHERE revoked_at IS NULL').all().map(row => row.id); } catch { return []; }
+}
+const SCHEDULE_GRANT = /^g_[0-9a-f]{16}$/;
+
 // The labels of a session, as the page gets them; a terminal the sessions service does not know is named by its terminal id.
 function labelsOf(describe, context, terminalId) {
   let found = null;
@@ -56,6 +70,10 @@ function createBrowserApprovals({
   now = Date.now,
   describe = context => require('./browser-sessions').describeSession(context),
   liveSessions = () => require('../routes/terminal').liveAgentSessions(),
+  // The scheduled scripts' own sessions (services/schedule-grants.js): `schedule(id)` -> { name, task_title, task_id } of an active grant, null when there is
+  // none; `scheduleIds()` -> the ids of the active grants (their rules count as live: the schedule exists).
+  schedule = id => scheduleOf(db, id),
+  scheduleIds = () => scheduleIdsOf(db),
   notify = () => require('../routes/terminal').notifyActivity(),
   confirmMs = DEFAULT_CONFIRM_MS,
   setTimer = setTimeout,
@@ -104,14 +122,16 @@ function createBrowserApprovals({
   function liveKeys() {
     const keys = new Set();
     let items = null;
-    try { items = liveSessions(); } catch { return keys; }
-    if (!Array.isArray(items) || !bridge) return keys;
-    for (const item of items) {
+    try { items = liveSessions(); } catch { items = null; }
+    if (!bridge) return keys;
+    for (const item of Array.isArray(items) ? items : []) {
       try {
         const key = bridge.sessionKey(item);
         if (key) keys.add(key);
       } catch { /* a row that cannot be a session is not live */ }
     }
+    // A schedule's session is live as long as its grant is (the schedule exists), so its rules are not the first to go.
+    try { for (const id of scheduleIds()) { const key = bridge.sessionKey({ grant_id: id }); if (key) keys.add(key); } } catch { /* no grants: none are live */ }
     return keys;
   }
 
@@ -209,10 +229,23 @@ function createBrowserApprovals({
     const parts = key.split('|');
     if (parts.length !== 3) return null;
     const [instance, taskId, terminalId] = parts;
-    if (!TASK.test(taskId) || !TERMINAL.test(terminalId)) return null;
     let info = null;
     try { info = bridge ? bridge.engineInfo() : null; } catch { info = null; }
     if (!info || !info.instance_id || instance !== info.instance_id) return null;
+    // The session of a scheduled script: the task is the script's task, the terminal is the grant, the labels are the schedule's.
+    if (taskId === 'schedule' && SCHEDULE_GRANT.test(terminalId)) {
+      let found = null;
+      try { found = schedule(terminalId); } catch { found = null; }
+      let same = null;
+      try { same = bridge.sessionKey({ grant_id: terminalId }); } catch { same = null; }
+      if (!found || same !== key) return null;
+      return {
+        id: data.id, browser_id: browserId, kind: data.kind, session_key: key, task_id: found.task_id, terminal_id: terminalId,
+        session: { name: cleanText(found.name, 60) || terminalId, task_title: cleanText(found.task_title, 80), agent: null },
+        created_at: finiteOr(data.created_at, now()),
+      };
+    }
+    if (!TASK.test(taskId) || !TERMINAL.test(terminalId)) return null;
     let same = null;
     try { same = bridge.sessionKey({ task_id: taskId, terminal_id: terminalId }); } catch { same = null; }
     if (same !== key) return null;

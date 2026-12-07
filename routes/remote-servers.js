@@ -1061,6 +1061,12 @@ function runsPath(req) {
 }
 router.get('/:id/attention/:itemId/runs', checkAttentionId, runsCapable, proxyAttention('GET', runsPath, { sub: () => '/runs' }));
 router.get('/:id/attention/:itemId/runs/:runId/log', checkAttentionId, checkRunId, runsCapable, proxyAttention('GET', req => `${attentionItemPath(req)}/runs/${encodeURIComponent(req.params.runId)}/log`, { sub: () => '/runs/log' }));
+// The permissions of a script (its schedule grant, "Schedule grants" in docs/design/attention-schedules.md): read and changed on the owner, where the
+// item is; the owner asks the engine that runs the script. An owner without the routes answers 404 (the page then says nothing); while the owner is
+// offline the copy refuses with 409 ATTENTION_OWNER_OFFLINE.
+router.get('/:id/attention/:itemId/grant', checkAttentionId, proxyAttention('GET', req => `${attentionItemPath(req)}/grant`, { sub: () => '/grant' }));
+router.post('/:id/attention/:itemId/grant/revoke', checkAttentionId, proxyAttention('POST', req => `${attentionItemPath(req)}/grant/revoke`, { sub: () => '/grant/revoke' }));
+router.post('/:id/attention/:itemId/grant/reissue', checkAttentionId, proxyAttention('POST', req => `${attentionItemPath(req)}/grant/reissue`, { sub: () => '/grant/reissue' }));
 router.post('/:id/attention/schedule/preview', async (req, res) => {
   const target = remoteTarget(req, res);
   if (!target) return;

@@ -516,6 +516,9 @@ export function eventSentences(event, titleOf = () => '') {
   }
   if (event.type === 'status') return [{ key: STATUS_SENTENCES[event.to_status] || 'Status changed', text: '', kind: 'status', status: event.to_status }, ...fieldSentences(data, titleOf)];
   if (event.type === 'created') return [{ key: 'Created', text: '', kind: 'created' }];
+  // The own authorization of a scheduled script ("Schedule grants" in docs/design/attention-schedules.md): issued, or revoked (with the reason in English).
+  if (event.type === 'grant_issued') return [{ key: 'Script permissions issued', text: '', kind: 'note' }];
+  if (event.type === 'grant_revoked') return [{ key: 'Script permissions revoked', text: String(data.reason || ''), kind: 'note' }];
   if (event.type === 'deleted') return [{ key: 'Deleted', text: '', kind: 'deleted' }];
   if (MOVE_EVENTS.has(event.type)) return [{ key: 'Moved', text: '', kind: 'moved' }, ...fieldSentences(data, titleOf)];
   if (event.type === 'updated' && data.move !== undefined) return [{ key: 'Moved', text: '', kind: 'moved' }, ...fieldSentences(data, titleOf)];

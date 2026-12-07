@@ -114,6 +114,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `attention_widget_page_language_v1` | system_state | runtime | the language the person's page last used, learned from its cookie (a cache for the desktop window) | `services/attention-widget.js` |
 | `instance_id` | engine_identity | device | the identity of this engine, made once; every shared state names engines by it | `services/engine-identity.js` |
 | `terminal_hook_secret_v1` | engine_identity | device | the secret behind the terminal hook tokens (TA_HOOK_TOKEN), so a token survives a restart; never leaves this machine | `routes/terminal.js` |
+| `schedule_grant_secret_v1` | engine_identity | device | the secret behind the tokens of scheduled scripts (TA_SCHEDULE_TOKEN), so a token survives a restart; never leaves this machine | `services/schedule-grants.js` |
 | `name` | engine_identity | device | the name of this engine, kept by itself and shown everywhere (settings sync group engine-name: device) | `services/engine-name.js` |
 
 ## Keys whose scope looks wrong

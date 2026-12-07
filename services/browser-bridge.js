@@ -465,8 +465,12 @@ function createBrowserBridge({
     };
   }
   // The identity of a terminal: `<engine instance id>|<task id>|<terminal id>`, or null when the engine is not known or there is no terminal.
+  // A scheduled script (a schedule grant, services/schedule-grants.js) is ONE fixed session of its schedule: `<engine instance id>|schedule|<grant id>`,
+  // the same on every run, so the person's "Always allow" rules apply again ("Schedule session" in docs/design/browser-permissions.md). The extension
+  // takes a key as an opaque string.
   function sessionKey(context) {
     const info = engineInfo();
+    if (info && context && context.grant_id !== undefined) return /^g_[0-9a-f]{16}$/.test(String(context.grant_id)) ? `${info.instance_id}|schedule|${context.grant_id}` : null;
     if (!info || !context || context.task_id === undefined || context.task_id === null || !context.terminal_id) return null;
     const task = String(context.task_id);
     const terminal = String(context.terminal_id);
@@ -481,7 +485,9 @@ function createBrowserBridge({
     let entry = labels.get(key);
     if (!entry || now() - entry.at >= SESSION_LABEL_MS) {
       let found = null;
-      try { found = describeSession({ task_id: String(context.task_id), terminal_id: String(context.terminal_id) }); } catch { found = null; }
+      // A schedule's labels come with the context (the relay knows the grant): the schedule's title, and the title of the script's task.
+      if (context.grant_id !== undefined) found = isPlainObject(context.labels) ? context.labels : null;
+      else { try { found = describeSession({ task_id: String(context.task_id), terminal_id: String(context.terminal_id) }); } catch { found = null; } }
       entry = { at: now(), labels: isPlainObject(found) ? found : {} };
       labels.delete(key);
       labels.set(key, entry);

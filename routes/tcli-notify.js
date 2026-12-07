@@ -10,7 +10,7 @@
 // The rules switch "Let agent sessions send messages (tcli notify)" (agentMessages) off: 403 NOTIFY_AGENT_ACCESS_OFF (from sendDirect). Errors are
 // JSON { error, message }.
 const express = require('express');
-const { fromThisMachine, isTerminalRequest, verifyTerminalRequest } = require('../lib/terminal-relay-auth');
+const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
 
 const JSON_LIMIT = '16kb';
 const RELAY_ERRORS = {
@@ -52,6 +52,7 @@ function createNotifyRelayRouter({
   notify,
   owner = () => require('../services/single-user').ensureSingleUser().login,
   terminalName = defaultTerminalName,
+  grants = undefined,
 } = {}) {
   const router = express.Router();
   const service = () => {
@@ -62,13 +63,14 @@ function createNotifyRelayRouter({
 
   router.use('/notify', (req, res, next) => {
     if (!isTerminalRequest(req, isLocal)) return next('router');
-    const { error, task } = verifyTerminalRequest(req, { db, verifyToken });
-    if (error) {
-      const [status, message] = RELAY_ERRORS[`TCLI_${error}`];
+    const checked = verifyTerminalRequest(req, { db, verifyToken, relay: 'notify', scope: 'notify', grants });
+    if (checked.error) {
+      const { status, code, message } = refusal(checked);
       if (!req.complete) res.set('Connection', 'close');
-      return res.status(status).json({ error: `TCLI_${error}`, message });
+      return res.status(status).json({ error: code, message });
     }
-    req.tcliTerminal = { taskId: task.id, terminalId: req.get('x-t-agent-terminal') };
+    // A scheduled script (a grant) is named after its scheduled task: "<task title> · <scheduled task>".
+    req.tcliTerminal = { taskId: checked.task.id, terminalId: checked.terminalId, ...(checked.grant ? { schedule: checked.grant.item_title } : {}) };
     next();
   });
 
@@ -83,7 +85,9 @@ function createNotifyRelayRouter({
       const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
       const notifier = service();
       const who = owner();
-      const from = describeTerminal(db, terminalName, req.tcliTerminal.taskId, req.tcliTerminal.terminalId);
+      const from = req.tcliTerminal.schedule !== undefined
+        ? [describeTerminal(db, () => '', req.tcliTerminal.taskId, req.tcliTerminal.terminalId), oneLine(req.tcliTerminal.schedule, 80)].filter(Boolean).join(' \u00b7 ')
+        : describeTerminal(db, terminalName, req.tcliTerminal.taskId, req.tcliTerminal.terminalId);
       let link = body.link;
       if (link === undefined || link === null || link === '') {
         const base = (notifier.rules(who) || {}).publicUrl;

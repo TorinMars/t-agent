@@ -79,6 +79,8 @@ const engineAttention = require('./attention').createEngineAttentionRouter({
   through: () => { const main = require('../services/attention-main').getAttentionMain(); if (main.mode() !== 'through') return null; const status = main.status(); return { instance_id: status.instance_id, name: status.name }; },
   // A script of the main engine's scheduled task that runs in a task here (services/attention-script-host.js).
   scriptHost: () => require('../services/attention-script-host').getScriptHost(),
+  // The schedule grants of those scripts (services/schedule-grants.js).
+  grants: () => require('../services/schedule-grants').getScheduleGrants(),
   // A prompt of the main engine's scheduled task for a session here.
   prompt: ({ task_id: taskId, terminal_id: terminalId, text }) => { const terminal = require('./terminal'); const state = terminal.promptState(taskId, terminalId); return state !== 'idle' ? state : terminal.sendPrompt(taskId, terminalId, text) ? 'sent' : 'stopped'; },
 });
@@ -255,6 +257,9 @@ function infoHandler(req, res) {
       // attention:remote-script: POST /v1/attention/script-runs and GET /v1/attention/script-runs/:terminal_id (a script of the main engine's scheduled
       // task that runs in a task of this engine). Without it the main ends such a run as "did not start: <name> needs an update".
       require('../services/attention-script-host').CAPABILITY,
+      // attention:schedule-grants: PUT|GET /v1/attention/schedule-grants and POST /v1/attention/schedule-grants/revoke, and `grant` in POST /v1/attention/script-runs:
+      // the own authorization of a scheduled script for tcli, kept on the engine that runs it. Without it the page says the engine needs an update.
+      require('../services/schedule-grants').CAPABILITY,
       // browser:workflows: the browser workflows (services/browser-workflows.js); GET /v1/browser/workflows/targets and POST /v1/browser/workflows/:id/run.
       require('../services/browser-workflows').CAPABILITY,
       // attention:delete-children: DELETE /v1/attention/:id?children=lift|delete (move the sub-tasks up a level, or delete them too; without it a task with

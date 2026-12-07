@@ -25,8 +25,9 @@ struct ScheduleRule: Equatable {
     var freq = "daily"  // daily, weekdays, weekly, monthly, every
     var days: [Int] = []  // weekly: 1 (Monday) to 7
     var day = 1  // monthly: 1 to 31
-    var interval = 1  // every N days
+    var interval = 1  // every N days, minutes or hours
     var time = "09:00"
+    var anchor = ""  // minutes and hours: the first time, YYYY-MM-DDTHH:mm (the window does not edit these rules; it sends them back as they are)
 }
 
 struct ScheduleEnds: Equatable {
@@ -51,6 +52,10 @@ struct ItemSchedule: Equatable {
             out["at"] = at
         } else {
             var rule: [String: Any] = ["freq": self.rule.freq, "time": self.rule.time]
+            if self.rule.freq == "minutes" || self.rule.freq == "hours" {
+                rule = ["freq": self.rule.freq, "interval": self.rule.interval]
+                if !self.rule.anchor.isEmpty { rule["starts"] = self.rule.anchor }
+            }
             switch self.rule.freq {
             case "weekly": rule["days"] = self.rule.days
             case "monthly": rule["day"] = self.rule.day
@@ -135,6 +140,7 @@ func decodeSchedule(_ value: Any?) -> ItemSchedule? {
         out.rule.day = looseNumber(rule["day"]).map { Int($0) } ?? 1
         out.rule.interval = looseNumber(rule["interval"]).map { Int($0) } ?? 1
         out.rule.time = looseText(rule["time"]) ?? "09:00"
+        out.rule.anchor = looseText(rule["starts"]) ?? ""
     }
     if let ends = looseObject(object["ends"]) {
         out.ends.kind = looseText(ends["kind"]) ?? "never"
@@ -216,13 +222,17 @@ func ruleWords(_ rule: ScheduleRule) -> String {
         return L("Every {1}", days.map { L(weekdayShort[$0 - 1]) }.joined(separator: ", "))
     case "monthly": return L("Monthly on day {1}", String(rule.day))
     case "every": return rule.interval > 1 ? L("Every {1} days", String(rule.interval)) : L("Every day")
+    case "minutes": return L("Every {1} min", String(max(1, rule.interval)))
+    case "hours": return rule.interval > 1 ? L("Every {1} hours", String(rule.interval)) : L("Every hour")
     default: return L("Every day")
     }
 }
 
 /// "Once", or the rule and its time: "Every Monday 09:00".
 func ruleText(_ schedule: ItemSchedule) -> String {
-    schedule.kind == "once" ? L("Once") : ruleWords(schedule.rule) + " " + schedule.rule.time
+    schedule.kind == "once" ? L("Once")
+        : (schedule.rule.freq == "minutes" || schedule.rule.freq == "hours") ? ruleWords(schedule.rule)  // no clock time: every N minutes or hours
+        : ruleWords(schedule.rule) + " " + schedule.rule.time
 }
 
 func scheduleCalendar() -> Calendar {
@@ -275,7 +285,7 @@ func scheduleLine(_ item: WidgetItem, now: Date) -> String {
         if schedule.kind == "once" {
             parts.append(momentText(next, now: now))
         } else {
-            let usual = clockText(next) == schedule.rule.time
+            let usual = schedule.rule.freq != "minutes" && schedule.rule.freq != "hours" && clockText(next) == schedule.rule.time
             parts.append(L("next {1}", momentText(next, now: now, time: !usual)))
         }
     }

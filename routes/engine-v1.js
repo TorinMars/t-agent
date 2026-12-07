@@ -254,9 +254,16 @@ function infoHandler(req, res) {
       // attention:runs: GET /v1/attention/:id/runs and /v1/attention/:id/runs/:runId/log (the run records of scheduled tasks, a script's output log),
       // and `run` in the answer of run now. The proxy answers 501 ATTENTION_RUNS_UNSUPPORTED for an engine without it.
       require('../services/attention-runs').CAPABILITY,
-      // attention:remote-script: POST /v1/attention/script-runs and GET /v1/attention/script-runs/:terminal_id (a script of the main engine's scheduled
+      // attention:remote-script: POST /v1/attention/script-runs and GET /v1/attention/script-runs/:id (a script of the main engine's scheduled
       // task that runs in a task of this engine). Without it the main ends such a run as "did not start: <name> needs an update".
       require('../services/attention-script-host').CAPABILITY,
+      // attention:background-script: `background: true` in POST /v1/attention/script-runs runs the script as a background process (no terminal) and answers
+      // { run_id }; GET /v1/attention/script-runs/:id takes the run id. Without it the main gets a terminal run ({ terminal_id }) and the page says the engine
+      // needs an update to run scripts without a terminal.
+      require('../services/attention-script-host').BACKGROUND_CAPABILITY,
+      // attention:sub-daily: the schedule rules every N minutes and every N hours (never closer than 5 minutes). An older engine refuses those freqs, so a page
+      // offers them only on an engine that lists this.
+      require('../services/attention-schedule').SUBDAILY_CAPABILITY,
       // attention:schedule-grants: PUT|GET /v1/attention/schedule-grants and POST /v1/attention/schedule-grants/revoke, and `grant` in POST /v1/attention/script-runs:
       // the own authorization of a scheduled script for tcli, kept on the engine that runs it. Without it the page says the engine needs an update.
       require('../services/schedule-grants').CAPABILITY,

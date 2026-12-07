@@ -103,6 +103,31 @@ test('preview answers three times and the sentence, or the reason; with the sess
   assert.deepEqual([wrong.body.next, wrong.body.error], [[], 'There is no day 30 in month 2']);
 });
 
+test('every N minutes and hours: saved and previewed over HTTP; below five minutes is 400 SCHEDULE_TOO_FREQUENT, in the preview too', async () => {
+  const rule = { freq: 'minutes', interval: 10 };
+  const preview = await call('POST', `${local}/api/attention/schedule/preview`, { schedule: { kind: 'repeat', rule } });
+  assert.deepEqual([preview.status, preview.body.text, preview.body.next.length], [200, 'Every 10 minutes', 3]);
+  const gaps = preview.body.next.map(Date.parse).map((ms, index, all) => (index ? ms - all[index - 1] : 0)).slice(1);
+  assert.deepEqual(gaps, [600000, 600000]);
+  const saved = await call('POST', `${local}/api/attention`, { title: 'Often', schedule: { kind: 'repeat', rule: { freq: 'hours', interval: 2 } } }, bearer(cliToken));
+  assert.equal(saved.status, 201);
+  assert.equal(saved.body.schedule_text, 'Every 2 hours');
+  assert.match(saved.body.schedule.rule.starts, /^\d{4}-\d\d-\d\dT\d\d:\d\d$/, 'the anchor defaults to the save time');
+  assert.equal(saved.body.schedule_state, 'waiting');
+  assert.ok(Date.parse(saved.body.next_at) > Date.now() && Date.parse(saved.body.next_at) <= Date.now() + 2 * 3600000 + 60000, 'the first time is the anchor plus two hours');
+  // Sent back as it is: no change (the anchor stays).
+  const again = await call('PATCH', `${local}/api/attention/${saved.body.id}`, { schedule: { kind: 'repeat', rule: { freq: 'hours', interval: 2 } } }, bearer(cliToken));
+  assert.deepEqual([again.body.schedule.rule.starts, again.body.next_at], [saved.body.schedule.rule.starts, saved.body.next_at]);
+  const frequent = await call('POST', `${local}/api/attention`, { title: 'Too often', schedule: { kind: 'repeat', rule: { freq: 'minutes', interval: 4 } } }, bearer(cliToken));
+  assert.deepEqual([frequent.status, frequent.body.error, frequent.body.message], [400, 'SCHEDULE_TOO_FREQUENT', 'Scheduled tasks can run at most every 5 minutes']);
+  const moved = await call('PATCH', `${local}/api/attention/${saved.body.id}`, { schedule: { kind: 'repeat', rule: { freq: 'minutes', interval: 1 } } }, bearer(cliToken));
+  assert.deepEqual([moved.status, moved.body.error], [400, 'SCHEDULE_TOO_FREQUENT']);
+  const unchanged = await call('GET', `${local}/api/attention/${saved.body.id}`);
+  assert.equal((unchanged.body.item || unchanged.body).schedule.rule.freq, 'hours', 'a refused change changes nothing');
+  const tooFrequentPreview = await call('POST', `${local}/api/attention/schedule/preview`, { schedule: { kind: 'repeat', rule: { freq: 'minutes', interval: 2 } } });
+  assert.deepEqual([tooFrequentPreview.status, tooFrequentPreview.body.next, tooFrequentPreview.body.error], [200, [], 'Scheduled tasks can run at most every 5 minutes']);
+});
+
 test('the item JSON carries the schedule fields; run now fires a reminder and sends an idle prompt, 409 SESSION_BUSY otherwise', async () => {
   const created = await call('POST', `${local}/api/attention`, { title: 'Weekly review', schedule: weekly }, bearer(cliToken));
   assert.equal(created.status, 201);

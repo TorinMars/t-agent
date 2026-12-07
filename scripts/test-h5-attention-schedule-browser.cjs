@@ -350,6 +350,18 @@ async function testComputer(browser) {
   await checkList(page, world, 'click');
   if (SHOTS) { await quiet(page); await page.screenshot({ path: path.join(SHOTS, 'sched-list-1440.png') }); }
 
+  // A script that ran in the background has no terminal: its row says "View log" instead of "Open terminal", and it opens the task's edit view.
+  const background = { ...world.dbs['/api/attention'].items.find(entry => entry.id === 8), context: null, updated_at: new Date(NOW.getTime() + 5000).toISOString() };
+  await page.evaluate(entry => window.emitOn('/api/attention/stream', { kind: 'updated', item: entry, event: null }), background);
+  await page.waitForFunction(() => [...document.querySelectorAll('#h5-attention-body .h5-attention-row[data-key="local:8"] .h5-attention-action')].some(el => el.textContent === 'View log'));
+  assert.deepEqual(await row(page, 'local:8').locator('.h5-attention-action').allTextContents(), ['View log', 'Run again', 'Handled']);
+  await row(page, 'local:8').locator('.h5-attention-action', { hasText: 'View log' }).click();
+  await page.locator('#h5-attention-edit').waitFor();
+  // The "Repeats" choices of this machine include every N hours and every N minutes.
+  assert.deepEqual(await page.locator('#h5-attention-repeat-freq option').evaluateAll(els => els.map(el => el.value)), ['daily', 'weekdays', 'weekly', 'monthly', 'every', 'yearly', 'hours', 'minutes']);
+  await page.locator('#h5-attention-edit-close').click();
+  await page.locator('#h5-attention-edit').waitFor({ state: 'detached' });
+
   // K01's prompt task: its sessions are K01's (read through the proxy), and the save goes to K01.
   await editView(page, 'remote:7:1', 'click');
   assert.equal(await page.locator('#h5-attention-then input[value="prompt"]').isChecked(), true);

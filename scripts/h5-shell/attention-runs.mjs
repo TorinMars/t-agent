@@ -25,9 +25,10 @@ export const hasRuns = item => Boolean(item) && (Boolean(scheduleOf(item)) || th
 export const refreshKey = item => (item ? [item.last_fired_at, item.schedule_state, item.status, item.last_exit].map(value => (value == null ? '' : String(value))).join('|') : '');
 
 // ── Requests (on the item's own engine: `base` is `baseOf(engine)` of attention-feed.mjs, so a linked engine goes through the remote proxy) ──
-export const runsUrl = (base, id, { before = null, limit = PAGE_SIZE } = {}) => {
+export const runsUrl = (base, id, { before = null, limit = PAGE_SIZE, failed = false } = {}) => {
   const query = [`limit=${encodeURIComponent(limit)}`];
   if (before != null && before !== '') query.push(`before=${encodeURIComponent(before)}`);
+  if (failed) query.push('outcome=failed'); // the failed and the stopped runs only
   return `${base}/${encodeURIComponent(id)}/runs?${query.join('&')}`;
 };
 export const logUrl = (base, id, runId) => `${base}/${encodeURIComponent(id)}/runs/${encodeURIComponent(runId)}/log`;
@@ -49,8 +50,11 @@ export function normalizeRun(raw) {
     duration_ms: numberOr(raw.duration_ms),
     summary: raw.summary == null ? '' : String(raw.summary),
     terminal_id: raw.terminal_id == null ? null : String(raw.terminal_id),
+    run_id: raw.run_id == null ? null : String(raw.run_id), // a run in the background: no terminal, its log is read while it runs
     has_log: Boolean(raw.has_log),
     log_truncated: Boolean(raw.log_truncated),
+    log_removed: Boolean(raw.log_removed), // the record is kept, its log was removed by the retention rule
+    log_live: raw.kind === 'script' && raw.outcome === 'running' && raw.run_id != null, // the log so far can be read
   };
 }
 // A page of the answer: { runs (normalized, newest first), hasMore }.
@@ -59,14 +63,21 @@ export function readPage(data) {
   return { runs: sortRuns(runs), hasMore: Boolean(data && data.has_more) };
 }
 // GET <base>/:id/runs: the newest page, or the page before the run `before`.
-export async function fetchRuns(request, base, id, { before = null, limit = PAGE_SIZE } = {}) {
-  return readPage(await request('GET', runsUrl(base, id, { before, limit })));
+export async function fetchRuns(request, base, id, { before = null, limit = PAGE_SIZE, failed = false } = {}) {
+  return readPage(await request('GET', runsUrl(base, id, { before, limit, failed })));
 }
-// GET <base>/:id/runs/:runId/log -> { log, truncated, bytes }.
+// GET <base>/:id/runs/:runId/log -> { log, truncated, bytes, running } (`running`: the run is still open, this is the log so far).
 export async function fetchLog(request, base, id, runId) {
   const data = await request('GET', logUrl(base, id, runId));
-  return { log: data && typeof data.log === 'string' ? data.log : '', truncated: Boolean(data && data.truncated), bytes: numberOr(data && data.bytes) };
+  return { log: data && typeof data.log === 'string' ? data.log : '', truncated: Boolean(data && data.truncated), bytes: numberOr(data && data.bytes), running: Boolean(data && data.running) };
 }
+// "View log" of a row in the list of tasks opens the task with the log of its newest run open: the request is kept here until the Runs section of that
+// task has read its list (`takeWantedLog` consumes it once).
+let wanted = null;
+export const wantLog = key => { wanted = key; };
+export const takeWantedLog = key => { if (wanted !== null && wanted === key) { wanted = null; return true; } return false; };
+// The records that can show a log: a script run that has one, or one that runs in the background right now (its log so far).
+export const showsLog = run => Boolean(run) && run.kind === 'script' && (run.has_log || run.log_live);
 
 // What a failed request means for the section: 'offline' (409 ATTENTION_OWNER_OFFLINE: the owner engine is not reachable), 'unsupported' (501
 // ATTENTION_RUNS_UNSUPPORTED, or a 404 of the list: an older engine without the route; the section is hidden), 'gone' (404 RUN_NOT_FOUND or

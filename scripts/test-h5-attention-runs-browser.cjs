@@ -5,6 +5,8 @@
 // - the log of a script run: opened on demand, monospace, at most 240px high, wrapped, the "Output was cut" caption, Copy log and Download;
 // - "Show more" (the page before the oldest record), the refresh button, a live refresh when the item's run fields change on the stream, and Run now
 //   of the panel ("Run again") reading the list again;
+// - a script that runs in the background (every 10 minutes, no terminal): its schedule fields have an interval and no clock time, its running record shows the
+//   log so far and reads it again, "Log removed" on a record whose log the retention rule removed, and the "Failed only" chip;
 // - the empty state, the owner offline (409 ATTENTION_OWNER_OFFLINE), an engine that answers 501 or lacks `attention:runs` (no section, no request);
 // - a linked engine through the remote proxy; phone 390x844 touch (44px targets, nothing wider than the screen) and computer 1440x900 mouse.
 // CHROME_PATH=<chrome> picks the browser; H5_SHOT_DIR=<dir> saves screenshots (runs-*.png).
@@ -35,10 +37,14 @@ const LOCAL_ITEMS = () => [
   node(4, 'Renew the certificate', 'todo', 60, { schedule: { kind: 'once', at: '2026-12-05T10:00', tz: 'Asia/Taipei' }, schedule_state: 'waiting', next_at: local(12, 5, 10) }),
   node(5, 'Old engine task', 'todo', 50, { schedule: repeat('daily', '05:00'), schedule_state: 'waiting', next_at: local(12, 1, 5) }),
   node(6, 'Offline owner task', 'todo', 40, { schedule: repeat('daily', '06:00'), schedule_state: 'waiting', next_at: local(12, 1, 6) }),
+  BACKGROUND_ITEM(),
   node(7, 'Failed backup', 'waiting_user', 30, {
     attention_reason: 'Script failed (exit 2) at 03:00', schedule: repeat('daily', '03:00'), schedule_state: 'due', next_at: local(12, 1, 3), last_exit: 2, then_action: SCRIPT,
   }),
 ];
+const BACKGROUND_ITEM = () => node(8, 'Poll the queue', 'todo', 20, {
+  schedule: { kind: 'repeat', rule: { freq: 'minutes', interval: 10, starts: '2026-11-30T09:00' }, tz: 'Asia/Taipei' }, schedule_state: 'waiting', next_at: local(11, 30, 10, 10), last_fired_at: local(11, 30, 10, 0), runs: 40, then_action: SCRIPT,
+});
 const REMOTE_ITEMS = () => [node(1, 'Deploy check', 'todo', 10, { schedule: repeat('daily', '04:00'), schedule_state: 'waiting', next_at: local(12, 1, 4) })];
 
 const run = (id, minutesAgo, extra = {}) => {
@@ -57,12 +63,21 @@ const SCRIPT_RUNS = () => {
   for (let id = 120; id > 100; id -= 1) list.push(run(id, (126 - id) * 60));
   return list;
 };
+// Item 8 (a script in the background): a running record with a run id and no terminal, an ok one, a failed one whose log was removed, a stopped one.
+const BACKGROUND_RUNS = () => [
+  run(303, 0, { outcome: 'running', finished_at: null, exit_code: null, duration_ms: null, summary: 'Script running', has_log: false, terminal_id: null, run_id: 'run_live' }),
+  run(302, 10, { terminal_id: null, run_id: 'run_a', summary: 'Script exited 0' }),
+  run(301, 20, { outcome: 'failed', exit_code: 3, terminal_id: null, run_id: 'run_b', has_log: false, log_removed: true, summary: 'Script exited 3' }),
+  run(300, 30, { outcome: 'stopped', exit_code: null, terminal_id: null, run_id: 'run_c', summary: 'Script stopped after 30 min \u00b7 it had no terminal; a script that waits for typed input ends at its time limit' }),
+];
 const PROMPT_RUNS = () => [
   run(31, 30, { kind: 'prompt', outcome: 'busy', exit_code: null, duration_ms: null, summary: 'The session was busy; the prompt was not sent', has_log: false, terminal_id: 't1' }),
   run(30, 90, { kind: 'prompt', outcome: 'ok', exit_code: null, duration_ms: 400, summary: 'Prompt sent to Claude 1', has_log: false, terminal_id: 't1' }),
 ];
 const LONG_LINE = `${'x'.repeat(600)}END`;
 const LOGS = {
+  302: { log: 'queue empty\n', truncated: false, bytes: 12 },
+  300: { log: 'waiting for input\n', truncated: false, bytes: 18 },
   124: { log: 'rsync -a notes/ backup/\nsent 12 files\ndone\n', truncated: false, bytes: 40 },
   123: { log: `${Array.from({ length: 80 }, (unused, index) => `line ${index + 1}`).join('\n')}\n${LONG_LINE}\n[... output cut ...]\nrsync error: code 12\n`, truncated: true, bytes: 900000 },
 };
@@ -70,7 +85,7 @@ const LOGS = {
 function makeWorld({ remoteRuns = true } = {}) {
   return {
     calls: [], errors: [], remoteRuns,
-    runs: { '/api/attention': { 2: SCRIPT_RUNS(), 3: PROMPT_RUNS(), 4: [], 7: [] }, '/api/remote-servers/7/attention': { 1: [run(9, 10, { kind: 'remind', outcome: 'ok', exit_code: null, duration_ms: null, summary: 'Reminded', has_log: false })] } },
+    runs: { '/api/attention': { 2: SCRIPT_RUNS(), 3: PROMPT_RUNS(), 4: [], 7: [], 8: BACKGROUND_RUNS() }, '/api/remote-servers/7/attention': { 1: [run(9, 10, { kind: 'remind', outcome: 'ok', exit_code: null, duration_ms: null, summary: 'Reminded', has_log: false })] } },
     dbs: { '/api/attention': { items: LOCAL_ITEMS(), host: 'mac', instance: 'inst-local' }, '/api/remote-servers/7/attention': { items: REMOTE_ITEMS(), host: 'k01', instance: 'inst-k01' } },
   };
 }
@@ -86,13 +101,15 @@ async function attention(world, base, rest, method, body, json, search) {
     if (id === 6) return json({ error: 'ATTENTION_OWNER_OFFLINE', message: 'The device is offline' }, 409);
     const params = new URLSearchParams(search);
     const limit = Number(params.get('limit')) || 20;
-    const all = world.runs[base][id] || [];
+    const failedOnly = params.get('outcome') === 'failed';
+    const all = (world.runs[base][id] || []).filter(entry => !failedOnly || entry.outcome === 'failed' || entry.outcome === 'stopped');
     const before = params.get('before');
     const start = before ? all.findIndex(entry => String(entry.id) === before) + 1 : 0;
     const page = all.slice(start, start + limit);
     return json({ runs: page, has_more: start + limit < all.length });
   }
   const log = rest.match(/^\/(\d+)\/runs\/(\d+)\/log$/);
+  if (log && method === 'GET' && log[2] === '303') return world.live ? json({ ...world.live, running: true }) : json({ error: 'LOG_NOT_FOUND', message: 'This run has no log' }, 404);
   if (log && method === 'GET') return LOGS[log[2]] ? json(LOGS[log[2]]) : json({ error: 'LOG_NOT_FOUND', message: 'The log is gone' }, 404);
   const runNow = rest.match(/^\/(\d+)\/run-now$/);
   if (runNow && method === 'POST') {
@@ -312,6 +329,50 @@ async function checkScript(page, world, how) {
   await closeEdit(page);
 }
 
+// A script in the background (every 10 minutes): the schedule fields, the live log, "Log removed" and "Failed only".
+async function checkBackground(page, world, how) {
+  await editView(page, 'local:8', how);
+  await page.locator('#h5-attention-runs-list').waitFor();
+  assert.equal(await page.locator('#h5-attention-repeat-freq').inputValue(), 'minutes');
+  assert.equal(await page.locator('#h5-attention-repeat-freq option:checked').textContent(), 'Every N minutes');
+  assert.equal(await page.locator('#h5-attention-repeat-sub-interval').inputValue(), '10');
+  assert.equal(await page.locator('#h5-attention-repeat-time').count(), 0, 'no clock time');
+  assert.equal(await page.locator('#h5-attention-repeat-starts').count(), 0, 'no start date');
+  assert.equal(await page.locator('#h5-attention-duration-row').count(), 0, 'no length');
+  assert.deepEqual(await rowsOf(page).evaluateAll(els => els.map(el => el.dataset.id)), ['303', '302', '301', '300']);
+  // The running record has no terminal; its log so far is read, and again later.
+  const live = rowsOf(page).nth(0);
+  assert.equal(await live.locator('.h5-attention-run-spinner').count(), 1);
+  await live.locator('.h5-attention-run-log')[how]();
+  await live.locator('.h5-attention-run-log-text').waitFor();
+  assert.equal(await live.locator('.h5-attention-run-log-text').textContent(), ' ', 'nothing written yet');
+  assert.equal(await live.locator('.h5-attention-run-following').textContent(), 'The script is still running. The log updates by itself.');
+  world.live = { log: 'step 1\n', truncated: false, bytes: 7 };
+  await live.locator('.h5-attention-run-log-text', { hasText: 'step 1' }).waitFor({ timeout: 8000 });
+  await live.locator('.h5-attention-run-log')[how]();
+  // A record whose log was removed says so and has no Log button.
+  const removed = rowsOf(page).nth(2);
+  assert.equal(await removed.locator('.h5-attention-run-log-removed').textContent(), 'Log removed');
+  assert.equal(await removed.locator('.h5-attention-run-log').count(), 0);
+  assert.equal(await rowsOf(page).nth(1).locator('.h5-attention-run-log-removed').count(), 0);
+  // The stopped run explains that it had no terminal.
+  assert.match(await rowsOf(page).nth(3).locator('.h5-attention-run-summary').textContent(), /it had no terminal; a script that waits for typed input ends at its time limit$/);
+  // Failed only: the failed and the stopped runs, asked of the engine; off again: all of them.
+  const chip = page.locator('#h5-attention-runs-failed');
+  assert.equal(await chip.getAttribute('aria-pressed'), 'false');
+  await chip[how]();
+  await page.waitForFunction(() => document.querySelectorAll('#h5-attention-runs .h5-attention-run').length === 2);
+  assert.deepEqual(await rowsOf(page).evaluateAll(els => els.map(el => el.dataset.id)), ['301', '300']);
+  assert.equal(await chip.getAttribute('aria-pressed'), 'true');
+  assert.equal(runsCalls(world).at(-1).path, '/api/attention/8/runs?limit=20&outcome=failed');
+  await chip[how]();
+  await page.waitForFunction(() => document.querySelectorAll('#h5-attention-runs .h5-attention-run').length === 4);
+  assert.equal(runsCalls(world).at(-1).path, '/api/attention/8/runs?limit=20');
+  if (how === 'tap') assert.deepEqual(await small(page, '#h5-attention-runs'), [], 'touch targets are at least 44px');
+  await closeEdit(page);
+  world.live = null;
+}
+
 async function checkStates(page, world, how, { remoteRuns }) {
   // A plain task: no section and no request.
   const calls = runsCalls(world).length;
@@ -383,6 +444,7 @@ async function testPhone(browser) {
   const { context, page } = await openPage(browser, world, { viewport: { width: 390, height: 844 } });
   await openSheet(page, 'tap');
   await checkScript(page, world, 'tap');
+  await checkBackground(page, world, 'tap');
   await checkStates(page, world, 'tap', { remoteRuns: true });
   await checkRunNow(page, world, 'tap');
   assert.deepEqual(world.errors, []);
@@ -394,6 +456,7 @@ async function testComputer(browser) {
   const { context, page } = await openPage(browser, world, { viewport: { width: 1440, height: 900 }, touch: false });
   await openSheet(page, 'click');
   await checkScript(page, world, 'click');
+  await checkBackground(page, world, 'click');
   await checkStates(page, world, 'click', { remoteRuns: false });
   assert.deepEqual(world.errors, []);
   await context.close();

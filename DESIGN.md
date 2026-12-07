@@ -101,7 +101,7 @@
 | File | What is in it | Size |
 | --- | --- | --- |
 | [attention-cli-and-listener.md](docs/design/attention-cli-and-listener.md) | The `t-attention` command, the Claude listener plugin, plugin overview and settings, easy listener install, the plugin marketplace, the agent skills. | 61 KB |
-| [attention-schedules.md](docs/design/attention-schedules.md) | T-Attention scheduled and recurring tasks: the schedule data, yearly birthdays and anniversaries (solar or lunar), duration and all day, the page's occurrences, daylight saving time, the timer on the owner, remind / send a prompt / run a script, run now, run records and script logs, preview, the CLI flags, and the tasks on the main engine (one task store, the outbox with provisional ids, aliases, the hand-over and backup, the change feed), and a script that runs on the engine of its task. | 45 KB |
+| [attention-schedules.md](docs/design/attention-schedules.md) | T-Attention scheduled and recurring tasks: the schedule data, yearly birthdays and anniversaries (solar or lunar), duration and all day, the page's occurrences, daylight saving time, the timer on the owner, remind / send a prompt / run a script in the background, every N minutes and hours, run now, run records (retention) and script logs, preview, the CLI flags, and the tasks on the main engine (one task store, the outbox with provisional ids, aliases, the hand-over and backup, the change feed), and a script that runs on the engine of its task. | 58 KB |
 | [attention-copies.md](docs/design/attention-copies.md) | T-Attention read copies on every linked engine: the copy sync, an offline owner "as of", queued and refused actions, no double notification. | 11 KB |
 | [attention-notifiers.md](docs/design/attention-notifiers.md) | Telling the user on another channel: rules, the wait before a message, one Telegram sender, direct messages, Telegram, email, the desktop bubble, the Android app. | 48 KB |
 | [attention-desktop-window.md](docs/design/attention-desktop-window.md) | The native macOS window: launch, auth, API and merge rules, notices, panel look, live activity, settings, page link to a terminal. | 34 KB |
@@ -378,3 +378,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.217.1 Make the tcli skill a short index; the detail is in tcli <group> help
 > v2.218.0 Give scheduled scripts their own tcli authorization, show tcli auth failures, refuse deleted terminals' tokens
 > v2.218.1 Fix the racy mind map sync browser test: it reloaded while the editor's history.go traversal was still pending, which aborted the reload
+> v2.219.0 Run scheduled scripts in the background, add every N minutes and hours, keep a week of run records

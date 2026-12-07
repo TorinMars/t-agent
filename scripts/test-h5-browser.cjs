@@ -76,6 +76,8 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     if (url.pathname === '/torin/hide/login') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>login</title>' });
     if (url.pathname === '/api/remote-servers') return json(remoteTerminals ? [{ id: 7, name: 'Old VPS' }] : []);
     if (url.pathname === '/api/tasks' && method === 'GET') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }, { id: 2, title: 'Write docs', status: 'todo' }]);
+    // The scheduled tasks bound to what is deleted (docs/design/attention-prompt-schedules.md): none here.
+    if (/\/attention\/bound$/.test(url.pathname)) return json({ items: [] });
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }, { key: 'todo', name: 'To do', sort_order: 2 }]);
     if (url.pathname === '/api/remote-servers/7/tasks') return json([{ id: 9, title: 'Remote task', status: 'doing' }]);
     if (url.pathname === '/api/remote-servers/7/task-groups') return json([]);

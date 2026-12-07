@@ -1,4 +1,4 @@
-// The Chinese text of why a schedule grant ended ("Schedule grants" in docs/design/attention-schedules.md): the fixed English reasons, alone (the
+// The Chinese text of why a schedule grant ended ("Schedule grants" in docs/design/attention-schedule-runs.md): the fixed English reasons, alone (the
 // timeline of the page, the state line), inside a relay message (the reason has a lower-case first letter there), and the timeline sentence of the page.
 const test = require('node:test');
 const assert = require('node:assert/strict');

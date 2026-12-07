@@ -23,12 +23,12 @@ const GROUPS = [
 ];
 const STATUS_LABELS = { todo: 'To do', working: 'Working', waiting_user: 'Needs you', review: 'Review', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' };
 const VALUE_FLAGS = new Set(['target', 'url', 'token', 'title', 'notes', 'priority', 'due', 'status', 'ref', 'reason', 'link', 'label', 'note', 'q', 'limit', 'timeout', 'name', 'kind', 'parent', 'custom-status', 'result', 'before', 'after', 'source',
-  'at', 'every', 'time', 'starts', 'ends', 'duration', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min']);
+  'at', 'every', 'time', 'starts', 'ends', 'duration', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'wait-min']);
 const BOOL_FLAGS = new Set(['failed', 'json', 'all', 'help', 'no-check', 'no-hooks', 'yes', 'purge', 'top', 'bottom', 'tree', 'dry-run', 'no-schedule', 'all-day']);
 // Schedules ("Scheduled and recurring tasks" in docs/design/attention-schedules.md): add and update take these; update also --no-schedule.
-const SCHEDULE_FLAGS = ['at', 'every', 'time', 'starts', 'ends', 'duration', 'all-day', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min'];
+const SCHEDULE_FLAGS = ['at', 'every', 'time', 'starts', 'ends', 'duration', 'all-day', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'wait-min'];
 // The flags of the "Then" part (the action at the time); the others are the "When" part, the only ones `preview` takes.
-const ACTION_FLAGS = ['prompt', 'session', 'script', 'script-file', 'task', 'timeout-min'];
+const ACTION_FLAGS = ['prompt', 'session', 'script', 'script-file', 'task', 'timeout-min', 'wait-min'];
 const WHEN_FLAGS = SCHEDULE_FLAGS.filter(name => !ACTION_FLAGS.includes(name));
 const SCRIPT_MAX = 4000; // the server's limit (services/attention-schedule.js)
 const WEEKDAYS = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 7 };
@@ -127,8 +127,13 @@ function scheduleFrom(flags, { update = false } = {}) {
       const session = has('session') ? /^(\d{1,15}):([A-Za-z0-9_-]{1,64})$/.exec(String(flags.session).trim()) : null;
       if (!session) throw new UsageError('--prompt needs --session <task id>:<terminal id> (a session of the server)');
       body.then_action = { kind: 'prompt', task_id: session[1], terminal_id: session[2], text };
+      if (has('wait-min')) {
+        const wait = Number(flags['wait-min']);
+        if (!Number.isInteger(wait) || wait < 0 || wait > 240) throw new UsageError(`--wait-min needs a whole number of minutes from 0 to 240: ${flags['wait-min']}`);
+        body.then_action.busy_wait_min = wait;
+      }
     }
-  }
+  } else if (has('wait-min')) throw new UsageError('--wait-min needs --prompt "<text>" --session <task>:<terminal>');
   return body;
 }
 
@@ -193,12 +198,19 @@ function runLine(run) {
   return parts.join(' \u00b7 ');
 }
 
+// The warnings of a save (`warnings: [{ code, message }]`, for example a prompt that runs more than 24 times a day) go to stderr; the exit code stays 0.
+function printWarnings(item, printError) {
+  for (const warning of (item && Array.isArray(item.warnings) ? item.warnings : [])) if (warning && warning.message) printError(`t-attention: warning: ${oneLine(warning.message)}`);
+}
+
 // The schedule part of a row: "Every day at 09:00 · next 11-24 09:00 · sends a prompt". short (the list): the rule without its first and last day.
 function scheduleLine(item, { short = false } = {}) {
   if (!item.schedule_text) return '';
   const parts = [short ? item.schedule_text.split(' \u00b7 ')[0] : item.schedule_text];
   if (item.next_at) parts.push(`next ${shortTime(item.next_at)}`);
   if (item.schedule_state === 'due') parts.push('due');
+  if (item.schedule_state === 'paused') parts.push('paused');
+  if (item.wait_until) parts.push(`waiting for the session until ${shortTime(item.wait_until)}`);
   if (item.last_done_at && item.schedule && item.schedule.kind === 'repeat') parts.push(`done ${shortTime(item.last_done_at)}`);
   if (item.then_action && item.then_action.kind === 'prompt') parts.push('sends a prompt');
   if (item.then_action && item.then_action.kind === 'script') parts.push('runs a script');
@@ -229,6 +241,10 @@ Commands
     | --bottom [--status S] [--reason T]
                           reorder inside its group
   upsert --ref R          create or update by ref
+  pause <id|ref:R>        pause a scheduled task (no
+                          next time until resume)
+  resume <id|ref:R>       resume it from now; the
+                          missed times are not run
   run-now <id|ref:R>      run a scheduled task's action
                           now: remind, send the prompt,
                           or run the script again
@@ -298,6 +314,8 @@ Schedule (add, update)
   --prompt T --session <task>:<terminal>
                             then type T into that
                             session (default: remind)
+    [--wait-min N]          wait up to N minutes (0-240,
+                            default 30) for a busy session
   --script T | --script-file F  --task <task id>
     [--timeout-min N]       then run the script in a
                             background process in
@@ -660,6 +678,7 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     const body = { ...fieldsFrom(flags), ...scheduleFrom(flags), title, source: 'cli' };
     if (flags.ref !== undefined) body.external_ref = flags.ref;
     const item = await connect(flags, env).create(body);
+    printWarnings(item, printError);
     show(item, `Added #${item.id} ${oneLine(item.title)} (${STATUS_LABELS[item.status] || item.status})${scheduleLine(item) ? `\n  ${scheduleLine(item)}` : ''}`);
     return EXIT.ok;
   }
@@ -723,6 +742,7 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     if (!Object.keys(body).length) throw new UsageError('update needs at least one field, for example --status review');
     const api = connect(flags, env);
     const item = await api.update(await resolveId(api, spec), body);
+    printWarnings(item, printError);
     show(item, `Updated #${item.id} ${oneLine(item.title)} (${STATUS_LABELS[item.status] || item.status})`);
     return EXIT.ok;
   }
@@ -804,6 +824,16 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
     addNote(body, flags);
     const result = await connect(flags, env).upsertByRef(flags.ref, body);
     show(result.item, `${result.created ? 'Added' : 'Updated'} #${result.item.id} ${oneLine(result.item.title)} (${STATUS_LABELS[result.item.status] || result.item.status})`);
+    return EXIT.ok;
+  }
+
+  if (command === 'pause' || command === 'resume') {
+    only(flags, command === 'pause' ? ['reason'] : [], command);
+    const api = connect(flags, env);
+    const id = await resolveId(api, target(args[0], command));
+    const answer = await (command === 'pause' ? api.pause(id, flags.reason === undefined ? {} : { reason: oneLine(flags.reason) }) : api.resume(id));
+    const item = (answer && answer.item) || answer;
+    show(answer, `${command === 'pause' ? 'Paused' : 'Resumed'} #${item.id} ${oneLine(item.title)}${scheduleLine(item) ? `\n  ${scheduleLine(item)}` : ''}`);
     return EXIT.ok;
   }
 

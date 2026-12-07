@@ -10,7 +10,7 @@ import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import { t } from './common.jsx';
 
-// `state.confirm`: { id, title, body: { text, raw, lead }[], confirmLabel, cancelLabel, destructive } while a question is open (store.mjs). A body line that
+// `state.confirm`: { id, title, body: { text, raw, lead }[], confirmLabel, cancelLabel, extraLabel, destructive } while a question is open (store.mjs). A body line that
 // is user content (a session, task or token name, an address) has `raw` set: it is drawn with translate="no", after its `lead` words.
 export function ConfirmDialog({ state, ui }) {
   const ask = state.confirm;
@@ -30,7 +30,9 @@ export function ConfirmDialog({ state, ui }) {
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
         {/* A destructive question starts on Cancel, so a stray Enter does not delete anything. */}
+        {/* A second way forward (`extraLabel`, a text button between Cancel and the accept button): "Pause them and delete" of a session with scheduled tasks. */}
         <Button id="h5-confirm-cancel" autoFocus={Boolean(shown && shown.destructive)} onClick={() => answer(false)}>{shown ? shown.cancelLabel : t('Cancel')}</Button>
+        {shown && shown.extraLabel ? <Button id="h5-confirm-extra" onClick={() => answer('extra')}>{shown.extraLabel}</Button> : null}
         <Button id="h5-confirm-accept" color={shown && shown.destructive ? 'error' : 'primary'} autoFocus={Boolean(shown && !shown.destructive)} onClick={() => answer(true)}>{shown ? shown.confirmLabel : t('Confirm')}</Button>
       </DialogActions>
     </Dialog>

@@ -2,7 +2,8 @@
 // docs/design/page-attention.md). Pure logic, no DOM and no requests (test/attention-schedule-model.test.js). Only the T-Attention chunk
 // (Attention.jsx) imports it, so none of it is part of the first screen; the sections and the row line, which the list needs, are in
 // attention-model.mjs.
-import { CLOSED_STATUSES, contextOf, scheduleLine, scheduleOf, thenOf } from './attention-model.mjs';
+import { CLOSED_STATUSES, contextOf, isPaused, scheduleLine, scheduleOf, thenOf } from './attention-model.mjs';
+import scheduleRules from '../../services/attention-schedule.js';
 
 // The choices of the "Repeats" select, in its order. "Every week" rather than "Weekly", whose Chinese is already taken by the Learn page's reports.
 export const FREQUENCIES = [
@@ -124,7 +125,7 @@ export function sessionTasks(tasks, engine, read = new Map()) {
   }));
 }
 // The task list source whose session or task an action names: the device whose instance id is `instance` (with the tasks on the main engine, a prompt
-// or script names its engine: "A script on another engine" in docs/design/attention-schedules.md), else `engine`, the item's own. An engine that is
+// or script names its engine: "A script on another engine" in docs/design/attention-schedule-runs.md), else `engine`, the item's own. An engine that is
 // not in the task list is `instance:<id>`, a source with no tasks (the edit view then shows "The saved task").
 export function actionEngine(instance, tasks, engine) {
   if (!instance) return engine;
@@ -159,6 +160,13 @@ export function onceDefault(day, now = new Date()) {
 // The fields of the form from the item (or the defaults for a task without a schedule, from `now`): strings and lists, as the inputs hold them.
 // The scopes a script may be given for tcli (its schedule grant): the order and the names of the server (services/attention-schedule.js GRANT_SCOPES).
 export const GRANT_SCOPES = ['browser', 'oss', 'notify', 'mindmap'];
+export const PROMPT_WAIT_DEFAULT = 30;
+export const PROMPT_WAIT_MAX = 240;
+export const PROMPT_WAIT_CAPABILITY = 'attention:prompt-delivery';
+export const PAUSE_CAPABILITY = 'attention:pause';
+export const BOUND_CAPABILITY = 'attention:bound';
+export const promptWaitOn = (sources, engine) => capabilityOn(sources, engine, PROMPT_WAIT_CAPABILITY);
+export const pauseOn = (sources, engine) => capabilityOn(sources, engine, PAUSE_CAPABILITY);
 export function scheduleForm(item, now = new Date()) {
   const schedule = scheduleOf(item);
   const rule = (schedule && schedule.rule) || {};
@@ -181,6 +189,10 @@ export function scheduleForm(item, now = new Date()) {
     year: Number.isInteger(rule.year) ? String(rule.year) : '',
     starts: (schedule && schedule.starts) || (schedule && schedule.kind === 'repeat' ? '' : dayKey(now)), // a saved repeat without a start keeps none
     endsKind: ends.kind === 'on' || ends.kind === 'after' ? ends.kind : 'never', endsDate: ends.date || '', endsCount: String(ends.count || 10),
+    // A prompt waits up to this many minutes for a busy session (`then_action.busy_wait_min`, default 30); `waitSet`: the saved action has one, so a save sends it back.
+    waitMin: String(then.kind === 'prompt' && Number.isInteger(then.busy_wait_min) ? then.busy_wait_min : PROMPT_WAIT_DEFAULT), waitSet: then.kind === 'prompt' && Number.isInteger(then.busy_wait_min),
+    // The acknowledgement of the frequency warning made in this edit (an ISO time; the server sets its own time). A saved one is not copied here: a new rule clears it there.
+    ack: '',
     then: then.kind, session: then.kind === 'prompt' ? sessionValue(then.task_id, then.terminal_id) : '', prompt: then.kind === 'prompt' ? String(then.text || '') : '',
     scriptTask: then.kind === 'script' && then.task_id != null ? String(then.task_id) : '', script: then.kind === 'script' ? String(then.script || '') : '',
     timeoutMin: String((then.kind === 'script' && then.timeout_min) || 30),
@@ -291,7 +303,41 @@ export function scheduleFromForm(form) {
   const text = String(form.prompt || '').trim();
   if (!text) return { error: 'Write the prompt to send' };
   if (text.length > 4000) return { error: 'The prompt is longer than 4000 characters' };
-  return { schedule, then_action: { kind: 'prompt', task_id: Number.isFinite(Number(task)) ? Number(task) : task, terminal_id: terminal.join('|'), text, ...(form.actionInstance ? { instance: form.actionInstance } : {}) } };
+  // The wait is sent when it is not the default or the saved action had one (an older engine does not know the field); a bad number is an error the person sees.
+  const wait = inRange(form.waitMin, 0, PROMPT_WAIT_MAX);
+  if (wait === null) return { error: 'The wait is 0 to 240 minutes' };
+  const sendWait = wait !== PROMPT_WAIT_DEFAULT || form.waitSet === true;
+  return {
+    schedule,
+    then_action: {
+      kind: 'prompt', task_id: Number.isFinite(Number(task)) ? Number(task) : task, terminal_id: terminal.join('|'), text, ...(form.actionInstance ? { instance: form.actionInstance } : {}),
+      ...(sendWait ? { busy_wait_min: wait } : {}), ...(form.ack ? { frequency_ack_at: form.ack } : {}),
+    },
+  };
+}
+// The frequency warning of a form (live, under the rule) or of a saved item: { runs_per_day, message } for a prompt that runs more than 24 times a day, else null.
+// The same pure rule as the server's (services/attention-schedule.js), so the page and the engine never disagree.
+export function formFrequency(form) {
+  if (!form || form.when === 'none' || form.when === undefined || form.then !== 'prompt') return null;
+  const made = scheduleFromForm({ ...form, session: form.session || '0|x', prompt: form.prompt || 'x' });
+  return made.error ? null : scheduleRules.frequencyWarning(made.then_action, made.schedule);
+}
+export function itemFrequency(item) {
+  const schedule = scheduleOf(item);
+  return schedule ? scheduleRules.frequencyWarning(thenOf(item), schedule) : null;
+}
+// A frequent prompt the person has not acknowledged yet: the edit view shows a notice with "I understand".
+export const needsAck = item => Boolean(itemFrequency(item)) && !thenOf(item).frequency_ack_at && !CLOSED_STATUSES.includes(item.status);
+// The PATCH body of "I understand": the saved action sent back with the acknowledgement (the server sets the time).
+export const ackBody = item => ({ then_action: { ...thenOf(item), frequency_ack_at: new Date().toISOString() } });
+// The row buttons of a scheduled task that are not about its state: Stop waiting while a prompt waits for its session; Pause or Resume of a schedule that
+// has a next time (or is paused) on an engine that has pause. -> a list of English labels.
+export function scheduleActions(item, { canPause = true } = {}) {
+  if (!item || !scheduleOf(item) || item.copy) return [];
+  const out = [];
+  if (item.wait_until && thenOf(item).kind === 'prompt') out.push('Stop waiting');
+  if (canPause && !CLOSED_STATUSES.includes(item.status)) out.push(isPaused(item) ? 'Resume' : 'Pause');
+  return out;
 }
 // Two schedules (or actions) compared by what they mean: the zone, an end of "never" and the fields the server adds are left out, the days sorted.
 function sameSchedule(schedule) {
@@ -315,8 +361,9 @@ function sameSchedule(schedule) {
   if (ends.kind === 'after') out.ends = `after ${Number(ends.count)}`;
   return out;
 }
-function sameThen(then) {
-  if (then && then.kind === 'prompt') return { kind: 'prompt', task: String(then.task_id), terminal: String(then.terminal_id), text: String(then.text || '') };
+function sameThen(then, { saved = false } = {}) {
+  // `wait`: the saved wait (30 when none); `ack`: only the new acknowledgement of this edit counts (the saved one is kept by the engine).
+  if (then && then.kind === 'prompt') return { kind: 'prompt', task: String(then.task_id), terminal: String(then.terminal_id), text: String(then.text || ''), wait: Number.isInteger(then.busy_wait_min) ? then.busy_wait_min : PROMPT_WAIT_DEFAULT, ack: !saved && Boolean(then.frequency_ack_at) };
   if (then && then.kind === 'script') {
     // A script saved before the permissions existed has none: it counts as all four, which is what the form shows for it.
     const scopes = Array.isArray(then.grant_scopes) ? GRANT_SCOPES.filter(scope => then.grant_scopes.includes(scope)) : [...GRANT_SCOPES];
@@ -335,7 +382,7 @@ export function schedulePatch(item, form) {
   const out = {};
   const schedule = scheduleOf(item);
   if (JSON.stringify(sameSchedule(made.schedule)) !== JSON.stringify(sameSchedule(schedule))) out.schedule = made.schedule;
-  if (JSON.stringify(sameThen(made.then_action)) !== JSON.stringify(sameThen(schedule ? thenOf(item) : null))) out.then_action = made.then_action;
+  if (JSON.stringify(sameThen(made.then_action)) !== JSON.stringify(sameThen(schedule ? thenOf(item) : null, { saved: true }))) out.then_action = made.then_action;
   return out;
 }
 

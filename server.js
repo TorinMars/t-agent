@@ -893,7 +893,17 @@ server.listen(config.port, config.host, () => {
   });
   // T-Attention schedules (services/attention-scheduler.js): the timer fires this engine's own items from now on; a prompt goes to a session of this
   // machine (routes/terminal.js promptState / sendPrompt). Missed times fire once now.
-  attentionService.setSessions({ check: terminal.promptState, send: terminal.sendPrompt, scriptTask: terminal.scriptTaskState, runBackground: terminal.runBackgroundScript, liveLog: terminal.liveScriptLog, removeTerminal: terminal.removeScriptTerminal, names: terminal.terminalNames });
+  attentionService.setSessions({ check: terminal.promptState, send: terminal.sendPrompt, deliver: (order, hooks) => require('./services/prompt-delivery').getPromptDelivery().start(order, hooks), agentSession: terminal.terminalAgentSession, scriptTask: terminal.scriptTaskState, runBackground: terminal.runBackgroundScript, liveLog: terminal.liveScriptLog, removeTerminal: terminal.removeScriptTerminal, names: terminal.terminalNames });
+  // A session that is really deleted (after its delete-later time, or by tcli or another engine) is told to the prompt schedules bound to it: their timeline says
+  // "The bound session was deleted"; the next firing continues the conversation in a new session ("Deleting a session" in docs/design/attention-prompt-schedules.md).
+  terminal.onTerminalDeleted(({ task_id: taskId, terminal_id: terminalId }) => {
+    try {
+      const instance = require('./services/engine-identity').getEngineIdentity().engine_id;
+      const main = require('./services/attention-main').getAttentionMain();
+      if (main.mode() === 'through') main.handle({ method: 'POST', path: '/session-deleted', body: { instance, task_id: taskId, terminal_id: terminalId } }).catch(error => console.warn(`[attention] the deleted session was not told to the main engine: ${error.message}`));
+      else attentionService.sessionDeleted({ instance, task_id: taskId, terminal_id: terminalId });
+    } catch (error) { console.warn(`[attention] a deleted session was not noted: ${error.message}`); }
+  });
   require('./services/attention-scheduler').sharedScheduler().start();
   console.log(`Server running at http://localhost:${listeningPort}`);
   // The T-Attention desktop window (macOS): found, built when needed and started in the background; never delays or stops the server.

@@ -49,7 +49,7 @@ This machine's list (`GET /api/attention?include_done=1&limit=200&copies=1`) ans
 
 - A device known only through a chain is read only, and "online" is not known for it.
 - "As of" is the last time this engine (or a peer, for a chain) heard from the owner, not the owner's own last change.
-- The history (events) of a copy is not copied; the edit view of an offline owner's item shows none. Nor are the run records of scheduled tasks and their logs ("Run records" in [attention-schedules.md](attention-schedules.md)): the copies, the journal and the change events never carry them.
+- The history (events) of a copy is not copied; the edit view of an offline owner's item shows none. Nor are the run records of scheduled tasks and their logs ("Run records" in [attention-schedule-runs.md](attention-schedule-runs.md)): the copies, the journal and the change events never carry them.
 - Queued changes wait on the engine where they were made; another engine does not see them as pending.
 
 ## With a main engine

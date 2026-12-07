@@ -1,5 +1,6 @@
 // The Material UI shell of the phone page (/h5). It is drawn at once, while the page is still being parsed (flushSync), so that the scripts after it
 // (voice-input.js, h5.js ...) find #h5-translate-input, #h5-voice and the rest where they have always been.
+import { BOUND_LIMIT_MS, PAUSE_REASON, boundPath, boundQuestion, mergeBound, pausedNote, sessionKey, taskKey } from './bound-schedules.mjs';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.jsx';
@@ -58,6 +59,8 @@ ui.orderDevices = orderDevices; // the one order of devices on every page (devic
 ui.waiting = { track: trackWaiting }; // when each waiting session was first seen waiting (h5.js `publishActivity`)
 // The rules of the Switch backend dialog (agent-backend.mjs; "Switch backend" in docs/design/agent-backends.md), for h5.js `openBackendSwitch` and `backendSwitchGo`.
 ui.backendSwitch = { errorCode: backendErrorCode, failureText: backendFailure, keyMissingBackend: backendKeyMissing, pairRuns, switchRuns, forkRuns, forkDefault, switchView };
+// The prompt schedules bound to a session or a task, asked before a delete (bound-schedules.mjs; "Deleting a session" in docs/design/attention-prompt-schedules.md), for h5.js `deleteTerminal`, `taskDelete` and `taskArchive`.
+ui.boundSchedules = { BOUND_LIMIT_MS, PAUSE_REASON, sessionKey, taskKey, boundPath, mergeBound, boundQuestion, pausedNote };
 ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent }; // parse: the old per-browser list, imported once (h5.js)
 // Claude sessions on another backend (agent-backend.mjs, new-session-backend.mjs; "Agent backends" in docs/design/agent-backends.md), for h5.js: the New session chips and rows,
 // the create and resume bodies, the refusals.
@@ -112,25 +115,25 @@ function forwardNotice(record) {
 }
 ui.paneNoticeAction = (id, index) => { const actions = paneNotices.get(id); const action = actions && actions[index]; if (action) action.run(); };
 // The one confirm dialog (Confirm.jsx): `await ui.confirm({ title, body, confirmLabel, cancelLabel, destructive })` is true when confirmed and false when
-// cancelled (Cancel, Escape, a press outside). `body`: a string or a list of lines, already translated; a line that is user content (a name, an address)
+// cancelled (Cancel, Escape, a press outside); with `extraLabel` a third button answers 'extra'. `body`: a string or a list of lines, already translated; a line that is user content (a name, an address)
 // is `{ raw: 'text', lead: 'Task' }`: never translated, with the optional words `lead` before it. A new question answers the open one with false.
 let questions = 0;
 let openQuestion = null;
-ui.confirm = ({ title = '', body = [], confirmLabel = '', cancelLabel = '', destructive = false } = {}) => new Promise(resolve => {
+ui.confirm = ({ title = '', body = [], confirmLabel = '', cancelLabel = '', extraLabel = '', destructive = false } = {}) => new Promise(resolve => {
   if (openQuestion) openQuestion.resolve(false);
   const id = ++questions;
   openQuestion = { id, resolve };
   const lines = (Array.isArray(body) ? body : [body]).map(line => (line && typeof line === 'object'
     ? { text: String(line.raw === undefined || line.raw === null ? '' : line.raw), raw: true, lead: String(line.lead || '') }
     : { text: String(line === undefined || line === null ? '' : line), raw: false, lead: '' })).filter(line => line.text);
-  ui.set({ confirm: { id, title: String(title), body: lines, confirmLabel: String(confirmLabel || t('Confirm')), cancelLabel: String(cancelLabel || t('Cancel')), destructive: Boolean(destructive) } });
+  ui.set({ confirm: { id, title: String(title), body: lines, confirmLabel: String(confirmLabel || t('Confirm')), cancelLabel: String(cancelLabel || t('Cancel')), extraLabel: String(extraLabel || ''), destructive: Boolean(destructive) } });
 });
 ui.answerConfirm = (value, id) => {
   if (!openQuestion || (id !== undefined && id !== null && id !== openQuestion.id)) return;
   const { resolve } = openQuestion;
   openQuestion = null;
   ui.set({ confirm: null });
-  resolve(Boolean(value));
+  resolve(value === 'extra' ? 'extra' : Boolean(value));
 };
 // Before the Settings page closes or a tab changes: `true` when no card has unsaved edits, else a promise of the answer to "Discard changes?"
 // (unsaved-cards.mjs). `group` limits it to the cards of one group.

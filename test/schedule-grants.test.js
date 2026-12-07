@@ -1,4 +1,4 @@
-// Schedule grants ("Schedule grants" in docs/design/attention-schedules.md): the service (services/schedule-grants.js: the table, the derived token, ensure
+// Schedule grants ("Schedule grants" in docs/design/attention-schedule-runs.md): the service (services/schedule-grants.js: the table, the derived token, ensure
 // and revoke, the scopes, the last use, the refusals of an open run), the credential check of the local relays (lib/terminal-relay-auth.js: a grant, a hook
 // token of a deleted terminal, the list of failures), each relay with a grant (oss, mindmap, notify, site, browser; peer-fs, open-link and the agent
 // compatibility relay refuse it), tcli with TA_SCHEDULE_TOKEN, and the redaction of a token.

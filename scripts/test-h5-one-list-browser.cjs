@@ -56,6 +56,8 @@ async function serve(world, route) {
   else world.reads.push(pathname);
   if (pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
   if (/^\/(js|css|vendor)\//.test(pathname)) return route.fulfill({ contentType: TYPES[path.extname(pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', pathname)) });
+  // The scheduled tasks bound to what is deleted (docs/design/attention-prompt-schedules.md): none here.
+  if (/\/attention\/bound$/.test(pathname)) return json(route, { items: [] });
   if (pathname === '/api/remote-servers') return json(route, world.remote ? [{ id: 7, name: 'VPS', status: 'online', base_url: 'http://10.0.0.7:14002', enabled: true, ...(world.ids ? { instance_id: VPS_ID } : {}) }] : []);
   if (world.ids && pathname === '/api/system/version') return json(route, { app_version: '2.103.0', boot_id: 'b1', engine_name: 'MacBook', instance_id: LOCAL_ID });
   if (world.ids && pathname === '/api/task-order') return json(route, { order: [], updated_at: 1 });

@@ -57,6 +57,8 @@ async function openPage(browser) {
     }
     if (p === '/api/remote-servers') return json([]);
     if (p === '/api/tasks' && method === 'GET') return json(TASKS);
+    // The scheduled tasks bound to what is deleted (docs/design/attention-prompt-schedules.md): none here.
+    if (/\/attention\/bound$/.test(p)) return json({ items: [] });
     if (p === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (p === '/api/tasks/terminal-activity') return json({ activity: {}, waiting_kind: {} });
     if (p === '/api/tasks/terminal-subagents') return json({});

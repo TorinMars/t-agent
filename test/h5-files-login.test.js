@@ -46,6 +46,7 @@ test('Test upload sentences: each step says what to change', async () => {
   assert.equal(new Set(texts).size, texts.length);
   assert.match(stepText('cors', { origin: 'https://t.example' }), /allows POST from https:\/\/t\.example\.$/);
   assert.match(stepText('refused', { code: 'AccessDenied' }), /\(AccessDenied\)/);
+  assert.equal(stepText('refused', { code: 'AccessDenied', detail: 'OSS rejected the upload (AccessDenied) · why' }), 'The bucket refused the test file sent from this page · OSS rejected the upload (AccessDenied) · why');
   assert.match(TEST_SUCCESS, /CORS rule allows this page/);
 });
 
@@ -64,6 +65,16 @@ test('probeCors: accepted, refused with the bucket reading the answer, or blocke
   assert.deepEqual(await run({ status: 200 }), { step: null });
   assert.deepEqual(await run({ status: 403, text: '<Error><Code>AccessDenied</Code></Error>' }), { step: 'refused', code: 'AccessDenied' });
   assert.deepEqual(await run({ error: true }), { step: 'cors' });
+});
+
+test('probeCors: a refusal carries the reason that `explain` gives, with the service and the address of the page', async () => {
+  const { probeCors } = await import('../scripts/h5-shell/oss-test.mjs');
+  const seen = [];
+  const explain = input => { seen.push(input); return { text: 'REASON' }; };
+  const text = '<Error><Code>AccessDenied</Code><Message>m</Message></Error>';
+  const answer = await probeCors('https://b.cos.ap-guangzhou.myqcloud.com', { key: 'k', policy: 'p' }, { XHR: fakeXhr({ status: 403, text }), FormDataType: Form, BlobType: Blob2, explain, service: 'cos', origin: 'https://t.example' });
+  assert.deepEqual(answer, { step: 'refused', code: 'AccessDenied', detail: 'REASON' });
+  assert.deepEqual(seen, [{ status: 403, text, cos: true, origin: 'https://t.example', fields: { key: 'k', policy: 'p' } }]);
 });
 
 test('the passkey hint: only after a code sign-in, once, and not when a passkey exists', async () => {

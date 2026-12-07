@@ -33,6 +33,8 @@ I18n.add({
   'Every year on lunar month {1}, day {2} at {3}': '每年农历{1}月{2}日 {3}',
   'Every year on lunar leap month {1}, day {2} at {3}': '每年农历闰{1}月{2}日 {3}',
   'Every {1} days at {2}': '每 {1} 天 {2}',
+  'Every {1} minutes': '每 {1} 分钟',
+  'Every minute': '每分钟',
   'Every {1} at {2}': '每{1} {2}',
   'Every {1} and {2} at {3}': '每{1}和{2} {3}',
   'Every {1}, {2} and {3} at {4}': '每{1}、{2}和{3} {4}',

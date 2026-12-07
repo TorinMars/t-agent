@@ -2,13 +2,23 @@
 // docs/design/page-attention.md). Pure logic, no DOM and no requests (test/attention-schedule-model.test.js). Only the T-Attention chunk
 // (Attention.jsx) imports it, so none of it is part of the first screen; the sections and the row line, which the list needs, are in
 // attention-model.mjs.
-import { CLOSED_STATUSES, scheduleLine, scheduleOf, thenOf } from './attention-model.mjs';
+import { CLOSED_STATUSES, contextOf, scheduleLine, scheduleOf, thenOf } from './attention-model.mjs';
 
 // The choices of the "Repeats" select, in its order. "Every week" rather than "Weekly", whose Chinese is already taken by the Learn page's reports.
 export const FREQUENCIES = [
   { value: 'daily', label: 'Every day' }, { value: 'weekdays', label: 'Weekdays' }, { value: 'weekly', label: 'Every week' },
   { value: 'monthly', label: 'Every month' }, { value: 'every', label: 'Every N days' }, { value: 'yearly', label: 'Every year' },
+  { value: 'hours', label: 'Every N hours' }, { value: 'minutes', label: 'Every N minutes' },
 ];
+// "Every N minutes" and "Every N hours" only on an engine that lists this capability ("Every N minutes and hours" in docs/design/attention-schedules.md); an
+// item that already has such a rule keeps the choice wherever it is edited. The rule has no clock time: its first time is `rule.starts` (the save time unless
+// the item had one), then every interval in absolute time; the shortest interval of any rule is 5 minutes.
+export const SUBDAILY_CAPABILITY = 'attention:sub-daily';
+export const SUBDAILY_FREQS = new Set(['minutes', 'hours']);
+export const MIN_MINUTES = 5;
+export const MAX_MINUTES = 1440;
+export const MAX_HOURS = 168;
+const SUBDAILY_DEFAULT = { minutes: '10', hours: '1' };
 // "Every year" (birthdays, anniversaries, solar or lunar dates) only on an engine that lists this capability ("Yearly dates" in
 // docs/design/attention-schedules.md); an item that already has a yearly rule keeps the choice wherever it is edited.
 export const YEARLY_CAPABILITY = 'attention:yearly';
@@ -30,6 +40,9 @@ const capabilityOn = (sources, engine, name) => {
   return source.capabilities.includes(name);
 };
 export const durationOn = (sources, engine) => capabilityOn(sources, engine, DURATION_CAPABILITY);
+export const subdailyOn = (sources, engine) => capabilityOn(sources, engine, SUBDAILY_CAPABILITY);
+// The interval a form starts with when the person chooses Every N minutes or Every N hours.
+export const subdailyDefault = freq => SUBDAILY_DEFAULT[freq] || '1';
 // The choices of the Duration select, in minutes ('' keeps none: the calendar draws it 1 hour long; 'custom' shows a minutes field).
 export const DURATIONS = [
   { value: '', label: 'Not set' }, { value: '15', label: '15 min' }, { value: '30', label: '30 min' }, { value: '45', label: '45 min' },
@@ -63,7 +76,7 @@ export function durationFromEnd(form, end) {
   return { duration: String(at - start) };
 }
 // Whether the Duration row applies to the form: Once, or a repeat that is not a birthday or an anniversary (those are all day by nature).
-export const durationApplies = form => form.when === 'once' || (form.when === 'repeat' && !(form.freq === 'yearly' && (form.occasion === 'birthday' || form.occasion === 'anniversary')));
+export const durationApplies = form => form.when === 'once' || (form.when === 'repeat' && !SUBDAILY_FREQS.has(form.freq) && !(form.freq === 'yearly' && (form.occasion === 'birthday' || form.occasion === 'anniversary')));
 // The occasions of a yearly rule ("What it is" in the edit view), the first is none.
 export const OCCASIONS = [{ value: '', label: 'A yearly reminder' }, { value: 'birthday', label: 'Birthday' }, { value: 'anniversary', label: 'Anniversary' }];
 const FREQ_VALUES = new Set(FREQUENCIES.map(entry => entry.value));
@@ -71,12 +84,17 @@ const FREQ_VALUES = new Set(FREQUENCIES.map(entry => entry.value));
 export const hasSchedule = items => (items || []).some(item => item && Object.prototype.hasOwnProperty.call(item, 'schedule'));
 
 // The row buttons of a scheduled task that waits for the person (Needs you, its time came): a prompt whose session was busy (or gone) has "Send now";
-// a script that failed (another exit code, or stopped at its time limit) has "Open terminal" (the terminal of that run, `context.tagent`) and
-// "Run again". Both of the latter two run `POST <engine>/:id/run-now`. -> a list of English labels.
+// a script that failed (another exit code, or stopped at its time limit) has "View log" (a background run has no terminal: the log of the last run) or,
+// for a run of an older version that has the terminal of that run (`context.tagent`), "Open terminal", and "Run again". "Run again" runs
+// `POST <engine>/:id/run-now`. -> a list of English labels.
 export function retryActions(item) {
   if (!item || item.status !== 'waiting_user' || item.schedule_state !== 'due') return [];
   const kind = thenOf(item).kind;
-  return kind === 'prompt' ? ['Send now'] : kind === 'script' ? ['Open terminal', 'Run again'] : [];
+  if (kind === 'prompt') return ['Send now'];
+  if (kind !== 'script') return [];
+  const tagent = contextOf(item).tagent;
+  const terminal = tagent && tagent.terminal_id;
+  return [terminal ? 'Open terminal' : 'View log', 'Run again'];
 }
 // The terminal a failed script ran in (`context.tagent` of the item, which the owner points at it), as `ui.actions.openRow` takes it: its task's row
 // of the one task list on the item's own engine (`ref`, else its id) and the terminal id; null when that task is not listed. The terminal is new, so the
@@ -153,7 +171,10 @@ export function scheduleForm(item, now = new Date()) {
     onceDate: at.slice(0, 10) || dayKey(tomorrow), onceTime: at.slice(11, 16) || '09:00',
     freq: FREQ_VALUES.has(rule.freq) ? rule.freq : 'weekly', time: rule.time || '09:00',
     days: Array.isArray(rule.days) && rule.days.length ? [...rule.days].map(Number) : [isoDay(now)],
-    day: String(rule.day || now.getDate()), interval: String(rule.interval || 2),
+    day: String(rule.day || now.getDate()), interval: String(rule.freq === 'every' && rule.interval ? rule.interval : 2),
+    // Every N minutes or hours: the interval, and the first time of a saved rule (`rule.starts`), which a save sends back unchanged; a new rule has none and starts at the save.
+    subInterval: String(SUBDAILY_FREQS.has(rule.freq) && rule.interval ? rule.interval : subdailyDefault(SUBDAILY_FREQS.has(rule.freq) ? rule.freq : 'minutes')),
+    anchor: SUBDAILY_FREQS.has(rule.freq) && typeof rule.starts === 'string' ? rule.starts : '',
     // Every year: the calendar, the month and day (lunar ones in the lunar calendar), a leap month, what it is and the year it began.
     calendar: rule.calendar === 'lunar' ? 'lunar' : 'solar', month: String(rule.freq === 'yearly' && rule.month ? rule.month : now.getMonth() + 1),
     yearDay: String(rule.freq === 'yearly' && rule.day ? rule.day : now.getDate()), leap: Boolean(rule.leap), occasion: rule.occasion || '',
@@ -208,8 +229,16 @@ export function scheduleFromForm(form) {
     schedule = { kind: 'once', at: `${form.onceDate}T${form.onceTime}` };
   } else {
     if (!FREQ_VALUES.has(form.freq)) return { error: 'Choose how often it repeats' };
-    if (!TIME_RE.test(form.time || '')) return { error: 'Choose a time' };
-    let rule = { freq: form.freq, time: form.time };
+    const subdaily = SUBDAILY_FREQS.has(form.freq);
+    if (!subdaily && !TIME_RE.test(form.time || '')) return { error: 'Choose a time' };
+    let rule = subdaily ? { freq: form.freq } : { freq: form.freq, time: form.time };
+    if (subdaily) {
+      const minutes = form.freq === 'minutes';
+      const interval = inRange(form.subInterval, minutes ? MIN_MINUTES : 1, minutes ? MAX_MINUTES : MAX_HOURS);
+      if (interval === null) return { error: minutes ? 'Repeat every 5 to 1440 minutes' : 'Repeat every 1 to 168 hours' };
+      rule.interval = interval;
+      if (form.anchor) rule.starts = form.anchor;
+    }
     if (form.freq === 'yearly') {
       const made = yearlyRule({ calendar: form.calendar, month: form.month, day: form.yearDay, leap: form.leap, occasion: form.occasion, year: form.year, time: form.time });
       if (made.error) return { error: made.error };
@@ -223,10 +252,10 @@ export function scheduleFromForm(form) {
     if (form.freq === 'monthly') { const day = inRange(form.day, 1, 31); if (day === null) return { error: 'The day of the month is 1 to 31' }; rule.day = day; }
     if (form.freq === 'every') { const interval = inRange(form.interval, 1, 365); if (interval === null) return { error: 'Repeat every 1 to 365 days' }; rule.interval = interval; }
     schedule = { kind: 'repeat', rule };
-    if (form.starts) { if (!DATE_RE.test(form.starts)) return { error: 'Choose the start date' }; schedule.starts = form.starts; }
+    if (form.starts && !subdaily) { if (!DATE_RE.test(form.starts)) return { error: 'Choose the start date' }; schedule.starts = form.starts; }
     if (form.endsKind === 'on') {
       if (!DATE_RE.test(form.endsDate || '')) return { error: 'Choose the end date' };
-      if (form.starts && form.endsDate < form.starts) return { error: 'The end date is before the start' };
+      if (form.starts && !subdaily && form.endsDate < form.starts) return { error: 'The end date is before the start' };
       schedule.ends = { kind: 'on', date: form.endsDate };
     } else if (form.endsKind === 'after') {
       const count = inRange(form.endsCount, 1, 9999);
@@ -270,6 +299,7 @@ function sameSchedule(schedule) {
   if (schedule.kind === 'once') return { kind: 'once', at: String(schedule.at || '').slice(0, 16), ...(schedule.all_day === true ? { all_day: true } : Number.isInteger(schedule.duration) ? { duration: schedule.duration } : {}) };
   const rule = schedule.rule || {};
   const out = { kind: 'repeat', freq: rule.freq, time: rule.time };
+  if (SUBDAILY_FREQS.has(rule.freq)) { out.interval = Number(rule.interval); delete out.time; if (rule.starts) out.anchor = rule.starts; }
   if (rule.freq === 'weekly') out.days = [...new Set((rule.days || []).map(Number))].sort((a, b) => a - b);
   if (rule.freq === 'monthly') out.day = Number(rule.day);
   if (rule.freq === 'every') out.interval = Number(rule.interval);

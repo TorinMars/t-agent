@@ -24,7 +24,7 @@ const GROUPS = [
 const STATUS_LABELS = { todo: 'To do', working: 'Working', waiting_user: 'Needs you', review: 'Review', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' };
 const VALUE_FLAGS = new Set(['target', 'url', 'token', 'title', 'notes', 'priority', 'due', 'status', 'ref', 'reason', 'link', 'label', 'note', 'q', 'limit', 'timeout', 'name', 'kind', 'parent', 'custom-status', 'result', 'before', 'after', 'source',
   'at', 'every', 'time', 'starts', 'ends', 'duration', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min']);
-const BOOL_FLAGS = new Set(['json', 'all', 'help', 'no-check', 'no-hooks', 'yes', 'purge', 'top', 'bottom', 'tree', 'dry-run', 'no-schedule', 'all-day']);
+const BOOL_FLAGS = new Set(['failed', 'json', 'all', 'help', 'no-check', 'no-hooks', 'yes', 'purge', 'top', 'bottom', 'tree', 'dry-run', 'no-schedule', 'all-day']);
 // Schedules ("Scheduled and recurring tasks" in docs/design/attention-schedules.md): add and update take these; update also --no-schedule.
 const SCHEDULE_FLAGS = ['at', 'every', 'time', 'starts', 'ends', 'duration', 'all-day', 'prompt', 'session', 'script', 'script-file', 'task', 'timeout-min'];
 // The flags of the "Then" part (the action at the time); the others are the "When" part, the only ones `preview` takes.
@@ -79,9 +79,23 @@ function scheduleFrom(flags, { update = false } = {}) {
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at)) throw new UsageError(`--at needs a date and time like 2026-12-01T10:00: ${flags.at}`);
     body.schedule = { kind: 'once', at, ...length };
   }
-  if (has('every')) {
+  if (has('every') && fixedInterval(flags.every)) {
+    // Every N minutes or hours: no time of day; --starts is the first time (a date and time), the save time rounded down to the minute when it is left out.
+    if (has('time')) throw new UsageError('--time is not used with every N minutes or hours: the first time is --starts YYYY-MM-DDTHH:MM');
+    const { freq, interval } = fixedInterval(flags.every);
+    const rule = { freq, interval };
+    if (has('starts')) {
+      const starts = String(flags.starts).trim().replace(' ', 'T');
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(starts)) throw new UsageError(`--starts needs a date and time like 2026-12-01T09:00 for every N minutes or hours: ${flags.starts}`);
+      rule.starts = starts;
+    }
+    const schedule = { kind: 'repeat', rule };
+    const ends = endsFlag(flags);
+    if (ends) schedule.ends = ends;
+    body.schedule = Object.assign(schedule, length);
+  } else if (has('every')) {
     const spec = String(flags.every).trim().toLowerCase();
-    if (!has('time')) throw new UsageError('--every needs --time HH:MM');
+    if (!has('time')) throw new UsageError('--every needs --time HH:MM (only every N minutes or hours, like 10m or 2h, goes without)');
     const time = String(flags.time).trim();
     if (!/^\d{1,2}:\d{2}$/.test(time)) throw new UsageError(`--time needs a time like 09:00: ${flags.time}`);
     const rule = { freq: null, time: time.padStart(5, '0') };
@@ -93,16 +107,11 @@ function scheduleFrom(flags, { update = false } = {}) {
       Object.assign(rule, { freq: 'weekly', days });
     } else if ((match = /^monthly:(\d{1,2})$/.exec(spec))) Object.assign(rule, { freq: 'monthly', day: Number(match[1]) });
     else if ((match = /^every:(\d{1,3})d?$/.exec(spec))) Object.assign(rule, { freq: 'every', interval: Number(match[1]) });
-    else throw new UsageError(`--every must be daily, weekdays, weekly:mon,thu, monthly:15 or every:3d: ${flags.every}`);
+    else throw new UsageError(`--every must be daily, weekdays, weekly:mon,thu, monthly:15, every:3d, 10m or 2h: ${flags.every}`);
     const schedule = { kind: 'repeat', rule };
     if (has('starts')) schedule.starts = String(flags.starts).trim();
-    if (has('ends')) {
-      const ends = String(flags.ends).trim().toLowerCase();
-      if (ends === 'never') schedule.ends = { kind: 'never' };
-      else if ((match = /^after:(\d{1,4})$/.exec(ends))) schedule.ends = { kind: 'after', count: Number(match[1]) };
-      else if (/^\d{4}-\d{2}-\d{2}$/.test(ends)) schedule.ends = { kind: 'on', date: ends };
-      else throw new UsageError(`--ends must be a date (YYYY-MM-DD), after:N or never: ${flags.ends}`);
-    }
+    const ends = endsFlag(flags);
+    if (ends) schedule.ends = ends;
     body.schedule = Object.assign(schedule, length);
   }
   const scripted = has('script') || has('script-file') || has('task') || has('timeout-min');
@@ -121,6 +130,22 @@ function scheduleFrom(flags, { update = false } = {}) {
     }
   }
   return body;
+}
+
+// --every 10m, 2h, every:10m or every:2h -> { freq: 'minutes' | 'hours', interval }, or null for any other rule (the server checks the range and the 5 minute floor).
+function fixedInterval(value) {
+  const match = /^(?:every:)?(\d{1,5})([mh])$/.exec(String(value).trim().toLowerCase());
+  return match ? { freq: match[2] === 'm' ? 'minutes' : 'hours', interval: Number(match[1]) } : null;
+}
+// --ends YYYY-MM-DD | after:N | never -> the schedule's `ends` (undefined without the flag or for never).
+function endsFlag(flags) {
+  if (flags.ends === undefined) return undefined;
+  const ends = String(flags.ends).trim().toLowerCase();
+  let match;
+  if (ends === 'never') return { kind: 'never' };
+  if ((match = /^after:(\d{1,4})$/.exec(ends))) return { kind: 'after', count: Number(match[1]) };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(ends)) return { kind: 'on', date: ends };
+  throw new UsageError(`--ends must be a date (YYYY-MM-DD), after:N or never: ${flags.ends}`);
 }
 
 // --duration 90, 90m, 1h30m (or 1h30) or 2h -> minutes (the server checks the range and that it ends on the same day).
@@ -207,11 +232,12 @@ Commands
   run-now <id|ref:R>      run a scheduled task's action
                           now: remind, send the prompt,
                           or run the script again
-  runs <id|ref:R> [--limit N] [--before RUN]
+  runs <id|ref:R> [--limit N] [--before RUN] [--failed]
                           the run records of a
                           scheduled task, newest first
+                          (--failed: failed and stopped)
   log <id|ref:R> <run id> the output of a script run
-  preview --at T | --every R --time HH:MM
+  preview --at T | --every R [--time HH:MM]
                           the rule in words and the
                           next three times
   rm <id|ref:R>           delete a task (not one that
@@ -260,6 +286,10 @@ Schedule (add, update)
   --every daily|weekdays|weekly:mon,thu|monthly:15
     |every:3d --time 09:00  repeats (done puts it back
                             for the next time)
+  --every 10m | 2h          repeats every N minutes (at
+                            least 5) or hours, from
+                            --starts YYYY-MM-DDTHH:MM
+                            (default now); no --time
   --starts YYYY-MM-DD  --ends YYYY-MM-DD|after:N|never
   --duration 1h30m | --all-day
                             how long it lasts (minutes,
@@ -270,7 +300,8 @@ Schedule (add, update)
                             session (default: remind)
   --script T | --script-file F  --task <task id>
     [--timeout-min N]       then run the script in a
-                            new terminal of that task
+                            background process in
+                            that task's folder
                             (1-720 min, default 30);
                             only with a token made in
                             Settings, not a terminal's
@@ -787,17 +818,18 @@ async function run(argv, { env = process.env, print, printError, ask = defaultAs
   }
 
   if (command === 'runs') {
-    only(flags, ['limit', 'before'], command);
+    only(flags, ['limit', 'before', 'failed'], command);
     if (args.length !== 1) throw new UsageError('runs needs a task id or ref:<ref>');
     const api = connect(flags, env);
     const id = await resolveId(api, target(args[0], command));
     const query = {};
     if (flags.limit !== undefined) query.limit = String(flags.limit);
     if (flags.before !== undefined) query.before = String(flags.before);
+    if (flags.failed) query.outcome = 'failed';
     const answer = await api.runs(id, query);
     const runs = (answer && Array.isArray(answer.runs)) ? answer.runs : [];
     const lines = runs.map(runLine);
-    if (answer && answer.has_more && runs.length) lines.push(`More: t-attention runs ${id} --before ${runs[runs.length - 1].id}`);
+    if (answer && answer.has_more && runs.length) lines.push(`More: t-attention runs ${id}${flags.failed ? ' --failed' : ''} --before ${runs[runs.length - 1].id}`);
     show(answer, runs.length ? lines.join('\n') : `No runs of #${id} yet`);
     return EXIT.ok;
   }

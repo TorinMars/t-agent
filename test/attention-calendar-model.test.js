@@ -174,3 +174,19 @@ test('the list row of a yearly item: Every year · its next day · its lunar dat
   const weekly = item(4, 'Weekly', { schedule: { kind: 'repeat', rule: { freq: 'weekly', days: [1], time: '09:00' }, tz: 'Asia/Taipei' }, schedule_state: 'waiting', next_at: new Date(2026, 10, 23, 9).toISOString() });
   assert.equal(lineText(scheduleLine(weekly, { now })), 'Every Monday 09:00 · next Mon 11-23 09:00', 'other rules as before');
 });
+
+test('an every-N-minutes or every-N-hours rule is one entry a day, at the first time of that day, with its words', async () => {
+  const { calendarEvents, dayEvents, ruleTokens, tokensText } = await load();
+  const every = item(1, 'Poll', { schedule: { kind: 'repeat', rule: { freq: 'minutes', interval: 10, starts: '2026-11-20T10:05' }, tz: 'Asia/Taipei' } });
+  const hourly = item(2, 'Hourly', { schedule: { kind: 'repeat', rule: { freq: 'hours', interval: 5, starts: '2026-11-20T23:30' }, tz: 'Asia/Taipei' }, schedule_state: 'waiting' });
+  const events = calendarEvents([every, hourly], '2026-11-19', '2026-11-23');
+  assert.deepEqual([...events.keys()].sort(), ['2026-11-20', '2026-11-21', '2026-11-22', '2026-11-23'], 'nothing before the first time');
+  assert.deepEqual(dayEvents(events, '2026-11-20').map(event => [event.item.id, event.time, event.kind, event.allDay, event.every]), [[1, '10:05', 'repeat', false, true], [2, '23:30', 'repeat', false, true]]);
+  // The 10-minute rule starts the next day at 00:05 (10:05 plus a whole number of 10 minutes); the 5-hour rule at 04:30 (23:30 + 5 h).
+  assert.deepEqual(dayEvents(events, '2026-11-21').map(event => [event.item.id, event.time]), [[1, '00:05'], [2, '04:30']]);
+  assert.equal(dayEvents(events, '2026-11-21').length, 2, 'one a day, not one per run');
+  assert.equal(tokensText(ruleTokens(every.schedule)), 'Every 10 min');
+  // An end date stops it; "ends after N times" counts the times, not the days.
+  const ends = item(3, 'Ends', { schedule: { kind: 'repeat', rule: { freq: 'hours', interval: 12, starts: '2026-11-20T08:00' }, ends: { kind: 'after', count: 3 }, tz: 'Asia/Taipei' } });
+  assert.deepEqual([...calendarEvents([ends], '2026-11-19', '2026-11-30').keys()], ['2026-11-20', '2026-11-21'], 'three times: 08:00, 20:00 and 08:00 the next day');
+});

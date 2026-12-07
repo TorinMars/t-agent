@@ -70,8 +70,10 @@ const GRANT_REASONS = {
 };
 // A note of a firing (cleared again when a later run goes well or the run is done).
 const PROMPT_NOTE = /^(The session was (busy|not running|not found) at \d\d:\d\d; the prompt was not sent|Script (failed \(exit \d+\)|stopped after \d+ min|stopped|could not start) at \d\d:\d\d|tcli was refused at \d\d:\d\d: [^\n]*)$/;
-// The script terminals one item keeps (older ones are removed when a run starts).
+// The script runs one item keeps an entry for (older ones go when a run starts).
 const SCRIPT_RUNS_KEPT = 5;
+// The key of a script run entry: its run id (a run in the background) or its terminal id (a run in a terminal, older versions and older engines).
+const runKey = run => (run && (run.run_id || run.terminal_id)) || null;
 // The one-line summaries of run records ("Run records" in docs/design/attention-schedules.md; Chinese in public/js/i18n-zh-server.js). A missed
 // count is a part of its own after " · ".
 const RUN_SUMMARIES = {
@@ -92,6 +94,11 @@ const RUN_SUMMARIES = {
   exit: exit => `Script exited ${exit}`,
   timeout: minutes => `Script stopped after ${minutes} min`,
   ended: () => 'Script stopped: its terminal ended',
+  // A background run (no terminal) that a signal ended, and the part that explains a time limit.
+  signal: name => `Script stopped by ${name}`,
+  noTerminal: () => 'it had no terminal; a script that waits for typed input ends at its time limit',
+  // A script on another engine that ran in a terminal because that engine is older than the background runs.
+  engineOld: name => `${name} needs an update to run scripts without a terminal`,
   restart: () => 'Script stopped: the server stopped',
   missed: count => `missed ${count} times, fired once`,
 };
@@ -219,10 +226,13 @@ const VALIDATORS = {
 };
 // A schedule error as the service's 400.
 function scheduleCall(fn) {
-  try { return fn(); } catch (error) { if (error instanceof scheduling.ScheduleError) throw invalid(error.message); throw error; }
+  try { return fn(); } catch (error) {
+    if (error instanceof scheduling.ScheduleError) throw error.code === scheduling.TOO_FREQUENT ? new AttentionError(error.code, error.message) : invalid(error.message);
+    throw error;
+  }
 }
 function scheduleCheck(value) {
-  return scheduleCall(() => scheduling.normalizeSchedule(value, { tz: 'UTC', starts: '2000-01-01' }));
+  return scheduleCall(() => scheduling.normalizeSchedule(value, { tz: 'UTC', starts: '2000-01-01', anchor: '2000-01-01T00:00' }));
 }
 
 // The fields present in a body, validated. Unknown fields are ignored; a body that is not an object is refused.
@@ -368,7 +378,8 @@ function rowToItem(row) {
     item.schedule = schedule;
     item.then_action = parseJson(row.then_action);
     item.schedule_text = schedule ? scheduling.describe(schedule) : null;
-    // The script runs of the item, oldest first, at most SCRIPT_RUNS_KEPT: { terminal_id, at, ended_at?, outcome?, exit?, duration_ms? }.
+    // The script runs of the item, oldest first, at most SCRIPT_RUNS_KEPT: { terminal_id | run_id, at, ended_at?, outcome?, exit?, duration_ms? } (a run in
+    // the background has a run_id and no terminal; an older run has a terminal_id).
     item.script_runs = Array.isArray(parseJson(row.script_runs)) ? parseJson(row.script_runs) : [];
     // The exit status of the last script run that ended (null: none yet, or it was stopped: the time limit, a terminal that ended first).
     const ended = item.script_runs.filter(run => run && run.ended_at);
@@ -443,8 +454,9 @@ function ensureScheduleColumns(db) {
 
 // timeZone(): the IANA zone of this engine (a new schedule is kept in it). sessions: the terminals of this engine (routes/terminal.js; set later
 // with setSessions): { check(taskId, terminalId) -> 'idle' | 'busy' | 'stopped' | 'gone', send(taskId, terminalId, text) -> boolean (a prompt),
-// scriptTask(taskId) -> 'ok' | 'archived' | 'gone', runScript(taskId, { title, script, timeoutMs, onEnd }) -> { terminal_id } (a script run),
-// removeTerminal(taskId, terminalId), names?(taskId, terminalId) -> { task, terminal } (the titles a run record names a prompt's session by) }.
+// scriptTask(taskId) -> 'ok' | 'archived' | 'gone', runBackground(taskId, { title, script, timeoutMs, grantId, onEnd }) -> { run_id } (a script run in the
+// background; runScript(...) -> { terminal_id } runs it in a terminal and is used when runBackground is missing), liveLog(runId) -> the log so far of an open
+// background run, removeTerminal(taskId, terminalId), names?(taskId, terminalId) -> { task, terminal } (the titles a run record names a prompt's session by) }.
 // `paused(row)`: true while a scheduled item must not fire (the English coach's reminders while the switch "English learning" is off, services/learn-enabled.js):
 // its time moves on to the next one as for a skipped run, with a run record that says why, and nothing is sent or notified.
 function createAttentionService({ db, now = () => new Date(), timeZone = scheduling.systemZone, sessions = null, paused = null } = {}) {
@@ -656,13 +668,13 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const previous = parseJson(beforeText);
     if (previous) {
       let kept = null;
-      try { kept = scheduling.normalizeSchedule(raw, { tz: previous.tz, starts: previous.starts }); } catch { kept = null; } // checked again below
+      try { kept = scheduling.normalizeSchedule(raw, { tz: previous.tz, starts: previous.starts, anchor: previous.rule && previous.rule.starts }); } catch { kept = null; } // checked again below
       if (kept && JSON.stringify(kept) === beforeText) return beforeText;
       // Only the length (duration, all day) changed: the zone and first day stay too.
       if (kept && scheduling.sameTiming(kept, previous)) return JSON.stringify(kept);
     }
     const tz = zone();
-    const fresh = scheduleCall(() => scheduling.normalizeSchedule(raw, { tz, starts: scheduling.dateText(scheduling.localDateOf(now().getTime(), tz)) }));
+    const fresh = scheduleCall(() => scheduling.normalizeSchedule(raw, { tz, starts: scheduling.dateText(scheduling.localDateOf(now().getTime(), tz)), anchor: scheduling.anchorNow(now().getTime(), tz) }));
     return fresh ? JSON.stringify(fresh) : null;
   }
   // An action sent back without `instance` (the page's form has no engine field) that names the same session or task as the saved one keeps the saved
@@ -1059,7 +1071,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const columns = Object.keys(fields);
     db.prepare(`UPDATE attention_items SET ${columns.map(column => `${column} = ?`).join(', ')} WHERE id = ?`).run(...columns.map(column => fields[column]), id);
   };
-  // `instance`: the engine of a script run on another engine, so "Open terminal" opens that engine's session.
+  // `instance`: the engine of a script run on another engine, so "Open terminal" opens that engine's session. A run in the background has no terminal, and
+  // the item's `context.tagent` is left out when it pointed at the terminal of an earlier run (see scriptStarted).
   const withTerminal = (row, taskId, terminalId, instance = null) => JSON.stringify({ ...(parseJson(row.context) || {}), tagent: { task_id: String(taskId), terminal_id: String(terminalId), ...(instance ? { instance } : {}) } });
   // A run that went well: a recurring item waits for its next time (To do), anything else is done.
   function runDone(before, fields, at) {
@@ -1173,19 +1186,20 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     return runStore.insert({ ...started, ...fields, missed, summary: fields.summary + missedPart(missed) });
   }
   // The end of a script's record (finishScript), inside its transaction. reason 'restart': ended by recoverScripts.
-  function finishRecord(itemId, { outcome, exit, duration, terminalId, timeoutMin, log, reason, lostName = null, at, refused = null }) {
-    const open = runStore.openScript(itemId, terminalId);
+  // `key`: the run's terminal id or run id; `background`: it had no terminal (the time limit then says so).
+  function finishRecord(itemId, { outcome, exit, duration, key, background = false, signal = null, timeoutMin, log, reason, lostName = null, at, refused = null }) {
+    const open = runStore.openScript(itemId, key);
     if (!open) return;
     const current = runStore.get(open.id);
     const rest = String((current && current.summary) || '').split(' \u00b7 ').slice(1).map(part => ` \u00b7 ${part}`).join('');
     let fields;
     if (outcome === 'exit' && Number.isInteger(exit)) fields = { outcome: exit === 0 ? 'ok' : 'failed', exit_code: exit, summary: RUN_SUMMARIES.exit(exit) };
-    else if (outcome === 'timeout') fields = { outcome: 'stopped', summary: RUN_SUMMARIES.timeout(timeoutMin || 0) };
-    else fields = { outcome: 'stopped', summary: reason === 'restart' ? RUN_SUMMARIES.restart() : reason === 'lost' ? RUN_SUMMARIES.lost(lostName || 'the other device') : RUN_SUMMARIES.ended() };
+    else if (outcome === 'timeout') fields = { outcome: 'stopped', summary: RUN_SUMMARIES.timeout(timeoutMin || 0) + (background ? ` \u00b7 ${RUN_SUMMARIES.noTerminal()}` : '') };
+    else fields = { outcome: 'stopped', summary: reason === 'restart' ? RUN_SUMMARIES.restart() : reason === 'lost' ? RUN_SUMMARIES.lost(lostName || 'the other device') : background && signal ? RUN_SUMMARIES.signal(signal) : RUN_SUMMARIES.ended() };
     // A refused tcli call: the record is failed, and the refusal is a part of its summary (after " \u00b7 ").
     if (refused) fields = { ...fields, outcome: 'failed', summary: `${fields.summary} \u00b7 ${refused}` };
     runStore.update(open.id, {
-      ...fields, summary: fields.summary + rest, finished_at: at, terminal_id: terminalId,
+      ...fields, summary: fields.summary + rest, finished_at: at,
       duration_ms: Number.isFinite(duration) ? duration : Math.max(0, Date.parse(at) - Date.parse(open.started_at)),
       ...(log && typeof log.log === 'string' ? { log } : {}),
     });
@@ -1253,8 +1267,10 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       } catch (error) { quiet(error); }
     }
     try {
-      if (!promptSessions || typeof promptSessions.runScript !== 'function') throw new Error('Scripts cannot run on this device');
-      started = promptSessions.runScript(Number(action.task_id), {
+      const background = promptSessions && typeof promptSessions.runBackground === 'function';
+      const launch = background ? promptSessions.runBackground : promptSessions && promptSessions.runScript;
+      if (typeof launch !== 'function') throw new Error('Scripts cannot run on this device');
+      started = launch(Number(action.task_id), {
         title,
         script: action.script,
         timeoutMs: action.timeout_min * 60 * 1000,
@@ -1262,8 +1278,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
         onEnd: result => { try { finishScript(id, result, { timeoutMin: action.timeout_min }); } catch (error) { console.warn(`T-Attention: a script run of item ${id} could not be recorded: ${error.message}`); } },
       });
     } catch (error) { failure = error; }
-    if (!started || !started.terminal_id) return [...issued, scriptNotStarted(id, failure, { actor, atMs, runId, time })];
-    const { change, removed } = scriptStarted(id, action, started.terminal_id, { actor, atMs, runId });
+    if (!started || !(started.run_id || started.terminal_id)) return [...issued, scriptNotStarted(id, failure, { actor, atMs, runId, time })];
+    const { change, removed } = scriptStarted(id, action, started, { actor, atMs, runId });
     for (const run of removed) { try { promptSessions.removeTerminal(Number(run.task_id || action.task_id), run.terminal_id); } catch { /* gone already */ } }
     return [...issued, change];
   }
@@ -1284,24 +1300,37 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const note = SCRIPT_NOTES.start(null, time);
     return db.transaction(() => failFiring(id, note, { actor, atMs, eventType: 'script_failed', data: { error: String((failure && failure.message) || 'not started').slice(0, 200) } }))();
   }
-  // A run that started in `terminalId` (of `instance`, another engine, or this one): recorded on the item and its record.
-  // -> { change, removed (the earlier runs, whose terminals go) }.
-  function scriptStarted(id, action, terminalId, { actor, atMs, runId, instance = null }) {
+  // A run that started (`started`: { run_id } in the background, or { terminal_id } in a terminal; of `instance`, another engine, or this one): recorded on the item
+  // and its record. -> { change, removed (the earlier runs that had a terminal, whose terminals go) }.
+  function scriptStarted(id, action, started, { actor, atMs, runId, instance = null }) {
     const removed = [];
-    if (runId) record('updated', () => { const open = runStore.get(runId); if (open && open.outcome === 'running' && !open.terminal_id) runStore.update(runId, { terminal_id: terminalId }); });
+    const key = runKey(started);
+    const terminalId = started.terminal_id ? String(started.terminal_id) : null;
+    if (runId) record('updated', () => { const open = runStore.get(runId); if (open && open.outcome === 'running' && !open.terminal_id && !open.run_id) runStore.update(runId, terminalId ? { terminal_id: terminalId } : { run_id: key }); });
     const change = db.transaction(() => {
       const current = selectItem.get(Number(id));
       if (!current) return null;
-      // Only the newest run keeps a terminal (every earlier run's output is in its run record, and "Open terminal" points at the newest),
-      // so a daily script does not add a row to the session list each day; the run entries themselves stay (the last SCRIPT_RUNS_KEPT).
-      // Every earlier entry is asked for again, which also clears the terminals an older version kept; one that is gone already is ignored.
+      // No run keeps a terminal any more (every run's output is in its run record). The terminals of the earlier runs of an older version go when the first
+      // run in the background starts, so a script that runs every few minutes leaves the task's session list as it was; a run that still has a terminal (an
+      // older engine) keeps only the newest one. The run entries themselves stay (the last SCRIPT_RUNS_KEPT). Every earlier entry with a terminal is asked
+      // for again; one that is gone already is ignored.
       const earlier = runsOf(current);
-      for (const run of earlier) removed.push(run);
-      const runs = [...earlier, { terminal_id: terminalId, task_id: String(action.task_id), at: iso(atMs), ...(instance ? { instance } : {}) }];
+      for (const run of earlier) if (run.terminal_id) removed.push(run);
+      const runs = [...earlier, { ...(terminalId ? { terminal_id: terminalId } : { run_id: key }), task_id: String(action.task_id), at: iso(atMs), ...(instance ? { instance } : {}) }];
       while (runs.length > SCRIPT_RUNS_KEPT) runs.shift();
-      writeFields(current.id, { script_runs: JSON.stringify(runs), context: withTerminal(current, action.task_id, terminalId, instance), updated_at: iso(atMs) });
+      let context = current.context;
+      let contextChanged = false;
+      if (terminalId) { context = withTerminal(current, action.task_id, terminalId, instance); contextChanged = true; }
+      else {
+        // The item pointed at the terminal of an earlier script run: that terminal goes, so the pointer does too.
+        const parsed = parseJson(current.context);
+        const gone = parsed && parsed.tagent && removed.some(run => String(run.terminal_id) === String(parsed.tagent.terminal_id));
+        if (gone) { const { tagent, ...rest } = parsed; context = Object.keys(rest).length ? JSON.stringify(rest) : null; contextChanged = true; }
+      }
+      writeFields(current.id, { script_runs: JSON.stringify(runs), context, updated_at: iso(atMs) });
       const item = get(current.id);
-      const event = writeEvent(current.id, iso(atMs), actorOf(actor), 'updated', current.status, item.status, { context: ['tagent'], script_terminal: terminalId });
+      // A run in the background changes the item's context only once (the first run, which clears the pointer to an older terminal): no event for the others.
+      const event = contextChanged ? writeEvent(current.id, iso(atMs), actorOf(actor), 'updated', current.status, item.status, { context: ['tagent'], ...(terminalId ? { script_terminal: terminalId } : {}) }) : null;
       return { kind: 'updated', item, previous: rowToItem(current), event };
     })();
     return { change, removed };
@@ -1313,7 +1342,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const adapter = remotePrompts.adapter;
     const before = selectItem.get(Number(id));
     const earlier = before ? runsOf(before) : [];
-    const remove = earlier.filter(run => !run.instance || run.instance === action.instance).map(run => ({ task_id: Number(run.task_id || action.task_id), terminal_id: run.terminal_id }));
+    const remove = earlier.filter(run => run.terminal_id && (!run.instance || run.instance === action.instance)).map(run => ({ task_id: Number(run.task_id || action.task_id), terminal_id: run.terminal_id }));
     remoteStarting.add(Number(id));
     let request;
     // The grant of the script goes with the start: that engine makes it when it has none (an old schedule, or one saved while it was away).
@@ -1321,8 +1350,11 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     try { request = Promise.resolve(adapter.startScript(action, { title, remove, ...(grant ? { grant } : {}) })); } catch (error) { request = Promise.reject(error); }
     request.then(started => {
       remoteStarting.delete(Number(id));
-      if (!started || !started.terminal_id) throw Object.assign(new Error('not started'), { code: 'SCRIPT_NOT_STARTED' });
-      const { change, removed } = scriptStarted(id, action, String(started.terminal_id), { actor, atMs, runId, instance: action.instance });
+      if (!started || !(started.run_id || started.terminal_id)) throw Object.assign(new Error('not started'), { code: 'SCRIPT_NOT_STARTED' });
+      // An engine with attention:background-script answers { run_id }; an older one runs the script in a terminal and answers { terminal_id }.
+      const ran = started.run_id ? { run_id: String(started.run_id) } : { terminal_id: String(started.terminal_id) };
+      const { change, removed } = scriptStarted(id, action, ran, { actor, atMs, runId, instance: action.instance });
+      if (ran.terminal_id && runId) record('updated', () => { const open = runStore.get(runId); if (open) runStore.update(runId, { summary: `${open.summary} \u00b7 ${RUN_SUMMARIES.engineOld(adapter.engineName(action) || 'the other device')}` }); });
       if (started.grant && (started.grant.change === 'issued' || started.grant.change === 'replaced') && typeof started.grant.id === 'string') {
         for (const extra of grantIssuedChange(id, { id: started.grant.id, scopes: Array.isArray(started.grant.scopes) ? started.grant.scopes : [] }, atMs, actor)) emit(extra);
       }
@@ -1332,7 +1364,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
         try { if (promptSessions) promptSessions.removeTerminal(Number(run.task_id || action.task_id), run.terminal_id); } catch { /* gone already */ }
       }
       if (change) emit(change);
-      watchRemote(id, action, { terminal_id: String(started.terminal_id), at: iso(atMs) });
+      watchRemote(id, action, { ...ran, at: iso(atMs) });
     }).catch(failure => {
       remoteStarting.delete(Number(id));
       const name = adapter.engineName(action) || 'the other device';
@@ -1349,10 +1381,10 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // grace period pass) and records it as a local run's end.
   function watchRemote(id, action, run) {
     const deadlineMs = Date.parse(run.at) + (action.timeout_min * 60 + 10 * 60) * 1000;
-    Promise.resolve(remotePrompts.adapter.watchScript(action, run.terminal_id, { deadlineMs })).then(result => {
+    Promise.resolve(remotePrompts.adapter.watchScript(action, runKey(run), { deadlineMs })).then(result => {
       const ended = result && typeof result === 'object' ? result : { outcome: 'ended' };
       const lost = ended.state === 'lost';
-      finishScript(id, { outcome: lost ? 'ended' : ended.outcome, exit: ended.exit, duration_ms: ended.duration_ms, terminal_id: run.terminal_id, log: ended.log || null, refusals: Array.isArray(ended.refusals) ? ended.refusals : [] },
+      finishScript(id, { outcome: lost ? 'ended' : ended.outcome, exit: ended.exit, signal: ended.signal || null, duration_ms: ended.duration_ms, ...(run.terminal_id ? { terminal_id: run.terminal_id } : { run_id: run.run_id }), log: ended.log || null, refusals: Array.isArray(ended.refusals) ? ended.refusals : [] },
         { timeoutMin: action.timeout_min, reason: lost ? 'lost' : null, lostName: lost ? remotePrompts.adapter.engineName(action) : null });
     }).catch(error => console.warn(`T-Attention: the end of a script run of item ${id} could not be read: ${error.message}`));
   }
@@ -1360,15 +1392,18 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // The end of a script run (sessions.runScript's onEnd): exit 0 counts the run as done; another status, the time limit or a terminal that ended
   // first is Needs you with the note, due again, its terminal on the item. Only the open run of that terminal is ended, once.
   // The run's record is ended in the same transaction, with the output log the terminal collected (`log`: { log, truncated, bytes }).
-  function finishScript(id, { outcome, exit = null, duration_ms: duration = null, terminal_id: terminalId, log = null, refusals = [] } = {}, { timeoutMin = null, actor = 'schedule', reason = null, lostName = null } = {}) {
+  // `run_id` or `terminal_id` names the run (a run in the background has no terminal); `signal`: the signal that ended a background process.
+  function finishScript(id, { outcome, exit = null, signal = null, duration_ms: duration = null, terminal_id: terminalId = null, run_id: runIdOfRun = null, log = null, refusals = [] } = {}, { timeoutMin = null, actor = 'schedule', reason = null, lostName = null } = {}) {
+    const key = runIdOfRun || terminalId;
     const atMs = now().getTime();
     const at = iso(atMs);
     const change = db.transaction(() => {
       const before = selectItem.get(Number(id));
       if (!before) return null;
       const runs = runsOf(before);
-      const run = runs.find(entry => entry.terminal_id === terminalId);
+      const run = runs.find(entry => runKey(entry) === key);
       if (!run || run.ended_at) return null;
+      const background = !run.terminal_id;
       Object.assign(run, { ended_at: at, outcome, exit: Number.isInteger(exit) ? exit : null, duration_ms: Number.isFinite(duration) ? duration : null });
       const limitMin = timeoutMin || (actionOf(before) || {}).timeout_min || 0;
       // A tcli call of the run was refused (its grant was revoked or lacks the scope): the run is failed with that reason, whatever its exit status was, so the
@@ -1376,7 +1411,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       const first = Array.isArray(refusals) && refusals.length && refusals[0] && typeof refusals[0] === 'object' ? refusals[0] : null;
       const refusedAt = first ? scheduling.clockIn(Number.isFinite(Date.parse(first.at)) ? Date.parse(first.at) : atMs, zoneOf(before)) : null;
       const refusedText = first ? SCRIPT_NOTES.refused(String(first.message || first.code || 'refused').replace(/\s+/g, ' ').trim().slice(0, 200), refusedAt) : null;
-      record('ended', () => finishRecord(before.id, { outcome, exit, duration, terminalId, timeoutMin: limitMin, log, reason, lostName, at, refused: refusedText }));
+      record('ended', () => finishRecord(before.id, { outcome, exit, duration, key, background, signal, timeoutMin: limitMin, log, reason, lostName, at, refused: refusedText }));
       const fields = { script_runs: JSON.stringify(runs), updated_at: at };
       const ok = outcome === 'exit' && exit === 0 && !first;
       let status;
@@ -1387,14 +1422,14 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
         status = 'waiting_user';
         fields.attention_reason = first ? refusedText : outcome === 'exit' ? SCRIPT_NOTES.exit(exit, time) : outcome === 'timeout' ? SCRIPT_NOTES.timeout(timeoutMin || (actionOf(before) || {}).timeout_min || 0, time) : SCRIPT_NOTES.ended(null, time);
         if (before.schedule) fields.schedule_state = 'due';
-        fields.context = withTerminal(before, run.task_id || (actionOf(before) || {}).task_id, terminalId, run.instance || null);
+        if (run.terminal_id) fields.context = withTerminal(before, run.task_id || (actionOf(before) || {}).task_id, run.terminal_id, run.instance || null);
         fields.sort_order = topOrder();
       }
       fields.status = status;
       if (status !== before.status) fields.completed_at = FINISHED.has(status) ? at : null;
       writeFields(before.id, fields);
       const item = get(before.id);
-      const data = { terminal_id: terminalId, outcome, exit: run.exit, duration_ms: run.duration_ms, ...(first ? { refused: true } : {}) };
+      const data = { ...(run.terminal_id ? { terminal_id: run.terminal_id } : { run_id: key }), outcome, exit: run.exit, duration_ms: run.duration_ms, ...(first ? { refused: true } : {}) };
       const event = writeEvent(before.id, at, actorOf(actor), ok ? 'script_done' : 'script_failed', before.status, item.status, data);
       return { kind: 'updated', item, previous: rowToItem(before), event };
     })();
@@ -1408,16 +1443,16 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   function recoverScripts() {
     const ended = [];
     const watched = [];
-    for (const row of db.prepare("SELECT id, script_runs, then_action FROM attention_items WHERE script_runs IS NOT NULL AND script_runs LIKE '%terminal_id%'").all()) {
+    for (const row of db.prepare("SELECT id, script_runs, then_action FROM attention_items WHERE script_runs IS NOT NULL AND (script_runs LIKE '%terminal_id%' OR script_runs LIKE '%run_id%')").all()) {
       const run = openRun(row);
       if (!run) continue;
       const action = actionOf(row);
       if (run.instance && action && action.kind === 'script' && remoteAction({ ...action, instance: run.instance })) {
-        watched.push(run.terminal_id);
+        watched.push(runKey(run));
         watchRemote(row.id, { ...action, instance: run.instance }, run);
         continue;
       }
-      const item = finishScript(row.id, { outcome: 'ended', terminal_id: run.terminal_id }, { reason: 'restart' });
+      const item = finishScript(row.id, { outcome: 'ended', ...(run.terminal_id ? { terminal_id: run.terminal_id } : { run_id: run.run_id }) }, { reason: 'restart' });
       if (item) ended.push(item);
     }
     record('ended', () => runStore.endOpen(stamp(), RUN_SUMMARIES.restart(), { keepTerminals: watched }));
@@ -1663,7 +1698,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   function runLog(id, runId) {
     const row = selectItem.get(Number(id));
     if (!row) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
-    return runStore.log(row.id, runId);
+    return runStore.log(row.id, runId, { live: key => (promptSessions && typeof promptSessions.liveLog === 'function' ? promptSessions.liveLog(key) : null) });
   }
 
   // Tokens

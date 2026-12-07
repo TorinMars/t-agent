@@ -1006,11 +1006,11 @@ function terminalBackends(taskId, terminalId) { return backendSwitch().options(t
 // POST …/terminals/:terminalId/backend { backend, force? }: { terminal_id, agent, backend, changed, resumed } (async: it waits for the old shell to end).
 function switchBackend(taskId, terminalId, body) { return backendSwitch().run(taskId, terminalId, body); }
 
-// How a shell of terminal `id` of a task is started: { shell, cwd, runAs, env }. Shared by the terminals (getOrCreateSession) and the kernels of Shell
-// notebooks (services/notebook-kernels.js), so both get the same environment: the PATH additions, the terminal user drop of a root service, the clipboard
-// shims, a UTF-8 locale, the hook / tcli variables and a T-Attention token for this task and terminal (attentionEnv issues it: whoever starts the
-// shell ends it with endAttentionToken). `peer`: the peer file access reading (peerFsOn); `name`: TA_SESSION_NAME, or null.
-function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = null, backend = null, agent = null, extraEnv = null } = {}) {
+// The part of a shell's start that every kind of run shares ({ shell, cwd, runAs, baseEnv, fullPath }): the PATH additions, the user's shell, the terminal user
+// drop of a root service (with the folder fallback when that user cannot enter it) and the service's environment without the hook variables of another terminal
+// and without its own colour variables. A terminal adds its credentials to it (terminalLaunch below); a background script run adds its schedule grant
+// (backgroundLaunch).
+function launchBase(workDir) {
   // A LaunchAgent starts with a slim PATH, so add the common paths by hand to make sure node/brew/tools are available
   const fullPath = [
     '/usr/local/bin',
@@ -1035,7 +1035,18 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
     console.warn(`[terminal] user ${runAs.name} cannot enter ${cwd}; the terminal starts from its home directory ${runAs.home} instead. Adjust the owner or permissions of that directory`);
     cwd = runAs.home;
   }
-  let baseEnv = terminalColorEnv(withoutInheritedHookEnv(runAs ? { ...terminalEnvFor(runAs, process.env), SHELL: shell } : process.env));
+  const baseEnv = terminalColorEnv(withoutInheritedHookEnv(runAs ? { ...terminalEnvFor(runAs, process.env), SHELL: shell } : process.env));
+  return { shell, cwd, runAs, baseEnv, fullPath };
+}
+
+// How a shell of terminal `id` of a task is started: { shell, cwd, runAs, env }. Shared by the terminals (getOrCreateSession) and the kernels of Shell
+// notebooks (services/notebook-kernels.js), so both get the same environment: the PATH additions, the terminal user drop of a root service, the clipboard
+// shims, a UTF-8 locale, the hook / tcli variables and a T-Attention token for this task and terminal (attentionEnv issues it: whoever starts the
+// shell ends it with endAttentionToken). `peer`: the peer file access reading (peerFsOn); `name`: TA_SESSION_NAME, or null.
+function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = null, backend = null, agent = null, extraEnv = null } = {}) {
+  const base = launchBase(workDir);
+  const { shell, runAs, cwd, fullPath } = base;
+  let baseEnv = base.baseEnv;
   // "The environment of a Claude terminal" in docs/design/agent-homes.md: a Claude session (every backend, Official included) starts without the
   // service's inherited ANTHROPIC_* and CLAUDE_* variables, on T-Agent's own Claude home, which is created (0700, given to the terminal user) before
   // the shell starts. A backend adds its provider variables below; a plain terminal keeps its environment and gets no CLAUDE_CONFIG_DIR.
@@ -2041,6 +2052,58 @@ function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = 
   limit.unref?.();
   return { terminal_id: terminalId, title: created.title };
 }
+// T-Attention scheduled scripts that run in the background ("Run a script" in docs/design/attention-schedules.md; the user's request, 2026-12-07): the script
+// is a child process of this server, not a terminal, so a script that runs every few minutes adds no session to its task. The process is the user's login
+// shell (`<shell> -l <script file>`, the same shell as a terminal) in the task's folder, with its own process group, no standard input and its output piped
+// into the run log (services/background-script.js). Its environment is the one of a terminal (launchBase: the PATH additions, the terminal user drop of a
+// root service, a UTF-8 locale) plus the schedule grant (scheduleEnv), and none of a terminal's own credentials (no TA_HOOK_TOKEN, no T-Attention token):
+// the run has no terminal, and the grant is its authorization for tcli. TERM is `dumb` (no terminal is attached; a program that looks at it does not
+// draw colours or ask for a screen), the service's own colour variables are removed as for a terminal, and NO_COLOR is not forced: a program that writes
+// to a pipe does not colour its output anyway, and one that is told to is the script author's choice. The script file lives in the private script folder
+// (scriptFolder) and is removed when the process is gone.
+// onEnd({ outcome: 'exit' | 'timeout' | 'ended', exit, signal, duration_ms, run_id, log, refusals? }); the answer is { run_id, title }.
+function runBackgroundScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = () => {}, grantId = null } = {}) {
+  const id = Number(taskId);
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+  if (!task) throw Object.assign(new Error('TASK_NOT_FOUND'), { statusCode: 404 });
+  assertTaskNotArchived(id);
+  const grants = grantId ? require('../services/schedule-grants').getScheduleGrants() : null;
+  const extra = grantId ? scheduleEnv(grantId) : {};
+  const workDir = task.work_dir && fs.existsSync(task.work_dir) ? task.work_dir : os.homedir();
+  const base = launchBase(workDir);
+  const environment = { ...base.baseEnv, PATH: base.fullPath, ...utf8LocaleEnv(process.env), TERM: 'dumb', ...extra };
+  delete environment.COLORTERM;
+  const dir = scriptFolder(base.runAs);
+  const scriptFile = path.join(dir, `${crypto.randomBytes(8).toString('hex')}-script`);
+  fs.writeFileSync(scriptFile, String(script).replace(/\r\n?/g, '\n'), { mode: 0o600 });
+  if (base.runAs && process.getuid && process.getuid() === 0) { try { fs.chownSync(scriptFile, base.runAs.uid, base.runAs.gid); } catch { /* see scriptFolder */ } }
+  const removeFile = () => { try { fs.rmSync(scriptFile, { force: true }); } catch { /* gone */ } };
+  if (grants) grants.beginRun(grantId);
+  let started;
+  try {
+    started = require('../services/background-script').getBackgroundRuns().start({
+      command: base.shell,
+      args: ['-l', scriptFile],
+      cwd: base.cwd,
+      env: environment,
+      ...(base.runAs ? { uid: base.runAs.uid, gid: base.runAs.gid } : {}),
+      timeoutMs,
+      onGone: removeFile,
+      onEnd: result => {
+        let refusals = [];
+        if (grants) { try { refusals = grants.endRun(grantId); } catch { refusals = []; } }
+        try { onEnd({ ...result, ...(refusals.length ? { refusals } : {}) }); } catch (error) { console.warn(`[terminal] a script run could not be recorded: ${error.message}`); }
+      },
+    });
+  } catch (error) {
+    if (grants) { try { grants.endRun(grantId); } catch { /* none open */ } }
+    removeFile();
+    throw error;
+  }
+  return { run_id: started.run_id, title };
+}
+// The log so far of a background run that is still open ({ log, truncated, bytes }), or null.
+const liveScriptLog = runId => require('../services/background-script').getBackgroundRuns().liveLog(runId);
 // The names a run record gives a prompt's session: { task (the task's title), terminal (the terminal's title) }, null parts when unknown.
 function terminalNames(taskId, requestedTerminalId) {
   const id = Number(taskId);
@@ -2265,6 +2328,8 @@ function shutdownTerminals() {
     hangUpSync(live.filter(session => !session.exited).map(session => session.pty && session.pty.pid));
   } catch {}
   try { if (notebookKernels) notebookKernels.shutdown(); } catch {}
+  // The scripts that run in the background end with the server: SIGTERM to each process group, SIGKILL for what is left a moment later.
+  try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };
+module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };

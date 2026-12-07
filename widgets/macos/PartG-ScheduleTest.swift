@@ -156,7 +156,10 @@ func runScheduleSelfTest(_ check: (String, Bool) -> Void) {
     let now = scheduleSampleNow
     check("words: the rules", ruleWords(ScheduleRule(freq: "weekly", days: [1])) == "Every Monday" && ruleWords(ScheduleRule(freq: "weekly", days: [4, 1])) == "Every Mon, Thu"
           && ruleWords(ScheduleRule(freq: "weekly", days: [1, 2, 3, 4, 5])) == "Weekdays" && ruleWords(ScheduleRule(freq: "monthly", day: 15)) == "Monthly on day 15"
-          && ruleWords(ScheduleRule(freq: "every", interval: 3)) == "Every 3 days" && ruleWords(ScheduleRule(freq: "every", interval: 1)) == "Every day")
+          && ruleWords(ScheduleRule(freq: "every", interval: 3)) == "Every 3 days" && ruleWords(ScheduleRule(freq: "every", interval: 1)) == "Every day"
+          && ruleWords(ScheduleRule(freq: "minutes", interval: 10)) == "Every 10 min" && ruleWords(ScheduleRule(freq: "hours", interval: 2)) == "Every 2 hours"
+          && ruleWords(ScheduleRule(freq: "hours", interval: 1)) == "Every hour"
+          && ruleText(ItemSchedule(kind: "repeat", rule: ScheduleRule(freq: "minutes", interval: 10, time: "09:00"))) == "Every 10 min")
     let tomorrow = Date(timeIntervalSince1970: 1_795_161_600 + 16 * 3600)
     check("words: moments in this Mac's time", momentText(tomorrow, now: now) == "tomorrow 08:00" && momentText(now, now: now) == "today 16:00"
           && momentText(now, now: now, today: false) == "16:00" && momentText(activityTime("2026-12-01T02:00:00Z")!, now: now) == "Tue 12-01 10:00"

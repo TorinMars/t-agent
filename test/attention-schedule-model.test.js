@@ -104,11 +104,13 @@ test('row lines: once, recurring with next and done, due now, a prompt with its 
   assert.equal(lineText(line({ ...script, last_exit: null })), 'Every day 03:00 · next tomorrow 03:00 · runs a script', 'not run yet, task not known');
 });
 
-test('row buttons of a task whose time came: Send now for a busy prompt, Open terminal and Run again for a failed script', async () => {
+test('row buttons of a task whose time came: Send now for a busy prompt, View log (or Open terminal for an older run) and Run again for a failed script', async () => {
   const { retryActions } = await load();
   const canSendNow = entry => retryActions(entry).includes('Send now');
   const script = { kind: 'script', task_id: 4, script: './backup.sh', timeout_min: 30 };
-  assert.deepEqual(retryActions(item(9, 'waiting_user', { schedule: WEEKDAYS, schedule_state: 'due', then_action: script })), ['Open terminal', 'Run again']);
+  // A run in the background has no terminal: View log. A run of an older version, which left its terminal on the item, keeps Open terminal.
+  assert.deepEqual(retryActions(item(9, 'waiting_user', { schedule: WEEKDAYS, schedule_state: 'due', then_action: script })), ['View log', 'Run again']);
+  assert.deepEqual(retryActions(item(9, 'waiting_user', { schedule: WEEKDAYS, schedule_state: 'due', then_action: script, context: { tagent: { task_id: '4', terminal_id: 't-9' } } })), ['Open terminal', 'Run again']);
   assert.deepEqual(retryActions(item(10, 'todo', { schedule: WEEKDAYS, schedule_state: 'waiting', then_action: script })), []);
   const prompt = { kind: 'prompt', task_id: 1, terminal_id: 't1', text: 'go' };
   assert.equal(canSendNow(item(1, 'waiting_user', { schedule: WEEKDAYS, schedule_state: 'due', then_action: prompt })), true);
@@ -121,7 +123,7 @@ test('the form echoes a saved schedule and starts from sensible defaults for a t
   const { scheduleForm } = await load();
   const fresh = scheduleForm(item(1, 'todo'), NOW);
   assert.deepEqual(fresh, {
-    when: 'none', onceDate: '2026-11-21', onceTime: '09:00', freq: 'weekly', time: '09:00', days: [5], day: '20', interval: '2', starts: '2026-11-20',
+    when: 'none', onceDate: '2026-11-21', onceTime: '09:00', freq: 'weekly', time: '09:00', days: [5], day: '20', interval: '2', subInterval: '10', anchor: '', starts: '2026-11-20',
     endsKind: 'never', endsDate: '', endsCount: '10', then: 'remind', session: '', prompt: '', scriptTask: '', script: '', timeoutMin: '30', actionInstance: '', grantScopes: ['browser', 'oss', 'notify', 'mindmap'],
     calendar: 'solar', month: '11', yearDay: '20', leap: false, occasion: '', year: '', duration: '', durationCustom: false, allDay: false,
   });
@@ -256,4 +258,39 @@ test('a scheduled reminder: "Due now" once for the firing of a Remind me task; a
   assert.equal(reminderFor({ kind: 'updated', item: { ...due, status: 'done' }, scheduled_due: true }), null);
   const busy = item(2, 'waiting_user', { title: 'Nightly run', attention_reason: 'The session was busy at 02:00; the prompt was not sent' });
   assert.equal(reminderFor({ kind: 'updated', item: busy, previous: { ...busy, status: 'todo' }, scheduled_due: true }).label, 'Needs you');
+});
+
+test('every N minutes and hours: the choices, the form echo, the save body, the refusals, the PATCH comparison and the words', async () => {
+  const model = await load();
+  const { FREQUENCIES, scheduleForm, scheduleFromForm, schedulePatch, ruleTokens, tokensText, subdailyOn, subdailyDefault, SUBDAILY_CAPABILITY, durationApplies, lineText, scheduleLine } = model;
+  assert.deepEqual(FREQUENCIES.map(entry => entry.value).slice(-2), ['hours', 'minutes']);
+  assert.equal(SUBDAILY_CAPABILITY, 'attention:sub-daily');
+  const sources = [{ key: 'k', capabilities: ['attention:schedule'] }, { key: 'n', capabilities: ['attention:schedule', 'attention:sub-daily'] }, { key: 'u' }];
+  assert.deepEqual([subdailyOn(sources, 'local'), subdailyOn(sources, 'k'), subdailyOn(sources, 'n'), subdailyOn(sources, 'u')], [true, false, true, null]);
+  assert.deepEqual([subdailyDefault('minutes'), subdailyDefault('hours')], ['10', '1']);
+  // A new rule: no first time is sent (the engine takes the save time), no clock time, no start date, and no length.
+  const base = { ...scheduleForm(null, NOW), when: 'repeat', then: 'remind' };
+  const minutes = scheduleFromForm({ ...base, freq: 'minutes', subInterval: '10', starts: '2026-11-20', duration: '30' });
+  assert.deepEqual(minutes, { schedule: { kind: 'repeat', rule: { freq: 'minutes', interval: 10 } }, then_action: { kind: 'remind' } });
+  assert.deepEqual(scheduleFromForm({ ...base, freq: 'hours', subInterval: '2', endsKind: 'after', endsCount: '5' }).schedule, { kind: 'repeat', rule: { freq: 'hours', interval: 2 }, ends: { kind: 'after', count: 5 } });
+  assert.equal(durationApplies({ when: 'repeat', freq: 'minutes' }), false);
+  // The refusals the form makes before the engine can: below 5 minutes, above the limits, not a number.
+  assert.equal(scheduleFromForm({ ...base, freq: 'minutes', subInterval: '4' }).error, 'Repeat every 5 to 1440 minutes');
+  assert.equal(scheduleFromForm({ ...base, freq: 'minutes', subInterval: '1441' }).error, 'Repeat every 5 to 1440 minutes');
+  assert.equal(scheduleFromForm({ ...base, freq: 'hours', subInterval: '0' }).error, 'Repeat every 1 to 168 hours');
+  assert.equal(scheduleFromForm({ ...base, freq: 'hours', subInterval: '169' }).error, 'Repeat every 1 to 168 hours');
+  assert.equal(scheduleFromForm({ ...base, freq: 'hours', subInterval: 'x' }).error, 'Repeat every 1 to 168 hours');
+  // A saved rule is echoed with its interval and its first time, which a save sends back unchanged.
+  const saved = item(1, 'todo', { schedule: { kind: 'repeat', rule: { freq: 'minutes', interval: 15, starts: '2026-11-20T08:07' }, tz: 'Asia/Taipei' }, schedule_state: 'waiting', next_at: local(20, 10, 7) });
+  const form = scheduleForm(saved, NOW);
+  assert.deepEqual([form.freq, form.subInterval, form.anchor], ['minutes', '15', '2026-11-20T08:07']);
+  assert.deepEqual(scheduleFromForm({ ...form, then: 'remind' }).schedule, { kind: 'repeat', rule: { freq: 'minutes', interval: 15, starts: '2026-11-20T08:07' } });
+  assert.deepEqual(schedulePatch(saved, form), {}, 'untouched: nothing is sent');
+  assert.deepEqual(schedulePatch(saved, { ...form, subInterval: '30' }), { schedule: { kind: 'repeat', rule: { freq: 'minutes', interval: 30, starts: '2026-11-20T08:07' } } });
+  assert.deepEqual(scheduleForm(item(2, 'todo', { schedule: WEEKLY }), NOW).subInterval, '10', 'another rule: the default');
+  // The words of the row and of the calendar's agenda.
+  assert.equal(tokensText(ruleTokens({ kind: 'repeat', rule: { freq: 'minutes', interval: 10 } })), 'Every 10 min');
+  assert.equal(tokensText(ruleTokens({ kind: 'repeat', rule: { freq: 'hours', interval: 1 } })), 'Every hour');
+  assert.equal(tokensText(ruleTokens({ kind: 'repeat', rule: { freq: 'hours', interval: 2 } })), 'Every 2 hours');
+  assert.equal(lineText(scheduleLine(saved, { now: NOW })), 'Every 15 min \u00b7 next today 10:07');
 });

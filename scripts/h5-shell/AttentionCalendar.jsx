@@ -22,7 +22,7 @@ import { shortName } from './task-order.mjs';
 import { Field } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { keyOf, engineOf, ruleTokens, scheduleOf, today, whenText } from './attention-model.mjs';
-import { durationOn, onceDefault, scheduleForm, scheduleFromForm, yearlyOn, yearlyWords } from './attention-schedule.mjs';
+import { durationOn, onceDefault, scheduleForm, scheduleFromForm, subdailyOn, yearlyOn, yearlyWords } from './attention-schedule.mjs';
 import {
   WEEK, addDays, calendarEvents, comingUp, dayEvents, dayTitle, lunarOfDate, monthGrid, nextYearly, noDateItems, occasionText,
   occasionTitle, partsOfDate, yearlySchedule,
@@ -340,7 +340,7 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
             </Box>
           </>
         ) : (
-          <ScheduleFields form={{ ...form, when: kind, ...(timing ? {} : NO_DURATION) }} setForm={setForm} item={{ engine }} state={state} fixed yearly={yearly} duration={timing} />
+          <ScheduleFields form={{ ...form, when: kind, ...(timing ? {} : NO_DURATION) }} setForm={setForm} item={{ engine }} state={state} fixed yearly={yearly} duration={timing} subdaily={subdailyOn(state.sources, engine) === true} />
         )}
         {error ? <DialogError id="h5-cal-new-error" sx={{ mt: 0 }}>{error}</DialogError> : null}
       </DialogContent>

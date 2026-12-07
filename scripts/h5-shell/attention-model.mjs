@@ -751,6 +751,9 @@ export function ruleTokens(schedule) {
   if (!schedule) return [];
   if (schedule.kind === 'once') return ['Once'];
   const rule = schedule.rule || {};
+  // Every N minutes and hours: the rule has no clock time ("Every 10 min", "Every hour", "Every 2 hours"; "Every N minutes and hours" in docs/design/attention-schedules.md).
+  if (rule.freq === 'minutes') return [`Every ${Number(rule.interval) || 1} min`];
+  if (rule.freq === 'hours') return [Number(rule.interval) > 1 ? `Every ${Number(rule.interval)} hours` : 'Every hour'];
   const time = rule.time ? [{ raw: String(rule.time) }] : [];
   const days = Array.isArray(rule.days) ? [...new Set(rule.days.map(Number).filter(day => day >= 1 && day <= 7))].sort((a, b) => a - b) : [];
   let words = 'Every day';

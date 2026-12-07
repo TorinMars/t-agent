@@ -58,7 +58,7 @@ test('a reminder: one record per firing (schedule), run now is manual, missed ti
   let { runs, has_more: more } = service.runs(item.id);
   assert.equal(more, false);
   assert.deepEqual(runs.map(pick), [['remind', 'schedule', 'ok', 'Reminder fired']]);
-  assert.deepEqual(Object.keys(runs[0]), ['id', 'kind', 'trigger', 'started_at', 'finished_at', 'outcome', 'exit_code', 'duration_ms', 'missed', 'summary', 'terminal_id', 'has_log', 'log_truncated']);
+  assert.deepEqual(Object.keys(runs[0]), ['id', 'kind', 'trigger', 'started_at', 'finished_at', 'outcome', 'exit_code', 'duration_ms', 'missed', 'summary', 'terminal_id', 'run_id', 'has_log', 'log_truncated', 'log_removed']);
   assert.deepEqual([runs[0].started_at, runs[0].finished_at, runs[0].duration_ms, runs[0].exit_code, runs[0].terminal_id, runs[0].has_log, runs[0].log_truncated], ['2026-11-20T01:00:00.000Z', '2026-11-20T01:00:00.000Z', 0, null, null, false, false]);
   // Three days pass while the engine is off: one firing, the count in the summary.
   at('2026-11-23T01:30:00Z');
@@ -170,16 +170,16 @@ test('recoverScripts at start ends open records as stopped (also one without a t
   assert.deepEqual(runs.map(run => run.duration_ms), [61000, 60000]);
 });
 
-test('retention: the newest 50 per item and none older than 30 days; deleting the item deletes its records, done or cancel does not', () => {
+test('retention (the basics; the rules in test/attention-runs-retention.test.js): records of the last 7 days stay, none past 30 days; deleting the item deletes its records, done or cancel does not', () => {
   const { service, db, at } = setup();
   const item = service.create({ title: 'Often', schedule: daily() });
   const keep = service.create({ title: 'Kept' });
   db.prepare("INSERT INTO attention_runs (item_id, kind, trigger, started_at, finished_at, outcome, summary) VALUES (?, 'remind', 'schedule', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z', 'ok', 'Reminder fired')").run(keep.id);
   for (let index = 0; index < 55; index += 1) service.runNow(item.id);
-  assert.equal(db.prepare('SELECT COUNT(*) FROM attention_runs WHERE item_id = ?').pluck().get(item.id), 50);
+  assert.equal(db.prepare('SELECT COUNT(*) FROM attention_runs WHERE item_id = ?').pluck().get(item.id), 55, 'all started within 7 days');
   const page = service.runs(item.id, { limit: 50 });
-  assert.deepEqual([page.runs.length, page.has_more], [50, false]);
-  assert.equal(page.runs[0].id - page.runs[49].id, 49, 'the newest are kept');
+  assert.deepEqual([page.runs.length, page.has_more], [50, true]);
+  assert.equal(page.runs[0].id - page.runs[49].id, 49, 'the newest first');
   // The old record of another item goes at the next start.
   assert.equal(db.prepare('SELECT COUNT(*) FROM attention_runs WHERE item_id = ?').pluck().get(keep.id), 1);
   service.recoverScripts();

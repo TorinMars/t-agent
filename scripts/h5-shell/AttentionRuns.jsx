@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
@@ -10,7 +11,7 @@ import { Icon } from './Icons.jsx';
 import { copyText } from './copy-text.mjs';
 import {
   KIND_LABELS, PAGE_SIZE, durationText, failureOf, fetchLog, fetchRuns, logFileName, mergeRuns, moreAfterRefresh, oldestId, outcomeColor, outcomeText,
-  refreshKey, runTime,
+  refreshKey, runTime, showsLog, takeWantedLog,
 } from './attention-runs.mjs';
 
 // The Runs section of the T-Attention edit view ("Run records" in docs/design/page-attention.md): the execution records of a task with a schedule or a
@@ -38,13 +39,23 @@ function OutcomeMark({ outcome }) {
 // The log of one script run: read when it first opens (kept while the view is open), a monospace block at most 240px high, "Copy log" and "Download".
 function RunLog({ run, base, itemId, title, ui }) {
   const [state, setState] = useState({ status: 'loading' });
+  // A run in the background that is still open shows its log so far and reads it again every 3 seconds; once it has ended (`run.log_live` false) the stored log is read.
+  const following = run.log_live;
   useEffect(() => {
     let live = true;
-    fetchLog(api, base, itemId, run.id)
+    let timer = null;
+    const read = () => fetchLog(api, base, itemId, run.id)
       .then(data => { if (live) setState({ status: 'ready', ...data }); })
-      .catch(error => { if (live) setState({ status: failureOf(error, { log: true }), message: errorText(error) }); });
-    return () => { live = false; };
-  }, [base, itemId, run.id]);
+      .catch(error => {
+        if (!live) return;
+        // Nothing written yet: an empty log, not an error.
+        if (following && failureOf(error, { log: true }) === 'gone') setState({ status: 'ready', log: '', truncated: false, bytes: 0, running: true });
+        else setState({ status: failureOf(error, { log: true }), message: errorText(error) });
+      })
+      .finally(() => { if (live && following) timer = setTimeout(read, 3000); });
+    void read();
+    return () => { live = false; clearTimeout(timer); };
+  }, [base, itemId, run.id, following]);
   const copy = async () => { ui.notify(t((await copyText(state.log)) ? 'Log copied' : 'Could not copy. Select the text and copy it by hand'), 'success'); };
   const download = () => {
     const url = URL.createObjectURL(new Blob([state.log], { type: 'text/plain;charset=utf-8' }));
@@ -64,6 +75,7 @@ function RunLog({ run, base, itemId, title, ui }) {
   const truncated = state.truncated || run.log_truncated;
   return (
     <Box className="h5-attention-run-log-body" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, pb: 1 }}>
+      {state.running ? <Box className="h5-attention-run-following" role="status" sx={{ typography: 'caption', color: 'text.secondary' }}>{t('The script is still running. The log updates by itself.')}</Box> : null}
       {truncated ? <Box className="h5-attention-run-truncated" sx={{ typography: 'caption', color: 'text.secondary' }}>{t('Output was cut: showing the start and the end.')}</Box> : null}
       <Box component="pre" className="h5-attention-run-log-text" translate="no" tabIndex={0} aria-label={t('Log')} sx={LOG_SX}>{state.log || ' '}</Box>
       <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
@@ -78,7 +90,7 @@ function RunRow({ run, base, itemId, title, ui, open, onToggle }) {
   const time = runTime(run.started_at);
   const duration = durationText(run.duration_ms);
   const outcome = outcomeText(run);
-  const log = run.kind === 'script' && run.has_log;
+  const log = showsLog(run);
   const logId = `h5-attention-run-log-${String(run.id).replace(/[^\w-]/g, '_')}`;
   return (
     <Box
@@ -99,6 +111,7 @@ function RunRow({ run, base, itemId, title, ui, open, onToggle }) {
           >{t('Log')}</Button>
         ) : null}
       </Box>
+      {run.log_removed ? <Box className="h5-attention-run-log-removed" sx={{ mt: 0.25, pl: 2, typography: 'caption', color: 'text.secondary' }}>{t('Log removed')}</Box> : null}
       {run.summary ? (
         <Box className="h5-attention-run-summary" title={run.summary} sx={{ mt: 0.25, pl: 2, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.summary}</Box>
       ) : null}
@@ -112,6 +125,9 @@ export function AttentionRuns({ item, itemKey, base, offline, ui }) {
   const [more, setMore] = useState(false); // "Show more" on its way
   const [refreshing, setRefreshing] = useState(false);
   const [openLogs, setOpenLogs] = useState(() => new Set());
+  const [failedOnly, setFailedOnly] = useState(false); // "Failed only": the failed and the stopped runs
+  const failedRef = useRef(false);
+  failedRef.current = failedOnly;
   const listRef = useRef(list);
   listRef.current = list;
   const seq = useRef(0);
@@ -124,12 +140,12 @@ export function AttentionRuns({ item, itemKey, base, offline, ui }) {
     const mine = ++seq.current;
     if (!quiet) setRefreshing(true);
     try {
-      const page = await fetchRuns(api, base, id);
+      const page = await fetchRuns(api, base, id, { failed: failedRef.current });
       if (mine !== seq.current) return;
       ui.dismissNotices(noticeKey); // read again: the earlier "Could not read the runs" of this task no longer applies
       setList(current => {
-        const runs = current.status === 'ready' ? mergeRuns(current.runs, page.runs) : page.runs;
-        return { status: 'ready', runs, hasMore: current.status === 'ready' ? moreAfterRefresh(current.runs.length, page, current.hasMore) : page.hasMore };
+        const runs = current.status === 'ready' && current.failed === failedRef.current ? mergeRuns(current.runs, page.runs) : page.runs;
+        return { status: 'ready', failed: failedRef.current, runs, hasMore: current.status === 'ready' && current.failed === failedRef.current ? moreAfterRefresh(current.runs.length, page, current.hasMore) : page.hasMore };
       });
     } catch (error) {
       if (mine !== seq.current) return;
@@ -142,7 +158,14 @@ export function AttentionRuns({ item, itemKey, base, offline, ui }) {
   }, [base, id, offline]); // eslint-disable-line react-hooks/exhaustive-deps
   // Read at the start and whenever a run started or ended (the item's run fields, live from the stream).
   const key = refreshKey(item);
-  useEffect(() => { void load({ quiet: true }); }, [load, key]);
+  useEffect(() => { void load({ quiet: true }); }, [load, key, failedOnly]);
+  // "View log" of a row of the task list: once the list is read, the log of the newest run that has one opens.
+  useEffect(() => {
+    if (list.status !== 'ready') return;
+    if (!takeWantedLog(itemKey)) return;
+    const run = list.runs.find(showsLog);
+    if (run) setOpenLogs(current => new Set(current).add(String(run.id)));
+  }, [list.status, list.runs, itemKey]);
   // Run now of the panel (Attention.jsx) on this item: read again, and show its record at once when the answer had one.
   useEffect(() => {
     const onRun = event => {
@@ -158,7 +181,7 @@ export function AttentionRuns({ item, itemKey, base, offline, ui }) {
     if (more) return;
     setMore(true);
     try {
-      const page = await fetchRuns(api, base, id, { before: oldestId(listRef.current.runs), limit: PAGE_SIZE });
+      const page = await fetchRuns(api, base, id, { before: oldestId(listRef.current.runs), limit: PAGE_SIZE, failed: failedRef.current });
       setList(current => ({ ...current, runs: mergeRuns(current.runs, page.runs), hasMore: page.hasMore }));
     } catch (error) {
       ui.notify(`${t('Could not read the runs')}: ${errorText(error)}`, 'error');
@@ -170,6 +193,12 @@ export function AttentionRuns({ item, itemKey, base, offline, ui }) {
     <Box component="section" id="h5-attention-runs" data-state={list.status} aria-labelledby="h5-attention-runs-title" aria-busy={list.status === 'loading' || refreshing ? 'true' : undefined}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 44 }}>
         <Typography id="h5-attention-runs-title" variant="subtitle2" component="h3" sx={{ flex: '1 1 auto' }}>{t('Runs')}</Typography>
+        {offline ? null : (
+          <Chip
+            id="h5-attention-runs-failed" size="small" clickable label={t('Failed only')} variant={failedOnly ? 'filled' : 'outlined'} color={failedOnly ? 'primary' : 'default'}
+            aria-pressed={failedOnly} onClick={() => setFailedOnly(value => !value)}
+          />
+        )}
         {offline ? null : (
           <IconButton id="h5-attention-runs-refresh" {...named(t('Refresh runs'))} disabled={refreshing} onClick={() => void load()} sx={{ color: 'text.secondary' }}>
             <Icon name="reload" size={20} />
@@ -187,7 +216,7 @@ export function AttentionRuns({ item, itemKey, base, offline, ui }) {
         </Box>
       ) : null}
       {list.status === 'ready' && !list.runs.length ? (
-        <Typography id="h5-attention-runs-empty" variant="body2" sx={{ color: 'text.secondary' }}>{t('No runs yet. The first one appears when the task runs.')}</Typography>
+        <Typography id="h5-attention-runs-empty" variant="body2" sx={{ color: 'text.secondary' }}>{t(failedOnly ? 'No failed runs.' : 'No runs yet. The first one appears when the task runs.')}</Typography>
       ) : null}
       {list.status === 'ready' && list.runs.length ? (
         <Box component="ol" id="h5-attention-runs-list" aria-labelledby="h5-attention-runs-title" sx={{ listStyle: 'none', m: 0, p: 0, borderTop: 1, borderColor: 'divider' }}>

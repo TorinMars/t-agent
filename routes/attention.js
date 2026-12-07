@@ -95,7 +95,7 @@ function runRoutes(router, items, guard = (req, res, next) => next()) {
   router.get('/:id/runs', guard, wrap((req, res) => {
     const id = idOf(req.params.id);
     if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
-    return res.json(items().runs(id, { limit: queryValue(req.query.limit), before: queryValue(req.query.before) }));
+    return res.json(items().runs(id, { limit: queryValue(req.query.limit), before: queryValue(req.query.before), outcome: queryValue(req.query.outcome) }));
   }));
   router.get('/:id/runs/:runId/log', guard, wrap((req, res) => {
     const id = idOf(req.params.id);
@@ -586,12 +586,12 @@ function createEngineAttentionRouter({ through = () => null, prompt = null, scri
     if (!host) return sendError(res, 503, 'SCRIPT_HOST_UNAVAILABLE', 'Scripts cannot run on this device');
     try { return res.json(host.start(req.body)); } catch (error) { return hostError(res, error); }
   }));
-  router.get('/script-runs/:terminalId', admin, wrap(async (req, res) => {
+  router.get('/script-runs/:id', admin, wrap(async (req, res) => {
     const host = hostOf();
     if (!host) return sendError(res, 503, 'SCRIPT_HOST_UNAVAILABLE', 'Scripts cannot run on this device');
     const wait = Math.max(0, Math.min(25, Number(req.query.wait) || 0)) * 1000;
     let answer = null;
-    try { answer = await host.status(req.params.terminalId, wait); } catch (error) { return sendFailure(res, error); }
+    try { answer = await host.status(req.params.id, wait); } catch (error) { return sendFailure(res, error); }
     if (res.headersSent) return undefined;
     return answer ? res.json(answer) : sendError(res, 404, 'SCRIPT_RUN_NOT_FOUND', 'This device does not know that script run');
   }));

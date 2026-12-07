@@ -384,3 +384,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.219.1 Fix choosing images and files in the Android app
 > v2.220.0 Prompt schedules wait for a busy session and resume their conversation in a new session; frequency warning; pause; warn before deleting a bound session
 > v2.220.1 Show the real OSS/COS reason when a browser upload is refused and send a picked file's true size
+> v2.221.0 Skip splash ads and pop-ups in the Android app: its own accessibility service, rule files (format t-agent-skip-rules) kept as shared synced engine state, a LiTiaotiao rule converter and a rules card in Settings

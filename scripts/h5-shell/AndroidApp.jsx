@@ -6,6 +6,7 @@ import { api, t } from './common.jsx';
 import { Hint, MinorHeading, Section } from './Form.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { PairingCode, usePairingCode } from './AppPairing.jsx';
+import { SkipRulesSection } from './SkipRules.jsx';
 
 // "Android app", a part of Settings → Info (`#h5-sec-android-app`; "Getting the app" and "The page and the app" in docs/design/android-app.md),
 // this device's tab only (the file and the code come from the engine of this page).
@@ -13,6 +14,7 @@ import { PairingCode, usePairingCode } from './AppPairing.jsx';
 //   the GitHub Release; the file at /api/system/android-app/apk), says it is being fetched (asked again every few seconds), or why there is none; "Sign in the app" is the one-time pairing code (AppPairing.jsx), with "Open in the app" on an Android phone, so the app on
 //   this phone signs in without a scan. "Release page" (the answer's `release_url`, a GitHub page) is a text link next to Download, or under the hint when there is no app.
 // - In the Android app itself (its `tagentApp` web message listener): "App settings" opens the app's own settings instead.
+// - Under either, the rule card of the skipping of splash ads and pop-ups (SkipRules.jsx; "Rule files" in docs/design/android-app.md).
 // - In the iPhone app: nothing (the iPhone part is the one that applies there).
 // Material Design 2 with the project theme: Typography variants and the theme's buttons.
 
@@ -67,10 +69,13 @@ export function AndroidAppSection({ opened }) {
   if (remote || iphoneApp()) return null;
   if (app) {
     return (
-      <Section id="android-app" title="Android app">
-        <Hint>{t('This page is open in the T-Agent Android app. The app has a few settings of its own: the lock, the engines it opens, updates and signing out.')}</Hint>
-        <Box><Button id="h5-android-app-settings" variant="outlined" onClick={() => app.postMessage('settings')}>{t('App settings')}</Button></Box>
-      </Section>
+      <>
+        <Section id="android-app" title="Android app">
+          <Hint>{t('This page is open in the T-Agent Android app. The app has a few settings of its own: the lock, the engines it opens, updates, skipping of splash ads and signing out.')}</Hint>
+          <Box><Button id="h5-android-app-settings" variant="outlined" onClick={() => app.postMessage('settings')}>{t('App settings')}</Button></Box>
+        </Section>
+        <SkipRulesSection opened={opened} />
+      </>
     );
   }
   const available = Boolean(apk && apk.available && typeof apk.version === 'string');
@@ -79,6 +84,7 @@ export function AndroidAppSection({ opened }) {
     <Button id="h5-android-app-release" variant="text" component="a" href={release} target="_blank" rel="noopener noreferrer">{t('Release page')}</Button>
   ) : null;
   return (
+    <>
     <Section id="android-app" title="Android app">
       <Hint>{t('The T-Agent Android app shows this same page, with a few things a browser cannot do: it closes any keyboard after sending, vibrates with the strength you choose and stays signed in. This engine offers the app of its own version here, without a store, and the app updates itself from it.')}</Hint>
       <MinorHeading id="h5-android-app-get-title">{t('Get the app')}</MinorHeading>
@@ -110,5 +116,7 @@ export function AndroidAppSection({ opened }) {
       <MinorHeading id="h5-android-app-sign-title">{t('Sign in the app')}</MinorHeading>
       <PairingCode prefix="h5-android-app" code={code} openInApp={onAndroid()} />
     </Section>
+    <SkipRulesSection opened={opened} />
+    </>
   );
 }

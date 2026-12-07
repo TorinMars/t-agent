@@ -667,3 +667,36 @@ test('schedules: --at, --every with --time, --starts, --ends, --prompt with --se
     await server.close();
   }
 });
+
+test('a prompt that runs more than 24 times a day prints a warning on stderr with exit 0; --wait-min is checked; pause and resume work', async () => {
+  const server = await realServer({ now: () => new Date('2026-11-20T00:30:00Z'), timeZone: () => 'Asia/Taipei' });
+  const env = { TA_ATTENTION_URL: server.url, TA_ATTENTION_TOKEN: server.token, TZ: 'Asia/Taipei' };
+  try {
+    const often = await run(['add', 'Often', '--every', '10m', '--prompt', 'Status?', '--session', '3:abc-1', '--wait-min', '5'], { env });
+    assert.equal(often.code, 0, often.stderr);
+    assert.match(often.stderr, /^t-attention: warning: This prompt runs 144 times a day\. Each run is a model turn that uses tokens/m);
+    assert.doesNotMatch(often.stdout, /warning/);
+    assert.equal(server.service.get(1).then_action.busy_wait_min, 5);
+    const json = await run(['update', '1', '--every', '15m', '--json'], { env });
+    assert.equal(json.code, 0);
+    assert.equal(JSON.parse(json.stdout).warnings[0].runs_per_day, 96);
+    assert.match(json.stderr, /warning: This prompt runs 96 times a day/);
+    const hourly = await run(['update', '1', '--every', '1h'], { env });
+    assert.equal(hourly.code, 0);
+    assert.equal(hourly.stderr, '');
+    for (const bad of ['-1', '241', 'x']) assert.equal((await run(['update', '1', '--prompt', 'x', '--session', '3:abc-1', '--wait-min', bad], { env })).code, 1, bad);
+    assert.equal((await run(['add', 'x', '--at', '2026-12-01T10:00', '--wait-min', '5'], { env })).code, 1, 'needs a prompt');
+
+    const paused = await run(['pause', '1', '--reason', 'Away'], { env });
+    assert.equal(paused.code, 0, paused.stderr);
+    assert.match(paused.stdout, /^Paused #1 Often\n/);
+    assert.equal(server.service.get(1).schedule_state, 'paused');
+    const list = await run(['list'], { env });
+    assert.match(list.stdout, /paused/);
+    const resumed = await run(['resume', '1', '--json'], { env });
+    assert.equal(JSON.parse(resumed.stdout).schedule_state, 'waiting');
+    assert.equal((await run(['pause'], { env })).code, 1);
+    assert.equal((await run(['pause', '99'], { env })).code, 3);
+    assert.equal((await run(['resume', '1', '--reason', 'x'], { env })).code, 1);
+  } finally { await server.close(); }
+});

@@ -1,11 +1,11 @@
-// Scripts of the main engine's scheduled tasks that run on this engine ("A script on another engine" in docs/design/attention-schedules.md).
+// Scripts of the main engine's scheduled tasks that run on this engine ("A script on another engine" in docs/design/attention-schedule-runs.md).
 // With the tasks on the main engine, a task's script still runs on the engine that holds the task it names (`then_action.instance`). The main
 // asks this engine to start it (POST /v1/attention/script-runs) and then asks for its end (GET /v1/attention/script-runs/:id?wait=20, a long poll; the id is
 // the run id or, for a run in a terminal, the terminal id). The run itself is the same as a local one: a background process when the main asks for it
 // (`background: true`, capability attention:background-script; routes/terminal.js runBackgroundScript, answer { run_id }), else a new terminal of the task
 // (runScript, answer { terminal_id }: an older main only knows that); this module only keeps each run's end until the main has read it.
 //
-// A start may carry `grant` (the schedule grant of the script, "Schedule grants" in docs/design/attention-schedules.md): this engine makes it when it has none,
+// A start may carry `grant` (the schedule grant of the script, "Schedule grants" in docs/design/attention-schedule-runs.md): this engine makes it when it has none,
 // runs the script with its token (TA_SCHEDULE_TOKEN) and answers `grant: { id, change, scopes }`; the end of the run carries the tcli refusals of the run.
 //
 // createScriptHost({ sessions: { runBackground, runScript, scriptTaskState, removeTerminal }, grants, now }) -> { start(body), status(id, waitMs), size() }.

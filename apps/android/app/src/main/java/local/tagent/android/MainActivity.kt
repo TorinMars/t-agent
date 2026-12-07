@@ -120,6 +120,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
             SettingsActivity.RESULT_CONNECT_ANOTHER -> showConnect()
             SettingsActivity.RESULT_SIGNED_OUT -> signOut()
             SettingsActivity.RESULT_OPEN_LINKED -> openLinked(result.data?.getIntExtra(SettingsActivity.EXTRA_INDEX, -1) ?: -1)
+            SettingsActivity.RESULT_MANAGE_RULES -> openNotice("/?settings=android-app")
         }
     }
 
@@ -667,7 +668,10 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     /** Asks the engine the page comes from for a newer app (Updater keeps to once every 30 minutes). */
     private fun checkForUpdate() {
         val base = (controller?.state as? ReachabilityState.Showing)?.url ?: return
-        if (signingIn == null) updater.check(base)
+        if (signingIn == null) {
+            updater.check(base)
+            SkipRulesSync.fetch(this, base) // the rules of the skipping of ads (kept as a copy on the phone), at most every 30 minutes
+        }
     }
 
     /** Once per version and run of the app: a message that the update is ready, with Install. */

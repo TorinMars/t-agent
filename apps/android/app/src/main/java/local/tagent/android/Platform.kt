@@ -18,9 +18,12 @@ import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** The app's small settings in SharedPreferences, as the core's [KeyValueStore]. */
-class PrefsStore(context: Context) : KeyValueStore {
-    private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences("tagent", Context.MODE_PRIVATE)
+/**
+ * The app's small settings in SharedPreferences, as the core's [KeyValueStore]. `file` is the preferences file: the engine, the lock and the notification
+ * settings are in "tagent"; the counts of the skipping of ads have a file of their own (SkipAdService reads no other).
+ */
+class PrefsStore(context: Context, file: String = "tagent") : KeyValueStore {
+    private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE)
     override fun getString(key: String): String? = prefs.getString(key, null)
     override fun putString(key: String, value: String) = prefs.edit().putString(key, value).apply()
     override fun getBoolean(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
@@ -135,6 +138,8 @@ class HttpCall(
     private val headers: Map<String, String> = emptyMap(),
     private val readTimeoutMs: Int = 6000,
     private val maxBytes: Int = 1024 * 1024,
+    /** A JSON body (for PATCH and PUT); without one a POST sends an empty body. */
+    private val jsonBody: String? = null,
 ) {
     @Volatile private var connection: HttpURLConnection? = null
     @Volatile private var cancelled = false
@@ -157,7 +162,11 @@ class HttpCall(
                 setRequestProperty("User-Agent", userAgent)
                 if (!cookie.isNullOrEmpty()) setRequestProperty("Cookie", cookie)
                 for ((name, value) in headers) setRequestProperty(name, value)
-                if (method == "POST") {
+                if (jsonBody != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setFixedLengthStreamingMode(jsonBody.toByteArray(Charsets.UTF_8).size)
+                } else if (method == "POST") {
                     doOutput = true
                     setFixedLengthStreamingMode(0)
                 }
@@ -167,7 +176,7 @@ class HttpCall(
                 opened.disconnect()
                 return null
             }
-            if (method == "POST") opened.outputStream.close()
+            if (jsonBody != null) opened.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) } else if (method == "POST") opened.outputStream.close()
             val status = opened.responseCode
             val stream = if (status in 200..299) opened.inputStream else opened.errorStream
             val body = stream?.use { it.readBytes().take(maxBytes).toByteArray().toString(Charsets.UTF_8) } ?: ""

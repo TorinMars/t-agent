@@ -413,7 +413,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'main-engine']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'android-skip-rules', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'main-engine']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -450,6 +450,8 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     widget.save({ enabled: false, language: 'zh' });
     const browserSites = require('../services/browser-sites').sitesFor(db);
     browserSites.save('github.com', { title: 'GitHub', summary: 'Code hosting' });
+    const skipRules = require('../services/android-skip-rules').rulesFor(db);
+    skipRules.patchBuiltin({ enabled: false });
     const browserWorkflows = require('../services/browser-workflows').workflowsFor(db);
     browserWorkflows.save({ name: 'Open the home page', site: 'acme.example', start_url: 'https://acme.example/', steps: [{ id: 's1', do: 'go', url: 'https://acme.example/' }] });
     db.prepare("INSERT OR REPLACE INTO engine_identity (key, value) VALUES ('instance_id', ?)").run(ID_A);
@@ -478,7 +480,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
         .save({ content: '# Shared\n\nShort sentences.\n', base_revision: require('node:crypto').createHash('sha256').update('').digest('hex') });
     } finally { require('node:fs').rmSync(rulesHome, { recursive: true, force: true }); }
 
-    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules'].sort(), 'every save path calls the hook');
+    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules'].sort(), 'every save path calls the hook');
 
     syncStore.writeState(db, 'main_engine_v1', { instance_id: ID_B, name: 'B01' }); // the mark is set from the page (services/main-engine.js)
     const registry = defaultRegistry({ db, sessionSecret: SECRET });
@@ -509,11 +511,12 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     changed.length = 0;
     // browser-sites and browser-workflows have merge (CRDT) semantics, not replace: write(null) is a no-op (deletions travel as tombstones inside the
     // value), so they are handled on their own below and left out of the generic clear / round-trip loops that assume replace semantics.
-    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows');
+    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows' && entry.key !== 'android-skip-rules');
     for (const entry of replaceEntries) entry.write(owner, null);
     for (const entry of replaceEntries) assert.equal(entry.read(owner), null, `${entry.key} cleared`);
     assert.equal(require('../services/browser-sites').exportForSync({ db }, owner).sites['github.com'].title, 'GitHub', 'browser-sites: write(null) by a peer never wipes it');
     assert.equal(Object.keys(require('../services/browser-workflows').exportForSync({ db }, owner).workflows).length, 1, 'browser-workflows: write(null) by a peer never wipes it');
+    assert.equal(require('../services/android-skip-rules').exportForSync({ db }, owner).builtin.enabled, false, 'android-skip-rules: write(null) by a peer never wipes it');
     assert.equal(notify.getPluginConfig('telegram', owner).values.token.set, true, 'clearing the plugins leaves Telegram alone');
     assert.equal(widget.read().enabled, false, 'the window switch stays');
     assert.equal(widget.read().language, 'auto');

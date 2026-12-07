@@ -36,7 +36,7 @@ module.exports = {
     { file: 'test/ios-app-swift.test.js', inputs: ['apps/ios/**', 'scripts/ios-app/**'], toolchain: ['swiftc', '--version'] },
     // The Gradle build of the Android app (unit tests and a debug APK) when a JDK 17 and the Android SDK are found; VERSION.json is not an input,
     // since every release changes it and only the version name would differ.
-    { file: 'test/android-app.test.js', inputs: ['apps/android/**', 'scripts/android-app/**', 'services/app-pairing.js'], env: ['TA_SKIP_ANDROID_APP', 'JAVA_HOME', 'ANDROID_HOME'], timeout: 600 },
+    { file: 'test/android-app.test.js', inputs: ['apps/android/**', 'scripts/android-app/**', 'services/app-pairing.js', 'test-support/skip-rules/**'], env: ['TA_SKIP_ANDROID_APP', 'JAVA_HOME', 'ANDROID_HOME'], timeout: 600 },
     {
       file: 'test/attention-widget-swift.test.js',
       inputs: ['widgets/macos/**', 'services/attention-widget.js', 'services/settings-sync-store.js', 'lib/swift-toolchain.js', 'public/js/i18n*.js'],
@@ -93,7 +93,7 @@ module.exports = {
   areas: [
     {
       name: 'attention',
-      sources: [H + 'Attention*.jsx', H + 'attention-*.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
+      sources: [H + 'Attention*.jsx', H + 'attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
         'services/attention*.js', 'routes/attention*.js', 'lib/attention-*.js', 'lib/lunar.js', 'widgets/macos/**'],
       tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs'],
     },
@@ -129,11 +129,11 @@ module.exports = {
     {
       name: 'plugins-and-tools',
       sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'VscodeInstall.jsx', H + 'vscode-install-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
-        H + 'browser-ext-model.mjs', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'WantedSkills.jsx', H + 'wanted-skills.mjs', H + 'ClaudeCodeSettings.jsx', H + 'SharedRules.jsx', H + 'MacApp.jsx', H + 'IphoneApp.jsx', H + 'AndroidApp.jsx', H + 'AndroidPhones.jsx', H + 'android-phones-model.mjs', 'services/android-notices.js', 'routes/android-notices.js', H + 'AppPairing.jsx', H + 'VscodeLaunch.jsx',
+        H + 'browser-ext-model.mjs', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'WantedSkills.jsx', H + 'wanted-skills.mjs', H + 'ClaudeCodeSettings.jsx', H + 'SharedRules.jsx', H + 'MacApp.jsx', H + 'IphoneApp.jsx', H + 'AndroidApp.jsx', H + 'SkipRules.jsx', 'services/android-skip-rules.js', 'routes/android-skip-rules.js', 'lib/skip-rules*.js', 'lib/safe-fetch.js', H + 'AndroidPhones.jsx', H + 'android-phones-model.mjs', 'services/android-notices.js', 'routes/android-notices.js', H + 'AppPairing.jsx', H + 'VscodeLaunch.jsx',
         H + 'screen-vscode.jsx', H + 'MouseBall.jsx', H + 'mouse-ball-model.mjs', H + 'screen-mouse-ball.jsx', 'services/browser-*.js', 'routes/browser-*.js', 'services/agent-skills.js', 'services/agent-skills-wanted.js',
         'routes/agent-skills.js', 'services/shared-rules.js', 'routes/shared-rules.js', 'routes/claude-code.js', 'lib/claude-managed.js', 'services/vscode-*.js', 'routes/vscode-*.js', 'services/mac-app-autobuild.js', 'plugins/**', 'apps/macos/**', 'apps/ios/**', 'scripts/ios-app/**', 'apps/android/**', 'scripts/android-app/**', 'services/android-apk.js', 'services/app-pairing.js', 'public/js/app-pair.js', 'public/app-pair.html'],
       tests: ['scripts/test-h5-market-browser.cjs', 'scripts/test-h5-notifier-browser.cjs', 'scripts/test-h5-browser-ext-browser.cjs', 'scripts/test-h5-agent-skills-browser.cjs', 'scripts/test-h5-shared-rules-browser.cjs', 'scripts/test-h5-claude-code-browser.cjs',
-        'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-iphone-app-browser.cjs', 'scripts/test-h5-android-app-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs',
+        'scripts/test-h5-mac-app-browser.cjs', 'scripts/test-h5-iphone-app-browser.cjs', 'scripts/test-h5-android-app-browser.cjs', 'scripts/test-h5-skip-rules-browser.cjs', 'scripts/test-h5-vscode-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs',
         'scripts/test-h5-telegram-relay-browser.cjs'],
     },
     {

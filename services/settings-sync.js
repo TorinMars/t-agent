@@ -48,7 +48,7 @@ const NEVER = Object.freeze({ updated_at: 0, updated_by: '', hash: null });
 const SCOPES = Object.freeze({
   translate: 'shared', voice: 'shared', oss: 'shared', 'oss-agent-access': 'shared', 'agent-config': 'shared',
   'attention-summary': 'shared', 'attention-guide': 'shared', 'notify-rules': 'shared',
-  'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'usage-record': 'shared',
+  'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'android-skip-rules': 'shared', 'usage-record': 'shared',
   'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-enabled': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
   'agent-skills-wanted': 'shared', 'shared-rules': 'shared', 'main-engine': 'shared',
   workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device',
@@ -685,6 +685,10 @@ function defaultRegistry({ db, sessionSecret }) {
     // The browser workflows (services/browser-workflows.js): the workflows, their tombstones and the run records travel as one value and are merged
     // per workflow on import (newest wins, a deletion beats an older edit); a null from a peer is a no-op.
     entry('browser-workflows', () => require('./browser-workflows')),
+    // The rule sets of "Skipping splash ads and pop-ups" in the Android app (services/android-skip-rules.js): the sets, their switches and the apps where it is
+    // off travel as one value, merged per set, per app and for the built-in switch on import (the newer wins, a deleted set is a tombstone); a null from a
+    // peer is a no-op. The phone fetches the merged rules from its engine.
+    entry('android-skip-rules', () => require('./android-skip-rules')),
     // The switch "Record button use" of the usage data (services/ui-events.js): one choice for every linked engine.
     entry('usage-record', () => require('./ui-events')),
     // The switches "Record time" and "Write a weekly digest" of the usage time and memories (services/usage-time.js); the rows have their own sync.

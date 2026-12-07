@@ -188,6 +188,34 @@ function createBrowserApprovals({
     return readStore().rules.filter(rule => rule.session_key === sessionKey)
       .map(rule => ({ site: rule.site, kinds: rule.kinds.slice() }));
   }
+  // The "Always allow" rules of a session that was replaced by another one (a scheduled prompt continues its conversation in a new session when the old one was
+  // deleted, "Browser rules move" in docs/design/attention-prompt-schedules.md): every rule of `oldKey` goes to `newKey` with the new session's labels, and is
+  // merged into the rule of the same site that `newKey` has already (their kinds are joined). The 300-rule limit is not touched (a merge only removes rules). -> how many rules moved.
+  function moveSession(oldKey, newKey, labels = null) {
+    if (typeof oldKey !== 'string' || typeof newKey !== 'string' || !oldKey || !newKey || oldKey === newKey) return 0;
+    const store = readStore();
+    const moving = store.rules.filter(rule => rule.session_key === oldKey);
+    if (!moving.length) return 0;
+    let session = labels && isPlainObject(labels) ? { name: cleanText(labels.name, 60), task_title: cleanText(labels.task_title, 80), agent: cleanText(labels.agent, 20) || null } : null;
+    if (!session) {
+      const [, task, terminal] = newKey.split('|');
+      session = labelsOf(describe, { task_id: task, terminal_id: terminal }, String(terminal || ''));
+    }
+    for (const rule of moving) {
+      const same = store.rules.find(other => other !== rule && other.session_key === newKey && other.site === rule.site);
+      if (same) {
+        for (const kind of rule.kinds) if (!same.kinds.includes(kind) && same.kinds.length < MAX_KINDS) same.kinds.push(kind);
+        same.session = { ...session };
+        store.rules.splice(store.rules.indexOf(rule), 1);
+      } else {
+        rule.session_key = newKey;
+        rule.session = { ...session };
+      }
+    }
+    writeStore(store);
+    announceRules();
+    return moving.length;
+  }
   // Tells every online browser that lists `approval` that the saved rules changed.
   function announceRules() {
     if (!bridge) return;
@@ -502,6 +530,7 @@ function createBrowserApprovals({
 
   return {
     attach,
+    moveSession,
     list,
     get,
     answer,

@@ -1,4 +1,4 @@
-// Run records over HTTP ("Run records" in docs/design/attention-schedules.md): GET /api/attention/:id/runs and /runs/:runId/log with the session and
+// Run records over HTTP ("Run records" in docs/design/attention-schedule-runs.md): GET /api/attention/:id/runs and /runs/:runId/log with the session and
 // tokens (a terminal's own token may read them), `run` in the answer of run now, /v1/attention with the capability attention:runs, the proxy of a
 // connected service (/api/remote-servers/:id/attention: forwarded, an older engine 501 ATTENTION_RUNS_UNSUPPORTED, an unreachable one 502), and the
 // CLI commands `t-attention runs` and `t-attention log`. The offline copy's 409 is in attention-copy.test.js.

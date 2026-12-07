@@ -1,15 +1,19 @@
 package local.tagent.android
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
 import android.webkit.CookieManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -27,12 +31,13 @@ import local.tagent.android.core.Notices
 import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.OemHint
 import local.tagent.android.core.SavedEngine
+import local.tagent.android.core.SkipAdStats
 import local.tagent.android.core.UpdateCheck
 import local.tagent.android.core.UpdateCheckState
 import local.tagent.android.core.Urls
 
 /**
- * App settings: the engines, this phone's lock, the version and the update, and sign out. It changes only the lock switch itself; the
+ * App settings: the engines, notifications, skipping of splash ads and pop-ups, this phone's lock, the version and the update, and sign out. It changes only the lock switch itself; the
  * other actions are returned to MainActivity as a result code, because the web view lives there.
  */
 class SettingsActivity : AppCompatActivity() {
@@ -43,6 +48,8 @@ class SettingsActivity : AppCompatActivity() {
         const val RESULT_CONNECT_ANOTHER = RESULT_FIRST_USER + 1
         const val RESULT_SIGNED_OUT = RESULT_FIRST_USER + 2
         const val RESULT_OPEN_LINKED = RESULT_FIRST_USER + 3
+        /** "Manage rules": MainActivity opens the page's Settings at the Android app part. */
+        const val RESULT_MANAGE_RULES = RESULT_FIRST_USER + 4
     }
 
     private lateinit var list: LinearLayout
@@ -66,6 +73,9 @@ class SettingsActivity : AppCompatActivity() {
     private var notifyBox: LinearLayout? = null
     private var connectionSubtitle: TextView? = null
     private var parent: LinearLayout? = null
+
+    /** The rows of the "Skip splash ads and pop-ups" section: built again when this screen comes back (the person turns the service on in Android's settings). */
+    private var skipBox: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -158,6 +168,12 @@ class SettingsActivity : AppCompatActivity() {
         notifyBox = notifications
         buildNotifications()
 
+        val skip = LinearLayout(this)
+        skip.orientation = LinearLayout.VERTICAL
+        list.addView(skip)
+        skipBox = skip
+        buildSkipAds()
+
         if (AppLock.isAvailable(this)) {
             section(R.string.settings_phone)
             val lock = row(getString(R.string.settings_lock), getString(R.string.settings_lock_detail))
@@ -194,6 +210,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onStart()
         NotificationService.listener = { showConnectionState() }
         if (notifyBox != null) buildNotifications()
+        if (skipBox != null) buildSkipAds()
     }
 
     override fun onStop() {
@@ -255,6 +272,110 @@ class SettingsActivity : AppCompatActivity() {
         } finally {
             parent = null
         }
+    }
+
+    // ---- Skip splash ads and pop-ups ("Skipping splash ads and pop-ups" in docs/design/android-app.md) ----
+
+    private fun skipServiceOn(): Boolean {
+        val manager = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
+        return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
+            val service = it.resolveInfo.serviceInfo
+            service.packageName == packageName && service.name == SkipAdService::class.java.name
+        }
+    }
+
+    private fun appLabel(name: String): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(name, 0)).toString()
+    } catch (e: PackageManager.NameNotFoundException) {
+        name
+    }
+
+    private fun buildSkipAds() {
+        val box = skipBox ?: return
+        box.removeAllViews()
+        parent = box
+        try {
+            section(R.string.settings_skip_ads)
+            row(getString(R.string.settings_skip_intro), null)
+            val on = skipServiceOn()
+            val state = row(getString(R.string.settings_skip_state), getString(if (on) R.string.settings_skip_state_on else R.string.settings_skip_state_off)) { openAccessibilitySettings() }
+            state.action.visibility = View.VISIBLE
+            state.action.setText(R.string.settings_skip_open)
+            state.action.setOnClickListener { openAccessibilitySettings() }
+            if (!on && Build.VERSION.SDK_INT >= 33) {
+                val hint = row(getString(R.string.settings_skip_restricted), getString(R.string.settings_skip_restricted_detail)) { openAppDetails() }
+                hint.action.visibility = View.VISIBLE
+                hint.action.setText(R.string.settings_skip_restricted_open)
+                hint.action.setOnClickListener { openAppDetails() }
+            }
+            val manage = row(getString(R.string.settings_skip_rules), getString(R.string.settings_skip_rules_detail)) { manageRules() }
+            manage.action.visibility = View.VISIBLE
+            manage.action.setText(R.string.settings_skip_rules_manage)
+            manage.action.setOnClickListener { manageRules() }
+
+            val stats = SkipAdStats(PrefsStore(this, SkipAdFiles.PREFS)).snapshot()
+            row(getString(R.string.settings_skip_counts), getString(R.string.settings_skip_counts_value, stats.ads, stats.popups))
+            if (stats.apps.isEmpty()) {
+                row(getString(R.string.settings_skip_none), null)
+            } else {
+                val rules = SkipRulesFile(this).read()
+                for (app in stats.apps) {
+                    val label = appLabel(app.packageName)
+                    val lastText = DateUtils.formatDateTime(this, app.lastMs, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)
+                    val item = row(label, getString(R.string.settings_skip_app_detail, app.ads, app.popups, lastText))
+                    // The switch is the shared list of apps where skipping is off (kept by the engine); it is on while the app is not in that list.
+                    item.toggle.visibility = View.VISIBLE
+                    item.toggle.contentDescription = getString(R.string.settings_skip_app_switch, label)
+                    item.toggle.isChecked = app.packageName !in rules.offApps
+                    item.view.setOnClickListener { item.toggle.performClick() }
+                    item.toggle.setOnClickListener { setSkipInApp(app.packageName, item.toggle) }
+                }
+                val reset = row(getString(R.string.settings_skip_reset), getString(R.string.settings_skip_reset_detail)) { confirmResetSkips() }
+                reset.title.setTextColor(getColor(R.color.error))
+            }
+        } finally {
+            parent = null
+        }
+    }
+
+    private fun openAccessibilitySettings() = startSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+
+    private fun manageRules() {
+        setResult(RESULT_MANAGE_RULES)
+        finish()
+    }
+
+    // The per-app switch changes the shared list on the engine; the copy on the phone follows once the engine took it.
+    private fun setSkipInApp(name: String, toggle: SwitchMaterial) {
+        val base = connectedUrl ?: store.notifyBase ?: engine?.primaryUrl
+        val skipHere = toggle.isChecked
+        if (base == null) {
+            toggle.isChecked = !skipHere
+            Toast.makeText(this, R.string.settings_skip_app_failed, Toast.LENGTH_LONG).show()
+            return
+        }
+        SkipRulesSync.setOffApp(base, name, off = !skipHere) { taken ->
+            if (isFinishing || isDestroyed) return@setOffApp
+            if (taken) {
+                SkipRulesSync.fetch(this, base, force = true)
+            } else {
+                toggle.isChecked = !skipHere
+                Toast.makeText(this, R.string.settings_skip_app_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun confirmResetSkips() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_skip_reset_title)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.settings_skip_reset_confirm) { _, _ ->
+                SkipAdStats(PrefsStore(this, SkipAdFiles.PREFS)).reset()
+                buildSkipAds()
+            }
+            .show()
+            .getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+            .setTextColor(getColor(R.color.error))
     }
 
     private fun startSettings(intent: Intent) {

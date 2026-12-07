@@ -108,6 +108,8 @@ async function openPage(browser, { viewport, touch }) {
       server.tasks.push(created);
       return json(created, 201);
     }
+    // The scheduled tasks bound to what is deleted (docs/design/attention-prompt-schedules.md): none here.
+    if (/\/attention\/bound$/.test(p)) return json({ items: [] });
     if (p === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }, { key: 'todo', name: 'To do', sort_order: 2 }, { key: 'done', name: 'Done', sort_order: 3 }]);
     m = p.match(/^\/api\/tasks\/(\d+)$/);
     if (m) {

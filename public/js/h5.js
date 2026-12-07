@@ -1561,6 +1561,9 @@
     const item = from && (findTask(from, dialog.id) || archivedByRef(taskRef(from, dialog.id))); // also from the Archived section
     if (!item || dialog.busy) return;
     patchDialog({ busy: true, error: '' });
+    // The scheduled tasks that send to a session of this task (a session of the task is asked with the task: `tasks=`).
+    const gate = await boundGate('task-delete', from, { tasks: [ui.boundSchedules.taskKey(sessionInstance(from), item.id)] }, [{ raw: item.title }]);
+    if (!gate.go) { patchDialog({ busy: false }); return; }
     let result;
     try {
       result = await api('DELETE', `${from.tasksBase}/${item.id}${deleteDirectory ? '?delete_directory=1' : ''}`);
@@ -1683,6 +1686,8 @@
     const item = from && findTask(from, dialog.id);
     if (!item) { ui.set({ taskDialog: null }); return; } // it left the list meanwhile
     patchDialog({ busy: true, error: '' });
+    const gate = await boundGate('task-archive', from, { tasks: [ui.boundSchedules.taskKey(sessionInstance(from), item.id)] }, [{ raw: item.title }]);
+    if (!gate.go) { patchDialog({ busy: false }); return; }
     try { await api('POST', `${from.tasksBase}/${item.id}/archive`); }
     catch (error) {
       // No such route on this server (an HTML 404, unlike the JSON of a task that is gone), or the proxy says the Engine is too old: the task stays.
@@ -2427,18 +2432,60 @@
     if (wasCurrent && (!terminalId || terminalId === hidden.opened)) { switchTerminal(row); closeTasks(); }
     else renderTabs();
   }
+  // ── The scheduled tasks bound to what is deleted ("Deleting a session" in docs/design/attention-prompt-schedules.md) ──
+  // Before a session is deleted, or a task is deleted or archived, the page asks the engine that keeps the tasks `GET .../attention/bound` (the prompt schedules
+  // that send to it), at most BOUND_LIMIT_MS: this machine's route (which goes to the main engine when there is one) and, for a session of another engine, that
+  // engine's own through the proxy (an older one answers 501 and has none). A failed or late answer is never taken as "none": the question then says it could not check.
+  const attentionBaseOf = from => (from === LOCAL ? '/api/attention' : `${from.activityBase}/attention`);
+  async function boundAsk(from, query) {
+    const bound = ui.boundSchedules;
+    const bases = [...new Set(['/api/attention', attentionBaseOf(from)])];
+    const asks = bases.map(base => api('GET', bound.boundPath(base, query)).then(answer => ({ base, items: answer && Array.isArray(answer.items) ? answer.items : [] }), error => {
+      if (error && error.status === 501) return { base, items: [] }; // an engine without the route has no such schedule
+      throw error;
+    }));
+    let timer = null;
+    const limit = new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('timeout')), bound.BOUND_LIMIT_MS); });
+    try {
+      const answers = await Promise.race([Promise.all(asks), limit]);
+      return { items: bound.mergeBound(answers), failed: false };
+    } catch { return { items: [], failed: true }; } finally { clearTimeout(timer); }
+  }
+  // The question before a delete or an archive: `kind` 'session' | 'task-delete' | 'task-archive'. -> { go: false } (Cancel), { go: true, paused: n } (the schedules
+  // were paused first when the person chose "Pause them and ..."), or { go: true, asked: true/false } when nothing was bound. `lead`: the lines that name the session or task.
+  async function boundGate(kind, from, query, lead) {
+    const bound = ui.boundSchedules;
+    const found = await boundAsk(from, query);
+    const question = bound.boundQuestion(kind, { items: found.items, failed: found.failed, lead, say: tr });
+    if (!question) return { go: true, paused: 0, asked: false };
+    const answer = await ui.confirm(question);
+    if (!answer) return { go: false };
+    if (answer !== 'extra') return { go: true, paused: 0, asked: true };
+    let paused = 0;
+    for (const item of found.items) {
+      if (item.paused) continue;
+      try { await api('POST', `${item.base}/${encodeURIComponent(item.id)}/pause`, { reason: bound.PAUSE_REASON }); paused += 1; }
+      catch (error) { tell(`${tr('Could not pause the scheduled task')} ${item.title}: ${error.message}`, 'error'); }
+    }
+    return { go: true, paused, asked: true };
+  }
+  const sessionInstance = from => from.instanceId || '';
   async function deleteTerminal(target) {
     const { row } = target;
+    const bound = ui.boundSchedules;
+    const gate = await boundGate('session', target.from, { sessions: [bound.sessionKey(sessionInstance(target.from), target.taskId, row.terminal_id)] }, whichSession(target));
+    if (!gate.go) return;
     if (await deleteUndoRuns(target.from)) {
       closeTerminalMenu();
       let wasCurrent;
       try { wasCurrent = await controlTerminal(target, 'delete-later'); }
       catch (error) { tell(`Could not delete the terminal: ${error.message}`, 'error'); return; }
       const hidden = hideDeleted(target, wasCurrent);
-      ui.notify('Session deleted', 'info', { action: { label: 'Undo', run: () => void undoDelete(target, wasCurrent, hidden) }, ms: UNDO_MS });
+      // Undo brings the session back, not the schedules that were paused: the notice says so.
+      ui.notify(bound.pausedNote(gate.paused, tr), 'info', { action: { label: 'Undo', run: () => void undoDelete(target, wasCurrent, hidden) }, ms: UNDO_MS });
       return;
     }
-    if (!await ui.confirm({ title: tr('Delete this session?'), body: [...whichSession(target), tr('It ends the programs in it. Its terminal and the history on this page are removed.')], confirmLabel: tr('Delete'), destructive: true })) return;
+    if (!gate.asked && !await ui.confirm({ title: tr('Delete this session?'), body: [...whichSession(target), tr('It ends the programs in it. Its terminal and the history on this page are removed.')], confirmLabel: tr('Delete'), destructive: true })) return;
     closeTerminalMenu();
     try {
       const wasCurrent = await controlTerminal(target, 'delete');
@@ -5249,6 +5296,15 @@
       try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
       // Once the switch is known: a link into Learn opens Sessions (the page as it is) while English learning is off.
       if (LEARN_VIEWS.test(learnView)) void learnEnabledFirst.then(() => ui.actions.openLearn(learnView === 'coach' ? 'chat' : learnView));
+    }
+    // Or with a link to a part of Settings (?settings=android-app, "Manage rules" of the Android app): the settings sheet opens on that group or part (openSettings;
+    // an id it does not know shows the sheet as it is). Taken out of the address at once, like openTerminal.
+    if (query.has('settings')) {
+      const settingsId = query.get('settings') || '';
+      query.delete('settings');
+      const rest = query.toString();
+      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
+      if (!PANE && /^[a-z][a-z0-9-]{0,39}$/.test(settingsId)) setTimeout(() => ui.actions.openSettings(settingsId), 0);
     }
     // The session to open: the first of the cached shared Recent list (the server's list may change it once, `evaluateStart`), else what this window showed
     // last. The remembered service is assumed until the list of services says otherwise: its tasks are asked for at the same time as that list. Its object is put

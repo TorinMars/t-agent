@@ -110,11 +110,83 @@ const root = path.resolve(__dirname, '..');
     assert.equal(cos.ok.url, 'https://images.example/k.png');
     assert.ok(cos.log.status.includes('Uploading image to COS…'));
     oss = route => route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/xml', body: '<Error><Code>SignatureDoesNotMatch</Code></Error>' });
-    assert.match((await run(PNG)).error, /COS rejected the upload \(SignatureDoesNotMatch\)\. Check the bucket permissions and the SecretId and SecretKey/);
+    assert.match((await run(PNG)).error, /^COS rejected the upload \(SignatureDoesNotMatch\) · The signature was not accepted\. Check the SecretId and SecretKey, and that this device's clock is right$/);
     oss = route => route.fulfill({ status: 502, headers: { 'access-control-allow-origin': '*' }, body: 'bad gateway' });
     assert.match((await run(PNG)).error, /^COS rejected the upload \(HTTP 502\)/);
     oss = route => route.abort('failed');
     assert.match((await run(PNG)).error, /^Could not upload to COS\./);
-    console.log('Direct OSS upload: byte sniffing, images and other files, size limits, signed form POST, Client refusals, OSS error codes and CORS/network failures passed.');
+
+    // Why OSS or COS refused: the code, what to change and the service's own words. A referer refusal names this page's address.
+    const refuse = (code, message) => route => route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/xml', body: `<Error><Code>${code}</Code><Message>${message}</Message><RequestId>ABC</RequestId></Error>` });
+    policy = route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ host: 'https://bucket.oss.test', fields: { key: 'a/b.png', policy: 'p'.repeat(40) }, url: 'https://images.example/a/b.png', expiresAt: null }) });
+    oss = refuse('AccessDenied', 'You are denied by bucket referer policy.');
+    assert.equal((await run(PNG)).error, "OSS rejected the upload (AccessDenied) · The bucket's hotlink protection does not allow uploads from http://app.test. In the OSS console, add http://app.test to the Referer whitelist of the bucket, or allow an empty Referer · OSS said: “You are denied by bucket referer policy.”");
+    oss = refuse('AccessDenied', 'Invalid according to Policy: Policy Condition failed: [&quot;content-length-range&quot;, 10, 10]');
+    assert.match((await run(PNG)).error, /^OSS rejected the upload \(AccessDenied\) · The file's size changed while it was being read\. Pick the file again · OSS said: “Invalid according to Policy: Policy Condition failed: \["content-length-range", 10, 10\]”$/);
+    oss = refuse('AccessDenied', 'Access Denied.');
+    assert.match((await run(PNG)).error, /RAM permissions \(oss:PutObject on the bucket\)/);
+    oss = refuse('AccessDenied', `the policy ${'p'.repeat(40)} was refused`);
+    assert.ok(!(await run(PNG)).error.includes('p'.repeat(40)), 'a field of the signed form never appears in the message');
+
+    // The true size: the policy is signed for the bytes that go up, not for the size the picker reported (an Android content provider).
+    oss = route => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '' });
+    calls.length = 0;
+    posted.length = 0;
+    const lying = await page.evaluate(async () => {
+      const log = { status: [], progress: [] };
+      const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])], 'IMG_1.HEIC', { type: 'image/heic' });
+      Object.defineProperty(file, 'size', { value: 99999 });
+      try { return { ok: await OssDirect.upload(file, { status() {}, progress() {} }) }; } catch (error) { return { error: error.message }; }
+    });
+    assert.equal(lying.ok && lying.ok.image, true, JSON.stringify(lying));
+    assert.deepEqual(calls[0], ['policy', { type: 'image/png', size: 12 }, 'XMLHttpRequest'], 'the size is that of the bytes read, and the type is told from them');
+    // A file that reports no size at all is read, not refused as empty; its name and type are kept for the form.
+    calls.length = 0;
+    posted.length = 0;
+    const unknown = await page.evaluate(async () => {
+      const file = new File([new Uint8Array([7, 7, 7, 7, 7])], 'photo.heic', { type: 'image/heic' });
+      Object.defineProperty(file, 'size', { value: 0 });
+      try { return { ok: await OssDirect.upload(file, { status() {}, progress() {} }) }; } catch (error) { return { error: error.message }; }
+    });
+    assert.equal(unknown.ok && unknown.ok.image, false, JSON.stringify(unknown));
+    assert.deepEqual(calls[0], ['policy', { kind: 'file', type: 'image/heic', size: 5, name: 'photo.heic' }, 'XMLHttpRequest']);
+    assert.ok(posted[0].toString('latin1').includes('filename="photo.heic"'), 'the file part keeps its name');
+    // The type field the form sends is the signed one, even when the browser's type is another (HEIC with no type, a type with parameters).
+    policy = route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ host: 'https://bucket.oss.test', fields: { key: 'a/h.heic', 'Content-Type': 'application/octet-stream', policy: 'p' }, url: 'https://images.example/a/h.heic', expiresAt: null }) });
+    posted.length = 0;
+    const untyped = await run([1, 2, 3], { name: 'IMG_2.HEIC', type: '' });
+    assert.equal(untyped.ok.image, false);
+    const untypedForm = posted[0].toString('latin1');
+    assert.equal(untypedForm.match(/name="Content-Type"\r\n\r\n([^\r]*)/)[1], 'application/octet-stream');
+    // The sniffer reads the bytes that are sent, not the original file.
+    policy = route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ host: 'https://bucket.oss.test', fields: { key: 'k', policy: 'p' }, url: 'https://images.example/k', expiresAt: null }) });
+    calls.length = 0;
+    await page.evaluate(async () => {
+      const file = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1])], 'a.jpg', { type: 'image/jpeg' });
+      file.slice = () => { throw new Error('the original file was sniffed'); };
+      await OssDirect.upload(file, { status() {}, progress() {} });
+    });
+    assert.deepEqual(calls[0], ['policy', { type: 'image/jpeg', size: 5 }, 'XMLHttpRequest']);
+    // A file that cannot be read says so and sends nothing.
+    calls.length = 0;
+    const unreadable = await page.evaluate(async () => {
+      const file = new File([new Uint8Array([1, 2])], 'gone.bin', { type: 'application/octet-stream' });
+      file.arrayBuffer = () => Promise.reject(new DOMException('gone', 'NotReadableError'));
+      try { await OssDirect.upload(file, { status() {}, progress() {} }); return 'ok'; } catch (error) { return error.message; }
+    });
+    assert.equal(unreadable, 'Could not read the file. Pick it again');
+    assert.deepEqual(calls, []);
+    // Above 32 MiB the file is not read into memory: it goes as it is, with the size it reports.
+    calls.length = 0;
+    const large = await page.evaluate(async () => {
+      const chunk = new Uint8Array(1024 * 1024);
+      const file = new File(Array.from({ length: 33 }, () => chunk), 'big.bin', { type: 'application/octet-stream' });
+      let read = false;
+      file.arrayBuffer = async () => { read = true; return new ArrayBuffer(0); };
+      try { await OssDirect.upload(file, { status() {}, progress() {} }); return { read, memory: OssDirect.MEMORY_BYTES }; } catch (error) { return { error: error.message }; }
+    });
+    assert.deepEqual(large, { read: false, memory: 32 * 1024 * 1024 });
+    assert.equal(calls[0][1].size, 33 * 1024 * 1024);
+    console.log('Direct OSS upload: byte sniffing, images and other files, size limits, signed form POST, Client refusals, OSS error codes with their reasons, the true size of a picked file and CORS/network failures passed.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

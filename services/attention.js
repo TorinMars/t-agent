@@ -45,12 +45,19 @@ const FIELDS = ['title', 'notes', 'status', 'priority', 'due_date', 'source', 'e
 // The JSON columns of an item (returned parsed).
 const JSON_FIELDS = new Set(['meta', 'schedule', 'then_action']);
 // The schedule columns the server keeps (not settable by a body): the next fire time, waiting | due, and the history of the runs.
-const SCHEDULE_COLUMNS = ['next_at', 'schedule_state', 'runs', 'last_fired_at', 'last_done_at', 'snoozed_until'];
+const SCHEDULE_COLUMNS = ['next_at', 'schedule_state', 'runs', 'last_fired_at', 'last_done_at', 'snoozed_until', 'paused_at', 'wait_until'];
 // The note a prompt firing leaves when it could not send (English; Chinese in public/js/i18n-zh-server.js). {1} is HH:mm on the owner engine.
 const PROMPT_NOTES = {
   busy: time => `The session was busy at ${time}; the prompt was not sent`,
   stopped: time => `The session was not running at ${time}; the prompt was not sent`,
   gone: time => `The session was not found at ${time}; the prompt was not sent`,
+  // A delivery that waited, or could not continue the conversation ("Delivering a prompt" in docs/design/attention-prompt-schedules.md).
+  busyTimeout: (minutes, time) => `The session stayed busy for ${minutes} min; the prompt was not sent at ${time}`,
+  taskGone: time => `The task of this prompt was deleted; the prompt was not sent at ${time}`,
+  taskArchived: time => `The task of this prompt was archived; the prompt was not sent at ${time}`,
+  notOpened: time => `The conversation could not be continued at ${time}; the prompt was not sent`,
+  stoppedWaiting: time => `Waiting was stopped at ${time}; the prompt was not sent`,
+  unreachable: time => `The device of the session could not be reached at ${time}; the prompt was not sent`,
 };
 // The notes a script run leaves when it did not end well ({1}: its exit status or minutes, then HH:mm).
 const SCRIPT_NOTES = {
@@ -58,7 +65,7 @@ const SCRIPT_NOTES = {
   timeout: (minutes, time) => `Script stopped after ${minutes} min at ${time}`,
   ended: (_, time) => `Script stopped at ${time}`,
   start: (_, time) => `Script could not start at ${time}`,
-  // A tcli call of the run was refused (its schedule grant was revoked, lacks the scope or is not known; "Schedule grants" in docs/design/attention-schedules.md).
+  // A tcli call of the run was refused (its schedule grant was revoked, lacks the scope or is not known; "Schedule grants" in docs/design/attention-schedule-runs.md).
   refused: (message, time) => `tcli was refused at ${time}: ${message}`,
 };
 // Why a schedule grant ended (English; Chinese in public/js/i18n-zh-server.js). The relays show it: "The authorization of the scheduled task “X” was revoked: <reason>".
@@ -69,12 +76,12 @@ const GRANT_REASONS = {
   moved: 'The script moved to another engine',
 };
 // A note of a firing (cleared again when a later run goes well or the run is done).
-const PROMPT_NOTE = /^(The session was (busy|not running|not found) at \d\d:\d\d; the prompt was not sent|Script (failed \(exit \d+\)|stopped after \d+ min|stopped|could not start) at \d\d:\d\d|tcli was refused at \d\d:\d\d: [^\n]*)$/;
+const PROMPT_NOTE = /^(The session was (busy|not running|not found) at \d\d:\d\d; the prompt was not sent|The session stayed busy for \d+ min; the prompt was not sent at \d\d:\d\d|The task of this prompt was (deleted|archived); the prompt was not sent at \d\d:\d\d|The conversation could not be continued at \d\d:\d\d; the prompt was not sent|Waiting was stopped at \d\d:\d\d; the prompt was not sent|The device of the session could not be reached at \d\d:\d\d; the prompt was not sent|Script (failed \(exit \d+\)|stopped after \d+ min|stopped|could not start) at \d\d:\d\d|tcli was refused at \d\d:\d\d: [^\n]*)$/;
 // The script runs one item keeps an entry for (older ones go when a run starts).
 const SCRIPT_RUNS_KEPT = 5;
 // The key of a script run entry: its run id (a run in the background) or its terminal id (a run in a terminal, older versions and older engines).
 const runKey = run => (run && (run.run_id || run.terminal_id)) || null;
-// The one-line summaries of run records ("Run records" in docs/design/attention-schedules.md; Chinese in public/js/i18n-zh-server.js). A missed
+// The one-line summaries of run records ("Run records" in docs/design/attention-schedule-runs.md; Chinese in public/js/i18n-zh-server.js). A missed
 // count is a part of its own after " · ".
 const RUN_SUMMARIES = {
   remind: () => 'Reminder fired',
@@ -83,6 +90,20 @@ const RUN_SUMMARIES = {
   stopped: () => 'Prompt not sent: the session is not running',
   gone: () => 'Prompt not sent: the session was not found',
   skipped: () => 'Skipped: the last run is still running',
+  skippedPrompt: () => 'Skipped: the last prompt is still waiting for its session',
+  // A prompt that waits for its session to be idle (the owner engine's clock), and the parts of its summary once it was sent or could not be.
+  waiting: until => `Waiting for the session to be idle (up to ${until})`,
+  reboundDeleted: () => 'rebound from a deleted session',
+  notResumed: () => 'the earlier conversation could not be resumed',
+  restarted: () => 'the session was started again',
+  engineOldPrompt: name => `${name} needs an update to wait for a busy session`,
+  busyTimeout: minutes => `Prompt not sent: the session stayed busy for ${minutes} min`,
+  taskGone: () => 'Prompt not sent: the task was deleted',
+  taskArchived: () => 'Prompt not sent: the task was archived',
+  notOpened: () => 'Prompt not sent: the conversation could not be continued',
+  stoppedWaiting: () => 'Prompt not sent: you stopped waiting',
+  edited: () => 'Prompt not sent: the schedule was changed while it waited',
+  unreachable: name => `Prompt not sent: ${name} could not be reached`,
   paused: () => 'Skipped: English learning is off',
   script: () => 'Script running',
   noStart: () => 'Script did not start',
@@ -445,7 +466,7 @@ function ensureTreeColumns(db) {
 // the column exists on an older database): the timer reads the items due from it.
 function ensureScheduleColumns(db) {
   const columns = db.prepare('PRAGMA table_info(attention_items)').all().map(column => column.name);
-  for (const column of ['schedule', 'then_action', 'next_at', 'schedule_state', 'last_fired_at', 'last_done_at', 'script_runs', 'snoozed_until']) {
+  for (const column of ['schedule', 'then_action', 'next_at', 'schedule_state', 'last_fired_at', 'last_done_at', 'script_runs', 'snoozed_until', 'paused_at', 'wait_until']) {
     if (!columns.includes(column)) db.exec(`ALTER TABLE attention_items ADD COLUMN ${column} TEXT`);
   }
   if (!columns.includes('runs')) db.exec('ALTER TABLE attention_items ADD COLUMN runs INTEGER NOT NULL DEFAULT 0');
@@ -470,7 +491,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const remoteStarting = new Set();
   const remoteAction = action => Boolean(remotePrompts && action && action.instance && action.instance !== remotePrompts.instance());
 
-  // ---- Schedule grants ("Schedule grants" in docs/design/attention-schedules.md, services/schedule-grants.js) ----
+  // ---- Schedule grants ("Schedule grants" in docs/design/attention-schedule-runs.md, services/schedule-grants.js) ----
   // The own authorization of a script action for tcli, kept on the engine that runs the script. Saving a script action issues it (or brings its scopes and title
   // up to date), a changed script text replaces it, deleting the item, removing the action, changing its kind or moving it to another engine revokes it. Another
   // engine is asked over the service link (adapter.syncGrant, adapter.revokeGrant); a save never fails for a grant, and an engine that is away issues it at the
@@ -687,7 +708,10 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     // A script sent back without `grant_scopes` (the CLI, an older page) keeps the saved ones: an edit never widens what the script may use.
     const scopes = action.kind === 'script' && !action.grant_scopes && saved.grant_scopes ? { grant_scopes: saved.grant_scopes } : {};
     const instance = !action.instance && saved.instance ? { instance: saved.instance } : {};
-    return Object.keys({ ...scopes, ...instance }).length ? JSON.stringify({ ...action, ...scopes, ...instance }) : text;
+    // A prompt sent back without its conversation, busy wait or acknowledgement of the frequency warning keeps the saved ones.
+    const extras = {};
+    if (action.kind === 'prompt') for (const key of ['agent_session', 'busy_wait_min', 'frequency_ack_at']) if (action[key] === undefined && saved[key] !== undefined) extras[key] = saved[key];
+    return Object.keys({ ...scopes, ...instance, ...extras }).length ? JSON.stringify({ ...action, ...scopes, ...instance, ...extras }) : text;
   }
   // An action without `instance` names this engine's session or task: it says so (once the engines are linked, so a task handed over or read on the
   // main engine later still runs here).
@@ -727,6 +751,17 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   function scheduleStatus(before, status, at, atMs) {
     const schedule = parseJson(before.schedule);
     if (!schedule || status === before.status) return {};
+    // A paused schedule stays paused: a recurring item that is done goes back to To do without a next time; an item that ends leaves the pause.
+    if (before.paused_at) {
+      if (status === 'done' && schedule.kind === 'repeat') {
+        return {
+          last_done_at: at, next_at: null, schedule_state: 'paused', snoozed_until: null, status: 'todo', recurringDone: true,
+          ...(before.attention_reason && PROMPT_NOTE.test(before.attention_reason) ? { attention_reason: null } : {}),
+        };
+      }
+      if (FINISHED.has(status)) return { next_at: null, schedule_state: null, snoozed_until: null, paused_at: null, ...(status === 'done' ? { last_done_at: at } : {}) };
+      return {};
+    }
     if (status === 'done' && schedule.kind === 'repeat') {
       // Done while it waits (before its time): this time is skipped; done while it is due: the next time after now.
       const from = before.schedule_state === 'waiting' && before.next_at ? Math.max(atMs, Date.parse(before.next_at)) : atMs;
@@ -756,6 +791,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     if (tagent && isScript(fields.then_action)) throw scriptNeedsPerson();
     if (typeof fields.then_action === 'string') fields.then_action = ownInstance(fields.then_action);
     if (fields.then_action) checkPrompt(fields.then_action);
+    if (typeof fields.then_action === 'string') fields.then_action = settleAction(fields.then_action, { scheduleText: fields.schedule, tagent });
     if (!fields.title) throw invalid('title cannot be empty');
     checkParent(null, fields.parent_id);
     if (fields.external_ref && selectByRef.get(fields.external_ref)) {
@@ -826,6 +862,17 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     // which is what agents use: also not its schedule.
     if (tagent && (isScript(before.then_action) || isScript(changes.then_action)) && (changes.then_action !== undefined || changes.schedule !== undefined)) throw scriptNeedsPerson();
     if (changes.then_action) checkPrompt(changes.then_action);
+    // The conversation id and the frequency acknowledgement of a prompt action (settleAction); a changed rule alone can clear the acknowledgement.
+    {
+      const scheduleText = fields.schedule !== undefined ? fields.schedule : before.schedule;
+      if (typeof fields.then_action === 'string') {
+        const settled = settleAction(fields.then_action, { before, scheduleText, tagent });
+        if (settled !== fields.then_action) { fields.then_action = settled; if (before.then_action !== settled) changes.then_action = settled; else delete changes.then_action; }
+      } else if (fields.schedule !== undefined && fields.then_action === undefined && before.then_action) {
+        const settled = settleAction(before.then_action, { before, scheduleText, tagent });
+        if (settled !== before.then_action) changes.then_action = settled;
+      }
+    }
     const beforeContext = parseJson(before.context);
     const afterContext = mergeContext(beforeContext, tieToTerminal(context, beforeContext, tagent));
     const changedKeys = contextKeysChanged(beforeContext, afterContext);
@@ -838,6 +885,11 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const lengthOnly = changes.schedule !== undefined && scheduling.sameTiming(parseJson(changes.schedule), parseJson(before.schedule));
     if (changes.schedule !== undefined && !lengthOnly) {
       Object.assign(changes, scheduleStart(changes.schedule, changes.status !== undefined ? changes.status : before.status, atMs));
+      // A paused schedule stays paused with its new rule (resume works out the time); no schedule at all ends the pause.
+      if (before.paused_at) {
+        if (changes.schedule === null) changes.paused_at = null;
+        else { changes.next_at = null; changes.schedule_state = 'paused'; }
+      }
     } else if (changes.status !== undefined) {
       const { recurringDone: done = false, ...more } = scheduleStatus(before, changes.status, at, atMs);
       recurringDone = done;
@@ -878,7 +930,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const change = db.transaction(() => insertItem(parts, actor, defaultSource))();
     emit(change, parts);
     syncGrants(null, change.item);
-    return change.item;
+    return withWarnings(change.item, parts);
   }
 
   function update(id, body, { actor, tagent } = {}) {
@@ -888,8 +940,15 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       if (!before) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
       return updateRow(before, parts, actor) || { unchanged: true, item: rowToItem(before) };
     })();
-    if (!change.unchanged) { emit(change, parts); syncGrants(change.previous, change.item); }
-    return change.item;
+    if (!change.unchanged) { emit(change, parts); syncGrants(change.previous, change.item); settleDelivery(change); }
+    return withWarnings(change.item, parts);
+  }
+  // A prompt that waits for its session ends quietly when its action or schedule was changed or the item finished.
+  function settleDelivery(change) {
+    if (!change || !change.item || !deliveries.has(Number(change.item.id))) return;
+    const was = change.previous || {};
+    const now_ = change.item;
+    if (JSON.stringify(was.then_action) !== JSON.stringify(now_.then_action) || JSON.stringify(was.schedule) !== JSON.stringify(now_.schedule) || FINISHED.has(now_.status)) abortDelivery(now_.id);
   }
 
   // The listener path: create the item of this external_ref when it is missing, else update it. Returns { created, item }.
@@ -903,8 +962,8 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       if (!before) return insertItem({ ...parts, fields: { ...parts.fields, external_ref: externalRef } }, actor, defaultSource);
       return updateRow(before, parts, actor) || { unchanged: true, item: rowToItem(before) };
     })();
-    if (!change.unchanged) { emit(change, parts); syncGrants(change.previous, change.item); }
-    return { created: change.kind === 'created', item: change.item };
+    if (!change.unchanged) { emit(change, parts); syncGrants(change.previous, change.item); settleDelivery(change); }
+    return { created: change.kind === 'created', item: withWarnings(change.item, parts) };
   }
 
   // `children` ('lift' | 'delete'): what happens to the sub-tasks of a task that has some. Without it a task with sub-tasks is refused (409
@@ -941,6 +1000,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       }
       return out;
     })();
+    for (const change of changes) if (change.kind === 'deleted') abortDelivery(change.item.id);
     for (const change of changes) emit(change);
     for (const change of changes) if (change.kind === 'deleted') syncGrants(change.previous, null, { deleted: true });
     return true;
@@ -1080,29 +1140,30 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     let status = before.status;
     const schedule = parseJson(before.schedule);
     const nextAt = fields.next_at !== undefined ? fields.next_at : before.next_at;
-    if (schedule && schedule.kind === 'repeat' && nextAt) {
+    if (schedule && schedule.kind === 'repeat' && (nextAt || before.paused_at)) {
       if (FINISHED.has(status) || status === 'waiting_user' || status === 'working') status = 'todo';
-      fields.schedule_state = 'waiting';
+      fields.schedule_state = before.paused_at ? 'paused' : 'waiting';
     } else {
       status = 'done';
       fields.schedule_state = null;
       fields.next_at = null;
     }
     if (before.attention_reason && PROMPT_NOTE.test(before.attention_reason)) fields.attention_reason = null;
+    if (before.wait_until) fields.wait_until = null;
     return status;
   }
 
   // Inside a transaction: one firing of `before`. outcome: 'remind', 'sent' (the prompt is typed after the commit), why a prompt was not sent
   // ('busy', 'stopped', 'gone'), 'script' (the script starts after the commit) or 'skipped' (its last script run still runs: only the next time moves
   // on). manual: run now (a recurring item keeps its next time). Returns the change to publish.
-  function applyFiring(before, { outcome, manual, actor, atMs }) {
+  function applyFiring(before, { outcome, manual, actor, atMs, waitUntil = null }) {
     const at = iso(atMs);
     const schedule = parseJson(before.schedule);
     const missed = !manual && schedule && before.next_at ? scheduling.occurrencesBetween(schedule, Date.parse(before.next_at), atMs) : 1;
     const runs = (before.runs || 0) + (outcome === 'skipped' ? 0 : 1);
     let next = null;
     if (schedule && schedule.kind === 'repeat') {
-      next = manual && before.next_at && Date.parse(before.next_at) > atMs ? Date.parse(before.next_at) : scheduling.nextOccurrence(schedule, atMs, { runs });
+      next = before.paused_at ? null : manual && before.next_at && Date.parse(before.next_at) > atMs ? Date.parse(before.next_at) : scheduling.nextOccurrence(schedule, atMs, { runs });
     }
     const fields = { next_at: next === null ? null : iso(next) };
     if (before.snoozed_until && outcome !== 'skipped') fields.snoozed_until = null; // the rule's own firing (or run now) takes over from a later time
@@ -1117,6 +1178,12 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
         fields.schedule_state = schedule ? 'due' : null;
       } else if (outcome === 'sent') {
         status = runDone(before, fields, at);
+      } else if (outcome === 'waiting') {
+        // A prompt that waits for its session to be idle ("Delivering a prompt" in docs/design/attention-prompt-schedules.md): Working until it is sent or fails.
+        status = 'working';
+        fields.schedule_state = schedule ? 'due' : null;
+        fields.wait_until = waitUntil;
+        if (before.attention_reason && PROMPT_NOTE.test(before.attention_reason)) fields.attention_reason = null;
       } else if (outcome === 'script') {
         status = 'working';
         fields.schedule_state = schedule ? 'due' : null;
@@ -1150,7 +1217,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const row = selectItem.get(Number(id));
     if (!row) return null;
     const at = iso(atMs);
-    const fields = { status: 'waiting_user', attention_reason: note, updated_at: at, sort_order: topOrder(), ...(row.schedule ? { schedule_state: 'due' } : {}) };
+    const fields = { status: 'waiting_user', attention_reason: note, updated_at: at, sort_order: topOrder(), ...(row.schedule ? { schedule_state: 'due' } : {}), ...(row.wait_until ? { wait_until: null } : {}) };
     if (row.status !== 'waiting_user') fields.completed_at = null;
     writeFields(row.id, fields);
     const item = get(row.id);
@@ -1158,7 +1225,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     return { kind: 'updated', item, previous: rowToItem(row), event };
   }
 
-  // ---- Run records ("Run records" in docs/design/attention-schedules.md, services/attention-runs.js) ----
+  // ---- Run records ("Run records" in docs/design/attention-schedule-runs.md, services/attention-runs.js) ----
   // A record is written in a savepoint of the firing's transaction (or its own): a failure is a warning and never stops, undoes or doubles a firing.
   function record(what, fn) {
     try { return db.transaction(fn)(); } catch (error) { console.warn(`T-Attention: a run record could not be ${what}: ${error.message}`); return null; }
@@ -1174,14 +1241,15 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   // The parts of a summary after its first one (the missed count), kept when a script's record is finished.
   const missedPart = missed => (missed > 1 ? ` \u00b7 ${RUN_SUMMARIES.missed(missed)}` : '');
   // The record of one firing (outcome as in applyFiring), inside its transaction.
-  function startRecord(before, action, outcome, { manual, atMs, missed, pausedNow = false }) {
+  function startRecord(before, action, outcome, { manual, atMs, missed, pausedNow = false, waitUntil = null }) {
     const started = { item_id: before.id, kind: action ? action.kind : 'remind', trigger: manual ? 'manual' : 'schedule', started_at: iso(atMs) };
     let fields;
     if (outcome === 'remind') fields = { outcome: 'ok', summary: RUN_SUMMARIES.remind() };
     else if (outcome === 'sent') fields = { outcome: 'ok', summary: RUN_SUMMARIES.sent(promptTarget(action)) };
     else if (outcome === 'busy') fields = { outcome: 'busy', summary: RUN_SUMMARIES.busy() };
     else if (outcome === 'stopped' || outcome === 'gone') fields = { outcome: 'failed', summary: RUN_SUMMARIES[outcome]() };
-    else if (outcome === 'skipped') fields = { outcome: 'skipped', summary: pausedNow ? RUN_SUMMARIES.paused() : RUN_SUMMARIES.skipped() };
+    else if (outcome === 'skipped') fields = { outcome: 'skipped', summary: pausedNow ? RUN_SUMMARIES.paused() : action && action.kind === 'prompt' ? RUN_SUMMARIES.skippedPrompt() : RUN_SUMMARIES.skipped() };
+    else if (outcome === 'waiting') fields = { outcome: 'waiting', summary: RUN_SUMMARIES.waiting(scheduling.clockIn(Date.parse(waitUntil), zoneOf(before))), delivery: { until: waitUntil, task_id: String(action.task_id), terminal_id: action.terminal_id, ...(action.instance ? { instance: action.instance } : {}) } };
     else fields = { outcome: 'running', summary: RUN_SUMMARIES.script() };
     return runStore.insert({ ...started, ...fields, missed, summary: fields.summary + missedPart(missed) });
   }
@@ -1214,7 +1282,14 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     if (!first) return null;
     const action = actionOf(first);
     let outcome = 'remind';
-    if (action && action.kind === 'prompt') { const state = promptState(action); outcome = state === 'idle' ? 'sent' : state; }
+    let waitUntil = null;
+    if (action && action.kind === 'prompt') {
+      if (deliveries.has(Number(first.id))) outcome = 'skipped'; // the last prompt still waits for its session
+      else {
+        outcome = promptOutcome(action);
+        if (outcome === 'waiting') waitUntil = iso(atMs + deliveryWindowMs(action));
+      }
+    }
     if (action && action.kind === 'script') outcome = openRun(first) ? 'skipped' : 'script';
     let pausedNow = false;
     try { pausedNow = !manual && typeof paused === 'function' && paused(first) === true; } catch { pausedNow = false; }
@@ -1225,25 +1300,231 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       if (!before) return null;
       if (!manual && (!before.next_at || before.next_at > iso(atMs) || before.next_at !== expectNextAt)) return null;
       if (JSON.stringify(actionOf(before)) !== JSON.stringify(action)) return null; // changed in between: the next round decides
-      const fired = applyFiring(before, { outcome, manual, actor, atMs });
-      runId = record('written', () => startRecord(before, action, outcome, { manual, atMs, missed: fired.event.data.missed || 1, pausedNow }));
+      const fired = applyFiring(before, { outcome, manual, actor, atMs, waitUntil });
+      runId = record('written', () => startRecord(before, action, outcome, { manual, atMs, missed: fired.event.data.missed || 1, pausedNow, waitUntil }));
       return fired;
     })();
     if (!change) return null;
     const after = [];
+    let remember = false;
     if (outcome === 'sent') {
       let typed = false;
       try { typed = (remoteAction(action) ? remotePrompts.adapter.send(action) : promptSessions.send(Number(action.task_id), action.terminal_id, action.text)) === true; } catch { typed = false; }
       if (!typed) {
         after.push(db.transaction(() => failFiring(id, PROMPT_NOTES.stopped(scheduling.clockIn(atMs, zoneOf(first))), { actor, atMs }))());
         if (runId) record('updated', () => runStore.update(runId, { outcome: 'failed', summary: RUN_SUMMARIES.stopped() + missedPart(change.event.data.missed || 1) }));
+      } else if (!remoteAction(action)) {
+        remember = true; // the conversation id is read again once the change is out (below)
       }
     }
+    // A prompt that waits for its session: the delivery starts now, and the item stays Working until it ends.
+    const begin = outcome === 'waiting' ? () => beginDelivery(id, action, { runId, atMs, until: waitUntil }) : null;
     if (outcome === 'script') after.push(...startScript(id, action, { actor, atMs, runId }));
     emit(change);
     for (const extra of after) if (extra) emit(extra);
+    if (begin) begin();
+    if (remember) { const refreshed = refreshAgentSession(id, action); if (refreshed) emit(refreshed); }
     const last = after.filter(Boolean).at(-1);
     return { item: (last || change).item, runId };
+  }
+
+  // ---- Delivering a prompt ("Delivering a prompt" in docs/design/attention-prompt-schedules.md, services/prompt-delivery.js) ----
+  // A prompt whose session is not idle at its time waits for it (at most `busy_wait_min` minutes, 30 when the action says nothing; 0: do not wait), continues the
+  // conversation in a new session when the old session is gone, and starts a stopped one again. The delivery runs on the engine that holds the session
+  // (`sessions.deliver` here, `adapter.deliver` for another engine); the item stays Working and the run record `waiting` until it ends. A wait survives a
+  // restart: `wait_until` is on the item and the run record keeps what recoverPrompts needs.
+  const deliveries = new Map(); // item id -> { handle, runId, quiet }
+  const waitMinOf = action => (Number.isInteger(action.busy_wait_min) ? action.busy_wait_min : scheduling.BUSY_WAIT_DEFAULT);
+  function deliveryVia(action) {
+    if (remoteAction(action)) return remotePrompts.adapter && typeof remotePrompts.adapter.deliver === 'function' ? 'remote' : null;
+    return promptSessions && typeof promptSessions.deliver === 'function' ? 'local' : null;
+  }
+  // What a firing of a prompt does: 'sent' (the session is idle: typed at once), 'waiting' (a delivery starts) or why it was not sent ('busy', 'stopped', 'gone').
+  function promptOutcome(action) {
+    const state = promptState(action);
+    const via = deliveryVia(action);
+    if (via === 'remote') return state === 'idle' ? 'waiting' : state;
+    if (state === 'idle') return 'sent';
+    if (via !== 'local') return state;
+    if (state === 'gone' && !action.agent_session) return state; // nothing to continue
+    if (state === 'busy' && waitMinOf(action) === 0) return state;
+    return 'waiting';
+  }
+  // How long the first wait is: the busy wait, and for a session that has to be started (not busy) at least the time an agent needs to get ready.
+  const deliveryWindowMs = action => Math.max(waitMinOf(action), 3) * 60 * 1000;
+  function deliverFor(action) { return remoteAction(action) ? (order, hooks) => remotePrompts.adapter.deliver(action, order, hooks) : (order, hooks) => promptSessions.deliver(order, hooks); }
+
+  // The conversation id of a session read again after a send (a /clear or a fork changes it); no event, nothing to notify.
+  function refreshAgentSession(id, action) {
+    if (!promptSessions || typeof promptSessions.agentSession !== 'function') return null;
+    let found = null;
+    try { found = promptSessions.agentSession(Number(action.task_id), action.terminal_id); } catch { found = null; }
+    if (!found) return null;
+    return db.transaction(() => {
+      const row = selectItem.get(Number(id));
+      const current = row ? actionOf(row) : null;
+      if (!current || current.kind !== 'prompt' || current.terminal_id !== action.terminal_id || (current.agent_session && current.agent_session.id === found.id)) return null;
+      writeFields(row.id, { then_action: JSON.stringify({ ...current, agent_session: found }) });
+      const item = get(row.id);
+      return { kind: 'updated', item, previous: rowToItem(row), event: null, reorder: true };
+    })();
+  }
+
+  function beginDelivery(id, action, { runId, atMs, until, resume = null }) {
+    const entry = { handle: null, runId, quiet: false };
+    deliveries.set(Number(id), entry);
+    const row = selectItem.get(Number(id));
+    const order = {
+      task_id: Number(action.task_id), terminal_id: resume && resume.terminal_id ? resume.terminal_id : action.terminal_id, text: action.text, agent_session: action.agent_session || null,
+      busy_wait_min: waitMinOf(action), title: row ? String(row.title).slice(0, 40) : null,
+      ...(resume ? { wait_until_ms: Date.parse(until) } : {}), // only a wait taken up again after a restart keeps its old deadline; a new one is counted by the delivery
+      ...(resume && resume.rebound_from ? { rebound: { from: resume.rebound_from, resumed: resume.resumed === true } } : {}),
+      ...(resume && resume.remote_run_id ? { remote_run_id: resume.remote_run_id } : {}),
+    };
+    const hooks = { onProgress: info => deliveryProgress(id, entry, info), onEnd: result => finishDelivery(id, entry, result, action) };
+    try { entry.handle = deliverFor(action)(order, hooks); } catch (error) { finishDelivery(id, entry, { state: 'failed', reason: 'open_failed', message: String((error && error.message) || error) }, action); }
+  }
+
+  // The delivery tells where it is: the deadline, a new terminal, the id of the run on another engine. Kept on the item (`wait_until`) and in the run record.
+  function deliveryProgress(id, entry, info) {
+    const change = db.transaction(() => {
+      const row = selectItem.get(Number(id));
+      if (!row || deliveries.get(Number(id)) !== entry) return null;
+      const saved = (runStore.rawDelivery(entry.runId) || {}).delivery || {};
+      const next = { ...saved, ...(info.wait_until ? { until: info.wait_until } : {}), ...(info.terminal_id ? { terminal_id: String(info.terminal_id) } : {}),
+        ...(info.rebound_from ? { rebound_from: info.rebound_from, resumed: info.resumed === true } : {}), ...(info.remote_run_id ? { remote_run_id: String(info.remote_run_id) } : {}) };
+      const until = next.until || row.wait_until;
+      const zone = zoneOf(row);
+      record('updated', () => runStore.update(entry.runId, { delivery: next, ...(until && until !== row.wait_until ? { summary: RUN_SUMMARIES.waiting(scheduling.clockIn(Date.parse(until), zone)) + missedPart(((runStore.get(entry.runId) || {}).missed) || 1) } : {}) }));
+      if (!until || until === row.wait_until) return null;
+      const at = iso(now().getTime());
+      writeFields(row.id, { wait_until: until, updated_at: at });
+      const item = get(row.id);
+      const event = writeEvent(row.id, at, 'schedule', 'updated', row.status, item.status, { wait_until: until });
+      return { kind: 'updated', item, previous: rowToItem(row), event };
+    })();
+    if (change) emit(change);
+  }
+
+  // How a delivery that did not send is said: the note of the item, the run record (outcome and summary), and whether it is a failure the person must see.
+  function failureOf(result, time, engineName) {
+    switch (result.reason) {
+      case 'task_gone': return { note: PROMPT_NOTES.taskGone(time), outcome: 'failed', summary: RUN_SUMMARIES.taskGone() };
+      case 'task_archived': return { note: PROMPT_NOTES.taskArchived(time), outcome: 'failed', summary: RUN_SUMMARIES.taskArchived() };
+      case 'busy_timeout': return { note: PROMPT_NOTES.busyTimeout(result.minutes || 0, time), outcome: 'failed', summary: RUN_SUMMARIES.busyTimeout(result.minutes || 0) };
+      case 'busy': return { note: PROMPT_NOTES.busy(time), outcome: 'busy', summary: RUN_SUMMARIES.busy() };
+      case 'not_running': case 'send_failed': return { note: PROMPT_NOTES.stopped(time), outcome: 'failed', summary: RUN_SUMMARIES.stopped() };
+      case 'not_found': return { note: PROMPT_NOTES.gone(time), outcome: 'failed', summary: RUN_SUMMARIES.gone() };
+      case 'cancelled': return { note: PROMPT_NOTES.stoppedWaiting(time), outcome: 'stopped', summary: RUN_SUMMARIES.stoppedWaiting() };
+      case 'unreachable': return { note: PROMPT_NOTES.unreachable(time), outcome: 'failed', summary: RUN_SUMMARIES.unreachable(engineName || 'the other device') };
+      default: return { note: PROMPT_NOTES.notOpened(time), outcome: 'failed', summary: RUN_SUMMARIES.notOpened() + (result.message ? ` · ${String(result.message).slice(0, 120)}` : '') };
+    }
+  }
+  // The end of a delivery (once): sent, failed or stopped. `action` is the action the delivery was started for.
+  function finishDelivery(id, entry, result, action) {
+    if (deliveries.get(Number(id)) !== entry) return;
+    deliveries.delete(Number(id));
+    const atMs = now().getTime();
+    const at = iso(atMs);
+    const changes = db.transaction(() => {
+      const before = selectItem.get(Number(id));
+      if (!before) return [];
+      const out = [];
+      const current = actionOf(before);
+      const recordRow = runStore.get(entry.runId);
+      const missedText = missedPart((recordRow && recordRow.missed) || 1);
+      const started = recordRow ? Date.parse(recordRow.started_at) : atMs;
+      const end = fields => record('ended', () => runStore.update(entry.runId, { ...fields, finished_at: at, duration_ms: Math.max(0, atMs - started), delivery: null }));
+      if (entry.quiet || !current || current.kind !== 'prompt') {
+        // The schedule was changed or the item finished while it waited: nothing is told, only the record ends.
+        end({ outcome: 'stopped', summary: RUN_SUMMARIES.edited() + missedText });
+        if (before.wait_until) writeFields(before.id, { wait_until: null });
+        return out;
+      }
+      // The action as it is after the run: a new terminal replaces the old one, and the conversation id is the one the session has now.
+      const next = { ...current, ...(result.rebound && result.terminal_id ? { terminal_id: String(result.terminal_id) } : {}), ...(result.agent_session ? { agent_session: result.agent_session } : {}) };
+      const nextText = JSON.stringify(next);
+      const rebound = Boolean(result.rebound && result.terminal_id && String(result.terminal_id) !== String(current.terminal_id));
+      const reboundEvent = () => writeEvent(before.id, at, actorOf('schedule'), 'prompt_rebound', null, null, { from_terminal: current.terminal_id, to_terminal: String(result.terminal_id), resumed: result.resumed === true });
+      if (result.state === 'sent') {
+        const fields = { updated_at: at };
+        const status = runDone(before, fields, at);
+        fields.status = status;
+        if (status !== before.status) fields.completed_at = FINISHED.has(status) ? at : null;
+        if (nextText !== before.then_action) fields.then_action = nextText;
+        writeFields(before.id, fields);
+        const item = get(before.id);
+        const sent = writeEvent(before.id, at, actorOf('schedule'), 'prompt_sent', before.status, item.status, { task_id: next.task_id, terminal_id: next.terminal_id });
+        if (rebound) reboundEvent();
+        let names = null;
+        try { names = promptTarget(next); } catch { names = `task ${next.task_id}`; }
+        const parts = [rebound ? (result.resumed ? RUN_SUMMARIES.reboundDeleted() : `${RUN_SUMMARIES.reboundDeleted()} · ${RUN_SUMMARIES.notResumed()}`) : '', result.old_engine ? RUN_SUMMARIES.engineOldPrompt(result.engine_name || 'the other device') : '']
+          .filter(Boolean).map(part => ` · ${part}`).join('');
+        end({ outcome: 'ok', summary: RUN_SUMMARIES.sent(names) + parts + missedText });
+        out.push({ kind: 'updated', item, previous: rowToItem(before), event: sent });
+        return out;
+      }
+      // Not sent. A terminal made on the way stays the session of the schedule, so the next firing does not make another one.
+      if (rebound) writeFields(before.id, { then_action: nextText });
+      const time = scheduling.clockIn(atMs, zoneOf(before));
+      const failure = failureOf(result, time, result.engine_name);
+      const failed = failFiring(id, failure.note, { actor: 'schedule', atMs, eventType: 'status', data: { prompt: result.state === 'cancelled' ? 'stopped' : 'failed', ...(result.reason ? { reason: result.reason } : {}) } });
+      if (rebound) reboundEvent();
+      end({ outcome: failure.outcome, summary: failure.summary + (result.old_engine ? ` · ${RUN_SUMMARIES.engineOldPrompt(result.engine_name || 'the other device')}` : '') + missedText });
+      if (failed) out.push(failed);
+      return out;
+    })();
+    for (const change of changes) if (change) emit(change);
+  }
+
+  // POST /:id/stop-waiting: the person ends the wait of a prompt: Needs you, "Waiting was stopped at 09:12; the prompt was not sent". -> the item.
+  async function stopWaiting(id) {
+    const entry = deliveries.get(Number(id));
+    if (!entry) throw new AttentionError('NOT_WAITING', 'The prompt is not waiting for its session', 409);
+    const handle = entry.handle;
+    let result = { state: 'cancelled', reason: 'cancelled' };
+    if (handle && handle.done) {
+      try { handle.cancel(); } catch { /* ended already */ }
+      const settled = await Promise.race([handle.done.then(() => true).catch(() => true), new Promise(resolve => { const timer = setTimeout(() => resolve(false), 5000); timer.unref?.(); })]);
+      if (!settled && deliveries.get(Number(id)) === entry) finishDelivery(id, entry, result, null);
+    } else finishDelivery(id, entry, result, null);
+    return get(Number(id));
+  }
+  // The item was edited, finished or deleted while its prompt waits: the delivery ends quietly (its record says so).
+  function abortDelivery(id) {
+    const entry = deliveries.get(Number(id));
+    if (!entry) return;
+    entry.quiet = true;
+    try { if (entry.handle) entry.handle.cancel(); } catch { /* ended already */ }
+    finishDelivery(id, entry, { state: 'cancelled', reason: 'cancelled' }, null);
+  }
+
+  // At start: the prompts that waited when the server stopped go on waiting for the same time (the run record keeps where they were); on another engine the
+  // long poll is taken up again. An action that is gone, or a record without what it needs, ends as stopped. Prompt actions saved before the conversation
+  // id was kept get it now (this engine's sessions only).
+  function recoverPrompts() {
+    const resumed = [];
+    for (const open of runStore.openDeliveries()) {
+      const row = selectItem.get(Number(open.item_id));
+      const action = row ? actionOf(row) : null;
+      if (!row || !action || action.kind !== 'prompt' || !open.delivery || !open.delivery.until || deliveries.has(Number(row.id))) {
+        record('ended', () => runStore.update(open.id, { outcome: 'stopped', finished_at: stamp(), duration_ms: Math.max(0, now().getTime() - Date.parse(open.started_at)), summary: RUN_SUMMARIES.restart(), delivery: null }));
+        if (row && row.wait_until) writeFields(row.id, { wait_until: null });
+        continue;
+      }
+      beginDelivery(row.id, action, { runId: open.id, atMs: now().getTime(), until: open.delivery.until, resume: open.delivery });
+      resumed.push(row.id);
+    }
+    // An item that says it waits but has no record any more.
+    for (const row of db.prepare('SELECT id FROM attention_items WHERE wait_until IS NOT NULL').all()) if (!deliveries.has(Number(row.id))) writeFields(row.id, { wait_until: null });
+    if (promptSessions && typeof promptSessions.agentSession === 'function') {
+      for (const row of db.prepare("SELECT id, then_action FROM attention_items WHERE then_action LIKE '%\"prompt\"%'").all()) {
+        const action = actionOf(row);
+        if (!action || action.kind !== 'prompt' || action.agent_session || remoteAction(action)) continue;
+        try { refreshAgentSession(row.id, action); } catch { /* the next firing does it */ }
+      }
+    }
+    return resumed;
   }
 
   // A script run: a new terminal of the task (sessions.runScript), recorded on the item (script_runs, context.tagent: "Open terminal" opens it);
@@ -1407,7 +1688,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       Object.assign(run, { ended_at: at, outcome, exit: Number.isInteger(exit) ? exit : null, duration_ms: Number.isFinite(duration) ? duration : null });
       const limitMin = timeoutMin || (actionOf(before) || {}).timeout_min || 0;
       // A tcli call of the run was refused (its grant was revoked or lacks the scope): the run is failed with that reason, whatever its exit status was, so the
-      // item goes to Needs you (R7 of "Schedule grants" in docs/design/attention-schedules.md).
+      // item goes to Needs you (R7 of "Schedule grants" in docs/design/attention-schedule-runs.md).
       const first = Array.isArray(refusals) && refusals.length && refusals[0] && typeof refusals[0] === 'object' ? refusals[0] : null;
       const refusedAt = first ? scheduling.clockIn(Number.isFinite(Date.parse(first.at)) ? Date.parse(first.at) : atMs, zoneOf(before)) : null;
       const refusedText = first ? SCRIPT_NOTES.refused(String(first.message || first.code || 'refused').replace(/\s+/g, ' ').trim().slice(0, 200), refusedAt) : null;
@@ -1486,6 +1767,121 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const b = db.prepare('SELECT MIN(snoozed_until) AS at FROM attention_items WHERE snoozed_until IS NOT NULL').get().at || null;
     return a && b ? (a < b ? a : b) : a || b;
   };
+
+  // ---- Pause and resume ("Pause" in docs/design/attention-prompt-schedules.md) ----
+  // A paused schedule fires nothing: `paused_at` is set, `next_at` is NULL and `schedule_state` is 'paused' (an item that is due keeps 'due': it was fired and waits for the
+  // person). Resume works out the next time from now (missed times are not fired) and puts the state back. Any token may pause; resume of a script is the person's.
+  function pause(id, { actor, reason = null } = {}) {
+    const change = db.transaction(() => {
+      const before = selectItem.get(Number(id));
+      if (!before) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
+      if (!before.schedule) throw invalid('This task has no schedule to pause');
+      if (before.paused_at) return null;
+      if (FINISHED.has(before.status) && !before.next_at) throw invalid('This task has nothing left to fire');
+      const at = stamp();
+      const note = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 200) : null;
+      writeFields(before.id, { paused_at: at, next_at: null, snoozed_until: null, schedule_state: before.schedule_state === 'due' ? 'due' : 'paused', updated_at: at });
+      const item = get(before.id);
+      const event = writeEvent(before.id, at, actorOf(actor), 'schedule_paused', before.status, item.status, { ...(note ? { reason: note } : {}), ...(before.next_at ? { next_at: before.next_at } : {}) });
+      return { kind: 'updated', item, previous: rowToItem(before), event };
+    })();
+    if (!change) return get(Number(id));
+    emit(change);
+    return change.item;
+  }
+  function resume(id, { actor, tagent = null } = {}) {
+    const change = db.transaction(() => {
+      const before = selectItem.get(Number(id));
+      if (!before) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
+      if (!before.paused_at) return null;
+      if (tagent && isScript(before.then_action)) throw scriptNeedsPerson();
+      const atMs = now().getTime();
+      const at = iso(atMs);
+      const schedule = parseJson(before.schedule);
+      let next = null;
+      if (schedule && !FINISHED.has(before.status)) next = scheduling.nextOccurrence(schedule, atMs, { runs: before.runs || 0 });
+      writeFields(before.id, { paused_at: null, next_at: next === null ? null : iso(next), schedule_state: before.schedule_state === 'due' ? 'due' : next === null ? null : 'waiting', updated_at: at });
+      const item = get(before.id);
+      const event = writeEvent(before.id, at, actorOf(actor), 'schedule_resumed', before.status, item.status, { next_at: item.next_at });
+      return { kind: 'updated', item, previous: rowToItem(before), event };
+    })();
+    if (!change) return get(Number(id));
+    emit(change);
+    return change.item;
+  }
+
+  // ---- The prompt schedules bound to sessions ("Deleting a session" in docs/design/attention-prompt-schedules.md) ----
+  // Prompt schedules (not done, not cancelled) whose session or task is one of `sessions` (`<instance>|<task>|<terminal>`) or `tasks` (`<instance>|<task>`).
+  // An action that names no engine is this engine's own.
+  function boundRows({ sessions: sessionKeys = [], tasks: taskKeys = [] } = {}) {
+    const self = selectSelf();
+    const wantSessions = new Set(sessionKeys.map(String));
+    const wantTasks = new Set(taskKeys.map(String));
+    const rows = db.prepare("SELECT id, title, status, next_at, schedule, then_action, paused_at FROM attention_items WHERE schedule IS NOT NULL AND then_action LIKE '%\"prompt\"%' AND status NOT IN ('done', 'cancelled')").all();
+    return rows.filter(row => {
+      const action = actionOf(row);
+      if (!action || action.kind !== 'prompt') return false;
+      const instance = action.instance || self || '';
+      return wantSessions.has(`${instance}|${action.task_id}|${action.terminal_id}`) || wantTasks.has(`${instance}|${action.task_id}`);
+    });
+  }
+  const selectSelf = () => selfInstance() || '';
+  const BOUND_MAX = 200;
+  function bound(query = {}) {
+    const list = value => (Array.isArray(value) ? value : typeof value === 'string' && value ? value.split(',') : []).map(entry => String(entry).trim()).filter(Boolean).slice(0, BOUND_MAX);
+    const rows = boundRows({ sessions: list(query.sessions), tasks: list(query.tasks) });
+    return { items: rows.map(row => ({ id: row.id, title: row.title, next_at: row.next_at || null, schedule_text: scheduling.describe(parseJson(row.schedule)), paused: Boolean(row.paused_at) })) };
+  }
+  // A terminal row was really deleted (after the delete-later time, or by tcli or another engine): the bound prompt schedules say so on their timeline. Nothing is
+  // rebound now: the next firing does that. `instance`: the engine the session was on (this one when missing).
+  function sessionDeleted({ instance = null, task_id: taskId, terminal_id: terminalId } = {}) {
+    const key = `${instance || selectSelf()}|${Number(taskId)}|${String(terminalId)}`;
+    const changes = db.transaction(() => boundRows({ sessions: [key] }).map(row => {
+      const at = stamp();
+      const event = writeEvent(row.id, at, 'schedule', 'bound_session_deleted', row.status, row.status, { terminal: String(terminalId) });
+      const item = rowToItem(selectItem.get(row.id));
+      return { kind: 'updated', item, previous: item, event };
+    }))();
+    for (const change of changes) emit(change);
+    return { count: changes.length };
+  }
+
+  // ---- The frequency warning ("The frequency warning" in docs/design/attention-prompt-schedules.md) ----
+  // Returned with the item on create and update (never stored): [{ code: 'PROMPT_FREQUENT', runs_per_day, message }] for a prompt that runs more than 24 times a day.
+  function warningsOf(item) {
+    const warning = item && item.schedule && item.then_action ? scheduling.frequencyWarning(item.then_action, item.schedule) : null;
+    return warning ? [warning] : [];
+  }
+  const withWarnings = (item, parts) => {
+    if (!parts || !parts.fields || (parts.fields.schedule === undefined && parts.fields.then_action === undefined)) return item;
+    const warnings = warningsOf(item);
+    return warnings.length ? { ...item, warnings } : item;
+  };
+  const ackNeedsPerson = () => new AttentionError('FREQUENCY_ACK_NEEDS_PERSON', 'Only you can acknowledge the frequency warning: use the page or a CLI token made in Settings', 403);
+  // A prompt action as it is saved: the conversation id of its session (this engine's sessions only), and the acknowledgement of the frequency warning (only the person
+  // sets it; the time is this engine's; it goes when the rule changes to another frequency).
+  function settleAction(text, { before = null, scheduleText = null, tagent = null } = {}) {
+    const action = parseJson(text);
+    if (!action || action.kind !== 'prompt') return text;
+    const saved = before ? parseJson(before.then_action) : null;
+    const savedPrompt = saved && saved.kind === 'prompt' ? saved : null;
+    const out = { ...action };
+    const sameTarget = Boolean(savedPrompt) && String(savedPrompt.task_id) === String(out.task_id) && savedPrompt.terminal_id === out.terminal_id;
+    if (!remoteAction(out) && promptSessions && typeof promptSessions.agentSession === 'function' && (!out.agent_session || !sameTarget)) {
+      let found = null;
+      try { found = promptSessions.agentSession(Number(out.task_id), out.terminal_id); } catch { found = null; }
+      if (found) out.agent_session = found; else if (!sameTarget) delete out.agent_session;
+    }
+    const given = out.frequency_ack_at;
+    const savedAck = savedPrompt ? savedPrompt.frequency_ack_at : undefined;
+    if (given && given !== savedAck) {
+      if (tagent) throw ackNeedsPerson();
+      out.frequency_ack_at = stamp();
+    } else if (given && before && scheduling.runsPerDay(parseJson(before.schedule)) !== scheduling.runsPerDay(parseJson(scheduleText))) {
+      delete out.frequency_ack_at;
+    }
+    return JSON.stringify(out) === text ? text : JSON.stringify(out);
+  }
 
   // ---- Later (snooze) and Undo ("Later and Undo" in docs/design/attention-schedules.md) ----
   // The reminder of a snoozed item: one firing at its later time that changes neither the rule nor the count of runs. Never twice: it is stored in one
@@ -1604,6 +2000,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     const action = actionOf(before);
     if (!action && !before.schedule) throw invalid('This task has no schedule or prompt');
     if (action && action.kind === 'prompt') {
+      if (deliveries.has(Number(before.id))) throw new AttentionError('PROMPT_WAITING', 'The prompt is waiting for its session; stop waiting first', 409);
       const state = promptState(action);
       if (state === 'busy') throw new AttentionError('SESSION_BUSY', 'The session is busy; the prompt was not sent', 409);
       if (state === 'stopped') throw new AttentionError('SESSION_NOT_RUNNING', 'The session is not running; the prompt was not sent', 409);
@@ -1620,7 +2017,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     return { item: fired.item, run };
   }
 
-  // ---- The page's view of a script's grant (GET /:id/grant, POST /:id/grant/revoke and /reissue; "Schedule grants" in docs/design/attention-schedules.md) ----
+  // ---- The page's view of a script's grant (GET /:id/grant, POST /:id/grant/revoke and /reissue; "Schedule grants" in docs/design/attention-schedule-runs.md) ----
   // -> { item_id, action: 'remind' | 'prompt' | 'script', state, engine?, scopes?, grant? }. state: 'none' (no script, or no grant yet), 'active', 'revoked',
   // 'offline' (the engine that runs the script cannot be reached), 'unsupported' (that engine runs an older version, or no grants here). A prompt uses the
   // permissions of its session (`uses_session`). The token is never in it.
@@ -1827,7 +2224,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const setRemotePrompts = value => { remotePrompts = value || null; };
 
   return { list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
-    fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, preview, setSessions, setRemotePrompts, setGrants, settleGrants, grantInfo, revokeGrant, reissueGrant, timeZone: zone,
+    fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, recoverPrompts, pause, resume, stopWaiting, bound, sessionDeleted, warningsOf, preview, setSessions, setRemotePrompts, setGrants, settleGrants, grantInfo, revokeGrant, reissueGrant, timeZone: zone,
     issueTerminalToken, revokeTerminalToken, terminalTokenCount, createPairing, pairingStatus, cancelPairing, claimPairing, getGuide: guide.get, saveGuide: guide.save };
 }
 

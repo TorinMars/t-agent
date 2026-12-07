@@ -27,6 +27,23 @@
         android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
         tools:ignore="BatteryLife" />
 
+    <!-- Skipping splash ads and pop-ups (SkipAdService.kt) needs no permission of its own: the person turns the accessibility service on in Android's settings.
+         The app lists of the settings screen (names and labels of the apps where it acted) and the home and keyboard apps it never touches are found through
+         these queries, not through QUERY_ALL_PACKAGES. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
+    </queries>
+
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -78,6 +95,22 @@
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
 
+        <!-- The accessibility service that taps "Skip" on an app's opening ad and closes the pop-ups of a rule file (SkipAdService.kt, "Skipping splash ads and
+             pop-ups" in docs/design/android-app.md). Android lets only the person turn it on. exported="true" with the BIND_ACCESSIBILITY_SERVICE permission is the
+             form Android documents: only the system can hold that permission, so only the system can bind it. -->
+        <service
+            android:name=".SkipAdService"
+            android:exported="true"
+            android:label="@string/skip_ads_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/skip_ad_service" />
+        </service>
+
         <!-- Starts the live connection again after the phone starts and after the app is updated. -->
         <receiver
             android:name=".BootReceiver"
@@ -87,6 +120,18 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- The photo the camera takes for the page's file chooser (WebPage.kt, "Choosing files" in docs/design/android-app.md): one cache folder, never
+             exported, and only the address given to the camera app is readable. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- The PackageInstaller's answers for the app's own updates (Updater.kt). -->
         <receiver

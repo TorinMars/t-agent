@@ -81,6 +81,8 @@ async function openPage(browser, world, { url = '/h5', seed = null, cache = null
     }
     if (p === '/api/remote-servers') return json(world.remote ? [{ id: 7, name: 'K01', status: 'online', base_url: 'http://10.0.0.7:14002', enabled: true, instance_id: K }] : []);
     if (p === '/api/tasks' && method === 'GET') return json(world.tasks);
+    // The scheduled tasks bound to what is deleted (docs/design/attention-prompt-schedules.md): none here.
+    if (/\/attention\/bound$/.test(p)) return json({ items: [] });
     if (p === '/api/task-groups' || p === '/api/remote-servers/7/task-groups') return json(GROUPS);
     if (p === '/api/remote-servers/7/tasks') return world.remoteDown ? json({ error: 'offline' }, 502) : json(world.remoteTasks);
     if (p === '/api/remote-servers/7/info') return world.remoteDown ? json({ error: 'offline' }, 502) : json({ capabilities: [] });

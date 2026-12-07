@@ -1,4 +1,4 @@
-// The permissions of a scheduled script ("Schedule grants" in docs/design/attention-schedules.md): the requests (the one place that knows the routes of
+// The permissions of a scheduled script ("Schedule grants" in docs/design/attention-schedule-runs.md): the requests (the one place that knows the routes of
 // the grant API) and the texts of the Permissions part of the edit view. Pure logic, no DOM and no React; the requests take the page's request function
 // (`api` of common.jsx) first, so a test gives its own (test/h5-attention-grants.test.js). Only AttentionGrant.jsx imports it.
 import { GRANT_SCOPES } from './attention-schedule.mjs';

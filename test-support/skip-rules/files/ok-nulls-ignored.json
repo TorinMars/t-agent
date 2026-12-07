@@ -1,0 +1,20 @@
+{
+  "format": "t-agent-skip-rules",
+  "version": 1,
+  "name": "Fixture",
+  "rules": [
+    {
+      "id": "r1",
+      "app": "com.example.app",
+      "text": [
+        "Skip"
+      ],
+      "activity": null,
+      "text_regex": null,
+      "window_s": null,
+      "max_taps": null,
+      "max_area": null,
+      "enabled": null
+    }
+  ]
+}

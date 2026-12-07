@@ -5297,6 +5297,15 @@
       // Once the switch is known: a link into Learn opens Sessions (the page as it is) while English learning is off.
       if (LEARN_VIEWS.test(learnView)) void learnEnabledFirst.then(() => ui.actions.openLearn(learnView === 'coach' ? 'chat' : learnView));
     }
+    // Or with a link to a part of Settings (?settings=android-app, "Manage rules" of the Android app): the settings sheet opens on that group or part (openSettings;
+    // an id it does not know shows the sheet as it is). Taken out of the address at once, like openTerminal.
+    if (query.has('settings')) {
+      const settingsId = query.get('settings') || '';
+      query.delete('settings');
+      const rest = query.toString();
+      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
+      if (!PANE && /^[a-z][a-z0-9-]{0,39}$/.test(settingsId)) setTimeout(() => ui.actions.openSettings(settingsId), 0);
+    }
     // The session to open: the first of the cached shared Recent list (the server's list may change it once, `evaluateStart`), else what this window showed
     // last. The remembered service is assumed until the list of services says otherwise: its tasks are asked for at the same time as that list. Its object is put
     // in `sources` so that loadSources keeps it; without a name it is not listed yet.

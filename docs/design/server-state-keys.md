@@ -39,6 +39,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `browser_workflow_v1:<workflow>` | system_state | shared | settings sync, group browser-workflows (merged per workflow) | `services/browser-workflows.js` |
 | `browser_workflows_tombstones_v1` | system_state | shared | settings sync, group browser-workflows (the deleted workflows) | `services/browser-workflows.js` |
 | `browser_workflow_runs_v1` | system_state | shared | settings sync, group browser-workflows (the run records: the newest 10 of each workflow, none older than 30 days) | `services/browser-workflows.js` |
+| `android_skip_rules_v1` | system_state | shared | settings sync, group android-skip-rules (the Android app's rule sets, their switches and the apps where skipping is off; merged per set, per app and for the built-in switch, a deleted set is a tombstone) | `services/android-skip-rules.js` |
 | `ui_usage_v1` | system_state | shared | settings sync, group usage-record: the "Record button use" switch of the usage data | `services/ui-events.js` |
 | `usage_time_record_v1` | system_state | shared | settings sync, group usage-time-record: the "Record time" switch of the usage time | `services/usage-time.js` |
 | `usage_memories_digest_v1` | system_state | shared | settings sync, group usage-memories-digest: the "Write a weekly digest" switch of the memories | `services/usage-time.js` |

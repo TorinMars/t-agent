@@ -1,0 +1,83 @@
+{
+  "format": "t-agent-skip-rules",
+  "version": 1,
+  "name": "Fixture",
+  "rules": [
+    {
+      "id": "splash-all",
+      "kind": "splash",
+      "app": "com.example.app",
+      "activity": "com.example.app.Splash",
+      "text": [
+        "\u8df3\u8fc7",
+        "\u8df3\u8fc7\u5e7f\u544a"
+      ],
+      "text_regex": "^skip( ad)?$",
+      "desc": [
+        "Skip"
+      ],
+      "view_id": [
+        "splash_skip"
+      ],
+      "window_s": 12,
+      "max_taps": 2,
+      "max_area": 0.05,
+      "enabled": true,
+      "extra_field": "ignored"
+    },
+    {
+      "id": "splash-hash",
+      "app_hash": -1835777899,
+      "view_id": [
+        "skip"
+      ],
+      "enabled": false
+    },
+    {
+      "id": "popup-text",
+      "kind": "popup",
+      "app": "com.example.app",
+      "when": [
+        {
+          "text": "Update available"
+        },
+        {
+          "view_id": "update_logo"
+        }
+      ],
+      "click": {
+        "text": "Later"
+      },
+      "times": 3,
+      "tap": "gesture"
+    },
+    {
+      "id": "popup-hash-back",
+      "kind": "popup",
+      "app_hash": 123456789,
+      "when": [
+        {
+          "text": "Rate us",
+          "view_id": "rate_title"
+        }
+      ],
+      "click": "back"
+    },
+    {
+      "id": "popup-id",
+      "kind": "popup",
+      "app": "com.example.other",
+      "activity": "com.example.other.Main",
+      "when": [
+        {
+          "view_id": "ad_logo"
+        }
+      ],
+      "click": {
+        "view_id": "ad_close"
+      },
+      "max_area": 0.2
+    }
+  ],
+  "future_field": true
+}

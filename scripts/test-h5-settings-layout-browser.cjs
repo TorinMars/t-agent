@@ -147,7 +147,7 @@ async function testPhone(browser, width) {
   // The cards of each group, in order, each on its own page.
   await openGroup(page, 'info');
   assert.equal(await page.locator('#h5-settings-page-title').textContent(), 'Info', 'the app bar names the group');
-  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Working directory', 'Public address', 'Claude Code', 'iPhone app', 'Android app']);
+  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Working directory', 'Public address', 'Claude Code', 'iPhone app', 'Android app', 'Skip ads: rules']);
   await assertFits(page, `${width} Info`);
   await backToList(page);
   await openGroup(page, 'plugin-management');
@@ -292,7 +292,7 @@ async function testWide(browser) {
   assert.equal(await page.getAttribute('#h5-settings-group-plugins', 'aria-selected'), 'true');
   // Each group shows its cards, at most 720px wide, as elevated cards.
   const expected = {
-    info: ['Working directory', 'Public address', 'Claude Code', 'iPhone app', 'Android app'],
+    info: ['Working directory', 'Public address', 'Claude Code', 'iPhone app', 'Android app', 'Skip ads: rules'],
     'plugin-management': ['Plugins', 'Browser extension', 'Agent skills'],
     'sound-vibration': ['Vibration on key taps', 'Reminders on this device'],
     connection: ['Link a device', 'Environment', 'Advanced'],

@@ -23,6 +23,9 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/AppUpdate.kt` | Pure. When to ask the engine for an update and what counts as one; the mouse handle's place (`GestureRect`) and the Back guard (`BackGuard`) |
 | `app/src/main/java/local/tagent/android/core/FilePick.kt` | Pure. The page's file chooser: the accept list as the picker's types (MIME types kept, extensions mapped, unknown ones dropped), whether the camera is offered, and the merged addresses of the picker's answer |
 | `app/src/main/java/local/tagent/android/core/Notices.kt` | Pure. The notifications' rules: parsing the engine's long-poll answer, the channel and id of a notice, the back-off (2 s to 60 s), what a tap opens (`NoticeTarget`), the saved seq (`NoticeSeq`), the order of the engine's addresses, the device name, the phone makers that need a hint |
+| `app/src/main/java/local/tagent/android/core/SkipAd.kt` | Pure. The rules of skipping splash ads and closing pop-ups: the accepted "Skip" words, the id rule, size and place of a button, the pop-up decision, the window of a few seconds after an app opens, the apps never touched, the scan throttle and node budget, the limits per screen and per minute |
+| `app/src/main/java/local/tagent/android/core/SkipRules.kt` | Pure. The rule files (our own format): the same checks as the engine, the normalisation of texts, the regular expression subset and its step budget, the merged rules the phone keeps (`RuleSet`) |
+| `app/src/main/java/local/tagent/android/core/SkipAdStats.kt` | Pure. The counts of the skipped ads and pop-ups per app, on this phone only |
 | `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
 | `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the four bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
@@ -33,6 +36,9 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/NotificationService.kt` | The notifications' live connection: a foreground service (`remoteMessaging`) that keeps a long poll to the engine with the login cookie and shows each notice |
 | `app/src/main/java/local/tagent/android/Notifier.kt` | The channels (Needs you, Updates, Messages, Connection), one notification per notice, the quiet "connected" notification, "Sign in again in T-Agent" |
 | `app/src/main/java/local/tagent/android/BootReceiver.kt` | Starts the live connection after the phone starts and after the app is updated |
+| `app/src/main/java/local/tagent/android/SkipAdService.kt` | The accessibility service of "Skip splash ads and pop-ups": turns accessibility nodes into plain data for `SkipAd`, taps. No network, no web view, no bridge |
+| `app/src/main/java/local/tagent/android/SkipRulesFile.kt` | The copy of the merged rules in the app's own folder (what the service reads) |
+| `app/src/main/java/local/tagent/android/SkipRulesSync.kt` | Fetches the merged rules from the engine (login cookie, at most every 30 minutes) and sends the per-app switch; used by the app, never by the service |
 | `app/src/main/java/local/tagent/android/Platform.kt` | SharedPreferences adapter, the real health check, timer, small GET and the cancellable `HttpCall`, edge to edge setup |
 | `app/src/test/java/local/tagent/android/core/TestSupport.kt` | Pairing link builders and a fake clock, timers and health answers |
 | `app/src/test/java/local/tagent/android/core/JsonTest.kt` | JSON reader and writer checks |
@@ -46,7 +52,10 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/FilePickTest.kt` | Accept types, the camera rule, merging the single address and the clip, the result of a cancel, a gallery and a photo |
 | `app/src/test/java/local/tagent/android/core/NoticesTest.kt` | The long-poll answer (reset, bad JSON, long fields), channels, ids, back-off, tap targets, the saved seq, address order, start rules |
 | `app/src/test/java/local/tagent/android/core/AppUpdateTest.kt` | Update offers, the check interval, the handle's place, the Back guard, the `tagentGesture` message |
-| `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network, the notification service, the boot receiver and the FileProvider of the camera's photos (`res/xml/file_paths.xml`, the cache folder `camera/` only) |
+| `app/src/test/java/local/tagent/android/core/SkipAdTest.kt` | Accepted and refused "Skip" texts, size and place, pop-up decisions, windows, limits per screen and per minute, the hash of a package name |
+| `app/src/test/java/local/tagent/android/core/SkipRulesTest.kt` | The shared fixture files of `test-support/skip-rules` (the same ones the engine's tests read), the merged rules, the regular expression subset |
+| `app/src/test/java/local/tagent/android/core/SkipAdStatsTest.kt` | The counts per app, reset, the cap, damaged data |
+| `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network, the notification service, the boot receiver, the skip-ad accessibility service (`SkipAdService`) and the FileProvider of the camera's photos (`res/xml/file_paths.xml`, the cache folder `camera/` only) |
 | `app/build.gradle.kts` | The module: version from `VERSION.json`, release signing, dependencies |
 | `signing.properties` (optional, git-ignored) | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` of your release key |
 | `../../scripts/android-app/build.js` | Finds the JDK and the SDK, runs Gradle, copies the APK to `dist/` and writes `dist/t-agent.json` |
@@ -81,6 +90,12 @@ The test checks the files and the manifest, and, when a JDK 17 and the SDK are f
 
 The app keeps a foreground service (`NotificationService`, type `remoteMessaging`) while it is signed in and "Notifications" in App settings is on. The service holds one long poll open to the engine (`GET /api/android-notices?after=<seq>&wait=25`, with the login cookie of the web view and the user agent `T-AgentAndroid/<version>`) and shows each notice it brings, in one of four channels: Needs you (high), Updates, Messages, and Connection (min, the permanent "T-Agent connected to <engine>" with a "Turn off" action). The lock screen shows only "T-Agent: something needs you". A tap opens the notice's page in the web view (or the browser for another origin), after the app lock. The service starts at sign-in, at app start and after boot or an update, and stops at sign out and when notifications are turned off. Android 13 and later: the app asks for the permission once after sign-in, with an explanation first. A login that is gone (401, 403, or the engine's 404) stops the service and shows "Sign in again in T-Agent". Details: "Notifications" in `docs/design/android-app.md`.
 
+## Skip splash ads and pop-ups
+
+App settings has a section "Skip splash ads and pop-ups". It is off until you turn on the accessibility service "Skip splash ads" yourself: the section's "Open settings" button opens Android's Accessibility settings (Settings > Accessibility > Installed apps or Downloaded apps > Skip splash ads). On Android 13 and later, an app that was not installed from a store has its accessibility switch greyed out until you open App info, tap the three dots at the top right and choose "Allow restricted settings" (the menu shows after you tried to turn the service on once).
+
+What it does: in the first seconds after an app opens, it looks for a small "Skip" button of the app's opening ad (the words "Skip", "Skip ad", "Close ad" in English and Chinese, with or without a countdown) and taps it, once. With a rule file you imported on the page (Settings > Info > Android app, "Skip ads: rules"; "Manage rules" here opens it), it also taps the buttons and closes the pop-ups those rules name. It never acts in T-Agent, the launcher, the keyboard, Settings, the installer or the permission screen. It reads no other text, stores only a count and a time per app, and sends nothing anywhere. The list in App settings shows the apps it acted in, with a switch for each. Details and limits: "Skipping splash ads and pop-ups" in `docs/design/android-app.md`.
+
 ## The page and the app
 
 The page finds the app by the objects the bridge puts into it (`window.tagentOpen` and the others); in a browser none exists and nothing changes. They are `WebViewCompat.addWebMessageListener` listeners, registered for the engine's origin only, and re-registered when the address in use changes.
@@ -104,7 +119,7 @@ The app takes a message only from the main frame of the server's own origin and 
 
 ## Limits
 
-- Not run on a phone or an emulator: only the unit tests, the build and Android lint ran (T01 has no device).
+- Not run on a phone or an emulator: only the unit tests, the build and Android lint ran (T01 has no device). The accessibility service has never run on a real phone: its events, the nodes of real apps and the taps are untested.
 - Plain `http://` is allowed (engines on the local network have no certificate); mixed content inside a page is blocked.
 - Downloads of `blob:` and `data:` addresses are not supported (DownloadManager cannot read them).
 - Passkeys inside the app are not available; the authenticator code and the pairing code work.

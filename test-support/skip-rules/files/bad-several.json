@@ -1,0 +1,33 @@
+{
+  "format": "t-agent-skip-rules",
+  "version": 1,
+  "name": "Fixture",
+  "rules": [
+    {
+      "id": "r1",
+      "app": "com.example.app",
+      "text": [
+        "Skip"
+      ]
+    },
+    {
+      "app": "com.example.app",
+      "text": [
+        "Skip"
+      ],
+      "window_s": 0
+    },
+    {
+      "id": "r3",
+      "kind": "popup",
+      "app": "com.example.app",
+      "when": [
+        {
+          "text": "Hi"
+        }
+      ],
+      "click": "nope",
+      "times": 0
+    }
+  ]
+}

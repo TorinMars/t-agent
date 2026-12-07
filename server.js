@@ -277,6 +277,8 @@ app.use('/api/system', require('./routes/system'));
 app.use('/api/oss', require('./routes/oss').createOssRouter());
 // The site capability library the Settings "Site library" viewer reads (routes/browser-sites.js); the session check is the /api gate above.
 app.use('/api/browser-sites', require('./routes/browser-sites').createBrowserSitesRouter());
+// The rule sets of the Android app's skipping of splash ads and pop-ups: the page's card and the phone's fetch (routes/android-skip-rules.js).
+app.use('/api/android-app/skip-rules', require('./routes/android-skip-rules').createAndroidSkipRulesRouter());
 app.use('/api/browser-workflows', require('./routes/browser-workflows').createBrowserWorkflowsRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
 app.use('/api/environment', require('./routes/environment').createEnvironmentRouter());
 app.use('/api/translate', require('./routes/translate').createTranslateRouter());
@@ -812,6 +814,8 @@ server.listen(config.port, config.host, () => {
   require('./services/task-order').getTaskOrder().start();
   // The settings linked devices keep as one set follow the links from here on (services/settings-sync.js).
   if (config.settingsSyncEnabled) require('./services/settings-sync').getSettingsSync().start();
+  // The daily refresh of the rule sets that were imported from an address (services/android-skip-rules.js).
+  require('./services/android-skip-rules').getAndroidSkipRules().start();
   // The English learning data follows the links from here on (services/learn-sync.js).
   if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().start();
   // The usage data follows the links from here on (services/ui-events-sync.js).

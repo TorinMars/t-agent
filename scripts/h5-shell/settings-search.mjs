@@ -32,6 +32,7 @@ export const PART_INFO = {
   'mac-app': { title: 'Mac app', keywords: ['macOS', 'app', 'menu bar'] },
   'iphone-app': { title: 'iPhone app', keywords: ['iOS', 'phone', 'app', 'pairing', 'QR code', 'scan'] },
   'android-app': { title: 'Android app', keywords: ['Android', 'phone', 'app', 'APK', 'download', 'install', 'pairing', 'QR code', 'scan'] },
+  'skip-rules': { title: 'Skip ads: rules', keywords: ['Android', 'splash ad', 'pop-up', 'LiTiaotiao', 'rule file'] },
   'engine-name': { title: 'Devices', hint: 'The machines whose tasks and terminals this page shows, by name. To add one, link it below.', keywords: ['device list', 'rename', 'engine', 'restart', 'company computer', 'update'] },
   link: { title: 'Link a device', hint: 'Linked services see and operate each other’s tasks, terminals and sessions. Generate a code on one and join with it on the other.', keywords: ['pair', 'join', 'code', 'address', 'connect two devices'] },
   'peer-fs': { title: 'Sessions can read files on linked devices', keywords: ['file access', 'peer', 'read files'] },

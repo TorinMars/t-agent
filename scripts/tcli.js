@@ -2,8 +2,8 @@
 // tcli: the command line of agent sessions in T-Agent terminals. It talks to the T-Agent that started the terminal, through the local relay
 // /api/tcli (routes/tcli.js) on the origin of TA_HOOK_URL, with the terminal's hook token (TA_HOOK_TOKEN). The T-Agent makes the real calls, so no
 // cloud key is ever in this process. Groups of commands live in GROUPS below; `oss` works on the bucket of "Image and file upload", `notify`
-// sends the user a message through the T-Attention notifiers (scripts/tcli-notify.js), `attention` runs every t-attention command
-// (scripts/tcli-attention.js).
+// sends the user a message through the T-Attention notifiers (scripts/tcli-notify.js), `mindmap` reads and edits mind maps and their topics
+// (scripts/tcli-mindmap.js), `attention` runs every t-attention command (scripts/tcli-attention.js).
 // See "tcli (agent command line)" in docs/design/tcli.md. Node built-ins only.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -39,6 +39,10 @@ Groups
   notify   send the user a short message on
            Telegram or email
            (tcli notify help)
+
+  mindmap  read and edit the user's mind maps
+           and their topics
+           (tcli mindmap help)
 
   attention  T-Attention tasks: every
            t-attention command (add, list,
@@ -455,6 +459,7 @@ GROUPS.site = require('./tcli-site').GROUP;
 const helpers = { send, readJson, failureOf, networkFailure, CliError, usage, EXIT, humanSize };
 GROUPS.browser = require('./tcli-browser').createBrowserGroup(helpers);
 GROUPS.notify = require('./tcli-notify').createNotifyGroup({ ...helpers, parseArgs, callJson });
+GROUPS.mindmap = require('./tcli-mindmap').createMindmapGroup({ ...helpers, parseArgs, callJson });
 GROUPS.attention = require('./tcli-attention').createAttentionGroup();
 
 async function main(argv = process.argv.slice(2), { env = process.env, stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, cwd = process.cwd() } = {}) {

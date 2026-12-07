@@ -258,13 +258,16 @@ for (const command of [...Object.values(BROWSER.commands), ...Object.values(BROW
   for (const flag of [...(command.values || []), ...(command.bools || []), ...(command.multi || [])]) FLAGS.add(flag);
 }
 for (const flag of ['tab', 'browser', 'timeout']) FLAGS.add(flag);
+const MINDMAP_COMMANDS = new Set(['list', 'show', 'create', 'rename', 'rm', 'export', 'topic', 'help']);
 // `tcli notify` (scripts/tcli-notify.js): a message, or `notify status`.
 const NOTIFY = require('../scripts/tcli.js').GROUPS.notify;
 for (const flag of NOTIFY.values) FLAGS.add(flag);
+// `tcli mindmap` (scripts/tcli-mindmap.js): the options its commands take; the skill uses a few of them.
+for (const flag of ['from', 'format', 'note', 'link', 'before', 'after', 'text', 'search', 'depth']) FLAGS.add(flag);
 
 test('tcli SKILL.md: valid frontmatter, only commands and flags of the CLI contract, short enough', () => {
   // The skill is loaded whole into the agent's context each time it triggers, so its size is a limit ("Help topics and the two skills" in docs/design/tcli.md).
-  assert.ok(Buffer.byteLength(TCLI_SOURCE) <= 9 * 1024, `${Buffer.byteLength(TCLI_SOURCE)} bytes`);
+  assert.ok(Buffer.byteLength(TCLI_SOURCE) <= 10 * 1024, `${Buffer.byteLength(TCLI_SOURCE)} bytes`);
   const match = /^---\n([\s\S]*?)\n---\n/.exec(TCLI_SOURCE);
   assert.ok(match, 'frontmatter between --- lines at the top');
   const fields = Object.fromEntries(match[1].split('\n').map(line => { const at = line.indexOf(':'); return [line.slice(0, at).trim(), line.slice(at + 1).trim()]; }));
@@ -277,9 +280,10 @@ test('tcli SKILL.md: valid frontmatter, only commands and flags of the CLI contr
   const calls = [...TCLI_SOURCE.matchAll(/\$\{TA_TCLI:\+node\} "\$\{TA_TCLI:-tcli\}" ([a-z]+)(?: ([a-z]+))?(?: ([a-z]+))?/g)];
   assert.ok(calls.length >= 10);
   for (const [, group, command, sub] of calls) {
-    assert.ok(group === 'oss' || group === 'browser' || group === 'notify' || group === 'help', `group ${group}`);
+    assert.ok(group === 'oss' || group === 'browser' || group === 'notify' || group === 'mindmap' || group === 'help', `group ${group}`);
     if (group === 'notify') assert.ok(command === undefined || command === 'status', `notify ${command}`);
     if (group === 'oss') assert.ok(OSS_COMMANDS.has(command), `oss ${command}`);
+    if (group === 'mindmap') assert.ok(MINDMAP_COMMANDS.has(command), `mindmap ${command}`);
     if (group === 'browser') assert.ok(BROWSER_COMMANDS.has(command), `browser ${command}`);
     if (group === 'browser' && BROWSER_SUBCOMMANDS[command]) assert.ok(BROWSER_SUBCOMMANDS[command].has(sub), `browser ${command} ${sub}`);
   }
@@ -308,6 +312,8 @@ test('tcli SKILL.md: valid frontmatter, only commands and flags of the CLI contr
     assert.ok(TCLI_SOURCE.includes(text), text);
   }
   // The browser part is short: what it is, that the browser skill comes first, and the help command (the rules moved to the browser skill, the detail to `tcli browser help`).
+  // The mind map part is short: when to use it, the main commands, the help command, and asking before a delete.
+  for (const text of ['## Mind maps', '"${TA_TCLI:-tcli}" mindmap help', 'Ask the user before `rm` or `topic rm`']) assert.ok(TCLI_SOURCE.includes(text), text);
   for (const text of ['## Browser', 'Load the `browser` skill before', '"${TA_TCLI:-tcli}" browser help']) assert.ok(TCLI_SOURCE.includes(text), text);
   assert.ok(!TCLI_SOURCE.includes('TAB_NOT_ALLOWED'), 'the browser rules are in the browser skill');
   for (const word of ['storage', 'Chrome', 'Telegram']) assert.ok(TCLI_SOURCE.slice(0, TCLI_SOURCE.indexOf('\n---\n', 4)).includes(word), `the description names ${word}`);

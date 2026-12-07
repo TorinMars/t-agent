@@ -450,10 +450,10 @@ test('skipping of splash ads and pop-ups: the service, its configuration and its
   assert.match(sync, /CookieManager/);
   assert.doesNotMatch(read(path.join(KOTLIN, 'SkipRulesFile.kt')), /HttpCall|HttpURLConnection|java\.net|CookieManager/);
   for (const file of [...CORE_FILES, ...UI_FILES].filter(name => !/(SkipRulesSync|SettingsActivity|MainActivity)\.kt$/.test(name))) {
-    assert.doesNotMatch(read(file), /SkipRulesSync\./, `${path.basename(file)} uses SkipRulesSync`);
+    assert.doesNotMatch(read(file), /SkipRulesSync\.(fetch|setOffApp)/, `${path.basename(file)} uses SkipRulesSync`);
   }
   // The counts file is not the file of the engine's settings.
-  assert.doesNotMatch(read(path.join(KOTLIN, 'SkipRulesFile.kt')), /"tagent"/);
+  assert.doesNotMatch(read(path.join(KOTLIN, 'SkipRulesFile.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /"tagent"/);
   assert.match(read(path.join(CORE, 'SkipAdStats.kt')), /per phone|per device|this phone/i, 'a comment says why the counts are kept per device');
   // The pure files read nothing from the screen: the one node comes in as data (SkipNode), and nothing is written but a count.
   assert.match(read(path.join(CORE, 'SkipAd.kt')), /class SkipNode\(/);

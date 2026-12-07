@@ -375,3 +375,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.215.0 Android app updates itself from its engine (which fetches the app of its version from the GitHub Release); the terminal's mouse handle is kept from Android's edge-swipe Back
 > v2.216.0 tcli mindmap: list, show, create, rename, rm and export mind maps and add, edit, move and remove their topics from a T-Agent terminal
 > v2.217.0 Notifications in the Android app over a live connection to its engine; an Android app notifier with relay to linked engines; tcli notify --via android
+> v2.217.1 Make the tcli skill a short index; the detail is in tcli <group> help

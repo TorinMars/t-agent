@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the camera's photos for the page's file chooser (WebPage.kt: cacheDir/camera/). -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+</paths>

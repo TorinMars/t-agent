@@ -88,6 +88,18 @@
             </intent-filter>
         </receiver>
 
+        <!-- The photo the camera takes for the page's file chooser (WebPage.kt, "Choosing files" in docs/design/android-app.md): one cache folder, never
+             exported, and only the address given to the camera app is readable. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- The PackageInstaller's answers for the app's own updates (Updater.kt). -->
         <receiver
             android:name=".UpdateReceiver"

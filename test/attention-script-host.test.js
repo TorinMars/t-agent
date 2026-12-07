@@ -23,7 +23,7 @@ function fakeSessions({ states = {}, endAtOnce = null } = {}) {
 
 test('a start body is checked: the task, the script, the time limit, the title and the terminals to remove', () => {
   assert.deepEqual(cleanStart({ task_id: '8', script: 'echo hi', timeout_min: 5, title: 'Nightly · 04:00', remove: [{ task_id: 8, terminal_id: 'old-1' }, { task_id: 'x', terminal_id: 'bad' }, { task_id: 8, terminal_id: '../x' }] }),
-    { task_id: 8, script: 'echo hi', timeout_min: 5, title: 'Nightly · 04:00', remove: [{ task_id: 8, terminal_id: 'old-1' }] });
+    { task_id: 8, script: 'echo hi', timeout_min: 5, title: 'Nightly · 04:00', remove: [{ task_id: 8, terminal_id: 'old-1' }], grant: null });
   for (const body of [{}, { task_id: 8, script: ' ', timeout_min: 5 }, { task_id: 8, script: 'x'.repeat(4001), timeout_min: 5 }, { task_id: 8, script: 'x', timeout_min: 0 }, { task_id: 8, script: 'x', timeout_min: 721 }, { task_id: -1, script: 'x', timeout_min: 5 }]) {
     assert.throws(() => cleanStart(body), { code: 'VALIDATION_FAILED' }, JSON.stringify(body).slice(0, 60));
   }

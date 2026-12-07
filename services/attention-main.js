@@ -38,6 +38,8 @@ const ALLOWED = [
   ['GET', new RegExp(`^/${ID}$`)], ['PATCH', new RegExp(`^/${ID}$`)], ['DELETE', new RegExp(`^/${ID}$`)],
   ['POST', new RegExp(`^/${ID}/(?:move|run-now|snooze|restore|summarize)$`)],
   ['GET', new RegExp(`^/${ID}/runs$`)], ['GET', new RegExp(`^/${ID}/runs/\\d{1,15}/log$`)],
+  // The permissions of a script (its schedule grant): read, revoke, issue a new one.
+  ['GET', new RegExp(`^/${ID}/grant$`)], ['POST', new RegExp(`^/${ID}/grant/(?:revoke|reissue)$`)],
   ['GET', /^\/changes$/], ['POST', /^\/import$/], ['POST', /^\/import\/commit$/],
 ];
 function allowsHomeRequest(method, path) {
@@ -48,7 +50,7 @@ function allowsHomeRequest(method, path) {
 // The item routes of /api/attention that go to the main engine: the same list without the prefix, and a request path as Express reads it ('/' or '/5/move').
 function ownsRequest(method, path) {
   const rest = String(path || '').replace(/\/$/, '');
-  return ALLOWED.slice(0, 11).some(([verb, pattern]) => verb === method && pattern.test(rest));
+  return ALLOWED.slice(0, 13).some(([verb, pattern]) => verb === method && pattern.test(rest));
 }
 
 const fault = (code, statusCode) => Object.assign(new Error(code), { statusCode });
@@ -503,11 +505,11 @@ function remotePrompts({ serviceLinks, request, instance, log = console, retryMs
   const fail = (code, message) => Object.assign(new Error(message || code), { code });
   // An engine without the routes (an older version) answers 404 without a code of its own, or 409 ATTENTION_ON_MAIN from its list guard.
   const older = error => error && ((error.statusCode === 404 && !/^SCRIPT_/.test(String(error.message))) || error.message === 'ATTENTION_ON_MAIN' || error.statusCode === 405);
-  async function startScript(action, { title, remove = [] }) {
+  async function startScript(action, { title, remove = [], grant = null }) {
     const peer = peerOf(action);
     if (!peer || !peer.online) throw fail('OFFLINE', 'The engine of the script\'s task cannot be reached');
     try {
-      return await request(peer.baseUrl, '/v1/attention/script-runs', peer.token, { method: 'POST', body: { task_id: Number(action.task_id), script: action.script, timeout_min: action.timeout_min, title, remove }, timeoutMs: 20_000 });
+      return await request(peer.baseUrl, '/v1/attention/script-runs', peer.token, { method: 'POST', body: { task_id: Number(action.task_id), script: action.script, timeout_min: action.timeout_min, title, remove, ...(grant ? { grant } : {}) }, timeoutMs: 20_000 });
     } catch (error) {
       log.warn(`[attention-main] a script for another engine was not started (${codeOf(error)})`);
       if (older(error)) throw fail('OLD_ENGINE');
@@ -516,6 +518,22 @@ function remotePrompts({ serviceLinks, request, instance, log = console, retryMs
       throw fail('OFFLINE');
     }
   }
+  // The schedule grant of a script that runs on another engine ("Schedule grants" in docs/design/attention-schedules.md): made or brought up to date, read and
+  // revoked there. An engine without the routes is OLD_ENGINE, one that cannot be reached OFFLINE (the next firing makes the grant).
+  async function grantRequest(action, method, path, body) {
+    const peer = peerOf(action);
+    if (!peer || !peer.online) throw fail('OFFLINE', 'The engine of the script\'s task cannot be reached');
+    try {
+      return await request(peer.baseUrl, path, peer.token, { method, ...(body ? { body } : {}), timeoutMs: 15_000 });
+    } catch (error) {
+      if (older(error)) throw fail('OLD_ENGINE');
+      if (error && error.statusCode) throw fail(codeOf(error));
+      throw fail('OFFLINE');
+    }
+  }
+  const syncGrant = (action, body, { force = false } = {}) => grantRequest(action, 'PUT', '/v1/attention/schedule-grants', { ...body, ...(force ? { force: true } : {}) });
+  const revokeGrant = (action, { owner_instance: owner, item_id: item, reason }) => grantRequest(action, 'POST', '/v1/attention/schedule-grants/revoke', { owner_instance: owner, item_id: item, reason });
+  const readGrant = (action, { owner_instance: owner, item_id: item }) => grantRequest(action, 'GET', `/v1/attention/schedule-grants?owner=${encodeURIComponent(owner)}&item=${Number(item)}`);
   async function watchScript(action, terminalId, { deadlineMs }) {
     for (;;) {
       if (now() > deadlineMs) return { state: 'lost' };
@@ -537,6 +555,9 @@ function remotePrompts({ serviceLinks, request, instance, log = console, retryMs
     adapter: {
       startScript,
       watchScript,
+      syncGrant,
+      revokeGrant,
+      readGrant,
       engineName: action => { const peer = peerOf(action); return peer ? peer.name : null; },
       check: action => { const peer = peerOf(action); return peer && peer.online ? 'idle' : 'gone'; },
       send: action => {

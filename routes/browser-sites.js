@@ -7,7 +7,7 @@
 // The service (services/browser-sites.js) validates, redacts and refuses a secret-looking value (SITE_HAS_SECRET). Errors are JSON { error, message }.
 const express = require('express');
 const { BrowserSiteError } = require('../services/browser-sites');
-const { fromThisMachine, isTerminalRequest, verifyTerminalRequest } = require('../lib/terminal-relay-auth');
+const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
 
 const RELAY_ERRORS = {
   TCLI_AUTH_REQUIRED: [401, 'The terminal headers X-T-Agent-Task, X-T-Agent-Terminal and X-T-Agent-Token are required'],
@@ -68,17 +68,18 @@ function createSiteRelayRouter({
   verifyToken = (...args) => require('./terminal').verifyHookToken(...args),
   isLocal = fromThisMachine,
   sites = defaultSites,
+  grants = undefined,
 } = {}) {
   const router = express.Router();
   const service = () => sites();
 
   router.use('/site', (req, res, next) => {
     if (!isTerminalRequest(req, isLocal)) return next('router');
-    const { error } = verifyTerminalRequest(req, { db, verifyToken });
-    if (error) {
-      const [status, message] = RELAY_ERRORS[`TCLI_${error}`];
+    const checked = verifyTerminalRequest(req, { db, verifyToken, relay: 'site', scope: 'browser', grants });
+    if (checked.error) {
+      const { status, code, message } = refusal(checked);
       if (!req.complete) res.set('Connection', 'close');
-      return res.status(status).json({ error: `TCLI_${error}`, message });
+      return res.status(status).json({ error: code, message });
     }
     next();
   });

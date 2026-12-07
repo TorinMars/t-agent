@@ -9,7 +9,7 @@
 //  - settings: GET / PUT /api/peer-fs/settings `{ enabled }`, behind the browser login like the other settings.
 const express = require('express');
 const { ERRORS, errorBody, failure, createPeerFs } = require('../services/peer-fs');
-const { fromThisMachine, isTerminalRequest, verifyTerminalRequest } = require('../lib/terminal-relay-auth');
+const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
 
 const CAPABILITY = 'peer-fs:read';
 const INFO_TIMEOUT_MS = 3000;
@@ -88,13 +88,17 @@ function createPeerFsRelayRouter({
   tokenOf = defaultTokenOf,
   isLocal = fromThisMachine,
   infoTimeoutMs = INFO_TIMEOUT_MS,
+  grants = undefined,
 } = {}) {
   const router = express.Router();
 
   router.use(RELAY_PATHS, (req, res, next) => {
     if (!isTerminalRequest(req, isLocal)) return next('router');
     if (req.method !== 'GET') return next('router');
-    const { error, task } = verifyTerminalRequest(req, { db, verifyToken });
+    // A scheduled script's grant never covers the files of other devices (scope null: refused with TCLI_GRANT_SCOPE).
+    const checked = verifyTerminalRequest(req, { db, verifyToken, relay: 'peer-fs', scope: null, what: 'the files of other devices', grants });
+    const { error, task } = checked;
+    if (error && /^GRANT_/.test(error)) { const { status, code, message } = refusal(checked); return res.status(status).json({ error: code, message }); }
     if (error) return sendRelayError(res, `PEER_FS_${error}`);
     if (!settings().enabled()) return sendRelayError(res, 'PEER_FS_DISABLED');
     req.peerFsOwner = task.user_id;

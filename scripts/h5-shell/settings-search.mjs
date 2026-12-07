@@ -58,7 +58,7 @@ export const PART_INFO = {
   access: { title: 'Access mode', keywords: ['local only', 'authenticator', 'external access', 'code', 'security'] },
   authenticator: { title: 'Authenticator', keywords: ['2FA', 'two-factor', 'TOTP', 'code', 'recovery codes', 'replace'] },
   passkeys: { title: 'Passkeys', keywords: ['passkey', 'Face ID', 'Touch ID', 'WebAuthn', 'security key', 'sign in'] },
-  'access-devices': { title: 'Devices and sign-ins', keywords: ['access log', 'sessions', 'logins', 'IP address', 'security'] },
+  'access-devices': { title: 'Devices and sign-ins', keywords: ['access log', 'sessions', 'logins', 'IP address', 'security', 'tcli', 'terminal token', 'authorization failures'] },
   'access-alerts': { title: 'Alert me about new devices', hint: 'A T-Attention task asks you when a new device signs in, a known device signs in from a far address, or a code is entered wrong 5 times in 10 minutes. At most one alert per device per hour.', keywords: ['new device', 'security', 'alert'] },
   'usage-record': { title: 'Record button use', hint: 'Records which button was pressed, where, and when. Never what you type, task names or terminal text. Nothing is sent to any outside service.', keywords: ['usage', 'buttons', 'privacy', 'statistics'] },
   'usage-top': { title: 'Most used · last 30 days', keywords: ['buttons', 'usage', 'statistics'] },

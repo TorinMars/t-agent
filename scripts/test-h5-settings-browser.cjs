@@ -425,7 +425,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
 
     // Access mode (in "Account and security"): external access is on; switching to local access only asks first, and a refused code is explained.
     await openGroup('account-security');
-    assert.deepEqual(await page.locator('#h5-set-account-security .h5-setting-subheading').allTextContents(), ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'Recent events', 'CLI tokens']);
+    assert.deepEqual(await page.locator('#h5-set-account-security .h5-setting-subheading').allTextContents(), ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'Recent events', 'tcli authorization failures', 'CLI tokens']);
     await page.waitForFunction(() => document.getElementById('h5-access-switch').textContent !== '');
     assert.equal(await page.locator('#h5-access-title').textContent(), 'Authenticator + allow external access');
     assert.match(await page.locator('#h5-access-hint').textContent(), /listens only on 127\.0\.0\.1/);

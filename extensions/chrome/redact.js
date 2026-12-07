@@ -150,16 +150,18 @@ function redactBody(body, mime = '') {
 // of net.list / net.get / page.fetch, in case the extension missed something. At any depth: `headers` objects get the header rule; url, from, to,
 // href and referrer strings the URL rule; body, post_data and data strings the body rule; any secret key its value replaced; the value of an
 // `input` / `change` item whose target field looks secret (type password, or a name, id or autocomplete that matches the key rule) is replaced;
-// and in every other string a JWT or a "Bearer <token>" found inside the text is replaced too.
+// and in every other string a JWT, a schedule grant token (`tsg_...`) or a "Bearer <token>" found inside the text is replaced too.
 const URL_KEYS = new Set(['url', 'from', 'to', 'href', 'referrer', 'document_url']);
 const BODY_KEYS = new Set(['body', 'post_data', 'data']);
 const JWT_INSIDE = /eyJ[\w-]{2,}\.[\w-]{2,}\.[\w-]{2,}/g;
 const BEARER_INSIDE = /\b(bearer)\s+([\w\-.~+/]{8,}=*)/gi;
+// The token of a scheduled script's schedule grant (services/schedule-grants.js): never in a recording or an answer, wherever it shows up in a text.
+const GRANT_INSIDE = /\btsg_[A-Za-z0-9_-]{20,}/g;
 
 function scanText(text) {
   if (isRedacted(text)) return text;
   if (looksLikeJwt(text)) return mark(text);
-  return text.replace(JWT_INSIDE, match => mark(match)).replace(BEARER_INSIDE, (match, word, token) => (isRedacted(token) ? match : `${word} ${mark(token)}`));
+  return text.replace(JWT_INSIDE, match => mark(match)).replace(GRANT_INSIDE, match => mark(match)).replace(BEARER_INSIDE, (match, word, token) => (isRedacted(token) ? match : `${word} ${mark(token)}`));
 }
 
 function mimeOf(object) {

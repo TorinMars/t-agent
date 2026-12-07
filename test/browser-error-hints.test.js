@@ -30,7 +30,8 @@ function collectCodes() {
     for (const code of all(text, /this\.code = '([A-Z][A-Z0-9_]+)'/g)) codes.add(code);
     for (const code of all(text, /\? [^:;\n]+ : '([A-Z][A-Z0-9]*_[A-Z0-9_]+)'/g)) codes.add(code); // a fallback code: `... ? error.code : 'EXTENSION_ERROR'`
   }
-  for (const key of all(read('routes/browser-ext.js'), /^\s+([A-Z_]+): \[\d{3}, /gm)) codes.add(`TCLI_${key}`);
+  for (const key of all(read('lib/terminal-relay-auth.js'), /^\s+([A-Z_]+): \[\d{3}, /gm)) codes.add(`TCLI_${key}`);
+  for (const code of ['TCLI_GRANT_REVOKED', 'TCLI_GRANT_SCOPE']) codes.add(code); // made from the grant by `refusal()`, not listed in REFUSALS
   // Not reachable from tcli browser: the pairing route's own refusal of a web page, and the OSS download of scripts/tcli.js.
   for (const code of ['ORIGIN_NOT_ALLOWED', 'INCOMPLETE_DOWNLOAD']) codes.delete(code);
   // Answered only to the page (the Run dialog of the browser workflows), never to tcli: they have no hint and no meaning line.

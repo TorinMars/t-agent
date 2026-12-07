@@ -231,6 +231,9 @@ async function mainCase(browser, touch) {
   check(JSON.stringify(map.data).includes('Typed offline'), 'the edit reached the main engine when it was back');
   await t.press(t.page.locator('#mm-back'));
   await t.page.locator('.mm-list').waitFor({ state: 'visible' });
+  // The list shows at once, but the editor's history entry is taken off a moment later by an asynchronous history.go (scripts/h5-shell/back.mjs): the entry
+  // of the mind map view (layer 1) is what is left. A reload started before that traversal ends is aborted by it (page.reload: net::ERR_ABORTED).
+  await t.page.waitForFunction(() => history.state && history.state.h5Layer === 1);
 
   // The main engine away: the list is empty with one clear line, and opening a map says where it is kept.
   world.mainDown = true;

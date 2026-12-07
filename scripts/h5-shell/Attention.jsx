@@ -58,6 +58,7 @@ import { MONTHS, lunarParts } from './calendar-model.mjs';
 import { AttentionCalendar } from './AttentionCalendar.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
 import { AttentionRuns } from './AttentionRuns.jsx';
+import { AttentionGrant } from './AttentionGrant.jsx';
 import { hasRuns, normalizeRun, runsOn } from './attention-runs.mjs';
 import { DIALOG_RADIUS, TOUCH } from './theme.mjs';
 
@@ -617,7 +618,7 @@ function Timeline({ events, titleOf }) {
               <Box component="li" key={entry.id} className="h5-attention-event" data-kind={entry.kind} sx={{ display: 'flex', gap: 1, py: 0.5, borderBottom: 1, borderColor: 'divider', typography: 'body2' }}>
                 <Box component="span" sx={{ flex: '0 0 auto', color: 'text.secondary', fontVariantNumeric: 'tabular-nums', minWidth: 44 }}>{clock(entry.at)}</Box>
                 <Box component="span" className="h5-attention-sentence" sx={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
-                  {entry.joined ? t(`${entry.key} ${entry.text}`) : entry.text ? <>{`${t(entry.key)}: `}<Linked text={entry.text} /></> : t(entry.key)}
+                  {entry.joined ? t(`${entry.key} ${entry.text}`) : entry.text ? <>{`${t(entry.key)}: `}{entry.reason ? t(entry.text) : <Linked text={entry.text} />}</> : t(entry.key)}
                   {entry.actor && ['status', 'created', 'updated', 'deleted'].includes(entry.kind) ? <Box component="span" translate="no" sx={{ color: 'text.secondary' }}>{` \u00b7 ${entry.actor}`}</Box> : null}
                 </Box>
               </Box>
@@ -1065,6 +1066,8 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
           {timed ? <Typography id="h5-attention-edit-due-help" variant="caption" color="text.secondary">{t('Due date is a day without a reminder. To be reminded at a time, use When › Once.')}</Typography> : null}
         </Box>
         {timed ? <ScheduleFields form={form} setForm={setForm} item={item} state={state} yearly={yearlyOn(state.sources, engineOf(item)) === true} duration={durationOn(state.sources, engineOf(item)) === true} /> : null}
+        {/* A script's own permissions for tcli (and "Uses the permissions of its session" for a prompt); the state is read from the engine that runs the script. */}
+        {timed ? <AttentionGrant form={form} setForm={setForm} item={opened} saved={thenOf(opened).kind} base={baseOf(engineOf(item))} offline={Boolean(owner && owner.offline)} ui={ui} /> : null}
         <Field id="h5-attention-edit-notes" label="Notes" value={form.notes} onChange={set('notes')} multiline minRows={3} maxRows={12} htmlInput={{ maxLength: 20000 }} />
         {/* More: link, custom status, result and parent, folded; open or closed for as long as this dialog is open. */}
         <Box component="section" aria-label={t('More')}>

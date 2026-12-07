@@ -264,7 +264,9 @@ function withSessionName(agent, command, name) {
 }
 
 const HOOK_ENV_KEYS = ['TA_HOOK_URL', 'TA_HOOK_TOKEN', 'TA_CLAUDE_SETTINGS', 'TA_ATTENTION_URL', 'TA_ATTENTION_TOKEN', 'TA_ATTENTION_HOOK', 'TA_ATTENTION_CLI',
-  'TA_PEER_URL', 'TA_PEER_TASK', 'TA_PEER_TERMINAL', 'TA_MCP_CONFIG', 'TA_PEER_MCP_COMMAND', 'TA_PEER_MCP_ARGS', 'TA_TCLI', 'TA_SESSION_NAME', agentBackends.MARKER, agentBackends.CLAUDE_MARKER];
+  'TA_PEER_URL', 'TA_PEER_TASK', 'TA_PEER_TERMINAL', 'TA_MCP_CONFIG', 'TA_PEER_MCP_COMMAND', 'TA_PEER_MCP_ARGS', 'TA_TCLI', 'TA_SESSION_NAME',
+  // A scheduled script's own authorization (scheduleEnv below): only a script run gets it, never a terminal that inherits it from the server's environment.
+  'TA_SCHEDULE_TOKEN', 'TA_SCHEDULE_URL', agentBackends.MARKER, agentBackends.CLAUDE_MARKER];
 // The server's own environment may already hold these (a server started from inside a t-agent terminal): they belong to
 // that outer terminal and are never passed on. TA_PEER_MCP_COMMAND and TA_PEER_MCP_ARGS are no longer set by this version, but a terminal of an older one has them.
 function withoutInheritedHookEnv(env) {
@@ -285,6 +287,19 @@ function hookEnv(taskId, id, peer = peerFsOn(), backendEnv = null, mdExcludes = 
     TA_TCLI: TCLI,
     TA_CLAUDE_SETTINGS: claudeSettings(peer, backendEnv, mdExcludes),
     ...(peer ? peerEnv(taskId, id) : {}),
+  };
+}
+
+// The environment of the run of a scheduled script ("Schedule grants" in docs/design/attention-schedules.md): the grant's token (TA_SCHEDULE_TOKEN, which tcli sends
+// instead of the terminal's headers), the origin to call and tcli itself. One function for every kind of run: a terminal (runScript below) and, later, a
+// background process. The token is the credential of the schedule's grant, valid as long as the grant is (a revoked one still gives a token, which the relays
+// refuse with the reason). It goes into the process environment only: never into a typed line, a file, a log, an event or a record.
+function scheduleEnv(grantId) {
+  if (!hookEndpoint) return {};
+  return {
+    TA_SCHEDULE_TOKEN: require('../services/schedule-grants').getScheduleGrants().tokenFor(grantId),
+    TA_SCHEDULE_URL: new URL(hookEndpoint).origin,
+    TA_TCLI: TCLI,
   };
 }
 
@@ -995,7 +1010,7 @@ function switchBackend(taskId, terminalId, body) { return backendSwitch().run(ta
 // notebooks (services/notebook-kernels.js), so both get the same environment: the PATH additions, the terminal user drop of a root service, the clipboard
 // shims, a UTF-8 locale, the hook / tcli variables and a T-Attention token for this task and terminal (attentionEnv issues it: whoever starts the
 // shell ends it with endAttentionToken). `peer`: the peer file access reading (peerFsOn); `name`: TA_SESSION_NAME, or null.
-function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = null, backend = null, agent = null } = {}) {
+function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = null, backend = null, agent = null, extraEnv = null } = {}) {
   // A LaunchAgent starts with a slim PATH, so add the common paths by hand to make sure node/brew/tools are available
   const fullPath = [
     '/usr/local/bin',
@@ -1071,6 +1086,7 @@ function terminalLaunch(ownerTaskId, id, workDir, { peer = peerFsOn(), name = nu
     ...hookEnv(ownerTaskId, id, peer, settingsEnv, mdExcludes),
     ...attentionEnv(ownerTaskId, id, baseEnv),
     ...(name ? { TA_SESSION_NAME: name } : {}),
+    ...(extraEnv || {}),
   };
   return { shell, cwd, runAs, env };
 }
@@ -1143,6 +1159,7 @@ function forgetLive(key) {
 // `options.restored`: the shell is started by the restore after a service restart, with no page ("Sessions after a service restart" in
 // docs/design/terminals.md); `options.lastUsed`: the time it was last used before the restart (kept until a page or a program uses it again);
 // `options.remember: false`: a script run's shell, which is never remembered (a restart ends the run as stopped).
+// `options.env`: more variables for this shell only (a script run: its schedule grant, scheduleEnv).
 function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', options = {}) {
   const taskId = sessionKey(ownerTaskId, id);
   // There is no asynchronous gap between this check and registering the new PTY.
@@ -1163,7 +1180,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     const nodePty = require('node-pty');
     const row = id === 'default' ? null : prepared('SELECT agent, backend FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(ownerTaskId), id);
     const backend = row && agentBackends.AGENTS_WITH_BACKENDS.includes(row.agent) && agentBackends.isBackend(row.backend) ? row.backend : null;
-    launch = terminalLaunch(ownerTaskId, id, workDir, { peer, name, backend, agent: row ? row.agent : null });
+    launch = terminalLaunch(ownerTaskId, id, workDir, { peer, name, backend, agent: row ? row.agent : null, extraEnv: options.env || null });
     shell = launch.shell;
     pty = nodePty.spawn(shell, [], {
       name: 'xterm-256color',
@@ -1924,10 +1941,14 @@ function scriptFolder(runAs) {
   if (runAs && process.getuid && process.getuid() === 0) { try { fs.chownSync(dir, runAs.uid, runAs.gid); } catch { /* the shell may not read it: the run fails */ } }
   return dir;
 }
-function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = () => {} } = {}) {
+// `grantId`: the schedule grant of the script (services/schedule-grants.js): its token goes into the shell's environment (TA_SCHEDULE_TOKEN) and the tcli
+// refusals of the run are collected (`refusals` of onEnd), so a run whose tcli call was refused ends as failed.
+function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = () => {}, grantId = null } = {}) {
   const id = Number(taskId);
   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
   if (!task) throw Object.assign(new Error('TASK_NOT_FOUND'), { statusCode: 404 });
+  const grants = grantId ? require('../services/schedule-grants').getScheduleGrants() : null;
+  const env = grantId ? scheduleEnv(grantId) : null;
   const created = createTerminal(id, { title });
   const terminalId = created.terminal_id;
   const nonce = crypto.randomBytes(8).toString('hex');
@@ -1952,13 +1973,14 @@ function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = 
   // The leading space keeps the line out of the shell's history (zsh HIST_IGNORE_SPACE, bash ignorespace).
   pendingStartup.set(sessionKey(id, terminalId), { agent: null, command: ` ${shellQuote(shell)} ${shellQuote(wrapperFile)}` });
   const workDir = terminalWorkDir(task, terminalId) || os.homedir();
-  const s = getOrCreateSession(id, fs.existsSync(workDir) ? workDir : os.homedir(), null, terminalId, { remember: false });
+  const s = getOrCreateSession(id, fs.existsSync(workDir) ? workDir : os.homedir(), null, terminalId, { remember: false, env });
   if (s.startupError) {
     pendingStartup.delete(sessionKey(id, terminalId));
     removeFiles();
     throw Object.assign(new Error(`The terminal could not start: ${s.startupError.message}`), { statusCode: 500 });
   }
   const started = Date.now();
+  if (grants) grants.beginRun(grantId);
   let pid = null;
   let tail = '';
   let done = false;
@@ -1975,7 +1997,9 @@ function runScript(taskId, { title, script, timeoutMs = 30 * 60 * 1000, onEnd = 
     if (outcome !== 'timeout') removeFiles();
     let log = null;
     try { log = output.finish(); } catch { log = null; }
-    try { onEnd({ outcome, exit, duration_ms: Date.now() - started, terminal_id: terminalId, log }); } catch (error) { console.warn(`[terminal] a script run could not be recorded: ${error.message}`); }
+    let refusals = [];
+    if (grants) { try { refusals = grants.endRun(grantId); } catch { refusals = []; } }
+    try { onEnd({ outcome, exit, duration_ms: Date.now() - started, terminal_id: terminalId, log, ...(refusals.length ? { refusals } : {}) }); } catch (error) { console.warn(`[terminal] a script run could not be recorded: ${error.message}`); }
   };
   const dataListener = s.pty.onData(chunk => {
     const text = String(chunk);
@@ -2243,4 +2267,4 @@ function shutdownTerminals() {
   try { if (notebookKernels) notebookKernels.shutdown(); } catch {}
 }
 
-module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };
+module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };

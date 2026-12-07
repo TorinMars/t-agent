@@ -10,15 +10,11 @@
 // headers is passed on untouched. server.js mounts it with the other tcli relays, before the body parsers, the session and the gates.
 // Links are never logged.
 const express = require('express');
-const { fromThisMachine, isTerminalRequest, verifyTerminalRequest } = require('../lib/terminal-relay-auth');
+const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
 
 const MAX_URL = 4096;
 const RATE_MAX = 5;
 const RATE_WINDOW_MS = 10_000;
-const RELAY_ERRORS = {
-  TCLI_AUTH_REQUIRED: [401, 'The terminal headers X-T-Agent-Task, X-T-Agent-Terminal and X-T-Agent-Token are required'],
-  TCLI_AUTH_INVALID: [403, 'The terminal token is not valid'],
-};
 
 // A host that only means this machine: on another device it would reach that device instead.
 function loopbackHost(hostname) {
@@ -67,18 +63,20 @@ function createOpenLinkRelayRouter({
   isLocal = fromThisMachine,
   offer = (...args) => require('./terminal').offerLink(...args),
   allow = createRateLimit(),
+  grants = undefined,
 } = {}) {
   const router = express.Router();
   router.use('/open-link', (req, res, next) => {
     if (!isTerminalRequest(req, isLocal)) return next('router');
     res.set('Cache-Control', 'no-store');
-    const { error, task } = verifyTerminalRequest(req, { db, verifyToken });
-    if (error) {
-      const [status, message] = RELAY_ERRORS[`TCLI_${error}`];
+    // A scheduled script's grant does not open links on a page (scope null: refused with TCLI_GRANT_SCOPE).
+    const checked = verifyTerminalRequest(req, { db, verifyToken, relay: 'open-link', scope: null, what: 'links on the page', grants });
+    if (checked.error) {
+      const { status, code, message } = refusal(checked);
       if (!req.complete) res.set('Connection', 'close');
-      return res.status(status).json({ error: `TCLI_${error}`, message });
+      return res.status(status).json({ error: code, message });
     }
-    req.linkTerminal = { taskId: task.id, terminalId: req.get('x-t-agent-terminal') };
+    req.linkTerminal = { taskId: checked.task.id, terminalId: checked.terminalId };
     return next();
   });
   const routes = express.Router();

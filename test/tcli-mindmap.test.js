@@ -626,6 +626,8 @@ test('server.js: the relay sits before the parsers and the gates, and tcli mindm
   let secret;
   try {
     taskId = live.prepare("INSERT INTO tasks (title, user_id) VALUES ('Mind map relay', 'local')").run().lastInsertRowid;
+    // A hook token works only while its terminal exists ("Terminal hook token" in docs/design/tcli.md).
+    live.prepare("INSERT INTO task_terminals (task_id, terminal_id, title) VALUES (?, 'term-s', 'Terminal')").run(taskId);
     secret = Buffer.from(live.prepare("SELECT value FROM engine_identity WHERE key = 'terminal_hook_secret_v1'").get().value, 'hex');
   } finally { live.close(); }
   const token = require('node:crypto').createHmac('sha256', secret).update(`${Number(taskId)}:term-s`).digest('hex');

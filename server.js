@@ -840,6 +840,12 @@ server.listen(config.port, config.host, () => {
     attentionService.setRemotePrompts(require('./services/attention-main').remotePrompts({
       serviceLinks, request: (...args) => require('./services/remote-client').request(...args), instance: () => require('./services/engine-identity').getEngineIdentity().engine_id,
     }));
+    // The own authorization of scheduled scripts for tcli (services/schedule-grants.js): made when a script action is saved, revoked when it goes.
+    {
+      const grants = require('./services/schedule-grants').getScheduleGrants();
+      try { grants.prune(); } catch (error) { console.warn(`[attention] old schedule grants were not cleaned: ${error.message}`); }
+      attentionService.setGrants({ service: grants, instance: () => require('./services/engine-identity').getEngineIdentity().engine_id });
+    }
     attentionMain.start();
   }
   // Mind maps follow the links from here on (services/mindmap-sync.js).

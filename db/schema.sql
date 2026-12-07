@@ -261,7 +261,7 @@ CREATE TABLE IF NOT EXISTS attention_events (
   item_id     INTEGER NOT NULL REFERENCES attention_items(id) ON DELETE CASCADE,
   at          TEXT    NOT NULL,
   actor       TEXT    NOT NULL,  -- 'user', 'cli', a token name or a listener name
-  type        TEXT    NOT NULL,  -- created | updated | status | activity (timeline: data {kind, text}); deleted is published only
+  type        TEXT    NOT NULL,  -- created | updated | status | activity (timeline: data {kind, text}) | grant_issued | grant_revoked (a script's tcli authorization); deleted is published only
   from_status TEXT,
   to_status   TEXT,
   data        TEXT
@@ -290,6 +290,27 @@ CREATE TABLE IF NOT EXISTS attention_runs (
   log_bytes     INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_attention_runs_item ON attention_runs (item_id, id);
+
+-- The own authorization of a scheduled script for tcli ("Schedule grants" in docs/design/attention-schedules.md, services/schedule-grants.js), on the
+-- engine that runs the script. No schema generation: an older version leaves this table alone, and services/schedule-grants.js ensureGrantsTable makes
+-- it for a database made from an older copy of this file. The token is derived from the id and a secret of this engine, never stored.
+-- owner_instance + item_id: the scheduled task (on the main engine or this one; no foreign key, the task may be on another engine).
+CREATE TABLE IF NOT EXISTS schedule_grants (
+  id              TEXT PRIMARY KEY,  -- 'g_' + 16 hex
+  owner_instance  TEXT NOT NULL,     -- the engine that holds the scheduled task
+  item_id         INTEGER NOT NULL,
+  item_title      TEXT NOT NULL DEFAULT '',
+  task_id         INTEGER NOT NULL,  -- the task of this engine the script runs in
+  scopes          TEXT NOT NULL,     -- JSON array: browser, oss, notify, mindmap
+  script_hash     TEXT NOT NULL,     -- sha256 of the script text (the text itself is not kept here)
+  created_at      TEXT NOT NULL,
+  last_used_at    TEXT,
+  last_used_scope TEXT,
+  last_refusal    TEXT,              -- JSON { at, code, scope, message }
+  revoked_at      TEXT,
+  revoked_reason  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_schedule_grants_item ON schedule_grants (owner_instance, item_id);
 
 -- Old task ids of other engines on the main engine (schema 31, services/attention-transfer.js, "Tasks on the main engine" in
 -- docs/design/attention-schedules.md): a task moved here from engine <origin> under its id there (<origin>:<old id>) is found by that id too, so a CLI

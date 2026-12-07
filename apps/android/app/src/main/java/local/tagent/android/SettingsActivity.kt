@@ -20,14 +20,16 @@ import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
+import local.tagent.android.core.AppUpdate
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.Json
 import local.tagent.android.core.Notices
 import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.OemHint
 import local.tagent.android.core.SavedEngine
+import local.tagent.android.core.UpdateCheck
+import local.tagent.android.core.UpdateCheckState
 import local.tagent.android.core.Urls
-import local.tagent.android.core.VersionCompare
 
 /**
  * App settings: the engines, this phone's lock, the version and the update, and sign out. It changes only the lock switch itself; the
@@ -48,7 +50,17 @@ class SettingsActivity : AppCompatActivity() {
     private var engine: SavedEngine? = null
     private var connectedUrl: String? = null
     private var versionSubtitle: TextView? = null
-    private var updateRow: View? = null
+
+    // "Check for updates" and what its row does next ("Updates" in docs/design/android-app.md).
+    private enum class CheckAction { CHECK, UPDATE, INSTALL }
+
+    private var checkRow: Row? = null
+    private var releaseRow: Row? = null
+    private var checkAction = CheckAction.CHECK
+    private var checkVersion: String? = null
+    private var releaseUrl: String? = null
+    private var engineVersion: String? = null
+    private var working = false
 
     /** The rows of the Notifications section: built again when this screen comes back (the permission and battery choice may have changed). */
     private var notifyBox: LinearLayout? = null
@@ -95,7 +107,7 @@ class SettingsActivity : AppCompatActivity() {
         return view
     }
 
-    private class Row(val view: View, val title: TextView, val subtitle: TextView, val action: MaterialButton, val toggle: SwitchMaterial)
+    private class Row(val view: View, val title: TextView, val subtitle: TextView, val action: MaterialButton, val toggle: SwitchMaterial, val progress: View)
 
     private fun row(title: String, subtitle: String?, onClick: (() -> Unit)? = null): Row {
         val view = LayoutInflater.from(this).inflate(R.layout.item_row, list, false)
@@ -105,7 +117,7 @@ class SettingsActivity : AppCompatActivity() {
         if (subtitle.isNullOrEmpty()) subtitleView.visibility = View.GONE else subtitleView.text = subtitle
         if (onClick != null) view.setOnClickListener { onClick() } else view.isClickable = false
         (parent ?: list).addView(view)
-        return Row(view, titleView, subtitleView, view.findViewById(R.id.row_action), view.findViewById(R.id.row_switch))
+        return Row(view, titleView, subtitleView, view.findViewById(R.id.row_action), view.findViewById(R.id.row_switch), view.findViewById(R.id.row_progress))
     }
 
     private fun kindOf(url: String): String =
@@ -114,7 +126,8 @@ class SettingsActivity : AppCompatActivity() {
     private fun build() {
         list.removeAllViews()
         versionSubtitle = null
-        updateRow = null
+        checkRow = null
+        releaseRow = null
 
         section(R.string.settings_engines)
         val current = engine
@@ -158,6 +171,18 @@ class SettingsActivity : AppCompatActivity() {
         section(R.string.settings_app)
         val version = row(getString(R.string.settings_version), getString(R.string.settings_version_value, BuildConfig.VERSION_NAME))
         versionSubtitle = version.subtitle
+
+        val check = row(getString(R.string.settings_check), getString(R.string.settings_checking)) { onCheckRow() }
+        checkRow = check
+        val auto = row(getString(R.string.settings_auto_install), getString(R.string.settings_auto_install_detail))
+        auto.toggle.visibility = View.VISIBLE
+        auto.toggle.contentDescription = getString(R.string.settings_auto_install)
+        auto.toggle.isChecked = Updater.get(this).autoInstall
+        auto.view.setOnClickListener { auto.toggle.performClick() }
+        auto.toggle.setOnClickListener { Updater.get(this).autoInstall = auto.toggle.isChecked }
+        val release = row(getString(R.string.settings_release_page), getString(R.string.settings_release_page_detail)) { openReleasePage() }
+        release.view.visibility = View.GONE
+        releaseRow = release
 
         val signOut = row(getString(R.string.settings_sign_out), null) { confirmSignOut() }
         signOut.title.setTextColor(getColor(R.color.error))
@@ -317,58 +342,121 @@ class SettingsActivity : AppCompatActivity() {
 
     // ---- Versions and the update ----
 
+    /** Asks the engine for its version and for the app it offers, and shows the state in the "Check for updates" row. */
     private fun checkVersions() {
-        val base = connectedUrl ?: engine?.primaryUrl ?: return
+        val base = connectedUrl ?: engine?.primaryUrl
+        if (base == null) {
+            showCheck(UpdateCheck(UpdateCheckState.UNREACHABLE))
+            return
+        }
+        working = true
+        showProgress(getString(R.string.settings_checking))
         val agent = "T-AgentAndroid/" + BuildConfig.VERSION_NAME
         Live.background {
             val cookie = CookieManager.getInstance().getCookie(base)
-            val engineVersion = Live.get(Urls.healthUrl(base) ?: return@background, cookie, agent)?.takeIf { it.status == 200 }?.let {
+            val found = Urls.healthUrl(base)?.let { Live.get(it, cookie, agent) }?.takeIf { it.status == 200 }?.let {
                 (runCatching { Json.parse(it.body) }.getOrNull() as? Map<*, *>)?.get("app_version") as? String
-            }
-            val update = Live.get(base + "/api/system/android-app", cookie, agent)?.takeIf { it.status == 200 }?.let {
-                val info = runCatching { Json.parse(it.body) }.getOrNull() as? Map<*, *>
-                if (info?.get("available") == true) info["version"] as? String else null
             }
             Live.post {
                 if (isFinishing || isDestroyed) return@post
-                if (engineVersion != null) {
-                    versionSubtitle?.text = getString(R.string.settings_version_value_engine, BuildConfig.VERSION_NAME, engineVersion)
+                if (found != null) {
+                    engineVersion = found
+                    versionSubtitle?.text = getString(R.string.settings_version_value_engine, BuildConfig.VERSION_NAME, found)
                 }
-                val ready = Updater.get(this).ready
-                if (ready != null) addUpdateRow(base, ready)
-                else if (update != null && VersionCompare.isNewer(update, BuildConfig.VERSION_NAME)) addUpdateRow(base, update)
+                Updater.get(this).inspect(base, engineVersion) { result -> if (!isFinishing && !isDestroyed) showCheck(result) }
             }
         }
     }
 
-    // The update row: "Install version X" when the update is downloaded (Updater), else "Update to X", which downloads it first. Android's
-    // installer asks when it has to.
-    private fun addUpdateRow(base: String, version: String) {
-        if (updateRow != null) return
-        val updater = Updater.get(this)
-        val ready = updater.ready
-        val title = if (ready != null) getString(R.string.settings_update_ready, ready) else getString(R.string.settings_update, version)
-        val detail = updater.lastError?.let { getString(R.string.settings_update_detail_error, it) } ?: getString(R.string.settings_update_detail)
-        val item = row(title, detail) { startUpdate(base) }
-        item.title.setTextColor(getColor(R.color.primary))
-        updateRow = item.view
+    private fun showProgress(text: String) {
+        val row = checkRow ?: return
+        row.progress.visibility = View.VISIBLE
+        row.subtitle.visibility = View.VISIBLE
+        row.subtitle.text = text
+        row.title.setTextColor(getColor(R.color.on_surface_medium))
     }
 
-    private fun startUpdate(base: String) {
+    /** The row after a check: its title and next step by state, the result on its second line, and the release page row when the engine gave one. */
+    private fun showCheck(result: UpdateCheck) {
+        working = false
+        val row = checkRow ?: return
+        val version = result.version.orEmpty()
+        val (action, title, detail) = when (result.state) {
+            UpdateCheckState.AVAILABLE -> Triple(CheckAction.UPDATE, getString(R.string.settings_update, version), getString(R.string.settings_check_available, version))
+            UpdateCheckState.DOWNLOADED -> Triple(
+                CheckAction.INSTALL, getString(R.string.settings_update_install_now),
+                getString(R.string.settings_check_downloaded, version) + (Updater.get(this).lastError?.let { "\n" + getString(R.string.settings_update_detail_error, it) } ?: ""),
+            )
+            UpdateCheckState.UP_TO_DATE -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_up_to_date, version))
+            UpdateCheckState.ENGINE_OLDER -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_engine_older, version))
+            UpdateCheckState.FETCHING -> Triple(
+                CheckAction.CHECK, getString(R.string.settings_check),
+                if (result.version != null) getString(R.string.settings_check_fetching, version) else getString(R.string.settings_check_fetching_plain),
+            )
+            UpdateCheckState.FETCH_ERROR -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_fetch_error, result.code.orEmpty()))
+            UpdateCheckState.UNREACHABLE -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_unreachable))
+            UpdateCheckState.NO_APP -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_no_app))
+            UpdateCheckState.NOT_INSTALLABLE -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_not_installable, version))
+        }
+        checkAction = action
+        checkVersion = result.version
+        row.title.text = title
+        row.title.setTextColor(getColor(if (action == CheckAction.CHECK) R.color.on_surface else R.color.primary))
+        row.progress.visibility = View.GONE
+        row.subtitle.visibility = View.VISIBLE
+        row.subtitle.text = detail
+        releaseUrl = result.releaseUrl
+        releaseRow?.view?.visibility = if (result.releaseUrl != null) View.VISIBLE else View.GONE
+    }
+
+    // The check row: a tap checks again, downloads the update ("Update to X") or installs the downloaded one ("Install now"). Android's
+    // installer asks when it has to.
+    private fun onCheckRow() {
+        if (working) return
+        when (checkAction) {
+            CheckAction.CHECK -> checkVersions()
+            CheckAction.UPDATE -> startUpdate()
+            CheckAction.INSTALL -> installNow()
+        }
+    }
+
+    private fun installNow() {
+        if (Updater.get(this).install(byPerson = true)) {
+            Toast.makeText(this, R.string.settings_update_install, Toast.LENGTH_SHORT).show()
+        } else {
+            checkVersions()
+        }
+    }
+
+    private fun startUpdate() {
+        val base = connectedUrl ?: engine?.primaryUrl ?: return
         val updater = Updater.get(this)
         if (updater.ready != null) {
-            updater.install(byPerson = true)
-            Toast.makeText(this, R.string.settings_update_install, Toast.LENGTH_SHORT).show()
+            installNow()
             return
         }
-        Toast.makeText(this, R.string.settings_update_downloading, Toast.LENGTH_SHORT).show()
+        working = true
+        showProgress(getString(R.string.settings_update_downloading, checkVersion.orEmpty()))
         updater.check(base, force = true) { version ->
             if (isFinishing || isDestroyed) return@check
             if (version != null && updater.install(byPerson = true)) {
+                working = false
+                checkRow?.progress?.visibility = View.GONE
+                checkRow?.title?.text = getString(R.string.settings_update_install_now)
+                checkRow?.title?.setTextColor(getColor(R.color.primary))
+                checkRow?.subtitle?.text = getString(R.string.settings_update_install)
+                checkAction = CheckAction.INSTALL
                 Toast.makeText(this, R.string.settings_update_install, Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, R.string.settings_update_failed, Toast.LENGTH_LONG).show()
+                showCheck(UpdateCheck(UpdateCheckState.AVAILABLE, checkVersion, releaseUrl = releaseUrl))
+                checkRow?.subtitle?.text = getString(R.string.settings_update_failed)
             }
         }
+    }
+
+    /** Opens the GitHub Release of the engine's version in the browser (the last resort when the engine cannot offer the app). */
+    private fun openReleasePage() {
+        val url = AppUpdate.releaseUrl(mapOf("release_url" to releaseUrl)) ?: return
+        startSettings(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
     }
 }

@@ -47,6 +47,139 @@ class AppUpdateTest {
         assertNull(AppUpdate.offer(null, "2.214.0", null))
     }
 
+    // ---- "Check for updates" (AppUpdate.checkState)
+
+    private val releaseUrl = "https://github.com/owner/repo/releases/tag/v2.218.1"
+
+    private fun check(
+        info: Any? = info(),
+        current: String = "2.214.0",
+        ready: String? = null,
+        reachable: Boolean = true,
+        refused: String? = null,
+        engineVersion: String? = null,
+    ) = AppUpdate.checkState(current, info, ready, reachable, refused, engineVersion)
+
+    @Test
+    fun checkStateUpToDate() {
+        val same = info("version" to "2.215.0")
+        assertEquals(UpdateCheck(UpdateCheckState.UP_TO_DATE, "2.215.0"), check(same, current = "2.215.0"))
+        assertEquals(UpdateCheck(UpdateCheckState.UP_TO_DATE, "2.215.0"), check(same, current = "2.215.0", engineVersion = "2.215.0"))
+        // The engine's own version decides when it is known: the engine and the app agree, whatever the offered file says.
+        assertEquals(UpdateCheck(UpdateCheckState.UP_TO_DATE, "2.215.0"), check(info("version" to "2.214.0"), current = "2.215.0", engineVersion = "2.215.0"))
+    }
+
+    @Test
+    fun checkStateAvailableAndDownloaded() {
+        assertEquals(UpdateCheck(UpdateCheckState.AVAILABLE, "2.215.0"), check())
+        assertEquals("a download older than the offer does not count", UpdateCheck(UpdateCheckState.AVAILABLE, "2.215.0"), check(ready = "2.214.5"))
+        assertEquals(UpdateCheck(UpdateCheckState.DOWNLOADED, "2.215.0"), check(ready = "2.215.0"))
+        // Downloaded, and the engine offers nothing newer or does not answer: still installable.
+        assertEquals(UpdateCheck(UpdateCheckState.DOWNLOADED, "2.215.0"), check(info("available" to false), ready = "2.215.0"))
+        assertEquals(UpdateCheck(UpdateCheckState.DOWNLOADED, "2.215.0"), check(null, ready = "2.215.0", reachable = false))
+        assertEquals("a download that is not newer is nothing", UpdateCheckState.UNREACHABLE, check(null, ready = "2.214.0", reachable = false).state)
+    }
+
+    @Test
+    fun checkStateEngineOlder() {
+        // The engine's own version is known: the text names it.
+        assertEquals(UpdateCheck(UpdateCheckState.ENGINE_OLDER, "2.213.0"), check(info("version" to "2.213.0"), current = "2.214.0", engineVersion = "2.213.0"))
+        // Not known: the app the engine offers is older than this one.
+        assertEquals(UpdateCheck(UpdateCheckState.ENGINE_OLDER, "2.213.0"), check(info("version" to "2.213.0"), current = "2.214.0"))
+        // Older engine and a failed fetch: the engine being older is the answer.
+        assertEquals(UpdateCheckState.ENGINE_OLDER, check(info("version" to "2.213.0", "fetch_error" to "ANDROID_APP_NOT_RELEASED"), current = "2.214.0", engineVersion = "2.213.1").state)
+    }
+
+    @Test
+    fun checkStateFetching() {
+        val fetching = mapOf<String, Any?>("available" to false, "fetching" to true)
+        assertEquals(UpdateCheck(UpdateCheckState.FETCHING), check(fetching))
+        assertEquals(UpdateCheck(UpdateCheckState.FETCHING, "2.215.0"), check(fetching, engineVersion = "2.215.0"))
+        // An older app is still offered while the engine fetches its own version.
+        assertEquals(UpdateCheckState.FETCHING, check(info("version" to "2.214.0", "fetching" to true), current = "2.214.0").state)
+    }
+
+    @Test
+    fun checkStateFetchError() {
+        val failed = mapOf<String, Any?>("available" to false, "fetch_error" to "ANDROID_APP_NOT_RELEASED")
+        assertEquals(UpdateCheck(UpdateCheckState.FETCH_ERROR, null, "this version has no app on GitHub"), check(failed))
+        assertEquals(UpdateCheckState.FETCH_ERROR, check(info("version" to "2.214.0", "fetch_error" to "ANDROID_APP_FETCH_HASH"), current = "2.214.0").state)
+        assertEquals("a code the app does not know is shown as it is", "ANDROID_APP_NEW_THING", check(mapOf("available" to false, "fetch_error" to "ANDROID_APP_NEW_THING")).code)
+        assertEquals("an odd code is never shown", "an unknown error", check(mapOf("available" to false, "fetch_error" to "connect ECONNREFUSED 1.2.3.4")).code)
+    }
+
+    @Test
+    fun fetchErrorReasons() {
+        assertEquals("this version has no app on GitHub", AppUpdate.fetchErrorReason("ANDROID_APP_NOT_RELEASED"))
+        assertEquals("GitHub answered 503", AppUpdate.fetchErrorReason("ANDROID_APP_FETCH_HTTP_503"))
+        for (code in listOf("HASH", "SIZE", "META", "HOST", "REDIRECT", "TIMEOUT", "WRITE", "REPOSITORY", "FAILED")) {
+            val reason = AppUpdate.fetchErrorReason("ANDROID_APP_FETCH_$code")
+            assertFalse("a sentence for $code", reason.startsWith("ANDROID_"))
+            assertTrue(reason.isNotEmpty())
+        }
+        assertEquals("an unknown error", AppUpdate.fetchErrorReason(""))
+        assertEquals("an unknown error", AppUpdate.fetchErrorReason("x".repeat(80)))
+        assertEquals("an unknown error", AppUpdate.fetchErrorReason("lower case"))
+    }
+
+    @Test
+    fun checkStateUnreachableAndNoApp() {
+        assertEquals(UpdateCheck(UpdateCheckState.UNREACHABLE), check(null, reachable = false))
+        assertEquals("an answer is ignored when the engine did not answer", UpdateCheckState.UNREACHABLE, check(info(), reachable = false).state)
+        assertEquals("an engine that does not know the question", UpdateCheck(UpdateCheckState.NO_APP), check(null))
+        assertEquals("no app built or fetched", UpdateCheck(UpdateCheckState.NO_APP), check(mapOf("available" to false)))
+        assertEquals(UpdateCheckState.NO_APP, check(listOf(1)).state)
+        assertEquals("an app without a version", UpdateCheckState.NO_APP, check(mapOf("available" to true)).state)
+    }
+
+    @Test
+    fun checkStateNotInstallable() {
+        assertEquals("refused before", UpdateCheck(UpdateCheckState.NOT_INSTALLABLE, "2.215.0"), check(refused = "2.215.0"))
+        assertEquals("no hash", UpdateCheck(UpdateCheckState.NOT_INSTALLABLE, "2.215.0"), check(info("sha256" to null)))
+        assertEquals("too large", UpdateCheckState.NOT_INSTALLABLE, check(info("size" to (AppUpdate.MAX_SIZE + 1).toDouble())).state)
+    }
+
+    @Test
+    fun checkStateCarriesTheReleasePage() {
+        assertEquals(releaseUrl, check(info("release_url" to releaseUrl)).releaseUrl)
+        assertEquals(releaseUrl, check(info("release_url" to releaseUrl), ready = "2.215.0").releaseUrl)
+        assertEquals(releaseUrl, check(mapOf("available" to false, "fetching" to true, "release_url" to releaseUrl)).releaseUrl)
+        assertEquals(releaseUrl, check(mapOf("available" to false, "fetch_error" to "ANDROID_APP_NOT_RELEASED", "release_url" to releaseUrl)).releaseUrl)
+        assertNull("none when the engine gave none", check().releaseUrl)
+        assertNull("none when the engine did not answer", check(null, reachable = false).releaseUrl)
+    }
+
+    @Test
+    fun releaseUrlIsOnlyTheEnginesGitHubReleasePage() {
+        assertEquals(releaseUrl, AppUpdate.releaseUrl(mapOf("release_url" to releaseUrl)))
+        // It opens in the browser, never in the web view.
+        assertEquals(NavigationDecision.OPEN_EXTERNALLY, UrlPolicy.navigationDecision(releaseUrl, "https://t01.example.com", mainFrame = true, newWindow = false))
+        for (bad in listOf(
+            null, 5, "", "http://github.com/owner/repo/releases/tag/v2.218.1", "https://github.com.evil.com/owner/repo/releases/tag/v2.218.1",
+            "https://evil.com/owner/repo/releases/tag/v2.218.1", "https://github.com/owner/repo/releases/tag/v2.218", "https://github.com/owner/repo/releases/tag/v2.218.1/",
+            "https://github.com/owner/repo/releases/tag/v2.218.1?x=1", "https://github.com/../repo/releases/tag/v2.218.1", "https://github.com/owner/../releases/tag/v2.218.1",
+            "https://github.com/owner/repo/releases/download/v2.218.1/t-agent.apk", "https://user@github.com/owner/repo/releases/tag/v2.218.1",
+            "https://github.com/owner/repo/releases/tag/v2.218.1 ", "https://github.com/owner/repo/releases/tag/v2.218.1\n",
+            "https://github.com/" + "a".repeat(300) + "/repo/releases/tag/v2.218.1",
+        )) {
+            assertNull(bad.toString(), AppUpdate.releaseUrl(mapOf("release_url" to bad)))
+        }
+        assertNull(AppUpdate.releaseUrl(null))
+        assertNull(AppUpdate.releaseUrl(listOf(releaseUrl)))
+        assertNull(AppUpdate.releaseUrl(mapOf("available" to false)))
+    }
+
+    @Test
+    fun theSwitchDecidesWhetherAnInstallMayStartWithoutThePerson() {
+        assertTrue(AppUpdate.mayInstall(byPerson = true, autoInstall = true))
+        assertTrue("the person's tap always installs", AppUpdate.mayInstall(byPerson = true, autoInstall = false))
+        assertTrue(AppUpdate.mayInstall(byPerson = false, autoInstall = true))
+        assertFalse("the minute in the background does nothing when the switch is off", AppUpdate.mayInstall(byPerson = false, autoInstall = false))
+        assertFalse(AppUpdate.waitsForPerson(needsPerson = false, autoInstall = true))
+        assertTrue(AppUpdate.waitsForPerson(needsPerson = true, autoInstall = true))
+        assertTrue("with the switch off the update waits for the person", AppUpdate.waitsForPerson(needsPerson = false, autoInstall = false))
+    }
+
     @Test
     fun gestureRects() {
         assertEquals(GestureRect(346, 632, 44, 88), GestureRect.parse("346,632,44,88"))

@@ -246,6 +246,20 @@ test('updates: the app installs the engine\'s newer app with the PackageInstalle
   const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
   assert.match(activity, /postDelayed\(installInBackground, AppUpdate\.INSTALL_DELAY_MS\)/);
   assert.match(activity, /removeCallbacks\(installInBackground\)/);
+  // The switch "Install updates automatically": every install without the person goes through one gate, and the 60 s timer is not even set when off.
+  assert.match(updater, /if \(!AppUpdate\.mayInstall\(byPerson, autoInstall\)\) return false/);
+  assert.match(activity, /updater\.ready != null && updater\.autoInstall\) main\.postDelayed\(installInBackground/);
+  assert.match(activity, /updater\.waitsForPerson/);
+  assert.match(read(path.join(KOTLIN, 'core', 'EngineStore.kt')), /AUTO_INSTALL_KEY = "tagent\.update\.autoInstall"[\s\S]*getBoolean\(AUTO_INSTALL_KEY, true\)/);
+  // "Check for updates", the switch and "Open the release page" in App settings (the release page opens through the browser, after AppUpdate.releaseUrl).
+  const settings = read(path.join(KOTLIN, 'SettingsActivity.kt'));
+  for (const text of ['R.string.settings_check', 'R.string.settings_auto_install', 'R.string.settings_release_page', 'updater.inspect(', 'inspect(base, engineVersion)', 'AppUpdate.releaseUrl(', 'Intent.ACTION_VIEW', 'CATEGORY_BROWSABLE']) {
+    assert.ok(settings.includes(text) || (text === 'updater.inspect(' && settings.includes('.inspect(')), `SettingsActivity.kt lacks ${text}`);
+  }
+  const updateStrings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
+  for (const text of ['>Check for updates<', 'Up to date (%1$s)', 'Version %1$s is available', 'Version %1$s is downloaded', '>Install now<', 'which is older than this app', 'The engine could not be reached', '>Install updates automatically<', '>Open the release page<']) {
+    assert.ok(updateStrings.includes(text), `strings.xml lacks ${text}`);
+  }
   // The engine's answer and file are the ones of services/android-apk.js.
   const core = read(path.join(CORE, 'AppUpdate.kt'));
   assert.ok(core.includes('"/api/system/android-app"') && core.includes('"/api/system/android-app/apk"'));

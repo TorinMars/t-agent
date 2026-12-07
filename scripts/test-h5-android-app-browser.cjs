@@ -19,7 +19,7 @@ const QR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><path d=
 
 const LINK = 't-agent://pair?d=eyJ2IjoxfQ';
 function world(over = {}) {
-  return { pairs: 0, answer: null, apk: { available: true, version: '2.214.0', size: 6396314, built_at: '2026-12-07T04:00:00.000Z', sha256: null, file_name: 't-agent-2.214.0.apk' }, ...over };
+  return { pairs: 0, answer: null, apk: { available: true, version: '2.214.0', size: 6396314, built_at: '2026-12-07T04:00:00.000Z', sha256: null, file_name: 't-agent-2.214.0.apk', release_url: 'https://github.com/owner/repo/releases/tag/v2.214.0' }, ...over };
 }
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
@@ -111,6 +111,10 @@ const SCENARIOS = {
     const download = await page.locator('#h5-android-app-download').evaluate(node => ({ href: node.getAttribute('href'), name: node.getAttribute('download'), h: node.getBoundingClientRect().height }));
     assert.deepEqual([download.href, download.name], ['/api/system/android-app/apk', 't-agent-2.214.0.apk']);
     assert.ok(download.h >= 44, 'a 44px target');
+    // "Release page": a text link to the engine's GitHub Release, next to Download, in a new tab.
+    const release = await page.locator('#h5-android-app-release').evaluate(node => ({ text: node.textContent, href: node.getAttribute('href'), target: node.getAttribute('target'), rel: node.getAttribute('rel'), h: node.getBoundingClientRect().height }));
+    assert.deepEqual([release.text, release.href, release.target, release.rel], ['Release page', 'https://github.com/owner/repo/releases/tag/v2.214.0', '_blank', 'noopener noreferrer']);
+    assert.ok(release.h >= 44, 'a 44px target');
     await page.locator('#h5-android-app-pair').tap();
     await page.locator('#h5-android-app-qr').waitFor();
     assert.equal(w.pairs, 1);
@@ -129,10 +133,11 @@ const SCENARIOS = {
     await context.close();
   },
   async 'no APK yet: how to build it; a computer gets no Open in the app'(browser) {
-    const w = world({ apk: { available: false } });
+    const w = world({ apk: { available: false, release_url: null } });
     const { context, page } = await open(browser, w, { android: false });
     await openInfo(page);
     await page.locator('#h5-android-app-none').waitFor();
+    assert.equal(await page.locator('#h5-android-app-release').count(), 0, 'no link without a release_url');
     assert.equal(await text(page, '#h5-android-app-none'), 'No app is built on this engine yet. On the computer that runs it, in the install folder: npm run build:android');
     assert.equal(await page.locator('#h5-android-app-download').count(), 0);
     await page.locator('#h5-android-app-pair').tap();
@@ -160,21 +165,30 @@ const SCENARIOS = {
     await context.close();
   },
   async 'a failed fetch says why and how to build the app; the Chinese text'(browser) {
-    const w = world({ apk: { available: false, fetch_error: 'ANDROID_APP_NOT_RELEASED' } });
+    const w = world({ apk: { available: false, fetch_error: 'ANDROID_APP_NOT_RELEASED', release_url: 'https://github.com/owner/repo/releases/tag/v2.214.0' } });
     const { context, page } = await open(browser, w);
     await openInfo(page);
     await page.locator('#h5-android-app-none').waitFor();
+    assert.equal(await page.locator('#h5-android-app-release').getAttribute('href'), 'https://github.com/owner/repo/releases/tag/v2.214.0', 'the last resort is shown when the engine cannot offer the app');
+    // Only a GitHub Release page counts: another address in the answer is not shown.
+    const odd = world({ apk: { available: false, release_url: 'https://evil.example.com/owner/repo/releases/tag/v2.214.0' } });
+    const oddPage = await open(browser, odd);
+    await openInfo(oddPage.page);
+    await oddPage.page.locator('#h5-android-app-none').waitFor();
+    assert.equal(await oddPage.page.locator('#h5-android-app-release').count(), 0);
+    await oddPage.context.close();
     assert.equal(await text(page, '#h5-android-app-none'), 'The app of this version could not be downloaded from GitHub (ANDROID_APP_NOT_RELEASED). It is tried again in 15 minutes. Or, on the computer that runs this engine, in the install folder: npm run build:android');
     assert.equal(await page.locator('#h5-android-app-fetching').count(), 0);
     const asks = w.asks;
     await page.waitForTimeout(3500);
     assert.equal(w.asks, asks, 'a failure is not asked again');
     await context.close();
-    const zh = world({ answers: [{ available: false, fetching: true }] });
+    const zh = world({ answers: [{ available: false, fetching: true, release_url: 'https://github.com/owner/repo/releases/tag/v2.214.0' }] });
     const chinese = await open(browser, zh, { lang: 'zh' });
     await openInfo(chinese.page);
     await chinese.page.locator('#h5-android-app-fetching').waitFor();
     assert.match(await text(chinese.page, '#h5-android-app-fetching'), /[\u4e00-\u9fff]/, 'translated');
+    assert.equal(await text(chinese.page, '#h5-android-app-release'), '\u53d1\u5e03\u9875\u9762', 'the release page link is translated');
     await chinese.context.close();
   },
   async 'a refused request says why, in the Android app\'s words'(browser) {

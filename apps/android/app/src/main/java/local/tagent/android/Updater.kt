@@ -8,7 +8,9 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.webkit.CookieManager
 import local.tagent.android.core.AppUpdate
+import local.tagent.android.core.EngineStore
 import local.tagent.android.core.Json
+import local.tagent.android.core.UpdateCheck
 import local.tagent.android.core.UpdateOffer
 import local.tagent.android.core.VersionCompare
 import java.io.File
@@ -26,11 +28,22 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - when Android needs the person (the first update, an older Android, installs not allowed yet), the page shows "Version X is ready" with
  *   Install, and App settings has the same row; the installer asks there.
  * A version Android refused (another signing key, an older version code) is not offered again.
+ * "Install updates automatically" in App settings (EngineStore.autoInstallUpdates, on by default) is kept here: off, updates are still checked and
+ * downloaded, but only the person's Install starts the installer (`install(byPerson = true)`).
  */
 class Updater private constructor(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val dir = File(context.noBackupFilesDir, "updates")
     private val busy = AtomicBoolean(false)
+    private val settings = EngineStore(PrefsStore(context))
+
+    /** The switch "Install updates automatically": whether a downloaded update may be installed without the person (the minute in the background). */
+    var autoInstall: Boolean
+        get() = settings.autoInstallUpdates
+        set(value) { settings.autoInstallUpdates = value }
+
+    /** True when the downloaded update waits for the person: Android asked for the person, or the automatic install is off. */
+    val waitsForPerson: Boolean get() = ready != null && AppUpdate.waitsForPerson(needsPerson, autoInstall)
 
     /** Called on the main thread when an update became ready, needs the person, or failed. */
     var listener: (() -> Unit)? = null
@@ -86,6 +99,23 @@ class Updater private constructor(private val context: Context) {
         }
     }
 
+    /**
+     * "Check for updates" of App settings: asks the engine at `base` now (no interval, nothing downloaded) and tells the state with
+     * AppUpdate.checkState; `then` runs on the main thread. `engineVersion` is the engine's own version when the caller knows it.
+     */
+    fun inspect(base: String, engineVersion: String?, then: (UpdateCheck) -> Unit) {
+        Live.background {
+            val agent = "T-AgentAndroid/" + BuildConfig.VERSION_NAME
+            val cookie = CookieManager.getInstance().getCookie(base)
+            val answer = Live.get(AppUpdate.infoUrl(base), cookie, agent)
+            // An engine that does not know the question (404) answered; anything else but 200 (no network, a login that is gone) did not.
+            val reachable = answer != null && (answer.status == 200 || answer.status == 404)
+            val info = answer?.takeIf { it.status == 200 }?.let { runCatching { Json.parse(it.body) }.getOrNull() }
+            val result = AppUpdate.checkState(BuildConfig.VERSION_NAME, info, ready, reachable, prefs.getString(KEY_REFUSED, null), engineVersion)
+            Live.post { then(result) }
+        }
+    }
+
     private fun download(url: String, cookie: String?, agent: String, offer: UpdateOffer): Boolean {
         dir.mkdirs()
         val target = file(offer.version)
@@ -129,9 +159,12 @@ class Updater private constructor(private val context: Context) {
 
     /**
      * Installs the ready update. `byPerson`: the person pressed Install, so Android's confirmation is shown when it needs one; otherwise only
-     * an install without the person is tried, and a request for the person is kept for the page's Install.
+     * an install without the person is tried, and a request for the person is kept for the page's Install. Without the person it does nothing
+     * (false) while "Install updates automatically" is off.
      */
     fun install(byPerson: Boolean): Boolean {
+        // The one place that keeps an install without the person off when the switch is off (every background trigger comes here).
+        if (!AppUpdate.mayInstall(byPerson, autoInstall)) return false
         val version = ready ?: return false
         val apk = file(version)
         Live.background {

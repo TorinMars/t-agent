@@ -210,7 +210,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     override fun onStop() {
         backgroundedAtMs = System.currentTimeMillis()
-        if (updater.ready != null) main.postDelayed(installInBackground, AppUpdate.INSTALL_DELAY_MS)
+        if (updater.ready != null && updater.autoInstall) main.postDelayed(installInBackground, AppUpdate.INSTALL_DELAY_MS)
         // Cover the page when the app goes to the background, so the app switcher does not show it.
         if (store.lockEnabled && lockView.visibility != View.VISIBLE) showLock(authenticate = false)
         super.onStop()
@@ -673,9 +673,11 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     /** Once per version and run of the app: a message that the update is ready, with Install. */
     private fun offerUpdate() {
         val version = updater.ready ?: return
-        if (version == offeredVersion || lockView.visibility == View.VISIBLE || content.visibility != View.VISIBLE) return
-        offeredVersion = version
-        val person = updater.needsPerson
+        val person = updater.waitsForPerson
+        // Offered again when the switch "Install updates automatically" changed since (the text differs).
+        val offered = if (person) "$version!" else version
+        if (offered == offeredVersion || lockView.visibility == View.VISIBLE || content.visibility != View.VISIBLE) return
+        offeredVersion = offered
         Snackbar.make(content, getString(if (person) R.string.update_ready_person else R.string.update_ready_later, version), 10_000)
             .setAction(if (person) R.string.update_install else R.string.update_install_now) { updater.install(byPerson = true) }
             .show()

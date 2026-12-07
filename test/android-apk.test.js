@@ -34,31 +34,31 @@ test('the default folder is apps/android/dist of the install folder', () => {
 
 test('info: the built app with its version, size, time and hash; nothing when a part is missing or does not match', () => {
   const empty = androidApk.createAndroidApk({ dir: folder('none') });
-  assert.deepEqual(empty.info(), { available: false });
+  assert.deepEqual(empty.info(), { available: false, release_url: null });
 
   const dir = folder('built');
   const { bytes, sha256 } = build(dir);
   assert.deepEqual(androidApk.createAndroidApk({ dir }).info(), {
-    available: true, version: '2.214.0', size: bytes.length, built_at: '2026-12-07T04:00:00.000Z', sha256, file_name: 't-agent-2.214.0.apk', source: 'build',
+    available: true, version: '2.214.0', size: bytes.length, built_at: '2026-12-07T04:00:00.000Z', sha256, file_name: 't-agent-2.214.0.apk', source: 'build', release_url: null,
   });
 
   // A file still being written (the size differs), a broken description, a strange version: no app.
   const half = folder('half');
   build(half, { meta: { size: 3 } });
-  assert.deepEqual(androidApk.createAndroidApk({ dir: half }).info(), { available: false });
+  assert.deepEqual(androidApk.createAndroidApk({ dir: half }).info(), { available: false, release_url: null });
   const broken = folder('broken');
   build(broken);
   fs.writeFileSync(path.join(broken, androidApk.META), '{not json');
-  assert.deepEqual(androidApk.createAndroidApk({ dir: broken }).info(), { available: false });
+  assert.deepEqual(androidApk.createAndroidApk({ dir: broken }).info(), { available: false, release_url: null });
   for (const version of ['', '2.214', '2.214.0-beta', '../2.1.0', 2214]) {
     const odd = folder(`odd-${String(version).replace(/[^a-z0-9]/gi, '_') || 'empty'}`);
     build(odd, { meta: { version } });
-    assert.deepEqual(androidApk.createAndroidApk({ dir: odd }).info(), { available: false }, `version ${JSON.stringify(version)}`);
+    assert.deepEqual(androidApk.createAndroidApk({ dir: odd }).info(), { available: false, release_url: null }, `version ${JSON.stringify(version)}`);
   }
   const noApk = folder('no-apk');
   build(noApk);
   fs.rmSync(path.join(noApk, androidApk.APK));
-  assert.deepEqual(androidApk.createAndroidApk({ dir: noApk }).info(), { available: false });
+  assert.deepEqual(androidApk.createAndroidApk({ dir: noApk }).info(), { available: false, release_url: null });
 
   // A bad time or hash is left out, the app is still offered.
   const loose = folder('loose');
@@ -87,8 +87,8 @@ test('the engine fetches the app of its own version from GitHub when its build i
   const apk = androidApk.createAndroidApk({ dir: folder('none-a'), cacheDir, version: () => '2.215.0', repository: 'owner/repo', fetch: fakeFetch(world), now: () => clock });
 
   // Nothing yet: the fetch starts, and the answer says so.
-  assert.deepEqual(apk.info(), { available: false, fetching: true });
-  assert.deepEqual(apk.info(), { available: false, fetching: true }, 'one fetch at a time');
+  assert.deepEqual(apk.info(), { available: false, release_url: 'https://github.com/owner/repo/releases/tag/v2.215.0', fetching: true });
+  assert.deepEqual(apk.info(), { available: false, release_url: 'https://github.com/owner/repo/releases/tag/v2.215.0', fetching: true }, 'one fetch at a time');
   await apk.refresh();
   assert.deepEqual(world.calls, [{ repository: 'owner/repo', version: '2.215.0', dir: cacheDir }]);
   const info = apk.info();
@@ -96,6 +96,7 @@ test('the engine fetches the app of its own version from GitHub when its build i
   assert.equal(info.version, '2.215.0');
   assert.equal(info.source, 'github');
   assert.equal(info.file_name, 't-agent-2.215.0.apk');
+  assert.equal(info.release_url, 'https://github.com/owner/repo/releases/tag/v2.215.0');
   assert.equal(apk.current().file, path.join(cacheDir, androidApk.APK));
   assert.equal(world.calls.length, 1, 'the engine has its version: no more fetches');
 
@@ -110,6 +111,25 @@ test('the engine fetches the app of its own version from GitHub when its build i
   build(dir, { meta: { version: '2.216.0' } });
   assert.equal(mixed.info().version, '2.216.0');
   assert.equal(world.calls.length, 1);
+});
+
+test('release_url: the GitHub Release page of the engine version, null without a valid repository or version', () => {
+  assert.equal(androidApk.releaseUrl('owner/repo', '2.215.0'), 'https://github.com/owner/repo/releases/tag/v2.215.0');
+  for (const repository of ['', null, undefined, 'owner', 'a/b/c', 'owner/re po', 'https://x/y', '../x']) {
+    assert.equal(androidApk.releaseUrl(repository, '2.215.0'), null, `repository ${JSON.stringify(repository)}`);
+  }
+  for (const version of ['', null, 'main', '2.215', '2.215.0-beta', '../1.2.3']) {
+    assert.equal(androidApk.releaseUrl('owner/repo', version), null, `version ${JSON.stringify(version)}`);
+  }
+  // It is in the answer with an app, without one, and while the engine is behind its own version; the engine's version, not the app's.
+  const dir = folder('release-url');
+  build(dir, { meta: { version: '2.214.0' } });
+  const behind = androidApk.createAndroidApk({ dir, version: () => '2.215.0', repository: 'owner/repo' });
+  assert.equal(behind.info().version, '2.214.0');
+  assert.equal(behind.info().release_url, 'https://github.com/owner/repo/releases/tag/v2.215.0');
+  assert.equal(androidApk.createAndroidApk({ dir: folder('release-url-none'), version: () => '2.215.0', repository: 'owner/repo' }).info().release_url, 'https://github.com/owner/repo/releases/tag/v2.215.0');
+  assert.equal(androidApk.createAndroidApk({ dir, version: () => '2.215.0', repository: '' }).info().release_url, null);
+  assert.equal(androidApk.createAndroidApk({ dir, version: () => { throw new Error('no manifest'); }, repository: 'owner/repo' }).info().release_url, null);
 });
 
 test('a failed fetch is reported with its code and tried again only after the wait; no folder for fetches means no fetch', async () => {
@@ -145,8 +165,8 @@ test('a failed fetch is reported with its code and tried again only after the wa
 
   // Without a folder for fetches (the update check off, a test process) and with a strange engine version: nothing is fetched.
   const quiet = { calls: [], ok: true };
-  assert.deepEqual(androidApk.createAndroidApk({ dir: folder('none-e'), version: () => '2.215.0', fetch: fakeFetch(quiet) }).info(), { available: false });
-  assert.deepEqual(androidApk.createAndroidApk({ dir: folder('none-f'), cacheDir: path.join(root, 'cache-f'), version: () => 'main', fetch: fakeFetch(quiet) }).info(), { available: false });
+  assert.deepEqual(androidApk.createAndroidApk({ dir: folder('none-e'), version: () => '2.215.0', fetch: fakeFetch(quiet) }).info(), { available: false, release_url: null });
+  assert.deepEqual(androidApk.createAndroidApk({ dir: folder('none-f'), cacheDir: path.join(root, 'cache-f'), version: () => 'main', fetch: fakeFetch(quiet) }).info(), { available: false, release_url: null });
   assert.deepEqual(quiet.calls, []);
 });
 
@@ -255,7 +275,7 @@ test('GET /api/system/android-app and /apk: the description and the file, behind
   let response = await fetch(base);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await response.json(), { available: false });
+  assert.deepEqual(await response.json(), { available: false, release_url: null });
   response = await fetch(`${base}/apk`);
   assert.equal(response.status, 404);
   assert.deepEqual(await response.json(), { error: 'ANDROID_APP_NOT_BUILT' });
@@ -266,6 +286,7 @@ test('GET /api/system/android-app and /apk: the description and the file, behind
   assert.equal(info.available, true);
   assert.equal(info.version, '2.214.0');
   assert.equal(info.sha256, sha256);
+  assert.equal(info.release_url, null, 'no repository configured on this test engine');
 
   response = await fetch(`${base}/apk`);
   assert.equal(response.status, 200);

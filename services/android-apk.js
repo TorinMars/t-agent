@@ -57,6 +57,13 @@ function readFolder(dir) {
 
 const assetUrl = (repository, version, name) => `https://github.com/${repository}/releases/download/v${version}/${name}`;
 
+// The GitHub Release page of a version, for a person who has to get the app by hand (the app's "Open the release page"); null when no repository
+// is configured or the version is not X.Y.Z (the same repository check as the fetch, and no "." or ".." part, which would leave the repository).
+const releaseUrl = (repository, version) => (
+  REPOSITORY.test(String(repository || '')) && !String(repository).split('/').some(part => /^\.+$/.test(part)) && VERSION.test(String(version || ''))
+    ? `https://github.com/${repository}/releases/tag/v${version}` : null
+);
+
 function checkedUrl(value) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || !ASSET_HOSTS.has(url.hostname) || url.username || url.password) throw new Error('ANDROID_APP_FETCH_HOST');
@@ -190,14 +197,18 @@ function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => 
     return null;
   }
 
-  // { available: true, version, size, built_at, sha256, file_name, source } or { available: false }; `fetching` while this engine's version is
-  // being fetched, `fetch_error` (a code) after it failed. Asking starts the fetch when the offered app is older than the engine.
+  // { available: true, version, size, built_at, sha256, file_name, source, release_url } or { available: false, release_url }; `fetching` while this
+  // engine's version is being fetched, `fetch_error` (a code) after it failed. `release_url`: the GitHub Release page of this engine's version, or
+  // null. Asking starts the fetch when the offered app is older than the engine.
   function info() {
     const app = current();
     refresh(app);
+    let engineVersion;
+    try { engineVersion = version(); } catch { engineVersion = null; }
+    const release_url = releaseUrl(repository, engineVersion);
     const answer = app
-      ? { available: true, version: app.version, size: app.size, built_at: app.built_at, sha256: app.sha256, file_name: `t-agent-${app.version}.apk`, source: app.source }
-      : { available: false };
+      ? { available: true, version: app.version, size: app.size, built_at: app.built_at, sha256: app.sha256, file_name: `t-agent-${app.version}.apk`, source: app.source, release_url }
+      : { available: false, release_url };
     if (state.running) answer.fetching = true;
     else if (state.failed) answer.fetch_error = state.failed.code;
     return answer;
@@ -228,6 +239,6 @@ const sharedAndroidApk = () => (shared ||= defaultAndroidApk());
 const setSharedAndroidApk = value => { shared = value; };
 
 module.exports = {
-  createAndroidApk, sharedAndroidApk, setSharedAndroidApk, fetchRelease, compareVersions, assetUrl, checkedUrl,
+  createAndroidApk, sharedAndroidApk, setSharedAndroidApk, fetchRelease, compareVersions, assetUrl, releaseUrl, checkedUrl,
   APK, META, DEFAULT_DIR, RETRY_MS, ASSET_HOSTS,
 };

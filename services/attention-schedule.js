@@ -25,6 +25,13 @@ const DURATION_CAPABILITY = 'attention:duration';
 // A page offers Later and Undo only on an engine that lists them ("Later and Undo" in docs/design/attention-schedules.md).
 const SNOOZE_CAPABILITY = 'attention:snooze';
 const RESTORE_CAPABILITY = 'attention:restore';
+// attention:prompt-delivery: POST /v1/attention/prompt-runs and GET /v1/attention/prompt-runs/:id (a prompt of the main engine's scheduled task that this engine waits
+// for a busy session to take, resuming the conversation in a new session when the old one is gone; "Delivering a prompt" in docs/design/attention-prompt-schedules.md).
+const PROMPT_DELIVERY_CAPABILITY = 'attention:prompt-delivery';
+// attention:pause: POST /:id/pause and /:id/resume (a schedule that is paused fires nothing and shows "Paused"); attention:bound: GET /bound (the prompt schedules
+// bound to some sessions or tasks) and POST /session-deleted (the event "The bound session was deleted"). A page offers them only on an engine that lists them.
+const PAUSE_CAPABILITY = 'attention:pause';
+const BOUND_CAPABILITY = 'attention:bound';
 const DURATION_MAX = 24 * 60 - 1; // minutes
 const FREQS = Object.freeze(['daily', 'weekdays', 'weekly', 'monthly', 'every', 'yearly', 'minutes', 'hours']);
 // attention:sub-daily: the rules freq 'minutes' and 'hours' ("Every N minutes and hours" in docs/design/attention-schedules.md). An older engine refuses those freqs, so a
@@ -45,6 +52,12 @@ const YEARLY_YEARS = 100; // how far a yearly rule looks ahead: a lunar leap mon
 const RANGE_DAYS = 400; // occurrencesIn: the longest range of one call
 const MAX_MISSED = 10000;
 const PROMPT_MAX = 4000;
+// A prompt may wait this long for a busy session (minutes; 0 = do not wait), 30 when the action says nothing.
+const BUSY_WAIT_DEFAULT = 30;
+const BUSY_WAIT_MAX = 240;
+// A prompt rule that runs more often than this a day gets the frequency warning ("The frequency warning" in docs/design/attention-prompt-schedules.md).
+const FREQUENT_RUNS_PER_DAY = 24;
+const AGENT_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{7,80}$/;
 const SCRIPT_MAX = 4000;
 const GRANT_SCOPES = ['browser', 'oss', 'notify', 'mindmap']; // services/schedule-grants.js SCOPES (not required here: this file stays pure)
 const SCRIPT_TIMEOUT_DEFAULT = 30; // minutes
@@ -313,7 +326,7 @@ function normalizeThenAction(value) {
   if (value.kind === 'script') {
     only(value, ['kind', 'task_id', 'script', 'timeout_min', 'instance', 'grant_scopes'], 'then_action');
     checkInstance(value);
-    // What the script may use of tcli: some of browser, oss, notify, mindmap (its schedule grant, "Schedule grants" in docs/design/attention-schedules.md).
+    // What the script may use of tcli: some of browser, oss, notify, mindmap (its schedule grant, "Schedule grants" in docs/design/attention-schedule-runs.md).
     // Not given: all of them.
     let grantScopes = null;
     if (value.grant_scopes !== undefined && value.grant_scopes !== null) {
@@ -332,8 +345,27 @@ function normalizeThenAction(value) {
     return { kind: 'script', task_id: String(scriptTask), script: value.script, timeout_min: minutes, ...(value.instance ? { instance: value.instance } : {}), ...(grantScopes ? { grant_scopes: grantScopes } : {}) };
   }
   if (value.kind !== 'prompt') throw invalid("then_action.kind must be 'remind', 'prompt' or 'script'");
-  only(value, ['kind', 'task_id', 'terminal_id', 'text', 'instance'], 'then_action');
+  only(value, ['kind', 'task_id', 'terminal_id', 'text', 'instance', 'agent_session', 'busy_wait_min', 'frequency_ack_at'], 'then_action');
   checkInstance(value);
+  // The agent conversation the session runs (a Claude session id), kept by the server so a deleted session can be resumed in a new one; the busy wait; when
+  // the person acknowledged the frequency warning (only the person sets it: the service checks).
+  let agentSession = null;
+  if (value.agent_session !== undefined && value.agent_session !== null) {
+    if (!isPlainObject(value.agent_session)) throw invalid('then_action.agent_session must be { agent, id }');
+    only(value.agent_session, ['agent', 'id'], 'then_action.agent_session');
+    if (value.agent_session.agent !== 'claude' || typeof value.agent_session.id !== 'string' || !AGENT_SESSION_ID.test(value.agent_session.id)) throw invalid('then_action.agent_session must name a Claude session');
+    agentSession = { agent: 'claude', id: value.agent_session.id };
+  }
+  let busyWait = null;
+  if (value.busy_wait_min !== undefined && value.busy_wait_min !== null && value.busy_wait_min !== '') {
+    if (!Number.isInteger(value.busy_wait_min) || value.busy_wait_min < 0 || value.busy_wait_min > BUSY_WAIT_MAX) throw invalid(`then_action.busy_wait_min must be a number of minutes from 0 to ${BUSY_WAIT_MAX}`);
+    busyWait = value.busy_wait_min;
+  }
+  let ackAt = null;
+  if (value.frequency_ack_at !== undefined && value.frequency_ack_at !== null && value.frequency_ack_at !== '') {
+    if (typeof value.frequency_ack_at !== 'string' || !Number.isFinite(Date.parse(value.frequency_ack_at)) || value.frequency_ack_at.length > 40) throw invalid('then_action.frequency_ack_at must be a time');
+    ackAt = new Date(value.frequency_ack_at).toISOString();
+  }
   const taskId = typeof value.task_id === 'string' && /^\d{1,15}$/.test(value.task_id) ? Number(value.task_id) : value.task_id;
   if (!Number.isSafeInteger(taskId) || taskId < 1 || typeof value.terminal_id !== 'string' || !TERMINAL_ID.test(value.terminal_id)) {
     throw invalid('A prompt needs the session to send it to (then_action.task_id and then_action.terminal_id)');
@@ -341,7 +373,10 @@ function normalizeThenAction(value) {
   if (typeof value.text !== 'string' || !value.text.trim()) throw invalid('The prompt cannot be empty');
   if (value.text.length > PROMPT_MAX) throw invalid(`The prompt cannot exceed ${PROMPT_MAX} characters`);
   if (CONTROL.test(value.text)) throw invalid('The prompt contains disallowed control characters');
-  return { kind: 'prompt', task_id: String(taskId), terminal_id: value.terminal_id, text: value.text, ...(value.instance ? { instance: value.instance } : {}) };
+  return {
+    kind: 'prompt', task_id: String(taskId), terminal_id: value.terminal_id, text: value.text, ...(value.instance ? { instance: value.instance } : {}),
+    ...(agentSession ? { agent_session: agentSession } : {}), ...(busyWait !== null ? { busy_wait_min: busyWait } : {}), ...(ackAt ? { frequency_ack_at: ackAt } : {}),
+  };
 }
 
 // ---- Occurrences ----
@@ -627,8 +662,29 @@ const anchorNow = (nowMs, tz) => { const w = wallOf(nowMs, tz); return `${w.y}-$
 // The zone of this machine (TZ in the environment, else the system's).
 const systemZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
 
+// ---- The frequency of a rule ("The frequency warning" in docs/design/attention-prompt-schedules.md) ----
+// How many times a day a schedule runs at most: every N minutes 1440 / N, every N hours 24 / N (rounded up: 59 minutes is 25 runs a day, 61 minutes is 24),
+// any other rule and a one-off time at most once a day.
+function runsPerDay(schedule) {
+  if (!isPlainObject(schedule) || schedule.kind !== 'repeat' || !isPlainObject(schedule.rule)) return schedule ? 1 : 0;
+  const { rule } = schedule;
+  if (rule.freq === 'minutes' && Number.isInteger(rule.interval) && rule.interval > 0) return Math.ceil(1440 / rule.interval);
+  if (rule.freq === 'hours' && Number.isInteger(rule.interval) && rule.interval > 0) return Math.ceil(24 / rule.interval);
+  return 1;
+}
+// The warning of a prompt action on a schedule that runs more than 24 times a day, or null. `action` and `schedule` are the canonical objects.
+function frequencyWarning(action, schedule) {
+  if (!isPlainObject(action) || action.kind !== 'prompt') return null;
+  const runs = runsPerDay(schedule);
+  if (runs <= FREQUENT_RUNS_PER_DAY) return null;
+  return {
+    code: 'PROMPT_FREQUENT', runs_per_day: runs,
+    message: `This prompt runs ${runs} times a day. Each run is a model turn that uses tokens, and frequent runs make the conversation compact its context again and again. A script schedule may suit better.`,
+  };
+}
+
 module.exports = {
-  CAPABILITY, YEARLY_CAPABILITY, DURATION_CAPABILITY, SNOOZE_CAPABILITY, RESTORE_CAPABILITY, DURATION_MAX, FREQS, CALENDARS, OCCASIONS, RANGE_DAYS, DAY_NAMES, PROMPT_MAX, SCRIPT_MAX, SCRIPT_TIMEOUT_DEFAULT, SCRIPT_TIMEOUT_MAX, ScheduleError,
+  CAPABILITY, YEARLY_CAPABILITY, DURATION_CAPABILITY, SNOOZE_CAPABILITY, RESTORE_CAPABILITY, PROMPT_DELIVERY_CAPABILITY, PAUSE_CAPABILITY, BOUND_CAPABILITY, BUSY_WAIT_DEFAULT, BUSY_WAIT_MAX, FREQUENT_RUNS_PER_DAY, runsPerDay, frequencyWarning, DURATION_MAX, FREQS, CALENDARS, OCCASIONS, RANGE_DAYS, DAY_NAMES, PROMPT_MAX, SCRIPT_MAX, SCRIPT_TIMEOUT_DEFAULT, SCRIPT_TIMEOUT_MAX, ScheduleError,
   normalizeSchedule, normalizeThenAction, nextOccurrence, occurrencesBetween, occurrencesIn, firstTimeOn, upcoming, describe, preview, endOf, sameTiming,
   localToUtc, localDateOf, dateText, clockIn, validZone, systemZone, anchorNow, minGapMs, SUBDAILY_CAPABILITY, MIN_GAP_MINUTES, TOO_FREQUENT, MINUTES_INTERVAL_MAX, HOURS_INTERVAL_MAX,
 };

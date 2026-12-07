@@ -1,4 +1,4 @@
-// Schedule grants with real runs (background processes) ("Schedule grants" in docs/design/attention-schedules.md): a script run on this engine gets the token of its
+// Schedule grants with real runs (background processes) ("Schedule grants" in docs/design/attention-schedule-runs.md): a script run on this engine gets the token of its
 // schedule's grant in its shell's environment only (TA_SCHEDULE_TOKEN, never in a log, record, event, item or script file), a refused tcli call fails the run
 // with the reason, the grant follows the save, change and delete of the task, and a task from before gets its grant when it first fires.
 // A temporary data folder and HOME (an empty .zshrc, so the user's shell setup is never read), a task in a temporary folder, short scripts.

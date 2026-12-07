@@ -125,7 +125,7 @@ test('the form echoes a saved schedule and starts from sensible defaults for a t
   assert.deepEqual(fresh, {
     when: 'none', onceDate: '2026-11-21', onceTime: '09:00', freq: 'weekly', time: '09:00', days: [5], day: '20', interval: '2', subInterval: '10', anchor: '', starts: '2026-11-20',
     endsKind: 'never', endsDate: '', endsCount: '10', then: 'remind', session: '', prompt: '', scriptTask: '', script: '', timeoutMin: '30', actionInstance: '', grantScopes: ['browser', 'oss', 'notify', 'mindmap'],
-    calendar: 'solar', month: '11', yearDay: '20', leap: false, occasion: '', year: '', duration: '', durationCustom: false, allDay: false,
+    calendar: 'solar', month: '11', yearDay: '20', leap: false, occasion: '', year: '', duration: '', durationCustom: false, allDay: false, waitMin: '30', waitSet: false, ack: '',
   });
   const scripted = scheduleForm(item(5, 'todo', { schedule: WEEKDAYS, then_action: { kind: 'script', task_id: '4', script: './backup.sh', timeout_min: 45 } }), NOW);
   assert.deepEqual([scripted.then, scripted.scriptTask, scripted.script, scripted.timeoutMin], ['script', '4', './backup.sh', '45']);
@@ -293,4 +293,89 @@ test('every N minutes and hours: the choices, the form echo, the save body, the 
   assert.equal(tokensText(ruleTokens({ kind: 'repeat', rule: { freq: 'hours', interval: 1 } })), 'Every hour');
   assert.equal(tokensText(ruleTokens({ kind: 'repeat', rule: { freq: 'hours', interval: 2 } })), 'Every 2 hours');
   assert.equal(lineText(scheduleLine(saved, { now: NOW })), 'Every 15 min \u00b7 next today 10:07');
+});
+
+// ── Prompt schedules: the frequency warning, the acknowledgement, Pause and the wait ("The frequency warning" and "Pause" in docs/design/attention-prompt-schedules.md) ──
+const PROMPT = { kind: 'prompt', task_id: 1, terminal_id: 't1', text: 'go' };
+const EVERY10 = { kind: 'repeat', rule: { freq: 'minutes', interval: 10 }, tz: 'Asia/Taipei' };
+const EVERY60 = { kind: 'repeat', rule: { freq: 'minutes', interval: 60 }, tz: 'Asia/Taipei' };
+
+test('the frequency warning of a form and of a saved item is the engine\'s rule: above 24 runs a day, prompts only, 60 minutes does not warn', async () => {
+  const { scheduleForm, formFrequency, itemFrequency, needsAck, ackBody } = await load();
+  const base = { ...scheduleForm(null, NOW), when: 'repeat', then: 'prompt', session: '1|t1', prompt: 'go', freq: 'minutes' };
+  const warn = formFrequency({ ...base, subInterval: '10' });
+  assert.equal(warn.runs_per_day, 144);
+  assert.match(warn.message, /^This prompt runs 144 times a day\./);
+  assert.equal(formFrequency({ ...base, subInterval: '60' }), null, 'every 60 minutes is 24 a day: no warning');
+  assert.equal(formFrequency({ ...base, subInterval: '59' }).runs_per_day, 25);
+  assert.equal(formFrequency({ ...base, subInterval: '10', then: 'remind' }), null, 'a reminder never warns');
+  assert.equal(formFrequency({ ...base, when: 'none' }), null);
+  assert.equal(formFrequency({ ...base, subInterval: '4' }), null, 'a refused form has no warning (the form says why)');
+  assert.equal(formFrequency(null), null);
+  const saved = item(1, 'todo', { schedule: EVERY10, then_action: PROMPT, schedule_state: 'waiting', next_at: local(20, 10, 10) });
+  assert.equal(itemFrequency(saved).runs_per_day, 144);
+  assert.equal(itemFrequency(item(2, 'todo', { schedule: EVERY60, then_action: PROMPT })), null);
+  assert.equal(itemFrequency(item(3, 'todo')), null);
+  assert.equal(needsAck(saved), true);
+  assert.equal(needsAck({ ...saved, then_action: { ...PROMPT, frequency_ack_at: '2026-11-19T00:00:00Z' } }), false, 'acknowledged');
+  assert.equal(needsAck({ ...saved, status: 'done' }), false, 'a closed task needs nothing');
+  const body = ackBody(saved);
+  assert.deepEqual(Object.keys(body), ['then_action']);
+  assert.deepEqual({ ...body.then_action, frequency_ack_at: 'x' }, { ...PROMPT, frequency_ack_at: 'x' });
+  assert.ok(Number.isFinite(Date.parse(body.then_action.frequency_ack_at)));
+});
+
+test('the wait for a busy session and the acknowledgement go into the save body only when they matter, and the PATCH compares them', async () => {
+  const { scheduleForm, scheduleFromForm, schedulePatch, PROMPT_WAIT_DEFAULT, PROMPT_WAIT_MAX, promptWaitOn, pauseOn, PROMPT_WAIT_CAPABILITY, PAUSE_CAPABILITY } = await load();
+  assert.deepEqual([PROMPT_WAIT_DEFAULT, PROMPT_WAIT_MAX, PROMPT_WAIT_CAPABILITY, PAUSE_CAPABILITY], [30, 240, 'attention:prompt-delivery', 'attention:pause']);
+  const sources = [{ key: 'a', capabilities: ['attention:prompt-delivery', 'attention:pause'] }, { key: 'b', capabilities: ['attention:schedule'] }, { key: 'u' }];
+  assert.deepEqual([promptWaitOn(sources, 'a'), promptWaitOn(sources, 'b'), promptWaitOn(sources, 'u'), pauseOn(sources, 'a'), pauseOn(sources, 'b')], [true, false, null, true, false]);
+  const base = { ...scheduleForm(null, NOW), when: 'repeat', then: 'prompt', session: '1|t1', prompt: 'go', freq: 'daily' };
+  assert.deepEqual(scheduleFromForm(base).then_action, { kind: 'prompt', task_id: 1, terminal_id: 't1', text: 'go' }, 'the default wait is not sent');
+  assert.equal(scheduleFromForm({ ...base, waitMin: '5' }).then_action.busy_wait_min, 5);
+  assert.equal(scheduleFromForm({ ...base, waitMin: '0' }).then_action.busy_wait_min, 0, '0 means do not wait');
+  assert.equal(scheduleFromForm({ ...base, waitMin: '240' }).then_action.busy_wait_min, 240);
+  assert.equal(scheduleFromForm({ ...base, waitMin: '241' }).error, 'The wait is 0 to 240 minutes');
+  assert.equal(scheduleFromForm({ ...base, waitMin: '-1' }).error, 'The wait is 0 to 240 minutes');
+  assert.equal(scheduleFromForm({ ...base, waitMin: 'x' }).error, 'The wait is 0 to 240 minutes');
+  assert.equal(scheduleFromForm({ ...base, ack: '2026-11-20T10:00:00.000Z' }).then_action.frequency_ack_at, '2026-11-20T10:00:00.000Z');
+  // A saved wait is echoed and a save of the untouched form sends nothing; a changed wait or a new acknowledgement is sent with the whole action.
+  const saved = item(1, 'todo', { schedule: EVERY10, then_action: { ...PROMPT, busy_wait_min: 5 }, schedule_state: 'waiting', next_at: local(20, 10, 10) });
+  const form = scheduleForm(saved, NOW);
+  assert.equal(form.waitMin, '5');
+  assert.deepEqual(schedulePatch(saved, form), {});
+  assert.deepEqual(schedulePatch(saved, { ...form, waitMin: '15' }).then_action, { ...PROMPT, busy_wait_min: 15 });
+  assert.equal(schedulePatch(saved, { ...form, ack: '2026-11-20T10:00:00.000Z' }).then_action.frequency_ack_at, '2026-11-20T10:00:00.000Z');
+  const acknowledged = item(2, 'todo', { schedule: EVERY10, then_action: { ...PROMPT, frequency_ack_at: '2026-11-19T00:00:00Z' }, schedule_state: 'waiting', next_at: local(20, 10, 10) });
+  assert.deepEqual(schedulePatch(acknowledged, scheduleForm(acknowledged, NOW)), {}, 'the saved acknowledgement is not sent back by itself');
+});
+
+test('Pause and Resume: a paused schedule is listed, says Paused, and offers Resume; Stop waiting while a prompt waits', async () => {
+  const { timedSections, isPaused, scheduleActions, scheduleLine, lineText } = await load();
+  const paused = item(1, 'todo', { schedule: WEEKDAYS, then_action: PROMPT, schedule_state: 'paused', next_at: null });
+  const running = item(2, 'todo', { schedule: WEEKDAYS, then_action: PROMPT, schedule_state: 'waiting', next_at: local(21, 9, 30) });
+  const waiting = item(3, 'working', { schedule: WEEKDAYS, then_action: PROMPT, schedule_state: 'due', next_at: local(21, 9, 30), wait_until: local(20, 10, 30) });
+  const plain = item(4, 'todo');
+  assert.deepEqual([isPaused(paused), isPaused(running), isPaused(plain)], [true, false, false]);
+  assert.deepEqual(scheduleActions(paused), ['Resume']);
+  assert.deepEqual(scheduleActions(running), ['Pause']);
+  assert.deepEqual(scheduleActions(waiting), ['Stop waiting', 'Pause']);
+  assert.deepEqual(scheduleActions(plain), []);
+  assert.deepEqual(scheduleActions(running, { canPause: false }), [], 'an engine without pause offers none');
+  assert.deepEqual(scheduleActions({ ...paused, status: 'done' }), [], 'a closed task offers none');
+  assert.deepEqual(scheduleActions({ ...paused, copy: true }), [], 'a copy of another device\'s task is changed there');
+  assert.deepEqual(scheduleActions({ ...running, then_action: { kind: 'remind' }, wait_until: local(20, 10, 30) }), ['Pause'], 'Stop waiting is for prompts');
+  assert.equal(lineText(scheduleLine(paused, { now: NOW })), 'Weekdays 09:30 \u00b7 Paused \u00b7 sends a prompt');
+  const recurring = timedSections([paused, running]).find(section => section.key === 'recurring');
+  assert.deepEqual(recurring.items.map(entry => entry.id), [2, 1], 'a paused schedule is listed in Recurring, after the ones with a next time');
+});
+
+test('the timeline words of the prompt events: paused with its reason, resumed, the bound session deleted, and a rebind', async () => {
+  const { eventSentences } = await load();
+  const sentences = event => eventSentences(event, {}).map(entry => [entry.key, entry.text]);
+  assert.deepEqual(sentences({ type: 'schedule_paused', data: { reason: 'Its session was deleted' } }), [['Schedule paused', 'Its session was deleted']]);
+  assert.deepEqual(sentences({ type: 'schedule_resumed', data: {} }).map(pair => pair[0]), ['Schedule resumed']);
+  assert.deepEqual(sentences({ type: 'bound_session_deleted', data: { terminal: 't1' } }).map(pair => pair[0]), ['The bound session was deleted']);
+  assert.deepEqual(sentences({ type: 'prompt_rebound', data: { from_terminal: 't1', to_terminal: 't2', resumed: true } }).map(pair => pair[0]), ['Continued the conversation in a new session']);
+  assert.deepEqual(sentences({ type: 'prompt_rebound', data: { from_terminal: 't1', to_terminal: 't2', resumed: false } }).map(pair => pair[0]), ['Sent to a new conversation: the earlier one could not be resumed']);
 });

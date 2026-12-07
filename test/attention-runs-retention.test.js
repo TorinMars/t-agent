@@ -1,4 +1,4 @@
-// The retention of run records ("Run records" in docs/design/attention-schedules.md, services/attention-runs.js): a record is kept when it is one of the
+// The retention of run records ("Run records" in docs/design/attention-schedule-runs.md, services/attention-runs.js): a record is kept when it is one of the
 // newest 50 of its item or started within the last 7 days, never when it is older than 30 days, and at most 1000 per item; a log is kept only for the newest
 // 50 records and for failed or stopped runs (the record stays and says its log was removed). The `outcome=failed` filter of the list. The prune works on the
 // index (item_id, id) only. A real schema on an in-memory database and a clock the test moves.

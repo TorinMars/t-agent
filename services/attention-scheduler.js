@@ -55,6 +55,8 @@ function createAttentionScheduler({ service, active = () => true, now = Date.now
     unsubscribe = service.onChange(onChange);
     // A script run that was open when the server stopped ended with it: it is recorded as stopped before the first round.
     if (typeof service.recoverScripts === 'function') { try { service.recoverScripts(); } catch (error) { log(`open script runs not ended: ${error.message}`); } }
+    // A prompt that waited for its session when the server stopped goes on waiting (services/attention.js recoverPrompts).
+    if (typeof service.recoverPrompts === 'function') { try { service.recoverPrompts(); } catch (error) { log(`waiting prompts not resumed: ${error.message}`); } }
     tick();
   }
 

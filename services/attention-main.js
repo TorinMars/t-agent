@@ -36,12 +36,16 @@ const ALLOWED = [
   ['GET', /^\/by-ref\/[^/]+$/], ['PUT', /^\/by-ref\/[^/]+$/],
   ['POST', /^\/schedule\/preview$/],
   ['GET', new RegExp(`^/${ID}$`)], ['PATCH', new RegExp(`^/${ID}$`)], ['DELETE', new RegExp(`^/${ID}$`)],
-  ['POST', new RegExp(`^/${ID}/(?:move|run-now|snooze|restore|summarize)$`)],
+  ['POST', new RegExp(`^/${ID}/(?:move|run-now|snooze|restore|summarize|pause|resume|stop-waiting)$`)],
+  // The prompt schedules bound to sessions, and the event of a session that was deleted (the engine of the session tells the main).
+  ['GET', /^\/bound$/], ['POST', /^\/session-deleted$/],
   ['GET', new RegExp(`^/${ID}/runs$`)], ['GET', new RegExp(`^/${ID}/runs/\\d{1,15}/log$`)],
   // The permissions of a script (its schedule grant): read, revoke, issue a new one.
   ['GET', new RegExp(`^/${ID}/grant$`)], ['POST', new RegExp(`^/${ID}/grant/(?:revoke|reissue)$`)],
   ['GET', /^\/changes$/], ['POST', /^\/import$/], ['POST', /^\/import\/commit$/],
 ];
+// The first ALLOWED entries are the item routes of /api/attention; the last three are the main's own (changes, import, commit).
+const ITEM_ROUTES = ALLOWED.length - 3;
 function allowsHomeRequest(method, path) {
   if (typeof path !== 'string' || !path.startsWith(PREFIX)) return false;
   const rest = path.slice(PREFIX.length).split('?')[0].replace(/\/$/, '');
@@ -50,7 +54,7 @@ function allowsHomeRequest(method, path) {
 // The item routes of /api/attention that go to the main engine: the same list without the prefix, and a request path as Express reads it ('/' or '/5/move').
 function ownsRequest(method, path) {
   const rest = String(path || '').replace(/\/$/, '');
-  return ALLOWED.slice(0, 13).some(([verb, pattern]) => verb === method && pattern.test(rest));
+  return ALLOWED.slice(0, ITEM_ROUTES).some(([verb, pattern]) => verb === method && pattern.test(rest));
 }
 
 const fault = (code, statusCode) => Object.assign(new Error(code), { statusCode });
@@ -201,7 +205,7 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
         return offlineAnswer();
       }
     }
-    if (method === 'POST' && /\/(?:run-now|summarize)$/.test(clean)) {
+    if (method === 'POST' && /\/(?:run-now|summarize|stop-waiting)$/.test(clean)) {
       // These act on the main engine's own state (a prompt, the AI summary) right now: never queued.
       try { return await send(method, prepared.path, prepared.body, via); } catch (error) { log.warn(`[attention-main] a request failed (${codeOf(error)})`); return offlineAnswer(); }
     }
@@ -499,7 +503,7 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
 // the service link (POST /v1/attention/session-prompt). The check is optimistic (the engine is linked and online); the answer of the send is only logged.
 // A script for a task of another engine is started there (POST /v1/attention/script-runs, services/attention-script-host.js) and its end read back with a
 // long poll (GET /v1/attention/script-runs/:id?wait=20, the run id or the terminal id of an older engine) until it ends, that engine forgets it (404: it restarted) or `deadlineMs` passes; while
-// the engine cannot be reached the poll is tried again every `retryMs`. ("A script on another engine" in docs/design/attention-schedules.md.)
+// the engine cannot be reached the poll is tried again every `retryMs`. ("A script on another engine" in docs/design/attention-schedule-runs.md.)
 function remotePrompts({ serviceLinks, request, instance, log = console, retryMs = 30_000, waitS = 20, now = () => Date.now(), sleep = ms => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); }) }) {
   const peerOf = action => { try { return serviceLinks.peers().find(peer => peer.instanceId === action.instance) || null; } catch { return null; } };
   const fail = (code, message) => Object.assign(new Error(message || code), { code });
@@ -518,7 +522,7 @@ function remotePrompts({ serviceLinks, request, instance, log = console, retryMs
       throw fail('OFFLINE');
     }
   }
-  // The schedule grant of a script that runs on another engine ("Schedule grants" in docs/design/attention-schedules.md): made or brought up to date, read and
+  // The schedule grant of a script that runs on another engine ("Schedule grants" in docs/design/attention-schedule-runs.md): made or brought up to date, read and
   // revoked there. An engine without the routes is OLD_ENGINE, one that cannot be reached OFFLINE (the next firing makes the grant).
   async function grantRequest(action, method, path, body) {
     const peer = peerOf(action);
@@ -551,23 +555,86 @@ function remotePrompts({ serviceLinks, request, instance, log = console, retryMs
       await sleep(retryMs);
     }
   }
+  // A prompt delivered by another engine ("Delivering a prompt" and "Another engine" in docs/design/attention-prompt-schedules.md): this engine asks it to wait for the
+  // session and send (POST /v1/attention/prompt-runs, services/attention-prompt-host.js), then follows the run with a long poll (GET .../prompt-runs/:id?wait=20) and
+  // tells its progress and end to `hooks`. An older engine (404) gets the prompt at once, as before. While it cannot be reached the poll is tried again every `retryMs`
+  // until the wait is over and ten more minutes have passed. { done, cancel() }: cancel stops the wait there (DELETE).
+  const sendNow = action => {
+    const peer = peerOf(action);
+    if (!peer || !peer.online) return false;
+    Promise.resolve(request(peer.baseUrl, '/v1/attention/session-prompt', peer.token, { method: 'POST', body: { task_id: action.task_id, terminal_id: action.terminal_id, text: action.text }, timeoutMs: 15_000 }))
+      .catch(error => log.warn(`[attention-main] a prompt for another engine was not sent (${codeOf(error)})`));
+    return true;
+  };
+  function deliver(action, order, hooks) {
+    let cancelled = false;
+    let remoteId = order.remote_run_id || null;
+    let ended = false;
+    let seen = '';
+    const engineName = () => { const peer = peerOf(action); return peer ? peer.name : null; };
+    const end = result => { if (ended) return; ended = true; hooks.onEnd({ engine_name: engineName(), terminal_id: String(order.terminal_id), ...result }); };
+    const stop = () => {
+      const peer = peerOf(action);
+      if (remoteId && peer && peer.online) Promise.resolve(request(peer.baseUrl, `/v1/attention/prompt-runs/${encodeURIComponent(remoteId)}`, peer.token, { method: 'DELETE', timeoutMs: 15_000 })).catch(() => {});
+    };
+    const done = (async () => {
+      if (!remoteId) {
+        const peer = peerOf(action);
+        if (!peer || !peer.online) return end({ state: 'failed', reason: 'unreachable' });
+        try {
+          const started = await request(peer.baseUrl, '/v1/attention/prompt-runs', peer.token, {
+            method: 'POST', timeoutMs: 20_000,
+            body: { task_id: Number(action.task_id), terminal_id: action.terminal_id, text: action.text, agent_session: order.agent_session || undefined, busy_wait_min: order.busy_wait_min, title: order.title || undefined,
+              ...(Number.isFinite(order.wait_until_ms) ? { wait_until_ms: order.wait_until_ms } : {}), ...(order.rebound ? { rebound: order.rebound } : {}) },
+          });
+          remoteId = started && started.run_id ? String(started.run_id) : null;
+        } catch (error) {
+          log.warn(`[attention-main] a prompt for another engine was not delivered (${codeOf(error)})`);
+          if (error && (error.statusCode === 404 || error.statusCode === 405 || error.message === 'ATTENTION_ON_MAIN')) return end(sendNow(action) ? { state: 'sent', old_engine: true } : { state: 'failed', reason: 'unreachable', old_engine: true });
+          return end({ state: 'failed', reason: 'unreachable' });
+        }
+        if (!remoteId) return end({ state: 'failed', reason: 'unreachable' });
+        hooks.onProgress({ remote_run_id: remoteId, terminal_id: String(order.terminal_id), wait_until: Number.isFinite(order.wait_until_ms) ? new Date(order.wait_until_ms).toISOString() : undefined });
+        if (cancelled) stop();
+      }
+      const graceUntil = (Number.isFinite(order.wait_until_ms) ? order.wait_until_ms : now()) + 13 * 60_000;
+      for (;;) {
+        if (now() > graceUntil) return end({ state: 'failed', reason: 'unreachable' });
+        const peer = peerOf(action);
+        if (peer && peer.online) {
+          try {
+            const answer = await request(peer.baseUrl, `/v1/attention/prompt-runs/${encodeURIComponent(remoteId)}?wait=${waitS}`, peer.token, { timeoutMs: (waitS + 15) * 1000 });
+            if (answer && answer.state === 'waiting') {
+              const key = `${answer.terminal_id}|${answer.wait_until}`;
+              if (key !== seen) { seen = key; hooks.onProgress({ remote_run_id: remoteId, terminal_id: answer.terminal_id, wait_until: answer.wait_until || undefined, ...(answer.rebound ? { rebound_from: answer.rebound_from, resumed: answer.resumed === true } : {}) }); }
+              continue;
+            }
+            if (answer && answer.state === 'sent') return end({ state: 'sent', terminal_id: answer.terminal_id, rebound: Boolean(answer.rebound), rebound_from: answer.rebound_from || null, resumed: Boolean(answer.resumed), agent_session: answer.agent_session || null });
+            if (answer && answer.state === 'failed') {
+              return end({ state: answer.reason === 'cancelled' ? 'cancelled' : 'failed', reason: answer.reason || 'open_failed', minutes: answer.minutes, message: answer.message, terminal_id: answer.terminal_id,
+                rebound: Boolean(answer.rebound), rebound_from: answer.rebound_from || null, resumed: Boolean(answer.resumed) });
+            }
+          } catch (error) {
+            if (error && error.statusCode === 404) return end({ state: 'failed', reason: 'unreachable' });
+          }
+        }
+        await sleep(retryMs);
+      }
+    })().catch(error => end({ state: 'failed', reason: 'open_failed', message: String((error && error.message) || error) }));
+    return { done, cancel() { cancelled = true; stop(); } };
+  }
   return {
     instance,
     adapter: {
       startScript,
+      deliver,
       watchScript,
       syncGrant,
       revokeGrant,
       readGrant,
       engineName: action => { const peer = peerOf(action); return peer ? peer.name : null; },
       check: action => { const peer = peerOf(action); return peer && peer.online ? 'idle' : 'gone'; },
-      send: action => {
-        const peer = peerOf(action);
-        if (!peer || !peer.online) return false;
-        Promise.resolve(request(peer.baseUrl, '/v1/attention/session-prompt', peer.token, { method: 'POST', body: { task_id: action.task_id, terminal_id: action.terminal_id, text: action.text }, timeoutMs: 15_000 }))
-          .catch(error => log.warn(`[attention-main] a prompt for another engine was not sent (${codeOf(error)})`));
-        return true;
-      },
+      send: sendNow,
       names: action => { const peer = peerOf(action); return { task: `task ${action.task_id}${peer ? ` on ${peer.name}` : ''}`, terminal: action.terminal_id }; },
     },
   };

@@ -378,3 +378,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.217.1 Make the tcli skill a short index; the detail is in tcli <group> help
 > v2.218.0 Give scheduled scripts their own tcli authorization, show tcli auth failures, refuse deleted terminals' tokens
 > v2.218.1 Fix the racy mind map sync browser test: it reloaded while the editor's history.go traversal was still pending, which aborted the reload
+> v2.219.0 Run scheduled scripts in the background, add every N minutes and hours, keep a week of run records

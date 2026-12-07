@@ -1,0 +1,124 @@
+package local.tagent.android
+
+import android.app.Activity
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import androidx.core.view.WindowCompat
+import local.tagent.android.core.Cancellable
+import local.tagent.android.core.HealthCheck
+import local.tagent.android.core.KeyValueStore
+import local.tagent.android.core.ProbeResult
+import local.tagent.android.core.Scheduler
+import local.tagent.android.core.Urls
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** The app's small settings in SharedPreferences, as the core's [KeyValueStore]. */
+class PrefsStore(context: Context) : KeyValueStore {
+    private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences("tagent", Context.MODE_PRIVATE)
+    override fun getString(key: String): String? = prefs.getString(key, null)
+    override fun putString(key: String, value: String) = prefs.edit().putString(key, value).apply()
+    override fun getBoolean(key: String, default: Boolean): Boolean = prefs.getBoolean(key, default)
+    override fun putBoolean(key: String, value: Boolean) = prefs.edit().putBoolean(key, value).apply()
+    override fun remove(key: String) = prefs.edit().remove(key).apply()
+}
+
+/** The text and status of one HTTP answer. */
+data class HttpAnswer(val status: Int, val body: String)
+
+/** The real health check, timer and a small GET, for the core's state machine and the settings screen. */
+object Live {
+    private val pool = Executors.newCachedThreadPool()
+    private val main = Handler(Looper.getMainLooper())
+    private const val HEALTH_TIMEOUT_MS = 4000L
+
+    fun post(block: () -> Unit) {
+        main.post(block)
+    }
+
+    /** `GET <base>/api/system/version` with a timeout of about 4 seconds and no cookies; any HTTP answer counts as an answer. */
+    val healthCheck: HealthCheck = { base, done ->
+        val url = Urls.healthUrl(base)
+        if (url == null) {
+            main.post { done(ProbeResult.NoAnswer) }
+        } else {
+            val finished = AtomicBoolean(false)
+            val finish = { result: ProbeResult -> if (finished.compareAndSet(false, true)) main.post { done(result) } }
+            main.postDelayed({ finish(ProbeResult.TimedOut) }, HEALTH_TIMEOUT_MS)
+            pool.execute { finish(probe(url)) }
+        }
+    }
+
+    val scheduler: Scheduler = { seconds, block ->
+        val runnable = Runnable { block() }
+        main.postDelayed(runnable, (seconds * 1000).toLong())
+        object : Cancellable {
+            override fun cancel() = main.removeCallbacks(runnable)
+        }
+    }
+
+    private fun probe(url: String): ProbeResult {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3000
+                readTimeout = 3000
+                useCaches = false
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+            }
+            ProbeResult.Answered(connection.responseCode)
+        } catch (e: SocketTimeoutException) {
+            ProbeResult.TimedOut
+        } catch (e: Exception) {
+            ProbeResult.NoAnswer
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    /** A blocking GET for a background thread; null when the server did not answer. The body is cut at 64 KB. */
+    fun get(url: String, cookie: String? = null, userAgent: String? = null): HttpAnswer? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4000
+                readTimeout = 6000
+                useCaches = false
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+                setRequestProperty("Accept", "application/json")
+                if (!cookie.isNullOrEmpty()) setRequestProperty("Cookie", cookie)
+                if (!userAgent.isNullOrEmpty()) setRequestProperty("User-Agent", userAgent)
+            }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.use { it.readBytes().take(64 * 1024).toByteArray().toString(Charsets.UTF_8) } ?: ""
+            HttpAnswer(status, body)
+        } catch (e: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    fun background(block: () -> Unit) {
+        pool.execute(block)
+    }
+}
+
+object Edge {
+    /** Draws behind the system bars (Android 15 does it for every app); the screen applies the insets itself. Light icons on the dark bars. */
+    fun enable(activity: Activity) {
+        val window = activity.window
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
+    }
+}

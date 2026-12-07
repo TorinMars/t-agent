@@ -818,6 +818,8 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       const requests = translateRequests.length;
       const returns = () => page.evaluate(() => window.sockets[0].sent.filter(item => item === '\r').length);
       let before = await returns();
+      // The Android app's keyboard handler (apps/android: a web message listener on the window) is told to close any keyboard as well.
+      await page.evaluate(() => { window.__keyboard = []; window.tagentKeyboard = { postMessage: body => window.__keyboard.push(body) }; });
       await input.focus(); await input.fill('ls -la\u001b[2J \n  second   line');
       await page.locator('#h5-translate-send').tap();
       await page.waitForFunction(count => window.sockets[0].sent.filter(item => item === '\r').length > count, before);
@@ -825,6 +827,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.equal(translateRequests.length, requests, 'the send arrow makes no translate request');
       // The send arrow on a phone closes the on-screen keyboard too, like translate-and-send (the user's rule, 2026-12-06).
       assert.notEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-translate-input', 'the send arrow blurs the box on a phone');
+      assert.deepEqual(await page.evaluate(() => { const posted = window.__keyboard; delete window.tagentKeyboard; return posted; }), ['hide'], 'the app closes a third-party keyboard too');
       assert.equal(await input.inputValue(), '');
       await page.evaluate(() => window.sockets[0].emit('\x1b[?2004h'));
       await page.waitForTimeout(100);

@@ -1,0 +1,557 @@
+package local.tagent.android
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import local.tagent.android.core.AddressRow
+import local.tagent.android.core.EngineStore
+import local.tagent.android.core.LockPolicy
+import local.tagent.android.core.OfflineInfo
+import local.tagent.android.core.Pairing
+import local.tagent.android.core.PairingLink
+import local.tagent.android.core.PairingParse
+import local.tagent.android.core.ProbeResult
+import local.tagent.android.core.ProbeRound
+import local.tagent.android.core.Reachability
+import local.tagent.android.core.ReachabilityAction
+import local.tagent.android.core.ReachabilityController
+import local.tagent.android.core.ReachabilityState
+import local.tagent.android.core.SavedEngine
+import local.tagent.android.core.Urls
+import kotlin.math.max
+
+/**
+ * The one screen of the app: the engine's page, or Connect, or Not reachable, under a lock cover when the lock is on. Scan and App settings
+ * are activities of their own on top of it. The flows (pairing, failover, sign out) are here; the decisions are in the core package.
+ */
+class MainActivity : AppCompatActivity(), WebPage.Host {
+    private lateinit var store: EngineStore
+    private lateinit var page: WebPage
+    private lateinit var content: FrameLayout
+    private lateinit var connectView: View
+    private lateinit var offlineView: View
+    private lateinit var busyView: View
+    private lateinit var lockView: View
+    private lateinit var cancelSignIn: MaterialButton
+
+    private var controller: ReachabilityController? = null
+    private var round: ProbeRound? = null
+
+    /** The engine whose sign-in page is loading; it is saved when the signed-in page has loaded. */
+    private var signingIn: SavedEngine? = null
+    private var lastPath = "/"
+
+    private var backgroundedAtMs: Long? = null
+    private var pausedAtMs: Long? = null
+    private var authenticating = false
+    private var authenticateWhenResumed = false
+    private var deferredLink: String? = null
+
+    private var permissionCallback: ((Map<String, Boolean>) -> Unit)? = null
+    private var chooserCallback: ((Int, Intent?) -> Unit)? = null
+
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        permissionCallback?.invoke(result)
+        permissionCallback = null
+    }
+    private val chooserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        chooserCallback?.invoke(result.resultCode, result.data)
+        chooserCallback = null
+    }
+    private val scanLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) result.data?.getStringExtra(ScanActivity.EXTRA_LINK)?.let { handleLinkText(it) }
+    }
+    private val settingsLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        when (result.resultCode) {
+            SettingsActivity.RESULT_CONNECT_ANOTHER -> showConnect()
+            SettingsActivity.RESULT_SIGNED_OUT -> signOut()
+            SettingsActivity.RESULT_OPEN_LINKED -> openLinked(result.data?.getIntExtra(SettingsActivity.EXTRA_INDEX, -1) ?: -1)
+        }
+    }
+
+    // ---- Life cycle ----
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Edge.enable(this)
+        setContentView(R.layout.activity_main)
+        store = EngineStore(PrefsStore(this))
+        content = findViewById(R.id.content)
+        connectView = findViewById(R.id.connect_view)
+        offlineView = findViewById(R.id.offline_view)
+        busyView = findViewById(R.id.busy_view)
+        lockView = findViewById(R.id.lock_view)
+        cancelSignIn = findViewById(R.id.cancel_sign_in)
+        ViewCompat.setAccessibilityHeading(offlineView.findViewById(R.id.offline_title), true)
+
+        // The status bar, the navigation bar and the keyboard are padding of the container: the page sits above all of them.
+        ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, max(bars.bottom, keyboard.bottom))
+            WindowInsetsCompat.CONSUMED
+        }
+
+        page = WebPage(this, findViewById(R.id.web_container), this)
+        setUpConnectView()
+        setUpOfflineView()
+        cancelSignIn.setOnClickListener { cancelSigningIn() }
+        lockView.findViewById<View>(R.id.lock_unlock).setOnClickListener { authenticate() }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = onBack()
+        })
+
+        if (LockPolicy.locksAtLaunch(store.lockEnabled)) showLock(authenticate = true)
+        route()
+        if (savedInstanceState == null) handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val away = backgroundedAtMs
+        if (away != null) {
+            if (LockPolicy.locksOnReturn(store.lockEnabled, away, System.currentTimeMillis())) {
+                if (lockView.visibility != View.VISIBLE) showLock(authenticate = true) else authenticateWhenResumed = true
+            } else if (lockView.visibility == View.VISIBLE && !authenticating) {
+                removeLock()
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        page.onResume()
+        val paused = pausedAtMs
+        pausedAtMs = null
+        val current = controller
+        if (current != null) {
+            val away = if (paused != null) System.currentTimeMillis() - paused else 0L
+            if (current.state is ReachabilityState.Offline || Reachability.shouldRecheckAfter(away)) current.becameActive()
+        }
+        if (authenticateWhenResumed && lockView.visibility == View.VISIBLE) {
+            authenticateWhenResumed = false
+            authenticate()
+        }
+    }
+
+    override fun onPause() {
+        pausedAtMs = System.currentTimeMillis()
+        page.onPause()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        backgroundedAtMs = System.currentTimeMillis()
+        // Cover the page when the app goes to the background, so the app switcher does not show it.
+        if (store.lockEnabled && lockView.visibility != View.VISIBLE) showLock(authenticate = false)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        controller?.stop()
+        round?.cancel()
+        if (isFinishing) page.destroy()
+        super.onDestroy()
+    }
+
+    // ---- Screens ----
+
+    private enum class Screen { PAGE, CONNECT, OFFLINE, BUSY }
+
+    private fun show(screen: Screen) {
+        connectView.visibility = if (screen == Screen.CONNECT) View.VISIBLE else View.GONE
+        offlineView.visibility = if (screen == Screen.OFFLINE) View.VISIBLE else View.GONE
+        busyView.visibility = if (screen == Screen.BUSY) View.VISIBLE else View.GONE
+        cancelSignIn.visibility = if (screen == Screen.PAGE && signingIn != null) View.VISIBLE else View.GONE
+        page.webView.importantForAccessibility =
+            if (screen == Screen.PAGE) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (screen != Screen.PAGE) hideKeyboard()
+    }
+
+    private fun showBusy(text: String) {
+        busyView.findViewById<TextView>(R.id.busy_text).text = text
+        show(Screen.BUSY)
+    }
+
+    private fun hideKeyboard() {
+        val manager = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        manager.hideSoftInputFromWindow(content.windowToken, 0)
+    }
+
+    /** The saved engine's page, or the Connect screen when there is none. */
+    private fun route() {
+        val engine = store.engine
+        if (engine == null) showConnect() else startEngine(engine)
+    }
+
+    private fun showConnect() {
+        controller?.stop()
+        controller = null
+        round?.cancel()
+        signingIn = null
+        val field = connectView.findViewById<TextInputEditText>(R.id.connect_field)
+        field.setText("")
+        connectView.findViewById<TextInputLayout>(R.id.connect_field_layout).error = null
+        // Connecting to another engine can be cancelled when an engine is saved already.
+        connectView.findViewById<View>(R.id.connect_cancel).visibility = if (store.engine != null) View.VISIBLE else View.GONE
+        show(Screen.CONNECT)
+    }
+
+    /** An error where the person is looking: on the Connect screen when it is up, else in a dialog. */
+    private fun report(message: String) {
+        if (connectView.visibility == View.VISIBLE) {
+            connectView.findViewById<TextInputLayout>(R.id.connect_field_layout).error = message
+        } else {
+            MaterialAlertDialogBuilder(this).setTitle(R.string.cannot_connect).setMessage(message).setPositiveButton(R.string.ok, null).show()
+        }
+    }
+
+    // ---- Connect ----
+
+    private fun setUpConnectView() {
+        val field = connectView.findViewById<TextInputEditText>(R.id.connect_field)
+        val layout = connectView.findViewById<TextInputLayout>(R.id.connect_field_layout)
+        connectView.findViewById<View>(R.id.connect_scan_button).setOnClickListener {
+            scanLauncher.launch(Intent(this, ScanActivity::class.java))
+        }
+        val connect = {
+            layout.error = null
+            connectTyped(field.text?.toString() ?: "")
+        }
+        connectView.findViewById<View>(R.id.connect_button).setOnClickListener { connect() }
+        field.setOnEditorActionListener { _, _, _ ->
+            connect()
+            true
+        }
+        connectView.findViewById<View>(R.id.connect_cancel).setOnClickListener { route() }
+    }
+
+    private fun connectTyped(text: String) {
+        val layout = connectView.findViewById<TextInputLayout>(R.id.connect_field_layout)
+        if (text.trim().lowercase().startsWith("t-agent:")) {
+            handleLinkText(text)
+            return
+        }
+        val address = Urls.manualAddress(text)
+        if (address == null) {
+            layout.error = getString(R.string.connect_error_address)
+            return
+        }
+        showBusy(getString(R.string.connect_checking))
+        round?.cancel()
+        val next = ProbeRound(listOf(address)) { winner, _ ->
+            round = null
+            if (winner == null) {
+                show(Screen.CONNECT)
+                layout.error = getString(R.string.connect_error_no_answer, address)
+                return@ProbeRound
+            }
+            val root = Urls.serverPageUrl(address, "/") ?: return@ProbeRound
+            startSignIn(SavedEngine.manual(address), address, root)
+        }
+        round = next
+        next.start(Live.healthCheck)
+    }
+
+    // ---- Links and pairing ----
+
+    private fun handleIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (intent.action != Intent.ACTION_VIEW || !"t-agent".equals(data.scheme, ignoreCase = true)) return
+        // The link is used once: a recreated activity must not use it again.
+        intent.data = null
+        val text = data.toString()
+        if (lockView.visibility == View.VISIBLE) {
+            deferredLink = text
+            return
+        }
+        scanLauncher.launch(Intent(this, ScanActivity::class.java).putExtra(ScanActivity.EXTRA_LINK, text))
+    }
+
+    private fun handleLinkText(text: String) {
+        when (val parsed = Pairing.parse(text)) {
+            is PairingParse.Failure -> report(parsed.message)
+            is PairingParse.Success -> begin(parsed.link)
+        }
+    }
+
+    private fun begin(link: PairingLink) {
+        if (link.isExpired(System.currentTimeMillis())) {
+            report(Pairing.EXPIRED_MESSAGE)
+            return
+        }
+        showBusy(getString(R.string.connect_connecting_to, link.name))
+        round?.cancel()
+        // The first address of the link that answers; the one-time code goes to that address only.
+        val next = ProbeRound(link.urls) { winner, _ ->
+            round = null
+            if (winner == null) {
+                show(if (store.engine == null) Screen.CONNECT else Screen.PAGE)
+                report(getString(R.string.connect_error_pair_no_answer, link.name))
+                return@ProbeRound
+            }
+            // A code that ran out while the addresses were tried does not go to the server.
+            if (link.isExpired(System.currentTimeMillis())) {
+                show(if (store.engine == null) Screen.CONNECT else Screen.PAGE)
+                report(Pairing.EXPIRED_MESSAGE)
+                return@ProbeRound
+            }
+            startSignIn(SavedEngine.fromLink(link), link.urls[winner], Pairing.loadUrl(link.urls[winner], link))
+        }
+        round = next
+        next.start(Live.healthCheck)
+    }
+
+    /** Loads a sign-in page; the saved engine (if any) stays until the signed-in page has loaded. */
+    private fun startSignIn(engine: SavedEngine, base: String, url: String) {
+        controller?.stop()
+        controller = null
+        signingIn = engine
+        page.setServer(base)
+        page.load(url)
+        show(Screen.PAGE)
+    }
+
+    private fun cancelSigningIn() {
+        signingIn = null
+        page.blank()
+        route()
+    }
+
+    // ---- The page (WebPage.Host) ----
+
+    override fun onPageFinished(url: String?) {
+        controller?.loadFinished()
+        val server = page.server
+        if (url == null || server.isEmpty() || url.startsWith("about:")) return
+        val pending = signingIn
+        if (pending == null) {
+            Urls.pagePath(url, server)?.let { if (!it.contains("/app-pair")) lastPath = it }
+            return
+        }
+        if (!Urls.isSignedInPage(url, server)) return
+        // The sign-in worked: from here the engine is the one the app keeps.
+        signingIn = null
+        store.save(pending)
+        cancelSignIn.visibility = View.GONE
+        lastPath = "/"
+        startWatching(pending, server)
+    }
+
+    override fun onMainFrameError() {
+        if (signingIn != null) {
+            signingIn = null
+            page.blank()
+            route()
+            report(getString(R.string.sign_in_failed))
+        } else {
+            controller?.loadFailed()
+        }
+    }
+
+    override fun onSettingsRequested() {
+        if (lockView.visibility == View.VISIBLE) return
+        val engine = controller?.target ?: store.engine
+        val connected = (controller?.state as? ReachabilityState.Showing)?.url
+        settingsLauncher.launch(
+            Intent(this, SettingsActivity::class.java)
+                .putExtra(SettingsActivity.EXTRA_ENGINE, engine?.let { SavedEngine.encode(it) })
+                .putExtra(SettingsActivity.EXTRA_CONNECTED, connected),
+        )
+    }
+
+    override fun openExternal(url: String) {
+        val scheme = Urls.schemeOf(url)
+        if (scheme !in setOf("http", "https", "mailto", "tel", "sms")) return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.page_no_browser, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun requestPermissions(permissions: Array<String>, done: (Map<String, Boolean>) -> Unit) {
+        permissionCallback = done
+        permissionLauncher.launch(permissions)
+    }
+
+    override fun launchChooser(intent: Intent, done: (Int, Intent?) -> Unit) {
+        chooserCallback = done
+        chooserLauncher.launch(intent)
+    }
+
+    // ---- Reachability ----
+
+    private fun makeController(engine: SavedEngine): ReachabilityController {
+        controller?.stop()
+        val made = ReachabilityController(engine, Live.healthCheck, Live.scheduler, { System.currentTimeMillis() }) { action -> handle(action) }
+        controller = made
+        return made
+    }
+
+    private fun startEngine(engine: SavedEngine) {
+        showBusy(getString(R.string.connect_connecting_to, engine.name))
+        makeController(engine).start()
+    }
+
+    /** After a sign-in the page is on screen already: watch its address from now on. */
+    private fun startWatching(engine: SavedEngine, base: String) {
+        makeController(engine).assumeShowing(base)
+    }
+
+    private fun handle(action: ReachabilityAction) {
+        when (action) {
+            is ReachabilityAction.Load -> {
+                val old = page.server
+                val keep = Urls.pagePath(page.currentUrl, old) ?: lastPath
+                page.setServer(action.url)
+                page.load(Urls.serverPageUrl(action.url, keep) ?: Urls.serverPageUrl(action.url, "/") ?: action.url)
+                show(Screen.PAGE)
+            }
+            is ReachabilityAction.ShowOffline -> {
+                configureOffline(action.info)
+                show(Screen.OFFLINE)
+            }
+            is ReachabilityAction.UpdateOffline -> configureOffline(action.info)
+        }
+    }
+
+    private fun setUpOfflineView() {
+        offlineView.findViewById<View>(R.id.offline_try_again).setOnClickListener { controller?.retry() }
+        offlineView.findViewById<View>(R.id.offline_settings).setOnClickListener { onSettingsRequested() }
+    }
+
+    private fun configureOffline(info: OfflineInfo) {
+        offlineView.findViewById<TextView>(R.id.offline_title).text = getString(R.string.offline_title, info.engineName)
+        val rows = offlineView.findViewById<LinearLayout>(R.id.offline_rows)
+        rows.removeAllViews()
+        for (row in info.rows) rows.addView(addressRow(row))
+        val notice = offlineView.findViewById<TextView>(R.id.offline_notice)
+        notice.text = info.notice ?: ""
+        notice.visibility = if (info.notice == null) View.GONE else View.VISIBLE
+        val tryAgain = offlineView.findViewById<MaterialButton>(R.id.offline_try_again)
+        tryAgain.isEnabled = !info.checking
+        tryAgain.setText(if (info.checking) R.string.offline_checking else R.string.offline_try_again)
+        val choices = offlineView.findViewById<LinearLayout>(R.id.offline_continue)
+        choices.removeAllViews()
+        info.choices.forEachIndexed { index, name ->
+            val button = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            button.text = getString(R.string.offline_continue, name)
+            button.isEnabled = !info.checking
+            button.setOnClickListener { controller?.continueOn(index) }
+            val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            params.topMargin = dp(8)
+            choices.addView(button, params)
+        }
+        offlineView.findViewById<TextView>(R.id.offline_recheck).text = getString(R.string.offline_recheck, info.engineName)
+    }
+
+    private fun addressRow(row: AddressRow): View {
+        val line = LinearLayout(this)
+        line.orientation = LinearLayout.VERTICAL
+        line.setPadding(0, dp(8), 0, dp(8))
+        val address = TextView(this)
+        address.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
+        address.text = row.url
+        val result = TextView(this)
+        result.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
+        result.setTextColor(getColor(R.color.on_surface_medium))
+        result.text = when (val value = row.result) {
+            is ProbeResult.Answered -> getString(R.string.row_http, value.status)
+            ProbeResult.NoAnswer -> getString(R.string.row_no_answer)
+            ProbeResult.TimedOut -> getString(R.string.row_timed_out)
+        }
+        line.addView(address)
+        line.addView(result)
+        return line
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    // ---- Settings results ----
+
+    private fun openLinked(index: Int) {
+        val current = controller?.target ?: store.engine ?: return
+        if (index < 0 || index >= current.linked.size) return
+        startEngine(SavedEngine.taking(current.linked[index], current))
+    }
+
+    private fun signOut() {
+        showBusy(getString(R.string.signing_out))
+        controller?.stop()
+        controller = null
+        signingIn = null
+        store.wipe()
+        page.wipe {
+            lastPath = "/"
+            showConnect()
+        }
+    }
+
+    // ---- Lock ----
+
+    private fun showLock(authenticate: Boolean) {
+        lockView.visibility = View.VISIBLE
+        hideKeyboard()
+        lockView.findViewById<View>(R.id.lock_unlock).visibility = if (authenticate) View.INVISIBLE else View.VISIBLE
+        if (authenticate) authenticateWhenResumed = true
+    }
+
+    private fun removeLock() {
+        lockView.visibility = View.GONE
+        authenticateWhenResumed = false
+        deferredLink?.let {
+            deferredLink = null
+            scanLauncher.launch(Intent(this, ScanActivity::class.java).putExtra(ScanActivity.EXTRA_LINK, it))
+        }
+    }
+
+    private fun authenticate() {
+        if (authenticating || lockView.visibility != View.VISIBLE) return
+        authenticating = true
+        lockView.findViewById<View>(R.id.lock_unlock).visibility = View.INVISIBLE
+        AppLock.authenticate(this, getString(R.string.lock_prompt_title), getString(R.string.lock_prompt_subtitle)) { result ->
+            authenticating = false
+            when (result) {
+                // With nothing to check with (the phone has no screen lock any more) there is nothing to guard either.
+                AppLock.Result.SUCCESS, AppLock.Result.UNAVAILABLE -> removeLock()
+                AppLock.Result.FAILED -> lockView.findViewById<View>(R.id.lock_unlock).visibility = View.VISIBLE
+            }
+        }
+    }
+
+    // ---- Back ----
+
+    private fun onBack() {
+        when {
+            lockView.visibility == View.VISIBLE -> moveTaskToBack(true)
+            signingIn != null -> cancelSigningIn()
+            connectView.visibility == View.VISIBLE && store.engine != null -> route()
+            connectView.visibility == View.VISIBLE || offlineView.visibility == View.VISIBLE || busyView.visibility == View.VISIBLE -> moveTaskToBack(true)
+            page.canGoBack() -> page.goBack()
+            else -> moveTaskToBack(true)
+        }
+    }
+}

@@ -1,0 +1,96 @@
+# T-Agent for Android (`apps/android`)
+
+A native Android app that is a shell around the T-Agent page: the page in a `WebView` (the same page as the browser, the Mac app and the iPhone app), plus the native parts a web page cannot do: scanning the pairing code, keeping the login, a "not reachable" view with failover to another address or a linked engine, a lock with the phone's screen lock, key vibration with a strength, closing the keyboard from the page, and downloads. Kotlin and Android Views (no Compose), Material Components with a Material Design 2 theme, dark only, Android 8.0 (API 26) and later. It is the twin of the iPhone app (`apps/ios`, `docs/design/ios-app.md`): same pairing link, same rules, same four page messages.
+
+The page and the server are not part of the app. The server shows a QR code (Settings > Info > Android app); the app scans it, signs in once with the one-time code in it, and keeps only the engine's name, id and addresses. The code is never saved.
+
+The camera scan uses ZXing without Google Play Services (many phones in China have none). No Google libraries are used.
+
+## Files
+
+Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and are covered by the unit tests. The other files hold the screens.
+
+| File | What is in it |
+|------|---------------|
+| `app/src/main/java/local/tagent/android/core/Json.kt` | Pure. A small JSON reader and writer (`org.json` is only a stub in unit tests) |
+| `app/src/main/java/local/tagent/android/core/Urls.kt` | Pure. Parsing of http(s) addresses, origins, the form the app keeps addresses in, the typed address, page paths, local network or remote |
+| `app/src/main/java/local/tagent/android/core/Pairing.kt` | Pure. The pairing link `t-agent://pair?d=...` (strict checks of every field), the countdown text, the sign-in address |
+| `app/src/main/java/local/tagent/android/core/UrlPolicy.kt` | Pure. What stays in the web view and what opens in the browser, the four page messages and who may send them, the camera and microphone rule, download names |
+| `app/src/main/java/local/tagent/android/core/EngineStore.kt` | Pure. The saved engine (name, id, addresses, linked engines) and the lock setting over a tiny key-value interface |
+| `app/src/main/java/local/tagent/android/core/Reachability.kt` | Pure state machine (health check, timer and clock injected): which address to use, failover, the offline state, the 5 second recheck, "Continue on" a linked engine, and the texts of the view |
+| `app/src/main/java/local/tagent/android/core/LockPolicy.kt` | Pure. The 5 minute rule of the app lock |
+| `app/src/main/java/local/tagent/android/core/VersionCompare.kt` | Pure. Is one app version newer than another |
+| `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
+| `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the four bridge listeners, microphone and camera, file chooser, downloads, JavaScript dialogs, new windows |
+| `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
+| `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings: engines, lock switch, version and update, sign out |
+| `app/src/main/java/local/tagent/android/AppLock.kt` | The phone's screen lock through BiometricPrompt |
+| `app/src/main/java/local/tagent/android/Downloads.kt` | DownloadManager requests with the login cookie (page files and the app update) |
+| `app/src/main/java/local/tagent/android/Platform.kt` | SharedPreferences adapter, the real health check, timer and small GET, edge to edge setup |
+| `app/src/test/java/local/tagent/android/core/TestSupport.kt` | Pairing link builders and a fake clock, timers and health answers |
+| `app/src/test/java/local/tagent/android/core/JsonTest.kt` | JSON reader and writer checks |
+| `app/src/test/java/local/tagent/android/core/UrlsTest.kt` | Address, origin and typed address checks |
+| `app/src/test/java/local/tagent/android/core/PairingTest.kt` | Every field of the pairing link, good and bad |
+| `app/src/test/java/local/tagent/android/core/UrlPolicyTest.kt` | The navigation table, the page messages, download names |
+| `app/src/test/java/local/tagent/android/core/EngineStoreTest.kt` | Save, load, sanitizing, the lock setting, sign out |
+| `app/src/test/java/local/tagent/android/core/ReachabilityTest.kt` | The state machine with fake health answers and timers |
+| `app/src/test/java/local/tagent/android/core/LockPolicyTest.kt` | The 5 minute lock rule |
+| `app/src/test/java/local/tagent/android/core/VersionCompareTest.kt` | Version comparison |
+| `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network |
+| `app/build.gradle.kts` | The module: version from `VERSION.json`, release signing, dependencies |
+| `signing.properties` (optional, git-ignored) | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` of your release key |
+| `../../scripts/android-app/build.js` | Finds the JDK and the SDK, runs Gradle, copies the APK to `dist/` and writes `dist/t-agent.json` |
+
+The resources are in `app/src/main/res` (strings, the dark Material Design 2 theme, layouts, the vector icon: a white "T" on #1E2230).
+
+## Build
+
+You need a JDK 17 or newer and the Android SDK (platform 35 and build tools). Nothing is installed by the build. On T01 they are in `~/.local/jdk17` and `~/.local/android-sdk`; `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_SDK_ROOT` are used first when set.
+
+```bash
+npm run build:android                  # release APK -> apps/android/dist/t-agent.apk and dist/t-agent.json
+node scripts/android-app/build.js --debug   # debug APK
+node scripts/android-app/build.js --test    # only the unit tests
+```
+
+The version is the T-Agent version: `app_version` of `VERSION.json` is the `versionName`, and the `versionCode` is `major * 1000000 + minor * 1000 + patch`. A release is signed with `signing.properties` when it exists, else with the debug keystore `~/.android/debug.keystore`, so that every build made on one machine installs over the one before it. A phone refuses to update an app signed with another key: uninstall it first then.
+
+```bash
+npm run test:quick -- test/android-app.test.js
+```
+
+The test checks the files and the manifest, and, when a JDK 17 and the SDK are found (and `CI` and `TA_SKIP_ANDROID_APP=1` are not set), runs `./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug`.
+
+## Install
+
+- From the engine: in the phone's browser open the engine, then Settings > Info > Android app and download the APK. Allow the browser to install apps when the phone asks.
+- With a cable: `adb install -r apps/android/dist/t-agent.apk`.
+- Updates: App settings > App shows "Update to <version>" when the engine has a newer app. The app downloads it from the engine (with its login) and opens the installer.
+
+## The page and the app
+
+The page finds the app by the objects the bridge puts into it (`window.tagentOpen` and the others); in a browser none exists and nothing changes. They are `WebViewCompat.addWebMessageListener` listeners, registered for the engine's origin only, and re-registered when the address in use changes.
+
+| Object | Body | The app |
+| --- | --- | --- |
+| `tagentOpen` | an http(s) URL | opens it in the browser (`ACTION_VIEW`) |
+| `tagentHaptic` | `light`, `medium`, `strong` | keyboard tap, virtual key, or a 30 ms vibration |
+| `tagentKeyboard` | `hide` | clears focus and hides the keyboard |
+| `tagentApp` | `settings` | shows App settings |
+
+The app takes a message only from the main frame of the server's own origin and only with these exact bodies. The web view's user agent ends with `T-AgentAndroid/<version>`.
+
+## Rules
+
+- Everything the app shows is English; the test fails on CJK text in this folder. The page itself translates itself.
+- Pure files stay free of `android.*`: any decision that can be a function (addresses, links, navigation, timing) lives in `core/` with a unit test.
+- Material Design 2 only (Material Components, not Material 3): background #121212, surface #1E1E1E, primary #90CAF9, error #EF9A9A, 8 dp grid and corners, 48 dp buttons in sentence case.
+- The one-time sign-in code is never stored, logged or shown after use.
+
+## Limits
+
+- Not run on a phone or an emulator: only the unit tests, the build and Android lint ran (T01 has no device).
+- Plain `http://` is allowed (engines on the local network have no certificate); mixed content inside a page is blocked.
+- Downloads of `blob:` and `data:` addresses are not supported (DownloadManager cannot read them).
+- Passkeys inside the app are not available; the authenticator code and the pairing code work.
+- No notifications yet.

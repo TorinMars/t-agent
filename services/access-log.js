@@ -46,6 +46,7 @@ function deviceName(userAgent) {
   const ua = String(userAgent || '').slice(0, 512);
   if (/T-AgentApp\//.test(ua)) return 'T-Agent Mac App';
   if (/T-AgentiOS\//.test(ua)) return 'T-Agent iPhone App'; // apps/ios adds " T-AgentiOS/<version>"
+  if (/T-AgentAndroid\//.test(ua)) return 'T-Agent Android App'; // apps/android adds " T-AgentAndroid/<version>"
   const system = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /CrOS/.test(ua) ? 'ChromeOS'
     : /Macintosh|Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
   const browser = /Edg(?:e|A|iOS)?\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\/|FxiOS\//.test(ua) ? 'Firefox'

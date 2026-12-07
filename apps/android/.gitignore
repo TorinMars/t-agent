@@ -1,0 +1,15 @@
+# Build output and tool state.
+build/
+app/build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+# Machine specific files: the SDK path and the release signing data.
+local.properties
+signing.properties
+# The APK that scripts/android-app/build.js copies out.
+dist/
+# Keys never belong in the repository.
+*.keystore
+*.jks

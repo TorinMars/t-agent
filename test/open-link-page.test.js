@@ -89,6 +89,21 @@ test('an installed app on Android opens an intent without a package (the default
   assert.equal(OpenLink.intentUrl('http://example.com'), `intent://example.com/#Intent;scheme=http;S.browser_fallback_url=${encodeURIComponent('http://example.com')};end`);
 });
 
+test('the Android app: its tagentOpen web message listener on the window opens the link at once', () => {
+  const { win, calls } = stubWindow({ ua: `${ANDROID} T-AgentAndroid/2.214.0`, platform: 'Linux armv8l', touch: 5 });
+  win.tagentOpen = { postMessage: value => calls.push(['android', value]) };
+  const env = OpenLink.environment(win);
+  assert.deepEqual([env.app, env.platform], [true, 'android']);
+  assert.equal(OpenLink.open(URL_A, env, win), true);
+  assert.deepEqual(calls, [['android', URL_A]]);
+  assert.equal(OpenLink.appHandler(win, 'tagentKeyboard'), null);
+  // A window property that is not a handler (an element with that id, the window itself) is ignored.
+  assert.equal(OpenLink.appHandler({ tagentOpen: {} }, 'tagentOpen'), null);
+  const self = { postMessage() {} };
+  self.tagentOpen = self;
+  assert.equal(OpenLink.appHandler(self, 'tagentOpen'), null);
+});
+
 test('a link that is not http(s) is never opened', () => {
   const { win, calls } = stubWindow({ app: true });
   assert.equal(OpenLink.open('javascript:alert(1)', OpenLink.environment(win), win), false);

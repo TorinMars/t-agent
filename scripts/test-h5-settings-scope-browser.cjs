@@ -201,7 +201,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'info', press);
   await page.waitForFunction(() => document.getElementById('h5-workdir') && document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1);
   assert.deepEqual(await labelsOf(page, 'info'), INFO); // "Show in task list" is a shared setting drawn in the device tab: its pill says so
-  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Show in task list', 'Working directory', 'Public address', 'Claude Code', 'iPhone app'], 'headings keep their text'); // the Mac app renders only on a Mac
+  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Show in task list', 'Working directory', 'Public address', 'Claude Code', 'iPhone app', 'Android app'], 'headings keep their text'); // the Mac app renders only on a Mac
   assert.deepEqual(await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Show Home Mac in task list'], 'only this device\'s own switch');
   assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'Translation is a group of Shared');
   await toggleGroup(page, 'info', press);

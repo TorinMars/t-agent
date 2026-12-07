@@ -1,0 +1,111 @@
+package local.tagent.android.core
+
+// Which addresses stay in the web view and which open in the system browser, who may talk to the app from the page, the camera and
+// microphone rule, and download names. Pure Kotlin (no android.*), covered by the unit tests.
+
+enum class NavigationDecision {
+    /** Load it in the web view. */
+    ALLOW,
+
+    /** Cancel it here and hand the address to the system (browser, mail, phone, messages). */
+    OPEN_EXTERNALLY,
+
+    /** Cancel it. */
+    CANCEL,
+}
+
+enum class HapticStyle { LIGHT, MEDIUM, STRONG }
+
+/** What the page can ask of the app (`window.<name>.postMessage(body)`). */
+sealed class PageMessage {
+    data class Open(val url: String) : PageMessage()
+    data class Haptic(val style: HapticStyle) : PageMessage()
+    object HideKeyboard : PageMessage()
+    object AppSettings : PageMessage()
+}
+
+object UrlPolicy {
+    const val MESSAGE_OPEN = "tagentOpen"
+    const val MESSAGE_HAPTIC = "tagentHaptic"
+    const val MESSAGE_KEYBOARD = "tagentKeyboard"
+    const val MESSAGE_APP = "tagentApp"
+    val MESSAGE_NAMES = listOf(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP)
+    const val MAX_OPEN_LENGTH = 4096
+
+    /**
+     * What to do with a navigation. [mainFrame] is false for an iframe; [newWindow] is true for target=_blank and window.open
+     * (the app never opens a second web view).
+     * - http(s) of the server's own origin loads in place; as a new window it opens in the browser.
+     * - http(s) of another origin opens in the browser from the main frame or a new window; an iframe loads it in place.
+     * - about:blank, about:srcdoc and blob: load in place (never as a new window); data: only in an iframe.
+     * - mailto:, tel: and sms: go to their app from the main frame or a new window; everything else is cancelled
+     *   (file:, javascript:, intent:, t-agent: and unknown schemes).
+     */
+    fun navigationDecision(url: String?, server: String, mainFrame: Boolean, newWindow: Boolean): NavigationDecision {
+        if (url == null) return NavigationDecision.CANCEL
+        val scheme = Urls.schemeOf(url) ?: return NavigationDecision.CANCEL
+        return when (scheme) {
+            "about" -> {
+                val lower = url.lowercase()
+                if (!newWindow && (lower == "about:blank" || lower == "about:srcdoc")) NavigationDecision.ALLOW else NavigationDecision.CANCEL
+            }
+            "http", "https" -> when {
+                newWindow -> NavigationDecision.OPEN_EXTERNALLY
+                Urls.sameOrigin(url, server) -> NavigationDecision.ALLOW
+                mainFrame -> NavigationDecision.OPEN_EXTERNALLY
+                else -> NavigationDecision.ALLOW
+            }
+            "blob" -> if (newWindow) NavigationDecision.CANCEL else NavigationDecision.ALLOW
+            "data" -> if (newWindow || mainFrame) NavigationDecision.CANCEL else NavigationDecision.ALLOW
+            "mailto", "tel", "sms" -> if (mainFrame || newWindow) NavigationDecision.OPEN_EXTERNALLY else NavigationDecision.CANCEL
+            else -> NavigationDecision.CANCEL
+        }
+    }
+
+    /**
+     * Checks one message of the page. Only the main frame of the server's own origin may send; the body must be exactly what the listener
+     * expects. `tagentOpen` takes an http(s) address (at most 4096 characters, with a host, no user or password, no spaces or control
+     * characters); the others take a fixed word. Anything else is null and nothing happens.
+     */
+    fun pageMessage(name: String, body: String?, isMainFrame: Boolean, sourceOrigin: String, server: String): PageMessage? {
+        if (!isMainFrame || body == null || !Urls.sameOrigin(sourceOrigin, server)) return null
+        return when (name) {
+            MESSAGE_OPEN -> {
+                if (body.isEmpty() || body.length > MAX_OPEN_LENGTH || body.any { it.code <= 0x20 || it.code == 0x7F }) return null
+                val parsed = Urls.parse(body) ?: return null
+                if (parsed.hasUserInfo) return null
+                PageMessage.Open(body)
+            }
+            MESSAGE_HAPTIC -> when (body) {
+                "light" -> PageMessage.Haptic(HapticStyle.LIGHT)
+                "medium" -> PageMessage.Haptic(HapticStyle.MEDIUM)
+                "strong" -> PageMessage.Haptic(HapticStyle.STRONG)
+                else -> null
+            }
+            MESSAGE_KEYBOARD -> if (body == "hide") PageMessage.HideKeyboard else null
+            MESSAGE_APP -> if (body == "settings") PageMessage.AppSettings else null
+            else -> null
+        }
+    }
+
+    /** The microphone and camera prompt of a page: granted only for the server's own origin. */
+    fun grantsMediaCapture(origin: String, server: String): Boolean = Urls.sameOrigin(origin, server)
+
+    /**
+     * A file name for a download: the last part of the suggested name, without control characters, colons, backslashes or characters a
+     * file system refuses, without a leading dot, at most 200 characters; "download" when nothing is left.
+     */
+    fun safeDownloadName(suggested: String?): String {
+        var name = (suggested ?: "").substringAfterLast('/')
+        name = name.map { ch ->
+            if (ch.code < 0x20 || ch.code == 0x7F || ch == ':' || ch == '\\' || ch == '*' || ch == '?' || ch == '"' || ch == '<' || ch == '>' || ch == '|') '_' else ch
+        }.joinToString("")
+        name = name.trim().trimStart('.').trim()
+        if (name.length > 200) {
+            val dot = name.lastIndexOf('.')
+            val ext = if (dot >= 0) name.substring(dot + 1) else ""
+            name = if (ext.isEmpty() || ext.length > 16) name.take(200) else name.take(199 - ext.length) + "." + ext
+        }
+        return name.ifEmpty { "download" }
+    }
+}

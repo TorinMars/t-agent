@@ -158,7 +158,7 @@ test('the app signs in with a code on the sign-in page: the same session cookie 
 
   const page = await view(`${LOGIN}/app-pair`);
   assert.equal(page.status, 200);
-  assert.match(page.text, /Signing in the iPhone app/);
+  assert.match(page.text, /Signing in the T-Agent app/);
   assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
   assert.equal((await view('/')).status, 302, 'logged out before the code');
 
@@ -180,4 +180,13 @@ test('the app signs in with a code on the sign-in page: the same session cookie 
 
   const again = await webView(origin)(`${LOGIN}/app-pair`, { method: 'POST', body: { code: early }, headers: same });
   assert.equal(again.status, 401, 'a used code does not sign in a second web view');
+
+  // The Android app (its user agent ends in T-AgentAndroid/<version>) signs in the same way; the login history names it.
+  const android = webView(origin);
+  const androidCode = engine.pairing.issue().code;
+  const ua = 'Mozilla/5.0 (Linux; Android 15; Pixel 8 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0 Mobile Safari/537.36 T-AgentAndroid/2.214.0';
+  const signed = await android(`${LOGIN}/app-pair`, { method: 'POST', body: { code: androidCode }, headers: { ...same, 'user-agent': ua } });
+  assert.equal(signed.status, 200);
+  assert.equal((await android('/')).status, 200);
+  assert.deepEqual(engine.logins.at(-1), ['ok', 'Signed in by the Android app with a pairing code']);
 });

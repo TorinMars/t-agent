@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">T-Agent</string>
+
+    <!-- Connect -->
+    <string name="connect_title">Connect to T-Agent</string>
+    <string name="connect_intro">Pair this phone with your T-Agent engine, or type its address.</string>
+    <string name="connect_scan">Scan the code</string>
+    <string name="connect_hint">On your computer: Settings › Info › Android app</string>
+    <string name="connect_field_hint">Address or setup link</string>
+    <string name="connect_button">Connect</string>
+    <string name="connect_checking">Checking the address</string>
+    <string name="connect_error_address">This is not an address. Type something like 192.168.1.20:3000 or t01.example.com.</string>
+    <string name="connect_error_no_answer">No answer from %1$s. Check that this phone can reach it, on the same network or by its remote address.</string>
+    <string name="connect_error_pair_no_answer">No address of %1$s answers. Check that this phone can reach your computer, on the same network or by its remote address.</string>
+    <string name="connect_connecting_to">Connecting to %1$s</string>
+    <string name="signing_out">Signing out</string>
+    <string name="cancel">Cancel</string>
+    <string name="sign_in_failed">The sign-in page did not open. Make a new code on your computer and try again.</string>
+    <string name="cannot_connect">Cannot connect</string>
+    <string name="ok">OK</string>
+
+    <!-- Scan -->
+    <string name="scan_back">Back</string>
+    <string name="scan_prompt">Point the camera at the code on your computer</string>
+    <string name="scan_found">Found %1$s</string>
+    <string name="scan_again">Scan again</string>
+    <string name="scan_connect">Connect and sign in</string>
+    <string name="scan_not_code">This is not a T-Agent code.</string>
+    <string name="scan_camera_needed">The camera is needed to scan the code. You can also type the address on the previous screen.</string>
+    <string name="scan_allow_camera">Allow the camera</string>
+    <string name="scan_open_settings">Open phone settings</string>
+
+    <!-- Not reachable -->
+    <string name="offline_title">%1$s is not reachable</string>
+    <string name="offline_try_again">Try again</string>
+    <string name="offline_checking">Checking</string>
+    <string name="offline_continue">Continue on %1$s</string>
+    <string name="offline_recheck">The app checks %1$s again every 5 seconds.</string>
+    <string name="offline_settings">App settings</string>
+    <string name="row_no_answer">no answer</string>
+    <string name="row_timed_out">timed out</string>
+    <string name="row_http">HTTP %1$d, but the page did not load</string>
+
+    <!-- App settings -->
+    <string name="settings_title">App settings</string>
+    <string name="settings_engines">Engines</string>
+    <string name="settings_phone">This phone</string>
+    <string name="settings_app">App</string>
+    <string name="settings_no_engine">No engine</string>
+    <string name="settings_state_connected">Connected</string>
+    <string name="settings_state_not_reachable">Not reachable</string>
+    <string name="settings_kind_local">Local network</string>
+    <string name="settings_kind_remote">Remote address</string>
+    <string name="settings_open">Open</string>
+    <string name="settings_connect_another">Connect to another T-Agent</string>
+    <string name="settings_lock">Lock the app</string>
+    <string name="settings_lock_detail">Ask for the phone\'s screen lock when the app opens and after 5 minutes away.</string>
+    <string name="settings_lock_unlock_to_enable">Turn on the lock for T-Agent</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_version_value">App %1$s</string>
+    <string name="settings_version_value_engine">App %1$s · engine %2$s</string>
+    <string name="settings_update">Update to %1$s</string>
+    <string name="settings_update_detail">Downloads the new app from your engine and opens the installer.</string>
+    <string name="settings_update_downloading">Downloading the update</string>
+    <string name="settings_update_install">The update is downloaded. Opening the installer.</string>
+    <string name="settings_update_failed">The update could not be downloaded.</string>
+    <string name="settings_update_allow_install">Allow this app to install updates, then tap Update again.</string>
+    <string name="settings_sign_out">Sign out of this app</string>
+    <string name="settings_sign_out_title">Sign out of this app?</string>
+    <string name="settings_sign_out_message">The app forgets this engine and its login on this phone. You can connect again at any time.</string>
+    <string name="settings_sign_out_confirm">Sign out</string>
+
+    <!-- Lock -->
+    <string name="lock_title">T-Agent is locked</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="lock_prompt_title">Unlock T-Agent</string>
+    <string name="lock_prompt_subtitle">Use your phone\'s screen lock</string>
+
+    <!-- Page -->
+    <string name="page_downloading">Downloading %1$s</string>
+    <string name="page_download_unsupported">This download is not supported in the app. Open the page in the browser instead.</string>
+    <string name="page_dialog_ok">OK</string>
+    <string name="page_dialog_cancel">Cancel</string>
+    <string name="page_no_browser">No app can open this link.</string>
+</resources>

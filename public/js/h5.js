@@ -4594,12 +4594,13 @@
   // A browser cannot name the keyboard, so "hardware" is: a computer (pointer mode), or a touch device where a hardware key was seen (`hasKeyboard`, entry.jsx) and no
   // on-screen keyboard is open right now (`hasKeyboard` is never cleared, so a keyboard taken away later must not turn the on-screen Return into a send).
   const hardwareEnter = () => pointerMode() || (Boolean(ui.get().hasKeyboard) && !keyboardOpen);
-  // In the iPhone app (apps/ios) the app closes the keyboard itself as well, so a third-party keyboard that ignores the blur goes down too (the
-  // `tagentKeyboard` script message; "The page and the app" in docs/design/ios-app.md). Nothing in a browser.
+  // In the iPhone app (apps/ios) and the Android app (apps/android) the app closes the keyboard itself as well, so a third-party keyboard that
+  // ignores the blur goes down too (the `tagentKeyboard` handler; "The page and the app" in docs/design/ios-app.md and android-app.md). Nothing
+  // in a browser.
   const hideAppKeyboard = () => {
     try {
-      const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.tagentKeyboard;
-      if (handler && typeof handler.postMessage === 'function') handler.postMessage('hide');
+      const handler = typeof OpenLink !== 'undefined' ? OpenLink.appHandler(window, 'tagentKeyboard') : null;
+      if (handler) handler.postMessage('hide');
     } catch { /* not the app */ }
   };
   function insertNewline() {

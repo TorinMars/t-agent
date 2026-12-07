@@ -127,4 +127,6 @@ function readWidgetState(fn = widgetState) {
 module.exports = {
   createWidgetNotices, defaultNotices, normalizeNotice, safeTarget, resolvePath, setWidgetState, readWidgetState,
   NOTICES_MAX, NOTICE_MAX_AGE_MS, RECENT_MS, LIMITS, KINDS,
+  // The text cleaning, shared with the Android notices (services/android-notices.js): one line / many lines / one line or null, cut to a length.
+  cleanLine: oneLine, cleanText: multiLine, cleanLineOrNull: lineOrNull,
 };

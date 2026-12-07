@@ -15,6 +15,7 @@ import { BASE } from './attention-feed.mjs';
 import { registerAttentionSettings, setAttentionPluginPageOpener } from './attention-slots.mjs';
 import PluginConfigForm from './PluginConfigForm.jsx';
 import { NotifierRules, TelegramSetup } from './NotifierSettings.jsx';
+import AndroidPhones from './AndroidPhones.jsx';
 import { KIND_LABELS, entryBadges, normalizeMarket, versionText } from './market-model.mjs';
 import { installedVscode } from './vscode-install-model.mjs';
 import VscodeInstall, { VscodeRowLine } from './VscodeInstall.jsx';
@@ -139,8 +140,9 @@ function NotifierPage({ notifier, onChanged, onLogin, onRules }) {
       {notifier.error ? <Typography variant="body2" color="error" className="h5-plugin-error" sx={{ overflowWrap: 'anywhere' }}>{t(notifier.error)}</Typography> : null}
       {notifier.summary ? <Secondary className="h5-plugin-summary" translate="no">{notifier.summary}</Secondary> : null}
       {modes ? <Secondary className="h5-plugin-modes">{modes}</Secondary> : null}
-      {/* The section the page draws itself (manifest `customUi`): Telegram's login; the generic form follows it. */}
+      {/* The section the page draws itself (manifest `customUi`): Telegram's login, the phones of the Android app; the generic form follows it. */}
       {notifier.name === 'telegram' && notifier.loaded !== false ? <TelegramSetup onChanged={onChanged} onLogin={onLogin} /> : null}
+      {notifier.name === 'android' && notifier.loaded !== false ? <AndroidPhones /> : null}
       {notifier.loaded !== false ? <PluginConfigForm notifier={notifier} onChanged={onChanged} onRules={onRules} /> : null}
     </>
   );

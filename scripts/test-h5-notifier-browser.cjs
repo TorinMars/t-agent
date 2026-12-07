@@ -32,6 +32,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
       window.calls = [];
       window.widgetConfig = { name: 'widget', enabled: true, schema: widgetSchema, test: true, customUi: null, values: { seconds: '8' } };
       window.widgetOff = widgetOff;
+      window.androidConfig = { name: 'android', enabled: true, schema: [], test: true, customUi: 'android', values: {} };
+      window.androidPhones = [{ name: 'Pixel 8', app_version: '2.216.0', connected: true, last_seen: new Date().toISOString() }, { name: 'Old tablet', app_version: '2.215.0', connected: false, last_seen: new Date(Date.now() - 3 * 3600 * 1000).toISOString() }];
       window.emailConfig = { name: 'email', enabled: true, schema: emailSchema, test: true, customUi: null, values: { provider: 'gmail', fromName: 'T-Agent', security: 'ssl', password: { set: false } } };
       setInterval(() => { const accept = document.getElementById('h5-confirm-accept'); if (accept) accept.click(); }, 20); // the one confirm dialog (Confirm.jsx) is accepted at once
       const rules = { statuses: ['waiting_user', 'failed', 'review'], modes: {}, messageDelayMinutes: 3, callDelayMinutes: 0, quietHours: { enabled: false, start: '22:00', end: '08:00', timeZone: '' }, rateLimit: { message: 20, call: 6 }, publicUrl: '', agentMessages: true };
@@ -47,10 +49,14 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
         if (url.startsWith('/api/system/')) return reply({});
         // The rest of the Settings group "T-Attention" (the notifier settings are drawn in its slot) and the list for the row 2 badge.
         if (url === '/api/attention/tokens') return reply({ tokens: [] });
-        if (url === '/api/attention/plugins') return reply({ listeners: [], notifiers: [{ name: 'telegram', version: '1.0.0', description: 'Telegram', loaded: true, error: null, enabled: true, configured: server.tg.loggedIn, summary: server.tg.loggedIn ? 'Logged in as Account One' : 'Not logged in', statuses: {}, settings: true, test: true, customUi: 'telegram' }, { name: 'email', version: '1.0.0', description: 'Email', loaded: true, error: null, enabled: true, configured: false, summary: 'Not set up', statuses: {}, settings: true, test: true, customUi: null }, { name: 'widget', version: '1.0.0', description: 'Shows T-Attention messages as a bubble beside the T-Attention desktop window on this Mac.', loaded: true, error: null, enabled: true, configured: false, summary: widgetOff, statuses: {}, settings: true, test: true, customUi: null }] });
+        if (url === '/api/attention/plugins') return reply({ listeners: [], notifiers: [{ name: 'telegram', version: '1.0.0', description: 'Telegram', loaded: true, error: null, enabled: true, configured: server.tg.loggedIn, summary: server.tg.loggedIn ? 'Logged in as Account One' : 'Not logged in', statuses: {}, settings: true, test: true, customUi: 'telegram' }, { name: 'email', version: '1.0.0', description: 'Email', loaded: true, error: null, enabled: true, configured: false, summary: 'Not set up', statuses: {}, settings: true, test: true, customUi: null }, { name: 'widget', version: '1.0.0', description: 'Shows T-Attention messages as a bubble beside the T-Attention desktop window on this Mac.', loaded: true, error: null, enabled: true, configured: false, summary: widgetOff, statuses: {}, settings: true, test: true, customUi: null }, { name: 'android', version: '1.0.0', description: 'Shows T-Attention messages as notifications in the T-Agent Android app.', loaded: true, error: null, enabled: true, configured: true, summary: 'Pixel 8 is connected', statuses: {}, settings: false, test: true, customUi: 'android' }] });
         if (url === '/api/attention/plugins/widget/config' && method === 'GET') return reply(widgetConfig);
         if (url === '/api/attention/plugins/widget/config' && method === 'PUT') { widgetConfig.values = { ...widgetConfig.values, ...(body.values || {}) }; return reply(widgetConfig); }
         if (url === '/api/attention/plugins/widget/test') return reply({ ok: false, message: widgetOff });
+        if (url === '/api/attention/plugins/android/config' && method === 'GET') return reply(androidConfig);
+        if (url === '/api/attention/plugins/android/config' && method === 'PUT') { androidConfig.enabled = body.enabled !== undefined ? body.enabled : androidConfig.enabled; return reply(androidConfig); }
+        if (url === '/api/attention/plugins/android/test') return reply({ ok: true, message: 'Test notification sent to the Android app' });
+        if (url === '/api/android-notices/devices') return reply({ devices: androidPhones });
         if (url === '/api/attention/plugins/email/config' && method === 'GET') return reply(emailConfig);
         if (url === '/api/attention/plugins/email/config' && method === 'PUT') { const { password, ...rest } = body.values || {}; emailConfig.values = { ...emailConfig.values, ...rest, password: { set: Boolean(password) || emailConfig.values.password.set } }; return reply(emailConfig); }
         if (url === '/api/attention/plugins/telegram/config') return reply({ name: 'telegram', enabled: true, schema: [], test: true, customUi: 'telegram', values: {} });
@@ -301,6 +307,22 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(widgetSave.seconds, '0');
     await widgetForm.locator('.h5-plugin-config-test').tap();
     await page.locator('#h5-plugin-config-feedback-widget', { hasText: 'Turn on the desktop window in Settings' }).waitFor();
+    // The Android app page: its row says who is connected; the page lists the phones (device name, app version, connected now or last seen), the switch and the Test.
+    await back().tap();
+    await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
+    const androidRow = page.locator('#h5-plugins-shared .h5-plugin-notifier[data-name="android"]');
+    assert.match(await androidRow.textContent(), /Pixel 8 is connected/);
+    await androidRow.tap();
+    await page.locator('#h5-android-phones .h5-android-phone').first().waitFor({ state: 'visible' });
+    const phones = await page.locator('#h5-android-phones .h5-android-phone').evaluateAll(rows => rows.map(row => [row.dataset.name, row.dataset.connected, row.querySelector('.h5-android-phone-line').textContent]));
+    assert.deepEqual(phones, [['Pixel 8', 'true', 'App version 2.216.0 · connected now'], ['Old tablet', 'false', 'App version 2.215.0 · last seen 3 h ago']]);
+    assert.equal(await page.locator('#h5-android-phones .h5-android-phone-chip').count(), 1, 'only the connected phone has the chip');
+    assert.equal(await page.locator('#h5-plugin-enabled-android').isChecked(), true);
+    assert.equal(await page.locator('.h5-plugin-config[data-name="android"] .h5-plugin-config-save').count(), 0, 'no form: nothing to save');
+    await page.locator('.h5-plugin-config[data-name="android"] .h5-plugin-config-test').tap();
+    await page.locator('#h5-plugin-config-feedback-android', { hasText: 'Test notification sent to the Android app' }).waitFor();
+    const androidBox = await page.locator('#h5-android-phones').boundingBox();
+    assert.ok(androidBox.x >= 0 && androidBox.x + androidBox.width <= WIDTH, `the phones fit the phone width: ${JSON.stringify(androidBox)}`);
     assert.deepEqual(errors, []);
     console.log('h5 notifier settings: ok');
   } finally {

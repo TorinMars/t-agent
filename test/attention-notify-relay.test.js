@@ -464,7 +464,7 @@ test('the Engine routes take only link tokens, and the paths go through the tunn
   link(a, b);
   const asB = { Authorization: 'Bearer tae_B-to-A-link-token', 'Content-Type': 'application/json' };
   const status = await (await fetch(`${a.url}/v1/attention/notify-relay/status`, { headers: asB })).json();
-  assert.deepEqual(status, { instance_id: ID.A, notifiers: { telegram: { ready: true } }, sender: { telegram: { instance_id: null, updated_at: 0 } }, effective: { telegram: ID.A } });
+  assert.deepEqual(status, { instance_id: ID.A, notifiers: { telegram: { ready: true }, android: { ready: false } }, sender: { telegram: { instance_id: null, updated_at: 0 } }, effective: { telegram: ID.A } });
   assert.equal(JSON.stringify(status).includes('session'), false);
   const other = await fetch(`${a.url}/v1/attention/notify-relay/status`, { headers: { Authorization: 'Bearer tae_some-admin-token' } });
   assert.equal(other.status, 403);

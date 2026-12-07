@@ -284,6 +284,8 @@ app.use('/api/claude-code', require('./routes/claude-code').createClaudeCodeRout
 app.use('/api/speech', require('./routes/speech').createSpeechRouter());
 // T-Attention notifiers (made above, next to the attention routes).
 app.use('/api/attention-notify', attentionNotify.createRouter());
+// The live connection of the Android app (a long poll of its notifications, routes/android-notices.js; the notifier is plugins/notifiers/android).
+app.use('/api/android-notices', require('./routes/android-notices').createAndroidNoticesRouter());
 app.use('/api/agent-config', require('./routes/agent-config').createClientRouter({ db: require('./db'), sessionSecret: require('./config').sessionSecret }));
 // The Claude rules shared by every linked engine (services/shared-rules.js, docs/design/shared-rules.md); a core setting of the settings sync.
 app.use('/api/shared-rules', require('./routes/shared-rules').createSharedRulesRouter());

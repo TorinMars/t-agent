@@ -1,0 +1,629 @@
+// The notifications of the Android app, engine side: the in-memory queue (services/android-notices.js: seq, the limits, cleaning, after and reset), the long
+// poll (routes/android-notices.js: at once, waiting and waking on a push, the timeout, a closed request frees its waiter, the login), the android notifier
+// (plugins/notifiers/android: ready only with a connected app, the notice of an item, a direct message and a test, the channels' inputs) and the relay of
+// `android` to a linked engine that has an app (services/attention-relay.js with services/attention-notify.js: in-process devices with real HTTP on
+// loopback, like test/attention-notify-relay.test.js; one delivery, this engine first, the main engine case).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const express = require('express');
+const Database = require('better-sqlite3');
+const notify = require('../services/attention-notify');
+const queueLib = require('../services/android-notices');
+const { createAndroidNotifier } = require('../plugins/notifiers/android');
+const { createAndroidNoticesRouter } = require('../routes/android-notices');
+const { createAttentionRelay, createEngineRouter, CAPABILITY } = require('../services/attention-relay');
+const { request: realRequest } = require('../services/remote-client');
+
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-android-notices-'));
+process.env.T_AGENT_DATA_DIR = process.env.T_AGENT_DATA_DIR || dataDir;
+test.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+
+const ROOT = path.resolve(__dirname, '..');
+const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugins', 'notifiers', 'android', 'manifest.json'), 'utf8'));
+const SECRET = 'android-notices-test-secret-0123456789';
+const ID = { A: '11111111-1111-4111-8111-111111111111', B: '22222222-2222-4222-8222-222222222222', C: '33333333-3333-4333-8333-333333333333' };
+const APP = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) T-AgentAndroid/2.216.0', 'X-T-Agent-Device': 'Pixel 8' };
+const KEYS = ['seq', 'at', 'kind', 'title', 'text', 'from', 'status', 'key', 'target', 'scheduled'];
+const clock = (start = Date.parse('2026-12-07T10:00:00Z')) => { const value = { now: start }; value.fn = () => value.now; return value; };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(check, label, ms = 4000) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`timed out: ${label}`);
+    await sleep(15);
+  }
+}
+
+// ---- The queue ----
+
+test('the queue: seq goes up by one, every notice has exactly the contract fields, oldest first after `after`', () => {
+  const time = clock();
+  const queue = queueLib.createAndroidNotices({ now: time.fn });
+  assert.deepEqual(queue.list('me', 0), { seq: 0, notices: [] });
+  const first = queue.push('me', { kind: 'direct', title: 'Build', text: 'Done', from: 'Fix CI', target: 'https://t.example.com/x' });
+  assert.deepEqual(first, { seq: 1, at: '2026-12-07T10:00:00.000Z', kind: 'direct', title: 'Build', text: 'Done', from: 'Fix CI', status: null, key: null, target: 'https://t.example.com/x', scheduled: false });
+  const second = queue.push('me', { kind: 'item', title: 'Fix login', text: 'Approve', status: 'waiting_user', key: 'local:12', target: '/?openAttention=local:12', scheduled: true });
+  assert.deepEqual(Object.keys(second), KEYS);
+  assert.deepEqual([second.seq, second.status, second.key, second.target, second.scheduled], [2, 'waiting_user', 'local:12', '/?openAttention=local:12', true]);
+  assert.deepEqual(queue.list('me', 0).notices.map(notice => notice.seq), [1, 2]);
+  assert.deepEqual(queue.list('me', 1), { seq: 2, notices: [second] });
+  assert.deepEqual(queue.list('me', 2), { seq: 2, notices: [] });
+  // What the reader gets is a copy.
+  queue.list('me', 0).notices[0].title = 'changed';
+  assert.equal(queue.list('me', 0).notices[0].title, 'Build');
+  // status, key and scheduled only for items; an unknown kind or an empty notice is refused.
+  const test = queue.push('me', { kind: 'test', title: 'T', status: 'done', key: 'local:1', scheduled: true });
+  assert.deepEqual([test.status, test.key, test.scheduled], [null, null, false]);
+  assert.throws(() => queue.push('me', { kind: 'other', title: 'x' }), /kind/);
+  assert.throws(() => queue.push('me', { kind: 'direct', title: ' ', text: '\n' }), /title or a text/);
+  assert.equal(queue.latestSeq('me'), 3);
+  // Each owner has a queue of their own.
+  assert.deepEqual(queue.list('someone else', 0), { seq: 0, notices: [] });
+});
+
+test('the queue: `after` ahead of the latest seq is a reset, a first poll (no `after`) joins at the present', () => {
+  const queue = queueLib.createAndroidNotices({ now: clock().fn });
+  queue.push('me', { kind: 'direct', text: 'one' });
+  queue.push('me', { kind: 'direct', text: 'two' });
+  assert.deepEqual(queue.list('me', 99), { reset: true, seq: 2 });
+  assert.deepEqual(queue.list('me', 2), { seq: 2, notices: [] }, 'equal is not ahead');
+  assert.deepEqual(queue.list('me', undefined), { seq: 2, notices: [] }, 'a first poll gets nothing old');
+  assert.deepEqual(queue.list('me', null), { seq: 2, notices: [] });
+});
+
+test('the queue keeps 200 notices and none older than 24 hours', () => {
+  const time = clock();
+  const queue = queueLib.createAndroidNotices({ now: time.fn });
+  assert.deepEqual([queueLib.NOTICES_MAX, queueLib.NOTICE_MAX_AGE_MS], [200, 24 * 60 * 60 * 1000]);
+  for (let index = 1; index <= 230; index += 1) queue.push('me', { kind: 'direct', text: `n${index}` });
+  const all = queue.list('me', 0);
+  assert.equal(all.seq, 230);
+  assert.equal(all.notices.length, 200);
+  assert.equal(all.notices[0].seq, 31, 'the 200 newest');
+  time.now += 23 * 60 * 60 * 1000;
+  queue.push('me', { kind: 'direct', text: 'late' });
+  assert.equal(queue.size('me'), 200);
+  time.now += 2 * 60 * 60 * 1000; // the first 200 are now 25 hours old, the last one 2 hours
+  assert.deepEqual(queue.list('me', 0).notices.map(notice => notice.text), ['late']);
+  assert.equal(queue.list('me', 0).seq, 231, 'the seq goes on');
+});
+
+test('notice text is cleaned and cut like the desktop window notices do', () => {
+  const queue = queueLib.createAndroidNotices({ now: clock().fn });
+  const notice = queue.push('me', {
+    kind: 'item', title: `  Fix\u0007 the\n\tlogin ${'x'.repeat(400)}`, text: `line one\r\n\r\n\r\n\r\nline​ two ${'y'.repeat(900)}`, from: `Linked ‮${'z'.repeat(200)}`, status: 'waiting_user',
+    key: 'k'.repeat(100), target: 'https://t.example.com/' + 'p'.repeat(2100),
+  });
+  assert.equal(notice.title.length, 200);
+  assert.match(notice.title, /^Fix the login x+…$/);
+  assert.equal(notice.text.length, 500);
+  assert.match(notice.text, /^line one\n\nline two y+…$/);
+  assert.equal(notice.from.length, 80);
+  assert.equal(notice.key.length, 64);
+  assert.equal(notice.target, null, 'a target over 2000 characters is dropped');
+  // A title missing: the first line of the text.
+  assert.equal(queue.push('me', { kind: 'direct', text: 'First line\nsecond' }).title, 'First line');
+  // Targets: a page path or an http(s) address without a user name, nothing else.
+  const target = value => queue.push('me', { kind: 'direct', text: 't', target: value }).target;
+  assert.equal(target('/?openAttention=local:3'), '/?openAttention=local:3');
+  assert.equal(target('/h5?task=2'), '/h5?task=2');
+  assert.equal(target('https://t.example.com/a?b=1'), 'https://t.example.com/a?b=1');
+  for (const bad of ['//evil.example.com/', '/a\\b', 'javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'http://user:pass@t.example.com/', 'ftp://x/', 'intent://x#Intent;end', 'relative/path', '', '/a\u0000b']) assert.equal(target(bad), null, bad);
+});
+
+// ---- The connected apps ----
+
+test('an app is connected while a poll is open and for two minutes after the last one; a browser never counts', () => {
+  const time = clock();
+  const queue = queueLib.createAndroidNotices({ now: time.fn });
+  assert.equal(queue.connected(), false);
+  const app = queueLib.appFromHeaders(APP['User-Agent'], 'Pixel 8');
+  assert.deepEqual(app, { name: 'Pixel 8', version: '2.216.0' });
+  assert.equal(queueLib.appFromHeaders('Mozilla/5.0 Chrome/120', 'Pixel 8'), null);
+  assert.equal(queueLib.appFromHeaders(undefined, undefined), null);
+  assert.deepEqual(queueLib.appFromHeaders('T-AgentAndroid/not-a-version', '  Pixel\n8 \u0007 '), { name: 'Pixel 8', version: '' }, 'the device name is cleaned, a bad version is dropped');
+  assert.equal(queueLib.appFromHeaders('T-AgentAndroid/1.0.0', 'D'.repeat(300)).name.length, queueLib.LIMITS.device, 'the device name is capped');
+  assert.deepEqual(queueLib.appFromHeaders('T-AgentAndroid/1.0.0', '').name, 'Android phone');
+  queue.begin('me', null)(); // a browser: nothing noted
+  assert.equal(queue.connected(), false);
+  const end = queue.begin('me', app);
+  assert.equal(queue.connected(), true);
+  time.now += 10 * 60 * 1000;
+  assert.equal(queue.connected(), true, 'a poll that is open counts, however long');
+  assert.deepEqual(queue.devices('me'), [{ name: 'Pixel 8', app_version: '2.216.0', connected: true, last_seen: '2026-12-07T10:00:00.000Z' }]);
+  end();
+  end(); // twice does nothing
+  time.now += 119 * 1000;
+  assert.equal(queue.connected(), true, 'one ended less than two minutes ago');
+  time.now += 2 * 1000;
+  assert.equal(queue.connected(), false);
+  assert.equal(queue.devices('me')[0].connected, false);
+  assert.equal(queue.devices('me')[0].last_seen, '2026-12-07T10:10:00.000Z');
+  // Two phones, the connected one first; at most 20 are kept.
+  queue.begin('me', { name: 'Tablet', version: '2.215.0' });
+  assert.deepEqual(queue.devices('me').map(device => [device.name, device.connected]), [['Tablet', true], ['Pixel 8', false]]);
+  assert.deepEqual(queue.devices().map(device => device.name), ['Tablet', 'Pixel 8'], 'without an owner: all of them');
+  for (let index = 0; index < 30; index += 1) queue.begin('me', { name: `Phone ${index}`, version: '' })();
+  assert.equal(queue.devices('me').length, 20);
+});
+
+// ---- The long poll ----
+
+async function startRoute(t, { login = true, notices = queueLib.createAndroidNotices() } = {}) {
+  const app = express();
+  const sessions = { requireAuth: (req, res, next) => { if (req.get('cookie') !== 'sid=ok') return res.status(401).json({ error: 'AUTH_REQUIRED' }); req.session = { user: { login: 'owner' } }; return next(); } };
+  app.use('/api/android-notices', createAndroidNoticesRouter({ notices, clientOrigin: (req, res, next) => next(), requireAuth: login ? sessions.requireAuth : (req, res, next) => { req.session = { user: { login: 'owner' } }; next(); } }));
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  const url = `http://127.0.0.1:${server.address().port}/api/android-notices`;
+  const get = async (query = '', headers = {}) => {
+    const response = await fetch(`${url}${query}`, { headers: { cookie: 'sid=ok', ...headers } });
+    return { status: response.status, body: await response.json() };
+  };
+  return { notices, url, get };
+}
+
+test('the long poll answers at once with the notices after `after`, a first poll joins at the present, and a seq ahead is a reset', async t => {
+  const { notices, get } = await startRoute(t);
+  notices.push('owner', { kind: 'direct', text: 'one' });
+  notices.push('owner', { kind: 'direct', text: 'two' });
+  const started = Date.now();
+  const some = await get('?after=0&wait=25', APP);
+  assert.equal(some.status, 200);
+  assert.deepEqual(some.body.notices.map(notice => notice.text), ['one', 'two']);
+  assert.equal(some.body.seq, 2);
+  assert.ok(Date.now() - started < 2000, 'it did not wait');
+  assert.deepEqual((await get('?after=1', APP)).body.notices.map(notice => notice.text), ['two'], 'wait defaults to 0');
+  assert.deepEqual((await get('', APP)).body, { seq: 2, notices: [] }, 'a first poll: nothing old');
+  assert.deepEqual((await get('?after=50&wait=25', APP)).body, { reset: true, seq: 2 });
+  assert.deepEqual((await get('?after=2', APP)).body, { seq: 2, notices: [] }, 'wait 0: answers empty at once');
+  for (const bad of ['?after=-1', '?after=x', '?after=1.5', '?after=', '?wait=-3', '?wait=abc', '?after=1&wait=1e3']) assert.equal((await get(bad, APP)).status, 400, bad);
+});
+
+test('the long poll waits, wakes on a push, and answers empty when the time is over', async t => {
+  const { notices, get } = await startRoute(t);
+  notices.push('owner', { kind: 'direct', text: 'old' });
+  const waiting = get('?after=1&wait=20', APP);
+  await until(() => notices.waiters('owner') === 1, 'the poll waits');
+  assert.equal(notices.connected(), true, 'an open poll is a connected app');
+  notices.push('owner', { kind: 'item', title: 'Needs you', text: 'Approve', status: 'waiting_user', key: 'local:5' });
+  const answer = await waiting;
+  assert.deepEqual(answer.body.notices.map(notice => [notice.seq, notice.title]), [[2, 'Needs you']]);
+  assert.equal(notices.waiters('owner'), 0, 'the waiter is gone');
+  // Time over: { notices: [], seq }. `wait=1` is one second.
+  const started = Date.now();
+  const empty = await get('?after=2&wait=1', APP);
+  assert.deepEqual(empty.body, { seq: 2, notices: [] });
+  assert.ok(Date.now() - started >= 900, 'it waited about a second');
+  assert.equal(notices.waiters('owner'), 0);
+  // The wait is capped at 30 s.
+  assert.equal(queueLib.WAIT_MAX_SECONDS, 30);
+  const hold = get('?after=2&wait=9999', APP);
+  await until(() => notices.waiters('owner') === 1, 'a long wait');
+  notices.push('owner', { kind: 'direct', text: 'wake' });
+  assert.equal((await hold).body.notices[0].text, 'wake');
+});
+
+test('a closed request frees its waiter, and a poll that ended counts as a connected app for two minutes', async t => {
+  const time = clock();
+  const notices = queueLib.createAndroidNotices({ now: time.fn });
+  const { url } = await startRoute(t, { notices });
+  const controller = new AbortController();
+  const pending = fetch(`${url}?after=0&wait=25`, { headers: { cookie: 'sid=ok', ...APP }, signal: controller.signal }).catch(error => error.name);
+  await until(() => notices.waiters('owner') === 1, 'the poll waits');
+  assert.equal(notices.devices('owner')[0].connected, true);
+  controller.abort();
+  assert.equal(await pending, 'AbortError');
+  await until(() => notices.waiters('owner') === 0, 'the waiter was freed');
+  assert.equal(notices.connected(), true, 'it ended just now');
+  assert.deepEqual(notices.devices('owner').map(device => [device.name, device.app_version]), [['Pixel 8', '2.216.0']]);
+  time.now += 121 * 1000;
+  assert.equal(notices.connected(), false);
+  // A push after the abort has no waiter to wake and breaks nothing.
+  notices.push('owner', { kind: 'direct', text: 'after the abort' });
+  assert.equal(notices.latestSeq('owner'), 1);
+});
+
+test('the long poll needs the login, and server.js mounts it behind the /api gate', async t => {
+  const { url, notices } = await startRoute(t);
+  notices.push('owner', { kind: 'direct', text: 'secret' });
+  const refused = await fetch(`${url}?after=0`, { headers: APP });
+  assert.equal(refused.status, 401);
+  assert.equal((await refused.json()).error, 'AUTH_REQUIRED');
+  assert.equal(notices.connected(), false, 'a request without the login notes no app');
+  assert.equal((await fetch(`${url}/devices`)).status, 401);
+  const source = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const gate = source.indexOf("app.use('/api', (req, res, next) => {\n  if (req.path === '/remote/v1'");
+  const mount = source.indexOf("app.use('/api/android-notices'");
+  assert.ok(gate > 0 && mount > gate, 'mounted after the login gate of /api');
+  // The real middleware of the route: the same-origin rule of the other /api routes.
+  const real = createAndroidNoticesRouter({ notices });
+  assert.ok(real.stack.length >= 3);
+});
+
+test('a browser that reads the notices is not an app, and /devices lists the phones', async t => {
+  const { get, notices } = await startRoute(t);
+  assert.deepEqual((await get('?after=0', { 'User-Agent': 'Mozilla/5.0 Chrome/120' })).body, { seq: 0, notices: [] });
+  assert.equal(notices.connected(), false);
+  assert.deepEqual((await get('/devices')).body, { devices: [] });
+  await get('?after=0', APP);
+  const devices = (await get('/devices')).body.devices;
+  assert.equal(devices.length, 1);
+  assert.deepEqual([devices[0].name, devices[0].app_version, devices[0].connected], ['Pixel 8', '2.216.0', true]);
+  assert.match(devices[0].last_seen, /^\d{4}-\d\d-\d\dT/);
+});
+
+// ---- The notifier ----
+
+test('the manifest and the notifier: direct, no calls, ready only with a connected app', async () => {
+  assert.deepEqual([MANIFEST.name, MANIFEST.kind, MANIFEST.modes, MANIFEST.test, MANIFEST.customUi], ['android', 'notifier', ['message', 'off'], true, 'android']);
+  const checked = notify.checkManifest(MANIFEST);
+  assert.deepEqual(checked.modes, ['message', 'off']);
+  const notices = queueLib.createAndroidNotices();
+  const plugin = createAndroidNotifier({ notices });
+  assert.deepEqual([plugin.name, plugin.label, plugin.direct], ['android', 'Android app', true]);
+  assert.equal(plugin.ready(), false);
+  assert.equal(plugin.whyNotReady(), 'No Android app is connected');
+  assert.deepEqual(plugin.status(), { configured: false, summary: 'No Android app is connected' });
+  await assert.rejects(plugin.notify({ item: { id: 1, title: 'x', status: 'failed' }, reason: 'status', mode: 'message', owner: 'owner' }), error => error.statusCode === 409 && /No Android app is connected/.test(error.message));
+  assert.deepEqual(await plugin.test({}, { owner: 'owner' }), { ok: false, message: 'No Android app is connected' });
+  assert.equal(notices.latestSeq('owner'), 0);
+  const end = notices.begin('owner', { name: 'Pixel 8', version: '2.216.0' });
+  assert.equal(plugin.ready(), true);
+  assert.deepEqual(plugin.status(), { configured: true, summary: 'Pixel 8 is connected' });
+  notices.begin('owner', { name: 'Tablet', version: '' });
+  assert.equal(plugin.status().summary, '2 phones are connected');
+  end();
+  // A call falls back to a message.
+  const call = await plugin.notify({ item: { id: 1, title: 'x', status: 'failed' }, reason: 'status', mode: 'call', owner: 'owner' });
+  assert.deepEqual(call, { fallback: 'message', error: 'The Android app cannot make calls' });
+});
+
+test('an item becomes a notice with its title, what it waits for, its status, key and the page of its details', async () => {
+  const notices = queueLib.createAndroidNotices();
+  const plugin = createAndroidNotifier({ notices });
+  notices.begin('owner', { name: 'Pixel 8', version: '2.216.0' });
+  const push = async args => { await plugin.notify({ reason: 'status', mode: 'message', owner: 'owner', ...args }); return notices.list('owner', notices.latestSeq('owner') - 1).notices[0]; };
+  const waiting = await push({ item: { id: 12, title: 'Fix login', status: 'waiting_user', attention_reason: 'because', context: { pending: { text: 'Approve the command' } } } });
+  assert.deepEqual(Object.keys(waiting), KEYS);
+  assert.deepEqual([waiting.kind, waiting.title, waiting.text, waiting.status, waiting.key, waiting.target, waiting.from, waiting.scheduled],
+    ['item', 'Fix login', 'Approve the command', 'waiting_user', 'local:12', '/?openAttention=local:12', null, false]);
+  assert.equal((await push({ item: { id: 3, title: 'T', status: 'review', attention_reason: 'Check it' } })).text, 'Check it');
+  assert.equal((await push({ item: { id: 3, title: 'T', status: 'failed', result: 'exit 2' } })).text, 'exit 2');
+  assert.equal((await push({ item: { id: 3, title: '', status: 'failed' } })).title, 'Failed', 'no title: the status label');
+  assert.equal((await push({ item: { id: 3, title: 'T', status: 'review', context: JSON.stringify({ pending: { text: 'from a string' } }) } })).text, 'from a string');
+  // The task's own link: a page path or an http(s) address as it is; a bad one falls back to the details page.
+  assert.equal((await push({ item: { id: 4, title: 'T', status: 'review', link_url: '/h5?task=9' } })).target, '/h5?task=9');
+  assert.equal((await push({ item: { id: 4, title: 'T', status: 'review', link_url: 'https://pr.example.com/1' } })).target, 'https://pr.example.com/1');
+  assert.equal((await push({ item: { id: 4, title: 'T', status: 'review', link_url: 'javascript:alert(1)' } })).target, '/?openAttention=local:4');
+  // The public page link of the rules is never the target: the app opens its own address.
+  assert.equal((await push({ item: { id: 4, title: 'T', status: 'review' }, link: 'https://public.example.com/' })).target, '/?openAttention=local:4');
+  // A reminder that came due.
+  const reminder = await push({ item: { id: 5, title: 'Pay rent', status: 'todo', schedule_state: 'due' } });
+  assert.deepEqual([reminder.status, reminder.scheduled], ['todo', true]);
+  assert.equal((await push({ item: { id: 5, title: 'Pay rent', status: 'todo', schedule_state: 'waiting' } })).scheduled, false);
+  // An item of another engine (relayed): the origin is "from", its key holds the origin, a page path of its own is not used here.
+  const relayed = await push({ item: { id: 7, title: 'On K01', status: 'waiting_user', link_url: '/h5?task=1' }, origin: { name: 'K01' } });
+  assert.deepEqual([relayed.from, relayed.key, relayed.target], ['K01', 'K01:7', '/']);
+  assert.equal((await push({ item: { id: 7, title: 'On K01', status: 'waiting_user', link_url: 'https://pr.example.com/2' }, origin: { name: 'K01' } })).target, 'https://pr.example.com/2');
+});
+
+test('a direct message and the Settings test become notices', async () => {
+  const notices = queueLib.createAndroidNotices();
+  const plugin = createAndroidNotifier({ notices });
+  notices.begin('owner', { name: 'Pixel 8', version: '2.216.0' });
+  await plugin.notify({ reason: 'direct', mode: 'message', item: null, message: { title: 'Build', text: 'The long build finished', from: 'Fix CI · Claude 1' }, link: 'https://t.example.com/', owner: 'owner' });
+  await plugin.notify({ reason: 'direct', mode: 'message', item: null, message: { text: 'No title' }, link: '', owner: 'owner' });
+  const [build, plain] = notices.list('owner', 0).notices;
+  assert.deepEqual([build.kind, build.title, build.text, build.from, build.status, build.key, build.target], ['direct', 'Build', 'The long build finished', 'Fix CI · Claude 1', null, null, 'https://t.example.com/']);
+  assert.deepEqual([plain.title, plain.target], ['Message from an agent', '/']);
+  await assert.rejects(plugin.notify({ reason: 'direct', mode: 'message', message: { text: '  ' }, owner: 'owner' }), /no text/);
+  const result = await plugin.test({}, { owner: 'owner', kind: 'message', link: 'https://x.example.com/' });
+  assert.deepEqual(result, { ok: true, outcome: 'sent', message: 'Test notification sent to the Android app' });
+  const last = notices.list('owner', 2).notices[0];
+  assert.deepEqual([last.kind, last.title, last.target, last.key, last.status], ['test', 'Test message', '/', null, null]);
+});
+
+test('the notifier loads through services/attention-notify.js and a test through the Settings goes to the queue', async t => {
+  const real = notify.scanNotifiers().loaded.find(entry => entry.plugin.name === 'android');
+  assert.ok(real, 'the bundled plugin loads');
+  assert.equal(real.plugin.label, 'Android app');
+  const db = new Database(':memory:');
+  db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
+  const notices = queueLib.createAndroidNotices();
+  const service = notify.createAttentionNotify({ db, sessionSecret: SECRET, getOwner: () => 'owner', notifiers: [createAndroidNotifier({ notices })], manifests: { android: MANIFEST }, log: () => {} });
+  t.after(() => service.stop());
+  assert.deepEqual(await service.testPlugin('android', 'owner'), { ok: false, message: 'No Android app is connected' });
+  notices.begin('owner', { name: 'Pixel 8', version: '2.216.0' });
+  const answer = await service.testPlugin('android', 'owner');
+  assert.deepEqual(answer, { ok: true, message: 'Test notification sent to the Android app' });
+  assert.deepEqual(notices.list('owner', 0).notices.map(notice => [notice.kind, notice.title]), [['test', 'Test message']], 'the owner reached the plugin');
+  const row = service.overview('owner').find(entry => entry.name === 'android');
+  assert.deepEqual([row.configured, row.summary, row.customUi, row.test], [true, 'Pixel 8 is connected', 'android', true]);
+  // The rules can switch it off per status; a call mode is refused.
+  assert.throws(() => service.saveRules('owner', { modes: { android: { waiting_user: 'call' } } }), /android cannot make calls/);
+});
+
+// ---- Linked engines ----
+
+const settle = async (rounds = 10) => { for (let i = 0; i < rounds; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+const fakeTimers = () => ({ setTimeout: () => 0, clearTimeout: () => {}, fire() {} });
+const fakeBus = () => {
+  const listeners = new Set();
+  return { onChange: fn => { listeners.add(fn); return () => listeners.delete(fn); }, emit: change => { for (const fn of listeners) fn(change); } };
+};
+const item = (id, status, extra = {}) => ({ id, title: `Item ${id}`, status, source: 'claude', attention_reason: null, link_url: null, ...extra });
+const change = (next, previous = null, actor = 'claude') => ({ kind: previous ? 'updated' : 'created', item: next, previous, event: { actor } });
+
+// One engine: its database, the notify service with the real android notifier over its own queue, the relay, the Engine router and a small HTTP server.
+// `phone`: an app is connected to this engine. older: a version before the Android relay (it reports no `android` in its status).
+async function makeDevice(t, name, { phone = false, clock = { now: Date.parse('2026-12-07T12:00:00Z') } } = {}) {
+  const db = new Database(':memory:');
+  db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
+  const bus = fakeBus();
+  const logs = [];
+  const notices = queueLib.createAndroidNotices({ now: () => clock.now });
+  const device = { name, instanceId: ID[name], notices, bus, logs, clock, links: [], received: [], peersOf: [], db };
+  device.service = notify.createAttentionNotify({
+    db, sessionSecret: SECRET, onChange: bus.onChange, getOwner: () => 'owner', notifiers: [createAndroidNotifier({ notices })], manifests: { android: MANIFEST },
+    log: (level, message) => logs.push(`${level} ${message}`), now: () => clock.now, timers: fakeTimers(),
+  });
+  device.service.saveRules('owner', { messageDelayMinutes: 0 });
+  const listeners = new Set();
+  device.serviceLinks = {
+    peers: () => device.peersOf.map(peer => ({ ...peer })),
+    linkForToken: token => device.links.find(link => link.token === token) || null,
+    onChange: fn => { listeners.add(fn); return () => listeners.delete(fn); },
+    emit: id => { for (const fn of listeners) fn(id); },
+    noteUnauthorized() {},
+  };
+  device.relay = createAttentionRelay({ db, notify: device.service, serviceLinks: device.serviceLinks, request: realRequest, identity: () => ({ instance_id: device.instanceId, name }), now: () => clock.now, log: () => {} });
+  device.service.setRelay(device.relay);
+  device.relay.start();
+  const app = express();
+  app.use((req, res, next) => { const entry = { method: req.method, path: req.path, raw: '' }; device.received.push(entry); req.on('data', chunk => { entry.raw += chunk; }); next(); });
+  app.get('/v1/info', (req, res) => res.json({ engine_version: 'test', capabilities: [CAPABILITY] }));
+  const fakeEngineAuth = () => (req, res, next) => {
+    const match = /^Bearer\s+(\S+)$/.exec(req.get('authorization') || '');
+    if (!match) return res.status(401).json({ error: 'ENGINE_TOKEN_REQUIRED' });
+    req.engineAuth = { tokenId: match[1] };
+    return next();
+  };
+  app.use('/v1/attention/notify-relay', createEngineRouter({ getRelay: () => device.relay, serviceLinks: device.serviceLinks, requireEngineAuth: fakeEngineAuth }));
+  app.use('/api/attention-notify', device.service.createRouter({ clientOrigin: (req, res, next) => next(), requireAuth: (req, res, next) => { req.session = { user: { login: 'owner' } }; next(); } }));
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  device.url = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => { device.service.stop(); device.relay.stop(); return new Promise(resolve => server.close(resolve)); });
+  device.connect = () => notices.begin('owner', { name: `${name} phone`, version: '2.216.0' });
+  if (phone) device.phoneEnd = device.connect();
+  return device;
+}
+function link(a, b, { online = true } = {}) {
+  for (const [from, to] of [[a, b], [b, a]]) {
+    const token = `tae_${from.name}-to-${to.name}-link-token`;
+    from.peersOf.push({ id: `link-${from.name}-${to.name}`, name: to.name, online, remoteServerId: from.peersOf.length + 1, instanceId: to.instanceId, baseUrl: to.url, token });
+    to.links.push({ id: `link-${to.name}-${from.name}`, token, peer_instance_id: from.instanceId, name: from.name, revoked: false });
+  }
+}
+const setOnline = (device, peerName, online) => { device.peersOf.find(peer => peer.name === peerName).online = online; device.serviceLinks.emit(`link-${device.name}-${peerName}`); };
+const relayPosts = device => device.received.filter(entry => entry.method === 'POST' && entry.path === '/v1/attention/notify-relay');
+const noticesOf = device => device.notices.list('owner', 0).notices;
+const recentAndroid = device => device.service.recent().filter(entry => entry.notifier === 'android');
+
+test('an item decided on an engine without an app is relayed to the linked engine that has one, and shown there once', async t => {
+  const main = await makeDevice(t, 'A'); // the main engine: it holds the tasks and decides; no phone is paired with it
+  const other = await makeDevice(t, 'B', { phone: true }); // the phone is paired with B
+  link(main, other);
+  main.bus.emit(change(item(7, 'waiting_user', { link_url: '/h5?task=3', context: { pending: { text: 'Approve the command' }, excerpt: 'never sent' } }), item(7, 'working')));
+  await until(() => noticesOf(other).length === 1 && recentAndroid(main).some(entry => entry.outcome === 'relayed'), 'B shows it');
+  const [notice] = noticesOf(other);
+  assert.deepEqual([notice.kind, notice.title, notice.text, notice.status, notice.from, notice.key, notice.target, notice.scheduled],
+    ['item', 'Item 7', 'Approve the command', 'waiting_user', 'A', 'A:7', '/', false]);
+  assert.equal(noticesOf(main).length, 0, 'A made no notice itself');
+  assert.equal(relayPosts(other).length, 1, 'one delivery');
+  assert.equal(JSON.parse(relayPosts(other)[0].raw).notifier, 'android');
+  assert.equal(JSON.parse(relayPosts(other)[0].raw).item.context.excerpt, undefined, 'the excerpt never travels');
+  const relayed = recentAndroid(main).find(entry => entry.outcome === 'relayed');
+  assert.deepEqual([relayed.via, relayed.detail], ['B', 'sent']);
+  const onB = recentAndroid(other)[0];
+  assert.deepEqual([onB.outcome, onB.origin], ['sent', 'A']);
+  // The same status again within ten minutes is a duplicate on A: nothing more reaches B.
+  main.bus.emit(change(item(7, 'waiting_user'), item(7, 'working')));
+  await settle();
+  assert.equal(recentAndroid(main)[0].outcome, 'duplicate');
+  assert.equal(noticesOf(other).length, 1);
+  // The plugin row of A says where it is sent; the page of A is told through B.
+  const row = main.service.overview('owner').find(entry => entry.name === 'android');
+  assert.deepEqual([row.configured, row.summary], [true, 'Sent through B']);
+  assert.deepEqual(main.relay.view('android').sender, { name: 'B', self: false, online: true });
+  assert.deepEqual(other.relay.view('android').sender, { name: 'B', self: true, online: true });
+});
+
+test('with an app on both engines each engine shows its own deliveries: nothing is relayed, so nothing shows twice', async t => {
+  const a = await makeDevice(t, 'A', { phone: true });
+  const b = await makeDevice(t, 'B', { phone: true });
+  link(a, b);
+  await a.relay.refreshStale();
+  await b.relay.refreshStale();
+  a.bus.emit(change(item(1, 'waiting_user'), item(1, 'working')));
+  b.bus.emit(change(item(2, 'failed'), item(2, 'working')));
+  await until(() => noticesOf(a).length === 1 && noticesOf(b).length === 1, 'each shows its own');
+  assert.deepEqual([noticesOf(a)[0].key, noticesOf(b)[0].key], ['local:1', 'local:2']);
+  assert.equal(relayPosts(a).length + relayPosts(b).length, 0, 'no relay at all');
+  // A direct message too.
+  const answer = await a.service.sendDirect({ title: 'Build', text: 'The long build finished', via: ['android'] });
+  assert.deepEqual(answer, { results: [{ notifier: 'android', outcome: 'sent' }] });
+  assert.equal(noticesOf(a).length, 2);
+  assert.equal(noticesOf(b).length, 1);
+  assert.equal(relayPosts(b).length, 0);
+});
+
+test('a delivery goes to one linked engine only when several have an app, the same one from every engine', async t => {
+  const a = await makeDevice(t, 'A');
+  const b = await makeDevice(t, 'B', { phone: true });
+  const c = await makeDevice(t, 'C', { phone: true });
+  link(a, b);
+  link(a, c);
+  await a.relay.refreshStale();
+  a.bus.emit(change(item(3, 'review'), item(3, 'working')));
+  await until(() => noticesOf(b).length + noticesOf(c).length >= 1, 'a phone shows it');
+  await settle();
+  assert.deepEqual([noticesOf(b).length, noticesOf(c).length], [1, 0], 'the smallest instance id');
+  assert.equal(relayPosts(c).length, 0);
+  // B's phone goes away: the next delivery goes to C.
+  b.phoneEnd(); // B's app stops polling
+  b.clock.now += 5 * 60 * 1000; // every engine has a clock of its own: B's app has not polled for five minutes, and A asks again
+  a.clock.now += 5 * 60 * 1000;
+  await a.relay.refreshStale();
+  a.bus.emit(change(item(4, 'review'), item(4, 'working')));
+  await until(() => noticesOf(c).length === 1, 'C shows it after B lost its phone', 6000);
+  assert.equal(noticesOf(b).length, 1);
+});
+
+test('a direct message (tcli notify --via android) is relayed to the engine with an app', async t => {
+  const a = await makeDevice(t, 'A');
+  const b = await makeDevice(t, 'B', { phone: true });
+  link(a, b);
+  const status = await a.service.directStatus('owner');
+  assert.deepEqual(status.notifiers, [{ name: 'android', label: 'Android app', enabled: true, ready: true, via: 'B' }]);
+  const answer = await a.service.sendDirect({ title: 'Build', text: 'The long build finished', from: 'Fix CI · Claude 1', link: 'https://a.example.com/x', via: 'android' });
+  assert.deepEqual(answer, { results: [{ notifier: 'android', outcome: 'relayed', detail: 'sent', via: 'B' }] });
+  const [notice] = noticesOf(b);
+  assert.deepEqual([notice.kind, notice.title, notice.text, notice.from, notice.target], ['direct', 'Build', 'The long build finished', 'Fix CI · Claude 1', 'https://a.example.com/x']);
+  const posted = JSON.parse(relayPosts(b).at(-1).raw);
+  assert.deepEqual(Object.keys(posted).sort(), ['link', 'message', 'mode', 'notifier', 'reason']);
+  assert.equal(posted.reason, 'direct');
+  assert.equal(noticesOf(a).length, 0);
+  // The second one inside a minute is a duplicate, decided on A.
+  assert.equal((await a.service.sendDirect({ title: 'Build', text: 'The long build finished', via: 'android' })).results[0].outcome, 'duplicate');
+  assert.equal(relayPosts(b).length, 1);
+});
+
+test('the Settings test on an engine without an app goes through the engine that has one', async t => {
+  const a = await makeDevice(t, 'A');
+  const b = await makeDevice(t, 'B', { phone: true });
+  link(a, b);
+  const answer = await a.service.testPlugin('android', 'owner');
+  assert.deepEqual(answer, { ok: true, message: 'Test notification sent to the Android app' });
+  const [notice] = noticesOf(b);
+  assert.deepEqual([notice.kind, notice.title], ['test', 'Test message']);
+  assert.equal(noticesOf(a).length, 0);
+});
+
+test('no app anywhere: nothing is recorded for a status change; an engine that lost its app answers NOT_SENDER', async t => {
+  const a = await makeDevice(t, 'A');
+  const b = await makeDevice(t, 'B');
+  link(a, b);
+  await a.relay.refreshStale(); // B reports no app: fresh
+  a.bus.emit(change(item(1, 'waiting_user'), item(1, 'working')));
+  await settle();
+  assert.deepEqual(recentAndroid(a), [], 'not even a skipped line in the recent list');
+  assert.equal(relayPosts(b).length, 0);
+  assert.equal(a.relay.canReach('android'), false);
+  assert.equal(a.relay.canReach('widget'), false);
+  assert.equal(a.relay.canReach('telegram'), true);
+  assert.equal((await a.service.sendDirect({ text: 'x' }).catch(error => error.code)), 'NOTIFY_NOT_CONFIGURED');
+  // A relayed delivery to an engine whose app is gone is refused, so the origin asks again before the next one.
+  const linkA = b.links.find(entry => entry.name === 'A');
+  await assert.rejects(b.relay.accept(linkA, { notifier: 'android', mode: 'message', reason: 'status', item: item(2, 'failed'), link: '' }), error => error.statusCode === 409 && error.message === 'NOT_SENDER');
+  await assert.rejects(b.relay.accept(linkA, { notifier: 'android', mode: 'message', reason: 'direct', message: { text: 'hi' }, link: '' }), error => error.statusCode === 409);
+  await assert.rejects(b.relay.acceptTest(linkA, { notifier: 'android', kind: 'message' }), error => error.statusCode === 409);
+  assert.equal(noticesOf(b).length, 0);
+  // With an app it is accepted.
+  b.connect();
+  const ok = await b.relay.accept(linkA, { notifier: 'android', mode: 'message', reason: 'status', item: { ...item(2, 'failed'), schedule_state: 'due' }, link: '' });
+  assert.equal(ok.outcome, 'sent');
+  assert.equal(noticesOf(b)[0].from, 'A');
+  // The relay refuses a bad notifier or reason as before.
+  await assert.rejects(b.relay.accept(linkA, { notifier: 'widget', mode: 'message', reason: 'direct', message: { text: 'x' } }), error => error.statusCode === 400);
+});
+
+test('an engine that may have an app (not asked yet, or asked a while ago) is tried; one that said it has none is not', async t => {
+  const clock = { now: Date.parse('2026-12-07T12:00:00Z') };
+  const a = await makeDevice(t, 'A', { clock });
+  const b = await makeDevice(t, 'B', { clock });
+  link(a, b);
+  assert.equal(a.relay.canReach('android'), true, 'B was not asked yet');
+  await a.relay.refreshStale();
+  assert.equal(a.relay.canReach('android'), false, 'B said it has none');
+  clock.now += 61 * 1000;
+  assert.equal(a.relay.canReach('android'), true, 'a minute later it is asked again');
+  b.connect();
+  clock.now += 61 * 1000;
+  await a.relay.refreshStale();
+  assert.equal(a.relay.canReach('android'), true, 'B reported an app');
+  setOnline(a, 'B', false);
+  assert.equal(a.relay.canReach('android'), false, 'an offline engine does not count');
+  assert.equal(a.relay.androidSender().none, true);
+});
+
+test('the status of an engine tells whether its app is connected', async t => {
+  const b = await makeDevice(t, 'B');
+  const a = await makeDevice(t, 'A');
+  link(a, b);
+  const status = () => fetch(`${b.url}/v1/attention/notify-relay/status`, { headers: { authorization: `Bearer ${b.links[0].token}` } }).then(response => response.json());
+  assert.deepEqual((await status()).notifiers, { telegram: { ready: false }, android: { ready: false } });
+  b.connect();
+  assert.deepEqual((await status()).notifiers.android, { ready: true });
+  // Switched off in the plugin settings: not ready.
+  b.service.savePluginConfig('android', 'owner', { enabled: false });
+  assert.deepEqual((await status()).notifiers.android, { ready: false });
+});
+
+test('the phone paired with the main engine: items of the main engine are shown on it with no relay at all', async t => {
+  // "With a main engine" in docs/design/attention-notifiers.md: the notifiers run on the main engine only, so its change bus carries every task, also those
+  // changed through another engine. The common case is the phone paired with the main: it is ready there, and nothing travels over the link.
+  const main = await makeDevice(t, 'A', { phone: true });
+  const other = await makeDevice(t, 'B');
+  link(main, other);
+  main.bus.emit(change(item(10, 'waiting_user', { context: { pending: { text: 'Pick one' } } }), item(10, 'working'), 'user'));
+  main.bus.emit(change(item(11, 'todo', { schedule_state: 'due' }), item(11, 'todo', { schedule_state: 'waiting' })));
+  await until(() => noticesOf(main).length === 1, 'shown on the main engine');
+  assert.deepEqual([noticesOf(main)[0].key, noticesOf(main)[0].text], ['local:10', 'Pick one']);
+  main.bus.emit({ ...change(item(12, 'todo', { schedule_state: 'due', title: 'Pay rent', last_fired_at: '2026-12-07T08:00:00Z' }), item(12, 'todo')), scheduled_due: true });
+  await until(() => noticesOf(main).length === 2, 'a reminder');
+  const reminder = noticesOf(main)[1];
+  assert.deepEqual([reminder.title, reminder.scheduled, reminder.status], ['Pay rent', true, 'todo']);
+  assert.equal(relayPosts(main).length + relayPosts(other).length, 0);
+  // A tcli notify in a terminal of the other engine reaches the phone of the main.
+  const answer = await other.service.sendDirect({ text: 'From a terminal of B', via: 'android' });
+  assert.deepEqual(answer.results, [{ notifier: 'android', outcome: 'relayed', detail: 'sent', via: 'A' }]);
+  assert.equal(noticesOf(main).at(-1).text, 'From a terminal of B');
+});
+
+// ---- The page card ----
+
+test('the phones of the notifier card: connected now, last seen with its time, and bad input is no phones', async () => {
+  const { lastSeenText, phoneRows } = await import('../scripts/h5-shell/android-phones-model.mjs');
+  const now = Date.parse('2026-12-07T12:00:00Z');
+  const ago = ms => new Date(now - ms).toISOString();
+  assert.equal(lastSeenText(ago(20 * 1000), now), 'last seen just now');
+  assert.equal(lastSeenText(ago(5 * 60 * 1000), now), 'last seen 5 min ago');
+  assert.equal(lastSeenText(ago(3 * 3600 * 1000), now), 'last seen 3 h ago');
+  assert.equal(lastSeenText(ago(30 * 3600 * 1000), now), 'last seen yesterday');
+  assert.equal(lastSeenText(ago(4 * 86400 * 1000), now), 'last seen 4 days ago');
+  assert.equal(lastSeenText('nope', now), 'last seen a while ago');
+  assert.deepEqual(phoneRows({ devices: [
+    { name: 'Pixel 8', app_version: '2.216.0', connected: true, last_seen: ago(0) },
+    { name: 'Tablet', app_version: null, connected: false, last_seen: ago(7 * 60 * 1000) },
+    { name: '', connected: true }, null, { connected: true },
+  ] }, now), [
+    { name: 'Pixel 8', version: '2.216.0', connected: true, state: 'connected now' },
+    { name: 'Tablet', version: '', connected: false, state: 'last seen 7 min ago' },
+  ]);
+  assert.deepEqual(phoneRows(null, now), []);
+  assert.deepEqual(phoneRows({ devices: 'x' }, now), []);
+  // Every word the card shows has a Chinese text (public/js/i18n-zh-*.js).
+  const ui = fs.readFileSync(path.join(ROOT, 'public', 'js', 'i18n-zh-ui.js'), 'utf8');
+  const extra = fs.readFileSync(path.join(ROOT, 'public', 'js', 'i18n-zh-extra.js'), 'utf8');
+  for (const word of ['Phones', 'App version', 'connected now', 'last seen just now', 'last seen yesterday']) assert.ok(ui.includes(`"${word}":`), word);
+  for (const word of ['last seen {1} min ago', 'last seen {1} h ago', 'last seen {1} days ago']) assert.ok(extra.includes(`'${word}':`), word);
+});

@@ -40,7 +40,7 @@ function walk(dir) {
 
 test('the sources: core files import no android or androidx, the screens are outside core', () => {
   const names = CORE_FILES.map(file => path.basename(file));
-  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt']) {
+  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt']) {
     assert.ok(names.includes(expected), `${expected} is missing from core/: ${names.join(' ')}`);
   }
   for (const file of CORE_FILES) {
@@ -50,7 +50,7 @@ test('the sources: core files import no android or androidx, the screens are out
     assert.match(code, /^package local\.tagent\.android\.core$/m, `${path.basename(file)} has the wrong package`);
   }
   const uiNames = UI_FILES.map(file => path.basename(file));
-  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt']) {
+  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'BootReceiver.kt']) {
     assert.ok(uiNames.includes(expected), `${expected} is missing`);
   }
   // The unit tests exercise the pure files only.
@@ -104,8 +104,9 @@ test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no 
   assert.match(manifest, /android:configChanges="[^"]*orientation[^"]*screenSize[^"]*keyboard/);
   // The camera is not required: a phone without one can still type an address.
   assert.match(manifest, /android\.hardware\.camera" android:required="false"/);
-  // Only the main activity is exported.
-  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 1);
+  // Only the main activity and the boot receiver (a protected broadcast of the system) are exported.
+  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 2);
+  assert.match(manifest, /<receiver\s+android:name="\.BootReceiver"\s+android:exported="true">/);
   assert.ok(fs.existsSync(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml')), 'the adaptive icon');
   const icon = read(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml'));
   assert.match(icon, /<adaptive-icon/);
@@ -183,6 +184,54 @@ test('the page bridge: exactly five listeners, named as the page calls them', ()
   const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
   assert.match(activity, /override fun dispatchTouchEvent/);
   assert.match(activity, /if \(backGuard\.blocks\(SystemClock\.uptimeMillis\(\)\)\) return/);
+});
+
+test('notifications: a foreground service of the type remoteMessaging keeps a long poll to the engine, with its own permissions, receiver and channels', () => {
+  const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
+  for (const permission of ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_REMOTE_MESSAGING', 'POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED']) {
+    assert.ok(manifest.includes(`<uses-permission android:name="android.permission.${permission}" />`), `no ${permission} permission`);
+  }
+  assert.match(manifest, /android:name="android\.permission\.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/);
+  assert.match(manifest, /<service\s+android:name="\.NotificationService"\s+android:exported="false"\s+android:foregroundServiceType="remoteMessaging" \/>/);
+  assert.match(manifest, /android\.intent\.action\.BOOT_COMPLETED/);
+  assert.match(manifest, /android\.intent\.action\.MY_PACKAGE_REPLACED/);
+  // No push service and no wake lock: the open request is the connection.
+  const gradle = read(path.join(FOLDER, 'app', 'build.gradle.kts'));
+  assert.doesNotMatch(gradle, /firebase|play-services|messaging/);
+  assert.doesNotMatch(manifest, /WAKE_LOCK/);
+  const service = read(path.join(KOTLIN, 'NotificationService.kt'));
+  assert.doesNotMatch(service, /WakeLock|PowerManager/);
+  assert.match(service, /FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING/);
+  assert.match(service, /Notices\.pollUrl\(base, NoticeSeq\.after\(saved\)\)/);
+  assert.match(service, /readTimeoutMs = 35_000/);
+  assert.match(service, /X-T-Agent-Device/);
+  assert.match(service, /"T-AgentAndroid\/" \+ BuildConfig\.VERSION_NAME/);
+  assert.match(service, /CookieManager\.getInstance\(\)\.getCookie\(base\)/);
+  assert.match(service, /catch \(e: IllegalStateException\)/);
+  assert.match(read(path.join(KOTLIN, 'BootReceiver.kt')), /ACTION_BOOT_COMPLETED[\s\S]*ACTION_MY_PACKAGE_REPLACED/);
+  // The four channels, a private lock screen, one notification per key, grouped, immutable pending intents with an explicit component.
+  const notifier = read(path.join(KOTLIN, 'Notifier.kt'));
+  for (const text of ['IMPORTANCE_HIGH', 'IMPORTANCE_DEFAULT', 'IMPORTANCE_MIN', 'VISIBILITY_PRIVATE', 'setPublicVersion', 'setGroupSummary', 'FLAG_IMMUTABLE', 'MainActivity::class.java']) {
+    assert.ok(notifier.includes(text), `Notifier.kt lacks ${text}`);
+  }
+  assert.doesNotMatch(notifier, /FLAG_MUTABLE/);
+  const notices = read(path.join(CORE, 'Notices.kt'));
+  for (const id of ['needs_you', 'updates', 'messages', 'connection']) assert.ok(notices.includes(`"${id}"`), `no channel ${id}`);
+  const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
+  for (const text of ['>Needs you<', '>Updates<', '>Messages<', '>Connection<', 'T-Agent connected to %1$s', '>Turn off<', 'Sign in again in T-Agent', 'Allow running in the background', 'Send a test notification']) {
+    assert.ok(strings.includes(text), `strings.xml lacks ${text}`);
+  }
+  assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_stat_tagent.xml')), /<vector[\s\S]*#FFFFFF/);
+  // Start on sign-in and at app start, stop on sign-out and when switched off; the lock comes before a tapped notice opens; the permission is asked once.
+  const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
+  assert.match(activity, /NotificationService\.sync\(this\)/);
+  assert.match(activity, /deferredAction = run/);
+  assert.match(activity, /NoticeTarget\.decide\(target, engine\.urls\)/);
+  assert.match(activity, /MaterialAlertDialogBuilder\(this\)\s*\.setTitle\(R\.string\.notify_permission_title\)/);
+  const settings = read(path.join(KOTLIN, 'SettingsActivity.kt'));
+  for (const text of ['ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'isIgnoringBatteryOptimizations', 'ACTION_APP_NOTIFICATION_SETTINGS', 'OemHint.needed', 'Notices.testUrl(base)']) {
+    assert.ok(settings.includes(text), `SettingsActivity.kt lacks ${text}`);
+  }
 });
 
 test('updates: the app installs the engine\'s newer app with the PackageInstaller, by itself where Android allows it', () => {

@@ -720,7 +720,7 @@ function createAttentionNotify(options) {
     const pluginLog = (level, message) => log(level, `${plugin.name}: ${message}`);
     const values = effectiveValues(schemaOf(plugin.name), readSettings(plugin.name, owner).values);
     const from = origin ? { origin: { name: origin.name } } : {};
-    const send = async (kind, why, extra = {}) => plugin.notify({ item, previous, reason: why, mode: kind, config, values, log: pluginLog, link, ...from, ...extra });
+    const send = async (kind, why, extra = {}) => plugin.notify({ item, previous, reason: why, mode: kind, config, values, log: pluginLog, link, owner, ...from, ...extra });
     const message = async (why, extra) => {
       if (!allow(plugin.name, 'message', rules)) return remember({ ...base, mode: 'message', outcome: 'rate_limited' });
       await send('message', why, extra);
@@ -799,7 +799,7 @@ function createAttentionNotify(options) {
       // Nor does one that is not set up here and that no linked device sends for: before, each status change left "Message planned" and later
       // "Skipped: not set up" for it in the recent list (every new notifier, email for one, until the person sets it up). A notifier a linked
       // sender may send (relay.handles) still goes on: deliver() finds the sender when the time comes.
-      if (!(relay && relay.handles(plugin.name)) && !safeReady(plugin.name)) continue;
+      if (!reachable(plugin.name)) continue;
       const base = { notifier: plugin.name, item_id: item.id, status: item.status, mode };
       const key = `${plugin.name}:${item.id}:${item.status}`;
       if (sentAt.has(key) && now() - sentAt.get(key) < DEDUPE_MS) { remember({ ...base, outcome: 'duplicate' }); continue; }
@@ -826,7 +826,7 @@ function createAttentionNotify(options) {
     for (const plugin of notifiers) {
       const mode = modeOf(rules, plugin.name, 'waiting_user');
       if (mode === 'off' || !isEnabled(plugin.name, owner)) continue;
-      if (!(relay && relay.handles(plugin.name)) && !safeReady(plugin.name)) continue;
+      if (!reachable(plugin.name)) continue;
       const base = { notifier: plugin.name, item_id: item.id, status: item.status, mode, detail: 'scheduled' };
       const key = `${plugin.name}:${item.id}:scheduled:${item.last_fired_at || ''}`;
       if (sentAt.has(key)) { remember({ ...base, outcome: 'duplicate' }); continue; }
@@ -964,6 +964,9 @@ function createAttentionNotify(options) {
   // ---- One Telegram sender for linked devices (services/attention-relay.js) ----
   // Telegram (or another relayed notifier) is set up and switched on here, so this device can send.
   const safeReady = name => { try { return localReady(name); } catch { return false; } };
+  // A notifier that can send now, here or through a linked device (relay.canReach: Telegram's sender is looked up when the time comes, so it always counts;
+  // the Android app counts when this engine or a linked one has an app connected, as far as it is known). Not this: nothing is recorded for it at all.
+  const reachable = name => safeReady(name) || Boolean(relay && relay.handles(name) && (typeof relay.canReach !== 'function' || relay.canReach(name)));
   function localReady(name) {
     const plugin = byName.get(name);
     if (!plugin) return false;
@@ -1059,7 +1062,7 @@ function createAttentionNotify(options) {
       await plugin.notify({
         reason: 'direct', mode: 'message', item: null, message: { title: message.title, text: message.text, from: message.from }, link: message.link || '',
         config, values: effectiveValues(schemaOf(plugin.name), readSettings(plugin.name, owner).values), log: (level, text) => log(level, `${plugin.name}: ${text}`),
-        origin: origin ? { name: origin.name } : null,
+        origin: origin ? { name: origin.name } : null, owner,
       });
       return remember({ ...base, outcome: 'sent' });
     } catch (error) {
@@ -1188,7 +1191,7 @@ function createAttentionNotify(options) {
             return res.json({ ok: true, outcome: relayed.outcome, via: relayed.via });
           }
           const base = getRules(owner(req)).publicUrl;
-          res.json(await plugin.test(store(plugin.name).read(owner(req)), { kind, link: base ? `${base}/` : '' }));
+          res.json(await plugin.test(store(plugin.name).read(owner(req)), { kind, link: base ? `${base}/` : '', owner: owner(req) }));
         } catch (error) { next(error); }
       });
       subs.set(plugin, sub);

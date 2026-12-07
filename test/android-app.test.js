@@ -46,7 +46,8 @@ test('the sources: core files import no android or androidx, the screens are out
   for (const file of CORE_FILES) {
     const code = read(file).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
     assert.doesNotMatch(code, /^import (android|androidx|com\.google|com\.journeyapps)\./m, `${path.basename(file)} imports a platform library`);
-    assert.doesNotMatch(code, /\bandroid\.[a-z]+\./, `${path.basename(file)} uses an android.* name`);
+    // Text in quotes is data (the package names of other apps), not a use of the platform.
+    assert.doesNotMatch(code.replace(/"(?:\\.|[^"\\\n])*"/g, '""'), /\bandroid\.[a-z]+\./, `${path.basename(file)} uses an android.* name`);
     assert.match(code, /^package local\.tagent\.android\.core$/m, `${path.basename(file)} has the wrong package`);
   }
   const uiNames = UI_FILES.map(file => path.basename(file));
@@ -411,8 +412,9 @@ test('skipping of splash ads and pop-ups: the service, its configuration and its
   assert.match(manifest, /<action android:name="android\.accessibilityservice\.AccessibilityService" \/>/);
   assert.match(manifest, /android:resource="@xml\/skip_ad_service"/);
   // No permission was added for it, and the app cannot list every package (the package queries are the ones the screens need).
-  assert.doesNotMatch(manifest, /QUERY_ALL_PACKAGES|SYSTEM_ALERT_WINDOW|BIND_ACCESSIBILITY_SERVICE" \/>/);
-  assert.match(manifest, /<queries>[\s\S]*CATEGORY_HOME|<queries>[\s\S]*category\.HOME/);
+  const manifestCode = manifest.replace(/<!--[\s\S]*?-->/g, '');
+  assert.doesNotMatch(manifestCode, /QUERY_ALL_PACKAGES|SYSTEM_ALERT_WINDOW|BIND_ACCESSIBILITY_SERVICE" \/>/);
+  assert.match(manifestCode, /<queries>[\s\S]*category\.HOME/);
   const config = read(path.join(MAIN, 'res', 'xml', 'skip_ad_service.xml'));
   assert.match(config, /android:accessibilityEventTypes="typeWindowStateChanged\|typeWindowContentChanged"/);
   assert.match(config, /android:accessibilityFeedbackType="feedbackGeneric"/);

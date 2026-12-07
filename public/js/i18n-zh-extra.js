@@ -203,6 +203,10 @@ I18n.add({
   'used {1} min ago': '{1} 分钟前用过',
   'used {1} h ago': '{1} 小时前用过',
   'used {1} days ago': '{1} 天前用过',
+  // The Android app notifier card: when a phone was last seen (android-phones-model.mjs)
+  'last seen {1} min ago': '{1} 分钟前在线',
+  'last seen {1} h ago': '{1} 小时前在线',
+  'last seen {1} days ago': '{1} 天前在线',
   // When a draft or a session was last touched on another device (continue-drafts.js `ago`)
   '{1} min ago': '{1} 分钟前',
   '{1} h ago': '{1} 小时前',

@@ -107,6 +107,11 @@ class EngineStore(private val store: KeyValueStore) {
     companion object {
         const val ENGINE_KEY = "tagent.engine.v1"
         const val LOCK_KEY = "tagent.lock.enabled"
+        const val NOTIFY_ENABLED_KEY = "tagent.notify.enabled"
+        const val NOTIFY_SEQ_KEY = "tagent.notify.seq"
+        const val NOTIFY_BASE_KEY = "tagent.notify.base"
+        const val NOTIFY_SIGN_IN_KEY = "tagent.notify.needsSignIn"
+        const val NOTIFY_ASKED_KEY = "tagent.notify.permissionAsked"
     }
 
     val engine: SavedEngine?
@@ -125,9 +130,35 @@ class EngineStore(private val store: KeyValueStore) {
         get() = store.getBoolean(LOCK_KEY, false)
         set(value) = store.putBoolean(LOCK_KEY, value)
 
-    /** Sign out: the engine and the lock setting go. */
+    /** The switch "Notifications" of App settings: on after the sign-in. */
+    var notificationsEnabled: Boolean
+        get() = store.getBoolean(NOTIFY_ENABLED_KEY, true)
+        set(value) = store.putBoolean(NOTIFY_ENABLED_KEY, value)
+
+    /** The highest seq of the engine's notices that were handled (null: none yet, the first poll joins at the present). */
+    var notifySeq: Long?
+        get() = store.getString(NOTIFY_SEQ_KEY)?.toLongOrNull()?.takeIf { it >= 0 }
+        set(value) = if (value == null) store.remove(NOTIFY_SEQ_KEY) else store.putString(NOTIFY_SEQ_KEY, value.toString())
+
+    /** The address of the engine that answered the last poll (the next poll starts there). */
+    var notifyBase: String?
+        get() = store.getString(NOTIFY_BASE_KEY)?.let { Urls.validatedBase(it) }
+        set(value) = if (value == null) store.remove(NOTIFY_BASE_KEY) else store.putString(NOTIFY_BASE_KEY, value)
+
+    /** The engine said the login is gone: the live connection stays off until the person signs in again. */
+    var notifyNeedsSignIn: Boolean
+        get() = store.getBoolean(NOTIFY_SIGN_IN_KEY, false)
+        set(value) = store.putBoolean(NOTIFY_SIGN_IN_KEY, value)
+
+    /** The notification permission of Android 13 was asked for once (answered either way). */
+    var notifyPermissionAsked: Boolean
+        get() = store.getBoolean(NOTIFY_ASKED_KEY, false)
+        set(value) = store.putBoolean(NOTIFY_ASKED_KEY, value)
+
+    /** Sign out: the engine, the lock setting and everything of the notifications go. */
     fun wipe() {
         clearEngine()
         store.remove(LOCK_KEY)
+        for (key in listOf(NOTIFY_ENABLED_KEY, NOTIFY_SEQ_KEY, NOTIFY_BASE_KEY, NOTIFY_SIGN_IN_KEY, NOTIFY_ASKED_KEY)) store.remove(key)
     }
 }

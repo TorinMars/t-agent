@@ -1,8 +1,11 @@
 package local.tagent.android
 
 import android.content.ActivityNotFoundException
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,6 +20,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.button.MaterialButton
@@ -29,6 +33,9 @@ import local.tagent.android.core.AppUpdate
 import local.tagent.android.core.BackGuard
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.LockPolicy
+import local.tagent.android.core.NoticeTarget
+import local.tagent.android.core.NotifyPolicy
+import local.tagent.android.core.TargetDecision
 import local.tagent.android.core.OfflineInfo
 import local.tagent.android.core.Pairing
 import local.tagent.android.core.PairingLink
@@ -48,6 +55,15 @@ import kotlin.math.max
  * are activities of their own on top of it. The flows (pairing, failover, sign out) are here; the decisions are in the core package.
  */
 class MainActivity : AppCompatActivity(), WebPage.Host {
+    companion object {
+        /** A tap on a notification: the page of the notice's target (EXTRA_NOTICE_TARGET), or just the app when there is none. */
+        const val ACTION_OPEN_NOTICE = "local.tagent.android.OPEN_NOTICE"
+
+        /** "Turn off" on the permanent notification: App settings. */
+        const val ACTION_OPEN_SETTINGS = "local.tagent.android.OPEN_SETTINGS"
+        const val EXTRA_NOTICE_TARGET = "local.tagent.android.NOTICE_TARGET"
+    }
+
     private lateinit var store: EngineStore
     private lateinit var page: WebPage
     private lateinit var content: FrameLayout
@@ -70,6 +86,12 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     private var authenticateWhenResumed = false
     private var deferredLink: String? = null
 
+    /** A notification's tap that came while the lock cover was up: done once the person has unlocked. */
+    private var deferredAction: (() -> Unit)? = null
+
+    /** The page path of a tapped notification that waits for the engine's page to load (the app was not showing it yet). */
+    private var pendingOpenPath: String? = null
+
     private lateinit var updater: Updater
     private val main = Handler(Looper.getMainLooper())
     /** Installs a ready update once the app has been in the background for a while (posted in onStop, removed in onStart). */
@@ -89,6 +111,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         chooserCallback?.invoke(result.resultCode, result.data)
         chooserCallback = null
     }
+    private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val scanLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) result.data?.getStringExtra(ScanActivity.EXTRA_LINK)?.let { handleLinkText(it) }
     }
@@ -137,6 +160,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
         if (LockPolicy.locksAtLaunch(store.lockEnabled)) showLock(authenticate = true)
         route()
+        // The live connection of the notifications comes back with the app (after an update, a crash, or a phone that stopped it).
+        NotificationService.sync(this)
         if (savedInstanceState == null) handleIntent(intent)
     }
 
@@ -301,6 +326,18 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     // ---- Links and pairing ----
 
     private fun handleIntent(intent: Intent?) {
+        when (intent?.action) {
+            ACTION_OPEN_NOTICE, ACTION_OPEN_SETTINGS -> {
+                val action = intent.action
+                val target = intent.getStringExtra(EXTRA_NOTICE_TARGET)
+                // A notification is used once: a recreated activity must not open it again.
+                intent.action = null
+                intent.removeExtra(EXTRA_NOTICE_TARGET)
+                val run = { if (action == ACTION_OPEN_SETTINGS) onSettingsRequested() else openNotice(target) }
+                if (lockView.visibility == View.VISIBLE) deferredAction = run else run()
+                return
+            }
+        }
         val data = intent?.data ?: return
         if (intent.action != Intent.ACTION_VIEW || !"t-agent".equals(data.scheme, ignoreCase = true)) return
         // The link is used once: a recreated activity must not use it again.
@@ -311,6 +348,28 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
             return
         }
         scanLauncher.launch(Intent(this, ScanActivity::class.java).putExtra(ScanActivity.EXTRA_LINK, text))
+    }
+
+    /**
+     * What a tap on a notice opens (core: [NoticeTarget]): a page path or an address of the engine loads in the web view, another origin opens in the
+     * browser, anything else just brings the app to the front. When the engine's page is not on screen yet, the path waits for it.
+     */
+    private fun openNotice(target: String?) {
+        val engine = store.engine ?: return
+        when (val decision = NoticeTarget.decide(target, engine.urls)) {
+            is TargetDecision.WebView -> {
+                val base = (controller?.state as? ReachabilityState.Showing)?.url
+                val url = base?.let { Urls.serverPageUrl(it, decision.path) }
+                if (url != null && signingIn == null) {
+                    page.load(url)
+                    show(Screen.PAGE)
+                } else {
+                    pendingOpenPath = decision.path
+                }
+            }
+            is TargetDecision.Browser -> openExternal(decision.url)
+            TargetDecision.Ignore -> Unit
+        }
     }
 
     private fun handleLinkText(text: String) {
@@ -373,12 +432,24 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         if (pending == null) {
             Urls.pagePath(url, server)?.let { if (!it.contains("/app-pair")) lastPath = it }
             checkForUpdate()
+            // The person signed in again after the notifications stopped for a missing login: try the connection again.
+            if (store.notifyNeedsSignIn && Urls.isSignedInPage(url, server)) {
+                store.notifyNeedsSignIn = false
+                NotificationService.sync(this)
+            }
             return
         }
         if (!Urls.isSignedInPage(url, server)) return
         // The sign-in worked: from here the engine is the one the app keeps.
         signingIn = null
         store.save(pending)
+        // A new sign-in starts the notifications of this engine from the present, and asks once for the permission (Android 13 and later).
+        store.notifySeq = null
+        store.notifyBase = null
+        store.notifyNeedsSignIn = false
+        Notifier(this).clearSignInAgain()
+        NotificationService.sync(this)
+        askForNotifications()
         cancelSignIn.visibility = View.GONE
         lastPath = "/"
         startWatching(pending, server)
@@ -449,7 +520,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         when (action) {
             is ReachabilityAction.Load -> {
                 val old = page.server
-                val keep = Urls.pagePath(page.currentUrl, old) ?: lastPath
+                val keep = pendingOpenPath ?: Urls.pagePath(page.currentUrl, old) ?: lastPath
+                pendingOpenPath = null
                 page.setServer(action.url)
                 page.load(Urls.serverPageUrl(action.url, keep) ?: Urls.serverPageUrl(action.url, "/") ?: action.url)
                 show(Screen.PAGE)
@@ -528,6 +600,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         controller = null
         signingIn = null
         store.wipe()
+        NotificationService.sync(this)
+        Notifier(this).clearAll()
         page.wipe {
             lastPath = "/"
             showConnect()
@@ -550,6 +624,10 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
             deferredLink = null
             scanLauncher.launch(Intent(this, ScanActivity::class.java).putExtra(ScanActivity.EXTRA_LINK, it))
         }
+        deferredAction?.let {
+            deferredAction = null
+            it()
+        }
     }
 
     private fun authenticate() {
@@ -564,6 +642,24 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
                 AppLock.Result.FAILED -> lockView.findViewById<View>(R.id.lock_unlock).visibility = View.VISIBLE
             }
         }
+    }
+
+    // ---- Notifications ("Notifications" in docs/design/android-app.md) ----
+
+    /** Once, after the first sign-in: a MaterialAlertDialog says why, then Android asks for the permission (Android 13 and later). */
+    private fun askForNotifications() {
+        val granted = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!store.notificationsEnabled || !NotifyPolicy.shouldAskPermission(Build.VERSION.SDK_INT, granted, store.notifyPermissionAsked)) return
+        store.notifyPermissionAsked = true
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.notify_permission_title)
+            .setMessage(R.string.notify_permission_message)
+            .setNegativeButton(R.string.notify_permission_later, null)
+            .setPositiveButton(R.string.notify_permission_allow) { _, _ ->
+                if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            .show()
     }
 
     // ---- Updates ("Updates" in docs/design/android-app.md) ----

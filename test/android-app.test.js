@@ -1,0 +1,333 @@
+// The Android shell app (apps/android): a Kotlin app around the T-Agent page, built with Gradle on a machine with a JDK 17 and the Android SDK.
+// See apps/android/README.md and scripts/android-app/build.js.
+// - Everywhere: the split of pure files (core/, no android.* or androidx.* import) and screens, the README names every Kotlin file, no CJK
+//   text in the folder, the manifest (link filter, permissions, cleartext), the version from VERSION.json, the four bridge names, the Material
+//   Design 2 theme, the ignore file, the Gradle wrapper, and the finders of scripts/android-app/build.js with fake folders.
+// - When a JDK 17 or newer and the Android SDK are found, and CI and TA_SKIP_ANDROID_APP=1 are not set: Gradle runs the unit tests and builds
+//   the debug APK. Nothing is installed, no device or emulator is used. Elsewhere that part is skipped with a message.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '..');
+const FOLDER = path.join(ROOT, 'apps', 'android');
+const MAIN = path.join(FOLDER, 'app', 'src', 'main');
+const KOTLIN = path.join(MAIN, 'java', 'local', 'tagent', 'android');
+const CORE = path.join(KOTLIN, 'core');
+const UNIT = path.join(FOLDER, 'app', 'src', 'test', 'java', 'local', 'tagent', 'android', 'core');
+const SCRIPT_DIR = path.join(ROOT, 'scripts', 'android-app');
+const build = require(path.join(SCRIPT_DIR, 'build.js'));
+// CJK punctuation, kana, Han, Hangul and full-width forms.
+const CJK = /[\u2e80-\u303f\u3040-\u30ff\u3100-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/;
+
+const read = file => fs.readFileSync(file, 'utf8');
+const kotlinIn = dir => fs.readdirSync(dir).filter(name => name.endsWith('.kt')).sort().map(name => path.join(dir, name));
+const CORE_FILES = kotlinIn(CORE);
+const UI_FILES = kotlinIn(KOTLIN);
+const TEST_FILES = kotlinIn(UNIT);
+const IGNORED_DIRS = new Set(['build', '.gradle', '.kotlin', 'dist', '.idea']);
+const BINARY = /\.(png|jpe?g|ico|jar|apk|keystore|jks|zip)$/i;
+
+function walk(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    if (entry.isDirectory()) return IGNORED_DIRS.has(entry.name) ? [] : walk(path.join(dir, entry.name));
+    return [path.join(dir, entry.name)];
+  });
+}
+
+test('the sources: core files import no android or androidx, the screens are outside core', () => {
+  const names = CORE_FILES.map(file => path.basename(file));
+  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt']) {
+    assert.ok(names.includes(expected), `${expected} is missing from core/: ${names.join(' ')}`);
+  }
+  for (const file of CORE_FILES) {
+    const code = read(file).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+    assert.doesNotMatch(code, /^import (android|androidx|com\.google|com\.journeyapps)\./m, `${path.basename(file)} imports a platform library`);
+    assert.doesNotMatch(code, /\bandroid\.[a-z]+\./, `${path.basename(file)} uses an android.* name`);
+    assert.match(code, /^package local\.tagent\.android\.core$/m, `${path.basename(file)} has the wrong package`);
+  }
+  const uiNames = UI_FILES.map(file => path.basename(file));
+  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt']) {
+    assert.ok(uiNames.includes(expected), `${expected} is missing`);
+  }
+  // The unit tests exercise the pure files only.
+  for (const file of TEST_FILES) assert.doesNotMatch(read(file), /^import (android|androidx)\./m, `${path.basename(file)} imports android`);
+  const tests = TEST_FILES.map(file => (read(file).match(/^\s*@Test\b/gm) || []).length).reduce((a, b) => a + b, 0);
+  assert.ok(tests >= 60, `only ${tests} unit tests`);
+});
+
+test('apps/android/README.md names every Kotlin file and the build and install commands', () => {
+  const readme = read(path.join(FOLDER, 'README.md'));
+  for (const file of [...CORE_FILES, ...UI_FILES, ...TEST_FILES, path.join(SCRIPT_DIR, 'build.js')]) {
+    assert.ok(readme.includes(`${path.basename(file)}\``), `README.md does not name ${path.basename(file)}`);
+  }
+  for (const word of ['npm run build:android', 'adb install -r apps/android/dist/t-agent.apk', 'signing.properties', 'JDK 17', 'Android SDK', 'Settings > Info > Android app',
+    'tagentOpen', 'tagentHaptic', 'tagentKeyboard', 'tagentApp', 'VERSION.json', 'versionCode', 'Material Design 2']) {
+    assert.ok(readme.includes(word), `README.md does not mention ${word}`);
+  }
+});
+
+test('every string the app shows is English (no CJK anywhere in apps/android or scripts/android-app)', () => {
+  let files = 0;
+  for (const file of [...walk(FOLDER), ...walk(SCRIPT_DIR)]) {
+    if (BINARY.test(file)) continue;
+    files += 1;
+    const lines = read(file).split('\n').map((line, index) => [index + 1, line]).filter(([, line]) => CJK.test(line));
+    assert.deepEqual(lines, [], `CJK text in ${path.relative(ROOT, file)}`);
+  }
+  assert.ok(files > 30, `only ${files} files were checked`);
+  // No translations: one strings file.
+  const values = fs.readdirSync(path.join(MAIN, 'res')).filter(name => name.startsWith('values'));
+  assert.deepEqual(values, ['values'], 'the app has no translated resources');
+  const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
+  for (const text of ['Scan the code', 'Connect and sign in', 'Scan again', 'Try again', 'App settings', 'Sign out of this app', 'Lock the app',
+    'Address or setup link', 'Connect to another T-Agent', 'Settings \u203A Info \u203A Android app', 'is not reachable', 'Continue on %1$s',
+    'The app checks %1$s again every 5 seconds.']) {
+    assert.ok(strings.includes(text), `strings.xml lacks "${text}"`);
+  }
+});
+
+test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no backup', () => {
+  const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
+  assert.match(manifest, /<intent-filter>\s*<action android:name="android\.intent\.action\.VIEW" \/>\s*<category android:name="android\.intent\.category\.DEFAULT" \/>\s*<category android:name="android\.intent\.category\.BROWSABLE" \/>\s*<data android:scheme="t-agent" android:host="pair" \/>/);
+  assert.match(manifest, /android\.intent\.category\.LAUNCHER/);
+  assert.match(manifest, /android:usesCleartextTraffic="true"/);
+  assert.match(manifest, /android:allowBackup="false"/);
+  for (const permission of ['INTERNET', 'ACCESS_NETWORK_STATE', 'CAMERA', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'VIBRATE', 'USE_BIOMETRIC', 'REQUEST_INSTALL_PACKAGES']) {
+    assert.ok(manifest.includes(`<uses-permission android:name="android.permission.${permission}" />`), `no ${permission} permission`);
+  }
+  assert.match(manifest, /android:name="\.MainActivity"[\s\S]*?android:launchMode="singleTask"/);
+  assert.match(manifest, /android:windowSoftInputMode="adjustResize"/);
+  assert.match(manifest, /android:configChanges="[^"]*orientation[^"]*screenSize[^"]*keyboard/);
+  // The camera is not required: a phone without one can still type an address.
+  assert.match(manifest, /android\.hardware\.camera" android:required="false"/);
+  // Only the main activity is exported.
+  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 1);
+  assert.ok(fs.existsSync(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml')), 'the adaptive icon');
+  const icon = read(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml'));
+  assert.match(icon, /<adaptive-icon/);
+  assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_launcher_background.xml')), /#1E2230/);
+  assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_launcher_foreground.xml')), /#FFFFFF/);
+  assert.ok(!fs.readdirSync(path.join(MAIN, 'res')).some(name => name.startsWith('mipmap') && fs.readdirSync(path.join(MAIN, 'res', name)).some(file => /\.png$/.test(file))), 'no binary icons');
+});
+
+test('app/build.gradle.kts: version from VERSION.json, SDK levels, dependencies, signing', () => {
+  const gradle = read(path.join(FOLDER, 'app', 'build.gradle.kts'));
+  assert.match(gradle, /\.\.\/\.\.\/VERSION\.json/);
+  assert.match(gradle, /app_version/);
+  assert.match(gradle, /major \* 1_000_000 \+ minor \* 1_000 \+ patch/);
+  assert.match(gradle, /namespace = "local\.tagent\.android"/);
+  assert.match(gradle, /applicationId = "local\.tagent\.android"/);
+  assert.match(gradle, /compileSdk = 35/);
+  assert.match(gradle, /targetSdk = 35/);
+  assert.match(gradle, /minSdk = 26/);
+  for (const dependency of ['androidx.core:core-ktx', 'androidx.appcompat:appcompat', 'com.google.android.material:material', 'androidx.webkit:webkit',
+    'androidx.biometric:biometric', 'com.journeyapps:zxing-android-embedded:4.3.0', 'junit:junit']) {
+    assert.ok(gradle.includes(dependency), `no dependency ${dependency}`);
+  }
+  // No Google Play Services and no ML Kit: many phones in China have none.
+  assert.doesNotMatch(gradle, /play-services|mlkit|firebase/);
+  assert.match(gradle, /signing\.properties/);
+  assert.match(gradle, /\.android\/debug\.keystore/);
+  const root = read(path.join(FOLDER, 'build.gradle.kts'));
+  assert.match(root, /com\.android\.application"\) version "8\.7\.3"/);
+  assert.match(root, /org\.jetbrains\.kotlin\.android"\) version "2\.0\.21"/);
+  assert.match(read(path.join(FOLDER, 'gradle', 'wrapper', 'gradle-wrapper.properties')), /gradle-8\.11\.1-bin\.zip/);
+  for (const name of ['gradlew', 'gradlew.bat', path.join('gradle', 'wrapper', 'gradle-wrapper.jar')]) assert.ok(fs.existsSync(path.join(FOLDER, name)), `${name} is missing`);
+  // The key of a release is never in the repository.
+  const ignore = read(path.join(FOLDER, '.gitignore')).split('\n');
+  for (const entry of ['build/', '.gradle/', 'local.properties', 'signing.properties', 'dist/', '*.keystore', 'app/build/']) assert.ok(ignore.includes(entry), `.gitignore lacks ${entry}`);
+  assert.ok(!fs.existsSync(path.join(FOLDER, 'signing.properties')) || spawnSync('git', ['check-ignore', '-q', 'signing.properties'], { cwd: FOLDER }).status === 0);
+});
+
+test('the Material Design 2 theme: Material Components, dark, the project colours, no Material 3', () => {
+  const themes = read(path.join(MAIN, 'res', 'values', 'themes.xml'));
+  assert.match(themes, /parent="Theme\.MaterialComponents\.NoActionBar"/);
+  assert.doesNotMatch(themes, /Material3|primaryContainer|surfaceContainer/);
+  assert.doesNotMatch(read(path.join(FOLDER, 'app', 'build.gradle.kts')), /material3/);
+  const colors = read(path.join(MAIN, 'res', 'values', 'colors.xml'));
+  for (const [name, value] of [['background', '#121212'], ['surface', '#1E1E1E'], ['primary', '#90CAF9'], ['on_primary', '#0D1B2A'], ['error', '#EF9A9A']]) {
+    assert.match(colors, new RegExp(`<color name="${name}">${value}</color>`), `colour ${name}`);
+  }
+  assert.match(themes, /android:textAllCaps">false/);
+  assert.match(themes, /android:minHeight">48dp/);
+  assert.match(themes, /cornerRadius">8dp/);
+});
+
+test('the page bridge: exactly four listeners, named as the page calls them', () => {
+  const policy = read(path.join(CORE, 'UrlPolicy.kt'));
+  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP\)/);
+  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp']]) {
+    assert.ok(policy.includes(`const val ${constant} = "${name}"`), `${constant} is not ${name}`);
+  }
+  // No other tagent* name is defined anywhere in the Kotlin code.
+  const all = [...CORE_FILES, ...UI_FILES].map(read).join('\n');
+  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"']);
+  const page = read(path.join(KOTLIN, 'WebPage.kt'));
+  assert.match(page, /WebViewFeature\.WEB_MESSAGE_LISTENER/);
+  assert.match(page, /addWebMessageListener\(webView, name, setOf\(rule\)\)/);
+  assert.match(page, /removeWebMessageListener/);
+  assert.match(page, /UrlPolicy\.pageMessage\(name, message\.data, isMainFrame, sourceOrigin\.toString\(\), server\)/);
+  assert.match(page, /T-AgentAndroid\//);
+  assert.match(page, /MIXED_CONTENT_NEVER_ALLOW/);
+  assert.match(page, /setSupportMultipleWindows\(true\)/);
+  assert.match(page, /onShowFileChooser/);
+  assert.match(page, /grantsMediaCapture/);
+  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentApp` \| `settings` \|/);
+});
+
+test('the pairing link contract matches the server (services/app-pairing.js)', () => {
+  const server = read(path.join(ROOT, 'services', 'app-pairing.js'));
+  const pairing = read(path.join(CORE, 'Pairing.kt'));
+  assert.match(server, /v: 1/);
+  assert.match(pairing, /version != 1\.0/);
+  assert.match(server, /\{43\}/);
+  assert.match(pairing, /text\.length == 43/);
+  assert.match(server, /MAX_URLS = 6/);
+  assert.match(pairing, /rawUrls\.size > 6/);
+  assert.match(server, /MAX_LINKED = 4/);
+  assert.match(pairing, /entries\.size > 4/);
+  assert.match(server, /\[A-Za-z0-9-\]\{1,64\}/);
+  assert.match(pairing, /text\.length <= 64/);
+  assert.match(server, /t-agent:\/\/pair\?d=/);
+  assert.match(pairing, /"t-agent:\/\/pair\?"/);
+});
+
+// ---- scripts/android-app/build.js
+
+function fakeJdk(dir, version) {
+  fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+  const java = path.join(dir, 'bin', 'java');
+  fs.writeFileSync(java, `#!/bin/sh\necho 'openjdk version "${version}" 2023-10-17' >&2\n`);
+  fs.chmodSync(java, 0o755);
+  return dir;
+}
+
+const unixOnly = process.platform === 'win32' ? 'the fake JDK is a shell script' : false;
+
+test('build.js: the JDK finder takes JAVA_HOME of 17 or newer, else ~/.local/jdk17, and refuses an older one', { skip: unixOnly }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-android-jdk-'));
+  try {
+    const none = path.join(tmp, 'no-java-home-tool');
+    const home = path.join(tmp, 'home');
+    fs.mkdirSync(home);
+    assert.equal(build.javaMajor(fakeJdk(path.join(tmp, 'jdk17'), '17.0.9')), 17);
+    assert.equal(build.javaMajor(fakeJdk(path.join(tmp, 'jdk8'), '1.8.0_392')), 8);
+    assert.equal(build.javaMajor(fakeJdk(path.join(tmp, 'jdk21'), '21.0.1')), 21);
+    assert.equal(build.javaMajor(path.join(tmp, 'missing')), 0);
+    const options = env => ({ env, homedir: home, platform: 'linux', javaHomeTool: none });
+    assert.equal(build.findJavaHome(options({ JAVA_HOME: path.join(tmp, 'jdk17') })), path.join(tmp, 'jdk17'));
+    assert.equal(build.findJavaHome(options({ JAVA_HOME: path.join(tmp, 'jdk21') })), path.join(tmp, 'jdk21'));
+    assert.equal(build.findJavaHome(options({ JAVA_HOME: path.join(tmp, 'jdk8') })), null, 'JDK 8 is too old');
+    assert.equal(build.findJavaHome(options({})), null);
+    // The place T-Agent machines use, macOS layout and plain layout.
+    fakeJdk(path.join(home, '.local', 'jdk17', 'Contents', 'Home'), '17.0.9');
+    assert.equal(build.findJavaHome(options({ JAVA_HOME: path.join(tmp, 'jdk8') })), path.join(home, '.local', 'jdk17', 'Contents', 'Home'));
+    fs.rmSync(path.join(home, '.local'), { recursive: true });
+    fakeJdk(path.join(home, '.local', 'jdk17'), '17.0.2');
+    assert.equal(build.findJavaHome(options({})), path.join(home, '.local', 'jdk17'));
+    // java_home -v 17 (macOS) answers a folder.
+    const tool = path.join(tmp, 'java_home');
+    fs.writeFileSync(tool, `#!/bin/sh\necho ${path.join(tmp, 'jdk17')}\n`);
+    fs.chmodSync(tool, 0o755);
+    const empty = path.join(tmp, 'empty-home');
+    fs.mkdirSync(empty);
+    assert.equal(build.findJavaHome({ env: {}, homedir: empty, platform: 'darwin', javaHomeTool: tool }), path.join(tmp, 'jdk17'));
+    assert.equal(build.findJavaHome({ env: {}, homedir: empty, platform: 'linux', javaHomeTool: tool }), null, 'java_home is for macOS only');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('build.js: the SDK finder looks at ANDROID_HOME, ANDROID_SDK_ROOT, then the usual folders', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-android-sdk-'));
+  try {
+    const sdk = (...parts) => {
+      const dir = path.join(tmp, ...parts);
+      fs.mkdirSync(path.join(dir, 'platforms'), { recursive: true });
+      return dir;
+    };
+    const home = path.join(tmp, 'home');
+    fs.mkdirSync(home);
+    assert.equal(build.findAndroidSdk({ env: {}, homedir: home }), null);
+    const plain = path.join(tmp, 'plain');
+    fs.mkdirSync(plain);
+    assert.equal(build.findAndroidSdk({ env: { ANDROID_HOME: plain }, homedir: home }), null, 'a folder without platforms is no SDK');
+    const first = sdk('first');
+    const second = sdk('second');
+    assert.equal(build.findAndroidSdk({ env: { ANDROID_HOME: first, ANDROID_SDK_ROOT: second }, homedir: home }), first);
+    assert.equal(build.findAndroidSdk({ env: { ANDROID_SDK_ROOT: second }, homedir: home }), second);
+    const local = sdk('home', '.local', 'android-sdk');
+    assert.equal(build.findAndroidSdk({ env: {}, homedir: home }), local);
+    fs.rmSync(local, { recursive: true });
+    const library = sdk('home', 'Library', 'Android', 'sdk');
+    assert.equal(build.findAndroidSdk({ env: {}, homedir: home }), library);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('build.js: the version, the version code, local.properties text, the options and the Gradle tasks', () => {
+  const manifest = JSON.parse(read(path.join(ROOT, 'VERSION.json')));
+  assert.equal(build.readAppVersion(), manifest.app_version);
+  const [major, minor, patch] = manifest.app_version.split('.').map(Number);
+  assert.equal(build.versionCodeOf(manifest.app_version), major * 1000000 + minor * 1000 + patch);
+  assert.equal(build.versionCodeOf('2.213.0'), 2213000);
+  assert.equal(build.versionCodeOf('2.214.1'), 2214001);
+  assert.equal(build.sdkLine('/Users/me/.local/android-sdk'), 'sdk.dir=/Users/me/.local/android-sdk\n');
+  assert.equal(build.sdkLine('C:\\Android\\sdk'), 'sdk.dir=C\\:\\\\Android\\\\sdk\n');
+  assert.deepEqual(build.parseArgs([]), { debug: false, test: false, help: false });
+  assert.equal(build.parseArgs(['--debug']).debug, true);
+  assert.equal(build.parseArgs(['--test']).test, true);
+  assert.throws(() => build.parseArgs(['--wat']), /Unknown option/);
+  assert.deepEqual(build.gradleTasks({ debug: false, test: false }), [':app:assembleRelease']);
+  assert.deepEqual(build.gradleTasks({ debug: true, test: false }), [':app:assembleDebug']);
+  assert.deepEqual(build.gradleTasks({ debug: false, test: true }), [':app:testDebugUnitTest']);
+  assert.match(build.apkPath({ debug: true }), /outputs\/apk\/debug\/app-debug\.apk$/);
+  assert.match(build.apkPath({ debug: false }), /outputs\/apk\/release\/app-release\.apk$/);
+  const script = read(path.join(SCRIPT_DIR, 'build.js'));
+  assert.match(script, /'--no-daemon'/);
+  assert.match(script, /t-agent\.apk/);
+  assert.match(script, /t-agent\.json/);
+  assert.match(script, /sha256/);
+});
+
+// ---- The Gradle build
+
+function gradleSkipReason() {
+  if (process.env.CI) return 'CI is set';
+  if (process.env.TA_SKIP_ANDROID_APP === '1') return 'TA_SKIP_ANDROID_APP=1';
+  if (process.platform === 'win32') return 'the Gradle build is run on macOS and Linux';
+  if (!build.findJavaHome()) return 'no JDK 17 or newer found (set JAVA_HOME)';
+  if (!build.findAndroidSdk()) return 'no Android SDK found (set ANDROID_HOME)';
+  return null;
+}
+
+const skip = gradleSkipReason();
+
+test('Gradle runs the unit tests and builds the debug APK', { skip: skip || false, timeout: 570000 }, () => {
+  const javaHome = build.findJavaHome();
+  const sdk = build.findAndroidSdk();
+  const env = { ...process.env, JAVA_HOME: javaHome, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk };
+  const gradlew = path.join(FOLDER, 'gradlew');
+  fs.chmodSync(gradlew, 0o755);
+  const run = spawnSync(gradlew, ['--no-daemon', ':app:testDebugUnitTest', ':app:assembleDebug'], { cwd: FOLDER, env, encoding: 'utf8', timeout: 540000, maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(run.status, 0, `Gradle failed:\n${String(run.stdout).split('\n').slice(-40).join('\n')}\n${String(run.stderr).split('\n').slice(-40).join('\n')}`);
+  const apk = path.join(FOLDER, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
+  assert.ok(fs.existsSync(apk), 'the debug APK exists');
+  assert.ok(fs.statSync(apk).size > 1000000, 'the debug APK has its libraries');
+  // Every unit test ran and passed.
+  const results = path.join(FOLDER, 'app', 'build', 'test-results', 'testDebugUnitTest');
+  let tests = 0;
+  let failures = 0;
+  for (const name of fs.readdirSync(results).filter(file => file.endsWith('.xml'))) {
+    const match = /tests="(\d+)" skipped="(\d+)" failures="(\d+)" errors="(\d+)"/.exec(read(path.join(results, name)));
+    tests += Number(match[1]);
+    failures += Number(match[3]) + Number(match[4]);
+  }
+  assert.equal(failures, 0);
+  assert.ok(tests >= 60, `only ${tests} unit tests ran`);
+});

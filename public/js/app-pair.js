@@ -1,4 +1,4 @@
-// The sign-in page of the iPhone app (public/app-pair.html; "Pairing" in docs/design/ios-app.md). The app opens
+// The sign-in page of the iPhone and Android apps (public/app-pair.html; "Pairing" in docs/design/ios-app.md). The app opens
 // `<login path>/app-pair#code=<code>` with the one-time code it scanned; this posts the code to `<login path>/app-pair` (same origin, so the login
 // cookie lands in the app's web view) and goes to the page. The code leaves the address bar and the history at once.
 (() => {
@@ -7,7 +7,7 @@
   const code = new URLSearchParams(location.hash.slice(1)).get('code') || '';
   try { history.replaceState(null, '', location.pathname); } catch { /* an old browser keeps the fragment; the code works once anyway */ }
   const messages = {
-    APP_PAIR_CODE_INVALID: 'This code was used already or has expired. Make a new one on your computer: Settings › Info › iPhone app.',
+    APP_PAIR_CODE_INVALID: 'This code was used already or has expired. Make a new one on your computer: Settings › Info.',
     APP_PAIR_NOT_AVAILABLE: 'This T-Agent has no login to sign in to: turn on access with an authenticator first.',
   };
   function show(error) {

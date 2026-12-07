@@ -54,6 +54,12 @@ test('what a device can play: Android vibrates, an iPhone has the switch, a comp
   assert.equal(hapticKind({ navigator: { maxTouchPoints: 5 }, document: doc(true), webkit: { messageHandlers: { tagentHaptic: handler } } }), 'app', 'the iPhone app (apps/ios)');
   assert.equal(hapticKind({ navigator: { maxTouchPoints: 0 }, document: doc(true), webkit: { messageHandlers: { tagentHaptic: handler } } }), 'none', 'no touch screen, handler or not');
   assert.equal(hapticKind({ navigator: { maxTouchPoints: 5 }, document: doc(true), webkit: { messageHandlers: { tagentOpen: handler } } }), 'switch', 'the Mac app handler is not a haptic one');
+  // The Android app: a web message listener on the window, beside the Vibration API of its WebView.
+  assert.equal(hapticKind({ navigator: { maxTouchPoints: 5, vibrate: () => true }, document: doc(false), tagentHaptic: handler }), 'app', 'the Android app (apps/android)');
+  assert.equal(hapticKind({ navigator: { maxTouchPoints: 5, vibrate: () => true }, document: doc(false), tagentHaptic: {} }), 'vibrate', 'a window property without postMessage is no handler');
+  const self = { navigator: { maxTouchPoints: 5, vibrate: () => true }, document: doc(false), postMessage() {} };
+  self.tagentHaptic = self;
+  assert.equal(hapticKind(self), 'vibrate', 'the window itself (a frame named tagentHaptic) is no handler');
   assert.equal(hapticKind({ navigator: { maxTouchPoints: 5 }, document: doc(false) }), 'none', 'an older iPhone');
   assert.equal(hapticKind({ navigator: { maxTouchPoints: 0, vibrate }, document: doc(false) }), 'none', 'desktop Chrome: navigator.vibrate without a touch screen');
   assert.equal(hapticKind({ navigator: { maxTouchPoints: 0 }, document: doc(true) }), 'none', 'Safari on a Mac: the switch without a haptic');

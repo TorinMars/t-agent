@@ -147,7 +147,7 @@ function createAuthRouter({
     }, 'Handed over by a linked device');
   });
 
-  // ---- The iPhone app ("Pairing" in docs/design/ios-app.md) ----
+  // ---- The iPhone and Android apps ("Pairing" in docs/design/ios-app.md and docs/design/android-app.md) ----
   // GET <login path>/app-pair: the page the app opens with #code=<code>; public/js/app-pair.js posts the code below and goes to the page.
   router.get('/app-pair', (req, res) => {
     res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
@@ -166,7 +166,7 @@ function createAuthRouter({
     saveLogin(req, res, grant, error => {
       if (error) return errorResponse(res, error);
       res.json({ success: true, redirect: '/' });
-    }, 'Signed in by the iPhone app with a pairing code');
+    }, /T-AgentAndroid\//.test(String(req.get('user-agent') || '')) ? 'Signed in by the Android app with a pairing code' : 'Signed in by the iPhone app with a pairing code');
   });
 
   // ---- Passkeys ("Passkey login" in docs/design/passkey-login.md) ----

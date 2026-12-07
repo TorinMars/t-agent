@@ -17,7 +17,7 @@
   const SEND_GAP_MS = 2000; // while typing, a draft is written at most this often (each write is a PUT and a push to every page)
   const HINT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
   const HINT_MS = 10000;
-  const CLIENTS = { phone: 'phone', computer: 'computer', mac: 'Mac app', home: 'Home Screen app', iphone: 'iPhone app' };
+  const CLIENTS = { phone: 'phone', computer: 'computer', mac: 'Mac app', home: 'Home Screen app', iphone: 'iPhone app', android: 'Android app' };
 
   // ---- Pure rules ----
   // FNV-1a over UTF-16 code units, two seeds: 16 hex characters name a session in a key.
@@ -33,7 +33,8 @@
   // What the page runs in ({ app, standalone, platform } of open-link.js `environment`) as a client kind.
   function clientKind(env) {
     const e = env || {};
-    if (e.app) return e.platform === 'ios' ? 'iphone' : 'mac'; // the iPhone app (apps/ios) has the same `tagentOpen` handler as the Mac app
+    // The iPhone app (apps/ios) and the Android app (apps/android) have the same `tagentOpen` handler as the Mac app.
+    if (e.app) return e.platform === 'ios' ? 'iphone' : e.platform === 'android' ? 'android' : 'mac';
     if (e.standalone) return 'home';
     return e.platform === 'ios' || e.platform === 'android' ? 'phone' : 'computer';
   }

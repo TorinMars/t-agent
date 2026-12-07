@@ -19,6 +19,7 @@
     "build:markdown": "esbuild scripts/markdown-view-entry.js --bundle --minify --format=iife --global-name=MarkdownView --outfile=public/js/markdown-view.js",
     "build:h5-shell": "node scripts/build-page-bundles.js",
     "build:mac-app": "node scripts/build-mac-app.js",
+    "build:android": "node scripts/android-app/build.js",
     "build:mindmap": "esbuild scripts/mindmap/entry.js --bundle --minify --format=iife --global-name=MindMapUI --jsx=automatic --loader:.css=text --define:process.env.NODE_ENV=\\\"production\\\" --outfile=public/js/mindmap-ui.js",
     "build:notebook": "esbuild scripts/notebook/entry.js --bundle --minify --format=iife --global-name=NotebookUI --jsx=automatic --loader:.css=text --define:process.env.NODE_ENV=\\\"production\\\" --outfile=public/js/notebook-ui.js"
   },

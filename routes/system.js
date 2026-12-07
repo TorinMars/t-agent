@@ -130,7 +130,7 @@ router.get('/app-info', async (req, res) => {
   });
 });
 
-// For the "iPhone app" part of Settings › Info (IphoneApp.jsx; "Pairing" in docs/design/ios-app.md): a new one-time pairing code as a
+// For the "iPhone app" and "Android app" parts of Settings › Info (IphoneApp.jsx, AndroidApp.jsx; "Pairing" in docs/design/ios-app.md): a new one-time pairing code as a
 // `t-agent://pair?d=…` link and its QR code (SVG). The code names this engine, the addresses a phone can use (the one the page is open on first,
 // then app.json's local network and remote ones, never loopback), the sign-in page under the login path and the linked engines the app may open
 // while this one is down. Only with a login to sign in to (authenticator mode): 409 APP_PAIR_NOT_AVAILABLE otherwise, 409 APP_PAIR_NO_ADDRESS when
@@ -157,6 +157,25 @@ router.post('/app-pairing', async (req, res) => {
     console.warn(`App pairing: ${error.message}`);
     res.status(500).json({ error: 'APP_PAIR_FAILED' });
   }
+});
+
+// For the "Android app" part of Settings › Info (AndroidApp.jsx; "Getting the app" in docs/design/android-app.md) and the app's own update
+// check: the APK this engine built (services/android-apk.js), and the file itself. Both read only and behind the login like every /api route.
+router.get('/android-app', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(require('../services/android-apk').sharedAndroidApk().info());
+});
+router.get('/android-app/apk', (req, res) => {
+  const apk = require('../services/android-apk').sharedAndroidApk();
+  const info = apk.info();
+  if (!info.available) return res.status(404).json({ error: 'ANDROID_APP_NOT_BUILT' });
+  res.set('Cache-Control', 'no-store');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Content-Type', 'application/vnd.android.package-archive');
+  res.set('Content-Disposition', `attachment; filename="${info.file_name}"`);
+  res.sendFile(apk.apkPath, { headers: { 'Content-Type': 'application/vnd.android.package-archive' } }, error => {
+    if (error && !res.headersSent) res.status(404).json({ error: 'ANDROID_APP_NOT_BUILT' });
+  });
 });
 
 // Tests replace the lookup of the installed app (services/app-info.js createMacAppProbe).

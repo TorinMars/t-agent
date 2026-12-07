@@ -1,8 +1,9 @@
 // Opening web links where the person is (docs/design/open-links.md). Used by h5.js for a link a program in the terminal opened (the open /
 // xdg-open / $BROWSER shims on the engine, routes/open-link.js, the `open-link` control message) and for a tap on a link in the terminal
 // (the OSC 8 linkHandler). Pure decisions plus the one call that opens; no state.
-// - The Mac app (T-Agent.app, its `tagentOpen` script message handler): the app opens http(s) in the default browser at once, no gesture
-//   needed (its web view blocks window.open without one).
+// - The Mac app (T-Agent.app, its `tagentOpen` script message handler), the iPhone app (the same handler) and the Android app (its `tagentOpen`
+//   web message listener, `window.tagentOpen`): the app opens http(s) in the default browser at once, no gesture needed (their web views block
+//   window.open without one).
 // - Everywhere else a program's link waits for a click on the bar (a browser blocks opening a window without a user gesture), and the click
 //   opens it: on a Home Screen app of an iPhone or iPad (standalone display mode) through `x-safari-https://` (iOS 17 and later, and 15;
 //   it opens Safari instead of the in-app browser view); on an installed app on Android through an `intent://` URL without a package (Android
@@ -26,13 +27,21 @@ const OpenLink = (() => {
     }
     return { platform: /\bAndroid\b/i.test(ua) ? 'android' : 'other', iosMajor: 0 };
   }
+  // A handler of the T-Agent apps by name, or null in a browser: WebKit's script message handler (the Mac and iPhone apps) or the Android app's
+  // web message listener, which WebView puts on the window under its name (apps/android; "The page and the app" in docs/design/android-app.md).
+  function appHandler(win, name) {
+    try {
+      const handlers = win && win.webkit && win.webkit.messageHandlers;
+      const found = (handlers && handlers[name]) || (win && Object.prototype.hasOwnProperty.call(win, name) ? win[name] : null);
+      return found && typeof found.postMessage === 'function' && found !== win ? found : null;
+    } catch { return null; }
+  }
   // What the page runs in: { app, standalone, platform, iosMajor }.
   function environment(win = window) {
     const nav = win.navigator || {};
-    const handlers = win.webkit && win.webkit.messageHandlers;
     let standalone = nav.standalone === true;
     try { standalone = standalone || Boolean(win.matchMedia && (win.matchMedia('(display-mode: standalone)').matches || win.matchMedia('(display-mode: fullscreen)').matches)); } catch { /* old browser */ }
-    return { app: Boolean(handlers && handlers.tagentOpen && typeof handlers.tagentOpen.postMessage === 'function'), standalone, ...platformOf(nav) };
+    return { app: Boolean(appHandler(win, 'tagentOpen')), standalone, ...platformOf(nav) };
   }
   // The Android intent for a web link: no package, so the system's default browser takes it; the link is the fallback.
   function intentUrl(url) {
@@ -50,11 +59,11 @@ const OpenLink = (() => {
   function open(url, env = environment(), win = window) {
     if (!valid(url)) return false;
     const go = target(url, env);
-    if (go.how === 'app') win.webkit.messageHandlers.tagentOpen.postMessage(go.href);
+    if (go.how === 'app') appHandler(win, 'tagentOpen').postMessage(go.href);
     else if (go.how === 'location') win.location.href = go.href;
     else win.open(go.href, '_blank', 'noopener,noreferrer');
     return true;
   }
-  return { valid, programName, platformOf, environment, intentUrl, target, open, MAX_URL };
+  return { valid, programName, platformOf, appHandler, environment, intentUrl, target, open, MAX_URL };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = OpenLink;

@@ -1,0 +1,77 @@
+import { useEffect, useState } from 'react';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
+import { api, t } from './common.jsx';
+import { Hint, MinorHeading, Section } from './Form.jsx';
+import { useDeviceTarget } from './DeviceTarget.jsx';
+import { PairingCode, usePairingCode } from './AppPairing.jsx';
+
+// "Android app", a part of Settings → Info (`#h5-sec-android-app`; "Getting the app" and "The page and the app" in docs/design/android-app.md),
+// this device's tab only (the file and the code come from the engine of this page).
+// - In a browser: "Get the app" offers the APK this engine built (GET /api/system/android-app; the file at /api/system/android-app/apk), or says
+//   how to build it; "Sign in the app" is the one-time pairing code (AppPairing.jsx), with "Open in the app" on an Android phone, so the app on
+//   this phone signs in without a scan.
+// - In the Android app itself (its `tagentApp` web message listener): "App settings" opens the app's own settings instead.
+// - In the iPhone app: nothing (the iPhone part is the one that applies there).
+// Material Design 2 with the project theme: Typography variants and the theme's buttons.
+
+// The Android app's handler (the web message listener WebView puts on the window, apps/android), or null in a browser and in the iPhone app.
+export function androidAppHandler(win = globalThis) {
+  try {
+    const handler = win && Object.prototype.hasOwnProperty.call(win, 'tagentApp') ? win.tagentApp : null;
+    return handler && handler !== win && typeof handler.postMessage === 'function' ? handler : null;
+  } catch { return null; }
+}
+
+// Whether the page runs on an Android phone or tablet (its user agent).
+export const onAndroid = (nav = globalThis.navigator) => /\bAndroid\b/i.test(String((nav && nav.userAgent) || ''));
+
+// "6.1 MB" for a size in bytes.
+export const megabytes = size => `${(Math.max(0, Number(size) || 0) / (1024 * 1024)).toFixed(1)} MB`;
+
+const iphoneApp = (win = globalThis) => {
+  try { return Boolean(win.webkit && win.webkit.messageHandlers && win.webkit.messageHandlers.tagentApp); } catch { return false; }
+};
+
+export function AndroidAppSection({ opened }) {
+  const { remote } = useDeviceTarget();
+  const code = usePairingCode({ opened, remote, app: 'android' });
+  const [apk, setApk] = useState(null);
+  const app = androidAppHandler();
+  useEffect(() => {
+    if (remote || app) return undefined;
+    let live = true;
+    setApk(null);
+    api('GET', '/api/system/android-app').then(answer => { if (live) setApk(answer && typeof answer === 'object' ? answer : { available: false }); })
+      .catch(() => { if (live) setApk({ available: false }); });
+    return () => { live = false; };
+  }, [opened, remote, app]);
+  if (remote || iphoneApp()) return null;
+  if (app) {
+    return (
+      <Section id="android-app" title="Android app">
+        <Hint>{t('This page is open in the T-Agent Android app. The app has a few settings of its own: the lock, the engines it opens, updates and signing out.')}</Hint>
+        <Box><Button id="h5-android-app-settings" variant="outlined" onClick={() => app.postMessage('settings')}>{t('App settings')}</Button></Box>
+      </Section>
+    );
+  }
+  const available = Boolean(apk && apk.available && typeof apk.version === 'string');
+  return (
+    <Section id="android-app" title="Android app">
+      <Hint>{t('The T-Agent Android app shows this same page, with a few things a browser cannot do: it closes any keyboard after sending, vibrates with the strength you choose and stays signed in. This engine builds it and offers it here, without a store.')}</Hint>
+      <MinorHeading id="h5-android-app-get-title">{t('Get the app')}</MinorHeading>
+      {available ? (
+        <Box id="h5-android-app-apk" sx={{ display: 'flex', flexDirection: 'column', gap: 1, alignItems: 'flex-start' }}>
+          <Typography id="h5-android-app-version" variant="body2" color="text.secondary">{t(`Version ${apk.version} · ${megabytes(apk.size)}`)}</Typography>
+          <Button id="h5-android-app-download" variant="contained" component="a" href="/api/system/android-app/apk" download={apk.file_name || 't-agent.apk'}>{t('Download the app')}</Button>
+          <Hint>{t('Android asks once to allow installs from this browser. The app comes only from your own engine, not from a store.')}</Hint>
+        </Box>
+      ) : apk ? (
+        <Hint id="h5-android-app-none">{t('No app is built on this engine yet. On the computer that runs it, in the install folder: npm run build:android')}</Hint>
+      ) : null}
+      <MinorHeading id="h5-android-app-sign-title">{t('Sign in the app')}</MinorHeading>
+      <PairingCode prefix="h5-android-app" code={code} openInApp={onAndroid()} />
+    </Section>
+  );
+}

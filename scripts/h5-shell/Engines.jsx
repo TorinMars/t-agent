@@ -25,6 +25,7 @@ import { PublicAddress } from './PublicAddress.jsx';
 import { RemoteAccessSection } from './RemoteAccess.jsx';
 import { MacAppSection, compareVersions } from './MacApp.jsx';
 import { IphoneAppSection } from './IphoneApp.jsx';
+import { AndroidAppSection } from './AndroidApp.jsx';
 import { WorkdirSection } from './WorkdirSettings.jsx';
 import { ClaudeCodeSection } from './ClaudeCodeSettings.jsx';
 import { EnvironmentSection } from './EnvironmentCompare.jsx';
@@ -696,6 +697,7 @@ export function DeviceGroups({ state, ui, infoRequest = null, request = null }) 
         <InTab part="claude-code"><ClaudeCodeSection opened={infoOpened} /></InTab>
         <InTab part="mac-app"><MacAppSection opened={infoOpened} /></InTab>
         <InTab part="iphone-app"><IphoneAppSection opened={infoOpened} /></InTab>
+        <InTab part="android-app"><AndroidAppSection opened={infoOpened} /></InTab>
       </Group>
       <Group id="connection" title="Connection" request={request} onOpen={() => { void load(); setOpened(count => count + 1); }}>
         {/* The device list: one card, one row per device (by name), each with its "more" menu. */}

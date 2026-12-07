@@ -36,16 +36,18 @@ export function writeStrength(strength, storage = null) {
   } catch { return false; }
 }
 
-// The iPhone app's haptic handler (apps/ios: the `tagentHaptic` script message takes 'light', 'medium' or 'strong'; "The page and the app" in
-// docs/design/ios-app.md), or null in a browser.
+// The haptic handler of the iPhone app (apps/ios: the `tagentHaptic` script message) or of the Android app (apps/android: the `tagentHaptic` web
+// message listener, `window.tagentHaptic`); both take 'light', 'medium' or 'strong' ("The page and the app" in docs/design/ios-app.md and
+// android-app.md). Null in a browser.
 export function appHaptic(env = globalThis) {
   try {
-    const handler = env && env.webkit && env.webkit.messageHandlers && env.webkit.messageHandlers.tagentHaptic;
-    return handler && typeof handler.postMessage === 'function' ? handler : null;
+    const handlers = env && env.webkit && env.webkit.messageHandlers;
+    const handler = (handlers && handlers.tagentHaptic) || (env && Object.prototype.hasOwnProperty.call(env, 'tagentHaptic') ? env.tagentHaptic : null);
+    return handler && typeof handler.postMessage === 'function' && handler !== env ? handler : null;
   } catch { return null; }
 }
 
-// What this device can play: 'app' (the iPhone app plays the system's light, medium or heavy tap, so the strength can vary as on Android),
+// What this device can play: 'app' (the iPhone or Android app plays the system's light, medium or heavy tap, so the strength can vary),
 // 'vibrate' (the Vibration API on a touch screen: Android, so the strength can vary), 'switch' (no Vibration API, but
 // WebKit's switch control on a touch screen: iPhone and iPad from iOS 17.4, which play one system tap when it toggles, so only on or off), or
 // 'none' (a computer: desktop Chrome has navigator.vibrate but nothing to vibrate, and Safari on a Mac has the switch but no haptic). `env`: the

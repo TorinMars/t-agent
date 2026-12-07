@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material Design 2 (Material Components, not Material 3), dark only. 8dp grid and 8dp corners. -->
+    <style name="Theme.TAgent" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorPrimaryVariant">@color/primary</item>
+        <item name="colorOnPrimary">@color/on_primary</item>
+        <item name="colorSecondary">@color/primary</item>
+        <item name="colorSecondaryVariant">@color/primary</item>
+        <item name="colorOnSecondary">@color/on_primary</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/on_surface</item>
+        <item name="android:colorBackground">@color/background</item>
+        <item name="colorOnBackground">@color/on_surface</item>
+        <item name="colorError">@color/error</item>
+        <item name="colorOnError">@color/on_error</item>
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:textColorPrimary">@color/on_surface</item>
+        <item name="android:textColorSecondary">@color/on_surface_medium</item>
+        <item name="android:textColorHint">@color/on_surface_disabled</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.TAgent.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.TAgent.Small</item>
+        <item name="materialButtonStyle">@style/Widget.TAgent.Button</item>
+        <item name="materialButtonOutlinedStyle">@style/Widget.TAgent.Button.Outlined</item>
+        <item name="textInputStyle">@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.TAgent.Dialog</item>
+    </style>
+
+    <style name="ShapeAppearance.TAgent.Small" parent="ShapeAppearance.MaterialComponents.SmallComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">8dp</item>
+    </style>
+
+    <style name="ThemeOverlay.TAgent.Dialog" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.TAgent.Small</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.TAgent.Button.Text</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.TAgent.Button.Text</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.TAgent.Button.Text</item>
+    </style>
+
+    <!-- Contained: 48dp tall, sentence case, 8dp corners, no elevation. -->
+    <style name="Widget.TAgent.Button" parent="Widget.MaterialComponents.Button">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0.0178</item>
+        <item name="cornerRadius">8dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <style name="Widget.TAgent.Button.Outlined" parent="Widget.MaterialComponents.Button.OutlinedButton">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0.0178</item>
+        <item name="cornerRadius">8dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="strokeColor">@color/on_surface_disabled</item>
+    </style>
+
+    <style name="Widget.TAgent.Button.Text" parent="Widget.MaterialComponents.Button.TextButton">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0.0178</item>
+        <item name="cornerRadius">8dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+    </style>
+
+    <style name="TextAppearance.TAgent.Overline" parent="TextAppearance.MaterialComponents.Overline">
+        <item name="android:textColor">@color/primary</item>
+    </style>
+</resources>

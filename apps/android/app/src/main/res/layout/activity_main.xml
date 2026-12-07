@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background">
+
+    <!-- The system bars and the keyboard are applied to this container as padding (MainActivity), so every child sits inside them. -->
+    <FrameLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <FrameLayout
+            android:id="@+id/web_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <include
+            android:id="@+id/connect_view"
+            layout="@layout/view_connect"
+            android:visibility="gone" />
+
+        <include
+            android:id="@+id/offline_view"
+            layout="@layout/view_offline"
+            android:visibility="gone" />
+
+        <include
+            android:id="@+id/busy_view"
+            layout="@layout/view_busy"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/cancel_sign_in"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="16dp"
+            android:backgroundTint="@color/surface"
+            android:minWidth="160dp"
+            android:text="@string/cancel"
+            android:visibility="gone" />
+
+        <include
+            android:id="@+id/lock_view"
+            layout="@layout/view_lock"
+            android:visibility="gone" />
+    </FrameLayout>
+</FrameLayout>

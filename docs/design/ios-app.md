@@ -2,7 +2,9 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-> Code: `apps/ios/` (the Xcode project, `apps/ios/README.md` lists every file), `services/app-pairing.js`, `routes/system.js` (`POST /api/system/app-pairing`), `routes/auth.js` (`<login path>/app-pair`), `public/app-pair.html`, `public/js/app-pair.js`, `scripts/h5-shell/IphoneApp.jsx`. Tests: `test/ios-app-swift.test.js`, `test/app-pairing.test.js`, `scripts/test-h5-iphone-app-browser.cjs`. Design canvas (the user's request "make an Apple app, design first", 2026-12-06): https://claude.ai/artifact/REv3Q2zxy922R26Ne8GyW6
+> Code: `apps/ios/` (the Xcode project, `apps/ios/README.md` lists every file), `services/app-pairing.js`, `routes/system.js` (`POST /api/system/app-pairing`), `routes/auth.js` (`<login path>/app-pair`), `public/app-pair.html`, `public/js/app-pair.js`, `scripts/h5-shell/IphoneApp.jsx`, `scripts/h5-shell/AppPairing.jsx` (the code part, shared with the Android app). Tests: `test/ios-app-swift.test.js`, `test/app-pairing.test.js`, `scripts/test-h5-iphone-app-browser.cjs`. Design canvas (the user's request "make an Apple app, design first", 2026-12-06): https://claude.ai/artifact/REv3Q2zxy922R26Ne8GyW6
+
+The Android app ([android-app.md](android-app.md)) is its twin: the same pairing code and sign-in page (it says "Signing in the T-Agent app…"), the same four handlers as web message listeners on the window.
 
 ## Why a shell app
 
@@ -49,7 +51,7 @@ A logged-in page makes a one-time code; the app scans it and signs in inside its
 - **The addresses**: the page's own origin first (the person is using it right now), then the local network and remote addresses of app.json ([mac-app.md](mac-app.md) "Server and floating window integration"), never a loopback one, at most six. The linked engines are app.json's `linked` with their phone addresses (at most four).
 - **The link** (the contract with `apps/ios`): `t-agent://pair?d=<base64url of JSON>`, JSON `{ v: 1, name, id, urls, pair, code, exp, linked? }`; `pair` is `<login path>/app-pair`, `exp` the end in ms.
 - **The sign-in**: the app finds the first address that answers (`GET /api/system/version`, any HTTP answer counts) and loads `<address><login path>/app-pair#code=<code>`. That page (`public/app-pair.html`, open before the login like the login page; its script is in the login gate's open files) takes the code out of the address at once and posts it to `<login path>/app-pair` (same origin). The grant is checked before the code is used, so a refused grant keeps it; then the code is used and the session is saved like a code login (`appPairGrant`: never a recent verification, like a hand-over), and the access log names the device "T-Agent iPhone App". A wrong or used code is a failed login there.
-- **The part in Settings** (`IphoneApp.jsx`, Settings › Info, this device's tab only): "Show a pairing code", then the QR code on white, the addresses, "Used when this one is down: K01", the countdown, "New code" and "Copy setup link" (for a phone that cannot scan the screen). An expired code hides the QR code. A reopened group starts without a code.
+- **The part in Settings** (`IphoneApp.jsx` with `AppPairing.jsx`, Settings › Info, this device's tab only; hidden inside the Android app, which has its own part, [android-app.md](android-app.md)): "Show a pairing code", then the QR code on white, the addresses, "Used when this one is down: K01", the countdown, "New code" and "Copy setup link" (for a phone that cannot scan the screen). An expired code hides the QR code. A reopened group starts without a code.
 
 ## The page and the app
 

@@ -1,7 +1,9 @@
 package local.tagent.android
 
 import android.Manifest
+import android.app.Activity
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,9 +18,11 @@ import android.os.Message
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.MediaStore
 import android.view.HapticFeedbackConstants
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
+import android.webkit.MimeTypeMap
 import android.webkit.CookieManager
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
@@ -36,18 +40,22 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import local.tagent.android.core.FilePick
 import local.tagent.android.core.GestureRect
 import local.tagent.android.core.HapticStyle
 import local.tagent.android.core.NavigationDecision
 import local.tagent.android.core.PageMessage
+import local.tagent.android.core.PickTypes
 import local.tagent.android.core.UrlPolicy
 import local.tagent.android.core.Urls
+import java.io.File
 
 /**
  * The one WebView of the app and everything around it: its settings, the navigation rule (the engine's own origin stays, other origins
@@ -78,7 +86,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
     private val main = Handler(Looper.getMainLooper())
     private var bridgeRule: String? = null
-    private var chooserCallback: ValueCallback<Array<Uri>>? = null
+    private var openPick: Pick? = null
     private var failedMainFrame = false
     private var lastLoaded: String? = null
 
@@ -189,6 +197,8 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
     fun onResume() = webView.onResume()
 
     fun destroy() {
+        openPick?.answer(null)
+        openPick = null
         container.removeView(webView)
         webView.destroy()
     }
@@ -358,6 +368,112 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         }
     }
 
+    // ---- Choosing files ("Choosing files" in docs/design/android-app.md) ----
+
+    /** The camera's file of the chooser that is open: the address the camera writes to, and the file. */
+    private class CameraShot(val uri: Uri, val file: File)
+
+    /** One open chooser: the page's callback, which is answered exactly once (a second answer is ignored). */
+    private class Pick(private val callback: ValueCallback<Array<Uri>>) {
+        var answered = false
+            private set
+
+        fun answer(uris: Array<Uri>?) {
+            if (answered) return
+            answered = true
+            callback.onReceiveValue(uris)
+        }
+    }
+
+    /** The camera permission was refused in this run of the app: the camera is left out of the next choosers instead of asking again each time. */
+    private var cameraRefused = false
+
+    /**
+     * Opens the system's picker for the page's file input and answers the page exactly once. The intent is built here (not by
+     * `FileChooserParams.createIntent`) so that several files, the accept list and the camera behave the same on every WebView version, and the
+     * answer is read here (not by `FileChooserParams.parseResult`, which looks at the single `data` address only and drops a clip).
+     */
+    private fun showFileChooser(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) {
+        openPick?.answer(null)
+        val pick = Pick(callback)
+        openPick = pick
+        val failed = {
+            pick.answer(null)
+            Toast.makeText(activity, R.string.page_no_file_picker, Toast.LENGTH_LONG).show()
+        }
+        try {
+            val types = FilePick.types(params.acceptTypes?.toList()) { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
+            val launch = { shot: CameraShot? ->
+                if (!pick.answered) {
+                    try {
+                        host.launchChooser(chooserIntent(params, types, shot)) { code, data -> pick.answer(readChoice(code, data, shot)) }
+                    } catch (e: Exception) {
+                        shot?.file?.delete()
+                        failed()
+                    }
+                }
+            }
+            if (FilePick.offersCamera(types, params.isCaptureEnabled)) {
+                withCameraPermission { allowed -> launch(if (allowed) newCameraShot() else null) }
+            } else {
+                launch(null)
+            }
+        } catch (e: Exception) {
+            failed()
+        }
+    }
+
+    /** Runs [then] with whether the camera may be used: the permission is asked for once per run of the app when it is missing. */
+    private fun withCameraPermission(then: (Boolean) -> Unit) {
+        val granted = { ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED }
+        when {
+            granted() -> then(true)
+            cameraRefused -> then(false)
+            else -> host.requestPermissions(arrayOf(Manifest.permission.CAMERA)) {
+                val ok = granted()
+                if (!ok) cameraRefused = true
+                then(ok)
+            }
+        }
+    }
+
+    /** A new empty file in the cache for a photo, and its FileProvider address; null when the cache cannot be written. Older photos are removed. */
+    private fun newCameraShot(): CameraShot? = try {
+        val folder = File(activity.cacheDir, CAMERA_FOLDER).apply { mkdirs() }
+        val limit = System.currentTimeMillis() - CAMERA_KEEP_MS
+        folder.listFiles()?.filter { it.lastModified() < limit }?.forEach { it.delete() }
+        val file = File.createTempFile("photo-", ".jpg", folder)
+        CameraShot(FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file), file)
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Files from a document picker or a gallery (GET_CONTENT), and with [shot] a camera among the apps of the chooser. */
+    private fun chooserIntent(params: WebChromeClient.FileChooserParams, types: PickTypes, shot: CameraShot?): Intent {
+        val get = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(types.type)
+        if (types.mimeTypes.isNotEmpty()) get.putExtra(Intent.EXTRA_MIME_TYPES, types.mimeTypes.toTypedArray())
+        if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) get.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        val chooser = Intent.createChooser(get, params.title?.takeIf { it.isNotBlank() } ?: activity.getString(R.string.page_choose_file))
+        if (shot != null) {
+            val camera = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                .putExtra(MediaStore.EXTRA_OUTPUT, shot.uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            camera.clipData = ClipData.newRawUri("", shot.uri)
+            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(camera))
+        }
+        return chooser
+    }
+
+    /** What the picker answered, as the page wants it: every address of the single and the clip, or the camera's photo; null for a cancel. */
+    private fun readChoice(code: Int, data: Intent?, shot: CameraShot?): Array<Uri>? {
+        val clip = data?.clipData
+        val clipItems = if (clip == null) emptyList() else (0 until clip.itemCount).map { clip.getItemAt(it)?.uri?.toString() }
+        val picked = FilePick.result(code == Activity.RESULT_OK, data?.data?.toString(), clipItems, shot?.uri?.toString(), shot != null && shot.file.length() > 0)
+        // A photo that was not used (a gallery file was chosen, or the camera was closed) is not kept.
+        if (shot != null && picked?.contains(shot.uri.toString()) != true) shot.file.delete()
+        return picked?.map { Uri.parse(it) }?.toTypedArray()
+    }
+
     // ---- Windows, permissions, file choosers and dialogs ----
 
     private inner class Chrome : WebChromeClient() {
@@ -414,19 +530,8 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         }
 
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-            chooserCallback?.onReceiveValue(null)
-            chooserCallback = callback
-            return try {
-                host.launchChooser(params.createIntent()) { code, data ->
-                    chooserCallback?.onReceiveValue(FileChooserParams.parseResult(code, data))
-                    chooserCallback = null
-                }
-                true
-            } catch (e: Exception) {
-                chooserCallback?.onReceiveValue(null)
-                chooserCallback = null
-                true
-            }
+            showFileChooser(callback, params)
+            return true
         }
 
         override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
@@ -470,5 +575,11 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         }
 
         private fun titleFor(url: String?): String? = url?.let { Urls.parse(it)?.host }
+    }
+
+    private companion object {
+        /** The cache folder of the camera's photos (res/xml/file_paths.xml) and how long a photo stays there. */
+        const val CAMERA_FOLDER = "camera"
+        const val CAMERA_KEEP_MS = 24L * 60 * 60 * 1000
     }
 }

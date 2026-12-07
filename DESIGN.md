@@ -383,3 +383,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.219.0 Run scheduled scripts in the background, add every N minutes and hours, keep a week of run records
 > v2.219.1 Fix choosing images and files in the Android app
 > v2.220.0 Prompt schedules wait for a busy session and resume their conversation in a new session; frequency warning; pause; warn before deleting a bound session
+> v2.220.1 Show the real OSS/COS reason when a browser upload is refused and send a picked file's true size

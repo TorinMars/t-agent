@@ -1,4 +1,4 @@
-// Run records of T-Attention scheduled tasks ("Run records" in docs/design/attention-schedules.md): services/attention.js writes them on every firing
+// Run records of T-Attention scheduled tasks ("Run records" in docs/design/attention-schedule-runs.md): services/attention.js writes them on every firing
 // and run now, services/attention-runs.js keeps and serves them, lib/attention-run-log.js cleans a script's output. A real schema on an in-memory
 // database, a clock the test moves and fake sessions (as in attention-schedule-service.test.js; no PTY).
 const fs = require('node:fs');

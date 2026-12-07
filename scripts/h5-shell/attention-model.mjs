@@ -516,10 +516,16 @@ export function eventSentences(event, titleOf = () => '') {
   }
   if (event.type === 'status') return [{ key: STATUS_SENTENCES[event.to_status] || 'Status changed', text: '', kind: 'status', status: event.to_status }, ...fieldSentences(data, titleOf)];
   if (event.type === 'created') return [{ key: 'Created', text: '', kind: 'created' }];
-  // The own authorization of a scheduled script ("Schedule grants" in docs/design/attention-schedules.md): issued, or revoked (with the reason in English,
+  // The own authorization of a scheduled script ("Schedule grants" in docs/design/attention-schedule-runs.md): issued, or revoked (with the reason in English,
   // a fixed set that the page translates: `reason: true`).
   if (event.type === 'grant_issued') return [{ key: 'Script permissions issued', text: '', kind: 'note' }];
   if (event.type === 'grant_revoked') return [{ key: 'Script permissions revoked', text: String(data.reason || ''), kind: 'note', reason: true }];
+  // Prompt schedules ("Deleting a session", "Pause" and "Delivering a prompt" in docs/design/attention-prompt-schedules.md): paused (the reason is one of a fixed set the
+  // page translates), resumed, a bound session that was deleted, and a prompt that went to a new session of the same conversation.
+  if (event.type === 'schedule_paused') return [{ key: 'Schedule paused', text: String(data.reason || ''), kind: 'note', reason: true }];
+  if (event.type === 'schedule_resumed') return [{ key: 'Schedule resumed', text: '', kind: 'note' }];
+  if (event.type === 'bound_session_deleted') return [{ key: 'The bound session was deleted', text: '', kind: 'note' }];
+  if (event.type === 'prompt_rebound') return [{ key: data.resumed === false ? 'Sent to a new conversation: the earlier one could not be resumed' : 'Continued the conversation in a new session', text: '', kind: 'note' }];
   if (event.type === 'deleted') return [{ key: 'Deleted', text: '', kind: 'deleted' }];
   if (MOVE_EVENTS.has(event.type)) return [{ key: 'Moved', text: '', kind: 'moved' }, ...fieldSentences(data, titleOf)];
   if (event.type === 'updated' && data.move !== undefined) return [{ key: 'Moved', text: '', kind: 'moved' }, ...fieldSentences(data, titleOf)];
@@ -711,7 +717,9 @@ export function thenOf(item) {
 // done yet) is in its status section as before.
 // The next time a waiting task will remind: the later time of a snoozed reminder ("Later"), else `next_at`.
 export const nextTimeOf = item => (item && (item.snoozed_until || item.next_at)) || null;
-export const isWaiting = item => Boolean(scheduleOf(item)) && item.schedule_state === 'waiting';
+// A paused schedule ("Pause" in docs/design/attention-prompt-schedules.md) is listed with the waiting ones: it has no next time and says "Paused".
+export const isPaused = item => Boolean(scheduleOf(item)) && item.schedule_state === 'paused';
+export const isWaiting = item => Boolean(scheduleOf(item)) && (item.schedule_state === 'waiting' || item.schedule_state === 'paused');
 export const isRecurring = item => (scheduleOf(item) || {}).kind === 'repeat';
 
 // The two sections after To do: Scheduled (once tasks waiting for their time) and Recurring (repeating tasks waiting for the next time), each the soonest
@@ -783,6 +791,7 @@ export function scheduleLine(item, { now = new Date(), targetName = () => '' } =
   if (item.schedule_state === 'due') parts.push(['due now']);
   else if (later) parts.push(['later', ...momentTokens(later)]);
   else if (next) parts.push(recurring ? ['next', ...momentTokens(next)] : momentTokens(next));
+  else if (item.schedule_state === 'paused') parts.push(['Paused']);
   else if (!CLOSED_STATUSES.includes(item.status) && item.schedule_state !== 'due') parts.push(['no next time']);
   const done = recurring ? momentOf(item.last_done_at, now) : null;
   if (done) parts.push(['done', ...momentTokens(done)]);

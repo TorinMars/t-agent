@@ -40,7 +40,7 @@ function walk(dir) {
 
 test('the sources: core files import no android or androidx, the screens are outside core', () => {
   const names = CORE_FILES.map(file => path.basename(file));
-  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt']) {
+  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt']) {
     assert.ok(names.includes(expected), `${expected} is missing from core/: ${names.join(' ')}`);
   }
   for (const file of CORE_FILES) {
@@ -86,7 +86,7 @@ test('every string the app shows is English (no CJK anywhere in apps/android or 
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   for (const text of ['Scan the code', 'Connect and sign in', 'Scan again', 'Try again', 'App settings', 'Sign out of this app', 'Lock the app',
     'Address or setup link', 'Connect to another T-Agent', 'Settings \u203A Info \u203A Android app', 'is not reachable', 'Continue on %1$s',
-    'The app checks %1$s again every 5 seconds.']) {
+    'The app checks %1$s again every 5 seconds.', 'No app can pick files', 'Choose a file']) {
     assert.ok(strings.includes(text), `strings.xml lacks "${text}"`);
   }
 });
@@ -158,6 +158,24 @@ test('the Material Design 2 theme: Material Components, dark, the project colour
   assert.match(themes, /android:textAllCaps">false/);
   assert.match(themes, /android:minHeight">48dp/);
   assert.match(themes, /cornerRadius">8dp/);
+});
+
+test('choosing files: our own intent and result, the camera through a private FileProvider, never silent', () => {
+  const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
+  // The photo of the camera goes to one cache folder through a provider that is not exported.
+  assert.match(manifest, /<provider\s+android:name="androidx\.core\.content\.FileProvider"\s+android:authorities="\$\{applicationId\}\.fileprovider"\s+android:exported="false"\s+android:grantUriPermissions="true">/);
+  assert.match(manifest, /android:resource="@xml\/file_paths"/);
+  const paths = read(path.join(MAIN, 'res', 'xml', 'file_paths.xml'));
+  assert.deepEqual(paths.match(/<[a-z-]+-path\b[^>]*>/g), ['<cache-path name="camera" path="camera/" />'], 'one narrow path');
+  const page = read(path.join(KOTLIN, 'WebPage.kt'));
+  // The intent and the answer are ours: createIntent builds a different intent on each WebView, parseResult drops the ClipData.
+  assert.doesNotMatch(page.split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /createIntent|parseResult/);
+  for (const part of ['ACTION_GET_CONTENT', 'CATEGORY_OPENABLE', 'EXTRA_ALLOW_MULTIPLE', 'MODE_OPEN_MULTIPLE', 'EXTRA_MIME_TYPES', 'createChooser', 'ACTION_IMAGE_CAPTURE',
+    'EXTRA_OUTPUT', 'EXTRA_INITIAL_INTENTS', 'FileProvider.getUriForFile', '.fileprovider', 'data?.clipData', 'FilePick.result', 'page_no_file_picker', 'Manifest.permission.CAMERA']) {
+    assert.ok(page.includes(part), `WebPage.kt lacks ${part}`);
+  }
+  assert.match(page, /if \(answered\) return/, 'a chooser is answered once');
+  assert.match(read(path.join(CORE, 'FilePick.kt')), /fun types\(/);
 });
 
 test('the page bridge: exactly five listeners, named as the page calls them', () => {

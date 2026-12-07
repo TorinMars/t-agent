@@ -21,12 +21,13 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/LockPolicy.kt` | Pure. The 5 minute rule of the app lock |
 | `app/src/main/java/local/tagent/android/core/VersionCompare.kt` | Pure. Is one app version newer than another |
 | `app/src/main/java/local/tagent/android/core/AppUpdate.kt` | Pure. When to ask the engine for an update and what counts as one; the mouse handle's place (`GestureRect`) and the Back guard (`BackGuard`) |
+| `app/src/main/java/local/tagent/android/core/FilePick.kt` | Pure. The page's file chooser: the accept list as the picker's types (MIME types kept, extensions mapped, unknown ones dropped), whether the camera is offered, and the merged addresses of the picker's answer |
 | `app/src/main/java/local/tagent/android/core/Notices.kt` | Pure. The notifications' rules: parsing the engine's long-poll answer, the channel and id of a notice, the back-off (2 s to 60 s), what a tap opens (`NoticeTarget`), the saved seq (`NoticeSeq`), the order of the engine's addresses, the device name, the phone makers that need a hint |
 | `app/src/main/java/local/tagent/android/core/SkipAd.kt` | Pure. The rules of skipping splash ads and closing pop-ups: the accepted "Skip" words, the id rule, size and place of a button, the pop-up decision, the window of a few seconds after an app opens, the apps never touched, the scan throttle and node budget, the limits per screen and per minute |
 | `app/src/main/java/local/tagent/android/core/SkipRules.kt` | Pure. The rule files (our own format): the same checks as the engine, the normalisation of texts, the regular expression subset and its step budget, the merged rules the phone keeps (`RuleSet`) |
 | `app/src/main/java/local/tagent/android/core/SkipAdStats.kt` | Pure. The counts of the skipped ads and pop-ups per app, on this phone only |
 | `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
-| `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the four bridge listeners, microphone and camera, file chooser, downloads, JavaScript dialogs, new windows |
+| `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the four bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
 | `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings: engines, notifications, lock switch, version and update, sign out |
 | `app/src/main/java/local/tagent/android/AppLock.kt` | The phone's screen lock through BiometricPrompt |
@@ -48,12 +49,13 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/ReachabilityTest.kt` | The state machine with fake health answers and timers |
 | `app/src/test/java/local/tagent/android/core/LockPolicyTest.kt` | The 5 minute lock rule |
 | `app/src/test/java/local/tagent/android/core/VersionCompareTest.kt` | Version comparison |
+| `app/src/test/java/local/tagent/android/core/FilePickTest.kt` | Accept types, the camera rule, merging the single address and the clip, the result of a cancel, a gallery and a photo |
 | `app/src/test/java/local/tagent/android/core/NoticesTest.kt` | The long-poll answer (reset, bad JSON, long fields), channels, ids, back-off, tap targets, the saved seq, address order, start rules |
 | `app/src/test/java/local/tagent/android/core/AppUpdateTest.kt` | Update offers, the check interval, the handle's place, the Back guard, the `tagentGesture` message |
 | `app/src/test/java/local/tagent/android/core/SkipAdTest.kt` | Accepted and refused "Skip" texts, size and place, pop-up decisions, windows, limits per screen and per minute, the hash of a package name |
 | `app/src/test/java/local/tagent/android/core/SkipRulesTest.kt` | The shared fixture files of `test-support/skip-rules` (the same ones the engine's tests read), the merged rules, the regular expression subset |
 | `app/src/test/java/local/tagent/android/core/SkipAdStatsTest.kt` | The counts per app, reset, the cap, damaged data |
-| `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network, the notification service and the boot receiver |
+| `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network, the notification service, the boot receiver, the skip-ad accessibility service (`SkipAdService`) and the FileProvider of the camera's photos (`res/xml/file_paths.xml`, the cache folder `camera/` only) |
 | `app/build.gradle.kts` | The module: version from `VERSION.json`, release signing, dependencies |
 | `signing.properties` (optional, git-ignored) | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` of your release key |
 | `../../scripts/android-app/build.js` | Finds the JDK and the SDK, runs Gradle, copies the APK to `dist/` and writes `dist/t-agent.json` |

@@ -22,6 +22,8 @@ const { createAttentionMain, allowsHomeRequest, ownsRequest, remotePrompts, FEAT
 const { createTransfer } = require('../services/attention-transfer');
 const { createAttentionScheduler } = require('../services/attention-scheduler');
 const { createScriptHost } = require('../services/attention-script-host');
+const { createPromptHost } = require('../services/attention-prompt-host');
+const { createPromptDelivery } = require('../services/prompt-delivery');
 const { createScheduleGrants } = require('../services/schedule-grants');
 const { createSettingsSync } = require('../services/settings-sync');
 const { createEngineSettingsSyncRouter } = require('../routes/settings-sync');
@@ -62,6 +64,8 @@ async function makeNetwork(t, names, { links: pairs, capabilities = {}, grants =
     const instanceId = `engine-${name.toLowerCase()}-${crypto.randomBytes(3).toString('hex')}`;
     const side = {
       name, db, dir, instanceId, peers: [], issued: new Map(), linkByToken: new Map(), requests: [], logs: [], clock: NOW, prompts: [], scripts: [], removed: [], missingTasks: new Set(),
+      // The terminals of this engine for the prompt delivery (`terminals`: id -> 'idle' | 'busy' | 'stopped'; a missing id is a deleted terminal), and `oldPrompts`: an engine of a version before prompt-runs.
+      terminals: new Map([['term-5', 'idle']]), opened: [], conversation: true, oldPrompts: false,
       capabilities: capabilities[name] || [HOME_CAPABILITY, mainEngineModule.CAPABILITY, CAPABILITY],
     };
     const identity = () => ({ instance_id: instanceId, name });
@@ -115,11 +119,13 @@ async function makeNetwork(t, names, { links: pairs, capabilities = {}, grants =
     app.get('/v1/info', engineAuth(), (req, res) => res.json({ engine_id: instanceId, name, capabilities: side.capabilities }));
     app.use('/v1/settings-sync', express.json(), createEngineSettingsSyncRouter({ service: side.settingsSync, serviceLinks: linkLookup(), requireEngineAuth: engineAuth }));
     app.use('/v1/personal-home', express.json({ limit: '32mb' }), createEnginePersonalHomeRouter({ home: () => side.home, serviceLinks: linkLookup, requireEngineAuth: engineAuth, syncEnabled: () => true }));
+    app.use('/v1/attention/prompt-runs', (req, res, next) => (side.oldPrompts ? res.status(404).json({ error: 'NOT_FOUND' }) : next()));
     app.use('/v1/attention', createEngineAttentionRouter({
       service: side.service, authenticate: engineAuth(), instanceId: () => instanceId,
       through: () => (side.attention.mode() === 'through' ? { instance_id: side.attention.status().instance_id, name: side.attention.status().name } : null),
       prompt: ({ task_id: taskId, terminal_id: terminalId, text }) => { side.prompts.push({ taskId, terminalId, text }); return 'sent'; },
       scriptHost: () => side.scriptHost,
+      promptHost: () => side.promptHost,
       grants: side.grants,
     }));
     // The terminals of this engine, as the script host and a local run see them: each run is kept in `scripts` with its onEnd, so a test ends it.
@@ -130,6 +136,20 @@ async function makeNetwork(t, names, { links: pairs, capabilities = {}, grants =
       check: () => 'idle', send: () => true,
     };
     side.scriptHost = createScriptHost({ sessions: side.sessions, grants: side.grants });
+    side.promptHost = createPromptHost({
+      delivery: createPromptDelivery({
+        pollMs: 10,
+        sessions: {
+          taskState: () => 'ok',
+          inspect: (task, terminal) => ({ state: side.terminals.has(terminal) ? side.terminals.get(terminal) : 'gone', agent: 'claude' }),
+          conversationExists: () => side.conversation,
+          openSession: (task, options) => { const id = `${name.toLowerCase()}-new-${side.opened.length + 1}`; side.opened.push({ ...options, id }); side.terminals.set(id, 'idle'); return { terminal_id: id, title: options.title, resumed: Boolean(options.resumeId) }; },
+          startTerminal: (task, terminal) => { side.terminals.set(terminal, 'idle'); return true; },
+          send: (task, terminal, text) => { side.prompts.push({ taskId: task, terminalId: terminal, text }); return true; },
+          agentSession: () => ({ agent: 'claude', id: '99999999-aaaa-bbbb-cccc-dddddddddddd' }),
+        },
+      }),
+    });
     const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
     t.after(() => new Promise(resolve => { side.attention.stop(); side.home.stop(); server.closeAllConnections(); server.close(resolve); }));
     side.base = `http://127.0.0.1:${server.address().port}`;
@@ -402,10 +422,107 @@ test('schedules fire once, on the main, and a prompt for a session of another en
   assert.deepEqual([fired.B, B.db.prepare('SELECT COUNT(*) AS n FROM attention_runs').get().n], [[], 0], 'nothing fired on B');
   await until(() => B.prompts.length === 1, 'the prompt reached B');
   assert.deepEqual(B.prompts[0], { taskId: 5, terminalId: 'term-5', text: 'continue' });
-  assert.ok(A.requests.some(line => line === 'POST B /v1/attention/session-prompt'));
+  assert.ok(A.requests.some(line => line === 'POST B /v1/attention/prompt-runs'));
+  assert.ok(!A.requests.some(line => line === 'POST B /v1/attention/session-prompt'), 'an engine with prompt-runs does not get the old route');
 });
 
-// "A script on another engine" in docs/design/attention-schedules.md: the main fires the item, the engine that holds the task runs it, and the main
+// "Another engine" in docs/design/attention-prompt-schedules.md: the main asks the engine that holds the session to wait for it and send; the main follows the run
+// and records its progress and end.
+test('a prompt for a busy session of another engine waits there: Working with its deadline, then sent; Run now is 409; Stop waiting cancels it there', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  A.service.setRemotePrompts(remotePrompts({ serviceLinks: A.links, request: A.request, instance: () => A.instanceId, waitS: 1, retryMs: 20, now: () => A.clock }));
+  B.terminals.set('term-5', 'busy');
+  const made = await B.page('POST', '', { title: 'Nightly', then_action: { kind: 'prompt', task_id: '5', terminal_id: 'term-5', text: 'continue', busy_wait_min: 30 } });
+  assert.equal(made.status, 201);
+  const id = made.body.id;
+  assert.equal((await A.page('POST', `/${id}/run-now`)).status, 200);
+  const waiting = await until(() => { const item = A.service.get(id); return item.wait_until ? item : null; }, 'the main shows the wait');
+  assert.equal(waiting.status, 'working');
+  assert.equal(A.db.prepare('SELECT outcome FROM attention_runs WHERE item_id = ?').get(id).outcome, 'waiting');
+  assert.equal(B.prompts.length, 0, 'nothing typed into a busy session');
+  assert.equal((await A.page('POST', `/${id}/run-now`)).status, 409, 'run now while it waits');
+  assert.equal((await B.page('POST', `/${id}/run-now`)).status, 409, 'also through another engine\'s page');
+  B.terminals.set('term-5', 'idle');
+  await until(() => B.prompts.length === 1, 'sent on B');
+  await until(() => A.service.get(id).wait_until === null && A.db.prepare('SELECT outcome FROM attention_runs WHERE item_id = ?').get(id).outcome === 'ok', 'the main records the end');
+  assert.equal(A.service.get(id).then_action.agent_session.id, '99999999-aaaa-bbbb-cccc-dddddddddddd', 'the conversation id of B is kept on the main');
+
+  // A second run: stop the wait (through B\'s page): the run on B is cancelled.
+  B.terminals.set('term-5', 'busy');
+  await A.page('POST', `/${id}/run-now`);
+  await until(() => A.service.get(id).wait_until, 'waiting again');
+  const stopped = await B.page('POST', `/${id}/stop-waiting`);
+  assert.equal(stopped.status, 200);
+  assert.equal(stopped.body.status, 'waiting_user');
+  B.terminals.set('term-5', 'idle');
+  await settle(80);
+  assert.equal(B.prompts.length, 1, 'nothing more was typed');
+  assert.ok(A.requests.some(line => line.startsWith('DELETE B /v1/attention/prompt-runs/')), 'the engine was told to stop');
+});
+
+test('a prompt for a session of another engine that was deleted: a new terminal there continues the conversation, and the main rebinds the schedule', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  A.service.setRemotePrompts(remotePrompts({ serviceLinks: A.links, request: A.request, instance: () => A.instanceId, waitS: 1, retryMs: 20, now: () => A.clock }));
+  const made = await B.page('POST', '', { title: 'Nightly', then_action: { kind: 'prompt', task_id: '5', terminal_id: 'term-5', text: 'continue', agent_session: { agent: 'claude', id: '11111111-2222-3333-4444-555555555555' } } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const id = made.body.id;
+  B.terminals.delete('term-5');
+  await A.page('POST', `/${id}/run-now`);
+  await until(() => B.prompts.length === 1, 'sent in the new terminal on B');
+  assert.deepEqual([B.opened[0].resumeId, B.opened[0].replaces, B.prompts[0].terminalId], ['11111111-2222-3333-4444-555555555555', 'term-5', 'b-new-1']);
+  const item = await until(() => { const row = A.service.get(id); return row.then_action.terminal_id === 'b-new-1' && row.wait_until === null ? row : null; }, 'the main rebinds');
+  assert.equal(item.then_action.instance, B.instanceId, 'still B\'s session');
+  const event = A.service.events(id).find(entry => entry.type === 'prompt_rebound');
+  assert.deepEqual(event.data, { from_terminal: 'term-5', to_terminal: 'b-new-1', resumed: true });
+  const run = await until(() => { const row = A.db.prepare('SELECT outcome, summary FROM attention_runs WHERE item_id = ?').get(id); return row.outcome === 'ok' ? row : null; }, 'the record');
+  assert.match(run.summary, /^Prompt sent to .* \u00b7 rebound from a deleted session$/);
+});
+
+test('a prompt for a busy session of another engine with no wait fails at once with the reason, and nothing is typed', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  A.service.setRemotePrompts(remotePrompts({ serviceLinks: A.links, request: A.request, instance: () => A.instanceId, waitS: 1, retryMs: 20, now: () => A.clock }));
+  B.terminals.set('term-5', 'busy');
+  const made = await B.page('POST', '', { title: 'Nightly', then_action: { kind: 'prompt', task_id: '5', terminal_id: 'term-5', text: 'continue', busy_wait_min: 0 } });
+  await A.page('POST', `/${made.body.id}/run-now`);
+  const item = await until(() => { const row = A.service.get(made.body.id); return row.status === 'waiting_user' ? row : null; }, 'needs you');
+  assert.match(item.attention_reason, /^The session was busy at \d\d:\d\d; the prompt was not sent$/);
+  assert.equal(B.prompts.length, 0);
+});
+
+test('an engine without prompt-runs (an older version) gets the prompt at once, and the record says it needs an update to wait', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  A.service.setRemotePrompts(remotePrompts({ serviceLinks: A.links, request: A.request, instance: () => A.instanceId, waitS: 1, retryMs: 20, now: () => A.clock }));
+  B.oldPrompts = true;
+  const made = await B.page('POST', '', { title: 'Nightly', then_action: { kind: 'prompt', task_id: '5', terminal_id: 'term-5', text: 'continue' } });
+  await A.page('POST', `/${made.body.id}/run-now`);
+  await until(() => B.prompts.length === 1, 'the prompt reached B the old way');
+  assert.ok(A.requests.includes('POST B /v1/attention/session-prompt'));
+  const run = await until(() => { const row = A.db.prepare('SELECT outcome, summary FROM attention_runs WHERE item_id = ?').get(made.body.id); return row && row.outcome === 'ok' ? row : null; }, 'the record');
+  assert.equal(run.summary, 'Prompt sent to task 5 on B \u00b7 term-5 \u00b7 B needs an update to wait for a busy session');
+});
+
+test('the engine API of prompt runs: engine:admin only, a bad body is 400, an unknown run is 404, and the main\'s pause, resume and bound go through', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  markEverywhere({ A, B }, 'A');
+  const token = [...A.linkByToken.keys()][0];
+  const call = (method, route, body) => fetch(`${A.base}/v1/attention${route}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  assert.equal((await fetch(`${A.base}/v1/attention/prompt-runs`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+  assert.equal((await call('POST', '/prompt-runs', { task_id: 'x', terminal_id: 't', text: 'hi' })).status, 400);
+  assert.equal((await call('POST', '/prompt-runs', { task_id: 5, terminal_id: 'term-5', text: 'hi', busy_wait_min: 999 })).status, 400);
+  assert.equal((await call('GET', '/prompt-runs/pr_0000000000000000?wait=0')).status, 404);
+  assert.equal((await call('DELETE', '/prompt-runs/pr_0000000000000000')).status, 404);
+  const started = await (await call('POST', '/prompt-runs', { task_id: 5, terminal_id: 'term-5', text: 'hi' })).json();
+  assert.match(started.run_id, /^pr_[0-9a-f]{16}$/);
+  const state = await (await call('GET', `/prompt-runs/${started.run_id}?wait=2`)).json();
+  assert.equal(state.state, 'sent');
+  assert.equal(A.prompts.length, 1);
+});
+
+// "A script on another engine" in docs/design/attention-schedule-runs.md: the main fires the item, the engine that holds the task runs it, and the main
 // records its end and log; nothing runs on the main.
 test('a script for a task of another engine that has no background runs yet runs in its terminal: started over the link, its end and log read back, the earlier terminal removed there, and the record says the engine needs an update', async t => {
   const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
@@ -727,7 +844,7 @@ test('the macOS window\'s service: this machine\'s own while there is no main, t
   await assert.rejects(() => window.list({ limit: 10 }), error => error.statusCode === 503 && error.body.error === 'ATTENTION_MAIN_OFFLINE');
 });
 
-// "Schedule grants" in docs/design/attention-schedules.md: the item is on the main engine, the script runs on another engine, and the grant is made on the
+// "Schedule grants" in docs/design/attention-schedule-runs.md: the item is on the main engine, the script runs on another engine, and the grant is made on the
 // engine that runs it. The page reads and changes it through the main, and a tcli refusal of the run comes back with the end of the run.
 async function scriptNetwork(t, { grants = ['A', 'B'] } = {}) {
   const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']], grants });

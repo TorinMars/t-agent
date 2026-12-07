@@ -164,4 +164,6 @@
     <string name="page_dialog_ok">OK</string>
     <string name="page_dialog_cancel">Cancel</string>
     <string name="page_no_browser">No app can open this link.</string>
+    <string name="page_no_file_picker">No app can pick files.</string>
+    <string name="page_choose_file">Choose a file</string>
 </resources>

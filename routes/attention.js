@@ -47,6 +47,13 @@ const wrap = handler => (req, res) => {
   try { return handler(req, res); } catch (error) { return sendFailure(res, error); }
 };
 const idOf = value => (/^\d{1,15}$/.test(String(value)) ? Number(value) : null);
+// The body of POST /session-deleted: { instance?, task_id, terminal_id } (a terminal row that was really deleted).
+function sessionDeletedBody(body) {
+  const given = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  if (!/^\d{1,15}$/.test(String(given.task_id)) || typeof given.terminal_id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(given.terminal_id)) throw new AttentionError('VALIDATION_FAILED', 'Name the session that was deleted');
+  const instance = typeof given.instance === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(given.instance) ? given.instance : null;
+  return { instance, task_id: Number(given.task_id), terminal_id: given.terminal_id };
+}
 const isTrue = value => ['1', 'true', 'yes'].includes(String(value || '').toLowerCase());
 // The list filters of GET / (the same on /api/attention and /v1/attention). parent=<id>: only the children of that item. recent_finished=<n>: the
 // default list (no status, no include_done) also has the n items finished last, after the open ones (services/attention.js list).
@@ -89,7 +96,7 @@ function serveChangeStream(req, res, service, { heartbeatMs, active = () => true
 }
 
 // GET /:id/runs?limit=&before= -> { runs, has_more } and GET /:id/runs/:runId/log -> { log, truncated, bytes } of /api/attention and /v1/attention
-// ("Run records" in docs/design/attention-schedules.md). guard: the scope check of /v1.
+// ("Run records" in docs/design/attention-schedule-runs.md). guard: the scope check of /v1.
 function runRoutes(router, items, guard = (req, res, next) => next()) {
   const queryValue = value => (typeof value === 'string' ? value : undefined);
   router.get('/:id/runs', guard, wrap((req, res) => {
@@ -368,8 +375,11 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   router.delete('/copies/:owner/:itemId', copyCall('DELETE'));
   router.post('/copies/:owner/:itemId/move', copyCall('POST', '/move'));
   router.post('/copies/:owner/:itemId/summarize', copyCall('POST', '/summarize'));
-  // Run records live on the owner only ("Run records" in docs/design/attention-schedules.md): a copy answers 409 (ATTENTION_OWNER_NOT_LINKED, or
+  // Run records live on the owner only ("Run records" in docs/design/attention-schedule-runs.md): a copy answers 409 (ATTENTION_OWNER_NOT_LINKED, or
   // ATTENTION_OWNER_OFFLINE for a linked owner) or 404 for an unknown item, never an empty list.
+  router.post('/copies/:owner/:itemId/pause', copyCall('POST', '/pause'));
+  router.post('/copies/:owner/:itemId/resume', copyCall('POST', '/resume'));
+  router.post('/copies/:owner/:itemId/stop-waiting', copyCall('POST', '/stop-waiting'));
   router.get('/copies/:owner/:itemId/runs', copyCall('GET', '/runs'));
   router.get('/copies/:owner/:itemId/runs/:runId/log', copyCall('GET', '/runs/log'));
   // The permissions of a script are read and changed on the owner too: a copy answers the owner's refusal (409), never a state.
@@ -382,6 +392,11 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   // Schedules ("Scheduled and recurring tasks" in docs/design/attention-schedules.md), the session and tokens. { schedule } -> { next: [ISO x3], text,
   // error? } (200 also for a schedule that is not valid: `error` says why, for the edit view's "Next" line while the person types).
   router.post('/schedule/preview', wrap((req, res) => res.json(previewOf(service, req.body))));
+
+  // The prompt schedules bound to some sessions or tasks (`sessions=<instance>|<task>|<terminal>,...`, `tasks=<instance>|<task>,...`): the page asks before it
+  // deletes a session or a task. Every token may read it. POST /session-deleted: a session was really deleted (the engine of the session tells the main).
+  router.get('/bound', wrap((req, res) => res.json(service.bound({ sessions: req.query.sessions, tasks: req.query.tasks }))));
+  router.post('/session-deleted', sessionOnly, wrap((req, res) => res.json(service.sessionDeleted(sessionDeletedBody(req.body)))));
 
   router.get('/by-ref/:ref', wrap((req, res) => {
     const found = service.detailByRef(req.params.ref);
@@ -429,6 +444,24 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     return res.json(service.runNowRecord(id, { actor: actor(req), tagent: tagentOf(req) }));
   }));
 
+  // Pause and resume ("Pause" in docs/design/attention-prompt-schedules.md): any token may pause; resume of a script is the person's. Stop waiting ends the wait of a
+  // prompt for its session.
+  router.post('/:id/pause', wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(service.pause(id, { actor: actor(req), reason: req.body && req.body.reason }));
+  }));
+  router.post('/:id/resume', wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(service.resume(id, { actor: actor(req), tagent: tagentOf(req) }));
+  }));
+  router.post('/:id/stop-waiting', (req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return Promise.resolve().then(() => service.stopWaiting(id)).then(item => res.json(item)).catch(error => sendFailure(res, error));
+  });
+
   // Later and Undo ("Later and Undo" in docs/design/attention-schedules.md): { until } moves a due reminder to a later time ({ until: null, from? } takes
   // it back), { from_status, from_next_at, from_schedule_state, status, next_at, ... } puts a scheduled task back as it was before a done. -> the item.
   router.post('/:id/snooze', wrap((req, res) => {
@@ -442,11 +475,11 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     return res.json(service.restore(id, req.body, { actor: actor(req) }));
   }));
 
-  // Run records ("Run records" in docs/design/attention-schedules.md): the session and every token, a terminal's own token included (reading them
+  // Run records ("Run records" in docs/design/attention-schedule-runs.md): the session and every token, a terminal's own token included (reading them
   // changes nothing; the script's source is never in them).
   runRoutes(router, () => service);
 
-  // The permissions of a script ("Schedule grants" in docs/design/attention-schedules.md): the state of its grant (never the token) for the session and every
+  // The permissions of a script ("Schedule grants" in docs/design/attention-schedule-runs.md): the state of its grant (never the token) for the session and every
   // token; revoking and issuing a new one are the person's (the page, a CLI token made in Settings), a terminal's own token gets 403 SCRIPT_NEEDS_PERSON.
   const grantRoute = handler => (req, res) => {
     const id = idOf(req.params.id);
@@ -548,7 +581,7 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
 // - Event actor: 'user'. An Engine token is the same person on another device, as in the browser; it is not a CLI or listener token.
 // - The stream ends when `tokenActive(tokenId)` turns false (the token was revoked or its service link removed), checked at every heartbeat.
 // - `getService` / `getSummary` are asked on each request, so the router can be made when routes/engine-v1.js loads, before server.js made the summary.
-function createEngineAttentionRouter({ through = () => null, prompt = null, scriptHost = null, grants = null, service = null, getService = null, summary = null, getSummary = null, authenticate, instanceId = () => null, tokenActive = () => true, owner = () => require('../services/single-user').ensureSingleUser().login, heartbeatMs = 25000 } = {}) {
+function createEngineAttentionRouter({ through = () => null, prompt = null, scriptHost = null, promptHost = null, grants = null, service = null, getService = null, summary = null, getSummary = null, authenticate, instanceId = () => null, tokenActive = () => true, owner = () => require('../services/single-user').ensureSingleUser().login, heartbeatMs = 25000 } = {}) {
   if (!service && !getService) throw new Error('createEngineAttentionRouter needs the attention service');
   if (typeof authenticate !== 'function') throw new Error('createEngineAttentionRouter needs authenticate');
   const items = () => service || getService();
@@ -595,7 +628,29 @@ function createEngineAttentionRouter({ through = () => null, prompt = null, scri
     if (res.headersSent) return undefined;
     return answer ? res.json(answer) : sendError(res, 404, 'SCRIPT_RUN_NOT_FOUND', 'This device does not know that script run');
   }));
-  // The schedule grants of the scripts that run on this engine ("Schedule grants" in docs/design/attention-schedules.md, capability attention:schedule-grants):
+  // A prompt that waits for a session of this engine (services/attention-prompt-host.js, capability attention:prompt-delivery): the main starts it here, reads its
+  // end with a long poll and may stop the wait. Writing into a session is host administration, so the scope is engine:admin.
+  const promptHostOf = () => (typeof promptHost === 'function' ? promptHost() : promptHost);
+  router.post('/prompt-runs', admin, parseJson, wrap((req, res) => {
+    const host = promptHostOf();
+    if (!host) return sendError(res, 503, 'PROMPT_HOST_UNAVAILABLE', 'Prompts cannot be delivered on this device');
+    try { return res.json(host.start(req.body)); } catch (error) { return hostError(res, error); }
+  }));
+  router.get('/prompt-runs/:id', admin, wrap(async (req, res) => {
+    const host = promptHostOf();
+    if (!host) return sendError(res, 503, 'PROMPT_HOST_UNAVAILABLE', 'Prompts cannot be delivered on this device');
+    const wait = Math.max(0, Math.min(25, Number(req.query.wait) || 0)) * 1000;
+    let answer = null;
+    try { answer = await host.status(req.params.id, wait); } catch (error) { return sendFailure(res, error); }
+    if (res.headersSent) return undefined;
+    return answer ? res.json(answer) : sendError(res, 404, 'PROMPT_RUN_NOT_FOUND', 'This device does not know that prompt run');
+  }));
+  router.delete('/prompt-runs/:id', admin, wrap((req, res) => {
+    const host = promptHostOf();
+    if (!host) return sendError(res, 503, 'PROMPT_HOST_UNAVAILABLE', 'Prompts cannot be delivered on this device');
+    return host.cancel(req.params.id) ? res.status(204).end() : sendError(res, 404, 'PROMPT_RUN_NOT_FOUND', 'This device does not know a waiting prompt run of that id');
+  }));
+  // The schedule grants of the scripts that run on this engine ("Schedule grants" in docs/design/attention-schedule-runs.md, capability attention:schedule-grants):
   // the main engine makes, reads and revokes the grant of a script action here. engine:admin, like the script runs. The answer never has the token.
   const grantsOf = () => (typeof grants === 'function' ? grants() : grants);
   const grantError = (res, error) => (error && error.code && error.statusCode ? sendError(res, error.statusCode, error.code, error.message) : sendError(res, 500, 'GRANT_FAILED', 'The authorization could not be changed'));
@@ -644,6 +699,24 @@ function createEngineAttentionRouter({ through = () => null, prompt = null, scri
     const id = idOf(req.params.id);
     if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
     return res.json(items().runNowRecord(id, actor));
+  }));
+  // The prompt schedules bound to sessions or tasks of an engine (capability attention:bound), the event of a deleted session, pause and resume (attention:pause).
+  router.get('/bound', read, wrap((req, res) => res.json(items().bound({ sessions: req.query.sessions, tasks: req.query.tasks }))));
+  router.post('/session-deleted', write, parseJson, wrap((req, res) => res.json(items().sessionDeleted(sessionDeletedBody(req.body)))));
+  router.post('/:id/pause', write, parseJson, wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(items().pause(id, { ...actor, reason: req.body && req.body.reason }));
+  }));
+  router.post('/:id/resume', write, wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(items().resume(id, actor));
+  }));
+  router.post('/:id/stop-waiting', write, wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return Promise.resolve().then(() => items().stopWaiting(id)).then(item => res.json(item)).catch(error => sendFailure(res, error));
   }));
   // Later and Undo (capabilities attention:snooze and attention:restore).
   router.post('/:id/snooze', write, parseJson, wrap((req, res) => {

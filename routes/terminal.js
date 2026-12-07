@@ -290,7 +290,7 @@ function hookEnv(taskId, id, peer = peerFsOn(), backendEnv = null, mdExcludes = 
   };
 }
 
-// The environment of the run of a scheduled script ("Schedule grants" in docs/design/attention-schedules.md): the grant's token (TA_SCHEDULE_TOKEN, which tcli sends
+// The environment of the run of a scheduled script ("Schedule grants" in docs/design/attention-schedule-runs.md): the grant's token (TA_SCHEDULE_TOKEN, which tcli sends
 // instead of the terminal's headers), the origin to call and tcli itself. One function for every kind of run: a terminal (runScript below) and, later, a
 // background process. The token is the credential of the schedule's grant, valid as long as the grant is (a revoked one still gives a token, which the relays
 // refuse with the reason). It goes into the process environment only: never into a typed line, a file, a log, an event or a record.
@@ -1376,6 +1376,18 @@ function endShells(list) {
   } catch { kill(); }
 }
 
+// A terminal row that is really deleted (after the "delete later" time, or a direct delete by tcli or another engine) is told to the listeners (server.js: the
+// scheduled prompts bound to it get the event "The bound session was deleted", "Deleting a session" in docs/design/attention-prompt-schedules.md).
+const deletedListeners = new Set();
+function onTerminalDeleted(listener) {
+  if (typeof listener !== 'function') return () => {};
+  deletedListeners.add(listener);
+  return () => deletedListeners.delete(listener);
+}
+function tellTerminalDeleted(taskId, terminalId) {
+  for (const listener of deletedListeners) { try { listener({ task_id: Number(taskId), terminal_id: String(terminalId) }); } catch (error) { console.warn(`[terminal] a listener of deleted sessions failed: ${error.message}`); } }
+}
+
 /**
  * Terminate the task's server-side PTY. restart-workdir: the next connection creates a brand-new shell in the
  * terminal's own directory (terminalWorkDir: the task work_dir when the terminal was created); close also ends the shell (the history lives in memory only, so every action leaves the next terminal empty); delete also removes the terminal record (the default terminal is marked removed instead).
@@ -1420,6 +1432,7 @@ function controlSession(taskId, action, requestedTerminalId) {
     db.prepare('DELETE FROM task_terminals WHERE task_id = ? AND terminal_id = ?').run(id, selectedId);
   }
   if (action === 'delete') dropFromOrder(id, selectedId);
+  if (action === 'delete' && selectedId !== 'default') tellTerminalDeleted(id, selectedId);
   return { success: true, action, had_session: Boolean(session) };
 }
 
@@ -1930,6 +1943,58 @@ function sendPrompt(taskId, requestedTerminalId, text) {
   return true;
 }
 
+// What the prompt delivery (services/prompt-delivery.js, "Delivering a prompt" in docs/design/attention-prompt-schedules.md) needs of the terminals of this machine.
+// A deleted agent terminal is replaced by a NEW terminal of the same task, made the way the person's "new Claude session" is (createTerminal, then the shell:
+// getOrCreateSession); with the saved conversation id the new terminal's command is `claude --resume <id>` (a conversation whose transcript is gone starts a new one).
+function startAgentShell(taskId, terminalId) {
+  const task = prepared('SELECT * FROM tasks WHERE id = ?').get(Number(taskId));
+  if (!task) throw Object.assign(new Error('TASK_NOT_FOUND'), { statusCode: 404 });
+  const { actualDir, dirWarning } = resolveStartDir(task, terminalId, sessionKey(taskId, terminalId));
+  const s = getOrCreateSession(Number(taskId), actualDir, dirWarning, terminalId);
+  if (s && s.startupError) throw Object.assign(new Error(`The session could not start: ${s.startupError.message}`), { statusCode: 500 });
+  return true;
+}
+const deliverySessions = {
+  taskState: scriptTaskState,
+  // { state: 'gone' | 'stopped' | 'busy' | 'idle' (promptState), agent: 'claude' | null }.
+  inspect(taskId, terminalId) {
+    const state = promptState(taskId, terminalId);
+    const row = terminalId === 'default' ? null : prepared('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), String(terminalId));
+    return { state, agent: row && KNOWN_AGENTS.has(row.agent) ? row.agent : null };
+  },
+  // Whether the transcript of the conversation is still there, in the task's folder, where a session of the task is started.
+  conversationExists(taskId, conversationId) {
+    if (!SESSION_ID.test(String(conversationId))) return false;
+    const task = prepared('SELECT * FROM tasks WHERE id = ?').get(Number(taskId));
+    return Boolean(task) && agentSessionExists('claude', terminalWorkDir(task, 'default') || os.homedir(), sessionHome('claude'), String(conversationId));
+  },
+  // A new Claude terminal of the task that continues the conversation (or starts a new one) and its shell.
+  openSession(taskId, { title = null, resumeId = null, replaces = null } = {}) {
+    const created = createTerminal(Number(taskId), { agent: 'claude', ...(title ? { title: String(title).slice(0, MAX_TERMINAL_TITLE) } : {}), ...(resumeId ? { session_id: resumeId } : {}) });
+    startAgentShell(taskId, created.terminal_id);
+    // The person's "Always allow" rules for the browser follow the conversation to its new session (this engine owns them).
+    if (replaces) {
+      try {
+        const instance = require('../services/engine-identity').getEngineIdentity().engine_id;
+        require('../services/browser-approvals').getBrowserApprovals().moveSession(`${instance}|${Number(taskId)}|${replaces}`, `${instance}|${Number(taskId)}|${created.terminal_id}`);
+      } catch (error) { console.warn(`[terminal] the browser rules of a replaced session were not moved: ${error.message}`); }
+    }
+    return { terminal_id: created.terminal_id, title: created.title, resumed: Boolean(resumeId) };
+  },
+  startTerminal(taskId, terminalId) { return startAgentShell(taskId, terminalId); },
+  send: sendPrompt,
+  // The conversation the terminal runs now (the live one after a /clear or a fork, else the bound one).
+  agentSession(taskId, terminalId) {
+    const row = terminalId === 'default' ? null : prepared('SELECT agent, agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), String(terminalId));
+    if (!row || !KNOWN_AGENTS.has(row.agent)) return null;
+    const id = liveAgentSessionId(sessions.get(sessionKey(taskId, terminalId)), row.agent_session_id);
+    return id && SESSION_ID.test(String(id)) ? { agent: row.agent, id: String(id) } : null;
+  },
+  onActivity: onActivityChanged,
+};
+// The conversation a terminal runs, for a prompt action to remember (null for a shell, a notebook or an unknown terminal).
+const terminalAgentSession = (taskId, terminalId) => deliverySessions.agentSession(taskId, terminalId);
+
 // T-Attention scheduled scripts ("Run a script" in docs/design/attention-schedules.md): each run is a NEW terminal of the task, made and started the way
 // a terminal the person opens is (createTerminal, getOrCreateSession: the task's folder, the user's shell, the same environment and tokens). The
 // server writes two files to a private folder: the person's script, and a wrapper that prints an invisible marker with its own process id, runs the
@@ -1939,7 +2004,7 @@ function sendPrompt(taskId, requestedTerminalId, text) {
 // from the terminal's output. The time limit sends SIGTERM to the script's process group (the wrapper's pid: an interactive shell puts each job in a
 // group of its own), SIGKILL 3 s later; a shell that ends first (closed, deleted) ends the run too. onEnd({ outcome: 'exit' | 'timeout' | 'ended',
 // exit, duration_ms, terminal_id, log }) is called once. `log` ({ log, truncated, bytes }, lib/attention-run-log.js) is the output between the start
-// and the exit marker, cleaned of terminal control, with secrets masked and at most 256 KB kept ("Run records" in docs/design/attention-schedules.md);
+// and the exit marker, cleaned of terminal control, with secrets masked and at most 256 KB kept ("Run records" in docs/design/attention-schedule-runs.md);
 // it goes to the run record only, never to the server's own log.
 const SCRIPT_MARK = /\x1b\]7771;([0-9a-f]{16});(start|exit);(\d{1,10})\x07/g;
 const SCRIPT_KILL_GRACE_MS = 3000;
@@ -2332,4 +2397,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };
+module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };

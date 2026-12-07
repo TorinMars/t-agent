@@ -79,6 +79,8 @@ const engineAttention = require('./attention').createEngineAttentionRouter({
   through: () => { const main = require('../services/attention-main').getAttentionMain(); if (main.mode() !== 'through') return null; const status = main.status(); return { instance_id: status.instance_id, name: status.name }; },
   // A script of the main engine's scheduled task that runs in a task here (services/attention-script-host.js).
   scriptHost: () => require('../services/attention-script-host').getScriptHost(),
+  // A prompt of the main engine's scheduled task that waits for a session here and continues its conversation in a new one (services/attention-prompt-host.js).
+  promptHost: () => require('../services/attention-prompt-host').getPromptHost(),
   // The schedule grants of those scripts (services/schedule-grants.js).
   grants: () => require('../services/schedule-grants').getScheduleGrants(),
   // A prompt of the main engine's scheduled task for a session here.
@@ -276,6 +278,13 @@ function infoHandler(req, res) {
       // attention:restore: POST /v1/attention/:id/restore (Undo of a done or a skipped time). The proxy answers 501 for an engine without them.
       require('../services/attention-schedule').SNOOZE_CAPABILITY,
       require('../services/attention-schedule').RESTORE_CAPABILITY,
+      // attention:prompt-delivery: POST /v1/attention/prompt-runs, GET and DELETE /v1/attention/prompt-runs/:id (a prompt of the main engine's scheduled task for a
+      // session here: it waits for the session to be idle and continues the conversation in a new session when the old one is gone). Without it the main sends at once.
+      require('../services/attention-schedule').PROMPT_DELIVERY_CAPABILITY,
+      // attention:pause: POST /v1/attention/:id/pause and /resume and POST /:id/stop-waiting; attention:bound: GET /v1/attention/bound and POST /session-deleted
+      // (the prompt schedules bound to sessions, "Deleting a session" in docs/design/attention-prompt-schedules.md). The proxy answers 501 for an engine without them.
+      require('../services/attention-schedule').PAUSE_CAPABILITY,
+      require('../services/attention-schedule').BOUND_CAPABILITY,
       // notify:relay: GET /v1/attention/notify-relay/status, PUT /sender, POST / and /test, the one Telegram sender of linked devices (link tokens only).
       // A linked service without it keeps sending by itself and is never chosen as the sender.
       require('../services/attention-relay').CAPABILITY,

@@ -5,7 +5,9 @@
 export const TEST_SUCCESS = 'Test file uploaded and read back. The bucket’s CORS rule allows this page.';
 
 // The sentence for a failed step; each says what to change. `origin`: this page's address, `code`: OSS's error code when the bucket answered.
-export function stepText(step, { origin = '', code = '', service = 'oss' } = {}) {
+// `detail`: the full reason of OSS or COS for a refusal (`OssDirect.explain` of public/js/oss-direct.js: the code, what to change, the service's own words).
+export function stepText(step, { origin = '', code = '', service = 'oss', detail = '' } = {}) {
+  if (step === 'refused' && detail) return `The bucket refused the test file sent from this page \u00b7 ${detail}`;
   if (service === 'cos') {
     // Tencent Cloud COS: the same steps, in its words (a SecretId and SecretKey, a bucket name that ends with its APPID).
     switch (step) {
@@ -29,10 +31,11 @@ export function stepText(step, { origin = '', code = '', service = 'oss' } = {})
   }
 }
 
+// `explain` (default: `OssDirect.explain`, loaded with the page) turns the error body into the full reason; `service` and `origin` name the storage service and this page.
 // Posts the signed form with one byte as the file (it must be the last field). Resolves { step: null } when the bucket took the file, { step: 'refused',
 // code } when it answered but refused (so the CORS rule let the page read the answer), { step: 'cors' } when the request was blocked or lost.
 // A blocked cross-origin request and a lost connection look the same to a page; the sentence names the rule because the server just reached the bucket.
-export function probeCors(host, fields, { XHR = typeof XMLHttpRequest === 'undefined' ? null : XMLHttpRequest, FormDataType = typeof FormData === 'undefined' ? null : FormData, BlobType = typeof Blob === 'undefined' ? null : Blob, timeoutMs = 20000 } = {}) {
+export function probeCors(host, fields, { XHR = typeof XMLHttpRequest === 'undefined' ? null : XMLHttpRequest, FormDataType = typeof FormData === 'undefined' ? null : FormData, BlobType = typeof Blob === 'undefined' ? null : Blob, timeoutMs = 20000, explain = (typeof OssDirect === 'undefined' ? null : OssDirect.explain), service = 'oss', origin = '' } = {}) {
   return new Promise(resolve => {
     const form = new FormDataType();
     for (const [name, value] of Object.entries(fields || {})) form.append(name, String(value));
@@ -43,7 +46,9 @@ export function probeCors(host, fields, { XHR = typeof XMLHttpRequest === 'undef
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) return resolve({ step: null });
       const code = /<Code>([A-Za-z]+)<\/Code>/.exec(xhr.responseText || '');
-      resolve({ step: 'refused', code: code ? code[1] : '' });
+      const answer = { step: 'refused', code: code ? code[1] : '' };
+      if (explain) answer.detail = explain({ status: xhr.status, text: xhr.responseText, cos: service === 'cos', origin, fields }).text;
+      resolve(answer);
     };
     xhr.onerror = () => resolve({ step: 'cors' });
     xhr.ontimeout = () => resolve({ step: 'cors' });

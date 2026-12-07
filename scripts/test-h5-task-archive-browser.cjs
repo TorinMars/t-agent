@@ -62,6 +62,8 @@ async function openPage(browser, server, viewport, touch) {
     if (/\/task-groups$/.test(pathname)) return json([{ key: 'doing', name: 'Doing', sort_order: 1 }]);
     if (/\/terminal-activity$/.test(pathname)) return json(server.activity);
     if (/\/terminal-subagents$/.test(pathname)) return json({});
+    // The scheduled tasks bound to what is deleted (docs/design/attention-prompt-schedules.md): none here.
+    if (/\/attention\/bound$/.test(pathname)) return json({ items: [] });
     if (pathname === '/api/oss/config') return json({ enabled: false });
     if (/\/terminal\/ack$/.test(pathname)) return json({ success: true });
     const match = pathname.match(/^(\/api(?:\/remote-servers\/\d+)?\/tasks)(?:\/(\d+)(?:\/(archive|restore|terminals))?)?$/);

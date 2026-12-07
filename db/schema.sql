@@ -248,7 +248,9 @@ CREATE TABLE IF NOT EXISTS attention_items (
   last_fired_at    TEXT,
   last_done_at     TEXT,
   script_runs      TEXT,                             -- JSON: the last 5 script runs [{ terminal_id, task_id, at, ended_at, outcome, exit, duration_ms }]
-  snoozed_until    TEXT                              -- Later: a due reminder is reminded again at this time (ISO UTC), NULL when not snoozed ("Later and Undo" in docs/design/attention-schedules.md)
+  snoozed_until    TEXT,                             -- Later: a due reminder is reminded again at this time (ISO UTC), NULL when not snoozed ("Later and Undo" in docs/design/attention-schedules.md)
+  paused_at        TEXT,                             -- Pause: the schedule fires nothing while this is set (ISO UTC), next_at is NULL and schedule_state 'paused' ("Pause" in docs/design/attention-prompt-schedules.md)
+  wait_until       TEXT                              -- a scheduled prompt waits for its session to be idle until this time (ISO UTC), NULL when no delivery is open
 );
 CREATE INDEX IF NOT EXISTS idx_attention_items_status ON attention_items (status, sort_order);
 -- The items finished last (the list's recent_finished, which the desktop window reads): read from the newest end, never the whole table. An index
@@ -268,9 +270,9 @@ CREATE TABLE IF NOT EXISTS attention_events (
 );
 CREATE INDEX IF NOT EXISTS idx_attention_events_item ON attention_events (item_id, id);
 
--- Run records of scheduled tasks (schema 30, services/attention-runs.js, "Run records" in docs/design/attention-schedules.md): one row per firing and
--- run now, on the owner engine only. outcome: running | ok | failed | stopped | skipped | busy; log: a script's cleaned output (at most 256 KB, the
--- source of the script is never stored). Retention ("Run records" in docs/design/attention-schedules.md): a record stays when it is one of the newest 50 or
+-- Run records of scheduled tasks (schema 30, services/attention-runs.js, "Run records" in docs/design/attention-schedule-runs.md): one row per firing and
+-- run now, on the owner engine only. outcome: running | waiting | ok | failed | stopped | skipped | busy; log: a script's cleaned output (at most 256 KB, the
+-- source of the script is never stored). Retention ("Run records" in docs/design/attention-schedule-runs.md): a record stays when it is one of the newest 50 or
 -- started within 7 days, never past 30 days, at most 1000 per item; a log stays for the newest 50 and for failed or stopped runs; a deleted item takes
 -- its records with it.
 -- services/attention-runs.js ensureRunsTable makes the same table for a database made from an older copy of this file.
@@ -291,11 +293,12 @@ CREATE TABLE IF NOT EXISTS attention_runs (
   log_truncated INTEGER NOT NULL DEFAULT 0,
   log_bytes     INTEGER,
   run_id        TEXT,              -- a script run in the background: its opaque id (no terminal)
-  log_removed   INTEGER NOT NULL DEFAULT 0  -- 1: the log was removed by the retention rules
+  log_removed   INTEGER NOT NULL DEFAULT 0, -- 1: the log was removed by the retention rules
+  delivery      TEXT               -- a prompt that waits for its session (outcome 'waiting'): JSON { until, terminal_id, rebound_from?, resumed?, remote_run_id? } for the recovery at start
 );
 CREATE INDEX IF NOT EXISTS idx_attention_runs_item ON attention_runs (item_id, id);
 
--- The own authorization of a scheduled script for tcli ("Schedule grants" in docs/design/attention-schedules.md, services/schedule-grants.js), on the
+-- The own authorization of a scheduled script for tcli ("Schedule grants" in docs/design/attention-schedule-runs.md, services/schedule-grants.js), on the
 -- engine that runs the script. No schema generation: an older version leaves this table alone, and services/schedule-grants.js ensureGrantsTable makes
 -- it for a database made from an older copy of this file. The token is derived from the id and a secret of this engine, never stored.
 -- owner_instance + item_id: the scheduled task (on the main engine or this one; no foreign key, the task may be on another engine).

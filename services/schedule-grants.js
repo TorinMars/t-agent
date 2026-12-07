@@ -1,4 +1,4 @@
-// Schedule grants ("Schedule grants" in docs/design/attention-schedules.md): the own authorization of a scheduled script for `tcli`, on the engine that
+// Schedule grants ("Schedule grants" in docs/design/attention-schedule-runs.md): the own authorization of a scheduled script for `tcli`, on the engine that
 // runs the script (`then_action.instance`).
 //
 // A script run used to carry the hook token of its terminal, which ends with the terminal and changes with the hook secret. A grant is made when the

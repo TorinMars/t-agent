@@ -14,7 +14,7 @@ const INSTANCE = /^[A-Za-z0-9-]{1,64}$/;
 const ALIAS = /^([A-Za-z0-9-]{1,64}):(\d{1,15})$/;
 const ITEM_COLUMNS = ['title', 'notes', 'status', 'priority', 'due_date', 'source', 'external_ref', 'attention_reason', 'link_url', 'link_label', 'meta', 'context', 'sort_order',
   'created_at', 'updated_at', 'completed_at', 'parent_id', 'custom_status', 'result', 'schedule', 'then_action', 'next_at', 'schedule_state', 'runs', 'last_fired_at',
-  'last_done_at', 'script_runs', 'snoozed_until'];
+  'last_done_at', 'script_runs', 'snoozed_until', 'paused_at'];
 const EVENT_COLUMNS = ['at', 'actor', 'type', 'from_status', 'to_status', 'data'];
 const RUN_COLUMNS = ['kind', 'trigger', 'started_at', 'finished_at', 'outcome', 'exit_code', 'duration_ms', 'missed', 'summary', 'terminal_id', 'log', 'log_truncated', 'log_bytes'];
 const BATCH_ITEMS = 40;
@@ -167,7 +167,7 @@ function createTransfer({ db, now = () => new Date(), instance = () => '', dataD
   }
 
   // Every prompt or script action without `instance` gets one: the engine a task was handed over from (its newest alias), else `self`. A script of a
-  // task handed over by an older version named that engine's task but ran on this one ("A script on another engine" in docs/design/attention-schedules.md).
+  // task handed over by an older version named that engine's task but ran on this one ("A script on another engine" in docs/design/attention-schedule-runs.md).
   // -> the number of actions changed.
   function tagActions(self) {
     if (!self) return 0;

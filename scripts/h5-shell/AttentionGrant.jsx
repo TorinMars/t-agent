@@ -12,7 +12,7 @@ import { SCOPE_LABELS, failureOf, fetchGrant, refusalLine, reissueGrant, revokeG
 import { refreshKey } from './attention-runs.mjs';
 import { TOUCH } from './theme.mjs';
 
-// The Permissions part of the edit view of a task with a schedule ("Schedule grants" in docs/design/attention-schedules.md). A script has its own
+// The Permissions part of the edit view of a task with a schedule ("Schedule grants" in docs/design/attention-schedule-runs.md). A script has its own
 // authorization for tcli, limited to the scopes checked here (saved with the task as `then_action.grant_scopes`); the part shows when it was last used,
 // and the person can revoke it and issue a new one. A prompt has none: it uses the permissions of its session. The token is never shown.
 // `form`/`setForm`: the edit form (the checkboxes are fields of it). `saved`: the kind of the saved action ('script' reads the grant of the item).

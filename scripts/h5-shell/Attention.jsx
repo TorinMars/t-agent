@@ -23,6 +23,7 @@ import OutlinedInput from '@mui/material/OutlinedInput';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import Stack from '@mui/material/Stack';
+import Tooltip from '@mui/material/Tooltip';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
@@ -45,13 +46,14 @@ import {
   MAX_INDENT, PRIORITIES, PRIORITY_LABELS, REMIND_STATUSES, STATUSES, STATUS_LABELS, buildTree, childrenOf, collapseId, contextFilePath, contextOf, engineOf, groupItems,
   groupOf, hasTree, homeDetail, homeGroups, isShownSession, jumpBack, keyOf, moveLocal, onThisMachine, overdue, parentChoices, parseKey, patchFor, readCollapsed, rollbackItems,
   linkParts, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup, stepMove, timeline,
-  WEEKDAYS, SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, applyChange, engineHas, isDueReminder, localInstanceOf, localStamp, momentOf, momentTokens, needsCount, tagItem, thenOf, timedSections, whenChoices, whenText,
+  WEEKDAYS, SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, applyChange, engineHas, isDueReminder, isPaused, localInstanceOf, localStamp, momentOf, momentTokens, needsCount, tagItem, thenOf, timedSections, whenChoices, whenText,
 } from './attention-model.mjs';
 import { reasonBody, rejectBody } from './attention-undo.mjs';
 import { PickTimeDialog } from './AttentionLater.jsx';
 import {
   DURATIONS, FREQUENCIES, MIDNIGHT_ERROR, OCCASIONS, durationApplies, durationChoice, durationFromEnd, durationOn, formEnd, hasSchedule, retryActions, scheduleForm, scheduleFromForm,
   schedulePatch, scriptTerminal, sessionTasks, targetName, actionEngine, yearlyOn, rowLine, subdailyOn, subdailyDefault, SUBDAILY_FREQS,
+  PROMPT_WAIT_MAX, ackBody, formFrequency, itemFrequency, needsAck, pauseOn, promptWaitOn, scheduleActions,
 } from './attention-schedule.mjs';
 import { TOP_LEVEL, changedOutside, deleteChildrenOn, editChanges, editForm, isDirty, parentOptions, reloadMerge, subtaskCount, timePassed } from './attention-edit.mjs';
 import { MONTHS, lunarParts } from './calendar-model.mjs';
@@ -231,7 +233,9 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
   const toggle = () => act(item, mark); // drawn at once, one request at a time (the panel's `act`)
   const indent = node ? node.indent : 0;
   // A scheduled task that waits for the person: a prompt whose session was busy has "Send now", a failed script "Open terminal" and "Run again".
-  const actions = item.status === 'review' ? ['Confirm', 'Reject'] : item.status === 'waiting_user' ? [...retryActions(item), 'Handled'] : [];
+  const baseActions = item.status === 'review' ? ['Confirm', 'Reject'] : item.status === 'waiting_user' ? [...retryActions(item), 'Handled'] : [];
+  // Stop waiting while a prompt waits for its session; Pause or Resume on the rows of Scheduled and Recurring, where a schedule has its next time.
+  const actions = [...baseActions, ...scheduleActions(item, { canPause: TIMED.has(section) && pauseOn(ui.get().sources, engineOf(item)) !== false })];
   const pending = Array.isArray(item.pending) && item.pending.length > 0;
   const dropped = Array.isArray(item.dropped) && item.dropped.length > 0;
   const linked = Boolean(safeLink(item.link_url));
@@ -265,6 +269,8 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
             </Box>
           ) : null}
           {line ? <ScheduleLine line={line} /> : null}
+          {/* A prompt that waits for its session to be idle: the engine's deadline in this device's time (`wait_until`). */}
+          {item.wait_until ? <Box className="h5-attention-waiting" role="status" sx={{ mt: 0.25, typography: 'body2', color: 'info.light', overflowWrap: 'anywhere' }}>{t('Waiting for the session to be idle (up to {1})').replace('{1}', hhmm(item.wait_until))}</Box> : null}
           {second ? <Box className="h5-attention-result" sx={{ mt: 0.25, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{second.text}</Box> : null}
           {/* A change made here while the item's device was offline: shown at once, sent when it is back (or not sent, when it was changed there first). */}
           {pending ? <Box className="h5-attention-pending" sx={{ mt: 0.25, typography: 'caption', color: 'info.light', overflowWrap: 'anywhere' }}>{t(`Will be sent to ${ownerName}`)}</Box> : null}
@@ -273,6 +279,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
           <Box className="h5-attention-meta" sx={{ mt: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 0.75, rowGap: 0.5, typography: 'caption', color: 'text.secondary' }}>
               {TIMED.has(section) ? null : <Pill className="h5-attention-status" data-status={item.status} label={t(STATUS_LABELS[item.status] || 'To do')} tone={STATUS_TONE[item.status] || 'default'} sx={PILL_SX} />}
               {isDueReminder(item) ? <Pill className="h5-attention-due-now" label={t('Due now')} tone="warning" sx={PILL_SX} /> : null}
+              <FrequencyMark item={item} />
               {session ? <SessionChip session={session} shown={shown} /> : null}
               {updated ? <Box component="span" className="h5-attention-updated" title={when(item.updated_at)} sx={{ fontVariantNumeric: 'tabular-nums' }}>{updated}</Box> : null}
               {item.source && item.source !== 'user' ? <Pill className="h5-attention-source" label={item.source} translate="no" sx={{ height: 20, typography: 'caption', px: 1 }} /> : null}
@@ -480,6 +487,33 @@ function QuickAdd({ ui, engines, sources }) {
 }
 
 const when = value => { const at = Date.parse(value || ''); return Number.isFinite(at) ? new Date(at).toLocaleString() : ''; };
+// A call on one task of its own engine that is not an update: pause, resume or stop waiting (`POST <engine>/:id/<route>`). The answer's item replaces the row
+// (the stream brings it too); a refusal is shown by the caller.
+async function scheduleCall(ui, entry, route, body = {}) {
+  const engine = engineOf(entry);
+  const data = await api('POST', `${baseOf(engine)}/${encodeURIComponent(entry.id)}/${route}`, body);
+  const raw = data && data.item ? data.item : data && data.id != null ? data : null;
+  if (raw) ui.actions.attentionShow(applyChange((ui.get().attention && ui.get().attention.items) || [], { kind: 'updated', item: tagItem(raw, engine) }));
+  return raw;
+}
+const SCHEDULE_ROUTES = { Pause: 'pause', Resume: 'resume', 'Stop waiting': 'stop-waiting' };
+const SCHEDULE_DONE = { Pause: 'Paused', Resume: 'Resumed', 'Stop waiting': 'Stopped waiting' };
+const SCHEDULE_FAILED = { Pause: 'Could not pause the task', Resume: 'Could not resume the task', 'Stop waiting': 'Could not stop waiting' };
+// The words of a frequent prompt's warning (the engine's sentence, with its number, translated as a whole) and its small mark on a row.
+function FrequencyMark({ item }) {
+  const warning = itemFrequency(item);
+  if (!warning) return null;
+  const text = t(warning.message);
+  return (
+    <Tooltip title={text}>
+      <Box component="span" className="h5-attention-frequent" role="img" tabIndex={0} aria-label={text} title={text} sx={{ display: 'inline-flex', alignItems: 'center', color: 'warning.light' }}>
+        <Icon name="warning" size={16} />
+      </Box>
+    </Tooltip>
+  );
+}
+// HH:mm in this device's time, 24 hours (the engine's own messages write the time the same way).
+const hhmm = value => { const at = Date.parse(value || ''); if (!Number.isFinite(at)) return ''; const date = new Date(at); return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`; };
 const clock = value => { const at = Date.parse(value || ''); return Number.isFinite(at) ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''; };
 const dayLabel = day => { const at = Date.parse(`${day}T12:00:00`); return Number.isFinite(at) ? new Date(at).toLocaleDateString([], { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }) : day; };
 const CODE = { m: 0, p: 1, borderRadius: 1, bgcolor: 'action.hover', typography: 'caption', fontFamily: MONO, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 160, overflowY: 'auto' };
@@ -801,6 +835,7 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
   const onDevice = taskEngine !== engine ? (deviceRow ? deviceRow.device.name || deviceRow.device.label || '' : t('another device')) : '';
   const listed = tasks.some(task => (task.sessions || []).some(session => `${task.taskId}|${session.id}` === form.session));
   const next = preview && Array.isArray(preview.next) && preview.next.length ? momentOf(preview.next[0]) : null;
+  const frequency = formFrequency(form);
   return (
     <Box id="h5-attention-schedule" component="section" aria-label={t('When')} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {fixed ? null : (
@@ -888,6 +923,13 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
           ) : t('Nothing left to run')}
         </Box>
       ) : null}
+      {/* A prompt that runs more than 24 times a day: said at once under the rule, with the same sentence as the engine's (`formFrequency`). */}
+      {frequency ? (
+        <Box id="h5-attention-schedule-frequent" role="status" sx={{ typography: 'body2', color: 'warning.light', display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+          <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mt: '2px' }}><Icon name="warning" size={16} /></Box>
+          <span>{t(frequency.message)}</span>
+        </Box>
+      ) : null}
       {timePassed(form) ? (
         <Box id="h5-attention-schedule-past" role="status" sx={{ typography: 'body2', color: 'warning.light', display: 'flex', alignItems: 'flex-start', gap: 1 }}>
           <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mt: '2px' }}><Icon name="warning" size={16} /></Box>
@@ -923,6 +965,14 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
                 ))}
               </TextField>
               <Field id="h5-attention-then-prompt" label="Prompt" value={form.prompt} onChange={set('prompt')} multiline minRows={3} maxRows={10} htmlInput={{ maxLength: 4000 }} />
+              {/* How long a busy session is waited for (an engine without `attention:prompt-delivery` has no wait and no field). */}
+              {promptWaitOn(state.sources, taskEngine) !== false ? (
+                <TextField
+                  id="h5-attention-then-wait" label={t('Wait for a busy session (minutes)')} size="small" type="number" value={form.waitMin} onChange={set('waitMin')}
+                  helperText={t('The prompt waits this long for the session to be idle. 0 sends it only when the session is idle.')}
+                  slotProps={{ htmlInput: { min: 0, max: PROMPT_WAIT_MAX, inputMode: 'numeric' } }} sx={{ maxWidth: 260 }}
+                />
+              ) : null}
             </>
           ) : null}
           {/* Run a script: in a new terminal of a task of the item's own engine (its folder, the person's shell); only the person can set it (the
@@ -999,15 +1049,40 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
     const made = timed ? scheduleFromForm(form) : null;
     if (made && made.error) { setError(t(made.error)); return; }
     const changes = editChanges(opened, form, timed);
-    const body = Object.keys(changes).length ? changes : null;
+    let body = Object.keys(changes).length ? changes : null;
     if (!body) { onClose(); return; }
     if (body.title !== undefined && !body.title) { setError(t('The title cannot be empty')); return; }
+    // A prompt that runs more than 24 times a day asks once before it is saved ("Save anyway" is the acknowledgement); a saved acknowledgement of the same frequency counts.
+    const often = timed && (body.schedule !== undefined || body.then_action !== undefined) ? formFrequency(form) : null;
+    const acknowledged = Boolean(thenOf(opened).frequency_ack_at) && (itemFrequency(opened) || {}).runs_per_day === (often || {}).runs_per_day;
+    if (often && !form.ack && !acknowledged) {
+      setBusy(true);
+      const sure = await ui.confirm({ title: t('This prompt runs often'), body: [t(often.message)], confirmLabel: t('Save anyway') });
+      setBusy(false);
+      if (!sure) return;
+      body = editChanges(opened, { ...form, ack: new Date().toISOString() }, timed);
+    }
     setBusy(true);
     setError('');
     try { await ui.actions.attentionUpdate(key, body); ui.notify(t('Saved'), 'success'); onClose(); }
     catch (failure) { setError(`${t('Could not save')}: ${errorText(failure)}`); } // the server's message (a link that is not http(s), ...)
     finally { setBusy(false); }
   };
+  const acknowledge = async () => {
+    setBusy(true);
+    try { await ui.actions.attentionUpdate(key, ackBody(item)); ui.notify(t('Saved'), 'success'); }
+    catch (failure) { setError(`${t('Could not save')}: ${errorText(failure)}`); }
+    finally { setBusy(false); }
+  };
+  // Pause, Resume and Stop waiting (the same calls as the row buttons); the edit view's form is not touched.
+  const scheduleStep = async name => {
+    setBusy(true);
+    setError('');
+    try { await scheduleCall(ui, item, SCHEDULE_ROUTES[name]); ui.notify(t(SCHEDULE_DONE[name]), 'success'); }
+    catch (failure) { setError(`${t(SCHEDULE_FAILED[name])}: ${errorText(failure)}`); }
+    finally { setBusy(false); }
+  };
+  const stateActions = timed && !item.copy ? scheduleActions(item, { canPause: pauseOn(state.sources, engineOf(item)) !== false }) : [];
   const subCount = fields ? subtaskCount(items, item) : 0;
   // The choice for the sub-tasks needs an engine that takes ?children=; an older one keeps today's flow (confirm, then its 409 message).
   const choosing = subCount > 0 && deleteChildrenOn(state.sources, engineOf(item)) === true && !(owner && owner.offline);
@@ -1060,6 +1135,16 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
       ) : null}
       <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 3 }}>
         <ContextCard item={item} state={state} ui={ui} onLeave={onLeave} />
+        {/* A frequent prompt nobody has acknowledged yet: a notice that stays until "I understand" (the person's own acknowledgement; an agent's token cannot make it). */}
+        {timed && needsAck(item) ? (
+          <Box id="h5-attention-edit-frequent" role="alert" sx={{ p: 2, borderRadius: 1, border: 1, borderColor: 'warning.main', color: 'warning.light', display: 'flex', flexDirection: 'column', gap: 1, ...BODY }}>
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+              <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mt: '2px' }}><Icon name="warning" size={18} /></Box>
+              <span>{t(itemFrequency(item).message)}</span>
+            </Box>
+            <Box><Button id="h5-attention-edit-frequent-ack" size="small" color="inherit" variant="outlined" disabled={busy} onClick={() => void acknowledge()}>{t('I understand')}</Button></Box>
+          </Box>
+        ) : null}
         {REMIND_STATUSES.includes(item.status) && item.attention_reason && !(contextOf(item).pending && contextOf(item).pending.text) ? (
           <Box id="h5-attention-edit-reason" sx={{ p: 2, borderRadius: 1, border: 1, borderColor: REASON_COLOR[item.status], color: REASON_COLOR[item.status], ...BODY, whiteSpace: 'pre-wrap' }}><Linked text={item.attention_reason} /></Box>
         ) : null}
@@ -1077,6 +1162,13 @@ function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui,
           {timed ? <Typography id="h5-attention-edit-due-help" variant="caption" color="text.secondary">{t('Due date is a day without a reminder. To be reminded at a time, use When › Once.')}</Typography> : null}
         </Box>
         {timed ? <ScheduleFields form={form} setForm={setForm} item={item} state={state} yearly={yearlyOn(state.sources, engineOf(item)) === true} duration={durationOn(state.sources, engineOf(item)) === true} subdaily={subdailyOn(state.sources, engineOf(item)) === true} /> : null}
+        {stateActions.length ? (
+          <Box id="h5-attention-edit-schedule-state" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+            {isPaused(item) ? <Box sx={SMALL}>{t('Paused')}</Box> : null}
+            {item.wait_until ? <Box className="h5-attention-waiting" role="status" sx={{ typography: 'body2', color: 'info.light' }}>{t('Waiting for the session to be idle (up to {1})').replace('{1}', hhmm(item.wait_until))}</Box> : null}
+            {stateActions.map(name => <Button key={name} className="h5-attention-edit-schedule-action" data-action={name.toLowerCase().replace(/ /g, '-')} size="small" variant="outlined" color="inherit" disabled={busy} onClick={() => void scheduleStep(name)}>{t(name)}</Button>)}
+          </Box>
+        ) : null}
         {/* A script's own permissions for tcli (and "Uses the permissions of its session" for a prompt); the state is read from the engine that runs the script. */}
         {timed ? <AttentionGrant form={form} setForm={setForm} item={opened} saved={thenOf(opened).kind} base={baseOf(engineOf(item))} offline={Boolean(owner && owner.offline)} ui={ui} /> : null}
         <Field id="h5-attention-edit-notes" label="Notes" value={form.notes} onChange={set('notes')} multiline minRows={3} maxRows={12} htmlInput={{ maxLength: 20000 }} />
@@ -1669,8 +1761,19 @@ export function AttentionPanel({ state, ui }) {
     else if (name === 'Handled') void send(key, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Handled' } });
     else if (name === 'Reject') void send(key, rejectBody(''), (before, answer) => ui.actions.attentionAnnounceReject(before, addReason)); // at once; the notice offers a reason and Undo
     else if (name === 'Send now' || name === 'Run again') void runNow(entry);
+    else if (SCHEDULE_ROUTES[name]) void changeSchedule(entry, name);
     else if (name === 'Open terminal') openScriptTerminal(entry);
     else if (name === 'View log') viewScriptLog(entry);
+  };
+  // Pause, Resume and Stop waiting of a row: one request at a time, the answer's item replaces the row.
+  const changeSchedule = async (entry, name) => {
+    const key = keyOf(entry);
+    if (busyRef.current.has(key)) return;
+    busyRef.current.add(key);
+    setBusy(new Set(busyRef.current));
+    try { await scheduleCall(ui, entry, SCHEDULE_ROUTES[name]); ui.notify(t(SCHEDULE_DONE[name]), 'success'); }
+    catch (error) { ui.notify(`${t(SCHEDULE_FAILED[name])}: ${errorText(error)}`, 'error'); }
+    finally { busyRef.current.delete(key); setBusy(new Set(busyRef.current)); }
   };
   // "View log" of a failed script that ran in the background (no terminal): the task's edit view with the log of its newest run open in the Runs section.
   const viewScriptLog = entry => { wantLog(keyOf(entry)); setEditing(keyOf(entry)); };

@@ -1,4 +1,4 @@
-// The run records of T-Attention scheduled tasks ("Run records" in docs/design/attention-schedules.md): one row of attention_runs per firing and per
+// The run records of T-Attention scheduled tasks ("Run records" in docs/design/attention-schedule-runs.md): one row of attention_runs per firing and per
 // run now (remind, prompt, script), on the engine that owns the item only. services/attention.js writes them (in the firing's transaction, inside a
 // savepoint, so a failed record never stops or doubles a firing) and serves them; a script's record also keeps its output log
 // (lib/attention-run-log.js). Retention (pruned after every insert and at start): a record stays when it is one of the newest KEEP of its item or started
@@ -7,7 +7,8 @@
 // The records are not part of the item JSON, the change stream or the copies of linked engines: those never carry a log.
 const KINDS = ['remind', 'prompt', 'script'];
 const TRIGGERS = ['schedule', 'manual'];
-const OUTCOMES = ['running', 'ok', 'failed', 'stopped', 'skipped', 'busy'];
+// 'waiting': a prompt that waits for its session to be idle (services/prompt-delivery.js); `delivery` keeps what the recovery at start needs.
+const OUTCOMES = ['running', 'waiting', 'ok', 'failed', 'stopped', 'skipped', 'busy'];
 const KEEP = 50;
 const KEEP_DAYS = 7;
 const MAX_AGE_DAYS = 30;
@@ -39,12 +40,14 @@ function ensureRunsTable(db) {
     log_truncated INTEGER NOT NULL DEFAULT 0,
     log_bytes     INTEGER,
     run_id        TEXT,
-    log_removed   INTEGER NOT NULL DEFAULT 0
+    log_removed   INTEGER NOT NULL DEFAULT 0,
+    delivery      TEXT
   )`);
   // A table made before the background runs: the id of a run without a terminal, and the mark of a log the retention removed.
   const columns = db.prepare('PRAGMA table_info(attention_runs)').all().map(column => column.name);
   if (!columns.includes('run_id')) db.exec('ALTER TABLE attention_runs ADD COLUMN run_id TEXT');
   if (!columns.includes('log_removed')) db.exec('ALTER TABLE attention_runs ADD COLUMN log_removed INTEGER NOT NULL DEFAULT 0');
+  if (!columns.includes('delivery')) db.exec('ALTER TABLE attention_runs ADD COLUMN delivery TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS idx_attention_runs_item ON attention_runs (item_id, id)');
 }
 
@@ -66,8 +69,8 @@ function runView(row) {
 function createRunStore({ db, now = () => new Date(), error }) {
   ensureRunsTable(db);
   const VIEW_COLUMNS = 'id, item_id, kind, trigger, started_at, finished_at, outcome, exit_code, duration_ms, missed, summary, terminal_id, run_id, log_truncated, log_removed, (log IS NOT NULL) AS has_log';
-  const insertRow = db.prepare(`INSERT INTO attention_runs (item_id, kind, trigger, started_at, finished_at, outcome, exit_code, duration_ms, missed, summary, terminal_id, run_id)
-    VALUES (@item_id, @kind, @trigger, @started_at, @finished_at, @outcome, @exit_code, @duration_ms, @missed, @summary, @terminal_id, @run_id)`);
+  const insertRow = db.prepare(`INSERT INTO attention_runs (item_id, kind, trigger, started_at, finished_at, outcome, exit_code, duration_ms, missed, summary, terminal_id, run_id, delivery)
+    VALUES (@item_id, @kind, @trigger, @started_at, @finished_at, @outcome, @exit_code, @duration_ms, @missed, @summary, @terminal_id, @run_id, @delivery)`);
   const selectRow = db.prepare(`SELECT ${VIEW_COLUMNS} FROM attention_runs WHERE id = ?`);
   const cutoff = (atMs, days) => new Date(atMs - days * 24 * 60 * 60 * 1000).toISOString();
   // The id of the n-th newest record of an item (1 = the newest), or 0 when it has fewer: an index walk of (item_id, id), at most n entries.
@@ -91,13 +94,14 @@ function createRunStore({ db, now = () => new Date(), error }) {
   // A new record: { item_id, kind, trigger, started_at, outcome, summary, finished_at?, exit_code?, duration_ms?, missed?, terminal_id?, run_id? } -> its id.
   function insert(fields) {
     if (!KINDS.includes(fields.kind) || !TRIGGERS.includes(fields.trigger) || !OUTCOMES.includes(fields.outcome)) throw new Error('not a run record');
-    const finished = fields.outcome === 'running' ? null : (fields.finished_at || fields.started_at);
+    const finished = fields.outcome === 'running' || fields.outcome === 'waiting' ? null : (fields.finished_at || fields.started_at);
     const id = Number(insertRow.run({
       item_id: fields.item_id, kind: fields.kind, trigger: fields.trigger, started_at: fields.started_at, finished_at: finished, outcome: fields.outcome,
       exit_code: Number.isInteger(fields.exit_code) ? fields.exit_code : null,
       duration_ms: Number.isFinite(fields.duration_ms) ? Math.round(fields.duration_ms) : (finished ? Math.max(0, Date.parse(finished) - Date.parse(fields.started_at)) : null),
       missed: Number.isInteger(fields.missed) && fields.missed > 1 ? fields.missed : null,
       summary: clip(fields.summary), terminal_id: fields.terminal_id ? String(fields.terminal_id) : null, run_id: fields.run_id ? String(fields.run_id) : null,
+      delivery: fields.delivery ? JSON.stringify(fields.delivery) : null,
     }).lastInsertRowid);
     prune(fields.item_id, Date.parse(fields.started_at));
     return id;
@@ -113,6 +117,7 @@ function createRunStore({ db, now = () => new Date(), error }) {
     if (fields.summary !== undefined) set.summary = clip(fields.summary);
     if (fields.terminal_id !== undefined) set.terminal_id = fields.terminal_id ? String(fields.terminal_id) : null;
     if (fields.run_id !== undefined) set.run_id = fields.run_id ? String(fields.run_id) : null;
+    if (fields.delivery !== undefined) set.delivery = fields.delivery ? JSON.stringify(fields.delivery) : null;
     if (fields.log && typeof fields.log.log === 'string') {
       set.log = fields.log.log;
       set.log_truncated = fields.log.truncated ? 1 : 0;
@@ -177,9 +182,14 @@ function createRunStore({ db, now = () => new Date(), error }) {
     return { log: row.log, truncated: Boolean(row.log_truncated), bytes: Number.isFinite(row.log_bytes) ? row.log_bytes : Buffer.byteLength(row.log, 'utf8') };
   }
 
+  // The records of prompts that still wait: [{ id, item_id, started_at, delivery }] (the recovery at start).
+  const openDeliveries = () => db.prepare("SELECT id, item_id, started_at, delivery FROM attention_runs WHERE outcome = 'waiting' ORDER BY id").all()
+    .map(row => { let delivery = null; try { delivery = row.delivery ? JSON.parse(row.delivery) : null; } catch { delivery = null; } return { ...row, delivery }; });
+  const rawDelivery = id => { const row = db.prepare('SELECT delivery, outcome FROM attention_runs WHERE id = ?').get(Number(id)); if (!row) return null; try { return { outcome: row.outcome, delivery: row.delivery ? JSON.parse(row.delivery) : null }; } catch { return { outcome: row.outcome, delivery: null }; } };
+
   const removeItem = itemId => db.prepare('DELETE FROM attention_runs WHERE item_id = ?').run(itemId);
 
-  return { insert, update, get, openScript, endOpen, list, log, prune, pruneAll, removeItem };
+  return { insert, update, get, openScript, endOpen, list, log, prune, pruneAll, removeItem, openDeliveries, rawDelivery };
 }
 
 module.exports = { createRunStore, ensureRunsTable, runView, KINDS, TRIGGERS, OUTCOMES, KEEP, KEEP_DAYS, MAX_AGE_DAYS, MAX_PER_ITEM, LIST_MAX, OUTCOME_FILTERS, CAPABILITY };

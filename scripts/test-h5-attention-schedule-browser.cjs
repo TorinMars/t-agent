@@ -442,7 +442,7 @@ async function testChinese(browser) {
   await context.close();
 }
 
-// With the tasks on the main engine a script names its engine (`then_action.instance`, "A script on another engine" in docs/design/attention-schedules.md):
+// With the tasks on the main engine a script names its engine (`then_action.instance`, "A script on another engine" in docs/design/attention-schedule-runs.md):
 // the row line and the edit view use K01's task 1 ("Deploy site"), not this engine's task 1, and a changed script is sent back with K01.
 async function testOtherEngine(browser) {
   const world = makeWorld();

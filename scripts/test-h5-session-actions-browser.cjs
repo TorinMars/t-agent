@@ -52,6 +52,7 @@ async function openPage(browser, { wide, remote, capabilities = ['terminal:contr
     if (pathname === base && method === 'GET') return json(taskList);
     if (remote && pathname === '/api/tasks' && method === 'GET') return json([{ id: 99, title: 'On this machine', status: 'doing' }]);
     if (/\/task-groups$/.test(pathname)) return json([{ key: 'doing', name: 'Doing', sort_order: 1 }]);
+    if (/\/attention\/bound$/.test(pathname)) return json({ items: [] }); // the scheduled tasks bound to the session: none (docs/design/attention-prompt-schedules.md)
     if (!pathname.startsWith(`${base}/`)) return json({ error: 'not mocked' }, 404);
     const rest = pathname.slice(base.length + 1).split('/');
     const taskId = Number(rest[0]);
@@ -177,7 +178,10 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   await confirmNext(page, false);
   for (const [title, name, words] of [...(remote ? [['Terminal 1', 'Delete session', 'Delete this session']] : []), ['Terminal 1', RESTART, 'clears its history']]) {
     await h.openMenu('Beta', title);
+    const seen = (await confirmTexts(page)).length;
     await h.press(h.action(name));
+    // The delete asks the scheduled tasks bound to the session first (a mocked answer), so the question comes a moment later.
+    await page.waitForFunction(count => (window.__confirmSeen || []).length > count, seen);
     const asked = await lastQuestion();
     assert.ok(asked.includes(words), `${label}: the same question (${asked})`);
     assert.ok(asked.includes(title) && asked.includes('Beta'), `${label}: it names the session and the task (${asked})`);

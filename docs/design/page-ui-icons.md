@@ -39,6 +39,7 @@
 | Browser request card (T-Attention "Needs you", `scripts/h5-shell/AttentionBrowserRequests.jsx`) | safety certificate | 4766513 | `shield`, 22px, white on the notice blue; decorative (the card's title is its name) |
 | T-Attention Runs section: Refresh runs / Log expander / Copy log / Download | reload / down / file-copy / download | 4765852 / not looked up (Ant Design `DownOutlined`) / 4766481 / 4767031 | the existing `reload` (20px icon button), `down` (12px, turned 180deg when open, decorative), `copy` and `download` (18px start icons of text buttons) |
 | Older version banner (the warning mark at the start of the task list's banner, `.h5-version-skew`; its close button uses `close`) | warning | not looked up | `warning`, 20px, decorative |
+| Frequent prompt mark (`FrequencyMark` in `Attention.jsx`: the warning mark in the meta line of a Scheduled or Recurring row of a prompt that runs more than 24 times a day, with a tooltip and the same text as `aria-label` and `title`) | warning | not looked up | `warning`, 16px, the warning colour |
 | Session chip (the terminal glyph in the session chip of a T-Attention row) | code library | 4765970 | `terminalKeyboard`, 14px, decorative |
 | Mind maps (the phone drawer's row below the task list, `#h5-tasks-mindmap`) | apartment | 5756280 | `mindmap`, 24px |
 | T-Attention (the phone drawer's row, `#h5-tasks-attention`) | carry out | 4766856 | `attention`, 24px |

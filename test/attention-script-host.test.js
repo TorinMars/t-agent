@@ -1,6 +1,6 @@
 // The script host (services/attention-script-host.js): a script of the main engine's scheduled task that runs in a task of this engine. Starting a run
 // (checks, the earlier terminals removed first, a task that is gone or archived), its state while it runs and after (a long poll that wakes at the end),
-// an end that came before runScript returned, and what an ended run keeps. "A script on another engine" in docs/design/attention-schedules.md.
+// an end that came before runScript returned, and what an ended run keeps. "A script on another engine" in docs/design/attention-schedule-runs.md.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createScriptHost, cleanStart, KEEP_MS } = require('../services/attention-script-host');

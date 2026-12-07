@@ -237,3 +237,85 @@ test('Later and Undo over HTTP: /api (session and token), /v1 and the proxy forw
   assert.deepEqual([(await call('POST', `${older}/3/snooze`, { until: future(1) })).body.error, (await call('POST', `${older}/3/restore`, {})).body.error], ['ATTENTION_SNOOZE_UNSUPPORTED', 'ATTENTION_RESTORE_UNSUPPORTED']);
   for (const target of ['/v1/attention/12/snooze', '/v1/attention/12/restore']) assert.equal(checkTunnelTarget(target), target);
 });
+
+// "The frequency warning", "Pause" and "Deleting a session" in docs/design/attention-prompt-schedules.md, over HTTP.
+const every10 = { kind: 'repeat', rule: { freq: 'minutes', interval: 10 } };
+test('a save of a frequent prompt answers warnings over /api, /v1 and the proxy; only the person may acknowledge it', async () => {
+  sessions.states.set('1:agent-1', 'idle');
+  const action = extra => ({ kind: 'prompt', task_id: 1, terminal_id: 'agent-1', text: 'Status?', ...extra });
+  const made = await call('POST', `${local}/api/attention`, { title: 'Often', schedule: every10, then_action: action() });
+  assert.equal(made.status, 201);
+  assert.deepEqual(made.body.warnings.map(entry => [entry.code, entry.runs_per_day]), [['PROMPT_FREQUENT', 144]]);
+  assert.match(made.body.warnings[0].message, /^This prompt runs 144 times a day\. /);
+  assert.equal((await call('GET', `${local}/api/attention/${made.body.id}`)).body.item.warnings, undefined, 'a read has no warnings');
+  const hourly = await call('PATCH', `${local}/api/attention/${made.body.id}`, { schedule: { kind: 'repeat', rule: { freq: 'hours', interval: 1 } } }, bearer(cliToken));
+  assert.deepEqual([hourly.status, hourly.body.warnings], [200, undefined]);
+  const agentTry = await call('PATCH', `${local}/api/attention/${made.body.id}`, { schedule: every10, then_action: action({ frequency_ack_at: new Date().toISOString() }) }, bearer(terminalToken));
+  assert.deepEqual([agentTry.status, agentTry.body.error], [403, 'FREQUENCY_ACK_NEEDS_PERSON']);
+  const person = await call('PATCH', `${local}/api/attention/${made.body.id}`, { schedule: every10, then_action: action({ frequency_ack_at: new Date().toISOString() }) });
+  assert.deepEqual([person.status, typeof person.body.then_action.frequency_ack_at, person.body.warnings.length], [200, 'string', 1]);
+  const v1 = await call('POST', `${engine}/v1/attention`, { title: 'Often v1', schedule: every10, then_action: action() }, engineAuth);
+  assert.deepEqual([v1.status, v1.body.warnings[0].code], [201, 'PROMPT_FREQUENT']);
+  const via = `${proxy}/api/remote-servers/${ids.engine}/attention`;
+  const proxied = await call('POST', via, { title: 'Often proxied', schedule: every10, then_action: action() });
+  assert.deepEqual([proxied.status, proxied.body.warnings[0].runs_per_day], [201, 144]);
+});
+
+test('pause and resume over /api (session, CLI token, terminal token), /v1 and the proxy; a terminal\'s token cannot resume a script; an older engine answers 501', async () => {
+  const capabilities = (await call('GET', `${engine}/v1/info`, undefined, engineAuth)).body.capabilities;
+  for (const name of ['attention:prompt-delivery', 'attention:pause', 'attention:bound']) assert.ok(capabilities.includes(name), name);
+  const made = await call('POST', `${local}/api/attention`, { title: 'Weekly review', schedule: weekly });
+  const paused = await call('POST', `${local}/api/attention/${made.body.id}/pause`, { reason: 'Away' }, bearer(terminalToken));
+  assert.deepEqual([paused.status, paused.body.schedule_state, paused.body.next_at], [200, 'paused', null]);
+  assert.equal((await call('POST', `${local}/api/attention/${made.body.id}/pause`, {})).body.schedule_state, 'paused', 'again: no change');
+  const resumed = await call('POST', `${local}/api/attention/${made.body.id}/resume`, {}, bearer(cliToken));
+  assert.deepEqual([resumed.status, resumed.body.schedule_state, typeof resumed.body.next_at], [200, 'waiting', 'string']);
+  assert.equal((await call('POST', `${local}/api/attention/abc/pause`, {})).status, 404);
+  const script = await call('POST', `${local}/api/attention`, { title: 'Script', schedule: weekly, then_action: { kind: 'script', task_id: 1, script: 'true' } });
+  await call('POST', `${local}/api/attention/${script.body.id}/pause`, {}, bearer(terminalToken));
+  const refused = await call('POST', `${local}/api/attention/${script.body.id}/resume`, {}, bearer(terminalToken));
+  assert.deepEqual([refused.status, refused.body.error], [403, 'SCRIPT_NEEDS_PERSON']);
+  assert.equal((await call('POST', `${local}/api/attention/${script.body.id}/resume`, {}, bearer(cliToken))).status, 200);
+  const remote = await call('POST', `${engine}/v1/attention`, { title: 'Remote weekly', schedule: weekly }, engineAuth);
+  assert.equal((await call('POST', `${engine}/v1/attention/${remote.body.id}/pause`, {}, engineAuth)).body.schedule_state, 'paused');
+  assert.equal((await call('POST', `${engine}/v1/attention/${remote.body.id}/resume`, {}, engineAuth)).body.schedule_state, 'waiting');
+  const via = `${proxy}/api/remote-servers/${ids.engine}/attention`;
+  assert.equal((await call('POST', `${via}/${remote.body.id}/pause`, {})).body.schedule_state, 'paused');
+  assert.equal((await call('POST', `${via}/${remote.body.id}/resume`, {})).body.schedule_state, 'waiting');
+  const older = `${proxy}/api/remote-servers/${ids.older}/attention`;
+  assert.deepEqual([(await call('POST', `${older}/3/pause`, {})).body.error, (await call('POST', `${older}/3/resume`, {})).body.error], ['ATTENTION_PAUSE_UNSUPPORTED', 'ATTENTION_PAUSE_UNSUPPORTED']);
+  for (const target of ['/v1/attention/12/pause', '/v1/attention/12/resume', '/v1/attention/12/stop-waiting', '/v1/attention/bound?sessions=a%7C1%7Ct']) assert.equal(checkTunnelTarget(target), target);
+});
+
+test('the bound route lists the prompt schedules of a session or a task for every token, through /v1 and the proxy; an older engine answers 501; a session deleted elsewhere is told to the main', async () => {
+  sessions.states.set('2:agent-9', 'idle');
+  sessions.states.set('2:agent-8', 'idle');
+  const instance = ''; // this test's service has no instance id of its own: its keys are `|<task>|<terminal>`
+  const prompt = (title, terminal) => call('POST', `${local}/api/attention`, { title, schedule: weekly, then_action: { kind: 'prompt', task_id: 2, terminal_id: terminal, text: 'hi' } });
+  const a = await prompt('Bound A', 'agent-9');
+  const b = await prompt('Bound B', 'agent-8');
+  await call('POST', `${local}/api/attention/${b.body.id}/pause`, {});
+  const query = `sessions=${encodeURIComponent(`${instance}|2|agent-9`)}`;
+  for (const headers of [{}, bearer(cliToken), bearer(terminalToken)]) {
+    const answer = await call('GET', `${local}/api/attention/bound?${query}`, undefined, headers);
+    assert.deepEqual([answer.status, answer.body.items.map(entry => entry.title)], [200, ['Bound A']]);
+    assert.deepEqual(Object.keys(answer.body.items[0]).sort(), ['id', 'next_at', 'paused', 'schedule_text', 'title']);
+  }
+  const task = await call('GET', `${local}/api/attention/bound?tasks=${encodeURIComponent(`${instance}|2`)}`);
+  assert.deepEqual(task.body.items.map(entry => [entry.title, entry.paused]).sort(), [['Bound A', false], ['Bound B', true]]);
+  assert.deepEqual((await call('GET', `${local}/api/attention/bound`)).body.items, []);
+  const via = `${proxy}/api/remote-servers/${ids.engine}/attention`;
+  assert.equal((await call('GET', `${via}/bound?${query}`)).status, 200);
+  assert.equal((await call('GET', `${engine}/v1/attention/bound?${query}`, undefined, engineAuth)).status, 200);
+  const older = `${proxy}/api/remote-servers/${ids.older}/attention`;
+  assert.deepEqual([(await call('GET', `${older}/bound?${query}`)).status, (await call('GET', `${older}/bound?${query}`)).body.error], [501, 'ATTENTION_BOUND_UNSUPPORTED']);
+  const closed = `${proxy}/api/remote-servers/${ids.closed}/attention`;
+  assert.equal((await call('GET', `${closed}/bound?${query}`)).status, 502);
+  // The terminal was deleted outside the page: the engine tells the owner of the schedule; only the session of the owner or a link may.
+  const told = await call('POST', `${local}/api/attention/session-deleted`, { instance: null, task_id: 2, terminal_id: 'agent-9' });
+  assert.deepEqual([told.status, told.body.count], [200, 1]);
+  const events = await call('GET', `${local}/api/attention/${a.body.id}`);
+  assert.ok(events.body.events.some(event => event.type === 'bound_session_deleted'));
+  assert.equal((await call('POST', `${local}/api/attention/session-deleted`, { instance: null, task_id: 2, terminal_id: 'agent-9' }, bearer(cliToken))).status, 403, 'a CLI token cannot');
+  assert.equal((await call('POST', `${local}/api/attention/session-deleted`, { instance: 7 })).status, 400);
+});

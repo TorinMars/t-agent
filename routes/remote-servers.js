@@ -999,6 +999,20 @@ router.get('/:id/attention/stream', async (req, res) => {
 });
 router.get('/:id/attention', proxyAttention('GET', attentionListPath));
 router.post('/:id/attention', proxyAttention('POST', () => '', { success: 201 }));
+// The prompt schedules bound to some sessions or tasks of that engine (capability attention:bound): asked before the page deletes a session or a task. There is no
+// copy of it: an engine that cannot be reached answers an error, and the page says it could not check.
+router.get('/:id/attention/bound', async (req, res) => {
+  const target = remoteTarget(req, res);
+  if (!target) return;
+  const query = new URLSearchParams();
+  for (const key of ['sessions', 'tasks']) if (typeof req.query[key] === 'string') query.set(key, req.query[key]);
+  try {
+    await getRemoteAttention().supported(target.row, target.token);
+    if (!(await getRemoteAttention().has(target.row, require('../services/attention-schedule').BOUND_CAPABILITY, target.token))) return res.status(501).json({ error: 'ATTENTION_BOUND_UNSUPPORTED', message: 'This device runs an older version that cannot list the scheduled tasks of a session; update it first' });
+    res.set('Cache-Control', 'no-store');
+    return res.json(await getRemoteAttention().call(target.row, { method: 'GET', path: `/bound?${query.toString()}`, token: target.token }));
+  } catch (error) { return sendRemoteAttentionError(res, error); }
+});
 router.get('/:id/attention/:itemId', checkAttentionId, proxyAttention('GET', attentionItemPath));
 router.patch('/:id/attention/:itemId', checkAttentionId, proxyAttention('PATCH', attentionItemPath));
 // ?children=lift|delete is passed on (capability attention:delete-children; an older engine ignores it and keeps answering 409 HAS_CHILDREN).
@@ -1035,8 +1049,13 @@ const capableFor = (capability, error, message) => async (req, res, next) => {
 const snoozeCapable = capableFor(require('../services/attention-schedule').SNOOZE_CAPABILITY, 'ATTENTION_SNOOZE_UNSUPPORTED', 'This device runs an older version without Later; update it first');
 const restoreCapable = capableFor(require('../services/attention-schedule').RESTORE_CAPABILITY, 'ATTENTION_RESTORE_UNSUPPORTED', 'This device runs an older version without Undo for scheduled tasks; update it first');
 router.post('/:id/attention/:itemId/snooze', checkAttentionId, snoozeCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/snooze`, { sub: () => '/snooze' }));
+// Pause and resume (capability attention:pause), and stopping the wait of a prompt for its session: the owner's POST /:id/pause, /resume and /stop-waiting.
+const pauseCapable = capableFor(require('../services/attention-schedule').PAUSE_CAPABILITY, 'ATTENTION_PAUSE_UNSUPPORTED', 'This device runs an older version without pause; update it first');
+router.post('/:id/attention/:itemId/pause', checkAttentionId, pauseCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/pause`, { sub: () => '/pause' }));
+router.post('/:id/attention/:itemId/resume', checkAttentionId, pauseCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/resume`, { sub: () => '/resume' }));
+router.post('/:id/attention/:itemId/stop-waiting', checkAttentionId, pauseCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/stop-waiting`, { sub: () => '/stop-waiting' }));
 router.post('/:id/attention/:itemId/restore', checkAttentionId, restoreCapable, proxyAttention('POST', req => `${attentionItemPath(req)}/restore`, { sub: () => '/restore' }));
-// Run records (capability attention:runs, "Run records" in docs/design/attention-schedules.md): read on the owner, where they live. An engine without
+// Run records (capability attention:runs, "Run records" in docs/design/attention-schedule-runs.md): read on the owner, where they live. An engine without
 // the capability answers 501 ATTENTION_RUNS_UNSUPPORTED; while the owner is offline the copy refuses with 409 ATTENTION_OWNER_OFFLINE (the copies never
 // carry records or logs).
 const RUNS_CAPABILITY = require('../services/attention-runs').CAPABILITY;
@@ -1061,7 +1080,7 @@ function runsPath(req) {
 }
 router.get('/:id/attention/:itemId/runs', checkAttentionId, runsCapable, proxyAttention('GET', runsPath, { sub: () => '/runs' }));
 router.get('/:id/attention/:itemId/runs/:runId/log', checkAttentionId, checkRunId, runsCapable, proxyAttention('GET', req => `${attentionItemPath(req)}/runs/${encodeURIComponent(req.params.runId)}/log`, { sub: () => '/runs/log' }));
-// The permissions of a script (its schedule grant, "Schedule grants" in docs/design/attention-schedules.md): read and changed on the owner, where the
+// The permissions of a script (its schedule grant, "Schedule grants" in docs/design/attention-schedule-runs.md): read and changed on the owner, where the
 // item is; the owner asks the engine that runs the script. An owner without the routes answers 404 (the page then says nothing); while the owner is
 // offline the copy refuses with 409 ATTENTION_OWNER_OFFLINE.
 router.get('/:id/attention/:itemId/grant', checkAttentionId, proxyAttention('GET', req => `${attentionItemPath(req)}/grant`, { sub: () => '/grant' }));

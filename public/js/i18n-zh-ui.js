@@ -3939,6 +3939,8 @@ I18n.add({
   "The action changed": "动作已更改",
   "The script moved to another engine": "脚本已移到另一台引擎",
   "Revoked by you": "已由你撤销",
+  "Replaced by a new authorization": "已被新的授权取代",
+  "The script moved to another task": "脚本已移到另一个任务",
   "The script changed": "脚本已更改",
   "Script permissions issued": "已签发脚本权限",
   "Script permissions revoked": "已撤销脚本权限",

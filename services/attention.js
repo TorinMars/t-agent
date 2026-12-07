@@ -1808,7 +1808,7 @@ function defaultService() {
 
 module.exports = {
   createAttentionService, defaultService, ensureTreeColumns, ensureScheduleColumns, rowToItem, groupOf, GROUPS, AttentionError, PAIRING, TOKEN_SCOPES, ACTIVITY_KINDS, PENDING_KINDS, STATUSES, PRIORITIES, FINISHED, LIMITS, TOKEN_PATTERN, hashToken,
-  recentFinishedOf, DELETE_CHILDREN_CAPABILITY,
+  recentFinishedOf, DELETE_CHILDREN_CAPABILITY, GRANT_REASONS,
   // In-process subscribers (notifiers) of this server's list.
   onChange: fn => defaultService().onChange(fn),
 };

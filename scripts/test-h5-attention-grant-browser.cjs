@@ -21,6 +21,8 @@ const local = (month, day, hour, minute = 0) => new Date(2026, month - 1, day, h
 const SHEET = '#h5-attention-sheet';
 const EDIT = '#h5-attention-edit';
 const ALL = ['browser', 'oss', 'notify', 'mindmap'];
+// The history of "Revoked backup": the grant ended with one of the fixed English reasons (the page translates it).
+const REVOKED_EVENT = { id: 901, item_id: 3, at: local(11, 29, 9, 0), type: 'grant_revoked', actor: '', data: { reason: 'The script changed' } };
 
 const NONE = { schedule: null, then_action: null, next_at: null, schedule_state: null, runs: 0, last_fired_at: null, last_done_at: null };
 const node = (id, title, status, order, extra = {}) => ({
@@ -81,7 +83,7 @@ async function attention(world, base, rest, method, body, json) {
     return json(world.grants[base][id]);
   }
   const one = rest.match(/^\/(\d+)$/);
-  if (one && method === 'GET') return json({ item: db.items.find(entry => entry.id === Number(one[1])), events: [] });
+  if (one && method === 'GET') return json({ item: db.items.find(entry => entry.id === Number(one[1])), events: one[1] === '3' ? [REVOKED_EVENT] : [] });
   if (one && method === 'PATCH') {
     world.patches.push({ id: Number(one[1]), body });
     const item = db.items.find(entry => entry.id === Number(one[1]));
@@ -127,13 +129,14 @@ async function serve(world, route) {
   return json({ error: 'not mocked' }, 404);
 }
 
-async function openPage(browser, world, { viewport, touch = true }) {
+async function openPage(browser, world, { viewport, touch = true, language = null }) {
   const scale = SHOTS ? { deviceScaleFactor: touch ? 3 : 1 } : {};
   const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...scale });
   const page = await context.newPage();
   await page.clock.setFixedTime(NOW);
   page.on('pageerror', error => world.errors.push(error.message));
-  await page.addInitScript(() => {
+  await page.addInitScript(lang => {
+    if (lang) localStorage.setItem('ta-lang', lang);
     // Plain HTTP has no Clipboard API: copyText falls back to a selected text area and the copy command; what it copied is kept here.
     document.addEventListener('copy', () => { const el = document.querySelector('body > textarea[readonly]'); window.copied = el ? el.value : String(getSelection()); }, true);
     window.WebSocket = class {
@@ -156,7 +159,7 @@ async function openPage(browser, world, { viewport, touch = true }) {
       createOscillator() { return { type: '', frequency: {}, connect() {}, start() {}, stop() {} }; }
       createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
     };
-  });
+  }, language);
   await page.route(`${ORIGIN}/**`, route => serve(world, route));
   await page.goto(`${ORIGIN}/h5`);
   const how = touch ? 'tap' : 'click';
@@ -330,6 +333,18 @@ async function testPhone(browser) {
   await context.close();
 }
 
+// The revoke reason in the history is translated: the sentence and the reason, in English and in Chinese.
+async function testHistoryLanguage(browser, language, expected) {
+  const world = makeWorld();
+  const { context, page } = await openPage(browser, world, { viewport: { width: 1440, height: 900 }, touch: false, language });
+  await openSheet(page, 'click');
+  await editView(page, 'local:3', 'click');
+  await page.locator('#h5-attention-history .h5-attention-event').first().waitFor();
+  assert.equal((await page.locator('#h5-attention-history .h5-attention-sentence').first().textContent()).trim(), expected);
+  assert.deepEqual(world.errors, []);
+  await context.close();
+}
+
 async function testComputer(browser) {
   const world = makeWorld();
   const { context, page } = await openPage(browser, world, { viewport: { width: 1440, height: 900 }, touch: false });
@@ -344,7 +359,7 @@ async function testComputer(browser) {
 (async () => {
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   try {
-    for (const [name, test] of [['phone 390 touch', testPhone], ['computer 1440 mouse', testComputer]]) {
+    for (const [name, test] of [['phone 390 touch', testPhone], ['computer 1440 mouse', testComputer], ['history reason in English', b => testHistoryLanguage(b, null, 'Script permissions revoked: The script changed')], ['history reason in Chinese', b => testHistoryLanguage(b, 'zh', '已撤销脚本权限: 脚本已更改')]]) {
       await test(browser);
       console.log(`  ${name}: ok`);
     }

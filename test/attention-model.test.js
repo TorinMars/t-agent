@@ -719,3 +719,9 @@ test('jump back: a task on the main engine names the engine of its session (tage
   assert.equal(localInstanceOf([{ key: 'remote:1', instanceId: 'x' }, { key: 'local', instanceId: 'engine-me' }]), 'engine-me');
   assert.equal(localInstanceOf([]), null);
 });
+
+test('a revoked schedule grant is a note whose reason is one of the fixed English reasons the page translates', async () => {
+  const { eventSentences } = await load();
+  assert.deepEqual(eventSentences({ id: 1, type: 'grant_revoked', data: { reason: 'The script changed' } }), [{ key: 'Script permissions revoked', text: 'The script changed', kind: 'note', reason: true }]);
+  assert.deepEqual(eventSentences({ id: 2, type: 'grant_issued', data: {} }), [{ key: 'Script permissions issued', text: '', kind: 'note' }]);
+});

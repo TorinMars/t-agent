@@ -515,4 +515,15 @@ I18n.add({
   '{1}, the main engine, is offline. Shared settings can be changed when it is back.': '主引擎 {1} 已离线。等它回来后才能修改共享设置。',
   'This device is not linked to {1}, the main engine. Link it to change shared settings.': '本机没有链接到主引擎 {1}。链接后才能修改共享设置。',
   'Update {1} to change shared settings.': '请先升级 {1}，才能修改共享设置。',
+
+  // ---- Schedule grants: the revoke reason inside a relay message ("The authorization of the scheduled task {1} was revoked: {2}"; lib/terminal-relay-auth.js
+  // lower-cases its first letter, so {2} arrives as one of these) ----
+  'the scheduled task was deleted': '定时任务已删除',
+  'the script was removed': '脚本已移除',
+  'the action changed': '动作已更改',
+  'the script moved to another engine': '脚本已移到另一台引擎',
+  'revoked by you': '已由你撤销',
+  'the script changed': '脚本已更改',
+  'replaced by a new authorization': '已被新的授权取代',
+  'the script moved to another task': '脚本已移到另一个任务',
 });

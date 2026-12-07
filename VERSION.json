@@ -1,9 +1,9 @@
 {
-  "app_version": "2.213.0",
+  "app_version": "2.214.0",
   "api_version": 1,
   "schema_version": 31,
   "min_remote_api_version": 1,
   "max_remote_api_version": 1,
-  "published_at": "2026-12-06T10:16:53.324Z",
+  "published_at": "2026-12-07T05:01:04.864Z",
   "release_url": "https://github.com/TorinMars/t-agent/releases"
 }

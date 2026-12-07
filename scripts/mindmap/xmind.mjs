@@ -4,27 +4,12 @@
 // document as plain text (doc.mjs `sanitizeDoc` runs on the result).
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { DocError, LIMITS, newId, safeLink, sanitizeDoc } from './doc.mjs';
+import { escapeXml, iconsFor } from './text-formats.mjs';
 
+export { escapeXml, iconsFor }; // they live in text-formats.mjs (no package behind it); kept here for the code that imports them from this file
 export const XMIND_LIMITS = { file: 64 * 1024 * 1024, entry: 16 * 1024 * 1024 };
 
 export class XmindError extends Error {}
-
-// Marker ids of XMind and the symbol shown for them. The ids are kept on the topic (`markers`), so a marker with no symbol still survives a round trip.
-const MARKER_ICONS = [
-  [/^priority-(\d)$/, m => `${m[1]}️⃣`],
-  [/^task-done$/, () => '✅'],
-  [/^task-pause$/, () => '⏸️'],
-  [/^task-/, () => '⏳'],
-  [/^flag-/, () => '🚩'],
-  [/^star-/, () => '⭐'],
-  [/^smiley-/, () => '🙂'],
-];
-export function iconsFor(markers) {
-  return markers.map(id => {
-    for (const [re, make] of MARKER_ICONS) { const m = re.exec(id); if (m) return make(m); }
-    return null;
-  }).filter(Boolean);
-}
 
 export const looksLikeZip = bytes => bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 3 || bytes[2] === 5) && (bytes[3] === 4 || bytes[3] === 6);
 
@@ -236,14 +221,6 @@ export function buildXmind({ title, data, creator = 'T-Agent' }) {
     'content.json': strToU8(content), 'metadata.json': strToU8(metadata), 'manifest.json': strToU8(manifest),
     'content.xml': strToU8(contentXml(sheet)), 'meta.xml': strToU8(META_XML), 'META-INF/manifest.xml': strToU8(MANIFEST_XML),
   }, { level: 6 });
-}
-
-// XML text: characters XML 1.0 does not allow are dropped (they would make the whole file unreadable), the rest is escaped. In an attribute, line breaks and tabs are
-// written as character references, or a parser would turn them into spaces.
-const NOT_XML = /[^\t\n\r\x20-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
-const XML_ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;', '\n': '&#10;', '\r': '&#13;', '\t': '&#9;' };
-export function escapeXml(value, { attribute = true } = {}) {
-  return String(value == null ? '' : value).replace(NOT_XML, '').replace(attribute ? /[&<>"'\n\r\t]/g : /[&<>"'\r]/g, ch => XML_ENTITIES[ch]);
 }
 
 const META_XML = '<?xml version="1.0" encoding="UTF-8" standalone="no"?><meta xmlns="urn:xmind:xmap:xmlns:meta:2.0" version="2.0"/>';

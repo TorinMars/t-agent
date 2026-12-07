@@ -151,6 +151,10 @@ app.use('/api/tcli', require('./routes/browser-sites').createSiteRelayRouter());
 // The notify relay (routes/tcli-notify.js, `tcli notify` in a T-Agent terminal): a direct message to the user through the notifiers, same credential
 // and this-machine rule; the message is sent by the T-Attention notifiers made above.
 app.use('/api/tcli', require('./routes/tcli-notify').createNotifyRelayRouter({ notify: () => attentionNotify }));
+// The mind map relay (routes/tcli-mindmap.js, `tcli mindmap` in a T-Agent terminal): same credential and this-machine rule; behind the gate it is the page's
+// own mind map router over the same service and the same sync as /api/mindmaps below, and it reads its own bodies after the credential check.
+const mindmapSyncOf = () => (config.mindmapSyncEnabled ? require('./services/mindmap-sync').getMindmapSync() : null);
+app.use('/api/tcli', require('./routes/tcli-mindmap').createMindmapRelayRouter({ service: require('./services/mindmap').getMindmapService(), sync: mindmapSyncOf }));
 // The link relay (routes/open-link.js): a web link a program in a T-Agent terminal opens (the open / xdg-open / $BROWSER shims) goes to the page
 // that shows that terminal; same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
@@ -268,7 +272,7 @@ app.use('/api/attention/widget/settings', attentionWidgetRoutes.settings);
 app.use('/api/attention', attentionRoutes.router);
 // The same service instance as /v1/mindmaps (routes/engine-v1.js), so writes of one map run one at a time whichever path they come in by.
 // The page's list, reads and writes go through the sync (services/mindmap-sync.js): a company computer reads through its home; off, the service alone.
-app.use('/api/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: () => (config.mindmapSyncEnabled ? require('./services/mindmap-sync').getMindmapSync() : null) }));
+app.use('/api/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: mindmapSyncOf }));
 app.use('/api/system', require('./routes/system'));
 app.use('/api/oss', require('./routes/oss').createOssRouter());
 // The site capability library the Settings "Site library" viewer reads (routes/browser-sites.js); the session check is the /api gate above.
@@ -363,7 +367,7 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
     // The T-Attention tasks the main engine serves to the other engines' pages, commands and listeners (services/attention-main.js): the item routes of /attention.
     ['/attention-home', require('./routes/attention-home').createAttentionHomeRouter({ items: () => attentionRoutes.router, main: require('./services/attention-main').getAttentionMain() })],
     // The person's own data the main engine serves to the others' pages (services/personal-home.js): the mind maps, through the same router as /api/mindmaps.
-    ['/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: () => (config.mindmapSyncEnabled ? require('./services/mindmap-sync').getMindmapSync() : null) })],
+    ['/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: mindmapSyncOf })],
   ]));
   // What the main engine runs for another engine's page, per feature (POST /v1/personal-home; the next features register here too).
   require('./services/personal-home').getPersonalHome().register(require('./services/mindmap-sync').FEATURE, { allow: require('./services/mindmap-sync').allowsHomeRequest });

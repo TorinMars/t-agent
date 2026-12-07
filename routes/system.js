@@ -160,20 +160,20 @@ router.post('/app-pairing', async (req, res) => {
 });
 
 // For the "Android app" part of Settings › Info (AndroidApp.jsx; "Getting the app" in docs/design/android-app.md) and the app's own update
-// check: the APK this engine built (services/android-apk.js), and the file itself. Both read only and behind the login like every /api route.
+// check: the app this engine offers (services/android-apk.js: its own build, or the one of its version fetched from the GitHub Release), and the
+// file itself. Both behind the login like every /api route; asking may start the fetch.
 router.get('/android-app', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(require('../services/android-apk').sharedAndroidApk().info());
 });
 router.get('/android-app/apk', (req, res) => {
-  const apk = require('../services/android-apk').sharedAndroidApk();
-  const info = apk.info();
-  if (!info.available) return res.status(404).json({ error: 'ANDROID_APP_NOT_BUILT' });
+  const app = require('../services/android-apk').sharedAndroidApk().current();
+  if (!app) return res.status(404).json({ error: 'ANDROID_APP_NOT_BUILT' });
   res.set('Cache-Control', 'no-store');
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('Content-Type', 'application/vnd.android.package-archive');
-  res.set('Content-Disposition', `attachment; filename="${info.file_name}"`);
-  res.sendFile(apk.apkPath, { headers: { 'Content-Type': 'application/vnd.android.package-archive' } }, error => {
+  res.set('Content-Disposition', `attachment; filename="t-agent-${app.version}.apk"`);
+  res.sendFile(app.file, { headers: { 'Content-Type': 'application/vnd.android.package-archive' } }, error => {
     if (error && !res.headersSent) res.status(404).json({ error: 'ANDROID_APP_NOT_BUILT' });
   });
 });

@@ -24,7 +24,8 @@
 // (the handle, the hint, a vertical drag scrolling nothing, a tap doing nothing, the whole gesture, then scrolling once there is history); a computer
 // with a mouse (the terminal box 4px from the right, xterm's own scrollbar not hidden, a left-button vertical drag on the handle scrolling with the
 // keyboard left in the terminal, the slide with the button held, the copy at the mouseup, Escape, the long press and the snap); no horizontal
-// overflow. H5_SHOT_DIR=<dir> saves screenshots.
+// overflow; the Android app told where the handle is ("The mouse handle in the Android app" in docs/design/android-app.md: `window.tagentGesture`
+// gets the touch box widened to the screen's edge, a new place after a move, 'none' when the terminal goes). H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -50,6 +51,9 @@ async function openPage(browser, { touch = true, viewport = { width: 390, height
     };
     window.WebSocket.OPEN = 1;
     window.WebSocket.CONNECTING = 0;
+    // The Android app's listener for the handle's place (apps/android: WebView puts it on the window by its name); every message is kept.
+    window.__gesture = [];
+    window.tagentGesture = { postMessage: value => window.__gesture.push(value) };
     // The clipboard spy: every write the page makes, in order; `refuse` makes the browser say no (as iOS does without a user activation).
     window.copied = [];
     window.refuse = false;
@@ -225,6 +229,19 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.ok(Math.abs(hd.bar.y - (hd.box.bottom - 68)) < 0.5, `low, clear of the key row: its centre 68px above the terminal's bottom (${hd.bar.y}, ${hd.box.bottom})`);
     assert.equal(hd.touchAction, 'none');
     const handleHome = hd;
+    // The Android app is told where the handle is: its touch box widened to the right edge of the view, 8px taller above and below.
+    const gestureOf = (box, edge) => {
+      const x = edge === 'left' ? 0 : Math.floor(box.x);
+      const to = edge === 'left' ? Math.ceil(box.x + box.w) : Math.max(390, Math.ceil(box.x + box.w));
+      const y = Math.max(0, Math.floor(box.y - 8));
+      return `${x},${y},${to - x},${Math.ceil(box.y + box.h + 8) - y}`;
+    };
+    const gesture = () => page.evaluate(() => window.__gesture.slice());
+    await page.waitForFunction(() => window.__gesture.at(-1) && window.__gesture.at(-1) !== 'none');
+    const gestureHome = await gesture();
+    assert.equal(gestureHome.at(-1), gestureOf({ x: hd.hit.x, y: hd.hit.y, w: hd.hit.w, h: hd.hit.h }, 'right'), 'the handle\'s place at the right edge is reported');
+    assert.ok(gestureHome.every((value, index) => index === 0 || value !== gestureHome[index - 1]), `an unchanged place is not sent again (${JSON.stringify(gestureHome)})`);
+    assert.ok(gestureHome.at(-1).split(',').every(part => /^\d+$/.test(part)) && Number(gestureHome.at(-1).split(',')[0]) + Number(gestureHome.at(-1).split(',')[2]) === 390, 'whole pixels, up to the edge of the view');
     const hint = page.locator('#h5-mouse-ball-hint');
     await hint.waitFor({ state: 'visible', timeout: 3000 });
     assert.equal(await hint.textContent(), 'Drag to scroll, slide left for the mouse');
@@ -825,6 +842,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.equal((await handleBox()).state, 'idle', 'not before 500 ms');
     await touch('touchMove', hd.bar.x - 2, hd.bar.y + 2); // within the 6px slop: still a hold
     await page.waitForFunction(() => document.getElementById('h5-mouse-handle').dataset.state === 'move', null, { timeout: 2000 });
+    const gestureBeforeMove = (await gesture()).length;
     let hm = await handleBox();
     assert.deepEqual([hm.bar.w, hm.bar.h, hm.bar.bg], [18, 84, 'rgba(144, 202, 249, 0.9)'], 'bigger and blue');
     assert.notEqual(hm.bar.shadow, 'none', 'lifted with a shadow');
@@ -837,6 +855,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await glide({ x: hd.bar.x - 2, y: hd.bar.y + 2 }, { x: 100, y: 300 }, { steps: 10 });
     hm = await handleBox();
     assert.ok(Math.abs(hm.bar.x - (100 + 2)) < 1.5 && Math.abs(hm.bar.y - (300 - 2)) < 1.5, `it follows the finger (${JSON.stringify(hm.bar)})`);
+    assert.equal((await gesture()).length, gestureBeforeMove, 'nothing is sent while the handle is moved');
     assert.deepEqual((await states()).filter(name => name !== 'idle'), [], 'no ball while it is moved');
     await shot('handle-move');
     // Kept inside the terminal: not into the key row, not over the header.
@@ -863,6 +882,11 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.deepEqual((await states()).filter(name => name !== 'idle'), [], 'no ball from the move');
     assert.deepEqual(await copied(), [], 'nothing copied by the move');
     await shot('handle-left');
+    // At rest on the left edge the app is told the new place: from x 0.
+    await page.waitForFunction(count => window.__gesture.length > count, gestureBeforeMove);
+    const gestureLeft = (await gesture()).at(-1);
+    assert.equal(gestureLeft, gestureOf({ x: hd.hit.x, y: hd.hit.y, w: hd.hit.w, h: hd.hit.h }, 'left'), 'the handle\'s place at the left edge is reported');
+    assert.ok(gestureLeft.startsWith('0,'), `from the left edge of the view (${gestureLeft})`);
     // On the left edge it is mirrored: a slide to the left (toward the edge) does nothing, a slide to the right pulls the ball out.
     await touch('touchStart', hd.bar.x + 20, hd.bar.y);
     await glide({ x: hd.bar.x + 20, y: hd.bar.y }, { x: hd.bar.x - 4, y: hd.bar.y + 2 }, { steps: 4 });
@@ -931,6 +955,8 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.equal(await page.locator('#h5-mouse-ball-hint').isVisible(), false, 'the hint is shown once per device');
     hd = await handleBox();
     assert.deepEqual([hd.display, hd.edge, Math.round(hd.bar.x), Math.round(hd.bar.y)], ['block', 'left', Math.round(handleKept.bar.x), Math.round(handleKept.bar.y)], 'the handle comes back where it was left on this device');
+    await page.waitForFunction(() => window.__gesture.at(-1) && window.__gesture.at(-1) !== 'none');
+    assert.equal((await page.evaluate(() => window.__gesture.at(-1))), gestureOf({ x: hd.hit.x, y: hd.hit.y, w: hd.hit.w, h: hd.hit.h }, 'left'), 'after a reload the app is told the kept place (a stored fraction can differ by a pixel)');
     // With the handle on the left edge the hint is mirrored (shown again only because the stored mark is removed here).
     await page.evaluate(() => localStorage.removeItem('h5-mouse-ball-hinted'));
     await page.reload();
@@ -943,6 +969,12 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.ok(leftHintBox.x >= hd.box.left + 24 - 0.5 && leftHintBox.x + leftHintBox.width <= 390, `toward the inside of the left handle, on the screen (${JSON.stringify(leftHintBox)})`);
     await shot('hint-left');
     assert.equal(await page.locator('#h5-mouse-ball-switch').count(), 0);
+    // While no terminal is shown (here: the copy view is open) the app is told there is no handle, so its exclusion area goes; it comes back with the terminal.
+    const shown = await page.evaluate(() => window.__gesture.at(-1));
+    await page.evaluate(() => window.H5UI.set({ copyText: 'copy view' }));
+    await page.waitForFunction(() => window.__gesture.at(-1) === 'none', null, { timeout: 3000 });
+    await page.evaluate(() => window.H5UI.set({ copyText: null }));
+    await page.waitForFunction(value => window.__gesture.at(-1) === value, shown, { timeout: 3000 });
     assert.deepEqual(errors, [], 'no page errors');
     await context.close();
 

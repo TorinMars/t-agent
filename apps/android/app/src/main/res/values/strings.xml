@@ -61,11 +61,12 @@
     <string name="settings_version_value">App %1$s</string>
     <string name="settings_version_value_engine">App %1$s · engine %2$s</string>
     <string name="settings_update">Update to %1$s</string>
-    <string name="settings_update_detail">Downloads the new app from your engine and opens the installer.</string>
+    <string name="settings_update_ready">Install version %1$s</string>
+    <string name="settings_update_detail">The app updates itself from your engine when you leave it for a minute. Android asks the first time.</string>
+    <string name="settings_update_detail_error">The last install did not finish: %1$s</string>
     <string name="settings_update_downloading">Downloading the update</string>
-    <string name="settings_update_install">The update is downloaded. Opening the installer.</string>
+    <string name="settings_update_install">Installing the update. The app restarts.</string>
     <string name="settings_update_failed">The update could not be downloaded.</string>
-    <string name="settings_update_allow_install">Allow this app to install updates, then tap Update again.</string>
     <string name="settings_sign_out">Sign out of this app</string>
     <string name="settings_sign_out_title">Sign out of this app?</string>
     <string name="settings_sign_out_message">The app forgets this engine and its login on this phone. You can connect again at any time.</string>
@@ -76,6 +77,12 @@
     <string name="lock_unlock">Unlock</string>
     <string name="lock_prompt_title">Unlock T-Agent</string>
     <string name="lock_prompt_subtitle">Use your phone\'s screen lock</string>
+
+    <!-- Updates (Updater.kt) -->
+    <string name="update_ready_person">Version %1$s is ready to install</string>
+    <string name="update_ready_later">Version %1$s is downloaded. It installs when you leave the app for a minute.</string>
+    <string name="update_install">Install</string>
+    <string name="update_install_now">Install now</string>
 
     <!-- Page -->
     <string name="page_downloading">Downloading %1$s</string>

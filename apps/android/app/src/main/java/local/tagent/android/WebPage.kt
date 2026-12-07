@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -41,6 +42,7 @@ import androidx.webkit.WebViewFeature
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import local.tagent.android.core.GestureRect
 import local.tagent.android.core.HapticStyle
 import local.tagent.android.core.NavigationDecision
 import local.tagent.android.core.PageMessage
@@ -137,6 +139,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         val again = webView.url ?: lastLoaded
         container.removeView(webView)
         webView.destroy()
+        gestureArea = null // the new page reports its handle again
         create()
         again?.let { webView.loadUrl(it) }
     }
@@ -159,6 +162,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
     /** Empties the page (sign out, cancel). */
     fun blank() {
+        setGestureArea(null)
         webView.stopLoading()
         webView.loadUrl("about:blank")
         webView.clearHistory()
@@ -214,7 +218,48 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             is PageMessage.Haptic -> haptic(accepted.style)
             PageMessage.HideKeyboard -> hideKeyboard()
             PageMessage.AppSettings -> host.onSettingsRequested()
+            is PageMessage.GestureArea -> setGestureArea(accepted.rect)
         }
+    }
+
+    // ---- The mouse handle and the edge swipe ----
+
+    /** Where the page's mouse handle is (CSS pixels of the web view), or null while it is hidden. */
+    private var gestureArea: GestureRect? = null
+
+    /**
+     * The handle sits at the screen's edge, where Android's gesture navigation takes a slide inward as Back. The handle's place is excluded
+     * from the system gestures (Android 10 and later; Android grants at most 200 dp of each edge), so the slide that pulls the mouse out, the
+     * scroll and the long press stay the page's. See "The mouse handle in the Android app" in docs/design/android-app.md.
+     */
+    private fun setGestureArea(rect: GestureRect?) {
+        if (rect == gestureArea) return
+        gestureArea = rect
+        applyGestureArea()
+    }
+
+    private fun applyGestureArea() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val rect = gestureArea
+        val scale = webView.resources.displayMetrics.density
+        webView.systemGestureExclusionRects = if (rect == null) emptyList() else listOf(
+            Rect(
+                (rect.x * scale).toInt(),
+                (rect.y * scale).toInt(),
+                ((rect.x + rect.width) * scale).toInt() + 1,
+                ((rect.y + rect.height) * scale).toInt() + 1,
+            ),
+        )
+    }
+
+    /** Whether a point of the screen (a touch's raw coordinates) lies on the page's mouse handle. */
+    fun onMouseHandle(rawX: Float, rawY: Float): Boolean {
+        val rect = gestureArea ?: return false
+        if (!webView.isShown) return false
+        val origin = IntArray(2)
+        webView.getLocationOnScreen(origin)
+        val scale = webView.resources.displayMetrics.density
+        return rect.contains((rawX - origin[0]) / scale, (rawY - origin[1]) / scale)
     }
 
     private fun haptic(style: HapticStyle) {

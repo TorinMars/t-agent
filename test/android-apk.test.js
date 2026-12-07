@@ -39,7 +39,7 @@ test('info: the built app with its version, size, time and hash; nothing when a 
   const dir = folder('built');
   const { bytes, sha256 } = build(dir);
   assert.deepEqual(androidApk.createAndroidApk({ dir }).info(), {
-    available: true, version: '2.214.0', size: bytes.length, built_at: '2026-12-07T04:00:00.000Z', sha256, file_name: 't-agent-2.214.0.apk',
+    available: true, version: '2.214.0', size: bytes.length, built_at: '2026-12-07T04:00:00.000Z', sha256, file_name: 't-agent-2.214.0.apk', source: 'build',
   });
 
   // A file still being written (the size differs), a broken description, a strange version: no app.
@@ -67,6 +67,165 @@ test('info: the built app with its version, size, time and hash; nothing when a 
   assert.equal(info.available, true);
   assert.equal(info.built_at, null);
   assert.equal(info.sha256, null);
+});
+
+// A fake downloader: records each call and writes the version into the folder when `world.ok`.
+function fakeFetch(world) {
+  return async ({ repository, version, dir }) => {
+    world.calls.push({ repository, version, dir });
+    await new Promise(resolve => setImmediate(resolve));
+    if (!world.ok) throw new Error(world.code || 'ANDROID_APP_NOT_RELEASED');
+    fs.mkdirSync(dir, { recursive: true });
+    build(dir, { bytes: Buffer.from(`PK\u0003\u0004 ${version}`), meta: { version } });
+  };
+}
+
+test('the engine fetches the app of its own version from GitHub when its build is older or missing, and offers the newer one', async () => {
+  const world = { calls: [], ok: true };
+  let clock = 1000;
+  const cacheDir = path.join(root, 'cache-a');
+  const apk = androidApk.createAndroidApk({ dir: folder('none-a'), cacheDir, version: () => '2.215.0', repository: 'owner/repo', fetch: fakeFetch(world), now: () => clock });
+
+  // Nothing yet: the fetch starts, and the answer says so.
+  assert.deepEqual(apk.info(), { available: false, fetching: true });
+  assert.deepEqual(apk.info(), { available: false, fetching: true }, 'one fetch at a time');
+  await apk.refresh();
+  assert.deepEqual(world.calls, [{ repository: 'owner/repo', version: '2.215.0', dir: cacheDir }]);
+  const info = apk.info();
+  assert.equal(info.available, true);
+  assert.equal(info.version, '2.215.0');
+  assert.equal(info.source, 'github');
+  assert.equal(info.file_name, 't-agent-2.215.0.apk');
+  assert.equal(apk.current().file, path.join(cacheDir, androidApk.APK));
+  assert.equal(world.calls.length, 1, 'the engine has its version: no more fetches');
+
+  // A build of the same version or newer wins over the fetched one; an older build does not.
+  const dir = folder('build-b');
+  build(dir, { meta: { version: '2.214.0' } });
+  const mixed = androidApk.createAndroidApk({ dir, cacheDir, version: () => '2.215.0', fetch: fakeFetch(world) });
+  assert.equal(mixed.info().source, 'github');
+  build(dir, { meta: { version: '2.215.0' } });
+  assert.equal(mixed.info().source, 'build');
+  assert.equal(mixed.current().file, path.join(dir, androidApk.APK));
+  build(dir, { meta: { version: '2.216.0' } });
+  assert.equal(mixed.info().version, '2.216.0');
+  assert.equal(world.calls.length, 1);
+});
+
+test('a failed fetch is reported with its code and tried again only after the wait; no folder for fetches means no fetch', async () => {
+  const world = { calls: [], ok: false, code: 'ANDROID_APP_NOT_RELEASED' };
+  let clock = 1000;
+  const old = folder('build-c');
+  build(old, { meta: { version: '2.214.0' } });
+  const apk = androidApk.createAndroidApk({ dir: old, cacheDir: path.join(root, 'cache-c'), version: () => '2.215.0', fetch: fakeFetch(world), now: () => clock });
+  assert.equal(apk.info().fetching, true);
+  await apk.refresh();
+  // The older build is still offered, with the reason the newer one is not there.
+  const info = apk.info();
+  assert.equal(info.version, '2.214.0');
+  assert.equal(info.fetch_error, 'ANDROID_APP_NOT_RELEASED');
+  assert.equal(info.fetching, undefined);
+  assert.equal(world.calls.length, 1);
+  clock += androidApk.RETRY_MS - 1;
+  apk.info();
+  assert.equal(world.calls.length, 1, 'not before the wait is over');
+  clock += 1;
+  world.ok = true;
+  assert.equal(apk.info().fetching, true);
+  await apk.refresh();
+  assert.equal(apk.info().version, '2.215.0');
+  assert.equal(apk.info().fetch_error, undefined);
+
+  // An odd error message becomes a plain code.
+  const odd = { calls: [], ok: false, code: 'connect ECONNREFUSED 1.2.3.4' };
+  const other = androidApk.createAndroidApk({ dir: folder('none-d'), cacheDir: path.join(root, 'cache-d'), version: () => '2.215.0', fetch: fakeFetch(odd) });
+  other.info();
+  await other.refresh();
+  assert.equal(other.info().fetch_error, 'ANDROID_APP_FETCH_FAILED');
+
+  // Without a folder for fetches (the update check off, a test process) and with a strange engine version: nothing is fetched.
+  const quiet = { calls: [], ok: true };
+  assert.deepEqual(androidApk.createAndroidApk({ dir: folder('none-e'), version: () => '2.215.0', fetch: fakeFetch(quiet) }).info(), { available: false });
+  assert.deepEqual(androidApk.createAndroidApk({ dir: folder('none-f'), cacheDir: path.join(root, 'cache-f'), version: () => 'main', fetch: fakeFetch(quiet) }).info(), { available: false });
+  assert.deepEqual(quiet.calls, []);
+});
+
+// fetchRelease against a fake https.get: GitHub's redirect to its storage, the description, then the file checked against it.
+function fakeGitHub(t, files) {
+  const https = require('node:https');
+  const { Readable } = require('node:stream');
+  const { EventEmitter } = require('node:events');
+  const original = https.get;
+  const seen = [];
+  https.get = (url, options, onResponse) => {
+    const href = String(url);
+    seen.push(href);
+    const req = new EventEmitter();
+    req.destroy = error => { if (error) req.emit('error', error); };
+    setImmediate(() => {
+      const parsed = new URL(href);
+      let res;
+      if (parsed.hostname === 'github.com') {
+        res = Readable.from([]);
+        res.statusCode = files.redirect || 302;
+        res.headers = { location: files.location ? files.location(parsed) : `https://release-assets.githubusercontent.com/x${parsed.pathname}` };
+      } else {
+        const name = parsed.pathname.split('/').pop();
+        const body = files[name];
+        res = Readable.from(body === undefined ? [] : [body]);
+        res.statusCode = body === undefined ? 404 : 200;
+        res.headers = {};
+      }
+      onResponse(res);
+    });
+    return req;
+  };
+  t.after(() => { https.get = original; });
+  return seen;
+}
+
+test('fetchRelease: the description and the APK from the GitHub Release, checked by size and SHA-256, the description written last', async t => {
+  const bytes = Buffer.from('PK\u0003\u0004 the release app');
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const meta = { version: '2.215.0', version_code: 2215000, built_at: '2026-12-07T08:00:00.000Z', size: bytes.length, sha256 };
+  const seen = fakeGitHub(t, { 't-agent-2.215.0.json': Buffer.from(JSON.stringify(meta)), 't-agent-2.215.0.apk': bytes });
+  const dir = path.join(root, 'fetch-ok');
+  await androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir });
+  assert.equal(seen[0], 'https://github.com/owner/repo/releases/download/v2.215.0/t-agent-2.215.0.json');
+  assert.ok(seen.includes('https://github.com/owner/repo/releases/download/v2.215.0/t-agent-2.215.0.apk'));
+  assert.deepEqual(fs.readFileSync(path.join(dir, androidApk.APK)), bytes);
+  const written = JSON.parse(fs.readFileSync(path.join(dir, androidApk.META), 'utf8'));
+  assert.equal(written.version, '2.215.0');
+  assert.equal(written.sha256, sha256);
+  assert.ok(!fs.existsSync(path.join(dir, `${androidApk.APK}.part`)));
+  assert.equal(androidApk.createAndroidApk({ dir }).info().version, '2.215.0');
+});
+
+test('fetchRelease refuses a wrong hash, a wrong size, a description of another version, a missing release and a redirect elsewhere', async t => {
+  const bytes = Buffer.from('PK\u0003\u0004 the release app');
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const meta = (extra = {}) => Buffer.from(JSON.stringify({ version: '2.215.0', size: bytes.length, sha256, ...extra }));
+  const cases = [
+    ['ANDROID_APP_FETCH_HASH', { 't-agent-2.215.0.json': meta({ sha256: 'a'.repeat(64) }), 't-agent-2.215.0.apk': bytes }],
+    ['ANDROID_APP_FETCH_SIZE', { 't-agent-2.215.0.json': meta({ size: bytes.length + 1 }), 't-agent-2.215.0.apk': bytes }],
+    ['ANDROID_APP_FETCH_SIZE', { 't-agent-2.215.0.json': meta({ size: bytes.length - 1 }), 't-agent-2.215.0.apk': bytes }],
+    ['ANDROID_APP_FETCH_META', { 't-agent-2.215.0.json': meta({ version: '2.216.0' }), 't-agent-2.215.0.apk': bytes }],
+    ['ANDROID_APP_FETCH_META', { 't-agent-2.215.0.json': Buffer.from('{not json'), 't-agent-2.215.0.apk': bytes }],
+    ['ANDROID_APP_NOT_RELEASED', {}],
+    ['ANDROID_APP_FETCH_HOST', { location: () => 'https://evil.example.com/t-agent.apk' }],
+    ['ANDROID_APP_FETCH_HOST', { location: () => 'http://objects.githubusercontent.com/t-agent.apk' }],
+  ];
+  for (const [index, [code, files]] of cases.entries()) {
+    await t.test(`${code} (${index})`, async t2 => {
+      fakeGitHub(t2, files);
+      const dir = path.join(root, `fetch-bad-${index}`);
+      await assert.rejects(androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir }), new RegExp(`^Error: ${code}$`));
+      assert.ok(!fs.existsSync(path.join(dir, androidApk.META)), 'no description is written');
+      assert.ok(!fs.existsSync(path.join(dir, `${androidApk.APK}.part`)), 'no part is left');
+    });
+  }
+  await assert.rejects(androidApk.fetchRelease({ repository: 'not a repo', version: '2.215.0', dir: path.join(root, 'x') }), /ANDROID_APP_FETCH_REPOSITORY/);
+  assert.throws(() => androidApk.checkedUrl('https://user:pw@github.com/x'), /ANDROID_APP_FETCH_HOST/);
 });
 
 function stub(name, exports) {
@@ -114,6 +273,14 @@ test('GET /api/system/android-app and /apk: the description and the file, behind
   assert.equal(response.headers.get('content-disposition'), 'attachment; filename="t-agent-2.214.0.apk"');
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+
+  // The file of the fetched app when it is the newer one.
+  const cacheDir = folder('served-cache');
+  const fetched = build(cacheDir, { bytes: Buffer.from('PK\u0003\u0004 fetched'), meta: { version: '2.215.0' } });
+  androidApk.setSharedAndroidApk(androidApk.createAndroidApk({ dir, cacheDir }));
+  response = await fetch(`${base}/apk`);
+  assert.equal(response.headers.get('content-disposition'), 'attachment; filename="t-agent-2.215.0.apk"');
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), fetched.bytes);
 
   world.loggedIn = false;
   assert.equal((await fetch(base)).status, 401);

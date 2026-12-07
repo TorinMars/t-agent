@@ -13,8 +13,6 @@ import local.tagent.android.core.UrlPolicy
 
 /** Downloads through the system DownloadManager, with the login cookie of the web view. */
 object Downloads {
-    const val APK_MIME = "application/vnd.android.package-archive"
-
     /** True when the public Downloads folder can be written: always from Android 10, else after the storage permission. */
     fun canWritePublic(context: Context): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
@@ -31,17 +29,6 @@ object Downloads {
         addHeaders(request, url, userAgent)
         manager(context).enqueue(request)
         return name
-    }
-
-    /** The app update from the engine into the app's own folder (no storage permission needed); returns the download id. */
-    fun enqueueApk(context: Context, url: String, version: String, userAgent: String?): Long {
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle("T-Agent $version")
-            .setMimeType(APK_MIME)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, "t-agent-${UrlPolicy.safeDownloadName(version)}.apk")
-        addHeaders(request, url, userAgent)
-        return manager(context).enqueue(request)
     }
 
     fun manager(context: Context): DownloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager

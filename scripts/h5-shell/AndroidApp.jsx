@@ -9,8 +9,8 @@ import { PairingCode, usePairingCode } from './AppPairing.jsx';
 
 // "Android app", a part of Settings → Info (`#h5-sec-android-app`; "Getting the app" and "The page and the app" in docs/design/android-app.md),
 // this device's tab only (the file and the code come from the engine of this page).
-// - In a browser: "Get the app" offers the APK this engine built (GET /api/system/android-app; the file at /api/system/android-app/apk), or says
-//   how to build it; "Sign in the app" is the one-time pairing code (AppPairing.jsx), with "Open in the app" on an Android phone, so the app on
+// - In a browser: "Get the app" offers the app of this engine (GET /api/system/android-app: its own build, or the one of its version fetched from
+//   the GitHub Release; the file at /api/system/android-app/apk), says it is being fetched (asked again every few seconds), or why there is none; "Sign in the app" is the one-time pairing code (AppPairing.jsx), with "Open in the app" on an Android phone, so the app on
 //   this phone signs in without a scan.
 // - In the Android app itself (its `tagentApp` web message listener): "App settings" opens the app's own settings instead.
 // - In the iPhone app: nothing (the iPhone part is the one that applies there).
@@ -30,6 +30,9 @@ export const onAndroid = (nav = globalThis.navigator) => /\bAndroid\b/i.test(Str
 // "6.1 MB" for a size in bytes.
 export const megabytes = size => `${(Math.max(0, Number(size) || 0) / (1024 * 1024)).toFixed(1)} MB`;
 
+// While the engine fetches the app, the part asks again this often.
+export const FETCH_POLL_MS = 3000;
+
 const iphoneApp = (win = globalThis) => {
   try { return Boolean(win.webkit && win.webkit.messageHandlers && win.webkit.messageHandlers.tagentApp); } catch { return false; }
 };
@@ -42,10 +45,18 @@ export function AndroidAppSection({ opened }) {
   useEffect(() => {
     if (remote || app) return undefined;
     let live = true;
+    let timer = null;
     setApk(null);
-    api('GET', '/api/system/android-app').then(answer => { if (live) setApk(answer && typeof answer === 'object' ? answer : { available: false }); })
+    const ask = () => api('GET', '/api/system/android-app')
+      .then(answer => {
+        if (!live) return;
+        const value = answer && typeof answer === 'object' ? answer : { available: false };
+        setApk(value);
+        if (value.fetching) timer = setTimeout(ask, FETCH_POLL_MS);
+      })
       .catch(() => { if (live) setApk({ available: false }); });
-    return () => { live = false; };
+    ask();
+    return () => { live = false; clearTimeout(timer); };
   }, [opened, remote, app]);
   if (remote || iphoneApp()) return null;
   if (app) {
@@ -59,7 +70,7 @@ export function AndroidAppSection({ opened }) {
   const available = Boolean(apk && apk.available && typeof apk.version === 'string');
   return (
     <Section id="android-app" title="Android app">
-      <Hint>{t('The T-Agent Android app shows this same page, with a few things a browser cannot do: it closes any keyboard after sending, vibrates with the strength you choose and stays signed in. This engine builds it and offers it here, without a store.')}</Hint>
+      <Hint>{t('The T-Agent Android app shows this same page, with a few things a browser cannot do: it closes any keyboard after sending, vibrates with the strength you choose and stays signed in. This engine offers the app of its own version here, without a store, and the app updates itself from it.')}</Hint>
       <MinorHeading id="h5-android-app-get-title">{t('Get the app')}</MinorHeading>
       {available ? (
         <Box id="h5-android-app-apk" sx={{ display: 'flex', flexDirection: 'column', gap: 1, alignItems: 'flex-start' }}>
@@ -67,6 +78,10 @@ export function AndroidAppSection({ opened }) {
           <Button id="h5-android-app-download" variant="contained" component="a" href="/api/system/android-app/apk" download={apk.file_name || 't-agent.apk'}>{t('Download the app')}</Button>
           <Hint>{t('Android asks once to allow installs from this browser. The app comes only from your own engine, not from a store.')}</Hint>
         </Box>
+      ) : apk && apk.fetching ? (
+        <Hint id="h5-android-app-fetching">{t('Getting the app of this version from GitHub…')}</Hint>
+      ) : apk && apk.fetch_error ? (
+        <Hint id="h5-android-app-none">{t(`The app of this version could not be downloaded from GitHub (${apk.fetch_error}). It is tried again in 15 minutes. Or, on the computer that runs this engine, in the install folder: npm run build:android`)}</Hint>
       ) : apk ? (
         <Hint id="h5-android-app-none">{t('No app is built on this engine yet. On the computer that runs it, in the install folder: npm run build:android')}</Hint>
       ) : null}

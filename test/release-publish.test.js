@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawnSync, execFileSync } = require('node:child_process');
 
 const script = path.resolve(__dirname, '..', 'scripts', 'release-publish.js');
@@ -129,4 +130,98 @@ test('it refuses a release that is not committed and an unknown option', t => {
   const unknown = run('--force');
   assert.notEqual(unknown.status, 0);
   assert.match(unknown.stderr, /Unknown option --force/);
+});
+
+test('the Android app of the version is attached to the GitHub Release: the APK first, then its description, built once, attached once', t => {
+  const { dir, git, release, run } = repository(t);
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-release-remote-'));
+  t.after(() => fs.rmSync(bare, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', '--bare', bare]);
+  fs.mkdirSync(path.join(dir, 'apps', 'android'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'apps', 'android', 'README.md'), 'android\n');
+  release('2.0.0', 'With the app');
+  git('remote', 'add', 'origin', bare);
+  git('push', '-q', 'origin', 'main');
+  git('fetch', '-q', 'origin');
+
+  // A fake gh in node: `release view <tag>` succeeds once `release create` ran; `--json assets` lists what was uploaded; `release upload` keeps
+  // a copy of each file (the script deletes its own after the upload) and writes down the call.
+  const state = path.join(bare, 'gh-state');
+  fs.mkdirSync(state);
+  const gh = path.join(bare, 'fake-gh');
+  fs.writeFileSync(gh, `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const state = ${JSON.stringify(state)};
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(state, 'calls.txt'), args.map(arg => (arg.startsWith('/') ? path.basename(arg) : arg)).join(' ') + '\\n');
+const uploads = () => fs.readdirSync(state).filter(name => name.startsWith('t-agent-'));
+if (args[1] === 'create') fs.writeFileSync(path.join(state, 'made'), '');
+if (args[1] === 'view') {
+  if (!fs.existsSync(path.join(state, 'made'))) process.exit(1);
+  if (args.includes('--json')) console.log(JSON.stringify({ assets: uploads().map(name => ({ name })) }));
+}
+if (args[1] === 'upload') fs.copyFileSync(args[3], path.join(state, path.basename(args[3])));
+`, { mode: 0o755 });
+
+  // A fake build: writes dist/t-agent.apk and its matching t-agent.json for the version of VERSION.json, and counts its runs.
+  const builder = path.join(bare, 'fake-build.js');
+  const bytes = Buffer.from('PK\u0003\u0004 fake apk');
+  fs.writeFileSync(builder, `const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const dist = path.join(process.cwd(), 'apps', 'android', 'dist');
+fs.mkdirSync(dist, { recursive: true });
+const bytes = Buffer.from(${JSON.stringify(bytes.toString('latin1'))}, 'latin1');
+fs.writeFileSync(path.join(dist, 't-agent.apk'), bytes);
+fs.writeFileSync(path.join(dist, 't-agent.json'), JSON.stringify({ version: JSON.parse(fs.readFileSync('VERSION.json', 'utf8')).app_version, version_code: 2000000, built_at: '2026-12-07T00:00:00.000Z', size: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }));
+fs.appendFileSync(${JSON.stringify(path.join(state, 'builds.txt'))}, 'built\\n');
+`);
+  run.env = { RELEASE_GH: gh, RELEASE_ANDROID_BUILD: builder };
+
+  const first = run();
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /Attached the Android app 2\.0\.0 \(\d+ bytes\)/);
+  assert.match(first.stdout, /v2\.0\.0 at [0-9a-f]{8}: tag, push, release/);
+  assert.deepEqual(fs.readFileSync(path.join(state, 'calls.txt'), 'utf8').trim().split('\n'), [
+    'release view v2.0.0',
+    'release create v2.0.0 --verify-tag --title v2.0.0 --notes With the app',
+    'release view v2.0.0 --json assets',
+    'release upload v2.0.0 t-agent-2.0.0.apk --clobber',
+    'release upload v2.0.0 t-agent-2.0.0.json --clobber',
+  ]);
+  assert.equal(fs.readFileSync(path.join(state, 'builds.txt'), 'utf8'), 'built\n');
+  assert.deepEqual(fs.readFileSync(path.join(state, 't-agent-2.0.0.apk')), bytes);
+  const meta = JSON.parse(fs.readFileSync(path.join(state, 't-agent-2.0.0.json'), 'utf8'));
+  assert.deepEqual(meta, { version: '2.0.0', version_code: 2000000, built_at: '2026-12-07T00:00:00.000Z', size: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') });
+
+  // Both assets are there: nothing is built or uploaded again.
+  fs.writeFileSync(path.join(state, 'calls.txt'), '');
+  const again = run();
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /The Android app 2\.0\.0 is attached already/);
+  assert.deepEqual(fs.readFileSync(path.join(state, 'calls.txt'), 'utf8').trim().split('\n'), ['release view v2.0.0', 'release view v2.0.0 --json assets']);
+  assert.equal(fs.readFileSync(path.join(state, 'builds.txt'), 'utf8'), 'built\n', 'no second build');
+
+  // Only the APK is there (an upload that stopped half way): the dist of this version is used without a build, and both files are uploaded again.
+  fs.rmSync(path.join(state, 't-agent-2.0.0.json'));
+  fs.writeFileSync(path.join(state, 'calls.txt'), '');
+  const half = run();
+  assert.equal(half.status, 0, half.stderr);
+  assert.match(half.stdout, /Attached the Android app 2\.0\.0/);
+  assert.equal(fs.readFileSync(path.join(state, 'builds.txt'), 'utf8'), 'built\n', 'the build of this version is reused');
+  assert.deepEqual(fs.readFileSync(path.join(state, 'calls.txt'), 'utf8').trim().split('\n').slice(-2), ['release upload v2.0.0 t-agent-2.0.0.apk --clobber', 'release upload v2.0.0 t-agent-2.0.0.json --clobber']);
+
+  // --no-android leaves the app out; a build that fails is reported and does not fail the release.
+  fs.writeFileSync(path.join(state, 'calls.txt'), '');
+  const skipped = run('--no-android');
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.deepEqual(fs.readFileSync(path.join(state, 'calls.txt'), 'utf8').trim().split('\n'), ['release view v2.0.0']);
+  fs.rmSync(path.join(dir, 'apps', 'android', 'dist'), { recursive: true });
+  fs.rmSync(path.join(state, 't-agent-2.0.0.apk'));
+  fs.rmSync(path.join(state, 't-agent-2.0.0.json'));
+  fs.writeFileSync(builder, 'process.exit(1);\n');
+  const failed = run();
+  assert.equal(failed.status, 0, failed.stderr);
+  assert.match(failed.stdout, /The Android app was not attached: the build of 2\.0\.0 failed/);
 });

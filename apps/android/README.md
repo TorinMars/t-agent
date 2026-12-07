@@ -20,12 +20,14 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/Reachability.kt` | Pure state machine (health check, timer and clock injected): which address to use, failover, the offline state, the 5 second recheck, "Continue on" a linked engine, and the texts of the view |
 | `app/src/main/java/local/tagent/android/core/LockPolicy.kt` | Pure. The 5 minute rule of the app lock |
 | `app/src/main/java/local/tagent/android/core/VersionCompare.kt` | Pure. Is one app version newer than another |
+| `app/src/main/java/local/tagent/android/core/AppUpdate.kt` | Pure. When to ask the engine for an update and what counts as one; the mouse handle's place (`GestureRect`) and the Back guard (`BackGuard`) |
 | `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
 | `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the four bridge listeners, microphone and camera, file chooser, downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
 | `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings: engines, lock switch, version and update, sign out |
 | `app/src/main/java/local/tagent/android/AppLock.kt` | The phone's screen lock through BiometricPrompt |
-| `app/src/main/java/local/tagent/android/Downloads.kt` | DownloadManager requests with the login cookie (page files and the app update) |
+| `app/src/main/java/local/tagent/android/Downloads.kt` | DownloadManager requests with the login cookie (files of the page) |
+| `app/src/main/java/local/tagent/android/Updater.kt` | The app's own updates: asks the engine, downloads and checks the newer app, installs it with the PackageInstaller (`UpdateReceiver` gets the answers) |
 | `app/src/main/java/local/tagent/android/Platform.kt` | SharedPreferences adapter, the real health check, timer and small GET, edge to edge setup |
 | `app/src/test/java/local/tagent/android/core/TestSupport.kt` | Pairing link builders and a fake clock, timers and health answers |
 | `app/src/test/java/local/tagent/android/core/JsonTest.kt` | JSON reader and writer checks |
@@ -36,6 +38,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/ReachabilityTest.kt` | The state machine with fake health answers and timers |
 | `app/src/test/java/local/tagent/android/core/LockPolicyTest.kt` | The 5 minute lock rule |
 | `app/src/test/java/local/tagent/android/core/VersionCompareTest.kt` | Version comparison |
+| `app/src/test/java/local/tagent/android/core/AppUpdateTest.kt` | Update offers, the check interval, the handle's place, the Back guard, the `tagentGesture` message |
 | `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network |
 | `app/build.gradle.kts` | The module: version from `VERSION.json`, release signing, dependencies |
 | `signing.properties` (optional, git-ignored) | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` of your release key |
@@ -65,7 +68,7 @@ The test checks the files and the manifest, and, when a JDK 17 and the SDK are f
 
 - From the engine: in the phone's browser open the engine, then Settings > Info > Android app and download the APK. Allow the browser to install apps when the phone asks.
 - With a cable: `adb install -r apps/android/dist/t-agent.apk`.
-- Updates: App settings > App shows "Update to <version>" when the engine has a newer app. The app downloads it from the engine (with its login) and opens the installer.
+- Updates: the engine offers the app of its own version (its build, or the one fetched from the version's GitHub Release, which `scripts/release-publish.js` uploads). While the app is open it asks the engine at most every 30 minutes, downloads a newer app in the background and checks its SHA-256. It installs it by itself once the app has been in the background for a minute (Android 12 and later, after the person allowed the app to install apps; the app restarts). When Android needs the person, the page shows "Version X is ready to install" with Install, and App settings has "Install version X".
 
 ## The page and the app
 
@@ -77,6 +80,7 @@ The page finds the app by the objects the bridge puts into it (`window.tagentOpe
 | `tagentHaptic` | `light`, `medium`, `strong` | keyboard tap, virtual key, or a 30 ms vibration |
 | `tagentKeyboard` | `hide` | clears focus and hides the keyboard |
 | `tagentApp` | `settings` | shows App settings |
+| `tagentGesture` | `x,y,width,height` (CSS pixels) or `none` | the page's mouse handle: excluded from the system's edge swipe (Back) |
 
 The app takes a message only from the main frame of the server's own origin and only with these exact bodies. The web view's user agent ends with `T-AgentAndroid/<version>`.
 

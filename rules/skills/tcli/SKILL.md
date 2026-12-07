@@ -71,7 +71,7 @@ Transfers go through the T-Agent server and can be slow: tell the user before a 
 
 ## Notify the user
 
-`tcli notify` sends the user a short message on the notifiers they set up in T-Attention (Telegram, email, `widget`: a bubble beside the T-Attention window on their Mac). T-Agent adds the task and terminal it came from.
+`tcli notify` sends the user a short message on the notifiers they set up in T-Attention (Telegram, email, `widget`: a bubble on their Mac, `android`: a phone notification). T-Agent adds the task and terminal it came from.
 
 ```bash
 ${TA_TCLI:+node} "${TA_TCLI:-tcli}" notify "The release build finished: 412 tests pass."
@@ -80,7 +80,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" notify --via telegram --file ./summary.md   
 ```
 
 - When: a long task finished or failed while the user may be away, or you need a decision and cannot go on. Not for every step; at most a few messages per task.
-- Keep it short (at most 3000 characters, title at most 200): what happened and what you need. `--link URL` adds a link, `-` reads standard input, `--via` takes `telegram`, `email`, `widget`.
+- Keep it short (at most 3000 characters, title at most 200): what happened and what you need. `--link URL` adds a link, `-` reads standard input, `--via` takes `telegram`, `email`, `widget`, `android`.
 - Never put secrets or private data in a message.
 - Quiet hours, the hourly limit and the switch "Let agent sessions send messages (tcli notify)" are the user's choice. When a message is skipped, do not try again, reword it or use another way to get around them; tell the user in the conversation instead.
 - Exit codes: `0` sent on at least one notifier; `1` skipped by the user's rules (quiet hours, the same message within a minute, the hourly limit), nothing set up (`NOTIFY_NOT_CONFIGURED`: tell the user to set up Telegram or email in Settings → Plugin market → T-Attention), or wrong usage; `2` not in a T-Agent terminal, or agent messages are off (`NOTIFY_AGENT_ACCESS_OFF`: do not ask them to turn it on); `4` the server, the network or every notifier failed (retry once at most).

@@ -1027,6 +1027,10 @@ I18n.add({
   "The desktop window cannot make calls": "桌面浮窗不能打电话",
   "Test bubble sent to the desktop window": "测试气泡已发送到桌面浮窗",
   "Shows bubbles beside the desktop window": "在桌面浮窗旁边显示气泡",
+  // The Android app notifier (plugins/notifiers/android).
+  "No Android app is connected": "没有连接任何安卓应用",
+  "The Android app cannot make calls": "安卓应用不能打电话",
+  "Test notification sent to the Android app": "测试通知已发送到安卓应用",
   "Message from an agent": "来自智能体的消息",
   "Test message": "测试消息",
   "This is a test from Settings. Messages about tasks that need you show up here; click a bubble to open it.": "这是来自设置的测试。需要你处理的任务消息会显示在这里，点击气泡即可打开。",

@@ -3,7 +3,9 @@ package local.tagent.android
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
@@ -20,6 +22,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.Json
+import local.tagent.android.core.Notices
+import local.tagent.android.core.NotifyConnection
+import local.tagent.android.core.OemHint
 import local.tagent.android.core.SavedEngine
 import local.tagent.android.core.Urls
 import local.tagent.android.core.VersionCompare
@@ -44,6 +49,11 @@ class SettingsActivity : AppCompatActivity() {
     private var connectedUrl: String? = null
     private var versionSubtitle: TextView? = null
     private var updateRow: View? = null
+
+    /** The rows of the Notifications section: built again when this screen comes back (the permission and battery choice may have changed). */
+    private var notifyBox: LinearLayout? = null
+    private var connectionSubtitle: TextView? = null
+    private var parent: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,8 +84,8 @@ class SettingsActivity : AppCompatActivity() {
         val pad = (16 * resources.displayMetrics.density).toInt()
         text.setPadding(pad, pad * 3 / 2, pad, pad / 4)
         ViewCompat.setAccessibilityHeading(text, true)
-        list.addView(text)
-        list.addView(divider())
+        (parent ?: list).addView(text)
+        (parent ?: list).addView(divider())
     }
 
     private fun divider(): View {
@@ -94,7 +104,7 @@ class SettingsActivity : AppCompatActivity() {
         titleView.text = title
         if (subtitle.isNullOrEmpty()) subtitleView.visibility = View.GONE else subtitleView.text = subtitle
         if (onClick != null) view.setOnClickListener { onClick() } else view.isClickable = false
-        list.addView(view)
+        (parent ?: list).addView(view)
         return Row(view, titleView, subtitleView, view.findViewById(R.id.row_action), view.findViewById(R.id.row_switch))
     }
 
@@ -129,6 +139,12 @@ class SettingsActivity : AppCompatActivity() {
             finish()
         }
 
+        val notifications = LinearLayout(this)
+        notifications.orientation = LinearLayout.VERTICAL
+        list.addView(notifications)
+        notifyBox = notifications
+        buildNotifications()
+
         if (AppLock.isAvailable(this)) {
             section(R.string.settings_phone)
             val lock = row(getString(R.string.settings_lock), getString(R.string.settings_lock_detail))
@@ -145,6 +161,130 @@ class SettingsActivity : AppCompatActivity() {
 
         val signOut = row(getString(R.string.settings_sign_out), null) { confirmSignOut() }
         signOut.title.setTextColor(getColor(R.color.error))
+    }
+
+    // ---- Notifications ("Notifications" in docs/design/android-app.md) ----
+
+    override fun onStart() {
+        super.onStart()
+        NotificationService.listener = { showConnectionState() }
+        if (notifyBox != null) buildNotifications()
+    }
+
+    override fun onStop() {
+        NotificationService.listener = null
+        super.onStop()
+    }
+
+    private fun stateText(): String {
+        val name = engine?.name ?: getString(R.string.app_name)
+        if (!store.notificationsEnabled) return getString(R.string.settings_notify_state_off)
+        if (store.notifyNeedsSignIn) return getString(R.string.settings_notify_state_sign_in)
+        return when (NotificationService.state) {
+            NotifyConnection.CONNECTED -> getString(R.string.settings_notify_state_connected)
+            NotifyConnection.UNREACHABLE -> getString(R.string.settings_notify_state_unreachable, name)
+            NotifyConnection.ENGINE_TOO_OLD -> getString(R.string.settings_notify_state_too_old, name)
+            NotifyConnection.OFF, NotifyConnection.CONNECTING -> getString(R.string.settings_notify_state_connecting)
+        }
+    }
+
+    private fun showConnectionState() {
+        connectionSubtitle?.text = stateText()
+    }
+
+    private fun buildNotifications() {
+        val box = notifyBox ?: return
+        box.removeAllViews()
+        parent = box
+        try {
+            section(R.string.settings_notifications)
+            val enabled = store.notificationsEnabled
+            val switch = row(getString(R.string.settings_notify_switch), getString(R.string.settings_notify_switch_detail))
+            switch.toggle.visibility = View.VISIBLE
+            switch.toggle.contentDescription = getString(R.string.settings_notify_switch)
+            switch.toggle.isChecked = enabled
+            switch.view.setOnClickListener { switch.toggle.performClick() }
+            switch.toggle.setOnClickListener {
+                store.notificationsEnabled = switch.toggle.isChecked
+                if (switch.toggle.isChecked) store.notifyNeedsSignIn = false
+                NotificationService.sync(this)
+                buildNotifications()
+            }
+            if (!enabled) return
+            connectionSubtitle = row(getString(R.string.settings_notify_state), stateText()).subtitle
+
+            if (!Notifier(this).allowed()) {
+                val blocked = row(getString(R.string.settings_notify_blocked), getString(R.string.settings_notify_blocked_detail)) { openNotificationSettings() }
+                blocked.action.visibility = View.VISIBLE
+                blocked.action.setText(R.string.settings_notify_open)
+                blocked.action.setOnClickListener { openNotificationSettings() }
+            }
+            val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!power.isIgnoringBatteryOptimizations(packageName)) {
+                row(getString(R.string.settings_notify_background), getString(R.string.settings_notify_background_detail)) { askToIgnoreBatteryLimits() }
+            }
+            if (OemHint.needed(Build.MANUFACTURER)) {
+                row(getString(R.string.settings_notify_oem), getString(R.string.settings_notify_oem_detail)) { openAppDetails() }
+            }
+            row(getString(R.string.settings_notify_test), getString(R.string.settings_notify_test_detail)) { sendTest() }
+        } finally {
+            parent = null
+        }
+    }
+
+    private fun startSettings(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (e: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, R.string.page_no_browser, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openNotificationSettings() {
+        startSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }
+
+    private fun openAppDetails() {
+        startSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+    }
+
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun askToIgnoreBatteryLimits() {
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (e: android.content.ActivityNotFoundException) {
+            startSettings(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+    }
+
+    /** Asks the engine to send the test of its Android notifier (the same as the button of the page); it needs the live connection. */
+    private fun sendTest() {
+        if (!store.notificationsEnabled) {
+            Toast.makeText(this, R.string.settings_notify_test_off, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (NotificationService.state != NotifyConnection.CONNECTED) {
+            Toast.makeText(this, R.string.settings_notify_test_not_connected, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val base = store.notifyBase ?: engine?.primaryUrl ?: return
+        Live.background {
+            val cookie = CookieManager.getInstance().getCookie(base)
+            val answer = HttpCall(
+                "POST", Notices.testUrl(base), cookie, "T-AgentAndroid/" + BuildConfig.VERSION_NAME,
+                mapOf("X-Requested-With" to "XMLHttpRequest"), readTimeoutMs = 15_000, maxBytes = 16 * 1024,
+            ).execute()
+            val body = answer?.let { runCatching { Json.parse(it.body) }.getOrNull() as? Map<*, *> }
+            val message = (body?.get("message") as? String)?.take(200)
+            Live.post {
+                if (isFinishing || isDestroyed) return@post
+                when {
+                    answer != null && answer.status == 200 && body?.get("ok") != false && message != null -> Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    message != null -> Toast.makeText(this, getString(R.string.settings_notify_test_failed, message), Toast.LENGTH_LONG).show()
+                    else -> Toast.makeText(this, R.string.settings_notify_test_failed_plain, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private fun setLock(toggle: SwitchMaterial) {

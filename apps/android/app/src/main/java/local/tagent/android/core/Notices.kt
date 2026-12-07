@@ -1,0 +1,397 @@
+package local.tagent.android.core
+
+// The pure rules of the app's notifications ("Notifications" in docs/design/android-app.md): what the engine's long poll answers (GET /api/android-notices),
+// which channel a notice goes to, the id that keeps one notification per item, the back-off after a failure, what a tap opens, the order of the engine's
+// addresses, and when the live connection runs. The Android side is NotificationService.kt and Notifier.kt. No android.* import: covered by NoticesTest.
+
+/** One notice of the engine (services/android-notices.js): every field already cleaned and cut by the parser. */
+data class Notice(
+    val seq: Long,
+    /** ISO 8601, as the engine wrote it; empty when it was missing. */
+    val at: String,
+    /** `item`, `direct` or `test`. */
+    val kind: String,
+    val title: String,
+    val text: String,
+    val from: String?,
+    val status: String?,
+    /** What one notification is kept under (the same key updates it): an item's key, null for a message. */
+    val key: String?,
+    /** A page path of the engine ('/...') or an http(s) address, or null. */
+    val target: String?,
+    /** A scheduled reminder that came due. */
+    val scheduled: Boolean,
+)
+
+/** What one poll answered. */
+sealed class PollAnswer {
+    /** The notices after what was asked (oldest first; may be none) and the engine's latest seq. */
+    data class Notices(val seq: Long, val notices: List<Notice>) : PollAnswer()
+
+    /** The engine started again: its seq is behind what the app saved. */
+    data class Reset(val seq: Long) : PollAnswer()
+
+    /** Not JSON, not an object, or without a seq. */
+    object Invalid : PollAnswer() {
+        override fun toString() = "Invalid"
+    }
+}
+
+/** The three channels of the app's notifications; [id] is the Android channel id. */
+enum class NoticeChannel(val id: String) {
+    /** High importance: an item that needs the person, and a scheduled reminder. */
+    NEEDS_YOU("needs_you"),
+
+    /** Default importance: review, failed and the other item changes. */
+    UPDATES("updates"),
+
+    /** Default importance: a message of an agent, and the test. */
+    MESSAGES("messages"),
+}
+
+object Notices {
+    const val MAX_NOTICES = 200
+    const val TITLE_MAX = 200
+    const val TEXT_MAX = 500
+    const val FROM_MAX = 80
+    const val STATUS_MAX = 40
+    const val KEY_MAX = 64
+    const val TARGET_MAX = 2000
+    private val KINDS = setOf("item", "direct", "test")
+
+    /** The long poll's address: `<base>/api/android-notices?wait=25` with `after` once a seq is known. */
+    fun pollUrl(base: String, after: Long?, waitSeconds: Int = 25): String =
+        base.trimEnd('/') + "/api/android-notices?" + (if (after != null) "after=$after&" else "") + "wait=$waitSeconds"
+
+    /** The address of the engine's own test of the Android notifier (the Settings button of the page does the same). */
+    fun testUrl(base: String): String = base.trimEnd('/') + "/api/attention/plugins/android/test"
+
+    /**
+     * The answer of one poll. A notice with a missing or bad seq or kind is left out (the rest stay), a field longer than the engine's limits is cut
+     * (the engine cuts them too; the app does not trust it), control characters go (a text keeps its line breaks), and at most 200 notices are read.
+     * `{ reset: true, seq }` is a [PollAnswer.Reset]; anything that is not an object with a whole seq is [PollAnswer.Invalid].
+     */
+    fun parse(body: String?): PollAnswer {
+        if (body == null) return PollAnswer.Invalid
+        val value = try {
+            Json.parse(body)
+        } catch (e: JsonException) {
+            return PollAnswer.Invalid
+        }
+        val map = value as? Map<*, *> ?: return PollAnswer.Invalid
+        val seq = wholeNumber(map["seq"]) ?: return PollAnswer.Invalid
+        if (map["reset"] == true) return PollAnswer.Reset(seq)
+        val list = map["notices"] as? List<*> ?: return PollAnswer.Invalid
+        val notices = ArrayList<Notice>()
+        for (entry in list.take(MAX_NOTICES)) {
+            notice(entry as? Map<*, *> ?: continue)?.let { notices.add(it) }
+        }
+        return PollAnswer.Notices(seq, notices)
+    }
+
+    private fun notice(map: Map<*, *>): Notice? {
+        val seq = wholeNumber(map["seq"]) ?: return null
+        val kind = map["kind"] as? String ?: return null
+        if (kind !in KINDS) return null
+        val title = line(map["title"], TITLE_MAX)
+        val text = lines(map["text"], TEXT_MAX)
+        if (title.isEmpty() && text.isEmpty()) return null
+        return Notice(
+            seq = seq,
+            at = line(map["at"], 40),
+            kind = kind,
+            title = title.ifEmpty { text.lineSequence().first().take(TITLE_MAX) },
+            text = text,
+            from = line(map["from"], FROM_MAX).ifEmpty { null },
+            status = if (kind == "item") line(map["status"], STATUS_MAX).ifEmpty { null } else null,
+            key = if (kind == "item") line(map["key"], KEY_MAX).ifEmpty { null } else null,
+            target = line(map["target"], TARGET_MAX).ifEmpty { null },
+            scheduled = kind == "item" && map["scheduled"] == true,
+        )
+    }
+
+    /** A whole, non-negative JSON number (the reader gives every number as a Double), else null. */
+    private fun wholeNumber(value: Any?): Long? {
+        val number = value as? Number ?: return null
+        val d = number.toDouble()
+        if (d.isNaN() || d.isInfinite() || d < 0 || d != Math.floor(d) || d > 9.0e15) return null
+        return d.toLong()
+    }
+
+    // Control characters, zero-width and direction marks (as the engine's cleaning does: services/widget-notices.js).
+    private fun isControl(ch: Char) = ch.code < 0x20 || ch.code in 0x7F..0x9F || ch.code in 0x200B..0x200F || ch.code in 0x2028..0x202E || ch.code in 0x2066..0x2069
+
+    private fun cut(text: String, max: Int): String {
+        if (text.length <= max) return text
+        var end = max
+        if (end > 0 && Character.isHighSurrogate(text[end - 1])) end -= 1
+        return text.substring(0, end)
+    }
+
+    private fun line(value: Any?, max: Int): String {
+        val text = value as? String ?: return ""
+        return cut(text.map { if (isControl(it)) ' ' else it }.joinToString("").replace(Regex("\\s+"), " ").trim(), max)
+    }
+
+    private fun lines(value: Any?, max: Int): String {
+        val text = value as? String ?: return ""
+        val kept = text.replace("\r\n", "\n").replace('\r', '\n').map { if (it == '\n') it else if (isControl(it)) ' ' else it }.joinToString("")
+        return cut(kept.lineSequence().joinToString("\n") { it.replace(Regex(" {2,}"), " ").trimEnd() }.replace(Regex("\n{3,}"), "\n\n").trim(), max)
+    }
+
+    /**
+     * The channel of a notice: an item that needs the person (`waiting_user`) or a scheduled reminder is "Needs you"; any other item is "Updates"; a
+     * message of an agent and the test are "Messages".
+     */
+    fun channelFor(notice: Notice): NoticeChannel = when {
+        notice.kind != "item" -> NoticeChannel.MESSAGES
+        notice.scheduled || notice.status == "waiting_user" -> NoticeChannel.NEEDS_YOU
+        else -> NoticeChannel.UPDATES
+    }
+
+    /** The text of the lock screen's version of a notification (the title and text are private). */
+    fun publicText(channel: NoticeChannel): String = when (channel) {
+        NoticeChannel.NEEDS_YOU -> "T-Agent: something needs you"
+        NoticeChannel.UPDATES -> "T-Agent: a task has an update"
+        NoticeChannel.MESSAGES -> "T-Agent: new message"
+    }
+
+    /** The first id of a notification of a notice; 1 to 99 are the app's own (the live connection, the group, sign in again). */
+    private const val ID_BASE = 100
+    private const val ID_RANGE = 1_000_000
+    private const val ID_MESSAGES = 2_000_000
+
+    /** The Android channel of the permanent "connected" notification (the three of [NoticeChannel] are for notices). */
+    const val CONNECTION_CHANNEL_ID = "connection"
+    const val GROUP_KEY = "tagent_notices"
+
+    const val ID_CONNECTION = 1
+    const val ID_GROUP = 2
+    const val ID_SIGNED_OUT = 3
+
+    /**
+     * One notification per item: the same key gives the same id, so a new status of the item updates the notification instead of stacking another.
+     * A notice without a key (a message, the test) gets an id of its own from its seq. Never one of the app's own ids.
+     */
+    fun idFor(notice: Notice): Int {
+        val key = notice.key
+        if (key != null) {
+            var hash = 17
+            for (ch in key) hash = hash * 31 + ch.code
+            return ID_BASE + Math.floorMod(hash, ID_RANGE)
+        }
+        return ID_MESSAGES + Math.floorMod(notice.seq, 1_000_000L).toInt()
+    }
+}
+
+/** The pause after a failed poll: 2 s, growing by doubling to 60 s. */
+object Backoff {
+    const val FIRST_SECONDS = 2
+    const val MAX_SECONDS = 60
+
+    /** A poll that answered with nothing before this long is followed by a pause, so an engine that ignores `wait` is not asked in a tight loop. */
+    const val MIN_POLL_MS = 1000L
+
+    /** How much longer to wait after an empty answer that took [elapsedMs]. */
+    fun pauseAfterEmpty(elapsedMs: Long): Long = (MIN_POLL_MS - elapsedMs).coerceIn(0L, MIN_POLL_MS)
+
+    /** The wait after the n-th failure in a row (1 is the first); 0 when there is no failure. */
+    fun delaySeconds(failures: Int): Int {
+        if (failures <= 0) return 0
+        var delay = FIRST_SECONDS
+        repeat(failures - 1) { if (delay < MAX_SECONDS) delay = minOf(MAX_SECONDS, delay * 2) }
+        return delay
+    }
+}
+
+/** What the answer of the engine to a poll means. */
+enum class PollOutcome {
+    /** 200: read the body. */
+    ANSWER,
+
+    /** 401 or 403: the login is gone. */
+    SIGNED_OUT,
+
+    /** 404: signed out (the engine answers 404 to everything when logged out), or an engine too old to have the endpoint: ask [afterNotFound]. */
+    NOT_FOUND,
+
+    /** No answer, a server error, a proxy error, too many requests, anything else: try again later. */
+    RETRY,
+    ;
+
+    companion object {
+        fun of(status: Int?): PollOutcome = when {
+            status == null -> RETRY
+            status == 200 -> ANSWER
+            status == 401 || status == 403 -> SIGNED_OUT
+            status == 404 -> NOT_FOUND
+            else -> RETRY
+        }
+
+        /**
+         * After a 404: the status of `GET /api/system/android-app`, which every engine that serves this app has. 200 means the engine is signed in and
+         * simply too old for notifications; no answer or a server error means ask again later; anything else (the 404 of a signed-out engine) is signed out.
+         */
+        fun afterNotFound(statusOfAppInfo: Int?): Resolution = when {
+            statusOfAppInfo == 200 -> Resolution.ENGINE_TOO_OLD
+            statusOfAppInfo == null || statusOfAppInfo >= 500 -> Resolution.RETRY
+            else -> Resolution.SIGNED_OUT
+        }
+    }
+
+    enum class Resolution { ENGINE_TOO_OLD, RETRY, SIGNED_OUT }
+}
+
+/** The state of the live connection, for App settings and the permanent notification. */
+enum class NotifyConnection { OFF, CONNECTING, CONNECTED, UNREACHABLE, ENGINE_TOO_OLD }
+
+/** What a tap on a notification does with its `target`. */
+sealed class TargetDecision {
+    /** Load this page path of the engine in the web view. */
+    data class WebView(val path: String) : TargetDecision()
+
+    /** Another origin: the system browser. */
+    data class Browser(val url: String) : TargetDecision()
+
+    /** Nothing to open (no target, or one the app never opens): the app just comes to the front. */
+    object Ignore : TargetDecision() {
+        override fun toString() = "Ignore"
+    }
+}
+
+object NoticeTarget {
+    /**
+     * A page path ('/...': not '//host', no backslash, no control character, at most 2000 characters) or an http(s) address of the engine (any
+     * address the app knows for it) opens in the web view; an http(s) address of another origin, without a user name or password, opens in the browser;
+     * everything else (javascript:, intent:, file:, data:, t-agent:, a relative text) is ignored. [bases] are the engine's addresses (the one in use first).
+     */
+    fun decide(target: String?, bases: List<String>): TargetDecision {
+        if (target == null || target.isEmpty() || target.length > Notices.TARGET_MAX) return TargetDecision.Ignore
+        if (target.any { it.code < 0x20 || it.code in 0x7F..0x9F }) return TargetDecision.Ignore
+        if (target.startsWith("/")) {
+            return if (target.startsWith("//") || target.contains('\\')) TargetDecision.Ignore else TargetDecision.WebView(target)
+        }
+        val scheme = Urls.schemeOf(target)
+        if (scheme != "http" && scheme != "https") return TargetDecision.Ignore
+        val parsed = Urls.parse(target) ?: return TargetDecision.Ignore
+        if (parsed.hasUserInfo) return TargetDecision.Ignore
+        for (base in bases) {
+            if (Urls.sameOrigin(target, base)) {
+                val path = Urls.pagePath(target, base) ?: return TargetDecision.Ignore
+                return TargetDecision.WebView(path)
+            }
+        }
+        return TargetDecision.Browser(target)
+    }
+}
+
+/** The saved seq: which notices the app has handled. Kept in the store of the app, so a restart of the service does not show them again. */
+object NoticeSeq {
+    /**
+     * What to ask the engine for: the saved seq, or nothing for a first poll (the engine then answers its latest seq and the app joins at the present,
+     * showing nothing old).
+     */
+    fun after(saved: Long?): Long? = saved
+
+    /**
+     * The seq to save after an answer. Notices: the highest of the saved one, the answer's seq and the notices' seq (never lower, so a late or repeated
+     * answer cannot make the app show a notice twice). Reset (the engine started again): 0, so the next poll gets what the new engine has made since.
+     * An invalid answer keeps what was saved.
+     */
+    fun next(saved: Long?, answer: PollAnswer): Long? = when (answer) {
+        is PollAnswer.Notices -> maxOf(saved ?: 0L, answer.seq, answer.notices.maxOfOrNull { it.seq } ?: 0L)
+        is PollAnswer.Reset -> 0L
+        PollAnswer.Invalid -> saved
+    }
+
+    /** The notices of an answer that are new: above the saved seq, in order, each seq once. */
+    fun fresh(saved: Long?, notices: List<Notice>): List<Notice> {
+        val floor = saved ?: -1L
+        val seen = HashSet<Long>()
+        return notices.filter { it.seq > floor && seen.add(it.seq) }.sortedBy { it.seq }
+    }
+}
+
+/**
+ * The addresses of the engine in the order to try them: the one that worked last, then the engine's own list ("Reachability" rules: the person's own
+ * order, the first address first). One address is current until a poll fails on it; [failed] moves to the next, and answers true once every address
+ * has failed in a row (the caller then waits and backs off).
+ */
+class AddressCycle(urls: List<String>, lastGood: String?) {
+    private val order: List<String> = (listOfNotNull(lastGood) + urls).distinct()
+    private var index = 0
+    private var failuresInRow = 0
+
+    val addresses: List<String> get() = order
+
+    /** The address to poll now; null when the engine has none. */
+    fun current(): String? = order.getOrNull(index)
+
+    /** The poll worked on the current address: it stays, and nothing has failed. */
+    fun succeeded() {
+        failuresInRow = 0
+    }
+
+    /** The poll failed on the current address: the next one is current. True when every address has failed in a row. */
+    fun failed(): Boolean {
+        if (order.isEmpty()) return true
+        failuresInRow += 1
+        index = (index + 1) % order.size
+        if (failuresInRow >= order.size) {
+            failuresInRow = 0
+            return true
+        }
+        return false
+    }
+}
+
+object NotifyPolicy {
+    /** The live connection runs while the app is signed in to an engine, notifications are on, and the engine has not said the login is gone. */
+    fun shouldRun(signedIn: Boolean, enabled: Boolean, needsSignIn: Boolean): Boolean = signedIn && enabled && !needsSignIn
+
+    /** Android 13 and later asks for the permission once; before, or once asked (answered either way), not again. */
+    fun shouldAskPermission(sdk: Int, granted: Boolean, alreadyAsked: Boolean): Boolean = sdk >= 33 && !granted && !alreadyAsked
+
+}
+
+/** What the app tells the engine about itself in the header `X-T-Agent-Device` of a poll (the engine lists it in Settings). */
+object DeviceName {
+    const val MAX = 60
+    const val FALLBACK = "Android phone"
+
+    /**
+     * "Pixel 8" for Google/Pixel 8, "Xiaomi 23049PCD8G" for a maker that is not in the model's name: printable ASCII only (a header cannot hold anything
+     * else), single spaces, at most 60 characters; "Android phone" when nothing is left.
+     */
+    fun of(manufacturer: String?, model: String?): String {
+        val maker = ascii(manufacturer)
+        val name = ascii(model)
+        val joined = when {
+            name.isEmpty() -> maker
+            maker.isEmpty() || name.lowercase().startsWith(maker.lowercase()) -> name
+            else -> "$maker $name"
+        }
+        val shown = joined.ifEmpty { FALLBACK }
+        return (if (shown.length > MAX) shown.substring(0, MAX).trim() else shown).ifEmpty { FALLBACK }
+    }
+
+    private fun ascii(text: String?): String =
+        (text ?: "").map { if (it.code in 0x20..0x7E) it else ' ' }.joinToString("").replace(Regex(" +"), " ").trim()
+}
+
+/** What App settings and the service decide from the phone's make. */
+object OemHint {
+    private val MAKERS = listOf("xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "realme", "oneplus", "vivo", "iqoo")
+
+    /** True for makers whose Android stops background apps on its own unless the person allows it (Auto-start, No restrictions). */
+    fun needed(manufacturer: String?): Boolean {
+        val maker = manufacturer?.trim()?.lowercase() ?: return false
+        return MAKERS.any { maker == it || maker.startsWith("$it ") }
+    }
+}
+
+/** How many notices of one answer are shown: the newest, so a phone that was off for a day does not get a flood. */
+object NoticeLimits {
+    const val SHOW_AT_ONCE = 20
+    fun toShow(fresh: List<Notice>): List<Notice> = if (fresh.size > SHOW_AT_ONCE) fresh.takeLast(SHOW_AT_ONCE) else fresh
+}

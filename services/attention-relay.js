@@ -14,11 +14,15 @@
 // peer's PUT is never sent on, so there is no loop. Linked devices without `notify:relay` (older versions) are never a sender and never told anything.
 // A direct message of an agent session (`tcli notify`, attention-notify.js sendDirect) is relayed the same way, with reason 'direct' and a `message`
 // instead of an item; a sender of a version before it answers 400 INVALID_REASON.
+//
+// The Android app is relayed too, but by another rule (androidSender()): there is no stored choice and no single sender. A phone is paired with one engine
+// (its live connection, services/android-notices.js), so a delivery decided on another engine goes to the linked engine whose app is connected. This device
+// first: with an app connected here nothing is relayed, so no engine sends twice; else the online linked engine with an app and the smallest instance id.
 const express = require('express');
 
 const CAPABILITY = 'notify:relay';
 const ROUTE = '/v1/attention/notify-relay';
-const RELAYED = new Set(['telegram']);
+const RELAYED = new Set(['telegram', 'android']);
 const STATE_KEY = 'telegram_sender';
 const CACHE_MS = 60_000;
 const RETRY_PROBE_MS = 15_000; // a peer that did not answer is asked again sooner
@@ -74,6 +78,8 @@ function relayItem(item) {
     // The task's own link, when it has one (the sender's notifier checks it again: http(s) or a page path under the relayed page link).
     ...(text(source.link_url, 2000) ? { link_url: text(source.link_url, 2000) } : {}),
     ...(text(source.link_label, 200) ? { link_label: text(source.link_label, 200) } : {}),
+    // A reminder that came due is To do with its schedule due; the Android notification puts it in the channel of Needs you.
+    ...(text(source.schedule_state, 20) ? { schedule_state: text(source.schedule_state, 20) } : {}),
     context: clean,
   };
 }
@@ -137,7 +143,7 @@ function createAttentionRelay(options) {
 
   // ---- The linked devices ----
   const entryOf = id => {
-    if (!cache.has(id)) cache.set(id, { supported: null, ready: null, instanceId: null, choice: null, effective: null, at: null, failed: false, generation: 0, pending: null });
+    if (!cache.has(id)) cache.set(id, { supported: null, ready: null, android: null, instanceId: null, choice: null, effective: null, at: null, failed: false, generation: 0, pending: null });
     return cache.get(id);
   };
   const fresh = entry => entry.at !== null && now() - entry.at < (entry.failed ? RETRY_PROBE_MS : CACHE_MS);
@@ -153,6 +159,7 @@ function createAttentionRelay(options) {
       supported: true,
       instanceId: status && typeof status.instance_id === 'string' && INSTANCE_ID.test(status.instance_id) ? status.instance_id : null,
       ready: Boolean(telegram && telegram.ready === true),
+      android: Boolean(status && status.notifiers && status.notifiers.android && status.notifiers.android.ready === true),
       choice: cleanChoice(status && status.sender && status.sender.telegram),
       effective: status && status.effective && typeof status.effective.telegram === 'string' ? status.effective.telegram : null,
     };
@@ -173,9 +180,9 @@ function createAttentionRelay(options) {
       if (!current()) return;
       Object.assign(entry, { supported: found.supported, failed: false, at: now() });
       if (found.supported) {
-        Object.assign(entry, { ready: found.ready, instanceId: found.instanceId || peer.instanceId || null, choice: found.choice, effective: found.effective });
+        Object.assign(entry, { ready: found.ready, android: found.android, instanceId: found.instanceId || peer.instanceId || null, choice: found.choice, effective: found.effective });
         exchange(peer, found.choice);
-      } else Object.assign(entry, { ready: null, choice: null, effective: null });
+      } else Object.assign(entry, { ready: null, android: null, choice: null, effective: null });
     }, error => {
       if (error && error.statusCode === 401) { try { serviceLinks.noteUnauthorized(peer.remoteServerId); } catch { /* the next 401 tries again */ } }
       if (!current()) return;
@@ -225,12 +232,36 @@ function createAttentionRelay(options) {
     return sender.self ? me().instance_id : idOf(sender.peer);
   };
 
+  // ---- Who shows an Android notification ----
+  // { self, peer, none }. This device when an app is connected here (preferred, so a delivery is never made twice); else the online linked device that
+  // reported an app (GET .../status `notifiers.android.ready`), the smallest instance id first so that every device picks the same one; else nobody.
+  function androidSender() {
+    if (localReady('android')) return { self: true, peer: null, none: false };
+    const rows = peers().map(peer => ({ peer, entry: entryOf(peer.id), id: idOf(peer) || '' }))
+      .filter(row => row.peer.online && row.entry.supported === true && row.entry.android === true)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return rows.length ? { self: false, peer: rows[0].peer, none: false } : { self: false, peer: null, none: true };
+  }
+  // Whether a delivery of this notifier may find a device that can send it, as far as is known now (attention-notify.js `reachable`): Telegram's sender is
+  // looked up when the time comes, so it always counts; the Android app counts when it is connected here, or a linked online device may have one (it has
+  // reported one, or it was not asked yet or not for a while: it is asked again in the background).
+  function canReach(name) {
+    if (name !== 'android') return RELAYED.has(name);
+    if (localReady('android')) return true;
+    refreshInBackground();
+    return peers().some(peer => {
+      const entry = entryOf(peer.id);
+      if (!peer.online || entry.supported === false) return false;
+      return entry.android === true || !fresh(entry);
+    });
+  }
+
   // For attention-notify's deliver(): the linked device to relay to, or null to send here (this device is the sender, or nobody is). Waits for a
   // stale peer at most as long as one probe takes.
   async function target(name) {
     if (!RELAYED.has(name)) return null;
     await refreshStale();
-    const sender = resolve(name);
+    const sender = name === 'android' ? androidSender() : resolve(name);
     return sender.peer ? { peer: sender.peer, name: sender.peer.name } : null;
   }
 
@@ -290,6 +321,8 @@ function createAttentionRelay(options) {
   }
 
   // ---- The sender side ----
+  // This device is the one that sends a relayed delivery of this notifier: Telegram, the resolved sender; the Android app, an app connected here.
+  const sendsHere = name => (name === 'android' ? localReady('android') : resolve(name).self);
   // A relayed delivery from the linked device `link` (the record of the token's service link). The origin is the link, never what the body says.
   async function accept(link, body) {
     const given = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
@@ -299,10 +332,9 @@ function createAttentionRelay(options) {
     if (given.reason === 'direct') return acceptDirect(link, given);
     const item = relayItem(given.item);
     if (!item.status) throw fault('INVALID_ITEM', 400);
-    const sender = resolve(given.notifier);
-    if (!sender.self) throw fault('NOT_SENDER', 409);
+    if (!sendsHere(given.notifier)) throw fault('NOT_SENDER', 409);
     const origin = { instance_id: String(link.peer_instance_id || link.id), name: String(link.name || 'Linked service').slice(0, 80) };
-    noteRelaying(link);
+    if (given.notifier === 'telegram') noteRelaying(link);
     return notify.acceptRelay({ notifier: given.notifier, mode: given.mode, reason: given.reason, item, link: cleanLink(given.link), origin });
   }
   // A direct message: always a message, never an item; the sender's own switch, readiness and rate limit apply (attention-notify.js acceptRelayDirect).
@@ -310,26 +342,24 @@ function createAttentionRelay(options) {
     if (given.mode !== 'message') throw fault('INVALID_MODE', 400);
     const message = relayMessage(given.message);
     if (!message) throw fault('INVALID_MESSAGE', 400);
-    const sender = resolve(given.notifier);
-    if (!sender.self) throw fault('NOT_SENDER', 409);
+    if (!sendsHere(given.notifier)) throw fault('NOT_SENDER', 409);
     const origin = { instance_id: String(link.peer_instance_id || link.id), name: String(link.name || 'Linked service').slice(0, 80) };
-    noteRelaying(link);
+    if (given.notifier === 'telegram') noteRelaying(link);
     return notify.acceptRelayDirect({ notifier: given.notifier, message, link: cleanLink(given.link), origin });
   }
   async function acceptTest(link, body) {
     const given = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
     if (!RELAYED.has(given.notifier)) throw fault('UNKNOWN_NOTIFIER', 400);
-    const sender = resolve(given.notifier);
-    if (!sender.self) throw fault('NOT_SENDER', 409);
+    if (!sendsHere(given.notifier)) throw fault('NOT_SENDER', 409);
     const origin = { instance_id: String(link.peer_instance_id || link.id), name: String(link.name || 'Linked service').slice(0, 80) };
-    noteRelaying(link);
+    if (given.notifier === 'telegram') noteRelaying(link);
     return notify.relayTest({ notifier: given.notifier, kind: given.kind === 'call' ? 'call' : 'message', origin });
   }
   // GET /v1/attention/notify-relay/status: what a linked device needs to choose. From what is known now, never a wait.
   function status() {
     return {
       instance_id: me().instance_id,
-      notifiers: { telegram: { ready: localReady('telegram') } },
+      notifiers: { telegram: { ready: localReady('telegram') }, android: { ready: localReady('android') } },
       sender: { telegram: readChoice() },
       effective: { telegram: effectiveId('telegram') },
     };
@@ -338,7 +368,23 @@ function createAttentionRelay(options) {
   // ---- For the page (GET /api/attention-notify/config `relay`) ----
   // Never waits; a stale peer is asked again for the next read.
   const refreshInBackground = () => { for (const peer of peers()) if (peer.online && !fresh(entryOf(peer.id))) void refresh(peer); };
+  // The Android app has no chosen sender: `sender` is this device with an app connected, else the linked device that has one.
+  function androidView() {
+    refreshInBackground();
+    const own = me();
+    const sender = androidSender();
+    return {
+      notifier: 'android',
+      me: { name: own.name, ready: localReady('android') },
+      linked: peers().filter(peer => entryOf(peer.id).supported === true).length,
+      sender: sender.none ? null : sender.self ? { name: own.name, self: true, online: true } : { name: sender.peer.name, self: false, online: Boolean(sender.peer.online) },
+      explicit: false,
+      conflict: false,
+      relaying: [],
+    };
+  }
   function view(name = 'telegram') {
+    if (name === 'android') return androidView();
     refreshInBackground();
     const own = me();
     const sender = resolve(name);
@@ -381,7 +427,7 @@ function createAttentionRelay(options) {
   function stop() { if (unsubscribe) unsubscribe(); unsubscribe = null; }
 
   return {
-    handles: name => RELAYED.has(name), target, send, sendTest, resolve, view, summary, status, accept, acceptTest, acceptChoice, readChoice, useThisDevice,
+    handles: name => RELAYED.has(name), canReach, androidSender, target, send, sendTest, resolve, view, summary, status, accept, acceptTest, acceptChoice, readChoice, useThisDevice,
     refreshStale, start, stop, attach(service) { notify = service; },
   };
 }

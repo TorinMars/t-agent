@@ -20,6 +20,8 @@ Usage: tcli mindmap <command> [options]
 A <map> is an id or an exact title (any case).
 A <topic> is an id, "root", or a topic text that
 is unique in the map (ids: tcli mindmap show).
+Several matches: exit 1, with the ids of the
+matches; use an id.
 
 Maps
   list [--search T]      one line per map
@@ -56,8 +58,11 @@ Options
 An open page shows a change within 10 seconds.
 A save that meets a newer revision is read and
 applied again once; a second clash is an error.
-Ask the user before rm. Exit codes: 0 ok, 1 usage
-or refused, 2 not in a T-Agent terminal, 3 not
+Ask the user before rm and topic rm: they
+delete for good and need --yes.
+
+Exit codes: 0 ok, 1 usage or refused (several
+matches too), 2 not in a T-Agent terminal, 3 not
 found, 4 server, network or main engine offline.
 `;
 

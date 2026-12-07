@@ -911,6 +911,10 @@ The password is stored encrypted like the other plugin secrets and never shown a
 
 On a Mac, the same messages (and `tcli notify` messages) can show as a bubble beside the T-Attention desktop window. Click the bubble to open its link: the task's own link, else the T-Agent page. It needs the desktop window: turn on **Desktop window (macOS)** in **Settings → Plugin market**. Then tap the row **widget** under Plugins, choose **Show for** (5, 8, 15 or 30 seconds, or until you close it), press **Save**, then **Test**. Each Mac shows its own bubbles; they are never sent to another device. Like email it only has **Message** and **Off** in **Message and call rules**. See "Desktop window bubble" under "T-Attention notifiers" in `docs/design/attention-notifiers.md` and "Floating window notices" in `docs/design/attention-desktop-window.md`.
 
+### T-Attention notifications (Android app)
+
+The T-Agent Android app can show the same messages (and `tcli notify --via android` messages) as notifications on the phone. The app keeps a quiet connection to its engine while it is signed in, so a task that needs you reaches the phone at once, without Google services. In the app, turn on **Notifications** in App settings (on by default after the sign-in) and allow notifications when Android asks. Under **Plugins** the row **android** lists the connected phones and has a **Test** button; the notifier is skipped while no phone is connected. Some phones (Xiaomi, Huawei, OPPO, vivo) stop background apps: allow Auto-start and "No restrictions" for T-Agent. See "Android app" under "T-Attention notifiers" in `docs/design/attention-notifiers.md` and "Notifications" in `docs/design/android-app.md`.
+
 ### Environment check
 
 > **The page for this was removed in 2.88.0** (one page for computers and phones, see "One page" in `docs/design/page-shell-and-columns.md`). The server endpoints stay (`/api/environment`), so scripts, other Clients and older pages keep working; the text below describes the feature as it was.

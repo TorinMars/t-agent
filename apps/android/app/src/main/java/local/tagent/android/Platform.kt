@@ -122,3 +122,60 @@ object Edge {
         controller.isAppearanceLightNavigationBars = false
     }
 }
+
+/**
+ * One HTTP call for a background thread that another thread can cancel (the long poll of the notifications, the Settings test button). Redirects are
+ * not followed, a body is cut at [maxBytes], and null means the server did not answer (or the call was cancelled).
+ */
+class HttpCall(
+    private val method: String,
+    private val url: String,
+    private val cookie: String?,
+    private val userAgent: String,
+    private val headers: Map<String, String> = emptyMap(),
+    private val readTimeoutMs: Int = 6000,
+    private val maxBytes: Int = 1024 * 1024,
+) {
+    @Volatile private var connection: HttpURLConnection? = null
+    @Volatile private var cancelled = false
+
+    fun cancel() {
+        cancelled = true
+        connection?.disconnect()
+    }
+
+    fun execute(): HttpAnswer? {
+        if (cancelled) return null
+        return try {
+            val opened = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = readTimeoutMs
+                useCaches = false
+                instanceFollowRedirects = false
+                requestMethod = method
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", userAgent)
+                if (!cookie.isNullOrEmpty()) setRequestProperty("Cookie", cookie)
+                for ((name, value) in headers) setRequestProperty(name, value)
+                if (method == "POST") {
+                    doOutput = true
+                    setFixedLengthStreamingMode(0)
+                }
+            }
+            connection = opened
+            if (cancelled) {
+                opened.disconnect()
+                return null
+            }
+            if (method == "POST") opened.outputStream.close()
+            val status = opened.responseCode
+            val stream = if (status in 200..299) opened.inputStream else opened.errorStream
+            val body = stream?.use { it.readBytes().take(maxBytes).toByteArray().toString(Charsets.UTF_8) } ?: ""
+            HttpAnswer(status, body)
+        } catch (e: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
+    }
+}

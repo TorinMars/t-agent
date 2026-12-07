@@ -64,44 +64,9 @@ Exit codes: 0 ok, 1 usage or request error,
 3 not found, 4 server or network error.
 `;
 
-const OSS_HELP = `tcli oss: objects in the OSS bucket of
-"Image and file upload" (keys are relative to
-the bucket root)
-
-Usage: tcli oss <command> [options]
-
-Commands
-  ls [prefix]            list one level
-    --recursive          every key below prefix
-    --all                follow pages (up to
-                         ${LIST_ALL_LIMIT} objects)
-    --max N              objects per page (100)
-    --marker M           start after key M
-  stat <key>             size, type, metadata
-  get <key>              download to ./<name>
-    -o <file>            save as <file>
-    -o -                 write to stdout
-    --force              overwrite a file
-  put <file> [key]       upload (key: file name)
-    --prefix P           put the key under P/
-    --content-type T     default: from the name
-  cp <src> <dst>         copy an object
-  mv <src> <dst>         move (copy, then delete)
-  rm <key...> --yes      delete objects
-  url <key>              a signed download URL
-    --expires S          seconds (3600; 60 to
-                         604800)
-
-Options
-  --json                 print the JSON answer
-
-Limits: uploads up to 1 GiB, downloads up to
-2 GiB, also through a service link tunnel (an
-older linked T-Agent takes 64 MiB uploads).
-Types a browser would run as a page (HTML,
-SVG, XML, JS, CSS) are stored as
-application/octet-stream.
-`;
+// The help of `tcli oss` (the first screen and the topics of `tcli oss help <topic>`) is in scripts/tcli-oss-help.js.
+const OSS = require('./tcli-oss-help').ossHelp({ listAllLimit: LIST_ALL_LIMIT });
+const OSS_HELP = OSS.HELP;
 
 // Content types guessed from the file name for `put` (anything else is application/octet-stream; the server stores active types as bytes).
 const TYPES = {
@@ -450,6 +415,12 @@ async function ossUrl({ relay, flags, positional, out, stderr }) {
 const GROUPS = {
   oss: {
     help: OSS_HELP,
+    helpTopic(names, { stdout }) { // tcli oss help <topic>
+      const name = String(names[0]).toLowerCase();
+      if (names.length > 1 || !Object.prototype.hasOwnProperty.call(OSS.TOPICS, name)) throw usage(`Unknown help topic "${names.join(' ')}"; the topics are ${OSS.TOPIC_NAMES.join(', ')}`);
+      stdout.write(OSS.TOPICS[name]);
+      return EXIT.ok;
+    },
     commands: {
       ls: { run: ossLs, values: ['max', 'marker'], bools: ['all', 'recursive'] },
       stat: { run: ossStat },

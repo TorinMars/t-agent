@@ -42,6 +42,16 @@
       "tags": ["macos", "desktop", "widget", "bubble", "messages"]
     },
     {
+      "name": "android",
+      "kind": "notifier",
+      "builtIn": true,
+      "version": "1.0.0",
+      "description": "Shows T-Attention messages as notifications in the T-Agent Android app, over a live connection to its engine (no Google push service). Tap a notification to open its link.",
+      "author": "T-Agent",
+      "homepage": "https://github.com/TorinMars/t-agent/tree/main/plugins/notifiers/android",
+      "tags": ["android", "phone", "notification", "messages"]
+    },
+    {
       "name": "t-agent-vscode",
       "kind": "vscode",
       "builtIn": true,

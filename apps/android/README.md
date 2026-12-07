@@ -21,14 +21,18 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/LockPolicy.kt` | Pure. The 5 minute rule of the app lock |
 | `app/src/main/java/local/tagent/android/core/VersionCompare.kt` | Pure. Is one app version newer than another |
 | `app/src/main/java/local/tagent/android/core/AppUpdate.kt` | Pure. When to ask the engine for an update and what counts as one; the mouse handle's place (`GestureRect`) and the Back guard (`BackGuard`) |
+| `app/src/main/java/local/tagent/android/core/Notices.kt` | Pure. The notifications' rules: parsing the engine's long-poll answer, the channel and id of a notice, the back-off (2 s to 60 s), what a tap opens (`NoticeTarget`), the saved seq (`NoticeSeq`), the order of the engine's addresses, the device name, the phone makers that need a hint |
 | `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
 | `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the four bridge listeners, microphone and camera, file chooser, downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
-| `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings: engines, lock switch, version and update, sign out |
+| `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings: engines, notifications, lock switch, version and update, sign out |
 | `app/src/main/java/local/tagent/android/AppLock.kt` | The phone's screen lock through BiometricPrompt |
 | `app/src/main/java/local/tagent/android/Downloads.kt` | DownloadManager requests with the login cookie (files of the page) |
 | `app/src/main/java/local/tagent/android/Updater.kt` | The app's own updates: asks the engine, downloads and checks the newer app, installs it with the PackageInstaller (`UpdateReceiver` gets the answers) |
-| `app/src/main/java/local/tagent/android/Platform.kt` | SharedPreferences adapter, the real health check, timer and small GET, edge to edge setup |
+| `app/src/main/java/local/tagent/android/NotificationService.kt` | The notifications' live connection: a foreground service (`remoteMessaging`) that keeps a long poll to the engine with the login cookie and shows each notice |
+| `app/src/main/java/local/tagent/android/Notifier.kt` | The channels (Needs you, Updates, Messages, Connection), one notification per notice, the quiet "connected" notification, "Sign in again in T-Agent" |
+| `app/src/main/java/local/tagent/android/BootReceiver.kt` | Starts the live connection after the phone starts and after the app is updated |
+| `app/src/main/java/local/tagent/android/Platform.kt` | SharedPreferences adapter, the real health check, timer, small GET and the cancellable `HttpCall`, edge to edge setup |
 | `app/src/test/java/local/tagent/android/core/TestSupport.kt` | Pairing link builders and a fake clock, timers and health answers |
 | `app/src/test/java/local/tagent/android/core/JsonTest.kt` | JSON reader and writer checks |
 | `app/src/test/java/local/tagent/android/core/UrlsTest.kt` | Address, origin and typed address checks |
@@ -38,8 +42,9 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/ReachabilityTest.kt` | The state machine with fake health answers and timers |
 | `app/src/test/java/local/tagent/android/core/LockPolicyTest.kt` | The 5 minute lock rule |
 | `app/src/test/java/local/tagent/android/core/VersionCompareTest.kt` | Version comparison |
+| `app/src/test/java/local/tagent/android/core/NoticesTest.kt` | The long-poll answer (reset, bad JSON, long fields), channels, ids, back-off, tap targets, the saved seq, address order, start rules |
 | `app/src/test/java/local/tagent/android/core/AppUpdateTest.kt` | Update offers, the check interval, the handle's place, the Back guard, the `tagentGesture` message |
-| `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network |
+| `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network, the notification service and the boot receiver |
 | `app/build.gradle.kts` | The module: version from `VERSION.json`, release signing, dependencies |
 | `signing.properties` (optional, git-ignored) | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` of your release key |
 | `../../scripts/android-app/build.js` | Finds the JDK and the SDK, runs Gradle, copies the APK to `dist/` and writes `dist/t-agent.json` |
@@ -70,6 +75,10 @@ The test checks the files and the manifest, and, when a JDK 17 and the SDK are f
 - With a cable: `adb install -r apps/android/dist/t-agent.apk`.
 - Updates: the engine offers the app of its own version (its build, or the one fetched from the version's GitHub Release, which `scripts/release-publish.js` uploads). While the app is open it asks the engine at most every 30 minutes, downloads a newer app in the background and checks its SHA-256. It installs it by itself once the app has been in the background for a minute (Android 12 and later, after the person allowed the app to install apps; the app restarts). When Android needs the person, the page shows "Version X is ready to install" with Install, and App settings has "Install version X".
 
+## Notifications
+
+The app keeps a foreground service (`NotificationService`, type `remoteMessaging`) while it is signed in and "Notifications" in App settings is on. The service holds one long poll open to the engine (`GET /api/android-notices?after=<seq>&wait=25`, with the login cookie of the web view and the user agent `T-AgentAndroid/<version>`) and shows each notice it brings, in one of four channels: Needs you (high), Updates, Messages, and Connection (min, the permanent "T-Agent connected to <engine>" with a "Turn off" action). The lock screen shows only "T-Agent: something needs you". A tap opens the notice's page in the web view (or the browser for another origin), after the app lock. The service starts at sign-in, at app start and after boot or an update, and stops at sign out and when notifications are turned off. Android 13 and later: the app asks for the permission once after sign-in, with an explanation first. A login that is gone (401, 403, or the engine's 404) stops the service and shows "Sign in again in T-Agent". Details: "Notifications" in `docs/design/android-app.md`.
+
 ## The page and the app
 
 The page finds the app by the objects the bridge puts into it (`window.tagentOpen` and the others); in a browser none exists and nothing changes. They are `WebViewCompat.addWebMessageListener` listeners, registered for the engine's origin only, and re-registered when the address in use changes.
@@ -97,4 +106,4 @@ The app takes a message only from the main frame of the server's own origin and 
 - Plain `http://` is allowed (engines on the local network have no certificate); mixed content inside a page is blocked.
 - Downloads of `blob:` and `data:` addresses are not supported (DownloadManager cannot read them).
 - Passkeys inside the app are not available; the authenticator code and the pairing code work.
-- No notifications yet.
+- Notifications come over a live connection to the engine, not over a push service (no FCM; many phones in China have no Google services). They arrive while the connection is alive: Android may stop it to save battery, and some makers (Xiaomi, Huawei, OPPO, vivo) stop it unless the person allows Auto-start and No restrictions. App settings says so. None of it has run on a phone yet.

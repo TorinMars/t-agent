@@ -67,6 +67,54 @@
     <string name="settings_update_downloading">Downloading the update</string>
     <string name="settings_update_install">Installing the update. The app restarts.</string>
     <string name="settings_update_failed">The update could not be downloaded.</string>
+    <!-- Notifications (Notifier.kt, NotificationService.kt) -->
+    <string name="notify_channel_needs_you">Needs you</string>
+    <string name="notify_channel_needs_you_detail">A task waits for your answer, and reminders that came due.</string>
+    <string name="notify_channel_updates">Updates</string>
+    <string name="notify_channel_updates_detail">A task is ready for review, failed or changed.</string>
+    <string name="notify_channel_messages">Messages</string>
+    <string name="notify_channel_messages_detail">Messages from your agents, and the test notification.</string>
+    <string name="notify_channel_connection">Connection</string>
+    <string name="notify_channel_connection_detail">The quiet notification that shows the app is connected to your engine.</string>
+    <string name="notify_connected">T-Agent connected to %1$s</string>
+    <string name="notify_connecting">T-Agent connecting to %1$s…</string>
+    <string name="notify_unreachable">T-Agent can\'t reach %1$s</string>
+    <string name="notify_too_old">%1$s is too old to send notifications</string>
+    <string name="notify_turn_off">Turn off</string>
+    <string name="notify_sign_in_again">Sign in again in T-Agent</string>
+    <string name="notify_sign_in_again_text">Notifications are paused until you sign in. Tap to open the app.</string>
+    <string name="notify_group">T-Agent</string>
+    <string name="notify_group_text">New notifications</string>
+    <string name="notify_permission_title">Show notifications?</string>
+    <string name="notify_permission_message">T-Agent can tell you when a task needs you, even when the app is closed. To do this the app keeps a quiet connection to your engine. Android asks next.</string>
+    <string name="notify_permission_allow">Continue</string>
+    <string name="notify_permission_later">Not now</string>
+
+    <!-- App settings: Notifications -->
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notify_switch">Notifications on this phone</string>
+    <string name="settings_notify_switch_detail">Keeps a connection to your engine, so a task that needs you reaches this phone at once.</string>
+    <string name="settings_notify_state">Connection</string>
+    <string name="settings_notify_state_off">Off</string>
+    <string name="settings_notify_state_connecting">Connecting…</string>
+    <string name="settings_notify_state_connected">Connected</string>
+    <string name="settings_notify_state_unreachable">Can\'t reach %1$s</string>
+    <string name="settings_notify_state_too_old">%1$s is too old to send notifications. Update it.</string>
+    <string name="settings_notify_state_sign_in">Signed out. Open the app and sign in again.</string>
+    <string name="settings_notify_blocked">Notifications are blocked in Android</string>
+    <string name="settings_notify_blocked_detail">Allow them in Android\'s settings to see what needs you.</string>
+    <string name="settings_notify_open">Open</string>
+    <string name="settings_notify_background">Allow running in the background</string>
+    <string name="settings_notify_background_detail">Android may stop the connection to save battery. Allow T-Agent to run without limits.</string>
+    <string name="settings_notify_oem">Auto-start and battery on this phone</string>
+    <string name="settings_notify_oem_detail">This phone may close apps in the background. In the phone\'s settings, turn on Auto-start for T-Agent and set its battery use to No restrictions.</string>
+    <string name="settings_notify_test">Send a test notification</string>
+    <string name="settings_notify_test_detail">Asks your engine to send one now.</string>
+    <string name="settings_notify_test_off">Turn notifications on first.</string>
+    <string name="settings_notify_test_not_connected">Wait until the app is connected, then try again.</string>
+    <string name="settings_notify_test_failed">The test did not work: %1$s</string>
+    <string name="settings_notify_test_failed_plain">The test did not work. Try again.</string>
+
     <string name="settings_sign_out">Sign out of this app</string>
     <string name="settings_sign_out_title">Sign out of this app?</string>
     <string name="settings_sign_out_message">The app forgets this engine and its login on this phone. You can connect again at any time.</string>

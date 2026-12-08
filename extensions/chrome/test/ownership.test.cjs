@@ -124,7 +124,7 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
   const realInterval = global.setInterval;
   global.setInterval = (fn, ms) => realInterval(fn, ms).unref();
   t.after(() => { global.setInterval = realInterval; global.WebSocket = previousSocket; delete global.chrome; delete global.fetch; });
-  const { dispatch } = await import('../background.js');
+  const { dispatch, userUsed } = await import('../background.js');
   for (let i = 0; i < 40 && !Socket.latest; i++) await tick();
   const socket = Socket.latest;
   socket.open();
@@ -143,8 +143,8 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
 
   await t.test('the hello lists the new features and the tab T-Agent lost in its own window (adopted at start)', async () => {
     const hello = socket.messages[0];
-    for (const f of ['tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified']) assert(hello.features.includes(f), f);
-    assert.equal(require('../manifest.json').version, '1.2.0');
+    for (const f of ['tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released']) assert(hello.features.includes(f), f);
+    assert.equal(require('../manifest.json').version, '1.2.1');
     assert.deepEqual(hello.owned_tabs, [{ tab_id: 31 }], 'the unmanaged tab of T-Agent\'s own window is owned before the hello');
     assert.deepEqual(session.owned, [31]);
   });
@@ -411,5 +411,108 @@ test('tab ownership: replaced ids, group changes, ambiguity, verified close, unm
     assert(!tabs.has(x.tab_id));
     assert(!attached.has(x.tab_id), 'the debugger left again');
     assert(events('tab.closed').some(e => e.tab_id === x.tab_id));
+  });
+  // ---- Released tabs (extension 1.2.1, feature tab.released): "Tab ownership" in docs/design/browser-extension.md ----
+  await t.test('a tab the person used: tab.used says how, where and when; commands answer TAB_RELEASED; tabs.list lists it for 10 minutes; a closed tab is TAB_NOT_FOUND', async () => {
+    const realNow = Date.now;
+    let skew = 0;
+    Date.now = () => realNow() + skew;
+    t.after(() => { Date.now = realNow; });
+    const hello = () => socket.messages[0];
+    assert(hello().features.includes('tab.released'));
+    const answerOf = async (params, method = 'page.snapshot') => {
+      const id = `c_rel_${Math.random().toString(36).slice(2)}`;
+      await socket.message({ type: 'cmd', id, method, params });
+      return socket.messages.find(m => m.type === 'result' && m.id === id);
+    };
+    // A tab that never had a command (tab 31 was adopted at start and released by an earlier test): since_command_ms is null.
+    assert.equal(events('tab.used').find(e => e.tab_id === 31)?.since_command_ms, null);
+    // What the earlier tests released is older than 10 minutes from here on.
+    skew += 11 * 60000;
+    assert.deepEqual((await dispatch('tabs.list')).released, []);
+    for (const id of [...session.owned]) await dispatch('tabs.close', { tab_id: id }).catch(() => {});
+    // T1: activated, 2.3 s after the last command.
+    const x = await open('http://localhost:3000/secret/path?q=1');
+    await dispatch('page.snapshot', { tab_id: x.tab_id });
+    skew += 2300;
+    assert.equal(await userUsed(x.tab_id, 'activated'), true);
+    const used = events('tab.used').at(-1);
+    assert.equal(used.tab_id, x.tab_id);
+    assert.equal(used.how, 'activated');
+    assert.equal(used.host, 'localhost', 'the host name only: no port, path or query');
+    assert(used.since_command_ms >= 2300 && used.since_command_ms < 2600, `since_command_ms ${used.since_command_ms}`);
+    assert(!JSON.stringify(used).includes('secret'));
+    // T4: --tab names it: TAB_RELEASED with how and the seconds, HTTP-style code in the envelope.
+    skew += 30000;
+    let answer = await answerOf({ tab_id: x.tab_id });
+    assert.equal(answer.ok, false);
+    assert.equal(answer.error.code, 'TAB_RELEASED');
+    assert.match(answer.error.message, /^The person used this tab \(activated, 3\ds ago\), so T-Agent let go of it$/);
+    // T3: tabs.list has it, newest first.
+    let list = (await dispatch('tabs.list')).released;
+    assert.deepEqual(list.map(e => [e.tab_id, e.url_host, e.how]), [[x.tab_id, 'localhost', 'activated']]);
+    assert(list[0].ago_s >= 30 && list[0].ago_s <= 33);
+    assert(session.released.some(([id]) => id === x.tab_id), 'kept in storage.session');
+    // T5 (extension side): a command that names no tab and finds none: the released tab is the reason.
+    for (const id of [...session.owned]) await dispatch('tabs.close', { tab_id: id }).catch(() => {});
+    answer = await answerOf({});
+    assert.equal(answer.error.code, 'TAB_RELEASED');
+    // T2: input and a taken-out-of-the-group release.
+    const y = await open('http://localhost/y');
+    skew += 1500;
+    assert.equal(await userUsed(y.tab_id, 'input'), true);
+    assert.equal(events('tab.used').at(-1).how, 'input');
+    const z = await open('http://localhost/z');
+    tabs.get(z.tab_id).groupId = -1;
+    chrome.tabs.onUpdated.fire(z.tab_id, { groupId: -1 }, { ...tabs.get(z.tab_id), url: '' });
+    await settle();
+    const ungroupedEvent = events('tab.used').at(-1);
+    assert.deepEqual([ungroupedEvent.tab_id, ungroupedEvent.how, ungroupedEvent.host], [z.tab_id, 'ungrouped', 'localhost']);
+    assert(ungroupedEvent.since_command_ms >= 0, 'z was opened by a command a moment ago');
+    list = (await dispatch('tabs.list')).released;
+    assert.deepEqual(list.map(e => e.tab_id), [z.tab_id, y.tab_id, x.tab_id], 'newest first');
+    // A moved id keeps the memory (onReplaced), also when onRemoved of the old id came first.
+    const w = await open('http://localhost/w');
+    skew += 1500;
+    await userUsed(w.tab_id, 'activated');
+    const w2 = replace(w.tab_id);
+    chrome.tabs.onReplaced.fire(w2, w.tab_id);
+    await settle();
+    assert.equal((await answerOf({ tab_id: w2 })).error.code, 'TAB_RELEASED');
+    assert.equal((await answerOf({ tab_id: w.tab_id })).error.code, 'TAB_NOT_FOUND', 'the old id is gone');
+    const v = await open('http://localhost/v');
+    skew += 1500;
+    await userUsed(v.tab_id, 'activated');
+    const v2 = replace(v.tab_id);
+    chrome.tabs.onRemoved.fire(v.tab_id, { windowId: 100 });
+    await settle();
+    chrome.tabs.onReplaced.fire(v2, v.tab_id);
+    await settle();
+    assert.equal((await answerOf({ tab_id: v2 })).error.code, 'TAB_RELEASED');
+    // A tab that really closed (or never was) stays TAB_NOT_FOUND, and leaves the list.
+    dropTab(v2);
+    await settle();
+    assert.equal((await answerOf({ tab_id: v2 })).error.code, 'TAB_NOT_FOUND');
+    assert.equal((await answerOf({ tab_id: 987654 })).error.code, 'TAB_NOT_FOUND');
+    assert(!(await dispatch('tabs.list')).released.some(e => e.tab_id === v2));
+    // Handed over again, the tab is usable; taken back, it is not released but simply not T-Agent's.
+    await new Promise(resolve => chrome.runtime.onMessage.listeners[0]({ type: 'handover', tab_id: y.tab_id }, { id: chrome.runtime.id }, resolve));
+    assert.equal((await answerOf({ tab_id: y.tab_id })).ok, true, 'a handed tab is used again');
+    await new Promise(resolve => chrome.runtime.onMessage.listeners[0]({ type: 'takeback', tab_id: y.tab_id }, { id: chrome.runtime.id }, resolve));
+    assert.equal((await answerOf({ tab_id: y.tab_id })).error.code, 'TAB_NOT_ALLOWED');
+    // T3: after 10 minutes the memory is gone: the list is empty and the tab is just not T-Agent's.
+    skew += 10 * 60000 + 1000;
+    assert.deepEqual((await dispatch('tabs.list')).released, []);
+    assert.equal((await answerOf({ tab_id: x.tab_id })).error.code, 'TAB_NOT_ALLOWED');
+    assert.notEqual((await answerOf({})).error.code, 'TAB_RELEASED', 'no tab named, nothing released any more');
+    // At most 50 are kept, and the list shows at most 20.
+    for (let n = 0; n < 24; n++) {
+      const tab = await open(`http://localhost/m${n}`);
+      skew += 1100;
+      await userUsed(tab.tab_id, 'activated');
+    }
+    assert.equal((await dispatch('tabs.list')).released.length, 20);
+    assert(session.released.length <= 50);
+    assert.deepEqual(session.released.filter(([id]) => id === x.tab_id), [], 'expired entries are dropped from storage.session too');
   });
 });

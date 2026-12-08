@@ -47,7 +47,8 @@ Focus and lifetime
   - Your tabs close by themselves 2 minutes after your turn ends (if you did not use them since), when your terminal
     closes, or after 30 minutes unused. Use open --keep for a page the person should find afterwards.
   - A tab the person clicks, types in or brings to the front becomes theirs: it leaves the group and you can no
-    longer use it (TAB_NOT_ALLOWED). Open the page again (the login is shared), or ask them to hand that tab over.
+    longer use it (TAB_RELEASED, which says how and when; TAB_NOT_ALLOWED with an older extension). "tabs" lists the
+    tabs let go of in the last 10 minutes. Open the page again (the login is shared), or ask them to hand that tab over.
   - If Chrome replaces a tab's number (a prerendered page, a discarded tab coming back), T-Agent follows it: the tab
     stays yours under its new number. Take it from "tabs" when --tab says TAB_NOT_FOUND.
   - Close the tabs you opened when you are done; the rest close by themselves.
@@ -373,6 +374,7 @@ const MEANINGS = {
   TAB_NOT_ALLOWED: [2, 'Not a T-Agent tab (help tabs)'],
   TAB_NOT_SCRIPTABLE: [2, 'chrome:// pages, the Chrome Web Store and extension pages cannot be driven'],
   TAB_NOT_FOUND: [3, 'The tab number is gone'],
+  TAB_RELEASED: [1, 'The person used this tab, so T-Agent let go of it (help tabs)'],
   TAB_AMBIGUOUS: [1, 'Several T-Agent tabs are open and no tab was named'],
   TAB_NOT_CLOSED: [1, 'The page stayed open after close (it may ask to confirm leaving)'],
   REF_NOT_FOUND: [3, 'The ref is stale: the page changed since the last snapshot'],

@@ -28,10 +28,12 @@ import { FEATURE, MSG, REQ, EVENT, PANEL, PILL, CROSSING_ANSWERS, APPROVAL_ANSWE
 // 1.1.0 ("The gate: session, site, stop" in docs/design/browser-permissions.md): `session.bind` (a handover is bound to one session and its
 // sites, the commands carry their session), `ext.req` (requests to the server) and `tab.state`; the side panel; `downloads`.
 // 1.2.0 ("The gate: questions, rules, modes" in docs/design/browser-permissions.md): `approval` (risky actions wait for the person).
+// 1.2.1 ("Tab ownership" in docs/design/browser-extension.md): `tab.released`: a tab the person used is remembered for 10 minutes (`released`), tab.used carries
+// host and since_command_ms, a command that targets it answers TAB_RELEASED, and tabs.list lists it in `released`.
 // 1.0.9 ("Tab ownership" in docs/design/browser-extension.md): tab.replaced (chrome.tabs.onReplaced moves everything a tab id carries to the new id),
 // a group change releases a tab only when it really left the "T-Agent" group, TAB_AMBIGUOUS instead of a guess when no tab is named, a close that is
 // checked (TAB_NOT_CLOSED), tab.adopted (an unmanaged tab in T-Agent's own window is adopted) and `unmanaged` in the tabs.list answer.
-export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, FEATURE.APPROVAL, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
+export const features = ['open.record', 'record.types', 'record.max_body', 'record.agent_actions', 'record.dom_text', 'open.keep', 'close.auto', 'shot.inactive', 'dialog.answer', 'tab.used', 'reload', 'open.window', 'record.tabs', 'input.drag', 'input.upload', 'input.fill', 'input.check', 'page.dialog', 'shot.zoom', 'shot.annotate', 'snapshot.filter', 'snapshot.diff', 'snapshot.frames', 'snapshot.stable_refs', 'console.filter', 'record.frames', 'tab.replaced', 'tab.adopted', 'tab.unmanaged', 'close.verified', 'tab.released', FEATURE.SESSION_BIND, FEATURE.EXT_REQ, FEATURE.TAB_STATE, FEATURE.APPROVAL, ...(DOWNLOAD_METHODS.length ? ['downloads'] : [])];
 export const methods = ['tabs.list', 'tabs.open', 'tabs.close', 'tabs.navigate', 'tabs.activate', 'page.snapshot', 'page.query', 'input.click', 'input.type', 'input.press', 'input.hover', 'input.scroll', 'input.select', 'page.eval', 'page.wait', 'page.screenshot', 'page.console', 'net.start', 'net.stop', 'net.list', 'net.get', 'page.fetch', 'record.start', 'record.stop', 'debug.detach', 'tabs.reveal', ...ACTION_METHODS, ...DOWNLOAD_METHODS];
 const recordings = new Map(),
   owned = new Set(),
@@ -53,6 +55,13 @@ const recordings = new Map(),
   ownWindows = new Set(),
   // Tab id -> { to, at }: the tab was replaced by another id (chrome.tabs.onReplaced) a moment ago, so a later onRemoved of the old id is no close.
   replacedTo = new Map(),
+  // Tab id -> { at, how, host, session }: a T-Agent tab the person used (or took out of the group) in the last 10 minutes. Not T-Agent's any more, but a
+  // command that names it answers TAB_RELEASED, not "gone" ("Tab ownership" in docs/design/browser-extension.md). Kept in storage.session, at most 50.
+  released = new Map(),
+  // What `released` knew of a tab that onRemoved dropped a moment ago, for an onReplaced that arrives after it.
+  goneReleased = new Map(),
+  // Tab id -> when the last command on it ended (the `since_command_ms` of tab.used).
+  lastCommandAt = new Map(),
   // Tab id -> what T-Agent knew of a tab that onRemoved dropped a moment ago, for an onReplaced that arrives after it.
   gone = new Map();
 let lastTab,
@@ -68,8 +77,11 @@ let lastTab,
   inflight = 0,
   reloadWanted = false;
 const RELOAD_STATE_MS = 2 * 60000;
+const RELEASED_MEMORY_MS = 10 * 60000,
+  RELEASED_MAX = 50,
+  RELEASED_LISTED = 20;
 const ready = (async () => {
-  const s = await chrome.storage.session.get(['handed', 'owned', 'kept', 'joined', 'agent_window', 'own_windows', 'blocked', 'handovers', 'stops', 'owners', 'activity']);
+  const s = await chrome.storage.session.get(['handed', 'owned', 'kept', 'joined', 'agent_window', 'own_windows', 'blocked', 'handovers', 'stops', 'owners', 'activity', 'released']);
   // chrome.storage.session is cleared when the extension reloads itself (the bridge's `reload`): the state written just before it comes back.
   let saved = null;
   try {
@@ -84,9 +96,12 @@ const ready = (async () => {
   agentWindowId = Number.isInteger(s.agent_window) ? s.agent_window : Number.isInteger(fresh.agent_window) ? fresh.agent_window : null;
   for (const id of [...(s.own_windows || []), ...(fresh.own_windows || [])]) if (Number.isInteger(id)) ownWindows.add(id);
   blocked = !!s.blocked;
+  for (const [id, entry] of [...(s.released || []), ...(fresh.released || [])]) if (Number.isInteger(id) && entry && Number.isFinite(entry.at)) released.set(id, entry);
+  pruneReleased();
   gate.restore(s, fresh);
 })();
 const persist = () => chrome.storage.session.set({
+  released: releasedState(),
   handed: [...handed],
   owned: [...owned],
   kept: [...kept],
@@ -97,6 +112,64 @@ const persist = () => chrome.storage.session.set({
   ...gate.snapshot()
 });
 const quiet = (id, ms = 1500) => quietUntil.set(id, Date.now() + ms);
+// ---- Released tabs ("Tab ownership" in docs/design/browser-extension.md) ----
+function pruneReleased() {
+  for (const [id, entry] of released) if (Date.now() - entry.at > RELEASED_MEMORY_MS) released.delete(id);
+  while (released.size > RELEASED_MAX) released.delete(released.keys().next().value);
+}
+function releasedState() {
+  pruneReleased();
+  return [...released];
+}
+// The released entry of a tab that is neither owned nor handed now (a tab handed over again is the person's gift, not released).
+function releasedOf(id) {
+  pruneReleased();
+  const entry = released.get(id);
+  return entry && !owned.has(id) && !handed.has(id) ? entry : null;
+}
+// The newest released tab of a session (a command that named no tab and found none).
+function releasedOfSession(session) {
+  pruneReleased();
+  const key = session?.key ?? null;
+  let best = null;
+  for (const [id, entry] of released) if (entry.session === key && !owned.has(id) && !handed.has(id) && (!best || entry.at >= best.at)) best = entry;
+  return best;
+}
+const releasedError = entry => new Error(`TAB_RELEASED: The person used this tab (${entry.how}, ${Math.max(0, Math.round((Date.now() - entry.at) / 1000))}s ago), so T-Agent let go of it`);
+const sinceCommand = id => lastCommandAt.has(id) ? Math.max(0, Date.now() - lastCommandAt.get(id)) : null;
+// The host name of a tab's address (never the path or query), or null.
+async function hostOfTab(id) {
+  try {
+    const t = await chrome.tabs.get(id);
+    const u = new URL(t.url || t.pendingUrl || '');
+    return /^https?:$/.test(u.protocol) ? u.hostname : null;
+  } catch {
+    return null;
+  }
+}
+function rememberReleased(id, how, session) {
+  released.delete(id);
+  released.set(id, {
+    at: Date.now(),
+    how,
+    host: null,
+    session
+  });
+  pruneReleased();
+  return released.get(id);
+}
+// onReplaced: the memory moves to the new id (also when onRemoved of the old id came first). Answers whether it moved something.
+function moveReleased(from, to) {
+  let entry = released.get(from);
+  if (entry) released.delete(from);else {
+    const gone = recent(goneReleased, from);
+    if (gone) entry = gone.entry;
+  }
+  goneReleased.delete(from);
+  if (!entry) return false;
+  released.set(to, entry);
+  return true;
+}
 const fail = (code, message) => {
   throw new Error(`${code}: ${message}`);
 };
@@ -294,6 +367,11 @@ async function closeVerified(id) {
 }
 async function getTab(id, session = null) {
   await ready;
+  // A tab the person used in the last 10 minutes: not T-Agent's any more, and said so (it is not "gone", nor "hand it over").
+  if (Number.isInteger(id)) {
+    const entry = releasedOf(id);
+    if (entry) throw releasedError(entry);
+  }
   if (id === undefined) {
     // Another session's tab is not a candidate: not the last tab used, not the person's active tab, not the only one.
     if (lastTab !== undefined && !gate.foreign(lastTab, session)) id = lastTab;else {
@@ -319,7 +397,12 @@ async function getTab(id, session = null) {
       }
     }
   }
-  if (!Number.isInteger(id)) fail('TAB_NOT_FOUND', 'No controllable tab');
+  if (!Number.isInteger(id)) {
+    // Nothing to use: when this session's tab was released a moment ago, that is the reason.
+    const entry = releasedOfSession(session);
+    if (entry) throw releasedError(entry);
+    fail('TAB_NOT_FOUND', 'No controllable tab');
+  }
   let t;
   try {
     t = await chrome.tabs.get(id);
@@ -634,6 +717,7 @@ async function release(id) {
   owned.delete(id);
   joined.delete(id);
   kept.delete(id);
+  released.delete(id);
   gate.forget(id);
   await persist();
   await badge(id);
@@ -1172,13 +1256,18 @@ export async function userUsed(id, how) {
   await ready;
   if (!owned.has(id) || handed.has(id) || grouping.has(id)) return false;
   if (busy.get(id) || Date.now() < (calmUntil.get(id) || 0)) return false;
+  // What the event tells: when the person used it and how long after the agent's last command (the reason a tab was let go of).
+  const since = sinceCommand(id);
   if (recordings.has(id)) {
     if (kept.has(id)) return false;
     kept.add(id);
+    const host = await hostOfTab(id);
     await persist();
     event('tab.used', {
       tab_id: id,
       how,
+      host,
+      since_command_ms: since,
       kept: true
     });
     return true;
@@ -1186,6 +1275,8 @@ export async function userUsed(id, how) {
   owned.delete(id);
   joined.delete(id);
   kept.delete(id);
+  const entry = rememberReleased(id, how, gate.ownerOf(id)?.key ?? null);
+  entry.host = await hostOfTab(id);
   await persist();
   await detach(id);
   if (lastTab === id) lastTab = undefined;
@@ -1194,7 +1285,9 @@ export async function userUsed(id, how) {
   } catch {/* Closed or already outside the group. */}
   event('tab.used', {
     tab_id: id,
-    how
+    how,
+    host: entry.host,
+    since_command_ms: since
   });
   return true;
 }
@@ -1289,6 +1382,7 @@ async function maybeReload() {
       joined: [...joined],
       agent_window: agentWindowId,
       own_windows: [...ownWindows],
+      released: releasedState(),
       ...gate.snapshot()
     }
   });
@@ -1327,6 +1421,7 @@ export async function dispatch(method, p = {}, meta = {}) {
       const n = (busy.get(id) || 1) - 1;
       if (n > 0) busy.set(id, n);else busy.delete(id);
       calmUntil.set(id, Date.now() + 1000);
+      lastCommandAt.set(id, Date.now());
     }
   }
 }
@@ -1532,8 +1627,15 @@ async function run(method, p, meta) {
     for (const t of await chrome.tabs.query({})) try {
       tabs.push(await tabInfo(t));
     } catch {/* Only allowed tabs. */}
+    pruneReleased();
     return {
       tabs,
+      released: [...released].filter(([id]) => !owned.has(id) && !handed.has(id)).reverse().slice(0, RELEASED_LISTED).map(([id, e]) => ({
+        tab_id: id,
+        url_host: e.host,
+        how: e.how,
+        ago_s: Math.max(0, Math.round((Date.now() - e.at) / 1000))
+      })),
       unmanaged: unmanaged.slice(0, UNMANAGED_MAX).map(t => ({
         tab_id: t.id,
         url: cut(String(t.url || t.pendingUrl || ''), 300).text,
@@ -2486,7 +2588,7 @@ async function connect() {
         } : {})
       }, m.method === 'net.get' && m.params?.raw === true);
     } catch (e) {
-      const match = e.message.match(/(TAB_NOT_ALLOWED|TAB_HANDED_TO_OTHER|SITE_NOT_ALLOWED|STOPPED_BY_USER|ACTION_DENIED|ACTION_TIMEOUT|WAITING_FOR_USER|TARGET_CHANGED|DOWNLOAD_NOT_FOUND|DOWNLOAD_NOT_READY|TAB_NOT_FOUND|TAB_NOT_SCRIPTABLE|TAB_AMBIGUOUS|TAB_NOT_CLOSED|REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|TIMEOUT|EVAL_FAILED|DEBUGGER_BUSY|NOT_CAPTURING|NO_DIALOG|REQUEST_NOT_FOUND|BAD_PARAMS|UNKNOWN_METHOD|INTERNAL):\s*(.*)/s);
+      const match = e.message.match(/(TAB_NOT_ALLOWED|TAB_HANDED_TO_OTHER|SITE_NOT_ALLOWED|STOPPED_BY_USER|ACTION_DENIED|ACTION_TIMEOUT|WAITING_FOR_USER|TARGET_CHANGED|DOWNLOAD_NOT_FOUND|DOWNLOAD_NOT_READY|TAB_NOT_FOUND|TAB_RELEASED|TAB_NOT_SCRIPTABLE|TAB_AMBIGUOUS|TAB_NOT_CLOSED|REF_NOT_FOUND|ELEMENT_NOT_FOUND|ELEMENT_NOT_INTERACTABLE|TIMEOUT|EVAL_FAILED|DEBUGGER_BUSY|NOT_CAPTURING|NO_DIALOG|REQUEST_NOT_FOUND|BAD_PARAMS|UNKNOWN_METHOD|INTERNAL):\s*(.*)/s);
       send({
         type: 'result',
         id: m.id,
@@ -2642,6 +2744,16 @@ chrome.tabs.onRemoved.addListener((id, info) => {
         gate: gate.snapshotTab(id)
       });
     }
+    // A closed tab is gone, not released: its memory is dropped (kept a moment for an onReplaced that comes after).
+    if (released.has(id)) {
+      for (const key of [...goneReleased.keys()]) recent(goneReleased, key);
+      goneReleased.set(id, {
+        at: Date.now(),
+        entry: released.get(id)
+      });
+      released.delete(id);
+    }
+    lastCommandAt.delete(id);
     gate.forget(id, new Error('TAB_NOT_FOUND: Tab no longer exists'));
     painted.delete(id);
     await stopRecord(id, 'tab closed');
@@ -2695,7 +2807,7 @@ function moveState(from, to) {
   if (gate.handoverOf(from) || gate.ownerOf(from)) known = true;
   gate.move(from, to);
   if (painted.delete(from)) painted.add(to);
-  for (const map of [quietUntil, calmUntil, busy, dialogs]) if (map.has(from)) {
+  for (const map of [quietUntil, calmUntil, busy, dialogs, lastCommandAt]) if (map.has(from)) {
     map.set(to, map.get(from));
     map.delete(from);
   }
@@ -2753,6 +2865,7 @@ async function replaceTab(addedTabId, removedTabId) {
   const snap = recent(gone, removedTabId);
   gone.delete(removedTabId);
   let known = moveState(removedTabId, addedTabId);
+  const movedReleased = moveReleased(removedTabId, addedTabId);
   if (!known && snap) {
     // onRemoved of the old id was handled first: the ownership it dropped comes back (the recording of that tab has ended).
     if (snap.owned) owned.add(addedTabId);
@@ -2765,6 +2878,7 @@ async function replaceTab(addedTabId, removedTabId) {
   const r = moveRecording(removedTabId, addedTabId);
   if (!known && !r) {
     // Not a tab T-Agent knew: it may still be an unmanaged tab of T-Agent's own window.
+    if (movedReleased) await persist();
     await adoptUnmanaged().catch(() => {});
     return;
   }
@@ -2882,15 +2996,20 @@ async function leftGroup(id) {
   return false;
 }
 async function releaseUngrouped(id) {
+  const since = sinceCommand(id);
   await stopRecord(id, 'tab released');
   await detach(id);
   owned.delete(id);
   joined.delete(id);
   kept.delete(id);
+  const entry = rememberReleased(id, 'ungrouped', gate.ownerOf(id)?.key ?? null);
+  entry.host = await hostOfTab(id);
   await persist();
   event('tab.used', {
     tab_id: id,
-    how: 'ungrouped'
+    how: 'ungrouped',
+    host: entry.host,
+    since_command_ms: since
   });
 }
 chrome.tabs.onUpdated.addListener((id, change, tab) => {
@@ -2947,6 +3066,19 @@ chrome.tabs.onDetached?.addListener((id, info) => removedAt.set(info.oldWindowId
 // The person activated a T-Agent tab: it counts only in a window that has the focus (the person is there), not for T-Agent's own activations
 // (quietUntil) and not when Chrome picked it because a tab of that window closed or moved out a moment ago.
 const ACTIVATION_SETTLE_MS = 300;
+// An activation of a T-Agent tab that the agent is using is not the person's use ("Focus and closing" in docs/design/browser-extension.md): a command
+// is running on it, the last one ended less than AGENT_GRACE_MS ago, or the page is still loading. Then only `tab.touched` is sent and the tab stays
+// T-Agent's. Nothing is counted: after the guard the person has to activate the tab again. Input (click, key) is never guarded this way.
+const AGENT_GRACE_MS = 60000;
+async function agentGuard(id) {
+  if (busy.get(id)) return true;
+  if (lastCommandAt.has(id) && Date.now() - lastCommandAt.get(id) < AGENT_GRACE_MS) return true;
+  try {
+    return (await chrome.tabs.get(id)).status === 'loading';
+  } catch {
+    return false;
+  }
+}
 chrome.tabs.onActivated?.addListener(({
   tabId,
   windowId
@@ -2962,7 +3094,15 @@ chrome.tabs.onActivated?.addListener(({
     } catch {
       return;
     }
-    if (w.focused) await userUsed(tabId, 'activated');
+    if (!w.focused || !owned.has(tabId) || handed.has(tabId)) return;
+    if (await agentGuard(tabId)) {
+      event('tab.touched', {
+        tab_id: tabId,
+        how: 'activated'
+      });
+      return;
+    }
+    await userUsed(tabId, 'activated');
   })().catch(() => {});
 });
 chrome.debugger.onDetach.addListener((source, reason) => {

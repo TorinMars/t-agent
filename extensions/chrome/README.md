@@ -64,6 +64,7 @@ The whole rule is "Tab ownership" in `docs/design/browser-extension.md`. In shor
 
 - `chrome.tabs.onReplaced` moves everything a tab id carries (owned, handed, kept, joined, the recording, the debugger capture) to the new id and sends `tab.replaced { from, to }`.
 - A group change releases a tab only when it is really outside the "T-Agent" group (re-read from Chrome); a page that navigates, or a failing group lookup, keeps it.
+- A tab the person used is remembered for 10 minutes: commands on it answer `TAB_RELEASED` (not "gone"), `tabs.list` lists it in `released` and `tab.used` carries `host` and `since_command_ms` (1.2.1, feature `tab.released`).
 - A command without a tab never guesses: the person's active tab if it may be used, the only T-Agent tab, else `TAB_AMBIGUOUS`. The bridge fills in each terminal's last used tab first.
 - `tabs.close` checks that the tab is gone (it accepts a `beforeunload` prompt through the debugger); a tab that stays is put back into the group and the answer is `TAB_NOT_CLOSED`.
 - A tab in a "T-Agent" group that is in none of the sets is adopted when it is in T-Agent's own window (`tab.adopted`) and only listed (`unmanaged` of `tabs.list`) elsewhere.

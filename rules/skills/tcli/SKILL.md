@@ -1,6 +1,6 @@
 ---
 name: tcli
-description: The tcli command of T-Agent. Use it to manage files in the user's object storage (OSS bucket): upload, download, list, copy, move, delete, share a file by link, put an image or a build on the web; to drive the user's own Chrome through the T-Agent browser extension (read pages, click, type, screenshots, network; load the browser skill first); to keep the site library; to message the user on Telegram or email; to read and edit mind maps; and to use T-Attention tasks.
+description: The tcli command of T-Agent. Use it to manage files in the user's object storage (OSS bucket): upload, download, list, copy, move, delete, share a file by link, put an image or a build on the web; to drive the user's own Chrome through the T-Agent browser extension (load the browser skill first); to keep the site library; to message the user on Telegram or email; to read and edit mind maps; to use T-Attention tasks; and to report a problem in T-Agent itself or a missing feature.
 ---
 
 # tcli
@@ -29,6 +29,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
 - `notify`: a short message to the user on Telegram, email, the Mac widget or the Android app, when a task is done or you need them. `tcli notify help`
 - `mindmap`: read and edit the user's mind maps and their topics. `tcli mindmap help`
 - `attention`: the user's T-Attention task list (the `t-attention` command). Follow the t-attention skill. `tcli attention help`
+- `report`: tell the T-Agent developers about a problem in T-Agent itself or a feature it lacks. `tcli report help`
 
 ## Rules for every group
 
@@ -36,6 +37,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
 - Ask the user before anything that deletes, sends, publishes or overwrites. The flags `--yes` and `--force` are for after their yes, never to get past a refusal.
 - The user's switches, quiet hours and limits are theirs: do not work around them. When an action is refused or skipped, tell the user; do not retry it another way.
 - Give the user the links, keys and ids that a command prints.
+- When T-Agent itself fails you or lacks something you needed (a tcli command that errors though you used it as its help says, a feature that does not behave as documented, a missing capability), not a problem of the user's own project: report it once with `tcli report bug` or `request`, with the exact command and error, then tell the user in one line what you reported.
 
 ## Exit codes
 

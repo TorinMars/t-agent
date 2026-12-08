@@ -151,6 +151,9 @@ app.use('/api/tcli', require('./routes/browser-sites').createSiteRelayRouter());
 // The notify relay (routes/tcli-notify.js, `tcli notify` in a T-Agent terminal): a direct message to the user through the notifiers, same credential
 // and this-machine rule; the message is sent by the T-Attention notifiers made above.
 app.use('/api/tcli', require('./routes/tcli-notify').createNotifyRelayRouter({ notify: () => attentionNotify }));
+// The agent reports relay (routes/tcli-report.js, `tcli report` in a T-Agent terminal): agents report problems with T-Agent and missing features; same
+// credential and this-machine rule. The reports sync to every linked engine (settings sync group agent-reports).
+app.use('/api/tcli', require('./routes/tcli-report').createReportRelayRouter());
 // The mind map relay (routes/tcli-mindmap.js, `tcli mindmap` in a T-Agent terminal): same credential and this-machine rule; behind the gate it is the page's
 // own mind map router over the same service and the same sync as /api/mindmaps below, and it reads its own bodies after the credential check.
 const mindmapSyncOf = () => (config.mindmapSyncEnabled ? require('./services/mindmap-sync').getMindmapSync() : null);

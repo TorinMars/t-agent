@@ -2,6 +2,13 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Agent reports (`tcli report`, v2.223.0)
+
+- Built: agents report problems with T-Agent and missing features with `tcli report bug|request`; `list`, `show`, `update`, `rm` for the development session. One `system_state` row per report, synced as the group `agent-reports` (merged per report, last writer wins, tombstones) so every engine lists every report with the engine it came from; the settings sync sends a merge back to the peer (`ahead` hook). Details: [agent-reports.md](design/agent-reports.md).
+- Not built: any page UI (reports are read with `tcli report` only); a report is not forwarded to anyone (no notification, no GitHub issue).
+- Not verified: a run between two real engines (the sync is tested in process with the real handlers, `test/agent-reports-sync.test.js`), and whether real agents follow the rule in the tcli skill (report once, tell the user in one line).
+- Watch: the 32-character secret net also refuses a commit hash in a report; an agent has to shorten it.
+
 ## Browser extension 1.2.0: risky actions ask the person first (integration branch, not released yet)
 
 - Built: the extension classifies every command that is not a read (`risk.js`, `risk-page.js`, `risk-words.js`) and, before the action runs, asks the person in the side panel and on the T-Agent page; the command is held (`cmd.held` / `cmd.resumed`) and tcli prints its waiting line and "Still waiting" once a minute.

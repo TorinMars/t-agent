@@ -349,6 +349,7 @@ const HELP_RULES = {
   },
   site: { '': ['SITE_HAS_SECRET', 'Entries never hold raw secrets', 'schema the entry format'] },
   attention: { '': ['Usage: tcli attention <command>', 'run-now'] },
+  report: { '': ['report bug', 'report request', 'REPORT_HAS_SECRET', 'REPORT_TOO_MANY', 'Never put secrets', 'tell the user in one line what you reported', 'Not for problems in the user\'s own project', 'not in a T-Agent terminal'] },
   browser: { '': ['help topic', 'tcli browser help'], tabs: ['TAB_NOT_ALLOWED'], secrets: ['<redacted:N>'] },
 };
 

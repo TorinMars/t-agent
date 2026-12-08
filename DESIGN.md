@@ -389,3 +389,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.222.0 Android app: a Check for updates row, an Install updates automatically switch and a link to the release page
 > v2.222.1 Send the file part of a direct upload with the signed Content-Type, so Android picks no longer fail the OSS policy
 > v2.223.0 Agent reports: tcli report lets agents report problems with T-Agent and missing features, synced to every engine
+> v2.224.0 A browser tab the person used is now reported with the reason it was let go of (TAB_RELEASED, a released-tabs list), and a glance no longer takes the tab from the agent; Chrome extension 1.2.1

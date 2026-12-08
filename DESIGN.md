@@ -388,3 +388,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.221.0 Skip splash ads and pop-ups in the Android app: its own accessibility service, rule files (format t-agent-skip-rules) kept as shared synced engine state, a LiTiaotiao rule converter and a rules card in Settings
 > v2.222.0 Android app: a Check for updates row, an Install updates automatically switch and a link to the release page
 > v2.222.1 Send the file part of a direct upload with the signed Content-Type, so Android picks no longer fail the OSS policy
+> v2.223.0 Agent reports: tcli report lets agents report problems with T-Agent and missing features, synced to every engine

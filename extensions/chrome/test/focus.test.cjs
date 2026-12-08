@@ -310,6 +310,13 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
       tab
     } : {})
   }, resolve));
+  // The clock the test can move forward: the agent's grace (60 s) after a command is measured with Date.now().
+  const realNow = Date.now;
+  let skew = 0;
+  Date.now = () => realNow() + skew;
+  t.after(() => {
+    Date.now = realNow;
+  });
   let first, second;
   await t.test('hello carries the install type and the owned tabs', async () => {
     const hello = socket.messages[0];
@@ -527,7 +534,8 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     await delay(350);
     assert(session.owned.includes(a));
     await delay(1200);
-    // The person clicks the tab in the window they are in.
+    // The person clicks the tab in the window they are in (the agent's last command on it ended more than a minute ago).
+    skew += 61000;
     chrome.tabs.onActivated.fire({
       tabId: a,
       windowId: 100
@@ -609,6 +617,92 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
       auto: true
     }), /TAB_NOT_ALLOWED/);
     assert(!focusCalls.length);
+  });
+  await t.test('an activation while the agent uses the tab (a command runs, it ended less than a minute ago, the page loads) only touches it; later it releases; input always releases', async () => {
+    windows.get(100).focused = true;
+    const touched = () => events('tab.touched');
+    const activate = async id => {
+      chrome.tabs.onActivated.fire({
+        tabId: id,
+        windowId: 100
+      });
+      await delay(350);
+    };
+    const open = async url => (await dispatch('tabs.open', {
+      url
+    })).tab.tab_id;
+    skew += 5000;
+    const a = await open('http://localhost/guard-a');
+    skew += 2000; // T-Agent's own activation of a new tab is quiet for 1.5 s
+    // (1) A command is running on the tab: the activation is only noted.
+    let release;
+    const realSend = chrome.debugger.sendCommand;
+    chrome.debugger.sendCommand = async (source, method, p) => {
+      if (method === 'Input.dispatchKeyEvent' && !release) await new Promise(resolve => {
+        release = resolve;
+      });
+      return realSend(source, method, p);
+    };
+    await dispatch('net.start', {
+      tab_id: a
+    });
+    const running = dispatch('input.press', {
+      tab_id: a,
+      key: 'Enter'
+    });
+    for (let i = 0; i < 40 && !release; i++) await delay(10);
+    assert(release, 'the command is running on the tab');
+    const usedBefore = events('tab.used').length;
+    await activate(a);
+    assert.deepEqual(touched().at(-1), {
+      tab_id: a,
+      how: 'activated'
+    });
+    assert(session.owned.includes(a) && events('tab.used').length === usedBefore, 'still T-Agent\'s');
+    release();
+    await running;
+    chrome.debugger.sendCommand = realSend;
+    // (2) The command ended a moment ago: still the agent's time.
+    const touchedBefore = touched().length;
+    skew += 1100;
+    await activate(a);
+    assert.equal(touched().length, touchedBefore + 1);
+    assert(session.owned.includes(a) && events('tab.used').length === usedBefore);
+    // The activations inside the guard are not counted: when it ends nothing happens by itself, the person must activate again.
+    skew += 61000;
+    await delay(350);
+    assert(session.owned.includes(a) && events('tab.used').length === usedBefore, 'no release without a new activation');
+    // (3) The page is still loading: only touched, though the minute is over.
+    tabs.get(a).status = 'loading';
+    await activate(a);
+    assert.equal(touched().length, touchedBefore + 2);
+    assert(session.owned.includes(a) && events('tab.used').length === usedBefore);
+    // T8: after the grace, and loaded, the activation releases it as before.
+    tabs.get(a).status = 'complete';
+    await activate(a);
+    assert.equal(touched().length, touchedBefore + 2, 'not touched any more');
+    assert(!session.owned.includes(a), 'released');
+    const used = events('tab.used').at(-1);
+    assert.deepEqual([used.tab_id, used.how, used.host], [a, 'activated', 'localhost']);
+    assert(used.since_command_ms >= 61000, `since_command_ms ${used.since_command_ms}`);
+    // T9: the person's click or key inside the minute releases at once; the next command is told why.
+    const b = await open('http://localhost/guard-b');
+    await dispatch('page.snapshot', {
+      tab_id: b
+    });
+    await delay(1100);
+    await runtime({
+      type: 'user.input',
+      kind: 'pointerdown'
+    }, tabs.get(b));
+    assert(!session.owned.includes(b), 'input is not covered by the guard');
+    assert.equal(events('tab.used').at(-1).how, 'input');
+    assert(events('tab.used').at(-1).since_command_ms < 60000);
+    await assert.rejects(dispatch('page.snapshot', {
+      tab_id: b
+    }), /TAB_RELEASED: The person used this tab \(input, \d+s ago\), so T-Agent let go of it/);
+    windows.get(100).focused = false;
+    skew += 61000;
   });
   await t.test('a window that no longer holds a T-Agent tab is not reused', async () => {
     for (const x of [...tabs.values()]) if (session.owned.includes(x.id)) await dispatch('tabs.close', {

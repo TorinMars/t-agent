@@ -662,3 +662,26 @@ test('care.released / releasedLastOf: a replaced id moves with it; a newer last 
   care.released('br', 5);
   assert.equal(care.releasedLastOf('br', A), null, 'a handed tab is never released this way');
 });
+
+test('tab.touched (the person looked at a tab the agent is using) is stored with its how and changes nothing for the care', async () => {
+  const clock = fakeClock();
+  const { bridge, wsUrl, close } = await bridgeServer({ bridgeOptions: { tabCareOptions: { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer } } });
+  try {
+    const { token } = bridge.pair({ code: bridge.createPairCode().code, name: 'Chrome' });
+    const ext = await fakeExtension(wsUrl, token, { handler: (method, params) => (method === 'tabs.open' ? { tab: { tab_id: 61, url: params.url, how: 'group' } } : { ok: true, tab: { tab_id: 61, how: 'group' } }), features: [...FEATURES, 'close.auto', 'tab.released'], version: '1.2.1' });
+    await bridge.command('tabs.open', { url: 'https://a.test/' }, { context: A });
+    ext.event('tab.touched', { tab_id: 61, how: 'activated' });
+    await waitFor(() => bridge.status().browsers[0].recent_events.some(event => event.event === 'tab.touched'));
+    const event = bridge.status().browsers[0].recent_events.find(item => item.event === 'tab.touched');
+    assert.deepEqual([event.tab_id, event.how], [61, 'activated']);
+    assert.deepEqual(bridge.tabCare().tabs.map(tab => tab.tab_id), [61], 'still cared for');
+    // Its own command still goes to it: nothing was released.
+    await bridge.command('page.snapshot', {}, { context: A });
+    assert.equal(ext.commands.at(-1).params.tab_id, 61);
+    // The idle close still applies to it.
+    bridge.turnEnded(A);
+    clock.advance(TURN_END_IDLE_MS);
+    await waitFor(() => ext.commands.some(cmd => cmd.method === 'tabs.close'));
+    ext.close();
+  } finally { await close(); }
+});

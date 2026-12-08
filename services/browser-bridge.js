@@ -10,7 +10,7 @@
 //    (BROWSER_TIMEOUT) a little after the one we gave it; only the methods of METHODS are sent (METHOD_NOT_ALLOWED), to the browser
 //    named by params.browser_id or else to the one that connected last (BROWSER_NOT_CONNECTED when there is none); a method or a newer
 //    option (PARAM_FEATURES) the extension's hello does not list is refused with UNKNOWN_METHOD;
-//  - events: tab.handed / tab.released / tab.closed / tab.used / tab.opened / tab.replaced / tab.adopted (kept as the last few per browser for
+//  - events: tab.handed / tab.released / tab.closed / tab.used / tab.touched (the person looked at a tab the agent is using: stored only) / tab.opened / tab.replaced / tab.adopted (kept as the last few per browser for
 //    the status; tab.opened is a tab a recorded tab opened, handed to the tab care with its opener; tab.replaced { from, to } is the same tab
 //    under a new id; tab.adopted a tab of T-Agent's own window that the extension took back), record.items and
 //    record.stopped (services/browser-recordings.js, which redacts again before it writes);
@@ -611,7 +611,7 @@ function createBrowserBridge({
         if (recordings) recordings.append(data.recording_id, Array.isArray(data.items) ? data.items : [], { browser_id: conn.browserId });
       } else if (name === 'record.stopped') {
         if (recordings) recordings.stop(data.recording_id, { reason: cleanText(data.reason, 200) || 'stopped' });
-      } else if (/^tab\.(handed|released|closed|used|opened|replaced|adopted)$/.test(name)) {
+      } else if (/^tab\.(handed|released|closed|used|touched|opened|replaced|adopted)$/.test(name)) {
         // The last state of a tab dies with the tab; a replaced tab keeps it under its new id.
         if (name === 'tab.closed' && Number.isInteger(data.tab_id)) conn.tabStates.delete(data.tab_id);
         if (name === 'tab.replaced' && Number.isInteger(data.from) && Number.isInteger(data.to) && conn.tabStates.has(data.from)) {
@@ -622,7 +622,9 @@ function createBrowserBridge({
         if (name === 'tab.replaced') {
           if (Number.isInteger(data.from) && Number.isInteger(data.to) && conn.features.has('close.auto')) care.replaced(conn.browserId, data.from, data.to);
         } else if (Number.isInteger(data.tab_id)) {
-          if (name === 'tab.opened') { if (conn.features.has('close.auto')) care.opened(conn.browserId, data.tab_id, data.opener_tab_id); }
+          // tab.touched: the person looked at a tab the agent is using; nothing changes for the care.
+          if (name === 'tab.touched') { /* only stored */ }
+          else if (name === 'tab.opened') { if (conn.features.has('close.auto')) care.opened(conn.browserId, data.tab_id, data.opener_tab_id); }
           else if (name === 'tab.adopted') { if (conn.features.has('close.auto')) care.adopted(conn.browserId, data.tab_id); }
           else if (name === 'tab.used' && data.kept === true) care.keep(conn.browserId, data.tab_id);
           else {
@@ -636,6 +638,7 @@ function createBrowserBridge({
         if (name === 'tab.opened' && Number.isInteger(data.opener_tab_id)) entry.opener_tab_id = data.opener_tab_id;
         if (typeof data.url === 'string') entry.url = redactUrl(data.url.slice(0, 2000));
         if (typeof data.title === 'string') entry.title = cleanText(data.title, 200);
+        if (name === 'tab.touched' && TAB_USED_HOW.has(data.how)) entry.how = data.how;
         if (name === 'tab.used') {
           // Why the tab was let go of (extension 1.2.1, feature tab.released; an older one sends only tab_id and how, or nothing): how the person used
           // it, the host (never the path or query) and the time since the last command on it.

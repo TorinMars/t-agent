@@ -3066,6 +3066,19 @@ chrome.tabs.onDetached?.addListener((id, info) => removedAt.set(info.oldWindowId
 // The person activated a T-Agent tab: it counts only in a window that has the focus (the person is there), not for T-Agent's own activations
 // (quietUntil) and not when Chrome picked it because a tab of that window closed or moved out a moment ago.
 const ACTIVATION_SETTLE_MS = 300;
+// An activation of a T-Agent tab that the agent is using is not the person's use ("Focus and closing" in docs/design/browser-extension.md): a command
+// is running on it, the last one ended less than AGENT_GRACE_MS ago, or the page is still loading. Then only `tab.touched` is sent and the tab stays
+// T-Agent's. Nothing is counted: after the guard the person has to activate the tab again. Input (click, key) is never guarded this way.
+const AGENT_GRACE_MS = 60000;
+async function agentGuard(id) {
+  if (busy.get(id)) return true;
+  if (lastCommandAt.has(id) && Date.now() - lastCommandAt.get(id) < AGENT_GRACE_MS) return true;
+  try {
+    return (await chrome.tabs.get(id)).status === 'loading';
+  } catch {
+    return false;
+  }
+}
 chrome.tabs.onActivated?.addListener(({
   tabId,
   windowId
@@ -3081,7 +3094,15 @@ chrome.tabs.onActivated?.addListener(({
     } catch {
       return;
     }
-    if (w.focused) await userUsed(tabId, 'activated');
+    if (!w.focused || !owned.has(tabId) || handed.has(tabId)) return;
+    if (await agentGuard(tabId)) {
+      event('tab.touched', {
+        tab_id: tabId,
+        how: 'activated'
+      });
+      return;
+    }
+    await userUsed(tabId, 'activated');
   })().catch(() => {});
 });
 chrome.debugger.onDetach.addListener((source, reason) => {

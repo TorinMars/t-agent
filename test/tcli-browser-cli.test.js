@@ -553,12 +553,14 @@ test('tabs: the tabs a person may have moved out of T-Agent\'s control are liste
 test('tab.used keeps its reason: status --verbose prints how, host and the time since the last command, --json has the fields', async () => {
   ext.event('tab.used', { tab_id: 861457501, how: 'activated', host: 'passwords.google.com', since_command_ms: 2300 });
   ext.event('tab.used', { tab_id: 861457502, how: 'input', host: 'a.test', since_command_ms: null });
+  ext.event('tab.touched', { tab_id: 861457503, how: 'activated' });
   ext.event('tab.used', { tab_id: 861457504 }); // an older extension: no reason
   const { waitFor } = require('./helpers/fake-browser-ext');
   await waitFor(() => env.bridge.status().browsers[0].recent_events.some(event => event.tab_id === 861457504));
   const text = (await run(['status', '--verbose'])).out;
   assert.match(text, /\n {2}\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)? tab\.used tab 861457501 how=activated host=passwords\.google\.com since_command=2300ms\n/);
   assert.match(text, / tab\.used tab 861457502 how=input host=a\.test since_command=none\n/);
+  assert.match(text, / tab\.touched tab 861457503 how=activated\n/);
   assert.match(text, / tab\.used tab 861457504\n/);
   const json = JSON.parse((await run(['status', '--json', '--verbose'])).out);
   const used = json.browsers[0].recent_events.find(event => event.tab_id === 861457501);

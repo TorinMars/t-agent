@@ -28,6 +28,7 @@ class RemoteAttentionError extends Error {
 function createRemoteAttention({ request = defaultRequest, readInfo = (row, token, options) => readRemoteInfo({ baseUrl: row.base_url, token, serverId: row.id }, options), now = Date.now } = {}) {
   const support = new Map(); // row id -> { at, supported, baseUrl, capabilities }
   const refreshing = new Set(); // row ids whose stale answer is being read again in the background
+  const failedAt = new Map(); // row id -> when `lists` last failed to read it (not tried again before INFO_MS: an offline engine is not asked every call)
   const tokenOf = row => decryptToken(row.token_cipher, config.sessionSecret);
 
   async function readSupport(row, token, timeoutMs) {
@@ -65,6 +66,18 @@ function createRemoteAttention({ request = defaultRequest, readInfo = (row, toke
     refreshing.add(id);
     Promise.resolve().then(() => readSupport(row, token === undefined ? tokenOf(row) : token)).catch(() => {}).finally(() => refreshing.delete(id));
   }
+  // Whether the row's Engine lists a capability, from the answer kept: true or false, or null while none is known. Never waits and never rejects: with no
+  // answer, or an older one, it is read in the background (the next call sees it). The desktop window uses it to leave out the engines that take part
+  // in the main engine ("With a main engine" in docs/design/attention-desktop-window.md).
+  function lists(row, name, token) {
+    const cached = kept(row);
+    const id = Number(row.id);
+    if ((!cached || now() - cached.at >= INFO_MS) && !refreshing.has(id) && !(failedAt.has(id) && now() - failedAt.get(id) < INFO_MS)) {
+      refreshing.add(id);
+      Promise.resolve().then(() => readSupport(row, token === undefined ? tokenOf(row) : token)).then(() => failedAt.delete(id), () => failedAt.set(id, now())).finally(() => refreshing.delete(id));
+    }
+    return cached ? cached.capabilities.includes(name) : null;
+  }
   // Whether the row's Engine lists another capability too (read with the same cached /v1/info answer); false when it cannot be read.
   async function has(row, name, token = tokenOf(row)) {
     try { await supported(row, token); } catch { return false; }
@@ -94,7 +107,7 @@ function createRemoteAttention({ request = defaultRequest, readInfo = (row, toke
     }
   }
 
-  return { supported, has, call, warm, forget: id => support.delete(Number(id)) };
+  return { supported, has, lists, call, warm, forget: id => support.delete(Number(id)) };
 }
 
 let singleton = null;

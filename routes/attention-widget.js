@@ -44,6 +44,8 @@ const FINISHED_KEEP = 50;
 const LIST_LIMIT = 1000;
 // How long a part of the kept list is used before it is read again without a reason to (the reasons are in createAttentionWidgetRoutes).
 const REMOTE_TTL_MS = 10 * 1000; // the items of a connected service
+const CAPABILITY_RETRY_MS = 2000; // the list of engines is made again after this when an engine's capabilities were not known yet
+const MAIN_CAPABILITY = 'attention:main'; // an engine that lists it takes part in the main engine (services/attention-main.js CAPABILITY)
 const ENGINES_TTL_MS = 30 * 1000; // which engines are listed, with their names and colours
 const AGENTS_TTL_MS = 60 * 1000; // the agents of this machine's terminals
 const PREFS_TTL_MS = 30 * 1000; // the window preferences
@@ -417,6 +419,8 @@ function createAttentionWidgetRoutes({
   localName = () => require('../services/engine-name').engineNameState(db).name,
   localInstanceId = () => require('../services/engine-identity').getEngineIdentity().engine_id,
   remoteInstanceId = row => require('./remote-servers').instanceIdOf(row),
+  // What this engine does about the tasks ("Tasks on the main engine" in docs/design/attention-schedules.md): 'none', 'main' or 'through'.
+  mainMode = () => require('../services/attention-main').getAttentionMain().mode(),
   wantsChinese = require('../lib/static-assets').wantsChinese,
   isLocal = fromThisMachine,
   dictionary = createDictionary(),
@@ -494,15 +498,28 @@ function createAttentionWidgetRoutes({
     return copy && copy.covers(row.id) ? copyEngine(engine, Number(row.id), copy) : engine;
   }
   const localEntry = () => ({ key: 'local', name: localName(), local: true, color_index: tagColorIndex(localInstanceId()), engine: localEngine(service, scheduleCalls) });
+  let capabilityUnknown = false; // set by listedEngines: an engine's capabilities were not known yet
   // The engines of the merged list, in the page's order (this machine first): { key, name, local, color_index, engine }.
   function listedEngines() {
     const login = owner();
     const hidden = new Set(hiddenDevices(login));
     const out = [];
     if (!hidden.has('local')) out.push(localEntry());
+    // With the main engine arranged ('main' or 'through') this machine's part is already the main engine's whole list (server.js gives the routes
+    // `attentionMain.reader`), so an engine that takes part (its /v1/info lists `attention:main`) is not read: it holds no tasks of its own, and its
+    // part would show every task again under its tag. As on the page (`attentionEngines`, `MAIN_CAPABILITY`): an older engine, or one whose
+    // capabilities are not known yet, is listed as before; the list is made again soon (CAPABILITY_RETRY_MS) when one was not known.
+    let arranged = false;
+    try { arranged = mainMode() !== 'none'; } catch { /* unknown: as without a main engine */ }
+    capabilityUnknown = false;
     for (const row of rowsOf(login)) {
       const key = `remote:${row.id}`;
       if (hidden.has(key)) continue;
+      if (arranged && typeof remote.lists === 'function') {
+        const takesPart = remote.lists(row, MAIN_CAPABILITY);
+        if (takesPart === true) continue;
+        if (takesPart === null) capabilityUnknown = true;
+      }
       let instanceId = null;
       try { instanceId = remoteInstanceId(row); } catch { /* no colour */ }
       const engine = engineOfRow(row);
@@ -610,9 +627,12 @@ function createAttentionWidgetRoutes({
     return engines.map(entry => ({ entry, result: partOf(entry.key).result || { error: new Error('REMOTE_TIMEOUT') } }));
   }
 
-  let enginesKept = null; // { at, list }
+  let enginesKept = null; // { at, list, soon (an engine's capabilities were not known: made again after CAPABILITY_RETRY_MS) }
   function engines(force) {
-    if (force || !enginesKept || nowMs() - enginesKept.at >= enginesTtlMs) enginesKept = { at: nowMs(), list: listedEngines() };
+    if (force || !enginesKept || nowMs() - enginesKept.at >= (enginesKept.soon ? Math.min(enginesTtlMs, CAPABILITY_RETRY_MS) : enginesTtlMs)) {
+      const list = listedEngines();
+      enginesKept = { at: nowMs(), list, soon: capabilityUnknown };
+    }
     return enginesKept.list;
   }
 

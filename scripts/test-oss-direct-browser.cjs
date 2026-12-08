@@ -158,6 +158,31 @@ const root = path.resolve(__dirname, '..');
     assert.equal(untyped.ok.image, false);
     const untypedForm = posted[0].toString('latin1');
     assert.equal(untypedForm.match(/name="Content-Type"\r\n\r\n([^\r]*)/)[1], 'application/octet-stream');
+    // The file part carries the signed type as its own Content-Type header (OSS checks `$Content-Type` against it), whatever the picker said:
+    // no type, another image type, or the right type; and a file above 32 MiB, which is not read into memory, gets it as well.
+    const partType = form => { const part = form.slice(form.indexOf('name="file"')); return (/\r\nContent-Type: ([^\r]*)\r\n/.exec(part) || [])[1]; };
+    assert.equal(partType(untypedForm), 'application/octet-stream');
+    policy = route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ host: 'https://bucket.oss.test', fields: { key: 'a/p.png', 'Content-Type': 'image/png', policy: 'p' }, url: 'https://images.example/a/p.png', expiresAt: null }) });
+    for (const type of ['', 'image/jpeg', 'application/octet-stream', 'image/png']) {
+      posted.length = 0;
+      const picked = await run(PNG, { name: 'p.png', type });
+      assert.equal(picked.ok.image, true, JSON.stringify(picked));
+      assert.equal(partType(posted[0].toString('latin1')), 'image/png', `a picked file typed "${type}" is sent as the signed type`);
+    }
+    // The real case: a ".jpg" whose bytes are PNG. The picker says image/jpeg, the sniffer says image/png, the policy signs image/png.
+    posted.length = 0;
+    const jpg = await run(PNG, { name: 'photo.jpg', type: 'image/jpeg' });
+    assert.equal(jpg.ok.image, true, JSON.stringify(jpg));
+    assert.equal(partType(posted[0].toString('latin1')), 'image/png', 'a .jpg that holds PNG bytes is sent as image/png');
+    assert.ok(posted[0].toString('latin1').includes('filename="photo.jpg"'), 'the file part keeps its name');
+    policy = route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ host: 'https://bucket.oss.test', fields: { key: 'a/big.bin', 'Content-Type': 'application/x-signed', policy: 'p' }, url: 'https://images.example/a/big.bin', expiresAt: null }) });
+    posted.length = 0;
+    await page.evaluate(async () => {
+      const chunk = new Uint8Array(1024 * 1024);
+      const file = new File(Array.from({ length: 33 }, () => chunk), 'big.bin', { type: '' });
+      await OssDirect.upload(file, { status() {}, progress() {} });
+    });
+    assert.equal(partType(posted[0].subarray(0, 2048).toString('latin1')), 'application/x-signed', 'a large file is sliced with the signed type');
     // The sniffer reads the bytes that are sent, not the original file.
     policy = route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ host: 'https://bucket.oss.test', fields: { key: 'k', policy: 'p' }, url: 'https://images.example/k', expiresAt: null }) });
     calls.length = 0;

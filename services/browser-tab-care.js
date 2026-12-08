@@ -23,6 +23,7 @@ const CLOSE_RETRY_MS = 3 * 60_000;
 const MAX_CLOSE_TRIES = 3;
 const TOMB_MS = 10_000; // a tab that closed a moment ago can still turn out to have been replaced
 const MAX_TOMBS = 50;
+const RELEASED_MS = 10 * 60_000; // a tab the person used stays the terminal's "released last tab" for this long (the extension remembers it as long)
 
 const terminalKey = context => (context && context.task_id !== undefined && context.task_id !== null && context.terminal_id
   ? `${Number(context.task_id)}:${String(context.terminal_id)}` : null);
@@ -137,6 +138,21 @@ function createTabCare({
     if (!last) return null;
     if (last.how === 'handed' || tabs.has(keyOf(browserId, last.tabId))) return last.tabId;
     return null;
+  }
+
+  // The extension's `tab.used` (not kept): the person used the tab. The terminals that used it last remember that it was let go of, for RELEASED_MS,
+  // so a command that names no tab can be answered TAB_RELEASED instead of "no tab" ("Tab ownership" in docs/design/browser-extension.md).
+  function released(browserId, tabId) {
+    if (typeof browserId !== 'string' || !Number.isInteger(tabId)) return;
+    for (const last of lastTabs.values()) if (last.browserId === browserId && last.tabId === tabId && last.how !== 'handed') last.releasedAt = now();
+  }
+
+  // The tab this terminal used last when the person released it a moment ago (and nothing cared for has taken its place), else null.
+  function releasedLastOf(browserId, context) {
+    const terminal = terminalKey(context);
+    const last = terminal ? lastTabs.get(`${browserId}|${terminal}`) : null;
+    if (!last || last.how === 'handed' || !Number.isFinite(last.releasedAt) || now() - last.releasedAt > RELEASED_MS || tabs.has(keyOf(browserId, last.tabId))) return null;
+    return last.tabId;
   }
 
   // The extension's `tab.adopted`: a tab it took back (it sits in T-Agent's own window and had lost its ownership). No terminal: IDLE_MS applies.
@@ -257,7 +273,7 @@ function createTabCare({
 
   function stop() { for (const entry of [...tabs.values()]) drop(entry); pending.clear(); lastTabs.clear(); tombs.clear(); }
 
-  return { noteTab, opened, forget, keep, turnEnded, terminalEnded, connected, snapshot, stop, replaced, adopted, lastTabOf };
+  return { noteTab, opened, forget, keep, turnEnded, terminalEnded, connected, snapshot, stop, replaced, adopted, lastTabOf, released, releasedLastOf };
 }
 
 module.exports = { createTabCare, TURN_END_IDLE_MS, IDLE_MS, MAX_PENDING, MAX_TABS, CLOSE_RETRY_MS, MAX_CLOSE_TRIES };

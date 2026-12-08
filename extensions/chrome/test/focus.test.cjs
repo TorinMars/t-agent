@@ -538,11 +538,14 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     assert(tabs.has(a), 'never closed');
     assert.deepEqual(events('tab.used').at(-1), {
       tab_id: a,
-      how: 'activated'
+      how: 'activated',
+      host: 'localhost',
+      since_command_ms: events('tab.used').at(-1).since_command_ms
     });
+    assert(Number.isInteger(events('tab.used').at(-1).since_command_ms) && events('tab.used').at(-1).since_command_ms >= 0, 'the time since the last command on it');
     await assert.rejects(dispatch('page.snapshot', {
       tab_id: a
-    }), /TAB_NOT_ALLOWED/);
+    }), /TAB_RELEASED: The person used this tab \(activated, \d+s ago\), so T-Agent let go of it/);
     windows.get(100).focused = false;
     // Trusted input inside a command (CDP input) is the command's own; the person's input afterwards releases the tab.
     await delay(1100);
@@ -575,7 +578,9 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     assert(!session.owned.includes(b));
     assert.deepEqual(events('tab.used').at(-1), {
       tab_id: b,
-      how: 'input'
+      how: 'input',
+      host: 'localhost',
+      since_command_ms: events('tab.used').at(-1).since_command_ms
     });
     // A recorded tab the person uses stays T-Agent's but is kept (never closed automatically).
     const r = await dispatch('tabs.open', {
@@ -592,6 +597,8 @@ test('focus, background window, dialogs, the person\'s use and self reload', {
     assert.deepEqual(events('tab.used').at(-1), {
       tab_id: r.tab.tab_id,
       how: 'input',
+      host: 'localhost',
+      since_command_ms: events('tab.used').at(-1).since_command_ms,
       kept: true
     });
     await dispatch('record.stop', {

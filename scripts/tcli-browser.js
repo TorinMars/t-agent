@@ -291,6 +291,27 @@ function createBrowserGroup(h) {
     return [`${n} more tab${n === 1 ? '' : 's'} in a T-Agent group ${n === 1 ? 'is' : 'are'} not under T-Agent's control (the person may have moved ${n === 1 ? 'it' : 'them'}): ${shown}${n > 10 ? ` … and ${n - 10} more` : ''}`];
   }
 
+  // Tabs T-Agent let go of in the last 10 minutes because the person used them ("Tab ownership" in docs/design/browser-extension.md): they are not
+  // in the list above and commands on them answer TAB_RELEASED.
+  function releasedLines(list) {
+    if (!Array.isArray(list) || !list.length) return [];
+    const n = list.length;
+    const shown = list.map(tab => `${tab.tab_id} ${tab.url_host || '-'} (${tab.how || '?'}, ${Number.isFinite(tab.ago_s) ? tab.ago_s : '?'}s ago)`).join(', ');
+    return [`${n} tab${n === 1 ? ' was' : 's were'} released because the person used ${n === 1 ? 'it' : 'them'}: ${shown}`];
+  }
+
+  // A recent event of the status: `tab.used tab 861457501 how=activated host=passwords.google.com since_command=2300ms`.
+  function eventLine(event) {
+    const parts = [when(event.at), event.event];
+    if (event.tab_id !== null && event.tab_id !== undefined) parts.push('tab', String(event.tab_id));
+    if (event.how) parts.push(`how=${event.how}`);
+    if (event.host) parts.push(`host=${event.host}`);
+    if (event.since_command_ms === null) parts.push('since_command=none');
+    else if (Number.isFinite(event.since_command_ms)) parts.push(`since_command=${event.since_command_ms}ms`);
+    if (event.kept) parts.push('kept');
+    return `  ${parts.join(' ')}${event.url ? `  ${event.url}` : ''}`;
+  }
+
   function elementLine(element) {
     const kind = element.role || element.tag || 'element';
     const label = element.name || element.text || '';
@@ -360,7 +381,7 @@ function createBrowserGroup(h) {
         const events = browser.recent_events || [];
         if (!events.length) continue;
         lines.push(`Recent events of ${browser.name}:`);
-        for (const event of events) lines.push(`  ${when(event.at)} ${event.event}${event.tab_id === null || event.tab_id === undefined ? '' : ` tab ${event.tab_id}`}${event.url ? `  ${event.url}` : ''}`);
+        for (const event of events) lines.push(eventLine(event));
       }
     }
     return lines.join('\n');
@@ -479,7 +500,7 @@ function createBrowserGroup(h) {
     tabs: simple('tabs.list', (flags, positional) => { none(positional, 'tcli browser tabs'); return {}; }, answer => {
       const tabs = (answer && answer.tabs) || [];
       const lines = tabs.length ? [' tab  [how] title  url  (* = active)', ...tabs.map(tabLine)] : ['No tabs T-Agent may use. Open one with: tcli browser open <url> (or the person hands one over with the extension button).'];
-      return [...lines, ...unmanagedLines(answer && answer.unmanaged)].join('\n');
+      return [...lines, ...releasedLines(answer && answer.released), ...unmanagedLines(answer && answer.unmanaged)].join('\n');
     }),
     open: {
       values: RECORD_VALUES, bools: ['active', 'keep', 'record', 'background', ...RECORD_BOOLS],

@@ -550,6 +550,54 @@ test('tabs: the tabs a person may have moved out of T-Agent\'s control are liste
   assert.doesNotMatch((await run(['tabs'])).out, /not under T-Agent's control/);
 });
 
+test('tab.used keeps its reason: status --verbose prints how, host and the time since the last command, --json has the fields', async () => {
+  ext.event('tab.used', { tab_id: 861457501, how: 'activated', host: 'passwords.google.com', since_command_ms: 2300 });
+  ext.event('tab.used', { tab_id: 861457502, how: 'input', host: 'a.test', since_command_ms: null });
+  ext.event('tab.used', { tab_id: 861457504 }); // an older extension: no reason
+  const { waitFor } = require('./helpers/fake-browser-ext');
+  await waitFor(() => env.bridge.status().browsers[0].recent_events.some(event => event.tab_id === 861457504));
+  const text = (await run(['status', '--verbose'])).out;
+  assert.match(text, /\n {2}\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)? tab\.used tab 861457501 how=activated host=passwords\.google\.com since_command=2300ms\n/);
+  assert.match(text, / tab\.used tab 861457502 how=input host=a\.test since_command=none\n/);
+  assert.match(text, / tab\.used tab 861457504\n/);
+  const json = JSON.parse((await run(['status', '--json', '--verbose'])).out);
+  const used = json.browsers[0].recent_events.find(event => event.tab_id === 861457501);
+  assert.deepEqual([used.event, used.how, used.host, used.since_command_ms], ['tab.used', 'activated', 'passwords.google.com', 2300]);
+});
+
+test('tabs: the tabs T-Agent let go of because the person used them are listed after the tabs, in --json too; nothing is printed when there are none', async () => {
+  behaviour['tabs.list'] = () => ({
+    tabs: [{ tab_id: 11, window_id: 1, url: 'https://shop.test/', title: 'Shop', active: true, how: 'group' }],
+    released: [{ tab_id: 861457501, url_host: 'passwords.google.com', how: 'activated', ago_s: 41 }, { tab_id: 861457502, url_host: null, how: 'input', ago_s: 3 }],
+    unmanaged: [],
+  });
+  const lines = (await run(['tabs'])).out.trim().split('\n');
+  assert.equal(lines.at(-1), '2 tabs were released because the person used them: 861457501 passwords.google.com (activated, 41s ago), 861457502 - (input, 3s ago)');
+  const json = JSON.parse((await run(['tabs', '--json'])).out);
+  assert.deepEqual(json.released.map(tab => tab.tab_id), [861457501, 861457502]);
+  behaviour['tabs.list'] = () => ({ tabs: [], released: [{ tab_id: 7, url_host: 'a.test', how: 'ungrouped', ago_s: 0 }] });
+  const one = (await run(['tabs'])).out.trim().split('\n');
+  assert.match(one[0], /^No tabs T-Agent may use/);
+  assert.equal(one[1], '1 tab was released because the person used it: 7 a.test (ungrouped, 0s ago)');
+  behaviour['tabs.list'] = () => ({ tabs: [{ tab_id: 11, url: 'https://shop.test/', title: 'Shop', active: true, how: 'group' }], released: [] });
+  assert.doesNotMatch((await run(['tabs'])).out, /released/);
+  behaviour['tabs.list'] = () => ({ tabs: [{ tab_id: 11, url: 'https://shop.test/', title: 'Shop', active: true, how: 'group' }] });
+  assert.doesNotMatch((await run(['tabs'])).out, /released/, 'an older extension has no released list');
+});
+
+test('TAB_RELEASED: exit code 1, the message with how and seconds, a hint that does not say the tab is gone, in --json too', async () => {
+  const message = 'The person used this tab (activated, 12s ago), so T-Agent let go of it';
+  behaviour['page.snapshot'] = () => { throw Object.assign(new Error(message), { code: 'TAB_RELEASED' }); };
+  const failed = await run(['snapshot', '--tab', '861457501']);
+  assert.equal(failed.code, 1);
+  assert.ok(failed.err.includes(`${message} (TAB_RELEASED)`));
+  assert.match(failed.err, /hint: Open a new tab with tcli browser open <url>, or ask the person to hand the tab over with the extension button\./);
+  assert.doesNotMatch(failed.err, /reclaim|is gone/);
+  const asJson = JSON.parse((await run(['snapshot', '--tab', '861457501', '--json'])).err);
+  assert.equal(asJson.error, 'TAB_RELEASED');
+  assert.equal(asJson.hint, 'Open a new tab with tcli browser open <url>, or ask the person to hand the tab over with the extension button.');
+});
+
 test('TAB_AMBIGUOUS and TAB_NOT_CLOSED: usage-class exit code, a hint, and "Closed the tab" only for a verified close', async () => {
   const fail = (code, message) => () => { throw Object.assign(new Error(message), { code }); };
   behaviour['page.snapshot'] = fail('TAB_AMBIGUOUS', 'Several T-Agent tabs are open. Pass --tab (see tcli browser tabs)');

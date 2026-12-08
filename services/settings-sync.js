@@ -48,7 +48,7 @@ const NEVER = Object.freeze({ updated_at: 0, updated_by: '', hash: null });
 const SCOPES = Object.freeze({
   translate: 'shared', voice: 'shared', oss: 'shared', 'oss-agent-access': 'shared', 'agent-config': 'shared',
   'attention-summary': 'shared', 'attention-guide': 'shared', 'notify-rules': 'shared',
-  'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'android-skip-rules': 'shared', 'usage-record': 'shared',
+  'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'android-skip-rules': 'shared', 'agent-reports': 'shared', 'usage-record': 'shared',
   'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-enabled': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
   'agent-skills-wanted': 'shared', 'shared-rules': 'shared', 'main-engine': 'shared',
   workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device',
@@ -283,8 +283,14 @@ function createSettingsSync(options) {
     }
     try { byKey.get(key).write(owner(), value); }
     catch (error) { log.warn(`[settings-sync] a value for ${key} was refused: ${errorCode(error)}`); return false; }
+    // A group merged per entry (`ahead`): when this device holds an entry that the peer's value lacks or has older, the merge is a new version of
+    // its own, so it goes back to the peer (and on) instead of waiting for the next local change.
+    let ahead = false;
+    if (!restamp && value !== null && typeof byKey.get(key).ahead === 'function') {
+      try { ahead = Boolean(byKey.get(key).ahead(owner(), value)); } catch { ahead = false; }
+    }
     const meta = readMeta();
-    meta[key] = restamp
+    meta[key] = restamp || ahead
       ? { updated_at: tick(), updated_by: me(), hash: hashOf(readValue(key)) }
       : { updated_at: entry.updated_at, updated_by: entry.updated_by, hash: hashOf(readValue(key)) };
     saveMeta(meta);
@@ -659,10 +665,11 @@ function defaultRegistry({ db, sessionSecret }) {
   const deps = { db, sessionSecret };
   // `core`: the configuration that lives on the main engine once one is marked ("Main engine" in docs/design/settings-sync.md): a preference or a key
   // that the person sets. Groups merged per entry, written by the machines themselves, or about what was done on a machine are not core.
-  const entry = (key, module, { secret = false, core = false, exportName = 'exportForSync', importName = 'importFromSync' } = {}) => ({
+  const entry = (key, module, { secret = false, core = false, exportName = 'exportForSync', importName = 'importFromSync', aheadName = null } = {}) => ({
     key, secret, core,
     read: owner => module()[exportName](deps, owner),
     write: (owner, value) => module()[importName](deps, owner, value),
+    ...(aheadName ? { ahead: (owner, value) => module()[aheadName](deps, owner, value) } : {}),
   });
   return [
     entry('translate', () => require('./translator'), { secret: true, core: true }),
@@ -689,6 +696,9 @@ function defaultRegistry({ db, sessionSecret }) {
     // off travel as one value, merged per set, per app and for the built-in switch on import (the newer wins, a deleted set is a tombstone); a null from a
     // peer is a no-op. The phone fetches the merged rules from its engine.
     entry('android-skip-rules', () => require('./android-skip-rules')),
+    // The agent reports (services/agent-reports.js, `tcli report`): problems with T-Agent and missing features that agents report from any engine. The whole
+    // set travels as one value and is merged per report on import (newest wins, a removal beats an older edit); a null from a peer is a no-op.
+    entry('agent-reports', () => require('./agent-reports'), { aheadName: 'aheadOfSync' }),
     // The switch "Record button use" of the usage data (services/ui-events.js): one choice for every linked engine.
     entry('usage-record', () => require('./ui-events')),
     // The switches "Record time" and "Write a weekly digest" of the usage time and memories (services/usage-time.js); the rows have their own sync.

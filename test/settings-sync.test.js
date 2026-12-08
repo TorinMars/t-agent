@@ -413,7 +413,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'android-skip-rules', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'main-engine']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'android-skip-rules', 'agent-reports', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'main-engine']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -450,6 +450,8 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     widget.save({ enabled: false, language: 'zh' });
     const browserSites = require('../services/browser-sites').sitesFor(db);
     browserSites.save('github.com', { title: 'GitHub', summary: 'Code hosting' });
+    const agentReports = require('../services/agent-reports').reportsFor(db);
+    const reportId = agentReports.create({ kind: 'bug', title: 'oss put fails', body: 'it fails', area: 'tcli oss' }, { task_id: 7, terminal_id: 'default' }).report.id;
     const skipRules = require('../services/android-skip-rules').rulesFor(db);
     skipRules.patchBuiltin({ enabled: false });
     const browserWorkflows = require('../services/browser-workflows').workflowsFor(db);
@@ -480,7 +482,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
         .save({ content: '# Shared\n\nShort sentences.\n', base_revision: require('node:crypto').createHash('sha256').update('').digest('hex') });
     } finally { require('node:fs').rmSync(rulesHome, { recursive: true, force: true }); }
 
-    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules'].sort(), 'every save path calls the hook');
+    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'agent-reports', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules'].sort(), 'every save path calls the hook');
 
     syncStore.writeState(db, 'main_engine_v1', { instance_id: ID_B, name: 'B01' }); // the mark is set from the page (services/main-engine.js)
     const registry = defaultRegistry({ db, sessionSecret: SECRET });
@@ -511,10 +513,11 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     changed.length = 0;
     // browser-sites and browser-workflows have merge (CRDT) semantics, not replace: write(null) is a no-op (deletions travel as tombstones inside the
     // value), so they are handled on their own below and left out of the generic clear / round-trip loops that assume replace semantics.
-    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows' && entry.key !== 'android-skip-rules');
+    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows' && entry.key !== 'android-skip-rules' && entry.key !== 'agent-reports');
     for (const entry of replaceEntries) entry.write(owner, null);
     for (const entry of replaceEntries) assert.equal(entry.read(owner), null, `${entry.key} cleared`);
     assert.equal(require('../services/browser-sites').exportForSync({ db }, owner).sites['github.com'].title, 'GitHub', 'browser-sites: write(null) by a peer never wipes it');
+    assert.equal(require('../services/agent-reports').exportForSync({ db }, owner).reports[reportId].title, 'oss put fails', 'agent-reports: write(null) by a peer never wipes it');
     assert.equal(Object.keys(require('../services/browser-workflows').exportForSync({ db }, owner).workflows).length, 1, 'browser-workflows: write(null) by a peer never wipes it');
     assert.equal(require('../services/android-skip-rules').exportForSync({ db }, owner).builtin.enabled, false, 'android-skip-rules: write(null) by a peer never wipes it');
     assert.equal(notify.getPluginConfig('telegram', owner).values.token.set, true, 'clearing the plugins leaves Telegram alone');
@@ -527,6 +530,10 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     // browser-sites: an incoming set merges per site; a newer peer entry wins, and the whole value round-trips.
     require('../services/browser-sites').importFromSync({ db }, owner, { sites: { 'news.com': { site: 'news.com', title: 'News', updated_at: Date.now() + 1000, updated_by: 'peer' } }, tombstones: {} });
     assert.equal(browserSites.get('news.com').title, 'News', 'browser-sites: a peer entry merges in');
+    // agent-reports: an incoming set merges per report; a peer's newer status wins, and the whole value round-trips.
+    const reportSet = require('../services/agent-reports').exportForSync({ db }, owner);
+    require('../services/agent-reports').importFromSync({ db }, owner, { reports: { [reportId]: { ...reportSet.reports[reportId], status: 'accepted', updated_at: Date.now() + 5000, updated_by: 'peer' } }, tombstones: {} });
+    assert.equal(agentReports.get(reportId).status, 'accepted', 'agent-reports: a peer report change merges in');
     // browser-workflows: an incoming set merges per workflow; the whole value round-trips and a write by the sync never calls the hook.
     const workflowSet = require('../services/browser-workflows').exportForSync({ db }, owner);
     const peerId = 'wf_peer000001';

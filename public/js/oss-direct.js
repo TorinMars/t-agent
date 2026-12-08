@@ -134,7 +134,12 @@ const OssDirect = (() => {
       if (signal && signal.aborted) { reject(cancelled()); return; }
       const form = new FormData();
       for (const [name, value] of Object.entries(policy.fields)) form.append(name, String(value));
-      form.append('file', file, name); // OSS requires the file to be the last field
+      // OSS and COS check the signed `$Content-Type` condition against the Content-Type header of the file part, not against the form field. The picker's
+      // own `file.type` is often empty or another type (Android), so the file goes up as a slice that carries the policy's type; a slice reads nothing
+      // into memory, so it works for a large file too ("The Content-Type of the file part" in docs/design/upload-oss.md).
+      const signedType = policy.fields['Content-Type'];
+      const part = typeof signedType === 'string' && signedType && signedType !== file.type ? file.slice(0, file.size, signedType) : file;
+      form.append('file', part, name); // OSS requires the file to be the last field
       const xhr = new XMLHttpRequest();
       xhr.open('POST', policy.host);
       xhr.timeout = TIMEOUT_MS;

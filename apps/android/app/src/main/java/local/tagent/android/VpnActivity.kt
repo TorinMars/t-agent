@@ -25,14 +25,17 @@ import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.LogTail
 import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.SelfRoute
+import local.tagent.android.core.Subscription
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnEngine
 import java.io.RandomAccessFile
 
 /**
- * The VPN screen ("The VPN screen" in docs/design/android-vpn.md): the switch and its state, the mode (Rule, Global, Direct), the profile and its update, the apps the VPN
- * carries, then, while it is on, the traffic, the proxy groups (choose a proxy, test the delays) and the core's log, and the open source notices. The profile and the
- * apps come from the engine ([VpnSync]); the state comes from [VpnRuntime]; the running core is asked through [VpnController].
+ * App settings › VPN ("The VPN screen" in docs/design/android-vpn.md): the switch and its state, the mode (Rule, Global, Direct), the subscription (its link, masked
+ * until Show, edited here and nowhere else; the engine's state of it; Update every; Remove; the profile address for other Clash apps), the profile and its update,
+ * the apps the VPN carries, then, while it is on, the traffic, the proxy groups (choose a proxy, test the delays) and the core's log, and the open source notices.
+ * The subscription, the profile and the apps come from the engine ([VpnSync]); the state comes from [VpnRuntime]; the running core is asked through [VpnController].
+ * The subscription's address is never logged and never kept on the phone: it lives in this screen's memory while the screen is open.
  */
 class VpnActivity : AppCompatActivity() {
     companion object {
@@ -41,6 +44,7 @@ class VpnActivity : AppCompatActivity() {
         const val EXTRA_START = "local.tagent.android.vpn.START_NOW"
         /** The lines of the log shown on the screen itself; View log shows the last 200. */
         private const val LOG_LINES_SHORT = 6
+        private const val STATE_REVEALED = "subscription_revealed"
     }
 
     private lateinit var list: LinearLayout
@@ -54,6 +58,14 @@ class VpnActivity : AppCompatActivity() {
     private var stateView: TextView? = null
     private var logText: TextView? = null
     private var testing = false
+
+    // The subscription as the engine answered (with its full address), or why it could not be read; null and null while it is being read.
+    private var subscription: Subscription.View? = null
+    private var subscriptionError: String? = null
+    private var subscriptionBox: LinearLayout? = null
+    /** The link shown in full (Show); kept over a rotation, never the address itself. */
+    private var revealed = false
+    private var subscriptionBusy = false
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -82,9 +94,16 @@ class VpnActivity : AppCompatActivity() {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
+        revealed = savedInstanceState?.getBoolean(STATE_REVEALED) ?: false
         build()
         if (intent.getBooleanExtra(EXTRA_START, false) && !VpnRuntime.running) turnOn()
         syncWithEngine()
+        loadSubscription()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_REVEALED, revealed)
     }
 
     override fun onStart() {
@@ -136,6 +155,7 @@ class VpnActivity : AppCompatActivity() {
     private fun build() {
         list.removeAllViews()
         groupsBox = null
+        subscriptionBox = null
         trafficText = null
         stateView = null
         logText = null
@@ -144,6 +164,8 @@ class VpnActivity : AppCompatActivity() {
         if (!MihomoVpnService.core(this).isFile) {
             // Not an arm64 phone: the APK carries the core for arm64 only ("The core" in docs/design/android-vpn.md).
             row(getString(R.string.vpn_not_available), getString(R.string.vpn_error_no_core))
+            // The subscription still serves other Clash apps (the profile address), so it is edited here too.
+            addSubscriptionBox()
             section(R.string.vpn_section_about)
             row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
             return
@@ -164,6 +186,7 @@ class VpnActivity : AppCompatActivity() {
             line.subtitle.setTextColor(getColor(R.color.error))
         }
         buildMode()
+        addSubscriptionBox()
 
         section(R.string.vpn_section_profile)
         val profile = row(getString(R.string.vpn_profile), profileText()) { update() }
@@ -257,6 +280,222 @@ class VpnActivity : AppCompatActivity() {
         val at = store.fetchedMs ?: return getString(R.string.vpn_profile_saved)
         val ago = DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
         return getString(R.string.vpn_profile_updated, ago)
+    }
+
+    // ---- The subscription ("The subscription" in docs/design/android-vpn.md) ----
+
+    private fun addSubscriptionBox() {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        list.addView(box)
+        subscriptionBox = box
+        buildSubscription()
+    }
+
+    private fun buildSubscription() {
+        val box = subscriptionBox ?: return
+        box.removeAllViews()
+        section(R.string.vpn_section_subscription, box)
+        val view = subscription
+        if (view == null) {
+            val error = subscriptionError
+            if (error == null) {
+                row(getString(R.string.vpn_subscription), getString(R.string.vpn_subscription_loading), box).progress.visibility = View.VISIBLE
+            } else {
+                val failed = row(getString(R.string.vpn_subscription), getString(R.string.vpn_subscription_failed, error), box) { loadSubscription() }
+                failed.subtitle.setTextColor(getColor(R.color.error))
+                failed.action.visibility = View.VISIBLE
+                failed.action.setText(R.string.offline_try_again)
+                failed.action.setOnClickListener { loadSubscription() }
+            }
+            return
+        }
+        // The link: masked (scheme, host and the last characters) until Show; a tap on the row edits it.
+        val link = row(getString(R.string.vpn_subscription), if (!view.hasSubscription) getString(R.string.vpn_subscription_none) else if (revealed) view.url else Subscription.mask(view.url), box) {
+            editSubscription()
+        }
+        if (view.hasSubscription) {
+            link.subtitle.setTextIsSelectable(revealed)
+            link.action.visibility = View.VISIBLE
+            link.action.setText(if (revealed) R.string.vpn_subscription_hide else R.string.vpn_subscription_show)
+            link.action.contentDescription = getString(if (revealed) R.string.vpn_subscription_hide_named else R.string.vpn_subscription_show_named)
+            link.action.setOnClickListener {
+                revealed = !revealed
+                buildSubscription()
+            }
+        }
+        if (subscriptionBusy) link.progress.visibility = View.VISIBLE
+        if (!view.hasSubscription) return
+        val fetched = view.updatedAtMs?.let { DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() }
+        val engineLine = if (fetched == null) getString(R.string.vpn_subscription_engine_never) else getString(R.string.vpn_subscription_engine_value, view.proxies, view.groups, fetched)
+        val engine = row(getString(R.string.vpn_subscription_engine), engineLine + (view.error?.let { "\n" + getString(R.string.vpn_subscription_engine_error, it) } ?: ""), box)
+        if (view.error != null) engine.subtitle.setTextColor(getColor(R.color.error))
+        row(getString(R.string.vpn_subscription_hours), hoursText(view.updateHours), box) { chooseHours(view.updateHours) }
+        val made = view.tokenCreatedMs?.let { getString(R.string.vpn_profile_address_made, DateUtils.formatDateTime(this, it, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)) }
+        val address = row(getString(R.string.vpn_profile_address), listOfNotNull(made, getString(R.string.vpn_profile_address_detail)).joinToString("\n"), box) { makeToken() }
+        address.action.visibility = View.VISIBLE
+        address.action.setText(if (view.tokenMade) R.string.vpn_profile_address_make_new else R.string.vpn_profile_address_make)
+        address.action.setOnClickListener { makeToken() }
+        if (view.tokenMade) row(getString(R.string.vpn_profile_address_remove), null, box) { removeToken() }
+        val remove = row(getString(R.string.vpn_subscription_remove), null, box) { confirmRemoveSubscription() }
+        remove.title.setTextColor(getColor(R.color.error))
+    }
+
+    private fun hoursText(hours: Int) = if (hours == 0) getString(R.string.vpn_subscription_hours_never) else getString(R.string.vpn_subscription_hours_value, hours)
+
+    private fun loadSubscription() {
+        val address = base
+        if (address == null) {
+            subscriptionError = getString(R.string.vpn_no_engine)
+            buildSubscription()
+            return
+        }
+        subscription = null
+        subscriptionError = null
+        buildSubscription()
+        VpnSync.config(this, address, "GET", Subscription.configUrl(address), null) { answer ->
+            if (isFinishing || isDestroyed) return@config
+            val view = answer?.takeIf { it.status == 200 }?.let { Subscription.parseView(it.body) }
+            if (view != null) subscription = view else subscriptionError = answerText(answer)
+            buildSubscription()
+        }
+    }
+
+    private fun answerText(answer: local.tagent.android.HttpAnswer?): String = when {
+        answer == null -> getString(R.string.settings_engine_no_answer)
+        else -> local.tagent.android.core.MainEngineOnly.nameOf(answer.status, answer.body)?.let { getString(R.string.settings_main_only, it) }
+            ?: Subscription.errorMessage(answer.body) ?: getString(R.string.settings_engine_status, answer.status)
+    }
+
+    private fun problemText(problem: Subscription.Problem) = getString(
+        when (problem) {
+            Subscription.Problem.EMPTY -> R.string.vpn_subscription_bad_empty
+            Subscription.Problem.TOO_LONG -> R.string.vpn_subscription_bad_long
+            Subscription.Problem.SPACES -> R.string.vpn_subscription_bad_spaces
+            Subscription.Problem.NOT_URL -> R.string.vpn_subscription_bad_url
+            Subscription.Problem.SCHEME -> R.string.vpn_subscription_bad_scheme
+        },
+    )
+
+    /** Edits the link: the field echoes the saved address; the phone checks it like the engine does, then the engine's own refusal is shown under the field. */
+    private fun editSubscription() {
+        val address = base ?: return
+        val view = subscription ?: return
+        TextDialog.show(
+            this, R.string.vpn_subscription_edit, R.string.vpn_subscription_field, view.url, R.string.vpn_subscription_save,
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            helper = getString(R.string.vpn_subscription_helper),
+            check = { text -> (Subscription.check(text) as? Subscription.Check.Bad)?.let { problemText(it.problem) } },
+        ) { text, finish ->
+            val url = (Subscription.check(text) as Subscription.Check.Ok).url
+            VpnSync.config(this, address, "PUT", Subscription.configUrl(address), Subscription.saveBody(url, null)) { answer ->
+                if (isFinishing || isDestroyed) return@config
+                val saved = answer?.takeIf { it.status == 200 }?.let { Subscription.parseView(it.body) }
+                if (saved == null) {
+                    finish(answerText(answer))
+                    return@config
+                }
+                finish(null)
+                subscription = saved
+                buildSubscription()
+                Toast.makeText(this, R.string.vpn_subscription_saved, Toast.LENGTH_SHORT).show()
+                // The engine fetched the new subscription: the phone takes the new profile.
+                update(refresh = false)
+            }
+        }
+    }
+
+    private fun chooseHours(current: Int) {
+        val labels = Subscription.HOURS.map { hoursText(it) }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.vpn_subscription_hours)
+            .setSingleChoiceItems(labels, Subscription.HOURS.indexOf(current)) { shown, which ->
+                shown.dismiss()
+                val hours = Subscription.HOURS[which]
+                if (hours != current) saveSubscription(Subscription.saveBody(null, hours))
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** A change that needs no form (the interval, Remove): busy while it runs; the engine's answer is the new state, a refusal is said. */
+    private fun saveSubscription(body: String, then: (() -> Unit)? = null) {
+        val address = base ?: return
+        if (subscriptionBusy) return
+        subscriptionBusy = true
+        buildSubscription()
+        VpnSync.config(this, address, "PUT", Subscription.configUrl(address), body) { answer ->
+            if (isFinishing || isDestroyed) return@config
+            subscriptionBusy = false
+            val saved = answer?.takeIf { it.status == 200 }?.let { Subscription.parseView(it.body) }
+            if (saved != null) {
+                subscription = saved
+                then?.invoke()
+            } else {
+                Toast.makeText(this, answerText(answer), Toast.LENGTH_LONG).show()
+            }
+            buildSubscription()
+        }
+    }
+
+    private fun confirmRemoveSubscription() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.vpn_subscription_remove_title)
+            .setMessage(R.string.vpn_subscription_remove_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.vpn_subscription_remove_confirm) { _, _ -> saveSubscription(Subscription.saveBody("", null)) { revealed = false } }
+            .show()
+            .getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+            .setTextColor(getColor(R.color.error))
+    }
+
+    /** A new profile address for other Clash apps: shown once, with Copy; the engine keeps only its hash, and the old one stops working. */
+    private fun makeToken() {
+        val address = base ?: return
+        if (subscriptionBusy) return
+        subscriptionBusy = true
+        buildSubscription()
+        VpnSync.config(this, address, "POST", Subscription.tokenUrl(address), null) { answer ->
+            if (isFinishing || isDestroyed) return@config
+            subscriptionBusy = false
+            val token = answer?.takeIf { it.status == 200 }?.let { Subscription.tokenOf(it.body) }
+            if (token == null) {
+                Toast.makeText(this, answerText(answer), Toast.LENGTH_LONG).show()
+                buildSubscription()
+                return@config
+            }
+            val profileAddress = Subscription.profileAddress(address, token)
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.vpn_profile_address_new_title)
+                .setMessage(getString(R.string.vpn_profile_address_new_message, profileAddress))
+                .setNegativeButton(R.string.vpn_close, null)
+                .setPositiveButton(R.string.vpn_copy_address) { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("T-Agent VPN profile address", profileAddress))
+                    if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(this, R.string.settings_copied, Toast.LENGTH_SHORT).show()
+                }
+                .show()
+            loadSubscription()
+        }
+    }
+
+    private fun removeToken() {
+        val address = base ?: return
+        if (subscriptionBusy) return
+        subscriptionBusy = true
+        buildSubscription()
+        VpnSync.config(this, address, "DELETE", Subscription.tokenUrl(address), null) { answer ->
+            if (isFinishing || isDestroyed) return@config
+            subscriptionBusy = false
+            val view = answer?.takeIf { it.status == 200 }?.let { Subscription.parseView(it.body) }
+            if (view != null) {
+                subscription = view
+                Toast.makeText(this, R.string.vpn_profile_address_removed, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, answerText(answer), Toast.LENGTH_LONG).show()
+            }
+            buildSubscription()
+        }
     }
 
     // ---- Engine ----

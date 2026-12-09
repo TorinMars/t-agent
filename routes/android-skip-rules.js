@@ -1,15 +1,16 @@
 'use strict';
 // The routes of the Android app's rule sets ("Rule files" in docs/design/android-app.md), mounted at /api/android-app/skip-rules behind the login (the
-// session of the page, or the cookie of the Android app, like GET /api/system/android-app). Errors are JSON { error, message, errors? } with English codes.
+// session of the page, or the cookie of the Android app, like GET /api/system/android-app). The rules are edited in the Android app (Settings › Skip ads; the
+// page's card left the page); every route stays for that app, which has no PATCH, so each PATCH also answers POST. Errors are JSON { error, message, errors? }.
 //   GET    /                      the merged rules for the phone (a rule file of our format with `builtin`, `off_apps` and `stamp`) and the page's view
 //                                 (`sets`, `limits`); `?summary=1` leaves the rules out
 //   POST   /import                { url } | { content, file_name? } | { content, converted: { url?, summary? }, file_name? } -> the new set
 //   POST   /convert               { url } | { content, file_name? } -> { rules, summary }; stores nothing
-//   PATCH  /sets/:id              { enabled?, name? }
+//   PATCH  /sets/:id              { enabled?, name? } (POST too)
 //   DELETE /sets/:id
 //   POST   /sets/:id/refresh      fetch an address set again
 //   GET    /sets/:id/export       the set as a rule file (download)
-//   PATCH  /builtin               { enabled }: the built-in rules
+//   PATCH  /builtin               { enabled }: the built-in rules (POST too)
 //   PATCH  /off-apps              { add?: [package], remove?: [package] } (POST too: the Android app has no PATCH)
 const express = require('express');
 const { SkipRulesError } = require('../services/android-skip-rules');
@@ -57,10 +58,11 @@ function createAndroidSkipRulesRouter({ rules = defaultRules } = {}) {
     if (text(input.content) === null) throw bad('Send { url } or { content }');
     return service().convert({ text: input.content, fileName: text(input.file_name) || '' });
   }));
-  router.patch('/builtin', (req, res) => respond(res, () => service().patchBuiltin(body(req))));
-  // POST does the same as PATCH: the Android app's HttpURLConnection has no PATCH.
+  // POST does the same as PATCH: the Android app's HttpURLConnection has no PATCH (the app edits the rules itself: Settings › Skip ads).
+  router.route('/builtin').patch((req, res) => respond(res, () => service().patchBuiltin(body(req)))).post((req, res) => respond(res, () => service().patchBuiltin(body(req))));
   router.route('/off-apps').patch((req, res) => respond(res, () => service().patchOffApps(body(req)))).post((req, res) => respond(res, () => service().patchOffApps(body(req))));
-  router.patch('/sets/:id', (req, res) => respond(res, () => ({ set: service().patch(req.params.id, body(req)) })));
+  const patchSet = (req, res) => respond(res, () => ({ set: service().patch(req.params.id, body(req)) }));
+  router.route('/sets/:id').patch(patchSet).post(patchSet);
   router.delete('/sets/:id', (req, res) => respond(res, () => service().remove(req.params.id)));
   router.post('/sets/:id/refresh', (req, res) => respond(res, async () => ({ set: await service().refresh(req.params.id) })));
   router.get('/sets/:id/export', (req, res) => {

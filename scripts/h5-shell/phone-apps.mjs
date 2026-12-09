@@ -56,5 +56,5 @@ export const selfMainNote = name => `The phone apps work only with ${name}, the 
 export const OPEN_MAIN = name => `Open ${name} in the browser`;
 export const GATE_TITLE = 'Sign in to the main engine';
 export const gateText = name => `The T-Agent app works only with ${name}, the main engine. This engine can no longer be used in the app.`;
-export const gateSteps = name => `To keep using the app, make a pairing code in Settings › Apps on ${name}. Then open App settings here, choose Connect to another T-Agent and scan the code. App settings also has Sign out of this app.`;
+export const gateSteps = name => `To keep using the app, make a pairing code in Settings › Apps on ${name}. Then open App settings here, choose Account and security › Connect to another T-Agent and scan the code. Account and security also has Sign out of this app.`;
 export const GATE_SETTINGS = 'App settings';

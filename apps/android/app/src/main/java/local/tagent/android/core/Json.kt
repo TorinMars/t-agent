@@ -21,6 +21,39 @@ object Json {
     /** The value as JSON text (map keys keep their order). Numbers that are whole are written without a fraction. */
     fun write(value: Any?): String = StringBuilder().also { append(it, value) }.toString()
 
+    /** The value as JSON text with two spaces of indent per level (a file for people to read, such as an exported rule file), ending with a new line. */
+    fun writePretty(value: Any?): String = StringBuilder().also { appendPretty(it, value, 0) }.append('\n').toString()
+
+    private fun appendPretty(out: StringBuilder, value: Any?, depth: Int) {
+        val pad = "  ".repeat(depth + 1)
+        val end = "  ".repeat(depth)
+        when {
+            value is List<*> && value.isNotEmpty() -> {
+                out.append("[\n")
+                value.forEachIndexed { index, item ->
+                    out.append(pad)
+                    appendPretty(out, item, depth + 1)
+                    out.append(if (index < value.size - 1) ",\n" else "\n")
+                }
+                out.append(end).append(']')
+            }
+            value is Map<*, *> && value.isNotEmpty() -> {
+                out.append("{\n")
+                var index = 0
+                for ((key, item) in value) {
+                    out.append(pad)
+                    appendString(out, key.toString())
+                    out.append(": ")
+                    appendPretty(out, item, depth + 1)
+                    out.append(if (index < value.size - 1) ",\n" else "\n")
+                    index += 1
+                }
+                out.append(end).append('}')
+            }
+            else -> append(out, value)
+        }
+    }
+
     private fun append(out: StringBuilder, value: Any?) {
         when (value) {
             null -> out.append("null")

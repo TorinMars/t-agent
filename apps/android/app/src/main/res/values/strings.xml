@@ -42,7 +42,7 @@
     <string name="row_http">HTTP %1$d, but the page did not load</string>
 
     <!-- App settings -->
-    <string name="settings_title">App settings</string>
+    <string name="settings_title">Settings</string>
     <string name="settings_engines">Engines</string>
     <string name="settings_phone">This phone</string>
     <string name="settings_app">App</string>
@@ -51,7 +51,6 @@
     <string name="settings_state_not_reachable">Not reachable</string>
     <string name="settings_kind_local">Local network</string>
     <string name="settings_kind_remote">Remote address</string>
-    <string name="settings_open">Open</string>
     <string name="settings_connect_another">Connect to another T-Agent</string>
     <string name="settings_lock">Lock the app</string>
     <string name="settings_lock_detail">Ask for the phone\'s screen lock when the app opens and after 5 minutes away.</string>
@@ -183,7 +182,7 @@
     <!-- Skip splash ads and pop-ups (SkipAdService.kt) -->
     <string name="skip_ads_service_label">Skip splash ads</string>
     <string name="skip_ads_service_description">Taps \"Skip\" on an app\'s opening ad and, for the rule files you imported, closes a pop-up. It reads nothing else, and nothing leaves the phone.</string>
-    <string name="settings_skip_ads">Skip splash ads and pop-ups</string>
+    <string name="settings_skip_ads">Skip ads</string>
     <string name="settings_skip_intro">Taps \"Skip\" on an app\'s opening ad, and closes pop-ups that a rule file you imported names. It never acts in T-Agent, the launcher, keyboards, Settings or the installer. It reads nothing else, and nothing leaves the phone.</string>
     <string name="settings_skip_state">Accessibility service</string>
     <string name="settings_skip_state_on">On</string>
@@ -193,8 +192,7 @@
     <string name="settings_skip_restricted_detail">Android blocks accessibility for apps that were not installed from a store. Open App info, tap the three dots at the top right, choose Allow restricted settings, then turn the service on. The menu shows after you tried to turn it on once.</string>
     <string name="settings_skip_restricted_open">App info</string>
     <string name="settings_skip_rules">Rules</string>
-    <string name="settings_skip_rules_detail">Shared by your engine and your other phones. Import rule files and web addresses on the page.</string>
-    <string name="settings_skip_rules_manage">Manage rules</string>
+    <string name="settings_skip_rules_detail">Kept by your main engine and shared by your other phones. This screen is the only place they are edited.</string>
     <string name="settings_skip_counts">Skipped on this phone</string>
     <string name="settings_skip_counts_value">%1$d ads skipped · %2$d pop-ups closed</string>
     <string name="settings_skip_none">Nothing skipped yet.</string>
@@ -205,6 +203,133 @@
     <string name="settings_skip_reset_detail">Sets the counts back to zero. The list of apps is cleared too.</string>
     <string name="settings_skip_reset_title">Reset the counts?</string>
     <string name="settings_skip_reset_confirm">Reset</string>
+
+    <!-- App settings, the first level and its screens ("The settings tree" in docs/design/android-app.md) -->
+    <string name="settings_vpn">VPN</string>
+    <string name="settings_account">Account and security</string>
+    <string name="settings_service">Service settings</string>
+    <string name="settings_about">About</string>
+    <string name="settings_vpn_line_no_profile">Off · no profile yet</string>
+    <string name="settings_skip_line_rules">On · %1$s rules</string>
+    <string name="settings_ball_line_shown">On · shown</string>
+    <string name="settings_ball_line_hidden">On · hidden</string>
+    <string name="settings_account_line">%1$s</string>
+    <string name="settings_account_line_locked">%1$s · locked with the phone\'s screen lock</string>
+    <string name="settings_service_line">The settings of T-Agent itself: terminals, tasks, translation, linked engines and more</string>
+    <string name="settings_about_line">Version %1$s</string>
+    <string name="settings_about_line_ready">Version %1$s · %2$s is ready to install</string>
+    <string name="settings_calls">Calls (strong alerts)</string>
+    <string name="settings_float_ball_forms">Its forms</string>
+    <string name="settings_copied">Copied</string>
+    <string name="settings_engine_no_answer">Your engine did not answer. Check the connection and try again.</string>
+    <string name="settings_engine_status">Your engine answered with an error (%1$d).</string>
+    <string name="page_no_picker">No app on this phone can pick or save files.</string>
+
+    <!-- App settings › VPN: the subscription (VpnActivity.kt, "The subscription" in docs/design/android-vpn.md) -->
+    <string name="vpn_section_subscription">Subscription</string>
+    <string name="vpn_subscription">Subscription link</string>
+    <string name="vpn_subscription_none">Not set. Tap to enter the address your VPN provider gave you.</string>
+    <string name="vpn_subscription_loading">Reading from your engine…</string>
+    <string name="vpn_subscription_failed">Could not read the subscription: %1$s</string>
+    <string name="vpn_subscription_show">Show</string>
+    <string name="vpn_subscription_hide">Hide</string>
+    <string name="vpn_subscription_show_named">Show the subscription link</string>
+    <string name="vpn_subscription_hide_named">Hide the subscription link</string>
+    <string name="vpn_subscription_edit">Subscription link</string>
+    <string name="vpn_subscription_field">Address (http or https)</string>
+    <string name="vpn_subscription_helper">Kept by your main engine, which fetches it. It is never shown in full unless you tap Show.</string>
+    <string name="vpn_subscription_save">Save</string>
+    <string name="vpn_subscription_saved">Saved. Your engine fetched the profile.</string>
+    <string name="vpn_subscription_bad_empty">Enter the address.</string>
+    <string name="vpn_subscription_bad_long">This address is too long.</string>
+    <string name="vpn_subscription_bad_spaces">An address has no spaces.</string>
+    <string name="vpn_subscription_bad_url">This is not a web address.</string>
+    <string name="vpn_subscription_bad_scheme">The address must start with http:// or https://.</string>
+    <string name="vpn_subscription_engine">On your engine</string>
+    <string name="vpn_subscription_engine_value">%1$d proxies · %2$d groups · fetched %3$s</string>
+    <string name="vpn_subscription_engine_never">Not fetched yet</string>
+    <string name="vpn_subscription_engine_error">Last fetch failed: %1$s</string>
+    <string name="vpn_subscription_hours">Update every</string>
+    <string name="vpn_subscription_hours_value">%1$d hours</string>
+    <string name="vpn_subscription_hours_never">Never (only with Update)</string>
+    <string name="vpn_subscription_remove">Remove the subscription</string>
+    <string name="vpn_subscription_remove_title">Remove the subscription?</string>
+    <string name="vpn_subscription_remove_message">Your engine forgets the link and its profile. The VPN on this phone keeps its last profile until you enter a new link.</string>
+    <string name="vpn_subscription_remove_confirm">Remove</string>
+    <string name="vpn_profile_address">Profile address for other Clash apps</string>
+    <string name="vpn_profile_address_detail">An address that serves the profile without a login, for another Clash app or computer. Anyone with the address can read the profile.</string>
+    <string name="vpn_profile_address_made">Made %1$s</string>
+    <string name="vpn_profile_address_make">Make</string>
+    <string name="vpn_profile_address_make_new">Make new</string>
+    <string name="vpn_profile_address_new_title">The profile address</string>
+    <string name="vpn_profile_address_new_message">Copy it now: it is shown only this once. A new one replaces it.\n\n%1$s</string>
+    <string name="vpn_profile_address_remove">Remove the profile address</string>
+    <string name="vpn_profile_address_removed">The profile address no longer works.</string>
+    <string name="vpn_copy_address">Copy</string>
+
+    <!-- App settings › Skip ads: the rules (SkipAdsActivity.kt, "Rule files" in docs/design/android-app.md) -->
+    <string name="settings_skip_loading">Reading the rules from your engine…</string>
+    <string name="settings_skip_load_failed">Could not read the rules</string>
+    <string name="settings_skip_working">Working…</string>
+    <string name="settings_skip_builtin">Built-in rule</string>
+    <string name="settings_skip_builtin_detail">Taps a button that says Skip on an app\'s opening ad, in every app.</string>
+    <string name="settings_skip_no_sets">No rule files imported.</string>
+    <string name="settings_skip_set_counts">%1$d rules · %2$d splash · %3$d pop-up</string>
+    <string name="settings_skip_set_updated">Updated %1$s</string>
+    <string name="settings_skip_set_failed">Last update failed: %1$s</string>
+    <string name="settings_skip_set_update">Update from its address</string>
+    <string name="settings_skip_set_export">Export</string>
+    <string name="settings_skip_set_summary">What was converted</string>
+    <string name="settings_skip_set_delete">Delete</string>
+    <string name="settings_skip_delete_title">Delete this rule file?</string>
+    <string name="settings_skip_delete_message">%1$s and its rules are removed from your engine and your phones.</string>
+    <string name="settings_skip_import">Import rules</string>
+    <string name="settings_skip_import_detail">A rule file, text you copied, or an https address</string>
+    <string name="settings_skip_import_button">Import</string>
+    <string name="settings_skip_export">Export rules</string>
+    <string name="settings_skip_export_detail">Every rule this phone uses, as one file: save it, share it or copy it</string>
+    <string name="settings_skip_export_button">Export</string>
+    <string name="settings_skip_convert">Convert a LiTiaotiao file</string>
+    <string name="settings_skip_convert_detail">See what converts before you import it</string>
+    <string name="settings_skip_convert_button">Convert</string>
+    <string name="settings_skip_update_all">Update now</string>
+    <string name="settings_skip_update_all_detail">Fetch every rule file that came from an address again</string>
+    <string name="settings_skip_updated">Rules updated</string>
+    <string name="settings_skip_update_failed">%1$d rule files could not be updated</string>
+    <string name="settings_skip_from_file">Choose a file</string>
+    <string name="settings_skip_from_clipboard">Paste from the clipboard</string>
+    <string name="settings_skip_from_address">Enter an address</string>
+    <string name="settings_skip_clipboard_empty">The clipboard holds no rule file. Copy the whole file first.</string>
+    <string name="settings_skip_address">Address (https)</string>
+    <string name="settings_skip_address_helper">Your engine fetches it, and fetches it again with Update.</string>
+    <string name="settings_skip_address_bad">Enter an address that starts with https://.</string>
+    <string name="settings_skip_file_unreadable">The file could not be read.</string>
+    <string name="settings_skip_file_too_large">The file is larger than 1 MB.</string>
+    <string name="settings_skip_imported">Imported %1$s</string>
+    <string name="settings_skip_refused_title">The rules were not imported</string>
+    <string name="settings_skip_converted_title">What was converted</string>
+    <string name="settings_skip_converted_named">Converted: %1$s</string>
+    <string name="settings_skip_converted_save">Save</string>
+    <string name="settings_skip_converted_import">Import these rules</string>
+    <string name="settings_skip_save_file">Save to a file</string>
+    <string name="settings_skip_share">Share</string>
+    <string name="settings_skip_copy">Copy</string>
+    <string name="settings_skip_saved">Saved</string>
+    <string name="settings_skip_save_failed">The file could not be written.</string>
+    <plurals name="settings_skip_export_rules">
+        <item quantity="one">%1$d rule</item>
+        <item quantity="other">%1$d rules</item>
+    </plurals>
+    <string name="settings_skip_phone">On this phone</string>
+    <string name="settings_skip_off_title">Apps where skipping is off</string>
+    <string name="settings_skip_off_detail">Shared by your phones. Nothing is skipped or closed in these apps.</string>
+    <string name="settings_skip_off_none">None</string>
+    <string name="settings_skip_off_remove">Remove</string>
+    <string name="settings_skip_off_remove_named">Skip again in %1$s</string>
+    <string name="settings_skip_off_add">Turn skipping off in an app</string>
+    <string name="settings_skip_off_add_button">Add</string>
+    <string name="settings_skip_off_package">Package name, like com.example.app</string>
+    <string name="settings_skip_off_package_bad">This is not a package name.</string>
 
     <!-- The floating ball (FloatBallService.kt, docs/design/android-floating-ball.md) -->
     <string name="float_ball_service_label">T-Agent floating ball</string>
@@ -264,7 +389,7 @@
     <string name="vpn_mode_failed">The core did not take the mode. It is used the next time the VPN starts.</string>
     <string name="vpn_section_profile">Profile and apps</string>
     <string name="vpn_profile">Profile</string>
-    <string name="vpn_profile_none">No profile yet. Add a subscription in T-Agent (Settings › Apps › Android app › VPN), then update.</string>
+    <string name="vpn_profile_none">No profile yet. Enter the subscription link under Subscription, then update.</string>
     <string name="vpn_profile_saved">A profile is saved on this phone.</string>
     <string name="vpn_profile_updated">Updated %1$s</string>
     <string name="vpn_update">Update</string>

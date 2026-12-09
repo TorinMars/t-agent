@@ -6,8 +6,6 @@ import { api, t } from './common.jsx';
 import { Hint, MinorHeading, Section } from './Form.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { PairingCode, usePairingCode } from './AppPairing.jsx';
-import { SkipRulesSection } from './SkipRules.jsx';
-import { VpnSection } from './Vpn.jsx';
 import { androidAppHandler, iphoneAppHandler } from './phone-apps.mjs';
 
 export { androidAppHandler };
@@ -19,8 +17,9 @@ export { androidAppHandler };
 //   the GitHub Release; the file at /api/system/android-app/apk), says it is being fetched (asked again every few seconds), or why there is none; "Sign in the app" is the one-time pairing code (AppPairing.jsx), with "Open in the app" on an Android phone, so the app on
 //   this phone signs in without a scan. "Release page" (the answer's `release_url`, a GitHub page) is a text link next to Download, or under the hint when there is no app.
 // - In the Android app itself (its `tagentApp` web message listener): "App settings" opens the app's own settings instead.
-// - Under either, the rule card of the skipping of splash ads and pop-ups (SkipRules.jsx; "Rule files" in docs/design/android-app.md) and the card of the VPN
-//   subscription (Vpn.jsx; "Page" in docs/design/android-vpn.md).
+// - Under either, one line says where the VPN subscription and the rules of skipping ads are edited now: in the Android app (Settings › VPN, Settings › Skip
+//   ads; "The settings tree" in docs/design/android-app.md). Their cards left the page; an old link to them (?settings=vpn, ?settings=skip-rules) lands
+//   here (settings-target.mjs).
 // - In the iPhone app: nothing (the iPhone part is the one that applies there).
 // Material Design 2 with the project theme: Typography variants and the theme's buttons.
 
@@ -28,6 +27,9 @@ export { androidAppHandler };
 export const onAndroid = (nav = globalThis.navigator) => /\bAndroid\b/i.test(String((nav && nav.userAgent) || ''));
 
 // "6.1 MB" for a size in bytes.
+// Where the VPN subscription and the rules of skipping ads are edited now (their cards left the page).
+export const MOVED_TO_APP = 'VPN subscription and skip-ad rules: edit this in the Android app: Settings › VPN / Skip ads.';
+
 export const megabytes = size => `${(Math.max(0, Number(size) || 0) / (1024 * 1024)).toFixed(1)} MB`;
 
 // While the engine fetches the app, the part asks again this often; after a failed fetch (the engine tries again by itself a minute later) less often.
@@ -70,14 +72,11 @@ export function AndroidAppSection({ opened }) {
   if (remote || iphoneAppHandler()) return null;
   if (app) {
     return (
-      <>
-        <Section id="android-app" title="Android app">
-          <Hint>{t('This page is open in the T-Agent Android app. The app has a few settings of its own: the lock, notifications, updates, skipping of splash ads and signing out.')}</Hint>
-          <Box><Button id="h5-android-app-settings" variant="outlined" onClick={() => app.postMessage('settings')}>{t('App settings')}</Button></Box>
-        </Section>
-        <SkipRulesSection opened={opened} />
-        <VpnSection opened={opened} />
-      </>
+      <Section id="android-app" title="Android app">
+        <Hint>{t('This page is open in the T-Agent Android app. The app has settings of its own: VPN, skip ads, the floating ball, notifications, account and security, and updates.')}</Hint>
+        <Hint id="h5-android-app-moved">{t(MOVED_TO_APP)}</Hint>
+        <Box><Button id="h5-android-app-settings" variant="outlined" onClick={() => app.postMessage('settings')}>{t('App settings')}</Button></Box>
+      </Section>
     );
   }
   const available = Boolean(apk && apk.available && typeof apk.version === 'string');
@@ -86,7 +85,6 @@ export function AndroidAppSection({ opened }) {
     <Button id="h5-android-app-release" variant="text" component="a" href={release} target="_blank" rel="noopener noreferrer">{t('Release page')}</Button>
   ) : null;
   return (
-    <>
     <Section id="android-app" title="Android app">
       <Hint>{t('The T-Agent Android app shows this same page, with a few things a browser cannot do: it closes any keyboard after sending, vibrates with the strength you choose and stays signed in. This engine offers the app of its own version here, without a store, and the app updates itself from it.')}</Hint>
       <MinorHeading id="h5-android-app-get-title">{t('Get the app')}</MinorHeading>
@@ -117,9 +115,7 @@ export function AndroidAppSection({ opened }) {
       ) : null}
       <MinorHeading id="h5-android-app-sign-title">{t('Sign in the app')}</MinorHeading>
       <PairingCode prefix="h5-android-app" code={code} openInApp={onAndroid()} />
+      <Hint id="h5-android-app-moved">{t(MOVED_TO_APP)}</Hint>
     </Section>
-    <SkipRulesSection opened={opened} />
-    <VpnSection opened={opened} />
-    </>
   );
 }

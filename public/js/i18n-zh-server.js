@@ -1333,7 +1333,7 @@ I18n.add({
   "Only http and https addresses are allowed": "只允许 http 和 https 地址。",
   "The subscription address must be text": "订阅地址必须是文字。",
   "Update every must be 6, 12, 24 or 48 hours, or 0 for manual updates": "更新间隔必须是 6、12、24 或 48 小时，0 表示仅手动更新。",
-  "No subscription is set. Enter its address in Settings on the T-Agent page.": "还没有设置订阅。请在 T-Agent 页面的设置里输入订阅地址。",
+  "No subscription is set. Enter its address in the Android app: Settings › VPN.": "还没有设置订阅。请在 Android 应用的 设置 › VPN 里输入订阅地址。",
   "This subscription is not a Clash profile": "这个订阅不是 Clash 配置。",
   "The subscription address did not answer in time": "订阅地址没有及时响应。",
   "The subscription address could not be reached": "无法连接订阅地址。",

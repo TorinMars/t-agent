@@ -28,6 +28,13 @@ class SkipRulesFile(context: Context, private val prefs: KeyValueStore = PrefsSt
         return rules
     }
 
+    /** The text of the copy as the engine sent it (Settings › Skip ads › Export uses it when the engine does not answer), or null. */
+    fun text(): String? = try {
+        if (file.isFile) file.readText(Charsets.UTF_8) else null
+    } catch (e: java.io.IOException) {
+        null
+    }
+
     /** Keeps `text` as the copy when it is a valid bundle (written to a side file first, so a crash never leaves half a file). */
     fun save(text: String): Boolean {
         if (SkipRules.parseBundle(text) == null) return false

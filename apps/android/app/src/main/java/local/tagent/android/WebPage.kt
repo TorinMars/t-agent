@@ -129,7 +129,9 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
-            userAgentString = userAgentString + " T-AgentAndroid/" + BuildConfig.VERSION_NAME
+            // T-AgentSettings/1: this app has its own Settings with "Service settings" ("The settings tree" in docs/design/android-app-settings.md), so
+            // the page's Settings button opens them (h5.js openSettings).
+            userAgentString = userAgentString + " T-AgentAndroid/" + BuildConfig.VERSION_NAME + " T-AgentSettings/1"
         }
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -246,6 +248,19 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         val url = webView.url ?: return
         if (server.isEmpty() || !Urls.sameOrigin(url, server)) return
         webView.evaluateJavascript(script, null)
+    }
+
+    /**
+     * Runs a fixed script of the app (core/AppSettings.kt `SERVICE_SETTINGS_SCRIPT`) in the page and hands its answer (JSON text) to [then]; only while the web view
+     * shows the engine's own origin, else [then] gets null at once.
+     */
+    fun runAppScript(script: String, then: (String?) -> Unit) {
+        val url = webView.url
+        if (url == null || server.isEmpty() || !Urls.sameOrigin(url, server)) {
+            then(null)
+            return
+        }
+        webView.evaluateJavascript(script) { answer -> then(answer) }
     }
 
     // ---- The mouse handle and the edge swipe ----

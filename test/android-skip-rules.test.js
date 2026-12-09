@@ -292,6 +292,10 @@ test('routes: import a file and an address, list, switch, rename, export, refres
   assert.equal((await call(base, 'PATCH', `${route}/builtin`, { enabled: false })).body.enabled, false);
   assert.deepEqual((await call(base, 'PATCH', `${route}/off-apps`, { add: ['com.example.app'] })).body.off_apps, ['com.example.app']);
   assert.deepEqual((await call(base, 'POST', `${route}/off-apps`, { add: ['com.other.app'] })).body.off_apps, ['com.example.app', 'com.other.app'], 'POST is the same as PATCH');
+  // The Android app edits the rules itself and has no PATCH: POST does the same for the built-in switch and a set.
+  assert.equal((await call(base, 'POST', `${route}/builtin`, { enabled: true })).body.enabled, true, 'POST /builtin is the same as PATCH');
+  assert.equal((await call(base, 'POST', `${route}/sets/${id}`, { enabled: true })).body.set.enabled, true, 'POST /sets/:id is the same as PATCH');
+  assert.equal((await call(base, 'PATCH', `${route}/sets/${id}`, { enabled: false })).body.set.enabled, false);
   assert.equal((await call(base, 'POST', `${route}/sets/${url.body.set.id}/refresh`)).status, 200);
 
   const exported = await call(base, 'GET', `${route}/sets/${id}/export`);

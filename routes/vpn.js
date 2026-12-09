@@ -1,6 +1,6 @@
 'use strict';
 // The routes of the VPN profile of the Android app ("Server side" in docs/design/android-vpn.md).
-//   createVpnRouter, mounted at /api/vpn behind the login (the page's session):
+//   createVpnRouter, mounted at /api/vpn behind the login (the page's session; the page's card left the page, the routes stay for older pages and tcli):
 //     GET    /config      { has_subscription, subscription_hint, update_hours, profile: { updated_at, proxies, groups, error }, token: { has_token, created_at } }
 //     PUT    /config      { subscription_url?, update_hours? }  an empty address clears the subscription; a new address is fetched before the answer
 //     POST   /refresh     fetch the profile now (the answer is the same as GET /config; a failed fetch is in profile.error)
@@ -57,6 +57,36 @@ function createVpnAppsRouter({ service = defaultService, requireAuth = require('
   router.put('/', save);
   router.post('/', save);
   router.use((error, req, res, next) => {
+    if (error && error.type) return sendError(res, new VpnError('VPN_INVALID_REQUEST', error.type === 'entity.too.large' ? 'The request is too large' : 'Invalid JSON body'));
+    return next(error);
+  });
+  return router;
+}
+
+// The subscription as the Android app edits it ("The subscription in the app" in docs/design/android-vpn.md), mounted at /api/android-app/vpn-config behind the
+// login (the app's web view cookie) and behind the main-engine gate of the app routes (middleware/phone-apps-main-only.js: an app request on a non-main
+// engine gets 409 APP_MAIN_ENGINE_ONLY). The page's card left the page: the subscription is edited only in the app (Settings › VPN).
+//   GET    /         the view of GET /api/vpn/config plus `subscription_url` (the whole address: the app shows it masked, with a reveal toggle, and echoes it
+//                    in its edit form; '' while none is set)
+//   PUT    /         { subscription_url?, update_hours? } (POST too) -> the same answer; a bad address is 400 VPN_URL_INVALID with the reason in `message`
+//   POST   /refresh  fetch the profile now -> the same answer
+//   POST   /token    { token, created_at }: the profile address for another Clash app (shown once);  DELETE /token removes it -> the same answer as GET
+// The address is never logged: an unexpected error logs only its message (sendError), and no message of services/vpn.js contains the address.
+function createVpnAppConfigRouter({ service = defaultService, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+  const router = express.Router();
+  router.use(clientOrigin, requireAuth, express.json({ limit: '16kb' }));
+  const vpn = () => (typeof service === 'function' ? service() : service);
+  const owner = req => req.session.user.login;
+  const full = (name, view) => ({ ...view, subscription_url: vpn().subscriptionUrl(name) });
+  const respond = (res, work) => Promise.resolve().then(work).then(value => res.set('Cache-Control', 'no-store').json(value)).catch(error => sendError(res, error));
+  router.get('/', (req, res) => respond(res, () => full(owner(req), vpn().view(owner(req)))));
+  const save = (req, res) => respond(res, async () => full(owner(req), await vpn().save(owner(req), req.body)));
+  router.put('/', save);
+  router.post('/', save);
+  router.post('/refresh', (req, res) => respond(res, async () => full(owner(req), await vpn().refresh(owner(req)))));
+  router.post('/token', (req, res) => respond(res, () => vpn().makeToken(owner(req))));
+  router.delete('/token', (req, res) => respond(res, () => full(owner(req), vpn().removeToken(owner(req)))));
+  router.use((error, req, res, next) => { // a body the JSON parser refused
     if (error && error.type) return sendError(res, new VpnError('VPN_INVALID_REQUEST', error.type === 'entity.too.large' ? 'The request is too large' : 'Invalid JSON body'));
     return next(error);
   });
@@ -128,4 +158,4 @@ function createVpnProfileRouter({
   return router;
 }
 
-module.exports = { createVpnRouter, createVpnAppsRouter, createVpnProfileRouter, createLimiter };
+module.exports = { createVpnRouter, createVpnAppsRouter, createVpnAppConfigRouter, createVpnProfileRouter, createLimiter };

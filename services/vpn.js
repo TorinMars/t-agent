@@ -9,7 +9,8 @@
 // - The cache: { url_hash, text, sha256, updated_at, checked_at, proxies, groups, error } (encrypted: the profile holds the keys of the proxies). `updated_at` is the
 //   time of the last good fetch, `checked_at` of the last attempt, `error` the last failure ({ message, at }) or null. A cache made for another address is ignored.
 // - The page never gets the address or the profile: `view` gives a hint of the address (its scheme and host, and its last 4 characters), the time, the counts of
-//   proxies and groups and the last error.
+//   proxies and groups and the last error. The address is edited in the Android app ("The subscription in the app" in docs/design/android-vpn.md), which reads it
+//   whole through `subscriptionUrl` (routes/vpn.js createVpnAppConfigRouter) to show it masked with a reveal toggle and to echo it in its edit form.
 // - The profile address for another app: a random token per engine (`vpn_token_v1:<owner>`, only its SHA-256 is kept, compared in constant time). It is shown once,
 //   when it is made; making a new one ends the old one.
 const crypto = require('node:crypto');
@@ -241,11 +242,17 @@ function createVpn({
     };
   }
 
+  // The whole address ('' while none is set), for the Android app's edit form only (createVpnAppConfigRouter). Never logged.
+  const subscriptionUrl = owner => {
+    const config = readConfig(owner);
+    return config ? config.subscription_url : '';
+  };
+
   // ---- Fetching ----
   // One fetch of the profile; the answer is kept (a failure keeps the last good copy and notes the error). Several callers share one fetch.
   function refresh(owner, { force = false } = {}) {
     const config = readConfig(owner);
-    if (!config) return Promise.reject(new VpnError('VPN_NO_SUBSCRIPTION', 'No subscription is set. Enter its address in Settings on the T-Agent page.', 404));
+    if (!config) return Promise.reject(new VpnError('VPN_NO_SUBSCRIPTION', 'No subscription is set. Enter its address in the Android app: Settings › VPN.', 404));
     const address = config.subscription_url;
     const slot = `${owner}\0${sha256(address)}`; // a fetch for another address is another fetch
     if (inflight.has(slot)) return inflight.get(slot);
@@ -334,7 +341,7 @@ function createVpn({
   // subscription is set, 502 (with the last error) when there is no copy.
   async function profile(owner, { refresh: ask = false } = {}) {
     const config = readConfig(owner);
-    if (!config) throw new VpnError('VPN_NO_SUBSCRIPTION', 'No subscription is set. Enter its address in Settings on the T-Agent page.', 404);
+    if (!config) throw new VpnError('VPN_NO_SUBSCRIPTION', 'No subscription is set. Enter its address in the Android app: Settings › VPN.', 404);
     let cache = readCache(owner);
     if (ask || !cache || !cache.text) {
       try { await refresh(owner, { force: ask }); } catch (error) { if (!(error instanceof VpnError)) log.warn(`VPN: ${error && error.message}`); }
@@ -421,7 +428,7 @@ function createVpn({
     else if (!old || old.subscription_url !== address) setImmediate(() => { refresh(name).catch(() => {}); });
   }
 
-  return { view, save, getApps, saveApps, refresh: refreshNow, profile, makeToken, removeToken, checkToken, refreshDue, start, stop, exportForSync, importFromSync, owner: ownerOf };
+  return { view, subscriptionUrl, save, getApps, saveApps, refresh: refreshNow, profile, makeToken, removeToken, checkToken, refreshDue, start, stop, exportForSync, importFromSync, owner: ownerOf };
 }
 
 // ---- Shared instance and the settings-sync adapters ----

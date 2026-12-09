@@ -32,7 +32,9 @@ test('the old group ids open the group and part that took their place', async ()
     'rule-sync': ['claude', 'shared-rules'], 'shared-rules': ['claude', 'shared-rules'],
     'plugin-market': ['plugin-management', 'plugin-market'], 'notifier-plugins': ['plugins', 'notifier-plugins'], 'attention-guide': ['plugins', 'attention-guide'], telegram: ['plugins', 'telegram'],
     // the app parts left Info for Apps ("The Apps group" in docs/design/linked-device-settings.md); their ids and deep links stay
-    'mac-app': ['apps', 'mac-app'], 'iphone-app': ['apps', 'iphone-app'], 'android-app': ['apps', 'android-app'], 'skip-rules': ['apps', 'skip-rules'], vpn: ['apps', 'vpn'],
+    'mac-app': ['apps', 'mac-app'], 'iphone-app': ['apps', 'iphone-app'], 'android-app': ['apps', 'android-app'],
+    // the cards of the skip rules and the VPN subscription moved into the Android app: an old link lands on the Android app part, which says so
+    'skip-rules': ['apps', 'android-app'], vpn: ['apps', 'android-app'],
     'key-haptics': ['sound-vibration', 'key-haptics'], reminders: ['sound-vibration', 'reminders'], 'task-list-devices': ['info', 'task-list-devices'], 'learn-enabled': ['plugins', 'learn-enabled'],
   };
   for (const [id, [group, section]] of Object.entries(cases)) assert.deepEqual(settingsTarget(id), { group, section }, id);

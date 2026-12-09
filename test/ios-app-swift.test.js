@@ -36,7 +36,7 @@ const read = file => fs.readFileSync(file, 'utf8');
 
 test('the sources: pure files import only Foundation, the others use UIKit', () => {
   const names = PURE.map(file => path.basename(file));
-  for (const expected of ['Pairing.swift', 'URLPolicy.swift', 'EngineStore.swift', 'Reachability.swift', 'LockPolicy.swift', 'Provision.swift']) {
+  for (const expected of ['Pairing.swift', 'URLPolicy.swift', 'EngineStore.swift', 'Reachability.swift', 'LockPolicy.swift', 'Provision.swift', 'AppSettings.swift']) {
     assert.ok(names.includes(expected), `${expected} must stay pure (Foundation only): ${names.join(' ')}`);
   }
   // Comments may name WebKit types; the code of a pure file may not use them.
@@ -98,6 +98,8 @@ test('Info.plist: URL scheme, scene manifest, launch screen, usage texts, dark s
   assert.match(plist, /\$\(PRODUCT_MODULE_NAME\)\.SceneDelegate/);
   assert.match(plist, /<key>UIColorName<\/key>\s*<string>LaunchBackground<\/string>/);
   assert.match(plist, /<key>UIUserInterfaceStyle<\/key>\s*<string>Dark<\/string>/);
+  // "Update now" of Settings › About: empty here; AppSettings.swift opens only an App Store or TestFlight page.
+  assert.match(plist, /<key>TAgentUpdateURL<\/key>\s*<string><\/string>/);
   assert.match(plist, /<key>UIStatusBarStyle<\/key>\s*<string>UIStatusBarStyleLightContent<\/string>/);
   assert.match(plist, /<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/);
   assert.match(plist, /<key>UIRequiresFullScreen<\/key>\s*<false\/>/);

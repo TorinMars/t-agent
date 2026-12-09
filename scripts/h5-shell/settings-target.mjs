@@ -4,7 +4,9 @@
 // docs/design/page-files-and-settings.md). A part ("section", `#h5-sec-<id>`) has an id that is unique in the whole page, so a section id alone is enough.
 // The groups before the page was sorted into Shared and device tabs (tasks-files, voice-translate, keyboard, devices, attention, account) and the older ones before
 // that (engines, service-links, claude-backends, attention-skill, and the ids of a part that was a group: rule-sync, remote, workdir, oss, translate, voice, access) are kept as
-// aliases of the group and part that took their place. `rule-sync`, the removed rules and skills sync, opens the shared rules that replaced it.
+// aliases of the group and part that took their place. `rule-sync`, the removed rules and skills sync, opens the shared rules that replaced it; `skip-rules` and
+// `vpn`, the cards that moved into the Android app, open the Android app part that says so. `service` (?settings=service, the app's "Service settings") is no id:
+// the page opens Settings as it is (h5.js openServiceSettings).
 // `GROUPS` is the group list of the page, in its order (the Shared tab's groups, then a device tab's): the tab that draws it (`tab`, settings-tabs.mjs), the title, the one
 // line under the title of the group's page (`description`) and the second line of its row in the list on a phone (`summary`). English; the page translates them.
 import { PARTS } from './settings-tabs.mjs';
@@ -38,6 +40,9 @@ const ALIASES = {
   'tasks-files': ['info', ''], 'voice-translate': ['translation', ''], keyboard: ['sound-vibration', ''], devices: ['connection', ''], attention: ['plugins', ''], account: ['account-security', ''],
   engines: ['connection', ''], 'service-links': ['connection', 'link'], 'attention-skill': ['plugin-management', 'agent-skills'],
   'claude-backends': ['deepseek', ''], 'agent-backends': ['deepseek', ''], 'rule-sync': ['claude', 'shared-rules'],
+  // The cards of the Android app's skip rules and VPN subscription left the page (they are edited in the app: Settings › Skip ads, Settings › VPN). An old link
+  // lands on the Android app part, which says where they are now (AndroidApp.jsx MOVED_TO_APP).
+  'skip-rules': ['apps', 'android-app'], vpn: ['apps', 'android-app'],
 };
 
 // The parts of the Connection group that sit inside its folded "Advanced" part: opening one of them opens "Advanced" too.

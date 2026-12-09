@@ -180,6 +180,7 @@ final class RootViewController: UIViewController, ConnectViewControllerDelegate,
 
     private func settingsModel() -> SettingsModel {
         let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "dev"
+        let link = updateLink(Bundle.main.object(forInfoDictionaryKey: updateURLKey))
         var expiry: Date?
         if let path = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision"), let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
             expiry = provisionExpiration(fileData: data)
@@ -187,11 +188,11 @@ final class RootViewController: UIViewController, ConnectViewControllerDelegate,
         if let page = content as? WebViewController {
             let status = page.status
             return SettingsModel(engineName: status.engine.name, engineURL: status.address, connected: status.connected,
-                                 lockEnabled: store.lockEnabled, version: version, signedUntil: expiry)
+                                 lockEnabled: store.lockEnabled, version: version, signedUntil: expiry, updateLink: link)
         }
         let saved = store.engine
         return SettingsModel(engineName: saved?.name ?? "No engine", engineURL: nil, connected: false,
-                             lockEnabled: store.lockEnabled, version: version, signedUntil: expiry)
+                             lockEnabled: store.lockEnabled, version: version, signedUntil: expiry, updateLink: link)
     }
 
     private func presentSettings() {
@@ -240,6 +241,25 @@ final class RootViewController: UIViewController, ConnectViewControllerDelegate,
                 controller?.showMessage(title: "Cannot turn on the lock", message: "Set a passcode on this iPhone first (Settings \u{203A} Face ID & Passcode).")
             }
         }
+    }
+
+    func settingsOpenServiceSettings(_ controller: SettingsViewController) {
+        settingsNav = nil
+        settingsController = nil
+        controller.dismiss(animated: true) { [weak self] in
+            guard let self = self else { return }
+            if (self.content as? WebViewController)?.openServiceSettings() != true {
+                self.showMessage(title: "Service settings", message: "They open in the page once your engine is reachable.")
+            }
+        }
+    }
+
+    func settingsEngineVersion(_ controller: SettingsViewController, completion: @escaping (String?) -> Void) {
+        guard let page = content as? WebViewController else {
+            completion(nil)
+            return
+        }
+        page.engineVersion(completion)
     }
 
     func settingsSignOut(_ controller: SettingsViewController) {

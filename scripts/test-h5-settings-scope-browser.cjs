@@ -170,7 +170,7 @@ async function assertFits(page, label) {
 const UPLOAD = ['shared - Waiting to reach K02']; // an upload card (Alibaba Cloud OSS, Tencent Cloud COS): both follow the one `oss` setting
 const VOICE = ['shared - Changed on K01, 5 min ago']; // the voice switch ("This device only") needs voice-input.js: scripts/test-h5-voice-toggle-browser.cjs
 const INFO = ['shared Shared across devices']; // "Show in task list"
-const APPS = ['shared Shared across devices', 'shared Shared across devices']; // the rules of skipping ads and the VPN subscription of the Android app
+const APPS = []; // the phone apps: nothing shared (the rules of skipping ads and the VPN subscription are edited in the Android app now)
 const ATTENTION = ['telegram Telegram: one device sends'];
 // The tab of each group, and the groups each tab hides.
 const TAB_OF = { 'main-engine': 'shared', 'tencent-cloud': 'shared', 'alibaba-cloud': 'shared', translation: 'shared', plugins: 'shared', info: 'local', apps: 'local', connection: 'local', 'account-security': 'local' };
@@ -206,11 +206,12 @@ async function testLinkedPhone(browser) {
   assert.deepEqual(await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Show Home Mac in task list'], 'only this device\'s own switch');
   assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'Translation is a group of Shared');
   await toggleGroup(page, 'info', press);
-  // Apps: the phone apps (this engine serves them: no other main engine), with the shared skip rules and VPN subscription.
+  // Apps: the phone apps (this engine serves them: no other main engine). The skip rules and the VPN subscription left the page (edited in the Android app).
   await toggleGroup(page, 'apps', press);
-  await page.waitForFunction(() => document.getElementById('h5-sec-vpn') && document.getElementById('h5-sec-skip-rules'));
+  await page.waitForFunction(() => document.getElementById('h5-android-app-moved'));
   assert.deepEqual(await labelsOf(page, 'apps'), APPS);
-  assert.deepEqual(await page.locator('#h5-set-apps .h5-setting-subheading').allTextContents(), ['iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)'], 'headings keep their text'); // the Mac app renders only on a Mac
+  assert.deepEqual(await page.locator('#h5-set-apps .h5-setting-subheading').allTextContents(), ['iPhone app', 'Android app'], 'headings keep their text'); // the Mac app renders only on a Mac
+  assert.equal(await page.locator('#h5-sec-vpn, #h5-sec-skip-rules').count(), 0, 'the cards that moved into the app are gone');
   await toggleGroup(page, 'apps', press);
   await toggleGroup(page, 'plugin-management', press);
   await page.waitForFunction(() => document.querySelectorAll('#h5-agent-skills .h5-agent-skill').length === 2);
@@ -308,7 +309,7 @@ async function testNarrow(browser) {
     ['main-engine', [], () => document.getElementById('h5-settings-sync-now')],
     ['plugins', ATTENTION, () => document.querySelector('.h5-plugin-notifier[data-name="telegram"]') && document.getElementById('h5-attention-widget-language')],
     ['info', INFO, () => document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1],
-    ['apps', APPS, () => document.getElementById('h5-sec-vpn') && document.getElementById('h5-sec-skip-rules')],
+    ['apps', APPS, () => document.getElementById('h5-android-app-moved')],
     ['account-security', [], () => document.getElementById('h5-access-title').textContent],
   ]) {
     if (await page.getAttribute(`#h5-settings-tab-${TAB_OF[id]}`, 'aria-selected') !== 'true') await chooseTab(page, TAB_OF[id], press);

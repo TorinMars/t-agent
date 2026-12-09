@@ -45,7 +45,7 @@ object VpnEngine {
     fun failureText(reason: Failure, hasCopy: Boolean, main: String? = null): String {
         val tail = if (hasCopy) " The saved profile is used." else ""
         return when (reason) {
-            Failure.NO_SUBSCRIPTION -> "No subscription is set. Add one in T-Agent: Settings > Apps > Android app > VPN."
+            Failure.NO_SUBSCRIPTION -> "No subscription is set. Enter its address in Settings › VPN › Subscription."
             Failure.UNAVAILABLE -> "The engine could not fetch the subscription.$tail"
             Failure.SIGN_IN -> "Sign in again in T-Agent to update the profile.$tail"
             Failure.UNREACHABLE -> "The engine is not reachable.$tail"

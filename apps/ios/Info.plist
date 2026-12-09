@@ -23,6 +23,8 @@
 	<string>Face ID unlocks the app when the lock is on.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Voice input in the page uses the microphone.</string>
+	<key>TAgentUpdateURL</key>
+	<string></string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

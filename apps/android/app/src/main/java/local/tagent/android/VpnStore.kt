@@ -22,6 +22,8 @@ class VpnStore(context: Context) {
 
     /** The profile of the engine's subscription, as it was fetched; null when none was fetched yet. */
     val profile: String? get() = if (profileFile.isFile) profileFile.readText() else null
+    /** Whether a profile was fetched, without reading it (the line of App settings asks on every return). */
+    val hasProfile: Boolean get() = profileFile.isFile
 
     val etag: String? get() = if (profileFile.isFile) prefs.getString(ETAG) else null
 

@@ -1,0 +1,71 @@
+# Android app: App settings (the settings tree)
+
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
+
+The Android app has a native Settings of its own, with one item for the page's own Settings ("Service settings"). This part is the tree, what each screen holds, and where every control of the old single App settings screen went. The iPhone app's tree is in "The settings tree" in [ios-app.md](ios-app.md).
+
+## The settings tree
+
+**Opening it.** In the app, the page's Settings button (the bottom navigation on a phone, the rail on a wide screen, `ui.actions.openSettings()` without a group: it posts `settings` to the `tagentApp` listener instead of opening the sheet, `public/js/h5.js`), the Not reachable view's "App settings", and the permanent notification's "Turn off" (it opens Notifications on top of the first level) open `SettingsActivity`. The page does this only for an app whose user agent has `T-AgentSettings/1` (this version on: `WebPage.kt` adds it, the iPhone app too); an older build of an app keeps the page's sheet behind the button, since its own screen has no way to the page's settings. Deep links that name a part of the page's Settings (`openSettings('translation')`, `?settings=<id>`) still open the page's sheet at that part, inside the app too. In a phone's or a computer's browser nothing changed: Settings opens the page's sheet.
+
+**The first level** (`SettingsActivity`, an MD2 list: an icon of 24 dp, the title and one line that says the state now, built by the pure `core/AppSettings.kt` and read again in `onResume`). In this order:
+
+| Item | Its line | Opens |
+| --- | --- | --- |
+| VPN | Off, On, Starting, Off · no profile yet, Not available on this phone | `VpnActivity` |
+| Skip ads | On · N rules, On, Off in Android settings | `SkipAdsActivity` |
+| Floating ball | On · shown, On · hidden, Off in Android settings | `FloatBallActivity` |
+| Notifications | Connected, Connecting, Can't reach <engine>, Off, signed out, blocked in Android, Sign in to the main engine <name> | `NotificationsActivity` |
+| Account and security | the engine's name, plus "locked with the phone's screen lock" while the lock is on | `AccountActivity` |
+| Service settings | The settings of T-Agent itself | closes App settings and opens the page's own Settings |
+| About | Version X, or Version X · Y is ready to install | `AboutActivity` |
+
+**Every screen** extends `SettingsScreen` (the top app bar with Up, the system bar insets, overline section titles, rows of at least 48 dp with a switch, a text button or a progress circle, the one-field dialog `TextDialog`, the call to the engine with the web view's login cookie, `X-Requested-With` and the main-engine flag). Back and Up go one level up. The screens handle a rotation themselves (`configChanges` in the manifest), so an open dialog and what was read from the engine stay.
+
+**Service settings.** `SettingsActivity` answers `RESULT_SERVICE_SETTINGS`; `MainActivity` runs `AppSettings.SERVICE_SETTINGS_SCRIPT` in the page (`WebPage.runAppScript`, only on the engine's own origin: `window.H5UI.actions.openServiceSettings()`, or `openSettings()` on an older page). When the page does not answer "ok" (not loaded yet, Not reachable), the app loads `/?settings=service`, which opens the sheet as it is once the page is up.
+
+## The screens
+
+- **VPN** (`VpnActivity`, "The VPN screen" in [android-vpn.md](android-vpn.md)): the switch, the mode, the **Subscription** (the link, masked until Show; a tap edits it; the engine's state of it; Update every; the profile address for other Clash apps; Remove), the profile and Update, Apps, HTTP/HTTPS capture, traffic, proxy groups, the log, T-Agent inside or outside, Open source notices.
+- **Skip ads** (`SkipAdsActivity`, "Skipping splash ads and pop-ups" and "Rule files" in [android-app.md](android-app.md)): what it does, the accessibility service with "Open settings", the Android 13 hint; **Rules**: the built-in switch, each imported set (switch; a tap offers Update from its address, Export, What was converted, Delete), Import rules (a file, the clipboard or an https address), Export rules, Convert a LiTiaotiao file, Update now; **Apps where skipping is off** (Remove, "Turn skipping off in an app" by package name); **On this phone**: the counts, the apps it acted in with a switch each, Reset counts.
+- **Floating ball** (`FloatBallActivity`, [android-floating-ball.md](android-floating-ball.md)): what the ball is, the accessibility service with "Open settings", the Android 13 hint, Show the ball, its three forms with their icons.
+- **Notifications** (`NotificationsActivity`, "Notifications" in [android-app.md](android-app.md) and [android-calls.md](android-calls.md)): the switch, the connection, Allow running in the background, the maker hints, Send a test notification, why the phone stays quiet; **Calls (strong alerts)**: the full-screen permission, Test call, why a call stays quiet, the call hint.
+- **Account and security** (`AccountActivity`): the engine (name, local or remote, connected, address), "Sign in to the main engine <name>" while this engine refused the app, Connect to another T-Agent (the scan or a typed address), Lock the app (hidden when the phone has no lock), Sign out of this app. Connect and Sign out go back to `MainActivity` (through the first level), which owns the web view.
+- **About** (`AboutActivity`, "Updates" in [android-app.md](android-app.md)): the version (and the engine's), Check for updates (then "Update to X", then "Install now"), Install updates automatically, Open the release page (only when the engine gave one), Open source notices.
+
+## Where the old controls went
+
+Every control of the old single screen is still there; nothing was dropped.
+
+| Old place (App settings, one screen) | Now |
+| --- | --- |
+| Engine: name, kind, state, address | Account and security |
+| Sign in to the main engine <name> | Account and security |
+| Connect to another T-Agent | Account and security |
+| Notifications: switch, state, background, maker hints, test notification, quiet reasons | Notifications |
+| Calls: full-screen permission, Test call, quiet reasons, call hint | Notifications › Calls (strong alerts) |
+| Skip splash ads: state, Open settings, Android 13 hint, counts, apps with switches, Reset counts | Skip ads |
+| Skip splash ads: "Manage rules" (opened the page's card) | Skip ads › Rules (the page's card is gone) |
+| Floating ball: state, Open settings, Android 13 hint, Show the ball, the forms | Floating ball |
+| VPN row | the VPN item |
+| Open source notices (under VPN) | About, and still on the VPN screen |
+| Lock the app | Account and security |
+| Version, Check for updates, Install updates automatically, Open the release page | About |
+| Sign out of this app | Account and security |
+
+From the page (Settings › Apps › Android app), these moved into the app and left the page, with their search entries: the card "VPN" (the subscription link, Update every, the engine's state, Update now, the profile address for other Clash apps, Remove) is now the Subscription section of the VPN screen; the card "Skip ads: rules" (the built-in switch, the sets, Import, Convert, Update now, the errors of a refused file, the apps where skipping is off) is now Skip ads › Rules, plus Export of every rule as one file. `?settings=vpn` and `?settings=skip-rules`, `openSettings('vpn')` and `openSettings('skip-rules')` land on the Apps group (Android app), which says "VPN subscription and skip-ad rules: edit this in the Android app: Settings › VPN / Skip ads." The page keeps only the APK download (with the fetch progress) and the pairing of the Android and iPhone apps; the data stays on the main engine.
+
+## The app's routes
+
+All under `/api/android-app`, behind the login, refused on an engine that is not the main one (409 `APP_MAIN_ENGINE_ONLY`, `createPhoneAppsMainOnly` in `routes/vpn.js`). Mutations need `X-Requested-With`.
+
+- `vpn-config` (`createVpnAppConfigRouter`): `GET /` the view plus the full `subscription_url` (only this route answers it; the page's routes keep only a hint); `PUT /` (and `POST /`, as `HttpURLConnection` has no `PATCH`) `{ subscription_url?, update_hours? }` with the same check as the engine's page had (http or https, at most 2,048 characters, no spaces; the refusal text is shown under the field), "" removes it; `POST /refresh`; `POST /token` a new profile address (shown once); `DELETE /token`.
+- `skip-rules` (routes of "Rule files" in [android-app.md](android-app.md)): `GET /?summary=1` the sets for the screen, `GET /` the merged file (Export), `POST /import`, `POST /convert`, `POST|PATCH /sets/:id`, `DELETE /sets/:id`, `POST /sets/:id/refresh`, `GET /sets/:id/export`, `POST|PATCH /builtin`, `POST /off-apps`.
+
+**The subscription address is a secret.** It is never logged (the route tests capture the console and look for a made-up key), never kept on the phone (it lives in the VPN screen's memory only; `VpnStore` keeps the profile, not the address), never put in a notification or an error text, and shown masked (`Subscription.mask`: scheme, host and port, eight dots and the last four characters) until the person taps Show. Tests use made-up addresses.
+
+**Export.** The phone builds the file from `GET /api/android-app/skip-rules` (every enabled rule of the enabled sets; the phone's own copy when the engine does not answer): our format, version 1, "T-Agent rules", `updated_at`, the rules, pretty-printed (`SkipRulesTransfer.exportText`); `builtin`, `off_apps` and the sets stay out. Save to a file (Android's document picker), Share (`FileProvider`, `cache/export/` only), or Copy: Import takes it back from the clipboard.
+
+## What a phone must prove
+
+Nothing of this ran on a device or an emulator; the JVM tests cover the pure parts (`AppSettingsTest`, `SubscriptionTest`, `SkipRulesTransferTest`). On a phone: the page's Settings button and "Turn off" open the native screens; Service settings opens the page's sheet (also from the Not reachable view, once the engine is back); each line refreshes after a change below; rotation keeps an open dialog; the subscription saves, refuses a bad address with the engine's text, shows and hides; Import from a file, the clipboard and an address, Export to a file, Share and Copy, Convert then Import; the per-app switches and the off list.

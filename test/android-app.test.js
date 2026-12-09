@@ -635,7 +635,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(config, /android:accessibilityFlags="flagRetrieveInteractiveWindows\|flagIncludeNotImportantViews"/);
   assert.match(config, /android:canPerformGestures="true"/);
   assert.match(config, /android:description="@string\/float_ball_service_description"/);
-  // The mouse outside the terminal reads nodes and takes screenshots, only through BallShots.kt (walled below); still no text events or key filtering.
+  // The Normal form's select tool reads nodes and takes screenshots, only through BallShots.kt (walled below); still no text events or key filtering.
   assert.match(config, /android:canRetrieveWindowContent="true"/);
   assert.match(config, /android:canTakeScreenshot="true"/);
   assert.doesNotMatch(config, /typeAllMask|typeViewTextChanged|typeWindowContentChanged|flagReportViewIds|flagRequestFilterKeyEvents|canRequestFilterKeyEvents|canRequestTouchExplorationMode/);
@@ -671,7 +671,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
     'Settings.Secure', 'ClipboardManager', 'SecretStore', 'AppLock', 'rootInActiveWindow', 'getRoot', '.root', 'AccessibilityNodeInfo', 'findAccessibilityNodeInfos', 'takeScreenshot']) {
     assert.ok(!code.includes(word), `FloatBallService.kt refers to ${word}`);
   }
-  // BallShots.kt, the mouse outside the terminal: it reads nodes, takes the screenshot, saves it, writes the clipboard and opens the share sheet, and
+  // BallShots.kt, the Normal form's select tool: it reads nodes, takes the screenshot, saves it, writes the clipboard and opens the share sheet, and
   // nothing else: no network, no web view, no engine, no logs; the screenshot only after the ball is hidden, never on the lock screen.
   const shots = read(path.join(KOTLIN, 'BallShots.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
   for (const word of ['HttpCall', 'HttpURLConnection', 'java.net', 'Socket', 'WebView', 'WebPage', 'evaluateJavascript', 'CookieManager', 'Live.', 'EngineStore',

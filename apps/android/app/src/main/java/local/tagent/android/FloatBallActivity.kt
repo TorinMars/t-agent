@@ -99,7 +99,7 @@ class FloatBallActivity : SettingsScreen() {
             item.icon.setImageDrawable(LookIcon(wheel))
             item.icon.visibility = View.VISIBLE
         }
-        // What the last press of the mouse outside the terminal found and what its read cost ("Last selection" in the design document): in this
+        // What the last press of the select tool found and what its read cost ("Last selection" in the design document): in this
         // process's memory only, numbers and the app's package, never the screen's text. Copy puts it on the clipboard for a bug report.
         val last = LastPick.report
         if (last == null) {

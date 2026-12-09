@@ -41,7 +41,7 @@ function walk(dir) {
 
 test('the sources: core files import no android or androidx, the screens are outside core', () => {
   const names = CORE_FILES.map(file => path.basename(file));
-  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'Calls.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'FloatBall.kt', 'VpnConfig.kt', 'VpnApps.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt']) {
+  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'Calls.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'FloatBall.kt', 'VpnConfig.kt', 'VpnApps.kt', 'AppListTransfer.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt']) {
     assert.ok(names.includes(expected), `${expected} is missing from core/: ${names.join(' ')}`);
   }
   for (const file of CORE_FILES) {
@@ -644,6 +644,11 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   assert.match(read(path.join(KOTLIN, 'VpnSync.kt')), /CookieManager\.getInstance\(\)\.getCookie\(base\)/);
   assert.doesNotMatch(read(path.join(KOTLIN, 'AppsActivity.kt')), /app\.packageName == packageName/);
   assert.doesNotMatch(read(path.join(CORE, 'VpnApps.kt')), /\bown\b\s*[:)]/, 'VpnApps.kt has no own-package parameter');
+  // The picker's overflow menu pastes and copies the app list in the fork's format; a paste asks first and goes the way of a change by hand.
+  const picker = read(path.join(KOTLIN, 'AppsActivity.kt'));
+  for (const part of ['toolbar.inflateMenu(R.menu.apps)', 'AppListTransfer.decode(', 'AppListTransfer.encode(selection)', 'R.string.vpn_apps_replace_title', 'change(next)']) assert.ok(picker.includes(part), `AppsActivity.kt lacks ${part}`);
+  const pickerMenu = read(path.join(MAIN, 'res', 'menu', 'apps.xml'));
+  for (const id of ['apps_paste', 'apps_copy']) assert.match(pickerMenu, new RegExp(`android:id="@\\+id/${id}"[\\s\\S]*?app:showAsAction="never"`));
   // The protect server answers only the core (its UID and pid), takes the descriptor from the bytes it reads, and answers one byte; the core installs its
   // hook before it reads the config (a first start may download the geo databases while parsing).
   const protectServer = read(path.join(KOTLIN, 'ProtectServer.kt'));

@@ -31,6 +31,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/SkipAdStats.kt` | Pure. The counts of the skipped ads and pop-ups per app, on this phone only |
 | `app/src/main/java/local/tagent/android/core/VpnConfig.kt` | Pure. The one function that turns the engine's Clash profile into the config the VPN core runs (tun on the VpnService's descriptor, a local controller with a random secret, no other listener, DNS), with the YAML read by snakeyaml-engine |
 | `app/src/main/java/local/tagent/android/core/VpnApps.kt` | Pure. The apps the VPN carries (all, only selected, all except selected): the checks, the toggle, the lists the VpnService Builder gets (T-Agent itself is an app like any other), whether the choice carries T-Agent |
+| `app/src/main/java/local/tagent/android/core/AppListTransfer.kt` | Pure. The app list as clipboard text in the ClashMetaForAndroid fork's format (`cmfa-access-control` JSON, or one package per line): reading it with what was left out and why, and writing it |
 | `app/src/main/java/local/tagent/android/core/VpnEngine.kt` | Pure. The addresses of the engine's VPN routes, what an answer of the profile route means (new copy, not modified, why not), when to ask again, the failure texts |
 | `app/src/main/java/local/tagent/android/core/MihomoApi.kt` | Pure. The core's controller: paths and bodies, the proxy groups with their last delays, the delay and traffic answers, speed and byte texts |
 | `app/src/main/java/local/tagent/android/core/LogTail.kt` | Pure. The last lines of the core's log (colour codes dropped, long lines cut) |
@@ -59,7 +60,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/MihomoVpnService.kt` | The VPN: a foreground VpnService that sets up the tunnel, writes the config, starts the core with the launcher, waits for its controller, watches it and stops it |
 | `app/src/main/java/local/tagent/android/NativeLauncher.kt` | The JNI face of `src/main/cpp/launcher.c`: starts the core as a process of its own with the tun descriptor open, polls it, stops it (SIGTERM, then SIGKILL after 2 s) |
 | `app/src/main/java/local/tagent/android/VpnActivity.kt` | The VPN screen: the switch, the mode, the profile and its update, the apps, then the traffic, the proxy groups and the log |
-| `app/src/main/java/local/tagent/android/AppsActivity.kt` | The apps the VPN carries: the three modes, the installed apps with icon, label and package, search and a switch for system apps |
+| `app/src/main/java/local/tagent/android/AppsActivity.kt` | The apps the VPN carries: the three modes, the installed apps with icon, label and package, search and a switch for system apps; the overflow menu pastes and copies the list (Paste app list asks before it replaces the choice) |
 | `app/src/main/java/local/tagent/android/VpnTile.kt` | The Quick Settings tile of the VPN |
 | `app/src/main/java/local/tagent/android/OpenSourceActivity.kt` | Open source notices: the core's licence (GPL-3.0 text), its version and source addresses |
 | `app/src/main/java/local/tagent/android/CaptureActivity.kt` | HTTP/HTTPS capture: the form, the CA export, the requests, the script, diagnostics and Clear |
@@ -93,6 +94,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/SkipAdStatsTest.kt` | The counts per app, reset, the cap, damaged data |
 | `app/src/test/java/local/tagent/android/core/VpnConfigTest.kt` | The config overrides: tun, controller, listeners removed, DNS, anchors and merge keys, bad profiles, yes stays yes |
 | `app/src/test/java/local/tagent/android/core/VpnAppsTest.kt` | Selections, toggling, the limit of 500, the Builder's lists, the own app like any other, an empty allow list, capture's widened tunnel |
+| `app/src/test/java/local/tagent/android/core/AppListTransferTest.kt` | The app list on the clipboard: the owner's 23-app list from the ClashMetaForAndroid fork, the fork's modes, a plain list, the byte order mark, bad names and the 500 limit, each problem, copy then paste |
 | `app/src/test/java/local/tagent/android/core/CoreProtectTest.kt` | The protect socket: only the core's UID and pid are answered, the answer byte |
 | `app/src/test/java/local/tagent/android/core/VpnEngineTest.kt` | What the profile route's answers mean, the refresh rule, the failure texts |
 | `app/src/test/java/local/tagent/android/core/MihomoApiTest.kt` | Groups and delays, totals, rates, byte texts, encoded paths |

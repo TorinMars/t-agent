@@ -1,5 +1,7 @@
 package local.tagent.android
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -19,10 +21,13 @@ import android.widget.ListView
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
+import local.tagent.android.core.AppListTransfer
 import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.VpnApps
 import java.util.Locale
@@ -31,7 +36,8 @@ import java.util.Locale
  * The apps the VPN carries ("The apps the VPN carries" in docs/design/android-vpn.md): the mode (all apps, only the selected apps, all apps except the selected ones)
  * and, for the last two, the list of the apps on this phone with an icon, a label, the package name, a search field and a switch for system apps. A change is
  * kept on the phone at once, sent to the engine (so every device has it), and, while the VPN is on, the tunnel is set up again after a short pause. T-Agent itself
- * is listed like any other app.
+ * is listed like any other app. The overflow menu pastes and copies the choice as text ("Paste and copy the app list" in docs/design/android-vpn.md), in the
+ * format of the owner's ClashMetaForAndroid fork ([AppListTransfer]); a paste asks before it replaces the choice, then goes the way of a change by hand.
  *
  * With [EXTRA_CAPTURE] the same list picks the apps whose traffic HTTP/HTTPS capture inspects ("HTTP/HTTPS capture" in docs/design/android-vpn.md): no mode, no
  * app ticked means every app, and the list is kept on this phone only ([CaptureStore]); while capture is on, a change sets the tunnel up again.
@@ -47,6 +53,8 @@ class AppsActivity : AppCompatActivity() {
     private lateinit var adapter: Adapter
     private lateinit var listView: ListView
     private lateinit var hint: TextView
+    private lateinit var modes: RadioGroup
+    private lateinit var modeIds: Map<VpnApps.Mode, Int>
     private var base: String? = null
     private var selection = VpnApps.Selection.DEFAULT
     private var all: List<Entry> = emptyList()
@@ -71,7 +79,18 @@ class AppsActivity : AppCompatActivity() {
         selection = if (capture) VpnApps.selection(VpnApps.Mode.ALLOW, captureStore.settings.packages) else store.apps
         val toolbar = findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar)
         toolbar.setNavigationOnClickListener { finish() }
-        if (capture) toolbar.setTitle(R.string.capture_apps)
+        if (capture) {
+            toolbar.setTitle(R.string.capture_apps)
+        } else {
+            toolbar.inflateMenu(R.menu.apps)
+            toolbar.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    R.id.apps_paste -> { paste(); true }
+                    R.id.apps_copy -> { copy(); true }
+                    else -> false
+                }
+            }
+        }
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.apps_root)) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -83,12 +102,12 @@ class AppsActivity : AppCompatActivity() {
         listView.adapter = adapter
         listView.setOnItemClickListener { _, _, position, _ -> toggle(adapter.getItem(position)) }
 
-        val modes = findViewById<RadioGroup>(R.id.apps_modes)
+        modes = findViewById(R.id.apps_modes)
         if (capture) modes.visibility = View.GONE
-        val ids = mapOf(VpnApps.Mode.ALL to R.id.apps_mode_all, VpnApps.Mode.ALLOW to R.id.apps_mode_allow, VpnApps.Mode.DENY to R.id.apps_mode_deny)
-        modes.check(ids.getValue(selection.mode))
+        modeIds = mapOf(VpnApps.Mode.ALL to R.id.apps_mode_all, VpnApps.Mode.ALLOW to R.id.apps_mode_allow, VpnApps.Mode.DENY to R.id.apps_mode_deny)
+        modes.check(modeIds.getValue(selection.mode))
         modes.setOnCheckedChangeListener { _, checked ->
-            val mode = ids.entries.first { it.value == checked }.key
+            val mode = modeIds.entries.first { it.value == checked }.key
             if (mode != selection.mode) change(selection.copy(mode = mode))
         }
         findViewById<EditText>(R.id.apps_search).addTextChangedListener(object : TextWatcher {
@@ -104,6 +123,10 @@ class AppsActivity : AppCompatActivity() {
             adapter.refresh()
         }
         show()
+        reloadApps()
+    }
+
+    private fun reloadApps() {
         Live.background {
             val found = loadApps()
             Live.post {
@@ -135,6 +158,76 @@ class AppsActivity : AppCompatActivity() {
             if (name !in found) found[name] = Entry(name, name, false, false)
         }
         return found.values.sortedWith(compareBy({ it.label.lowercase(Locale.ROOT) }, { it.packageName }))
+    }
+
+    private fun isInstalled(name: String): Boolean = try {
+        packageManager.getApplicationInfo(name, 0)
+        true
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    private fun modeLabel(mode: VpnApps.Mode): String = getString(when (mode) {
+        VpnApps.Mode.ALL -> R.string.vpn_apps_mode_all
+        VpnApps.Mode.ALLOW -> R.string.vpn_apps_mode_allow
+        VpnApps.Mode.DENY -> R.string.vpn_apps_mode_deny
+    })
+
+    /** Copy app list: the choice as the fork's JSON, so it can be pasted here or into ClashMetaForAndroid. */
+    private fun copy() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("T-Agent VPN apps", AppListTransfer.encode(selection)))
+        Toast.makeText(this, R.string.vpn_apps_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    /** Paste app list: reads the clipboard, says what would change and what was left out, and replaces the choice only after Replace. */
+    private fun paste() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = clipboard.primaryClip
+        val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(this)?.toString() else null
+        Live.background {
+            val result = AppListTransfer.decode(text)
+            val present = (result as? AppListTransfer.Result.Success)?.list?.packages?.count { isInstalled(it) } ?: 0
+            Live.post {
+                if (isFinishing) return@post
+                when (result) {
+                    is AppListTransfer.Result.Failure -> Toast.makeText(this, pasteProblem(result.problem), Toast.LENGTH_LONG).show()
+                    is AppListTransfer.Result.Success -> confirmPaste(result.list, present)
+                }
+            }
+        }
+    }
+
+    private fun pasteProblem(problem: AppListTransfer.Problem): Int = when (problem) {
+        AppListTransfer.Problem.EMPTY -> R.string.vpn_apps_paste_empty
+        AppListTransfer.Problem.TOO_LARGE -> R.string.vpn_apps_paste_too_large
+        AppListTransfer.Problem.NOT_A_LIST -> R.string.vpn_apps_paste_not_list
+        AppListTransfer.Problem.UNSUPPORTED_VERSION -> R.string.vpn_apps_paste_version
+        AppListTransfer.Problem.INVALID_MODE -> R.string.vpn_apps_paste_mode
+    }
+
+    private fun confirmPaste(list: AppListTransfer.Imported, present: Int) {
+        val next = AppListTransfer.apply(selection, list)
+        val lines = ArrayList<String>()
+        lines += if (list.mode == null) getString(R.string.vpn_apps_replace_mode_kept, modeLabel(next.mode)) else getString(R.string.vpn_apps_replace_mode, modeLabel(next.mode))
+        lines += getString(R.string.vpn_apps_replace_counts, list.packages.size, present, list.packages.size - present)
+        if (list.invalid.isNotEmpty()) {
+            val shown = list.invalid.take(3).joinToString(", ") { if (it.length > 40) it.take(40) + "\u2026" else it } + if (list.invalid.size > 3) ", \u2026" else ""
+            lines += getString(R.string.vpn_apps_replace_invalid, list.invalid.size, shown)
+        }
+        if (list.overLimit > 0) lines += getString(R.string.vpn_apps_replace_over, VpnApps.MAX_PACKAGES, list.overLimit)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.vpn_apps_replace_title)
+            .setMessage(lines.joinToString("\n"))
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.vpn_apps_replace) { _, _ ->
+                // The same path as a change by hand: kept on the phone, sent to the engine, the tunnel set up again while the VPN is on.
+                change(next)
+                modes.check(modeIds.getValue(next.mode))
+                reloadApps()
+                Toast.makeText(this, R.string.vpn_apps_replaced, Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun icon(name: String): Drawable? = try { packageManager.getApplicationIcon(name) } catch (e: PackageManager.NameNotFoundException) { null }

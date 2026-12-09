@@ -38,7 +38,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/LogTail.kt` | Pure. The last lines of the core's log (colour codes dropped, long lines cut) |
 | `app/src/main/java/local/tagent/android/core/Capture.kt` | Pure. HTTP/HTTPS capture: the settings, the core's commands and records, body previews, the JSON export |
 | `app/src/main/java/local/tagent/android/core/CaptureUid.kt` | Pure. The core's question about a connection's owner (literal addresses only) |
-| `app/src/main/java/local/tagent/android/core/CoreProtect.kt` | Pure. The rules of the protect socket: only the core's UID and pid are answered, the answer byte |
+| `app/src/main/java/local/tagent/android/core/CoreProtect.kt` | Pure. The rules of the protect socket: only the core's UID and pid are answered, the answer byte, why a request is refused, the core's exit code for "no answer" |
+| `app/src/main/java/local/tagent/android/core/SelfRoute.kt` | Pure. T-Agent outside on this phone: whether T-Agent is inside, the lists with it outside, when the VPN starts again with it outside, the remembered version |
 | `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
 | `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the six bridge listeners, the floating ball's scripts (engine origin only), microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
@@ -71,7 +72,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/CaptureClient.kt` | The capture commands to the core over its unix socket |
 | `app/src/main/java/local/tagent/android/CaptureStore.kt` | The capture settings of this phone (never synced) |
 | `app/src/main/java/local/tagent/android/UidServer.kt` | Answers the core which app owns a connection (getConnectionOwnerUid) over a unix socket |
-| `app/src/main/java/local/tagent/android/ProtectServer.kt` | Takes the core's own sockets out of the tunnel: receives each descriptor over a unix socket (SCM_RIGHTS) and calls `VpnService.protect` |
+| `app/src/main/java/local/tagent/android/ProtectServer.kt` | Takes the core's own sockets out of the tunnel: receives each descriptor over a unix socket (SCM_RIGHTS) and calls `VpnService.protect`; logs its side into the core's log |
 | `app/src/main/java/local/tagent/android/VpnStore.kt` | What the VPN keeps on the phone: the engine's profile copy and ETag, the core's folder, the mode, the apps |
 | `app/src/main/java/local/tagent/android/VpnRuntime.kt` | What the VPN is doing now (in this process): the status, a problem, the controller's port and secret (memory only) |
 | `app/src/main/java/local/tagent/android/VpnSync.kt` | The VPN's calls to the engine with the login cookie: the profile (ETag) and the apps (get, put) |
@@ -99,13 +100,14 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/VpnConfigTest.kt` | The config overrides: tun, controller, listeners removed, DNS, anchors and merge keys, bad profiles, yes stays yes |
 | `app/src/test/java/local/tagent/android/core/VpnAppsTest.kt` | Selections, toggling, the limit of 500, the Builder's lists, the own app like any other, an empty allow list, capture's widened tunnel |
 | `app/src/test/java/local/tagent/android/core/AppListTransferTest.kt` | The app list on the clipboard: the owner's 23-app list from the ClashMetaForAndroid fork, the fork's modes, a plain list, the byte order mark, bad names and the 500 limit, each problem, copy then paste |
-| `app/src/test/java/local/tagent/android/core/CoreProtectTest.kt` | The protect socket: only the core's UID and pid are answered, the answer byte |
+| `app/src/test/java/local/tagent/android/core/CoreProtectTest.kt` | The protect socket: only the core's UID and pid are answered, the answer byte, the refusal reasons, the exit code |
+| `app/src/test/java/local/tagent/android/core/SelfRouteTest.kt` | T-Agent outside on this phone: inside or not, the lists with it outside, the fallback only for the core's verdict and never twice, the remembered version |
 | `app/src/test/java/local/tagent/android/core/VpnEngineTest.kt` | What the profile route's answers mean, the refresh rule, the failure texts |
 | `app/src/test/java/local/tagent/android/core/MihomoApiTest.kt` | Groups and delays, totals, rates, byte texts, encoded paths |
 | `app/src/test/java/local/tagent/android/core/LogTailTest.kt` | The log's last lines |
 | `app/src/test/java/local/tagent/android/core/CaptureTest.kt` | Capture rules and the configure payload, records, body previews (text, gzip, base64), the export, the UID questions |
 | `app/src/main/cpp/launcher.c`, `app/src/main/cpp/CMakeLists.txt` | The fd launcher (C, NDK): starts the VPN core with the tun descriptor left open for it |
-| `core/` | tagent-core, the VPN core (Go, GPL-3.0, its own `LICENSE` and `NOTICE`): mihomo pinned in `go.mod` and used unmodified, the capture (`capture/`, `tunhook/`), the control socket (`control/`), the UID client (`uid/`), the protect hook (`protect/`), the trust store (`certs/`: Go's roots pointed at Android's CA store) |
+| `core/` | tagent-core, the VPN core (Go, GPL-3.0, its own `LICENSE` and `NOTICE`): mihomo pinned in `go.mod` and used unmodified, the capture (`capture/`, `tunhook/`), the control socket (`control/`), the UID client (`uid/`), the protect hook and its connection check (`protect/`), the trust store (`certs/`: Go's roots pointed at Android's CA store) |
 | `../../scripts/android-app/build-core.js` | Builds tagent-core for linux/arm64 before every build (cached by the hash of its source) and writes its licence notice (nothing of it is committed) |
 | `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network, the notification service, the boot receiver, the call screen of a strong alert (`IncomingCallActivity`, with `USE_FULL_SCREEN_INTENT`) and the call's Decline (`CallDeclineReceiver`), the skip-ad accessibility service (`SkipAdService`) and the FileProvider of the camera's photos (`res/xml/file_paths.xml`, the cache folder `camera/` only) |
 | `app/build.gradle.kts` | The module: version from `VERSION.json`, release signing, dependencies |

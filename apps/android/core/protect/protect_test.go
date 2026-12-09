@@ -194,12 +194,12 @@ func TestInstallSetsMihomosHook(t *testing.T) {
 	old := dialer.DefaultSocketHook
 	t.Cleanup(func() { dialer.DefaultSocketHook = old })
 	dialer.DefaultSocketHook = nil
-	Install("")
+	Install("", nil, nil)
 	if dialer.DefaultSocketHook != nil {
 		t.Fatal("an empty path must install nothing")
 	}
 	path, got := fakeApp(t, 0)
-	Install(path)
+	Install(path, nil, nil)
 	if dialer.DefaultSocketHook == nil {
 		t.Fatal("no hook")
 	}

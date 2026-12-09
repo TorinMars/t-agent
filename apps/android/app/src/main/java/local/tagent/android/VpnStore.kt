@@ -62,6 +62,16 @@ class VpnStore(context: Context) {
         get() = prefs.getString(BASE)
         set(value) = if (value.isNullOrEmpty()) prefs.remove(BASE) else prefs.putString(BASE, value)
 
+    /**
+     * The app version (version code) on which this phone did not let the core's own connections out while T-Agent itself was inside the tunnel, so T-Agent is
+     * kept outside ("T-Agent outside on this phone" in docs/design/android-vpn.md); null when it is not. Per phone on purpose, not shared like the apps: it
+     * records how this phone's Android treats the core's sockets, which another phone does not share. Cleared by "Try again" on the VPN screen; a new
+     * version of the app tries again by itself (the saved version no longer matches).
+     */
+    var selfOutsideVersion: Long?
+        get() = prefs.getString(SELF_OUTSIDE)?.toLongOrNull()
+        set(value) = if (value == null) prefs.remove(SELF_OUTSIDE) else prefs.putString(SELF_OUTSIDE, value.toString())
+
     var corePid: Int
         get() = pidFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 0
         set(value) { if (value > 0) pidFile.writeText(value.toString()) else pidFile.delete() }
@@ -73,5 +83,6 @@ class VpnStore(context: Context) {
         const val APPS = "apps"
         const val APPS_DIRTY = "apps_dirty"
         const val BASE = "base"
+        const val SELF_OUTSIDE = "self_outside_version"
     }
 }

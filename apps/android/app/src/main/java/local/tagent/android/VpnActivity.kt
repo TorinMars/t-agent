@@ -24,6 +24,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.LogTail
 import local.tagent.android.core.MihomoApi
+import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnEngine
 import java.io.RandomAccessFile
@@ -171,7 +172,10 @@ class VpnActivity : AppCompatActivity() {
         profile.action.setOnClickListener { update() }
         if (updating) profile.progress.visibility = View.VISIBLE
         val appsNow = store.apps
-        row(getString(R.string.vpn_apps), VpnApps.summary(appsNow) + "\n" + getString(R.string.vpn_apps_hint)) {
+        // T-Agent kept outside on this phone ("T-Agent outside on this phone" in docs/design/android-vpn.md): said under the apps and in the line below.
+        val selfOutside = VpnApps.carries(appsNow, packageName) && SelfRoute.remembered(store.selfOutsideVersion, BuildConfig.VERSION_CODE.toLong())
+        val appsText = VpnApps.summary(appsNow) + (if (selfOutside) "\n" + getString(R.string.vpn_self_outside_phone) else "") + "\n" + getString(R.string.vpn_apps_hint)
+        row(getString(R.string.vpn_apps), appsText) {
             startActivity(Intent(this, AppsActivity::class.java).putExtra(VpnActivity.EXTRA_BASE, base))
         }
         row(getString(R.string.capture_title), getString(if (VpnRuntime.captureOn) R.string.capture_row_on else R.string.capture_row_off)) {
@@ -201,7 +205,18 @@ class VpnActivity : AppCompatActivity() {
         log.action.setOnClickListener { showLog() }
 
         section(R.string.vpn_section_about)
-        row(getString(if (VpnApps.carries(appsNow, packageName)) R.string.vpn_self_inside else R.string.vpn_self_direct), null)
+        if (selfOutside) {
+            val self = row(getString(R.string.vpn_self_outside_phone), null)
+            self.action.visibility = View.VISIBLE
+            self.action.setText(R.string.vpn_self_try_again)
+            self.action.setOnClickListener {
+                store.selfOutsideVersion = null
+                MihomoVpnService.restart(this)
+                build()
+            }
+        } else {
+            row(getString(if (VpnApps.carries(appsNow, packageName)) R.string.vpn_self_inside else R.string.vpn_self_direct), null)
+        }
         row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
     }
 

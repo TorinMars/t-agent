@@ -25,5 +25,14 @@ object LogTail {
     private val DOWNLOAD = Regex("start download|remove and download|download \\S+ finish", RegexOption.IGNORE_CASE)
     private val DOWNLOAD_FAILED = Regex("download\\S* (failed|error)|can't download|fatal", RegexOption.IGNORE_CASE)
 
+    /**
+     * A line the app adds to the core's log (its side of "The protect socket" in docs/design/android-vpn.md), in the core's own format so the log reads as one:
+     * `time="<iso time>" level=<level> msg="app: <message>"`.
+     */
+    fun appLine(level: String, message: String, time: String): String {
+        val text = ("app: " + message).replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")
+        return "time=\"$time\" level=$level msg=\"$text\"\n"
+    }
+
     private val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]")
 }

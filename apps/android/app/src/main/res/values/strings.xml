@@ -314,6 +314,8 @@ Total: up %3$s, down %4$s</string>
     <string name="vpn_section_about">About</string>
     <string name="vpn_self_inside">T-Agent itself goes through the VPN, so its connection to your engine follows the profile\'s rules.</string>
     <string name="vpn_self_direct">T-Agent itself connects directly (it is not among the apps the VPN carries).</string>
+    <string name="vpn_self_outside_phone">T-Agent connects directly on this phone: the VPN could not take its own connections out of the tunnel.</string>
+    <string name="vpn_self_try_again">Try again</string>
     <string name="vpn_open_source">Open source notices</string>
     <string name="vpn_open_source_detail">The VPN core (mihomo) and its licence</string>
     <string name="vpn_consent_refused">Android did not allow the VPN.</string>

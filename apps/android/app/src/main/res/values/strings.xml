@@ -349,9 +349,13 @@
     <string name="ball_shot_share">Share</string>
     <string name="ball_shot_send">Send to T-Agent</string>
     <string name="ball_shot_saved">Saved</string>
+    <string name="ball_card_text">Text</string>
+    <string name="ball_card_image">Image</string>
+    <string name="ball_card_size">An element without text, %1$d × %2$d px</string>
+    <string name="ball_shot_no_app">No app can open this</string>
     <plurals name="ball_shot_copied">
-        <item quantity="one">Copied %d character</item>
-        <item quantity="other">Copied %d characters</item>
+        <item quantity="one">Copied %d character to the clipboard</item>
+        <item quantity="other">Copied %d characters to the clipboard</item>
     </plurals>
     <string name="ball_shot_needs_android_11">Screenshots need Android 11 or later</string>
     <string name="ball_shot_too_soon">Wait a second between screenshots</string>

@@ -115,4 +115,67 @@ class BallShotTest {
         assertNull("expired", handoff.take(id, ShotHandoff.WINDOW_MS + 1))
         assertNull(handoff.waiting(ShotHandoff.WINDOW_MS + 2))
     }
+
+    // ---- Hover, lock, card, compact bar ----
+
+    @Test
+    fun theHoverFollowsTheCursorAcrossSiblingsAndFallsBackToTheContainer() {
+        val dialog = node(100, 800, 980, 1200, null, node(150, 850, 500, 900, "OK"))
+        val snapshot = NodeSnapshot(listOf(dialog, root), 0)
+        assertEquals(label, snapshot.hover(50f, 140f))
+        assertEquals("the next sibling", icon, snapshot.hover(340f, 140f))
+        assertEquals("empty space in the row: the row", row, snapshot.hover(700f, 150f))
+        assertEquals("the top window first", "OK", snapshot.hover(200f, 870f)?.text)
+        assertEquals("the dialog's empty space: the dialog", dialog, snapshot.hover(900f, 1100f))
+        assertNull(NodeSnapshot(listOf(root), 0).hover(2000f, 10f))
+        assertFalse(snapshot.stale(NodeSnapshot.REFRESH_MS - 1))
+        assertTrue(snapshot.stale(NodeSnapshot.REFRESH_MS))
+    }
+
+    @Test
+    fun theLockTellsTextFromImage() {
+        assertEquals(NodeKind.TEXT, NodeKind.of(label))
+        assertEquals("text inside counts", NodeKind.TEXT, NodeKind.of(row))
+        assertEquals(NodeKind.IMAGE, NodeKind.of(icon))
+        assertEquals(NodeKind.IMAGE, NodeKind.of(null))
+    }
+
+    @Test
+    fun theCardShowsTheActionsOfItsKind() {
+        val text = CardModel.of(label, canExpand = true, canSend = false)
+        assertEquals(NodeKind.TEXT, text.kind)
+        assertEquals("Inbox", text.text)
+        assertEquals(listOf(CardAction.COPY, CardAction.SHARE, CardAction.SCREENSHOT, CardAction.EXPAND, CardAction.CLOSE), text.actions)
+        assertEquals("the compact bar after Copy", listOf(CardAction.SHARE, CardAction.SCREENSHOT), text.afterAction(CardAction.COPY))
+        val image = CardModel.of(icon, canExpand = false, canSend = false)
+        assertEquals(NodeKind.IMAGE, image.kind)
+        assertEquals("", image.text)
+        assertEquals(listOf(CardAction.SHARE, CardAction.SCREENSHOT, CardAction.CLOSE), image.actions)
+        assertEquals(listOf(CardAction.SHARE, CardAction.SCREENSHOT, CardAction.CLOSE), CardModel.of(null, false, false).actions)
+        assertTrue(CardAction.SEND in CardModel.of(label, false, canSend = true).actions)
+    }
+
+    @Test
+    fun theCardKeepsOffTheBallsHome() {
+        val home = Area(1000f, 500f, 1080f, 580f)
+        assertEquals("below, aligned left", 100f to 520f, BarPlace.place(Area(100f, 300f, 500f, 500f), 400f, 120f, screen, 20f, home))
+        assertEquals("below would cover the ball: the screen's left", 0f to 520f, BarPlace.place(Area(900f, 300f, 1080f, 500f), 400f, 120f, screen, 20f, Area(800f, 500f, 1080f, 700f)))
+        val wide = Area(0f, 500f, 1080f, 700f)
+        assertEquals("below and its sides cover it: above", 100f to 160f, BarPlace.place(Area(100f, 300f, 500f, 480f), 400f, 120f, screen, 20f, wide))
+    }
+
+    @Test
+    fun theCompactBarCountsDownUnlessHeld() {
+        var c = Countdown()
+        assertEquals(5, c.left)
+        repeat(3) { c = c.tick() }
+        assertEquals(2, c.left)
+        c = c.hold().tick().tick()
+        assertEquals("held: no count", 2, c.left)
+        c = c.release()
+        assertEquals("let go: from the start", Countdown.SECONDS, c.left)
+        repeat(5) { c = c.tick() }
+        assertTrue(c.done)
+        assertEquals(0, c.tick().left)
+    }
 }

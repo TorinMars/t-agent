@@ -175,17 +175,101 @@ object ShotRules {
 
 object BarPlace {
     /**
-     * Where a bar `width` x `height` goes for a selection `sel` on `screen`, `gap` away: below it when there is room, else above it, else inside it at its
-     * bottom; aligned with its left edge and kept on the screen. Returns the bar's top-left corner.
+     * Where the card `width` x `height` goes for a selection `sel` on `screen`, `gap` away: below it when there is room, else above it, else inside it at
+     * its bottom; aligned with its left edge and kept on the screen. It never covers `avoid` (the ball's home) when another spot of those does not: then
+     * it moves to the screen's other side, or to the other place. Returns the card's top-left corner.
      */
-    fun place(sel: Area, width: Float, height: Float, screen: Area, gap: Float): Pair<Float, Float> {
-        val x = if (screen.width >= width) sel.left.coerceIn(screen.left, screen.right - width) else screen.left
-        val y = when {
-            sel.bottom + gap + height <= screen.bottom -> sel.bottom + gap
-            sel.top - gap - height >= screen.top -> sel.top - gap - height
-            else -> (sel.bottom - gap - height).coerceIn(screen.top, max(screen.top, screen.bottom - height))
+    fun place(sel: Area, width: Float, height: Float, screen: Area, gap: Float, avoid: Area? = null): Pair<Float, Float> {
+        val right = max(screen.left, screen.right - width)
+        val xs = listOf(sel.left.coerceIn(screen.left, right), screen.left, right).distinct()
+        val inside = (sel.bottom - gap - height).coerceIn(screen.top, max(screen.top, screen.bottom - height))
+        val ys = listOfNotNull(
+            (sel.bottom + gap).takeIf { it + height <= screen.bottom },
+            (sel.top - gap - height).takeIf { it >= screen.top },
+            inside,
+        )
+        if (avoid != null) {
+            for (y in ys) for (x in xs) if (!overlaps(x, y, x + width, y + height, avoid)) return x to y
         }
-        return x to y
+        return xs.first() to ys.first()
+    }
+
+    private fun overlaps(l: Float, t: Float, r: Float, b: Float, a: Area): Boolean = l < a.right && r > a.left && t < a.bottom && b > a.top
+}
+
+/** What a locked element is: TEXT when it or what is inside it has text (badge "A", the card's "Text"), else IMAGE (a picture badge, "Image"). */
+enum class NodeKind {
+    TEXT, IMAGE;
+
+    companion object {
+        fun of(node: UiNode?): NodeKind = if (node != null && NodePick.textOf(node).isNotEmpty()) TEXT else IMAGE
+    }
+}
+
+/**
+ * The visible windows' trees, the top window first, read once when the ball's mouse comes out (and again after [REFRESH_MS] while it hovers): the
+ * hover outline and the lock hit-test this copy in memory instead of asking Android on every move.
+ */
+class NodeSnapshot(val windows: List<UiNode>, val at: Long) {
+    /** The chain to the element under (x, y) in the top window that contains it ([NodePick.chain]); empty when none does. */
+    fun chain(x: Float, y: Float): List<UiNode> {
+        for (root in windows) {
+            if (root.contains(x, y)) return NodePick.chain(root, x, y)
+        }
+        return emptyList()
+    }
+
+    /** The element the hover outlines at (x, y): the smallest with text, else the smallest, else its container; null outside every window. */
+    fun hover(x: Float, y: Float): UiNode? = chain(x, y).lastOrNull()
+
+    /** Old enough to be read again (the service is not told when a window's content changes, so it asks at most once a REFRESH_MS). */
+    fun stale(t: Long): Boolean = t - at >= REFRESH_MS
+
+    companion object {
+        const val REFRESH_MS = 1000L
+    }
+}
+
+/** The card's and the compact bar's actions, in their order. */
+enum class CardAction { COPY, SHARE, SCREENSHOT, EXPAND, SEND, CLOSE }
+
+/**
+ * What the card of a locked element shows: its kind (the overline), its text (empty for an image) and its actions. Copy only with text; Expand only
+ * when a larger element is there; Send to T-Agent only when the app can take it (`canSend`); Share, Screenshot and Close always.
+ */
+data class CardModel(val kind: NodeKind, val text: String, val actions: List<CardAction>) {
+    /** The compact bar after `done`: the actions that are left, without Expand and Close (the bar closes by itself or with a swipe). */
+    fun afterAction(done: CardAction): List<CardAction> = actions.filter { it != done && it != CardAction.EXPAND && it != CardAction.CLOSE }
+
+    companion object {
+        fun of(node: UiNode?, canExpand: Boolean, canSend: Boolean): CardModel {
+            val text = node?.let { NodePick.textOf(it) }.orEmpty()
+            val kind = if (text.isNotEmpty()) NodeKind.TEXT else NodeKind.IMAGE
+            val actions = buildList {
+                if (text.isNotEmpty()) add(CardAction.COPY)
+                add(CardAction.SHARE)
+                add(CardAction.SCREENSHOT)
+                if (canExpand) add(CardAction.EXPAND)
+                if (canSend) add(CardAction.SEND)
+                add(CardAction.CLOSE)
+            }
+            return CardModel(kind, text, actions)
+        }
+    }
+}
+
+/** The compact bar's countdown: a number of seconds, one less a [tick], none while a finger is on the bar ([hold]); [release] starts it again. */
+data class Countdown(val left: Int = SECONDS, val held: Boolean = false) {
+    val done: Boolean get() = left <= 0
+
+    fun tick(): Countdown = if (held || done) this else copy(left = left - 1)
+
+    fun hold(): Countdown = copy(held = true)
+
+    fun release(): Countdown = Countdown(SECONDS, false)
+
+    companion object {
+        const val SECONDS = 5
     }
 }
 

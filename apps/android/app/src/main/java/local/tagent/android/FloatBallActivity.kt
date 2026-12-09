@@ -53,7 +53,7 @@ class FloatBallActivity : SettingsScreen() {
         for ((icon, title, detail) in listOf(
             Triple(R.drawable.ic_ball_normal, R.string.settings_float_ball_normal, R.string.settings_float_ball_normal_detail),
             Triple(R.drawable.ic_ball_wheel, R.string.settings_float_ball_wheel, R.string.settings_float_ball_wheel_detail),
-            Triple(R.drawable.ic_ball_mouse, R.string.settings_float_ball_mouse, R.string.settings_float_ball_mouse_detail),
+            Triple(R.drawable.ic_ball_cursor, R.string.settings_float_ball_mouse, R.string.settings_float_ball_mouse_detail),
         )) {
             val item = row(getString(title), getString(detail))
             val drawable = ContextCompat.getDrawable(this, icon)?.mutate()

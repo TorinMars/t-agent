@@ -90,7 +90,7 @@ test('the stretch: its progress over 40px to the left, the handle growing into t
   assert.deepEqual(half.head, { x: 360, y: 510 }, 'the head is under the finger');
   assert.deepEqual(half.tail, { x1: 384, y1: 500, x2: 360, y2: 510, width: TAIL_WIDTH }, 'the tail from the bar to the head, at most 20px wide');
   const small = stretchShape(root, { x: 375, y: 500 }, 0.2);
-  assert.equal(small.tail.width, small.size, 'a small head: the tail is as wide as the head');
+  assert.equal(small.tail.width, Math.min(small.size, TAIL_WIDTH), 'the tail is as wide as the head, at most 20px (the bar is wider than that now)');
   const full = stretchShape(root, { x: 340, y: 500 }, 1);
   assert.equal(full.size, BALL_SIZE, 'at 1 it is the 52px ball');
   assert.equal(full.scale, 1);
@@ -261,8 +261,8 @@ test('the mouse handle on either edge: the axis and the stretch point toward the
 test('the mouse handle\'s place: the default height, the nearest edge, kept inside the terminal', async () => {
   const { handleCentre, snapPlace, nearestEdge, clampCentre, HANDLE, DEFAULT_PLACE } = await load();
   const area = { left: 0, top: 56, right: 390, bottom: 740 }; // the design's phone: the terminal from 56 to 740
-  assert.deepEqual(handleCentre(DEFAULT_PLACE, area), { x: 382.5, y: 672 }, 'the right edge 2px in, the bar from 640 to 704 as in the design');
-  assert.deepEqual(handleCentre({ edge: 'left', y: 0.5 }, area), { x: 7.5, y: 398 }, 'the left edge, half way down');
+  assert.deepEqual(handleCentre(DEFAULT_PLACE, area), { x: 375, y: 672 }, 'the right edge 2px in, the bar from 640 to 704 as in the design');
+  assert.deepEqual(handleCentre({ edge: 'left', y: 0.5 }, area), { x: 15, y: 398 }, 'the left edge, half way down');
   assert.equal(handleCentre({ edge: 'right', y: 0 }, area).y, 56 + HANDLE.hitHeight / 2, 'the touch box stays below the header');
   assert.equal(handleCentre({ edge: 'right', y: 1 }, area).y, 740 - HANDLE.hitHeight / 2, 'and above the key row');
   assert.equal(handleCentre(DEFAULT_PLACE, { left: 0, top: 0, right: 390, bottom: 60 }).y, 30, 'a terminal too small: its middle');
@@ -271,7 +271,7 @@ test('the mouse handle\'s place: the default height, the nearest edge, kept insi
   const snap = snapPlace({ x: 100, y: 300 }, area);
   assert.equal(snap.place.edge, 'left');
   near(snap.place.y, (300 - 56) / 684, 'the height as a fraction of the terminal');
-  assert.deepEqual(snap.centre, { x: 7.5, y: 300 }, 'on the left edge at that height');
+  assert.deepEqual(snap.centre, { x: 15, y: 300 }, 'on the left edge at that height');
   const low = snapPlace({ x: 300, y: 900 }, area);
   assert.deepEqual([low.place.edge, low.centre.y], ['right', 740 - HANDLE.hitHeight / 2], 'let go below the terminal: kept inside');
   assert.deepEqual(clampCentre({ x: -50, y: 10 }, area, 18, 84), { x: 9, y: 98 }, 'a moved handle stays inside');
@@ -333,6 +333,9 @@ test('gestureArea: the handle\'s touch box widened to its screen edge and 8px ta
   assert.equal(GESTURE_MARGIN, 8);
   assert.equal(HANDLE.hitWidth, 44);
   assert.equal(HANDLE.hitHeight, 72);
+  // The bar is drawn as an outline (26px wide, 34px while it is moved); the box around it takes the touches and is never smaller than the bar plus its gap to the edge.
+  assert.deepEqual([HANDLE.width, HANDLE.height, HANDLE.moveWidth, HANDLE.moveHeight], [26, 64, 34, 84]);
+  assert.ok(HANDLE.hitWidth >= HANDLE.moveWidth + HANDLE.inset && HANDLE.hitHeight >= HANDLE.height + 2 * HANDLE.inset);
   // On the right edge: from the box's left to the width of the view; 8px more above and below the 72px box.
   assert.equal(gestureArea({ left: 346, top: 100, edge: 'right', viewWidth: 390 }), '346,92,44,88');
   // On the left edge: from x 0 to the box's right side.

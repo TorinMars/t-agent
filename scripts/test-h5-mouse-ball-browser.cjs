@@ -173,7 +173,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       const box = document.getElementById('h5-terminal').getBoundingClientRect();
       const chevrons = [...el.querySelectorAll('.h5-mouse-handle-chevron')].map(node => ({ display: getComputedStyle(node).display, color: getComputedStyle(node).color, y: node.getBoundingClientRect().top }));
       return { display: getComputedStyle(el).display, state: el.dataset.state, edge: el.dataset.edge, dir: el.dataset.dir || '', mouse: el.dataset.mouse || '', role: el.getAttribute('role'), label: el.getAttribute('aria-label'), chevrons,
-        touchAction: getComputedStyle(el).touchAction, hit: { x: r.left, y: r.top, w: r.width, h: r.height }, bar: { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height, bg: getComputedStyle(bar).backgroundColor, shadow: getComputedStyle(bar).boxShadow },
+        touchAction: getComputedStyle(el).touchAction, hit: { x: r.left, y: r.top, w: r.width, h: r.height }, bar: { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height, bg: getComputedStyle(bar).backgroundColor, shadow: getComputedStyle(bar).boxShadow, borderWidth: getComputedStyle(bar).borderTopWidth, borderColor: getComputedStyle(bar).borderTopColor, radius: getComputedStyle(bar).borderTopLeftRadius },
         box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom } };
     });
     // The More menu's switch "Mouse ball sends the mouse to programs": opened, flipped to `on` (true) or off, closed; returns what the row showed.
@@ -207,7 +207,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     let hd = await handleBox();
     assert.equal(hd.display, 'block', 'the mouse handle is drawn with the terminal');
     assert.deepEqual([hd.role, hd.label, hd.edge, hd.state], ['img', 'Mouse handle, drag to scroll', 'right', 'idle']);
-    assert.deepEqual([hd.bar.w, hd.bar.h], [11, 64], 'an 11 x 64 bar');
+    assert.deepEqual([hd.bar.w, hd.bar.h], [26, 64], 'a 26 x 64 bar');
     // The mark inside the bar: three horizontal lines, 5px long and 3px apart, in a 7 x 9px box at the bar's centre (a corner cursor until 2026-12-02).
     const grip = await page.evaluate(() => {
       const bar = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar');
@@ -222,10 +222,15 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.deepEqual(grip.lines, [[1, 1.5, 6, 1.5], [1, 4.5, 6, 4.5], [1, 7.5, 6, 7.5]], 'the handle shows three horizontal lines, 5px long and 3px apart');
     assert.deepEqual([grip.box, grip.width, grip.hidden], [[7, 9], '1.5', 'true'], 'in a 7 x 9px box, 1.5px thick, decorative');
     assert.ok(grip.dx <= 1 && grip.dy <= 1, `at the centre of the bar: ${JSON.stringify(grip)}`);
-    assert.equal(hd.bar.bg, 'rgba(255, 255, 255, 0.55)', 'white 55% at rest');
+    // An outline with a transparent fill (the user, 2026-12-09): no background, a 1.5px white 75% border, a faint dark ring outside; the box around it still takes the touches.
+    assert.equal(hd.bar.bg, 'rgba(0, 0, 0, 0)', 'a transparent fill at rest');
+    assert.ok(['1px', '1.5px'].includes(hd.bar.borderWidth) && hd.bar.borderColor === 'rgba(255, 255, 255, 0.75)', `a 1.5px white 75% border (Chromium rounds it down to whole device pixels: ${hd.bar.borderWidth}, ${hd.bar.borderColor})`);
+    assert.ok(hd.bar.shadow.includes('rgba(0, 0, 0, 0.35)'), `a faint dark ring for contrast (${hd.bar.shadow})`);
+    assert.equal(hd.bar.radius, '13px', 'round ends');
+    assert.equal(await page.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return document.elementFromPoint(b.left + b.width / 2, b.top + 8)?.id; }), 'h5-mouse-handle', 'the empty inside of the bar is not click-through: the touch box answers');
     assert.ok(hd.chevrons.length === 2 && hd.chevrons.every(c => c.display === 'none'), 'no chevrons at rest');
-    assert.ok(hd.hit.w >= 44 && hd.hit.h >= 64 && hd.hit.x <= hd.bar.x - 5.5 && hd.hit.x + hd.hit.w >= hd.bar.x + 5.5 && hd.hit.y <= hd.bar.y - 32 && hd.hit.y + hd.hit.h >= hd.bar.y + 32, `a touch box of at least 44px around the bar (${JSON.stringify(hd)})`);
-    assert.ok(Math.abs(hd.bar.x - (hd.box.right - 7.5)) < 0.5, `on the right edge, 2px in (${hd.bar.x}, ${hd.box.right})`);
+    assert.ok(hd.hit.w >= 44 && hd.hit.h >= 64 && hd.hit.x <= hd.bar.x - 13 && hd.hit.x + hd.hit.w >= hd.bar.x + 13 && hd.hit.y <= hd.bar.y - 32 && hd.hit.y + hd.hit.h >= hd.bar.y + 32, `a touch box of at least 44px around the bar (${JSON.stringify(hd)})`);
+    assert.ok(Math.abs(hd.bar.x - (hd.box.right - 15)) < 0.5, `on the right edge, 2px in (${hd.bar.x}, ${hd.box.right})`);
     assert.ok(Math.abs(hd.bar.y - (hd.box.bottom - 68)) < 0.5, `low, clear of the key row: its centre 68px above the terminal's bottom (${hd.bar.y}, ${hd.box.bottom})`);
     assert.equal(hd.touchAction, 'none');
     const handleHome = hd;
@@ -296,7 +301,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     const atRest = async () => {
       await handleClean();
       const now = await handleBox();
-      assert.ok(Math.abs(now.bar.x - handleHome.bar.x) < 0.5 && Math.abs(now.bar.y - handleHome.bar.y) < 0.5 && now.bar.w === 11 && now.dir === '', `the handle is back at its place (${JSON.stringify(now.bar)})`);
+      assert.ok(Math.abs(now.bar.x - handleHome.bar.x) < 0.5 && Math.abs(now.bar.y - handleHome.bar.y) < 0.5 && now.bar.w === 26 && now.dir === '', `the handle is back at its place (${JSON.stringify(now.bar)})`);
       assert.ok(now.chevrons.every(c => c.display === 'none'), 'no chevrons at rest');
     };
 
@@ -375,7 +380,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.ok(Math.abs(pull.progress - 25 / 40) < 0.03, `progress 25 / 40 (${pull.progress})`);
     assert.deepEqual([hs.mouse, hs.bar.bg], ['stretch', 'rgba(144, 202, 249, 0.9)'], 'the handle is highlighted while it is pulled');
     assert.notEqual(pull.tail, 'none', 'the tail from the handle');
-    assert.ok(pull.size > 11 && pull.size < 52, `the head grows toward the ball (${pull.size})`);
+    assert.ok(pull.size > 26 && pull.size < 52, `the head grows toward the ball (${pull.size})`);
     await shot('pull');
     await touch('touchEnd');
     await handleClean();
@@ -444,7 +449,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.deepEqual(said, [[`Copied ${expected1.length} characters`, 'success']], 'the notice of every terminal copy');
     view = await ui();
     assert.ok(view.selected > 0, 'the highlight stays after the copy');
-    assert.ok(Math.abs(glideTo[0] + 26 - handleHome.bar.x) < 1 && Math.abs(glideTo[1] + 26 - handleHome.bar.y) < 1 && Math.abs(glideTo[2] - 11 / 52) < 0.01, `it glides back to the handle, as wide as its bar (${glideTo})`);
+    assert.ok(Math.abs(glideTo[0] + 26 - handleHome.bar.x) < 1 && Math.abs(glideTo[1] + 26 - handleHome.bar.y) < 1 && Math.abs(glideTo[2] - 26 / 52) < 0.01, `it glides back to the handle, as wide as its bar (${glideTo})`);
     await dockedAgain();
     assert.deepEqual((await states()).slice(-3), ['pressed', 'glide', 'idle'], 'the ball glides back into the handle');
     await atRest();
@@ -844,7 +849,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await page.waitForFunction(() => document.getElementById('h5-mouse-handle').dataset.state === 'move', null, { timeout: 2000 });
     const gestureBeforeMove = (await gesture()).length;
     let hm = await handleBox();
-    assert.deepEqual([hm.bar.w, hm.bar.h, hm.bar.bg], [18, 84, 'rgba(144, 202, 249, 0.9)'], 'bigger and blue');
+    assert.deepEqual([hm.bar.w, hm.bar.h, hm.bar.bg], [34, 84, 'rgba(144, 202, 249, 0.9)'], 'bigger and blue');
     assert.notEqual(hm.bar.shadow, 'none', 'lifted with a shadow');
     const guidesBox = await page.evaluate(() => { const el = document.getElementById('h5-mouse-handle-guides'); const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return { display: cs.display, left: r.left, right: r.right, top: r.top, bottom: r.bottom, styleL: cs.borderLeftStyle, styleR: cs.borderRightStyle, width: cs.borderLeftWidth }; });
     assert.deepEqual([guidesBox.display, guidesBox.styleL, guidesBox.styleR, guidesBox.width], ['block', 'dashed', 'dashed', '2px'], 'two dashed guides');
@@ -873,8 +878,8 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-mouse-handle-guides')).display), 'none', 'the guides go');
     await page.waitForFunction(() => document.getElementById('h5-mouse-handle').dataset.state === 'idle', null, { timeout: 2000 });
     hd = await handleBox();
-    assert.deepEqual([hd.edge, hd.bar.w, hd.bar.h], ['left', 11, 64], 'snapped to the left edge, at rest');
-    assert.ok(Math.abs(hd.bar.x - (hd.box.left + 7.5)) < 0.5 && Math.abs(hd.bar.y - 298) < 1, `2px in from the left edge, at the height it was let go (${JSON.stringify(hd.bar)})`);
+    assert.deepEqual([hd.edge, hd.bar.w, hd.bar.h], ['left', 26, 64], 'snapped to the left edge, at rest');
+    assert.ok(Math.abs(hd.bar.x - (hd.box.left + 15)) < 0.5 && Math.abs(hd.bar.y - 298) < 1, `2px in from the left edge, at the height it was let go (${JSON.stringify(hd.bar)})`);
     assert.ok(hd.hit.x >= hd.box.left - 0.5 && hd.hit.w >= 44, 'the touch box inside the terminal');
     const kept = JSON.parse(await page.evaluate(() => localStorage.getItem('h5-mouse-handle')));
     assert.equal(kept.edge, 'left');
@@ -1135,8 +1140,8 @@ const ROW2 = 'foxtrot golf hotel india juliet';
         return { display: getComputedStyle(el).display, edge: el.dataset.edge, state: el.dataset.state, dir: el.dataset.dir || '', x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height, hitW: r.width, hitH: r.height, right: box.right, left: box.left, bottom: box.bottom };
       });
       const ph = await phandle();
-      assert.deepEqual([ph.display, ph.edge, ph.w, ph.h], ['block', 'right', 11, 64], 'the same handle on the computer');
-      assert.ok(ph.hitW >= 44 && Math.abs(ph.x - (ph.right - 7.5)) < 0.5 && Math.abs(ph.y - (ph.bottom - 68)) < 0.5, `the same size and place (${JSON.stringify(ph)})`);
+      assert.deepEqual([ph.display, ph.edge, ph.w, ph.h], ['block', 'right', 26, 64], 'the same handle on the computer');
+      assert.ok(ph.hitW >= 44 && Math.abs(ph.x - (ph.right - 15)) < 0.5 && Math.abs(ph.y - (ph.bottom - 68)) < 0.5, `the same size and place (${JSON.stringify(ph)})`);
       if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, 'mouse-ball-pc-hint.png') }); }
       await phint.waitFor({ state: 'hidden', timeout: 6000 });
       // A vertical drag of the handle with the left button scrolls the history and never starts the mouse ball; the keyboard stays in the terminal.
@@ -1239,7 +1244,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       await p.mouse.up();
       await p.waitForFunction(() => document.getElementById('h5-mouse-handle').dataset.state === 'idle', null, { timeout: 2000 });
       pm = await phandle();
-      assert.ok(pm.edge === 'right' && Math.abs(pm.x - (pm.right - 7.5)) < 0.5 && Math.abs(pm.y - 300) < 1, `snapped to the right edge at 300 (${JSON.stringify(pm)})`);
+      assert.ok(pm.edge === 'right' && Math.abs(pm.x - (pm.right - 15)) < 0.5 && Math.abs(pm.y - 300) < 1, `snapped to the right edge at 300 (${JSON.stringify(pm)})`);
       assert.equal(JSON.parse(await p.evaluate(() => localStorage.getItem('h5-mouse-handle'))).edge, 'right');
       assert.deepEqual((await pstates()).filter(name => name !== 'idle'), [], 'no ball from the moves');
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'mouse-ball-pc.png') });

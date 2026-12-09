@@ -208,8 +208,8 @@ export function dwellProgress(state, t) {
 // it to the nearest edge. Its place is kept per device as { edge: 'left' | 'right', y } (y: the bar's centre as a fraction of the visible terminal's
 // height; null: the default height).
 export const HANDLE = Object.freeze({
-  width: 11, height: 64, // the drawn bar at rest
-  moveWidth: 18, moveHeight: 84, // the drawn bar while it is moved
+  width: 26, height: 64, // the drawn bar at rest (an outline with a transparent fill; the touch box below takes the touches)
+  moveWidth: 34, moveHeight: 84, // the drawn bar while it is moved
   hitWidth: 44, hitHeight: 72, // the box that takes the touch (at least 44px in touch input), the bar inside it at the edge
   inset: 2, // the bar's gap to the edge (the browser's edge swipe stays free)
   bottom: 68, // the default height: the centre this far above the bottom of the terminal (the bar ends 36px above it, clear of the key row)

@@ -30,8 +30,14 @@ export const onAndroid = (nav = globalThis.navigator) => /\bAndroid\b/i.test(Str
 // "6.1 MB" for a size in bytes.
 export const megabytes = size => `${(Math.max(0, Number(size) || 0) / (1024 * 1024)).toFixed(1)} MB`;
 
-// While the engine fetches the app, the part asks again this often.
+// While the engine fetches the app, the part asks again this often; after a failed fetch (the engine tries again by itself a minute later) less often.
 export const FETCH_POLL_MS = 3000;
+export const FETCH_ERROR_POLL_MS = 20000;
+
+// "Getting the app of this version from GitHub…", with "12.0 MB of 29.0 MB" once the engine knows the bytes.
+const fetchingText = apk => (Number(apk.fetch_total) > 0 && Number.isFinite(Number(apk.fetch_received))
+  ? t(`Getting the app of this version from GitHub… ${megabytes(apk.fetch_received)} of ${megabytes(apk.fetch_total)}`)
+  : t('Getting the app of this version from GitHub…'));
 
 // The engine's `release_url`: the GitHub Release page of its version (the way to the app by hand), or null when it gave none or not a GitHub page.
 export const releasePageUrl = apk => {
@@ -55,6 +61,7 @@ export function AndroidAppSection({ opened }) {
         const value = answer && typeof answer === 'object' ? answer : { available: false };
         setApk(value);
         if (value.fetching) timer = setTimeout(ask, FETCH_POLL_MS);
+        else if (value.fetch_error) timer = setTimeout(ask, FETCH_ERROR_POLL_MS);
       })
       .catch(() => { if (live) setApk({ available: false }); });
     ask();
@@ -94,12 +101,12 @@ export function AndroidAppSection({ opened }) {
         </Box>
       ) : apk && apk.fetching ? (
         <>
-          <Hint id="h5-android-app-fetching">{t('Getting the app of this version from GitHub…')}</Hint>
+          <Hint id="h5-android-app-fetching">{fetchingText(apk)}</Hint>
           {releaseLink}
         </>
       ) : apk && apk.fetch_error ? (
         <>
-          <Hint id="h5-android-app-none">{t(`The app of this version could not be downloaded from GitHub (${apk.fetch_error}). It is tried again in 15 minutes. Or, on the computer that runs this engine, in the install folder: npm run build:android`)}</Hint>
+          <Hint id="h5-android-app-none">{t(`The app of this version could not be downloaded from GitHub (${apk.fetch_error}). It is tried again in a minute, from where it stopped. Or, on the computer that runs this engine, in the install folder: npm run build:android`)}</Hint>
           {releaseLink}
         </>
       ) : apk ? (

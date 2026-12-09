@@ -6,7 +6,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-// The floating ball's mouse outside the terminal ("The mouse outside the terminal" in docs/design/android-floating-ball.md): the pure rules, no
+// The floating ball's select-and-capture tool ("The select-and-capture tool" in docs/design/android-floating-ball.md): the pure rules, no
 // android.* import, tested by BallShotTest.kt. A press and drag is a region screenshot; a press and lift in place selects the element under the cursor
 // (from the accessibility node tree), which can be captured, copied as text or grown to its parent. BallShots.kt reads the nodes, captures, saves and
 // draws the bars; these rules decide. Points and sizes are screen px; the callers convert dp. Times are ms of the uptime clock.

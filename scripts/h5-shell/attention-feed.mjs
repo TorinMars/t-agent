@@ -81,7 +81,11 @@ export function playSound() {
   } catch { return false; }
 }
 
-export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl, passive = false } = {}) {
+// In the Android app a page hidden this long closes its streams ("The page in the background" in docs/design/android-app.md).
+const HIDDEN_CLOSE_MS = 60000;
+const inAndroidApp = () => typeof navigator !== 'undefined' && /T-AgentAndroid\//.test(String(navigator.userAgent || ''));
+
+export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl, passive = false, hiddenCloseMs = HIDDEN_CLOSE_MS, androidApp = inAndroidApp() } = {}) {
   const ES = passive ? null : EventSourceImpl || (typeof EventSource === 'undefined' ? null : EventSource);
   const own = new Map(); // item key -> time until which a 'user' change of it is this page's own
   let entries = new Map(); // engine key -> its entry, in the order of the list (the one order of devices, by name)
@@ -412,9 +416,30 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     }
   }
 
+  // In the Android app a page hidden for a minute closes its streams: each one is a radio wake-up at every heartbeat (25 s) all day, and the app's own
+  // connection brings notices and calls while it is in the background ("The page in the background" in docs/design/android-app.md). A browser keeps
+  // them: a hidden tab still plays the sound of a reminder. Shown again, the handler below reads the lists and connects at once.
+  let hiddenTimer = 0;
+  function sleepStreams() {
+    hiddenTimer = 0;
+    if (stopped || document.visibilityState === 'visible') return;
+    for (const entry of entries.values()) {
+      clearTimeout(entry.timer);
+      entry.timer = 0;
+      if (entry.es) { entry.es.close(); entry.es = null; }
+      entry.live = false;
+    }
+    patch();
+  }
   // The page shown again: read the lists (the phone may have slept) and connect at once where the stream is gone.
   document.addEventListener('visibilitychange', () => {
-    if (passive || document.visibilityState !== 'visible') return;
+    if (passive) return;
+    clearTimeout(hiddenTimer);
+    hiddenTimer = 0;
+    if (document.visibilityState !== 'visible') {
+      if (androidApp) hiddenTimer = setTimeout(sleepStreams, hiddenCloseMs);
+      return;
+    }
     reportSeen();
     for (const entry of entries.values()) {
       void load(entry);
@@ -610,7 +635,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
 
   sync();
   return {
-    stop() { stopped = true; for (const entry of entries.values()) { clearTimeout(entry.timer); clearTimeout(entry.loadTimer); if (entry.es) entry.es.close(); entry.es = null; } },
+    stop() { stopped = true; clearTimeout(hiddenTimer); for (const entry of entries.values()) { clearTimeout(entry.timer); clearTimeout(entry.loadTimer); if (entry.es) entry.es.close(); entry.es = null; } },
     load: () => loadAll(),
   };
 }

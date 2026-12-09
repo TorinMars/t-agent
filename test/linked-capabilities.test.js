@@ -158,6 +158,31 @@ test('the four calls go to a linked service when this one is not configured, and
   }
 });
 
+test('the session context goes to the linked service in the body and into the system message of its provider call, capped; an old peer would ignore it', async t => {
+  const provider = makeSide(t);
+  provider.configureAll();
+  provider.translator.saveConfig(OWNER, { provider: 'deepseek', instructions: 'peer glossary entry' });
+  const seen = [];
+  provider.answer = (url, options) => { seen.push(JSON.parse(options.body)); return providerAnswer('from-upstream'); };
+  const peer = await servePeer(t, provider);
+  const caller = await makeCaller(t, makeSide(t), [link('l1', 'peer-one', peer)]);
+  const context = { title: 'Fix the login window', recent: `${'x'.repeat(5000)}\nlast line`, extra: 'dropped' };
+  const answer = await caller.call('POST', '/translate', { text: CHINESE, context });
+  assert.equal(answer.status, 200, answer.text);
+  const forwarded = caller.requests.find(call => call.route === '/v1/linked-services/translate').options.body;
+  assert.equal(forwarded.context.title, 'Fix the login window');
+  assert.ok(forwarded.context.recent.length <= 4000 && forwarded.context.recent.endsWith('last line'), 'capped before it is forwarded');
+  assert.equal('extra' in forwarded.context, false);
+  assert.match(seen[0].messages[0].content, /Task title: Fix the login window/);
+  assert.match(seen[0].messages[0].content, /peer glossary entry/, 'the glossary of the engine that translates is used');
+  assert.equal(seen[0].messages[1].content, CHINESE);
+  // No context: the body carries none.
+  await caller.call('POST', '/translate', { text: CHINESE });
+  const plain = JSON.parse(JSON.stringify(caller.requests.filter(call => call.route === '/v1/linked-services/translate')[1].options.body));
+  assert.equal('context' in plain, false, 'no context in the body (undefined is not serialized)');
+  assert.equal(seen[1].messages[0].content.includes('<session_context>'), false);
+});
+
 test('a configured local service answers everything itself and no peer is asked', async t => {
   const provider = makeSide(t);
   provider.configureAll();

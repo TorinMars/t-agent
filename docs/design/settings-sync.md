@@ -8,7 +8,7 @@ The devices joined by service links keep one set of settings: a change on any of
 
 | Group id | Scope | Stored in (`system_state`) |
 | --- | --- | --- |
-| `translate` | shared | `translator:<owner>` (encrypted; providers, API keys, models, enabled) |
+| `translate` | shared | `translator:<owner>` (encrypted; providers, API keys, models, enabled, the glossary `instructions`, `review_before_send`) |
 | `voice` | shared | `speech:<owner>` (encrypted; Alibaba key, region, model, language, hot words). `DASHSCOPE_API_KEY` of the environment and the page's localStorage are not part of it |
 | `oss` | shared | `oss-images:<owner>` (encrypted; the Alibaba Cloud OSS and the Tencent Cloud COS settings side by side (`providers`), which one uploads (`uploadProvider`), and the old single-service fields mirroring the upload service for older engines; an old-shape value from an older engine is merged as the setting of its service only, see "Two services side by side" in [upload-oss.md](upload-oss.md)) |
 | `oss-agent-access` | shared | `oss_agent_access_v1` (the tcli switch) |

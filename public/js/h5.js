@@ -4579,10 +4579,42 @@
   // goes on a new line first, so that Enter sends both). A box with only spaces sends nothing.
   // The box never blocks typing: while a translation runs the user can keep typing; after the send only the text that was sent is taken out of the box, and the
   // focus stays in the box. When the translation fails nothing is sent, the error is shown and the text stays in the box.
+  //
+  // "Review before sending" (the switch of the Translation settings, `review_before_send` of GET /api/translate/config): the Translate button puts the English in the
+  // box and sends nothing; the person reads it, edits it and sends it with the send arrow. `review` remembers { chinese, english } while the box is still that
+  // translation: the Translate button pressed again on the unchanged English puts the Chinese back (no second request), and the send arrow sends what is in the box
+  // and, as translate-and-send does, hands the pair to the Learn collection. Clearing the box or typing something else drops it. "Review before sending" in
+  // docs/design/page-terminal-and-bottom-bar.md.
+  let review = null;
+  // Is the box still (an edit of) the translation it was given? The text kept at the start and at the end must be at least half of the shorter text.
+  function stillTranslation(value) {
+    if (!review || !String(value).trim()) return false;
+    const a = String(value);
+    const b = review.english;
+    const most = Math.min(a.length, b.length);
+    let head = 0;
+    while (head < most && a[head] === b[head]) head += 1;
+    let tail = 0;
+    while (tail < most - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
+    return head + tail >= Math.ceil(most / 2);
+  }
+  // Fills the box with `value` the way typing does (the `input` event: height, bar and draft follow) and keeps the focus there, the caret at the end.
+  function setBox(value) {
+    translateInput.value = value;
+    translateInput.dispatchEvent(new Event('input', { bubbles: true }));
+    if (document.activeElement !== translateInput) translateInput.focus({ preventScroll: true });
+    translateInput.setSelectionRange(value.length, value.length);
+  }
   async function submitBox(translateFirst) {
     const typed = translateInput.value;
     const text = typed.trim();
     if (translating || !text) return;
+    if (translateFirst && review && typed === review.english) { // the unchanged translation: back to the Chinese
+      const chinese = review.chinese;
+      review = null;
+      setBox(chinese);
+      return;
+    }
     const target = session;
     if (!connected(target)) { notSent(); return; }
     const draftId = drafts ? drafts.id : '';
@@ -4592,16 +4624,32 @@
       let outgoing = text;
       let translated = false;
       const taskTitle = task ? task.title : '';
+      const fromReview = !translateFirst && stillTranslation(typed) ? review : null; // the box holds a reviewed translation
       if (translateFirst) {
-        const result = await api('POST', '/api/translate', { text });
+        // The task and the end of the terminal go with the text, so the model knows what "this" and "the window" are ("Session context" in docs/design/page-terminal-and-bottom-bar.md).
+        const context = window.TerminalTranslate ? TerminalTranslate.context(target.term && target.term.buffer && target.term.buffer.active, taskTitle) : null;
+        // The switch is read at the same time as the translation, so it costs no waiting; a read that fails counts as off.
+        const reviewing = api('GET', '/api/translate/config').then(config => Boolean(config && config.review_before_send === true), () => false);
+        const result = await api('POST', '/api/translate', context ? { text, context } : { text });
         outgoing = result && result.text;
         translated = Boolean(result && result.translated !== false);
         if (!pasteText(outgoing)) throw new Error('Translation result is empty');
+        if (translated && await reviewing) { // review mode: the English goes into the box, nothing is sent
+          if (translateInput.value !== typed) { tell('The text changed while it was translating; press Translate again', 'info'); return; }
+          const english = String(outgoing).replace(/\r\n?/g, '\n').trim();
+          review = { chinese: typed, english };
+          setBox(english);
+          tell('Translated: check it and send', 'success');
+          return;
+        }
       } else if (!typedText(typed).trim()) throw new Error('Nothing to send');
       if (!(translateFirst ? sendTranslation(target, outgoing) : sendTyped(target, typed))) throw new Error('Terminal not connected; the text was not sent');
       setTimeout(() => send(target, '\r'), SUBMIT_DELAY_MS);
       // Sent after a real translation: the sentence becomes a study card ("Collection hooks" in docs/design/learn-english.md), in the background.
       if (translated && window.LearnCollect) window.LearnCollect.sentence(outgoing, text, taskTitle);
+      // A reviewed translation sent with the send arrow: the text that went out and the Chinese it came from.
+      if (fromReview && window.LearnCollect) window.LearnCollect.sentence(text, fromReview.chinese, taskTitle);
+      review = null;
       const now = translateInput.value; // typed on while the translation ran: keep what came after the sent text
       translateInput.value = now === typed ? '' : now.startsWith(typed) ? now.slice(typed.length) : now;
       translateForm.removeAttribute('data-hold'); // the press on the send button is over: do not keep the box shown
@@ -4689,11 +4737,11 @@
     event.preventDefault();
     if (!event.repeat) void submitBox(!event.altKey); // a held key sends once
   });
-  translateInput.addEventListener('input', () => { autosize(); relayoutBar(); }); // the bar also changes layout when the box gains or loses text
+  translateInput.addEventListener('input', () => { if (review && !stillTranslation(translateInput.value)) review = null; autosize(); relayoutBar(); }); // the bar also changes layout when the box gains or loses text
   // ── Drafts that follow their session ("Drafts" in docs/design/continue-and-drafts.md) ──
   // Typing is written to the shared page state at most every 2 s, at once on blur and when the page hides; a draft from another device comes into an
   // empty box that does not have the focus (with the caption "Draft from your <device>"), or is offered when this box has its own text.
-  function setDraftText(text) { translateInput.value = text; autosize(); relayoutBar(); }
+  function setDraftText(text) { review = null; translateInput.value = text; autosize(); relayoutBar(); }
   function showDraftNote(note) {
     const C = window.TAContinue;
     const next = note ? { kind: note.kind, text: note.kind === 'offer' ? C.useDraftText(note.client) : C.draftFromText(note.client, note.at, Date.now()) } : null;

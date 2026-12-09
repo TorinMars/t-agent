@@ -2,7 +2,7 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
-## Android VPN: protect diagnostics and T-Agent outside on this phone (v2.230.x)
+## Android VPN: protect diagnostics and T-Agent outside on this phone (v2.231.3)
 
 - Bug (user's phone, v2.229.1, Apps = "All apps"): the VPN did not start, "parse config error: ... can't download MMDB: ... dial tcp 104.16.179.112:443: connect: connection timed out" (twice); with T-Agent excluded it starts. No "protect:" error: the hook ran, the app answered "protected", and the connect then timed out.
 - Root cause: NOT proved from the code (no device). Our side was checked: mihomo's HTTP client falls to `dialer.DialContext` (the inner tunnel is not set up while parsing), every dial path of `dialContext` and `ListenPacket` applies `DefaultSocketHook`, the hook is installed before parsing, the app's server runs before the core starts, a request before the pid is known waits 1 s, and a refusal surfaces as an error. The name resolved, over the core's own protected UDP sockets (system DNS falls back to 114.114.114.114 / 8.8.8.8), so protection worked for UDP. Ranked candidates: (1) Android drops the replies to the app's UID on the Wi-Fi/mobile interface while the app is inside the VPN (the per-UID VPN ingress filter of netd's BPF program lets DNS replies through, which matches: DNS worked, TCP SYN-ACKs did not); AOSP exempts the VPN app itself, a phone maker's build may not. (2) The protection is not applied to TCP sockets on this build (the SYN goes into the tunnel, which nothing reads while the config is parsed).

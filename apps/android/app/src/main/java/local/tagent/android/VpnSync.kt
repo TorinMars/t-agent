@@ -1,0 +1,81 @@
+package local.tagent.android
+
+import android.content.Context
+import android.webkit.CookieManager
+import local.tagent.android.core.VpnApps
+import local.tagent.android.core.VpnConfig
+import local.tagent.android.core.VpnConfigException
+import local.tagent.android.core.VpnEngine
+
+/**
+ * The VPN's calls to the engine ("The app's route" in docs/design/android-vpn.md), with the login cookie of the web view like SkipRulesSync.kt:
+ * - [fetchProfile]: the subscription's profile with an ETag (the engine fetches and caches it; the app never sees the subscription address);
+ * - [fetchApps] and [saveApps]: the apps the VPN carries, shared by every device through the engine.
+ * Every `then` runs on the main thread.
+ */
+object VpnSync {
+    private fun userAgent() = "T-AgentAndroid/" + BuildConfig.VERSION_NAME
+
+    /** `refresh`: the engine asks the subscription first (Update); otherwise it answers from its copy. A new profile the core cannot use is not kept. */
+    fun fetchProfile(context: Context, base: String, refresh: Boolean = false, then: (VpnEngine.ProfileResult) -> Unit) {
+        val store = VpnStore(context)
+        Live.background {
+            val cookie = CookieManager.getInstance().getCookie(base)
+            val headers = store.etag?.let { mapOf("If-None-Match" to it) } ?: emptyMap()
+            val answer = HttpCall("GET", VpnEngine.profileUrl(base, refresh), cookie, userAgent(), headers, readTimeoutMs = 40_000, maxBytes = VpnEngine.PROFILE_MAX_BYTES).execute()
+            var result = VpnEngine.profileResult(answer?.status ?: 0, answer?.etag, answer?.body ?: "")
+            if (result is VpnEngine.ProfileResult.Updated) {
+                // A profile the core could not use is not kept: the last good copy stays.
+                result = try {
+                    VpnConfig.build(result.text, VpnConfig.Options(controllerPort = 1, secret = "check", tunFd = 3))
+                    store.saveProfile(result.text, result.etag)
+                    result
+                } catch (e: VpnConfigException) {
+                    VpnEngine.ProfileResult.Failed(VpnEngine.Failure.OTHER)
+                }
+            } else if (result is VpnEngine.ProfileResult.NotModified) {
+                store.fetchedMs = System.currentTimeMillis()
+            }
+            Live.post { then(result) }
+        }
+    }
+
+    /** Asks the engine for the apps; a change that is waiting to be sent goes first and wins. `then(true)` when the phone's copy changed. */
+    fun fetchApps(context: Context, base: String, then: (Boolean) -> Unit) {
+        val store = VpnStore(context)
+        if (store.appsDirty) {
+            saveApps(context, base, store.apps) { Live.post { then(false) } }
+            return
+        }
+        Live.background {
+            val cookie = CookieManager.getInstance().getCookie(base)
+            val answer = HttpCall("GET", VpnEngine.appsUrl(base), cookie, userAgent(), readTimeoutMs = 15_000, maxBytes = 256 * 1024).execute()
+            val parsed = if (answer != null && answer.status == 200) VpnApps.parse(answer.body, context.packageName) else null
+            val changed = parsed != null && parsed != store.apps
+            if (parsed != null && changed) store.apps = parsed
+            Live.post { then(changed) }
+        }
+    }
+
+    /** Keeps the choice on the phone at once and sends it to the engine; `then(true)` when the engine took it (otherwise it is sent again the next time). */
+    fun saveApps(context: Context, base: String?, selection: VpnApps.Selection, then: (Boolean) -> Unit = {}) {
+        val store = VpnStore(context)
+        store.apps = selection
+        store.appsDirty = true
+        if (base == null) {
+            then(false)
+            return
+        }
+        Live.background {
+            val cookie = CookieManager.getInstance().getCookie(base)
+            val answer = HttpCall(
+                "PUT", VpnEngine.appsUrl(base), cookie, userAgent(), mapOf("X-Requested-With" to "XMLHttpRequest"),
+                readTimeoutMs = 15_000, maxBytes = 256 * 1024, jsonBody = VpnApps.toJson(selection),
+            ).execute()
+            val taken = answer != null && answer.status == 200
+            // Only the latest choice clears the flag: a newer one may have been made while this call ran.
+            if (taken && store.apps == selection) store.appsDirty = false
+            Live.post { then(taken) }
+        }
+    }
+}

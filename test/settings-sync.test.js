@@ -413,7 +413,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'android-skip-rules', 'agent-reports', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'main-engine']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'android-skip-rules', 'vpn', 'agent-reports', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'main-engine']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -422,7 +422,7 @@ test('only the shared groups are in the registry; per-device settings and Telegr
   assert.equal(SCOPES.telegram, 'telegram');
 });
 
-test('every registry adapter round-trips its setting with the secrets, and the services read it back as saved', () => {
+test('every registry adapter round-trips its setting with the secrets, and the services read it back as saved', async () => {
   const owner = 'owner';
   const changed = [];
   const off = syncStore.onSettingChanged(group => changed.push(group));
@@ -454,6 +454,9 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     const reportId = agentReports.create({ kind: 'bug', title: 'oss put fails', body: 'it fails', area: 'tcli oss' }, { task_id: 7, terminal_id: 'default' }).report.id;
     const skipRules = require('../services/android-skip-rules').rulesFor(db);
     skipRules.patchBuiltin({ enabled: false });
+    // The subscription of the Android app's VPN: the address and the interval travel (encrypted at rest); the profile it fetched stays on this engine.
+    const vpn = require('../services/vpn').createVpn({ db, sessionSecret: SECRET, owner: () => owner, fetchProfile: async () => ({ status: 200, body: Buffer.from('proxies: []\n') }), log: { warn() {} } });
+    await vpn.save(owner, { subscription_url: 'https://sub.example.test/a-REGISTRY-9', update_hours: 12 });
     const browserWorkflows = require('../services/browser-workflows').workflowsFor(db);
     browserWorkflows.save({ name: 'Open the home page', site: 'acme.example', start_url: 'https://acme.example/', steps: [{ id: 's1', do: 'go', url: 'https://acme.example/' }] });
     db.prepare("INSERT OR REPLACE INTO engine_identity (key, value) VALUES ('instance_id', ?)").run(ID_A);
@@ -482,7 +485,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
         .save({ content: '# Shared\n\nShort sentences.\n', base_revision: require('node:crypto').createHash('sha256').update('').digest('hex') });
     } finally { require('node:fs').rmSync(rulesHome, { recursive: true, force: true }); }
 
-    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'agent-reports', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'widget-language', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules'].sort(), 'every save path calls the hook');
+    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'agent-reports', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'vpn', 'widget-language', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules'].sort(), 'every save path calls the hook');
 
     syncStore.writeState(db, 'main_engine_v1', { instance_id: ID_B, name: 'B01' }); // the mark is set from the page (services/main-engine.js)
     const registry = defaultRegistry({ db, sessionSecret: SECRET });
@@ -507,6 +510,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     assert.deepEqual(saved['learn-enabled'], { enabled: false });
     assert.deepEqual(saved['agent-skills-wanted'], { skills: { tcli: true } });
     assert.deepEqual(saved['shared-rules'], { content: '# Shared\n\nShort sentences.\n' });
+    assert.deepEqual(saved.vpn, { subscription_url: 'https://sub.example.test/a-REGISTRY-9', update_hours: 12, apps: { mode: 'all', packages: [] } }, 'the address, the interval and the apps only, never the fetched profile');
     assert.deepEqual(saved['learn-voice'], { bailian: { apiKey: 'sk-bailian-REGISTRY-6', workspace: 'llm-registry' } });
     assert.deepEqual(saved['main-engine'], { instance_id: ID_B, name: 'B01' });
 

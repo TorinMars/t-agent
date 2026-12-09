@@ -235,6 +235,9 @@ app.use((req, res, next) => {
   } catch (error) { console.warn(`Access log: ${error.message}`); }
   next();
 });
+// The VPN profile of the Android app (routes/vpn.js, docs/design/android-vpn.md): before the login gate because a Clash app that was given the profile address
+// comes with a token and no login; the route checks the token or the login itself and answers anything else with the gate's 404.
+app.use('/api/android-app/vpn-profile', require('./routes/vpn').createVpnProfileRouter());
 // When logged out only the login entrance and machine endpoints are open; everything else returns 404.
 app.use(createLoginGate({ loginPath: config.loginPath, isAuthenticated: session => getClientAuth().authenticated(session) }));
 
@@ -282,6 +285,10 @@ app.use('/api/oss', require('./routes/oss').createOssRouter());
 app.use('/api/browser-sites', require('./routes/browser-sites').createBrowserSitesRouter());
 // The rule sets of the Android app's skipping of splash ads and pop-ups: the page's card and the phone's fetch (routes/android-skip-rules.js).
 app.use('/api/android-app/skip-rules', require('./routes/android-skip-rules').createAndroidSkipRulesRouter());
+// The subscription of the Android app's VPN: the page's card (routes/vpn.js). The profile route is mounted before the login gate above.
+app.use('/api/vpn', require('./routes/vpn').createVpnRouter());
+// The apps the Android app's VPN carries, read and set by the phone (routes/vpn.js); the same cookie as the rule files.
+app.use('/api/android-app/vpn-apps', require('./routes/vpn').createVpnAppsRouter());
 app.use('/api/browser-workflows', require('./routes/browser-workflows').createBrowserWorkflowsRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
 app.use('/api/environment', require('./routes/environment').createEnvironmentRouter());
 app.use('/api/translate', require('./routes/translate').createTranslateRouter());
@@ -819,6 +826,8 @@ server.listen(config.port, config.host, () => {
   if (config.settingsSyncEnabled) require('./services/settings-sync').getSettingsSync().start();
   // The daily refresh of the rule sets that were imported from an address (services/android-skip-rules.js).
   require('./services/android-skip-rules').getAndroidSkipRules().start();
+  // The update of the VPN profile every few hours (services/vpn.js).
+  require('./services/vpn').getVpn().start();
   // The English learning data follows the links from here on (services/learn-sync.js).
   if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().start();
   // The usage data follows the links from here on (services/ui-events-sync.js).

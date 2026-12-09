@@ -26,6 +26,11 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/SkipAd.kt` | Pure. The rules of skipping splash ads and closing pop-ups: the accepted "Skip" words, the id rule, size and place of a button, the pop-up decision, the window of a few seconds after an app opens, the apps never touched, the scan throttle and node budget, the limits per screen and per minute |
 | `app/src/main/java/local/tagent/android/core/SkipRules.kt` | Pure. The rule files (our own format): the same checks as the engine, the normalisation of texts, the regular expression subset and its step budget, the merged rules the phone keeps (`RuleSet`) |
 | `app/src/main/java/local/tagent/android/core/SkipAdStats.kt` | Pure. The counts of the skipped ads and pop-ups per app, on this phone only |
+| `app/src/main/java/local/tagent/android/core/VpnConfig.kt` | Pure. The one function that turns the engine's Clash profile into the config the VPN core runs (tun on the VpnService's descriptor, a local controller with a random secret, no other listener, DNS), with the YAML read by snakeyaml-engine |
+| `app/src/main/java/local/tagent/android/core/VpnApps.kt` | Pure. The apps the VPN carries (all, only selected, all except selected): the checks, the toggle, the lists the VpnService Builder gets, the own app always outside |
+| `app/src/main/java/local/tagent/android/core/VpnEngine.kt` | Pure. The addresses of the engine's VPN routes, what an answer of the profile route means (new copy, not modified, why not), when to ask again, the failure texts |
+| `app/src/main/java/local/tagent/android/core/MihomoApi.kt` | Pure. The core's controller: paths and bodies, the proxy groups with their last delays, the delay and traffic answers, speed and byte texts |
+| `app/src/main/java/local/tagent/android/core/LogTail.kt` | Pure. The last lines of the core's log (colour codes dropped, long lines cut) |
 | `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
 | `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the four bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
@@ -39,6 +44,16 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/SkipAdService.kt` | The accessibility service of "Skip splash ads and pop-ups": turns accessibility nodes into plain data for `SkipAd`, taps. No network, no web view, no bridge |
 | `app/src/main/java/local/tagent/android/SkipRulesFile.kt` | The copy of the merged rules in the app's own folder (what the service reads) |
 | `app/src/main/java/local/tagent/android/SkipRulesSync.kt` | Fetches the merged rules from the engine (login cookie, at most every 30 minutes) and sends the per-app switch; used by the app, never by the service |
+| `app/src/main/java/local/tagent/android/MihomoVpnService.kt` | The VPN: a foreground VpnService that sets up the tunnel, writes the config, starts the core with the launcher, waits for its controller, watches it and stops it |
+| `app/src/main/java/local/tagent/android/NativeLauncher.kt` | The JNI face of `src/main/cpp/launcher.c`: starts the core as a process of its own with the tun descriptor open, polls it, stops it (SIGTERM, then SIGKILL after 2 s) |
+| `app/src/main/java/local/tagent/android/VpnActivity.kt` | The VPN screen: the switch, the mode, the profile and its update, the apps, then the traffic, the proxy groups and the log |
+| `app/src/main/java/local/tagent/android/AppsActivity.kt` | The apps the VPN carries: the three modes, the installed apps with icon, label and package, search and a switch for system apps |
+| `app/src/main/java/local/tagent/android/VpnTile.kt` | The Quick Settings tile of the VPN |
+| `app/src/main/java/local/tagent/android/OpenSourceActivity.kt` | Open source notices: the core's licence (GPL-3.0 text), its version and source addresses |
+| `app/src/main/java/local/tagent/android/VpnStore.kt` | What the VPN keeps on the phone: the engine's profile copy and ETag, the core's folder, the mode, the apps |
+| `app/src/main/java/local/tagent/android/VpnRuntime.kt` | What the VPN is doing now (in this process): the status, a problem, the controller's port and secret (memory only) |
+| `app/src/main/java/local/tagent/android/VpnSync.kt` | The VPN's calls to the engine with the login cookie: the profile (ETag) and the apps (get, put) |
+| `app/src/main/java/local/tagent/android/VpnController.kt` | The calls to the running core's controller on 127.0.0.1 |
 | `app/src/main/java/local/tagent/android/Platform.kt` | SharedPreferences adapter, the real health check, timer, small GET and the cancellable `HttpCall`, edge to edge setup |
 | `app/src/test/java/local/tagent/android/core/TestSupport.kt` | Pairing link builders and a fake clock, timers and health answers |
 | `app/src/test/java/local/tagent/android/core/JsonTest.kt` | JSON reader and writer checks |
@@ -55,6 +70,14 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/SkipAdTest.kt` | Accepted and refused "Skip" texts, size and place, pop-up decisions, windows, limits per screen and per minute, the hash of a package name |
 | `app/src/test/java/local/tagent/android/core/SkipRulesTest.kt` | The shared fixture files of `test-support/skip-rules` (the same ones the engine's tests read), the merged rules, the regular expression subset |
 | `app/src/test/java/local/tagent/android/core/SkipAdStatsTest.kt` | The counts per app, reset, the cap, damaged data |
+| `app/src/test/java/local/tagent/android/core/VpnConfigTest.kt` | The config overrides: tun, controller, listeners removed, DNS, anchors and merge keys, bad profiles, yes stays yes |
+| `app/src/test/java/local/tagent/android/core/VpnAppsTest.kt` | Selections, toggling, the limit of 500, the Builder's lists, the own app, an empty allow list |
+| `app/src/test/java/local/tagent/android/core/VpnEngineTest.kt` | What the profile route's answers mean, the refresh rule, the failure texts |
+| `app/src/test/java/local/tagent/android/core/MihomoApiTest.kt` | Groups and delays, totals, rates, byte texts, encoded paths |
+| `app/src/test/java/local/tagent/android/core/LogTailTest.kt` | The log's last lines |
+| `app/src/main/cpp/launcher.c`, `app/src/main/cpp/CMakeLists.txt` | The fd launcher (C, NDK): starts the VPN core with the tun descriptor left open for it |
+| `mihomo.json` | The pinned official mihomo core: version, download address, SHA-256 of the download and of the executable, source addresses, licence hash |
+| `../../scripts/android-app/fetch-mihomo.js` | Fetches and verifies the pinned core and its licence text before every build (nothing of it is committed) |
 | `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network, the notification service, the boot receiver, the skip-ad accessibility service (`SkipAdService`) and the FileProvider of the camera's photos (`res/xml/file_paths.xml`, the cache folder `camera/` only) |
 | `app/build.gradle.kts` | The module: version from `VERSION.json`, release signing, dependencies |
 | `signing.properties` (optional, git-ignored) | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` of your release key |
@@ -64,7 +87,7 @@ The resources are in `app/src/main/res` (strings, the dark Material Design 2 the
 
 ## Build
 
-You need a JDK 17 or newer and the Android SDK (platform 35 and build tools). Nothing is installed by the build. On T01 they are in `~/.local/jdk17` and `~/.local/android-sdk`; `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_SDK_ROOT` are used first when set.
+You need a JDK 17 or newer and the Android SDK (platform 35, build tools, NDK 27.2.12479018 and CMake 3.22.1 for the launcher), and a network on the first build (the VPN core is downloaded once, checked, and cached in `apps/android/.cache/`). Nothing is installed by the build. On T01 they are in `~/.local/jdk17` and `~/.local/android-sdk`; `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_SDK_ROOT` are used first when set.
 
 ```bash
 npm run build:android                  # release APK -> apps/android/dist/t-agent.apk and dist/t-agent.json
@@ -96,6 +119,10 @@ The app keeps a foreground service (`NotificationService`, type `remoteMessaging
 App settings has a section "Skip splash ads and pop-ups". It is off until you turn on the accessibility service "Skip splash ads" yourself: the section's "Open settings" button opens Android's Accessibility settings (Settings > Accessibility > Installed apps or Downloaded apps > Skip splash ads). On Android 13 and later, an app that was not installed from a store has its accessibility switch greyed out until you open App info, tap the three dots at the top right and choose "Allow restricted settings" (the menu shows after you tried to turn the service on once).
 
 What it does: in the first seconds after an app opens, it looks for a small "Skip" button of the app's opening ad (the words "Skip", "Skip ad", "Close ad" in English and Chinese, with or without a countdown) and taps it, once. With a rule file you imported on the page (Settings > Info > Android app, "Skip ads: rules"; "Manage rules" here opens it), it also taps the buttons and closes the pop-ups those rules name. It never acts in T-Agent, the launcher, the keyboard, Settings, the installer or the permission screen. It reads no other text, stores only a count and a time per app, and sends nothing anywhere. The list in App settings shows the apps it acted in, with a switch for each. Details and limits: "Skipping splash ads and pop-ups" in `docs/design/android-app.md`.
+
+## VPN
+
+App settings has a "VPN" row. The VPN runs the **official mihomo core, unmodified, as a program of its own** (the linux-arm64 release build as `libmihomo.so` in the native library folder, fetched at build time from the pinned `mihomo.json` and checked byte for byte in the APK, never committed), started by a few lines of C (`launcher.c`) that keep the VpnService's tunnel open for it. The profile comes from your engine (Settings > Info > Android app > VPN on the page holds the subscription address), the VPN screen has the switch, Rule/Global/Direct, the proxy groups with delay tests, traffic and the log, "Apps" chooses which apps use the VPN (all, only some, or all except some; T-Agent itself always connects directly), and a Quick Settings tile turns it on and off. "Open source notices" shows the licence (GPL-3.0) and the address of the exact source. The core is arm64 only. Details: `docs/design/android-vpn.md`.
 
 ## The page and the app
 

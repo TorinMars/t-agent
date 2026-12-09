@@ -1,0 +1,131 @@
+'use strict';
+// The routes of the VPN profile of the Android app ("Server side" in docs/design/android-vpn.md).
+//   createVpnRouter, mounted at /api/vpn behind the login (the page's session):
+//     GET    /config      { has_subscription, subscription_hint, update_hours, profile: { updated_at, proxies, groups, error }, token: { has_token, created_at } }
+//     PUT    /config      { subscription_url?, update_hours? }  an empty address clears the subscription; a new address is fetched before the answer
+//     POST   /refresh     fetch the profile now (the answer is the same as GET /config; a failed fetch is in profile.error)
+//     POST   /token       a new token for the profile address of another Clash app: { token, created_at } (shown once; the old token stops working)
+//     DELETE /token       removes the token
+//   The address and the profile never go to the page; `apps` is { mode, count } (the list itself is edited on the phone: createVpnAppsRouter below).
+//   createVpnProfileRouter, mounted at /api/android-app/vpn-profile BEFORE the login gate of server.js (it does its own checks):
+//     GET ?token=<64 hex>   the profile of this engine, for a Clash app that was given this address
+//     GET (the login cookie of the Android app, or of the page)  the same; `?refresh=1` asks the address first (at most every 30 s)
+//     200 text/yaml with ETag (the SHA-256 of the profile) and If-None-Match -> 304; 404 { error } without a subscription; 502 { error, message } when the
+//     address could not be fetched and there is no copy; 401 for a wrong token, the login gate's 404 without a token or a login; 429 after too many failed tries from one address.
+const express = require('express');
+const { VpnError } = require('../services/vpn');
+const { sendNotFound } = require('../lib/login-gate');
+
+const defaultService = () => require('../services/vpn').getVpn();
+
+function sendError(res, error) {
+  const known = error instanceof VpnError;
+  if (!known) console.warn(`VPN: ${error && error.message}`);
+  res.status(known ? error.statusCode : 500).set('Cache-Control', 'no-store').json({
+    error: known ? error.code : 'VPN_FAILED', message: known ? error.message : 'The request failed',
+  });
+}
+
+function createVpnRouter({ service = defaultService, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+  const router = express.Router();
+  router.use(clientOrigin, requireAuth, express.json({ limit: '16kb' }));
+  const vpn = () => (typeof service === 'function' ? service() : service);
+  const owner = req => req.session.user.login;
+  const respond = (res, work) => Promise.resolve().then(work).then(value => res.set('Cache-Control', 'no-store').json(value)).catch(error => sendError(res, error));
+  router.get('/config', (req, res) => respond(res, () => vpn().view(owner(req))));
+  router.put('/config', (req, res) => respond(res, () => vpn().save(owner(req), req.body)));
+  router.post('/refresh', (req, res) => respond(res, () => vpn().refresh(owner(req))));
+  router.post('/token', (req, res) => respond(res, () => vpn().makeToken(owner(req))));
+  router.delete('/token', (req, res) => respond(res, () => vpn().removeToken(owner(req))));
+  router.use((error, req, res, next) => { // a body the JSON parser refused
+    if (error && error.type) return sendError(res, new VpnError('VPN_INVALID_REQUEST', 'Invalid JSON body'));
+    return next(error);
+  });
+  return router;
+}
+
+// The apps the VPN carries, mounted at /api/android-app/vpn-apps behind the login (the cookie of the Android app, or of the page):
+//   GET  /    { mode: 'all' | 'allow' | 'deny', packages: [name] }
+//   PUT  /    { mode, packages } -> the stored setting (POST does the same). 400 { error: 'VPN_APPS_INVALID', message }; at most 500 packages.
+function createVpnAppsRouter({ service = defaultService, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+  const router = express.Router();
+  router.use(clientOrigin, requireAuth, express.json({ limit: '128kb' }));
+  const vpn = () => (typeof service === 'function' ? service() : service);
+  const respond = (res, work) => Promise.resolve().then(work).then(value => res.set('Cache-Control', 'no-store').json(value)).catch(error => sendError(res, error));
+  router.get('/', (req, res) => respond(res, () => vpn().getApps(req.session.user.login)));
+  const save = (req, res) => respond(res, () => vpn().saveApps(req.session.user.login, req.body));
+  router.put('/', save);
+  router.post('/', save);
+  router.use((error, req, res, next) => {
+    if (error && error.type) return sendError(res, new VpnError('VPN_INVALID_REQUEST', error.type === 'entity.too.large' ? 'The request is too large' : 'Invalid JSON body'));
+    return next(error);
+  });
+  return router;
+}
+
+// At most `max` failed tries per address in `windowMs`, and `maxAll` requests of any kind per address in a minute.
+function createLimiter({ max = 20, windowMs = 10 * 60 * 1000, maxAll = 120, now = Date.now } = {}) {
+  const fails = new Map();
+  const all = new Map();
+  const trim = (map, span, at) => {
+    for (const [key, times] of map) {
+      const kept = times.filter(time => at - time < span);
+      if (kept.length) map.set(key, kept); else map.delete(key);
+    }
+  };
+  let swept = 0;
+  const sweep = at => { if (at - swept > 60_000) { swept = at; trim(fails, windowMs, at); trim(all, 60_000, at); } };
+  const recent = (map, key, span, at) => (map.get(key) || []).filter(time => at - time < span);
+  return {
+    // Whether a request from `key` may go on (it is counted).
+    allow(key) {
+      const at = now();
+      sweep(at);
+      const times = recent(all, key, 60_000, at);
+      if (times.length >= maxAll || recent(fails, key, windowMs, at).length >= max) return false;
+      times.push(at);
+      all.set(key, times);
+      return true;
+    },
+    fail(key) { const at = now(); const times = recent(fails, key, windowMs, at); times.push(at); fails.set(key, times); },
+  };
+}
+
+// `authenticated(req)` says whether the request has the login of the page or of the app (the session cookie).
+function createVpnProfileRouter({
+  service = defaultService,
+  authenticated = req => require('../services/client-auth').getClientAuth().authenticated(req.session),
+  limiter = createLimiter(),
+  clientAddress = req => require('../lib/client-ip').clientAddress(req),
+} = {}) {
+  const router = express.Router();
+  const vpn = () => (typeof service === 'function' ? service() : service);
+  const ownerOf = () => vpn().owner();
+  router.get('/', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const key = String(clientAddress(req) || req.ip || '');
+    if (!limiter.allow(key)) return res.status(429).json({ error: 'VPN_RATE_LIMITED', message: 'Too many requests' });
+    try {
+      const token = typeof req.query.token === 'string' ? req.query.token : '';
+      let allowed = false;
+      if (token) {
+        allowed = vpn().checkToken(ownerOf(), token);
+        if (!allowed) limiter.fail(key);
+      } else {
+        allowed = Boolean(authenticated(req));
+      }
+      // Without a token the login gate's answer (the same 404 as a route that does not exist); with a wrong one 401.
+      if (!allowed && !token) return sendNotFound(req, res);
+      if (!allowed) return res.status(401).json({ error: 'VPN_UNAUTHORIZED', message: 'The profile address is not valid' });
+      const profile = await vpn().profile(ownerOf(), { refresh: !token && req.query.refresh === '1' });
+      const etag = `"${profile.sha256}"`;
+      res.set({ ETag: etag, 'Content-Type': 'text/yaml; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+      const given = String(req.get('If-None-Match') || '').split(',').map(part => part.trim().replace(/^W\//, ''));
+      if (given.includes(etag) || given.includes('*')) return res.status(304).end();
+      return res.status(200).send(profile.text);
+    } catch (error) { return sendError(res, error); }
+  });
+  return router;
+}
+
+module.exports = { createVpnRouter, createVpnAppsRouter, createVpnProfileRouter, createLimiter };

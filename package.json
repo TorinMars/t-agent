@@ -38,6 +38,7 @@
     "qrcode": "^1.5.4",
     "telegram": "2.26.22",
     "ws": "^8.21.1",
+    "yaml": "^1.10.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {

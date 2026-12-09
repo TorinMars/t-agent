@@ -40,6 +40,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `browser_workflows_tombstones_v1` | system_state | shared | settings sync, group browser-workflows (the deleted workflows) | `services/browser-workflows.js` |
 | `browser_workflow_runs_v1` | system_state | shared | settings sync, group browser-workflows (the run records: the newest 10 of each workflow, none older than 30 days) | `services/browser-workflows.js` |
 | `android_skip_rules_v1` | system_state | shared | settings sync, group android-skip-rules (the Android app's rule sets, their switches and the apps where skipping is off; merged per set, per app and for the built-in switch, a deleted set is a tombstone) | `services/android-skip-rules.js` |
+| `vpn:<owner>` | system_state | shared | settings sync, group vpn (encrypted): the subscription address of the Android app's VPN profile, how often each engine fetches it, and the apps the VPN carries | `services/vpn.js` |
 | `agent_report_v1:<id>` | system_state | shared | settings sync, group agent-reports (merged per report) | `services/agent-reports.js` |
 | `agent_reports_tombstones_v1` | system_state | shared | settings sync, group agent-reports (the removed and pruned reports) | `services/agent-reports.js` |
 | `ui_usage_v1` | system_state | shared | settings sync, group usage-record: the "Record button use" switch of the usage data | `services/ui-events.js` |
@@ -78,6 +79,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `access_log_v1` | system_state | device | when this machine's access log started (sessions signed in before it are learned without an alert); the log is this machine's own | `services/access-log.js` |
 | `single_user_id` | system_state | device | the login that owns this machine's data | `services/single-user.js` |
 | `updated_notice_v1:<owner>` | system_state | device | the update of this machine the person has not acknowledged yet; the dialog of any linked page acknowledges it here through /v1/updated-notice | `services/updated-notice.js` |
+| `vpn_token_v1:<owner>` | system_state | device | the hash of the token in this engine's VPN profile address (the address another Clash app subscribes to): the address names this engine, so each engine has its own token | `services/vpn.js` |
 | `task_link_visibility_v1` | system_state | device | which links may see which task of this machine (its own tasks and links) | `services/task-visibility.js` |
 | `live_terminals_v1` | system_state | device | the terminals of this machine whose shell was live, with when each was last used, so a service restart brings them back; shells exist on this machine only | `routes/terminal.js` |
 | `terminal_order_v1:<task>` | system_state | device | the order of the terminals of a task of this machine; other engines read it through the link with the task | `routes/terminal.js` |
@@ -114,6 +116,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `attention_copy_owners_v1` | system_state | runtime | the names, hosts and last-heard times of the engines whose T-Attention items are copied here (a cache from the sync pages) | `services/attention-copy.js` |
 | `attention_copy_clock_v1` | system_state | runtime | the T-Attention copies' version clock and newest change number, kept so neither goes back when rows are removed | `services/attention-copy.js` |
 | `remote_engine_instances_v1` | system_state | runtime | the instance id each `remote_servers` row's engine reported in `/v1/info` (a cache) | `services/engine-name.js` |
+| `vpn_profile_v1:<owner>` | system_state | runtime | a cache (encrypted) of the VPN profile this engine fetched from the subscription address: each engine fetches its own copy, so it is never synced | `services/vpn.js` |
 | `attention_widget_page_language_v1` | system_state | runtime | the language the person's page last used, learned from its cookie (a cache for the desktop window) | `services/attention-widget.js` |
 | `instance_id` | engine_identity | device | the identity of this engine, made once; every shared state names engines by it | `services/engine-identity.js` |
 | `terminal_hook_secret_v1` | engine_identity | device | the secret behind the terminal hook tokens (TA_HOOK_TOKEN), so a token survives a restart; never leaves this machine | `routes/terminal.js` |

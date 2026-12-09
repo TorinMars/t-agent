@@ -69,6 +69,7 @@ export const PARTS = {
   'iphone-app': ['info', 'device'], // pairing the T-Agent iPhone app with this device, or the app's own settings inside the app (IphoneApp.jsx)
   'android-app': ['info', 'device'], // the T-Agent Android app: its APK from this engine, pairing, or the app's own settings inside the app (AndroidApp.jsx)
   'skip-rules': ['info', 'device'], // the rule sets of skipping splash ads and pop-ups in the Android app: shared data, drawn with the app's part (SkipRules.jsx)
+  vpn: ['info', 'device'], // the subscription of the Android app's VPN: shared data (settings sync group vpn), drawn with the app's part (Vpn.jsx)
   'plugin-market': ['plugin-management', 'device'], // plugins are installed on this machine: the marketplace and the installed plugins (PluginSettings.jsx)
   'browser-ext': ['plugin-management', 'device'],
   'widget-enabled': ['plugin-management', 'device'],

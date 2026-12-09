@@ -1,0 +1,85 @@
+package local.tagent.android.core
+
+import java.net.URLEncoder
+
+/**
+ * The controller of the running core ("The controller" in docs/design/android-vpn.md): addresses, bodies and the reading of its answers, for the VPN screen (mode,
+ * groups and their proxies, delay tests, traffic). The core listens on 127.0.0.1 on a port and with a secret that only the service made; the calls are in
+ * VpnController.kt.
+ */
+object MihomoApi {
+    const val DELAY_TEST_URL = "https://www.gstatic.com/generate_204"
+    const val DELAY_TIMEOUT_MS = 5000
+    private val GROUP_TYPES = setOf("Selector", "URLTest", "Fallback", "LoadBalance", "Relay")
+
+    class Proxy(val name: String, val type: String, val delayMs: Int?)
+
+    /** A group of proxies: `now` is the chosen one; only a Selector can be changed by the person. */
+    class Group(val name: String, val type: String, val now: String?, val proxies: List<Proxy>) {
+        val selectable: Boolean get() = type == "Selector"
+    }
+
+    private fun encode(name: String): String = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+
+    fun base(port: Int): String = "http://127.0.0.1:$port"
+    fun versionPath(): String = "/version"
+    fun proxiesPath(): String = "/proxies"
+    fun trafficPath(): String = "/traffic"
+    fun configsPath(): String = "/configs"
+    fun selectPath(group: String): String = "/proxies/${encode(group)}"
+    fun delayPath(proxy: String): String = "/proxies/${encode(proxy)}/delay?timeout=$DELAY_TIMEOUT_MS&url=${encode(DELAY_TEST_URL)}"
+    fun groupDelayPath(group: String): String = "/group/${encode(group)}/delay?timeout=$DELAY_TIMEOUT_MS&url=${encode(DELAY_TEST_URL)}"
+
+    fun modeBody(mode: String): String = Json.write(mapOf("mode" to mode))
+    fun selectBody(proxy: String): String = Json.write(mapOf("name" to proxy))
+
+    /** The groups of the answer of GET /proxies, in the order of the profile's `GLOBAL` group (the others after it); the proxy list of a group keeps its order. */
+    fun parseGroups(text: String): List<Group> {
+        val all = (((try { Json.parse(text) } catch (e: JsonException) { null }) as? Map<*, *>)?.get("proxies") as? Map<*, *>) ?: return emptyList()
+        fun proxyOf(name: String): Proxy {
+            val entry = all[name] as? Map<*, *>
+            val history = entry?.get("history") as? List<*>
+            val delay = ((history?.lastOrNull() as? Map<*, *>)?.get("delay") as? Double)?.toInt()?.takeIf { it > 0 }
+            return Proxy(name, entry?.get("type") as? String ?: "", delay)
+        }
+        val groups = all.entries.mapNotNull { (key, value) ->
+            val entry = value as? Map<*, *> ?: return@mapNotNull null
+            val type = entry["type"] as? String ?: return@mapNotNull null
+            val members = entry["all"] as? List<*> ?: return@mapNotNull null
+            if (type !in GROUP_TYPES || key !is String) return@mapNotNull null
+            Group(key, type, entry["now"] as? String, members.filterIsInstance<String>().map { proxyOf(it) })
+        }
+        val order = (all["GLOBAL"] as? Map<*, *>)?.get("all") as? List<*> ?: emptyList<Any?>()
+        val rank = order.filterIsInstance<String>().withIndex().associate { it.value to it.index }
+        return groups.filter { it.name != "GLOBAL" }.sortedBy { rank[it.name] ?: Int.MAX_VALUE } + groups.filter { it.name == "GLOBAL" }
+    }
+
+    /** The delay of a delay test (a number of milliseconds), or null when the proxy did not answer in time. */
+    fun parseDelay(text: String): Int? =
+        ((try { Json.parse(text) } catch (e: JsonException) { null }) as? Map<*, *>)?.get("delay")?.let { (it as? Double)?.toInt() }?.takeIf { it > 0 }
+
+    /** One line of the stream of GET /traffic (one a second): the bytes per second now, and the totals since the core started. */
+    class Traffic(val up: Long, val down: Long, val upTotal: Long, val downTotal: Long)
+
+    fun parseTraffic(line: String): Traffic? {
+        val value = (try { Json.parse(line) } catch (e: JsonException) { null }) as? Map<*, *> ?: return null
+        val up = value["up"] as? Double ?: return null
+        val down = value["down"] as? Double ?: return null
+        return Traffic(up.toLong(), down.toLong(), (value["upTotal"] as? Double)?.toLong() ?: 0, (value["downTotal"] as? Double)?.toLong() ?: 0)
+    }
+
+    /** "0 B", "532 B", "1.5 KB", "12.3 MB" ... (1024 steps). */
+    fun bytes(count: Long): String {
+        if (count < 1024) return "$count B"
+        val units = listOf("KB", "MB", "GB", "TB")
+        var value = count.toDouble()
+        var unit = -1
+        while (value >= 1024 && unit < units.size - 1) {
+            value /= 1024
+            unit++
+        }
+        return String.format(java.util.Locale.US, if (value >= 100) "%.0f %s" else "%.1f %s", value, units[unit])
+    }
+
+    fun perSecond(count: Long): String = bytes(count) + "/s"
+}

@@ -48,7 +48,7 @@ const NEVER = Object.freeze({ updated_at: 0, updated_by: '', hash: null });
 const SCOPES = Object.freeze({
   translate: 'shared', voice: 'shared', oss: 'shared', 'oss-agent-access': 'shared', 'agent-config': 'shared',
   'attention-summary': 'shared', 'attention-guide': 'shared', 'notify-rules': 'shared',
-  'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'android-skip-rules': 'shared', 'agent-reports': 'shared', 'usage-record': 'shared',
+  'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'android-skip-rules': 'shared', vpn: 'shared', 'agent-reports': 'shared', 'usage-record': 'shared',
   'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-enabled': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
   'agent-skills-wanted': 'shared', 'shared-rules': 'shared', 'main-engine': 'shared',
   workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device',
@@ -696,6 +696,9 @@ function defaultRegistry({ db, sessionSecret }) {
     // off travel as one value, merged per set, per app and for the built-in switch on import (the newer wins, a deleted set is a tombstone); a null from a
     // peer is a no-op. The phone fetches the merged rules from its engine.
     entry('android-skip-rules', () => require('./android-skip-rules')),
+    // The subscription of the Android app's VPN (services/vpn.js): the address and the update interval, encrypted like the translator's keys. The newer value wins
+    // as a whole; each engine fetches the profile on its own, so the profile is not in it.
+    entry('vpn', () => require('./vpn'), { secret: true }),
     // The agent reports (services/agent-reports.js, `tcli report`): problems with T-Agent and missing features that agents report from any engine. The whole
     // set travels as one value and is merged per report on import (newest wins, a removal beats an older edit); a null from a peer is a no-op.
     entry('agent-reports', () => require('./agent-reports'), { aheadName: 'aheadOfSync' }),

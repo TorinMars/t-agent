@@ -198,7 +198,7 @@ const EXPECTED = {
   },
   local: {
     // "iPhone app" pairs the app with this device (IphoneApp.jsx): this device's tab only.
-    info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code', 'iPhone app', 'Android app', 'Skip ads: rules'], marks: ['#h5-shown-devices'] },
+    info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code', 'iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)'], marks: ['#h5-shown-devices'] },
     'plugin-management': { headings: ['Plugins', 'Browser extension', 'Desktop window (macOS)', 'Agent skills'], marks: ['#h5-plugins-listeners', '#h5-plugins-tab-market', '#h5-attention-widget-enabled'] },
     // Vibration on key taps and the reminder sound are kept in this browser: drawn in every device tab as this device's own.
     'sound-vibration': { headings: ['Vibration on key taps', 'Reminders on this device'], marks: ['#h5-attention-sound'] },

@@ -6,7 +6,8 @@
 // The newer of the two is offered (the page's "Download the app" in Settings › Info › Android app, and the app's own update check), so an engine
 // that cannot build (no JDK or Android SDK, such as K01) still offers the app of its version, and every engine updates the phone after its own
 // update. A file whose size differs from its description (one still being written) counts as no app. The fetch checks the size and the SHA-256 of
-// the release's description; Android itself refuses an update signed with another key.
+// the release's description; Android itself refuses an update signed with another key. A fetch that breaks off keeps what it has and the next
+// attempt (a minute later) asks for the rest ("Getting the app" in docs/design/android-app.md: resume and verification).
 const fs = require('node:fs');
 const path = require('node:path');
 const https = require('node:https');
@@ -19,13 +20,21 @@ const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_APK_BYTES = 64 * 1024 * 1024;
 const MAX_META_BYTES = 64 * 1024;
-// After a failed fetch the same version is tried again only after this long (a release without the app, no network).
-const RETRY_MS = 15 * 60 * 1000;
+// After a failed fetch the same version is tried again after this long (a dropped connection, a release without the app yet, no network); the
+// engine tries again by itself, each time from where the partial file ends, up to AUTO_RETRIES times in a row without progress. Asking again
+// (the page, the app) still starts it once the wait is over.
+const RETRY_MS = 60 * 1000;
+const AUTO_RETRIES = 30;
 const TIMEOUT_MS = 60 * 1000;
 const MAX_REDIRECTS = 5;
 // GitHub answers a release asset with a redirect to its storage; nothing else is followed.
 const ASSET_HOSTS = new Set(['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+// The partial download, and next to it what it belongs to ({ version, size, sha256, validator }): a part is resumed only for the same release file.
+const PART = `${APK}.part`;
+const PART_INFO = `${APK}.part.json`;
+// Failures after which the partial file is worthless (it does not add up to the release's file): it is deleted, the next attempt starts over.
+const DISCARD_CODES = new Set(['ANDROID_APP_FETCH_SIZE', 'ANDROID_APP_FETCH_HASH', 'ANDROID_APP_FETCH_RANGE']);
 
 function compareVersions(a, b) {
   const left = String(a).split('.').map(Number);
@@ -70,19 +79,20 @@ function checkedUrl(value) {
   return url;
 }
 
-// GET over HTTPS with GitHub's redirects; `onBody(res)` reads the answer. Rejects with an error code.
-function get(urlValue, onBody, redirects = 0) {
+// GET over HTTPS with GitHub's redirects; `onBody(res)` reads the answer. `headers` go to every hop (a Range survives the redirect to the storage);
+// `statuses`: the answers given to `onBody`, any other is an error. Rejects with an error code.
+function get(urlValue, onBody, { headers = {}, statuses = [200] } = {}, redirects = 0) {
   return new Promise((resolve, reject) => {
     let url;
     try { url = checkedUrl(urlValue); } catch (error) { reject(error); return; }
-    const req = https.get(url, { headers: { 'User-Agent': 't-agent-android-app', Accept: 'application/octet-stream' }, timeout: TIMEOUT_MS }, res => {
+    const req = https.get(url, { headers: { 'User-Agent': 't-agent-android-app', Accept: 'application/octet-stream', ...headers }, timeout: TIMEOUT_MS }, res => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
         res.resume();
         if (!res.headers.location || redirects >= MAX_REDIRECTS) { reject(new Error('ANDROID_APP_FETCH_REDIRECT')); return; }
-        resolve(get(new URL(res.headers.location, url).toString(), onBody, redirects + 1));
+        resolve(get(new URL(res.headers.location, url).toString(), onBody, { headers, statuses }, redirects + 1));
         return;
       }
-      if (res.statusCode !== 200) {
+      if (!statuses.includes(res.statusCode)) {
         res.resume();
         reject(new Error(res.statusCode === 404 ? 'ANDROID_APP_NOT_RELEASED' : `ANDROID_APP_FETCH_HTTP_${res.statusCode}`));
         return;
@@ -117,74 +127,177 @@ function fetchMeta(repository, version) {
   }));
 }
 
-// Streams the APK to `file`, checking its size and hash against the description.
-function fetchApk(repository, version, meta, file) {
-  return get(assetUrl(repository, version, `t-agent-${version}.apk`), res => new Promise((resolve, reject) => {
-    const hash = crypto.createHash('sha256');
-    const out = fs.createWriteStream(file, { mode: 0o644 });
-    let length = 0;
+function dropPart(dir) {
+  fs.rmSync(path.join(dir, PART), { force: true });
+  fs.rmSync(path.join(dir, PART_INFO), { force: true });
+}
+
+// The partial file kept from an earlier attempt: its length and its record, when it belongs to this release file (same version, size and hash)
+// and is not longer than it; otherwise it is deleted and the fetch starts from nothing. The record is written before any byte.
+function preparePart(dir, version, meta) {
+  let info = null;
+  try { info = JSON.parse(fs.readFileSync(path.join(dir, PART_INFO), 'utf8')); } catch { info = null; }
+  let have = 0;
+  try { have = fs.statSync(path.join(dir, PART)).size; } catch { have = 0; }
+  const same = Boolean(info && info.version === version && info.size === meta.size && info.sha256 === meta.sha256);
+  if (!same || have > meta.size) {
+    dropPart(dir);
+    have = 0;
+  }
+  const record = { version, size: meta.size, sha256: meta.sha256, validator: same && have > 0 && typeof info.validator === 'string' ? info.validator : null };
+  fs.writeFileSync(path.join(dir, PART_INFO), `${JSON.stringify(record)}\n`);
+  return { have, record };
+}
+
+// The storage's validator of the file for If-Range: a strong ETag, else Last-Modified, else null.
+function validatorOf(headers) {
+  const etag = String(headers.etag || '');
+  if (etag && !etag.startsWith('W/')) return etag;
+  return headers['last-modified'] ? String(headers['last-modified']) : null;
+}
+
+// One request for the APK into the part: from byte `have` on (Range, with If-Range when the validator is known) or the whole file. Resolves
+// 'done' when the part holds `meta.size` bytes, 'restart' when the answer does not continue the part (416, a range that starts elsewhere).
+// A broken-off answer rejects and leaves what was written for the next attempt.
+function fetchApkPart({ url, dir, meta, have, record, onProgress }) {
+  const headers = {};
+  if (have > 0) {
+    headers.Range = `bytes=${have}-`;
+    if (record.validator) headers['If-Range'] = record.validator;
+  }
+  return get(url, res => new Promise((resolve, reject) => {
+    if (res.statusCode === 416) { res.resume(); resolve('restart'); return; }
+    let start = 0;
+    if (res.statusCode === 206) {
+      const range = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(String(res.headers['content-range'] || ''));
+      if (!range || Number(range[1]) !== have) { res.resume(); resolve('restart'); return; }
+      if (range[3] !== '*' && Number(range[3]) !== meta.size) { res.resume(); reject(new Error('ANDROID_APP_FETCH_SIZE')); return; }
+      start = have;
+    } else if (res.headers['content-length'] !== undefined && Number(res.headers['content-length']) !== meta.size) {
+      res.resume();
+      reject(new Error('ANDROID_APP_FETCH_SIZE'));
+      return;
+    }
+    // A 200 is the whole file again (a server that ignores Range, a file that changed): the part starts over, with the new validator.
+    const validator = validatorOf(res.headers);
+    if (start === 0 || validator) {
+      record.validator = validator;
+      fs.writeFileSync(path.join(dir, PART_INFO), `${JSON.stringify(record)}\n`);
+    }
+    const out = fs.createWriteStream(path.join(dir, PART), { flags: start ? 'a' : 'w', mode: 0o644 });
+    const closed = new Promise(done => out.once('close', done));
+    let received = start;
+    let ended = false;
     let failed = false;
+    onProgress(received, meta.size);
+    // Ends the write (what came is kept) and rejects once the file is closed, so the next attempt sees every byte.
     const fail = code => {
       if (failed) return;
       failed = true;
+      res.unpipe(out);
       res.destroy();
-      out.destroy();
-      reject(new Error(code));
+      out.end();
+      closed.then(() => reject(new Error(code)));
     };
     res.on('data', chunk => {
-      length += chunk.length;
-      if (length > meta.size) { fail('ANDROID_APP_FETCH_SIZE'); return; }
-      hash.update(chunk);
+      received += chunk.length;
+      if (received > meta.size) { fail('ANDROID_APP_FETCH_SIZE'); return; }
+      onProgress(received, meta.size);
     });
+    res.on('end', () => { ended = true; });
     res.on('error', () => fail('ANDROID_APP_FETCH_FAILED'));
+    res.on('close', () => { if (!ended) fail('ANDROID_APP_FETCH_FAILED'); });
     out.on('error', () => fail('ANDROID_APP_FETCH_WRITE'));
     out.on('finish', () => {
       if (failed) return;
-      if (length !== meta.size) { fail('ANDROID_APP_FETCH_SIZE'); return; }
-      if (hash.digest('hex') !== meta.sha256) { fail('ANDROID_APP_FETCH_HASH'); return; }
-      resolve();
+      // An answer that ended early without an error (no length to check against) is a break too: the next attempt asks for the rest.
+      if (received !== meta.size) { fail('ANDROID_APP_FETCH_FAILED'); return; }
+      closed.then(() => resolve('done'));
     });
     res.pipe(out);
-  }));
+  }), { headers, statuses: [200, 206, 416] });
 }
 
-// Downloads one version into `dir` (the APK first, its description last, so a half-written fetch is never offered).
-async function fetchRelease({ repository, version, dir }) {
+function fileSha256(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    fs.createReadStream(file)
+      .on('data', chunk => hash.update(chunk))
+      .on('error', () => reject(new Error('ANDROID_APP_FETCH_WRITE')))
+      .on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+// Downloads one version into `dir`: the description first (kept in memory), then the APK into a part that a later attempt resumes, checked by
+// size and SHA-256 as a whole; only then is the APK renamed into place and the description written last, so a half-written fetch is never offered.
+// `onProgress(received, total)` follows the bytes of the APK.
+async function fetchRelease({ repository, version, dir, onProgress = () => {} }) {
   if (!REPOSITORY.test(String(repository || ''))) throw new Error('ANDROID_APP_FETCH_REPOSITORY');
   const meta = await fetchMeta(repository, version);
   fs.mkdirSync(dir, { recursive: true });
-  const part = path.join(dir, `${APK}.part`);
+  const part = path.join(dir, PART);
+  const url = assetUrl(repository, version, `t-agent-${version}.apk`);
   try {
-    await fetchApk(repository, version, meta, part);
-    fs.renameSync(part, path.join(dir, APK));
-  } finally {
-    fs.rmSync(part, { force: true });
+    let { have, record } = preparePart(dir, version, meta);
+    onProgress(have, meta.size);
+    for (let round = 0; have < meta.size; round += 1) {
+      if (await fetchApkPart({ url, dir, meta, have, record, onProgress }) === 'done') break;
+      // The answer did not continue the part: once more from nothing.
+      if (round > 0) throw new Error('ANDROID_APP_FETCH_RANGE');
+      dropPart(dir);
+      ({ have, record } = preparePart(dir, version, meta));
+    }
+    if (fs.statSync(part).size !== meta.size) throw new Error('ANDROID_APP_FETCH_SIZE');
+    if (await fileSha256(part) !== meta.sha256) throw new Error('ANDROID_APP_FETCH_HASH');
+  } catch (error) {
+    if (DISCARD_CODES.has(String(error && error.message))) dropPart(dir);
+    throw error;
   }
+  fs.renameSync(part, path.join(dir, APK));
+  fs.rmSync(path.join(dir, PART_INFO), { force: true });
   const description = { version, version_code: meta.version_code, built_at: meta.built_at, size: meta.size, sha256: meta.sha256, fetched_at: new Date().toISOString() };
   fs.writeFileSync(path.join(dir, META), `${JSON.stringify(description, null, 2)}\n`);
 }
 
-// `dir`: the build folder. `cacheDir`: where fetched apps are kept (null: never fetch). `version()`: this engine's version. `fetch`: the downloader
-// (a test passes its own). `now()`: the clock of the retry wait.
-function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => null, repository = '', fetch = fetchRelease, now = Date.now } = {}) {
-  const state = { running: null, failed: null }; // failed: { version, at, code }
+const laterTimer = (fn, ms) => {
+  const timer = setTimeout(fn, ms);
+  if (timer.unref) timer.unref();
+  return () => clearTimeout(timer);
+};
 
-  // Starts fetching this engine's version when no folder has it (one at a time; a failed version waits RETRY_MS). Returns the running promise.
-  function refresh(best) {
+// `dir`: the build folder. `cacheDir`: where fetched apps are kept (null: never fetch). `version()`: this engine's version. `fetch`: the downloader
+// (a test passes its own). `now()`: the clock of the retry wait. `later(fn, ms)`: runs the automatic retry, answers a cancel function.
+function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => null, repository = '', fetch = fetchRelease, now = Date.now, later = laterTimer } = {}) {
+  // failed: { version, at, code }; progress: { received, total } of the running fetch; stalls: failed attempts in a row that added no byte.
+  const state = { running: null, failed: null, progress: null, cancelRetry: null, stalls: 0 };
+
+  // Starts fetching this engine's version when no folder has it (one at a time; a failed version waits RETRY_MS, unless `due`: the automatic
+  // retry). Returns the running promise.
+  function refresh(best, due = false) {
     if (!cacheDir) return null;
     let wanted;
     try { wanted = version(); } catch { wanted = null; }
     if (!VERSION.test(String(wanted || ''))) return null;
     if (best && compareVersions(best.version, wanted) >= 0) return null;
     if (state.running) return state.running;
-    if (state.failed && state.failed.version === wanted && now() - state.failed.at < RETRY_MS) return null;
+    if (!due && state.failed && state.failed.version === wanted && now() - state.failed.at < RETRY_MS) return null;
+    if (state.cancelRetry) { state.cancelRetry(); state.cancelRetry = null; }
+    let first = null;
+    const onProgress = (received, total) => {
+      if (first === null) first = received;
+      state.progress = { received, total };
+    };
     state.running = Promise.resolve()
-      .then(() => fetch({ repository, version: wanted, dir: cacheDir }))
-      .then(() => { state.failed = null; }, error => {
+      .then(() => fetch({ repository, version: wanted, dir: cacheDir, onProgress }))
+      .then(() => { state.failed = null; state.stalls = 0; }, error => {
         const code = String(error && error.message || '');
         state.failed = { version: wanted, at: now(), code: /^[A-Z0-9_]+$/.test(code) ? code : 'ANDROID_APP_FETCH_FAILED' };
+        state.stalls = state.progress && first !== null && state.progress.received > first ? 0 : state.stalls + 1;
+        if (state.stalls <= AUTO_RETRIES) {
+          state.cancelRetry = later(() => { state.cancelRetry = null; refresh(current(), true); }, RETRY_MS);
+        }
       })
-      .finally(() => { state.running = null; });
+      .finally(() => { state.running = null; state.progress = null; });
     return state.running;
   }
 
@@ -198,8 +311,9 @@ function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => 
   }
 
   // { available: true, version, size, built_at, sha256, file_name, source, release_url } or { available: false, release_url }; `fetching` while this
-  // engine's version is being fetched, `fetch_error` (a code) after it failed. `release_url`: the GitHub Release page of this engine's version, or
-  // null. Asking starts the fetch when the offered app is older than the engine.
+  // engine's version is being fetched (with `fetch_received` and `fetch_total`, the bytes of the APK, once known), `fetch_error` (a code) after
+  // it failed. `release_url`: the GitHub Release page of this engine's version, or null. Asking starts the fetch when the offered app is older
+  // than the engine.
   function info() {
     const app = current();
     refresh(app);
@@ -209,8 +323,13 @@ function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => 
     const answer = app
       ? { available: true, version: app.version, size: app.size, built_at: app.built_at, sha256: app.sha256, file_name: `t-agent-${app.version}.apk`, source: app.source, release_url }
       : { available: false, release_url };
-    if (state.running) answer.fetching = true;
-    else if (state.failed) answer.fetch_error = state.failed.code;
+    if (state.running) {
+      answer.fetching = true;
+      if (state.progress && state.progress.total > 0) {
+        answer.fetch_received = state.progress.received;
+        answer.fetch_total = state.progress.total;
+      }
+    } else if (state.failed) answer.fetch_error = state.failed.code;
     return answer;
   }
 
@@ -240,5 +359,5 @@ const setSharedAndroidApk = value => { shared = value; };
 
 module.exports = {
   createAndroidApk, sharedAndroidApk, setSharedAndroidApk, fetchRelease, compareVersions, assetUrl, releaseUrl, checkedUrl,
-  APK, META, DEFAULT_DIR, RETRY_MS, ASSET_HOSTS,
+  APK, META, PART, PART_INFO, DEFAULT_DIR, RETRY_MS, AUTO_RETRIES, ASSET_HOSTS,
 };

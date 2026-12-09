@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The overflow menu of the VPN apps picker: the app list through the clipboard ("Paste and copy the app list" in docs/design/android-vpn.md). -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/apps_paste"
+        android:title="@string/vpn_apps_paste"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/apps_copy"
+        android:title="@string/vpn_apps_copy"
+        app:showAsAction="never" />
+</menu>

@@ -41,7 +41,7 @@ function walk(dir) {
 
 test('the sources: core files import no android or androidx, the screens are outside core', () => {
   const names = CORE_FILES.map(file => path.basename(file));
-  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'Calls.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'FloatBall.kt', 'VpnConfig.kt', 'VpnApps.kt', 'AppListTransfer.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt']) {
+  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'Calls.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'FloatBall.kt', 'BallShot.kt', 'VpnConfig.kt', 'VpnApps.kt', 'AppListTransfer.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt']) {
     assert.ok(names.includes(expected), `${expected} is missing from core/: ${names.join(' ')}`);
   }
   for (const file of CORE_FILES) {
@@ -52,7 +52,7 @@ test('the sources: core files import no android or androidx, the screens are out
     assert.match(code, /^package local\.tagent\.android\.core$/m, `${path.basename(file)} has the wrong package`);
   }
   const uiNames = UI_FILES.map(file => path.basename(file));
-  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsScreen.kt', 'SettingsActivity.kt', 'NotificationsActivity.kt', 'SkipAdsActivity.kt', 'FloatBallActivity.kt', 'AccountActivity.kt', 'AboutActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'CallRinger.kt', 'IncomingCallActivity.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'FloatBallService.kt', 'FloatBallHub.kt', 'BallView.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt', 'CaptureActivity.kt', 'CaptureRecordActivity.kt', 'CaptureClient.kt', 'CaptureStore.kt', 'UidServer.kt']) {
+  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsScreen.kt', 'SettingsActivity.kt', 'NotificationsActivity.kt', 'SkipAdsActivity.kt', 'FloatBallActivity.kt', 'AccountActivity.kt', 'AboutActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'CallRinger.kt', 'IncomingCallActivity.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'FloatBallService.kt', 'FloatBallHub.kt', 'BallView.kt', 'MouseView.kt', 'BallShots.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt', 'CaptureActivity.kt', 'CaptureRecordActivity.kt', 'CaptureClient.kt', 'CaptureStore.kt', 'UidServer.kt']) {
     assert.ok(uiNames.includes(expected), `${expected} is missing`);
   }
   // The unit tests exercise the pure files only.
@@ -184,15 +184,15 @@ test('choosing files: our own intent and result, the camera through a private Fi
   assert.match(read(path.join(CORE, 'FilePick.kt')), /fun types\(/);
 });
 
-test('the page bridge: exactly six listeners, named as the page calls them', () => {
+test('the page bridge: exactly eight listeners, named as the page calls them', () => {
   const policy = read(path.join(CORE, 'UrlPolicy.kt'));
-  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_BALL\)/);
-  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp'], ['MESSAGE_GESTURE', 'tagentGesture'], ['MESSAGE_BALL', 'tagentBall']]) {
+  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_BALL, MESSAGE_COPY, MESSAGE_SHOT\)/);
+  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp'], ['MESSAGE_GESTURE', 'tagentGesture'], ['MESSAGE_BALL', 'tagentBall'], ['MESSAGE_COPY', 'tagentCopy'], ['MESSAGE_SHOT', 'tagentShot']]) {
     assert.ok(policy.includes(`const val ${constant} = "${name}"`), `${constant} is not ${name}`);
   }
   // No other tagent* name is defined anywhere in the Kotlin code.
   const all = [...CORE_FILES, ...UI_FILES].map(read).join('\n');
-  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentBall"', '"tagentGesture"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"']);
+  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentBall"', '"tagentCopy"', '"tagentGesture"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"', '"tagentShot"']);
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
   assert.match(page, /WebViewFeature\.WEB_MESSAGE_LISTENER/);
   assert.match(page, /addWebMessageListener\(webView, name, setOf\(rule\)\)/);
@@ -205,7 +205,9 @@ test('the page bridge: exactly six listeners, named as the page calls them', () 
   assert.match(page, /grantsMediaCapture/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentApp` \| `settings` \|/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentGesture` \|/);
-  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentBall` \| `terminal` or `none` \|/);
+  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentBall` \| `none` or the terminal's box/);
+  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentCopy` \|/);
+  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentShot` \|/);
   // The handle's place leaves the system's edge swipe (Android 10+), and Back is held back for a touch that began on it.
   assert.match(page, /systemGestureExclusionRects/);
   const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
@@ -619,16 +621,19 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(config, /android:accessibilityFlags="flagRetrieveInteractiveWindows"/);
   assert.match(config, /android:canPerformGestures="true"/);
   assert.match(config, /android:description="@string\/float_ball_service_description"/);
-  assert.doesNotMatch(config, /typeAllMask|typeViewTextChanged|typeWindowContentChanged|flagReportViewIds|flagIncludeNotImportantViews|flagRequestFilterKeyEvents|canRequestFilterKeyEvents|canRequestTouchExplorationMode|canTakeScreenshot/);
+  // The mouse outside the terminal reads nodes and takes screenshots, only through BallShots.kt (walled below); still no text events or key filtering.
+  assert.match(config, /android:canRetrieveWindowContent="true"/);
+  assert.match(config, /android:canTakeScreenshot="true"/);
+  assert.doesNotMatch(config, /typeAllMask|typeViewTextChanged|typeWindowContentChanged|flagReportViewIds|flagIncludeNotImportantViews|flagRequestFilterKeyEvents|canRequestFilterKeyEvents|canRequestTouchExplorationMode/);
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   const description = /<string name="float_ball_service_description">([^<]*)<\/string>/.exec(strings);
   assert.ok(description, 'the service description exists');
-  for (const words of [/floating ball/, /recent apps/, /notifications/, /swipe gesture/, /which windows are shown/, /never what is in them/, /nothing leaves the phone/]) assert.match(description[1], words);
-  for (const name of ['settings_float_ball', 'settings_float_ball_intro', 'settings_float_ball_show', 'settings_float_ball_normal_detail', 'settings_float_ball_wheel_detail', 'settings_float_ball_mouse_detail', 'float_ball_service_label']) {
+  for (const words of [/floating ball/, /recent apps/, /notifications/, /swipe gesture/, /which windows are shown/, /screenshot of the region you chose/, /reads the screen\\'s content and takes screenshots only then, only of what you chose/, /no network access and sends nothing anywhere/]) assert.match(description[1], words);
+  for (const name of ['settings_float_ball', 'settings_float_ball_intro', 'settings_float_ball_show', 'settings_float_ball_normal_detail', 'settings_float_ball_wheel_detail', 'settings_float_ball_mouse_detail', 'settings_float_ball_capabilities', 'float_ball_service_label']) {
     assert.ok(strings.includes(`name="${name}"`), `strings.xml lacks ${name}`);
   }
   // The icons of the forms: self-drawn vectors, outlined with a 1.5 stroke.
-  for (const icon of ['ic_ball_normal', 'ic_ball_wheel', 'ic_ball_mouse']) {
+  for (const icon of ['ic_ball_normal', 'ic_ball_wheel', 'ic_ball_cursor', 'ic_shot_copy', 'ic_shot_share', 'ic_shot_screenshot', 'ic_shot_expand', 'ic_shot_send', 'ic_shot_close']) {
     const xml = read(path.join(MAIN, 'res', 'drawable', `${icon}.xml`));
     assert.match(xml, /android:viewportWidth="24"/);
     assert.match(xml, /android:strokeWidth="1\.5"/);
@@ -645,16 +650,39 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
     'Settings.Secure', 'ClipboardManager', 'SecretStore', 'AppLock', 'rootInActiveWindow', 'getRoot', '.root', 'AccessibilityNodeInfo', 'findAccessibilityNodeInfos', 'takeScreenshot']) {
     assert.ok(!code.includes(word), `FloatBallService.kt refers to ${word}`);
   }
+  // BallShots.kt, the mouse outside the terminal: it reads nodes, takes the screenshot, saves it, writes the clipboard and opens the share sheet, and
+  // nothing else: no network, no web view, no engine, no logs; the screenshot only after the ball is hidden, never on the lock screen.
+  const shots = read(path.join(KOTLIN, 'BallShots.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+  for (const word of ['HttpCall', 'HttpURLConnection', 'java.net', 'Socket', 'WebView', 'WebPage', 'evaluateJavascript', 'CookieManager', 'Live.', 'EngineStore',
+    'SavedEngine', 'sendBroadcast', 'startService', 'Settings.Secure', 'SecretStore', 'Log.', 'println', 'getSharedPreferences', 'PrefsStore', 'performAction',
+    'dispatchGesture', 'MainActivity']) {
+    assert.ok(!shots.includes(word), `BallShots.kt refers to ${word}`);
+  }
+  assert.match(shots, /host\.hideForCapture\(true\)[\s\S]*service\.takeScreenshot\(/, 'the ball is hidden before the capture');
+  assert.equal((shots.match(/service\.takeScreenshot\(/g) || []).length, 1, 'one place captures the screen');
+  assert.equal((shots.match(/setPrimaryClip\(/g) || []).length, 1, 'one place writes the clipboard');
+  assert.match(shots, /fun snapshot\(done: \(NodeSnapshot\) -> Unit\) \{\s+if \(reading \|\| host\.locked\(\)\) return/, 'no nodes read on the lock screen');
+  assert.match(shots, /if \(capturing \|\| host\.locked\(\)\) return/, 'no screenshot on the lock screen');
+  // The pure rules of the mouse are the page's numbers (scripts/h5-shell/mouse-ball-model.mjs).
+  const model = read(path.join(ROOT, 'scripts', 'h5-shell', 'mouse-ball-model.mjs'));
+  const rules = read(path.join(CORE, 'FloatBall.kt'));
+  for (const name of ['AXIS_SLOP', 'HOLD_SLOP', 'DETACH', 'OFFSET', 'EDGE_MARGIN', 'EDGE_GAIN', 'EDGE_SPAN', 'DWELL_MS', 'DWELL_SLOP']) {
+    const page = new RegExp(`export const ${name} = (\\d+);`).exec(model);
+    const app = new RegExp(`const val ${name} = (\\d+)[fL]`).exec(rules);
+    assert.ok(page && app, `${name} in both`);
+    assert.equal(app[1], page[1], `MouseRules.${name} is the page's ${name}`);
+  }
   // The bridge: the service reaches the page only through FloatBallHub, whose scripts are made by BallScript from enums and numbers, and the page runs
   // them only on the engine's own origin.
   const hub = read(path.join(KOTLIN, 'FloatBallHub.kt'));
   assert.doesNotMatch(hub.split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /WebView|evaluateJavascript/);
-  assert.match(hub, /BallScript\.(state|button|scroll)/);
+  assert.match(hub, /BallScript\.(state|mouse|scroll)/);
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
   assert.match(page, /fun runBallScript\(script: String\) \{\s+val url = webView\.url \?: return\s+if \(server\.isEmpty\(\) \|\| !Urls\.sameOrigin\(url, server\)\) return\s+webView\.evaluateJavascript\(script, null\)/);
+  assert.match(page, /fun runBallScript\(script: String, then: \(String\?\) -> Unit\) \{\s+val url = webView\.url\s+if \(url == null \|\| server\.isEmpty\(\) \|\| !Urls\.sameOrigin\(url, server\)\) \{/);
   // The other script: "Service settings" of App settings (core/AppSettings.kt, a fixed text), on the engine's own origin too.
   assert.match(page, /fun runAppScript\(script: String, then: \(String\?\) -> Unit\) \{\s+val url = webView\.url\s+if \(url == null \|\| server\.isEmpty\(\) \|\| !Urls\.sameOrigin\(url, server\)\) \{/);
-  assert.equal((page.match(/evaluateJavascript/g) || []).length, 2, 'the two scripts the app runs in its page');
+  assert.equal((page.match(/evaluateJavascript/g) || []).length, 3, 'the scripts the app runs in its page: the ball\'s, the ball\'s with an answer, and App settings\'');
   // The page sends its Settings button to the app only when the app says it has its own settings (h5.js appHasSettings).
   assert.match(page, /" T-AgentAndroid\/" \+ BuildConfig\.VERSION_NAME \+ " T-AgentSettings\/1"/);
   assert.match(read(path.join(KOTLIN, 'MainActivity.kt')), /page\.runAppScript\(AppSettings\.SERVICE_SETTINGS_SCRIPT\)/);
@@ -667,7 +695,9 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(ball, /per device on purpose/, 'a comment says why the ball\'s settings are kept per device');
   assert.match(ball, /const val PREFS = "tagent_floatball"/);
   const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
-  assert.match(activity, /FloatBallHub\.attach\(page::runBallScript, active\)/);
+  assert.match(activity, /FloatBallHub\.attach\(page::runBallScript, active, page::frame\)/);
+  // The page's copy goes to the clipboard only through the hub's gate (one copy right after the lift).
+  assert.match(activity, /if \(!FloatBallHub\.takeCopy\(text\)\) return/);
   assert.match(read(path.join(KOTLIN, 'FloatBallActivity.kt')), /FloatBallService::class\.java\.name/);
   assert.match(read(path.join(KOTLIN, 'SettingsActivity.kt')), /FloatBallService::class\.java\.name/);
 });

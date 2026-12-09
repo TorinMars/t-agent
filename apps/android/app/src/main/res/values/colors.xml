@@ -4,6 +4,8 @@
     <color name="surface">#1E1E1E</color>
     <color name="primary">#90CAF9</color>
     <color name="on_primary">#0D1B2A</color>
+    <!-- The page theme's notice colour (blue 800): the floating ball's mouse with its button down, as the page's pressed mouse ball. -->
+    <color name="notice">#1565C0</color>
     <color name="error">#EF9A9A</color>
     <color name="on_error">#1B0000</color>
     <color name="warning">#FFB74D</color>

@@ -338,20 +338,45 @@
 
     <!-- The floating ball (FloatBallService.kt, docs/design/android-floating-ball.md) -->
     <string name="float_ball_service_label">T-Agent floating ball</string>
-    <string name="float_ball_service_description">Draws the T-Agent floating ball over other apps. Swipe up on the ball for recent apps, down for notifications; its wheel form scrolls the app in front with a swipe gesture, and in a T-Agent terminal its mouse form moves the terminal\'s mouse. It reads which windows are shown (to find the app in front and to stay above the keyboard), never what is in them, and nothing leaves the phone.</string>
+    <string name="float_ball_service_description">Draws the T-Agent floating ball over other apps. Swipe up on the ball for recent apps, down for notifications. Its wheel form scrolls the app in front with a swipe gesture. Slid sideways it is a mouse: in a T-Agent terminal it selects text; anywhere else, when you press it and drag, it takes a screenshot of the region you chose and saves it to your gallery, and when you press it and let go in place, it reads the element under its cursor (its outline and text) so you can capture it or copy its text. It reads the screen\'s content and takes screenshots only then, only of what you chose. It also reads which windows are shown (to find the app in front and to stay above the keyboard). It has no network access and sends nothing anywhere; only Send to T-Agent, when you tap it, hands a picture to the T-Agent app.</string>
     <string name="float_ball_normal">T-Agent floating ball</string>
     <string name="float_ball_wheel">T-Agent floating ball, wheel</string>
-    <string name="float_ball_mouse">T-Agent floating ball, mouse</string>
+    <string name="float_ball_wheel_hint">Drag to scroll, slide sideways for the mouse</string>
+    <string name="ball_shot_screenshot">Screenshot</string>
+    <string name="ball_shot_copy_text">Copy text</string>
+    <string name="ball_shot_expand">Expand</string>
+    <string name="ball_shot_close">Close</string>
+    <string name="ball_shot_share">Share</string>
+    <string name="ball_shot_send">Send to T-Agent</string>
+    <string name="ball_shot_saved">Saved</string>
+    <string name="ball_card_text">Text</string>
+    <string name="ball_card_image">Image</string>
+    <string name="ball_card_size">An element without text, %1$d × %2$d px</string>
+    <string name="ball_shot_no_app">No app can open this</string>
+    <plurals name="ball_shot_copied">
+        <item quantity="one">Copied %d character to the clipboard</item>
+        <item quantity="other">Copied %d characters to the clipboard</item>
+    </plurals>
+    <string name="ball_shot_needs_android_11">Screenshots need Android 11 or later</string>
+    <string name="ball_shot_too_soon">Wait a second between screenshots</string>
+    <string name="ball_shot_secure">This screen does not allow screenshots</string>
+    <string name="ball_shot_no_access">Turn T-Agent floating ball off and on in Accessibility settings to allow screenshots</string>
+    <string name="ball_shot_failed">Could not take the screenshot</string>
+    <string name="ball_shot_save_failed">Could not save the screenshot</string>
+    <string name="ball_shot_no_session">Open a session in T-Agent to send the picture. It is saved in Pictures/Screenshots.</string>
     <string name="settings_float_ball">Floating ball</string>
-    <string name="settings_float_ball_intro">A ball that floats over every app. Double-tap it to change its form. Hold it still to move it anywhere; where you let go is its new place. It moves above the keyboard while one is open.</string>
+    <string name="settings_float_ball_intro">A ball that floats over every app. Double-tap it to switch between the ball and the wheel. Hold it still to move it anywhere; where you let go is its new place. It moves above the keyboard while one is open.</string>
     <string name="settings_float_ball_show">Show the ball</string>
     <string name="settings_float_ball_show_detail">Hides the ball without turning the service off.</string>
     <string name="settings_float_ball_normal">Ball</string>
     <string name="settings_float_ball_normal_detail">Swipe up: recent apps. Swipe down: notifications.</string>
     <string name="settings_float_ball_wheel">Wheel</string>
     <string name="settings_float_ball_wheel_detail">Drag up or down on it to scroll; a quick flick keeps scrolling and slows down. In other apps the page moves when you lift your finger.</string>
-    <string name="settings_float_ball_mouse">Mouse (in a T-Agent terminal only)</string>
-    <string name="settings_float_ball_mouse_detail">Drag one finger on the terminal to move the cursor, like a trackpad. Tap the ball to click; hold it and drag on the terminal to select. The terminal\'s own mouse handle is hidden while the ball is on.</string>
+    <string name="settings_float_ball_mouse">Mouse (slide the wheel sideways)</string>
+    <string name="settings_float_ball_mouse_detail">Slide the wheel sideways and the ball comes out with a cursor above it. Hold it still for a moment to press. In a T-Agent terminal, move to select and lift to copy, as the terminal\'s mouse ball does. Anywhere else, drag a rectangle to take a screenshot of it (saved to Pictures/Screenshots, with Share, Send to T-Agent and Copy text), or let go in place to select the element under the cursor (Screenshot, Copy text, Expand). The ball reads the screen\'s content and takes screenshots only then. The terminal\'s own mouse handle is hidden while the ball is on.</string>
+    <string name="settings_float_ball_capabilities">Screenshots and copying text are not allowed yet</string>
+    <string name="settings_float_ball_capabilities_detail">This version of the ball can take screenshots and read text. Android allows it only after the service is turned on again: turn T-Agent floating ball off and on in Android\'s Accessibility settings.</string>
+    <string name="settings_float_ball_needs_android_11">Screenshots with the mouse need Android 11 or later; copying text works here.</string>
 
     <string name="settings_sign_out">Sign out of this app</string>
     <string name="settings_sign_out_title">Sign out of this app?</string>

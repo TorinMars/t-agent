@@ -9,7 +9,12 @@ export const DETACH = 40; // px of travel toward the inside at which the stretch
 export const TAIL_WIDTH = 20; // the widest the stretched tail gets
 export const GLIDE_MS = 220; // the ball's glide back into the handle
 export const OFFSET = 46; // the cursor is this far left of and above the ball's centre, so the finger never covers it
-export const EDGE_FADE = 80; // over the last px before the right (bottom) edge, the sideways (upward) offset shrinks to 0
+// The edge rule (the user, 2026-12-10, after the fv floating ball: the cursor reaches the right and bottom edges before the finger does): the cursor
+// is on the right (bottom) edge while the ball's centre is still EDGE_MARGIN px short of it; over the band before that it moves EDGE_GAIN times as
+// fast as the ball; an area narrower (shorter) than EDGE_SPAN shrinks the margin with it, so every column and row stays reachable.
+export const EDGE_MARGIN = 36;
+export const EDGE_GAIN = 2;
+export const EDGE_SPAN = 240;
 export const DWELL_MS = 600; // a ball kept still this long presses the left button
 export const DWELL_SLOP = 6; // px the finger may move while the ball counts as still
 export const SCROLL_ZONE = 24; // px from the top or bottom edge where a held button scrolls the terminal
@@ -17,7 +22,27 @@ export const SCROLL_MIN = 4; // lines per second at the inner edge of the zone
 export const SCROLL_MAX = 40; // lines per second at the very edge
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-const fade = distance => clamp(distance / EDGE_FADE, 0, 1);
+// The band of the edge rule for an area `span` px across: the margin, and where the band starts (distances from the far edge).
+function edgeBand(span) {
+  const margin = EDGE_MARGIN * clamp(span / EDGE_SPAN, 0, 1);
+  return { margin, start: margin + (margin + OFFSET) / (EDGE_GAIN - 1) };
+}
+
+// The cursor's offset along one axis (the cursor is the ball's centre minus it) with the ball's centre `d` px before the far edge of an area `span`
+// px across: OFFSET away from the band; inside it, smaller by (EDGE_GAIN - 1) px for every px closer (it passes 0 and changes side), so the cursor
+// reaches the edge when d is the margin; closer than that, the cursor stays on the edge. Continuous, and the cursor never moves back.
+export function edgeOffset(d, span) {
+  const { margin, start } = edgeBand(span);
+  if (d >= start) return OFFSET;
+  if (d >= margin) return OFFSET - (EDGE_GAIN - 1) * (start - d);
+  return -d;
+}
+
+// How much of the band is still ahead (1 outside it, 0 from the margin on): the share of a grab offset that the ball keeps near the far edge.
+const edgeShare = (d, span) => {
+  const { margin, start } = edgeBand(span);
+  return clamp((d - margin) / (start - margin), 0, 1);
+};
 
 // The visible part of two rects (the terminal box and the visual viewport, or that and the xterm screen); null when they do not overlap.
 export function intersect(a, b) {
@@ -66,26 +91,33 @@ export function glideTarget(bar, area) {
 }
 
 // The ball's centre for the finger at `finger`: it keeps the place where it was grabbed (`grab`: the ball's centre minus the finger at the touch),
-// except near the right and bottom edges, where that grab offset shrinks with the same fade as the cursor offset (relative to how much of it there
-// was at the touch, `start`: the finger then), so a ball grabbed on its right side still reaches the edge and the cursor the last column. The
+// except in the edge rule's band before the right and bottom edges, where that grab offset shrinks to nothing at the margin (relative to how much of
+// the band was ahead at the touch, `start`: the finger then), so a ball grabbed on its right side still brings the cursor to the last column. The
 // centre stays inside `area`. (Out of the handle the ball is under the finger: no grab.)
 export function ballFor(finger, grab, start, area) {
-  const scale = (now, then) => (then > 0 ? Math.min(1, now / then) : 0);
-  const gx = scale(fade(area.right - finger.x), fade(area.right - start.x));
-  const gy = scale(fade(area.bottom - finger.y), fade(area.bottom - start.y));
+  // A touch that began within the margin (nothing of the band ahead) keeps its grab: the cursor is on the edge there either way.
+  const scale = (now, then) => (then > 0 ? Math.min(1, now / then) : 1);
+  const w = area.right - area.left;
+  const h = area.bottom - area.top;
+  const gx = scale(edgeShare(area.right - finger.x, w), edgeShare(area.right - start.x, w));
+  const gy = scale(edgeShare(area.bottom - finger.y, h), edgeShare(area.bottom - start.y, h));
   return { x: clamp(finger.x + grab.x * gx, area.left, area.right), y: clamp(finger.y + grab.y * gy, area.top, area.bottom) };
 }
 
-// How far the cursor is from the ball's centre: OFFSET left and up, shrinking linearly to 0 over the last EDGE_FADE px before the right edge
-// (sideways) and the bottom edge (upward) of `area`, so the cursor can reach the last column and the last row.
+// How far the cursor is from the ball's centre: OFFSET left and up, by the edge rule (edgeOffset) before the right edge (sideways) and the bottom edge
+// (upward) of `area`, so the cursor reaches the last column and the last row while the finger is still EDGE_MARGIN px short of them.
 export function cursorOffset(ball, area) {
-  return { x: OFFSET * fade(area.right - ball.x), y: OFFSET * fade(area.bottom - ball.y) };
+  return { x: edgeOffset(area.right - ball.x, area.right - area.left), y: edgeOffset(area.bottom - ball.y, area.bottom - area.top) };
 }
 
-// The cursor (the corner of its two lines, the mouse position) for the ball at `ball`, kept inside `bounds` (the visible cells of the terminal).
+// A point kept inside `bounds` (the visible cells of the terminal), its right and bottom edges excluded.
+export function insideCells(point, bounds) {
+  return { x: clamp(point.x, bounds.left, bounds.right - 0.5), y: clamp(point.y, bounds.top, bounds.bottom - 0.5) };
+}
+// The cursor (the centre of its plus, the mouse position) for the ball at `ball`, kept inside `bounds` (the visible cells of the terminal).
 export function cursorFor(ball, area, bounds = area) {
   const offset = cursorOffset(ball, area);
-  return { x: clamp(ball.x - offset.x, bounds.left, bounds.right - 0.5), y: clamp(ball.y - offset.y, bounds.top, bounds.bottom - 0.5) };
+  return insideCells({ x: ball.x - offset.x, y: ball.y - offset.y }, bounds);
 }
 
 // The cell under a point of the xterm screen (`screen`: its bounding box, which includes the 4px inset, a sideways offset and the keyboard
@@ -298,28 +330,35 @@ export function springSpeed(pull, rowHeight) {
 
 // ── The Android app's floating ball ("The page side" in docs/design/android-floating-ball.md) ──
 // The app's ball talks to the page through `window.TAMouse.receive(message)` (the app runs it with evaluateJavascript) and the page answers with its
-// `tagentBall` web message ('terminal' or 'none'). While the ball is on the page hides its mouse handle; in the ball's Mouse form the terminal is a
-// trackpad (a one-finger drag moves the cursor, the ball is the button); in its Wheel form the app sends the terminal's scroll.
-export const BALL_FORMS = Object.freeze(['normal', 'wheel', 'mouse']);
-export const BALL_BUTTONS = Object.freeze(['down', 'up', 'click']);
+// `tagentBall` web message: the visible terminal's box (`terminalBox`) or 'none'. While the ball is on the page hides its mouse handle; its Wheel form
+// scrolls the terminal (`scroll`), and its mouse, which the app draws itself, hands the page the pointer once the button went down inside the
+// terminal (`mouse`: down, move, up, cancel at the cursor), so the page selects or sends the mouse to the program as its own mouse ball does.
+export const BALL_FORMS = Object.freeze(['normal', 'wheel']);
+export const BALL_PHASES = Object.freeze(['down', 'move', 'up', 'cancel']);
 export const BALL_SCROLL_MAX = 5000; // CSS px of one scroll message at most (the app sends far less: one frame of the wheel)
-// One message of the app, checked: { type: 'state', on, form }, { type: 'button', action } or { type: 'scroll', dp }; anything else is null.
+export const BALL_COORD_MAX = 20000; // CSS px of a pointer either way at most
+// One message of the app, checked: { type: 'state', on, form }, { type: 'scroll', dp } or { type: 'mouse', phase, x, y }; anything else is null.
 export function ballMessage(message) {
   if (!message || typeof message !== 'object') return null;
   if (message.type === 'state' && typeof message.on === 'boolean' && BALL_FORMS.includes(message.form)) return { type: 'state', on: message.on, form: message.form };
-  if (message.type === 'button' && BALL_BUTTONS.includes(message.action)) return { type: 'button', action: message.action };
   if (message.type === 'scroll' && typeof message.dp === 'number' && Number.isFinite(message.dp) && message.dp !== 0) {
     return { type: 'scroll', dp: clamp(message.dp, -BALL_SCROLL_MAX, BALL_SCROLL_MAX) };
   }
+  const finite = value => typeof value === 'number' && Number.isFinite(value);
+  if (message.type === 'mouse' && BALL_PHASES.includes(message.phase) && finite(message.x) && finite(message.y)) {
+    return { type: 'mouse', phase: message.phase, x: clamp(message.x, -BALL_COORD_MAX, BALL_COORD_MAX), y: clamp(message.y, -BALL_COORD_MAX, BALL_COORD_MAX) };
+  }
   return null;
 }
-// The trackpad's cursor travel for a finger move of (dx, dy) px in `dt` ms: 1:1 when slow, up to PAD_GAIN.max times for a fast move (a laptop
-// trackpad's acceleration), so a short finger crosses the terminal and a slow one still reaches a single cell.
-export const PAD_GAIN = Object.freeze({ slow: 0.25, fast: 1.5, max: 2.5 }); // px per ms where the gain starts to grow and where it is at its max
-export function padDelta(dx, dy, dt) {
-  const speed = Math.hypot(dx, dy) / Math.max(1, dt);
-  const gain = 1 + (PAD_GAIN.max - 1) * clamp((speed - PAD_GAIN.slow) / (PAD_GAIN.fast - PAD_GAIN.slow), 0, 1);
-  return { x: dx * gain, y: dy * gain };
+// The visible terminal's box for the app (the body of `tagentBall`): whole CSS pixels "x,y,width,height", the box grown to whole pixels and kept at
+// 0 or more; 'none' when there is no box.
+export function terminalBox(area) {
+  if (!area) return 'none';
+  const left = Math.max(0, Math.floor(area.left));
+  const top = Math.max(0, Math.floor(area.top));
+  const width = Math.ceil(area.right) - left;
+  const height = Math.ceil(area.bottom) - top;
+  return width >= 1 && height >= 1 ? `${left},${top},${width},${height}` : 'none';
 }
 // The wheel's scroll in whole terminal lines: `dp` CSS px (positive: later lines) with rows `rowHeight` px tall, and the fraction left over from the
 // messages before (`carry`; dropped when the wheel turns). { lines, carry }.

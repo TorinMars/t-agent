@@ -251,6 +251,18 @@ object AccessibilityState {
             service.packageName == context.packageName && service.name == name
         }
     }
+
+    /**
+     * The capabilities Android granted to the running service `name` (AccessibilityServiceInfo.CAPABILITY_*), or null when it is off. A service turned on
+     * before an update that asks for more (the floating ball's screenshots) may keep its old set until it is turned off and on again: read, not guessed.
+     */
+    fun capabilities(context: Context, name: String): Int? {
+        val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return null
+        return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).firstOrNull {
+            val service = it.resolveInfo.serviceInfo
+            service.packageName == context.packageName && service.name == name
+        }?.capabilities
+    }
 }
 
 /** The one-field dialog of App settings (SettingsScreen.textDialog, the subscription of VpnActivity). */

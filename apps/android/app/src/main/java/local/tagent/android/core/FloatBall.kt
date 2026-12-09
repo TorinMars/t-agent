@@ -691,8 +691,8 @@ object BallScript {
 }
 
 /**
- * The ball's settings on this phone: whether it shows, its home, whether the Wheel form's hint was shown and whether it shows the status dot. Kept per
- * device on purpose ("One experience on every device and engine" in AGENTS.md): the accessibility service that draws it is turned on in this phone's
+ * The ball's settings on this phone: whether it shows, its home, whether the Wheel form's hint was shown and whether it shows the status dot.
+ * Kept per device on purpose ("One experience on every device and engine" in AGENTS.md): the accessibility service that draws it is turned on in this phone's
  * Android settings, and the home is a place on this screen, under this person's thumb; another phone has another screen and its own switch. The status
  * dot reports this phone's own connection and VPN, so whether to show it is about this phone too.
  */

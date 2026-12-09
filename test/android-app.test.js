@@ -702,6 +702,43 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(read(path.join(KOTLIN, 'SettingsActivity.kt')), /FloatBallService::class\.java\.name/);
 });
 
+test('the floating ball\'s status dot: in-process states through listeners, no timer, no animation, watched only while the ball is shown', () => {
+  const strip = text => text.split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+  // The watch reads the states in this process and writes nothing: no network, no engine call, no timer or polling.
+  const watch = strip(read(path.join(KOTLIN, 'BallStatusWatch.kt')));
+  for (const word of ['HttpCall', 'HttpURLConnection', 'java.net', 'Socket', 'WebView', 'CookieManager', 'Live.', 'postDelayed', 'Timer', 'Executor',
+    'Thread', 'ValueAnimator', 'ObjectAnimator', 'Choreographer', 'putString', 'putBoolean', 'remove(', '.edit(', 'startService', 'sync(']) {
+    assert.ok(!watch.includes(word), `BallStatusWatch.kt refers to ${word}`);
+  }
+  assert.match(watch, /VpnRuntime\.listen\(vpnChanged\)[\s\S]*NotificationService\.listen\(connectionChanged\)[\s\S]*registerOnSharedPreferenceChangeListener\(prefsChanged\)/);
+  assert.match(watch, /fun stop\(\) \{[\s\S]*VpnRuntime\.unlisten\(vpnChanged\)[\s\S]*NotificationService\.unlisten\(connectionChanged\)[\s\S]*unregisterOnSharedPreferenceChangeListener\(prefsChanged\)[\s\S]*main\.removeCallbacks\(report\)/);
+  assert.match(watch, /main\.removeCallbacks\(report\)\s+main\.post\(report\)/, 'a burst of changes makes one report');
+  // The connection's state has a list of listeners beside App settings' one.
+  const notices = read(path.join(KOTLIN, 'NotificationService.kt'));
+  assert.match(notices, /fun listen\(watcher: \(NotifyConnection\) -> Unit\)/);
+  assert.match(notices, /fun unlisten\(watcher: \(NotifyConnection\) -> Unit\)/);
+  assert.match(notices, /watchers\.forEach \{ it\(next\) \}/);
+  // The service watches while the ball's window exists and the switch is on, and stops with the window.
+  const service = strip(read(path.join(KOTLIN, 'FloatBallService.kt')));
+  assert.match(service, /val wanted = view != null && settings\.statusDot/);
+  assert.match(service, /private fun removeBall\(\) \{\s+stopStatus\(\)/);
+  assert.match(service, /private fun stopStatus\(\) \{\s+statusWatch\?\.stop\(\)\s+statusWatch = null/);
+  // The dot is drawn in the ball's own onDraw, not while the mouse is out, with no animation in the view.
+  const view = strip(read(path.join(KOTLIN, 'BallView.kt')));
+  assert.match(view, /if \(status != null && !mouseOut\) \{/);
+  for (const word of ['ValueAnimator', 'ObjectAnimator', 'postDelayed', 'postInvalidateDelayed', 'Choreographer', 'animate()']) {
+    assert.ok(!view.includes(word), `BallView.kt refers to ${word}`);
+  }
+  // The settings screen stops its watch when it is not shown; the switch is declared with the ball's per-device settings.
+  const screen = read(path.join(KOTLIN, 'FloatBallActivity.kt'));
+  assert.match(screen, /override fun onStop\(\) \{\s+watch\.stop\(\)/);
+  const rules = read(path.join(CORE, 'FloatBall.kt'));
+  assert.match(rules, /const val KEY_STATUS_DOT = "tagent\.floatball\.statusDot"/);
+  assert.match(rules, /The status\s+\* dot reports this phone's own connection and VPN/);
+  const colors = read(path.join(MAIN, 'res', 'values', 'colors.xml'));
+  for (const name of ['ball_dot_green', 'ball_dot_amber', 'ball_dot_red']) assert.match(colors, new RegExp(`<color name="${name}">`));
+});
+
 test('the VPN: the pinned official core, its notice, the fd launcher, the service and its walls', () => {
   const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
   assert.match(manifest, /<service\s+android:name="\.MihomoVpnService"\s+android:exported="true"\s+android:foregroundServiceType="systemExempted"\s+android:permission="android\.permission\.BIND_VPN_SERVICE">\s*<intent-filter>\s*<action android:name="android\.net\.VpnService" \/>/);

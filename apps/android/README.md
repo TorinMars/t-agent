@@ -31,6 +31,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/VpnEngine.kt` | Pure. The addresses of the engine's VPN routes, what an answer of the profile route means (new copy, not modified, why not), when to ask again, the failure texts |
 | `app/src/main/java/local/tagent/android/core/MihomoApi.kt` | Pure. The core's controller: paths and bodies, the proxy groups with their last delays, the delay and traffic answers, speed and byte texts |
 | `app/src/main/java/local/tagent/android/core/LogTail.kt` | Pure. The last lines of the core's log (colour codes dropped, long lines cut) |
+| `app/src/main/java/local/tagent/android/core/Capture.kt` | Pure. HTTP/HTTPS capture: the settings, the core's commands and records, body previews, the JSON export |
+| `app/src/main/java/local/tagent/android/core/CaptureUid.kt` | Pure. The core's question about a connection's owner (literal addresses only) |
 | `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
 | `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the four bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
@@ -50,6 +52,11 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/AppsActivity.kt` | The apps the VPN carries: the three modes, the installed apps with icon, label and package, search and a switch for system apps |
 | `app/src/main/java/local/tagent/android/VpnTile.kt` | The Quick Settings tile of the VPN |
 | `app/src/main/java/local/tagent/android/OpenSourceActivity.kt` | Open source notices: the core's licence (GPL-3.0 text), its version and source addresses |
+| `app/src/main/java/local/tagent/android/CaptureActivity.kt` | HTTP/HTTPS capture: the form, the CA export, the requests, the script, diagnostics and Clear |
+| `app/src/main/java/local/tagent/android/CaptureRecordActivity.kt` | One captured request: headers, bodies, Copy as cURL, Export as JSON |
+| `app/src/main/java/local/tagent/android/CaptureClient.kt` | The capture commands to the core over its unix socket |
+| `app/src/main/java/local/tagent/android/CaptureStore.kt` | The capture settings of this phone (never synced) |
+| `app/src/main/java/local/tagent/android/UidServer.kt` | Answers the core which app owns a connection (getConnectionOwnerUid) over a unix socket |
 | `app/src/main/java/local/tagent/android/VpnStore.kt` | What the VPN keeps on the phone: the engine's profile copy and ETag, the core's folder, the mode, the apps |
 | `app/src/main/java/local/tagent/android/VpnRuntime.kt` | What the VPN is doing now (in this process): the status, a problem, the controller's port and secret (memory only) |
 | `app/src/main/java/local/tagent/android/VpnSync.kt` | The VPN's calls to the engine with the login cookie: the profile (ETag) and the apps (get, put) |
@@ -75,9 +82,10 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/VpnEngineTest.kt` | What the profile route's answers mean, the refresh rule, the failure texts |
 | `app/src/test/java/local/tagent/android/core/MihomoApiTest.kt` | Groups and delays, totals, rates, byte texts, encoded paths |
 | `app/src/test/java/local/tagent/android/core/LogTailTest.kt` | The log's last lines |
+| `app/src/test/java/local/tagent/android/core/CaptureTest.kt` | Capture rules and the configure payload, records, body previews (text, gzip, base64), the export, the UID questions |
 | `app/src/main/cpp/launcher.c`, `app/src/main/cpp/CMakeLists.txt` | The fd launcher (C, NDK): starts the VPN core with the tun descriptor left open for it |
-| `mihomo.json` | The pinned official mihomo core: version, download address, SHA-256 of the download and of the executable, source addresses, licence hash |
-| `../../scripts/android-app/fetch-mihomo.js` | Fetches and verifies the pinned core and its licence text before every build (nothing of it is committed) |
+| `core/` | tagent-core, the VPN core (Go, GPL-3.0, its own `LICENSE` and `NOTICE`): mihomo pinned in `go.mod` and used unmodified, the capture (`capture/`, `tunhook/`), the control socket (`control/`), the UID client (`uid/`) |
+| `../../scripts/android-app/build-core.js` | Builds tagent-core for linux/arm64 before every build (cached by the hash of its source) and writes its licence notice (nothing of it is committed) |
 | `app/src/main/AndroidManifest.xml` | Permissions, the `t-agent://pair` link filter, cleartext traffic for engines on the local network, the notification service, the boot receiver, the skip-ad accessibility service (`SkipAdService`) and the FileProvider of the camera's photos (`res/xml/file_paths.xml`, the cache folder `camera/` only) |
 | `app/build.gradle.kts` | The module: version from `VERSION.json`, release signing, dependencies |
 | `signing.properties` (optional, git-ignored) | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` of your release key |
@@ -122,7 +130,7 @@ What it does: in the first seconds after an app opens, it looks for a small "Ski
 
 ## VPN
 
-App settings has a "VPN" row. The VPN runs the **official mihomo core, unmodified, as a program of its own** (the linux-arm64 release build as `libmihomo.so` in the native library folder, fetched at build time from the pinned `mihomo.json` and checked byte for byte in the APK, never committed), started by a few lines of C (`launcher.c`) that keep the VpnService's tunnel open for it. The profile comes from your engine (Settings > Info > Android app > VPN on the page holds the subscription address), the VPN screen has the switch, Rule/Global/Direct, the proxy groups with delay tests, traffic and the log, "Apps" chooses which apps use the VPN (all, only some, or all except some; T-Agent itself always connects directly), and a Quick Settings tile turns it on and off. "Open source notices" shows the licence (GPL-3.0) and the address of the exact source. The core is arm64 only. Details: `docs/design/android-vpn.md`.
+App settings has a "VPN" row. The VPN runs **tagent-core as a program of its own**: mihomo, unmodified (a Go module pinned in `core/go.mod`), plus HTTP/HTTPS capture, GPL-3.0, built from `core/` for linux/arm64 by `scripts/android-app/build-core.js` before every build (it needs Go; a cached build is reused) and packed as `libtagentcore.so` in the native library folder, checked byte for byte in the APK, never committed; started by a few lines of C (`launcher.c`) that keep the VpnService's tunnel open for it. The profile comes from your engine (Settings > Info > Android app > VPN on the page holds the subscription address), the VPN screen has the switch, Rule/Global/Direct, the proxy groups with delay tests, traffic and the log, "Apps" chooses which apps use the VPN (all, only some, or all except some; T-Agent itself always connects directly), and a Quick Settings tile turns it on and off. "HTTP/HTTPS capture" on the VPN screen records requests of chosen apps (off by default, data on the phone only). "Open source notices" shows the licence (GPL-3.0) and the address of the exact source. The core is arm64 only. Details: `docs/design/android-vpn.md`.
 
 ## The page and the app
 

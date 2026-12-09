@@ -41,7 +41,7 @@ function walk(dir) {
 
 test('the sources: core files import no android or androidx, the screens are outside core', () => {
   const names = CORE_FILES.map(file => path.basename(file));
-  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'Calls.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'VpnConfig.kt', 'VpnApps.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt']) {
+  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'Calls.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'FloatBall.kt', 'VpnConfig.kt', 'VpnApps.kt', 'AppListTransfer.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt']) {
     assert.ok(names.includes(expected), `${expected} is missing from core/: ${names.join(' ')}`);
   }
   for (const file of CORE_FILES) {
@@ -52,7 +52,7 @@ test('the sources: core files import no android or androidx, the screens are out
     assert.match(code, /^package local\.tagent\.android\.core$/m, `${path.basename(file)} has the wrong package`);
   }
   const uiNames = UI_FILES.map(file => path.basename(file));
-  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'CallRinger.kt', 'IncomingCallActivity.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt', 'CaptureActivity.kt', 'CaptureRecordActivity.kt', 'CaptureClient.kt', 'CaptureStore.kt', 'UidServer.kt']) {
+  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'CallRinger.kt', 'IncomingCallActivity.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'FloatBallService.kt', 'FloatBallHub.kt', 'BallView.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt', 'CaptureActivity.kt', 'CaptureRecordActivity.kt', 'CaptureClient.kt', 'CaptureStore.kt', 'UidServer.kt']) {
     assert.ok(uiNames.includes(expected), `${expected} is missing`);
   }
   // The unit tests exercise the pure files only.
@@ -109,9 +109,9 @@ test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no 
   assert.match(manifest, /android:configChanges="[^"]*orientation[^"]*screenSize[^"]*keyboard/);
   // The camera is not required: a phone without one can still type an address.
   assert.match(manifest, /android\.hardware\.camera" android:required="false"/);
-  // Only the main activity, the boot receiver (a protected broadcast of the system) and the accessibility service (only the system can bind it: it holds
+  // Only the main activity, the boot receiver (a protected broadcast of the system) and the two accessibility services (only the system can bind them: they hold
   // BIND_ACCESSIBILITY_SERVICE, which only the system can hold), the VPN service (BIND_VPN_SERVICE) and the Quick Settings tile (BIND_QUICK_SETTINGS_TILE) are exported.
-  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 5);
+  assert.equal((manifest.match(/android:exported="true"/g) || []).length, 6);
   assert.match(manifest, /<receiver\s+android:name="\.BootReceiver"\s+android:exported="true">/);
   assert.ok(fs.existsSync(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml')), 'the adaptive icon');
   const icon = read(path.join(MAIN, 'res', 'mipmap', 'ic_launcher.xml'));
@@ -182,15 +182,15 @@ test('choosing files: our own intent and result, the camera through a private Fi
   assert.match(read(path.join(CORE, 'FilePick.kt')), /fun types\(/);
 });
 
-test('the page bridge: exactly five listeners, named as the page calls them', () => {
+test('the page bridge: exactly six listeners, named as the page calls them', () => {
   const policy = read(path.join(CORE, 'UrlPolicy.kt'));
-  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE\)/);
-  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp'], ['MESSAGE_GESTURE', 'tagentGesture']]) {
+  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_BALL\)/);
+  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp'], ['MESSAGE_GESTURE', 'tagentGesture'], ['MESSAGE_BALL', 'tagentBall']]) {
     assert.ok(policy.includes(`const val ${constant} = "${name}"`), `${constant} is not ${name}`);
   }
   // No other tagent* name is defined anywhere in the Kotlin code.
   const all = [...CORE_FILES, ...UI_FILES].map(read).join('\n');
-  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentGesture"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"']);
+  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentBall"', '"tagentGesture"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"']);
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
   assert.match(page, /WebViewFeature\.WEB_MESSAGE_LISTENER/);
   assert.match(page, /addWebMessageListener\(webView, name, setOf\(rule\)\)/);
@@ -203,6 +203,7 @@ test('the page bridge: exactly five listeners, named as the page calls them', ()
   assert.match(page, /grantsMediaCapture/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentApp` \| `settings` \|/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentGesture` \|/);
+  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentBall` \| `terminal` or `none` \|/);
   // The handle's place leaves the system's edge swipe (Android 10+), and Back is held back for a touch that began on it.
   assert.match(page, /systemGestureExclusionRects/);
   const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
@@ -265,11 +266,24 @@ test('calls: a strong alert rings like an incoming call, on its own channel, wit
   assert.match(manifest, /<receiver\s+android:name="\.CallDeclineReceiver"\s+android:exported="false" \/>/);
   assert.doesNotMatch(manifest.replace(/<!--[\s\S]*?-->/g, ''), /ACCESS_NOTIFICATION_POLICY|SYSTEM_ALERT_WINDOW/);
   const notifier = read(path.join(KOTLIN, 'Notifier.kt'));
-  for (const text of ['CallStyle.forIncomingCall', 'FLAG_INSISTENT', 'setFullScreenIntent', 'USAGE_NOTIFICATION_RINGTONE', 'TYPE_RINGTONE', 'CATEGORY_CALL', 'setTimeoutAfter(Calls.SYSTEM_TIMEOUT_MS)',
+  for (const text of ['CallStyle.forIncomingCall', 'setFullScreenIntent', 'CATEGORY_CALL', 'setTimeoutAfter(Calls.SYSTEM_TIMEOUT_MS)',
     'VISIBILITY_PRIVATE', 'canUseFullScreenIntent', 'CallDeclineReceiver::class.java', 'IncomingCallActivity::class.java']) {
     assert.ok(notifier.includes(text), `Notifier.kt lacks ${text}`);
   }
   assert.doesNotMatch(notifier, /FLAG_MUTABLE/);
+  // The Calls channel is silent (the app rings the call itself), it replaces the first one, which is deleted, and the notification is not insistent.
+  assert.match(notifier, /calls\.setSound\(null, null\)\s+calls\.enableVibration\(false\)/);
+  assert.match(notifier, /deleteNotificationChannel\(Calls\.RETIRED_CHANNEL_ID\)/);
+  assert.doesNotMatch(notifier, /FLAG_INSISTENT|TYPE_RINGTONE/);
+  assert.match(read(path.join(CORE, 'Notices.kt')), /CALLS\("calls_v2"\)/);
+  // The app rings: the default ringtone at the ring volume (fallbacks), transient audio focus given back, the call's waveform as a ringtone vibration,
+  // as the ringer and Do Not Disturb allow; started with the call and stopped whenever it ends.
+  const sound = read(path.join(KOTLIN, 'CallSound.kt'));
+  for (const text of ['USAGE_NOTIFICATION_RINGTONE', 'CONTENT_TYPE_SONIFICATION', 'DEFAULT_RINGTONE_URI', 'DEFAULT_NOTIFICATION_URI', 'DEFAULT_ALARM_ALERT_URI', 'isLooping = true',
+    'AUDIOFOCUS_GAIN_TRANSIENT', 'abandonAudioFocusRequest', 'VibrationAttributes.USAGE_RINGTONE', 'Calls.VIBRATION, Calls.VIBRATION_REPEAT', 'CallAlerts.decide(audio.ringerMode, system.currentInterruptionFilter',
+    'postDelayed(safety, Calls.SYSTEM_TIMEOUT_MS)']) {
+    assert.ok(sound.includes(text), `CallSound.kt lacks ${text}`);
+  }
   const screen = read(path.join(KOTLIN, 'IncomingCallActivity.kt'));
   for (const text of ['setShowWhenLocked(true)', 'setTurnScreenOn(true)', 'requestDismissKeyguard', 'Calls.textVisible', 'CallRinger.dismiss']) assert.ok(screen.includes(text), `IncomingCallActivity.kt lacks ${text}`);
   const layout = read(path.join(MAIN, 'res', 'layout', 'activity_incoming_call.xml'));
@@ -283,8 +297,10 @@ test('calls: a strong alert rings like an incoming call, on its own channel, wit
   assert.match(read(path.join(CORE, 'Calls.kt')), /const val RING_MS = 60_000L/);
   const ringer = read(path.join(KOTLIN, 'CallRinger.kt'));
   for (const text of ['postDelayed(over, Calls.RING_MS)', 'Calls.missed(call)', 'missed = true', 'state.stoppedBy(incoming)', 'Calls.stale(notice.at, System.currentTimeMillis())']) assert.ok(ringer.includes(text), `CallRinger.kt lacks ${text}`);
+  assert.match(ringer, /CallSound\.start\(app, CallSound\.alertNow\(app\)\)/);
+  assert.equal((ringer.match(/CallSound\.stop\(\)/g) || []).length, 2, 'the ringing stops when the call is missed and whenever it ends');
   // Decline, Answer and the call screen stop the call notification even when the process was restarted and nothing rings in it.
-  assert.match(ringer, /Notifier\(app\)\.cancelCall\(\)\n\s+if \(state\.end\(\) == null\) return/);
+  assert.match(ringer, /CallSound\.stop\(\)\n\s+Notifier\(app\)\.cancelCall\(\)\n\s+if \(state\.end\(\) == null\) return/);
   const service = read(path.join(KOTLIN, 'NotificationService.kt'));
   assert.match(service, /CallRinger\.noticeCame\(this, notice\)/);
   assert.match(service, /if \(Calls\.isCall\(notice\)\) CallRinger\.ring\(this, notice, bases\) else notifier\.show\(notice, bases\)/);
@@ -292,8 +308,17 @@ test('calls: a strong alert rings like an incoming call, on its own channel, wit
   // App settings: the Android 14 full-screen row, the local test call, the maker hint.
   const settings = read(path.join(KOTLIN, 'SettingsActivity.kt'));
   for (const text of ['ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT', 'Calls.needsFullScreenGrant', 'testCall()', 'settings_call_oem']) assert.ok(settings.includes(text), `SettingsActivity.kt lacks ${text}`);
+  // Why the phone stays quiet: rows under the test notification and the test call, and the reason at once after "Test call".
+  for (const text of ['QuietReasons.forNotices(QuietCheck.read(this))', 'QuietReasons.forCalls(QuietCheck.read(this))', 'showCallQuietReasons()', 'callQuietReasons().firstOrNull()', 'settings_quiet_oem']) {
+    assert.ok(settings.includes(text), `SettingsActivity.kt lacks ${text}`);
+  }
+  const quiet = read(path.join(KOTLIN, 'QuietCheck.kt'));
+  for (const text of ['ACTION_CHANNEL_NOTIFICATION_SETTINGS', 'EXTRA_CHANNEL_ID', 'currentInterruptionFilter', 'ringerMode', 'STREAM_NOTIFICATION', 'STREAM_RING', 'canBypassDnd()', 'ACTION_SOUND_SETTINGS']) {
+    assert.ok(quiet.includes(text), `QuietCheck.kt lacks ${text}`);
+  }
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
-  for (const text of ['>Calls<', '>Full-screen calls are off<', '>Test call<', 'Missed alert: %1$s', '>T-Agent needs you<', '>Open<', '>Dismiss<', 'Show on lock screen', 'Display pop-up windows while running in the background']) {
+  for (const text of ['>Calls<', '>Full-screen calls are off<', '>Test call<', 'Calls stay quiet: the phone is on silent', 'Calls only vibrate: the phone is on vibrate', 'Calls stay quiet: the ring volume is off',
+    'Calls stay quiet: Do Not Disturb is on', 'floating notifications and lock-screen display are switches for each app', 'Missed alert: %1$s', '>T-Agent needs you<', '>Open<', '>Dismiss<', 'Show on lock screen', 'Display pop-up windows while running in the background']) {
     assert.ok(strings.includes(text), `strings.xml lacks ${text}`);
   }
 });
@@ -539,6 +564,65 @@ test('skipping of splash ads and pop-ups: the service, its configuration and its
   assert.match(read(path.join(CORE, 'SkipAd.kt')), /class SkipNode\(/);
 });
 
+test('the floating ball: its own accessibility service, an overlay without SYSTEM_ALERT_WINDOW, an honest description, its walls and a safe bridge', () => {
+  const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
+  // A second service, apart from skipping ads, that only the system can bind.
+  assert.match(manifest, /<service\s+android:name="\.FloatBallService"\s+android:exported="true"\s+android:label="@string\/float_ball_service_label"\s+android:permission="android\.permission\.BIND_ACCESSIBILITY_SERVICE">/);
+  assert.match(manifest, /android:resource="@xml\/float_ball_service"/);
+  assert.equal((manifest.match(/android\.accessibilityservice\.AccessibilityService"/g) || []).length, 2, 'two accessibility services');
+  assert.doesNotMatch(manifest.replace(/<!--[\s\S]*?-->/g, ''), /SYSTEM_ALERT_WINDOW/);
+  const config = read(path.join(MAIN, 'res', 'xml', 'float_ball_service.xml'));
+  assert.match(config, /android:accessibilityEventTypes="typeWindowsChanged\|typeWindowStateChanged"/);
+  assert.match(config, /android:accessibilityFlags="flagRetrieveInteractiveWindows"/);
+  assert.match(config, /android:canPerformGestures="true"/);
+  assert.match(config, /android:description="@string\/float_ball_service_description"/);
+  assert.doesNotMatch(config, /typeAllMask|typeViewTextChanged|typeWindowContentChanged|flagReportViewIds|flagIncludeNotImportantViews|flagRequestFilterKeyEvents|canRequestFilterKeyEvents|canRequestTouchExplorationMode|canTakeScreenshot/);
+  const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
+  const description = /<string name="float_ball_service_description">([^<]*)<\/string>/.exec(strings);
+  assert.ok(description, 'the service description exists');
+  for (const words of [/floating ball/, /recent apps/, /notifications/, /swipe gesture/, /which windows are shown/, /never what is in them/, /nothing leaves the phone/]) assert.match(description[1], words);
+  for (const name of ['settings_float_ball', 'settings_float_ball_intro', 'settings_float_ball_show', 'settings_float_ball_normal_detail', 'settings_float_ball_wheel_detail', 'settings_float_ball_mouse_detail', 'float_ball_service_label']) {
+    assert.ok(strings.includes(`name="${name}"`), `strings.xml lacks ${name}`);
+  }
+  // The icons of the forms: self-drawn vectors, outlined with a 1.5 stroke.
+  for (const icon of ['ic_ball_normal', 'ic_ball_wheel', 'ic_ball_mouse']) {
+    const xml = read(path.join(MAIN, 'res', 'drawable', `${icon}.xml`));
+    assert.match(xml, /android:viewportWidth="24"/);
+    assert.match(xml, /android:strokeWidth="1\.5"/);
+  }
+  // The walls of the service: the overlay and the global actions, no network, no web view, no engine, no clipboard, no screen content.
+  const code = read(path.join(KOTLIN, 'FloatBallService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+  assert.match(code, /TYPE_ACCESSIBILITY_OVERLAY/);
+  assert.match(code, /GLOBAL_ACTION_RECENTS/);
+  assert.match(code, /GLOBAL_ACTION_NOTIFICATIONS/);
+  assert.match(code, /dispatchGesture/);
+  assert.match(code, /FloatBallSettings\(PrefsStore\(this, FloatBallSettings\.PREFS\)\)/, 'its settings are in a file of their own');
+  for (const word of ['HttpCall', 'HttpURLConnection', 'java.net', 'Socket', 'WebView', 'WebPage', 'evaluateJavascript', 'CookieManager', 'JavascriptInterface', 'Live.',
+    'SkipRulesSync', 'NotificationService', 'Notifier', 'EngineStore', 'SavedEngine', 'startActivity', 'sendBroadcast', 'startService', 'ContentResolver',
+    'Settings.Secure', 'ClipboardManager', 'SecretStore', 'AppLock', 'rootInActiveWindow', 'getRoot', '.root', 'AccessibilityNodeInfo', 'findAccessibilityNodeInfos', 'takeScreenshot']) {
+    assert.ok(!code.includes(word), `FloatBallService.kt refers to ${word}`);
+  }
+  // The bridge: the service reaches the page only through FloatBallHub, whose scripts are made by BallScript from enums and numbers, and the page runs
+  // them only on the engine's own origin.
+  const hub = read(path.join(KOTLIN, 'FloatBallHub.kt'));
+  assert.doesNotMatch(hub.split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /WebView|evaluateJavascript/);
+  assert.match(hub, /BallScript\.(state|button|scroll)/);
+  const page = read(path.join(KOTLIN, 'WebPage.kt'));
+  assert.match(page, /fun runBallScript\(script: String\) \{\s+val url = webView\.url \?: return\s+if \(server\.isEmpty\(\) \|\| !Urls\.sameOrigin\(url, server\)\) return\s+webView\.evaluateJavascript\(script, null\)/);
+  assert.equal((page.match(/evaluateJavascript/g) || []).length, 1, 'the one script the app runs in its page');
+  for (const file of [...CORE_FILES, ...UI_FILES].filter(name => !/WebPage\.kt$/.test(name))) {
+    const code = read(file).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+    assert.doesNotMatch(code, /evaluateJavascript/, `${path.basename(file)} runs a script in the page`);
+  }
+  const ball = read(path.join(CORE, 'FloatBall.kt'));
+  assert.match(ball, /window\.TAMouse&&window\.TAMouse\.receive\(/);
+  assert.match(ball, /per device on purpose/, 'a comment says why the ball\'s settings are kept per device');
+  assert.match(ball, /const val PREFS = "tagent_floatball"/);
+  const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
+  assert.match(activity, /FloatBallHub\.attach\(page::runBallScript, active\)/);
+  assert.match(read(path.join(KOTLIN, 'SettingsActivity.kt')), /FloatBallService::class\.java\.name/);
+});
+
 test('the VPN: the pinned official core, its notice, the fd launcher, the service and its walls', () => {
   const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
   assert.match(manifest, /<service\s+android:name="\.MihomoVpnService"\s+android:exported="true"\s+android:foregroundServiceType="systemExempted"\s+android:permission="android\.permission\.BIND_VPN_SERVICE">\s*<intent-filter>\s*<action android:name="android\.net\.VpnService" \/>/);
@@ -584,6 +668,11 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   assert.match(read(path.join(KOTLIN, 'VpnSync.kt')), /CookieManager\.getInstance\(\)\.getCookie\(base\)/);
   assert.doesNotMatch(read(path.join(KOTLIN, 'AppsActivity.kt')), /app\.packageName == packageName/);
   assert.doesNotMatch(read(path.join(CORE, 'VpnApps.kt')), /\bown\b\s*[:)]/, 'VpnApps.kt has no own-package parameter');
+  // The picker's overflow menu pastes and copies the app list in the fork's format; a paste asks first and goes the way of a change by hand.
+  const picker = read(path.join(KOTLIN, 'AppsActivity.kt'));
+  for (const part of ['toolbar.inflateMenu(R.menu.apps)', 'AppListTransfer.decode(', 'AppListTransfer.encode(selection)', 'R.string.vpn_apps_replace_title', 'change(next)']) assert.ok(picker.includes(part), `AppsActivity.kt lacks ${part}`);
+  const pickerMenu = read(path.join(MAIN, 'res', 'menu', 'apps.xml'));
+  for (const id of ['apps_paste', 'apps_copy']) assert.match(pickerMenu, new RegExp(`android:id="@\\+id/${id}"[\\s\\S]*?app:showAsAction="never"`));
   // The protect server answers only the core (its UID and pid), takes the descriptor from the bytes it reads, and answers one byte; the core installs its
   // hook before it reads the config (a first start may download the geo databases while parsing).
   const protectServer = read(path.join(KOTLIN, 'ProtectServer.kt'));

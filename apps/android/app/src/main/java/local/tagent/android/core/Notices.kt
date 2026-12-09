@@ -50,8 +50,12 @@ enum class NoticeChannel(val id: String) {
     /** Default importance: a message of an agent, and the test. */
     MESSAGES("messages"),
 
-    /** High importance, the ringtone: a strong alert that rings like an incoming call (a notice of the mode `call`). */
-    CALLS("calls"),
+    /**
+     * High importance, no sound and no vibration of its own: a strong alert that rings like an incoming call (a notice of the mode `call`); the app
+     * rings it itself (CallSound). `_v2`: the first "calls" channel rang by itself, and Android keeps a channel's sound once it exists
+     * ([Calls.RETIRED_CHANNEL_ID]).
+     */
+    CALLS("calls_v2"),
 }
 
 object Notices {

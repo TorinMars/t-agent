@@ -27,11 +27,16 @@ import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.AppUpdate
 import local.tagent.android.core.Calls
 import local.tagent.android.core.EngineStore
+import local.tagent.android.core.FloatBallSettings
 import local.tagent.android.core.Json
 import local.tagent.android.core.Notice
+import local.tagent.android.core.NoticeChannel
 import local.tagent.android.core.Notices
 import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.OemHint
+import local.tagent.android.core.QuietKind
+import local.tagent.android.core.QuietReason
+import local.tagent.android.core.QuietReasons
 import local.tagent.android.core.SavedEngine
 import local.tagent.android.core.SkipAdStats
 import local.tagent.android.core.UpdateCheck
@@ -39,7 +44,7 @@ import local.tagent.android.core.UpdateCheckState
 import local.tagent.android.core.Urls
 
 /**
- * App settings: the engines, notifications, skipping of splash ads and pop-ups, this phone's lock, the version and the update, and sign out. It changes only the lock switch itself; the
+ * App settings: the engines, notifications, skipping of splash ads and pop-ups, the floating ball, this phone's lock, the version and the update, and sign out. It changes only the lock switch itself; the
  * other actions are returned to MainActivity as a result code, because the web view lives there.
  */
 class SettingsActivity : AppCompatActivity() {
@@ -80,6 +85,9 @@ class SettingsActivity : AppCompatActivity() {
 
     /** The "VPN" section: built again when this screen comes back (the VPN may have been turned on or off meanwhile). */
     private var vpnBox: LinearLayout? = null
+
+    /** The "Floating ball" section: built again when this screen comes back (the person turns its service on in Android's settings). */
+    private var ballBox: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -178,6 +186,12 @@ class SettingsActivity : AppCompatActivity() {
         skipBox = skip
         buildSkipAds()
 
+        val ball = LinearLayout(this)
+        ball.orientation = LinearLayout.VERTICAL
+        list.addView(ball)
+        ballBox = ball
+        buildFloatBall()
+
         val vpn = LinearLayout(this)
         vpn.orientation = LinearLayout.VERTICAL
         list.addView(vpn)
@@ -221,6 +235,7 @@ class SettingsActivity : AppCompatActivity() {
         NotificationService.listener = { showConnectionState() }
         if (notifyBox != null) buildNotifications()
         if (skipBox != null) buildSkipAds()
+        if (ballBox != null) buildFloatBall()
         if (vpnBox != null) buildVpn()
     }
 
@@ -268,21 +283,21 @@ class SettingsActivity : AppCompatActivity() {
             if (!enabled) return
             connectionSubtitle = row(getString(R.string.settings_notify_state), stateText()).subtitle
 
-            if (!Notifier(this).allowed()) {
-                val blocked = row(getString(R.string.settings_notify_blocked), getString(R.string.settings_notify_blocked_detail)) { openNotificationSettings() }
-                blocked.action.visibility = View.VISIBLE
-                blocked.action.setText(R.string.settings_notify_open)
-                blocked.action.setOnClickListener { openNotificationSettings() }
-            }
             val power = getSystemService(Context.POWER_SERVICE) as PowerManager
             if (!power.isIgnoringBatteryOptimizations(packageName)) {
                 row(getString(R.string.settings_notify_background), getString(R.string.settings_notify_background_detail)) { askToIgnoreBatteryLimits() }
             }
             if (OemHint.needed(Build.MANUFACTURER)) {
                 row(getString(R.string.settings_notify_oem), getString(R.string.settings_notify_oem_detail)) { openAppDetails() }
+                // These makers keep sound, vibration, floating and lock-screen notifications as per-app switches the app cannot read or turn on.
+                val sound = row(getString(R.string.settings_quiet_oem), getString(R.string.settings_quiet_oem_detail)) { openNotificationSettings() }
+                sound.action.visibility = View.VISIBLE
+                sound.action.setText(R.string.settings_notify_open)
+                sound.action.setOnClickListener { openNotificationSettings() }
             }
             row(getString(R.string.settings_notify_test), getString(R.string.settings_notify_test_detail)) { sendTest() }
-            // Strong alerts ring like an incoming call ("Calls" in "Notifications" of docs/design/android-app.md).
+            showQuietReasons()
+            // Strong alerts ring like an incoming call ("Calls (strong alerts)" in docs/design/android-calls.md).
             if (Calls.needsFullScreenGrant(Build.VERSION.SDK_INT, Notifier(this).canUseFullScreen())) {
                 val grant = row(getString(R.string.settings_call_fullscreen), getString(R.string.settings_call_fullscreen_detail)) { openFullScreenSettings() }
                 grant.action.visibility = View.VISIBLE
@@ -290,10 +305,99 @@ class SettingsActivity : AppCompatActivity() {
                 grant.action.setOnClickListener { openFullScreenSettings() }
             }
             row(getString(R.string.settings_call_test), getString(R.string.settings_call_test_detail)) { testCall() }
+            showCallQuietReasons()
             row(getString(R.string.settings_call_oem), getString(R.string.settings_call_oem_detail)) { openAppDetails() }
         } finally {
             parent = null
         }
+    }
+
+    // ---- Why the phone stays quiet ("Why the phone stays quiet" in docs/design/android-calls.md) ----
+
+    /** True once "Send a test notification" was answered: then the section also says when Android reports nothing. */
+    private var testSent = false
+
+    /** Under "Send a test notification": one row per reason notices may stay quiet, most important first, each with "Open" to the page that fixes it. */
+    private fun showQuietReasons() {
+        Notifier(this).createChannels()
+        val reasons = QuietReasons.forNotices(QuietCheck.read(this))
+        if (reasons.isEmpty()) {
+            if (testSent) row(getString(R.string.settings_quiet_none), getString(R.string.settings_quiet_none_detail)) { openNotificationSettings() }
+            return
+        }
+        for (reason in reasons) quietRow(reason, call = false)
+    }
+
+    /** Under "Test call": why a call will not ring or vibrate (blocked notifications are already said under the test notification). */
+    private fun showCallQuietReasons() {
+        for (reason in callQuietReasons().filter { it.kind != QuietKind.APP_BLOCKED }) quietRow(reason, call = true)
+    }
+
+    private fun callQuietReasons() = QuietReasons.forCalls(QuietCheck.read(this))
+
+    private fun quietRow(reason: QuietReason, call: Boolean) {
+        val (title, detail) = quietText(reason, call)
+        val open = { openFirst(QuietCheck.intentsFor(this, reason)) }
+        val item = row(title, detail, open)
+        if (reason.kind != QuietKind.RINGER_VIBRATE) item.title.setTextColor(getColor(R.color.error))
+        item.action.visibility = View.VISIBLE
+        item.action.setText(R.string.settings_notify_open)
+        item.action.setOnClickListener { open() }
+    }
+
+    private fun quietText(reason: QuietReason, call: Boolean): Pair<String, String> {
+        val names = channelNames(reason.channels)
+        return when (reason.kind) {
+            QuietKind.APP_BLOCKED -> getString(R.string.settings_notify_blocked) to getString(R.string.settings_notify_blocked_detail)
+            QuietKind.CHANNEL_BLOCKED -> getString(R.string.settings_quiet_channel_blocked, names) to getString(R.string.settings_quiet_channel_blocked_detail)
+            QuietKind.CHANNEL_LOW -> getString(R.string.settings_quiet_channel_low, names) to getString(R.string.settings_quiet_channel_low_detail)
+            QuietKind.CHANNEL_NO_SOUND -> getString(R.string.settings_quiet_channel_no_sound, names) to getString(R.string.settings_quiet_channel_no_sound_detail)
+            QuietKind.DO_NOT_DISTURB ->
+                if (call) getString(R.string.settings_quiet_call_dnd) to getString(R.string.settings_quiet_call_dnd_detail)
+                else getString(R.string.settings_quiet_dnd) to getString(R.string.settings_quiet_dnd_detail)
+            QuietKind.RINGER_SILENT ->
+                if (call) getString(R.string.settings_quiet_call_silent) to getString(R.string.settings_quiet_call_silent_detail)
+                else getString(R.string.settings_quiet_silent) to getString(R.string.settings_quiet_silent_detail)
+            QuietKind.RINGER_VIBRATE ->
+                if (call) getString(R.string.settings_quiet_call_vibrate) to getString(R.string.settings_quiet_call_vibrate_detail)
+                else getString(R.string.settings_quiet_vibrate) to getString(R.string.settings_quiet_vibrate_detail)
+            QuietKind.VOLUME_OFF -> getString(R.string.settings_quiet_volume) to getString(R.string.settings_quiet_volume_detail)
+            QuietKind.RING_VOLUME_OFF -> getString(R.string.settings_quiet_call_volume) to getString(R.string.settings_quiet_call_volume_detail)
+        }
+    }
+
+    /** “Messages”, “Messages” and “Needs you”, “Messages”, “Needs you” and “Updates”. */
+    private fun channelNames(channels: List<NoticeChannel>): String {
+        val names = channels.map {
+            getString(
+                R.string.settings_quiet_channel_name,
+                getString(
+                    when (it) {
+                        NoticeChannel.NEEDS_YOU -> R.string.notify_channel_needs_you
+                        NoticeChannel.UPDATES -> R.string.notify_channel_updates
+                        NoticeChannel.MESSAGES -> R.string.notify_channel_messages
+                        NoticeChannel.CALLS -> R.string.notify_channel_calls
+                    },
+                ),
+            )
+        }
+        if (names.size <= 1) return names.firstOrNull() ?: ""
+        return getString(R.string.settings_quiet_and, names.dropLast(1).joinToString(", "), names.last())
+    }
+
+    /** Opens the first of [intents] that the phone has (a maker may lack a page). */
+    private fun openFirst(intents: List<Intent>) {
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                return
+            } catch (e: android.content.ActivityNotFoundException) {
+                // Try the next page.
+            } catch (e: SecurityException) {
+                // A page the phone does not let apps open: try the next one.
+            }
+        }
+        Toast.makeText(this, R.string.page_no_browser, Toast.LENGTH_SHORT).show()
     }
 
     // ---- VPN ("The VPN screen" in docs/design/android-vpn.md) ----
@@ -389,6 +493,63 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun openAccessibilitySettings() = startSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
 
+    // ---- Floating ball (docs/design/android-floating-ball.md) ----
+
+    /** Whether an accessibility service of this app is turned on in Android's settings. */
+    private fun accessibilityServiceOn(name: String): Boolean {
+        val manager = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
+        return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
+            val service = it.resolveInfo.serviceInfo
+            service.packageName == packageName && service.name == name
+        }
+    }
+
+    private fun buildFloatBall() {
+        val box = ballBox ?: return
+        box.removeAllViews()
+        parent = box
+        try {
+            section(R.string.settings_float_ball)
+            row(getString(R.string.settings_float_ball_intro), null)
+            val on = accessibilityServiceOn(FloatBallService::class.java.name)
+            val state = row(getString(R.string.settings_skip_state), getString(if (on) R.string.settings_skip_state_on else R.string.settings_skip_state_off)) { openAccessibilitySettings() }
+            state.action.visibility = View.VISIBLE
+            state.action.setText(R.string.settings_skip_open)
+            state.action.setOnClickListener { openAccessibilitySettings() }
+            // Android 13 and later grey the switch out for an app from outside a store: the same hint as for skipping ads.
+            if (!on && Build.VERSION.SDK_INT >= 33) {
+                val hint = row(getString(R.string.settings_skip_restricted), getString(R.string.settings_skip_restricted_detail)) { openAppDetails() }
+                hint.action.visibility = View.VISIBLE
+                hint.action.setText(R.string.settings_skip_restricted_open)
+                hint.action.setOnClickListener { openAppDetails() }
+            }
+            val settings = FloatBallSettings(PrefsStore(this, FloatBallSettings.PREFS))
+            val show = row(getString(R.string.settings_float_ball_show), getString(R.string.settings_float_ball_show_detail))
+            show.toggle.visibility = View.VISIBLE
+            show.toggle.contentDescription = getString(R.string.settings_float_ball_show)
+            show.toggle.isChecked = settings.show
+            show.view.setOnClickListener { show.toggle.performClick() }
+            show.toggle.setOnClickListener {
+                settings.show = show.toggle.isChecked
+                FloatBallHub.settingsChanged()
+            }
+            // How each form works, with its icon (the ball's own drawables).
+            for ((icon, title, detail) in listOf(
+                Triple(R.drawable.ic_ball_normal, R.string.settings_float_ball_normal, R.string.settings_float_ball_normal_detail),
+                Triple(R.drawable.ic_ball_wheel, R.string.settings_float_ball_wheel, R.string.settings_float_ball_wheel_detail),
+                Triple(R.drawable.ic_ball_mouse, R.string.settings_float_ball_mouse, R.string.settings_float_ball_mouse_detail),
+            )) {
+                val item = row(getString(title), getString(detail))
+                val drawable = androidx.core.content.ContextCompat.getDrawable(this, icon)?.mutate()
+                drawable?.setTint(getColor(R.color.on_surface_medium))
+                item.title.setCompoundDrawablesRelativeWithIntrinsicBounds(drawable, null, null, null)
+                item.title.compoundDrawablePadding = (16 * resources.displayMetrics.density).toInt()
+            }
+        } finally {
+            parent = null
+        }
+    }
+
     private fun manageRules() {
         setResult(RESULT_MANAGE_RULES)
         finish()
@@ -457,6 +618,8 @@ class SettingsActivity : AppCompatActivity() {
             null, null, null, null, false, Notices.MODE_CALL,
         )
         CallRinger.ring(this, notice, store.engine?.urls ?: emptyList())
+        // Say at once when the phone will stay quiet (the same rule the ringing follows), most important reason first.
+        callQuietReasons().firstOrNull()?.let { Toast.makeText(this, quietText(it, call = true).first, Toast.LENGTH_LONG).show() }
     }
 
     private fun openAppDetails() {
@@ -493,6 +656,9 @@ class SettingsActivity : AppCompatActivity() {
             val message = (body?.get("message") as? String)?.take(200)
             Live.post {
                 if (isFinishing || isDestroyed) return@post
+                // Read Android's state again, so the rows under the test say why the phone may stay quiet (or that Android reports nothing).
+                testSent = true
+                buildNotifications()
                 when {
                     answer != null && answer.status == 200 && body?.get("ok") != false && message != null -> Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                     message != null -> Toast.makeText(this, getString(R.string.settings_notify_test_failed, message), Toast.LENGTH_LONG).show()

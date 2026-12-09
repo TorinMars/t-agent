@@ -27,6 +27,11 @@
 // The handle keeps the pointer capture of the finger, so the terminal under the ball never scrolls, pans, long-presses or double-tap-selects while it
 // is used; this chunk follows that pointer on the document. The moving parts are set on the elements directly (a frame per finger move, no React
 // render). The first time it can be used on a device a hint near the handle says how (`HINT_KEY`, 4 s, once).
+// Inside the Android app with its floating ball on ("The page side" in docs/design/android-floating-ball.md) the handle is hidden: the app's ball
+// scrolls the terminal (its Wheel form) and, in its Mouse form, makes the terminal a trackpad: a one-finger drag on the terminal moves the cursor
+// (drawn as for the ball), and the app's ball is the button (`window.TAMouse.receive`: down, up, click). The press, the selection, the copy and the
+// program's mouse are the ball's own (press, select, report, release below). Browsers, computers and the other apps have no `tagentBall` listener:
+// nothing of this runs there.
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
@@ -40,7 +45,7 @@ import { localGet, localSet } from './local-keys.mjs';
 import {
   BALL_SIZE, DWELL_IDLE, GLIDE_MS, HANDLE, HOLD_MS, SNAP_MS, SPRING_MS, STALE_MS, ballFor, barAnchor, buttonMode, cellFromPoint, clampCentre, cursorFor,
   dwellProgress, dwellStep, gestureArea, glideTarget, handleAxis, handleCentre, heldStill, intersect, joinSelection, parsePlace, programReports, scrollSpeed,
-  scrollStep, selectionRange, serializePlace, snapPlace, springPull, springSpeed, stretchProgress, stretchShape,
+  scrollStep, selectionRange, serializePlace, snapPlace, springPull, springSpeed, stretchProgress, stretchShape, ballMessage, carryLines, padDelta,
 } from './mouse-ball-model.mjs';
 
 const RING_R = 29; // the dwell ring, just outside the ball
@@ -59,7 +64,15 @@ const HINT_MS = 4000;
 const HINT_TEXT = { right: 'Drag to scroll, slide left for the mouse', left: 'Drag to scroll, slide right for the mouse' };
 const MOVE_TEXT = 'Let go: it snaps to the nearest edge'; // the pill while the handle is moved
 const STATUS = { wait: 'Hold still to press', page: 'Selecting in the page', program: 'Mouse sent to the program' }; // what the ball is doing, shown at the top of the terminal
+const BALL_WAIT_MS = 1500; // inside the Android app: the handle stays hidden until the app said whether its floating ball is on, at most this long
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// A web message listener of the app (WebView puts it on the window under its name), or null in a browser and in the other apps.
+function appListener(name) {
+  try {
+    const app = Object.prototype.hasOwnProperty.call(window, name) ? window[name] : null;
+    return app && app !== window && typeof app.postMessage === 'function' ? app : null;
+  } catch { return null; }
+}
 const trackingOf = term => (term.modes ? term.modes.mouseTrackingMode : 'none');
 const rectOf = el => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
 function viewportRect() {
@@ -92,6 +105,14 @@ function control(nodes, ui) {
   let hold = null; // a finger on the handle that has not pulled the ball out: { id, from, last, side, axis, timer, moving, grab, area, centre, scroll }
   let snapTimer = 0; // the handle glides back to its place (after a move or a scroll): it is not placed meanwhile
   let scrollFrame = 0; // requestAnimationFrame id while the handle scrolls
+  // The Android app's floating ball: its `tagentBall` listener, whether the ball is on (null: the app has not said yet) and its form.
+  const ballApp = appListener('tagentBall');
+  let ballOn = ballApp ? null : false;
+  let ballForm = 'normal';
+  let ballReported = '';
+  let ballCarry = 0; // the fraction of a line the app's wheel scrolled
+  let padFinger = null; // the trackpad's finger: { id, x, y, at, copy }
+  let padCursor = null; // the trackpad's cursor, kept while the terminal is covered or switched
   const setState = (name, mode = '') => {
     ball.dataset.state = name; // idle, stretch, drag, pressed, glide
     overlay.dataset.state = name;
@@ -208,7 +229,7 @@ function control(nodes, ui) {
       // cell of the press (a hover, sent by xterm only in mode 1003 and not twice for one cell), then the button goes down.
       // The haptic tick comes first: on iOS it toggles a hidden switch, which takes the focus from the terminal (ESC[O) and gives it back (ESC[I). Played
       // after the press, that pair of focus reports sat between the press and the first drag, which a real mouse never sends (found with `cat -v` on a phone).
-      keyTick();
+      if (!drag.app) keyTick(); // the app's ball vibrates by itself
       if (term.textarea && document.activeElement !== term.textarea) term.focus();
       report('mousemove', 0);
       report('mousedown', 1);
@@ -224,7 +245,7 @@ function control(nodes, ui) {
     setState('pressed', 'page');
     setStatus('page');
     setRing(1);
-    keyTick();
+    if (!drag.app) keyTick();
   }
 
   // ── Out of the handle: the stretch, then the ball ──
@@ -319,7 +340,8 @@ function control(nodes, ui) {
   // Every frame while the ball is out: the dwell clock and the ring, then the scrolling near the top or bottom edge with the button down.
   function tick() {
     frame = 0;
-    if (!drag || drag.phase !== 'ball') return;
+    if (!drag || (drag.phase !== 'ball' && drag.phase !== 'pad')) return;
+    if (drag.phase === 'pad' && !drag.anchor && !drag.program) return; // the trackpad scrolls only while its button is down
     const now = performance.now();
     const dt = Math.max(0, Math.min(100, now - drag.last));
     drag.last = now;
@@ -385,6 +407,7 @@ function control(nodes, ui) {
   }
   function cancel(event) {
     if (!drag || (event && event.pointerId !== undefined && event.pointerId !== drag.id)) return;
+    if (drag.phase === 'pad') { padLetGo(false); return; } // a held button goes up, nothing is copied; the trackpad stays
     if (drag.anchor) drag.geo.target.term.clearSelection(); // nothing was copied, so nothing stays selected
     end();
   }
@@ -449,7 +472,8 @@ function control(nodes, ui) {
   function placeHandle() {
     if ((hold && (hold.moving || hold.scroll)) || snapTimer) return handleGeometry();
     const geo = handleGeometry();
-    if (!geo) {
+    reportBall(geo ? 'terminal' : 'none');
+    if (!geo || ballOn !== false) { // no terminal, or the app's floating ball is on (or not known yet)
       if (handle.style.display !== 'none') { cancelHold(); handle.style.display = 'none'; }
       reportGesture('none');
       return null;
@@ -675,6 +699,165 @@ function control(nodes, ui) {
     snapTimer = setTimeout(() => { snapTimer = 0; handle.dataset.state = 'idle'; placeHandle(); }, SPRING_MS + 50); // a little after the transition's last frame
   }
 
+  // ── The Android app's floating ball ("The page side" in docs/design/android-floating-ball.md) ──
+  // The page tells the app whether a terminal is shown (`tagentBall`: 'terminal' or 'none', only when it changes); the app answers with the ball's
+  // state and sends the button and the wheel's scroll through window.TAMouse.receive.
+  function reportBall(value) {
+    if (!ballApp || value === ballReported) return;
+    ballReported = value;
+    try { ballApp.postMessage(value); } catch { /* the app went away */ }
+  }
+  const padWanted = () => ballOn === true && ballForm === 'mouse';
+  const padClamp = (point, geo) => ({
+    x: Math.min(geo.bounds.right - 0.5, Math.max(geo.bounds.left, point.x)),
+    y: Math.min(geo.bounds.bottom - 0.5, Math.max(geo.bounds.top, point.y)),
+  });
+  // The trackpad's cursor: the ball's cursor alone, without a ball or a dashed line.
+  function drawPad() {
+    drag.ball = drag.cursor;
+    drawCursor('1');
+    line.style.opacity = '0';
+  }
+  // The Mouse form came (or a terminal was shown in it): the terminal is a trackpad. The cursor starts in the middle of the visible cells, or where
+  // it was.
+  function padOn() {
+    if (drag || hold || !padWanted()) return;
+    const geo = geometry(ui);
+    if (!geo) return;
+    settle();
+    hideHint();
+    const start = padCursor || { x: (geo.bounds.left + geo.bounds.right) / 2, y: (geo.bounds.top + geo.bounds.bottom) / 2 };
+    drag = {
+      id: null, geo, phase: 'pad', app: true, from: null, side: place.edge, width: HANDLE.width, root: null, scale: 1, start: null, grab: null, dwell: DWELL_IDLE,
+      anchor: null, range: null, program: null, hover: localGet(PROGRAM_KEY) !== 'off', output: null, carry: 0, last: performance.now(), ball: null, cursor: padClamp(start, geo),
+    };
+    setState('pad');
+    drawPad();
+    listenPad(true);
+    hover();
+  }
+  function padOff() {
+    if (!drag || drag.phase !== 'pad') return;
+    padLetGo(false);
+    padCursor = drag.cursor;
+    listenPad(false);
+    padFinger = null;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    drag = null;
+    setState('idle');
+    setRing(0);
+    setStatus(null);
+  }
+  // The button goes up. In program mode the program gets the release (after the gesture mark for its own copy when it is the person's release).
+  // In page mode the selection is copied (`copy`) at the lift of the trackpad finger when it is still down (a lift is a user activation, which the
+  // clipboard needs; the app's message is not), else now (refused by the browser, the refusal bar finishes it).
+  function padLetGo(copy) {
+    if (!drag || drag.phase !== 'pad') return;
+    if (drag.program) {
+      if (copy && drag.program.gesture) drag.program.gesture();
+      release();
+    } else if (drag.anchor) {
+      const { term, copy: write } = drag.geo.target;
+      const text = copy && term.hasSelection() && drag.range ? textOf(term, drag.range) : '';
+      if (!copy) term.clearSelection();
+      if (text) { if (padFinger) padFinger.copy = { text, write }; else void write(text); }
+    }
+    if (drag.output) drag.output.dispose();
+    Object.assign(drag, { anchor: null, range: null, program: null, output: null, carry: 0 });
+    setState('pad');
+    setRing(0);
+    setStatus(null);
+    drawPad();
+  }
+  function padButton(action) {
+    if (!drag || drag.phase !== 'pad') return;
+    const down = Boolean(drag.anchor || drag.program);
+    if (action === 'up') { if (down) padLetGo(true); return; }
+    if (down) return;
+    if (!same()) { padOff(); return; }
+    drag.cursor = padClamp(drag.cursor, drag.geo);
+    press(); // at the cursor: the page's selection, or the program's mouse
+    if (action === 'click') { padLetGo(true); return; }
+    drag.last = performance.now();
+    if (!frame) frame = requestAnimationFrame(tick);
+  }
+  // The trackpad finger moved by (dx, dy) in dt ms: the cursor moves (faster for a fast finger), and selects or drags while the button is down.
+  function padMoveBy(dx, dy, dt) {
+    if (!same()) { padOff(); return; }
+    const d = padDelta(dx, dy, dt);
+    drag.cursor = padClamp({ x: drag.cursor.x + d.x, y: drag.cursor.y + d.y }, drag.geo);
+    drawPad();
+    if (drag.anchor) select();
+    else if (drag.program) { if (drag.program.reports.motion) report('mousemove', 1); }
+    else hover();
+  }
+  const inTerminal = target => { const box = document.getElementById('h5-terminal'); return Boolean(box && target instanceof Node && box.contains(target)); };
+  const swallow = event => { event.stopImmediatePropagation(); if (event.cancelable) event.preventDefault(); };
+  // The touches on the terminal while it is a trackpad, taken on the window before anything of the terminal (its scrolling, panning, taps, links,
+  // keyboard) sees them. The first finger drives the cursor; other fingers do nothing.
+  function padTouch(event) {
+    if (!drag || drag.phase !== 'pad' || !inTerminal(event.target)) return;
+    swallow(event);
+    if (event.type === 'touchstart') {
+      if (!padFinger) { const t = event.changedTouches[0]; padFinger = { id: t.identifier, x: t.clientX, y: t.clientY, at: event.timeStamp, copy: null }; }
+      return;
+    }
+    const touch = padFinger && [...event.changedTouches].find(t => t.identifier === padFinger.id);
+    if (!touch) return;
+    if (event.type === 'touchmove') {
+      const dt = Math.max(1, event.timeStamp - padFinger.at);
+      const dx = touch.clientX - padFinger.x;
+      const dy = touch.clientY - padFinger.y;
+      Object.assign(padFinger, { x: touch.clientX, y: touch.clientY, at: event.timeStamp });
+      if (dx || dy) padMoveBy(dx, dy, dt);
+      return;
+    }
+    const waiting = padFinger.copy; // the copy of a release that came while this finger was down
+    padFinger = null;
+    if (waiting) void waiting.write(waiting.text);
+  }
+  // The pointer, mouse and click events of a real touch on the trackpad go nowhere. The ball's own events (untrusted, on xterm's screen) pass.
+  const padBlock = event => { if (event.isTrusted && drag && drag.phase === 'pad' && inTerminal(event.target)) swallow(event); };
+  const padEvents = [
+    ['touchstart', padTouch], ['touchmove', padTouch], ['touchend', padTouch], ['touchcancel', padTouch], ['pointerdown', padBlock], ['pointermove', padBlock],
+    ['pointerup', padBlock], ['pointercancel', padBlock], ['mousedown', padBlock], ['mouseup', padBlock], ['click', padBlock], ['dblclick', padBlock], ['contextmenu', padBlock],
+  ];
+  function listenPad(on) {
+    for (const [type, handler] of padEvents) {
+      if (on) window.addEventListener(type, handler, { capture: true, passive: false });
+      else window.removeEventListener(type, handler, { capture: true });
+    }
+  }
+  // The Wheel form's scroll: whole lines with the fraction carried, the same steps as the handle's scroll (the alternate buffer gets wheel events).
+  function ballScroll(dp) {
+    const target = ui.actions.mouseBallTarget ? ui.actions.mouseBallTarget() : null;
+    if (!target || !ballOn) return;
+    const step = carryLines(ballCarry, dp, rowHeight(target));
+    ballCarry = step.carry;
+    if (step.lines) scrollLines(target, step.lines);
+    if (drag && drag.phase === 'pad' && drag.anchor && same()) select(); // a held selection follows the scroll
+  }
+  function receiveBall(raw) {
+    const message = ballMessage(raw);
+    if (!message) return false;
+    if (message.type === 'state') {
+      clearTimeout(ballWait);
+      ballWait = 0;
+      ballOn = message.on;
+      ballForm = message.form;
+      if (ballOn) { if (drag && drag.phase !== 'pad') cancel(); cancelHold(); hideHint(); }
+      if (padWanted()) padOn(); else padOff();
+      placeHandle();
+    } else if (message.type === 'button') {
+      padButton(message.action);
+    } else {
+      ballScroll(message.dp);
+    }
+    return true;
+  }
+  let ballWait = ballApp ? setTimeout(() => { ballWait = 0; if (ballOn === null) { ballOn = false; schedulePlace(); } }, BALL_WAIT_MS) : 0;
+
   // ── The first-time hint (next to the handle) ──
   function hideHint() {
     clearTimeout(hintTimer);
@@ -698,13 +881,21 @@ function control(nodes, ui) {
   function check() {
     watchBox();
     const geo = placeHandle();
+    if (drag && drag.phase === 'pad') { if (same()) { drag.cursor = padClamp(drag.cursor, drag.geo); drawPad(); } else padOff(); return; }
     if (drag) { if (!same()) cancel(); return; } // a terminal that went away while the finger was still
+    if (padWanted()) { padOn(); return; }
     if (hinted || hold || glide || snapTimer || !geo || handle.style.display === 'none') return;
     showHint(geo);
   }
 
   // Test hook: whether the handle is scrolling now (a frame is pending).
   window.__h5HandleScrolling = () => Boolean(scrollFrame);
+  // The app's half of the bridge (FloatBallHub.kt runs `window.TAMouse && window.TAMouse.receive({...})`). Only inside the Android app.
+  const tamouse = ballApp ? {
+    receive: receiveBall,
+    state: () => ({ on: ballOn, form: ballForm, pad: Boolean(drag && drag.phase === 'pad'), cursor: drag && drag.phase === 'pad' ? { ...drag.cursor } : null }),
+  } : null;
+  if (tamouse) window.TAMouse = tamouse;
   document.addEventListener('pointerdown', touched, true);
   window.addEventListener('pagehide', away);
   window.addEventListener('blur', blurred);
@@ -727,6 +918,10 @@ function control(nodes, ui) {
   return {
     dispose() {
       cancel();
+      padOff();
+      clearTimeout(ballWait);
+      reportBall('none');
+      if (tamouse && window.TAMouse === tamouse) delete window.TAMouse;
       settle();
       hideHint();
       reportGesture('none');
@@ -763,7 +958,7 @@ const BALL = theme => ({
 const OVERLAY = theme => ({
   position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', zIndex: theme.zIndex.speedDial, pointerEvents: 'none', overflow: 'visible', display: 'none',
   color: theme.palette.common.white,
-  '&[data-state="stretch"], &[data-state="drag"], &[data-state="pressed"]': { display: 'block' },
+  '&[data-state="stretch"], &[data-state="drag"], &[data-state="pressed"], &[data-state="pad"]': { display: 'block' },
   '&[data-state="pressed"]': { color: theme.palette.primary.main },
   '& .h5-mouse-ball-line': { stroke: alpha(theme.palette.common.white, 0.45), strokeWidth: 1.5, strokeDasharray: '3 4' },
   '& .h5-mouse-ball-tail': { stroke: alpha(theme.palette.common.white, 0.3), strokeLinecap: 'round' }, // the stretched handle

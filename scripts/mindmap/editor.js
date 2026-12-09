@@ -366,6 +366,11 @@ export async function createEditor(host, doc, handlers) {
     focus() { mind.container.focus({ preventScroll: true }); },
     getView,
     getDoc() { return plainDoc(JSON.parse(mind.getDataString())); },
+    // The root topic's text now (the map's title follows it while the two are the same), without copying the document.
+    rootText() {
+      const data = mind.isFocusMode && mind.nodeDataBackup ? mind.nodeDataBackup : mind.nodeData; // the library's focus mode draws a branch as the root
+      return String((data && data.topic) || '');
+    },
     selected: current,
     canUndo: () => Boolean(mind.historyStack && mind.historyStack.canUndo),
     canRedo: () => Boolean(mind.historyStack && mind.historyStack.canRedo),

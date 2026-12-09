@@ -10,6 +10,7 @@ import { buildXmind, describeLost, XmindError, XMIND_LIMITS } from './xmind.mjs'
 import { FormatError, docFromNodes, firstRootTitle, importFile, parseOutline, toFreeMind, toMarkdown, toOpml, toOutlineText } from './formats.mjs';
 import { PasteError, topicsFromClipboard } from './clipboard.mjs';
 import { LAST_KEY, VIEWS_KEY, formatLast, parseLast, parseViews, rememberView, resolveLast, viewOf } from './view-memory.mjs';
+import mapTitle from '../../lib/mindmap-title.js';
 
 const tr = text => (typeof I18n !== 'undefined' ? I18n.t(text) : text);
 // The services whose maps are listed (`sources` of the mount options, in the one order of devices, by name): { key, label, base, online, instanceId }.
@@ -147,7 +148,7 @@ function sizeText(bytes) {
   const n = Number(bytes) || 0;
   return n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 102.4) / 10} KB` : `${Math.round(n / 104857.6) / 10} MB`;
 }
-const clipTitle = title => [...String(title || '').replace(/[\r\n]+/g, ' ').trim()].slice(0, 200).join(''); // the service takes 1 to 200 characters on one line
+const { clipTitle, titleAfterRootEdit } = mapTitle; // the service takes 1 to 200 characters on one line; the title follows the root topic (lib/mindmap-title.js)
 const safeFileName = (title, ext = 'xmind') => `${String(title || 'Mind map').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120).trim() || 'Mind map'}.${ext}`;
 // The file kinds of Import (chosen by content as well as by name, formats.mjs `importFile`) and the end of a name that is not part of the map's title.
 const IMPORT_ACCEPT = '.xmind,.mm,.opml,.md,.markdown,.txt';
@@ -466,6 +467,29 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     renderList();
     return Promise.all(listedSources().map(src => loadSource(src)));
   }
+  // The list is read again when it comes into view (the page visible again, the Mind maps tab shown again), so a map made elsewhere shows up then.
+  const refreshList = () => { if (!disposed && listShown()) void loadList(); };
+  // A map made here (New map, an import, a new copy) is in the list at once, the open one marked in the split view, and a list read in the background
+  // confirms it (and adds what only the service knows, such as "edited on"). The read is newer than any read started before the map was made, so an
+  // answer from before the create is ignored ("List after a create" in docs/design/mind-maps.md).
+  function addCreated(src, created) {
+    const list = lists.get(src.key);
+    if (list && list.status === 'ready' && created && typeof created.id === 'string') {
+      let size = 0;
+      try { size = new Blob([JSON.stringify(created)]).size; } catch { size = 0; }
+      const summary = { id: created.id, title: created.title, revision: created.revision, created_at: created.created_at, updated_at: created.updated_at, size };
+      lists.set(src.key, { ...list, maps: [summary, ...list.maps.filter(map => map.id !== created.id)] });
+    }
+    if (sourceByKey(src.key)) void loadSource(src); else renderList();
+  }
+  // The open map's title changed here: its row says so before the list is read again (the full-window list too, shown on the way back).
+  function patchListed(state) {
+    const list = lists.get(state.src.key);
+    if (!list || !Array.isArray(list.maps)) return;
+    let found = false;
+    const maps = list.maps.map(map => { if (map.id !== state.id) return map; found = true; return { ...map, title: state.title }; });
+    if (found) lists.set(state.src.key, { ...list, maps });
+  }
 
   // The engine tag of a row (`tagged`: more than one service is listed): the device's name cut to 8 characters in the colour its instance id gives it in
   // the task list (task-order.mjs), muted when the service is offline.
@@ -605,6 +629,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       const created = await call('POST', src.base, { title });
       noteCreated(src);
       showEditor(created, src);
+      addCreated(src, created);
     } catch (error) { say(messageFor(error, src), 'error'); }
   }
   function renameMap(src, map) {
@@ -665,6 +690,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   async function createFromDoc(src, title, doc, lost) {
     const created = await call('POST', src.base, { title: title || clipTitle(doc.nodeData.topic) || tr('Imported map'), data: doc });
     noteCreated(src);
+    addCreated(src, created);
     const dropped = lost ? describeLost(lost, tr) : [];
     say(dropped.length ? `${tr('Imported.')} ${dropped.join(', ')}` : tr('Imported'), dropped.length ? 'warning' : 'success');
     await openMap(src, created.id);
@@ -885,7 +911,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     setStatus('saved');
     pushLayers();
     canvas.replaceChildren();
-    const state = { id: map.id, src: { key: src.key, label: src.label, local: src.local, base: src.base }, title: map.title || '', editor: null, saver: null, leaving: false };
+    // `root`: the root topic's text as last seen, for the rule that the title follows the root topic while the two are the same.
+    const state = { id: map.id, src: { key: src.key, label: src.label, local: src.local, base: src.base }, title: map.title || '', root: doc.nodeData.topic, editor: null, saver: null, leaving: false };
     current = state;
     layout();
     void startEditor(state, map, doc, { restored, draftConflict });
@@ -930,15 +957,36 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     if (draftConflict) showDraftConflict(state, draftConflict);
   }
 
-  function markChanged(state) { if (state.saver) state.saver.touch(); updateBar(); }
+  function markChanged(state) {
+    followRoot(state);
+    if (state.saver) state.saver.touch();
+    if (state === current) updateBar();
+  }
+  // The title follows the root topic while the two are the same ("The title follows the root topic" in docs/design/mind-maps.md; the rule is
+  // lib/mindmap-title.js, the one the server applies to a save without a title). Any change counts: an edit, undo and redo, a paste. The title is saved
+  // with the map by the saver, as when it is typed in the title field.
+  function followRoot(state) {
+    if (!state.editor) return;
+    const root = state.editor.rootText();
+    if (root === state.root) return;
+    const title = titleAfterRootEdit(state.title, state.root, root);
+    if (clipTitle(root)) state.root = root;
+    if (title === state.title) return;
+    state.title = title;
+    if (state !== current) return;
+    if (document.activeElement !== titleField) titleField.value = title;
+    patchListed(state);
+    markCurrent();
+  }
 
   function commitTitle() {
     if (!current) return;
-    const value = titleField.value.trim();
+    const value = clipTitle(titleField.value);
     if (!value) { titleField.value = current.title; return; }
     if (value === current.title) return;
     current.title = value;
     if (current.saver) current.saver.touch();
+    patchListed(current);
     markCurrent();
   }
 
@@ -948,7 +996,9 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       const created = await call('POST', state.src.base, { title: clipTitle(`${title || tr('Untitled map')} ${tr('(copy)')}`), data: doc });
       clearDraft(state.src.key, state.id);
       await returnToList(true);
-      showEditor(created, state.src, { doc });
+      const src = sourceByKey(state.src.key) || state.src;
+      showEditor(created, src, { doc });
+      addCreated(src, created);
       say(tr('Saved as a new copy'), 'success');
     } catch (error) { say(messageFor(error, state.src), 'error'); }
   }
@@ -1147,7 +1197,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
 
   // ── Page events ──
   const onVisibility = () => {
-    if (document.visibilityState !== 'hidden') { if (current && current.saver) current.saver.wake(); void checkNewer().catch(() => {}); return; }
+    if (document.visibilityState !== 'hidden') { if (current && current.saver) current.saver.wake(); void checkNewer().catch(() => {}); refreshList(); return; }
     rememberCurrentView();
     if (current && current.saver) { current.editor && current.editor.finishEdit(); void current.saver.flush({ keepalive: true }); }
   };
@@ -1173,7 +1223,9 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     setSources: list => { if (!disposed) setSources(list); },
     // The tab is shown or hidden: hidden, a topic being edited is committed and the map is saved now; the open map and the list stay as they are.
     setActive: on => {
+      const was = active;
       active = Boolean(on);
+      if (active && !was) refreshList(); // the tab shown again: a map made elsewhere meanwhile shows up
       if (active || !current) return;
       rememberCurrentView();
       if (current.editor) current.editor.finishEdit();

@@ -46,7 +46,10 @@ Topics
   topic edit <map> <topic>
     --text T  --note N  --link URL
                          empty note or link
-                         removes it
+                         removes it; new root
+                         text renames a map
+                         whose title was the
+                         old root text
   topic mv <map> <topic> <new parent>
     --before T | --after T
   topic rm <map> <topic> --yes

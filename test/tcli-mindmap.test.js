@@ -368,11 +368,43 @@ test('topic edit: text, note, link; an empty note or link removes it', async () 
   assert.equal('note' in node, false);
   await ok('topic', 'edit', id, 'root', '--text', 'Edit map (root)');
   assert.equal((await service.get(id)).data.nodeData.topic, 'Edit map (root)');
-  assert.equal((await service.get(id)).title, 'Edit map', 'the root text is not the map title');
+  assert.equal((await service.get(id)).title, 'Edit map (root)', 'the title was the root text, so it follows it');
   assert.equal((await mm('topic', 'edit', id, item)).code, 1, 'nothing to change');
   assert.equal((await mm('topic', 'edit', id, item, '--text', ' ')).code, 1);
   assert.equal((await mm('topic', 'edit', id, 'Missing topic', '--text', 'x')).code, 3);
   await ok('rm', id, '--yes');
+});
+
+// "The title follows the root topic" in docs/design/mind-maps.md: the server applies the rule to tcli's saves (data without a title).
+test('topic edit root: the title follows the root while they are the same; rename makes them independent; create keeps root = title', async () => {
+  const id = idOf((await ok('create', 'Linked')).out);
+  const titleOf = async () => (await service.get(id)).title;
+  const rootOf = async () => (await service.get(id)).data.nodeData.topic;
+  await ok('topic', 'edit', id, 'root', '--text', 'Linked two');
+  assert.equal(await titleOf(), 'Linked two');
+  await ok('topic', 'add', id, 'root', 'A child');
+  assert.equal(await titleOf(), 'Linked two', 'another topic changes nothing');
+  await ok('rename', id, 'Own', 'title');
+  assert.equal(await rootOf(), 'Linked two', 'a rename changes the title only');
+  await ok('topic', 'edit', id, 'root', '--text', 'Third');
+  assert.deepEqual([await titleOf(), await rootOf()], ['Own title', 'Third'], 'not linked: the title stays');
+  await ok('rename', id, 'Third');
+  await ok('topic', 'edit', id, 'root', '--text', 'Fourth');
+  assert.equal(await titleOf(), 'Fourth', 'equal again: linked again');
+  const shown = JSON.parse((await ok('topic', 'edit', id, 'root', '--text', 'Fifth', '--json')).out);
+  assert.equal(shown.map, id);
+  assert.equal(await titleOf(), 'Fifth');
+  // A file whose root differs from the title: they are independent from the start.
+  const other = idOf((await ok('create', 'Named map', '--from', write('named.md', '# Its root\n\n- a\n'))).out);
+  await ok('topic', 'edit', other, 'root', '--text', 'New root');
+  assert.equal((await service.get(other)).title, 'Named map');
+  // The page's save sends its title, which is kept as sent.
+  const record = await service.get(id);
+  const answer = await api('PUT', `/${id}`, { body: { revision: record.revision, title: 'Page title', data: { ...record.data, nodeData: { ...record.data.nodeData, topic: 'Page root' } } } });
+  assert.equal(answer.status, 200);
+  assert.equal(answer.body.title, 'Page title');
+  await ok('rm', id, '--yes');
+  await ok('rm', other, '--yes');
 });
 
 test('topic mv: refuses the root and a move into its own branch; keeps the order; shifts summaries', async () => {

@@ -92,7 +92,8 @@ async function open(browser, w, { lang = 'en', app = null } = {}) {
   return { context, page };
 }
 async function openApps(page) {
-  await page.evaluate(() => window.H5UI.actions.openSettings());
+  // Inside an app the page's Settings button opens the app's native settings; the sheet opens as its "Service settings" (openServiceSettings).
+  await page.evaluate(() => (window.H5UI.actions.settingsInApp() ? window.H5UI.actions.openServiceSettings() : window.H5UI.actions.openSettings()));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   await openGroup(page, 'apps');
   await page.locator('#h5-sec-phone-apps, #h5-sec-android-app').first().waitFor();
@@ -112,7 +113,7 @@ const SCENARIOS = {
     assert.equal(await link.getAttribute('href'), 'https://b01.example.com');
     assert.equal(await link.getAttribute('target'), '_blank');
     assert.ok((await link.boundingBox()).height >= 44, 'a 44px target');
-    for (const part of ['#h5-sec-iphone-app', '#h5-sec-android-app', '#h5-sec-skip-rules', '#h5-sec-vpn']) assert.equal(await page.locator(part).count(), 0, `${part} is not drawn`);
+    for (const part of ['#h5-sec-iphone-app', '#h5-sec-android-app']) assert.equal(await page.locator(part).count(), 0, `${part} is not drawn`);
     assert.equal(await page.locator('#h5-app-gate').count(), 0, 'a browser is never covered');
     assert.equal(await noOverflow(page), true);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'phone-apps-note-412.png') });
@@ -133,7 +134,7 @@ const SCENARIOS = {
     await page.locator('#h5-app-gate-title').waitFor();
     assert.equal(await text(page, '#h5-app-gate-title'), 'Sign in to the main engine');
     assert.equal(await text(page, '#h5-app-gate-text'), 'The T-Agent app works only with B01, the main engine. This engine can no longer be used in the app.');
-    assert.equal(await text(page, '#h5-app-gate-steps'), 'To keep using the app, make a pairing code in Settings › Apps on B01. Then open App settings here, choose Connect to another T-Agent and scan the code. App settings also has Sign out of this app.');
+    assert.equal(await text(page, '#h5-app-gate-steps'), 'To keep using the app, make a pairing code in Settings › Apps on B01. Then open App settings here, choose Account and security › Connect to another T-Agent and scan the code. Account and security also has Sign out of this app.');
     const paper = await page.locator('#h5-app-gate .MuiDialog-paper').boundingBox();
     assert.deepEqual([paper.x, paper.y, paper.width, paper.height], [0, 0, 412, 915], 'full screen');
     assert.equal(await page.locator('#h5-app-gate-title').evaluate(node => node.tagName), 'H2');

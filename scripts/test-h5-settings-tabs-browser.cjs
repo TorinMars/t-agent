@@ -162,7 +162,7 @@ const groupsReady = {
   plugins: () => document.querySelector('#h5-plugins-notifiers') && document.querySelector('#h5-attention-widget-language'),
   'usage-data': () => document.getElementById('h5-usage-enabled') || document.getElementById('h5-usage-data'),
   info: () => document.getElementById('h5-info-version') || document.getElementById('h5-workdir'),
-  apps: () => document.getElementById('h5-sec-vpn') || document.getElementById('h5-sec-phone-apps'),
+  apps: () => document.getElementById('h5-android-app-moved') || document.getElementById('h5-sec-phone-apps'),
   'plugin-management': () => document.querySelector('#h5-plugins-listeners') && document.querySelector('#h5-attention-widget-enabled, #h5-attention-widget-language'),
   'sound-vibration': () => document.getElementById('h5-sec-key-haptics'),
   connection: () => document.getElementById('h5-engine-list') ? document.getElementById('h5-peer-fs-enabled') : false,
@@ -201,7 +201,7 @@ const EXPECTED = {
     info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code'], marks: ['#h5-shown-devices'] },
     // "iPhone app" pairs the app with this device (IphoneApp.jsx): this device's tab only, and only while this engine serves the phone apps (no main
     // engine is marked here, or it is this one).
-    apps: { headings: ['iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)'], marks: [] },
+    apps: { headings: ['iPhone app', 'Android app'], marks: [] },
     'plugin-management': { headings: ['Plugins', 'Browser extension', 'Desktop window (macOS)', 'Agent skills'], marks: ['#h5-plugins-listeners', '#h5-plugins-tab-market', '#h5-attention-widget-enabled'] },
     // Vibration on key taps and the reminder sound are kept in this browser: drawn in every device tab as this device's own.
     'sound-vibration': { headings: ['Vibration on key taps', 'Reminders on this device'], marks: ['#h5-attention-sound'] },

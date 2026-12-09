@@ -1,6 +1,6 @@
 package local.tagent.android.core
 
-// The pure rules of "Skipping splash ads and pop-ups" ("Skipping splash ads and pop-ups" in docs/design/android-app.md): what a skip button is, which
+// The pure rules of "Skipping splash ads and pop-ups" ("Skipping splash ads and pop-ups" in docs/design/android-skip-ads.md): what a skip button is, which
 // nodes a pop-up rule may tap, when the service may act and how often. No android.* import: the service (SkipAdService.kt) turns an accessibility node
 // into a [SkipNode] and carries out the decision; everything that can be a function is here, with tests (SkipAdTest.kt).
 

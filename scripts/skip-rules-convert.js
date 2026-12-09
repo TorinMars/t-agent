@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Converts a LiTiaotiao custom rule file into the rule format of T-Agent's Android app ("Converter" in docs/design/android-app.md). The same converter as the
+// Converts a LiTiaotiao custom rule file into the rule format of T-Agent's Android app ("Converter" in docs/design/android-skip-ads.md). The same converter as the
 // import of the page (lib/skip-rules-litiaotiao.js); nothing is stored and nothing is sent anywhere except the one request for an address.
 const fs = require('node:fs');
 const importer = require('../lib/skip-rules-import');

@@ -28,6 +28,7 @@ import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import local.tagent.android.core.AddressRow
+import local.tagent.android.core.AppSettings
 import local.tagent.android.core.AppUpdate
 import local.tagent.android.core.BackGuard
 import local.tagent.android.core.EngineStore
@@ -46,6 +47,7 @@ import local.tagent.android.core.ReachabilityAction
 import local.tagent.android.core.ReachabilityController
 import local.tagent.android.core.ReachabilityState
 import local.tagent.android.core.SavedEngine
+import local.tagent.android.core.SettingsItem
 import local.tagent.android.core.Urls
 import kotlin.math.max
 
@@ -121,7 +123,22 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         when (result.resultCode) {
             SettingsActivity.RESULT_CONNECT_ANOTHER -> showConnect()
             SettingsActivity.RESULT_SIGNED_OUT -> signOut()
-            SettingsActivity.RESULT_MANAGE_RULES -> openNotice("/?settings=android-app")
+            SettingsActivity.RESULT_SERVICE_SETTINGS -> openServiceSettings()
+        }
+    }
+
+    /**
+     * "Service settings" of App settings: the page's own Settings. The page opens it in place when it shows the engine's page (AppSettings.SERVICE_SETTINGS_SCRIPT);
+     * otherwise the app loads `/?settings=service`, at once or once the engine is reachable.
+     */
+    private fun openServiceSettings() {
+        val showing = (controller?.state as? ReachabilityState.Showing) != null
+        if (!showing) {
+            openNotice(AppSettings.SERVICE_SETTINGS_PATH)
+            return
+        }
+        page.runAppScript(AppSettings.SERVICE_SETTINGS_SCRIPT) { answer ->
+            if (!AppSettings.serviceSettingsOpened(answer)) openNotice(AppSettings.SERVICE_SETTINGS_PATH)
         }
     }
 
@@ -359,7 +376,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
                 // A notification is used once: a recreated activity must not open it again.
                 intent.action = null
                 intent.removeExtra(EXTRA_NOTICE_TARGET)
-                val run = { if (action == ACTION_OPEN_SETTINGS) onSettingsRequested() else openNotice(target) }
+                // "Turn off" of the permanent notification opens App settings › Notifications.
+                val run = { if (action == ACTION_OPEN_SETTINGS) openAppSettings(SettingsItem.NOTIFICATIONS) else openNotice(target) }
                 if (lockView.visibility == View.VISIBLE) deferredAction = run else run()
                 return
             }
@@ -493,14 +511,18 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         }
     }
 
-    override fun onSettingsRequested() {
+    override fun onSettingsRequested() = openAppSettings(null)
+
+    /** App settings (its first level), and on top of it the screen of [item] when one is given. */
+    private fun openAppSettings(item: SettingsItem?) {
         if (lockView.visibility == View.VISIBLE) return
         val engine = controller?.target ?: store.engine
         val connected = (controller?.state as? ReachabilityState.Showing)?.url
         settingsLauncher.launch(
             Intent(this, SettingsActivity::class.java)
                 .putExtra(SettingsActivity.EXTRA_ENGINE, engine?.let { SavedEngine.encode(it) })
-                .putExtra(SettingsActivity.EXTRA_CONNECTED, connected),
+                .putExtra(SettingsActivity.EXTRA_CONNECTED, connected)
+                .putExtra(SettingsActivity.EXTRA_OPEN, item?.name),
         )
     }
 

@@ -26,7 +26,7 @@ The user's rule (2026-12-06): the app is built on T01 only (no K01, no cloud bui
 3. Write `apps/ios/Signing.local.xcconfig` (git-ignored) with `TAGENT_TEAM = <team id>` and a unique `TAGENT_BUNDLE_ID` (a free Apple ID cannot use an id someone else registered).
 4. Connect the iPhone, turn on Developer Mode on it, open `apps/ios/T-Agent.xcodeproj`, choose the iPhone and Run.
 
-A free Apple ID signs the app for 7 days: then it stops opening until it is run from Xcode again (App settings shows the date). The paid program signs it for a year and allows push notifications and TestFlight. The version is `app_version` of `VERSION.json`, written into the built Info.plist by a build phase.
+A free Apple ID signs the app for 7 days: then it stops opening until it is run from Xcode again (Settings › About shows the date). The paid program signs it for a year and allows push notifications and TestFlight. The version is `app_version` of `VERSION.json`, written into the built Info.plist by a build phase.
 
 Without Xcode, T01 still checks the code: the pure files compile and run their self-test on macOS, and every UIKit file is type-checked against the iOS 16 frameworks of the Mac Catalyst SDK that ships with the Command Line Tools (`test/ios-app-swift.test.js`). Nothing has run on an iPhone or a simulator yet.
 
@@ -38,10 +38,10 @@ UIKit, programmatic, iOS 16 and later, iPhone and iPad, dark only. Native screen
 - **Scan**: the camera with a square frame; a valid code shows "Found <name>", the number of addresses and the time left, and "Connect and sign in". An invalid code says why and scanning goes on.
 - **The page**: one WKWebView, full screen edge to edge (the page uses the safe-area insets), the default persistent website data store (the login cookie stays), user agent WebKit's plus `Mobile/15E148 T-AgentiOS/<version>`. Navigation follows the Mac app's rule: the server's own origin stays, another origin in the main frame, `target=_blank` and `window.open` go to Safari, iframes load in place. Microphone and camera are granted to the server's own origin only. `alert` / `confirm` / `prompt` are native alerts, downloads go to the share sheet.
 - **Not reachable**: when the engine does not answer (at activation, after a failed load), the app tries its other addresses, then shows a native view: "<name> is not reachable", one line per address, "Try again", and checks again every 5 s. No other engine is offered: the app works only with the main engine.
-- **App settings** (a sheet; from the page's Settings › Apps › iPhone app, the screen of an engine that is not the main one, or the not-reachable view): the engine, "Connect to another T-Agent", "Lock with Face ID" (a cover at launch and after 5 minutes in the background), the version and the signing date, "Sign out of this app" (forgets the engine and all website data).
+- **App settings** (a sheet; from the page's Settings button, the screen of an engine that is not the main one, or the not-reachable view): see "The settings tree" below.
 - **Deep link**: `t-agent://pair?d=…` from another app is handled like a scan.
 - Stored: the engine (name, instance id, addresses) and the lock switch in the app's defaults. Never a pairing code. An engine an older version saved with its `linked` engines still decodes (the key is ignored) and the next save leaves them out.
-- **Signed in to another engine.** The app works only with the main engine ("Phone apps" in "Main engine" of [settings-sync.md](settings-sync.md)). The iPhone app makes no calls of its own besides the health check, so the page does it: an engine that is not the main one covers its page inside the app with "Sign in to the main engine" (`PhoneAppGate.jsx`), which names the main engine, says how to connect (a pairing code in Settings › Apps there, then App settings › Connect to another T-Agent) and that App settings has Sign out; its "App settings" button posts `settings`. This covers installed apps of every version. The engine also refuses to pair or sign in an app (409 `APP_MAIN_ENGINE_ONLY`). Needs a rebuild in Xcode for the native part (no linked engines, no "Continue on").
+- **Signed in to another engine.** The app works only with the main engine ("Phone apps" in "Main engine" of [settings-sync.md](settings-sync.md)). The iPhone app makes no calls of its own besides the health check, so the page does it: an engine that is not the main one covers its page inside the app with "Sign in to the main engine" (`PhoneAppGate.jsx`), which names the main engine, says how to connect (a pairing code in Settings › Apps there, then Settings › Account and security › Connect to another T-Agent) and that Account and security has Sign out; its "App settings" button posts `settings`. This covers installed apps of every version. The engine also refuses to pair or sign in an app (409 `APP_MAIN_ENGINE_ONLY`). Needs a rebuild in Xcode for the native part (no linked engines, no "Continue on").
 
 ## Pairing
 
@@ -63,18 +63,32 @@ The page finds the app by its script message handlers (`window.webkit.messageHan
 | `tagentOpen` | an http(s) URL | opens it in Safari (the Mac app's handler of the same name opens the default browser) |
 | `tagentHaptic` | `light`, `medium`, `strong` | plays the system's light, medium or heavy impact |
 | `tagentKeyboard` | `hide` | ends editing: any keyboard goes down |
-| `tagentApp` | `settings` | shows App settings |
+| `tagentApp` | `settings` | shows App settings (its first level; the page's own Settings is its item "Service settings") |
 
 The app takes a message only from the main frame of the server's own origin and only with these exact bodies.
 
 - Vibration: `hapticKind` is `app` when `tagentHaptic` exists on a touch screen, so Sound and vibration offers Off / Light / Medium / Strong as on Android ([key-haptics.md](key-haptics.md)).
 - Keyboard: a send that closes the keyboard also posts `hide` ([page-terminal-and-bottom-bar.md](page-terminal-and-bottom-bar.md)).
 - Client kind: `iphone` ("iPhone app") for drafts and "Last viewed on" ([continue-and-drafts.md](continue-and-drafts.md)); usage data counts the app as a phone.
-- Settings › Apps › iPhone app inside the app shows "App settings" instead of a pairing code.
+- Settings › Apps › iPhone app inside the app says that the app has settings of its own instead of showing a pairing code.
+
+## The settings tree
+
+`SettingsViewController` (a UIKit inset-grouped table in a navigation controller; the pure rules in `AppSettings.swift`, checked by the self-test). In the app, the page's Settings button posts `settings` to `tagentApp` instead of opening the page's sheet (`ui.actions.openSettings()` without a group, `public/js/h5.js`; only when the user agent has `T-AgentSettings/1`, which this build adds, so an app built before keeps the page's sheet); a link to a named part (`?settings=<id>`) still opens the page's sheet. The first level, with a symbol and a line each:
+
+| Item | Holds |
+| --- | --- |
+| Account and security | the engine (name, connected or not, the address in use), Connect to another T-Agent, Lock with Face ID, Sign out of this app |
+| Service settings | closes the sheet and opens the page's own Settings (`serviceSettingsScript` in the web view on the engine's origin; `/?settings=service` when the page does not answer "ok"; a message when no address answers) |
+| About | the version, "Signed until" (the provisioning profile), Check for updates, Update now |
+
+**Check for updates** asks the page to fetch `/api/system/version` with its own login (`callAsyncJavaScript`, `engineVersionScript`) and compares the engine's `app_version` with the app's (the app's version is the T-Agent version it was built from): "Up to date (X)", "Version X is available", "Your engine runs X, which is older than this app", or "The engine could not be reached". **Update now** opens the App Store or TestFlight page set in `Info.plist` under `TAgentUpdateURL` (empty in the repository; `updateLink` takes only https on apps.apple.com or testflight.apple.com, without a login part or a port); without one it explains how to install the new version from Xcode.
+
+Where the old sheet's rows went: the engine, Connect to another T-Agent, the Face ID lock and Sign out are in Account and security; the version and "Signed until" are in About; the row "Vibration, keys and language: in the page" is the line under the lock (they are in Service settings).
 
 ## Limits
 
-- Not run on an iPhone or a simulator: only the self-test, the Catalyst type-check and the page and server tests ran (T01 has no Xcode).
+- Not run on an iPhone or a simulator: only the self-test, the Catalyst type-check and the page and server tests ran (T01 has no Xcode). The settings tree needs a rebuild in Xcode; until then an installed app keeps its old sheet, and the page's Settings button keeps opening the page's own sheet there.
 - Passkeys inside the app need an associated domain (the paid program and a public HTTPS domain); the authenticator code and the pairing code work without.
 - The app cannot choose the keyboard of a web field, so English input while spelling (the Mac app's `tagentInputSource`) is not offered.
 - No notifications yet (phase 2).

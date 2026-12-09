@@ -52,7 +52,7 @@ test('the sources: core files import no android or androidx, the screens are out
     assert.match(code, /^package local\.tagent\.android\.core$/m, `${path.basename(file)} has the wrong package`);
   }
   const uiNames = UI_FILES.map(file => path.basename(file));
-  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'CallRinger.kt', 'IncomingCallActivity.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'FloatBallService.kt', 'FloatBallHub.kt', 'BallView.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt', 'CaptureActivity.kt', 'CaptureRecordActivity.kt', 'CaptureClient.kt', 'CaptureStore.kt', 'UidServer.kt']) {
+  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsScreen.kt', 'SettingsActivity.kt', 'NotificationsActivity.kt', 'SkipAdsActivity.kt', 'FloatBallActivity.kt', 'AccountActivity.kt', 'AboutActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'CallRinger.kt', 'IncomingCallActivity.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'FloatBallService.kt', 'FloatBallHub.kt', 'BallView.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt', 'CaptureActivity.kt', 'CaptureRecordActivity.kt', 'CaptureClient.kt', 'CaptureStore.kt', 'UidServer.kt']) {
     assert.ok(uiNames.includes(expected), `${expected} is missing`);
   }
   // The unit tests exercise the pure files only.
@@ -170,7 +170,9 @@ test('choosing files: our own intent and result, the camera through a private Fi
   assert.match(manifest, /<provider\s+android:name="androidx\.core\.content\.FileProvider"\s+android:authorities="\$\{applicationId\}\.fileprovider"\s+android:exported="false"\s+android:grantUriPermissions="true">/);
   assert.match(manifest, /android:resource="@xml\/file_paths"/);
   const paths = read(path.join(MAIN, 'res', 'xml', 'file_paths.xml'));
-  assert.deepEqual(paths.match(/<[a-z-]+-path\b[^>]*>/g), ['<cache-path name="camera" path="camera/" />'], 'one narrow path');
+  // Two narrow folders of the cache: the camera's photo, and the rule file Settings › Skip ads shares (SkipAdsActivity.kt).
+  assert.deepEqual(paths.match(/<[a-z-]+-path\b[^>]*>/g), ['<cache-path name="camera" path="camera/" />', '<cache-path name="export" path="export/" />'], 'two narrow paths');
+  assert.match(read(path.join(KOTLIN, 'SkipAdsActivity.kt')), /File\(cacheDir, "export"\)/);
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
   // The intent and the answer are ours: createIntent builds a different intent on each WebView, parseResult drops the ClipData.
   assert.doesNotMatch(page.split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /createIntent|parseResult/);
@@ -292,10 +294,12 @@ test('notifications: a foreground service of the type remoteMessaging keeps a lo
   assert.match(activity, /deferredAction = run/);
   assert.match(activity, /NoticeTarget\.decide\(target, engine\.urls\)/);
   assert.match(activity, /MaterialAlertDialogBuilder\(this\)\s*\.setTitle\(R\.string\.notify_permission_title\)/);
-  const settings = read(path.join(KOTLIN, 'SettingsActivity.kt'));
+  // App settings › Notifications (NotificationsActivity.kt); "Turn off" of the permanent notification opens it.
+  const settings = read(path.join(KOTLIN, 'NotificationsActivity.kt'));
   for (const text of ['ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'isIgnoringBatteryOptimizations', 'ACTION_APP_NOTIFICATION_SETTINGS', 'OemHint.needed', 'Notices.testUrl(base)']) {
-    assert.ok(settings.includes(text), `SettingsActivity.kt lacks ${text}`);
+    assert.ok(settings.includes(text), `NotificationsActivity.kt lacks ${text}`);
   }
+  assert.match(activity, /ACTION_OPEN_SETTINGS\) openAppSettings\(SettingsItem\.NOTIFICATIONS\)/);
 });
 
 test('calls: a strong alert rings like an incoming call, on its own channel, with a call screen over the lock screen, and asks for no Do Not Disturb access', () => {
@@ -344,12 +348,12 @@ test('calls: a strong alert rings like an incoming call, on its own channel, wit
   assert.match(service, /CallRinger\.noticeCame\(this, notice\)/);
   assert.match(service, /if \(Calls\.isCall\(notice\)\) CallRinger\.ring\(this, notice, bases\) else notifier\.show\(notice, bases\)/);
   assert.match(read(path.join(KOTLIN, 'MainActivity.kt')), /ACTION_ANSWER_CALL/);
-  // App settings: the Android 14 full-screen row, the local test call, the maker hint.
-  const settings = read(path.join(KOTLIN, 'SettingsActivity.kt'));
-  for (const text of ['ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT', 'Calls.needsFullScreenGrant', 'testCall()', 'settings_call_oem']) assert.ok(settings.includes(text), `SettingsActivity.kt lacks ${text}`);
+  // App settings › Notifications: the Android 14 full-screen row, the local test call, the maker hint.
+  const settings = read(path.join(KOTLIN, 'NotificationsActivity.kt'));
+  for (const text of ['ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT', 'Calls.needsFullScreenGrant', 'testCall()', 'settings_call_oem']) assert.ok(settings.includes(text), `NotificationsActivity.kt lacks ${text}`);
   // Why the phone stays quiet: rows under the test notification and the test call, and the reason at once after "Test call".
   for (const text of ['QuietReasons.forNotices(QuietCheck.read(this))', 'QuietReasons.forCalls(QuietCheck.read(this))', 'showCallQuietReasons()', 'callQuietReasons().firstOrNull()', 'settings_quiet_oem']) {
-    assert.ok(settings.includes(text), `SettingsActivity.kt lacks ${text}`);
+    assert.ok(settings.includes(text), `NotificationsActivity.kt lacks ${text}`);
   }
   const quiet = read(path.join(KOTLIN, 'QuietCheck.kt'));
   for (const text of ['ACTION_CHANNEL_NOTIFICATION_SETTINGS', 'EXTRA_CHANNEL_ID', 'currentInterruptionFilter', 'ringerMode', 'STREAM_NOTIFICATION', 'STREAM_RING', 'canBypassDnd()', 'ACTION_SOUND_SETTINGS']) {
@@ -379,10 +383,10 @@ test('updates: the app installs the engine\'s newer app with the PackageInstalle
   assert.match(activity, /updater\.ready != null && updater\.autoInstall\) main\.postDelayed\(installInBackground/);
   assert.match(activity, /updater\.waitsForPerson/);
   assert.match(read(path.join(KOTLIN, 'core', 'EngineStore.kt')), /AUTO_INSTALL_KEY = "tagent\.update\.autoInstall"[\s\S]*getBoolean\(AUTO_INSTALL_KEY, true\)/);
-  // "Check for updates", the switch and "Open the release page" in App settings (the release page opens through the browser, after AppUpdate.releaseUrl).
-  const settings = read(path.join(KOTLIN, 'SettingsActivity.kt'));
+  // "Check for updates", the switch and "Open the release page" in App settings › About (the release page opens through the browser, after AppUpdate.releaseUrl).
+  const settings = read(path.join(KOTLIN, 'AboutActivity.kt'));
   for (const text of ['R.string.settings_check', 'R.string.settings_auto_install', 'R.string.settings_release_page', 'updater.inspect(', 'inspect(base, engineVersion)', 'AppUpdate.releaseUrl(', 'Intent.ACTION_VIEW', 'CATEGORY_BROWSABLE']) {
-    assert.ok(settings.includes(text) || (text === 'updater.inspect(' && settings.includes('.inspect(')), `SettingsActivity.kt lacks ${text}`);
+    assert.ok(settings.includes(text) || (text === 'updater.inspect(' && settings.includes('.inspect(')), `AboutActivity.kt lacks ${text}`);
   }
   const updateStrings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   for (const text of ['>Check for updates<', 'Up to date (%1$s)', 'Version %1$s is available', 'Version %1$s is downloaded', '>Install now<', 'which is older than this app', 'The engine could not be reached', '>Install updates automatically<', '>Open the release page<']) {
@@ -574,7 +578,7 @@ test('skipping of splash ads and pop-ups: the service, its configuration and its
   assert.match(description[1], /Skip/);
   assert.match(description[1], /reads nothing else/);
   assert.match(description[1], /nothing leaves the phone/);
-  for (const name of ['settings_skip_ads', 'settings_skip_state_on', 'settings_skip_state_off', 'settings_skip_open', 'settings_skip_restricted_detail', 'settings_skip_counts', 'settings_skip_reset_title', 'settings_skip_rules_manage']) {
+  for (const name of ['settings_skip_ads', 'settings_skip_state_on', 'settings_skip_state_off', 'settings_skip_open', 'settings_skip_restricted_detail', 'settings_skip_counts', 'settings_skip_reset_title', 'settings_skip_import', 'settings_skip_export', 'settings_skip_convert', 'settings_skip_off_add']) {
     assert.ok(strings.includes(`name="${name}"`), `strings.xml lacks ${name}`);
   }
   assert.match(strings, /Allow restricted settings/);
@@ -593,7 +597,7 @@ test('skipping of splash ads and pop-ups: the service, its configuration and its
   const sync = read(path.join(KOTLIN, 'SkipRulesSync.kt'));
   assert.match(sync, /CookieManager/);
   assert.doesNotMatch(read(path.join(KOTLIN, 'SkipRulesFile.kt')), /HttpCall|HttpURLConnection|java\.net|CookieManager/);
-  for (const file of [...CORE_FILES, ...UI_FILES].filter(name => !/(SkipRulesSync|SettingsActivity|MainActivity)\.kt$/.test(name))) {
+  for (const file of [...CORE_FILES, ...UI_FILES].filter(name => !/(SkipRulesSync|SkipAdsActivity|MainActivity)\.kt$/.test(name))) {
     assert.doesNotMatch(read(file), /SkipRulesSync\.(fetch|setOffApp)/, `${path.basename(file)} uses SkipRulesSync`);
   }
   // The counts file is not the file of the engine's settings.
@@ -648,7 +652,12 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(hub, /BallScript\.(state|button|scroll)/);
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
   assert.match(page, /fun runBallScript\(script: String\) \{\s+val url = webView\.url \?: return\s+if \(server\.isEmpty\(\) \|\| !Urls\.sameOrigin\(url, server\)\) return\s+webView\.evaluateJavascript\(script, null\)/);
-  assert.equal((page.match(/evaluateJavascript/g) || []).length, 1, 'the one script the app runs in its page');
+  // The other script: "Service settings" of App settings (core/AppSettings.kt, a fixed text), on the engine's own origin too.
+  assert.match(page, /fun runAppScript\(script: String, then: \(String\?\) -> Unit\) \{\s+val url = webView\.url\s+if \(url == null \|\| server\.isEmpty\(\) \|\| !Urls\.sameOrigin\(url, server\)\) \{/);
+  assert.equal((page.match(/evaluateJavascript/g) || []).length, 2, 'the two scripts the app runs in its page');
+  // The page sends its Settings button to the app only when the app says it has its own settings (h5.js appHasSettings).
+  assert.match(page, /" T-AgentAndroid\/" \+ BuildConfig\.VERSION_NAME \+ " T-AgentSettings\/1"/);
+  assert.match(read(path.join(KOTLIN, 'MainActivity.kt')), /page\.runAppScript\(AppSettings\.SERVICE_SETTINGS_SCRIPT\)/);
   for (const file of [...CORE_FILES, ...UI_FILES].filter(name => !/WebPage\.kt$/.test(name))) {
     const code = read(file).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
     assert.doesNotMatch(code, /evaluateJavascript/, `${path.basename(file)} runs a script in the page`);
@@ -659,6 +668,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(ball, /const val PREFS = "tagent_floatball"/);
   const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
   assert.match(activity, /FloatBallHub\.attach\(page::runBallScript, active\)/);
+  assert.match(read(path.join(KOTLIN, 'FloatBallActivity.kt')), /FloatBallService::class\.java\.name/);
   assert.match(read(path.join(KOTLIN, 'SettingsActivity.kt')), /FloatBallService::class\.java\.name/);
 });
 
@@ -667,7 +677,14 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   assert.match(manifest, /<service\s+android:name="\.MihomoVpnService"\s+android:exported="true"\s+android:foregroundServiceType="systemExempted"\s+android:permission="android\.permission\.BIND_VPN_SERVICE">\s*<intent-filter>\s*<action android:name="android\.net\.VpnService" \/>/);
   assert.match(manifest, /android:name="\.VpnTile"[\s\S]*?android:permission="android\.permission\.BIND_QUICK_SETTINGS_TILE"[\s\S]*?android\.service\.quicksettings\.action\.QS_TILE/);
   assert.ok(manifest.includes('<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />'));
-  for (const activity of ['VpnActivity', 'AppsActivity', 'OpenSourceActivity', 'CaptureActivity', 'CaptureRecordActivity']) assert.match(manifest, new RegExp(`<activity\\s+android:name="\\.${activity}"\\s+android:exported="false"`));
+  // The subscription's address is edited only in the app (Settings › VPN): it is never logged, never kept on the phone, and shown masked until Show.
+  for (const file of ['VpnActivity.kt', 'VpnSync.kt', path.join('core', 'Subscription.kt')]) {
+    const code = read(path.join(KOTLIN, file)).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+    assert.doesNotMatch(code, /\bLog\.|println|printStackTrace/, `${file} logs`);
+  }
+  assert.doesNotMatch(read(path.join(KOTLIN, 'VpnStore.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /subscription/i, 'the phone keeps no subscription address');
+  assert.match(read(path.join(KOTLIN, 'VpnActivity.kt')), /if \(revealed\) view\.url else Subscription\.mask\(view\.url\)/);
+  for (const activity of ['VpnActivity', 'AppsActivity', 'OpenSourceActivity', 'CaptureActivity', 'CaptureRecordActivity', 'SettingsActivity', 'SkipAdsActivity', 'FloatBallActivity', 'NotificationsActivity', 'AccountActivity', 'AboutActivity']) assert.match(manifest, new RegExp(`<activity\\s+android:name="\\.${activity}"\\s+android:exported="false"`));
   // The core is built from its source in apps/android/core (GPL-3.0, its own LICENSE and NOTICE); the program and the licence text are build outputs, never committed.
   for (const file of ['LICENSE', 'NOTICE', 'core.json', 'go.mod', 'go.sum', 'main.go']) assert.ok(fs.existsSync(path.join(FOLDER, 'core', file)), `apps/android/core lacks ${file}`);
   const tracked = spawnSync('git', ['ls-files', 'apps/android'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\n');

@@ -9,8 +9,10 @@ import local.tagent.android.core.VpnEngine
 
 /**
  * The VPN's calls to the engine ("The app's route" in docs/design/android-vpn.md), with the login cookie of the web view like SkipRulesSync.kt:
- * - [fetchProfile]: the subscription's profile with an ETag (the engine fetches and caches it; the app never sees the subscription address);
- * - [fetchApps] and [saveApps]: the apps the VPN carries, shared by every device through the engine.
+ * - [fetchProfile]: the subscription's profile with an ETag (the engine fetches and caches it);
+ * - [fetchApps] and [saveApps]: the apps the VPN carries, shared by every device through the engine;
+ * - [config]: the subscription itself (`/api/android-app/vpn-config`, "The subscription" in docs/design/android-vpn.md): read, save, refresh, and the profile
+ *   address for other Clash apps. Its answers carry the subscription address: they are never logged, and nothing here keeps them.
  * Every `then` runs on the main thread.
  */
 object VpnSync {
@@ -79,6 +81,20 @@ object VpnSync {
             // Only the latest choice clears the flag: a newer one may have been made while this call ran.
             if (taken && store.apps == selection) store.appsDirty = false
             Live.post { then(taken) }
+        }
+    }
+
+    /** One call of the subscription's route (`method` GET, PUT or POST, `url` from core/Subscription.kt); `then` gets the answer, null without one. */
+    fun config(context: Context, base: String, method: String, url: String, body: String?, then: (HttpAnswer?) -> Unit) {
+        val app = context.applicationContext
+        Live.background {
+            val cookie = CookieManager.getInstance().getCookie(base)
+            val answer = HttpCall(
+                method, url, cookie, userAgent(), mapOf("X-Requested-With" to "XMLHttpRequest"),
+                readTimeoutMs = 45_000, maxBytes = 64 * 1024, jsonBody = body,
+            ).execute()
+            MainEngineFlag.note(app, answer)
+            Live.post { then(answer) }
         }
     }
 }

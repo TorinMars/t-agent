@@ -55,7 +55,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let configuration = WKWebViewConfiguration()
         // The page detects a phone by "Mobile/15E148": keep it. The system builds the rest of the user agent (no customUserAgent).
         let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "dev"
-        configuration.applicationNameForUserAgent = "Mobile/15E148 T-AgentiOS/\(version)"
+        // T-AgentSettings/1: this app has its own Settings with "Service settings" ("The settings tree" in docs/design/ios-app.md), so the page's
+        // Settings button opens them (h5.js openSettings).
+        configuration.applicationNameForUserAgent = "Mobile/15E148 T-AgentiOS/\(version) T-AgentSettings/1"
         configuration.allowsInlineMediaPlayback = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.websiteDataStore = WKWebsiteDataStore.default()
@@ -140,6 +142,39 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let target = controller?.target ?? engine
         if case .showing(let url)? = controller?.state { return (target, url, true) }
         return (target, nil, false)
+    }
+
+    // MARK: App settings
+
+    /// "Service settings": opens the page's own Settings in place (serviceSettingsScript), or loads `/?settings=service` when the page cannot.
+    /// False while no address of the engine answers (the page cannot show them then).
+    @discardableResult
+    func openServiceSettings() -> Bool {
+        guard case .showing(let base)? = controller?.state else { return false }
+        guard let current = webView.url, sameOrigin(current, base) else {
+            if let url = serverPageURL(base: base, path: serviceSettingsPath) { webView.load(URLRequest(url: url)) }
+            return true
+        }
+        webView.evaluateJavaScript(serviceSettingsScript) { [weak self] answer, _ in
+            guard let self = self, !serviceSettingsOpened(answer), let url = serverPageURL(base: base, path: serviceSettingsPath) else { return }
+            self.webView.load(URLRequest(url: url))
+        }
+        return true
+    }
+
+    /// "Check for updates": the engine's version, asked by the page itself (its login), or nil.
+    func engineVersion(_ completion: @escaping (String?) -> Void) {
+        guard case .showing(let base)? = controller?.state, let current = webView.url, sameOrigin(current, base) else {
+            completion(nil)
+            return
+        }
+        webView.callAsyncJavaScript(engineVersionScript, arguments: [:], in: nil, in: .page) { result in
+            if case .success(let value) = result, let version = value as? String, versionNumbers(version) != nil {
+                completion(version)
+            } else {
+                completion(nil)
+            }
+        }
     }
 
     // MARK: Reachability

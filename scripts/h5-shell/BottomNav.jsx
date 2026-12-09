@@ -44,6 +44,8 @@ const BNAV = state => ({
 export function choosePhoneView(ui, view) {
   const state = ui.get();
   const attentionOpen = Boolean(state.attention && state.attention.open);
+  // Inside the phone apps Settings is the app's native screen: the page stays as it is under it (h5.js openSettings).
+  if (view === 'settings' && !state.settingsOpen && ui.actions.settingsInApp && ui.actions.settingsInApp()) { ui.actions.openSettings(); return; }
   if (view !== 'settings' && state.settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings();
   if (view !== 'attention' && attentionOpen && ui.actions.closeAttention) ui.actions.closeAttention();
   if (view !== 'maps' && state.mindmapOpen && ui.actions.closeMindmaps) ui.actions.closeMindmaps();

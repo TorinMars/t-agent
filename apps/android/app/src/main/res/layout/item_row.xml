@@ -11,6 +11,15 @@
     android:paddingEnd="8dp"
     android:paddingBottom="8dp">
 
+    <!-- The icon of a row of the first level of App settings (MD2 list with icons: 24 dp, the text starts at 72 dp). -->
+    <ImageView
+        android:id="@+id/row_icon"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_marginEnd="32dp"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"

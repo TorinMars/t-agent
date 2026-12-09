@@ -69,9 +69,8 @@ export const PARTS = {
   // while this engine serves them (the main engine, or none is marked) and the tab is this device's; on any other engine the group says which one does.
   'mac-app': ['apps', 'device'], // the T-Agent macOS app on this Mac (MacApp.jsx); drawn on a macOS server only
   'iphone-app': ['apps', 'device'], // pairing the T-Agent iPhone app with this device, or the app's own settings inside the app (IphoneApp.jsx)
-  'android-app': ['apps', 'device'], // the T-Agent Android app: its APK from this engine, pairing, or the app's own settings inside the app (AndroidApp.jsx)
-  'skip-rules': ['apps', 'device'], // the rule sets of skipping splash ads and pop-ups in the Android app: shared data, drawn with the app's part (SkipRules.jsx)
-  vpn: ['apps', 'device'], // the subscription of the Android app's VPN: shared data (settings sync group vpn), drawn with the app's part (Vpn.jsx)
+  'android-app': ['apps', 'device'], // the T-Agent Android app: its APK from this engine, pairing, or the app's own settings inside the app (AndroidApp.jsx). The
+  // rules of skipping ads and the VPN subscription are edited in the app itself now (old links to them: ALIASES of settings-target.mjs)
   'plugin-market': ['plugin-management', 'device'], // plugins are installed on this machine: the marketplace and the installed plugins (PluginSettings.jsx)
   'browser-ext': ['plugin-management', 'device'],
   'widget-enabled': ['plugin-management', 'device'],

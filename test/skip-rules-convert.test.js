@@ -1,4 +1,4 @@
-// scripts/skip-rules-convert.js: the command line of the LiTiaotiao converter ("Converter" in docs/design/android-app.md). A file (read offline), -o, the
+// scripts/skip-rules-convert.js: the command line of the LiTiaotiao converter ("Converter" in docs/design/android-skip-ads.md). A file (read offline), -o, the
 // summary on standard error, the exit codes (0 done, 1 usage or not a LiTiaotiao file, 4 the address could not be fetched) and the help text.
 // The sample is made up (invented hashes and texts).
 const test = require('node:test');

@@ -35,6 +35,7 @@ func runAllChecks() {
     provisionChecks()
     storeChecks()
     downloadChecks()
+    appSettingsChecks()
 }
 
 // MARK: - Helpers
@@ -867,4 +868,49 @@ func downloadChecks() {
     expectEqual("download name: long names keep the extension", long.hasSuffix(".png"), true)
     expectEqual("download name: long names are cut to 200", long.count, 200)
     expectEqual("download name: a long name without an extension", safeDownloadName(String(repeating: "b", count: 300)).count, 200)
+}
+
+// MARK: - App settings (AppSettings.swift)
+
+func appSettingsChecks() {
+    expectEqual("first level order", AppSettingsItem.allCases.map { $0.title }, ["Account and security", "Service settings", "About"])
+    check("the service script opens the page's own Settings", serviceSettingsScript.contains("openServiceSettings") && serviceSettingsScript.contains("return 'no'"))
+    expectEqual("service settings path", serviceSettingsPath, "/?settings=service")
+    check("ok opens", serviceSettingsOpened("ok"))
+    check("no does not", !serviceSettingsOpened("no"))
+    check("nothing does not", !serviceSettingsOpened(nil))
+    check("the version script uses the page's login", engineVersionScript.contains("credentials: 'same-origin'") && engineVersionScript.contains("/api/system/version"))
+
+    expectEqual("version numbers", versionNumbers("2.231.4") ?? [], [2, 231, 4])
+    expectEqual("a suffix is ignored", versionNumbers("2.231.4-beta.1") ?? [], [2, 231, 4])
+    check("not a version", versionNumbers("dev") == nil)
+    check("empty part", versionNumbers("2..4") == nil)
+    check("too many parts", versionNumbers("1.2.3.4.5") == nil)
+    check("signs are not digits", versionNumbers("1.-2.3") == nil)
+    expectEqual("newer by patch", compareVersions("2.231.5", "2.231.4"), 1)
+    expectEqual("numbers, not text", compareVersions("2.10.0", "2.9.9"), 1)
+    expectEqual("same", compareVersions("2.231.4", "2.231.4"), 0)
+    expectEqual("missing part is zero", compareVersions("2.231", "2.231.0"), 0)
+    expectEqual("older", compareVersions("2.230.9", "2.231.0"), -1)
+    check("unknown", compareVersions("dev", "2.231.0") == nil)
+
+    expectEqual("available", updateCheck(app: "2.231.4", engine: "2.232.0"), .available("2.232.0"))
+    expectEqual("up to date", updateCheck(app: "2.231.4", engine: "2.231.4"), .upToDate("2.231.4"))
+    expectEqual("engine older", updateCheck(app: "2.231.4", engine: "2.230.0"), .engineOlder("2.230.0"))
+    expectEqual("no answer", updateCheck(app: "2.231.4", engine: nil), .unknown)
+    expectEqual("a dev build", updateCheck(app: "dev", engine: "2.231.4"), .unknown)
+    expectEqual("check text", updateCheckText(.available("2.232.0")), "Version 2.232.0 is available")
+
+    expectEqual("app store link", updateLink("https://apps.apple.com/app/id123456789")?.absoluteString, "https://apps.apple.com/app/id123456789")
+    expectEqual("testflight link", updateLink(" https://testflight.apple.com/join/AbCdEf12 ")?.absoluteString, "https://testflight.apple.com/join/AbCdEf12")
+    check("empty link", updateLink("") == nil)
+    check("no link", updateLink(nil) == nil)
+    check("not text", updateLink(42) == nil)
+    check("http refused", updateLink("http://apps.apple.com/app/id1") == nil)
+    check("another host refused", updateLink("https://apps.apple.com.example.com/app") == nil)
+    check("a look-alike refused", updateLink("https://example.com/apps.apple.com") == nil)
+    check("a login part refused", updateLink("https://user@apps.apple.com/app") == nil)
+    check("a port refused", updateLink("https://apps.apple.com:8443/app") == nil)
+    check("how-to names Xcode", updateHowTo(version: "2.232.0").contains("Xcode") && updateHowTo(version: "2.232.0").contains("version 2.232.0"))
+    check("how-to without a version", updateHowTo(version: nil).contains("the new version"))
 }

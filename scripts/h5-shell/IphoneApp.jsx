@@ -24,7 +24,7 @@ export function IphoneAppSection({ opened }) {
   if (app) {
     return (
       <Section id="iphone-app" title="iPhone app">
-        <Hint>{t('This page is open in the T-Agent iPhone app. The app has a few settings of its own: Face ID lock, connecting to another T-Agent and signing out.')}</Hint>
+        <Hint>{t('This page is open in the T-Agent iPhone app. The app has settings of its own: account and security (Face ID lock, connecting to another T-Agent, signing out) and About (version and updates).')}</Hint>
         <Box><Button id="h5-iphone-app-settings" variant="outlined" onClick={() => app.postMessage('settings')}>{t('App settings')}</Button></Box>
       </Section>
     );

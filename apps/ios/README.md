@@ -15,6 +15,7 @@ Pure files import only Foundation and are covered by the self-test; the UIKit fi
 | `TAgent/EngineStore.swift` | Pure. The saved engine (name, id, addresses; an older saved engine with linked engines still decodes) and the lock setting in `UserDefaults` (injected) |
 | `TAgent/Reachability.swift` | Pure state machine (health check, timer and clock injected): which address to use, failover, the Offline state, the 5 second recheck; plus the real health check and timer |
 | `TAgent/LockPolicy.swift` | Pure. The 5 minute rule of the Face ID lock |
+| `TAgent/AppSettings.swift` | Pure. App settings: the items of its first level, the script that opens the page's own Settings, the check for updates (version compare), the update link (App Store or TestFlight only) and the Xcode how-to |
 | `TAgent/Provision.swift` | Pure. Reads `ExpirationDate` from `embedded.mobileprovision` (how long the install works) |
 | `TAgent/AppDelegate.swift` | `@main`, the scene configuration |
 | `TAgent/SceneDelegate.swift` | The window, `t-agent://` links at launch and later, background and foreground |
@@ -23,7 +24,7 @@ Pure files import only Foundation and are covered by the self-test; the UIKit fi
 | `TAgent/ConnectViewController.swift` | The Connect screen: scan, or type an address (a pasted pairing link works too) |
 | `TAgent/ScanViewController.swift` | The camera scan screen with the found-engine card and the live countdown |
 | `TAgent/OfflineView.swift` | The "not reachable" view with Try again and App settings |
-| `TAgent/SettingsViewController.swift` | The App settings sheet: engines, Face ID lock, version and signing date, sign out |
+| `TAgent/SettingsViewController.swift` | App settings: the first level (Account and security, Service settings, About) and its two pushed tables (the engine, Connect to another T-Agent, the Face ID lock, sign out; the version, the signing date, Check for updates, Update now) |
 | `TAgent/LockView.swift` | The lock cover and the LocalAuthentication check |
 | `TAgent/Theme.swift` | Colours, the button style, shared small views |
 | `TAgent/Assets.xcassets` | The app icon (one 1024 px PNG without alpha) and the launch colour |
@@ -56,9 +57,11 @@ Nothing is built by the server, and nothing here is automatic. You need full Xco
 
 4. Connect the iPhone with a cable. On the iPhone turn on Developer Mode (Settings > Privacy & Security > Developer Mode) and restart it when asked.
 5. Open `apps/ios/T-Agent.xcodeproj`, choose your iPhone as the destination and press Run. The first time, trust the developer on the iPhone (Settings > General > VPN & Device Management).
-6. A free Apple ID's install stops opening after 7 days. Press Run again (the app's settings sheet shows the date under "Signed until"). Your login and engine stay.
+6. A free Apple ID's install stops opening after 7 days. Press Run again (Settings › About shows the date under "Signed until"). Your login and engine stay.
 
 The app version is the T-Agent version: a build phase reads `app_version` from `VERSION.json` and writes it into the built `Info.plist`.
+
+Updates: Settings › About › "Check for updates" asks your engine (through the page's login) for its version and compares it with the app's. "Update now" opens the App Store or TestFlight page set in `Info.plist` under `TAgentUpdateURL` (only an https address on apps.apple.com or testflight.apple.com is used; it is empty here). Without one it explains how to install the new version from Xcode (steps 5 and 6 above).
 
 ## Rules
 

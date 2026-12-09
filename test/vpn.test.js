@@ -9,7 +9,8 @@ const crypto = require('node:crypto');
 const express = require('express');
 const Database = require('better-sqlite3');
 const { createVpn, VpnError, fetchProfileDefault, checkUrl, hintOf, inspectProfile, LIMITS } = require('../services/vpn');
-const { createVpnRouter, createVpnAppsRouter, createVpnProfileRouter, createLimiter } = require('../routes/vpn');
+const { createVpnRouter, createVpnAppsRouter, createVpnAppConfigRouter, createVpnProfileRouter, createLimiter } = require('../routes/vpn');
+const { createPhoneAppsMainOnly } = require('../middleware/phone-apps-main-only');
 const { decryptToken } = require('../lib/token-crypto');
 
 const OWNER = 'me';
@@ -307,6 +308,90 @@ async function call(base, method, route, body, headers = {}) {
   try { json = JSON.parse(text); } catch { /* not JSON */ }
   return { status: response.status, headers: response.headers, text, body: json };
 }
+
+test('route of the subscription in the Android app: read whole, saved with checks, the profile address; refused on a non-main engine; the address is never logged', async () => {
+  const stub = await provider(sends(PROFILE));
+  const { service } = make();
+  const ANDROID = 'Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 T-AgentAndroid/2.232.0';
+  let mainHere = true;
+  let signedIn = true;
+  const app = express();
+  app.use((req, res, next) => { req.session = signedIn ? { user: { login: OWNER } } : {}; next(); });
+  app.use('/api/android-app', createPhoneAppsMainOnly({
+    mainEngine: () => ({ appsMain: () => (mainHere ? null : { instance_id: 'b-engine', name: 'B01', url: null }) }), authenticated: () => signedIn,
+  }));
+  app.use('/api/android-app/vpn-config', createVpnAppConfigRouter({
+    service: () => service, clientOrigin: (req, res, next) => next(),
+    requireAuth: (req, res, next) => (signedIn ? next() : res.status(401).json({ error: 'AUTH_REQUIRED' })),
+  }));
+  const server = await listen(app);
+  const route = '/api/android-app/vpn-config';
+  const asApp = { 'user-agent': ANDROID };
+  const logged = [];
+  const saved = { warn: console.warn, log: console.log, error: console.error, info: console.info };
+  for (const name of Object.keys(saved)) console[name] = (...args) => { logged.push(args.map(String).join(' ')); };
+  try {
+    const empty = await call(server.base, 'GET', route, undefined, asApp);
+    assert.equal(empty.status, 200);
+    assert.equal(empty.body.subscription_url, '');
+    assert.equal(empty.body.has_subscription, false);
+    assert.equal(empty.headers.get('cache-control'), 'no-store');
+
+    // Made-up addresses only (tests never hold a real subscription).
+    const address = `${stub.base}/sub/made-up-key-4321`;
+    const put = await call(server.base, 'PUT', route, { subscription_url: ` ${address} `, update_hours: 12 }, asApp);
+    assert.equal(put.status, 200);
+    assert.equal(put.body.subscription_url, address, 'the app gets the whole address back (it masks it itself)');
+    assert.equal(put.body.subscription_hint, `${stub.base}/…4321`);
+    assert.equal(put.body.update_hours, 12);
+    assert.equal(put.body.profile.proxies, 2);
+    assert.ok(!put.text.includes('hunter2'), 'the profile itself never comes back');
+    assert.equal((await call(server.base, 'GET', route, undefined, asApp)).body.subscription_url, address);
+
+    for (const bad of ['ftp://example.com/sub', 'not a url', 'example.com/sub']) {
+      const refused = await call(server.base, 'POST', route, { subscription_url: bad }, asApp);
+      assert.equal(refused.status, 400, bad);
+      assert.equal(refused.body.error, 'VPN_URL_INVALID');
+      assert.ok(refused.body.message.length > 0, 'the reason is in the message, for the app to show');
+    }
+    assert.equal((await call(server.base, 'PUT', route, { update_hours: 7 }, asApp)).body.error, 'VPN_HOURS_INVALID');
+    assert.equal((await call(server.base, 'PUT', route, '{broken', asApp)).body.error, 'VPN_INVALID_REQUEST');
+    assert.equal(service.subscriptionUrl(OWNER), address, 'a refused request changes nothing');
+
+    const token = await call(server.base, 'POST', `${route}/token`, undefined, asApp);
+    assert.equal(token.status, 200);
+    assert.match(token.body.token, /^[0-9a-f]{64}$/);
+    assert.equal((await call(server.base, 'GET', route, undefined, asApp)).body.token.has_token, true);
+    assert.equal((await call(server.base, 'DELETE', `${route}/token`, undefined, asApp)).body.token.has_token, false);
+    assert.equal((await call(server.base, 'POST', `${route}/refresh`, undefined, asApp)).body.subscription_url, address);
+
+    // Another engine is the main one: the app is refused, like every app route.
+    mainHere = false;
+    const refused = await call(server.base, 'GET', route, undefined, asApp);
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.error, 'APP_MAIN_ENGINE_ONLY');
+    assert.ok(!refused.text.includes('made-up-key'));
+    assert.equal((await call(server.base, 'PUT', route, { subscription_url: '' }, asApp)).status, 409);
+    assert.equal(service.subscriptionUrl(OWNER), address, 'a refused app cannot clear it');
+    mainHere = true;
+
+    // Without the login: the auth answer, never the address.
+    signedIn = false;
+    const closed = await call(server.base, 'GET', route, undefined, asApp);
+    assert.equal(closed.status, 401);
+    assert.ok(!closed.text.includes('made-up-key'));
+    signedIn = true;
+
+    const cleared = await call(server.base, 'PUT', route, { subscription_url: '' }, asApp);
+    assert.equal(cleared.body.subscription_url, '');
+    assert.equal(cleared.body.has_subscription, false);
+  } finally {
+    Object.assign(console, saved);
+    await server.close();
+    await stub.close();
+  }
+  assert.ok(!logged.some(line => line.includes('made-up-key')), `the address was logged: ${logged.join(' | ')}`);
+});
 
 test('routes of the page: config, save, refresh, token; the page never gets the address, the profile or the token again', async () => {
   const stub = await provider(sends(PROFILE));

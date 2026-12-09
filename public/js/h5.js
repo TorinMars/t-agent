@@ -1047,8 +1047,24 @@
   // The settings themselves are the shell's (scripts/h5-shell/Settings.jsx). `group` (optional) opens one group of the sheet and shows one part of it:
   // a group id (connection, translation, ...), a part id (remote, shared-rules, ...) or a group id from before the sheet was tidied up (engines, translate,
   // access, ...); see scripts/h5-shell/settings-target.mjs. Without it the sheet opens with every group folded.
+  // Inside the Android or iPhone app (its `tagentApp` message handler) the page's own Settings button opens the app's native settings instead: their first
+  // level lists the app's own items and "Service settings", which opens this sheet (openServiceSettings; "The settings tree" in docs/design/android-app-settings.md).
+  // A call with a group or part (a link into one setting) still opens the sheet there. Only an app that has those settings says so in its user agent
+  // (`T-AgentSettings/1`): an older build of an app keeps the page's sheet behind the button, since its own sheet has no way to the page's settings.
   let settingsSeq = 0;
-  ui.actions.openSettings = group => ui.set({ settingsOpen: true, settingsTarget: typeof group === 'string' && group ? { id: group, seq: ++settingsSeq } : null });
+  const showSettings = group => ui.set({ settingsOpen: true, settingsTarget: typeof group === 'string' && group ? { id: group, seq: ++settingsSeq } : null });
+  const appHasSettings = () => /(^|\s)T-AgentSettings\/\d+/.test(String((window.navigator && window.navigator.userAgent) || ''));
+  const appSettingsHandler = () => (appHasSettings() && typeof OpenLink !== 'undefined' ? OpenLink.appHandler(window, 'tagentApp') : null);
+  ui.actions.openSettings = group => {
+    const app = typeof group === 'string' && group ? null : appSettingsHandler();
+    if (app) {
+      try { app.postMessage('settings'); return; } catch { /* the app is gone: the page's own sheet */ }
+    }
+    showSettings(group);
+  };
+  ui.actions.settingsInApp = () => Boolean(appSettingsHandler());
+  // The page's own Settings sheet, as it is: the app's "Service settings" (the apps run this in the page; ?settings=service does the same).
+  ui.actions.openServiceSettings = () => showSettings(null);
   // While a settings card has edits that are not saved, "Discard changes?" is asked first (unsaved-cards.mjs through `ui.settingsLeave`); nothing is asked, and nothing waits, otherwise.
   // `{ confirmed: true }`: the Settings page asked already (its close button and Escape).
   ui.actions.closeSettings = options => {
@@ -5350,14 +5366,16 @@
       // Once the switch is known: a link into Learn opens Sessions (the page as it is) while English learning is off.
       if (LEARN_VIEWS.test(learnView)) void learnEnabledFirst.then(() => ui.actions.openLearn(learnView === 'coach' ? 'chat' : learnView));
     }
-    // Or with a link to a part of Settings (?settings=android-app, "Manage rules" of the Android app): the settings sheet opens on that group or part (openSettings;
-    // an id it does not know shows the sheet as it is). Taken out of the address at once, like openTerminal.
+    // Or with a link to a part of Settings (?settings=android-app): the settings sheet opens on that group or part (openSettings; an id it does not know shows the
+    // sheet as it is). ?settings=service is the phone apps' "Service settings" when they load the page: the sheet as it is, also inside the app. Taken out of the
+    // address at once, like openTerminal.
     if (query.has('settings')) {
       const settingsId = query.get('settings') || '';
       query.delete('settings');
       const rest = query.toString();
       try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
-      if (!PANE && /^[a-z][a-z0-9-]{0,39}$/.test(settingsId)) setTimeout(() => ui.actions.openSettings(settingsId), 0);
+      if (!PANE && settingsId === 'service') setTimeout(() => ui.actions.openServiceSettings(), 0);
+      else if (!PANE && /^[a-z][a-z0-9-]{0,39}$/.test(settingsId)) setTimeout(() => ui.actions.openSettings(settingsId), 0);
     }
     // The session to open: the first of the cached shared Recent list (the server's list may change it once, `evaluateStart`), else what this window showed
     // last. The remembered service is assumed until the list of services says otherwise: its tasks are asked for at the same time as that list. Its object is put

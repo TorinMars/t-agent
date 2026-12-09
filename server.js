@@ -292,6 +292,9 @@ app.use('/api/android-app/skip-rules', require('./routes/android-skip-rules').cr
 app.use('/api/vpn', require('./routes/vpn').createVpnRouter());
 // The apps the Android app's VPN carries, read and set by the phone (routes/vpn.js); the same cookie as the rule files.
 app.use('/api/android-app/vpn-apps', require('./routes/vpn').createVpnAppsRouter());
+// The subscription itself, edited in the Android app (Settings › VPN; routes/vpn.js createVpnAppConfigRouter): read whole, saved, the profile address for other
+// Clash apps. Behind the login and the main-engine gate of /api/android-app above.
+app.use('/api/android-app/vpn-config', require('./routes/vpn').createVpnAppConfigRouter());
 app.use('/api/browser-workflows', require('./routes/browser-workflows').createBrowserWorkflowsRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
 app.use('/api/environment', require('./routes/environment').createEnvironmentRouter());
 app.use('/api/translate', require('./routes/translate').createTranslateRouter());

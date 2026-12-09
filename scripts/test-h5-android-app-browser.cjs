@@ -2,7 +2,10 @@
 // with GET /api/system/android-app and POST /api/system/app-pairing mocked: "Get the app" offers the APK this engine built (or says how to build
 // it), "Sign in the app" shows the one-time code, with "Open in the app" (the t-agent:// link) on an Android phone only; a refused request says
 // why in the Android app's words; inside the Android app (its web message listeners on the window) the part offers "App settings" instead, the
-// iPhone part is gone, links go through the app and Sound and vibration offers the four strengths played through it.
+// iPhone part is gone, links go through the app and Sound and vibration offers the four strengths played through it; there the page's Settings button (the
+// bottom navigation, openSettings without a target) opens the app's native settings (`tagentApp` `settings`) and the sheet opens only as "Service settings"
+// (openServiceSettings, ?settings=service). The cards of the skip rules and the VPN left the page: a line says they are edited in the app, and an old link to them
+// (?settings=vpn, ?settings=skip-rules) lands on the Android app part.
 // H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
 const { openGroup } = require('./settings-test-helper.cjs');
@@ -54,8 +57,10 @@ async function serve(w, route) {
 }
 
 const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
-async function open(browser, w, { lang = 'en', app = false, android = true } = {}) {
-  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, ...(android ? { userAgent: app ? `${ANDROID_UA} T-AgentAndroid/2.214.0` : ANDROID_UA } : {}) });
+// `oldBuild`: an app from before its native settings (no `T-AgentSettings/1` in its user agent).
+async function open(browser, w, { lang = 'en', app = false, android = true, oldBuild = false } = {}) {
+  const appAgent = `${ANDROID_UA} T-AgentAndroid/2.214.0${oldBuild ? '' : ' T-AgentSettings/1'}`;
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, ...(android ? { userAgent: app ? appAgent : ANDROID_UA } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(({ language, inApp }) => {
@@ -84,7 +89,8 @@ async function open(browser, w, { lang = 'en', app = false, android = true } = {
 }
 async function openInfo(page) {
   await page.locator('#h5-open-tasks').waitFor();
-  await page.evaluate(() => window.H5UI.actions.openSettings());
+  // Inside the app the page's own Settings button opens the app's native settings; their "Service settings" opens this sheet (openServiceSettings).
+  await page.evaluate(() => (window.H5UI.actions.settingsInApp() ? window.H5UI.actions.openServiceSettings() : window.H5UI.actions.openSettings()));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   await openGroup(page, 'apps');
   await page.locator('#h5-sec-android-app').waitFor();
@@ -193,12 +199,35 @@ const SCENARIOS = {
     await page.locator('#h5-android-app-pair').tap();
     await page.locator('#h5-android-app-error').waitFor();
     assert.equal(await text(page, '#h5-android-app-error'), 'The Android app signs in like a browser, so this T-Agent needs access with an authenticator first (the login of remote access).');
+    // The skip rules and the VPN are edited in the app: one line says so; an old link to their cards lands here.
+    assert.equal(await page.locator('#h5-sec-vpn, #h5-sec-skip-rules').count(), 0, 'the cards left the page');
+    assert.equal(await text(page, '#h5-android-app-moved'), 'VPN subscription and skip-ad rules: edit this in the Android app: Settings \u203a VPN / Skip ads.');
+    await page.evaluate(() => window.H5UI.actions.closeSettings({ confirmed: true }));
+    await page.locator('#h5-settings').waitFor({ state: 'hidden' });
+    await page.evaluate(() => window.H5UI.actions.openSettings('vpn'));
+    await page.locator('#h5-android-app-moved').waitFor({ state: 'visible' });
     await context.close();
   },
   async 'inside the Android app: App settings, no iPhone part, four strengths and links through the app'(browser) {
     const w = world();
     const { context, page } = await open(browser, w, { app: true });
+    // The page's Settings button (the bottom navigation) asks the app for its native settings; the sheet stays closed.
+    await page.locator('#h5-open-tasks').waitFor();
+    await page.locator('#h5-bnav [data-view="settings"]').tap();
+    await page.waitForFunction(() => window.__posted.some(([name]) => name === 'tagentApp'));
+    assert.deepEqual(await page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [['tagentApp', 'settings']]);
+    assert.equal(await page.locator('#h5-settings').isVisible(), false, 'the page\'s own sheet does not open');
+    await page.evaluate(() => { window.__posted.length = 0; });
+    // An older build of the app (no native settings) keeps the page's sheet behind the button.
+    const old = await open(browser, world(), { app: true, oldBuild: true });
+    await old.page.locator('#h5-open-tasks').waitFor();
+    await old.page.locator('#h5-bnav [data-view="settings"]').tap();
+    await old.page.locator('#h5-settings').waitFor();
+    assert.deepEqual(await old.page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [], 'an old app is not asked');
+    await old.context.close();
     await openInfo(page);
+    assert.equal(await text(page, '#h5-android-app-moved'), 'VPN subscription and skip-ad rules: edit this in the Android app: Settings \u203a VPN / Skip ads.');
+    assert.equal(await page.locator('#h5-sec-vpn, #h5-sec-skip-rules').count(), 0, 'the cards moved into the app');
     assert.equal(await page.locator('#h5-android-app-pair').count(), 0, 'no pairing code inside the app');
     assert.equal(await page.locator('#h5-android-app-download').count(), 0, 'no download inside the app');
     assert.equal(await page.locator('#h5-sec-iphone-app').count(), 0, 'no iPhone part inside the Android app');

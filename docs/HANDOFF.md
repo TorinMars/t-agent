@@ -2,6 +2,13 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Android VPN core trusts Android's CA store (v2.229.1)
+
+- Bug: the core (GOOS=linux) trusted no certificate: mihomo's embedded bundle is empty in the published module and Go's linux roots (/etc/ssl) do not exist on Android, so the VPN failed to start ("can't download MMDB ... x509: certificate signed by unknown authority") and every verified TLS connection of the core failed.
+- Fix: `apps/android/core/certs` sets `SSL_CERT_DIR=/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts` (the ones that exist; an existing value is kept) at the start of `main`, before any TLS use, and logs "certs: trusting N system certificates" or "certs: no system certificates found (...)". "The trust store" in `docs/design/android-vpn.md`.
+- Proved: Go tests of `certs` on the Mac (Android file format, chain verification, env kept), a real AOSP CA file parsed by Go, the linux/arm64 build, the APK build. The linux-only test (Go's own pool through SSL_CERT_DIR) only compiles here.
+- NOT verified on a device: the VPN starts and the geo download works; the log line shows N above 100; the default encrypted DNS resolves; a TLS proxy connects; capture's upstream HTTPS works.
+
 ## Android VPN: T-Agent itself goes through its own VPN (v2.229.0)
 
 - Built: T-Agent is an app like any other in the VPN's app choice (all apps includes it, "all except" can exclude it, "only selected" includes it when ticked; the picker lists it). The core keeps its own sockets out of the tunnel: `apps/android/core/protect` sets mihomo's `dialer.DefaultSocketHook`, sends each socket's descriptor over `noBackup/vpn/protect.sock` (SCM_RIGHTS) to `ProtectServer`, which checks the peer (app UID and the core's pid), calls `VpnService.protect` and answers one byte; a refusal or no answer within 2 seconds fails the connection. "The protect socket" in `docs/design/android-vpn.md`.

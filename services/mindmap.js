@@ -26,6 +26,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const dataHome = require('../lib/data-home');
 const merge = require('./mindmap-merge');
+const { rootTextOf, titleAfterRootEdit } = require('../lib/mindmap-title');
 
 const LIMITS = { dataBytes: 8 * 1024 * 1024, maps: 2000, titleChars: 200 };
 const DEFAULT_TITLE = 'Untitled map';
@@ -495,9 +496,13 @@ function createMindmapService({
         throw new MindmapError(409, 'MINDMAP_CONFLICT', 'The mind map changed elsewhere; reload it before saving', { current_revision: current.revision });
       }
       const sync = syncOf(current);
+      // A save of map data without a title (the topic commands of tcli) renames the map when its root topic's text changes and the title was that
+      // text ("The title follows the root topic" in docs/design/mind-maps.md). The page applies the same rule itself and always sends its title, which
+      // is kept as sent, so its save is never corrected into something it did not send.
+      const followed = !hasTitle && hasData ? titleAfterRootEdit(current.title, rootTextOf(current.data, current.title), rootTextOf(data)) : current.title;
       const written = {
         ...current,
-        ...(hasTitle ? { title } : {}),
+        ...(hasTitle ? { title } : followed !== current.title ? { title: followed } : {}),
         ...(hasData ? { data } : {}),
         revision: current.revision + 1,
         updated_at: now().toISOString(),

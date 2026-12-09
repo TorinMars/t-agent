@@ -52,6 +52,36 @@ test('create, read, update and list a map', async t => {
   assert.equal(summary.size, fs.statSync(path.join(service.dir, `${created.id}.json`)).size);
 });
 
+// "The title follows the root topic" in docs/design/mind-maps.md: the rule (lib/mindmap-title.js) is applied by `update` to a save of data without a title.
+test('a data save without a title renames the map while its title is the root text; a save with a title keeps it as sent', async t => {
+  const { service } = setup(t);
+  const doc = topic => ({ nodeData: { id: 'r', topic, children: [] }, arrows: [], summaries: [], direction: 1 });
+  const made = await service.create({ title: 'Plan', data: doc('Plan') });
+  let saved = await service.update(made.id, { revision: 1, data: doc('Plan for Q1') });
+  assert.equal(saved.title, 'Plan for Q1', 'linked: the title follows');
+  saved = await service.update(made.id, { revision: 2, data: doc('  Line one\nline two  ') });
+  assert.equal(saved.title, 'Line one line two', 'one line, trimmed');
+  saved = await service.update(made.id, { revision: 3, data: doc('') });
+  assert.equal(saved.title, 'Line one line two', 'an empty root does not empty the title');
+  saved = await service.update(made.id, { revision: 4, title: 'My own title' });
+  assert.equal((await service.get(made.id)).data.nodeData.topic, '', 'a rename never changes the root');
+  saved = await service.update(made.id, { revision: 5, data: doc('Other') });
+  assert.equal(saved.title, 'My own title', 'not linked: the title stays');
+  saved = await service.update(made.id, { revision: 6, title: 'Other' });
+  saved = await service.update(made.id, { revision: 7, data: doc('Linked again') });
+  assert.equal(saved.title, 'Linked again', 'equal again: linked again');
+  saved = await service.update(made.id, { revision: 8, title: 'Sent by the page', data: doc('Root by the page') });
+  assert.equal(saved.title, 'Sent by the page', 'a save with a title is kept as sent, never corrected');
+  const long = 'x'.repeat(250);
+  const other = await service.create({ title: 'x'.repeat(200), data: doc(long) });
+  saved = await service.update(other.id, { revision: 1, data: doc(`${long}y`) });
+  assert.equal(saved.title, 'x'.repeat(200), 'compared as titles: the first 200 characters of the old root were the title, the new root clipped is the same');
+  // A map the page never saved (data null) has its title as its root.
+  const blank = await service.create({ title: 'Blank' });
+  saved = await service.update(blank.id, { revision: 1, data: doc('Filled') });
+  assert.equal(saved.title, 'Filled');
+});
+
 test('a missing title and missing data use the defaults', async t => {
   const { service } = setup(t);
   for (const body of [{}, undefined]) {

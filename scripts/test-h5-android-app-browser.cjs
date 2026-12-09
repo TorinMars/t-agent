@@ -140,14 +140,16 @@ const SCENARIOS = {
   },
   async 'the engine is getting the app from GitHub: a hint, asked again, then the download'(browser) {
     const ready = { available: true, version: '2.215.0', size: 6396314, built_at: '2026-12-07T04:00:00.000Z', sha256: null, file_name: 't-agent-2.215.0.apk', source: 'github' };
-    const w = world({ answers: [{ available: false, fetching: true }, { available: false, fetching: true }, ready] });
+    const w = world({ answers: [{ available: false, fetching: true }, { available: false, fetching: true }, { available: false, fetching: true, fetch_received: 12 * 1048576, fetch_total: 29 * 1048576 }, ready] });
     const { context, page } = await open(browser, w);
     await openInfo(page);
     await page.locator('#h5-android-app-fetching').waitFor();
     assert.equal(await text(page, '#h5-android-app-fetching'), 'Getting the app of this version from GitHub\u2026');
     assert.equal(await page.locator('#h5-android-app-download').count(), 0, 'no download while it is fetched');
     assert.equal(await page.locator('#h5-android-app-none').count(), 0);
-    // It asks again every 3 seconds until the engine has the app.
+    // It asks again every 3 seconds until the engine has the app, with the bytes so far once the engine knows them.
+    await page.waitForFunction(() => /of 29\.0 MB$/.test(document.querySelector('#h5-android-app-fetching')?.textContent || ''), null, { timeout: 15000 });
+    assert.equal(await text(page, '#h5-android-app-fetching'), 'Getting the app of this version from GitHub\u2026 12.0 MB of 29.0 MB');
     await page.locator('#h5-android-app-download').waitFor({ timeout: 15000 });
     assert.equal(await page.locator('#h5-android-app-fetching').count(), 0);
     assert.equal(await text(page, '#h5-android-app-version'), 'Version 2.215.0 \u00b7 6.1 MB');
@@ -170,17 +172,17 @@ const SCENARIOS = {
     await oddPage.page.locator('#h5-android-app-none').waitFor();
     assert.equal(await oddPage.page.locator('#h5-android-app-release').count(), 0);
     await oddPage.context.close();
-    assert.equal(await text(page, '#h5-android-app-none'), 'The app of this version could not be downloaded from GitHub (ANDROID_APP_NOT_RELEASED). It is tried again in 15 minutes. Or, on the computer that runs this engine, in the install folder: npm run build:android');
+    assert.equal(await text(page, '#h5-android-app-none'), 'The app of this version could not be downloaded from GitHub (ANDROID_APP_NOT_RELEASED). It is tried again in a minute, from where it stopped. Or, on the computer that runs this engine, in the install folder: npm run build:android');
     assert.equal(await page.locator('#h5-android-app-fetching').count(), 0);
     const asks = w.asks;
     await page.waitForTimeout(3500);
-    assert.equal(w.asks, asks, 'a failure is not asked again');
+    assert.equal(w.asks, asks, 'after a failure it asks again only every 20 seconds (the engine retries by itself after a minute)');
     await context.close();
-    const zh = world({ answers: [{ available: false, fetching: true, release_url: 'https://github.com/owner/repo/releases/tag/v2.214.0' }] });
+    const zh = world({ answers: [{ available: false, fetching: true, fetch_received: 12 * 1048576, fetch_total: 29 * 1048576, release_url: 'https://github.com/owner/repo/releases/tag/v2.214.0' }] });
     const chinese = await open(browser, zh, { lang: 'zh' });
     await openInfo(chinese.page);
     await chinese.page.locator('#h5-android-app-fetching').waitFor();
-    assert.match(await text(chinese.page, '#h5-android-app-fetching'), /[\u4e00-\u9fff]/, 'translated');
+    assert.match(await text(chinese.page, '#h5-android-app-fetching'), /[\u4e00-\u9fff].*12\.0 MB.*29\.0 MB/, 'translated, with the progress');
     assert.equal(await text(chinese.page, '#h5-android-app-release'), '\u53d1\u5e03\u9875\u9762', 'the release page link is translated');
     await chinese.context.close();
   },

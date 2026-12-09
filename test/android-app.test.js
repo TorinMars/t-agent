@@ -701,6 +701,12 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(ballService, /mouse = Mouse\(x, y\)\s+shots\.beginReads\(\)/);
   assert.match(ballService, /private fun endMouse\([\s\S]*?shots\.endReads\(\)\s+\}/);
   assert.match(ballService, /private fun cancelMouse\(\) \{[^}]*shots\.endReads\(\)/);
+  // Skip ads: the node cache follows its content changes (on with them, off without them and after a scan that ran without them; Android 13+).
+  const skip = read(path.join(KOTLIN, 'SkipAdService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+  assert.match(skip, /serviceInfo = info\s+contentAsked = content\s+cache\(content\)/);
+  assert.match(skip, /private fun cache\(on: Boolean\) \{\s+if \(Build\.VERSION\.SDK_INT < 33\) return\s+try \{\s+setCacheEnabled\(on\)/);
+  assert.match(skip, /recycle\(root\)\s+if \(contentAsked != true\) cache\(false\)/);
+  assert.match(skip, /override fun onServiceConnected\(\) \{[^}]*askForContent\(false\)/);
   // The cursor: the same plus on the page and in the app (MouseView's arm, core and outline are the page's CURSOR and strokes).
   const mouseView = read(path.join(KOTLIN, 'MouseView.kt'));
   const ballPage = read(path.join(ROOT, 'scripts', 'h5-shell', 'MouseBall.jsx'));

@@ -1,4 +1,5 @@
-// T-Agent iPhone app: the App settings sheet (a grouped table in a navigation controller): the engines, this iPhone (Face ID lock),
+// T-Agent iPhone app: the App settings sheet (a grouped table in a navigation controller): the engine (one: the main engine, "Phone
+// apps" in docs/design/settings-sync.md), this iPhone (Face ID lock),
 // the app (version, how long the install lasts) and sign out. The page has its own Settings; this sheet is only for what the page cannot do.
 import UIKit
 
@@ -8,7 +9,6 @@ struct SettingsModel {
     /// The address in use (nil while none is).
     var engineURL: URL?
     var connected: Bool
-    var linked: [LinkedEngine]
     var lockEnabled: Bool
     var version: String
     /// `ExpirationDate` of the provisioning profile, when the app has one.
@@ -73,7 +73,7 @@ final class SettingsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch Section(rawValue: section) {
-        case .engines?: return 1 + model.linked.count + 1
+        case .engines?: return 2
         case .phone?: return 2
         case .app?: return 1 + (hasSignedUntil ? 1 : 0) + 1
         case nil: return 0
@@ -118,9 +118,6 @@ final class SettingsViewController: UITableViewController {
                 return cell(style: .subtitle, title: "\(model.engineName) \u{00B7} " + (model.connected ? "connected" : "not reachable"),
                             detail: model.engineURL?.absoluteString ?? "No address answers")
             }
-            if indexPath.row <= model.linked.count {
-                return cell(style: .subtitle, title: model.linked[indexPath.row - 1].name, detail: "Used when \(model.engineName) is down")
-            }
             let row = cell(style: .default, title: "Connect to another T-Agent", titleColor: Theme.primary)
             row.accessoryType = .disclosureIndicator
             row.selectionStyle = .default
@@ -159,7 +156,7 @@ final class SettingsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         switch Section(rawValue: indexPath.section) {
-        case .engines? where indexPath.row == model.linked.count + 1:
+        case .engines? where indexPath.row == 1:
             delegate?.settingsConnectAnother(self)
         case .app? where indexPath.row == numberOfRowsInSectionApp - 1:
             confirmSignOut()

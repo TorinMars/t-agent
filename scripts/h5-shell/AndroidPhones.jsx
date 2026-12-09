@@ -46,7 +46,7 @@ export default function AndroidPhones() {
     <Box id="h5-android-phones" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <MinorHeading>{t('Phones')}</MinorHeading>
       {failed && !rows ? <Hint>{t('The phones could not be read.')}</Hint> : null}
-      {rows && !rows.length ? <Hint id="h5-android-phones-empty">{t('No phone has connected to this engine yet. Sign in to the T-Agent Android app with this engine (Settings › Info › Android app) and turn on its notifications.')}</Hint> : null}
+      {rows && !rows.length ? <Hint id="h5-android-phones-empty">{t('No phone has connected to this engine yet. Sign in to the T-Agent Android app with this engine (Settings › Apps › Android app) and turn on its notifications.')}</Hint> : null}
       {(rows || []).map(row => (
         <Box key={row.name} className="h5-android-phone" data-name={row.name} data-connected={row.connected ? 'true' : 'false'} sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1.25, border: 1, borderColor: 'divider', borderRadius: 1 }}>
           <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>

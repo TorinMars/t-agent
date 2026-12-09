@@ -62,6 +62,8 @@ function createMainEngine(options) {
     // The instance id a peer's remote_servers row reported, for a link whose record does not hold it yet.
     reportedInstance = peer => { try { return require('./engine-name').remoteInstanceIds(db).get(Number(peer.remoteServerId)) || null; } catch { return null; } },
     runLocal = null, // ({ method, path, body }) => Promise<{ status, body }>: the page's own routers, for a request that came for this engine
+    // The web addresses another browser may open of the linked engines, as they told them (services/sign-in-handover.js): [{ instance_id, urls }].
+    linkedAddresses = () => require('./sign-in-handover').getSignInHandover().linkedAddresses(),
     now = Date.now,
   } = options;
   const me = () => identity().instance_id;
@@ -125,6 +127,25 @@ function createMainEngine(options) {
     return [self, ...others.filter(Boolean)];
   }
 
+  // ---- The phone apps ("Phone apps" in "Main engine" of docs/design/settings-sync.md) ----
+  // The Android and iPhone apps are paired with and served by the main engine only. null: this engine serves them (it is the main one, no main is
+  // marked, or this device has the sync off and ignores the mark, so a single engine works as before); else the main engine { instance_id, name, url }
+  // (`url`: a web address of it that this engine knows, or null). The one place of the rule: the pairing code, the sign-in with a code, the app's own
+  // routes (middleware/phone-apps-main-only.js) and the page (`apps_main` of GET /api/main-engine) all ask this.
+  function appsMain() {
+    const current = mark();
+    if (!current || current.instance_id === me()) return null;
+    const main = named();
+    return { instance_id: main.instance_id, name: main.name, url: addressOf(main.instance_id) };
+  }
+  function addressOf(instanceId) {
+    try {
+      const entry = (linkedAddresses() || []).find(item => item && item.instance_id === instanceId);
+      const url = entry && Array.isArray(entry.urls) ? entry.urls.find(value => typeof value === 'string' && /^https?:\/\/[^/?#@\s]+$/.test(value)) : null;
+      return url || null;
+    } catch { return null; }
+  }
+
   // GET /api/main-engine
   async function view() {
     const list = await candidates();
@@ -136,7 +157,7 @@ function createMainEngine(options) {
         ? { instance_id: found.instance_id, name: found.name, self: found.self, online: found.online, linked: true, supported: found.supported }
         : { instance_id: current.instance_id, name: current.name || current.instance_id, self: false, online: false, linked: false, supported: null };
     }
-    return { main, candidates: list };
+    return { main, candidates: list, apps_main: appsMain() };
   }
 
   // PUT /api/main-engine { instance_id }
@@ -227,7 +248,7 @@ function createMainEngine(options) {
     return sealed({ status: result.status, body: result.body === undefined ? null : result.body });
   }
 
-  return { mark, named, selfId: me, isMainSelf, candidates, view, choose, forward, serve, instanceOf, peerFor };
+  return { mark, named, selfId: me, isMainSelf, appsMain, candidates, view, choose, forward, serve, instanceOf, peerFor };
 }
 
 let singleton = null;

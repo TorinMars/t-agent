@@ -10,6 +10,7 @@ import { BottomArea, TerminalArea } from './Terminal.jsx';
 import { ColumnStrip, NavRail } from './Columns.jsx';
 import { BottomNav } from './BottomNav.jsx';
 import { ListenDock } from './ListenDock.jsx';
+import { PhoneAppGate } from './PhoneAppGate.jsx';
 import { measureTerminalBox, trackTerminalBox } from './terminal-box.mjs';
 import { TermMenu } from './TermMenu.jsx';
 import { theme } from './theme.mjs';
@@ -147,6 +148,8 @@ export function App({ ui }) {
       <ColumnStrip ui={ui} />
       <Part ui={ui} keys={CONFIRM_KEYS} part={ConfirmDialog} />
       <Part ui={ui} keys={NOTICE_KEYS} part={Notice} />
+      {/* Inside a phone app signed in to an engine that is not the main one: a screen over everything (PhoneAppGate.jsx). */}
+      <PhoneAppGate />
     </ThemeProvider>
   );
 }

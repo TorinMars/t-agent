@@ -235,6 +235,9 @@ app.use((req, res, next) => {
   } catch (error) { console.warn(`Access log: ${error.message}`); }
   next();
 });
+// The routes only the phone apps call refuse an app while another engine is the main one: 409 APP_MAIN_ENGINE_ONLY (middleware/phone-apps-main-only.js,
+// "Phone apps" in "Main engine" of docs/design/settings-sync.md). Before the VPN profile below; a request without a login, the page's and a Clash app's pass.
+app.use(['/api/android-notices', '/api/android-app', '/api/system/android-app'], require('./middleware/phone-apps-main-only').createPhoneAppsMainOnly());
 // The VPN profile of the Android app (routes/vpn.js, docs/design/android-vpn.md): before the login gate because a Clash app that was given the profile address
 // comes with a token and no login; the route checks the token or the login itself and answers anything else with the gate's 404.
 app.use('/api/android-app/vpn-profile', require('./routes/vpn').createVpnProfileRouter());

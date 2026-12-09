@@ -58,7 +58,17 @@ class AppUpdateTest {
         reachable: Boolean = true,
         refused: String? = null,
         engineVersion: String? = null,
-    ) = AppUpdate.checkState(current, info, ready, reachable, refused, engineVersion)
+        mainEngineOnly: String? = null,
+    ) = AppUpdate.checkState(current, info, ready, reachable, refused, engineVersion, mainEngineOnly)
+
+    @Test
+    fun checkStateMainEngineOnly() {
+        // The engine is not the main one and refused the app: no offer, "Sign in to the main engine T01".
+        assertEquals(UpdateCheck(UpdateCheckState.MAIN_ENGINE_ONLY, "T01"), check(null, reachable = false, mainEngineOnly = "T01"))
+        assertEquals(UpdateCheck(UpdateCheckState.MAIN_ENGINE_ONLY, "T01"), check(null, mainEngineOnly = "T01", engineVersion = "2.230.0"))
+        // A newer app downloaded before can still be installed.
+        assertEquals(UpdateCheck(UpdateCheckState.DOWNLOADED, "2.215.0"), check(null, ready = "2.215.0", reachable = false, mainEngineOnly = "T01"))
+    }
 
     @Test
     fun checkStateUpToDate() {

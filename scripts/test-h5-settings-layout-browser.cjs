@@ -19,9 +19,9 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 // Here no device is linked, so there are no tabs: this device's groups, then the shared ones (Main engine has nothing to show without the settings sync).
-const GROUP_IDS = ['info', 'plugin-management', 'sound-vibration', 'connection', 'account-security', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
-const GROUPS = ['Info', 'Plugin management', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data'];
-const ZH_GROUPS = ['\u4fe1\u606f', '\u63d2\u4ef6\u7ba1\u7406', '\u58f0\u97f3\u548c\u9707\u52a8', '\u8fde\u63a5', '\u8d26\u53f7\u548c\u5b89\u5168', '\u817e\u8baf\u4e91', '\u963f\u91cc\u4e91', 'DeepSeek', 'GLM', '\u7ffb\u8bd1', '\u5b89\u5168', 'Claude', '\u63d2\u4ef6\u5e02\u573a', '\u4f7f\u7528\u6570\u636e'];
+const GROUP_IDS = ['info', 'apps', 'plugin-management', 'sound-vibration', 'connection', 'account-security', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
+const GROUPS = ['Info', 'Apps', 'Plugin management', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data'];
+const ZH_GROUPS = ['\u4fe1\u606f', '\u5e94\u7528', '\u63d2\u4ef6\u7ba1\u7406', '\u58f0\u97f3\u548c\u9707\u52a8', '\u8fde\u63a5', '\u8d26\u53f7\u548c\u5b89\u5168', '\u817e\u8baf\u4e91', '\u963f\u91cc\u4e91', 'DeepSeek', 'GLM', '\u7ffb\u8bd1', '\u5b89\u5168', 'Claude', '\u63d2\u4ef6\u5e02\u573a', '\u4f7f\u7528\u6570\u636e'];
 
 // The fetch of the page: enough for every group to draw its parts. A linked service and one plain remote engine make the device list a real one.
 function mockServer() {
@@ -147,8 +147,14 @@ async function testPhone(browser, width) {
   // The cards of each group, in order, each on its own page.
   await openGroup(page, 'info');
   assert.equal(await page.locator('#h5-settings-page-title').textContent(), 'Info', 'the app bar names the group');
-  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Working directory', 'Public address', 'Claude Code', 'iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)']);
+  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Working directory', 'Public address', 'Claude Code']);
   await assertFits(page, `${width} Info`);
+  await backToList(page);
+  await openGroup(page, 'apps');
+  assert.equal(await page.locator('#h5-settings-page-title').textContent(), 'Apps');
+  await page.locator('#h5-sec-vpn').waitFor();
+  assert.deepEqual(await page.locator('#h5-set-apps .h5-setting-subheading').allTextContents(), ['iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)']);
+  await assertFits(page, `${width} Apps`);
   await backToList(page);
   await openGroup(page, 'plugin-management');
   assert.deepEqual(await page.locator('#h5-set-plugin-management .h5-setting-subheading').allTextContents(), ['Plugins', 'Browser extension', 'Agent skills']);
@@ -278,7 +284,7 @@ async function testWide(browser) {
   // Arrow keys move the focus through the list; Enter chooses, and the chosen group's title takes the focus.
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-sound-vibration');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-plugin-management');
   assert.equal(await shownGroup(page), 'info', 'moving the focus does not change the group yet');
   await page.keyboard.press('End');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-usage-data');
@@ -292,7 +298,8 @@ async function testWide(browser) {
   assert.equal(await page.getAttribute('#h5-settings-group-plugins', 'aria-selected'), 'true');
   // Each group shows its cards, at most 720px wide, as elevated cards.
   const expected = {
-    info: ['Working directory', 'Public address', 'Claude Code', 'iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)'],
+    info: ['Working directory', 'Public address', 'Claude Code'],
+    apps: ['iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)'],
     'plugin-management': ['Plugins', 'Browser extension', 'Agent skills'],
     'sound-vibration': ['Vibration on key taps', 'Reminders on this device'],
     connection: ['Link a device', 'Environment', 'Advanced'],
@@ -309,6 +316,7 @@ async function testWide(browser) {
     await openGroup(page, id);
     if (id === 'connection') await page.locator('#h5-peer-fs-enabled').waitFor();
     if (id === 'claude') await page.locator('#h5-shared-rules-state').waitFor();
+    if (id === 'apps') await page.locator('#h5-sec-vpn').waitFor();
     assert.deepEqual(await page.locator(`#h5-set-${id} h3.h5-setting-subheading`).allTextContents(), headings, `${id}: its cards`);
     const cards = await page.locator(`#h5-set-${id} .h5-setting-card`).evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().height > 0).map(node => ({ width: node.getBoundingClientRect().width, radius: getComputedStyle(node).borderTopLeftRadius, shadow: getComputedStyle(node).boxShadow !== 'none' })));
     assert.ok(cards.length >= headings.length - 1, `${id}: cards`);

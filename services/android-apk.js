@@ -3,7 +3,7 @@
 //   built_at, size, sha256 }) in the install folder;
 // - github: the release assets t-agent-<version>.apk and t-agent-<version>.json that scripts/release-publish.js uploads to the GitHub Release of
 //   each version, fetched by this engine into its data folder (<data>/android-app/) when it has no app of its own version.
-// The newer of the two is offered (the page's "Download the app" in Settings › Info › Android app, and the app's own update check), so an engine
+// The newer of the two is offered (the page's "Download the app" in Settings › Apps › Android app, and the app's own update check), so an engine
 // that cannot build (no JDK or Android SDK, such as K01) still offers the app of its version, and every engine updates the phone after its own
 // update. A file whose size differs from its description (one still being written) counts as no app. The fetch checks the size and the SHA-256 of
 // the release's description; Android itself refuses an update signed with another key. A fetch that breaks off keeps what it has and the next

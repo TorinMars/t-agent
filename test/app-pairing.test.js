@@ -12,7 +12,7 @@ const express = require('express');
 const session = require('express-session');
 const Database = require('better-sqlite3');
 const { createClientAuth, totp } = require('../services/client-auth');
-const { createAppPairing, pairUrls, pairLinked, pairLink, phoneUrl, TTL_MS } = require('../services/app-pairing');
+const { createAppPairing, pairUrls, pairLink, phoneUrl, TTL_MS } = require('../services/app-pairing');
 const { createAuthRouter } = require('../routes/auth');
 const { createLoginGate, isOpenPath } = require('../lib/login-gate');
 
@@ -58,12 +58,6 @@ test('the addresses of the code: the page\'s own first, then the phone-usable on
   assert.deepEqual(pairUrls({ origin: 'http://localhost:3000', addresses: [addresses[0]] }), [], 'nothing a phone can reach');
   const many = Array.from({ length: 10 }, (_, i) => ({ kind: 'lan', url: `http://10.0.0.${i + 1}:3000` }));
   assert.equal(pairUrls({ addresses: many }).length, 6);
-
-  assert.deepEqual(pairLinked([
-    { name: 'K01', instance_id: 'inst-k01', urls: ['https://k01.example.com/', 'http://127.0.0.1:3000', 'https://k01.example.com'] },
-    { name: 'Bad', instance_id: 'has space', urls: ['https://bad.example.com'] },
-    { name: 'Loop', instance_id: 'inst-loop', urls: ['http://127.0.0.1:3000'] },
-  ]), [{ name: 'K01', id: 'inst-k01', urls: ['https://k01.example.com'] }]);
 });
 
 test('the link of the QR code is t-agent://pair with the JSON the app reads', () => {
@@ -71,16 +65,14 @@ test('the link of the QR code is t-agent://pair with the JSON the app reads', ()
     name: 'T01', id: 'inst-t01', urls: ['https://t01.example.com'], pairPath: `${LOGIN}/app-pair`, code: 'c'.repeat(43), expiresAt: 123,
     linked: [{ name: 'K01', id: 'inst-k01', urls: ['https://k01.example.com'] }],
   });
+  // No `linked` engines: the apps know one engine, the main engine ("Phone apps" in docs/design/settings-sync.md); an extra field is not passed on.
   const url = new URL(link);
   assert.equal(url.protocol, 't-agent:');
   assert.equal(url.host, 'pair');
   assert.deepEqual(JSON.parse(Buffer.from(url.searchParams.get('d'), 'base64url').toString('utf8')), {
     v: 1, name: 'T01', id: 'inst-t01', urls: ['https://t01.example.com'], pair: `${LOGIN}/app-pair`, code: 'c'.repeat(43), exp: 123,
-    linked: [{ name: 'K01', id: 'inst-k01', urls: ['https://k01.example.com'] }],
   });
   assert.ok(!/[+/=]/.test(url.searchParams.get('d')), 'base64url without padding');
-  const bare = JSON.parse(Buffer.from(new URL(pairLink({ name: 'T01', id: 'i', urls: [], pairPath: '/p/app-pair', code: 'x', expiresAt: 1 })).searchParams.get('d'), 'base64url'));
-  assert.equal('linked' in bare, false, 'no linked key without linked engines');
 });
 
 test('the sign-in page and its script are reachable before the login', () => {
@@ -121,7 +113,7 @@ function webView(origin) {
   };
 }
 
-function makeEngine(clock) {
+function makeEngine(clock, { appsMain = () => null } = {}) {
   const db = new Database(':memory:');
   db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
   const auth = createClientAuth(db, { sessionSecret: SECRET, ownerId: 'owner', now: () => clock.now });
@@ -132,7 +124,7 @@ function makeEngine(clock) {
   app.use(express.json());
   app.use(session({ name: 'ta.sid', secret: SECRET, resave: false, saveUninitialized: false, store: new session.MemoryStore(), cookie: { httpOnly: true, sameSite: 'strict', secure: false } }));
   app.use(createLoginGate({ loginPath: LOGIN, isAuthenticated: value => auth.authenticated(value) }));
-  app.use(LOGIN, createAuthRouter({ clientAuth: () => auth, appPairing: () => pairing, accessLog: () => accessLog }));
+  app.use(LOGIN, createAuthRouter({ clientAuth: () => auth, appPairing: () => pairing, accessLog: () => accessLog, phoneAppsMain: () => appsMain() }));
   app.get('/', (req, res) => (auth.authenticated(req.session) ? res.type('text').send('the page') : res.redirect(LOGIN)));
   return { app, auth, pairing, logins };
 }
@@ -189,4 +181,32 @@ test('the app signs in with a code on the sign-in page: the same session cookie 
   assert.equal(signed.status, 200);
   assert.equal((await android('/')).status, 200);
   assert.deepEqual(engine.logins.at(-1), ['ok', 'Signed in by the Android app with a pairing code']);
+});
+
+test('an engine that is not the main one signs in no app: 409 with the main named, and the code is not used up', async t => {
+  const clock = { now: Date.now() };
+  let main = { instance_id: '22222222-2222-4222-8222-222222222222', name: 'B01', url: 'https://b01.example.com' };
+  const engine = makeEngine(clock, { appsMain: () => main });
+  const { server, origin } = await listen(engine.app);
+  t.after(() => server.close());
+  const same = { origin, 'x-requested-with': 'XMLHttpRequest' };
+  const pending = {};
+  const { secret } = engine.auth.beginSetup(pending, '127.0.0.1');
+  engine.auth.confirmSetup(pending, totp(secret, Math.floor(clock.now / 30000)), '127.0.0.1');
+  const code = engine.pairing.issue().code;
+  const view = webView(origin);
+  const refused = await view(`${LOGIN}/app-pair`, { method: 'POST', body: { code }, headers: same });
+  assert.equal(refused.status, 409);
+  assert.deepEqual(refused.json, {
+    error: 'APP_MAIN_ENGINE_ONLY', message: 'The T-Agent app works only with B01, the main engine.',
+    main: { instance_id: '22222222-2222-4222-8222-222222222222', name: 'B01', url: 'https://b01.example.com' },
+  });
+  assert.equal(engine.pairing.size(), 1, 'the code is not used up');
+  assert.equal((await view('/')).status, 302, 'not signed in');
+  assert.deepEqual(engine.logins, []);
+  // The mark moves here (or goes): the same code signs in.
+  main = null;
+  const ok = await view(`${LOGIN}/app-pair`, { method: 'POST', body: { code }, headers: same });
+  assert.equal(ok.status, 200);
+  assert.equal((await view('/')).status, 200);
 });

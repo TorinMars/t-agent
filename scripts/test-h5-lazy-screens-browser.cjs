@@ -51,7 +51,7 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
       assert.ok(chunks.includes('screen-settings'), 'the Settings chunk is fetched when Settings opens');
-      assert.deepEqual(await listedTitles(page), ['Info', 'Plugin management', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data']);
+      assert.deepEqual(await listedTitles(page), ['Info', 'Apps', 'Plugin management', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data']);
       await openSettingsGroup(page, 'plugin-management');
       // The parts registered by their own modules (attention-slots.mjs), imported by the Settings chunk.
       await page.locator('#h5-set-plugin-management .h5-attention-slot[data-slot="plugins"]').waitFor({ state: 'attached' });
@@ -128,8 +128,8 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       const again = await openPage(browser, { viewport: { width: 390, height: 800 }, touch: true, zh: true }); // the reload
       await again.page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await again.page.locator('#h5-settings').waitFor({ state: 'visible' });
-      assert.equal(await again.page.locator('.h5-setting-group').count(), 15); // every group, Main engine included (it is not listed without a Shared tab)
-      assert.equal(await again.page.locator('#h5-settings-groups .h5-settings-group-item').count(), 14);
+      assert.equal(await again.page.locator('.h5-setting-group').count(), 16); // every group, Main engine included (it is not listed without a Shared tab)
+      assert.equal(await again.page.locator('#h5-settings-groups .h5-settings-group-item').count(), 15);
       await again.context.close();
     }
 

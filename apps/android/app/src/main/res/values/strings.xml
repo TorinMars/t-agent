@@ -6,7 +6,7 @@
     <string name="connect_title">Connect to T-Agent</string>
     <string name="connect_intro">Pair this phone with your T-Agent engine, or type its address.</string>
     <string name="connect_scan">Scan the code</string>
-    <string name="connect_hint">On your computer: Settings › Info › Android app</string>
+    <string name="connect_hint">On your computer: Settings › Apps › Android app</string>
     <string name="connect_field_hint">Address or setup link</string>
     <string name="connect_button">Connect</string>
     <string name="connect_checking">Checking the address</string>
@@ -35,7 +35,6 @@
     <string name="offline_title">%1$s is not reachable</string>
     <string name="offline_try_again">Try again</string>
     <string name="offline_checking">Checking</string>
-    <string name="offline_continue">Continue on %1$s</string>
     <string name="offline_recheck">The app checks %1$s again every 5 seconds.</string>
     <string name="offline_settings">App settings</string>
     <string name="row_no_answer">no answer</string>
@@ -100,6 +99,9 @@
     <string name="notify_turn_off">Turn off</string>
     <string name="notify_sign_in_again">Sign in again in T-Agent</string>
     <string name="notify_sign_in_again_text">Notifications are paused until you sign in. Tap to open the app.</string>
+    <string name="notify_main_engine_only">Sign in to the main engine %1$s</string>
+    <string name="notify_main_engine_only_text">The T-Agent app works only with %1$s, the main engine. Tap to see how to connect to it.</string>
+    <string name="notify_main_engine_only_state">%1$s is not the main engine</string>
     <string name="notify_missed">Missed alert: %1$s</string>
     <string name="call_needs_you">T-Agent needs you</string>
     <string name="call_open">Open</string>
@@ -123,6 +125,10 @@
     <string name="settings_notify_state_unreachable">Can\'t reach %1$s</string>
     <string name="settings_notify_state_too_old">%1$s is too old to send notifications. Update it.</string>
     <string name="settings_notify_state_sign_in">Signed out. Open the app and sign in again.</string>
+    <string name="settings_notify_state_main_only">Sign in to the main engine %1$s</string>
+    <string name="settings_main_only">Sign in to the main engine %1$s</string>
+    <string name="settings_main_only_detail">This app works only with %1$s, the main engine. Make a pairing code in Settings › Apps on %1$s, then tap here to connect and scan it.</string>
+    <string name="settings_check_main_only">Sign in to the main engine %1$s to get updates</string>
     <string name="settings_notify_blocked">Notifications are blocked in Android</string>
     <string name="settings_notify_blocked_detail">Allow them in Android\'s settings to see what needs you.</string>
     <string name="settings_notify_open">Open</string>
@@ -212,7 +218,7 @@
     <string name="vpn_mode_failed">The core did not take the mode. It is used the next time the VPN starts.</string>
     <string name="vpn_section_profile">Profile and apps</string>
     <string name="vpn_profile">Profile</string>
-    <string name="vpn_profile_none">No profile yet. Add a subscription in T-Agent (Settings › Info › Android app › VPN), then update.</string>
+    <string name="vpn_profile_none">No profile yet. Add a subscription in T-Agent (Settings › Apps › Android app › VPN), then update.</string>
     <string name="vpn_profile_saved">A profile is saved on this phone.</string>
     <string name="vpn_profile_updated">Updated %1$s</string>
     <string name="vpn_update">Update</string>

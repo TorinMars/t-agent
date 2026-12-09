@@ -23,6 +23,7 @@ object VpnSync {
             val cookie = CookieManager.getInstance().getCookie(base)
             val headers = store.etag?.let { mapOf("If-None-Match" to it) } ?: emptyMap()
             val answer = HttpCall("GET", VpnEngine.profileUrl(base, refresh), cookie, userAgent(), headers, readTimeoutMs = 40_000, maxBytes = VpnEngine.PROFILE_MAX_BYTES).execute()
+            MainEngineFlag.note(context, answer)
             var result = VpnEngine.profileResult(answer?.status ?: 0, answer?.etag, answer?.body ?: "")
             if (result is VpnEngine.ProfileResult.Updated) {
                 // A profile the core could not use is not kept: the last good copy stays.
@@ -50,6 +51,7 @@ object VpnSync {
         Live.background {
             val cookie = CookieManager.getInstance().getCookie(base)
             val answer = HttpCall("GET", VpnEngine.appsUrl(base), cookie, userAgent(), readTimeoutMs = 15_000, maxBytes = 256 * 1024).execute()
+            MainEngineFlag.note(context, answer)
             val parsed = if (answer != null && answer.status == 200) VpnApps.parse(answer.body) else null
             val changed = parsed != null && parsed != store.apps
             if (parsed != null && changed) store.apps = parsed
@@ -72,6 +74,7 @@ object VpnSync {
                 "PUT", VpnEngine.appsUrl(base), cookie, userAgent(), mapOf("X-Requested-With" to "XMLHttpRequest"),
                 readTimeoutMs = 15_000, maxBytes = 256 * 1024, jsonBody = VpnApps.toJson(selection),
             ).execute()
+            MainEngineFlag.note(context, answer)
             val taken = answer != null && answer.status == 200
             // Only the latest choice clears the flag: a newer one may have been made while this call ran.
             if (taken && store.apps == selection) store.appsDirty = false

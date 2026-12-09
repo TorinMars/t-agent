@@ -12,7 +12,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -122,7 +121,6 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         when (result.resultCode) {
             SettingsActivity.RESULT_CONNECT_ANOTHER -> showConnect()
             SettingsActivity.RESULT_SIGNED_OUT -> signOut()
-            SettingsActivity.RESULT_OPEN_LINKED -> openLinked(result.data?.getIntExtra(SettingsActivity.EXTRA_INDEX, -1) ?: -1)
             SettingsActivity.RESULT_MANAGE_RULES -> openNotice("/?settings=android-app")
         }
     }
@@ -549,23 +547,10 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         val rows = offlineView.findViewById<LinearLayout>(R.id.offline_rows)
         rows.removeAllViews()
         for (row in info.rows) rows.addView(addressRow(row))
-        val notice = offlineView.findViewById<TextView>(R.id.offline_notice)
-        notice.text = info.notice ?: ""
-        notice.visibility = if (info.notice == null) View.GONE else View.VISIBLE
+        // The app knows one engine, the main engine: no other engine is offered while it is down; the app keeps trying its addresses.
         val tryAgain = offlineView.findViewById<MaterialButton>(R.id.offline_try_again)
         tryAgain.isEnabled = !info.checking
         tryAgain.setText(if (info.checking) R.string.offline_checking else R.string.offline_try_again)
-        val choices = offlineView.findViewById<LinearLayout>(R.id.offline_continue)
-        choices.removeAllViews()
-        info.choices.forEachIndexed { index, name ->
-            val button = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-            button.text = getString(R.string.offline_continue, name)
-            button.isEnabled = !info.checking
-            button.setOnClickListener { controller?.continueOn(index) }
-            val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            params.topMargin = dp(8)
-            choices.addView(button, params)
-        }
         offlineView.findViewById<TextView>(R.id.offline_recheck).text = getString(R.string.offline_recheck, info.engineName)
     }
 
@@ -592,12 +577,6 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     // ---- Settings results ----
-
-    private fun openLinked(index: Int) {
-        val current = controller?.target ?: store.engine ?: return
-        if (index < 0 || index >= current.linked.size) return
-        startEngine(SavedEngine.taking(current.linked[index], current))
-    }
 
     private fun signOut() {
         showBusy(getString(R.string.signing_out))

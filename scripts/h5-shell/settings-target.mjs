@@ -1,6 +1,6 @@
 // Which group of the Settings page (Settings.jsx) to show, and which part of it to bring into view, for `ui.actions.openSettings(id)` (h5.js).
 // The groups of the Shared tab: main-engine, tencent-cloud, alibaba-cloud, deepseek, glm, translation, security, claude, plugins (the plugin market), usage-data;
-// the groups of a device tab: info, plugin-management, sound-vibration, connection, account-security ("Settings, Devices and Update" in
+// the groups of a device tab: info, apps, plugin-management, sound-vibration, connection, account-security ("Settings, Devices and Update" in
 // docs/design/page-files-and-settings.md). A part ("section", `#h5-sec-<id>`) has an id that is unique in the whole page, so a section id alone is enough.
 // The groups before the page was sorted into Shared and device tabs (tasks-files, voice-translate, keyboard, devices, attention, account) and the older ones before
 // that (engines, service-links, claude-backends, attention-skill, and the ids of a part that was a group: rule-sync, remote, workdir, oss, translate, voice, access) are kept as
@@ -21,6 +21,7 @@ export const GROUPS = [
   { id: 'plugins', tab: 'shared', title: 'Plugin market', description: 'Plugin settings shared by every device. Each device installs plugins in its Plugin management.', summary: 'VS Code, browser extension, T-Attention, English learning' },
   { id: 'usage-data', tab: 'shared', title: 'Usage data', description: 'Buttons used, where your time goes and what to remember. Kept on your own machines.', summary: 'Buttons, time, memories' },
   { id: 'info', tab: 'device', title: 'Info', description: 'This device: its name, whether it is a company computer, its working directory and its version.', summary: 'Name, company computer, working directory, version' },
+  { id: 'apps', tab: 'device', title: 'Apps', description: 'The T-Agent apps: the Mac app, and the iPhone and Android apps with their pairing code.', summary: 'Mac app, iPhone app, Android app' },
   { id: 'plugin-management', tab: 'device', title: 'Plugin management', description: 'Install and remove plugins on this device, and what is installed on it.', summary: 'Plugin market, installed' },
   { id: 'sound-vibration', tab: 'device', title: 'Sound and vibration', description: 'How the page’s keys and reminders feel and sound on this device.', summary: 'Key vibration, reminder sound' },
   { id: 'connection', tab: 'device', title: 'Connection', description: 'Linked devices, how they connect, and what they may read.', summary: 'Device list, linking, file access' },

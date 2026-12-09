@@ -8,9 +8,13 @@ import { useDeviceTarget } from './DeviceTarget.jsx';
 import { PairingCode, usePairingCode } from './AppPairing.jsx';
 import { SkipRulesSection } from './SkipRules.jsx';
 import { VpnSection } from './Vpn.jsx';
+import { androidAppHandler, iphoneAppHandler } from './phone-apps.mjs';
 
-// "Android app", a part of Settings → Info (`#h5-sec-android-app`; "Getting the app" and "The page and the app" in docs/design/android-app.md),
-// this device's tab only (the file and the code come from the engine of this page).
+export { androidAppHandler };
+
+// "Android app", a part of Settings → Apps (`#h5-sec-android-app`; "Getting the app" and "The page and the app" in docs/design/android-app.md),
+// this device's tab only (the file and the code come from the engine of this page), and only while this engine serves the phone apps (AppsGroup.jsx:
+// it is the main engine, or none is marked).
 // - In a browser: "Get the app" offers the app of this engine (GET /api/system/android-app: its own build, or the one of its version fetched from
 //   the GitHub Release; the file at /api/system/android-app/apk), says it is being fetched (asked again every few seconds), or why there is none; "Sign in the app" is the one-time pairing code (AppPairing.jsx), with "Open in the app" on an Android phone, so the app on
 //   this phone signs in without a scan. "Release page" (the answer's `release_url`, a GitHub page) is a text link next to Download, or under the hint when there is no app.
@@ -19,14 +23,6 @@ import { VpnSection } from './Vpn.jsx';
 //   subscription (Vpn.jsx; "Page" in docs/design/android-vpn.md).
 // - In the iPhone app: nothing (the iPhone part is the one that applies there).
 // Material Design 2 with the project theme: Typography variants and the theme's buttons.
-
-// The Android app's handler (the web message listener WebView puts on the window, apps/android), or null in a browser and in the iPhone app.
-export function androidAppHandler(win = globalThis) {
-  try {
-    const handler = win && Object.prototype.hasOwnProperty.call(win, 'tagentApp') ? win.tagentApp : null;
-    return handler && handler !== win && typeof handler.postMessage === 'function' ? handler : null;
-  } catch { return null; }
-}
 
 // Whether the page runs on an Android phone or tablet (its user agent).
 export const onAndroid = (nav = globalThis.navigator) => /\bAndroid\b/i.test(String((nav && nav.userAgent) || ''));
@@ -47,10 +43,6 @@ const fetchingText = apk => (Number(apk.fetch_total) > 0 && Number.isFinite(Numb
 export const releasePageUrl = apk => {
   const url = apk && typeof apk.release_url === 'string' ? apk.release_url : '';
   return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/tag\/v\d+\.\d+\.\d+$/.test(url) ? url : null;
-};
-
-const iphoneApp = (win = globalThis) => {
-  try { return Boolean(win.webkit && win.webkit.messageHandlers && win.webkit.messageHandlers.tagentApp); } catch { return false; }
 };
 
 export function AndroidAppSection({ opened }) {
@@ -75,12 +67,12 @@ export function AndroidAppSection({ opened }) {
     ask();
     return () => { live = false; clearTimeout(timer); };
   }, [opened, remote, app]);
-  if (remote || iphoneApp()) return null;
+  if (remote || iphoneAppHandler()) return null;
   if (app) {
     return (
       <>
         <Section id="android-app" title="Android app">
-          <Hint>{t('This page is open in the T-Agent Android app. The app has a few settings of its own: the lock, the engines it opens, updates, skipping of splash ads and signing out.')}</Hint>
+          <Hint>{t('This page is open in the T-Agent Android app. The app has a few settings of its own: the lock, notifications, updates, skipping of splash ads and signing out.')}</Hint>
           <Box><Button id="h5-android-app-settings" variant="outlined" onClick={() => app.postMessage('settings')}>{t('App settings')}</Button></Box>
         </Section>
         <SkipRulesSection opened={opened} />

@@ -127,7 +127,7 @@ async function openSheet(page) {
   await page.waitForFunction(() => window.calls.some(call => call.url === '/api/settings-sync'));
   const early = await page.evaluate(() => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices', '/api/main-engine'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url))); // the header's plan usage and the first screen's usage switches are not settings reads
   // A computer shows the first group at once: until the tabs are known it is Info (the first group of this device), then Main engine of the Shared tab, which reads only the main engine; a phone shows the list and nothing reads.
-  const shown = (await wideLayout(page)) ? ['/api/remote-servers', '/api/device-tier', '/api/sign-in-handover/peers', '/auth/me', '/api/public-address/settings', '/api/claude-code', '/api/mac-app', '/api/android-app/skip-rules', '/api/vpn/config'] : [];
+  const shown = (await wideLayout(page)) ? ['/api/remote-servers', '/api/device-tier', '/api/sign-in-handover/peers', '/auth/me', '/api/public-address/settings', '/api/claude-code'] : [];
   assert.deepEqual(early.filter(url => !shown.includes(url)), [], 'no other group reads anything before it opens');
   await settled(page);
 }
@@ -169,10 +169,11 @@ async function assertFits(page, label) {
 // Shared: only what is news. This device: nothing (every part there is "This device only").
 const UPLOAD = ['shared - Waiting to reach K02']; // an upload card (Alibaba Cloud OSS, Tencent Cloud COS): both follow the one `oss` setting
 const VOICE = ['shared - Changed on K01, 5 min ago']; // the voice switch ("This device only") needs voice-input.js: scripts/test-h5-voice-toggle-browser.cjs
-const INFO = ['shared Shared across devices', 'shared Shared across devices', 'shared Shared across devices']; // "Show in task list", the rules of skipping ads and the VPN subscription in the Android app
+const INFO = ['shared Shared across devices']; // "Show in task list"
+const APPS = ['shared Shared across devices', 'shared Shared across devices']; // the rules of skipping ads and the VPN subscription of the Android app
 const ATTENTION = ['telegram Telegram: one device sends'];
 // The tab of each group, and the groups each tab hides.
-const TAB_OF = { 'main-engine': 'shared', 'tencent-cloud': 'shared', 'alibaba-cloud': 'shared', translation: 'shared', plugins: 'shared', info: 'local', connection: 'local', 'account-security': 'local' };
+const TAB_OF = { 'main-engine': 'shared', 'tencent-cloud': 'shared', 'alibaba-cloud': 'shared', translation: 'shared', plugins: 'shared', info: 'local', apps: 'local', connection: 'local', 'account-security': 'local' };
 
 async function testLinkedPhone(browser) {
   const { context, page, errors, press } = await openPage(browser, { width: 390 });
@@ -201,10 +202,16 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'info', press);
   await page.waitForFunction(() => document.getElementById('h5-workdir') && document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1);
   assert.deepEqual(await labelsOf(page, 'info'), INFO); // "Show in task list" is a shared setting drawn in the device tab: its pill says so
-  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Show in task list', 'Working directory', 'Public address', 'Claude Code', 'iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)'], 'headings keep their text'); // the Mac app renders only on a Mac
+  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Show in task list', 'Working directory', 'Public address', 'Claude Code'], 'headings keep their text');
   assert.deepEqual(await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Show Home Mac in task list'], 'only this device\'s own switch');
   assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'Translation is a group of Shared');
   await toggleGroup(page, 'info', press);
+  // Apps: the phone apps (this engine serves them: no other main engine), with the shared skip rules and VPN subscription.
+  await toggleGroup(page, 'apps', press);
+  await page.waitForFunction(() => document.getElementById('h5-sec-vpn') && document.getElementById('h5-sec-skip-rules'));
+  assert.deepEqual(await labelsOf(page, 'apps'), APPS);
+  assert.deepEqual(await page.locator('#h5-set-apps .h5-setting-subheading').allTextContents(), ['iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)'], 'headings keep their text'); // the Mac app renders only on a Mac
+  await toggleGroup(page, 'apps', press);
   await toggleGroup(page, 'plugin-management', press);
   await page.waitForFunction(() => document.querySelectorAll('#h5-agent-skills .h5-agent-skill').length === 2);
   assert.deepEqual(await labelsOf(page, 'plugin-management'), []);
@@ -301,6 +308,7 @@ async function testNarrow(browser) {
     ['main-engine', [], () => document.getElementById('h5-settings-sync-now')],
     ['plugins', ATTENTION, () => document.querySelector('.h5-plugin-notifier[data-name="telegram"]') && document.getElementById('h5-attention-widget-language')],
     ['info', INFO, () => document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1],
+    ['apps', APPS, () => document.getElementById('h5-sec-vpn') && document.getElementById('h5-sec-skip-rules')],
     ['account-security', [], () => document.getElementById('h5-access-title').textContent],
   ]) {
     if (await page.getAttribute(`#h5-settings-tab-${TAB_OF[id]}`, 'aria-selected') !== 'true') await chooseTab(page, TAB_OF[id], press);
@@ -319,7 +327,7 @@ async function testHidden(browser, sync) {
   await openSheet(page);
   assert.equal(await page.locator('#h5-settings-tabs').count(), 0, `${sync}: no tabs`);
   // No tabs: the groups of this device, then the shared ones; Main engine has nothing without the sync.
-  assert.deepEqual(await listedGroups(page), ['info', 'plugin-management', 'sound-vibration', 'connection', 'account-security', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data']);
+  assert.deepEqual(await listedGroups(page), ['info', 'apps', 'plugin-management', 'sound-vibration', 'connection', 'account-security', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data']);
   for (const id of ['alibaba-cloud', 'translation', 'info', 'connection', 'plugins', 'plugin-management', 'account-security']) await toggleGroup(page, id, press);
   await page.waitForFunction(() => document.querySelector('.h5-link-row') && document.querySelector('.h5-plugin-notifier[data-name="telegram"]') && document.getElementById('h5-attention-widget-enabled'));
   assert.equal(await page.locator('.h5-scope').count(), 0, `${sync}: no label`);

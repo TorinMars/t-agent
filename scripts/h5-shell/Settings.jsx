@@ -17,6 +17,7 @@ import { api, confirmAsk, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { NAV_WIDTH } from './columns.mjs';
 import { DeviceGroups } from './Engines.jsx';
+import { AppsGroup } from './AppsGroup.jsx';
 import { Actions, Feedback, Field, Group, GroupShown, Hint, Section, SettingsNav, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { groupInfo, groupsOfScope, settingsTarget } from './settings-target.mjs';
 import { groupShown, tabForTarget } from './settings-tabs.mjs';
@@ -291,7 +292,7 @@ function GroupList({ groups, current, wide, onChoose }) {
 // The Settings page ("Settings page" in docs/design/page-files-and-settings.md). Opened by `state.settingsOpen` (`ui.actions.openSettings(id?)`,
 // `ui.actions.closeSettings()`); `state.settingsTarget` ({ id, seq }, settings-target.mjs) shows one group and brings one part of it into view, on the
 // device tab that holds that part. The groups of the Shared tab: Main engine, Tencent Cloud, Alibaba Cloud, DeepSeek, GLM, Translation, Security, Claude, Plugin market, Usage data
-// (SettingsGroups.jsx, UsageData.jsx); of a device tab: Info, Connection (Engines.jsx), Plugin management, Sound and vibration (SettingsGroups.jsx) and Account and security (here): the
+// (SettingsGroups.jsx, UsageData.jsx); of a device tab: Info, Connection (Engines.jsx), Apps (AppsGroup.jsx), Plugin management, Sound and vibration (SettingsGroups.jsx) and Account and security (here): the
 // tab chooses the list (`groupsOfScope`, settings-target.mjs). Every group stays mounted while the page is
 // open, so edits survive a change of group or device tab; each reads its data when it is shown.
 // - Computer (`state.wide`): the page fills the window to the right of the navigation rail (left NAV_WIDTH, no backdrop: the rail stays usable;
@@ -385,6 +386,7 @@ function SettingsPage({ state, ui }) {
         <PluginsGroup state={state} ui={ui} request={requestFor('plugins')} />
         <UsageDataGroup ui={ui} request={requestFor('usage-data')} />
         <DeviceGroups state={state} ui={ui} infoRequest={requestFor('info')} request={requestFor('connection')} />
+        <AppsGroup request={requestFor('apps')} />
         <PluginManagementGroup ui={ui} request={requestFor('plugin-management')} />
         <SoundGroup ui={ui} request={requestFor('sound-vibration')} />
         <AccountGroup ui={ui} request={requestFor('account-security')} />

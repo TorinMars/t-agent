@@ -266,11 +266,24 @@ test('calls: a strong alert rings like an incoming call, on its own channel, wit
   assert.match(manifest, /<receiver\s+android:name="\.CallDeclineReceiver"\s+android:exported="false" \/>/);
   assert.doesNotMatch(manifest.replace(/<!--[\s\S]*?-->/g, ''), /ACCESS_NOTIFICATION_POLICY|SYSTEM_ALERT_WINDOW/);
   const notifier = read(path.join(KOTLIN, 'Notifier.kt'));
-  for (const text of ['CallStyle.forIncomingCall', 'FLAG_INSISTENT', 'setFullScreenIntent', 'USAGE_NOTIFICATION_RINGTONE', 'TYPE_RINGTONE', 'CATEGORY_CALL', 'setTimeoutAfter(Calls.SYSTEM_TIMEOUT_MS)',
+  for (const text of ['CallStyle.forIncomingCall', 'setFullScreenIntent', 'CATEGORY_CALL', 'setTimeoutAfter(Calls.SYSTEM_TIMEOUT_MS)',
     'VISIBILITY_PRIVATE', 'canUseFullScreenIntent', 'CallDeclineReceiver::class.java', 'IncomingCallActivity::class.java']) {
     assert.ok(notifier.includes(text), `Notifier.kt lacks ${text}`);
   }
   assert.doesNotMatch(notifier, /FLAG_MUTABLE/);
+  // The Calls channel is silent (the app rings the call itself), it replaces the first one, which is deleted, and the notification is not insistent.
+  assert.match(notifier, /calls\.setSound\(null, null\)\s+calls\.enableVibration\(false\)/);
+  assert.match(notifier, /deleteNotificationChannel\(Calls\.RETIRED_CHANNEL_ID\)/);
+  assert.doesNotMatch(notifier, /FLAG_INSISTENT|TYPE_RINGTONE/);
+  assert.match(read(path.join(CORE, 'Notices.kt')), /CALLS\("calls_v2"\)/);
+  // The app rings: the default ringtone at the ring volume (fallbacks), transient audio focus given back, the call's waveform as a ringtone vibration,
+  // as the ringer and Do Not Disturb allow; started with the call and stopped whenever it ends.
+  const sound = read(path.join(KOTLIN, 'CallSound.kt'));
+  for (const text of ['USAGE_NOTIFICATION_RINGTONE', 'CONTENT_TYPE_SONIFICATION', 'DEFAULT_RINGTONE_URI', 'DEFAULT_NOTIFICATION_URI', 'DEFAULT_ALARM_ALERT_URI', 'isLooping = true',
+    'AUDIOFOCUS_GAIN_TRANSIENT', 'abandonAudioFocusRequest', 'VibrationAttributes.USAGE_RINGTONE', 'Calls.VIBRATION, Calls.VIBRATION_REPEAT', 'CallAlerts.decide(audio.ringerMode, system.currentInterruptionFilter',
+    'postDelayed(safety, Calls.SYSTEM_TIMEOUT_MS)']) {
+    assert.ok(sound.includes(text), `CallSound.kt lacks ${text}`);
+  }
   const screen = read(path.join(KOTLIN, 'IncomingCallActivity.kt'));
   for (const text of ['setShowWhenLocked(true)', 'setTurnScreenOn(true)', 'requestDismissKeyguard', 'Calls.textVisible', 'CallRinger.dismiss']) assert.ok(screen.includes(text), `IncomingCallActivity.kt lacks ${text}`);
   const layout = read(path.join(MAIN, 'res', 'layout', 'activity_incoming_call.xml'));
@@ -284,8 +297,10 @@ test('calls: a strong alert rings like an incoming call, on its own channel, wit
   assert.match(read(path.join(CORE, 'Calls.kt')), /const val RING_MS = 60_000L/);
   const ringer = read(path.join(KOTLIN, 'CallRinger.kt'));
   for (const text of ['postDelayed(over, Calls.RING_MS)', 'Calls.missed(call)', 'missed = true', 'state.stoppedBy(incoming)', 'Calls.stale(notice.at, System.currentTimeMillis())']) assert.ok(ringer.includes(text), `CallRinger.kt lacks ${text}`);
+  assert.match(ringer, /CallSound\.start\(app, CallSound\.alertNow\(app\)\)/);
+  assert.equal((ringer.match(/CallSound\.stop\(\)/g) || []).length, 2, 'the ringing stops when the call is missed and whenever it ends');
   // Decline, Answer and the call screen stop the call notification even when the process was restarted and nothing rings in it.
-  assert.match(ringer, /Notifier\(app\)\.cancelCall\(\)\n\s+if \(state\.end\(\) == null\) return/);
+  assert.match(ringer, /CallSound\.stop\(\)\n\s+Notifier\(app\)\.cancelCall\(\)\n\s+if \(state\.end\(\) == null\) return/);
   const service = read(path.join(KOTLIN, 'NotificationService.kt'));
   assert.match(service, /CallRinger\.noticeCame\(this, notice\)/);
   assert.match(service, /if \(Calls\.isCall\(notice\)\) CallRinger\.ring\(this, notice, bases\) else notifier\.show\(notice, bases\)/);
@@ -293,8 +308,17 @@ test('calls: a strong alert rings like an incoming call, on its own channel, wit
   // App settings: the Android 14 full-screen row, the local test call, the maker hint.
   const settings = read(path.join(KOTLIN, 'SettingsActivity.kt'));
   for (const text of ['ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT', 'Calls.needsFullScreenGrant', 'testCall()', 'settings_call_oem']) assert.ok(settings.includes(text), `SettingsActivity.kt lacks ${text}`);
+  // Why the phone stays quiet: rows under the test notification and the test call, and the reason at once after "Test call".
+  for (const text of ['QuietReasons.forNotices(QuietCheck.read(this))', 'QuietReasons.forCalls(QuietCheck.read(this))', 'showCallQuietReasons()', 'callQuietReasons().firstOrNull()', 'settings_quiet_oem']) {
+    assert.ok(settings.includes(text), `SettingsActivity.kt lacks ${text}`);
+  }
+  const quiet = read(path.join(KOTLIN, 'QuietCheck.kt'));
+  for (const text of ['ACTION_CHANNEL_NOTIFICATION_SETTINGS', 'EXTRA_CHANNEL_ID', 'currentInterruptionFilter', 'ringerMode', 'STREAM_NOTIFICATION', 'STREAM_RING', 'canBypassDnd()', 'ACTION_SOUND_SETTINGS']) {
+    assert.ok(quiet.includes(text), `QuietCheck.kt lacks ${text}`);
+  }
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
-  for (const text of ['>Calls<', '>Full-screen calls are off<', '>Test call<', 'Missed alert: %1$s', '>T-Agent needs you<', '>Open<', '>Dismiss<', 'Show on lock screen', 'Display pop-up windows while running in the background']) {
+  for (const text of ['>Calls<', '>Full-screen calls are off<', '>Test call<', 'Calls stay quiet: the phone is on silent', 'Calls only vibrate: the phone is on vibrate', 'Calls stay quiet: the ring volume is off',
+    'Calls stay quiet: Do Not Disturb is on', 'floating notifications and lock-screen display are switches for each app', 'Missed alert: %1$s', '>T-Agent needs you<', '>Open<', '>Dismiss<', 'Show on lock screen', 'Display pop-up windows while running in the background']) {
     assert.ok(strings.includes(text), `strings.xml lacks ${text}`);
   }
 });

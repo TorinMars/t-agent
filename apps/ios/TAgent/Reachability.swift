@@ -83,13 +83,11 @@ struct AddressRow: Equatable {
     var result: ProbeResult
 }
 
+/// The native view while no address of the engine answers. The app knows one engine, the main engine, and never offers another one in its
+/// place ("Phone apps" in "Main engine" of docs/design/settings-sync.md): it says so and keeps trying the engine's addresses.
 struct OfflineInfo: Equatable {
     var engineName: String
     var rows: [AddressRow]
-    /// Names of the linked engines offered as buttons (at most 2), in the order of `SavedEngine.linked`.
-    var choices: [String]
-    /// A line under the rows, for example that a linked engine does not answer either.
-    var notice: String?
     /// A check started by the person is running.
     var checking: Bool
 }
@@ -127,7 +125,6 @@ final class ReachabilityController {
     private var round: ProbeRound?
     private var timer: Cancellable?
     private var lastCheck: Date?
-    private var lastRows: [AddressRow] = []
     private var retriedAfterError = false
 
     init(target: SavedEngine, check: @escaping HealthCheck, schedule: @escaping Scheduler, now: @escaping () -> Date,
@@ -198,28 +195,6 @@ final class ReachabilityController {
         probeAll(checking: true)
     }
 
-    /// "Continue on <name>": the first answering address of that linked engine (choice 0 or 1).
-    func continueOn(choice index: Int) {
-        guard case .offline(let info) = state, index >= 0, index < info.choices.count, index < target.linked.count else { return }
-        let linked = target.linked[index]
-        timer?.cancel()
-        timer = nil
-        var busy = info
-        busy.checking = true
-        busy.notice = nil
-        state = .offline(busy)
-        onAction(.updateOffline(busy))
-        startRound(linked.urls) { [weak self] winner, _ in
-            guard let self = self else { return }
-            if let winner = winner {
-                self.target = SavedEngine(taking: linked, replacing: self.target)
-                self.show(linked.urls[winner])
-            } else {
-                self.goOffline(rows: self.lastRows, notice: "\(linked.name) is not reachable either.")
-            }
-        }
-    }
-
     // MARK: Steps
 
     private func startRound(_ urls: [URL], done: @escaping (Int?, [ProbeResult]) -> Void) {
@@ -243,7 +218,7 @@ final class ReachabilityController {
             if let winner = winner {
                 self.show(urls[winner])
             } else {
-                self.goOffline(rows: ReachabilityController.rows(urls, results), notice: nil)
+                self.goOffline(rows: ReachabilityController.rows(urls, results))
             }
         }
     }
@@ -269,7 +244,7 @@ final class ReachabilityController {
         let all = target.urls
         let others = all.filter { $0 != current }
         guard !others.isEmpty else {
-            goOffline(rows: ReachabilityController.rows([current], [currentResult]), notice: nil)
+            goOffline(rows: ReachabilityController.rows([current], [currentResult]))
             return
         }
         startRound(others) { [weak self] winner, results in
@@ -280,7 +255,7 @@ final class ReachabilityController {
             }
             var byURL: [URL: ProbeResult] = [current: currentResult]
             for (url, result) in zip(others, results) { byURL[url] = result }
-            self.goOffline(rows: all.map { AddressRow(url: $0, result: byURL[$0] ?? .noAnswer) }, notice: nil)
+            self.goOffline(rows: all.map { AddressRow(url: $0, result: byURL[$0] ?? .noAnswer) })
         }
     }
 
@@ -292,9 +267,8 @@ final class ReachabilityController {
         onAction(.load(url))
     }
 
-    private func goOffline(rows: [AddressRow], notice: String?) {
-        lastRows = rows
-        let info = OfflineInfo(engineName: target.name, rows: rows, choices: target.linked.prefix(2).map { $0.name }, notice: notice, checking: false)
+    private func goOffline(rows: [AddressRow]) {
+        let info = OfflineInfo(engineName: target.name, rows: rows, checking: false)
         var wasOffline = false
         if case .offline = state { wasOffline = true }
         state = .offline(info)
@@ -323,8 +297,6 @@ func offlineRowText(_ result: ProbeResult) -> String {
     case .timedOut: return "timed out"
     }
 }
-
-func continueButtonTitle(_ name: String) -> String { "Continue on \(name)" }
 
 // MARK: - The real health check and timer
 

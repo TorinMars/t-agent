@@ -1,4 +1,4 @@
-// "Skip ads: rules", the rule card of the Android app part of Settings \u2192 Info (scripts/h5-shell/SkipRules.jsx; "Rule files" in docs/design/android-app.md) in
+// "Skip ads: rules", the rule card of the Android app part of Settings \u2192 Apps (scripts/h5-shell/SkipRules.jsx; "Rule files" in docs/design/android-app.md) in
 // real Chromium at 412px, with /api/android-app/skip-rules mocked by a small stateful engine: import a file (and a refused one, with the number of the rule),
 // import an address, the built-in switch, a set's switch, Update, Export, Delete behind a question, the apps where skipping is off, the LiTiaotiao summary,
 // and the Convert dialog (Download, Import these rules, Cancel; nothing is stored by converting). H5_SHOT_DIR=<dir> saves screenshots.
@@ -129,7 +129,7 @@ async function open(browser, w, { lang = 'en', app = false } = {}) {
   await page.locator('#h5-open-tasks').waitFor();
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openGroup(page, 'info');
+  await openGroup(page, 'apps');
   await page.locator('#h5-sec-skip-rules').waitFor();
   await page.locator('#h5-skip-rules[aria-busy="false"]').waitFor();
   return { context, page };

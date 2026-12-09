@@ -145,7 +145,7 @@ const partsOf = (page, id) => page.evaluate(groupId => {
   const seen = el => el.getBoundingClientRect().height > 0;
   const headings = [...group.querySelectorAll('h3')].filter(seen).map(el => el.textContent.trim());
   const marks = ['#h5-engine-list', '#h5-shown-devices', '#h5-settings-sync', '#h5-plugins-listeners', '#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-plugins-tab-market',
-    '#h5-attention-widget-enabled', '#h5-attention-widget-language', '#h5-guide-show', '#h5-skill-pointer', '#h5-attention-token-create', '#h5-attention-sound', '#h5-access-alerts']
+    '#h5-attention-widget-enabled', '#h5-attention-widget-language', '#h5-guide-show', '#h5-skill-pointer', '#h5-attention-token-create', '#h5-attention-sound', '#h5-access-alerts', '#h5-phone-apps-own-page', '#h5-phone-apps-main']
     .filter(selector => { const el = group.querySelector(selector); return el && (seen(el) || el.type === 'checkbox'); });
   return { headings, marks };
 }, id);
@@ -162,6 +162,7 @@ const groupsReady = {
   plugins: () => document.querySelector('#h5-plugins-notifiers') && document.querySelector('#h5-attention-widget-language'),
   'usage-data': () => document.getElementById('h5-usage-enabled') || document.getElementById('h5-usage-data'),
   info: () => document.getElementById('h5-info-version') || document.getElementById('h5-workdir'),
+  apps: () => document.getElementById('h5-sec-vpn') || document.getElementById('h5-sec-phone-apps'),
   'plugin-management': () => document.querySelector('#h5-plugins-listeners') && document.querySelector('#h5-attention-widget-enabled, #h5-attention-widget-language'),
   'sound-vibration': () => document.getElementById('h5-sec-key-haptics'),
   connection: () => document.getElementById('h5-engine-list') ? document.getElementById('h5-peer-fs-enabled') : false,
@@ -179,7 +180,7 @@ async function partsOfTab(page) {
 
 // The groups of each tab: the Shared tab the shared groups, a device tab (this device or a linked one) the device groups.
 const SHARED_LIST = ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
-const DEVICE_LIST = ['info', 'plugin-management', 'sound-vibration', 'connection', 'account-security'];
+const DEVICE_LIST = ['info', 'apps', 'plugin-management', 'sound-vibration', 'connection', 'account-security'];
 const SHARED_GROUPS_OF = { shared: SHARED_LIST, local: DEVICE_LIST, 2: DEVICE_LIST };
 const EXPECTED = {
   shared: {
@@ -197,8 +198,10 @@ const EXPECTED = {
     'usage-data': { headings: ['Most used \u00b7 last 30 days', 'Not used in 30 days', 'Data'], marks: [] },
   },
   local: {
-    // "iPhone app" pairs the app with this device (IphoneApp.jsx): this device's tab only.
-    info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code', 'iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)'], marks: ['#h5-shown-devices'] },
+    info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code'], marks: ['#h5-shown-devices'] },
+    // "iPhone app" pairs the app with this device (IphoneApp.jsx): this device's tab only, and only while this engine serves the phone apps (no main
+    // engine is marked here, or it is this one).
+    apps: { headings: ['iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)'], marks: [] },
     'plugin-management': { headings: ['Plugins', 'Browser extension', 'Desktop window (macOS)', 'Agent skills'], marks: ['#h5-plugins-listeners', '#h5-plugins-tab-market', '#h5-attention-widget-enabled'] },
     // Vibration on key taps and the reminder sound are kept in this browser: drawn in every device tab as this device's own.
     'sound-vibration': { headings: ['Vibration on key taps', 'Reminders on this device'], marks: ['#h5-attention-sound'] },
@@ -209,6 +212,8 @@ const EXPECTED = {
 EXPECTED['2'] = {
   ...EXPECTED.local,
   info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code'], marks: ['#h5-shown-devices'] },
+  // A linked device's tab: the phone apps are set up on that device's own page (no main engine is marked).
+  apps: { headings: [], marks: ['#h5-phone-apps-own-page'] },
   'plugin-management': { headings: ['Plugins', 'Browser extension', 'Desktop window (macOS)', 'Agent skills'], marks: ['#h5-plugins-listeners', '#h5-attention-widget-enabled'] },
   'account-security': { headings: ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'CLI tokens'], marks: [] },
 };

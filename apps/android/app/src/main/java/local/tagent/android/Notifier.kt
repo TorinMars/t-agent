@@ -76,6 +76,7 @@ class Notifier(context: Context) {
             NotifyConnection.CONNECTED -> context.getString(R.string.notify_connected, engineName)
             NotifyConnection.UNREACHABLE -> context.getString(R.string.notify_unreachable, engineName)
             NotifyConnection.ENGINE_TOO_OLD -> context.getString(R.string.notify_too_old, engineName)
+            NotifyConnection.MAIN_ENGINE_ONLY -> context.getString(R.string.notify_main_engine_only_state, engineName)
             else -> context.getString(R.string.notify_connecting, engineName)
         }
         val settings = open(Notices.ID_CONNECTION, MainActivity.ACTION_OPEN_SETTINGS, null)
@@ -230,6 +231,32 @@ class Notifier(context: Context) {
     }
 
     fun clearSignInAgain() = manager.cancel(Notices.ID_SIGNED_OUT)
+
+    /**
+     * "Sign in to the main engine <name>": the engine of the app is not the main one ("Signed in to another engine" in docs/design/android-app.md).
+     * A tap opens the app, whose page shows how to connect to the main engine.
+     */
+    @SuppressLint("MissingPermission")
+    fun showMainEngineOnly(mainName: String) {
+        if (!allowed()) return
+        val notification = NotificationCompat.Builder(context, NoticeChannel.UPDATES.id)
+            .setSmallIcon(R.drawable.ic_stat_tagent)
+            .setColor(context.getColor(R.color.primary))
+            .setContentTitle(context.getString(R.string.notify_main_engine_only, mainName))
+            .setContentText(context.getString(R.string.notify_main_engine_only_text, mainName))
+            .setContentIntent(open(Notices.ID_MAIN_ENGINE_ONLY, MainActivity.ACTION_OPEN_NOTICE, null))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        try {
+            manager.notify(Notices.ID_MAIN_ENGINE_ONLY, notification)
+        } catch (e: SecurityException) {
+            // Nothing to show without the permission.
+        }
+    }
+
+    fun clearMainEngineOnly() = manager.cancel(Notices.ID_MAIN_ENGINE_ONLY)
 
     /** Removes everything the app showed (at sign out). */
     fun clearAll() = manager.cancelAll()

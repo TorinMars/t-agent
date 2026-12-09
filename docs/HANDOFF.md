@@ -2,6 +2,13 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Phone apps only on the main engine; the Apps group in Settings (v2.230.0)
+
+- Built: with a main engine marked, only it makes and redeems pairing codes and serves the phone apps (Android and iPhone; not the Mac app). Other engines answer 409 `APP_MAIN_ENGINE_ONLY` with the main's name to `POST /api/system/app-pairing`, `POST <login>/app-pair` and every signed-in request with an app user agent to `/api/android-notices`, `/api/android-app`, `/api/system/android-app` (`middleware/phone-apps-main-only.js`; the one rule is `appsMain()` of `services/main-engine.js`, mirrored by `apps_main` of `GET /api/main-engine` and `scripts/h5-shell/phone-apps.mjs`). Inside an app the page of a non-main engine is covered by "Sign in to the main engine" (`PhoneAppGate.jsx`), so already installed apps are covered. No fallback any more: the pairing link has no `linked` list, "Continue on" and "Open" on linked engines are gone from both apps (old saved data still reads). Settings: new group Apps after Info (Mac app, and the phone parts only where the apps are served; else one line naming the main engine). The no-mark case is unchanged, including the notification relay. Design: "Phone apps" in `docs/design/settings-sync.md`, "The Apps group" in `docs/design/linked-device-settings.md`, "Signed in to another engine" in `docs/design/android-app.md` and `docs/design/ios-app.md`.
+- Proved: server tests (`test/phone-apps-main-only.test.js`, `test/app-pairing.test.js`), page tests (`test/h5-phone-apps.test.js`, `scripts/test-h5-phone-apps-main-browser.cjs` and the updated settings browser scripts), Kotlin unit tests and the APK build, the iPhone app's Swift self-test and type-check.
+- The **iPhone app needs a rebuild in Xcode** to drop "Continue on" and the linked engines natively; until then an installed app is still blocked by the page's screen and the engine's refusals.
+- NOT verified on a device: an installed Android or iPhone app on a non-main engine showing the screen and "App settings" opening App settings; the Android notification "Sign in to the main engine" and the App settings row; re-pairing with the main engine's code; an old app whose saved engine had linked engines starting without a crash.
+
 ## Android VPN core trusts Android's CA store (v2.229.1)
 
 - Bug: the core (GOOS=linux) trusted no certificate: mihomo's embedded bundle is empty in the published module and Go's linux roots (/etc/ssl) do not exist on Android, so the VPN failed to start ("can't download MMDB ... x509: certificate signed by unknown authority") and every verified TLS connection of the core failed.

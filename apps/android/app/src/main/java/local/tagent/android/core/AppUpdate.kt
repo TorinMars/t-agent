@@ -31,6 +31,12 @@ enum class UpdateCheckState {
 
     /** The engine offers a newer app (`version`) that this app will not take: Android refused it before, or its description is not valid. */
     NOT_INSTALLABLE,
+
+    /**
+     * The engine is not the main one and refuses the app (409 APP_MAIN_ENGINE_ONLY, [MainEngineOnly]); `version` is the main engine's name. The app
+     * gets updates again once it is signed in to the main engine.
+     */
+    MAIN_ENGINE_ONLY,
 }
 
 /** The answer of [AppUpdate.checkState]: the state, the version it speaks of, the reason of a failed fetch and the engine's release page (null unless valid). */
@@ -82,11 +88,12 @@ object AppUpdate {
      * 1. a newer app on offer: DOWNLOADED when it is the one downloaded, else AVAILABLE;
      * 2. a downloaded app (the engine offers nothing newer, or does not answer): DOWNLOADED, because installing needs no engine;
      * 3. the engine did not answer: UNREACHABLE; an answer that is not a description: NO_APP;
+     * 3b. the engine is not the main one and refused the app (`mainEngineOnly`, the main engine's name): MAIN_ENGINE_ONLY;
      * 4. the engine's own version, when known: older than the app: ENGINE_OLDER; the same: UP_TO_DATE;
      * 5. the engine is fetching its app: FETCHING; its fetch failed: FETCH_ERROR;
      * 6. the app on offer: newer but not usable: NOT_INSTALLABLE; the same: UP_TO_DATE; older: ENGINE_OLDER; none: NO_APP.
      */
-    fun checkState(current: String, info: Any?, ready: String?, reachable: Boolean, refused: String?, engineVersion: String? = null): UpdateCheck {
+    fun checkState(current: String, info: Any?, ready: String?, reachable: Boolean, refused: String?, engineVersion: String? = null, mainEngineOnly: String? = null): UpdateCheck {
         val map = info as? Map<*, *>
         val releaseUrl = releaseUrl(map)
         val offer = if (reachable) offer(map, current, refused) else null
@@ -94,6 +101,7 @@ object AppUpdate {
             return UpdateCheck(if (ready == offer.version) UpdateCheckState.DOWNLOADED else UpdateCheckState.AVAILABLE, offer.version, releaseUrl = releaseUrl)
         }
         if (ready != null && VersionCompare.isNewer(ready, current)) return UpdateCheck(UpdateCheckState.DOWNLOADED, ready, releaseUrl = releaseUrl)
+        if (mainEngineOnly != null) return UpdateCheck(UpdateCheckState.MAIN_ENGINE_ONLY, mainEngineOnly)
         if (!reachable) return UpdateCheck(UpdateCheckState.UNREACHABLE)
         if (map == null) return UpdateCheck(UpdateCheckState.NO_APP)
         val engine = engineVersion?.takeIf { VersionCompare.parts(it) != null }

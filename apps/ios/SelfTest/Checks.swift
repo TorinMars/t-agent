@@ -92,8 +92,8 @@ func pairingChecks() {
     expectEqual("pair path", good?.pairPath ?? "", "/torin/hide/login/app-pair")
     expectEqual("code", good?.code ?? "", goodCode)
     expectEqual("expiry", good?.expiresAtMs ?? 0, 1_765_000_000_000.0)
-    expectEqual("linked count", good?.linked.count ?? 0, 1)
-    expectEqual("linked url loses its trailing slash", good?.linked.first?.urls ?? [], [url("https://k.example.com")])
+    // The `linked` list of an older engine is not read: the app knows one engine, the main engine.
+    expectEqual("an older link with linked engines gives the same link", good, parsed(mutated { $0["linked"] = nil }))
     check("link text is accepted with surrounding spaces and a newline", { if case .success = parsePairingLink("  \n" + linkText(goodObject()) + "\n ") { return true } else { return false } }())
     check("scheme and host are case-insensitive", { if case .success = parsePairingLink(linkText(goodObject()).replacingOccurrences(of: "t-agent://pair", with: "T-AGENT://PAIR")) { return true } else { return false } }())
     check("a fragment after the link is ignored", { if case .success = parsePairingLink(linkText(goodObject()) + "#x") { return true } else { return false } }())
@@ -128,12 +128,6 @@ func pairingChecks() {
         ("code is a number", { $0["code"] = 5 }), ("code is missing", { $0["code"] = nil }),
         ("exp is a string", { $0["exp"] = "1765000000000" }), ("exp is missing", { $0["exp"] = nil }), ("exp is true", { $0["exp"] = true }),
         ("exp is null", { $0["exp"] = NSNull() }),
-        ("linked is a string", { $0["linked"] = "K01" }), ("linked has 5 entries", { $0["linked"] = (1...5).map { entry("K\($0)", "k-\($0)", ["https://k\($0).example.com"]) } }),
-        ("linked entry has a bad name", { $0["linked"] = [entry("", "k-1", ["https://k.example.com"])] }),
-        ("linked entry has a bad id", { $0["linked"] = [entry("K", "k_1", ["https://k.example.com"])] }),
-        ("linked entry has urls that is not a list", { $0["linked"] = [entry("K", "k-1", "https://k.example.com")] }),
-        ("linked entry has 7 urls", { $0["linked"] = [entry("K", "k-1", (1...7).map { "https://k\($0).example.com" })] }),
-        ("linked entry is a string", { $0["linked"] = ["K01"] }),
     ]
     for (name, change) in bad {
         check("refused: \(name)", parsed(mutated(change)) == nil)
@@ -148,6 +142,13 @@ func pairingChecks() {
         ("exp is in the past", { $0["exp"] = 1.0 }), ("exp is an integer", { $0["exp"] = 1_765_000_000_000 }),
         ("linked is missing", { $0["linked"] = nil }), ("linked is null", { $0["linked"] = NSNull() }), ("linked is empty", { $0["linked"] = [[String: Any]]() }),
         ("linked has 4 entries", { $0["linked"] = (1...4).map { entry("K\($0)", "k-\($0)", ["https://k\($0).example.com"]) } }),
+        // Whatever an older engine put in `linked`, it is not read.
+        ("linked is a string", { $0["linked"] = "K01" }), ("linked has 5 entries", { $0["linked"] = (1...5).map { entry("K\($0)", "k-\($0)", ["https://k\($0).example.com"]) } }),
+        ("linked entry has a bad name", { $0["linked"] = [entry("", "k-1", ["https://k.example.com"])] }),
+        ("linked entry has a bad id", { $0["linked"] = [entry("K", "k_1", ["https://k.example.com"])] }),
+        ("linked entry has urls that is not a list", { $0["linked"] = [entry("K", "k-1", "https://k.example.com")] }),
+        ("linked entry has 7 urls", { $0["linked"] = [entry("K", "k-1", (1...7).map { "https://k\($0).example.com" })] }),
+        ("linked entry is a string", { $0["linked"] = ["K01"] }),
         ("name has Chinese user text", { $0["name"] = "\u{4E2D}\u{6587}" }),
         ("url has uppercase", { $0["urls"] = ["HTTPS://Example.COM"] }), ("url has a path prefix", { $0["urls"] = ["https://example.com/t01/"] }),
         ("url is an IPv6 address", { $0["urls"] = ["http://[::1]:3000"] }),
@@ -158,9 +159,6 @@ func pairingChecks() {
     expectEqual("uppercase url is lowered", parsed(mutated { $0["urls"] = ["HTTPS://Example.COM/"] })?.urls ?? [], [url("https://example.com")])
     expectEqual("duplicate urls collapse", parsed(mutated { $0["urls"] = ["https://a.example.com", "https://a.example.com/"] })?.urls.count ?? 0, 1)
     expectEqual("path prefix kept without its trailing slash", parsed(mutated { $0["urls"] = ["https://example.com/t01/"] })?.urls ?? [], [url("https://example.com/t01")])
-    let dropped = parsed(mutated { $0["linked"] = [entry("K", "k-1", ["ftp://x", "nope"]), entry("M", "m-1", ["http://m.local:3000", "ftp://x"])] })
-    expectEqual("a linked entry without a valid url is dropped", dropped?.linked.map { $0.name } ?? [], ["M"])
-    expectEqual("the bad url of a kept linked entry is dropped", dropped?.linked.first?.urls ?? [], [url("http://m.local:3000")])
 
     // The wrapper.
     check("not a link", refusal("hello") != nil)
@@ -412,15 +410,7 @@ func reachabilityChecks() {
     let a = url("https://t01.example.com")
     let b = url("http://192.168.1.20:3000")
     let c = url("http://t01.local:3000")
-    let k1 = url("https://k01.example.com")
-    let k2 = url("http://192.168.1.30:3000")
-    let m1 = url("https://m02.example.com")
-    let z1 = url("https://z03.example.com")
-    func engine(linked: [LinkedEngine]? = nil) -> SavedEngine {
-        SavedEngine(name: "T01", id: "t-1", urls: [a, b, c], linked: linked ?? [
-            LinkedEngine(name: "K01", id: "k-1", urls: [k1, k2]), LinkedEngine(name: "M02", id: "m-2", urls: [m1]),
-        ])
-    }
+    func engine() -> SavedEngine { SavedEngine(name: "T01", id: "t-1", urls: [a, b, c]) }
     func make(_ saved: SavedEngine? = nil) -> (ReachabilityController, FakeWorld, () -> [ReachabilityAction]) {
         let world = FakeWorld()
         var actions: [ReachabilityAction] = []
@@ -467,7 +457,7 @@ func reachabilityChecks() {
         _ = controller
         check("start: an HTTP error status still counts as reachable (the check reports answered)", actions() == [.load(a)])
     }
-    // Everything down: the offline view, one row per address, the linked choices and the 5 second recheck.
+    // Everything down: the offline view, one row per address and the 5 second recheck (no other engine is offered).
     do {
         let (controller, world, actions) = make()
         controller.start()
@@ -480,10 +470,8 @@ func reachabilityChecks() {
         expectEqual("offline: engine name", info?.engineName ?? "", "T01")
         expectEqual("offline: rows in order", info?.rows.map { $0.url } ?? [], [a, b, c])
         expectEqual("offline: row results", info?.rows.map { $0.result } ?? [], [.timedOut, .noAnswer, .noAnswer])
-        expectEqual("offline: choices", info?.choices ?? [], ["K01", "M02"])
-        expectEqual("offline: no notice", info?.notice, nil)
         expectEqual("offline: not checking", info?.checking ?? true, false)
-        expectEqual("offline: state", controller.state, .offline(info ?? OfflineInfo(engineName: "", rows: [], choices: [], notice: nil, checking: false)))
+        expectEqual("offline: state", controller.state, .offline(info ?? OfflineInfo(engineName: "", rows: [], checking: false)))
         expectEqual("offline: one recheck timer", world.pendingTimers.count, 1)
         expectEqual("offline: the timer is 5 seconds", world.pendingTimers.first.map { $0.fireAt - world.seconds } ?? 0, 5)
         world.clearAsked()
@@ -533,7 +521,6 @@ func reachabilityChecks() {
     do {
         let (controller, _, actions) = make()
         controller.retry()
-        controller.continueOn(choice: 0)
         controller.becameActive()
         controller.loadFailed()
         check("events before start do nothing", actions().isEmpty && controller.state == .idle)
@@ -583,7 +570,7 @@ func reachabilityChecks() {
         expectEqual("active: while offline the app asks at once", world.asked.count, 3)
     }
     do {
-        let single = SavedEngine(name: "S", id: "", urls: [a], linked: [])
+        let single = SavedEngine(name: "S", id: "", urls: [a])
         let (controller, world, actions) = make(single)
         controller.start()
         world.answer(a, .answered)
@@ -591,7 +578,6 @@ func reachabilityChecks() {
         controller.becameActive()
         world.answer(a, .noAnswer)
         expectEqual("single address: offline right away", offlineInfo(actions().last)?.rows.count, 1)
-        expectEqual("single address: no linked choices", offlineInfo(actions().last)?.choices, [])
     }
     // Load error.
     do {
@@ -654,80 +640,22 @@ func reachabilityChecks() {
         world.clearAsked()
         check("load error during the first look is ignored", actions().isEmpty && world.asked.isEmpty && controller.state == .probing)
     }
-    // Linked engines.
+    // One engine: while it is down the app only keeps trying its addresses (it works only with the main engine).
     do {
         let (controller, world, actions) = make()
         controller.start()
         world.answerAll(.noAnswer)
-        world.clearAsked()
-        controller.continueOn(choice: 0)
-        expectEqual("linked: the addresses of the chosen engine are asked", world.asked, [k1, k2])
-        expectEqual("linked: the view says it is checking", offlineInfo(actions().last)?.checking, true)
-        world.answer(k2, .answered)
-        expectEqual("linked: waits for the first address of the list", actions().last.map { if case .updateOffline = $0 { return true } else { return false } }, true)
-        world.answer(k1, .noAnswer)
-        expectEqual("linked: loads the first answering address", actions().last, .load(k2))
-        expectEqual("linked: the engine on show is the linked one", controller.target.name, "K01")
-        expectEqual("linked: its id", controller.target.id, "k-1")
-        expectEqual("linked: the first engine can be chosen from there", controller.target.linked.map { $0.name }, ["M02", "T01"])
-        expectEqual("linked: and keeps its addresses", controller.target.linked.last?.urls ?? [], [a, b, c])
-        expectEqual("linked: state", controller.state, .showing(k2))
-    }
-    do {
-        let (controller, world, actions) = make()
-        controller.start()
-        world.answerAll(.noAnswer)
-        controller.continueOn(choice: 1)
-        world.answer(m1, .answered)
-        expectEqual("linked: the second choice", actions().last, .load(m1))
-        world.advance(10)
-        controller.becameActive()
-        world.answer(m1, .noAnswer)
-        expectEqual("linked: when the linked engine goes down the first one is offered", offlineInfo(actions().last)?.choices ?? [], ["K01", "T01"])
-        expectEqual("linked: the offline view names the linked engine", offlineInfo(actions().last)?.engineName ?? "", "M02")
-    }
-    do {
-        let (controller, world, actions) = make()
-        controller.start()
-        world.answerAll(.noAnswer)
-        controller.continueOn(choice: 0)
-        world.answer(k1, .timedOut)
-        world.answer(k2, .noAnswer)
-        let info = offlineInfo(actions().last)
-        expectEqual("linked: not answering either keeps the offline view", info?.engineName ?? "", "T01")
-        expectEqual("linked: with a notice", info?.notice, "K01 is not reachable either.")
-        expectEqual("linked: and the first engine's rows", info?.rows.map { $0.url } ?? [], [a, b, c])
-        expectEqual("linked: and checking is over", info?.checking, false)
-        expectEqual("linked: and the timer runs", world.pendingTimers.count, 1)
-        expectEqual("linked: the target did not change", controller.target.name, "T01")
+        for round in 1...3 {
+            world.clearAsked()
+            world.advance(5)
+            expectEqual("one engine: round \(round) asks the same addresses", world.asked, [a, b, c])
+            world.answerAll(.noAnswer)
+            expectEqual("one engine: round \(round) keeps the engine", controller.target.name, "T01")
+        }
         world.clearAsked()
         world.advance(5)
         world.answer(a, .answered)
-        expectEqual("linked: the first engine can come back by itself", actions().last, .load(a))
-    }
-    do {
-        let (controller, world, actions) = make()
-        controller.start()
-        world.answerAll(.noAnswer)
-        let before = actions().count
-        controller.continueOn(choice: 2)
-        controller.continueOn(choice: -1)
-        check("linked: a choice that does not exist does nothing", actions().count == before)
-    }
-    do {
-        let many = engine(linked: [
-            LinkedEngine(name: "K01", id: "k-1", urls: [k1]), LinkedEngine(name: "M02", id: "m-2", urls: [m1]), LinkedEngine(name: "Z03", id: "z-3", urls: [z1]),
-        ])
-        let (controller, world, actions) = make(many)
-        controller.start()
-        world.answerAll(.noAnswer)
-        expectEqual("linked: at most 2 buttons", offlineInfo(actions().last)?.choices ?? [], ["K01", "M02"])
-        controller.continueOn(choice: 2)
-        expectEqual("linked: a third engine has no button", world.asked.count, 3)
-        let none = make(engine(linked: []))
-        none.0.start()
-        none.1.answerAll(.noAnswer)
-        expectEqual("linked: no linked engines, no buttons", offlineInfo(none.2().last)?.choices ?? ["x"], [])
+        expectEqual("one engine: the page loads when it answers again", actions().last, .load(a))
     }
     // A page that is on screen already.
     do {
@@ -764,7 +692,6 @@ func reachabilityChecks() {
     expectEqual("offline title", offlineTitle(engineName: "T01"), "T01 is not reachable")
     expectEqual("row text: no answer", offlineRowText(.noAnswer), "no answer")
     expectEqual("row text: timed out", offlineRowText(.timedOut), "timed out")
-    expectEqual("continue title", continueButtonTitle("K01"), "Continue on K01")
 
     // The round on its own.
     do {
@@ -872,7 +799,6 @@ func storeChecks() {
     expectEqual("store: save", store.save(engine), true)
     expectEqual("store: round trip", store.engine, engine)
     expectEqual("store: a second store on the same defaults sees it", EngineStore(defaults: defaults).engine, engine)
-    expectEqual("store: the linked engines are kept", store.engine?.linked.first?.name, "K01")
     let raw = defaults.data(forKey: EngineStore.engineKey).flatMap { String(data: $0, encoding: .utf8) } ?? ""
     check("store: the sign-in code is never saved", !raw.isEmpty && !raw.contains(goodCode) && !raw.contains("code") && !raw.contains("app-pair"))
     let everything = defaults.dictionaryRepresentation().map { "\($0.key)=\($0.value)" }.joined(separator: "\n")
@@ -890,23 +816,13 @@ func storeChecks() {
     expectEqual("store: a manual engine round trips", store.engine, manual)
 
     // Refused or cleaned on the way in.
-    expectEqual("store: no addresses is refused", store.save(SavedEngine(name: "X", id: "x", urls: [], linked: [])), false)
-    expectEqual("store: a bad id is refused", store.save(SavedEngine(name: "X", id: "a_b", urls: [url("https://a.com")], linked: [])), false)
-    expectEqual("store: an empty name is refused", store.save(SavedEngine(name: " ", id: "x", urls: [url("https://a.com")], linked: [])), false)
+    expectEqual("store: no addresses is refused", store.save(SavedEngine(name: "X", id: "x", urls: [])), false)
+    expectEqual("store: a bad id is refused", store.save(SavedEngine(name: "X", id: "a_b", urls: [url("https://a.com")])), false)
+    expectEqual("store: an empty name is refused", store.save(SavedEngine(name: " ", id: "x", urls: [url("https://a.com")])), false)
     expectEqual("store: a refused save leaves the old engine", store.engine, manual)
     check("store: a bad address is dropped, a good one kept", {
-        _ = store.save(SavedEngine(name: "X", id: "x", urls: [url("ftp://a.com"), url("https://b.com/"), url("https://b.com")], linked: []))
+        _ = store.save(SavedEngine(name: "X", id: "x", urls: [url("ftp://a.com"), url("https://b.com/"), url("https://b.com")]))
         return store.engine?.urls == [url("https://b.com")]
-    }())
-    check("store: at most 4 linked engines are kept", {
-        let linked = (1...6).map { LinkedEngine(name: "L\($0)", id: "l-\($0)", urls: [url("https://l\($0).example.com")]) }
-        _ = store.save(SavedEngine(name: "X", id: "x", urls: [url("https://b.com")], linked: linked))
-        return store.engine?.linked.count == 4
-    }())
-    check("store: a linked engine without a good address is dropped", {
-        let linked = [LinkedEngine(name: "L1", id: "l-1", urls: [url("ftp://x")]), LinkedEngine(name: "L2", id: "l-2", urls: [url("https://l2.example.com")])]
-        _ = store.save(SavedEngine(name: "X", id: "x", urls: [url("https://b.com")], linked: linked))
-        return store.engine?.linked.map { $0.name } == ["L2"]
     }())
     // Damaged data from another version.
     defaults.set(Data("not json".utf8), forKey: EngineStore.engineKey)
@@ -915,8 +831,15 @@ func storeChecks() {
     expectEqual("store: data of the wrong type reads as no engine", store.engine, nil)
     defaults.set(Data("{\"name\":\"X\",\"id\":\"x\",\"urls\":[\"https://user:pw@a.com\"],\"linked\":[]}".utf8), forKey: EngineStore.engineKey)
     expectEqual("store: an address with a password in saved data is refused", store.engine, nil)
-    defaults.set(Data("{\"name\":\"X\",\"id\":\"x\",\"urls\":[\"https://a.com\"]}".utf8), forKey: EngineStore.engineKey)
+    defaults.set(Data("{\"name\":\"X\",\"id\":\"x\"}".utf8), forKey: EngineStore.engineKey)
     expectEqual("store: saved data with a missing field reads as no engine", store.engine, nil)
+    // What an older version saved with its linked engines still reads; the linked engines are left out from then on.
+    defaults.set(Data("{\"name\":\"X\",\"id\":\"x\",\"urls\":[\"https://a.com\"],\"linked\":[{\"name\":\"K01\",\"id\":\"k-1\",\"urls\":[\"https://k.com\"]},\"damaged\"]}".utf8),
+                 forKey: EngineStore.engineKey)
+    expectEqual("store: an older saved engine with linked engines still reads", store.engine, SavedEngine(name: "X", id: "x", urls: [url("https://a.com")]))
+    if let older = store.engine { _ = store.save(older) }
+    let resaved = defaults.data(forKey: EngineStore.engineKey).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    check("store: the next save leaves the linked engines out", !resaved.isEmpty && !resaved.contains("linked"))
 
     _ = store.save(engine)
     store.lockEnabled = true
@@ -927,13 +850,6 @@ func storeChecks() {
     store.wipe()
     expectEqual("store: wipe removes the engine", store.engine, nil)
     expectEqual("store: wipe removes the lock setting", store.lockEnabled, false)
-
-    // Taking over a linked engine.
-    let taken = SavedEngine(taking: engine.linked[0], replacing: engine)
-    expectEqual("taking: name", taken.name, "K01")
-    expectEqual("taking: urls", taken.urls, [url("https://k.example.com")])
-    expectEqual("taking: the previous engine is offered", taken.linked.map { $0.name }, ["T01"])
-    expectEqual("taking: with its own addresses", taken.linked.first?.urls ?? [], engine.urls)
 }
 
 // MARK: - Downloads

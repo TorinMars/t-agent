@@ -9,29 +9,22 @@ struct SavedEngine: Codable, Equatable {
     var id: String
     /// The addresses in the order to try them.
     var urls: [URL]
-    var linked: [LinkedEngine]
+    // Older versions also saved `linked` (the engines to open while this one was down). The app knows one engine now, the main
+    // engine: the decoder ignores that key, so what an older version saved still reads, and the next save leaves it out.
 
-    init(name: String, id: String, urls: [URL], linked: [LinkedEngine]) {
+    init(name: String, id: String, urls: [URL]) {
         self.name = name
         self.id = id
         self.urls = urls
-        self.linked = linked
     }
 
     init(link: PairingLink) {
-        self.init(name: link.name, id: link.id, urls: link.urls, linked: link.linked)
+        self.init(name: link.name, id: link.id, urls: link.urls)
     }
 
     /// An engine the person typed the address of; its name is the host until the page says more.
     init(manual url: URL) {
-        self.init(name: String((url.host ?? url.absoluteString).prefix(80)), id: "", urls: [url], linked: [])
-    }
-
-    /// A linked engine taken as the one to use for now; the engine it replaces stays reachable as a linked one.
-    init(taking linkedEngine: LinkedEngine, replacing previous: SavedEngine) {
-        var others = previous.linked.filter { $0.id != linkedEngine.id || $0.name != linkedEngine.name }
-        others.append(LinkedEngine(name: previous.name, id: previous.id, urls: previous.urls))
-        self.init(name: linkedEngine.name, id: linkedEngine.id, urls: linkedEngine.urls, linked: others)
+        self.init(name: String((url.host ?? url.absoluteString).prefix(80)), id: "", urls: [url])
     }
 
     /// The same engine with everything checked again (what was saved may be from another version or damaged); nil when nothing usable is left.
@@ -40,13 +33,7 @@ struct SavedEngine: Codable, Equatable {
         guard id.isEmpty || isValidEngineId(id) else { return nil }
         let good = SavedEngine.cleanURLs(urls, limit: 6)
         guard !good.isEmpty else { return nil }
-        var others: [LinkedEngine] = []
-        for entry in linked.prefix(4) {
-            guard let linkedName = cleanName(entry.name), isValidEngineId(entry.id) else { continue }
-            let linkedUrls = SavedEngine.cleanURLs(entry.urls, limit: 6)
-            if !linkedUrls.isEmpty { others.append(LinkedEngine(name: linkedName, id: entry.id, urls: linkedUrls)) }
-        }
-        return SavedEngine(name: cleanTitle, id: id, urls: good, linked: others)
+        return SavedEngine(name: cleanTitle, id: id, urls: good)
     }
 
     private static func cleanURLs(_ urls: [URL], limit: Int) -> [URL] {

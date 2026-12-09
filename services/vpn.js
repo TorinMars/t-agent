@@ -176,7 +176,8 @@ function fetchProfileDefault(address, { timeoutMs = LIMITS.timeoutMs, maxBytes =
 // ---- The service ----
 const inflightByDb = new WeakMap();
 // options: db, sessionSecret, now (a clock in ms), fetchProfile(address) -> { status, body }, settingChanged (the sync is told after a local change),
-// owner() (the login this engine's profile belongs to, for the timer and for the app's token).
+// owner() (the login this engine's profile belongs to, for the timer and for the app's token), event(owner, topic) (tells the Android app that the
+// profile it fetches, `vpn-profile`, or the apps, `vpn-apps`, changed: services/engine-events.js; made after the save, here or by the sync).
 function createVpn({
   db = require('../db'),
   sessionSecret = require('../config').sessionSecret,
@@ -185,7 +186,9 @@ function createVpn({
   settingChanged = group => { try { syncStore.settingChanged(group); } catch { /* no sync in a test */ } },
   owner: ownerOf = () => require('./single-user').ensureSingleUser(db).login,
   log = console,
+  event = (name, topic) => require('./engine-events').emit(topic, { owner: name }),
 } = {}) {
+  const tell = (name, topic) => { try { event(name, topic); } catch (error) { log.warn(`VPN: ${error && error.message}`); } };
   // the fetch that is running for an owner and an address; shared by every service on the same database (the sync adapters make their own).
   if (!inflightByDb.has(db)) inflightByDb.set(db, new Map());
   const inflight = inflightByDb.get(db);
@@ -282,6 +285,8 @@ function createVpn({
           url_hash: sha256(address), text: result.text, sha256: digest, updated_at: old && old.sha256 === digest ? old.updated_at : at, checked_at: at,
           proxies: result.proxies, groups: result.groups, error: null,
         });
+        // The profile the app fetches (its ETag is this SHA-256) is another one: the app is told. The same profile again tells nobody.
+        if (!old || old.sha256 !== digest) tell(owner, 'vpn-profile');
       } else {
         writeCache(owner, {
           url_hash: sha256(address), text: old ? old.text : null, sha256: old ? old.sha256 : null, updated_at: old ? old.updated_at : null, checked_at: at,
@@ -308,7 +313,7 @@ function createVpn({
     }
     const hours = input.update_hours === undefined ? (current ? current.update_hours : DEFAULT_HOURS) : checkHours(input.update_hours);
     if (!address) {
-      if (current) { writeValue(owner, { ...value, subscription_url: '' }); writeCache(owner, null); settingChanged(GROUP); }
+      if (current) { writeValue(owner, { ...value, subscription_url: '' }); writeCache(owner, null); settingChanged(GROUP); tell(owner, 'vpn-profile'); }
       return view(owner);
     }
     const changedUrl = !current || current.subscription_url !== address;
@@ -329,6 +334,7 @@ function createVpn({
     if (JSON.stringify(value.apps) !== JSON.stringify(apps)) {
       writeValue(owner, { ...value, apps });
       settingChanged(GROUP);
+      tell(owner, 'vpn-apps');
     }
     return getApps(owner);
   }
@@ -412,8 +418,11 @@ function createVpn({
   function importFromSync(name, value) {
     const refused = () => Object.assign(new Error('INVALID_SYNC_VALUE'), { statusCode: 400 });
     if (value === null || value === undefined) {
+      const before = readValue(name);
       writeValue(name, { subscription_url: '', update_hours: DEFAULT_HOURS, apps: appsOf(null) });
       writeCache(name, null);
+      if (before.subscription_url) tell(name, 'vpn-profile');
+      if (!isDefaultApps(before.apps)) tell(name, 'vpn-apps');
       return;
     }
     if (!isObject(value) || typeof value.subscription_url !== 'string') throw refused();
@@ -423,8 +432,11 @@ function createVpn({
     if (value.apps !== undefined) { try { apps = checkApps(value.apps); } catch { throw refused(); } }
     const hours = UPDATE_HOURS.includes(value.update_hours) ? value.update_hours : DEFAULT_HOURS;
     const old = readConfig(name);
+    const oldApps = readValue(name).apps;
     writeValue(name, { subscription_url: address, update_hours: hours, apps });
-    if (!address) writeCache(name, null);
+    if (JSON.stringify(oldApps) !== JSON.stringify(apps)) tell(name, 'vpn-apps');
+    if (!address) { writeCache(name, null); if (old) tell(name, 'vpn-profile'); }
+    // A new address: the fetch tells the app when it brings the profile.
     else if (!old || old.subscription_url !== address) setImmediate(() => { refresh(name).catch(() => {}); });
   }
 

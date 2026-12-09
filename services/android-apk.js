@@ -267,9 +267,20 @@ const laterTimer = (fn, ms) => {
 
 // `dir`: the build folder. `cacheDir`: where fetched apps are kept (null: never fetch). `version()`: this engine's version. `fetch`: the downloader
 // (a test passes its own). `now()`: the clock of the retry wait. `later(fn, ms)`: runs the automatic retry, answers a cancel function.
-function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => null, repository = '', fetch = fetchRelease, now = Date.now, later = laterTimer } = {}) {
-  // failed: { version, at, code }; progress: { received, total } of the running fetch; stalls: failed attempts in a row that added no byte.
-  const state = { running: null, failed: null, progress: null, cancelRetry: null, stalls: 0 };
+// `ready(version)`: told once per version that a newer app is ready for the phones (the event `app-update`, services/engine-events.js).
+function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => null, repository = '', fetch = fetchRelease, now = Date.now, later = laterTimer, ready = () => {} } = {}) {
+  // failed: { version, at, code }; progress: { received, total } of the running fetch; stalls: failed attempts in a row that added no byte;
+  // announced: the version `ready` was last told about.
+  const state = { running: null, failed: null, progress: null, cancelRetry: null, stalls: 0, announced: null };
+
+  // Tells `ready` about the offered app, once per version (and never an older one than told before).
+  function announce(app) {
+    if (!app || !VERSION.test(String(app.version))) return false;
+    if (state.announced && compareVersions(app.version, state.announced) <= 0) return false;
+    state.announced = app.version;
+    try { ready(app.version); } catch { /* an event that cannot be made does not stop the offer */ }
+    return true;
+  }
 
   // Starts fetching this engine's version when no folder has it (one at a time; a failed version waits RETRY_MS, unless `due`: the automatic
   // retry). Returns the running promise.
@@ -289,7 +300,7 @@ function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => 
     };
     state.running = Promise.resolve()
       .then(() => fetch({ repository, version: wanted, dir: cacheDir, onProgress }))
-      .then(() => { state.failed = null; state.stalls = 0; }, error => {
+      .then(() => { state.failed = null; state.stalls = 0; announce(current()); }, error => {
         const code = String(error && error.message || '');
         state.failed = { version: wanted, at: now(), code: /^[A-Z0-9_]+$/.test(code) ? code : 'ANDROID_APP_FETCH_FAILED' };
         state.stalls = state.progress && first !== null && state.progress.received > first ? 0 : state.stalls + 1;
@@ -333,7 +344,19 @@ function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => 
     return answer;
   }
 
-  return { info, current, refresh: () => refresh(current()), dir, cacheDir, get apkPath() { return path.join(dir, APK); } };
+  // A poll of the Android app (routes/android-notices.js) with the app's version: an app older than the offered one gets the event `app-update` (once
+  // per version and engine process: the app checks, and finds it); an app older than this engine starts the fetch of the engine's version (as asking
+  // does), whose success makes the event. An app that is current costs one read of the two small descriptions.
+  function appPolled(appVersion) {
+    if (!VERSION.test(String(appVersion || ''))) return;
+    const app = current();
+    if (app && compareVersions(app.version, appVersion) > 0) announce(app);
+    let wanted;
+    try { wanted = version(); } catch { wanted = null; }
+    if (VERSION.test(String(wanted || '')) && compareVersions(wanted, appVersion) > 0) refresh(app);
+  }
+
+  return { info, current, appPolled, refresh: () => refresh(current()), dir, cacheDir, get apkPath() { return path.join(dir, APK); } };
 }
 
 // The engine's own instance: the build folder of the install, and fetches from the update repository into the data folder, unless the update
@@ -349,6 +372,7 @@ function defaultAndroidApk() {
     cacheDir,
     repository: config.updateRepository,
     version: () => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'VERSION.json'), 'utf8')).app_version,
+    ready: appVersion => require('./engine-events').emit('app-update', { data: { version: appVersion } }),
   });
 }
 

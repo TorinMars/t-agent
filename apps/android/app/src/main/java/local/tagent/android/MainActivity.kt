@@ -198,6 +198,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     override fun onStart() {
         super.onStart()
         main.removeCallbacks(installInBackground)
+        updater.pageShown(true)
         page.cameToFront()
         val away = backgroundedAtMs
         if (away != null) {
@@ -240,6 +241,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     override fun onStop() {
         backgroundedAtMs = System.currentTimeMillis()
+        updater.pageShown(false)
         // Nothing in the page runs for nobody: its timers pause after a grace, and the Not reachable view stops rechecking ("The page in the background").
         page.wentToBackground()
         controller?.wentAway()

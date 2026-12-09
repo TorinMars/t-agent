@@ -4,11 +4,10 @@ import Typography from '@mui/material/Typography';
 import { api, t } from './common.jsx';
 import { Feedback, Hint, SubHeading, SwitchRow, failure, useFeedback } from './Form.jsx';
 import TextField from './TextField.jsx';
-import { registerAttentionSettings } from './attention-slots.mjs';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { CoreLock, useDeviceTarget } from './DeviceTarget.jsx';
 
-// The "Desktop window (macOS)" part of the Settings group "T-Attention": the switch of the native floating window (services/attention-widget.js), the
+// The "Desktop window (macOS)" plugin of the Plugin market (its page, PluginPage.jsx): the switch of the native floating window (services/attention-widget.js), the
 // language it shows, the window's preferences (global shortcuts, fading when idle, the working agents section) and a status line. GET / PUT
 // /api/attention/widget/settings { enabled, language, hotkeys, dim_when_idle, show_activity, platform_supported, swiftc, running, building, last_error }. Read each time the group opens (`opened` goes up), saved at once without Save. An older server answers 404: nothing is drawn.
 // See "T-Attention desktop window (macOS)" in docs/design/attention-desktop-window.md.
@@ -34,14 +33,14 @@ export function widgetStatus(setting) {
 }
 
 // The window of the device whose tab is chosen (DeviceTarget.jsx): its switch and status are read and saved there. The language is one setting for all
-// linked devices and is always saved here (settings sync copies it); a linked device takes only the switch (routes/device-settings.js). With the tabs
-// of the sheet the part is split (`side`, attention-slots.mjs): the switch, its hint and the status in Plugin management of a device tab ('device'), the language
-// in the T-Attention part of the Plugin market group of Shared ('shared').
-function WidgetSettings(props) {
+// linked devices and is always saved here (settings sync copies it); a linked device takes only the switch (routes/device-settings.js). The part is split
+// (`side`): the switch, its preferences and the status in the "This device" section of the Desktop window's page in the Plugin market ('device'), the language
+// in the Settings section of the same page ('shared') (PluginPage.jsx). `bare`: without its own heading (the page names it).
+export function WidgetSettings(props) {
   const device = useDeviceTarget();
   return <WidgetPart key={device.key} {...props} call={device.api} remote={device.remote} name={device.name} />;
 }
-function WidgetPart({ opened, call, remote, name, side }) {
+function WidgetPart({ opened, call, remote, name, side, bare = false }) {
   const [setting, setSetting] = useState(null); // null until read; { missing: true } on an older server
   const [busy, setBusy] = useState(false);
   const [feedback, say] = useFeedback();
@@ -86,7 +85,7 @@ function WidgetPart({ opened, call, remote, name, side }) {
   const languageShown = side === 'shared';
   return (
     <Box id={`h5-attention-widget${suffix}`} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <SubHeading id={`h5-attention-widget-title${suffix}`}>{label}</SubHeading>
+      {bare ? null : <SubHeading id={`h5-attention-widget-title${suffix}`}>{label}</SubHeading>}
       {switchShown ? (
         <>
           {/* The switch is this Mac's own; the language of the window is one setting for all linked devices. */}
@@ -124,5 +123,3 @@ function WidgetPart({ opened, call, remote, name, side }) {
     </Box>
   );
 }
-
-registerAttentionSettings({ id: 'widget', order: 35, Component: WidgetSettings });

@@ -4,6 +4,7 @@
 // translates the title, the hint and the keywords; the English words always match too). Pure functions, no React.
 import { GROUPS } from './settings-target.mjs';
 import { PARTS, tabForTarget, tabEntries } from './settings-tabs.mjs';
+import { pageTitle } from './plugin-catalog.mjs';
 
 // The words of every part: `title` (the heading of its card, or of its switch), `hint` (a line of its text; an existing UI text, so it has a Chinese
 // entry), `keywords` (English words people may type instead of the title). Every id of PARTS has one (test/settings-search.test.js).
@@ -17,7 +18,7 @@ export const PART_INFO = {
   'agent-skills-wanted': { title: 'Skills on every device', hint: 'Turned-on skills are installed on every linked device; turned-off ones are removed.', keywords: ['skill', 'Claude', 'tcli', 't-attention', 'browser', 'install'] },
   'agent-skills': { title: 'Agent skills', keywords: ['skill', 'Claude', 'tcli', 't-attention'] },
   'claude-code': { title: 'Claude Code', hint: 'T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with.', keywords: ['Claude', 'Claude Code', 'update'] },
-  'browser-ext': { title: 'Browser extension', keywords: ['Chrome', 'tcli browser', 'extension'] },
+  'browser-ext': { title: 'Browser extension', keywords: ['Chrome', 'tcli browser', 'extension', 'pair', 'pairing', 'this device'] },
   'agent-config': { title: 'Defaults for new sessions', hint: 'What a new Claude session starts with. A session you resume keeps what it had. \u201cClaude Code\u2019s default\u201d passes nothing, so Claude Code decides.', keywords: ['model', 'Opus', 'Sonnet', 'Haiku', 'Claude Code', 'thinking effort', 'approval level', 'permission mode', 'plan mode', 'new session'] },
   'browser-skill': { title: 'Browser skill', keywords: ['skill', 'Claude', 'tcli browser', 'browser', 'install'] },
   'browser-workflows': { title: 'Browser workflows', keywords: ['workflow', 'recording', 'tcli browser workflow', 'browser'] },
@@ -44,8 +45,9 @@ export const PART_INFO = {
   remote: { title: 'Let other clients connect to this one', keywords: ['pairing', 'token', 'remote access', 'revoke'] },
   'attention-guide': { title: 'Setup guide', keywords: ['guide', 'first run', 'T-Attention'] },
   reminders: { title: 'Reminders on this device', keywords: ['sound', 'notification', 'alert', 'bell'] },
-  listeners: { title: 'Listeners', keywords: ['hooks', 'Claude hooks', 'plugin', 'T-Attention'] },
-  'plugin-market': { title: 'Plugins', keywords: ['market', 'install', 'plugin'] },
+  listeners: { title: 'Claude listener', keywords: ['hooks', 'Claude hooks', 'plugin', 'T-Attention', 'listeners'] },
+  'plugin-market': { title: 'Plugin market', hint: 'Plugins are installed on every device. Open one to see its settings and its state on each device.', keywords: ['market', 'install', 'plugin', 'installed', 'remove', 'marketplace', 'VS Code'] },
+  'device-plugins': { title: 'Plugins on this device', keywords: ['plugin', 'installed', 'failed', 'market'] },
   'learn-settings': { title: 'Learn settings', keywords: ['level', 'review plan', 'coach', 'voice', 'English learning'] },
   'learn-enabled': { title: 'English learning', hint: 'Show Learn and its reminders on every device. Your progress is kept when it is off.', keywords: ['learn', 'english', 'plugin', 'reminders', 'switch'] },
   'notifier-plugins': { title: 'Notifiers', keywords: ['notify', 'message', 'push', 'plugin'] },
@@ -72,15 +74,20 @@ export const PART_INFO = {
 
 const GROUP_TITLE = Object.fromEntries(GROUPS.map(group => [group.id, group.title]));
 const plain = text => text;
+// The place of a part as a result names it: its group, and for a part of a plugin's page "Plugin market › <plugin>".
+const placeOf = (id, t) => {
+  const page = PARTS[id][2];
+  const group = t(GROUP_TITLE[PARTS[id][0]]);
+  return page ? `${group} › ${pageTitle(page, { t }).text}` : group;
+};
 const fold = text => String(text || '').toLowerCase().normalize('NFKC');
 
 // The words of a part, as they are searched: the translated title, hint, keywords and group title, and the English ones (the Chinese interface also finds
 // "passkey"). Title words count most, then keywords, then the hint and the group.
 function fieldsOf(id, t) {
   const info = PART_INFO[id];
-  const group = PARTS[id][0];
-  const english = [info.title, info.hint || '', ...(info.keywords || []), GROUP_TITLE[group]];
-  const shown = [t(info.title), info.hint ? t(info.hint) : '', ...(info.keywords || []).map(word => t(word)), t(GROUP_TITLE[group])];
+  const english = [info.title, info.hint || '', ...(info.keywords || []), placeOf(id, plain)];
+  const shown = [t(info.title), info.hint ? t(info.hint) : '', ...(info.keywords || []).map(word => t(word)), placeOf(id, t)];
   const both = (index, weight) => ({ text: fold(`${english[index]}\n${shown[index]}`), weight });
   return [both(0, 8), ...(info.keywords || []).map((_, index) => both(index + 2, 5)), both(1, 2), both(english.length - 1, 1)];
 }
@@ -130,7 +137,8 @@ export function highlight(text, tokens) {
 
 // The results for a query, best first (equal scores keep the order of the page: group by group, as PARTS lists them). `tab`: the tab shown now (null without
 // tabs); `shared`: there is a Shared tab; `devices` and `localName` name the tab of a result ("Shared", this device's engine name). Each result:
-// { id, title (translated), pieces (for the highlight), group, groupTitle, section, tab (the tab it opens, null without tabs), tabLabel ('' without tabs) }.
+// { id, title (translated), pieces (for the highlight), group, groupTitle (with the plugin's page: "Plugin market › Browser extension"), section, page (the
+// plugin page it opens, '' for none), tab (the tab it opens, null without tabs), tabLabel ('' without tabs) }.
 export function searchSettings(query, { t = plain, tab = null, shared = true, devices = [], localName = '' } = {}) {
   const tokens = queryTokens(query);
   if (!tokens.length) return [];
@@ -143,7 +151,7 @@ export function searchSettings(query, { t = plain, tab = null, shared = true, de
     const group = PARTS[id][0];
     const opens = tabForTarget({ group, section: id }, tab, { shared });
     const title = t(PART_INFO[id].title);
-    found.push({ score, order, id, title, pieces: highlight(title, tokens), group, groupTitle: t(GROUP_TITLE[group]), section: id, tab: opens, tabLabel: opens === null ? '' : labels.get(opens) || '' });
+    found.push({ score, order, id, title, pieces: highlight(title, tokens), group, groupTitle: placeOf(id, t), section: id, page: PARTS[id][2] || '', tab: opens, tabLabel: opens === null ? '' : labels.get(opens) || '' });
   });
   found.sort((a, b) => b.score - a.score || a.order - b.order);
   return found.map(({ score, order, ...result }) => result);

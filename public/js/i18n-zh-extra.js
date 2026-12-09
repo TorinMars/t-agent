@@ -536,4 +536,11 @@ I18n.add({
   'the script changed': '脚本已更改',
   'replaced by a new authorization': '已被新的授权取代',
   'the script moved to another task': '脚本已移到另一个任务',
+
+  // ---- Settings › Shared › Plugin market (plugin-catalog.mjs, DevicePlugins.jsx) ----
+  '{1} needs an update to install plugins from here': '{1} 需要更新后才能从这里安装插件',
+  'Failed on {1}': '在 {1} 上失败',
+  '{1} plugins installed': '已安装 {1} 个插件',
+  '{1} still installing': '{1} 个正在安装',
+  '{1} failed to install': '{1} 个安装失败',
 });

@@ -413,7 +413,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'android-skip-rules', 'vpn', 'agent-reports', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'main-engine']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'android-skip-rules', 'vpn', 'agent-reports', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'main-engine']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -478,6 +478,11 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     const asked = [];
     require('../services/agent-skills-wanted').createAgentSkillsWanted({ db, getSkills: () => ({ ensureSkill: name => { asked.push(name); return { ok: true, results: { claude: { action: 'unchanged' } } }; }, removeSkill: () => ({ ok: true, results: { claude: { action: 'absent' } } }) }), log: { info() {}, warn() {} } }).save({ tcli: true });
     assert.deepEqual(asked, ['tcli']);
+    // The plugins of every device: the market is a stand-in that holds the plugin already, so the reconcile changes nothing.
+    const pluginMarket = { installed: () => ({ plugins: [{ name: 'word-count', kind: 'notifier', origin: 'index', dev: false, version: '1.0.0', source: { type: 'index', commit: null }, installedAt: null }], builtIn: [] }), prepare() { throw new Error('nothing to fetch'); }, install() {}, remove() {} };
+    const pluginsEverywhere = require('../services/plugins-everywhere').createPluginsEverywhere({ db, getMarket: () => pluginMarket, identity: () => ({ instance_id: ID_A, name: 'A' }), log: { info() {}, warn() {} } });
+    pluginsEverywhere.save({ 'word-count': { installed: true, kind: 'notifier', source: { type: 'index' } } });
+    await pluginsEverywhere.settled();
     // The shared rules: written into a throwaway home, never the person's.
     const rulesHome = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 't-agent-sync-rules-'));
     try {
@@ -485,7 +490,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
         .save({ content: '# Shared\n\nShort sentences.\n', base_revision: require('node:crypto').createHash('sha256').update('').digest('hex') });
     } finally { require('node:fs').rmSync(rulesHome, { recursive: true, force: true }); }
 
-    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'agent-reports', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'vpn', 'widget-language', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules'].sort(), 'every save path calls the hook');
+    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'agent-reports', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'vpn', 'widget-language', 'access-alerts', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed'].sort(), 'every save path calls the hook');
 
     syncStore.writeState(db, 'main_engine_v1', { instance_id: ID_B, name: 'B01' }); // the mark is set from the page (services/main-engine.js)
     const registry = defaultRegistry({ db, sessionSecret: SECRET });
@@ -510,6 +515,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     assert.deepEqual(saved['learn-enabled'], { enabled: false });
     assert.deepEqual(saved['agent-skills-wanted'], { skills: { tcli: true } });
     assert.deepEqual(saved['shared-rules'], { content: '# Shared\n\nShort sentences.\n' });
+    assert.deepEqual(Object.keys(saved['plugins-installed'].plugins), ['word-count']);
     assert.deepEqual(saved.vpn, { subscription_url: 'https://sub.example.test/a-REGISTRY-9', update_hours: 12, apps: { mode: 'all', packages: [] } }, 'the address, the interval and the apps only, never the fetched profile');
     assert.deepEqual(saved['learn-voice'], { bailian: { apiKey: 'sk-bailian-REGISTRY-6', workspace: 'llm-registry' } });
     assert.deepEqual(saved['main-engine'], { instance_id: ID_B, name: 'B01' });
@@ -517,13 +523,15 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     changed.length = 0;
     // browser-sites and browser-workflows have merge (CRDT) semantics, not replace: write(null) is a no-op (deletions travel as tombstones inside the
     // value), so they are handled on their own below and left out of the generic clear / round-trip loops that assume replace semantics.
-    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows' && entry.key !== 'android-skip-rules' && entry.key !== 'agent-reports');
+    const replaceEntries = registry.filter(entry => entry.key !== 'browser-sites' && entry.key !== 'browser-workflows' && entry.key !== 'android-skip-rules' && entry.key !== 'agent-reports' && entry.key !== 'plugins-installed');
     for (const entry of replaceEntries) entry.write(owner, null);
     for (const entry of replaceEntries) assert.equal(entry.read(owner), null, `${entry.key} cleared`);
     assert.equal(require('../services/browser-sites').exportForSync({ db }, owner).sites['github.com'].title, 'GitHub', 'browser-sites: write(null) by a peer never wipes it');
     assert.equal(require('../services/agent-reports').exportForSync({ db }, owner).reports[reportId].title, 'oss put fails', 'agent-reports: write(null) by a peer never wipes it');
     assert.equal(Object.keys(require('../services/browser-workflows').exportForSync({ db }, owner).workflows).length, 1, 'browser-workflows: write(null) by a peer never wipes it');
     assert.equal(require('../services/android-skip-rules').exportForSync({ db }, owner).builtin.enabled, false, 'android-skip-rules: write(null) by a peer never wipes it');
+    registry.find(entry => entry.key === 'plugins-installed').write(owner, null);
+    assert.deepEqual(registry.find(entry => entry.key === 'plugins-installed').read(owner), saved['plugins-installed'], 'plugins-installed: write(null) by a peer never wipes it');
     assert.equal(notify.getPluginConfig('telegram', owner).values.token.set, true, 'clearing the plugins leaves Telegram alone');
     assert.equal(widget.read().enabled, false, 'the window switch stays');
     assert.equal(widget.read().language, 'auto');
@@ -563,7 +571,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     // A malformed value is refused before anything is written.
     for (const [key, bad] of [['translate', 'text'], ['oss-agent-access', { enabled: 'yes' }], ['widget-language', 'fr'], ['notifier-plugins', { webhook: { enabled: true } }], ['task-list-devices', ['not an id!']],
       ['agent-config', { claude: { bogus: '1' } }], ['agent-config', { zsh: {} }], ['attention-guide', { dismissed: 'yes', pageOnly: false }], ['attention-guide', { dismissed: true, pageOnly: false, paired: true }],
-      ['access-alerts', { enabled: 'off' }], ['learn-enabled', { enabled: 'off' }], ['learn-voice', 'sk-plain'], ['claude-backends', 'sk-plain'], ['agent-backends', 'sk-plain'], ['agent-backends', { glm: { apiKey: 'a b' } }], ['main-engine', 'text'], ['main-engine', { instance_id: 'not an id!' }], ['agent-skills-wanted', { skills: { tcli: 'on' } }], ['shared-rules', { content: 5 }], ['shared-rules', 'text'], ['shared-rules', { content: 'a\u0000b' }]]) {
+      ['access-alerts', { enabled: 'off' }], ['learn-enabled', { enabled: 'off' }], ['learn-voice', 'sk-plain'], ['claude-backends', 'sk-plain'], ['agent-backends', 'sk-plain'], ['agent-backends', { glm: { apiKey: 'a b' } }], ['main-engine', 'text'], ['main-engine', { instance_id: 'not an id!' }], ['agent-skills-wanted', { skills: { tcli: 'on' } }], ['shared-rules', { content: 5 }], ['shared-rules', 'text'], ['shared-rules', { content: 'a\u0000b' }], ['plugins-installed', { plugins: { 'word-count': { installed: 'yes', at: 1 } } }]]) {
       assert.throws(() => registry.find(entry => entry.key === key).write(owner, bad), /INVALID_SYNC_VALUE/, key);
     }
     assert.deepEqual(registry.find(entry => entry.key === 'translate').read(owner), saved.translate);

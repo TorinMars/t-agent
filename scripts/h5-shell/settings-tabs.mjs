@@ -17,7 +17,8 @@ export const LOCAL_TAB = 'local';
 export const TAB_KEY = 't-agent.settings-tab';
 const OLD_KEY = 't-agent.settings-device'; // the device chosen in "Settings for" before the tabs (a row id)
 
-// Every part of the sheet: its group (settings-target.mjs GROUPS) and its scope ('shared', 'telegram', 'device', or 'all' for a part drawn the same in every tab).
+// Every part of the sheet: its group (settings-target.mjs GROUPS), its scope ('shared', 'telegram', 'device', or 'all' for a part drawn the same in every tab)
+// and, for a part of the Plugin market, the page of the plugin it is drawn in.
 // The scope says in which tab the part is drawn, so a group holds parts of one scope only (test/h5-settings-tabs.test.js): the Shared tab's groups hold
 // 'shared', 'telegram' and 'all' parts, a device tab's groups hold 'device' and 'all' parts. The ids are the setting ids of GET /api/settings-sync where
 // there is one, and the part ids of settings-target.mjs (every one of those is here, so opening a part from code knows its tab).
@@ -36,17 +37,26 @@ export const PARTS = {
   'agent-config': ['claude', 'shared'], // the model, thinking effort and approval level of a new Claude session (SessionDefaults.jsx)
   'shared-rules': ['claude', 'shared'], // the Claude rules of every device (SharedRules.jsx)
   'agent-skills-wanted': ['claude', 'shared'], // "Skills on every device": which of T-Agent's skills every engine installs (WantedSkills.jsx)
-  'browser-skill': ['plugins', 'shared'], // the browser skill switch: the same choice as its row of "Skills on every device"
-  'browser-workflows': ['plugins', 'shared'], // the steps an agent session runs again (BrowserWorkflows.jsx)
-  'browser-sites': ['plugins', 'shared'],
-  'attention-guide': ['plugins', 'shared'], // whether the setup guide is shown or closed is one choice for every linked device (settings sync group attention-guide); its steps act on this machine
-  'notifier-plugins': ['plugins', 'shared'],
-  telegram: ['plugins', 'telegram'],
-  'notify-rules': ['plugins', 'shared'],
-  'widget-language': ['plugins', 'shared'],
-  'attention-summary': ['plugins', 'shared'],
-  'learn-enabled': ['plugins', 'shared'], // the "English learning" switch (LearnEnabledSettings.jsx), one choice for every linked engine (settings sync group learn-enabled)
-  'learn-settings': ['plugins', 'shared'], // the line that opens the Learn settings (the learning settings are shared and live in Learn)
+  'agent-skills': ['claude', 'shared'], // the status of the skills on the engine that serves the page, with its manual Install, next to "Skills on every device"
+  // The Plugin market (PluginMarketGroup.jsx, "The Plugin market" in docs/design/plugin-market.md): its two tabs (Installed, Market), and the page of each
+  // plugin, where its settings are. The third entry names the page a part is drawn in (plugin-catalog.mjs), so a deep link or a search result opens that
+  // page and brings the part into view. A part of a page's "This device" section is about the engine that serves the page; it is drawn wherever the group
+  // is, so it has the group's scope.
+  'plugin-market': ['plugins', 'shared'], // the two tabs: what is installed on every device, and every plugin of the market
+  'browser-skill': ['plugins', 'shared', 'feature:browser'], // the browser skill switch: the same choice as its row of "Skills on every device"
+  'browser-workflows': ['plugins', 'shared', 'feature:browser'], // the steps an agent session runs again (BrowserWorkflows.jsx)
+  'browser-sites': ['plugins', 'shared', 'feature:browser'],
+  'browser-ext': ['plugins', 'shared', 'feature:browser'], // This device: the browsers paired with the engine that serves the page
+  'attention-guide': ['plugins', 'shared', 'feature:attention'], // whether the setup guide is shown or closed is one choice for every linked device (settings sync group attention-guide); its steps act on this machine
+  'notifier-plugins': ['plugins', 'shared', 'feature:attention'], // the notifiers of T-Attention, each a row that opens its own page
+  telegram: ['plugins', 'telegram', 'telegram'],
+  'notify-rules': ['plugins', 'shared', 'feature:attention'],
+  'attention-summary': ['plugins', 'shared', 'feature:attention'],
+  'widget-language': ['plugins', 'shared', 'widget'],
+  'widget-enabled': ['plugins', 'shared', 'widget'], // This device: the desktop window's switch and preferences (on a Mac)
+  listeners: ['plugins', 'shared', 'claude'], // This device: the Claude listener's hooks on the engine that serves the page
+  'learn-enabled': ['plugins', 'shared', 'feature:learn'], // installing English learning: the switch (LearnEnabledSettings.jsx), one choice for every linked engine (settings sync group learn-enabled)
+  'learn-settings': ['plugins', 'shared', 'feature:learn'], // the line that opens the Learn settings (the learning settings are shared and live in Learn)
   // Usage data (UsageData.jsx): the switch is one choice for every linked engine (settings sync group usage-record); the data is one set for the
   // linked normal engines, so its cards are the same in every tab.
   'usage-record': ['usage-data', 'shared'],
@@ -71,11 +81,8 @@ export const PARTS = {
   'iphone-app': ['apps', 'device'], // pairing the T-Agent iPhone app with this device, or the app's own settings inside the app (IphoneApp.jsx)
   'android-app': ['apps', 'device'], // the T-Agent Android app: its APK from this engine, pairing, or the app's own settings inside the app (AndroidApp.jsx). The
   // rules of skipping ads and the VPN subscription are edited in the app itself now (old links to them: ALIASES of settings-target.mjs)
-  'plugin-market': ['plugin-management', 'device'], // plugins are installed on this machine: the marketplace and the installed plugins (PluginSettings.jsx)
-  'browser-ext': ['plugin-management', 'device'],
-  'widget-enabled': ['plugin-management', 'device'],
-  listeners: ['plugin-management', 'device'],
-  'agent-skills': ['plugin-management', 'device'], // each device's status of the shared skills, with its manual Install
+  // "Plugins on this device" (DevicePlugins.jsx): the plugins of the market on the device of the tab and their state; a row opens the plugin's page.
+  'device-plugins': ['info', 'device'],
   // Vibration on key taps (KeyboardSettings.jsx): kept in this browser, so it is drawn in every device tab as this device's own (its label stays
   // "This device only"), never in Shared.
   'key-haptics': ['sound-vibration', 'device'],
@@ -99,7 +106,7 @@ export const PARTS = {
 // The groups of the page in their order (settings-target.mjs gives each its title and words): the ones of the Shared tab, then the ones of a device tab. A group
 // belongs to one kind of tab. Without a Shared tab this device's tab draws the device groups followed by the shared groups.
 export const SHARED_GROUPS = ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
-export const DEVICE_GROUPS = ['info', 'apps', 'plugin-management', 'sound-vibration', 'connection', 'account-security'];
+export const DEVICE_GROUPS = ['info', 'apps', 'sound-vibration', 'connection', 'account-security'];
 // The scope of the tab that draws a group: 'shared' or 'device' (null for an unknown group).
 export const groupTab = group => (SHARED_GROUPS.includes(group) ? 'shared' : DEVICE_GROUPS.includes(group) ? 'device' : null);
 

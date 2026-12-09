@@ -1,11 +1,11 @@
-// Settings -> Plugin management -> "Agent skills" (scripts/h5-shell/AgentSkillsSettings.jsx), `openSettings('agent-skills')` opening it
+// Settings -> Claude -> "Agent skills" (scripts/h5-shell/AgentSkillsSettings.jsx), `openSettings('agent-skills')` opening it
 // and the tcli switch of Alibaba Cloud OSS (StorageSettings.jsx OssAgentAccess) in real Chromium, against a mocked /api/agent-skills and /api/oss/agent-access:
 // - phone 390x844 (touch): both skills listed in order, nothing installed: chips, paths; Install of t-attention installs only t-attention and Install of
 //   tcli only tcli; the OSS switch is on, turning it off
 //   sends PUT { enabled: false }, a failed PUT shows the error and what is really in effect. Everything fits, the buttons are 44px high.
 // - phone 320x700: everything still fits.
 // - computer 1440x900 (mouse): tcli is out of date for Claude and Update is refused because the rules and skills sync manages the folder: the refusal is reported; an older
-//   server without /api/oss/agent-access (404): no switch; `openSettings('agent-skills')` opens Plugin management at "Agent skills".
+//   server without /api/oss/agent-access (404): no switch; `openSettings('agent-skills')` opens the Claude group at "Agent skills".
 // - phone 390x844 in Chinese: the texts of the part, the descriptions and the switch are translated.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
 const { chromium } = require('playwright');
@@ -143,7 +143,7 @@ async function assertFits(page, label) {
         },
       };
       const { context, page, errors, tap, shot, openGroup } = await openPage(browser, { model });
-      await openGroup('plugin-management');
+      await openGroup('claude');
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
       assert.deepEqual(await page.locator('#h5-agent-skills .h5-agent-skill').evaluateAll(nodes => nodes.map(node => node.dataset.skill)), ['t-attention', 'tcli']);
       assert.equal(await page.locator('#h5-sec-agent-skills-title').innerText(), 'Agent skills');
@@ -189,7 +189,7 @@ async function assertFits(page, label) {
       await shot('phone-before');
       await shot('phone-oss', '#h5-oss-agent');
 
-      await openGroup('plugin-management');
+      await openGroup('claude');
       await tap(button('t-attention'));
       await page.locator('#h5-agent-skills-feedback', { hasText: 't-attention · Claude Code' }).waitFor();
       assert.deepEqual(model.calls.filter(call => call.includes('agent-skills')), ['GET /api/agent-skills', 'GET /api/agent-skills', 'POST /api/agent-skills/t-attention/install'], 'each showing of the group reads the status again');
@@ -229,7 +229,7 @@ async function assertFits(page, label) {
       await openGroup('alibaba-cloud');
       await page.locator('#h5-oss-agent-enabled').waitFor();
       assert.equal(await page.locator('#h5-oss-agent-enabled').isChecked(), false);
-      await openGroup('plugin-management');
+      await openGroup('claude');
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
       assert.equal(await chip(page, 'tcli', 'claude'), 'Copied by the former rules and skills sync');
       assert.ok(await page.locator('#h5-skill-sync-note').isVisible());
@@ -249,9 +249,9 @@ async function assertFits(page, label) {
         install: name => ({ ok: false, name, results: { claude: { action: 'refused', path: where('claude', name), conflict: 'rule-sync', sync_source: 'Studio' } }, status: after }),
       };
       const { context, page, errors, tap, openGroup, settled } = await openPage(browser, { wide: true, model });
-      // `openSettings('agent-skills')` (the old pointer in T-Attention is gone) opens Plugin management at Agent skills.
+      // `openSettings('agent-skills')` opens the Claude group at Agent skills, next to "Skills on every device".
       await page.evaluate(() => window.H5UI.set({ settingsTarget: { id: 'agent-skills', seq: 1 } }));
-      await page.waitForFunction(() => !document.getElementById('h5-set-plugin-management').hidden);
+      await page.waitForFunction(() => !document.getElementById('h5-set-claude').hidden);
       await page.waitForTimeout(450); // the second look of the reveal (Form.jsx Group)
       await settled();
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
@@ -275,7 +275,7 @@ async function assertFits(page, label) {
       // An older engine without the shared choice: no card of it, and the per-device part works as it did.
       await openGroup('claude');
       assert.equal(await page.locator('#h5-sec-agent-skills-wanted').count(), 0);
-      await openGroup('plugin-management');
+      await openGroup('claude');
       assert.equal(await page.locator(button('tcli')).isDisabled(), false);
       assert.equal(await page.locator(button('t-attention')).innerText(), 'Up to date');
       assert.equal(await page.locator(button('tcli')).innerText(), 'Update');
@@ -300,7 +300,7 @@ async function assertFits(page, label) {
     {
       const model = { calls: [], wanted: wanted({ tcli: true }), access: { enabled: true }, view: view([skill('t-attention', auto, { wanted: null, last: null }), skill('tcli', { installed: true, current: false, modified: true }, { wanted: true, last: { at: AUTO_AT, action: 'failed', code: 'EACCES' } })]), install: name => ({ ok: true, name, results: { claude: { action: 'installed', path: where('claude', name) } }, status: view([skill('t-attention', done), skill('tcli', done)]) }) };
       const { context, page, errors, tap, shot, openGroup } = await openPage(browser, { chinese: true, model });
-      await openGroup('plugin-management');
+      await openGroup('claude');
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
       const part = await page.locator('#h5-sec-agent-skills').innerText();
       assert.ok(part.includes('\u667a\u80fd\u4f53\u6280\u80fd'), 'the heading is translated');
@@ -324,7 +324,7 @@ async function assertFits(page, label) {
       assert.ok(!/Let agent sessions|The access key never/.test(access), access);
       await assertFits(page, 'phone zh');
       await shot('phone-zh');
-      await openGroup('plugin-management');
+      await openGroup('claude');
       await tap(button('tcli'));
       await page.locator('#h5-agent-skills-feedback', { hasText: 'tcli' }).waitFor();
       const said = await page.locator('#h5-agent-skills-feedback').innerText();

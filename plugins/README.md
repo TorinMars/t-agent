@@ -35,7 +35,7 @@ plugins/listeners/<name>/
 
 Each event also fills the task's `context` (goal, latest prompt, last reply, what is pending with the tool and command, changed files from `git diff --numstat` with a 1.5 s limit, branch, resume command, the T-Agent task and terminal from `TA_HOOK_URL`) and sends an `activity` for the timeline. On a change to `waiting_user` or `review` it sends an `excerpt`: the last 8 KiB of readable text of the transcript (the server only passes it to the optional AI summary and never stores it). `PermissionRequest` only remembers the tool for the next permission notification and makes no request.
 
-The hooks are in `rules/claude/settings.json` and reach `~/.claude/settings.json` through `lib/listener-install.js` (`t-attention login`, `t-attention pair`, and "Install on this machine" under Settings -> Plugin management), which adds only the missing listener entries, replaces an older version of them and keeps everything else. They find this install through `~/.tagent/listeners/claude-hook.path` (written by the same steps), else through `$TA_ATTENTION_HOOK` (set in every T-Agent terminal together with `TA_ATTENTION_URL` and a per-terminal `TA_ATTENTION_TOKEN`); without either, and without `node`, they do nothing. The current entry runs `TA_ATTENTION_ENTRY=2 node <hook>`; an older entry left next to it does nothing for an event that has the current one, so an event is never reported twice. Another machine connects with a pairing code from the page: `t-attention pair <code> --url <address>`. Errors go to `~/.tagent/listeners/claude.log`. Set `TA_ATTENTION_LISTENER=0` to turn the listener off for one shell.
+The hooks are in `rules/claude/settings.json` and reach `~/.claude/settings.json` through `lib/listener-install.js` (`t-attention login`, `t-attention pair`, and "Install on this machine" on the Claude listener page of Settings -> Plugin market), which adds only the missing listener entries, replaces an older version of them and keeps everything else. They find this install through `~/.tagent/listeners/claude-hook.path` (written by the same steps), else through `$TA_ATTENTION_HOOK` (set in every T-Agent terminal together with `TA_ATTENTION_URL` and a per-terminal `TA_ATTENTION_TOKEN`); without either, and without `node`, they do nothing. The current entry runs `TA_ATTENTION_ENTRY=2 node <hook>`; an older entry left next to it does nothing for an event that has the current one, so an event is never reported twice. Another machine connects with a pairing code from the page: `t-attention pair <code> --url <address>`. Errors go to `~/.tagent/listeners/claude.log`. Set `TA_ATTENTION_LISTENER=0` to turn the listener off for one shell.
 
 ## Notifier format
 
@@ -49,7 +49,7 @@ plugins/notifiers/<name>/
 
 ### Settings in the manifest (`config`, `test`, `customUi`)
 
-Simple settings are described in the manifest; the server validates and stores them (per user, encrypted, with an on / off switch) and Settings -> Plugin management draws the form. Example:
+Simple settings are described in the manifest; the server validates and stores them (per user, encrypted, with an on / off switch) and Settings -> Plugin market draws the form on the plugin's page. Example:
 
 ```json
 "config": [
@@ -75,7 +75,7 @@ Simple settings are described in the manifest; the server validates and stores t
 - `notify` and `test` get `values` (the settings with defaults) and also find them merged into `config`. A plugin switched off gets no `notify` call. Values your plugin wrote to its own store under a schema key are moved into these settings the first time they are read.
 - API: `GET/PUT /api/attention/plugins/<name>/config` (`{ enabled, values }`), `POST /api/attention/plugins/<name>/test`; see "Plugin settings from the manifest" in `docs/design/attention-cli-and-listener.md`.
 
-A plugin whose manifest cannot be read or whose `index.js` lacks `notify` / `test` (or has another `name`) is skipped and logged; the plugin overview (`GET /api/attention/plugins`, `t-attention plugins`, Settings -> Plugin management) still lists it with `loaded: false` and the error.
+A plugin whose manifest cannot be read or whose `index.js` lacks `notify` / `test` (or has another `name`) is skipped and logged; the plugin overview (`GET /api/attention/plugins`, `t-attention plugins`, Settings -> Plugin market) still lists it with `loaded: false` and the error.
 
 ### Optional hook `status(config, owner)`
 
@@ -88,7 +88,7 @@ Called with the plugin's stored settings and the user. It returns an object for 
 
 ## email
 
-`plugins/notifiers/email/` sends T-Attention messages by email from the person's own mailbox over SMTP (`nodemailer`, loaded only when an email is sent). Everything is in the manifest form (Settings -> Plugin management -> email):
+`plugins/notifiers/email/` sends T-Attention messages by email from the person's own mailbox over SMTP (`nodemailer`, loaded only when an email is sent). Everything is in the manifest form (Settings -> Plugin market -> email):
 
 | Setting | Notes |
 |---|---|
@@ -113,7 +113,7 @@ Called with the plugin's stored settings and the user. It returns an object for 
 | --- | --- |
 | Show for | `5`, `8` (default), `15` or `30` seconds, or `0` "Until I close it". |
 
-- Ready only on macOS, in a server that may start the window, with the window switched on (Settings -> Plugin management -> Desktop window (macOS)) and running. Otherwise it is skipped like a notifier that is not set up, and the Test button says why. It exports `whyNotReady()` for that.
+- Ready only on macOS, in a server that may start the window, with the window switched on (Settings -> Plugin market -> Desktop window (macOS) -> This device) and running. Otherwise it is skipped like a notifier that is not set up, and the Test button says why. It exports `whyNotReady()` for that.
 - Local to each Mac: never relayed to the Telegram sender of the linked devices.
 - `direct: true` (`tcli notify --via widget`), `modes: ["message", "off"]`; a call that still arrives falls back to a message.
 - Target of a click: the item's own `link_url` (a page path `/...` against the address the window talks to), else the notification link, else the T-Agent page on this Mac. Only http(s) without credentials. The notice shape is in "Floating window notices" in `docs/design/attention-desktop-window.md`.
@@ -134,7 +134,7 @@ plugins/vscode/<name>/
 
 ## Publishing a plugin (marketplace)
 
-Anyone can publish a plugin in a Git repository; users install it from Settings -> Plugin management -> Marketplace, or with `t-attention plugins install <name|git-url>`. The server downloads it, shows what it contains and installs it only after the user confirms, pinned to that commit. Installed plugins live in `<data folder>/plugins/{listeners,notifiers,vscode}/<name>/` (`~/.tagent` by default); see "Plugin marketplace" in `docs/design/attention-cli-and-listener.md`.
+Anyone can publish a plugin in a Git repository; users install it from Settings -> Plugin market -> Market, which installs it on every linked device (each engine installs it itself; see "Plugins on every device" in docs/design/plugin-market.md), or with `t-attention plugins install <name|git-url>`. The server downloads it, shows what it contains and installs it only after the user confirms, pinned to that commit. Installed plugins live in `<data folder>/plugins/{listeners,notifiers,vscode}/<name>/` (`~/.tagent` by default); see "Plugin marketplace" in `docs/design/attention-cli-and-listener.md`.
 
 **Repository layout**: the plugin folder is the repository root, or a subfolder of it (users give it as `https://host/repo.git#<ref>:<subfolder>`, an index entry as `"path"`). It contains `manifest.json` and the files of the format above (a notifier: `index.js`; a listener: its `entry`). Rules:
 

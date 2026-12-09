@@ -26,8 +26,8 @@ test('each group belongs to one tab, and its parts agree: Shared the shared ones
   }
   for (const group of GROUPS) assert.ok(Object.values(PARTS).some(([of]) => of === group.id), `${group.id} has a part`);
   const inTab = scope => Object.keys(PARTS).filter(id => partShown(id, scope));
-  assert.deepEqual(inTab('shared'), ['main-engine', 'settings-sync', 'cos', 'oss', 'bailian', 'deepseek', 'glm', 'translate', 'voice', 'access-alerts', 'agent-config', 'shared-rules', 'agent-skills-wanted', 'browser-skill', 'browser-workflows', 'browser-sites', 'attention-guide', 'notifier-plugins', 'telegram', 'notify-rules', 'widget-language', 'attention-summary', 'learn-enabled', 'learn-settings', 'usage-record', 'usage-top', 'usage-unused', 'usage-store', 'usage-time', 'usage-time-record', 'usage-memories', 'usage-digest', 'environment']);
-  assert.deepEqual(inTab('device'), ['usage-top', 'usage-unused', 'usage-store', 'usage-time', 'usage-time-record', 'usage-memories', 'usage-digest', 'device-info', 'task-list-devices', 'workdir', 'public-address', 'claude-code', 'mac-app', 'iphone-app', 'android-app', 'plugin-market', 'browser-ext', 'widget-enabled', 'listeners', 'agent-skills', 'key-haptics', 'reminders', 'engine-name', 'link', 'peer-fs', 'sign-in', 'environment', 'advanced', 'connect', 'remote', 'access', 'authenticator', 'passkeys', 'access-devices', 'cli-tokens']);
+  assert.deepEqual(inTab('shared'), ['main-engine', 'settings-sync', 'cos', 'oss', 'bailian', 'deepseek', 'glm', 'translate', 'voice', 'access-alerts', 'agent-config', 'shared-rules', 'agent-skills-wanted', 'agent-skills', 'plugin-market', 'browser-skill', 'browser-workflows', 'browser-sites', 'browser-ext', 'attention-guide', 'notifier-plugins', 'telegram', 'notify-rules', 'attention-summary', 'widget-language', 'widget-enabled', 'listeners', 'learn-enabled', 'learn-settings', 'usage-record', 'usage-top', 'usage-unused', 'usage-store', 'usage-time', 'usage-time-record', 'usage-memories', 'usage-digest', 'environment']);
+  assert.deepEqual(inTab('device'), ['usage-top', 'usage-unused', 'usage-store', 'usage-time', 'usage-time-record', 'usage-memories', 'usage-digest', 'device-info', 'task-list-devices', 'workdir', 'public-address', 'claude-code', 'mac-app', 'iphone-app', 'android-app', 'device-plugins', 'key-haptics', 'reminders', 'engine-name', 'link', 'peer-fs', 'sign-in', 'environment', 'advanced', 'connect', 'remote', 'access', 'authenticator', 'passkeys', 'access-devices', 'cli-tokens']);
   assert.equal(inTab(null).length, Object.keys(PARTS).length, 'without tabs every part is drawn');
   assert.equal(partShown('something-new', 'shared'), true, 'an unknown part is never lost');
 });
@@ -57,8 +57,11 @@ test('opening a part from code moves to the tab that holds it; a group stays on 
   assert.equal(at('service-links', 'shared'), 'local');
   assert.equal(at('plugins', '7'), 'shared', 'the Plugin market group is a Shared group');
   assert.equal(at('attention', '7'), 'shared', 'the old T-Attention group opens the Plugin market');
-  assert.equal(at('plugin-management', 'shared'), 'local');
-  assert.equal(at('plugin-management', '7'), '7', 'a device group stays on the chosen device');
+  assert.equal(at('plugin-management', 'local'), 'shared', 'the old Plugin management opens the Plugin market');
+  assert.equal(at('browser-ext', '7'), 'shared', 'the browser pairing is in the Browser extension page of the Plugin market');
+  assert.equal(at('plugin:word-count', 'local'), 'shared', 'a plugin page opens on the Shared tab');
+  assert.equal(at('device-plugins', 'shared'), 'local', 'Plugins on this device is in the device tab');
+  assert.equal(at('apps', '7'), '7', 'a device group stays on the chosen device');
   assert.equal(at('account', 'shared'), 'local', 'Account and security is a device group');
   assert.equal(at('access-devices', 'shared'), 'local', 'the access log is this device\'s own');
   assert.equal(at('access-alerts', '7'), 'shared');

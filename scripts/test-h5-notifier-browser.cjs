@@ -6,7 +6,7 @@
 // provider help with a link, the server fields only for "Other SMTP server"). The server is a fake fetch.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup: openSettingsGroup, backToList, groupShown, wideLayout, listedTitles } = require('./settings-test-helper.cjs');
+const { openGroup: openSettingsGroup, backToList, groupShown, wideLayout, listedTitles, openPluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -82,11 +82,12 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
     const notifyCalls = () => page.evaluate(() => window.calls.filter(call => call.url.startsWith('/api/attention-notify')));
     assert.equal((await notifyCalls()).length, 0, 'nothing is read before the group opens');
-    await openSettingsGroup(page, 'plugins');
+    // The notifiers are listed in T-Attention's page of the Plugin market; each opens its own page on top of it.
+    await openPluginPage(page, 'feature:attention');
     // The list: a row for Telegram and for the rules, no form, and nothing of the notifier settings is read yet.
-    const telegramRow = page.locator('#h5-plugins-shared .h5-plugin-notifier[data-name="telegram"]');
+    const telegramRow = page.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="telegram"]');
     await telegramRow.waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#h5-plugins-panel-installed-shared input, #h5-plugins-panel-installed-shared select, #h5-plugins-panel-installed-shared textarea, #h5-tg-qr').count(), 0, 'no config fields on the list');
+    assert.equal(await page.locator('#h5-plugins-notifiers input, #h5-plugins-notifiers select, #h5-plugins-notifiers textarea, #h5-tg-qr').count(), 0, 'no config fields on the list');
     assert.equal(await telegramRow.locator('.h5-plugin-summary').textContent(), 'Not logged in');
     assert.equal(await page.locator('#h5-notifier-settings').count(), 0);
     assert.equal((await notifyCalls()).length, 0, 'the list reads no notifier settings');
@@ -94,7 +95,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     const back = () => page.locator('.h5-plugin-page-back').last();
     await telegramRow.tap();
     await page.locator('#h5-tg-apiid').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('.h5-plugin-page-title').textContent(), 'telegram');
+    assert.equal(await page.locator('.h5-plugin-page[data-name="telegram"] .h5-plugin-page-title').textContent(), 'Telegram');
     assert.equal(await page.locator('#h5-notifier-settings').count(), 1, 'drawn once');
     assert.equal(await page.locator('#h5-set-notify').count(), 0, 'and no group of its own');
     assert.equal((await notifyCalls())[0].url, '/api/attention-notify/config');
@@ -140,7 +141,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // Rules: a page of their own, opened from the plugin's page ("Message and call rules"); Back returns to the plugin. They are also a row of the list.
     await page.locator('.h5-plugin-page[data-name="telegram"] .h5-plugin-config-rules').click();
     await page.locator('#h5-notify-mode-telegram-waiting_user').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('.h5-plugin-page').count(), 2);
+    assert.equal(await page.locator('.h5-plugin-page').count(), 3, 'T-Attention, Telegram and the rules');
     assert.equal(await page.locator('.h5-plugin-page[data-name="rules"] .h5-plugin-page-title').textContent(), 'Message and call rules');
     // The status choices read as what happened: finished (review), needs you, failed; and the foreground rule is said under them.
     const rulesText = await page.locator('.h5-plugin-page[data-name="rules"]').textContent();
@@ -251,7 +252,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.ok(box.width >= 200 && box.x >= 16 && box.x + box.width <= WIDTH - 16, `the QR fits the phone width: ${JSON.stringify(box)}`);
     // Leaving the page ends the polling; the row says that a login is under way, and the page shows the current code again.
     await back().tap();
-    await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
+    await page.locator('.h5-plugin-page:not([data-name="feature:attention"])').waitFor({ state: 'detached' });
     await page.waitForTimeout(600);
     const left = await qrCalls();
     await page.waitForTimeout(4500);
@@ -273,8 +274,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await qrCalls(), settled, 'polling stops when the QR step ends');
     // The email page: the manifest form. Gmail first, with its app password steps and a link; the server fields only for another SMTP server.
     await back().tap();
-    await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
-    await page.locator('#h5-plugins-shared .h5-plugin-notifier[data-name="email"]').tap();
+    await page.locator('.h5-plugin-page:not([data-name="feature:attention"])').waitFor({ state: 'detached' });
+    await page.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="email"]').tap();
     await page.locator('#h5-plugin-config-email-provider').waitFor({ state: 'visible' });
     assert.equal(await page.inputValue('#h5-plugin-config-email-provider'), 'gmail');
     const emailForm = page.locator('.h5-plugin-config[data-name="email"]');
@@ -309,8 +310,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.ok(formBox.x >= 0 && formBox.x + formBox.width <= WIDTH, `the form fits the phone width: ${JSON.stringify(formBox)}`);
     // The desktop window page: why it is not ready, the "Show for" choice and a test that says why it cannot send.
     await back().tap();
-    await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
-    const widgetRow = page.locator('#h5-plugins-shared .h5-plugin-notifier[data-name="widget"]');
+    await page.locator('.h5-plugin-page:not([data-name="feature:attention"])').waitFor({ state: 'detached' });
+    const widgetRow = page.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="widget"]');
     assert.match(await widgetRow.textContent(), /Turn on the desktop window/);
     await widgetRow.tap();
     await page.locator('#h5-plugin-config-widget-seconds').waitFor({ state: 'visible' });
@@ -326,8 +327,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.locator('#h5-plugin-config-feedback-widget', { hasText: 'Turn on the desktop window in Settings' }).waitFor();
     // The Android app page: its row says who is connected; the page lists the phones (device name, app version, connected now or last seen), the switch and the Test.
     await back().tap();
-    await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
-    const androidRow = page.locator('#h5-plugins-shared .h5-plugin-notifier[data-name="android"]');
+    await page.locator('.h5-plugin-page:not([data-name="feature:attention"])').waitFor({ state: 'detached' });
+    const androidRow = page.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="android"]');
     assert.match(await androidRow.textContent(), /Pixel 8 is connected/);
     await androidRow.tap();
     await page.locator('#h5-android-phones .h5-android-phone').first().waitFor({ state: 'visible' });

@@ -32,7 +32,8 @@ import { AccessDevicesSection } from './AccessLog.jsx';
 import { PasskeysSection } from './Passkeys.jsx';
 import { TokenList } from './AttentionSettings.jsx';
 import { useVoiceEnabled } from './VoiceSettings.jsx';
-import { AlibabaCloudGroup, ClaudeGroup, DeepSeekGroup, GlmGroup, MainEngineGroup, PluginManagementGroup, PluginsGroup, SecurityGroup, SoundGroup, TencentCloudGroup, TranslationGroup } from './SettingsGroups.jsx';
+import { AlibabaCloudGroup, ClaudeGroup, DeepSeekGroup, GlmGroup, MainEngineGroup, SecurityGroup, SoundGroup, TencentCloudGroup, TranslationGroup } from './SettingsGroups.jsx';
+import { PluginsGroup } from './PluginMarketGroup.jsx';
 import { refreshEnvironment, useEnvironmentSummary } from './EnvironmentCompare.jsx';
 
 // The address this page was opened at, to come back to after a login or a switch: `/` or `/h5` (an iPhone Home Screen app starts at /h5).
@@ -292,7 +293,7 @@ function GroupList({ groups, current, wide, onChoose }) {
 // The Settings page ("Settings page" in docs/design/page-files-and-settings.md). Opened by `state.settingsOpen` (`ui.actions.openSettings(id?)`,
 // `ui.actions.closeSettings()`); `state.settingsTarget` ({ id, seq }, settings-target.mjs) shows one group and brings one part of it into view, on the
 // device tab that holds that part. The groups of the Shared tab: Main engine, Tencent Cloud, Alibaba Cloud, DeepSeek, GLM, Translation, Security, Claude, Plugin market, Usage data
-// (SettingsGroups.jsx, UsageData.jsx); of a device tab: Info, Connection (Engines.jsx), Apps (AppsGroup.jsx), Plugin management, Sound and vibration (SettingsGroups.jsx) and Account and security (here): the
+// (SettingsGroups.jsx, PluginMarketGroup.jsx, UsageData.jsx); of a device tab: Info, Connection (Engines.jsx), Apps (AppsGroup.jsx), Sound and vibration (SettingsGroups.jsx) and Account and security (here): the
 // tab chooses the list (`groupsOfScope`, settings-target.mjs). Every group stays mounted while the page is
 // open, so edits survive a change of group or device tab; each reads its data when it is shown.
 // - Computer (`state.wide`): the page fills the window to the right of the navigation rail (left NAV_WIDTH, no backdrop: the rail stays usable;
@@ -387,7 +388,6 @@ function SettingsPage({ state, ui }) {
         <UsageDataGroup ui={ui} request={requestFor('usage-data')} />
         <DeviceGroups state={state} ui={ui} infoRequest={requestFor('info')} request={requestFor('connection')} />
         <AppsGroup request={requestFor('apps')} />
-        <PluginManagementGroup ui={ui} request={requestFor('plugin-management')} />
         <SoundGroup ui={ui} request={requestFor('sound-vibration')} />
         <AccountGroup ui={ui} request={requestFor('account-security')} />
       </GroupShown.Provider>

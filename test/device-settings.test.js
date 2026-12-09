@@ -50,6 +50,7 @@ test('the allowlist takes the per-device page routes only, written exactly', () 
     ['POST', '/agent-skills/tcli/install'], ['POST', '/agent-skills/t-attention/install'],
     ['GET', '/claude-code'], ['PUT', '/claude-code'], ['POST', '/claude-code/install'],
     ['GET', '/attention/widget/settings'], ['PUT', '/attention/widget/settings'], ['GET', '/environment/tools'], ['POST', '/environment/tools'],
+    ['GET', '/plugin-market/status'], ['POST', '/plugin-market/retry/word-count'],
   ];
   for (const [method, route] of ok) assert.ok(allowedRoute(method, route), `${method} ${route}`);
   const refused = [
@@ -69,6 +70,8 @@ test('the allowlist takes the per-device page routes only, written exactly', () 
     ['GET', ''], [null, '/auth/me'], ['GET', null],
     // Only the tools list of the environment check: not the full check (it holds the page's address and settings), not another method.
     ['GET', '/environment/check'], ['PUT', '/environment/tools'], ['GET', '/environment/tools/'], ['GET', '/environment'],
+    // The shared list of plugins is a shared setting (written on the page's own engine, or its main engine); a retry names one plugin.
+    ['GET', '/plugin-market/installed'], ['PUT', '/plugin-market/installed'], ['POST', '/plugin-market/installed/seed'], ['POST', '/plugin-market/retry/Bad'], ['POST', '/plugin-market/retry/../x'],
   ];
   for (const [method, route] of refused) assert.equal(allowedRoute(method, route), null, `${method} ${JSON.stringify(route)}`);
   assert.ok(ALLOWLIST.every(entry => entry.path.source.startsWith('^') && entry.path.source.endsWith('$')), 'every pattern is anchored');

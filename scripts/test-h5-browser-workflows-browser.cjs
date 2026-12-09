@@ -8,7 +8,7 @@
 // Set SHOT_DIR to a folder to write screenshots (phone and computer) of every state.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup: openSettingsGroup } = require('./settings-test-helper.cjs');
+const { openPluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -123,7 +123,8 @@ async function openPage(browser, { viewport = PHONE, touch = true, zh = false, s
 }
 
 const apiCalls = page => page.evaluate(() => window.calls.filter(call => call.url.startsWith('/api/browser-workflows')));
-const openGroup = async page => { await openSettingsGroup(page, 'plugins'); };
+// The workflows are in the Browser extension's page of the Plugin market.
+const openGroup = async page => { await openPluginPage(page, 'feature:browser'); };
 const shot = async (page, name) => {
   if (!SHOTS) return;
   fs.mkdirSync(SHOTS, { recursive: true });
@@ -173,7 +174,7 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
       await page.locator('.h5-workflow-row').first().waitFor();
       assert.equal(await page.locator('#h5-sec-browser-workflows-title').textContent(), 'Browser workflows');
       assert.match(await page.locator('#h5-sec-browser-workflows').textContent(), /tcli browser workflow make/);
-      const headings = await page.locator('#h5-set-plugins .h5-setting-subheading').allTextContents();
+      const headings = await page.locator('.h5-plugin-page .h5-setting-subheading').allTextContents();
       assert.ok(headings.indexOf('Browser workflows') >= 0 && headings.indexOf('Browser workflows') === headings.indexOf('Site library') - 1, `${label}: the part sits directly above Site library: ${headings}`);
       const rows = await rowTexts(page);
       assert.equal(rows.length, 3);

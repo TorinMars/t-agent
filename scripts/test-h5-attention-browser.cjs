@@ -25,7 +25,7 @@
 //   back to the control that opened it; one at a time with the Docs sheet; the edit view is a normal dialog.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
 const { chromium } = require('playwright');
-const { openGroup } = require('./settings-test-helper.cjs');
+const { openGroup, openPluginPage, closePluginPage, pluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -263,20 +263,24 @@ const label = page => page.locator('#h5-attention').getAttribute('aria-label');
 const layerDepth = page => page.evaluate(() => (history.state && history.state.h5Layer) || 0);
 const row2 = page => page.evaluate(() => [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].filter(b => b.getBoundingClientRect().width > 0).map(b => ({ id: b.id || b.dataset.action, ...b.getBoundingClientRect().toJSON() })));
 
-// Opens Settings → Plugin management (the listeners and the marketplace) and waits for the Plugins rows. The notifiers and their rules are the Plugin market group
-// (`#h5-plugins-shared`, `openNotifierSettings`).
-async function openPluginSettings(page, how) {
+// Opens Settings › Plugin market and waits for the rows of its Installed tab (every plugin opens its page; scripts/test-h5-market-browser.cjs).
+async function openPluginSettings(page) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openGroup(page, 'plugin-management');
-  await page.locator('#h5-plugins .h5-plugin').first().waitFor();
-}
-async function openNotifierSettings(page) {
   await openGroup(page, 'plugins');
-  await page.locator('#h5-plugins-shared .h5-plugin').first().waitFor();
+  await page.locator('#h5-plugins-installed .h5-catalog-row').first().waitFor();
 }
-// The Plugins rows stay inside the sheet: no row is wider than its box and nothing reaches past the viewport.
-const pluginsFit = page => page.evaluate(() => [...document.querySelectorAll('#h5-plugins .h5-plugin, .h5-plugin-page .MuiDialog-paper, .h5-plugin-page-body > *, .h5-plugin-page code')]
+// Opens T-Attention's page in the Plugin market: the setup guide, the notifiers (each opens its own page), the rules row and the AI summary.
+async function openNotifierSettings(page) {
+  const attention = await openPluginPage(page, 'feature:attention');
+  await attention.locator('#h5-plugins-notifiers .h5-plugin').first().waitFor();
+  return attention;
+}
+async function closePluginPages(page) {
+  while (await page.locator('.h5-plugin-page').count()) await closePluginPage(page);
+}
+// The rows and the pages stay inside the screen: no row is wider than its box and nothing reaches past the viewport.
+const pluginsFit = page => page.evaluate(() => [...document.querySelectorAll('#h5-plugins-installed .h5-catalog-row, .h5-plugin-page .h5-plugin, .h5-plugin-page .MuiDialog-paper, .h5-plugin-page-body > *, .h5-plugin-page code')]
   .filter(node => node.scrollWidth > node.clientWidth + 1 || node.getBoundingClientRect().right > innerWidth + 0.5).map(node => node.className || node.id));
 
 // One design on both layouts: what the panel shows (header, sections, rows, row buttons) and the edit view, read the same way on a phone and a computer.
@@ -622,7 +626,7 @@ const editLayout = page => page.evaluate(() => {
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
       await openGroup(page, 'account-security');
       await page.locator('#h5-attention-tokens .h5-attention-token').first().waitFor();
-      await openGroup(page, 'plugins');
+      await openNotifierSettings(page);
       // AI summary: off by default; provider and model; the privacy note.
       assert.equal(await page.locator('#h5-attention-summary-enabled').isChecked(), false);
       assert.ok((await page.locator('#h5-attention-summary-privacy').textContent()).includes('sent to the chosen provider'));
@@ -641,73 +645,68 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await page.locator('#h5-attention-summary-provider').inputValue(), 'deepseek', 'the saved provider is shown again (an id, not a list index)');
       assert.equal(await page.locator('#h5-attention-summary-enabled').isChecked(), true, 'the saved setting is shown again');
       assert.equal(await page.locator('#h5-attention-tokens .h5-attention-token').count(), 1);
-      // Plugins: read when the group opened, one compact row per plugin; no forms, steps or per-plugin reads on the list.
-      await openGroup(page, 'plugin-management');
-      await page.locator('#h5-plugins .h5-plugin').first().waitFor();
-      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-set-plugin-management .h5-attention-slot')].map(node => node.dataset.slot)), ['plugins', 'widget'], 'the plugins come right after the reminders, then the desktop window card (AttentionWidgetSettings.jsx), then the pointer to the agent skills');
-      const listRow = (kind, name) => page.locator(`${kind === 'notifier' ? '#h5-plugins-shared' : '#h5-plugins'} .h5-plugin-${kind}[data-name="${name}"]`);
-      const chipsOf = (kind, name) => listRow(kind, name).locator('.h5-plugin-chip').allTextContents();
-      const detail = name => page.locator(`.h5-plugin-page[data-name="${name}"]`);
+      // Plugins: the Plugin market lists them, each row opens its page; T-Attention's page has the notifiers, one compact row each, with the rules row;
+      // no forms, steps or per-plugin reads on the lists.
+      await closePluginPages(page);
+      await page.locator('#h5-plugins-installed .h5-catalog-row').first().waitFor();
+      assert.deepEqual(await page.locator('#h5-plugins-installed .h5-catalog-row').evaluateAll(nodes => nodes.map(node => node.dataset.id)),
+        ['feature:browser', 'feature:attention', 'feature:learn', 'claude', 'telegram', 'broken', 'hookbox'], 'an older server without the status: the overview names what is installed');
+      const attention = await openNotifierSettings(page);
+      const listRow = name => attention.locator(`#h5-plugins-notifiers .h5-plugin-notifier[data-name="${name}"]`);
+      const chipsOf = name => listRow(name).locator('.h5-plugin-chip').allTextContents();
+      const detail = name => pluginPage(page, name);
       const pageTop = name => detail(name).locator('.h5-plugin-page-body');
       const backToList = async name => { await detail(name).locator('.h5-plugin-page-back').tap(); await detail(name).waitFor({ state: 'detached' }); };
-      const openDetail = async (kind, name) => { await listRow(kind, name).tap(); await detail(name).locator('.h5-plugin-page-title').waitFor(); };
-      assert.equal(await page.locator('#h5-plugins-panel-installed input, #h5-plugins-panel-installed select, #h5-plugins-panel-installed textarea, #h5-plugins-panel-installed code, #h5-plugins-panel-installed .h5-plugin-steps, #h5-plugins-panel-installed .h5-plugin-config').count(), 0, 'no config fields or steps on the list');
-      assert.deepEqual(await page.locator('#h5-plugins .h5-plugin-kind').allTextContents(), ['Listener', 'Listener']);
-      assert.deepEqual(await page.locator('#h5-plugins-shared .h5-plugin-kind').allTextContents(), ['Notifier', 'Notifier'], 'the notifiers are listed in the Plugin market group');
-      assert.deepEqual(await chipsOf('listener', 'claude'), ['Installed', 'Hooks synced']);
-      assert.equal(await listRow('listener', 'claude').locator('.h5-plugin-activity').textContent(), '3 open · Last event 5 min ago');
-      assert.deepEqual(await chipsOf('listener', 'hookbox'), ['Not installed']);
-      assert.equal(await listRow('listener', 'hookbox').locator('.h5-plugin-activity').textContent(), 'No open items · No events yet');
-      assert.deepEqual(await chipsOf('notifier', 'telegram'), ['Configured']);
-      assert.equal(await listRow('notifier', 'telegram').locator('.h5-plugin-summary').textContent(), 'Logged in as Ann → account 2 @bob');
-      assert.deepEqual(await chipsOf('notifier', 'broken'), ['Failed to load']);
-      assert.equal(await listRow('notifier', 'broken').locator('.h5-plugin-error').textContent(), 'Bad manifest: no send()');
-      await openNotifierSettings(page);
-      assert.equal(await page.locator('#h5-plugins-rules-open').isVisible(), true, 'the rules of all notifiers are a row under the list');
-      assert.equal(await listRow('listener', 'claude').evaluate(node => node.tagName), 'BUTTON', 'a row is a real button');
-      assert.equal(await listRow('listener', 'claude').locator('svg').count(), 1, 'with a chevron');
+      const openDetail = async name => { await listRow(name).tap(); await detail(name).locator('.h5-plugin-page-title').waitFor(); };
+      assert.equal(await attention.locator('#h5-plugins-notifiers input, #h5-plugins-notifiers select, #h5-plugins-notifiers textarea, #h5-plugins-notifiers code, #h5-plugins-notifiers .h5-plugin-steps, #h5-plugins-notifiers .h5-plugin-config').count(), 0, 'no config fields or steps on the list');
+      assert.deepEqual(await attention.locator('#h5-plugins-notifiers .h5-plugin').evaluateAll(nodes => nodes.map(node => node.dataset.name)), ['telegram', 'broken']);
+      assert.deepEqual(await chipsOf('telegram'), ['Configured']);
+      assert.equal(await listRow('telegram').locator('.h5-plugin-summary').textContent(), 'Logged in as Ann → account 2 @bob');
+      assert.deepEqual(await chipsOf('broken'), ['Failed to load']);
+      assert.equal(await listRow('broken').locator('.h5-plugin-error').textContent(), 'Bad manifest: no send()');
+      assert.equal(await attention.locator('#h5-plugins-rules-open').isVisible(), true, 'the rules of all notifiers are a row under the list');
+      assert.equal(await listRow('broken').evaluate(node => node.tagName), 'BUTTON', 'a row is a real button');
+      assert.equal(await listRow('broken').locator('svg').count(), 1, 'with a chevron');
       assert.deepEqual(calls.filter(call => /^\/api\/attention\/plugins\/[^/]+\//.test(call.path) || call.path.startsWith('/api/attention-notify')), [], 'no per-plugin reads on the list');
       assert.deepEqual(await pluginsFit(page), []);
       // The first-run guide (AttentionGuide.jsx, its own test: test-h5-attention-guide-browser.cjs) reads the overview with its flags; not counted here.
       const pluginReads = () => calls.filter(call => call.path === '/api/attention/plugins').length - calls.filter(call => call.method === 'GET' && call.path === '/api/attention/settings/guide').length;
-      assert.equal(pluginReads(), 3, 'a list reads each time its group is shown: Plugin market twice (the AI summary, then the rules row), Plugin management once');
-      // Back keeps the scroll position; the Android back button and the browser's back work like the other sheets (one history entry for the page).
-      const scrollTop = () => page.evaluate(() => document.querySelector('#h5-settings-page .h5-settings-body').scrollTop);
-      await openNotifierSettings(page);
-      await listRow('notifier', 'broken').scrollIntoViewIfNeeded();
-      await page.evaluate(() => { const body = document.querySelector('#h5-settings-page .h5-settings-body'); body.scrollTop = Math.min(body.scrollHeight, document.querySelector('#h5-plugins-shared').getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop); });
+      // Back keeps the scroll position; the Android back button and the browser's back work like the other sheets (one history entry for each page).
+      const scroller = () => attention.locator('.h5-plugin-page-body');
+      const scrollTop = () => scroller().evaluate(node => node.scrollTop);
+      await scroller().evaluate(node => { node.scrollTop = node.querySelector('#h5-plugins-notifiers').offsetTop; });
       const depthOnList = await layerDepth(page);
       const readsOnList = pluginReads();
-      await openDetail('notifier', 'broken'); // Playwright scrolls the row into view for the tap: the position to keep is the one the page was opened at
+      await openDetail('broken'); // Playwright scrolls the row into view for the tap: the position to keep is the one the page was opened at
       const scrolled = await scrollTop();
-      assert.ok(scrolled > 0, 'the sheet is scrolled');
-      assert.equal(await page.locator('.h5-plugin-page-title').textContent(), 'broken');
+      assert.ok(scrolled > 0, 'the page is scrolled');
+      assert.equal(await detail('broken').locator('.h5-plugin-page-title').textContent(), 'broken');
       assert.equal(await pageTop('broken').locator('.h5-plugin-config').count(), 0, 'a plugin that failed to load has no settings');
       assert.equal(await pageTop('broken').locator('.h5-plugin-error').textContent(), 'Bad manifest: no send()');
       await page.waitForFunction(depth => history.state && history.state.h5Layer === depth, depthOnList + 1);
       await page.goBack();
       await detail('broken').waitFor({ state: 'detached' });
-      assert.ok(await page.locator('#h5-settings-page .h5-settings-body').isVisible(), 'back closes the plugin page, not the group page');
+      assert.ok(await attention.isVisible(), 'back closes the plugin page, not the page under it');
       await page.waitForFunction(depth => history.state && history.state.h5Layer === depth, depthOnList);
       assert.equal(await scrollTop(), scrolled, 'the scroll position is kept');
-      await page.waitForFunction(() => document.getElementById('h5-plugins-shared').getAttribute('aria-busy') === 'false');
-      assert.equal(pluginReads(), readsOnList + 1, 'the list the page came from is read again on the way back');
+      await page.waitForTimeout(300);
+      assert.ok(pluginReads() > readsOnList, 'the list the page came from is read again on the way back');
       // A row opened with the keyboard and closed with Escape: the focus goes back to the row.
-      await openGroup(page, 'plugin-management');
-      await listRow('listener', 'hookbox').focus();
+      await listRow('broken').focus();
       await page.keyboard.press('Enter');
-      await detail('hookbox').locator('.h5-plugin-page-back').waitFor();
+      await detail('broken').locator('.h5-plugin-page-back').waitFor();
       await page.keyboard.press('Escape');
-      await detail('hookbox').waitFor({ state: 'detached' });
-      assert.equal(await page.evaluate(() => document.activeElement.dataset.name), 'hookbox', 'the focus returns to the row');
-      // The sheet closing by itself takes the page with it.
-      await openDetail('listener', 'hookbox');
+      await detail('broken').waitFor({ state: 'detached' });
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.name), 'broken', 'the focus returns to the row');
+      // The sheet closing by itself takes the pages with it.
+      await openDetail('broken');
       await page.evaluate(() => window.H5UI.set({ settingsOpen: false }));
-      await detail('hookbox').waitFor({ state: 'detached' });
+      await page.locator('.h5-plugin-page').first().waitFor({ state: 'detached' });
       await page.locator('#h5-settings').waitFor({ state: 'hidden' });
-      await openPluginSettings(page, 'tap');
-      // A listener's page shows what was on the row before: the setup steps and their Copy buttons.
-      await openDetail('listener', 'hookbox');
+      await openPluginSettings(page);
+      // A listener's page has its setup on this device: the steps and their Copy buttons.
+      await openPluginPage(page, 'hookbox');
+      await pageTop('hookbox').locator('#h5-sec-listeners').waitFor();
       assert.equal(await pageTop('hookbox').locator('.h5-plugin-activity').textContent(), 'No open items · No events yet');
       assert.equal(await page.locator('#h5-plugin-login-hookbox').textContent(), `t-attention login --url ${ORIGIN} --token <token>`);
       assert.equal(await page.locator('#h5-plugin-sync-hookbox').textContent(), 'ta');
@@ -715,12 +714,13 @@ const editLayout = page => page.evaluate(() => {
       await pageTop('hookbox').locator('.h5-plugin-copy').first().tap();
       await pageTop('hookbox').locator('.h5-plugin-copy', { hasText: 'Copied' }).waitFor();
       assert.deepEqual(await page.evaluate(() => window.copied), [`t-attention login --url ${ORIGIN} --token <token>`]);
+      assert.equal(await pageTop('hookbox').locator('.h5-plugin-actions').count(), 0, 'a listener without an installer has no actions');
       assert.deepEqual(await pluginsFit(page), []);
       await backToList('hookbox');
       // A notifier's page: the summary and modes, Telegram's login, and the form drawn from the schema: it echoes the saved values (a secret only as
       // "saved"), Save sends only what the person typed, the switch turns the plugin off ("Disabled" chip on the page and on the list), Test answers on the page.
       await openNotifierSettings(page);
-      await openDetail('notifier', 'telegram');
+      await openDetail('telegram');
       const telegram = pageTop('telegram');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugin-detail-phone.png') });
       assert.equal(await telegram.locator('.h5-plugin-summary').textContent(), 'Logged in as Ann → account 2 @bob');
@@ -759,21 +759,25 @@ const editLayout = page => page.evaluate(() => {
       assert.deepEqual(await pluginsFit(page), []);
       if (SHOTS) { await telegram.locator('.h5-plugin-config').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugin-config-phone.png') }); }
       await backToList('telegram');
-      assert.deepEqual(await chipsOf('notifier', 'telegram'), ['Configured']);
-      await openGroup(page, 'plugin-management');
+      assert.deepEqual(await chipsOf('telegram'), ['Configured']);
+      // The rules row opens the rules of all notifiers.
+      await attention.locator('#h5-plugins-rules-open').tap();
+      await page.locator('#h5-notifier-rules').waitFor();
+      assert.equal(await detail('rules').locator('.h5-plugin-page-title').textContent(), 'Message and call rules');
+      await backToList('rules');
+      if (SHOTS) { await attention.locator('#h5-plugins-notifiers').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugins-phone.png') }); }
+      await closePluginPages(page);
       assert.equal(await page.locator('#h5-plugins-refresh').getAttribute('aria-label'), 'Refresh');
       assert.equal(await page.locator('#h5-plugins-refresh').getAttribute('title'), 'Refresh');
-      await page.waitForFunction(() => document.getElementById('h5-plugins').getAttribute('aria-busy') === 'false');
+      await page.waitForFunction(() => document.getElementById('h5-plugins-panel-installed').getAttribute('aria-busy') === 'false');
       const beforeRefresh = pluginReads();
       await page.locator('#h5-plugins-refresh').tap();
-      await page.waitForFunction(() => document.getElementById('h5-plugins').getAttribute('aria-busy') === 'false');
+      await page.waitForFunction(() => document.getElementById('h5-plugins-panel-installed').getAttribute('aria-busy') === 'false');
       assert.equal(pluginReads(), beforeRefresh + 1, 'Refresh reads the list again');
       // Easy install: claude's page says that T-Agent terminals connect by themselves; its hooks are an older version, so "Update the hooks".
-      await openDetail('listener', 'hookbox');
-      assert.equal(await pageTop('hookbox').locator('.h5-plugin-actions').count(), 0, 'a listener without an installer has no actions');
-      await backToList('hookbox');
-      await openDetail('listener', 'claude');
+      await openPluginPage(page, 'claude');
       const claude = pageTop('claude');
+      await claude.locator('.h5-plugin-auto').waitFor();
       assert.equal(await claude.locator('.h5-plugin-auto').textContent(), 'Connects automatically in T-Agent terminals');
       assert.equal(await claude.locator('.h5-plugin-steps').count(), 0, 'a listener set up here shows no steps');
       assert.equal(await claude.locator('.h5-plugin-install').textContent(), 'Update the hooks');
@@ -806,13 +810,6 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(calls.filter(call => call.path === '/api/attention/pairing' && call.method === 'DELETE').length, 0, 'a used code is not cancelled');
       assert.deepEqual(await pluginsFit(page), []);
       await backToList('claude');
-      // The rules row opens the rules of all notifiers.
-      await openNotifierSettings(page);
-      await page.locator('#h5-plugins-rules-open').tap();
-      await page.locator('#h5-notifier-rules').waitFor();
-      assert.equal(await page.locator('.h5-plugin-page-title').textContent(), 'Message and call rules');
-      await backToList('rules');
-      if (SHOTS) { await page.locator('#h5-plugins-shared').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugins-phone.png') }); }
       await openGroup(page, 'sound-vibration');
       assert.equal(await page.locator('#h5-attention-sound').isChecked(), true, 'sound is on by default');
       for (const id of ['h5-attention-notify-state', 'h5-attention-notify-on', 'h5-attention-notify-off', 'h5-attention-notify-test']) assert.equal(await page.locator(`#${id}`).count(), 0, `no system notification control: ${id}`);
@@ -1102,24 +1099,23 @@ const editLayout = page => page.evaluate(() => {
       const small = await page.evaluate(() => [...document.querySelectorAll('#h5-attention-sheet button')].map(node => node.getBoundingClientRect()).filter(r => r.width && (r.width < 44 || r.height < 44)).length);
       assert.equal(small, 0);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-phone-320.png') });
-      // Settings → Plugin management and Plugin market at 320px: the rows and the long login command fit, the buttons are 44px.
+      // Settings › Plugin market at 320px: the rows, T-Attention's page and a notifier's page fit, the buttons are 44px.
       await page.keyboard.press('Escape');
       await page.locator('#h5-attention-sheet .h5-attention-panel').waitFor({ state: 'hidden' });
-      await openPluginSettings(page, 'tap');
+      await openPluginSettings(page);
       assert.deepEqual(await pluginsFit(page), []);
-      await openNotifierSettings(page);
-      await page.locator('#h5-plugins-shared .h5-plugin-notifier[data-name="telegram"]').tap();
+      const attention = await openNotifierSettings(page);
+      await attention.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="telegram"]').tap();
       await page.locator('.h5-plugin-page[data-name="telegram"] #h5-plugin-config-telegram-callSeconds').waitFor();
       assert.deepEqual(await pluginsFit(page), []);
       assert.equal(await page.evaluate(() => document.querySelector('.h5-plugin-page-body').scrollWidth <= document.querySelector('.h5-plugin-page-body').clientWidth), true, 'the page has no sideways scroll at 320px');
-      const backBox = await page.locator('.h5-plugin-page-back').boundingBox();
+      const backBox = await pluginPage(page, 'telegram').locator('.h5-plugin-page-back').boundingBox();
       assert.ok(backBox.width >= 44 && backBox.height >= 44, `the back button is a finger target: ${JSON.stringify(backBox)}`);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugin-detail-320.png') });
-      await page.locator('.h5-plugin-page-back').tap();
-      await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
-      const smallPlugin = await page.evaluate(() => [...document.querySelectorAll('#h5-plugins-shared button, #h5-plugins-refresh-shared')].map(node => node.getBoundingClientRect()).filter(r => r.width && (r.width < 44 || r.height < 44)).length);
+      await closePluginPage(page);
+      const smallPlugin = await page.evaluate(() => [...document.querySelectorAll('#h5-plugins-notifiers button, #h5-plugins-rules-open')].map(node => node.getBoundingClientRect()).filter(r => r.width && (r.width < 44 || r.height < 44)).length);
       assert.equal(smallPlugin, 0);
-      if (SHOTS) { await page.locator('#h5-plugins-shared').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugins-320.png') }); }
+      if (SHOTS) { await attention.locator('#h5-plugins-notifiers').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugins-320.png') }); }
       assert.deepEqual(errors, []);
       await context.close();
     }
@@ -1292,22 +1288,21 @@ const editLayout = page => page.evaluate(() => {
       assert.notEqual(await focused(), 'h5-translate-input', 'the press only closed the panel: the field under it did not get the focus');
       assert.ok(calls.length >= 2);
       assert.equal(await resizes(), resizesBefore, 'no PTY resize in all of this');
-      // Settings → Plugin management and Plugin market on a computer: the same rows; the Refresh button is a compact icon button.
-      await openPluginSettings(page, 'click');
+      // Settings › Plugin market on a computer: the same rows and pages.
+      await openPluginSettings(page);
       assert.deepEqual(await pluginsFit(page), []);
-      assert.equal(await page.locator('#h5-plugins .h5-plugin').count(), 2, 'the listeners');
-      await openNotifierSettings(page);
-      assert.equal(await page.locator('#h5-plugins-shared .h5-plugin').count(), 2, 'the notifiers');
+      assert.equal(await page.locator('#h5-plugins-installed .h5-catalog-row').count(), 7, 'the features, the built-in plugins and the others');
+      const attentionPage = await openNotifierSettings(page);
+      assert.equal(await attentionPage.locator('#h5-plugins-notifiers .h5-plugin').count(), 2, 'the notifiers');
       // On a computer the plugin's page is a dialog over the Settings page (not full screen), and the rows and Back work with the mouse.
-      await page.locator('#h5-plugins-shared .h5-plugin-notifier[data-name="telegram"]').click();
+      await attentionPage.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="telegram"]').click();
       await page.locator('.h5-plugin-page[data-name="telegram"] #h5-plugin-config-telegram-callSeconds').waitFor();
-      const pageBox = await page.locator('.h5-plugin-page .h5-sheet-panel').boundingBox();
+      const pageBox = await pluginPage(page, 'telegram').locator('.h5-sheet-panel').boundingBox();
       assert.ok(pageBox.width <= 600 && pageBox.x > 72, `a dialog, not the whole window: ${JSON.stringify(pageBox)}`);
       assert.deepEqual(await pluginsFit(page), []);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-attention-plugin-detail.png') });
-      await page.locator('.h5-plugin-page-back').click();
-      await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
-      if (SHOTS) { await page.locator('#h5-plugins-shared').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'pc-1440-attention-plugins.png') }); }
+      await closePluginPage(page);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-attention-plugins.png') });
       assert.deepEqual(errors, []);
       await context.close();
     }

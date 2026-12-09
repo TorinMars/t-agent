@@ -5,7 +5,7 @@
 // is not asked for again until it opens anew); and the page has no errors.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup: openSettingsGroup, backToList, groupShown, wideLayout, listedTitles } = require('./settings-test-helper.cjs');
+const { openGroup: openSettingsGroup, backToList, groupShown, wideLayout, listedTitles, openPluginPage, closePluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -43,7 +43,7 @@ async function openPage(browser, { viewport, touch, zh = false }) {
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
-    // 1. Phone: nothing of the screens at start; Settings loads its chunk when opened, with every group and the plugin slots.
+    // 1. Phone: nothing of the screens at start; Settings loads its chunk when opened, with every group and the plugin pages.
     {
       const { context, page, errors, chunks } = await openPage(browser, { viewport: { width: 390, height: 800 }, touch: true });
       assert.deepEqual(chunks.filter(name => name.startsWith('screen-')), [], 'no screen chunk at start');
@@ -51,12 +51,11 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
       assert.ok(chunks.includes('screen-settings'), 'the Settings chunk is fetched when Settings opens');
-      assert.deepEqual(await listedTitles(page), ['Info', 'Apps', 'Plugin management', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data']);
-      await openSettingsGroup(page, 'plugin-management');
-      // The parts registered by their own modules (attention-slots.mjs), imported by the Settings chunk.
-      await page.locator('#h5-set-plugin-management .h5-attention-slot[data-slot="plugins"]').waitFor({ state: 'attached' });
-      const slots = await page.locator('#h5-set-plugin-management .h5-attention-slot').evaluateAll(nodes => nodes.map(node => node.dataset.slot));
-      assert.ok(slots.includes('plugins') && slots.includes('widget'), `the plugin slots are drawn: ${slots}`);
+      assert.deepEqual(await listedTitles(page), ['Info', 'Apps', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data']);
+      // The Plugin market and a plugin's page are in the Settings chunk.
+      const plugin = await openPluginPage(page, 'feature:attention');
+      await plugin.locator('#h5-sec-attention-summary, #h5-sec-notifier-plugins').first().waitFor({ state: 'attached' });
+      await closePluginPage(page);
       assert.equal(chunks.filter(name => name === 'screen-settings').length, 1, 'fetched once');
       // T-Attention: its own chunk, on first open (the design sheet's is covered by scripts/test-h5-assets-browser.cjs).
       await page.evaluate(() => window.H5UI.set({ settingsOpen: false }));
@@ -128,8 +127,8 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       const again = await openPage(browser, { viewport: { width: 390, height: 800 }, touch: true, zh: true }); // the reload
       await again.page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await again.page.locator('#h5-settings').waitFor({ state: 'visible' });
-      assert.equal(await again.page.locator('.h5-setting-group').count(), 16); // every group, Main engine included (it is not listed without a Shared tab)
-      assert.equal(await again.page.locator('#h5-settings-groups .h5-settings-group-item').count(), 15);
+      assert.equal(await again.page.locator('.h5-setting-group').count(), 15); // every group, Main engine included (it is not listed without a Shared tab)
+      assert.equal(await again.page.locator('#h5-settings-groups .h5-settings-group-item').count(), 14);
       await again.context.close();
     }
 

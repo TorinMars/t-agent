@@ -108,6 +108,8 @@ const attentionMarket = require('./services/attention-market').createMarket({
   dataDir: attentionDataDir, notify: attentionNotify,
   officialIndexUrl: `https://raw.githubusercontent.com/${config.updateRepository}/${config.updateRef}/marketplace.json`,
 });
+// "Plugins on every device" (services/plugins-everywhere.js) installs and removes the plugins of the shared list through this market.
+require('./services/plugins-everywhere').useMarket(attentionMarket);
 // The loopback address of this server (set when it listens): the claude listener install and the T-Agent terminals report to it.
 let attentionLocalUrl = null;
 const attentionPluginsService = require('./services/attention-plugins');
@@ -269,7 +271,7 @@ app.use('/api/fs', require('./routes/fs-read').createFsReadRouter());
 app.use('/api/peer-fs', peerFsRoutes.createPeerFsSettingsRouter());
 // The "Company computer" flag of this machine (GET / PUT /api/device-tier, routes/device-tier.js), behind the login like every setting.
 app.use('/api/device-tier', require('./routes/device-tier').createDeviceTierRouter());
-// Settings → Plugin management → Browser extension: paired browsers, pairing codes, rename and remove.
+// Settings → Plugin market → Browser extension: paired browsers, pairing codes, rename and remove.
 app.use('/api/browser-ext', browserExtRoutes.createBrowserPageRouter({ bridge: () => browserBridge, localUrl: () => attentionLocalUrl }));
 // A base line of Release 2 (browser requests).
 app.use('/api/browser-approvals', require('./routes/browser-approvals').createBrowserApprovalsPageRouter());
@@ -277,6 +279,8 @@ app.use('/api/task-groups', require('./routes/task-groups'));
 app.use('/api/bookmarks', require('./routes/bookmarks'));
 // The agent skills installer (routes/agent-skills.js: t-attention and tcli).
 app.use('/api/agent-skills', require('./routes/agent-skills').createAgentSkillsRouter());
+// The plugins of the market installed on every linked engine (routes/plugin-market.js, services/plugins-everywhere.js).
+app.use('/api/plugin-market', require('./routes/plugin-market').createPluginMarketRouter());
 app.use('/api/attention/widget/settings', attentionWidgetRoutes.settings);
 app.use('/api/attention', attentionRoutes.router);
 // The same service instance as /v1/mindmaps (routes/engine-v1.js), so writes of one map run one at a time whichever path they come in by.
@@ -384,6 +388,8 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
     // Which of T-Agent's skills every engine installs, and the shared rules (their table entries in lib/main-settings-routes.js).
     ['/agent-skills', require('./routes/agent-skills').createAgentSkillsRouter({ requireAuth: noAuth, clientOrigin: noAuth })],
     ['/shared-rules', require('./routes/shared-rules').createSharedRulesRouter({ requireAuth: noAuth, clientOrigin: noAuth })],
+    // The list of plugins every engine installs (its table entries in lib/main-settings-routes.js).
+    ['/plugin-market', require('./routes/plugin-market').createPluginMarketRouter({ requireAuth: noAuth, clientOrigin: noAuth })],
     // The T-Attention tasks the main engine serves to the other engines' pages, commands and listeners (services/attention-main.js): the item routes of /attention.
     ['/attention-home', require('./routes/attention-home').createAttentionHomeRouter({ items: () => attentionRoutes.router, main: require('./services/attention-main').getAttentionMain() })],
     // The person's own data the main engine serves to the others' pages (services/personal-home.js): the mind maps, through the same router as /api/mindmaps.
@@ -900,6 +906,9 @@ server.listen(config.port, config.host, () => {
     // The skills the person turned on or off for every device (services/agent-skills-wanted.js): this engine applies the shared choice to itself, after the
     // automatic update, and again whenever the choice changes or the settings sync brings a new one. Nothing happens while no choice was ever made.
     try { require('./services/agent-skills-wanted').getAgentSkillsWanted().apply('start'); } catch (error) { console.warn('[agent-skills] applying the skills of every device failed:', error && error.message); }
+    // The plugins of the market installed on every device (services/plugins-everywhere.js): the first-run start of the list from what this engine has, then
+    // this engine installs or removes what the list says. It runs again whenever the list changes here or arrives from the settings sync.
+    require('./services/plugins-everywhere').getPluginsEverywhere().apply('start');
   });
   // The Telegram sender choice follows the links from here on (services/attention-relay.js).
   attentionRelay.start();

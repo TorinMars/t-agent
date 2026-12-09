@@ -200,7 +200,7 @@ const FLOW = {
 // only a little more space above it.
 const CARD = { display: 'flex', flexDirection: 'column', minWidth: 0, gap: 1.5, p: 2, overflow: 'visible' };
 const INNER = { display: 'flex', flexDirection: 'column', minWidth: 0, gap: 1.25, '* + &': { mt: 1 } };
-// The look of a card for a container that is not a `Section` (the T-Attention slots, attention-slots.mjs).
+// The look of a card for a container that is not a `Section` (the sections of a plugin page, PluginPage.jsx).
 export const PART_SX = { ...CARD, ...FLOW };
 export const SettingsCard = ({ id, className, children, sx, ...rest }) => (
   <Card component="section" elevation={1} id={id} className={['h5-setting-card', className].filter(Boolean).join(' ')} sx={[PART_SX, ...(Array.isArray(sx) ? sx : [sx])]} {...rest}>{children}</Card>

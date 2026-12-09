@@ -50,7 +50,7 @@ const SCOPES = Object.freeze({
   'attention-summary': 'shared', 'attention-guide': 'shared', 'notify-rules': 'shared',
   'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'android-skip-rules': 'shared', vpn: 'shared', 'agent-reports': 'shared', 'usage-record': 'shared',
   'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'learn-enabled': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
-  'agent-skills-wanted': 'shared', 'shared-rules': 'shared', 'main-engine': 'shared',
+  'agent-skills-wanted': 'shared', 'shared-rules': 'shared', 'plugins-installed': 'shared', 'main-engine': 'shared',
   workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device',
   restart: 'device',
   telegram: 'telegram',
@@ -721,6 +721,9 @@ function defaultRegistry({ db, sessionSecret }) {
     entry('agent-skills-wanted', () => require('./agent-skills-wanted'), { core: true }),
     // The Claude rules shared by every engine (services/shared-rules.js); each engine writes the text to its shared rules file when it arrives.
     entry('shared-rules', () => require('./shared-rules'), { core: true }),
+    // The plugins of the market every engine installs (services/plugins-everywhere.js): core (a change is made on the main engine), merged per plugin on
+    // import while no main engine is marked (the later entry wins, a removal is a tombstone); each engine installs or removes them itself when the list arrives.
+    entry('plugins-installed', () => require('./plugins-everywhere'), { core: true, aheadName: 'aheadOfSync' }),
     // Which engine holds the core groups above (services/main-engine.js). Travels with the plain rules in every round, so all engines agree on the main.
     entry('main-engine', () => require('./main-engine')),
   ];

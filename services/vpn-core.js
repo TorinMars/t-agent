@@ -124,6 +124,7 @@ function createVpnCore({
   kill = (pid, signal) => process.kill(pid, signal),
   log = console,
   kick = fn => setImmediate(fn), // runs a tick soon after a phone's VPN shows up (tests pass their own)
+  hostProxy = () => null, // services/vpn-core-host.js: whether this computer runs a proxy of its own (the status says so)
 } = {}) {
   const home = path.join(dir, FILES.home);
   const configPath = path.join(home, FILES.config);
@@ -170,13 +171,21 @@ function createVpnCore({
     fs.rmSync(pidPath, { force: true });
   }
 
-  // A twin of an earlier process of this server (it was killed without its exit handler): killed when its command is our program, and its files removed.
+  // The exact command line of a twin this core starts with the program at [programPath] (the order of startTwin's spawn).
+  const twinCommand = programPath => [programPath, '-d', home, '-f', configPath].join(' ');
+  // A program of ours: a file `mihomo-<version>` directly in this core's folder (an earlier version counts too: it may have run before an update).
+  const ourProgram = file => typeof file === 'string' && path.dirname(file) === path.resolve(dir) && /^mihomo-[0-9]{1,4}(\.[0-9]{1,4}){2}$/.test(path.basename(file));
+
+  // A twin of an earlier process of this server (it was killed without its exit handler): killed only when all hold: its pid comes from OUR pid file,
+  // the program the file names is ours (in this core's folder), and the process's command line is exactly that program with OUR `-d` folder and
+  // config. Never by the name "mihomo": another mihomo on the computer (a proxy app of the person) is never touched, even when a stale pid file
+  // holds its pid. Our files are removed either way.
   function cleanStray() {
     let info = null;
     try { info = JSON.parse(fs.readFileSync(pidPath, 'utf8')); } catch { info = null; }
-    if (info && Number.isInteger(info.pid) && info.pid > 1 && typeof info.binary === 'string' && info.binary) {
+    if (info && Number.isInteger(info.pid) && info.pid > 1 && info.pid !== process.pid && ourProgram(info.binary)) {
       const command = commandOfPid(info.pid);
-      if (command && command.includes(info.binary)) {
+      if (command && command === twinCommand(info.binary)) {
         try { kill(info.pid, 'SIGKILL'); log.warn('VPN core: stopped a twin left by an earlier run'); } catch { /* gone already */ }
       }
     }
@@ -408,6 +417,7 @@ function createVpnCore({
       phone_vpn_on: phoneOn(),
       error: state.error ? state.error.message : null,
       nodes: nodes(),
+      host_proxy: (() => { try { return hostProxy() || null; } catch { return null; } })(),
     };
   }
 
@@ -425,9 +435,13 @@ function sharedVpnCore() {
   const config = require('../config');
   // A test process never downloads the program (dataHome.runningTests), nor does an engine with update checks off (the test servers).
   const download = config.updateCheckEnabled && !dataHome.runningTests();
+  const binary = createCoreBinary({ dir: download ? dir : null });
+  const { createHostProxyCheck } = require('./vpn-core-host');
   shared = createVpnCore({
     dir,
-    binary: createCoreBinary({ dir: download ? dir : null }),
+    binary,
+    // Read-only and cached for 10 minutes; a test process does not look at its computer.
+    hostProxy: dataHome.runningTests() ? () => null : createHostProxyCheck({ ownPrograms: () => [binary.path] }),
     profile: () => vpn().cachedProfile(vpn().owner()),
     owner: () => vpn().owner(),
     enabled: () => vpn().engineCoreEnabled(vpn().owner()),

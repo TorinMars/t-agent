@@ -436,6 +436,37 @@ test('the lifecycle: a twin left by an earlier run is killed when its command is
   other.core.stop();
 });
 
+test('the lifecycle: a foreign mihomo (a proxy app of the person) is never killed, also when a stale pid file holds its pid', () => {
+  const foreign = '/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo -d /Users/someone/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev';
+  const cases = [
+    // [what the pid file says, the command of that pid, why it is left alone]
+    [p => ({ pid: 900, binary: path.join(p.dir, 'mihomo-1.19.34') }), () => foreign, 'another program and another folder'],
+    [() => ({ pid: 901, binary: '/usr/local/bin/mihomo' }), () => '/usr/local/bin/mihomo -d /etc/mihomo', 'a pid file naming a program outside our folder'],
+    [() => ({ pid: 902, binary: '/usr/local/bin/mihomo' }), p => `/usr/local/bin/mihomo -d ${p.dir}/home -f ${p.dir}/home/twin.yaml`, 'a program outside our folder, even with our folder'],
+    [p => ({ pid: 903, binary: path.join(p.dir, 'mihomo-1.19.34') }), p => `${path.join(p.dir, 'mihomo-1.19.34')} -d /Users/someone/.config/mihomo -f /Users/someone/.config/mihomo/config.yaml`, 'our program with another folder'],
+    [p => ({ pid: 904, binary: path.join(p.dir, 'mihomo-1.19.34') }), p => `mihomo -d ${p.dir}/home -f ${p.dir}/home/twin.yaml`, 'only the name mihomo'],
+    [p => ({ pid: 905, binary: path.join(p.dir, 'other-tool') }), p => `${path.join(p.dir, 'other-tool')} -d ${p.dir}/home -f ${p.dir}/home/twin.yaml`, 'a file in our folder that is not our program'],
+  ];
+  for (const [file, command, why] of cases) {
+    const h = harness();
+    const info = file(h);
+    fs.writeFileSync(path.join(h.dir, 'twin.pid'), JSON.stringify(info));
+    h.world.commands = { [info.pid]: command(h) };
+    h.core.start();
+    assert.deepEqual(h.killed, [], why);
+    assert.ok(!fs.existsSync(path.join(h.dir, 'twin.pid')), `${why}: our stale pid file is removed`);
+    h.core.stop();
+  }
+  // An earlier version of our program, with our folder: ours.
+  const h = harness();
+  const older = path.join(h.dir, 'mihomo-1.19.30');
+  fs.writeFileSync(path.join(h.dir, 'twin.pid'), JSON.stringify({ pid: 906, binary: older }));
+  h.world.commands = { 906: `${older} -d ${h.dir}/home -f ${h.dir}/home/twin.yaml` };
+  h.core.start();
+  assert.deepEqual(h.killed, [[906, 'SIGKILL']]);
+  h.core.stop();
+});
+
 test('credentials never reach a log: a whole run with a profile whose nodes have passwords', async () => {
   const lines = [];
   const original = { log: console.log, warn: console.warn, error: console.error, info: console.info };
@@ -558,4 +589,48 @@ test('the poll: `vpn=1` counts the phone\'s VPN as on and adds { testing, tested
 
 test('the topic vpn-nodes is a person topic', () => {
   assert.equal(events.TOPICS['vpn-nodes'], 'person');
+});
+
+test('the engine\'s own proxy: a TUN default route, system proxy settings and proxy programs are seen, read-only, and our twin is not counted', () => {
+  const { detectHostProxy, createHostProxyCheck } = require('../services/vpn-core-host');
+  const calls = [];
+  const mac = (answers) => (command, args) => { calls.push([command, ...args].join(' ')); return answers[command] || ''; };
+  const ours = '/data/vpn-core/mihomo-1.19.34';
+  const verge = detectHostProxy({
+    platform: 'darwin', ownPrograms: [ours],
+    run: mac({
+      scutil: '<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 7897\n  SOCKSEnable : 0\n}',
+      route: '   route to: default\ndestination: default\n    gateway: 192.168.1.1\n  interface: en5\n',
+      ps: `/sbin/launchd\n/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo\n${ours}\n/usr/bin/vim\n`,
+    }),
+  });
+  assert.equal(verge.detected, true);
+  assert.deepEqual(verge.kinds, ['system-proxy', 'proxy-process']);
+  assert.deepEqual(verge.processes, ['verge-mihomo'], 'our own twin is not a foreign proxy');
+  assert.deepEqual(calls, ['scutil --proxy', 'route -n get default', 'ps -Ao comm='], 'only read-only commands');
+
+  const tun = detectHostProxy({ platform: 'darwin', run: mac({ route: '  interface: utun4\n', scutil: '  HTTPEnable : 0\n  ProxyAutoConfigEnable : 0\n' }) });
+  assert.deepEqual(tun.kinds, ['tun']);
+  const clean = detectHostProxy({ platform: 'darwin', run: mac({ route: '  interface: en0\n', scutil: '  HTTPEnable : 0\n', ps: '/sbin/launchd\n/usr/bin/vim\n' }) });
+  assert.deepEqual(clean, { detected: false, kinds: [], processes: [], checked_at: clean.checked_at });
+
+  const table = 'Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\nMeta\t00000000\t00000000\t0001\t0\t0\t0\t00000000\neth0\t0002A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\n';
+  const linux = detectHostProxy({ platform: 'linux', env: { HTTPS_PROXY: 'http://127.0.0.1:7890' }, read: file => (file === '/proc/net/route' ? table : ''), run: () => '' });
+  assert.ok(linux.kinds.includes('tun') && linux.kinds.includes('system-proxy'));
+  assert.equal(detectHostProxy({ platform: 'win32' }).detected, false);
+
+  let looks = 0;
+  let at = 0;
+  const check = createHostProxyCheck({ platform: 'darwin', run: () => { looks += 1; return ''; }, now: () => at });
+  check(); check();
+  assert.equal(looks, 3, 'one look (three commands) for two asks');
+  at += 10 * 60 * 1000;
+  check();
+  assert.equal(looks, 6, 'looked again after 10 minutes');
+
+  const h = harness();
+  assert.equal(h.core.status().host_proxy, null, 'nothing known without a check');
+  const fakeBinary = { supported: true, path: path.join(h.dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: 'ready', version: '1.19.34' }) };
+  const seen = createVpnCore({ dir: h.dir, binary: fakeBinary, profile: () => null, owner: () => 'me', hostProxy: () => verge, timers: { setInterval: () => null, clearInterval: () => {} } });
+  assert.deepEqual(seen.status().host_proxy.kinds, ['system-proxy', 'proxy-process']);
 });

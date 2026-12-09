@@ -25,7 +25,9 @@ function proxyServer({ delayMs = 0, auth = null } = {}) {
   const sockets = new Set();
   const server = http.createServer((req, res) => { res.writeHead(405); res.end(); });
   server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
+  server.connects = [];
   server.on('connect', (req, client, head) => {
+    server.connects.push({ from: req.socket.remoteAddress, target: req.url });
     if (auth && req.headers['proxy-authorization'] !== `Basic ${Buffer.from(auth).toString('base64')}`) {
       client.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n');
       return;
@@ -144,6 +146,15 @@ test('the real twin: download, delay tests and choice, provider files, no inboun
   assert.deepEqual(emitted[0].data.groups, { Auto: 'fast', Backup: 'slow' }, 'url-test: the fastest; fallback: the first alive in order');
   assert.deepEqual(core.state.alive.Auto.slice().sort(), ['fast', 'slow'], 'the dead node did not answer');
   note(`vpn-nodes: ${JSON.stringify(emitted[0].data)}; alive Auto ${JSON.stringify(core.state.alive.Auto)}, Backup ${JSON.stringify(core.state.alive.Backup)}`);
+  // The twin dialled the local nodes itself (127.0.0.1 never goes through this computer's own proxy: mihomo does not read the system proxy
+  // settings and the twin's environment has no proxy variables), and each node reached the local test address.
+  const { detectHostProxy } = require('../services/vpn-core-host');
+  note(`this computer's own proxy (status host_proxy): ${JSON.stringify(detectHostProxy({ ownPrograms: [binary.path] }))}`);
+  for (const [name, server] of [['fast', fast], ['slow', slow]]) {
+    assert.ok(server.connects.length > 0, `${name} was used`);
+    assert.ok(server.connects.every(c => c.from === '127.0.0.1' && c.target === `127.0.0.1:${webPort}`), `${name}: direct from 127.0.0.1 to the local test address`);
+  }
+  note(`CONNECTs: fast ${fast.connects.length}, slow ${slow.connects.length}, all from 127.0.0.1 to 127.0.0.1:${webPort}`);
   const proxies = await require('../services/vpn-core').controllerCall(run, 'GET', '/proxies');
   for (const name of ['fast', 'slow', 'dead']) {
     const history = proxies.json.proxies[name].history || [];

@@ -23,6 +23,9 @@ import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.LogTail
+import local.tagent.android.core.EngineNodes
+import local.tagent.android.core.EngineStore
+import local.tagent.android.core.Json
 import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.Subscription
@@ -71,6 +74,11 @@ class VpnActivity : AppCompatActivity() {
     /** The link shown in full (Show); kept over a rotation, never the address itself. */
     private var revealed = false
     private var subscriptionBusy = false
+
+    // The main engine's twin core ("The VPN screen" in docs/design/vpn-engine-core.md): its status as the engine answered; null while unknown, or when the
+    // engine has no such route (an older engine: the section is left out and the phone does everything itself).
+    private var engineCore: EngineNodes.Status? = null
+    private var engineBusy = false
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -127,6 +135,7 @@ class VpnActivity : AppCompatActivity() {
         super.onStart()
         VpnRuntime.listen(changed)
         shown = true
+        loadEngineCore()
         build()
         syncTraffic()
         list.postDelayed(ticker, 500)
@@ -293,6 +302,8 @@ class VpnActivity : AppCompatActivity() {
             loadGroups()
         }
 
+        buildEngineCore()
+
         section(R.string.vpn_section_log)
         val log = row(getString(R.string.vpn_log), null) { showLog() }
         log.subtitle.visibility = View.VISIBLE
@@ -329,6 +340,59 @@ class VpnActivity : AppCompatActivity() {
             row(getString(if (VpnApps.carries(appsNow, packageName)) R.string.vpn_self_inside else R.string.vpn_self_direct), null)
         }
         row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
+    }
+
+    private fun engineCoreUrl(address: String) = address.trimEnd('/') + "/api/android-app/vpn-engine-core"
+
+    /** `GET /api/android-app/vpn-engine-core`: the section shows what the engine answers; an older engine (404) or no answer leaves it out. */
+    private fun loadEngineCore() {
+        val address = base ?: return
+        VpnSync.config(this, address, "GET", engineCoreUrl(address), null) { answer ->
+            if (isFinishing || isDestroyed) return@config
+            engineCore = if (answer?.status == 200) EngineNodes.parseStatus(answer.body) else null
+            build()
+        }
+    }
+
+    /** The switch "Test nodes and download rule sets on the main engine" (shared by every engine through the vpn setting); a running VPN takes it at its next start. */
+    private fun setEngineCore(on: Boolean) {
+        val address = base ?: return
+        engineBusy = true
+        build()
+        VpnSync.config(this, address, "POST", engineCoreUrl(address), Json.write(mapOf("enabled" to on))) { answer ->
+            engineBusy = false
+            if (isFinishing || isDestroyed) return@config
+            val status = if (answer?.status == 200) EngineNodes.parseStatus(answer.body) else null
+            if (status != null) engineCore = status else Toast.makeText(this, R.string.vpn_engine_failed, Toast.LENGTH_LONG).show()
+            build()
+        }
+    }
+
+    private fun buildEngineCore() {
+        val status = engineCore ?: return
+        val name = EngineStore(PrefsStore(this)).engine?.name ?: "The engine"
+        section(R.string.vpn_section_engine)
+        val switch = row(getString(R.string.vpn_engine_switch), getString(R.string.vpn_engine_switch_detail, name))
+        switch.toggle.visibility = View.VISIBLE
+        switch.toggle.contentDescription = getString(R.string.vpn_engine_switch)
+        switch.toggle.isChecked = status.enabled
+        switch.toggle.isEnabled = !engineBusy
+        if (engineBusy) switch.progress.visibility = View.VISIBLE
+        switch.view.setOnClickListener { if (!engineBusy) switch.toggle.performClick() }
+        switch.toggle.setOnClickListener { setEngineCore(switch.toggle.isChecked) }
+        row(getString(R.string.vpn_engine_core), EngineNodes.coreLine(status))
+        if (status.enabled && status.supported) {
+            // The choice the phone pinned last (current), else what the engine answered with its status.
+            val now = System.currentTimeMillis()
+            val pinned = VpnRuntime.engineChoicesMs?.takeIf { VpnRuntime.engineTests && VpnRuntime.engineChoices.isNotEmpty() }
+            val tested = if (pinned != null) EngineNodes.testedLine(name, (now - pinned) / 1000, VpnRuntime.engineChoices) else EngineNodes.testedLine(name, status.testedAgoS, status.groups)
+            row(getString(R.string.vpn_engine_nodes), tested ?: getString(R.string.vpn_engine_nodes_none))
+            EngineNodes.hostProxyLine(name, status)?.let { line -> row(line, null) }
+        }
+        EngineNodes.phoneLine(
+            VpnRuntime.status == VpnRuntime.Status.ON, VpnRuntime.engineTests, VpnRuntime.engineFreshMs, VpnRuntime.startedMs, status.enabled, System.currentTimeMillis(),
+        )?.let { row(getString(R.string.vpn_engine_phone), it) }
+        if (status.enabled && VpnRuntime.status != VpnRuntime.Status.ON) row(getString(R.string.vpn_engine_phone), getString(R.string.vpn_engine_starting_point))
     }
 
     /** Saves "Detailed log" and, while the VPN runs, gives the running core the level at once (`PATCH /configs`); the next start writes it in the config anyway. */

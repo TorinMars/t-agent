@@ -37,8 +37,12 @@ object PowerCounters {
     private val screenOffMs = AtomicLong(0)
     /** The engine's events the live connection ran, per topic (EngineEventRunner). */
     private val events = java.util.concurrent.ConcurrentHashMap<String, AtomicLong>()
+    /** More counts by name (PowerCounts.extra): the engine's node choices applied, the phone's own test rounds (EngineNodesRunner). */
+    private val extra = java.util.concurrent.ConcurrentHashMap<String, AtomicLong>()
     /** Told on the main thread when the screen goes off (VpnApplier: a pending change of the VPN is applied then). */
     private val screenOffListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    /** Told on the main thread when the screen turns on (EngineNodesRunner: a wake-up the phone has anyway). */
+    private val screenOnListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
     @Volatile private var loaded = false
     @Volatile private var store: PrefsStore? = null
@@ -75,11 +79,14 @@ object PowerCounters {
         screenOffMs.set(counts.screenOffMs)
         events.clear()
         counts.events.forEach { (topic, count) -> events[topic] = AtomicLong(count) }
+        extra.clear()
+        counts.extra.forEach { (name, count) -> extra[name] = AtomicLong(count) }
     }
 
     fun snapshot(): PowerCounts = PowerCounts(
         since.get(), polls.get(), pollHeldMs.get(), pollCuts.get(), networkChanges.get(), rowPosts.get(), rowSkipped.get(), coreStarts.get(), coreEnded.get(),
         skipEvents.get(), skipScans.get(), skipContentOn.get(), pagePauses.get(), screenOffMs.get(), events.mapValues { it.value.get() },
+        extra.mapValues { it.value.get() },
     )
 
     /** The current stretch with the screen off, in ms (0 while it is on). */
@@ -113,9 +120,15 @@ object PowerCounters {
     fun skipContentWindow() { skipContentOn.incrementAndGet() }
     fun pagePaused() { pagePauses.incrementAndGet() }
     fun engineEvent(topic: String) { events.getOrPut(topic) { AtomicLong(0) }.incrementAndGet() }
+    fun count(name: String, by: Long = 1L) { extra.getOrPut(name) { AtomicLong(0) }.addAndGet(by) }
+    fun nodesApplied() = count(PowerCounts.NODES_APPLIED)
+    fun ownTestRound() = count(PowerCounts.OWN_TEST_ROUNDS)
 
     /** Adds a listener for the screen going off (the broadcast this object already receives; no polling). */
     fun onScreenOff(listener: () -> Unit) { screenOffListeners.add(listener) }
+
+    /** Adds a listener for the screen turning on (the same broadcast). */
+    fun onScreenOn(listener: () -> Unit) { if (!screenOnListeners.contains(listener)) screenOnListeners.add(listener) }
 
     private fun watchScreen(app: Context) {
         if (watching) return
@@ -137,6 +150,7 @@ object PowerCounters {
                         val off = screenOffAt
                         screenOffAt = 0L
                         if (off != 0L) screenOffMs.addAndGet(SystemClock.elapsedRealtime() - off)
+                        screenOnListeners.forEach { it() }
                     }
                 }
             }

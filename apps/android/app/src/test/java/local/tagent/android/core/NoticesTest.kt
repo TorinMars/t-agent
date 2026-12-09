@@ -154,6 +154,7 @@ class NoticesTest {
         assertEquals("https://t01.example.com/api/android-notices?wait=25&events=1", Notices.pollUrl("https://t01.example.com/", null))
         assertEquals("http://10.0.0.2:3000/api/android-notices?after=0&wait=25&events=1", Notices.pollUrl("http://10.0.0.2:3000", 0))
         assertEquals("https://t01.example.com/api/android-notices?after=41&wait=10&events=1", Notices.pollUrl("https://t01.example.com", 41, 10))
+        assertEquals("a phone whose VPN is on says so", "https://t01.example.com/api/android-notices?after=41&wait=10&events=1&vpn=1", Notices.pollUrl("https://t01.example.com", 41, 10, vpn = true))
         assertEquals("http://10.0.0.2:3000/api/attention/plugins/android/test", Notices.testUrl("http://10.0.0.2:3000/"))
     }
 

@@ -9,7 +9,7 @@
 //              engine through the vpn setting; the answer is the status. Needs X-Requested-With like the app's other writes.
 //   createVpnNodesRouter, mounted at /api/android-app/vpn-nodes:
 //     GET  /   { enabled, testing, groups: { group: proxy }, at, tested_ago_s }: the choice of the engine's last test, for a VPN start and an event
-//              without data.
+//              without data. Asking counts the phone's VPN as on (services/vpn-core.js phoneVpn), so the twin starts with it.
 const express = require('express');
 const { VpnError } = require('../services/vpn');
 
@@ -51,7 +51,12 @@ function createVpnNodesRouter({ core = defaultCore, requireAuth = require('../mi
   const router = express.Router();
   router.use(clientOrigin, requireAuth);
   router.get('/', (req, res) => {
-    try { res.set('Cache-Control', 'no-store').json(resolve(core).nodes()); } catch (error) { sendError(res, error); }
+    try {
+      const twin = resolve(core);
+      // Asked at a start of the phone's VPN (and for an event without data): the twin starts at once instead of at the phone's next poll.
+      twin.phoneVpn();
+      res.set('Cache-Control', 'no-store').json(twin.nodes());
+    } catch (error) { sendError(res, error); }
   });
   return router;
 }

@@ -76,8 +76,9 @@ class EngineEventsTest {
         assertEquals(EventAction.FETCH_APPS, EngineEvents.actionFor("vpn-apps"))
         assertEquals(EventAction.FETCH_SKIP_RULES, EngineEvents.actionFor("skip-rules"))
         assertEquals(EventAction.CHECK_UPDATE, EngineEvents.actionFor("app-update"))
+        assertEquals(EventAction.APPLY_NODES, EngineEvents.actionFor("vpn-nodes"))
         assertNull(EngineEvents.actionFor("core-test"))
-        assertEquals(listOf("vpn-profile", "vpn-apps", "skip-rules", "app-update"), EngineEvents.ACTIONS.keys.toList())
+        assertEquals(listOf("vpn-profile", "vpn-apps", "skip-rules", "app-update", "vpn-nodes"), EngineEvents.ACTIONS.keys.toList())
         assertEquals("one action per topic", EventAction.values().toSet(), EngineEvents.ACTIONS.values.toSet())
     }
 

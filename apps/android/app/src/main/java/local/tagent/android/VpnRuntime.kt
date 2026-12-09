@@ -43,11 +43,30 @@ object VpnRuntime {
         Live.post { listeners.forEach { it() } }
     }
 
+    // ---- The main engine's node tests ("Node tests" in docs/design/vpn-engine-core.md; EngineNodesRunner) ----
+
+    /** This run uses the engine's tests: the phone's periodic checks are off and the engine's choice is pinned (decided at the start of the core). */
+    @Volatile var engineTests = false
+    /** When the engine's tests were last known to be current (the phone's clock); null while unknown. Kept across runs of this process. */
+    @Volatile var engineFreshMs: Long? = null
+    /** The engine's choice last pinned in the running core, and when (for the VPN screen). */
+    @Volatile var engineChoices: Map<String, String> = emptyMap()
+    @Volatile var engineChoicesMs: Long? = null
+    /** The last test round of the phone's own core in a run that uses the engine; null before any. */
+    @Volatile var ownRoundMs: Long? = null
+    /** The phone tested by itself since the engine's choice was last pinned: when the engine is current again, its choice is fetched and pinned again. */
+    @Volatile var ownSinceEngine = false
+
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
     fun listen(listener: () -> Unit) { listeners.add(listener) }
 
     fun unlisten(listener: () -> Unit) { listeners.remove(listener) }
+
+    /** Tells the listeners (the VPN screen) that something they show changed, such as the engine's choice. */
+    fun notifyChanged() {
+        Live.post { listeners.forEach { it() } }
+    }
 
     fun set(status: Status, problem: String? = null, port: Int = 0, secret: String = "") {
         this.status = status

@@ -48,6 +48,11 @@ object VpnConfig {
         val mtu: Int = MTU,
         /** "Detailed log" on the VPN screen: the profile's own level (info when it has none) instead of [QUIET_LOG_LEVEL]. */
         val detailedLog: Boolean = false,
+        /**
+         * The main engine tests the nodes for this run ("Node tests" in docs/design/vpn-engine-core.md): the periodic checks of the url-test and fallback
+         * groups and of the providers' health checks are turned off ([EngineNodes.turnOffPeriodicChecks]); the engine's choice is pinned after the start.
+         */
+        val engineTests: Boolean = false,
     )
 
     /** The level of the core's log while "Detailed log" is off: warnings and errors only (the app's own `protect:` lines are written whatever the level). */
@@ -98,6 +103,7 @@ object VpnConfig {
             "inet6-address" to listOf(TUN_ADDRESS_V6),
             "dns-hijack" to listOf("any:53", "tcp://any:53"),
         )
+        if (options.engineTests) EngineNodes.turnOffPeriodicChecks(root)
         val profileBlock = (root["profile"] as? MutableMap<Any?, Any?>) ?: linkedMapOf<Any?, Any?>().also { root["profile"] = it }
         profileBlock["store-selected"] = true
         val dns = root["dns"] as? MutableMap<Any?, Any?>

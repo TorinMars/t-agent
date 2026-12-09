@@ -50,6 +50,7 @@ class PowerReportTest {
         assertEquals("Page timers paused in the background: 2", lines[7])
         assertEquals("Screen off: 1 h 30 min", lines[8])
         assertEquals("Engine events: none", lines[9])
+        assertEquals("VPN node tests: 0 choices of the engine applied, 0 test rounds of this phone", lines[10])
         assertTrue(lines.none { it.contains("http") || it.contains("://") })
     }
 
@@ -66,6 +67,23 @@ class PowerReportTest {
         }
         val added = PowerCounts(events = mapOf("vpn-apps" to 1L)).plus(PowerCounts(events = mapOf("vpn-apps" to 2L, "skip-rules" to 1L)))
         assertEquals(mapOf("vpn-apps" to 3L, "skip-rules" to 1L), added.events)
+    }
+
+    @Test
+    fun theNodeTestCountsAreA16thFieldThatOlderRecordsDoNotNeed() {
+        val extra = mapOf(PowerCounts.NODES_APPLIED to 3L, PowerCounts.OWN_TEST_ROUNDS to 1L)
+        val withBoth = PowerCounts(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, mapOf("vpn-nodes" to 3L), extra)
+        assertEquals("1,2,3,4,5,6,7,8,9,10,11,12,13,14,vpn-nodes:3,nodes-applied:3|own-test-rounds:1", withBoth.encode())
+        assertEquals(withBoth, PowerCounts.decode(withBoth.encode()))
+        val noEvents = PowerCounts(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, extra = extra)
+        assertEquals("the events keep their place, empty", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,,nodes-applied:3|own-test-rounds:1", noEvents.encode())
+        assertEquals(noEvents, PowerCounts.decode(noEvents.encode()))
+        assertEquals("1,2,3,4,5,6,7,8,9,10,11,12,13,14", PowerCounts(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14).encode())
+        assertNull(PowerCounts.decode("1,2,3,4,5,6,7,8,9,10,11,12,13,14,,a:1,b:2"))
+        assertNull(PowerCounts.decode("1,2,3,4,5,6,7,8,9,10,11,12,13,14,,a:x"))
+        assertEquals(mapOf(PowerCounts.NODES_APPLIED to 4L), PowerCounts(extra = mapOf(PowerCounts.NODES_APPLIED to 1L)).plus(PowerCounts(extra = mapOf(PowerCounts.NODES_APPLIED to 3L))).extra)
+        assertEquals("VPN node tests: 3 choices of the engine applied, 1 test round of this phone", PowerReport.nodesLine(extra))
+        assertEquals("VPN node tests: 1 choice of the engine applied, 0 test rounds of this phone", PowerReport.nodesLine(mapOf(PowerCounts.NODES_APPLIED to 1L)))
     }
 
     @Test

@@ -68,8 +68,8 @@ test('context: nothing to send gives null; a title is one trimmed line; a missin
 test('hasChinese finds a CJK ideograph anywhere in the text', () => {
   assert.equal(context.T.hasChinese('Fix this window'), false);
   assert.equal(context.T.hasChinese(''), false);
-  assert.equal(context.T.hasChinese('Fix this window 现在'), true);
-  assert.equal(context.T.hasChinese('修复'), true);
+  assert.equal(context.T.hasChinese(`Fix this window ${String.fromCodePoint(0x73b0, 0x5728)}`), true);
+  assert.equal(context.T.hasChinese(String.fromCodePoint(0x4fee, 0x590d)), true);
   assert.equal(context.T.hasChinese('café — naïve 100%'), false);
   assert.equal(context.T.hasChinese(null), false);
 });

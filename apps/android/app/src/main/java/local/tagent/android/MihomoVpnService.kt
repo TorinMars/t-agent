@@ -143,6 +143,8 @@ class MihomoVpnService : VpnService() {
         val mine = epoch
         val store = VpnStore(this)
         killStale(store)
+        // This start reads the profile and the apps as they are now: a change that waited for it is taken ("Applying a change" in docs/design/android-vpn.md).
+        VpnRuntime.setPendingApply(null)
         VpnRuntime.set(VpnRuntime.Status.STARTING)
         showNotification() // a restart while on shows "starting" again
         val binary = core(this)

@@ -612,7 +612,7 @@ test('skipping of splash ads and pop-ups: the service, its configuration and its
   const sync = read(path.join(KOTLIN, 'SkipRulesSync.kt'));
   assert.match(sync, /CookieManager/);
   assert.doesNotMatch(read(path.join(KOTLIN, 'SkipRulesFile.kt')), /HttpCall|HttpURLConnection|java\.net|CookieManager/);
-  for (const file of [...CORE_FILES, ...UI_FILES].filter(name => !/(SkipRulesSync|SkipAdsActivity|MainActivity)\.kt$/.test(name))) {
+  for (const file of [...CORE_FILES, ...UI_FILES].filter(name => !/(SkipRulesSync|SkipAdsActivity|MainActivity|EngineEventRunner)\.kt$/.test(name))) {
     assert.doesNotMatch(read(file), /SkipRulesSync\.(fetch|setOffApp)/, `${path.basename(file)} uses SkipRulesSync`);
   }
   // The counts file is not the file of the engine's settings.
@@ -898,4 +898,40 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   }
   // Material Design 2 widgets only.
   for (const layout of ['item_vpn_mode.xml', 'activity_apps.xml', 'item_app.xml']) assert.doesNotMatch(read(path.join(MAIN, 'res', 'layout', layout)), /material3|com\.google\.android\.material\.(chip|slider)/i);
+});
+
+test('events of the engine: the app knows the same topics as the engine, asks for them, runs each with the fetch of its screen, and adds no timer', () => {
+  // The topic lists of both sides are the same, in both directions.
+  const { TOPICS } = require('../services/engine-events');
+  const core = read(path.join(CORE, 'EngineEvents.kt'));
+  const table = core.slice(core.indexOf('val ACTIONS'), core.indexOf(')', core.indexOf('linkedMapOf(')));
+  const appTopics = [...table.matchAll(/"([a-z0-9-]+)" to EventAction\./g)].map(match => match[1]);
+  assert.deepEqual(appTopics.slice().sort(), Object.keys(TOPICS).sort(), 'core/EngineEvents.kt ACTIONS and services/engine-events.js TOPICS name the same topics');
+  // The poll asks for events; the answer's events are run through the one table.
+  assert.match(read(path.join(CORE, 'Notices.kt')), /wait=\$waitSeconds&events=1/);
+  const service = read(path.join(KOTLIN, 'NotificationService.kt'));
+  assert.match(service, /EngineEvents\.fresh\(saved, answer\.events\)/);
+  assert.match(service, /EngineEventRunner\.handle\(this, base, events\)/);
+  // Each topic runs the fetch its screen runs, with the address of the live connection; the rules are fetched now, the update checked now.
+  const runner = read(path.join(KOTLIN, 'EngineEventRunner.kt'));
+  for (const text of ['VpnSync.fetchProfile(app, base)', 'VpnSync.fetchApps(app, base)', 'SkipRulesSync.fetch(app, base, force = true)', 'updater.check(base, force = true)',
+    'PowerCounters.engineEvent(event.topic)', 'VpnApply.onNewData(VpnRuntime.running, screenOn(app))', 'PowerCounters.onScreenOff']) {
+    assert.ok(runner.includes(text), `EngineEventRunner.kt lacks ${text}`);
+  }
+  assert.doesNotMatch(runner, /refresh = true|fetchProfile\(app, base, true/, 'no forced refresh of the subscription: the engine just did it');
+  // Nothing here runs on a timer: the screen's going off is the broadcast PowerCounters receives, the update's install is the existing minute in the background.
+  for (const word of ['postDelayed', 'Timer', 'scheduleAtFixedRate', 'Thread.sleep', 'AlarmManager', 'WorkManager']) {
+    assert.ok(!runner.includes(word), `EngineEventRunner.kt uses ${word}`);
+  }
+  const updater = read(path.join(KOTLIN, 'Updater.kt'));
+  assert.match(updater, /fun installWhenAway\(\) \{\s+if \(pageInFront \|\| ready == null \|\| !autoInstall\) return/);
+  assert.match(updater, /postDelayed\(installWhileAway, AppUpdate\.INSTALL_DELAY_MS\)/);
+  assert.match(read(path.join(KOTLIN, 'MainActivity.kt')), /updater\.pageShown\(true\)[\s\S]*updater\.pageShown\(false\)/);
+  // A running VPN takes a change at its next start: every start clears what waits; the VPN screen offers Apply now.
+  assert.match(read(path.join(KOTLIN, 'MihomoVpnService.kt')), /VpnRuntime\.setPendingApply\(null\)\s+VpnRuntime\.set\(VpnRuntime\.Status\.STARTING\)/);
+  assert.match(read(path.join(KOTLIN, 'VpnActivity.kt')), /VpnApplier\.applyNow\(this\)/);
+  const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
+  for (const text of ['>A new profile is ready<', '>The app list changed<', '>Apply now<']) assert.ok(strings.includes(text), `strings.xml lacks ${text}`);
+  // The Battery section counts the events per topic.
+  assert.match(read(path.join(CORE, 'PowerReport.kt')), /Engine events: /);
 });

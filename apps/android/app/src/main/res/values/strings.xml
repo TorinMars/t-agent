@@ -456,6 +456,11 @@
     <string name="vpn_profile_saved">A profile is saved on this phone.</string>
     <string name="vpn_profile_updated">Updated %1$s</string>
     <string name="vpn_update">Update</string>
+    <string name="vpn_pending_profile">A new profile is ready</string>
+    <string name="vpn_pending_apps">The app list changed</string>
+    <string name="vpn_pending_both">A new profile and app list are ready</string>
+    <string name="vpn_pending_detail">The VPN restarts once to use it: when the screen goes off, or now.</string>
+    <string name="vpn_apply_now">Apply now</string>
     <string name="vpn_no_engine">No engine address is known. Open T-Agent and sign in first.</string>
     <string name="vpn_apps">Apps</string>
     <string name="vpn_apps_hint">Chosen here, kept by your engine for every device.</string>

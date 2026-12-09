@@ -62,6 +62,9 @@ function createAndroidSkipRules({
   instanceId = () => { try { return require('./engine-identity').getEngineIdentity().engine_id || ''; } catch { return ''; } },
   // Called after a local change so settings-sync starts a round (importFromSync must not call it, or sync would loop).
   settingChanged = group => { try { require('./settings-sync-store').settingChanged(group); } catch { /* sync not loaded in a test */ } },
+  // Tells the Android app that the rules it fetches changed (the event `skip-rules`, services/engine-events.js): after every write whose bundle stamp
+  // differs, a local change and a sync alike.
+  event = topic => require('./engine-events').emit(topic),
 } = {}) {
   function read() {
     const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(KEY);
@@ -76,8 +79,10 @@ function createAndroidSkipRules({
     } catch { return emptyValue(); }
   }
   function write(value) {
+    const before = stampOf(read());
     db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(KEY, JSON.stringify(value));
+    if (stampOf(value) !== before) { try { event('skip-rules'); } catch { /* the rules are saved; the app finds them when it fetches */ } }
   }
   // The clock of a change: never behind the version it replaces.
   const stamp = previous => ({ updated_at: Math.max(now(), (Number(previous && previous.updated_at) || 0) + 1), updated_by: deviceName() });
@@ -107,7 +112,10 @@ function createAndroidSkipRules({
   // What the phone fetches: the enabled rules of the enabled sets in one rule file (our format, so the phone's parser reads it), the built-in switch and the
   // off-apps list as extra fields (an unknown field of a rule file is ignored), and a stamp that changes whenever the content does.
   function bundle() {
-    const value = read();
+    return bundleOf(read());
+  }
+  const stampOf = value => bundleOf(value).stamp;
+  function bundleOf(value) {
     const list = [];
     for (const set of Object.values(value.sets)) {
       if (!isObject(set) || set.enabled === false || !Array.isArray(set.rules)) continue;

@@ -35,6 +35,10 @@ object PowerCounters {
     private val skipContentOn = AtomicLong(0)
     private val pagePauses = AtomicLong(0)
     private val screenOffMs = AtomicLong(0)
+    /** The engine's events the live connection ran, per topic (EngineEventRunner). */
+    private val events = java.util.concurrent.ConcurrentHashMap<String, AtomicLong>()
+    /** Told on the main thread when the screen goes off (VpnApplier: a pending change of the VPN is applied then). */
+    private val screenOffListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
     @Volatile private var loaded = false
     @Volatile private var store: PrefsStore? = null
@@ -69,11 +73,13 @@ object PowerCounters {
         rowPosts.set(counts.rowPosts); rowSkipped.set(counts.rowSkipped); coreStarts.set(counts.coreStarts); coreEnded.set(counts.coreEnded)
         skipEvents.set(counts.skipEvents); skipScans.set(counts.skipScans); skipContentOn.set(counts.skipContentOn); pagePauses.set(counts.pagePauses)
         screenOffMs.set(counts.screenOffMs)
+        events.clear()
+        counts.events.forEach { (topic, count) -> events[topic] = AtomicLong(count) }
     }
 
     fun snapshot(): PowerCounts = PowerCounts(
         since.get(), polls.get(), pollHeldMs.get(), pollCuts.get(), networkChanges.get(), rowPosts.get(), rowSkipped.get(), coreStarts.get(), coreEnded.get(),
-        skipEvents.get(), skipScans.get(), skipContentOn.get(), pagePauses.get(), screenOffMs.get(),
+        skipEvents.get(), skipScans.get(), skipContentOn.get(), pagePauses.get(), screenOffMs.get(), events.mapValues { it.value.get() },
     )
 
     /** The current stretch with the screen off, in ms (0 while it is on). */
@@ -106,6 +112,10 @@ object PowerCounters {
     fun skipScan() { skipScans.incrementAndGet() }
     fun skipContentWindow() { skipContentOn.incrementAndGet() }
     fun pagePaused() { pagePauses.incrementAndGet() }
+    fun engineEvent(topic: String) { events.getOrPut(topic) { AtomicLong(0) }.incrementAndGet() }
+
+    /** Adds a listener for the screen going off (the broadcast this object already receives; no polling). */
+    fun onScreenOff(listener: () -> Unit) { screenOffListeners.add(listener) }
 
     private fun watchScreen(app: Context) {
         if (watching) return
@@ -121,6 +131,7 @@ object PowerCounters {
                     Intent.ACTION_SCREEN_OFF -> {
                         if (screenOffAt == 0L) screenOffAt = SystemClock.elapsedRealtime()
                         save()
+                        screenOffListeners.forEach { it() }
                     }
                     Intent.ACTION_SCREEN_ON -> {
                         val off = screenOffAt

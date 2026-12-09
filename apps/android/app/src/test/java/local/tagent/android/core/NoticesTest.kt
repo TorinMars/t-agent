@@ -151,9 +151,9 @@ class NoticesTest {
 
     @Test
     fun urls() {
-        assertEquals("https://t01.example.com/api/android-notices?wait=25", Notices.pollUrl("https://t01.example.com/", null))
-        assertEquals("http://10.0.0.2:3000/api/android-notices?after=0&wait=25", Notices.pollUrl("http://10.0.0.2:3000", 0))
-        assertEquals("https://t01.example.com/api/android-notices?after=41&wait=10", Notices.pollUrl("https://t01.example.com", 41, 10))
+        assertEquals("https://t01.example.com/api/android-notices?wait=25&events=1", Notices.pollUrl("https://t01.example.com/", null))
+        assertEquals("http://10.0.0.2:3000/api/android-notices?after=0&wait=25&events=1", Notices.pollUrl("http://10.0.0.2:3000", 0))
+        assertEquals("https://t01.example.com/api/android-notices?after=41&wait=10&events=1", Notices.pollUrl("https://t01.example.com", 41, 10))
         assertEquals("http://10.0.0.2:3000/api/attention/plugins/android/test", Notices.testUrl("http://10.0.0.2:3000/"))
     }
 

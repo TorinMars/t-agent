@@ -27,27 +27,40 @@ data class PowerCounts(
     val pagePauses: Long = 0L,
     /** Time with the screen off (finished stretches; the current one is added when shown). */
     val screenOffMs: Long = 0L,
+    /** The engine's events the live connection ran, per topic ("Events" in docs/design/android-app.md). */
+    val events: Map<String, Long> = emptyMap(),
 ) {
     /** These counts with [other]'s added (its [sinceMs] is ignored): what one process counted before it read the saved record. */
     fun plus(other: PowerCounts): PowerCounts = PowerCounts(
         sinceMs, polls + other.polls, pollHeldMs + other.pollHeldMs, pollCuts + other.pollCuts, networkChanges + other.networkChanges, rowPosts + other.rowPosts,
         rowSkipped + other.rowSkipped, coreStarts + other.coreStarts, coreEnded + other.coreEnded, skipEvents + other.skipEvents, skipScans + other.skipScans,
         skipContentOn + other.skipContentOn, pagePauses + other.pagePauses, screenOffMs + other.screenOffMs,
+        (events.keys + other.events.keys).associateWith { (events[it] ?: 0L) + (other.events[it] ?: 0L) },
     )
 
-    fun encode(): String = listOf(
-        sinceMs, polls, pollHeldMs, pollCuts, networkChanges, rowPosts, rowSkipped, coreStarts, coreEnded, skipEvents, skipScans, skipContentOn, pagePauses, screenOffMs,
-    ).joinToString(",")
+    /** The 14 numbers, and the events as `topic:count|topic:count` (left out while there are none, so a record without events is the old one). */
+    fun encode(): String = (
+        listOf(
+            sinceMs, polls, pollHeldMs, pollCuts, networkChanges, rowPosts, rowSkipped, coreStarts, coreEnded, skipEvents, skipScans, skipContentOn, pagePauses, screenOffMs,
+        ).map { it.toString() } + (if (events.isEmpty()) emptyList() else listOf(events.toSortedMap().entries.joinToString("|") { "${it.key}:${it.value}" }))
+        ).joinToString(",")
 
     companion object {
         private const val FIELDS = 14
+        private val TOPIC = Regex("^[a-z0-9-]{1,40}$")
 
-        /** The record of [encode]; null for anything else (the counters then start again). */
+        /** The record of [encode] (with or without its events); null for anything else (the counters then start again). */
         fun decode(text: String?): PowerCounts? {
             val parts = text?.split(',') ?: return null
-            if (parts.size != FIELDS) return null
-            val n = parts.map { it.toLongOrNull()?.takeIf { value -> value >= 0 } ?: return null }
-            return PowerCounts(n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13])
+            if (parts.size != FIELDS && parts.size != FIELDS + 1) return null
+            val n = parts.take(FIELDS).map { it.toLongOrNull()?.takeIf { value -> value >= 0 } ?: return null }
+            val events = if (parts.size == FIELDS) emptyMap() else parts[FIELDS].split('|').associate { entry ->
+                val pair = entry.split(':')
+                val count = pair.getOrNull(1)?.toLongOrNull()?.takeIf { it >= 0 }
+                if (pair.size != 2 || !TOPIC.matches(pair[0]) || count == null) return null
+                pair[0] to count
+            }
+            return PowerCounts(n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], events)
         }
     }
 }
@@ -71,6 +84,13 @@ object PowerReport {
             minutes > 0 -> "$minutes min"
             else -> "$seconds s"
         }
+    }
+
+    /** "Engine events: 3 (skip-rules 1, vpn-profile 2)": the events the live connection ran, per topic; each woke the phone once. */
+    fun eventsLine(events: Map<String, Long>): String {
+        val total = events.values.sum()
+        if (total == 0L) return "Engine events: none"
+        return "Engine events: $total (" + events.toSortedMap().filterValues { it > 0 }.entries.joinToString(", ") { "${it.key} ${it.value}" } + ")"
     }
 
     fun waitLine(wait: PowerWait?): String {
@@ -103,6 +123,7 @@ object PowerReport {
             "Skip ads: ${counts.skipEvents} events, ${counts.skipScans} scans, ${counts.skipContentOn} scan windows" + (skipAdsEventsNow?.let { "; asks for $it now" } ?: ""),
             "Page timers paused in the background: ${counts.pagePauses}",
             "Screen off: ${duration(counts.screenOffMs + screenOffNowMs)}",
+            eventsLine(counts.events),
         )
     }
 }

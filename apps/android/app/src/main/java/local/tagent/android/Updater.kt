@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.webkit.CookieManager
 import local.tagent.android.core.AppUpdate
 import local.tagent.android.core.EngineStore
@@ -36,6 +39,14 @@ class Updater private constructor(private val context: Context) {
     private val dir = File(context.noBackupFilesDir, "updates")
     private val busy = AtomicBoolean(false)
     private val settings = EngineStore(PrefsStore(context))
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Whether the page (MainActivity) is in front; set by MainActivity.onStart and onStop. An install without the person waits while it is. */
+    @Volatile var pageInFront = false
+
+    /** When an install without the person was last started (elapsed realtime), so the page's timer and an event's do not both start one. */
+    @Volatile private var quietInstallAt = 0L
+    private val installWhileAway = Runnable { if (!pageInFront) install(byPerson = false) }
 
     /** The switch "Install updates automatically": whether a downloaded update may be installed without the person (the minute in the background). */
     var autoInstall: Boolean
@@ -170,6 +181,11 @@ class Updater private constructor(private val context: Context) {
         // The one place that keeps an install without the person off when the switch is off (every background trigger comes here).
         if (!AppUpdate.mayInstall(byPerson, autoInstall)) return false
         val version = ready ?: return false
+        if (!byPerson) {
+            val now = SystemClock.elapsedRealtime()
+            if (quietInstallAt != 0L && now - quietInstallAt < AppUpdate.INSTALL_DELAY_MS) return false
+            quietInstallAt = now
+        }
         val apk = file(version)
         Live.background {
             try {
@@ -197,6 +213,23 @@ class Updater private constructor(private val context: Context) {
             }
         }
         return true
+    }
+
+    /**
+     * An update that an event of the engine brought while the page is not in front ("Events" in docs/design/android-app.md): installed by the rule of
+     * "Updates", after the app has been in the background for [AppUpdate.INSTALL_DELAY_MS]; MainActivity.onStart cancels it ([pageShown]). Only while
+     * "Install updates automatically" is on; otherwise the page's message offers Install, as for any update.
+     */
+    fun installWhenAway() {
+        if (pageInFront || ready == null || !autoInstall) return
+        main.removeCallbacks(installWhileAway)
+        main.postDelayed(installWhileAway, AppUpdate.INSTALL_DELAY_MS)
+    }
+
+    /** The page came to the front (true) or went away (false). */
+    fun pageShown(shown: Boolean) {
+        pageInFront = shown
+        if (shown) main.removeCallbacks(installWhileAway)
     }
 
     /** The PackageInstaller's answer (UpdateReceiver). */

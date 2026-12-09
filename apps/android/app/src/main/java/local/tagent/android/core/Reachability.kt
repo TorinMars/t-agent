@@ -175,6 +175,15 @@ class ReachabilityController(
         timer = null
     }
 
+    /**
+     * The app went to the background: the Not reachable view's 5 s recheck stops (it would probe every address all day for a view nobody sees). The state
+     * stays Offline, and [becameActive] probes again at once when the app returns.
+     */
+    fun wentAway() {
+        if (state !is ReachabilityState.Offline) return
+        stop()
+    }
+
     /** The app came to the front. */
     fun becameActive() {
         when (val current = state) {

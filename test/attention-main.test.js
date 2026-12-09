@@ -818,6 +818,50 @@ test('the page\'s feed: the engines that take part are not read, and an offline 
   assert.equal(state.attention.status, 'ready');
 });
 
+test('the page\'s feed in the Android app closes its streams a minute after the page is hidden, and connects again when it is shown', async t => {
+  const { startAttentionFeed } = await import(path.join('file://', __dirname, '..', 'scripts', 'h5-shell', 'attention-feed.mjs'));
+  const listeners = [];
+  globalThis.document = { addEventListener(name, fn) { if (name === 'visibilitychange') listeners.push(fn); }, activeElement: null, visibilityState: 'visible' };
+  t.after(() => { delete globalThis.document; });
+  const show = state => { globalThis.document.visibilityState = state; for (const fn of listeners) fn(); };
+  const run = async androidApp => {
+    let state = { sources: [{ key: 'local', label: 'This machine', name: 'B', listed: true, instanceId: 'engine-b', capabilities: null }] };
+    const api = async () => ({ items: [], host: 'b-host', instance_id: 'engine-b' });
+    const ui = { get: () => state, set: next => { state = { ...state, ...(typeof next === 'function' ? next(state) : next) }; }, subscribe() {}, actions: {}, notify() {}, notifyEvent() {} };
+    const opened = [];
+    class FakeEventSource { constructor(url) { this.url = url; this.closed = false; opened.push(this); } addEventListener() {} close() { this.closed = true; } }
+    listeners.length = 0;
+    const feed = startAttentionFeed(ui, { api, EventSourceImpl: FakeEventSource, hiddenCloseMs: 40, androidApp });
+    t.after(() => feed.stop());
+    await settle(60);
+    return opened;
+  };
+  // The app: hidden for less than the grace keeps the stream; hidden longer closes it; shown again opens a new one at once.
+  const app = await run(true);
+  assert.equal(app.length, 1);
+  show('hidden');
+  await settle(10);
+  show('visible');
+  await settle(80);
+  assert.equal(app[0].closed, false, 'a short time hidden keeps the stream');
+  assert.equal(app.length, 1);
+  show('hidden');
+  await settle(100);
+  assert.equal(app[0].closed, true, 'closed after the grace');
+  assert.equal(app.length, 1, 'nothing reconnects while hidden');
+  show('visible');
+  await settle(30);
+  assert.equal(app.length, 2, 'connected again when shown');
+  assert.equal(app[1].closed, false);
+  // A browser keeps its stream however long the page is hidden (a hidden tab still plays a reminder's sound).
+  globalThis.document.visibilityState = 'visible';
+  const browser = await run(false);
+  show('hidden');
+  await settle(100);
+  assert.equal(browser[0].closed, false);
+  show('visible');
+});
+
 test('the macOS window\'s service: this machine\'s own while there is no main, the main engine\'s tasks while another engine is the main one', async t => {
   const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
   const none = B.attention.reader(B.service);

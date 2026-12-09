@@ -198,6 +198,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     override fun onStart() {
         super.onStart()
         main.removeCallbacks(installInBackground)
+        page.cameToFront()
         val away = backgroundedAtMs
         if (away != null) {
             if (LockPolicy.locksOnReturn(store.lockEnabled, away, System.currentTimeMillis())) {
@@ -239,6 +240,9 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     override fun onStop() {
         backgroundedAtMs = System.currentTimeMillis()
+        // Nothing in the page runs for nobody: its timers pause after a grace, and the Not reachable view stops rechecking ("The page in the background").
+        page.wentToBackground()
+        controller?.wentAway()
         if (updater.ready != null && updater.autoInstall) main.postDelayed(installInBackground, AppUpdate.INSTALL_DELAY_MS)
         // Cover the page when the app goes to the background, so the app switcher does not show it.
         if (store.lockEnabled && lockView.visibility != View.VISIBLE) showLock(authenticate = false)

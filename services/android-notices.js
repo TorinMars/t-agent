@@ -28,7 +28,9 @@ const { cleanLine, cleanText, cleanLineOrNull, safeTarget } = require('./widget-
 const NOTICES_MAX = 200;
 const NOTICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const CONNECTED_GRACE_MS = 2 * 60 * 1000;
-const WAIT_MAX_SECONDS = 30;
+// The longest wait of a poll. The app learns its wait per network (55 s up to 300 s, "The adaptive wait" in docs/design/android-app.md); 600 leaves
+// room above that. Before v2.234 it was 30, and the app copes with an engine that answers early.
+const WAIT_MAX_SECONDS = 600;
 const DEVICES_MAX = 20;
 const DEVICE_FORGET_MS = 30 * 24 * 60 * 60 * 1000;
 const KINDS = ['item', 'direct', 'test'];

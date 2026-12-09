@@ -9,6 +9,9 @@ import android.widget.TextView
 import android.widget.Toast
 import local.tagent.android.core.AppUpdate
 import local.tagent.android.core.Json
+import local.tagent.android.core.NotifyConnection
+import local.tagent.android.core.PowerFeatures
+import local.tagent.android.core.PowerReport
 import local.tagent.android.core.UpdateCheck
 import local.tagent.android.core.UpdateCheckState
 import local.tagent.android.core.Urls
@@ -52,6 +55,38 @@ class AboutActivity : SettingsScreen() {
         releaseRow = release
         section(R.string.vpn_section_about)
         row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
+        buildBattery()
+    }
+
+    // ---- Battery ("Battery" in docs/design/android-app.md) ----
+
+    /** The lines of the Battery section now: what runs, then the counters (numbers only: no address, no token, no engine name). */
+    private fun batteryLines(): List<String> {
+        PowerCounters.init(this)
+        PowerCounters.save()
+        val features = PowerFeatures(
+            notifications = store.notificationsEnabled && NotificationService.state != NotifyConnection.OFF,
+            vpn = VpnRuntime.running,
+            skipAds = accessibilityServiceOn(SkipAdService::class.java.name),
+            ball = accessibilityServiceOn(FloatBallService::class.java.name),
+            rowHidden = OngoingNotice.hidden(this),
+        )
+        return PowerReport.lines(PowerCounters.snapshot(), features, PowerCounters.wait, System.currentTimeMillis(), PowerCounters.screenOffNowMs(), PowerCounters.skipAdsAsks)
+    }
+
+    private fun buildBattery() {
+        section(R.string.settings_battery)
+        val lines = batteryLines()
+        val counters = actionRow(getString(R.string.settings_battery_counters), lines.joinToString("\n"), R.string.settings_battery_copy) {
+            copy(getString(R.string.settings_battery), batteryLines().joinToString("\n"))
+        }
+        counters.subtitle.typeface = android.graphics.Typeface.MONOSPACE
+        counters.subtitle.textSize = 11f
+        row(getString(R.string.settings_battery_reset), getString(R.string.settings_battery_reset_detail)) {
+            PowerCounters.reset()
+            build()
+            checkVersions()
+        }
     }
 
     /** Asks the engine for its version and for the app it offers, and shows the state in the "Check for updates" row. */

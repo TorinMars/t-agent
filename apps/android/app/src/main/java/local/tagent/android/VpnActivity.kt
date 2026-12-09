@@ -27,8 +27,10 @@ import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.Subscription
 import local.tagent.android.core.VpnApps
+import local.tagent.android.core.VpnConfig
 import local.tagent.android.core.VpnEngine
 import java.io.RandomAccessFile
+import java.net.HttpURLConnection
 
 /**
  * App settings › VPN ("The VPN screen" in docs/design/android-vpn.md): the switch and its state, the mode (Rule, Global, Direct), the subscription (its link, masked
@@ -36,6 +38,8 @@ import java.io.RandomAccessFile
  * the apps the VPN carries, then, while it is on, the traffic, the proxy groups (choose a proxy, test the delays) and the core's log, and the open source notices.
  * The subscription, the profile and the apps come from the engine ([VpnSync]); the state comes from [VpnRuntime]; the running core is asked through [VpnController].
  * The subscription's address is never logged and never kept on the phone: it lives in this screen's memory while the screen is open.
+ * The speed is read here, from the core's `GET /traffic` stream, only while the screen is shown (started in onStart, ended in onStop): nothing else reads
+ * it, and the ongoing notification shows no speed (the user, 2026-12-10, to save power).
  */
 class VpnActivity : AppCompatActivity() {
     companion object {
@@ -73,7 +77,19 @@ class VpnActivity : AppCompatActivity() {
             list.postDelayed(this, 1000)
         }
     }
-    private val changed: () -> Unit = { build() }
+    private val changed: () -> Unit = {
+        build()
+        syncTraffic()
+    }
+
+    /** The last line of the traffic stream this screen reads while it is shown; null before the first. */
+    @Volatile private var traffic: MihomoApi.Traffic? = null
+    @Volatile private var trafficCall: HttpURLConnection? = null
+    /** Which reading is current: a reading that ended (onStop, the VPN off) leaves its loop when this changes. */
+    @Volatile private var trafficRun = 0
+    private var shown = false
+    /** A reading runs (main thread only). */
+    private var reading = false
 
     private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) MihomoVpnService.start(this) else Toast.makeText(this, R.string.vpn_consent_refused, Toast.LENGTH_LONG).show()
@@ -109,14 +125,62 @@ class VpnActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         VpnRuntime.listen(changed)
+        shown = true
         build()
+        syncTraffic()
         list.postDelayed(ticker, 500)
     }
 
     override fun onStop() {
         VpnRuntime.unlisten(changed)
         list.removeCallbacks(ticker)
+        shown = false
+        syncTraffic()
         super.onStop()
+    }
+
+    /**
+     * Reads the core's traffic stream (a JSON line a second) while this screen is shown and the VPN is on, and ends the reading otherwise. A broken stream is
+     * opened again after 2 seconds while both still hold.
+     */
+    private fun syncTraffic() {
+        val wanted = shown && VpnRuntime.status == VpnRuntime.Status.ON
+        if (!wanted) {
+            if (reading) {
+                reading = false
+                trafficRun++
+                val call = trafficCall
+                trafficCall = null
+                traffic = null
+                if (call != null) Live.background { try { call.disconnect() } catch (e: Exception) { /* closed already */ } }
+            }
+            return
+        }
+        if (reading) return
+        reading = true
+        val mine = ++trafficRun
+        Thread({
+            while (trafficRun == mine && VpnRuntime.status == VpnRuntime.Status.ON) {
+                try {
+                    val call = VpnController.stream(MihomoApi.trafficPath()) ?: break
+                    trafficCall = call
+                    if (call.responseCode == 200) {
+                        call.inputStream.bufferedReader().use { reader ->
+                            while (trafficRun == mine) {
+                                val line = reader.readLine() ?: break
+                                traffic = MihomoApi.parseTraffic(line) ?: continue
+                            }
+                        }
+                    }
+                    call.disconnect()
+                } catch (e: Exception) {
+                    // the screen went away, the core is stopping, or the stream broke: tried again below while this reading lasts
+                }
+                if (trafficRun == mine) Thread.sleep(2000)
+            }
+            // Ended by itself (the core stopped): the next state change may start a new reading.
+            list.post { if (trafficRun == mine) reading = false }
+        }, "vpn-screen-traffic").apply { isDaemon = true }.start()
     }
 
     // ---- Rows ----
@@ -226,6 +290,17 @@ class VpnActivity : AppCompatActivity() {
         log.action.visibility = View.VISIBLE
         log.action.setText(R.string.vpn_view_log)
         log.action.setOnClickListener { showLog() }
+        // Detailed log: warning by default, the profile's own level (a line per connection) while on ("The core's settings for power" in docs/design/android-vpn.md).
+        val detailed = store.detailedLog
+        val level = row(
+            getString(R.string.vpn_detailed_log),
+            getString(if (detailed) R.string.vpn_detailed_log_on else R.string.vpn_detailed_log_off, if (detailed) getString(R.string.vpn_detailed_log_profile_level) else VpnConfig.QUIET_LOG_LEVEL),
+        )
+        level.toggle.visibility = View.VISIBLE
+        level.toggle.contentDescription = getString(R.string.vpn_detailed_log)
+        level.toggle.isChecked = detailed
+        level.view.setOnClickListener { level.toggle.performClick() }
+        level.toggle.setOnClickListener { setDetailedLog(level.toggle.isChecked) }
 
         section(R.string.vpn_section_about)
         if (selfOutside) {
@@ -241,6 +316,18 @@ class VpnActivity : AppCompatActivity() {
             row(getString(if (VpnApps.carries(appsNow, packageName)) R.string.vpn_self_inside else R.string.vpn_self_direct), null)
         }
         row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
+    }
+
+    /** Saves "Detailed log" and, while the VPN runs, gives the running core the level at once (`PATCH /configs`); the next start writes it in the config anyway. */
+    private fun setDetailedLog(on: Boolean) {
+        store.detailedLog = on
+        build()
+        if (VpnRuntime.status != VpnRuntime.Status.ON) return
+        Live.background {
+            val level = VpnConfig.logLevel(if (on) store.profile?.let { VpnConfig.profileLogLevel(it) } else null, on)
+            val answer = VpnController.call("PATCH", MihomoApi.configsPath(), MihomoApi.logLevelBody(level))
+            if (answer == null || answer.status !in 200..299) Live.post { Toast.makeText(this, R.string.vpn_detailed_log_failed, Toast.LENGTH_LONG).show() }
+        }
     }
 
     private fun stateText(): String = when (VpnRuntime.status) {
@@ -548,8 +635,8 @@ class VpnActivity : AppCompatActivity() {
         logText?.text = logTail(LOG_LINES_SHORT)
         stateView?.text = stateText()
         if (VpnRuntime.status != VpnRuntime.Status.ON) return
-        // The service reads the core's traffic stream; this only shows its last line.
-        val traffic = VpnRuntime.traffic ?: return
+        // The reading of this screen (syncTraffic) keeps the last line.
+        val traffic = traffic ?: return
         trafficText?.text = getString(
             R.string.vpn_traffic_value, MihomoApi.perSecond(traffic.up), MihomoApi.perSecond(traffic.down), MihomoApi.bytes(traffic.upTotal), MihomoApi.bytes(traffic.downTotal),
         )

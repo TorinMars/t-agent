@@ -210,7 +210,44 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
     fun onResume() = webView.onResume()
 
+    // ---- The page in the background ("The page in the background" in docs/design/android-app.md) ----
+
+    /** Whether this page paused the web views' timers (a process-wide switch of the WebView). */
+    private var timersPaused = false
+    private val pauseTimersLater = Runnable {
+        // Not while the page waits for a file the person is picking (or a photo being taken): its answer must run at once.
+        if (openPick?.answered == false) return@Runnable
+        webView.pauseTimers()
+        timersPaused = true
+        PowerCounters.pagePaused()
+    }
+
+    /**
+     * The app went to the background (or the screen went off): after [TIMERS_GRACE_MS] the page's JavaScript timers, layout and parsing are paused, so its
+     * polls and clocks stop while nobody sees them. The grace is longer than the page's own 60 s after which it closes its terminal sockets and its streams
+     * when hidden, so those run first. The notification connection is native and goes on.
+     */
+    fun wentToBackground() {
+        main.removeCallbacks(pauseTimersLater)
+        main.postDelayed(pauseTimersLater, TIMERS_GRACE_MS)
+    }
+
+    /** The app is in front again: the timers run again before the page is shown (it then reconnects what it closed). */
+    fun cameToFront() {
+        main.removeCallbacks(pauseTimersLater)
+        if (timersPaused) {
+            timersPaused = false
+            webView.resumeTimers()
+        }
+    }
+
     fun destroy() {
+        main.removeCallbacks(pauseTimersLater)
+        if (timersPaused) {
+            // Process-wide: a page made later must not start with paused timers.
+            timersPaused = false
+            webView.resumeTimers()
+        }
         openPick?.answer(null)
         openPick = null
         container.removeView(webView)
@@ -643,5 +680,8 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         /** The cache folder of the camera's photos (res/xml/file_paths.xml) and how long a photo stays there. */
         const val CAMERA_FOLDER = "camera"
         const val CAMERA_KEEP_MS = 24L * 60 * 60 * 1000
+
+        /** How long the app is in the background before the page's timers pause: after the page's own 60 s (sockets and streams closed when hidden). */
+        const val TIMERS_GRACE_MS = 90_000L
     }
 }

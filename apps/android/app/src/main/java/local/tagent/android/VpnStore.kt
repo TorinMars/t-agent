@@ -74,6 +74,14 @@ class VpnStore(context: Context) {
         get() = prefs.getString(SELF_OUTSIDE)?.toLongOrNull()
         set(value) = if (value == null) prefs.remove(SELF_OUTSIDE) else prefs.putString(SELF_OUTSIDE, value.toString())
 
+    /**
+     * "Detailed log" on the VPN screen ("The core's settings for power" in docs/design/android-vpn.md): the core logs at the profile's own level (a line per
+     * connection) instead of warning. Per phone: it is about this phone's core and its log, turned on for a while to look into a problem here.
+     */
+    var detailedLog: Boolean
+        get() = prefs.getBoolean(DETAILED_LOG, false)
+        set(value) = prefs.putBoolean(DETAILED_LOG, value)
+
     var corePid: Int
         get() = pidFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 0
         set(value) { if (value > 0) pidFile.writeText(value.toString()) else pidFile.delete() }
@@ -86,5 +94,6 @@ class VpnStore(context: Context) {
         const val APPS_DIRTY = "apps_dirty"
         const val BASE = "base"
         const val SELF_OUTSIDE = "self_outside_version"
+        const val DETAILED_LOG = "detailed_log"
     }
 }

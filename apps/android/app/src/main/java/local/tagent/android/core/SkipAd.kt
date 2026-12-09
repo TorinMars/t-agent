@@ -276,6 +276,23 @@ object SkipAd {
         }
     }
 
+    /**
+     * Which accessibility events the service asks for now ("Events on demand" in docs/design/android-skip-ads.md). At rest only window state changes (an app
+     * or a screen came to the front): Android then sends none of the many content changes of every app to the process. Content changes are asked for while
+     * they can matter: while a splash rule of the app in front may still act (its window is open and its taps are not used up), and the whole time an app
+     * with pop-up rules for this screen is in front ([popups] are those of the app in front; they act after its 30 s window too). [state] is the window of
+     * the app in front ([Windows.state]). [recheckInMs] is when the splash window ends (then the service asks again); null when nothing ends by time.
+     */
+    data class EventNeed(val content: Boolean, val recheckInMs: Long?)
+
+    fun eventNeed(splash: List<SkipRule>, popups: List<SkipRule>, state: WindowState?): EventNeed {
+        if (popups.isNotEmpty()) return EventNeed(true, null)
+        val open = eligible(splash, state)
+        if (open.isEmpty() || state == null) return EventNeed(false, null)
+        val end = open.maxOf { if (it.builtin) WINDOW_MS else it.windowS * 1000L }
+        return EventNeed(true, (end - state.elapsedMs).coerceAtLeast(0L))
+    }
+
     /** At most one scan per [SCAN_INTERVAL_MS]: `delay` is 0 when a scan may run now (and counts it), else the time to wait for the next one. */
     class ScanThrottle(private val interval: Long = SCAN_INTERVAL_MS) {
         private var last: Long? = null

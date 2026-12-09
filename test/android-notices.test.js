@@ -208,12 +208,57 @@ test('the long poll waits, wakes on a push, and answers empty when the time is o
   assert.deepEqual(empty.body, { seq: 2, notices: [] });
   assert.ok(Date.now() - started >= 900, 'it waited about a second');
   assert.equal(notices.waiters('owner'), 0);
-  // The wait is capped at 30 s.
-  assert.equal(queueLib.WAIT_MAX_SECONDS, 30);
+  // The wait is capped at 600 s (the app asks up to 300 s: "The adaptive wait" in docs/design/android-app.md).
+  assert.equal(queueLib.WAIT_MAX_SECONDS, 600);
   const hold = get('?after=2&wait=9999', APP);
   await until(() => notices.waiters('owner') === 1, 'a long wait');
   notices.push('owner', { kind: 'direct', text: 'wake' });
   assert.equal((await hold).body.notices[0].text, 'wake');
+});
+
+test('a long wait: held up to 600 s, a larger wait is cut to 600, a notice during it answers at once, and a closed request frees it', async t => {
+  // The queue's timer, faked: which delay each waiting poll was given.
+  const delays = [];
+  const pending = new Set();
+  const timers = {
+    setTimeout: (fn, ms) => { const handle = { fn, ms }; delays.push(ms); pending.add(handle); return handle; },
+    clearTimeout: handle => pending.delete(handle),
+  };
+  const notices = queueLib.createAndroidNotices({ timers });
+  const { url, get } = await startRoute(t, { notices });
+  const long = get('?after=0&wait=300', APP);
+  await until(() => notices.waiters('owner') === 1, 'the poll of 300 s waits');
+  const longer = get('?after=0&wait=600', APP);
+  await until(() => notices.waiters('owner') === 2, 'the poll of 600 s waits');
+  const longest = get('?after=0&wait=86400', APP);
+  await until(() => notices.waiters('owner') === 3, 'the poll of a day waits');
+  assert.deepEqual(delays, [300_000, 600_000, 600_000], 'each wait as asked, at most 600 s');
+  // A notice made in the middle of the waits answers every one of them at once, and their timers are cleared.
+  const started = Date.now();
+  notices.push('owner', { kind: 'item', title: 'Call', text: 'Needs you now', mode: 'call', key: 'local:9', status: 'waiting_user' });
+  for (const answer of await Promise.all([long, longer, longest])) {
+    assert.equal(answer.status, 200);
+    assert.deepEqual(answer.body.notices.map(notice => [notice.seq, notice.mode]), [[1, 'call']]);
+  }
+  assert.ok(Date.now() - started < 2000, 'answered at once');
+  assert.equal(pending.size, 0, 'no timer is left');
+  assert.equal(notices.waiters('owner'), 0);
+  // The deadline: the timer fires and the poll answers empty.
+  const timed = get('?after=1&wait=600', APP);
+  await until(() => notices.waiters('owner') === 1, 'waits again');
+  const [handle] = [...pending];
+  assert.equal(handle.ms, 600_000);
+  handle.fn();
+  assert.deepEqual((await timed).body, { seq: 1, notices: [] });
+  // A request closed in the middle of a long wait frees its waiter and its timer.
+  const controller = new AbortController();
+  const aborted = fetch(`${url}?after=1&wait=600`, { headers: { cookie: 'sid=ok', ...APP }, signal: controller.signal }).catch(error => error.name);
+  await until(() => notices.waiters('owner') === 1, 'the long poll waits');
+  controller.abort();
+  assert.equal(await aborted, 'AbortError');
+  await until(() => notices.waiters('owner') === 0, 'the waiter was freed');
+  await until(() => [...pending].every(entry => entry === handle), 'its timer was cleared');
+  for (const bad of ['?wait=-1', '?wait=6e2', '?wait=600.5', '?wait=1234567890123456']) assert.equal((await get(bad, APP)).status, 400, bad);
 });
 
 test('a closed request frees its waiter, and a poll that ended counts as a connected app for two minutes', async t => {

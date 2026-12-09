@@ -23,7 +23,11 @@ class VpnConfigException(message: String) : Exception(message)
  *   app is outside it), the choice of a proxy in a group is kept between runs (`profile.store-selected`, in the core's folder on this phone: which proxy is
  *   chosen is a per-device choice, like the running core it belongs to; the proxies one phone reaches best are not those of another network), and the DNS block
  *   is turned on and completed from [defaultDns] (every key the profile lacks; its own keys stay), or added when the profile has none: mihomo refuses DNS that
- *   is on without a nameserver, and a profile often has just `dns: { enable: false }`.
+ *   is on without a nameserver, and a profile often has just `dns: { enable: false }`;
+ * - power ("The core's settings for power" in docs/design/android-vpn.md): TCP keep-alive is off (`disable-keep-alive: true`, the keep-alive keys of the
+ *   profile are dropped), as mihomo forces it on Android builds (`keepalive.SetDisableKeepAlive`: `runtime.GOOS == "android"`) and so the owner's
+ *   ClashMetaForAndroid fork runs; our core is built for linux, where mihomo would probe every idle outbound connection every 15 s (Go's default) and wake the
+ *   radio for it. The log level is `warning` unless the person turned on "Detailed log" ([logLevel]): at `info` mihomo writes a line for every connection.
  */
 object VpnConfig {
     /** What the Builder of the VpnService sets up; the core's tun device must say the same. */
@@ -42,12 +46,28 @@ object VpnConfig {
         /** rule, global or direct; null keeps the profile's own `mode`. */
         val mode: String? = null,
         val mtu: Int = MTU,
+        /** "Detailed log" on the VPN screen: the profile's own level (info when it has none) instead of [QUIET_LOG_LEVEL]. */
+        val detailedLog: Boolean = false,
     )
+
+    /** The level of the core's log while "Detailed log" is off: warnings and errors only (the app's own `protect:` lines are written whatever the level). */
+    const val QUIET_LOG_LEVEL = "warning"
+    private val LOG_LEVELS = listOf("debug", "info", "warning", "error", "silent")
+
+    /**
+     * The log level the core runs with: [QUIET_LOG_LEVEL] unless [detailed]; with it the profile's own level, `info` when it has none (or an unknown one).
+     * A profile that asks for less than warning (`error`, `silent`) keeps it either way.
+     */
+    fun logLevel(profileLevel: Any?, detailed: Boolean): String {
+        val own = (profileLevel as? String)?.trim()?.lowercase()?.takeIf { it in LOG_LEVELS }
+        if (detailed) return own ?: "info"
+        return if (own == "error" || own == "silent") own else QUIET_LOG_LEVEL
+    }
 
     private val DROPPED = listOf(
         "port", "socks-port", "mixed-port", "redir-port", "tproxy-port", "listeners", "authentication", "skip-auth-prefixes", "lan-allowed-ips", "lan-disallowed-ips",
         "bind-address", "external-controller-unix", "external-controller-tls", "external-controller-cors", "external-ui", "external-ui-name", "external-ui-url",
-        "interface-name", "routing-mark", "tun", "iptables", "ebpf", "experimental",
+        "interface-name", "routing-mark", "tun", "iptables", "ebpf", "experimental", "keep-alive-idle", "keep-alive-interval",
     )
 
     /** The profile with the overrides applied, as YAML text for the core's `-f`. Throws [VpnConfigException] when the text is not a Clash profile. */
@@ -64,7 +84,8 @@ object VpnConfig {
         root["secret"] = options.secret
         root["find-process-mode"] = "off"
         if (options.mode != null) root["mode"] = options.mode
-        if (root["log-level"] == null) root["log-level"] = "info"
+        root["log-level"] = logLevel(root["log-level"], options.detailedLog)
+        root["disable-keep-alive"] = true
         root["tun"] = linkedMapOf<Any?, Any?>(
             "enable" to true,
             "stack" to STACK,
@@ -91,6 +112,13 @@ object VpnConfig {
             }
         }
         return Dump(DumpSettings.builder().setDefaultFlowStyle(FlowStyle.BLOCK).setWidth(Int.MAX_VALUE).build()).dumpToString(root)
+    }
+
+    /** The `log-level` a profile asks for (for the VPN screen when "Detailed log" is turned on while the VPN runs); null when it is not readable. */
+    fun profileLogLevel(profile: String): Any? = try {
+        read(profile)["log-level"]
+    } catch (e: VpnConfigException) {
+        null
     }
 
     /** The DNS block of a profile that has none: fake IPs for names, encrypted resolvers, and plain ones only to find the encrypted ones. */

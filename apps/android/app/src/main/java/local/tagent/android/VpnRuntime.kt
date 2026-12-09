@@ -1,6 +1,5 @@
 package local.tagent.android
 
-import local.tagent.android.core.MihomoApi
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -21,8 +20,6 @@ object VpnRuntime {
         private set
     @Volatile var startedMs = 0L
         private set
-    /** The last line of the core's traffic stream (speed now and totals), read by the service once a second while the VPN is on; null when there is none. */
-    @Volatile var traffic: MihomoApi.Traffic? = null
     /**
      * Whether HTTP/HTTPS capture is on ("HTTP/HTTPS capture" in docs/design/android-vpn.md). Kept in memory only, so it is off again after every start of the
      * app; the service sends it to the core after each start of the core (a restart for the apps or the profile keeps it on).
@@ -43,7 +40,6 @@ object VpnRuntime {
         this.port = if (status == Status.ON || status == Status.STARTING) port else 0
         this.secret = if (status == Status.ON || status == Status.STARTING) secret else ""
         if (status == Status.ON) startedMs = System.currentTimeMillis()
-        if (status != Status.ON) traffic = null
         Live.post { listeners.forEach { it() } }
     }
 

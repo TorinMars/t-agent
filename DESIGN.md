@@ -391,3 +391,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.223.0 Agent reports: tcli report lets agents report problems with T-Agent and missing features, synced to every engine
 > v2.224.0 A browser tab the person used is now reported with the reason it was let go of (TAB_RELEASED, a released-tabs list), and a glance no longer takes the tab from the agent; Chrome extension 1.2.1
 > v2.224.1 Desktop window: an engine that takes part in the main engine is no longer listed again, so each task shows once
+> v2.225.0 Translate and send understands the session: the task title and the recent terminal text go with the translation as context, a personal glossary and preferences field, an optional review before sending, and a freer, more natural translation

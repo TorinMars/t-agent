@@ -65,6 +65,7 @@ class SkipAdService : AccessibilityService() {
         rulesFile = SkipRulesFile(this)
         rules = rulesFile.read()
         policy = buildPolicy()
+        PowerCounters.init(this)
         askForContent(false)
     }
 

@@ -56,7 +56,7 @@ object PowerCounters {
             val prefs = PrefsStore(context.applicationContext, FILE)
             store = prefs
             val saved = PowerCounts.decode(prefs.getString(KEY))
-            // What was counted in this process before the record was read (the Skip ads service counts without reading it) is added to it.
+            // What was counted in this process before the record was read (a service that counted before it called init) is added to it.
             if (saved != null) set(saved.plus(snapshot())) else since.set(System.currentTimeMillis())
             loaded = true
         }

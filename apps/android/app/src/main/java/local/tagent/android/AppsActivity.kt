@@ -23,6 +23,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.switchmaterial.SwitchMaterial
+import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.VpnApps
 import java.util.Locale
 
@@ -148,7 +149,9 @@ class AppsActivity : AppCompatActivity() {
             VpnApps.Mode.ALL -> getString(R.string.vpn_apps_all_hint)
             VpnApps.Mode.ALLOW -> if (selection.packages.isEmpty()) getString(R.string.vpn_apps_allow_empty) else getString(R.string.vpn_apps_count, selection.packages.size)
             VpnApps.Mode.DENY -> getString(R.string.vpn_apps_count, selection.packages.size)
-        }
+        } + if (!capture && VpnApps.carries(selection, packageName) && SelfRoute.remembered(VpnStore(this).selfOutsideVersion, BuildConfig.VERSION_CODE.toLong())) {
+            "\n" + getString(R.string.vpn_self_outside_phone)
+        } else ""
         adapter.refresh()
     }
 

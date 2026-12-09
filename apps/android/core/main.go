@@ -4,12 +4,14 @@
 // the owner's ClashMetaForAndroid fork (GPL-3.0). It runs as its own process like the official mihomo executable did, started by the app's launcher with the
 // VpnService's tun descriptor; the app talks to it through mihomo's controller (127.0.0.1, a secret) and, for capture, through a unix socket.
 //
-//	tagent-core -d <home> -f <config.yaml> [-protect <socket>] [-control <socket>] [-uid <socket>] [-capture-dir <dir>] [-routing <json>]
+//	tagent-core -d <home> -f <config.yaml> [-protect <socket> [-self-inside]] [-control <socket>] [-uid <socket>] [-capture-dir <dir>] [-routing <json>]
 //	tagent-core -v
 //
 // The tun of the config is opened here, not by mihomo, so that its connections go through the capture first (tunhook). Without -control the capture is
 // never on and the core behaves like plain mihomo. With -protect every network socket the core opens is handed to the app to be taken out of the tunnel
-// first (package protect), so the app itself can be one of the apps the VPN carries. Go's system roots are pointed at Android's CA store (package certs).
+// first (package protect), so the app itself can be one of the apps the VPN carries; with -self-inside (the app is inside the tunnel) the core ends with
+// protect.ExitCode when its protected connections get no answer, so that the app can start it again with itself outside. Go's system roots are pointed at
+// Android's CA store (package certs).
 package main
 
 import (
@@ -19,7 +21,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"syscall"
+	"time"
 
 	"tagent-core/capture"
 	"tagent-core/certs"
@@ -42,6 +46,7 @@ func main() {
 	home := flag.String("d", "", "the core's folder (geo data, cache)")
 	configFile := flag.String("f", "", "the config file")
 	protectPath := flag.String("protect", "", "the unix socket of the app that takes the core's own sockets out of the tunnel (VpnService.protect)")
+	selfInside := flag.Bool("self-inside", false, "the app itself is inside the tunnel: end with protect's exit code when protected connections get no answer")
 	controlPath := flag.String("control", "", "the unix socket of the capture commands")
 	uidPath := flag.String("uid", "", "the unix socket of the app that tells the UID of a connection")
 	captureDir := flag.String("capture-dir", "", "the folder of the capture CA and settings (app-private)")
@@ -53,16 +58,40 @@ func main() {
 		return
 	}
 	if *home == "" || *configFile == "" {
-		fmt.Fprintln(os.Stderr, "usage: tagent-core -d <home> -f <config.yaml> [-protect <socket>] [-control <socket>] [-uid <socket>] [-capture-dir <dir>] [-routing <json>]")
+		fmt.Fprintln(os.Stderr, "usage: tagent-core -d <home> -f <config.yaml> [-protect <socket> [-self-inside]] [-control <socket>] [-uid <socket>] [-capture-dir <dir>] [-routing <json>]")
 		os.Exit(2)
 	}
 	// Before anything uses TLS: Go reads the system roots once, and on Android they are only found through SSL_CERT_DIR ("The trust store" in
 	// docs/design/android-vpn.md).
 	certs.Install(log.Infoln, log.Warnln)
-	// Before anything can open a socket: reading the config may already download the geo databases.
-	protect.Install(*protectPath)
-	if err := run(*home, *configFile, *controlPath, *uidPath, *captureDir, *routing); err != nil {
+	// Before anything can open a socket: reading the config may already download the geo databases. Its lines are written whatever the profile's log
+	// level, because they are what the person sends when the VPN does not work ("The protect socket" in docs/design/android-vpn.md).
+	protector := protect.Install(*protectPath, logLine("info"), logLine("warning"))
+	if protector != nil && *selfInside {
+		protector.OnFailing = func(reason string) {
+			logLine("error")("%s", protector.Summary())
+			os.Exit(protect.ExitCode)
+		}
+	}
+	err := run(*home, *configFile, *controlPath, *uidPath, *captureDir, *routing)
+	if protector != nil {
+		logLine("info")("%s", protector.Summary())
+	}
+	if err != nil {
+		// A start that failed while protected connections got no answer (the geo download, typically) is the same case as above.
+		if protector != nil && *selfInside && protector.Unanswered() {
+			logLine("error")("%s", err.Error())
+			logLine("error")("protect: the start failed while protected connections got no answer: T-Agent itself has to stay outside the tunnel on this phone")
+			os.Exit(protect.ExitCode)
+		}
 		log.Fatalln("%s", err.Error())
+	}
+}
+
+// logLine writes one line to the core's log in mihomo's format (logrus' text format), at any log level of the profile.
+func logLine(level string) protect.Logger {
+	return func(format string, args ...any) {
+		fmt.Fprintf(os.Stdout, "time=\"%s\" level=%s msg=%s\n", time.Now().Format("2006-01-02T15:04:05.000000000Z07:00"), level, strconv.Quote(fmt.Sprintf(format, args...)))
 	}
 }
 

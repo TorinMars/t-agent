@@ -23,4 +23,27 @@ class CoreProtectTest {
         // The core reads 0 as protected and anything else as a failure (apps/android/core/protect).
         assertEquals(0, CoreProtect.OK)
     }
+
+    @Test
+    fun refusalsSayWhy() {
+        assertEquals(null, CoreProtect.refusal(10123, 10123, 4242, 4242))
+        assertEquals("a request from another app (uid 10200) refused", CoreProtect.refusal(10200, 10123, 4242, 4242))
+        assertEquals("a request from pid 4242 refused: the core's pid is not known yet", CoreProtect.refusal(10123, 10123, 4242, 0))
+        assertEquals("a request from pid 4243 refused: the core is pid 4242", CoreProtect.refusal(10123, 10123, 4243, 4242))
+    }
+
+    @Test
+    fun failuresAreLoggedFirstOneByOneThenSparingly() {
+        assertTrue(CoreProtect.logged(1))
+        assertTrue(CoreProtect.logged(CoreProtect.LOG_FIRST))
+        assertFalse(CoreProtect.logged(CoreProtect.LOG_FIRST + 1))
+        assertTrue(CoreProtect.logged(CoreProtect.LOG_EVERY))
+        assertTrue(CoreProtect.logged(3 * CoreProtect.LOG_EVERY))
+    }
+
+    @Test
+    fun theExitCodeIsTheCores() {
+        // protect.ExitCode in apps/android/core/protect/protect.go.
+        assertEquals(3, CoreProtect.EXIT_NOT_OUTSIDE)
+    }
 }

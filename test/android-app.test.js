@@ -591,13 +591,29 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
     assert.ok(protectServer.includes(part), `ProtectServer.kt lacks ${part}`);
   }
   const coreMain = read(path.join(ROOT, 'apps', 'android', 'core', 'main.go'));
-  assert.ok(coreMain.indexOf('protect.Install(*protectPath)') > 0 && coreMain.indexOf('protect.Install(*protectPath)') < coreMain.indexOf('if err := run('), 'main.go installs the protect hook before run');
-  assert.match(read(path.join(ROOT, 'apps', 'android', 'core', 'protect', 'protect.go')), /dialer\.DefaultSocketHook = client\.Control/);
+  assert.ok(coreMain.indexOf('protect.Install(*protectPath,') > 0 && coreMain.indexOf('protect.Install(*protectPath,') < coreMain.indexOf('err := run('), 'main.go installs the protect hook before run');
+  const protectGo = read(path.join(ROOT, 'apps', 'android', 'core', 'protect', 'protect.go'));
+  assert.match(protectGo, /dialer\.DefaultSocketHook = client\.Control/);
+  // T-Agent outside on this phone: the core ends with its own exit code when protected connections get no answer while the app is inside (-self-inside),
+  // the app's code is the same, and the service starts again with T-Agent outside once, remembered per phone and version, with the line on the screen.
+  assert.match(coreMain, /flag\.Bool\("self-inside"/);
+  assert.match(coreMain, /os\.Exit\(protect\.ExitCode\)/);
+  const exitGo = protectGo.match(/const ExitCode = (\d+)/);
+  const exitKt = read(path.join(CORE, 'CoreProtect.kt')).match(/const val EXIT_NOT_OUTSIDE = (\d+)/);
+  assert.ok(exitGo && exitKt && exitGo[1] === exitKt[1], 'the core and the app agree on the exit code');
+  for (const part of ['if (selfInside) args += "-self-inside"', 'SelfRoute.fallBack(selfInside, code, "")', 'SelfRoute.fallBack(selfInside, null,', 'store.selfOutsideVersion = BuildConfig.VERSION_CODE.toLong()', 'SelfRoute.outside(chosen, packageName)', 'LogTail.appLine(']) {
+    assert.ok(service.includes(part), `MihomoVpnService.kt lacks ${part}`);
+  }
+  for (const part of ['log("info", "protect: first socket of the core protected', 'CoreProtect.refusal(', 'VpnService.protect returned false', 'client.outputStream.write(CoreProtect.FAILED)']) {
+    assert.ok(protectServer.includes(part), `ProtectServer.kt lacks ${part}`);
+  }
+  assert.match(read(path.join(KOTLIN, 'VpnStore.kt')), /Per phone on purpose/);
+  assert.match(read(path.join(KOTLIN, 'VpnActivity.kt')), /R\.string\.vpn_self_try_again/);
   // The notice screen shows the pinned version's licence text and source addresses.
   const notice = read(path.join(KOTLIN, 'OpenSourceActivity.kt'));
   for (const part of ['licenses/tagent-core.json', 'licenses/tagent-core-GPL-3.0.txt', 'source_url', 'mihomo_source_url', 'mihomo_source_archive_url']) assert.ok(notice.includes(part), `OpenSourceActivity.kt lacks ${part}`);
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
-  for (const text of ['T-Agent itself goes through the VPN', 'T-Agent itself connects directly (it is not among the apps the VPN carries).', 'Every app goes through the VPN, T-Agent itself included.', 'Open source notices', 'GNU General Public License, version 3', 'Show system apps', 'Only selected apps', 'All apps except selected']) {
+  for (const text of ['T-Agent connects directly on this phone: the VPN could not take its own connections out of the tunnel.', 'T-Agent itself goes through the VPN', 'T-Agent itself connects directly (it is not among the apps the VPN carries).', 'Every app goes through the VPN, T-Agent itself included.', 'Open source notices', 'GNU General Public License, version 3', 'Show system apps', 'Only selected apps', 'All apps except selected']) {
     assert.ok(strings.includes(text), `strings.xml lacks ${text}`);
   }
   // Material Design 2 widgets only.

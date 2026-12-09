@@ -18,15 +18,18 @@ import local.tagent.android.core.Capture
 import local.tagent.android.core.Json
 import local.tagent.android.core.LogTail
 import local.tagent.android.core.MihomoApi
+import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
 import local.tagent.android.core.VpnConfigException
 import java.io.File
+import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.ServerSocket
 import java.net.URL
 import java.security.SecureRandom
+import java.time.OffsetDateTime
 import java.util.concurrent.Executors
 
 /**
@@ -35,7 +38,8 @@ import java.util.concurrent.Executors
  * The core carries the traffic; this class only sets up, supervises and stops it, takes the core's own sockets out of the tunnel ([ProtectServer]) and
  * answers the core's questions about which app owns a connection ([UidServer]).
  * - Which apps are inside is the choice of [VpnApps], widened while capture is on ([VpnApps.captureScope]); T-Agent itself is one of them like any other app.
- *   The core has the app's UID, so it hands every network socket to [ProtectServer] before it connects and never loops back into the tunnel.
+ *   The core has the app's UID, so it hands every network socket to [ProtectServer] before it connects and never loops back into the tunnel. Where that
+ *   does not work on a phone (the core says so), the VPN is started once more with T-Agent outside, which is remembered for this phone ([SelfRoute]).
  * - ACTION_START starts (a no-op while it runs), ACTION_STOP stops, ACTION_RESTART sets it up again (the apps or the profile changed). The system's own start for
  *   "Always-on VPN" arrives as the action `android.net.VpnService` and starts it too, with the last saved profile.
  * - Everything runs one after another on one thread; a thread watches the core and stops the VPN when the core ends, another reads the core's traffic stream for
@@ -93,6 +97,7 @@ class MihomoVpnService : VpnService() {
     @Volatile private var shownText: String? = null
     private var uidServer: UidServer? = null
     private var protectServer: ProtectServer? = null
+    private val logLock = Any()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -141,7 +146,11 @@ class MihomoVpnService : VpnService() {
         val capture = VpnRuntime.captureOn && captureSupported()
         val captureSettings = CaptureStore(this).settings
         val widened = if (capture) VpnApps.captureScope(store.apps, captureSettings.packages) { installed(it) } else null
-        val scope = widened?.scope ?: VpnApps.scope(store.apps) { installed(it) }
+        val chosen = widened?.scope ?: VpnApps.scope(store.apps) { installed(it) }
+        // T-Agent itself is kept outside where this phone did not let its core's connections out ("T-Agent outside on this phone" in docs/design/android-vpn.md).
+        val selfOutside = SelfRoute.remembered(store.selfOutsideVersion, BuildConfig.VERSION_CODE.toLong())
+        val scope = if (selfOutside) SelfRoute.outside(chosen, packageName) else chosen
+        val selfInside = SelfRoute.inside(scope, packageName)
         if (scope.empty) return fail(getString(R.string.vpn_error_no_apps))
 
         val builder = Builder()
@@ -178,7 +187,7 @@ class MihomoVpnService : VpnService() {
         // (the app is one of the apps it carries) would loop into itself, so the VPN does not start without it.
         val protectPath = File(store.dir, "protect.sock")
         protectServer = try {
-            ProtectServer(this, protectPath).also { it.start() }
+            ProtectServer(this, protectPath) { level, message -> appLog(store, level, message) }.also { it.start() }
         } catch (e: Exception) {
             null
         } ?: return fail(getString(R.string.vpn_error_protect))
@@ -193,6 +202,9 @@ class MihomoVpnService : VpnService() {
         } else null
         val args = mutableListOf("-d", store.home.absolutePath, "-f", store.config.absolutePath, "-protect", protectPath.absolutePath, "-control", CaptureClient.controlPath(this).absolutePath, "-capture-dir", captureDir.absolutePath)
         if (uidServer != null) args += listOf("-uid", CaptureClient.uidPath(this).absolutePath)
+        // Inside the tunnel the core ends with CoreProtect.EXIT_NOT_OUTSIDE when its protected connections get no answer.
+        if (selfInside) args += "-self-inside"
+        appLog(store, "info", if (selfInside) "T-Agent itself is inside the tunnel; its core's sockets are protected" else if (selfOutside) "T-Agent itself is kept outside the tunnel on this phone (remembered for this version of the app)" else "T-Agent itself is outside the tunnel (the choice of apps)")
         widened?.routing?.let { routing ->
             val uids = routing.packages.mapNotNull { name -> try { packageManager.getApplicationInfo(name, 0).uid } catch (e: PackageManager.NameNotFoundException) { null } }
             args += listOf("-routing", Json.write(mapOf("mode" to routing.mode, "uids" to uids.distinct().sorted())))
@@ -211,13 +223,17 @@ class MihomoVpnService : VpnService() {
             if (code >= 0) {
                 pid = 0
                 store.corePid = 0
+                if (SelfRoute.fallBack(selfInside, code, "")) return fallBack(store)
                 return fail(getString(R.string.vpn_error_core_stopped, code) + lastLogLine(store))
             }
             ready = VpnController.get(MihomoApi.versionPath(), 1500)?.status == 200
             if (ready) break
             val waited = System.currentTimeMillis() - begin
             val limit = if (LogTail.downloading(logEnd(store))) DOWNLOAD_WAIT_MS else CONTROLLER_WAIT_MS
-            if (waited >= limit) return fail(getString(R.string.vpn_error_no_answer) + lastLogLine(store))
+            if (waited >= limit) {
+                if (SelfRoute.fallBack(selfInside, null, logEnd(store, 16384))) return fallBack(store)
+                return fail(getString(R.string.vpn_error_no_answer) + lastLogLine(store))
+            }
             Thread.sleep(250)
         }
         if (epoch != mine) return
@@ -231,8 +247,30 @@ class MihomoVpnService : VpnService() {
         }
         VpnRuntime.set(VpnRuntime.Status.ON, null, port, secret)
         showNotification()
-        watch(started, mine)
+        watch(started, mine, selfInside)
         readTraffic(mine)
+    }
+
+    /**
+     * The core's protected connections got no answer while T-Agent itself was inside the tunnel ([SelfRoute.fallBack]): remembered for this phone and this
+     * version of the app, and the VPN starts again with T-Agent outside. That start has T-Agent outside, so it never comes back here: no loop.
+     */
+    private fun fallBack(store: VpnStore) {
+        store.selfOutsideVersion = BuildConfig.VERSION_CODE.toLong()
+        appLog(store, "warning", getString(R.string.vpn_self_outside_phone) + " Starting the VPN again with T-Agent outside the tunnel.")
+        stopCore()
+        startCore()
+    }
+
+    /** Adds the app's own line to the core's log (the VPN screen shows that log), in the core's format. */
+    private fun appLog(store: VpnStore, level: String, message: String) {
+        synchronized(logLock) {
+            try {
+                FileOutputStream(store.log, true).use { it.write(LogTail.appLine(level, message, OffsetDateTime.now().toString()).toByteArray(Charsets.UTF_8)) }
+            } catch (e: Exception) {
+                // no log: the VPN works without it
+            }
+        }
     }
 
     private fun tryApp(add: () -> Unit) {
@@ -266,8 +304,8 @@ class MihomoVpnService : VpnService() {
 
     // ---- Supervision and stop ----
 
-    /** Ends the VPN when the core ends by itself. */
-    private fun watch(watched: Int, mine: Int) {
+    /** Ends the VPN when the core ends by itself, or starts it again with T-Agent outside when the core said its connections do not get out. */
+    private fun watch(watched: Int, mine: Int, selfInside: Boolean) {
         Thread({
             while (epoch == mine && pid == watched) {
                 val code = NativeLauncher.poll(watched)
@@ -278,7 +316,8 @@ class MihomoVpnService : VpnService() {
                             val tail = lastLogLine(store)
                             pid = 0
                             store.corePid = 0
-                            stopAll(getString(R.string.vpn_error_core_stopped, code) + tail)
+                            if (SelfRoute.fallBack(selfInside, code, "")) fallBack(store)
+                            else stopAll(getString(R.string.vpn_error_core_stopped, code) + tail)
                         }
                     }
                     return@Thread

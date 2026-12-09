@@ -39,4 +39,11 @@ class LogTailTest {
         assertFalse(LogTail.downloading("level=info msg=\"Start initial configuration in progress\"\n"))
         assertFalse(LogTail.downloading(""))
     }
+
+    @Test
+    fun theAppsLinesReadLikeTheCores() {
+        val line = LogTail.appLine("warning", "protect: a \"quoted\" path\\x\nnext", "2026-12-09T10:00:00+08:00")
+        assertEquals("time=\"2026-12-09T10:00:00+08:00\" level=warning msg=\"app: protect: a \\\"quoted\\\" path\\\\x next\"\n", line)
+        assertEquals(listOf(line.trimEnd()), LogTail.lines(line))
+    }
 }

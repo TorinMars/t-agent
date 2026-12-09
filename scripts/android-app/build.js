@@ -104,6 +104,19 @@ function apkPath(options) {
     : path.join(APP_DIR, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
 }
 
+// The VPN core inside a built APK must be byte for byte the pinned official executable ("The core" in docs/design/android-vpn.md): null when it is,
+// else what is wrong. `unzip` reads the entry (macOS and Linux have it); without it the check says so instead of passing silently.
+function checkCoreInApk(apk, { manifestFile = path.join(APP_DIR, 'mihomo.json'), unzip = 'unzip' } = {}) {
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  const entry = `lib/${manifest.abi}/libmihomo.so`;
+  const run = spawnSync(unzip, ['-p', apk, entry], { maxBuffer: 256 * 1024 * 1024 });
+  if (run.error) return `cannot read ${entry} from the APK (${run.error.message})`;
+  if (run.status !== 0 || !run.stdout || !run.stdout.length) return `the APK has no ${entry}`;
+  const actual = crypto.createHash('sha256').update(run.stdout).digest('hex');
+  if (actual !== manifest.binary_sha256) return `${entry} in the APK is not the pinned mihomo ${manifest.version} (sha256 ${actual}, expected ${manifest.binary_sha256})`;
+  return null;
+}
+
 function fail(message) {
   console.error(`build-android: ${message}`);
   process.exit(1);
@@ -151,6 +164,8 @@ function main(argv = process.argv.slice(2)) {
 
   const built = apkPath(options);
   if (!fs.existsSync(built)) return fail(`Gradle finished but ${path.relative(ROOT, built)} does not exist`);
+  const coreProblem = checkCoreInApk(built);
+  if (coreProblem) return fail(coreProblem);
   fs.mkdirSync(DIST_DIR, { recursive: true });
   const target = path.join(DIST_DIR, 't-agent.apk');
   fs.copyFileSync(built, target);
@@ -166,6 +181,6 @@ function main(argv = process.argv.slice(2)) {
   console.log(`build-android: ${path.relative(ROOT, target)} (${info.size} bytes, sha256 ${info.sha256.slice(0, 12)}...)`);
 }
 
-module.exports = { findJavaHome, findAndroidSdk, javaMajor, readAppVersion, versionCodeOf, sdkLine, parseArgs, gradleTasks, apkPath, APP_DIR, DIST_DIR };
+module.exports = { checkCoreInApk, findJavaHome, findAndroidSdk, javaMajor, readAppVersion, versionCodeOf, sdkLine, parseArgs, gradleTasks, apkPath, APP_DIR, DIST_DIR };
 
 if (require.main === module) main();

@@ -7,6 +7,7 @@ import { Hint, MinorHeading, Section } from './Form.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { PairingCode, usePairingCode } from './AppPairing.jsx';
 import { SkipRulesSection } from './SkipRules.jsx';
+import { VpnSection } from './Vpn.jsx';
 
 // "Android app", a part of Settings → Info (`#h5-sec-android-app`; "Getting the app" and "The page and the app" in docs/design/android-app.md),
 // this device's tab only (the file and the code come from the engine of this page).
@@ -14,7 +15,8 @@ import { SkipRulesSection } from './SkipRules.jsx';
 //   the GitHub Release; the file at /api/system/android-app/apk), says it is being fetched (asked again every few seconds), or why there is none; "Sign in the app" is the one-time pairing code (AppPairing.jsx), with "Open in the app" on an Android phone, so the app on
 //   this phone signs in without a scan. "Release page" (the answer's `release_url`, a GitHub page) is a text link next to Download, or under the hint when there is no app.
 // - In the Android app itself (its `tagentApp` web message listener): "App settings" opens the app's own settings instead.
-// - Under either, the rule card of the skipping of splash ads and pop-ups (SkipRules.jsx; "Rule files" in docs/design/android-app.md).
+// - Under either, the rule card of the skipping of splash ads and pop-ups (SkipRules.jsx; "Rule files" in docs/design/android-app.md) and the card of the VPN
+//   subscription (Vpn.jsx; "Page" in docs/design/android-vpn.md).
 // - In the iPhone app: nothing (the iPhone part is the one that applies there).
 // Material Design 2 with the project theme: Typography variants and the theme's buttons.
 
@@ -75,6 +77,7 @@ export function AndroidAppSection({ opened }) {
           <Box><Button id="h5-android-app-settings" variant="outlined" onClick={() => app.postMessage('settings')}>{t('App settings')}</Button></Box>
         </Section>
         <SkipRulesSection opened={opened} />
+        <VpnSection opened={opened} />
       </>
     );
   }
@@ -117,6 +120,7 @@ export function AndroidAppSection({ opened }) {
       <PairingCode prefix="h5-android-app" code={code} openInApp={onAndroid()} />
     </Section>
     <SkipRulesSection opened={opened} />
+    <VpnSection opened={opened} />
     </>
   );
 }

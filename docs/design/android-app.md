@@ -201,6 +201,10 @@ Matching is in our terms: a text is a case-insensitive part of the node's text o
 
 The conversion is a feature of its own, beside the convert-on-import: `POST /api/android-app/skip-rules/convert` (login; a file body `{ content, file_name }` or `{ url }`, the same address guard, size and time limits) answers `{ rules: <our v1 file>, summary }` and stores nothing. On the page, "Convert a LiTiaotiao file" (next to Import) reads a file or an address and shows the summary and three choices: Download (`t-agent-skip-rules.json`), "Import these rules" (imports the converted set without fetching again; an address is kept for the daily refresh) and Cancel. Export of a set already gives our format. The same code runs on the command line: `node scripts/skip-rules-convert.js <in.json|URL> [-o out.json] [--summary]` converts a file offline (an address through the same guarded fetch), writes our format to standard output or `-o`, and the summary to standard error. Exit 0 when done (even when some rules were skipped), 1 for a usage error or input that is not a LiTiaotiao file, 4 when the fetch fails. The command is not added to `tcli` or a skill.
 
+## VPN
+
+The app is to get a VPN with the bundled mihomo core; the subscription is entered once on the page and shared by the linked engines, and the engine serves the profile to the app (`GET /api/android-app/vpn-profile`). The server side exists; the phone side is not built yet. All of it is in [android-vpn.md](android-vpn.md).
+
 ## The mouse handle in the Android app
 
 The terminal's mouse handle ("The mouse handle" in [page-terminal-mouse-ball.md](page-terminal-mouse-ball.md)) sits on a screen edge, and Android's gesture navigation takes a slide inward from the edge as Back, so the handle's scroll, its long press and the slide that pulls the mouse out kept going back in the page. Two layers keep the touch with the page:

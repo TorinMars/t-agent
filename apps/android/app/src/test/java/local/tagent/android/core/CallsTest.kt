@@ -90,6 +90,19 @@ class CallsTest {
     }
 
     @Test
+    fun aCallThatReachesThePhoneLateDoesNotRing() {
+        val made = java.time.Instant.parse("2026-12-09T10:00:00.000Z").toEpochMilli()
+        assertEquals(5 * 60_000L, Calls.STALE_MS)
+        assertFalse("at once", Calls.stale("2026-12-09T10:00:00.000Z", made))
+        assertFalse("a phone clock a little behind", Calls.stale("2026-12-09T10:00:00.000Z", made - 30_000))
+        assertFalse("just within the limit", Calls.stale("2026-12-09T10:00:00.000Z", made + Calls.STALE_MS))
+        assertTrue("a moment after", Calls.stale("2026-12-09T10:00:00.000Z", made + Calls.STALE_MS + 1))
+        assertTrue("hours later, after the connection was away", Calls.stale("2026-12-09T10:00:00.000Z", made + 3 * 60 * 60_000L))
+        assertFalse("an unreadable time rings", Calls.stale("", made + 3 * 60 * 60_000L))
+        assertFalse(Calls.stale("yesterday", made))
+    }
+
+    @Test
     fun theLockedCallScreenShowsNoText() {
         assertFalse(Calls.textVisible(deviceLocked = true))
         assertTrue(Calls.textVisible(deviceLocked = false))

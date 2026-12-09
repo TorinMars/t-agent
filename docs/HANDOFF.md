@@ -2,6 +2,11 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Android app: Call mode, strong alerts that ring (v2.228.0)
+
+- Built: the Android notifier allows the mode `call`; the app rings like an incoming call on the channel "Calls" with a call screen over the lock screen, for one minute, then a "Missed alert"; "Test call" in App settings and on the page; an older app or engine gets a message. Design: "Calls (strong alerts)" in `docs/design/android-app.md`, "Android app" in `docs/design/attention-notifiers.md`.
+- NOT verified on a real device (the emulator does not run on the build Mac): the ringing and `FLAG_INSISTENT`, the full-screen call screen over the lock screen, Answer / Decline, the Android 14 full-screen allowance, the makers' lock-screen and pop-up switches, Do Not Disturb. Checked: the Kotlin unit tests of the pure rules, the static checks of `test/android-app.test.js`, the build, the engine side and the page.
+
 ## Agent reports (`tcli report`, v2.223.0)
 
 - Built: agents report problems with T-Agent and missing features with `tcli report bug|request`; `list`, `show`, `update`, `rm` for the development session. One `system_state` row per report, synced as the group `agent-reports` (merged per report, last writer wins, tombstones) so every engine lists every report with the engine it came from; the settings sync sends a merge back to the peer (`ahead` hook). Details: [agent-reports.md](design/agent-reports.md).

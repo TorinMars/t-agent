@@ -49,15 +49,24 @@ class IncomingCallActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = dismiss()
         })
+        showOrEnd()
+    }
+
+    // Nothing rings in this process (Android restarted it while the call notification stayed): the notification is stopped and the screen closes.
+    private fun showOrEnd() {
         val call = CallRinger.current
-        if (call == null) finish() else show(call)
+        if (call != null) {
+            show(call)
+            return
+        }
+        CallRinger.dismiss(this)
+        finish()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val call = CallRinger.current
-        if (call == null) finish() else show(call)
+        showOrEnd()
     }
 
     override fun onStart() {

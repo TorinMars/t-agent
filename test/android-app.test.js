@@ -279,7 +279,9 @@ test('calls: a strong alert rings like an incoming call, on its own channel, wit
   // One call at a time, one minute, the same item stops it, and the service hands calls to the ringer.
   assert.match(read(path.join(CORE, 'Calls.kt')), /const val RING_MS = 60_000L/);
   const ringer = read(path.join(KOTLIN, 'CallRinger.kt'));
-  for (const text of ['postDelayed(over, Calls.RING_MS)', 'Calls.missed(call)', 'missed = true', 'state.stoppedBy(incoming)']) assert.ok(ringer.includes(text), `CallRinger.kt lacks ${text}`);
+  for (const text of ['postDelayed(over, Calls.RING_MS)', 'Calls.missed(call)', 'missed = true', 'state.stoppedBy(incoming)', 'Calls.stale(notice.at, System.currentTimeMillis())']) assert.ok(ringer.includes(text), `CallRinger.kt lacks ${text}`);
+  // Decline, Answer and the call screen stop the call notification even when the process was restarted and nothing rings in it.
+  assert.match(ringer, /Notifier\(app\)\.cancelCall\(\)\n\s+if \(state\.end\(\) == null\) return/);
   const service = read(path.join(KOTLIN, 'NotificationService.kt'));
   assert.match(service, /CallRinger\.noticeCame\(this, notice\)/);
   assert.match(service, /if \(Calls\.isCall\(notice\)\) CallRinger\.ring\(this, notice, bases\) else notifier\.show\(notice, bases\)/);

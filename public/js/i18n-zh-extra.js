@@ -113,6 +113,7 @@ I18n.add({
   'Telegram notifications are sent through {1}': 'Telegram 通知通过 {1} 发送',
   'Test message sent through {1}': '测试消息已通过 {1} 发出',
   'Test call sent through {1}': '测试电话已通过 {1} 发出',
+  'Sent as a test message through {1}: that engine needs an update before the phone can ring': '已通过 {1} 改发测试消息：那台引擎需要先更新，手机才能响铃',
   'Through {1}': '经 {1}',
   'From {1}': '来自 {1}',
 

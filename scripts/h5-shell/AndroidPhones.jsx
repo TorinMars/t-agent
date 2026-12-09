@@ -35,7 +35,11 @@ export default function AndroidPhones() {
     setBusy(true);
     try {
       const result = await api('POST', '/api/attention-notify/android/test', { kind: 'call' });
-      say(result.ok === false ? `${t('Test failed')}: ${t(result.message || '')}` : result.via ? `Test call sent through ${result.via}` : result.message || 'Test call sent', result.ok === false);
+      // A linked engine of a version before calls sends its test message instead (its answer is not `call_sent`): say so, not "call sent".
+      const relayedMessage = result.via && result.outcome !== 'call_sent';
+      say(result.ok === false ? `${t('Test failed')}: ${t(result.message || '')}`
+        : relayedMessage ? `Sent as a test message through ${result.via}: that engine needs an update before the phone can ring`
+          : result.via ? `Test call sent through ${result.via}` : result.message || 'Test call sent', result.ok === false);
     } catch (error) { say(failure(error), true); } finally { setBusy(false); }
   };
   return (

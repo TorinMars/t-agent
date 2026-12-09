@@ -14,6 +14,19 @@ object Calls {
      */
     const val SYSTEM_TIMEOUT_MS = RING_MS + 5_000L
 
+    /**
+     * A call that reaches the phone this long after the engine made it (the connection was away: the engine keeps notices up to a day) does not ring any
+     * more; it is shown at once as a "Missed alert", so an old alert never rings the phone hours later. Generous, for clocks that are a little apart.
+     */
+    const val STALE_MS = 5 * 60_000L
+
+    /** True when the call's time [at] (ISO 8601, the engine's clock) is more than [STALE_MS] before [nowMs]; an unreadable time is not stale. */
+    fun stale(at: String, nowMs: Long): Boolean = try {
+        nowMs - java.time.Instant.parse(at).toEpochMilli() > STALE_MS
+    } catch (e: java.time.format.DateTimeParseException) {
+        false
+    }
+
     /** The vibration of the Calls channel: wait, then long buzzes with pauses (milliseconds). */
     val VIBRATION: LongArray = longArrayOf(0, 1000, 800, 1000, 800, 1000, 800)
 

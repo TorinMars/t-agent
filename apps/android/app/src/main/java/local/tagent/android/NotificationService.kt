@@ -18,6 +18,7 @@ import local.tagent.android.core.AddressCycle
 import local.tagent.android.core.Backoff
 import local.tagent.android.core.Calls
 import local.tagent.android.core.DeviceName
+import local.tagent.android.core.EngineEvents
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.NoticeLimits
 import local.tagent.android.core.NoticeSeq
@@ -324,13 +325,13 @@ class NotificationService : Service() {
                         failed = true
                         learn(asked, elapsed, PollWait.Outcome.FAILED)
                     } else {
-                        val empty = parsed is PollAnswer.Notices && parsed.notices.isEmpty()
+                        val empty = parsed is PollAnswer.Notices && parsed.notices.isEmpty() && parsed.events.isEmpty()
                         learn(asked, elapsed, if (empty) PollWait.Outcome.EMPTY else PollWait.Outcome.NOTICES)
                         failures = 0
                         cycle.succeeded()
                         store.notifyBase = base
                         setState(NotifyConnection.CONNECTED)
-                        val shown = handle(saved, parsed, engine.urls)
+                        val shown = handle(saved, parsed, engine.urls, base)
                         // An engine that answers at once with nothing (it ignores `wait`) is not asked again in a tight loop.
                         if (!shown && !pause(Backoff.pauseAfterEmpty(elapsed))) return
                     }
@@ -369,10 +370,22 @@ class NotificationService : Service() {
         }
     }
 
-    /** Shows what is new in an answer and saves the seq. True when something was shown. */
-    private fun handle(saved: Long?, answer: PollAnswer, bases: List<String>): Boolean {
+    /**
+     * Shows what is new in an answer, runs its new events ([EngineEventRunner]: the fetches run on their own threads) and saves the seq. True when
+     * something was shown or run.
+     */
+    private fun handle(saved: Long?, answer: PollAnswer, bases: List<String>, base: String): Boolean {
         var shown = false
         if (answer is PollAnswer.Notices) {
+            val events = EngineEvents.fresh(saved, answer.events)
+            if (events.isNotEmpty()) {
+                try {
+                    EngineEventRunner.handle(this, base, events)
+                } catch (e: RuntimeException) {
+                    // An event that cannot be run must not stop the notices: the screens still fetch when they open.
+                }
+                shown = true
+            }
             for (notice in NoticeLimits.toShow(NoticeSeq.fresh(saved, answer.notices))) {
                 try {
                     // A new notice of the item that rings stops the ringing; a call rings, anything else is a notification.

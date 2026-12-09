@@ -5,6 +5,10 @@
 //    `wait` seconds (0 to 600, a larger number is cut to 600; default 0) for the next one, then answers { notices: [], seq }. `after` ahead of the latest seq (the server restarted)
 //    answers { reset: true, seq }; without `after` (a first poll) { notices: [], seq }, so the app joins at the present. A closed request frees its waiter.
 //    A request from the app (user agent T-AgentAndroid/<version>, device name in X-T-Agent-Device) also notes that an app is connected.
+//    `events=1` (an app that reads events, "Events" in docs/design/android-app.md): the answer has `events` too ({ notices, events, seq }), and an event
+//    wakes the poll (about 2 s after the first event of a burst). Without it the answer is exactly the one above, and an event never wakes the poll.
+//    A poll of an app older than this engine also asks services/android-apk.js for the newer app (`appPolled`): it starts the engine's fetch of its own
+//    version, or makes the event `app-update` once for an app the engine already has.
 //  - GET /api/android-notices/devices   { devices: [{ name, app_version, connected, last_seen }] } for the notifier card of the page.
 const express = require('express');
 const { defaultNotices, appFromHeaders, WAIT_MAX_SECONDS } = require('../services/android-notices');
@@ -13,6 +17,14 @@ const WHOLE = /^\d{1,15}$/;
 
 function createAndroidNoticesRouter(options = {}) {
   const queue = () => options.notices || defaultNotices();
+  // The app's version as it polls; never fails the poll.
+  const appPolled = version => {
+    try {
+      (options.appPolled || (value => require('../services/android-apk').sharedAndroidApk().appPolled(value)))(version);
+    } catch (error) {
+      console.warn(`Android notices: ${error && error.message}`);
+    }
+  };
   const router = express.Router();
   router.use(options.clientOrigin || require('../middleware/client-origin'), options.requireAuth || require('../middleware/auth'));
   const ownerOf = req => (req.session && req.session.user && req.session.user.login) || '';
@@ -22,14 +34,17 @@ function createAndroidNoticesRouter(options = {}) {
   });
 
   router.get('/', async (req, res) => {
-    const { after, wait } = req.query;
+    const { after, wait, events } = req.query;
     if (after !== undefined && !(typeof after === 'string' && WHOLE.test(after))) return res.status(400).json({ error: 'INVALID_AFTER' });
     if (wait !== undefined && !(typeof wait === 'string' && WHOLE.test(wait))) return res.status(400).json({ error: 'INVALID_WAIT' });
+    if (events !== undefined && events !== '0' && events !== '1') return res.status(400).json({ error: 'INVALID_EVENTS' });
     const seconds = Math.min(wait === undefined ? 0 : Number(wait), WAIT_MAX_SECONDS);
     const owner = ownerOf(req);
     const notices = queue();
-    const end = notices.begin(owner, appFromHeaders(req.get('user-agent'), req.get('x-t-agent-device')));
-    const handle = notices.wait(owner, after === undefined ? undefined : Number(after), seconds * 1000);
+    const app = appFromHeaders(req.get('user-agent'), req.get('x-t-agent-device'));
+    const end = notices.begin(owner, app);
+    if (app) appPolled(app.version);
+    const handle = notices.wait(owner, after === undefined ? undefined : Number(after), seconds * 1000, { events: events === '1' });
     let closed = false;
     // The request ended before an answer (the app went away, or its network dropped): the waiter is freed and the poll counts as ended.
     res.on('close', () => { if (!res.writableFinished) { closed = true; handle.cancel(); } });

@@ -1,5 +1,6 @@
 package local.tagent.android
 
+import local.tagent.android.core.VpnApply
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -27,6 +28,20 @@ object VpnRuntime {
     @Volatile var captureOn = false
     /** Why the core refused the capture settings after its start (they were saved earlier), shown on the Capture screen; null when it took them. */
     @Volatile var captureProblem: String? = null
+
+    /**
+     * A new profile or app list that the running VPN has not taken yet ("Applying a change" in docs/design/android-vpn.md): set by [VpnApplier] while the
+     * screen is on, shown on the VPN screen with "Apply now", cleared by every start of the core (which reads the new data). In memory: the VPN does not
+     * outlive the process.
+     */
+    @Volatile var pendingApply: VpnApply.Pending? = null
+        private set
+
+    fun setPendingApply(value: VpnApply.Pending?) {
+        if (pendingApply == value) return
+        pendingApply = value
+        Live.post { listeners.forEach { it() } }
+    }
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 

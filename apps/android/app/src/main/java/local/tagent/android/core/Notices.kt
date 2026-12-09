@@ -27,8 +27,11 @@ data class Notice(
 
 /** What one poll answered. */
 sealed class PollAnswer {
-    /** The notices after what was asked (oldest first; may be none) and the engine's latest seq. */
-    data class Notices(val seq: Long, val notices: List<Notice>) : PollAnswer()
+    /**
+     * The notices after what was asked (oldest first; may be none), the engine's latest seq, and the events after what was asked (an engine of v2.235
+     * and later answers them to a poll with `events=1`; an older engine has none: [EngineEvents]).
+     */
+    data class Notices(val seq: Long, val notices: List<Notice>, val events: List<EngineEvent> = emptyList()) : PollAnswer()
 
     /** The engine started again: its seq is behind what the app saved. */
     data class Reset(val seq: Long) : PollAnswer()
@@ -70,17 +73,22 @@ object Notices {
     const val MODE_MESSAGE = "message"
     const val MODE_CALL = "call"
 
-    /** The long poll's address: `<base>/api/android-notices?wait=<s>` with `after` once a seq is known; the service asks the wait of [PollWait]. */
+    /**
+     * The long poll's address: `<base>/api/android-notices?wait=<s>&events=1` with `after` once a seq is known; the service asks the wait of [PollWait].
+     * `events=1` asks for the engine's events too ("Events" in docs/design/android-app.md); an older engine ignores it.
+     */
     fun pollUrl(base: String, after: Long?, waitSeconds: Int = 25): String =
-        base.trimEnd('/') + "/api/android-notices?" + (if (after != null) "after=$after&" else "") + "wait=$waitSeconds"
+        base.trimEnd('/') + "/api/android-notices?" + (if (after != null) "after=$after&" else "") + "wait=$waitSeconds&events=1"
 
     /** The address of the engine's own test of the Android notifier (the Settings button of the page does the same). */
     fun testUrl(base: String): String = base.trimEnd('/') + "/api/attention/plugins/android/test"
 
     /**
-     * The answer of one poll. A notice with a missing or bad seq or kind is left out (the rest stay), a field longer than the engine's limits is cut
-     * (the engine cuts them too; the app does not trust it), control characters go (a text keeps its line breaks), and at most 200 notices are read.
-     * `{ reset: true, seq }` is a [PollAnswer.Reset]; anything that is not an object with a whole seq is [PollAnswer.Invalid].
+     * The answer of one poll. A notice with a missing or bad seq or kind is left out (the rest stay: a kind of a later engine is skipped, never fatal),
+     * a field longer than the engine's limits is cut (the engine cuts them too; the app does not trust it), control characters go (a text keeps its line
+     * breaks), and at most 200 notices are read. `events` (optional) are read the same way: an entry that is not `{ seq, topic }` is left out, a topic
+     * this app does not know is kept here and skipped by [EngineEvents.fresh], at most [EngineEvents.MAX_EVENTS]. `{ reset: true, seq }` is a
+     * [PollAnswer.Reset]; anything that is not an object with a whole seq is [PollAnswer.Invalid].
      */
     fun parse(body: String?): PollAnswer {
         if (body == null) return PollAnswer.Invalid
@@ -97,7 +105,8 @@ object Notices {
         for (entry in list.take(MAX_NOTICES)) {
             notice(entry as? Map<*, *> ?: continue)?.let { notices.add(it) }
         }
-        return PollAnswer.Notices(seq, notices)
+        val events = (map["events"] as? List<*>)?.take(EngineEvents.MAX_EVENTS)?.mapNotNull { EngineEvents.parseOne(it, ::wholeNumber) } ?: emptyList()
+        return PollAnswer.Notices(seq, notices, events)
     }
 
     private fun notice(map: Map<*, *>): Notice? {
@@ -334,7 +343,7 @@ object NoticeSeq {
      * An invalid answer keeps what was saved.
      */
     fun next(saved: Long?, answer: PollAnswer): Long? = when (answer) {
-        is PollAnswer.Notices -> maxOf(saved ?: 0L, answer.seq, answer.notices.maxOfOrNull { it.seq } ?: 0L)
+        is PollAnswer.Notices -> maxOf(saved ?: 0L, answer.seq, answer.notices.maxOfOrNull { it.seq } ?: 0L, answer.events.maxOfOrNull { it.seq } ?: 0L)
         is PollAnswer.Reset -> 0L
         PollAnswer.Invalid -> saved
     }

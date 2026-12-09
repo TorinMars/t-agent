@@ -49,7 +49,23 @@ class PowerReportTest {
         assertEquals("Skip ads: 300 events, 12 scans, 6 scan windows; asks for window changes now", lines[6])
         assertEquals("Page timers paused in the background: 2", lines[7])
         assertEquals("Screen off: 1 h 30 min", lines[8])
+        assertEquals("Engine events: none", lines[9])
         assertTrue(lines.none { it.contains("http") || it.contains("://") })
+    }
+
+    @Test
+    fun theEventsOfTheEngineAreCountedPerTopicAndKeptInTheRecord() {
+        assertEquals("Engine events: none", PowerReport.eventsLine(emptyMap()))
+        assertEquals("Engine events: 3 (skip-rules 1, vpn-profile 2)", PowerReport.eventsLine(mapOf("vpn-profile" to 2L, "skip-rules" to 1L, "vpn-apps" to 0L)))
+        val counts = PowerCounts(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, mapOf("vpn-profile" to 2L, "app-update" to 1L))
+        assertEquals(counts, PowerCounts.decode(counts.encode()))
+        assertEquals("1,2,3,4,5,6,7,8,9,10,11,12,13,14,app-update:1|vpn-profile:2", counts.encode())
+        assertEquals("a record of the version before events still reads", PowerCounts(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14), PowerCounts.decode("1,2,3,4,5,6,7,8,9,10,11,12,13,14"))
+        for (bad in listOf("1,2,3,4,5,6,7,8,9,10,11,12,13,14,vpn:x", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,Bad Topic:1", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,a:1:2", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,a:-1")) {
+            assertNull(bad, PowerCounts.decode(bad))
+        }
+        val added = PowerCounts(events = mapOf("vpn-apps" to 1L)).plus(PowerCounts(events = mapOf("vpn-apps" to 2L, "skip-rules" to 1L)))
+        assertEquals(mapOf("vpn-apps" to 3L, "skip-rules" to 1L), added.events)
     }
 
     @Test

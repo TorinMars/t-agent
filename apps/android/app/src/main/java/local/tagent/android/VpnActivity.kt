@@ -26,6 +26,7 @@ import local.tagent.android.core.LogTail
 import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.Subscription
+import local.tagent.android.core.VpnApply
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
 import local.tagent.android.core.VpnEngine
@@ -248,6 +249,18 @@ class VpnActivity : AppCompatActivity() {
         VpnRuntime.problem?.let { problem ->
             val line = row(getString(R.string.vpn_problem), problem)
             line.subtitle.setTextColor(getColor(R.color.error))
+        }
+        // A new profile or app list from the engine that the running VPN has not taken yet ("Applying a change" in docs/design/android-vpn.md).
+        VpnRuntime.pendingApply?.takeIf { VpnRuntime.running }?.let { pending ->
+            val title = when (pending) {
+                VpnApply.Pending.PROFILE -> R.string.vpn_pending_profile
+                VpnApply.Pending.APPS -> R.string.vpn_pending_apps
+                VpnApply.Pending.BOTH -> R.string.vpn_pending_both
+            }
+            val line = row(getString(title), getString(R.string.vpn_pending_detail))
+            line.action.visibility = View.VISIBLE
+            line.action.setText(R.string.vpn_apply_now)
+            line.action.setOnClickListener { VpnApplier.applyNow(this) }
         }
         buildMode()
         addSubscriptionBox()

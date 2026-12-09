@@ -23,7 +23,16 @@
 //
 // The connection: every poll of an app (user agent `T-AgentAndroid/<version>`, the device name in the header `X-T-Agent-Device`) is noted. The notifier
 // is ready while a poll is open or one ended less than CONNECTED_GRACE_MS ago (the app asks again at once, so a gap is short).
+//
+// Events ("Events" in docs/design/android-app.md; the topics are in services/engine-events.js): beside the notices, one event per topic and owner,
+// { seq, at, topic, data? }, the latest replacing the earlier one (an event says "this changed", never a history). They take their seq from the same
+// counter as the notices, so the app's `after` covers both. Only a poll that says it reads them (`events: true`, the query `events=1`) gets them and
+// is woken by them; an older app's poll gets exactly the answer it always got and sleeps through them. A held poll is answered EVENT_GROUP_MS after
+// the first event of a burst, so events made close together go out in one answer; a notice still answers at once (with the events made so far).
+// An event of the engine (`engineEvent`, a topic that is one per engine) goes to every owner, and an owner seen for the first time later gets the
+// latest of them too (a phone that comes back after the engine restarted reads them after its reset).
 const { cleanLine, cleanText, cleanLineOrNull, safeTarget } = require('./widget-notices');
+const { TOPICS: EVENT_TOPICS } = require('./engine-events');
 
 const NOTICES_MAX = 200;
 const NOTICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -38,6 +47,19 @@ const MODES = ['message', 'call'];
 const LIMITS = Object.freeze({ title: 200, text: 500, from: 80, status: 40, key: 64, target: 2000, device: 60, version: 20 });
 const AGENT = /T-AgentAndroid\/(\S+)/;
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+// The most an event's `data` may hold, as JSON (bytes); a held poll with events waits this long after the first event of a burst.
+const EVENT_DATA_MAX_BYTES = 4096;
+const EVENT_GROUP_MS = 2000;
+
+// The `data` of an event: undefined (none), or a plain object whose JSON is at most EVENT_DATA_MAX_BYTES; throws TypeError otherwise.
+function cleanEventData(data) {
+  if (data === undefined || data === null) return undefined;
+  if (typeof data !== 'object' || Array.isArray(data)) throw new TypeError('The data of an event must be an object');
+  let text;
+  try { text = JSON.stringify(data); } catch { throw new TypeError('The data of an event must be JSON'); }
+  if (Buffer.byteLength(text, 'utf8') > EVENT_DATA_MAX_BYTES) throw new TypeError(`The data of an event is larger than ${EVENT_DATA_MAX_BYTES} bytes`);
+  return JSON.parse(text);
+}
 
 // A page path of the engine ('/...', not '//host', no backslash, no control character), or an absolute http(s) address (safeTarget), or null.
 function cleanTarget(value) {
@@ -84,10 +106,15 @@ function appFromHeaders(agent, device) {
 // options: now() (ms), max, maxAgeMs, graceMs, timers { setTimeout, clearTimeout }.
 function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAgeMs = NOTICE_MAX_AGE_MS, graceMs = CONNECTED_GRACE_MS,
   timers = { setTimeout: (fn, ms) => { const handle = setTimeout(fn, ms); if (handle.unref) handle.unref(); return handle; }, clearTimeout } } = {}) {
-  const owners = new Map(); // owner -> { seq, notices (oldest first), waiters: Set, devices: Map }
+  const owners = new Map(); // owner -> { seq, notices (oldest first), events: Map topic -> event, waiters: Set, devices: Map, groupTimer }
+  const engineEvents = new Map(); // topic -> { at, data }: the latest event of each engine topic, for an owner seen later
   const stateOf = owner => {
     const key = String(owner ?? '');
-    if (!owners.has(key)) owners.set(key, { seq: 0, notices: [], waiters: new Set(), devices: new Map() });
+    if (!owners.has(key)) {
+      const state = { seq: 0, notices: [], events: new Map(), waiters: new Set(), devices: new Map(), groupTimer: null };
+      owners.set(key, state);
+      for (const [topic, made] of engineEvents) store(state, topic, made.data, made.at); // the order they were made in
+    }
     return owners.get(key);
   };
   const prune = state => {
@@ -97,6 +124,8 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
   };
   const copy = notice => ({ ...notice });
   const after = (state, seq) => state.notices.filter(notice => notice.seq > seq).map(copy);
+  const eventCopy = event => (event.data === undefined ? { seq: event.seq, at: event.at, topic: event.topic } : { seq: event.seq, at: event.at, topic: event.topic, data: JSON.parse(JSON.stringify(event.data)) });
+  const eventsAfter = (state, seq) => [...state.events.values()].filter(event => event.seq > seq).sort((a, b) => a.seq - b.seq).map(eventCopy);
 
   // Adds one notice (normalizeNotice) and returns it with its seq; a poll that waits answers at once.
   function push(owner, input) {
@@ -109,29 +138,74 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
     return copy(notice);
   }
 
-  // The answer to a poll without waiting: { seq, notices } (oldest first), { reset: true, seq } when `after` is ahead of the latest seq (this server
-  // restarted since the app saw it: the app starts again from 0), and, without `after` (a first poll), { seq, notices: [] }: the app joins at the present
-  // and gets only what comes next.
-  function list(owner, afterSeq) {
+  // ---- Events ----
+  function store(state, topic, data, at) {
+    const event = { seq: state.seq + 1, at, topic };
+    if (data !== undefined) event.data = data;
+    state.seq = event.seq;
+    state.events.set(topic, event);
+    return event;
+  }
+  // The polls that read events are answered EVENT_GROUP_MS after the first event of a burst (one answer for events made close together).
+  function wakeForEvents(state) {
+    if (state.groupTimer !== null) return;
+    state.groupTimer = timers.setTimeout(() => {
+      state.groupTimer = null;
+      for (const waiter of [...state.waiters]) if (waiter.events) waiter.wake();
+    }, EVENT_GROUP_MS);
+  }
+  const checkTopic = (topic, scope) => {
+    if (EVENT_TOPICS[topic] !== scope) throw new TypeError(`An event topic of the ${scope} must be one of ${Object.keys(EVENT_TOPICS).filter(name => EVENT_TOPICS[name] === scope).join(', ')}`);
+  };
+
+  // An event of one owner (a topic of the scope `person`): replaces that topic's event; returns it. Throws TypeError for a topic or data that is not valid.
+  function event(owner, topic, data) {
+    checkTopic(topic, 'person');
+    const clean = cleanEventData(data);
     const state = stateOf(owner);
-    prune(state);
-    if (afterSeq === undefined || afterSeq === null) return { seq: state.seq, notices: [] };
-    if (afterSeq > state.seq) return { reset: true, seq: state.seq };
-    return { seq: state.seq, notices: after(state, afterSeq) };
+    const made = store(state, topic, clean, new Date(now()).toISOString());
+    wakeForEvents(state);
+    return eventCopy(made);
   }
 
-  // A poll: answers at once when there is something to say (list), else waits up to `waitMs` for the next push. Returns { promise, cancel }; cancel()
-  // (the request was closed) frees the waiter and the promise resolves with null.
-  function wait(owner, afterSeq, waitMs) {
+  // An event of the engine (a topic of the scope `engine`): made for every owner, and kept for an owner seen later.
+  function engineEvent(topic, data) {
+    checkTopic(topic, 'engine');
+    const clean = cleanEventData(data);
+    const at = new Date(now()).toISOString();
+    engineEvents.delete(topic); // the latest goes last, so an owner seen later gets them in the order they were made
+    engineEvents.set(topic, { at, data: clean });
+    for (const state of owners.values()) {
+      store(state, topic, clean, at);
+      wakeForEvents(state);
+    }
+    return { at, topic, ...(clean === undefined ? {} : { data: clean }) };
+  }
+
+  // The answer to a poll without waiting: { seq, notices } (oldest first), { reset: true, seq } when `after` is ahead of the latest seq (this server
+  // restarted since the app saw it: the app starts again from 0), and, without `after` (a first poll), { seq, notices: [] }: the app joins at the present
+  // and gets only what comes next. With `events` (a poll that reads them) the answer also has `events` (oldest first; a first poll gets none).
+  function list(owner, afterSeq, { events = false } = {}) {
     const state = stateOf(owner);
-    const first = list(owner, afterSeq);
-    if (first.reset || first.notices.length || !(waitMs > 0)) return { promise: Promise.resolve(first), cancel() {} };
+    prune(state);
+    if (afterSeq === undefined || afterSeq === null) return events ? { seq: state.seq, notices: [], events: [] } : { seq: state.seq, notices: [] };
+    if (afterSeq > state.seq) return { reset: true, seq: state.seq };
+    return events ? { seq: state.seq, notices: after(state, afterSeq), events: eventsAfter(state, afterSeq) } : { seq: state.seq, notices: after(state, afterSeq) };
+  }
+
+  // A poll: answers at once when there is something to say (list), else waits up to `waitMs` for the next push (or, with `events`, the next event).
+  // Returns { promise, cancel }; cancel() (the request was closed) frees the waiter and the promise resolves with null.
+  function wait(owner, afterSeq, waitMs, { events = false } = {}) {
+    const state = stateOf(owner);
+    const first = list(owner, afterSeq, { events });
+    if (first.reset || first.notices.length || (events && first.events.length) || !(waitMs > 0)) return { promise: Promise.resolve(first), cancel() {} };
     let settle;
     const promise = new Promise(resolve => { settle = resolve; });
     let timer = null;
     let done = false;
     const waiter = {
-      wake() { finish(list(owner, afterSeq)); },
+      events,
+      wake() { finish(list(owner, afterSeq, { events })); },
     };
     function finish(answer) {
       if (done) return;
@@ -141,7 +215,7 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
       settle(answer);
     }
     state.waiters.add(waiter);
-    timer = timers.setTimeout(() => finish(list(owner, afterSeq)), Math.min(waitMs, WAIT_MAX_SECONDS * 1000));
+    timer = timers.setTimeout(() => finish(list(owner, afterSeq, { events })), Math.min(waitMs, WAIT_MAX_SECONDS * 1000));
     return { promise, cancel() { finish(null); } };
   }
 
@@ -183,7 +257,7 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
   }
 
   return {
-    push, list, wait, begin, connected, devices,
+    push, event, engineEvent, list, wait, begin, connected, devices,
     latestSeq: owner => stateOf(owner).seq,
     size: owner => { const state = stateOf(owner); prune(state); return state.notices.length; },
     waiters: owner => stateOf(owner).waiters.size,
@@ -196,5 +270,5 @@ const defaultNotices = () => { if (!shared) shared = createAndroidNotices(); ret
 
 module.exports = {
   createAndroidNotices, defaultNotices, normalizeNotice, appFromHeaders, cleanTarget,
-  NOTICES_MAX, NOTICE_MAX_AGE_MS, CONNECTED_GRACE_MS, WAIT_MAX_SECONDS, LIMITS, KINDS, MODES,
+  NOTICES_MAX, NOTICE_MAX_AGE_MS, CONNECTED_GRACE_MS, WAIT_MAX_SECONDS, LIMITS, KINDS, MODES, EVENT_DATA_MAX_BYTES, EVENT_GROUP_MS, cleanEventData,
 };

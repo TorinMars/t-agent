@@ -64,3 +64,12 @@ test('context: nothing to send gives null; a title is one trimmed line; a missin
   assert.equal(context.T.context({ length: 1, getLine() { throw new Error('boom'); } }, ''), null);
   assert.equal(context.T.context(undefined, 5), null, 'a title that is not text is none');
 });
+
+test('hasChinese finds a CJK ideograph anywhere in the text', () => {
+  assert.equal(context.T.hasChinese('Fix this window'), false);
+  assert.equal(context.T.hasChinese(''), false);
+  assert.equal(context.T.hasChinese('Fix this window 现在'), true);
+  assert.equal(context.T.hasChinese('修复'), true);
+  assert.equal(context.T.hasChinese('café — naïve 100%'), false);
+  assert.equal(context.T.hasChinese(null), false);
+});

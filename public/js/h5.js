@@ -4580,11 +4580,12 @@
   // The box never blocks typing: while a translation runs the user can keep typing; after the send only the text that was sent is taken out of the box, and the
   // focus stays in the box. When the translation fails nothing is sent, the error is shown and the text stays in the box.
   //
-  // "Review before sending" (the switch of the Translation settings, `review_before_send` of GET /api/translate/config): the Translate button puts the English in the
-  // box and sends nothing; the person reads it, edits it and sends it with the send arrow. `review` remembers { chinese, english } while the box is still that
-  // translation: the Translate button pressed again on the unchanged English puts the Chinese back (no second request), and the send arrow sends what is in the box
-  // and, as translate-and-send does, hands the pair to the Learn collection. Clearing the box or typing something else drops it. "Review before sending" in
-  // docs/design/page-terminal-and-bottom-bar.md.
+  // "Review before sending" (the switch of the Translation settings, `review_before_send` of GET /api/translate/config): the Translate action puts the English in the
+  // box and sends nothing; the person reads it and edits it. `review` remembers { chinese, english } while the box is still that translation (or an edit of it).
+  // While it is, the Translate action (the button, or Enter from a hardware keyboard) SENDS the box as it is, with no new request, as the send arrow does, and
+  // hands the pair (the text that went out, the remembered Chinese) to the Learn collection; if the box has Chinese in it again, Translate translates as usual.
+  // Escape in the box, while it holds the unchanged English, puts the Chinese back. Clearing the box or typing something else drops the memory. "Review before
+  // sending" in docs/design/page-terminal-and-bottom-bar.md.
   let review = null;
   // Is the box still (an edit of) the translation it was given? The text kept at the start and at the end must be at least half of the shorter text.
   function stillTranslation(value) {
@@ -4609,12 +4610,8 @@
     const typed = translateInput.value;
     const text = typed.trim();
     if (translating || !text) return;
-    if (translateFirst && review && typed === review.english) { // the unchanged translation: back to the Chinese
-      const chinese = review.chinese;
-      review = null;
-      setBox(chinese);
-      return;
-    }
+    // A reviewed translation without Chinese in it: the Translate action sends the box as it is (the send arrow's path), it does not translate again.
+    if (translateFirst && stillTranslation(typed) && !TerminalTranslate.hasChinese(typed)) translateFirst = false;
     const target = session;
     if (!connected(target)) { notSent(); return; }
     const draftId = drafts ? drafts.id : '';
@@ -4639,7 +4636,7 @@
           const english = String(outgoing).replace(/\r\n?/g, '\n').trim();
           review = { chinese: typed, english };
           setBox(english);
-          tell('Translated: check it and send', 'success');
+          tell(hardwareEnter() ? 'Translated: check it, then press Enter or Translate to send. Esc puts your text back.' : 'Translated: check it, then tap Translate to send', 'success');
           return;
         }
       } else if (!typedText(typed).trim()) throw new Error('Nothing to send');
@@ -4729,6 +4726,14 @@
     else if (top - paddingTop < input.scrollTop) input.scrollTop = Math.max(0, top - paddingTop);
   }
   translateInput.addEventListener('keydown', event => {
+    // Escape on the unchanged translation of "Review before sending" puts the Chinese back (the focus stays in the box).
+    if (event.key === 'Escape' && !event.isComposing && review && !translating && translateInput.value === review.english) {
+      event.preventDefault();
+      const chinese = review.chinese;
+      review = null;
+      setBox(chinese);
+      return;
+    }
     // With a keyboard, Escape leaves the draft box for the terminal (the text stays in the box).
     if (event.key === 'Escape' && deskKeys() && !event.isComposing && session && !session.disposed) { event.preventDefault(); session.term.focus(); return; }
     if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.shiftKey) return;

@@ -396,3 +396,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.225.1 The terminal's mouse handle is wider (26px) and drawn as an outline with a transparent fill; it still takes every touch
 > v2.225.2 Review before sending: Enter or Translate sends the checked English, Esc puts the Chinese back
 > v2.226.0 Android app: a VPN with the bundled mihomo core (unmodified, GPL-3.0, its own process) and per-app lists; the subscription is set once in Settings and shared by your devices
+> v2.227.0 Android app: HTTP/HTTPS capture in the VPN (off by default, its settings and records stay on the phone), with the core now built from source as tagent-core (mihomo unmodified plus the capture, GPL-3.0); fixes the VPN not starting with a profile whose DNS block is off

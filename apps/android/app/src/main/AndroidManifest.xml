@@ -147,6 +147,15 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".CaptureActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".CaptureRecordActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".OpenSourceActivity"
             android:exported="false" />
 

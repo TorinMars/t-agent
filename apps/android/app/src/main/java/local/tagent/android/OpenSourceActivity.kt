@@ -12,9 +12,9 @@ import androidx.core.view.WindowInsetsCompat
 import local.tagent.android.core.Json
 
 /**
- * Open source notices ("Open source" in docs/design/android-vpn.md): what the VPN's core is, that it is shipped unmodified as its own program, where its exact source is,
- * and the full text of its licence (GPL-3.0). The notice and the licence text are packed into the app by scripts/android-app/fetch-mihomo.js, from the same pinned
- * version as the core.
+ * Open source notices ("Open source" in docs/design/android-vpn.md): what the VPN's core is (tagent-core: mihomo unmodified plus the capture), that it runs as its own
+ * program, where its exact source is, and the full text of its licence (GPL-3.0). The notice and the licence text are packed into the app by
+ * scripts/android-app/build-core.js with the core they describe.
  */
 class OpenSourceActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,14 +48,15 @@ class OpenSourceActivity : AppCompatActivity() {
         }
 
         val info = try {
-            Json.parse(assets.open("licenses/mihomo.json").bufferedReader().use { it.readText() }) as? Map<*, *>
+            Json.parse(assets.open("licenses/tagent-core.json").bufferedReader().use { it.readText() }) as? Map<*, *>
         } catch (e: Exception) {
             null
         }
         val version = info?.get("version") as? String ?: "?"
-        text(getString(R.string.vpn_oss_intro, version), com.google.android.material.R.style.TextAppearance_MaterialComponents_Subtitle1)
+        val mihomo = info?.get("mihomo") as? String ?: "?"
+        text(getString(R.string.vpn_oss_intro, version, mihomo), com.google.android.material.R.style.TextAppearance_MaterialComponents_Subtitle1)
         text(getString(R.string.vpn_oss_unmodified))
-        for ((label, key) in listOf(R.string.vpn_oss_source to "source_url", R.string.vpn_oss_archive to "source_archive_url")) {
+        for ((label, key) in listOf(R.string.vpn_oss_source to "source_url", R.string.vpn_oss_mihomo_source to "mihomo_source_url", R.string.vpn_oss_archive to "mihomo_source_archive_url")) {
             val address = info?.get(key) as? String ?: continue
             val link = text(getString(label) + "\n" + address)
             link.setTextColor(getColor(R.color.primary))
@@ -64,7 +65,7 @@ class OpenSourceActivity : AppCompatActivity() {
         text(getString(R.string.vpn_oss_other))
         text(getString(R.string.vpn_oss_license), com.google.android.material.R.style.TextAppearance_MaterialComponents_Subtitle2)
         val license = try {
-            assets.open("licenses/mihomo-GPL-3.0.txt").bufferedReader().use { it.readText() }
+            assets.open("licenses/tagent-core-GPL-3.0.txt").bufferedReader().use { it.readText() }
         } catch (e: Exception) {
             getString(R.string.vpn_oss_license_missing)
         }

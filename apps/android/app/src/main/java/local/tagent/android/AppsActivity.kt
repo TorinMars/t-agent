@@ -31,8 +31,15 @@ import java.util.Locale
  * and, for the last two, the list of the apps on this phone with an icon, a label, the package name, a search field and a switch for system apps. A change is
  * kept on the phone at once, sent to the engine (so every device has it), and, while the VPN is on, the tunnel is set up again after a short pause. T-Agent's own app
  * is not in the list: it is always outside the tunnel.
+ *
+ * With [EXTRA_CAPTURE] the same list picks the apps whose traffic HTTP/HTTPS capture inspects ("HTTP/HTTPS capture" in docs/design/android-vpn.md): no mode, no
+ * app ticked means every app, and the list is kept on this phone only ([CaptureStore]); while capture is on, a change sets the tunnel up again.
  */
 class AppsActivity : AppCompatActivity() {
+    companion object {
+        const val EXTRA_CAPTURE = "local.tagent.android.apps.CAPTURE"
+    }
+
     private class Entry(val packageName: String, val label: String, val system: Boolean, val installed: Boolean)
 
     private lateinit var store: VpnStore
@@ -45,6 +52,8 @@ class AppsActivity : AppCompatActivity() {
     private var query = ""
     private var showSystem = false
     private var restartPending = false
+    private var capture = false
+    private lateinit var captureStore: CaptureStore
     private val restart = Runnable {
         restartPending = false
         MihomoVpnService.restart(this)
@@ -56,8 +65,12 @@ class AppsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_apps)
         store = VpnStore(this)
         base = intent.getStringExtra(VpnActivity.EXTRA_BASE) ?: store.base
-        selection = store.apps
-        findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar).setNavigationOnClickListener { finish() }
+        captureStore = CaptureStore(this)
+        capture = intent.getBooleanExtra(EXTRA_CAPTURE, false)
+        selection = if (capture) VpnApps.selection(VpnApps.Mode.ALLOW, captureStore.settings.packages, packageName) else store.apps
+        val toolbar = findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar)
+        toolbar.setNavigationOnClickListener { finish() }
+        if (capture) toolbar.setTitle(R.string.capture_apps)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.apps_root)) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -70,6 +83,7 @@ class AppsActivity : AppCompatActivity() {
         listView.setOnItemClickListener { _, _, position, _ -> toggle(adapter.getItem(position)) }
 
         val modes = findViewById<RadioGroup>(R.id.apps_modes)
+        if (capture) modes.visibility = View.GONE
         val ids = mapOf(VpnApps.Mode.ALL to R.id.apps_mode_all, VpnApps.Mode.ALLOW to R.id.apps_mode_allow, VpnApps.Mode.DENY to R.id.apps_mode_deny)
         modes.check(ids.getValue(selection.mode))
         modes.setOnCheckedChangeListener { _, checked ->
@@ -128,7 +142,9 @@ class AppsActivity : AppCompatActivity() {
         val listed = selection.mode != VpnApps.Mode.ALL
         listView.visibility = if (listed) View.VISIBLE else View.GONE
         findViewById<View>(R.id.apps_tools).visibility = if (listed) View.VISIBLE else View.GONE
-        hint.text = when (selection.mode) {
+        hint.text = if (capture) {
+            if (selection.packages.isEmpty()) getString(R.string.capture_apps_all) else getString(R.string.vpn_apps_count, selection.packages.size)
+        } else when (selection.mode) {
             VpnApps.Mode.ALL -> getString(R.string.vpn_apps_all_hint)
             VpnApps.Mode.ALLOW -> if (selection.packages.isEmpty()) getString(R.string.vpn_apps_allow_empty) else getString(R.string.vpn_apps_count, selection.packages.size)
             VpnApps.Mode.DENY -> getString(R.string.vpn_apps_count, selection.packages.size)
@@ -143,8 +159,14 @@ class AppsActivity : AppCompatActivity() {
     private fun change(next: VpnApps.Selection) {
         if (next == selection) return
         selection = next
-        VpnSync.saveApps(this, base, next)
-        show()
+        if (capture) {
+            captureStore.settings = captureStore.settings.copy(packages = next.packages)
+            show()
+            if (!VpnRuntime.captureOn) return
+        } else {
+            VpnSync.saveApps(this, base, next)
+            show()
+        }
         // While the VPN is on, the tunnel is set up again once the person stops changing the list.
         listView.removeCallbacks(restart)
         restartPending = true

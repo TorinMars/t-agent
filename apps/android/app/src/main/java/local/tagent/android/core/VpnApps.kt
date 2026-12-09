@@ -68,6 +68,44 @@ object VpnApps {
         }
     }
 
+    /**
+     * The routing the core gets when capture widened the tunnel ("HTTP/HTTPS capture" in docs/design/android-vpn.md): the apps that were in it before keep the
+     * profile's rules, the apps that are in it only for capture connect directly, and a connection whose app is unknown is refused (never a direct leak of an
+     * app that was meant to go through a proxy). `packages` are the apps of the original choice; the service turns them into UIDs.
+     */
+    data class Routing(val mode: String, val packages: List<String>)
+
+    /** The Builder's lists with capture on, and the routing when the tunnel had to be widened for it (null when the original scope already covers it). */
+    data class CaptureScope(val scope: Scope, val routing: Routing?)
+
+    /**
+     * The tunnel while capture is on: the capture apps (`capture`; empty means every app) join it. In "all apps" nothing changes. In "all except", the capture apps
+     * are no longer kept out (every app when `capture` is empty); in "only selected", they are added (with an empty `capture`, every app: the own app is then
+     * kept out by a disallowed list instead).
+     */
+    fun captureScope(selection: Selection, own: String, capture: List<String>, installed: (String) -> Boolean = { true }): CaptureScope {
+        val base = scope(selection, own, installed)
+        val wanted = capture.filter { it != own && installed(it) }.distinct()
+        return when (selection.mode) {
+            Mode.ALL -> CaptureScope(base, null)
+            Mode.DENY -> {
+                val denied = base.disallowed.filter { it != own }
+                val kept = if (capture.isEmpty()) emptyList() else denied.filter { it !in wanted }
+                if (kept.size == denied.size) CaptureScope(base, null)
+                else CaptureScope(Scope(emptyList(), (kept + own).distinct().sorted(), false), Routing("DenySelected", denied))
+            }
+            Mode.ALLOW -> {
+                if (capture.isEmpty()) {
+                    CaptureScope(Scope(emptyList(), listOf(own), false), Routing("AcceptSelected", base.allowed))
+                } else {
+                    val added = wanted.filter { it !in base.allowed }
+                    if (added.isEmpty()) CaptureScope(base, null)
+                    else CaptureScope(Scope((base.allowed + added).distinct().sorted(), emptyList(), false), Routing("AcceptSelected", base.allowed))
+                }
+            }
+        }
+    }
+
     /** The one line under the Apps row of the VPN screen and the card's count. */
     fun summary(selection: Selection): String = when (selection.mode) {
         Mode.ALL -> "All apps"

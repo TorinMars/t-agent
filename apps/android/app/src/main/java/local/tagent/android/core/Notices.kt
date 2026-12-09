@@ -171,16 +171,23 @@ object Notices {
         NoticeChannel.CALLS -> "T-Agent: something needs you"
     }
 
-    /** The first id of a notification of a notice; 1 to 99 are the app's own (the live connection, the group, sign in again). */
+    /** The first id of a notification of a notice; 1 to 99 are the app's own (the ongoing row, the group, sign in again). */
     private const val ID_BASE = 100
     private const val ID_RANGE = 1_000_000
     private const val ID_MESSAGES = 2_000_000
 
-    /** The Android channel of the permanent "connected" notification (the three of [NoticeChannel] are for notices). */
-    const val CONNECTION_CHANNEL_ID = "connection"
+    /**
+     * The Android channel of the app's one ongoing notification, the row of the live connection and the VPN ([OngoingRows]); the channels of
+     * [NoticeChannel] are for notices. It keeps the id of the first "Connection" channel, so the person's settings for it stay.
+     */
+    const val ONGOING_CHANNEL_ID = "connection"
+
+    /** The VPN's own channel before the row was shared: deleted when the channels are made. */
+    const val RETIRED_VPN_CHANNEL_ID = "vpn"
     const val GROUP_KEY = "tagent_notices"
 
-    const val ID_CONNECTION = 1
+    /** The ongoing row: both foreground services (the live connection and the VPN) use this id, so they share one notification. */
+    const val ID_ONGOING = 1
     const val ID_GROUP = 2
     const val ID_SIGNED_OUT = 3
 

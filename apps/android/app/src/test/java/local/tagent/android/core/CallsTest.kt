@@ -121,7 +121,7 @@ class CallsTest {
     fun theCallIdIsNotOneOfTheNoticeIds() {
         assertEquals(4, Notices.ID_CALL)
         assertTrue(Notices.ID_CALL < 100)
-        assertTrue(Notices.ID_CALL !in listOf(Notices.ID_CONNECTION, Notices.ID_GROUP, Notices.ID_SIGNED_OUT))
+        assertTrue(Notices.ID_CALL !in listOf(Notices.ID_ONGOING, Notices.ID_GROUP, Notices.ID_SIGNED_OUT))
         assertTrue("the vibration is long buzzes", Calls.VIBRATION.size >= 3 && Calls.VIBRATION.drop(1).any { it >= 1000 })
     }
 }

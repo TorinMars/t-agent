@@ -16,34 +16,36 @@ import local.tagent.android.core.Notice
 import local.tagent.android.core.NoticeChannel
 import local.tagent.android.core.NoticeTarget
 import local.tagent.android.core.Notices
-import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.TargetDecision
 import java.time.Instant
 
 /**
- * The notifications of the app ("Notifications" in docs/design/android-app.md): the channels, one notification per notice, the quiet
- * "connected" notification of the live connection, "Sign in again", and the call-style alert of a notice of the mode `call` ("Calls" in the same section).
+ * The notifications of the app ("Notifications" in docs/design/android-app.md): the channels, one notification per notice, "Sign in again", and the
+ * call-style alert of a notice of the mode `call` ("Calls" in the same section).
  * What a notice means (its channel, its id, its target) is decided in core/Notices.kt and core/Calls.kt; this class only draws it. The title and text are
- * private on the lock screen: the public version says only that something needs you.
+ * private on the lock screen: the public version says only that something needs you. The ongoing row of the live connection and the VPN is drawn by
+ * [OngoingNotice].
  */
 class Notifier(context: Context) {
     private val context: Context = context.applicationContext
     private val manager = NotificationManagerCompat.from(this.context)
 
-    /** Creates the five channels (creating one again changes nothing; the person's own choices for a channel stay) and deletes the retired Calls channel. */
+    /**
+     * Creates the five channels (creating one again changes nothing; the person's own choices for a channel stay; the ongoing row's channel is made by
+     * [OngoingNotice.ensureChannel]) and deletes the retired Calls and VPN channels.
+     */
     fun createChannels() {
         val system = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         fun channel(id: String, name: Int, detail: Int, importance: Int) {
             val made = NotificationChannel(id, context.getString(name), importance)
             made.description = context.getString(detail)
             made.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-            if (importance == NotificationManager.IMPORTANCE_MIN) made.setShowBadge(false)
             system.createNotificationChannel(made)
         }
         channel(NoticeChannel.NEEDS_YOU.id, R.string.notify_channel_needs_you, R.string.notify_channel_needs_you_detail, NotificationManager.IMPORTANCE_HIGH)
         channel(NoticeChannel.UPDATES.id, R.string.notify_channel_updates, R.string.notify_channel_updates_detail, NotificationManager.IMPORTANCE_DEFAULT)
         channel(NoticeChannel.MESSAGES.id, R.string.notify_channel_messages, R.string.notify_channel_messages_detail, NotificationManager.IMPORTANCE_DEFAULT)
-        channel(Notices.CONNECTION_CHANNEL_ID, R.string.notify_channel_connection, R.string.notify_channel_connection_detail, NotificationManager.IMPORTANCE_MIN)
+        OngoingNotice.ensureChannel(context)
         // Calls: high (the heads-up and the full-screen call screen), but silent and without vibration: the app rings the call itself (CallSound,
         // "The app rings the call" in docs/design/android-calls.md), so the channel must not ring a second time on phones where a channel sound works.
         // The person may let the channel through Do Not Disturb in Android's settings for it; the app never asks for Do Not Disturb access.
@@ -66,31 +68,6 @@ class Notifier(context: Context) {
 
     /** True when Android lets the app show notifications (the permission of Android 13, the app's switch in Android). */
     fun allowed(): Boolean = manager.areNotificationsEnabled()
-
-    /** The permanent notification of the live connection, with "Turn off", which opens App settings. */
-    fun connection(state: NotifyConnection, engineName: String): Notification {
-        val text = when (state) {
-            NotifyConnection.CONNECTED -> context.getString(R.string.notify_connected, engineName)
-            NotifyConnection.UNREACHABLE -> context.getString(R.string.notify_unreachable, engineName)
-            NotifyConnection.ENGINE_TOO_OLD -> context.getString(R.string.notify_too_old, engineName)
-            NotifyConnection.MAIN_ENGINE_ONLY -> context.getString(R.string.notify_main_engine_only_state, engineName)
-            else -> context.getString(R.string.notify_connecting, engineName)
-        }
-        val settings = open(Notices.ID_CONNECTION, MainActivity.ACTION_OPEN_SETTINGS, null)
-        return NotificationCompat.Builder(context, Notices.CONNECTION_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_tagent)
-            .setContentTitle(text)
-            .setContentIntent(open(Notices.ID_CONNECTION + 1000, MainActivity.ACTION_OPEN_NOTICE, null))
-            .addAction(0, context.getString(R.string.notify_turn_off), settings)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-            .setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .build()
-    }
 
     /**
      * Shows one notice; the same key replaces the notification of the item. [bases] are the engine's addresses (a target of another engine is dropped).

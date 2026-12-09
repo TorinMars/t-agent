@@ -2,6 +2,12 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Android app: one ongoing notification for the connection and the VPN (2026-12-10)
+
+- Asked: the shade showed two T-Agent rows (the live connection and the VPN); now one. Both foreground services call `startForeground` with the same id (`Notices.ID_ONGOING`, 1) and a row built by `OngoingNotice.kt` from both states; what it shows is `OngoingRows.of` (`core/OngoingRow.kt`): the connection alone as before ("Turn off"), the VPN alone "T-Agent VPN" with its state ("Turn off VPN", tap opens the VPN screen), both: the connection's title, "VPN · Up … · Down …" as text, "Turn off VPN" and "Notification settings". One channel, "Running in the background" (id `connection` kept, importance low); the VPN's channel `vpn` is deleted. Android's handling of a shared id (the row stays while either service runs) was read in the Android 14 sources of `ActiveServices`; "The ongoing notification" in `docs/design/android-app.md`.
+- Proved: `OngoingRowTest` (every connection state with the VPN off, starting, on, with traffic), `NoticesTest` (the app's ids differ), the debug build, `test/android-app.test.js`.
+- NOT verified on a device (no emulator on this Mac). The phone must prove: one row with both on (title the connection, text the VPN's speed changing every second); "Turn off VPN" stops the VPN and the row stays with the connection alone at once; turning notifications off in App settings while the VPN runs leaves the row with "T-Agent VPN" at once; the VPN alone and the connection alone look as before; "Notification settings" opens App settings after the app lock; after a reboot with Always-on VPN the row appears (the VPN first, the connection joining it after `BOOT_COMPLETED`); with the notifications permission refused the VPN still starts; the Quick Settings tile start shows the row; on Android 14 a swiped-away row comes back when the state changes.
+
 ## Android VPN: protect diagnostics and T-Agent outside on this phone (v2.231.3)
 
 - Bug (user's phone, v2.229.1, Apps = "All apps"): the VPN did not start, "parse config error: ... can't download MMDB: ... dial tcp 104.16.179.112:443: connect: connection timed out" (twice); with T-Agent excluded it starts. No "protect:" error: the hook ran, the app answered "protected", and the connect then timed out.

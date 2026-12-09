@@ -211,6 +211,45 @@ test('the page bridge: exactly six listeners, named as the page calls them', () 
   assert.match(activity, /if \(backGuard\.blocks\(SystemClock\.uptimeMillis\(\)\)\) return/);
 });
 
+test('notifications: the live connection and the VPN share one ongoing row (one id, one channel, one builder)', () => {
+  const service = read(path.join(KOTLIN, 'NotificationService.kt'));
+  const vpn = read(path.join(KOTLIN, 'MihomoVpnService.kt'));
+  const ongoing = read(path.join(KOTLIN, 'OngoingNotice.kt'));
+  const notifier = read(path.join(KOTLIN, 'Notifier.kt'));
+  const notices = read(path.join(CORE, 'Notices.kt'));
+  // Both services go into the foreground with the same id and the row of OngoingNotice, each with its own type.
+  assert.match(service, /startForeground\(Notices\.ID_ONGOING, first, ServiceInfo\.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING\)/);
+  assert.match(service, /OngoingNotice\.forStart\(this, connection = true\)/);
+  assert.match(vpn, /ServiceCompat\.startForeground\(this, Notices\.ID_ONGOING, OngoingNotice\.forStart\(this, vpn = true\), [^\n]*FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED/);
+  // A state change of either side and the stop of either posts the row again from both states; the VPN leaves the row with STOP_FOREGROUND_REMOVE and
+  // posts it again at once (Android keeps a row another foreground service of the app still uses).
+  assert.match(service, /publish\(next\)\s*OngoingNotice\.refresh\(this\)/);
+  assert.match(service, /publish\(NotifyConnection\.OFF\)\s*\/\/[^\n]*\n\s*OngoingNotice\.refresh\(this\)\s*super\.onDestroy\(\)/);
+  assert.match(vpn, /STOP_FOREGROUND_REMOVE\)\s*OngoingNotice\.refresh\(this\)\s*stopSelf\(\)/);
+  assert.match(vpn, /private fun showNotification\(\) = OngoingNotice\.refresh\(this\)/);
+  // No second id, no channel of its own, no notification built anywhere else.
+  for (const [name, text] of [['NotificationService.kt', service], ['MihomoVpnService.kt', vpn], ['Notifier.kt', notifier]]) {
+    assert.doesNotMatch(text, /NotificationChannel\(\s*CHANNEL|NOTIFICATION_ID|4711|ID_CONNECTION|CONNECTION_CHANNEL_ID|fun connection\(/, `${name} has an ongoing notification of its own`);
+  }
+  assert.match(notices, /const val ID_ONGOING = 1\b/);
+  assert.match(notices, /const val ONGOING_CHANNEL_ID = "connection"/);
+  assert.match(notices, /const val RETIRED_VPN_CHANNEL_ID = "vpn"/);
+  // One channel, low (Android raises a foreground service's min channel to low anyway), the retired VPN channel deleted; the row reads both states.
+  assert.match(ongoing, /NotificationChannel\(Notices\.ONGOING_CHANNEL_ID, [^\n]*IMPORTANCE_LOW\)/);
+  assert.match(ongoing, /deleteNotificationChannel\(Notices\.RETIRED_VPN_CHANNEL_ID\)/);
+  assert.match(ongoing, /OngoingRows\.of\(/);
+  assert.match(ongoing, /NotificationService\.state/);
+  assert.match(ongoing, /VpnRuntime\.status/);
+  assert.match(ongoing, /if \(row == shown\) return/);
+  for (const text of ['setOngoing(true)', 'setSilent(true)', 'VISIBILITY_SECRET', 'CATEGORY_SERVICE', 'FLAG_IMMUTABLE', 'MihomoVpnService.ACTION_STOP', 'MainActivity.ACTION_OPEN_SETTINGS', 'VpnActivity::class.java']) {
+    assert.ok(ongoing.includes(text), `OngoingNotice.kt lacks ${text}`);
+  }
+  assert.doesNotMatch(ongoing, /FLAG_MUTABLE/);
+  // The decision is pure and tested on the JVM.
+  assert.match(read(path.join(CORE, 'OngoingRow.kt')), /fun of\(connection: NotifyConnection, engineName: String, vpn: VpnPhase, traffic: MihomoApi\.Traffic\?\): OngoingRow\?/);
+  assert.ok(fs.existsSync(path.join(FOLDER, 'app', 'src', 'test', 'java', 'local', 'tagent', 'android', 'core', 'OngoingRowTest.kt')));
+});
+
 test('notifications: a foreground service of the type remoteMessaging keeps a long poll to the engine, with its own permissions, receiver and channels', () => {
   const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
   for (const permission of ['FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_REMOTE_MESSAGING', 'POST_NOTIFICATIONS', 'RECEIVE_BOOT_COMPLETED']) {
@@ -236,14 +275,14 @@ test('notifications: a foreground service of the type remoteMessaging keeps a lo
   assert.match(read(path.join(KOTLIN, 'BootReceiver.kt')), /ACTION_BOOT_COMPLETED[\s\S]*ACTION_MY_PACKAGE_REPLACED/);
   // The four channels, a private lock screen, one notification per key, grouped, immutable pending intents with an explicit component.
   const notifier = read(path.join(KOTLIN, 'Notifier.kt'));
-  for (const text of ['IMPORTANCE_HIGH', 'IMPORTANCE_DEFAULT', 'IMPORTANCE_MIN', 'VISIBILITY_PRIVATE', 'setPublicVersion', 'setGroupSummary', 'FLAG_IMMUTABLE', 'MainActivity::class.java']) {
+  for (const text of ['IMPORTANCE_HIGH', 'IMPORTANCE_DEFAULT', 'VISIBILITY_PRIVATE', 'setPublicVersion', 'setGroupSummary', 'FLAG_IMMUTABLE', 'MainActivity::class.java', 'OngoingNotice.ensureChannel(context)']) {
     assert.ok(notifier.includes(text), `Notifier.kt lacks ${text}`);
   }
   assert.doesNotMatch(notifier, /FLAG_MUTABLE/);
   const notices = read(path.join(CORE, 'Notices.kt'));
   for (const id of ['needs_you', 'updates', 'messages', 'connection']) assert.ok(notices.includes(`"${id}"`), `no channel ${id}`);
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
-  for (const text of ['>Needs you<', '>Updates<', '>Messages<', '>Connection<', 'T-Agent connected to %1$s', '>Turn off<', 'Sign in again in T-Agent', 'Allow running in the background', 'Send a test notification']) {
+  for (const text of ['>Needs you<', '>Updates<', '>Messages<', '>Running in the background<', 'T-Agent connected to %1$s', '>Turn off<', '>Turn off VPN<', '>Notification settings<', 'Sign in again in T-Agent', 'Allow running in the background', 'Send a test notification']) {
     assert.ok(strings.includes(text), `strings.xml lacks ${text}`);
   }
   assert.match(read(path.join(MAIN, 'res', 'drawable', 'ic_stat_tagent.xml')), /<vector[\s\S]*#FFFFFF/);

@@ -21,8 +21,9 @@ class VpnConfigException(message: String) : Exception(message)
  *   controller, no UI folder, no proxy listeners (`port`, `socks-port`, `mixed-port`, `redir-port`, `tproxy-port`, `listeners`), no LAN access;
  * - no process lookup (`find-process-mode: off`: Android forbids it), no interface detection or binding (the core's own sockets bypass the tunnel because the
  *   app is outside it), the choice of a proxy in a group is kept between runs (`profile.store-selected`, in the core's folder on this phone: which proxy is
- *   chosen is a per-device choice, like the running core it belongs to; the proxies one phone reaches best are not those of another network), and a DNS block
- *   is added when the profile has none.
+ *   chosen is a per-device choice, like the running core it belongs to; the proxies one phone reaches best are not those of another network), and the DNS block
+ *   is turned on and completed from [defaultDns] (every key the profile lacks; its own keys stay), or added when the profile has none: mihomo refuses DNS that
+ *   is on without a nameserver, and a profile often has just `dns: { enable: false }`.
  */
 object VpnConfig {
     /** What the Builder of the VpnService sets up; the core's tun device must say the same. */
@@ -83,6 +84,11 @@ object VpnConfig {
         } else {
             dns["enable"] = true
             dns.remove("listen") // nothing but the tunnel needs to reach it
+            // A key that is missing, null or an empty list is taken from the defaults ("nameserver cannot be empty" otherwise).
+            for ((key, value) in defaultDns()) {
+                val own = dns[key]
+                if (own == null || (own is List<*> && own.isEmpty()) || (own is String && own.isBlank())) dns[key] = value
+            }
         }
         return Dump(DumpSettings.builder().setDefaultFlowStyle(FlowStyle.BLOCK).setWidth(Int.MAX_VALUE).build()).dumpToString(root)
     }

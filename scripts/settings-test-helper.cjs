@@ -77,4 +77,35 @@ async function engineActions(target, engine) {
   return names;
 }
 
-module.exports = { openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions, wideLayout };
+// Opens the page of a plugin of the Plugin market (PluginMarketGroup.jsx, PluginPage.jsx; "The Plugin market" in docs/design/plugin-market.md): `id` is
+// the id of its row ('feature:browser', 'feature:attention', 'feature:learn', 'telegram', 'claude', 'widget', a market plugin's name). The row is taken from
+// the Installed tab, or from the Market tab for a plugin that is not installed; the page is drawn over the Settings page. Returns the page's locator.
+const pluginPage = (target, id) => target.locator(`.h5-plugin-page[data-page="${id}"]`).last();
+async function openPluginPage(target, id) {
+  if (await pluginPage(target, id).isVisible().catch(() => false)) return pluginPage(target, id); // already open
+  await openGroup(target, 'plugins');
+  const installed = target.locator(`#h5-plugins-installed .h5-catalog-row[data-id="${id}"] .h5-catalog-open`);
+  await target.locator('#h5-plugins-installed, #h5-plugins-panel-installed .h5-setting-hint').first().waitFor({ state: 'visible' });
+  await installed.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  if (!(await installed.count())) {
+    await target.locator('#h5-plugins-tab-market').click();
+    await target.locator(`#h5-market-list .h5-catalog-row[data-id="${id}"] .h5-catalog-open`).click();
+  } else {
+    await installed.scrollIntoViewIfNeeded();
+    await installed.click();
+  }
+  const page = pluginPage(target, id);
+  await page.waitFor({ state: 'visible' });
+  await settled(pageOf(target));
+  return page;
+}
+// Back from the page on top (to the page under it, or to the Plugin market).
+async function closePluginPage(target) {
+  const count = await target.locator('.h5-plugin-page').count();
+  if (!count) return;
+  await target.locator('.h5-plugin-page').last().locator('.h5-plugin-page-back').click();
+  await target.waitForFunction(before => document.querySelectorAll('.h5-plugin-page').length < before, count);
+  await settled(pageOf(target));
+}
+
+module.exports = { openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions, wideLayout, openPluginPage, closePluginPage, pluginPage };

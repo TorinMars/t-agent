@@ -1,7 +1,7 @@
 // Browser test of a linked device's tab at the top of the settings sheet (scripts/h5-shell/DeviceTarget.jsx, SettingsTabs.jsx, settings-tabs.mjs,
 // device-target.mjs) in real Chromium, with the server mocked:
 // - phone 390: the tabs are Shared, This device, K01 and an older device (disabled, "Update Old Mac first"); the K01 tab makes the per-device parts
-//   read and write through /api/device-settings/2/... (peer file access, working directory, agent skills, the desktop window switch), the
+//   read and write through /api/device-settings/2/... (peer file access, working directory, the plugins on K01), the
 //   pills that would only repeat "K01 only" are left out, the shared parts are not in the tab (Shared reads and saves this device's /api routes, the
 //   window language too), and the parts that cannot be changed from here (link a device, Advanced, access mode, authenticator, CLI tokens, setup
 //   guide, listeners) show "Open K01's own page to change this". Nothing is wider than the screen.
@@ -19,7 +19,7 @@
 // H5_SHOT_DIR=<dir> saves 390px (3x) screenshots of the sheet with K01 chosen.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup: openSettingsGroup, backToList, groupShown } = require('./settings-test-helper.cjs');
+const { openGroup: openSettingsGroup, backToList, groupShown, openPluginPage, closePluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -71,6 +71,8 @@ function mockServer({ devices, scopes, brokenStorage, peers, tier }) {
     '/api/attention/plugins': { listeners: [{ name: 'claude', version: '1.0.0', description: 'Claude', loaded: true, error: null, enabled: true, statuses: {} }], notifiers: [] },
     '/api/attention/widget/settings': { enabled: true, language: 'auto', platform_supported: true, swiftc: true, running: true, building: false, last_error: null },
     '/api/attention/market': { plugins: [] },
+    '/api/plugin-market/status': { supported: true, instance_id: 'i-home', name: 'Home Mac', plugins: [{ name: 'claude', kind: 'listener', builtIn: true, installed: true, version: '1.0.0', state: 'builtin' }, { name: 'widget', kind: 'notifier', builtIn: true, installed: true, version: '1.0.0', state: 'builtin' }] },
+    '/api/plugin-market/installed': { plugins: {} },
   };
   // K01, through the link.
   window.k01 = {
@@ -79,6 +81,7 @@ function mockServer({ devices, scopes, brokenStorage, peers, tier }) {
     '/peer-fs/settings': { enabled: true },
     '/agent-skills': skills('/Users/k'),
     '/attention/widget/settings': { enabled: false, language: 'auto', platform_supported: true, swiftc: true, running: false, building: false, last_error: null },
+    '/plugin-market/status': { supported: true, instance_id: 'i-k01', name: 'K01', plugins: [{ name: 'claude', kind: 'listener', builtIn: true, installed: true, version: '1.0.0', state: 'builtin' }, { name: 'word-count', kind: 'listener', builtIn: false, installed: true, version: '0.3.0', origin: 'index', state: 'installed' }, { name: 'pager', kind: 'notifier', builtIn: false, installed: false, version: '', state: 'failed', code: 'GIT_FAILED', message: 'git fetch failed' }] },
   };
   window.fetch = async (url, options = {}) => {
     const method = options.method || 'GET';
@@ -194,7 +197,7 @@ async function testChooseK01(browser) {
   assert.equal(await page.evaluate(() => localStorage.getItem('t-agent.settings-tab')), '2');
   assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'nothing of Translation is per device');
 
-  // Info and Plugin management: the working directory and the skills are K01's; the upload settings are not in this tab.
+  // Info: the working directory and the plugins are K01's; the upload settings are not in this tab.
   await toggleGroup(page, 'info');
   await page.waitForFunction(() => document.getElementById('h5-workdir').value === '/k01/work');
   assert.equal(await page.locator('#h5-sec-workdir .h5-scope').count(), 0, 'no pill repeats "K01 only"');
@@ -205,14 +208,15 @@ async function testChooseK01(browser) {
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/device-settings/2/auth/settings'));
   assert.equal((await callsTo(page, '/auth/settings')).length, 0, 'not saved on this device');
   await assertFits(page, 'Info on K01');
+  // "Plugins on this device": K01's plugins of the market and their state, read through the link; a row opens the plugin's page in Shared.
+  await page.locator('#h5-device-plugins-line').waitFor();
+  assert.equal(await page.locator('#h5-device-plugins-line').innerText(), '1 plugin installed · 1 failed to install');
+  assert.deepEqual(await page.locator('#h5-device-plugins .h5-device-plugin').evaluateAll(rows => rows.map(row => [row.dataset.name, row.dataset.state])), [['word-count', 'installed'], ['pager', 'failed']]);
+  assert.ok((await callsTo(page, '/api/device-settings/2/plugin-market/status')).length > 0);
+  assert.equal((await callsTo(page, '/api/plugin-market/status')).length, 0, 'not this device\'s');
   await shot(page, 'device-settings-info');
   await toggleGroup(page, 'info');
-  await toggleGroup(page, 'plugin-management');
-  await page.waitForFunction(() => document.querySelector('.h5-skill-path') && document.querySelector('.h5-skill-path').textContent.startsWith('/Users/k'));
-  await page.locator('#h5-agent-skill-install-tcli').tap();
-  await page.waitForFunction(() => window.calls.some(call => call.method === 'POST' && call.url === '/api/device-settings/2/agent-skills/tcli/install'));
-  await assertFits(page, 'Plugin management on K01');
-  await shot(page, 'device-settings-tasks');
+  assert.equal(await page.locator('#h5-set-agent-skills, #h5-set-plugin-management').count(), 0, 'no group of plugins in a device tab');
 
   // Devices: peer file access is K01's; linking and Advanced are changed on K01's own page; device names stay this device's.
   await toggleGroup(page, 'connection');
@@ -234,16 +238,8 @@ async function testChooseK01(browser) {
   await shot(page, 'device-settings-devices');
   await toggleGroup(page, 'connection');
 
-  // Plugin management: the window switch is K01's and the listeners are a note; the guide and the window language are in Shared, the CLI tokens a note of Account and security.
-  await toggleGroup(page, 'plugin-management');
-  await page.waitForFunction(() => document.getElementById('h5-attention-widget-enabled') && document.getElementById('h5-attention-widget-enabled').checked === false);
-  assert.ok((await callsTo(page, '/api/device-settings/2/attention/widget/settings')).length > 0);
-  assert.equal(await page.locator('#h5-plugins-listeners-remote').innerText(), 'Open K01’s own page to change this');
-  assert.equal(await page.locator('#h5-attention-widget-language').count(), 0);
-  assert.equal(await page.locator('#h5-guide-settings-remote').count(), 0, 'the setup guide is in Shared');
-  assert.equal(await page.locator('#h5-plugins-shared').count(), 0, 'the notifiers are in Shared');
-  assert.equal(await page.locator('#h5-plugins-tab-market').count(), 0, 'no marketplace of this device in K01\'s tab');
-  await toggleGroup(page, 'plugin-management');
+  // The plugins and their pages are in Shared (Plugin market); K01's tab has nothing of them but the line in Info.
+  assert.equal(await page.locator('#h5-attention-widget-language, #h5-attention-widget-enabled, #h5-guide-settings-remote, #h5-plugins-tab-market').count(), 0);
 
   // Account and security: notes only.
   await toggleGroup(page, 'account-security');
@@ -261,12 +257,15 @@ async function testChooseK01(browser) {
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
   assert.ok((await callsTo(page, '/api/oss/config')).length > 0, 'shared parts read this device');
   await toggleGroup(page, 'alibaba-cloud');
-  await toggleGroup(page, 'plugins');
+  // The Desktop window's page: the shared language and the switch of this device (the engine that serves the page), both saved here.
+  await openPluginPage(page, 'widget');
   await page.locator('#h5-attention-widget-language').waitFor();
   await page.locator('#h5-attention-widget-language').selectOption('zh');
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/attention/widget/settings' && call.body.language === 'zh'));
   assert.equal((await page.evaluate(() => window.calls.filter(call => call.method === 'PUT' && call.url.startsWith('/api/device-settings/') && call.body && call.body.language))).length, 0, 'the shared language is saved here');
-  assert.equal(await page.locator('#h5-attention-widget-enabled').count(), 0, 'the switch is in the device tabs');
+  await page.locator('#h5-attention-widget-enabled').waitFor();
+  assert.equal(await page.isChecked('#h5-attention-widget-enabled'), true, 'this device\'s switch, not K01\'s');
+  await closePluginPage(page);
   await toggleGroup(page, 'plugins');
 
   // This device: the parts read this device again.

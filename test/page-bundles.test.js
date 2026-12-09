@@ -31,7 +31,7 @@ test('the first screen loads the shell and a few chunks, much less than the old 
   assert.ok(eager.length <= 4, `the shell and at most three chunks: ${eager}`);
   // The byte limit of the first screen (762 KiB) was cancelled on 2026-11-30 at the user's request; the chunk count and the screens that stay out of it are still checked.
   const text = eager.map(read).join('\n');
-  for (const [marker, screen] of [['h5-usage-layout', 'the Usage data group'], ['.MuiSwitch-switchBase,.MuiCheckbox-root', 'the usage data recorder'], ['h5-settings-tabs', 'Settings'], ['h5-attention-reject', 'the T-Attention panel'], ['h5-design-outline', 'the design sheet'], ['h5-files-tree', 'the file tree'], ['registerAttentionSettings needs', 'the T-Attention settings slots'], ['h5-learn-pool', 'the Learn page'], ['h5-update-auto-switch', 'the Update dialog'], ['h5-copy-wrap-hint', 'the copy view and the other terminal dialogs'], ['h5-vscode-license', 'the VS Code launcher']]) {
+  for (const [marker, screen] of [['h5-usage-layout', 'the Usage data group'], ['.MuiSwitch-switchBase,.MuiCheckbox-root', 'the usage data recorder'], ['h5-settings-tabs', 'Settings'], ['h5-attention-reject', 'the T-Attention panel'], ['h5-design-outline', 'the design sheet'], ['h5-files-tree', 'the file tree'], ['h5-plugin-page-body', 'the plugin pages of the Plugin market'], ['h5-learn-pool', 'the Learn page'], ['h5-update-auto-switch', 'the Update dialog'], ['h5-copy-wrap-hint', 'the copy view and the other terminal dialogs'], ['h5-vscode-license', 'the VS Code launcher']]) {
     assert.ok(!text.includes(marker), `${screen} is not in the first download`);
   }
   // React (react-dom) is there once, in a chunk.

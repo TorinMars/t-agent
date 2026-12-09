@@ -13,11 +13,10 @@ import { AttentionGuide } from './AttentionGuide.jsx';
 import { ScopeLabel, ScopedHeading, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { LocalOnly } from './DeviceTarget.jsx';
 
-// The parts that came from the old "T-Attention" group of the settings sheet, drawn by the groups of SettingsGroups.jsx: the setup guide, the AI summary and the
-// notifiers (Plugin market, Shared tab), the reminders of this page (the in-page notice and the sound; remembered in this browser: Sound and vibration) and the
-// CLI tokens (`Authorization: Bearer tatt_...` for the `t-attention` CLI and the listener plugins; only /api/attention* accepts them: Account and security).
-// The token endpoints take the browser session only. A new token is shown once, here, and never again. The components other parts registered
-// (attention-slots.mjs: the plugin list, the desktop window) are drawn by SettingsGroups.jsx too.
+// The parts that came from the old "T-Attention" group of the settings sheet: the setup guide and the AI summary (the T-Attention page of the Plugin market,
+// PluginPage.jsx), the reminders of this page (the in-page notice and the sound; remembered in this browser: Sound and vibration) and the CLI tokens
+// (`Authorization: Bearer tatt_...` for the `t-attention` CLI and the listener plugins; only /api/attention* accepts them: Account and security).
+// The token endpoints take the browser session only. A new token is shown once, here, and never again.
 const when = value => { const at = Date.parse(value || ''); return Number.isFinite(at) ? new Date(at).toLocaleString() : ''; };
 
 export function TokenList({ opened }) {

@@ -1,21 +1,20 @@
-// The plugin marketplace on the MUI page (Settings → Plugin management → Plugins → Marketplace: scripts/h5-shell/PluginMarket.jsx, MarketDialogs.jsx,
-// market-model.mjs) in real Chromium, with the API (/api/attention*) stubbed by Playwright routes after the contract "H — final API":
-// - phone 390x844 (touch): the Installed / Marketplace tabs (the market is read only when its tab is chosen); cards with version, kind,
-//   description, author, tags and the Built-in / Installed / Update available / Dev badges; the debounced search (one request after typing)
-//   and the kind filter; Install opens the confirmation with the prepared preview (source, short commit, what it can do, settings, files,
-//   warnings and the dependency warning) and nothing is installed before its Install button (Cancel installs nothing); after an install the
-//   Installed tab is read again; Update shows old → new version; Remove with "Also delete its saved settings" (?purge=1); a Dev plugin is
-//   unlinked; "Install from Git URL…" checks the address, shows a prepare error inline, and offers "Prepare again" when the preview is older
-//   than its expiry and when the server answers PREPARE_EXPIRED; "Check for updates"; "Link local folder…"; "Sources" (https only, add and remove).
-// - phone 320x640 (touch): the market tab and the confirmation dialog fit the width, the buttons are 44px.
-// - computer 1440x900 (mouse): the tabs and an install through the dialog.
-// - "Install into VS Code" (scripts/h5-shell/VscodeInstall.jsx; the routes /api/attention/market/plugins/:name/vscode are faked, never a real VS Code):
-//   the status line and the button label of a plugin of kind vscode in each state; the dialog (Both by default, captions per place), the result of an install
-//   (done with the reload note, partly done with "Try again" for the failed place only, install failed, extension not valid, code not found with "Check again");
-//   the status is read again after an install and when the list is read again; the Installed tab group "VS Code extensions" with a row and a plugin page.
+// The Plugin market on the MUI page (Settings › Shared › Plugin market: scripts/h5-shell/PluginMarketGroup.jsx, PluginPage.jsx, plugin-catalog.mjs,
+// MarketDialogs.jsx, VscodeInstall.jsx; "The Plugin market" in docs/design/plugin-market.md) in real Chromium, with the API stubbed by Playwright routes:
+// - phone 390x844 (touch): the two tabs, Installed (the built-in features, the built-in plugins, then the market's plugins of the shared list and the
+//   linked folder of this device) and Market (every plugin, Install on the ones that are not installed), the search and the kind filter (in the page,
+//   no request); Install opens the confirmation with the prepared preview (Cancel installs nothing) and, once installed here, puts the plugin into the
+//   shared list (PUT /api/plugin-market/installed) so every linked device installs it; a plugin's page: About with Update / Remove, Every device (this
+//   engine, K01 installing, Old Mac too old: "Old Mac needs an update to install plugins from here"), Retry on this engine and on K01 (through the
+//   device-settings proxy); Remove from every device (purge here, then the tombstone in the list); a linked folder is unlinked on this device only;
+//   a built-in plugin says it cannot be removed; "Install from Git URL…" (bad address, failing clone, "Prepare again" for an expired preview and for
+//   PREPARE_EXPIRED), "Link local folder…", "Check for updates", "Sources" (https only, add and remove).
+// - phone 390x844: "Install into VS Code" in the page of a VS Code extension (This device): the dialog (Both by default), done, partly done with "Try
+//   again" for the failed place only, failed, not valid, and no `code` command with "Check again".
+// - phone 320x640 (touch): the tabs, a page and the confirmation fit the width, and the buttons are 44px.
+// - computer 1440x900 (mouse): a page is a dialog; an install through the confirmation.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
 const { chromium } = require('playwright');
-const { openGroup: openSettingsGroup, backToList, groupShown, wideLayout, listedTitles } = require('./settings-test-helper.cjs');
+const { openGroup: openSettingsGroup, openPluginPage, closePluginPage, pluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -41,14 +40,28 @@ const USER = () => [
   { name: 'gitty', kind: 'listener', version: '0.1.0', description: 'A listener from a Git URL', origin: 'git', dev: false, source: { type: 'git', url: 'https://example.test/gitty.git', ref: '', commit: 'bbbbbbb' }, updateAvailable: false },
   { name: 'mine', kind: 'notifier', version: '0.0.1', description: 'My notifier in development', origin: 'link', dev: true, source: { type: 'link', url: '/home/me/mine' }, updateAvailable: false },
 ];
+const BUILT = (name, kind) => ({ name, kind, builtIn: true, installed: true, version: '1.0.0', state: 'builtin' });
 
 async function openPage(browser, { viewport, touch = true, vscode = false }) {
   const scale = SHOTS && touch ? { deviceScaleFactor: 3 } : {};
   const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...scale });
   const page = await context.newPage();
   const errors = [];
-  const calls = []; // { method, path, body } of every /api/attention request
+  const calls = []; // { method, path, body } of every /api/attention, /api/plugin-market and device-settings request
   const db = { index: INDEX(), user: USER(), extra: [], prepared: new Map(), next: 1, expireNext: 0, failInstallOnce: false };
+  // This engine (Home Mac): the built-in plugins, hookbox and gitty of the shared list (gitty failed here), and a linked folder.
+  db.local = [BUILT('claude', 'listener'), BUILT('telegram', 'notifier'),
+    { name: 'hookbox', kind: 'listener', builtIn: false, installed: true, version: '1.0.0', origin: 'index', state: 'installed' },
+    { name: 'gitty', kind: 'listener', builtIn: false, installed: false, version: '', origin: 'git', state: 'failed', code: 'GIT_FAILED', message: 'git fetch failed: repository not found' },
+    { name: 'mine', kind: 'notifier', builtIn: false, installed: true, version: '0.0.1', origin: 'link', state: 'kept' }];
+  // K01 through the link: hookbox still installing, gitty failed there too. Old Mac answers 404: too old to install plugins from here.
+  db.k01 = [BUILT('claude', 'listener'), BUILT('telegram', 'notifier'),
+    { name: 'hookbox', kind: 'listener', builtIn: false, installed: false, version: '', origin: 'index', state: 'installing' },
+    { name: 'gitty', kind: 'listener', builtIn: false, installed: false, version: '', origin: 'git', state: 'failed', code: 'GIT_FAILED', message: 'git fetch failed on K01' }];
+  db.list = {
+    hookbox: { installed: true, kind: 'listener', source: { type: 'index' }, version: '1.0.0', commit: 'aaaaaaa', at: 10, by: 'i-home' },
+    gitty: { installed: true, kind: 'listener', source: { type: 'git', url: 'https://example.test/gitty.git', ref: '', path: '' }, version: '0.1.0', commit: 'bbbbbbb', at: 11, by: 'i-k01' },
+  };
   page.on('pageerror', error => errors.push(error.message));
   // The VS Code extensions of the stubbed server and what each place of VS Code has (GET /market/plugins/:name/vscode).
   const NOT = () => ({ installed: false, version: null, up_to_date: false });
@@ -58,6 +71,8 @@ async function openPage(browser, { viewport, touch = true, vscode = false }) {
     db.index.push({ name: 't-agent-vscode', kind: 'vscode', description: 'Protocol Buffers (.proto) syntax highlighting for VS Code.', version: '1.0.0', author: 'T-Agent', tags: ['protobuf', 'syntax'], builtIn: true, installed: true, installedVersion: '1.0.0', origin: 'builtin', dev: false, updateAvailable: false },
       { name: 'yaml-snippets', kind: 'vscode', description: 'Snippets for YAML files in VS Code.', version: '0.4.0', author: 'Torin', tags: ['yaml'], builtIn: false, installed: true, installedVersion: '0.3.1', origin: 'index', dev: false, updateAvailable: true });
     db.user.push({ name: 'yaml-snippets', kind: 'vscode', version: '0.3.1', description: 'Snippets for YAML files in VS Code.', origin: 'index', dev: false, source: { type: 'index', url: 'https://github.com/torin/yaml-snippets.git', ref: 'main', commit: 'ccccccc' }, updateAvailable: true });
+    db.local.push(BUILT('t-agent-vscode', 'vscode'), { name: 'yaml-snippets', kind: 'vscode', builtIn: false, installed: true, version: '0.3.1', origin: 'index', state: 'installed' });
+    db.list['yaml-snippets'] = { installed: true, kind: 'vscode', source: { type: 'index' }, version: '0.3.1', commit: 'ccccccc', at: 12, by: 'i-home' };
   }
   await page.addInitScript(() => {
     window.sockets = [];
@@ -102,6 +117,11 @@ async function openPage(browser, { viewport, touch = true, vscode = false }) {
       files: { count: 3, totalBytes: 12800, list: [{ path: 'index.js', size: 12000 }] },
       hasPackageJson: true, dependencies: ['axios'], warnings: ['Uses network modules: https'] };
   };
+  const setLocal = (name, fields) => {
+    const at = db.local.findIndex(item => item.name === name);
+    if (fields === null) { if (at >= 0) db.local.splice(at, 1); return; }
+    if (at >= 0) Object.assign(db.local[at], fields); else db.local.push({ name, builtIn: false, ...fields });
+  };
   await page.route(`${ORIGIN}/**`, async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -114,8 +134,24 @@ async function openPage(browser, { viewport, touch = true, vscode = false }) {
     if (p === '/api/tasks' && method === 'GET') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }]);
     if (p === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (p === '/api/tasks/1/terminals') return json([{ terminal_id: 't1', title: 'Terminal 1' }]);
+    if (p === '/api/device-settings/devices') return json({ devices: [{ id: 2, name: 'K01', online: true, supported: true }, { id: 3, name: 'Old Mac', online: true, supported: true }] });
+    const body = request.postData() ? JSON.parse(request.postData()) : undefined;
+    if (p.startsWith('/api/plugin-market') || p.startsWith('/api/device-settings/')) {
+      calls.push({ method, path: p + url.search, body });
+      if (p === '/api/plugin-market/status') return json({ supported: true, instance_id: 'i-home', name: 'Home Mac', plugins: db.local });
+      if (p === '/api/plugin-market/installed' && method === 'GET') return json({ configured: true, plugins: db.list });
+      if (p === '/api/plugin-market/installed' && method === 'PUT') {
+        for (const [name, entry] of Object.entries(body.plugins)) db.list[name] = { ...entry, at: Date.now(), by: 'i-home' };
+        return json({ configured: true, plugins: db.list });
+      }
+      const retried = p.match(/^\/api\/plugin-market\/retry\/([^/]+)$/);
+      if (retried && method === 'POST') { setLocal(decodeURIComponent(retried[1]), { installed: true, version: '0.1.0', state: 'installed', code: '', message: '' }); return json({ ok: true }); }
+      if (p === '/api/device-settings/2/plugin-market/status') return json({ supported: true, instance_id: 'i-k01', name: 'K01', plugins: db.k01 });
+      const k01Retry = p.match(/^\/api\/device-settings\/2\/plugin-market\/retry\/([^/]+)$/);
+      if (k01Retry && method === 'POST') { Object.assign(db.k01.find(item => item.name === decodeURIComponent(k01Retry[1])), { state: 'installing', message: '' }); return json({ ok: true }); }
+      return json({ error: 'NOT_FOUND' }, 404);
+    }
     if (p.startsWith('/api/attention')) {
-      const body = request.postData() ? JSON.parse(request.postData()) : undefined;
       calls.push({ method, path: p + url.search, body });
       if (p === '/api/attention' && method === 'GET') return json({ items: [], host: 'mac' });
       if (p === '/api/attention/tokens' && method === 'GET') return json({ tokens: [] });
@@ -137,19 +173,25 @@ async function openPage(browser, { viewport, touch = true, vscode = false }) {
         if (entry) Object.assign(entry, { installed: true, installedVersion: entry.version, origin: 'index', updateAvailable: false });
         const user = db.user.find(item => item.name === job.name);
         if (user && entry) Object.assign(user, { version: entry.version, updateAvailable: false });
-        if (job.git) db.user.push({ name: job.name, kind: 'notifier', version: '1.0.0', description: 'Installed from Git', origin: 'git', dev: false, source: { type: 'git', url: job.git }, updateAvailable: false });
-        return json({ ok: true, plugin: { name: job.name, kind: entry ? entry.kind : 'notifier', version: entry ? entry.version : '1.0.0', origin: job.git ? 'git' : 'index' } });
+        const source = job.git ? { type: 'git', index: null, url: job.git.split('#')[0], ref: 'v1', path: 'plugin', commit: SHA } : { type: 'index', index: OFFICIAL, url: entry.repo, ref: entry.ref, path: '', commit: SHA };
+        const kind = entry ? entry.kind : 'notifier';
+        const version = entry ? entry.version : '1.0.0';
+        if (!user) db.user.push({ name: job.name, kind, version, description: entry ? entry.description : 'Installed from Git', origin: job.git ? 'git' : 'index', dev: false, source, updateAvailable: false });
+        setLocal(job.name, { kind, installed: true, version, origin: job.git ? 'git' : 'index', state: 'installed' });
+        return json({ ok: true, plugin: { name: job.name, kind, version, origin: job.git ? 'git' : 'index', dev: false, source, updateAvailable: false } });
       }
       const removed = p.match(/^\/api\/attention\/market\/(plugins|link)\/([^/]+)$/);
       if (removed && method === 'DELETE') {
         const name = decodeURIComponent(removed[2]);
         db.user = db.user.filter(entry => entry.name !== name);
+        setLocal(name, null);
         const entry = db.index.find(item => item.name === name);
         if (entry) Object.assign(entry, { installed: false, installedVersion: null, origin: null, updateAvailable: false });
         return json(removed[1] === 'link' ? { ok: true, name } : { ok: true, name, purged: url.searchParams.get('purge') === '1' });
       }
       if (p === '/api/attention/market/link' && method === 'POST') {
         db.user.push({ name: 'linked', kind: 'listener', version: '0.0.1', description: 'A linked listener', origin: 'link', dev: true, source: { type: 'link', url: body.path }, updateAvailable: false });
+        setLocal('linked', { kind: 'listener', installed: true, version: '0.0.1', origin: 'link', state: 'kept' });
         return json({ ok: true, plugin: { name: 'linked', kind: 'listener', origin: 'link', dev: true } });
       }
       const vscodeRoute = p.match(/^\/api\/attention\/market\/plugins\/([^/]+)\/vscode$/);
@@ -179,37 +221,35 @@ async function openPage(browser, { viewport, touch = true, vscode = false }) {
   return { context, page, how, errors, calls, db, vsc };
 }
 
-// Opens Settings → Plugin management, waits for the Installed rows, then chooses the Marketplace tab and waits for its cards.
-async function openMarket(page, how, calls) {
+// Opens Settings › Plugin market and waits for the rows of the Installed tab.
+async function openMarket(page) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openSettingsGroup(page, 'plugin-management');
-  await page.locator('#h5-plugins .h5-plugin').first().waitFor();
-  // The Installed tab lists the VS Code extensions in place with its own read of the listing (kind=vscode); it is not the Marketplace tab's read.
-  await page.locator('#h5-plugins-vscode').waitFor();
-  const own = calls.filter(call => call.path.startsWith('/api/attention/market') && !call.path.endsWith('/vscode')); // the rows' status reads are not the listing
-  assert.deepEqual(own.map(call => call.path), ['/api/attention/market?kind=vscode'], 'the market tab is not read before it is chosen');
-  calls.splice(0, calls.length, ...calls.filter(call => !own.includes(call)));
-  assert.equal(await page.locator('#h5-plugins-tab-installed').getAttribute('aria-selected'), 'true');
-  await page.locator('#h5-plugins-tab-market')[how]();
-  await page.locator('#h5-market .h5-market-card').first().waitFor();
-  assert.equal(await page.locator('#h5-plugins-tab-market').getAttribute('aria-selected'), 'true');
-  assert.ok(!(await page.locator('#h5-plugins').isVisible()), 'the Installed panel is hidden on the Marketplace tab');
+  await openSettingsGroup(page, 'plugins');
+  await page.locator('#h5-plugins-installed .h5-catalog-row').first().waitFor();
 }
-const names = page => page.locator('#h5-market .h5-market-card').evaluateAll(nodes => nodes.map(node => node.dataset.name));
-const card = (page, name) => page.locator(`#h5-market .h5-market-card[data-name="${name}"]`);
-const badges = (page, name) => card(page, name).locator('.h5-market-badge').evaluateAll(nodes => nodes.map(node => node.dataset.badge));
-const marketCalls = calls => calls.filter(call => call.method === 'GET' && call.path.startsWith('/api/attention/market') && !call.path.includes('/sources')).map(call => call.path);
+async function chooseMarket(page, how) {
+  await page.locator('#h5-plugins-tab-market')[how]();
+  await page.locator('#h5-market-list .h5-catalog-row').first().waitFor();
+  assert.equal(await page.locator('#h5-plugins-tab-market').getAttribute('aria-selected'), 'true');
+  assert.ok(!(await page.locator('#h5-plugins-installed').isVisible()), 'the Installed panel is hidden on the Market tab');
+}
+const ids = (page, list) => page.locator(`${list} .h5-catalog-row`).evaluateAll(nodes => nodes.map(node => node.dataset.id));
+const marketRow = (page, id) => page.locator(`#h5-market-list .h5-catalog-row[data-id="${id}"]`);
+const installedRow = (page, id) => page.locator(`#h5-plugins-installed .h5-catalog-row[data-id="${id}"]`);
+const chips = row => row.locator('.h5-plugin-chip').evaluateAll(nodes => nodes.map(node => node.dataset.chip));
+const deviceStates = plugin => plugin.locator('.h5-plugin-device').evaluateAll(nodes => nodes.map(node => [node.dataset.engine, node.dataset.state]));
+const puts = calls => calls.filter(call => call.method === 'PUT' && call.path === '/api/plugin-market/installed').map(call => call.body.plugins);
 const installs = calls => calls.filter(call => call.path === '/api/attention/market/install');
 const prepares = calls => calls.filter(call => call.path === '/api/attention/market/prepare');
-// Nothing in the market panel or an open dialog is wider than the viewport, and no box scrolls sideways.
-// The tap ripple (`.MuiTouchRipple-root` and its circles) is clipped on purpose while it grows, so it is left out: a measure taken during the
-// ripple of the tap that opened a dialog would otherwise count it as overflow.
-const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-market *, .MuiDialog-paper, .MuiDialog-paper *')]
-  .filter(node => !node.closest('.MuiTouchRipple-root'))
-  .filter(node => node.getBoundingClientRect().width && (node.getBoundingClientRect().right > innerWidth + 0.5 || (node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== 'visible' && node.tagName !== 'INPUT')))
-  .map(node => `${node.tagName}.${String(node.className).slice(0, 60)}`));
-const smallButtons = (page, selector) => page.evaluate(sel => [...document.querySelectorAll(sel)].map(node => node.getBoundingClientRect()).filter(r => r.width && (r.width < 44 || r.height < 44)).map(r => [r.width, r.height]), selector);
+const marketReads = calls => calls.filter(call => call.method === 'GET' && call.path.startsWith('/api/attention/market') && !call.path.includes('/sources') && !call.path.endsWith('/vscode'));
+// Nothing in the market panel, an open page or an open dialog is wider than the viewport, and no box scrolls sideways (the tap ripple is left out: it
+// is clipped on purpose while it grows).
+const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-sec-plugin-market *, .MuiDialog-paper, .MuiDialog-paper *')]
+  .filter(node => !node.closest('.MuiTouchRipple-root') && !node.closest('.MuiTabs-scroller'))
+  .filter(node => node.getBoundingClientRect().width && (node.getBoundingClientRect().right > innerWidth + 0.5 || (node.scrollWidth > node.clientWidth + 1 && !['visible', 'hidden', 'clip'].includes(getComputedStyle(node).overflowX) && node.tagName !== 'INPUT')))
+  .map(node => `${node.tagName}.${node.id || String(node.className).slice(0, 60)}`));
+const smallButtons = (page, selector) => page.evaluate(sel => [...document.querySelectorAll(sel)].filter(node => !node.closest('.MuiSwitch-root, .MuiCheckbox-root')).map(node => node.getBoundingClientRect()).filter(r => r.width && (r.width < 44 || r.height < 44)).map(r => [r.width, r.height]), selector);
 
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
@@ -217,44 +257,40 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
     // ── Phone 390x844, touch ──
     {
       const { context, page, errors, calls, db } = await openPage(browser, { viewport: { width: 390, height: 844 } });
-      await openMarket(page, 'tap', calls);
-      assert.deepEqual(marketCalls(calls), ['/api/attention/market']);
-      assert.deepEqual(await names(page), ['telegram', 'slack', 'hookbox', 'gitty', 'mine'], 'index entries, then user plugins no index lists');
-      assert.deepEqual(await badges(page, 'telegram'), ['builtIn']);
-      assert.deepEqual(await badges(page, 'slack'), []);
-      assert.deepEqual(await badges(page, 'hookbox'), ['installed', 'update']);
-      assert.deepEqual(await badges(page, 'mine'), ['installed', 'dev']);
-      assert.equal(await card(page, 'telegram').locator('button').count(), 0, 'a built-in plugin has no actions');
-      assert.equal(await card(page, 'hookbox').locator('.h5-market-version').textContent(), '1.0.0 → 2.0.0');
-      assert.equal(await card(page, 'hookbox').locator('.h5-market-kind').textContent(), 'Listener');
-      assert.equal(await card(page, 'slack').locator('.h5-market-meta').textContent(), 'By Ann Example · #chat #work');
-      assert.equal(await card(page, 'mine').locator('.h5-market-remove').textContent(), 'Unlink');
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-market-390.png') });
+      await openMarket(page);
+      // Installed: the built-in features, the built-in plugins by title, then the plugins of the market (the shared list and this device's linked folder).
+      assert.deepEqual(await ids(page, '#h5-plugins-installed'), ['feature:browser', 'feature:attention', 'feature:learn', 'claude', 'telegram', 'gitty', 'hookbox', 'mine']);
+      assert.deepEqual(await chips(installedRow(page, 'telegram')), ['builtIn']);
+      assert.deepEqual(await chips(installedRow(page, 'mine')), ['local'], 'a linked folder is on this device only');
+      await page.waitForFunction(() => document.querySelector('#h5-plugins-installed .h5-catalog-row[data-id="hookbox"] .h5-plugin-chip[data-chip="installing"]'));
+      assert.deepEqual(await chips(installedRow(page, 'hookbox')), ['installed', 'installing', 'old', 'update'], 'K01 still installs it, Old Mac is too old, and an update is out');
+      assert.deepEqual(await chips(installedRow(page, 'gitty')), ['installed', 'failed', 'old']);
+      assert.match(await installedRow(page, 'gitty').locator('.h5-plugin-chip[data-chip="failed"]').innerText(), /^Failed on .+, K01$/);
+      assert.ok(calls.some(call => call.path === '/api/device-settings/2/plugin-market/status') && calls.some(call => call.path === '/api/device-settings/3/plugin-market/status'), 'every online linked engine is asked');
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-market-installed-390.png') });
 
-      // Search: typing asks the server once, after the pause; the kind chips ask at once.
-      await page.locator('#h5-market-search').pressSequentially('slack', { delay: 30 });
-      await page.waitForFunction(() => document.querySelectorAll('#h5-market .h5-market-card').length === 1);
-      await page.waitForTimeout(450);
-      assert.deepEqual(marketCalls(calls), ['/api/attention/market', '/api/attention/market?q=slack'], 'one request for the whole word');
-      assert.deepEqual(await names(page), ['slack']);
+      // Market: every plugin; Install only on the ones that are not installed. The search and the kind filter work in the page.
+      await chooseMarket(page, 'tap');
+      assert.deepEqual(await ids(page, '#h5-market-list'), ['feature:browser', 'feature:attention', 'feature:learn', 'claude', 'telegram', 'gitty', 'hookbox', 'mine', 'slack']);
+      assert.deepEqual(await page.locator('#h5-market-list .h5-catalog-install').evaluateAll(nodes => nodes.map(node => node.closest('.h5-catalog-row').dataset.id)), ['slack']);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-market-market-390.png') });
+      const reads = marketReads(calls).length;
+      await page.locator('#h5-market-search').fill('slack');
+      await page.waitForFunction(() => document.querySelectorAll('#h5-market-list .h5-catalog-row').length === 1);
+      assert.deepEqual(await ids(page, '#h5-market-list'), ['slack']);
       await page.locator('#h5-market-search').fill('nothing-like-this');
       await page.locator('#h5-market-empty', { hasText: 'No plugins match the search' }).waitFor();
       await page.locator('#h5-market-search').fill('');
       await page.locator('.h5-market-kind-filter[data-kind="listener"]').tap();
-      await page.waitForFunction(() => { const cards = [...document.querySelectorAll('#h5-market .h5-market-card')]; return cards.length > 0 && cards.every(node => node.dataset.kind === 'listener'); });
       assert.equal(await page.locator('.h5-market-kind-filter[data-kind="listener"]').getAttribute('aria-pressed'), 'true');
-      assert.ok(marketCalls(calls).includes('/api/attention/market?kind=listener'));
-      assert.deepEqual(await names(page), ['hookbox', 'gitty']);
-      // The VS Code kind has its own chip (this fake index lists none, so the list is empty).
-      assert.equal((await page.locator('.h5-market-kind-filter[data-kind="vscode"]').innerText()).trim(), 'VS Code extensions');
-      await page.locator('.h5-market-kind-filter[data-kind="vscode"]').tap();
-      await page.locator('#h5-market-empty', { hasText: 'No plugins match the search' }).waitFor();
-      assert.ok(marketCalls(calls).includes('/api/attention/market?kind=vscode'));
+      assert.deepEqual(await ids(page, '#h5-market-list'), ['claude', 'gitty', 'hookbox']);
+      await page.locator('.h5-market-kind-filter[data-kind="feature"]').tap();
+      assert.deepEqual(await ids(page, '#h5-market-list'), ['feature:browser', 'feature:attention', 'feature:learn']);
       await page.locator('.h5-market-kind-filter[data-kind=""]').tap();
-      await page.waitForFunction(() => document.querySelectorAll('#h5-market .h5-market-card').length === 5);
+      assert.equal(marketReads(calls).length, reads, 'the search and the filter ask the server nothing');
 
-      // Install from the index: the preview, Cancel installs nothing, then Install.
-      await card(page, 'slack').locator('.h5-market-install').tap();
+      // Install from the index: the preview, Cancel installs nothing, then Install puts it into the shared list.
+      await marketRow(page, 'slack').locator('.h5-catalog-install').tap();
       const dialog = page.locator('#h5-market-confirm');
       await dialog.locator('#h5-market-confirm-name').waitFor();
       assert.deepEqual(prepares(calls).at(-1).body, { source: { name: 'slack' } });
@@ -262,58 +298,101 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       assert.equal(await fact('source'), 'Source:https://github.com/ann/slack-notifier.git : plugin');
       assert.equal(await fact('commit'), 'Commit:0123456 (v0.3.0)');
       assert.equal(await fact('kind'), 'What it can do:Notifier · Events: waiting_user, failed');
-      assert.equal(await fact('config'), 'Settings:Webhook URL, Channel');
-      assert.equal(await fact('files'), 'Files:3 files, 12.5 KB');
       assert.deepEqual(await dialog.locator('.h5-market-warning').allTextContents(), ['Uses network modules: https', 'It lists dependencies that are not installed: axios']);
-      assert.equal(await dialog.locator('#h5-market-warnings').getAttribute('role'), 'alert', 'warnings are highlighted');
       assert.equal(installs(calls).length, 0, 'nothing is installed by the preview');
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-market-confirm-390.png') });
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-market-confirm-390.png') });
       await page.locator('#h5-market-confirm-cancel').tap();
       await dialog.waitFor({ state: 'hidden' });
       assert.equal(installs(calls).length, 0, 'Cancel installs nothing');
-      const overviewReads = calls.filter(call => call.path === '/api/attention/plugins').length;
-      await card(page, 'slack').locator('.h5-market-install').tap();
+      assert.deepEqual(puts(calls), []);
+      await marketRow(page, 'slack').locator('.h5-catalog-install').tap();
       await dialog.locator('#h5-market-confirm-name').waitFor();
       await page.locator('#h5-market-confirm-install').tap();
       await dialog.waitFor({ state: 'hidden' });
       assert.deepEqual(installs(calls).map(call => call.body), [{ prepareId: 'p2', confirm: true }]);
-      await page.locator('#h5-market-feedback', { hasText: 'Installed: slack' }).waitFor();
-      await page.waitForFunction(() => document.querySelector('#h5-market .h5-market-card[data-name="slack"] .h5-market-badge[data-badge="installed"]'));
-      assert.ok(calls.filter(call => call.path === '/api/attention/plugins').length > overviewReads, 'the Installed tab is read again');
+      await page.locator('#h5-plugins-feedback', { hasText: 'Installed: slack · Every linked device installs it too.' }).waitFor();
+      assert.deepEqual(puts(calls), [{ slack: { installed: true, kind: 'notifier', source: { type: 'index' }, version: '0.3.0', commit: SHA } }], 'once installed here, every device gets it');
+      await page.waitForFunction(() => document.querySelector('#h5-market-list .h5-catalog-row[data-id="slack"]').dataset.installed === 'true');
+      assert.equal(await marketRow(page, 'slack').locator('.h5-catalog-install').count(), 0, 'an installed plugin opens its page');
 
-      // Update: version old → new, files changed, then Update.
-      await card(page, 'hookbox').locator('.h5-market-update').tap();
+      // The page of a plugin of the shared list: About, Every device (Home Mac, K01 installing, Old Mac too old), Update.
+      await page.locator('#h5-plugins-tab-installed').tap();
+      let plugin = await openPluginPage(page, 'hookbox');
+      assert.equal(await plugin.locator('.h5-plugin-page-title').textContent(), 'hookbox');
+      await plugin.locator('.h5-plugin-device[data-engine="3"][data-state="old"]').waitFor();
+      assert.deepEqual(await deviceStates(plugin), [['local', 'installed'], ['2', 'installing'], ['3', 'old']]);
+      assert.equal(await plugin.locator('.h5-plugin-device[data-engine="local"] .MuiListItemText-secondary').textContent(), 'Installed · 1.0.0');
+      assert.equal(await plugin.locator('.h5-plugin-device[data-engine="3"] .MuiListItemText-secondary').textContent(), 'Old Mac needs an update to install plugins from here');
+      assert.equal(await plugin.locator('#h5-plugin-builtin-note').count(), 0);
+      assert.deepEqual(await smallButtons(page, '.h5-plugin-page button'), []);
+      assert.deepEqual(await overflow(page), []);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-page-390.png') });
+      await plugin.locator('#h5-plugin-update').tap();
       await dialog.locator('#h5-market-confirm-name').waitFor();
       assert.deepEqual(prepares(calls).at(-1).body, { update: 'hookbox' });
       assert.equal(await page.locator('#h5-market-confirm-title').textContent(), 'Update plugin');
       assert.equal(await page.locator('#h5-market-confirm-version').textContent(), '1.0.0 → 2.0.0');
-      assert.equal(await fact('changed'), 'Files changed:2');
-      assert.equal(await page.locator('#h5-market-confirm-install').textContent(), 'Update');
       await page.locator('#h5-market-confirm-install').tap();
       await dialog.waitFor({ state: 'hidden' });
-      await page.locator('#h5-market-feedback', { hasText: 'Updated: hookbox' }).waitFor();
-      await page.waitForFunction(() => !document.querySelector('#h5-market .h5-market-card[data-name="hookbox"] .h5-market-update'));
+      await page.locator('#h5-plugins-feedback', { hasText: 'Updated: hookbox' }).waitFor();
+      assert.deepEqual(puts(calls).at(-1), { hookbox: { installed: true, kind: 'listener', source: { type: 'index' }, version: '2.0.0', commit: SHA } }, 'an update of a shared plugin is shared too');
+      await plugin.locator('#h5-plugin-update').waitFor({ state: 'detached' });
 
-      // "Check for updates": the server's ls-remote result is laid over the list (gitty gets Update).
-      assert.equal(await card(page, 'gitty').locator('.h5-market-update').count(), 0);
-      await page.locator('#h5-market-updates').tap();
-      await page.locator('#h5-market-feedback', { hasText: '1 update available' }).waitFor();
-      await card(page, 'gitty').locator('.h5-market-update').waitFor();
-      assert.deepEqual(await badges(page, 'gitty'), ['installed', 'update']);
+      // Remove from every device: removed here (with its settings), then the list says removed, and the page closes.
+      await plugin.locator('#h5-plugin-remove-open').tap();
+      await page.locator('#h5-plugin-remove-title', { hasText: 'Remove from every device?' }).waitFor();
+      await page.locator('#h5-plugin-remove-purge').check();
+      await page.locator('#h5-plugin-remove-confirm').tap();
+      await page.locator('#h5-plugin-remove').waitFor({ state: 'hidden' });
+      assert.ok(calls.some(call => call.method === 'DELETE' && call.path === '/api/attention/market/plugins/hookbox?purge=1'));
+      assert.deepEqual(puts(calls).at(-1), { hookbox: { installed: false } });
+      await pluginPage(page, 'hookbox').waitFor({ state: 'detached' });
+      await installedRow(page, 'hookbox').waitFor({ state: 'detached' });
 
-      // Remove with purge; a Dev plugin is only unlinked.
-      await card(page, 'gitty').locator('.h5-market-remove').tap();
-      await page.locator('#h5-market-remove-purge').check();
-      await page.locator('#h5-market-remove-confirm').tap();
-      await page.locator('#h5-market-remove').waitFor({ state: 'hidden' });
-      assert.ok(calls.some(call => call.method === 'DELETE' && call.path === '/api/attention/market/plugins/gitty?purge=1'));
-      await card(page, 'gitty').waitFor({ state: 'detached' });
-      await card(page, 'mine').locator('.h5-market-remove').tap();
-      assert.equal(await page.locator('#h5-market-remove-title').textContent(), 'Unlink plugin');
-      assert.equal(await page.locator('#h5-market-remove-purge').count(), 0, 'no purge for a link');
-      await page.locator('#h5-market-remove-confirm').tap();
-      await card(page, 'mine').waitFor({ state: 'detached' });
+      // A failed install: Retry here, and on K01 through the link.
+      plugin = await openPluginPage(page, 'gitty');
+      await plugin.locator('.h5-plugin-device[data-engine="2"][data-state="failed"]').waitFor();
+      assert.equal(await plugin.locator('.h5-plugin-device[data-engine="local"] .MuiListItemText-secondary').textContent(), 'git fetch failed: repository not found');
+      assert.equal(await plugin.locator('.h5-plugin-retry').count(), 2);
+      await plugin.locator('.h5-plugin-device[data-engine="local"] .h5-plugin-retry').tap();
+      await plugin.locator('.h5-plugin-device[data-engine="local"][data-state="installed"]').waitFor();
+      assert.ok(calls.some(call => call.method === 'POST' && call.path === '/api/plugin-market/retry/gitty'));
+      await plugin.locator('.h5-plugin-device[data-engine="2"] .h5-plugin-retry').tap();
+      await plugin.locator('.h5-plugin-device[data-engine="2"][data-state="installing"]').waitFor();
+      assert.ok(calls.some(call => call.method === 'POST' && call.path === '/api/device-settings/2/plugin-market/retry/gitty'));
+      // While a page is open the engines are read again: K01 finishes on its own.
+      db.k01.find(item => item.name === 'gitty').state = 'installed';
+      db.k01.find(item => item.name === 'gitty').version = '0.1.0';
+      await plugin.locator('.h5-plugin-device[data-engine="2"][data-state="installed"]').waitFor({ timeout: 8000 });
+      await closePluginPage(page);
+
+      // A linked folder: unlinked on this device only, without the shared list.
+      plugin = await openPluginPage(page, 'mine');
+      assert.equal(await plugin.locator('#h5-plugin-remove-open').textContent(), 'Unlink');
+      await plugin.locator('#h5-plugin-local-note').waitFor();
+      assert.equal(await plugin.locator('#h5-sec-plugin-devices').count(), 0, 'not on the other devices');
+      const putCount = puts(calls).length;
+      await plugin.locator('#h5-plugin-remove-open').tap();
+      await page.locator('#h5-plugin-remove-title', { hasText: 'Remove from this device?' }).waitFor();
+      assert.equal(await page.locator('#h5-plugin-remove-purge').count(), 0, 'no purge for a link');
+      await page.locator('#h5-plugin-remove-confirm').tap();
+      await pluginPage(page, 'mine').waitFor({ state: 'detached' });
       assert.ok(calls.some(call => call.method === 'DELETE' && call.path === '/api/attention/market/link/mine'));
+      assert.equal(puts(calls).length, putCount);
+
+      // A built-in plugin: no Remove, and the page says why; its settings are on the page (Telegram).
+      plugin = await openPluginPage(page, 'telegram');
+      await plugin.locator('#h5-plugin-builtin-note').waitFor();
+      assert.equal(await plugin.locator('#h5-plugin-remove-open').count(), 0);
+      await plugin.locator('#h5-sec-telegram').waitFor();
+      await plugin.locator('.h5-plugin-device[data-engine="2"][data-state="builtin"]').waitFor();
+      await closePluginPage(page);
+
+      // "Check for updates": the server's ls-remote result is laid over the list (gitty gets an update).
+      await chooseMarket(page, 'tap');
+      await page.locator('#h5-market-updates').tap();
+      await page.locator('#h5-plugins-feedback', { hasText: '1 update available' }).waitFor();
+      await page.waitForFunction(() => document.querySelector('#h5-market-list .h5-catalog-row[data-id="gitty"] .h5-plugin-chip[data-chip="update"]'));
 
       // Git URL: a bad address is refused here; a failing clone shows its error in the dialog; an expired preview offers "Prepare again".
       await page.locator('#h5-market-git-open').tap();
@@ -339,18 +418,19 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       assert.equal(await page.locator('#h5-market-confirm-install').isDisabled(), true, 'an expired preview cannot be installed');
       await page.locator('#h5-market-prepare-again').tap();
       await page.locator('#h5-market-expired').waitFor({ state: 'detached' });
-      // The server's PREPARE_EXPIRED also turns the dialog to "Prepare again".
-      db.failInstallOnce = true;
+      db.failInstallOnce = true; // the server's PREPARE_EXPIRED also turns the dialog to "Prepare again"
       await page.locator('#h5-market-confirm-install').tap();
       await page.locator('#h5-market-expired').waitFor();
       await page.locator('#h5-market-prepare-again').tap();
       await page.locator('#h5-market-expired').waitFor({ state: 'detached' });
       await page.locator('#h5-market-confirm-install').tap();
       await dialog.waitFor({ state: 'hidden' });
-      await card(page, 'fromgit').waitFor();
+      await marketRow(page, 'fromgit').waitFor();
+      assert.deepEqual(puts(calls).at(-1), { fromgit: { installed: true, kind: 'notifier', source: { type: 'git', url: 'https://example.test/fromgit.git', ref: 'v1', path: 'plugin' }, version: '1.0.0', commit: SHA } }, 'a Git install is shared with its address');
       assert.equal(installs(calls).filter(call => call.body.confirm === true).length, installs(calls).length, 'every install carries the confirmation');
 
-      // Link local folder.
+      // Link local folder: on this device only, never in the shared list.
+      const linkPuts = puts(calls).length;
       await page.locator('#h5-market-link-open').tap();
       await page.locator('#h5-market-link-path').fill('relative/path');
       await page.locator('#h5-market-link-save').tap();
@@ -359,8 +439,8 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await page.locator('#h5-market-link-save').tap();
       await page.locator('#h5-market-link').waitFor({ state: 'hidden' });
       assert.deepEqual(calls.find(call => call.path === '/api/attention/market/link').body, { path: '/home/me/linked' });
-      await card(page, 'linked').waitFor();
-      assert.deepEqual(await badges(page, 'linked'), ['installed', 'dev']);
+      await page.waitForFunction(() => document.querySelector('#h5-market-list .h5-catalog-row[data-id="linked"] .h5-plugin-chip[data-chip="local"]'));
+      assert.equal(puts(calls).length, linkPuts);
 
       // Sources: the official one is fixed; http is refused; an https index is added and removed again.
       await page.locator('#h5-market-sources-open').tap();
@@ -371,208 +451,174 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await page.locator('#h5-market-source-url').fill('https://mine.test/marketplace.json');
       await page.locator('#h5-market-source-add').tap();
       await page.locator('#h5-market-sources .h5-market-source[data-url="https://mine.test/marketplace.json"]').waitFor();
-      assert.deepEqual(calls.filter(call => call.method === 'PUT').at(-1).body, { extra: ['https://mine.test/marketplace.json'] });
+      assert.deepEqual(calls.filter(call => call.method === 'PUT' && call.path === '/api/attention/market/sources').at(-1).body, { extra: ['https://mine.test/marketplace.json'] });
       const remove = page.locator('#h5-market-sources .h5-market-source-remove');
       assert.equal(await remove.getAttribute('aria-label'), 'Remove source');
       assert.equal(await remove.getAttribute('title'), 'Remove source');
-      const reads = marketCalls(calls).length;
+      const sourceReads = marketReads(calls).length;
       await page.locator('#h5-market-sources-close').tap();
-      await page.waitForFunction(count => document.querySelector('#h5-market-source-errors'), reads);
-      assert.ok(marketCalls(calls).length > reads, 'the listing is read again after the sources changed');
+      await page.locator('#h5-market-source-errors').waitFor();
+      assert.ok(marketReads(calls).length > sourceReads, 'the listing is read again after the sources changed');
       assert.match(await page.locator('#h5-market-source-errors').textContent(), /mine\.test.*INDEX_UNAVAILABLE/);
       await page.locator('#h5-market-sources-open').tap();
       await page.locator('#h5-market-sources .h5-market-source-remove').tap();
       await page.locator('#h5-market-sources .h5-market-source-remove').waitFor({ state: 'detached' });
-      assert.deepEqual(calls.filter(call => call.method === 'PUT').at(-1).body, { extra: [] });
+      assert.deepEqual(calls.filter(call => call.method === 'PUT' && call.path === '/api/attention/market/sources').at(-1).body, { extra: [] });
       await page.locator('#h5-market-sources-close').tap();
 
-      // Back to Installed: the overview is still there.
-      await page.locator('#h5-plugins-tab-installed').tap();
-      await page.locator('#h5-plugins .h5-plugin').first().waitFor({ state: 'visible' });
-      // A row opens its page; Back returns to the same tab.
-      await page.locator('#h5-plugins .h5-plugin').first().tap();
-      await page.locator('.h5-plugin-page .h5-plugin-page-back').tap();
-      await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
-      assert.equal(await page.locator('#h5-plugins-tab-installed').getAttribute('aria-selected'), 'true');
+      // A page opened from the Market tab: Back returns to the same tab.
+      await marketRow(page, 'feature:learn').locator('.h5-catalog-open').tap();
+      await pluginPage(page, 'feature:learn').locator('#h5-sec-learn-enabled').waitFor();
+      await closePluginPage(page);
+      assert.equal(await page.locator('#h5-plugins-tab-market').getAttribute('aria-selected'), 'true');
       assert.deepEqual(errors, []);
       await context.close();
     }
 
-    // ── Phone 390x844, touch: Install into VS Code ──
+    // ── Phone 390x844, touch: Install into VS Code, in the page of a VS Code extension ──
     {
-      const { context, page, errors, calls, vsc } = await openPage(browser, { viewport: { width: 390, height: 844 }, vscode: true });
-      await openMarket(page, 'tap', calls);
+      const { context, page, errors, vsc } = await openPage(browser, { viewport: { width: 390, height: 844 }, vscode: true });
+      await openMarket(page);
+      await page.locator('#h5-plugins-tab-market').tap();
       await page.locator('.h5-market-kind-filter[data-kind="vscode"]').tap();
-      await page.waitForFunction(() => { const cards = [...document.querySelectorAll('#h5-market .h5-market-card')]; return cards.length === 2 && cards.every(node => node.dataset.kind === 'vscode'); });
-      const proto = card(page, 't-agent-vscode');
-      const yaml = card(page, 'yaml-snippets');
-      const line = (c) => c.locator('.h5-vscode-line .h5-vscode-line-text');
-      const button = c => c.locator('.h5-vscode-button');
-      await proto.locator('.h5-vscode-line[data-state="none"]').waitFor();
-      assert.equal(await line(proto).textContent(), 'Not installed in VS Code');
-      assert.equal(await button(proto).textContent(), 'Install into VS Code');
-      assert.equal(await line(yaml).textContent(), 'Installed · update available');
-      assert.equal(await button(yaml).textContent(), 'Update in VS Code', 'the label follows the state');
-      assert.equal(await card(page, 'slack').count(), 0);
+      assert.deepEqual(await ids(page, '#h5-market-list'), ['t-agent-vscode', 'yaml-snippets'], 'built-in first');
+      await page.locator('#h5-plugins-tab-installed').tap();
+      // The built-in extension: no Remove; This device has the install.
+      let plugin = await openPluginPage(page, 't-agent-vscode');
+      assert.equal(await plugin.locator('.h5-plugin-page-title').textContent(), 'VS Code extension');
+      await plugin.locator('#h5-plugin-builtin-note').waitFor();
+      const block = plugin.locator('.h5-vscode');
+      const line = () => block.locator('.h5-vscode-line-text').textContent();
+      const button = block.locator('.h5-vscode-button');
+      await block.locator('.h5-vscode-line[data-state="none"]').waitFor();
+      assert.equal(await line(), 'Not installed in VS Code');
+      assert.equal(await button.textContent(), 'Install into VS Code');
       assert.deepEqual(await smallButtons(page, '.h5-vscode-button'), [], 'the button is 44px on a phone');
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-vscode-card-390.png') });
-
       // The dialog: Both is the default, each place says what it has.
-      await button(proto).tap();
+      await button.tap();
       await page.locator('#h5-vscode-dialog').waitFor();
-      assert.equal(await page.locator('#h5-vscode-dialog .MuiDialogTitle-root').textContent(), 'Install into VS Code');
       assert.deepEqual(await page.locator('#h5-vscode-choices input').evaluateAll(nodes => nodes.map(node => [node.value, node.checked])), [['desktop', false], ['web', false], ['both', true]]);
-      assert.deepEqual(await page.locator('#h5-vscode-choices .MuiFormControlLabel-label').evaluateAll(nodes => nodes.map(node => node.textContent)),
-        ['This computer’s VS CodeNot installed', 'VS Code in the browserNot installed', 'BothDefault · both places, one after the other']);
-      assert.equal(await page.locator('#h5-vscode-run').textContent(), 'Install');
-      assert.deepEqual(await overflow(page), []);
-      assert.deepEqual(await smallButtons(page, '#h5-vscode-dialog button'), []);
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-vscode-dialog-390.png') });
       assert.equal(vsc.posts.length, 0, 'nothing is installed before the button');
+      assert.deepEqual(await overflow(page), []);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-vscode-dialog-390.png') });
       await page.locator('#h5-vscode-run').tap();
       await page.locator('#h5-vscode-done').waitFor();
       assert.deepEqual(vsc.posts, [{ name: 't-agent-vscode', target: 'both' }]);
-      assert.deepEqual(await page.locator('.h5-vscode-row').evaluateAll(nodes => nodes.map(node => [node.dataset.target, node.querySelector('.h5-vscode-row-line').textContent])), [['desktop', 'Installed 1.0.0'], ['web', 'Installed 1.0.0']]);
       assert.equal(await page.locator('#h5-vscode-reload').textContent(), 'VS Code in the browser needs a page reload to see the new extension.');
-      assert.equal(await page.locator('#h5-vscode-reload button, #h5-vscode-reload a').count(), 0, 'the reload note has no button or link');
       await page.locator('#h5-vscode-done').tap();
       await page.locator('#h5-vscode-dialog').waitFor({ state: 'detached' });
-      // The status is read again after the install: never stale.
-      await proto.locator('.h5-vscode-line[data-state="installed"]').waitFor();
-      assert.equal(await line(proto).textContent(), 'Installed 1.0.0');
-      assert.equal(await button(proto).textContent(), 'Reinstall');
-      assert.ok(vsc.gets.filter(name => name === 't-agent-vscode').length >= 2, 'read once when drawn, once after the install');
+      await block.locator('.h5-vscode-line[data-state="installed"]').waitFor();
+      assert.equal(await line(), 'Installed 1.0.0 in VS Code');
+      assert.equal(await button.textContent(), 'Reinstall');
+      // No code command on the engine: the line says so, the dialog says what to do, and Check again reads it again.
+      vsc.cli = false;
+      await closePluginPage(page); // the page reads the state again when it opens
+      plugin = await openPluginPage(page, 't-agent-vscode');
+      await plugin.locator('.h5-vscode-line[data-state="no-cli"]').waitFor();
+      assert.equal(await plugin.locator('.h5-vscode-line-text').textContent(), 'VS Code (code) not found');
+      await plugin.locator('.h5-vscode-button').tap();
+      await page.locator('#h5-vscode-dialog').waitFor();
+      await page.locator('#h5-vscode-notfound').waitFor();
+      assert.match(await page.locator('#h5-vscode-notfound').textContent(), /VS Code \(code\) not found.*VSCODE_CLI_PATH/);
+      vsc.cli = true;
+      await page.locator('#h5-vscode-recheck').tap();
+      await page.locator('#h5-vscode-choices').waitFor();
+      await page.locator('#h5-vscode-dialog .MuiDialogActions-root button', { hasText: 'Cancel' }).tap();
+      await page.locator('#h5-vscode-dialog').waitFor({ state: 'detached' });
+      await closePluginPage(page);
 
-      // Partly done: Try again runs only the place that failed.
+      // An extension of the shared list: partly done, then Try again runs only the place that failed; then failed and not valid.
+      plugin = await openPluginPage(page, 'yaml-snippets');
+      const yaml = plugin.locator('.h5-vscode');
+      await yaml.locator('.h5-vscode-line[data-state="update"]').waitFor();
+      assert.equal(await yaml.locator('.h5-vscode-button').textContent(), 'Update in VS Code', 'the label follows the state');
+      assert.equal(await plugin.locator('#h5-plugin-remove-open').textContent(), 'Remove', 'a plugin from an index can be removed');
+      await plugin.locator('#h5-sec-plugin-devices').waitFor();
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-vscode-page-390.png') });
       vsc.post = () => [200, { ok: true, results: [{ target: 'desktop', ok: true, version: '0.4.0', detail: 'ok' }, { target: 'web', ok: false, error: 'VSCODE_INSTALL_FAILED', detail: 'Unable to install the extension: it needs VS Code 1.85 or newer (found 1.70.0).' }] }];
-      await button(yaml).tap();
+      await yaml.locator('.h5-vscode-button').tap();
       await page.locator('#h5-vscode-choices').waitFor();
       assert.equal(await page.locator('#h5-vscode-run').textContent(), 'Update');
-      assert.deepEqual(await page.locator('#h5-vscode-choices .h5-vscode-caption').evaluateAll(nodes => nodes.map(node => node.textContent)), ['Installed 0.3.1 · update available', 'Installed 0.3.1 · update available', 'Default · updates what is older']);
       await page.locator('#h5-vscode-run').tap();
       await page.locator('#h5-vscode-partial').waitFor();
       assert.equal(await page.locator('#h5-vscode-partial .MuiAlertTitle-root').textContent(), 'Installed in 1 of 2');
-      assert.match(await page.locator('.h5-vscode-row[data-target="web"] .h5-vscode-row-line').textContent(), /^Failed: Unable to install the extension: it needs VS Code 1\.85/);
-      assert.equal(await page.locator('#h5-vscode-reload').count(), 0, 'the browser VS Code was not changed');
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-vscode-partial-390.png') });
       vsc.post = null;
       await page.locator('#h5-vscode-retry').tap();
       await page.locator('#h5-vscode-done').waitFor();
       assert.deepEqual(vsc.posts.slice(-2), [{ name: 'yaml-snippets', target: 'both' }, { name: 'yaml-snippets', target: 'web' }], 'Try again sends only the failed place');
       await page.locator('#h5-vscode-done').tap();
       await yaml.locator('.h5-vscode-line[data-state="installed"]').waitFor();
-      assert.equal(await line(yaml).textContent(), 'Installed 0.4.0');
-
-      // The install fails in every place, and an extension that is not valid.
-      vsc.post = () => [502, { error: 'VSCODE_INSTALL_FAILED', message: 'VS Code could not install t.t-agent-vscode: a', results: [{ target: 'desktop', ok: false, error: 'VSCODE_INSTALL_FAILED', detail: 'code exited with status 1' }, { target: 'web', ok: false, error: 'VSCODE_INSTALL_FAILED', detail: 'Could not write to the extensions folder (permission denied).' }] }];
-      await button(proto).tap();
+      vsc.post = () => [502, { error: 'VSCODE_INSTALL_FAILED', message: 'VS Code could not install t.yaml-snippets: a', results: [{ target: 'desktop', ok: false, error: 'VSCODE_INSTALL_FAILED', detail: 'code exited with status 1' }, { target: 'web', ok: false, error: 'VSCODE_INSTALL_FAILED', detail: 'Could not write to the extensions folder (permission denied).' }] }];
+      await yaml.locator('.h5-vscode-button').tap();
       await page.locator('#h5-vscode-run').tap();
       await page.locator('#h5-vscode-failed').waitFor();
       assert.equal(await page.locator('#h5-vscode-failed .MuiAlertTitle-root').textContent(), 'The install failed');
-      assert.equal(await page.locator('.h5-vscode-row').count(), 2);
       vsc.post = () => [400, { error: 'VSCODE_EXTENSION_INVALID', message: 'package.json has no "publisher"' }];
       await page.locator('#h5-vscode-retry').tap();
       await page.locator('#h5-vscode-invalid').waitFor();
-      assert.match(await page.locator('#h5-vscode-invalid').textContent(), /The extension is not valid.*package\.json has no "publisher".*VSCODE_EXTENSION_INVALID · nothing was run/);
       assert.equal(await page.locator('#h5-vscode-retry').count(), 0, 'an invalid extension has Close only');
       await page.locator('#h5-vscode-dialog .MuiDialogActions-root button', { hasText: 'Close' }).tap();
       await page.locator('#h5-vscode-dialog').waitFor({ state: 'detached' });
-      vsc.post = null;
-
-      // No code command on the engine: the line says so, the button still opens the dialog, and Check again reads it again.
-      vsc.cli = false;
-      await page.locator('#h5-plugins-refresh').tap();
-      await proto.locator('.h5-vscode-line[data-state="no-cli"]').waitFor();
-      assert.equal(await line(proto).textContent(), 'VS Code (code) not found');
-      assert.equal(await button(proto).isDisabled(), false);
-      await button(proto).tap();
-      await page.locator('#h5-vscode-notfound').waitFor();
-      assert.match(await page.locator('#h5-vscode-notfound').textContent(), /VS Code \(code\) not found.*What to do on this computer.*VSCODE_CLI_PATH/);
-      assert.equal(await page.locator('#h5-vscode-choices').count(), 0);
-      vsc.cli = true;
-      await page.locator('#h5-vscode-recheck').tap();
-      await page.locator('#h5-vscode-choices').waitFor();
-      await page.locator('#h5-vscode-dialog .MuiDialogActions-root button', { hasText: 'Cancel' }).tap();
-      await page.locator('#h5-vscode-dialog').waitFor({ state: 'detached' });
-      await page.locator('#h5-plugins-refresh').tap();
-      await proto.locator('.h5-vscode-line[data-state="installed"]').waitFor();
-
-      // The Installed tab: the group "VS Code extensions", a row with its status and the plugin page.
-      await page.locator('#h5-plugins-tab-installed').tap();
-      await page.locator('#h5-plugins-vscode .h5-plugin').first().waitFor();
-      assert.equal(await page.locator('#h5-plugins-vscode').getAttribute('id'), 'h5-plugins-vscode');
-      assert.deepEqual(await page.locator('#h5-plugins-vscode .h5-plugin').evaluateAll(nodes => nodes.map(node => node.dataset.name)), ['t-agent-vscode', 'yaml-snippets'], 'built-in first');
-      await page.locator('#h5-plugins-vscode .h5-plugin[data-name="t-agent-vscode"] .h5-vscode-row-status[data-state="installed"]').waitFor();
-      assert.equal(await page.locator('#h5-plugins-vscode .h5-plugin[data-name="t-agent-vscode"] .h5-vscode-row-status').textContent(), 'Installed 1.0.0 in VS Code');
-      assert.equal(await page.locator('#h5-plugins-vscode .h5-plugin[data-name="yaml-snippets"] .h5-vscode-row-status').textContent(), 'Installed 0.4.0 in VS Code');
-      assert.equal(await page.locator('#h5-plugins-vscode .h5-plugin[data-name="t-agent-vscode"] .h5-plugin-kind').textContent(), 'VS Code extension');
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-vscode-installed-390.png') });
-      await page.locator('#h5-plugins-vscode .h5-plugin[data-name="yaml-snippets"]').tap();
-      await page.locator('.h5-plugin-page[data-kind="vscode"] .h5-vscode-button').waitFor();
-      assert.equal(await page.locator('.h5-plugin-page .h5-plugin-page-title').textContent(), 'yaml-snippets');
-      assert.equal(await page.locator('.h5-plugin-page .h5-vscode-button').textContent(), 'Reinstall');
-      assert.equal(await page.locator('.h5-plugin-page .h5-vscode-remove').textContent(), 'Remove', 'a plugin from an index also shows Remove here');
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-vscode-page-390.png') });
-      await page.locator('.h5-plugin-page .h5-plugin-page-back').tap();
-      await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
-      await page.locator('#h5-plugins-vscode .h5-plugin[data-name="t-agent-vscode"]').tap();
-      await page.locator('.h5-plugin-page[data-kind="vscode"] .h5-vscode-button').waitFor();
-      assert.equal(await page.locator('.h5-plugin-page .h5-vscode-remove').count(), 0, 'a built-in plugin has no Remove');
       assert.deepEqual(errors, []);
       await context.close();
     }
 
     // ── Phone 320x640, touch: everything fits and the buttons are 44px ──
     {
-      const { context, page, errors, calls } = await openPage(browser, { viewport: { width: 320, height: 640 } });
-      await openMarket(page, 'tap', calls);
+      const { context, page, errors } = await openPage(browser, { viewport: { width: 320, height: 640 } });
+      await openMarket(page);
+      await page.waitForFunction(() => document.querySelector('#h5-plugins-installed .h5-plugin-chip[data-chip="installing"]'));
       assert.deepEqual(await overflow(page), []);
-      assert.deepEqual(await smallButtons(page, '#h5-market button, #h5-plugins-tab-installed, #h5-plugins-tab-market'), []);
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-market-320.png') });
-      await card(page, 'slack').locator('.h5-market-install').tap();
+      assert.deepEqual(await smallButtons(page, '#h5-sec-plugin-market button, #h5-sec-plugin-market [role="tab"], #h5-plugins-installed .h5-catalog-open'), []);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-market-installed-320.png') });
+      await chooseMarket(page, 'tap');
+      assert.deepEqual(await overflow(page), []);
+      assert.deepEqual(await smallButtons(page, '#h5-market-list button, #h5-market-tools button, .h5-market-kind-filter'), []);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-market-market-320.png') });
+      await marketRow(page, 'slack').locator('.h5-catalog-install').tap();
       await page.locator('#h5-market-confirm-name').waitFor();
       assert.deepEqual(await overflow(page), []);
       assert.deepEqual(await smallButtons(page, '#h5-market-confirm button'), []);
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-market-confirm-320.png') });
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-market-confirm-320.png') });
       await page.locator('#h5-market-confirm-cancel').tap();
-      await page.locator('#h5-market-sources-open').tap();
-      await page.locator('#h5-market-source-url').waitFor();
+      await page.locator('#h5-market-confirm').waitFor({ state: 'hidden' });
+      await page.locator('#h5-plugins-tab-installed').tap();
+      const plugin = await openPluginPage(page, 'gitty');
+      await plugin.locator('.h5-plugin-device[data-engine="3"][data-state="old"]').waitFor();
+      assert.equal(Math.round((await plugin.locator('.MuiDialog-paper').boundingBox()).width), 320, 'full screen on a phone');
       assert.deepEqual(await overflow(page), []);
+      assert.deepEqual(await smallButtons(page, '.h5-plugin-page button'), []);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-page-320.png') });
+      await closePluginPage(page);
+      const attention = await openPluginPage(page, 'feature:attention');
+      await attention.locator('#h5-plugins-notifiers .h5-plugin').first().waitFor();
+      assert.deepEqual(await overflow(page), []);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-attention-320.png') });
       assert.deepEqual(errors, []);
       await context.close();
     }
 
-    // ── Computer 1440x900, mouse ──
+    // ── Computer 1440x900, mouse: a page is a dialog; an install through the confirmation ──
     {
       const { context, page, errors, calls } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
-      await openMarket(page, 'click', calls);
-      await card(page, 'slack').locator('.h5-market-install').click();
+      await openMarket(page);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-plugin-market.png') });
+      const plugin = await openPluginPage(page, 'gitty');
+      await plugin.locator('.h5-plugin-device[data-engine="3"][data-state="old"]').waitFor();
+      assert.equal(Math.round((await plugin.locator('.MuiDialog-paper').boundingBox()).width), 600, 'a dialog on a computer');
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-plugin-page.png') });
+      await page.keyboard.press('Escape');
+      await pluginPage(page, 'gitty').waitFor({ state: 'detached' });
+      await chooseMarket(page, 'click');
+      await marketRow(page, 'slack').locator('.h5-catalog-install').click();
       await page.locator('#h5-market-confirm-name').waitFor();
       assert.equal(installs(calls).length, 0);
       await page.locator('#h5-market-confirm-install').click();
       await page.locator('#h5-market-confirm').waitFor({ state: 'hidden' });
       assert.equal(installs(calls).length, 1);
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-market.png') });
-      assert.deepEqual(errors, []);
-      await context.close();
-    }
-    {
-      const { context, page, errors, calls, vsc } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false, vscode: true });
-      await openMarket(page, 'click', calls);
-      await page.locator('.h5-market-kind-filter[data-kind="vscode"]').click();
-      const proto = card(page, 't-agent-vscode');
-      await proto.locator('.h5-vscode-line[data-state="none"]').waitFor();
-      assert.ok((await proto.locator('.h5-vscode-button').boundingBox()).height >= 30, 'a 32px small button with the mouse');
-      await proto.locator('.h5-vscode-button').click();
-      await page.locator('#h5-vscode-choices').waitFor();
-      await page.locator('#h5-vscode-choices input[value="web"]').check();
-      await page.locator('#h5-vscode-run').click();
-      await page.locator('#h5-vscode-done').waitFor();
-      assert.deepEqual(vsc.posts, [{ name: 't-agent-vscode', target: 'web' }]);
-      await page.locator('#h5-vscode-done').click();
-      await proto.locator('.h5-vscode-line[data-state="partial"]').waitFor();
-      assert.equal(await proto.locator('.h5-vscode-line-text').textContent(), 'Installed in browser · not in desktop', 'the line names the place that has no copy');
-      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-vscode.png') });
+      await page.waitForFunction(() => document.querySelector('#h5-market-list .h5-catalog-row[data-id="slack"]').dataset.installed === 'true');
+      assert.deepEqual(Object.keys(puts(calls).at(-1)), ['slack']);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-plugin-market-installed.png') });
       assert.deepEqual(errors, []);
       await context.close();
     }

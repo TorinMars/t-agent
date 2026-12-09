@@ -10,7 +10,7 @@
 //   a failed notifier test shows its message and does not finish step 3, a working one does.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
 const { chromium } = require('playwright');
-const { openGroup } = require('./settings-test-helper.cjs');
+const { openGroup, openPluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -188,21 +188,21 @@ async function openPanel(page, how) {
       assert.deepEqual(puts(calls), [{ dismissed: true }]);
       await page.locator('#h5-attention-close')[how]();
       await page.locator('#h5-attention-sheet .h5-attention-panel').waitFor({ state: 'hidden' });
-      // Settings → Plugin market: "Show setup guide" brings it back.
+      // Settings → Plugin market → T-Attention's page: "Show setup guide" brings it back.
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
-      await openGroup(page, 'plugins');
+      await openPluginPage(page, 'feature:attention');
       await page.locator('#h5-guide-show').waitFor();
       await page.locator('#h5-guide-show')[how]();
       await page.locator('#h5-guide-settings').waitFor();
       assert.deepEqual(puts(calls).at(-1), { dismissed: false });
       assert.deepEqual(await openStep(page, '#h5-guide-settings'), ['claude']);
-      // "Set up Telegram" in the Settings guide opens Telegram's page of the plugin list; Back returns to the sheet.
+      // "Set up Telegram" in the Settings guide opens Telegram's page on top of T-Attention's; Back returns to it.
       await page.locator('#h5-guide-settings .h5-guide-step[data-step="notify"] .h5-guide-step-head')[how]();
       await page.locator('#h5-guide-settings #h5-guide-telegram')[how]();
       await page.locator('.h5-plugin-page[data-name="telegram"] #h5-tg-qr-start').waitFor();
-      await page.locator('.h5-plugin-page-back')[how]();
-      await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
+      await page.locator('.h5-plugin-page[data-name="telegram"] .h5-plugin-page-back')[how]();
+      await page.locator('.h5-plugin-page[data-name="telegram"]').waitFor({ state: 'detached' });
       assert.ok(await page.locator('#h5-guide-settings').isVisible());
       await page.locator('#h5-guide-settings .h5-guide-step[data-step="notify"] .h5-guide-step-head')[how]();
       await page.evaluate(() => window.H5UI.set({ settingsOpen: false }));
@@ -216,7 +216,7 @@ async function openPanel(page, how) {
       await page.waitForFunction(() => !document.getElementById('h5-set-plugins').hidden && !document.getElementById('h5-settings-page').classList.contains('MuiModal-hidden'));
       assert.equal(await page.evaluate(() => window.H5UI.get().attention.open), false, 'the phone sheet closed');
       await page.locator('.h5-plugin-page[data-name="telegram"] #h5-tg-qr-start').waitFor();
-      assert.equal(await page.locator('.h5-plugin-page-title').textContent(), 'telegram', 'the guide lands on Telegram\'s page');
+      assert.equal(await page.locator('.h5-plugin-page[data-name="telegram"] .h5-plugin-page-title').textContent(), 'Telegram', 'the guide lands on Telegram\'s page');
       assert.deepEqual(errors, []);
       await context.close();
     }

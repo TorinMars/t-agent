@@ -16,7 +16,7 @@ import { PairingDialog } from './PairingDialog.jsx';
 import { TOUCH } from './theme.mjs';
 
 // The T-Attention first-run guide: three steps (Connect Claude, Choose notifications, Send a test) at the top of the T-Attention panel
-// (Attention.jsx, place "panel") and of Settings → Plugin market → T-Attention (AttentionSettings.jsx, place "settings"). Each step's done state comes from
+// (Attention.jsx, place "panel") and of Settings → Plugin market → T-Attention's page (AttentionSettings.jsx GuideSection, place "settings"). Each step's done state comes from
 // GET /api/attention/plugins and GET /api/attention/settings/guide (guide-model.mjs); the flags the overview cannot see (closed, "page only",
 // paired, a test worked) are saved with PUT /api/attention/settings/guide. It reuses the existing calls: the one-click install
 // (POST /plugins/claude/install), the pairing dialog, the notifier test (POST /plugins/:name/test) and this page's reminders (ui.actions.attention*).
@@ -24,19 +24,12 @@ import { TOUCH } from './theme.mjs';
 
 const SMALL = { [TOUCH]: { minHeight: 44, minWidth: 44 } };
 
-// Telegram's page of the plugin list, in Settings → Plugin market (the login is on that page). From the panel on a phone the sheet closes first.
+// Telegram's page in Settings → Plugin market (the login is on that page). In Settings the page is put on top of the open one; from the panel Settings
+// opens on it (settings-target.mjs: the part `telegram` lives in Telegram's page), after the sheet closes on a phone.
 function openTelegramSetup(ui, place) {
-  const openPage = () => openAttentionPluginPage({ kind: 'notifier', name: 'telegram' });
-  if (place === 'settings') { openPage(); return; }
+  if (place === 'settings' && openAttentionPluginPage({ kind: 'notifier', name: 'telegram' })) return;
   if (!ui.get().wide && ui.actions.closeAttention) ui.actions.closeAttention();
-  ui.actions.openSettings('attention'); // opens Settings on the Plugin market group, where Telegram's row is (settings-target.mjs)
-  let tries = 0;
-  const step = () => {
-    tries += 1;
-    if (document.querySelector('#h5-set-plugins:not([hidden])') && openPage()) return; // the group is shown (Settings.jsx)
-    if (tries < 40) setTimeout(step, 75);
-  };
-  setTimeout(step, 0);
+  ui.actions.openSettings('telegram');
 }
 
 function StepHead({ step, index, open, onToggle }) {

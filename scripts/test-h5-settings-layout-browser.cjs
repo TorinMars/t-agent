@@ -7,7 +7,7 @@
 // H5_SHOT_DIR=<dir> saves screenshots: the phone list, Connection and Advanced at 390px (3x), and Connection at 1440px.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions } = require('./settings-test-helper.cjs');
+const { openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions, openPluginPage, closePluginPage } = require('./settings-test-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,9 +19,16 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 // Here no device is linked, so there are no tabs: this device's groups, then the shared ones (Main engine has nothing to show without the settings sync).
-const GROUP_IDS = ['info', 'apps', 'plugin-management', 'sound-vibration', 'connection', 'account-security', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
-const GROUPS = ['Info', 'Apps', 'Plugin management', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data'];
-const ZH_GROUPS = ['\u4fe1\u606f', '\u5e94\u7528', '\u63d2\u4ef6\u7ba1\u7406', '\u58f0\u97f3\u548c\u9707\u52a8', '\u8fde\u63a5', '\u8d26\u53f7\u548c\u5b89\u5168', '\u817e\u8baf\u4e91', '\u963f\u91cc\u4e91', 'DeepSeek', 'GLM', '\u7ffb\u8bd1', '\u5b89\u5168', 'Claude', '\u63d2\u4ef6\u5e02\u573a', '\u4f7f\u7528\u6570\u636e'];
+const GROUP_IDS = ['info', 'apps', 'sound-vibration', 'connection', 'account-security', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
+// The Installed tab of the Plugin market: the features built into T-Agent, the built-in plugins by title, then the market's.
+const INSTALLED = ['feature:browser', 'feature:attention', 'feature:learn', 'android', 'claude', 'widget', 'email', 'telegram', 'word-count'];
+// Touch targets of at least 44 x 44px in touch input mode (the theme's choice).
+async function assertTouch(page, selector, label) {
+  const small = await page.locator(selector).evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().height > 0).map(node => node.getBoundingClientRect()).filter(box => box.width < 44 || box.height < 44).map(box => `${Math.round(box.width)}x${Math.round(box.height)}`));
+  if (small.length) throw new Error(`${label}: touch targets under 44px: ${small.join(', ')}`);
+}
+const GROUPS = ['Info', 'Apps', 'Sound and vibration', 'Connection', 'Account and security', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data'];
+const ZH_GROUPS = ['\u4fe1\u606f', '\u5e94\u7528', '\u58f0\u97f3\u548c\u9707\u52a8', '\u8fde\u63a5', '\u8d26\u53f7\u548c\u5b89\u5168', '\u817e\u8baf\u4e91', '\u963f\u91cc\u4e91', 'DeepSeek', 'GLM', '\u7ffb\u8bd1', '\u5b89\u5168', 'Claude', '\u63d2\u4ef6\u5e02\u573a', '\u4f7f\u7528\u6570\u636e'];
 
 // The fetch of the page: enough for every group to draw its parts. A linked service and one plain remote engine make the device list a real one.
 function mockServer() {
@@ -48,6 +55,13 @@ function mockServer() {
     '/api/remote-tokens': [{ id: 5, name: 'laptop', token_prefix: 'tae_ab', scopes: 'engine' }],
     '/api/attention/tokens': { tokens: [] },
     '/api/attention/settings/summary': { enabled: false, provider: 'deepseek', model: '', providers: [{ id: 'deepseek', label: 'DeepSeek', hasApiKey: true }] },
+    // The Plugin market: the built-in plugins of this engine, one plugin of the market installed on every device, and one more in the index.
+    '/api/plugin-market/status': { supported: true, instance_id: 'i-home', name: 'Home Mac', plugins: [
+      ...['claude', 'email', 'telegram', 'widget', 'android'].map(name => ({ name, kind: name === 'claude' ? 'listener' : 'notifier', builtIn: true, installed: true, version: '1.0.0', state: 'builtin' })),
+      { name: 'word-count', kind: 'listener', builtIn: false, installed: true, version: '0.3.0', origin: 'index', state: 'installed' },
+    ] },
+    '/api/plugin-market/installed': { plugins: { 'word-count': { installed: true, kind: 'listener', source: { type: 'index' }, version: '0.3.0', commit: '', at: 5, by: 'i-home' } } },
+    '/api/attention/market': { plugins: [{ name: 'word-count', kind: 'listener', description: 'Counts the words of each answer.', version: '0.3.0', installed: true, installedVersion: '0.3.0', origin: 'index' }, { name: 'pager', kind: 'notifier', description: 'Pages you on a pager.', version: '1.0.0', installed: false }], sources: [] },
   };
   window.fetch = async (url, options = {}) => {
     const method = options.method || 'GET';
@@ -147,7 +161,7 @@ async function testPhone(browser, width) {
   // The cards of each group, in order, each on its own page.
   await openGroup(page, 'info');
   assert.equal(await page.locator('#h5-settings-page-title').textContent(), 'Info', 'the app bar names the group');
-  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Working directory', 'Public address', 'Claude Code']);
+  assert.deepEqual(await page.locator('#h5-set-info .h5-setting-subheading').allTextContents(), ['Working directory', 'Public address', 'Claude Code', 'Plugins on this device']);
   await assertFits(page, `${width} Info`);
   await backToList(page);
   await openGroup(page, 'apps');
@@ -157,10 +171,28 @@ async function testPhone(browser, width) {
   assert.deepEqual(await page.locator('#h5-set-apps .h5-setting-subheading').allTextContents(), ['iPhone app', 'Android app']);
   await assertFits(page, `${width} Apps`);
   await backToList(page);
-  await openGroup(page, 'plugin-management');
-  assert.deepEqual(await page.locator('#h5-set-plugin-management .h5-setting-subheading').allTextContents(), ['Plugins', 'Browser extension', 'Agent skills']);
-  await page.waitForFunction(() => document.querySelectorAll('#h5-agent-skills .h5-agent-skill').length === 2 && document.querySelector('.h5-browser-row'));
-  await assertFits(page, `${width} Plugin management`);
+  // Plugin market: Installed (what every device has) and Market, then a plugin's page with its sections.
+  await openGroup(page, 'plugins');
+  await page.locator('#h5-plugins-installed').waitFor();
+  assert.deepEqual(await page.locator('#h5-plugins-installed .h5-catalog-row').evaluateAll(rows => rows.map(row => row.dataset.id)), INSTALLED);
+  assert.deepEqual(await page.locator('#h5-sec-plugin-market [role="tab"]').allTextContents(), ['Installed', 'Market']);
+  await assertFits(page, `${width} Plugin market`);
+  await page.locator('#h5-plugins-tab-market').tap();
+  await page.locator('#h5-market-list .h5-catalog-row[data-id="pager"] .h5-catalog-install').waitFor();
+  assert.equal(await page.locator('#h5-market-list .h5-catalog-row[data-id="word-count"] .h5-catalog-install').count(), 0, 'an installed plugin opens its page');
+  await assertTouch(page, '#h5-market-list .h5-catalog-install, #h5-market-list .h5-catalog-open, #h5-sec-plugin-market [role="tab"]', `${width} Market`);
+  await assertFits(page, `${width} Market`);
+  await page.locator('#h5-plugins-tab-installed').tap();
+  const browserPage = await openPluginPage(page, 'feature:browser');
+  await page.waitForFunction(() => document.querySelector('.h5-browser-row'));
+  assert.deepEqual(await browserPage.locator('h3').allTextContents(), ['Settings', 'Browser workflows', 'Site library', 'This device · Home Mac', 'Browser extension']);
+  await assertFits(page, `${width} Browser extension page`);
+  await closePluginPage(page);
+  const plugin = await openPluginPage(page, 'word-count');
+  await plugin.locator('#h5-sec-plugin-devices .h5-plugin-device').first().waitFor();
+  assert.deepEqual(await plugin.locator('.h5-plugin-device').evaluateAll(rows => rows.map(row => [row.dataset.engine, row.dataset.state])), [['local', 'installed']], 'one row per engine that can report: here only this one');
+  await assertFits(page, `${width} word-count page`);
+  await closePluginPage(page);
   await backToList(page);
   await openGroup(page, 'alibaba-cloud');
   assert.deepEqual(await page.locator('#h5-set-alibaba-cloud .h5-setting-subheading').allTextContents(), ['Alibaba Cloud OSS', 'Bailian']);
@@ -217,12 +249,18 @@ async function testPhone(browser, width) {
   await page.locator('#h5-engine-connect-cancel').tap();
   await page.locator('#h5-engine-connect').waitFor({ state: 'detached' });
 
-  // Plugin market: the settings of the plugins, shared by every device, under the plugin they belong to.
+  // Plugin market: the settings of each plugin are in its page (full screen on a phone): T-Attention's guide, notifiers, rules and AI summary, in that order.
   await openGroup(page, 'plugins');
-  assert.deepEqual(await page.locator('#h5-set-plugins [id^="h5-plugins-for-"]').allTextContents(), ['Browser extension', 'T-Attention', 'English learning']);
-  const order = await page.evaluate(() => [...document.querySelectorAll('#h5-set-plugins > *')].map(el => (el.dataset.slot ? `slot:${el.dataset.slot}` : el.tagName === 'SECTION' && el.querySelector('h3') ? el.querySelector('h3').textContent : '')).filter(Boolean));
-  const at = name => order.indexOf(name);
-  assert.ok(at('AI summary') > at('slot:plugins'), `the AI summary comes after the notifiers: ${order}`);
+  await page.locator('#h5-plugins-installed').waitFor();
+  assert.deepEqual(await page.locator('#h5-plugins-installed .h5-catalog-row').evaluateAll(rows => rows.map(row => row.dataset.id)), INSTALLED);
+  const attention = await openPluginPage(page, 'feature:attention');
+  await page.waitForFunction(() => document.getElementById('h5-sec-attention-summary'));
+  const order = await attention.locator('.h5-plugin-page-body > [id^="h5-sec-"]').evaluateAll(nodes => nodes.map(node => node.id));
+  assert.deepEqual(order, ['h5-sec-plugin-about', 'h5-sec-attention-guide', 'h5-sec-notifier-plugins', 'h5-sec-notify-rules', 'h5-sec-attention-summary']);
+  const dialog = await attention.locator('.MuiDialog-paper').boundingBox();
+  assert.equal(Math.round(dialog.width), width, `full screen on a phone: ${dialog.width}`);
+  await assertFits(page, `${width} T-Attention page`);
+  await closePluginPage(page);
 
   // Sound and vibration: the reminder sound is a switch.
   await openGroup(page, 'sound-vibration');
@@ -285,7 +323,7 @@ async function testWide(browser) {
   // Arrow keys move the focus through the list; Enter chooses, and the chosen group's title takes the focus.
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-plugin-management');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-sound-vibration');
   assert.equal(await shownGroup(page), 'info', 'moving the focus does not change the group yet');
   await page.keyboard.press('End');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-settings-group-usage-data');
@@ -297,11 +335,17 @@ async function testWide(browser) {
   await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-set-plugins-title');
   assert.equal(await shownGroup(page), 'plugins');
   assert.equal(await page.getAttribute('#h5-settings-group-plugins', 'aria-selected'), 'true');
+  // A plugin's page is a dialog on a computer, over the Settings page; Escape returns to the Plugin market.
+  const plugin = await openPluginPage(page, 'feature:attention');
+  const paper = await plugin.locator('.MuiDialog-paper').boundingBox();
+  assert.equal(Math.round(paper.width), 600, `a 600px dialog: ${paper.width}`);
+  await page.keyboard.press('Escape');
+  await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
+  assert.equal(await shownGroup(page), 'plugins', 'back on the Plugin market');
   // Each group shows its cards, at most 720px wide, as elevated cards.
   const expected = {
-    info: ['Working directory', 'Public address', 'Claude Code'],
+    info: ['Working directory', 'Public address', 'Claude Code', 'Plugins on this device'],
     apps: ['iPhone app', 'Android app'],
-    'plugin-management': ['Plugins', 'Browser extension', 'Agent skills'],
     'sound-vibration': ['Vibration on key taps', 'Reminders on this device'],
     connection: ['Link a device', 'Environment', 'Advanced'],
     'account-security': ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'CLI tokens'],
@@ -310,7 +354,7 @@ async function testWide(browser) {
     deepseek: ['DeepSeek'],
     glm: ['GLM'],
     translation: ['Translation', 'Voice input'],
-    claude: ['Defaults for new sessions', 'Shared rules'],
+    claude: ['Defaults for new sessions', 'Shared rules', 'Agent skills'],
     'usage-data': ['Most used \u00b7 last 30 days', 'Not used in 30 days', 'Data'],
   };
   for (const [id, headings] of Object.entries(expected)) {
@@ -353,12 +397,14 @@ async function testAliases(browser, wide) {
     ['engines', 'connection', ''], ['service-links', 'connection', 'link'], ['rule-sync', 'claude', 'shared-rules'], ['shared-rules', 'claude', 'shared-rules'], ['peer-fs', 'connection', 'peer-fs'],
     ['remote', 'connection', 'remote'], ['advanced', 'connection', 'advanced'], ['access', 'account-security', 'access'], ['cli-tokens', 'account-security', 'cli-tokens'], ['access-alerts', 'security', 'access-alerts'],
     ['attention', 'plugins', ''], ['devices', 'connection', ''], ['account', 'account-security', ''], ['tasks-files', 'info', ''], ['voice-translate', 'translation', ''],
-    ['agent-skills', 'plugin-management', 'agent-skills'], ['attention-skill', 'plugin-management', 'agent-skills'], ['browser-ext', 'plugin-management', 'browser-ext'],
+    ['agent-skills', 'claude', 'agent-skills'], ['attention-skill', 'claude', 'agent-skills'], ['plugin-management', 'plugins', ''],
+    // A part of a plugin's page opens that page over the Plugin market, scrolled to the part; `plugin:<id>` opens a page itself.
+    ['browser-ext', 'plugins', 'browser-ext', 'feature:browser'], ['notify-rules', 'plugins', 'notify-rules', 'feature:attention'], ['telegram', 'plugins', 'telegram', 'telegram'], ['plugin:word-count', 'plugins', '', 'word-count'],
     ['keyboard', 'sound-vibration', ''], ['key-haptics', 'sound-vibration', 'key-haptics'], ['agent-backends', 'deepseek', ''], ['claude-backends', 'deepseek', ''], ['glm', 'glm', 'glm'], ['agent-config', 'claude', 'agent-config'],
   ];
   const label = wide ? 'wide' : 'phone';
   let seq = 0;
-  for (const [id, group, section] of cases) {
+  for (const [id, group, section, pluginPage] of cases) {
     seq += 1;
     await openSheet(page, { id, seq });
     await page.waitForFunction(groupId => { const node = document.getElementById(`h5-set-${groupId}`); return node && !node.hidden; }, group);
@@ -368,11 +414,13 @@ async function testAliases(browser, wide) {
     assert.equal(await groupShown(page, group), true);
     const advanced = await page.getAttribute('#h5-devices-advanced-toggle', 'aria-expanded').catch(() => null);
     if (group === 'connection') assert.equal(advanced, ['remote', 'advanced'].includes(id) ? 'true' : 'false', `${label} ${id}: Advanced`);
+    if (pluginPage) await page.locator(`.h5-plugin-page[data-page="${pluginPage}"]`).waitFor();
     if (section) {
       await page.locator(`#h5-sec-${section}`).waitFor();
       await page.clock.runFor(450); // the second look of the reveal (Form.jsx Group: a timer of 400 ms)
       const shown = await page.evaluate(sectionId => {
-        const body = [...document.querySelectorAll('.h5-settings-body')].find(el => el.getBoundingClientRect().height > 0).getBoundingClientRect();
+        const scroller = document.querySelector('.h5-plugin-page .h5-plugin-page-body') || [...document.querySelectorAll('.h5-settings-body')].find(el => el.getBoundingClientRect().height > 0);
+        const body = scroller.getBoundingClientRect();
         const box = document.getElementById(`h5-sec-${sectionId}`).getBoundingClientRect();
         return box.top >= body.top - 1 && box.top < body.bottom - 20;
       }, section);

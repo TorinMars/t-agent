@@ -764,6 +764,23 @@ function createMarket(options = {}) {
     return { ok: true };
   }
 
+  // What is on this machine, without reading any index: the user plugins (the view of each) and the built-in ones ({ name, kind, version }). For
+  // "Plugins on every device" (services/plugins-everywhere.js), which compares it with the shared list.
+  function installed() {
+    const builtIn = [];
+    for (const kind of store.KINDS) {
+      let entries = [];
+      try { entries = fs.readdirSync(path.join(builtInDir, store.kindFolder(kind)), { withFileTypes: true }); } catch { entries = []; }
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const manifest = store.readJson(path.join(builtInDir, store.kindFolder(kind), entry.name, 'manifest.json'));
+        const name = manifest && typeof manifest.name === 'string' && store.NAME.test(manifest.name) ? manifest.name : entry.name;
+        builtIn.push({ name, kind, version: (manifest && shortText(manifest.version, 40)) || null });
+      }
+    }
+    return { plugins: userPlugins().map(view), builtIn: builtIn.sort((a, b) => (a.name < b.name ? -1 : 1)) };
+  }
+
   for (const entry of store.readLinks(dataDir)) watchLink(entry);
 
   function stop() {
@@ -772,7 +789,7 @@ function createMarket(options = {}) {
     prepared.clear();
   }
 
-  return { list, prepare, install, checkUpdates, remove, link, unlink, reload, getSources, saveSources, readIndex, stop, preparedCount: () => prepared.size };
+  return { list, prepare, install, checkUpdates, remove, link, unlink, reload, getSources, saveSources, readIndex, installed, stop, preparedCount: () => prepared.size };
 }
 
 module.exports = { createMarket, MarketError, parseGitSpec, checkUrl, checkRef, checkSubfolder, checkIndex, checkPluginManifest, walkPlugin, defaultFetchIndex, DEFAULT_LIMITS };

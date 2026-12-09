@@ -47,6 +47,9 @@ export const CORE_ROUTES = Object.freeze([
   { method: 'PUT', path: /^\/shared-rules$/, group: 'shared-rules' },
   { method: 'GET', path: /^\/learn\/enabled$/, group: 'learn-enabled' },
   { method: 'PUT', path: /^\/learn\/enabled$/, group: 'learn-enabled' },
+  { method: 'GET', path: /^\/plugin-market\/installed$/, group: 'plugins-installed' },
+  { method: 'PUT', path: /^\/plugin-market\/installed$/, group: 'plugins-installed' },
+  { method: 'POST', path: /^\/plugin-market\/installed\/seed$/, group: 'plugins-installed' },
 ]);
 
 // The pages the main engine answers whole although only one field of them is shared: the rest (this engine's own machine list, its Telegram sender and

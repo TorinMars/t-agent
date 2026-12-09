@@ -24,14 +24,15 @@ object SelfRoute {
     /**
      * Whether a run of the core that ended (`exitCode`) or did not answer in time (`exitCode` null; `log` is the end of its log) is started again with T-Agent
      * outside. Only when T-Agent was inside, so a run that already kept it outside never does it again (no loop), and only for the core's own verdict: its exit
-     * code, or, when it is still running, its log line about a protected connection without an answer. Any other failure (a bad profile, a download that
-     * failed with an answer) stays a failure.
+     * code, or, when it is still running, its log line about a protected connection without an answer (in the log of this run only, and not when a protected
+     * connection connected after it). Any other failure (a bad profile, a download that failed with an answer) stays a failure.
      */
     fun fallBack(selfInside: Boolean, exitCode: Int?, log: String): Boolean = when {
         !selfInside -> false
         exitCode != null -> exitCode == CoreProtect.EXIT_NOT_OUTSIDE
-        else -> UNANSWERED.containsMatchIn(log)
+        else -> UNANSWERED.containsMatchIn(log) && !WORKS.containsMatchIn(log)
     }
 
+    private val WORKS = Regex("protect: protected connections work")
     private val UNANSWERED = Regex("protect: (a protected connection to \\S+ got no answer|protected connections get no answer)")
 }

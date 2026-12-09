@@ -181,6 +181,8 @@ class MihomoVpnService : VpnService() {
         store.config.setReadable(true, true)
         store.config.writeText(text)
         if (store.log.length() > MAX_LOG_BYTES) store.log.delete()
+        // Where this run's part of the log begins (the log goes on across runs): the fallback reads only this run's lines.
+        val logStart = store.log.length()
 
         VpnRuntime.set(VpnRuntime.Status.STARTING, null, port, secret)
         // The core's own sockets leave the tunnel through this socket ("The protect socket" in docs/design/android-vpn.md). Without it a core inside the tunnel
@@ -231,7 +233,7 @@ class MihomoVpnService : VpnService() {
             val waited = System.currentTimeMillis() - begin
             val limit = if (LogTail.downloading(logEnd(store))) DOWNLOAD_WAIT_MS else CONTROLLER_WAIT_MS
             if (waited >= limit) {
-                if (SelfRoute.fallBack(selfInside, null, logEnd(store, 16384))) return fallBack(store)
+                if (SelfRoute.fallBack(selfInside, null, logSince(store, logStart))) return fallBack(store)
                 return fail(getString(R.string.vpn_error_no_answer) + lastLogLine(store))
             }
             Thread.sleep(250)
@@ -293,6 +295,19 @@ class MihomoVpnService : VpnService() {
             val from = maxOf(0L, size - bytes)
             file.seek(from)
             val buffer = ByteArray((size - from).toInt())
+            file.readFully(buffer)
+            String(buffer, Charsets.UTF_8)
+        }
+    } catch (e: Exception) {
+        ""
+    }
+
+    /** The log from `start` on (this run's part), at most its last 64 KB. */
+    private fun logSince(store: VpnStore, start: Long): String = try {
+        RandomAccessFile(store.log, "r").use { file ->
+            val from = maxOf(start, file.length() - 65536L, 0L)
+            file.seek(from)
+            val buffer = ByteArray((file.length() - from).toInt().coerceAtLeast(0))
             file.readFully(buffer)
             String(buffer, Charsets.UTF_8)
         }

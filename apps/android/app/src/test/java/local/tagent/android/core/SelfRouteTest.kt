@@ -49,5 +49,6 @@ class SelfRouteTest {
         assertTrue(SelfRoute.fallBack(selfInside = true, exitCode = null, log = "protect: protected connections get no answer (2 unanswered, none connected)"))
         assertFalse("no answer in time for another reason", SelfRoute.fallBack(selfInside = true, exitCode = null, log = "level=info msg=\"Start initial configuration in progress\""))
         assertFalse(SelfRoute.fallBack(selfInside = false, exitCode = null, log = unanswered))
+        assertFalse("a protected connection connected after it", SelfRoute.fallBack(selfInside = true, exitCode = null, log = unanswered + "\nprotect: protected connections work: the first one connected to 1.1.1.1:443"))
     }
 }

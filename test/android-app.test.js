@@ -601,7 +601,7 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   const exitGo = protectGo.match(/const ExitCode = (\d+)/);
   const exitKt = read(path.join(CORE, 'CoreProtect.kt')).match(/const val EXIT_NOT_OUTSIDE = (\d+)/);
   assert.ok(exitGo && exitKt && exitGo[1] === exitKt[1], 'the core and the app agree on the exit code');
-  for (const part of ['if (selfInside) args += "-self-inside"', 'SelfRoute.fallBack(selfInside, code, "")', 'SelfRoute.fallBack(selfInside, null,', 'store.selfOutsideVersion = BuildConfig.VERSION_CODE.toLong()', 'SelfRoute.outside(chosen, packageName)', 'LogTail.appLine(']) {
+  for (const part of ['if (selfInside) args += "-self-inside"', 'SelfRoute.fallBack(selfInside, code, "")', 'SelfRoute.fallBack(selfInside, null, logSince(store, logStart))', 'store.selfOutsideVersion = BuildConfig.VERSION_CODE.toLong()', 'SelfRoute.outside(chosen, packageName)', 'LogTail.appLine(']) {
     assert.ok(service.includes(part), `MihomoVpnService.kt lacks ${part}`);
   }
   for (const part of ['log("info", "protect: first socket of the core protected', 'CoreProtect.refusal(', 'VpnService.protect returned false', 'client.outputStream.write(CoreProtect.FAILED)']) {

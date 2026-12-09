@@ -14,12 +14,13 @@ import androidx.core.content.ContextCompat
 import local.tagent.android.core.BallStatus
 import local.tagent.android.core.DotColor
 import local.tagent.android.core.FloatBallSettings
+import local.tagent.android.core.LastPick
 import local.tagent.android.core.StatusScreen
 
 /**
  * App settings › Floating ball ("Settings" in docs/design/android-floating-ball.md): what the ball is, the state of its accessibility service with "Open
  * settings", the Android 13 hint, the capabilities the mouse's screenshots need, "Show the ball", the status dot (its switch, the state in words and its
- * three colours), and how each form works. Built again whenever the screen comes back (the person turns the service on in Android's settings); the state
+ * three colours), how each form works, and what the mouse's last selection found ("Last selection"). Built again whenever the screen comes back (the person turns the service on in Android's settings); the state
  * in words follows each change while the screen is shown ([BallStatusWatch]).
  */
 class FloatBallActivity : SettingsScreen() {
@@ -99,6 +100,16 @@ class FloatBallActivity : SettingsScreen() {
             drawable?.setTint(getColor(R.color.on_surface_medium))
             item.title.setCompoundDrawablesRelativeWithIntrinsicBounds(drawable, null, null, null)
             item.title.compoundDrawablePadding = dp(16)
+        }
+        // What the last press of the mouse outside the terminal found and what its read cost ("Last selection" in the design document): in this
+        // process's memory only, numbers and the app's package, never the screen's text. Copy puts it on the clipboard for a bug report.
+        val last = LastPick.report
+        if (last == null) {
+            row(getString(R.string.settings_float_ball_last), getString(R.string.settings_float_ball_last_none))
+        } else {
+            actionRow(getString(R.string.settings_float_ball_last), last.summary(), R.string.settings_skip_copy) {
+                copy(getString(R.string.settings_float_ball_last), last.text())
+            }
         }
     }
 

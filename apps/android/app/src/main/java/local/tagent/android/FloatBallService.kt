@@ -45,11 +45,14 @@ import local.tagent.android.core.MousePhase
 import local.tagent.android.core.MouseRules
 import local.tagent.android.core.MouseTarget
 import local.tagent.android.core.NodeKind
-import local.tagent.android.core.NodeSnapshot
+import local.tagent.android.core.LastPick
+import local.tagent.android.core.NodeRead
+import local.tagent.android.core.PickReport
+import local.tagent.android.core.PressPick
 import local.tagent.android.core.RegionRules
-import local.tagent.android.core.UiNode
 import local.tagent.android.core.SwipeLane
 import local.tagent.android.core.WheelModel
+import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
@@ -707,10 +710,13 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         /** Outside the terminal: the press point, one corner of the region. */
         var pressX = 0f
         var pressY = 0f
-        /** The nodes read when the ball let go ([BallShots.snapshot]); the hover and the lock hit-test them. Dropped with the mouse. */
-        var nodes: NodeSnapshot? = null
-        /** The element locked by the press outside the terminal (the chain to it; empty: none there). */
-        var lock: List<UiNode> = emptyList()
+        /** The hover's latest read ([BallShots.pickAt]) and the point it was read at. Dropped with the mouse. */
+        var hover: NodeRead? = null
+        var hoverX = 0f
+        var hoverY = 0f
+        /** The press outside the terminal: its element, the wait and the upgrade ([PressPick]); its latest read, for "Last selection". */
+        var press: PressPick? = null
+        var pressRead: NodeRead? = null
         /** Outside the terminal, the cursor left the press point: the lift is a region screenshot, not the card. */
         var region = false
         var cursorX = 0f
@@ -718,6 +724,8 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         /** The page's last pointer is not sent yet (moves go once a frame), and when the last one went (the heartbeat). */
         var unsent = false
         var sentAt = 0L
+        /** When the hover last asked for a read at the cursor without a move (the refresh while still). */
+        var hoverAt = 0L
     }
 
     /** The whole screen, status bar and cutout included: the cursor may go anywhere on it. */
@@ -742,6 +750,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         shots.dismiss() // a selection still shown goes
         animator?.cancel()
         mouse = Mouse(x, y)
+        shots.beginReads()
         view?.mouseOut = true
         showMouseView()
         Choreographer.getInstance().removeFrameCallback(mouseFrame)
@@ -760,7 +769,6 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             if (p >= 1f) {
                 m.detached = true
                 m.dwell = m.dwell.down(x, y, t)
-                readNodes(m)
             }
             mouseView?.opacity = if (m.detached) 1f else p
         } else {
@@ -781,11 +789,12 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             MouseTarget.ELSEWHERE -> {
                 if (!m.region && hypot(cx - m.pressX, cy - m.pressY) > MouseRules.DWELL_SLOP * density) {
                     m.region = true
+                    m.press?.startRegion()
                     mouseView?.locked = null
                 }
                 if (m.region) mouseView?.selection = RegionRules.normalize(m.pressX, m.pressY, cx, cy)
             }
-            null -> mouseView?.hover = hoverAt(m, cx, cy)
+            null -> hoverAt(m, cx, cy)
         }
         mouseView?.let {
             it.ballX = bx
@@ -817,31 +826,80 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         m.target = MouseTarget.ELSEWHERE
         m.pressX = m.cursorX
         m.pressY = m.cursorY
-        // The lock: the element under the cursor is highlighted with its kind; with none there, the square the card would take.
-        m.lock = m.nodes?.chain(m.cursorX, m.cursorY).orEmpty()
-        val lockBox = m.lock.lastOrNull()?.bounds ?: RegionRules.squareAround(m.cursorX, m.cursorY, RegionRules.SQUARE_DP * density, screen())
-        mouseView?.let {
-            it.hover = null
-            it.locked = lockBox to NodeKind.of(m.lock.lastOrNull())
-        }
+        // The lock: the element of the hover's read at this point at once; else the pressed ball and cursor while a read runs, for at most
+        // PressPick.WAIT_MS, then the square; an element that comes later takes the square's place (and the card's, once it is open).
+        val ready = m.hover?.takeIf { hypot(m.hoverX - m.pressX, m.hoverY - m.pressY) <= MouseRules.DWELL_SLOP * density }
+        val press = PressPick(t, ready?.chain)
+        m.press = press
+        if (ready != null && ready.chain.isNotEmpty()) m.pressRead = ready
+        mouseView?.hover = null
+        showLock(m)
+        report(m)
+        shots.lockAt(m.pressX, m.pressY, { read -> answered(m, press, read) }, { read -> answered(m, press, read) })
     }
 
-    /** Reads the nodes for the hover and the lock (on a worker thread; once when the ball lets go, then at most once a NodeSnapshot.REFRESH_MS). */
-    private fun readNodes(m: Mouse) {
-        shots.snapshot { nodes ->
-            if (mouse !== m) return@snapshot
-            m.nodes = nodes
-            if (m.target == null) mouseView?.let {
-                it.hover = hoverAt(m, m.cursorX, m.cursorY)
+    /** A read at the press point came back: the press takes it (the element, or nothing there), and the drawing or the open card follows. */
+    private fun answered(m: Mouse, press: PressPick, read: NodeRead) {
+        if (m.press !== press) return
+        if (read.denied || read.error != null || read.chain.isNotEmpty() || m.pressRead == null || m.pressRead?.chain?.isEmpty() == true) m.pressRead = read
+        if (press.answer(read.chain, SystemClock.uptimeMillis())) {
+            if (mouse === m) showLock(m) else shots.upgrade(press, press.chain)
+        }
+        report(m)
+    }
+
+    /** The highlight of the press: its element with its kind, the square once the wait ran out or nothing is there, nothing while it waits. */
+    private fun showLock(m: Mouse) {
+        val press = m.press ?: return
+        val view = mouseView ?: return
+        view.locked = when {
+            m.region -> null
+            press.shown == PressPick.Shown.ELEMENT -> press.chain.last().bounds to NodeKind.of(press.chain.last())
+            press.shown == PressPick.Shown.SQUARE ->
+                RegionRules.squareAround(m.pressX, m.pressY, RegionRules.SQUARE_DP * density, screen()) to NodeKind.IMAGE
+            else -> null
+        }
+        view.invalidate()
+    }
+
+    /** "Last selection" in App settings: the press's outcome and its read in numbers (in memory, no screen text). */
+    private fun report(m: Mouse) {
+        val press = m.press ?: return
+        if (press.shown == PressPick.Shown.NOTHING) return // still waiting: reported when the element, the square or nothing comes
+        LastPick.report = PickReport.of(press, m.pressRead, LocalDateTime.now(), Build.VERSION.SDK_INT)
+    }
+
+    /**
+     * The hover outline at the cursor: none inside T-Agent's terminal (the page has it), else the element of the latest read while the cursor is still
+     * inside it; and a read at the cursor is asked for (the latest point wins).
+     */
+    private fun hoverAt(m: Mouse, cx: Float, cy: Float) {
+        val view = mouseView
+        if (!m.detached || MouseTarget.of(cx, cy, FloatBallHub.terminalArea()) == MouseTarget.TERMINAL) {
+            view?.hover = null
+            return
+        }
+        val shown = view?.hover
+        if (shown != null && !(cx >= shown.left && cx < shown.right && cy >= shown.top && cy < shown.bottom)) view.hover = null
+        shots.pickAt(cx, cy) { x, y, read ->
+            if (mouse !== m) return@pickAt
+            m.hover = read
+            m.hoverX = x
+            m.hoverY = y
+            val p = m.press
+            if (p != null) {
+                // The read was asked for before the press: at the press point it answers the press too.
+                if (hypot(x - m.pressX, y - m.pressY) <= MouseRules.DWELL_SLOP * density) answered(m, p, read)
+                return@pickAt
+            }
+            if (m.target != null) return@pickAt
+            mouseView?.let {
+                it.hover = if (hypot(x - m.cursorX, y - m.cursorY) <= MouseRules.DWELL_SLOP * density) read.chain.lastOrNull()?.bounds else it.hover
                 it.invalidate()
             }
+            // The cursor moved on meanwhile: ask again where it is now.
+            if (x != m.cursorX || y != m.cursorY) hoverAt(m, m.cursorX, m.cursorY)
         }
-    }
-
-    /** The hover outline at the cursor: none inside T-Agent's terminal (the page has it), else the element under it in the snapshot. */
-    private fun hoverAt(m: Mouse, cx: Float, cy: Float): Area? {
-        if (!m.detached || MouseTarget.of(cx, cy, FloatBallHub.terminalArea()) == MouseTarget.TERMINAL) return null
-        return m.nodes?.hover(cx, cy)?.bounds
     }
 
     /** Every frame while the mouse is out: the dwell's clock and ring, and the page's pointer (one move a frame, and again every 500 ms while still). */
@@ -853,8 +911,18 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 m.dwell = m.dwell.tick(t)
                 if (m.dwell.phase == Dwell.Phase.PRESSED) press(m, t)
             }
-            // The service is not told when a window's content changes: while it hovers, the nodes are read again once they are a second old.
-            if (m.detached && m.target == null && m.nodes?.stale(t) == true) readNodes(m)
+            // The press waited PressPick.WAIT_MS for its element: the square.
+            m.press?.let { press ->
+                if (press.tick(t)) {
+                    showLock(m)
+                    report(m)
+                }
+            }
+            // The service is not told when a window's content changes: while the cursor hovers still, its point is read again once a REFRESH_MS.
+            if (m.detached && m.target == null && t - m.hoverAt >= HOVER_REFRESH_MS) {
+                m.hoverAt = t
+                hoverAt(m, m.cursorX, m.cursorY)
+            }
             mouseView?.let {
                 val p = if (m.detached && !m.lost) m.dwell.progress(t) else 0f
                 if (p != it.progress) {
@@ -880,6 +948,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
         if (!cancelled) moveMouse(x, y, t)
         mouse = null
+        if (cancelled) m.press?.cancel()
         Choreographer.getInstance().removeFrameCallback(mouseFrame)
         when (m.target) {
             MouseTarget.TERMINAL -> FloatBallHub.mouse(if (cancelled) MousePhase.CANCEL else MousePhase.UP, m.cursorX, m.cursorY)
@@ -894,14 +963,25 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         // Outside the terminal: the region's screenshot, or the card of the locked element (after the glide home has started: the ball is hidden for
         // the capture). The nodes go with the mouse; only the card keeps the chain it shows.
         if (m.target == MouseTarget.ELSEWHERE && !cancelled && !m.lost) {
-            if (m.region) shots.region(m.pressX, m.pressY, m.cursorX, m.cursorY, m.nodes) else shots.open(m.lock, m.cursorX, m.cursorY)
+            val press = m.press
+            when {
+                m.region -> shots.region(m.pressX, m.pressY, m.cursorX, m.cursorY)
+                press != null -> {
+                    if (press.lift(t)) report(m) // lifted while it waited: the square's card, upgraded if the element still comes
+                    shots.open(if (press.shown == PressPick.Shown.ELEMENT) press.chain else emptyList(), m.pressX, m.pressY, press)
+                }
+            }
         }
+        // No new node reads; the ones queued (the lock's, the region's text) finish first.
+        shots.endReads()
     }
 
     /** Ends a mouse that is out without a click (rotation, the ball hidden, the service stopping): the page gets its cancel. */
     private fun cancelMouse() {
         val m = mouse ?: return
         mouse = null
+        m.press?.cancel()
+        if (::shots.isInitialized) shots.endReads()
         Choreographer.getInstance().removeFrameCallback(mouseFrame)
         if (m.target == MouseTarget.TERMINAL) FloatBallHub.mouse(MousePhase.CANCEL, m.cursorX, m.cursorY)
         view?.let {
@@ -1009,5 +1089,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         const val TICK_GAP_MS = 30L
         /** While the page holds the button and the finger is still: the pointer is sent again this often (the page lets go after 3 s of silence). */
         const val HEARTBEAT_MS = 500L
+        /** While the cursor hovers still, the element under it is read again this often (the service is not told when content changes). */
+        const val HOVER_REFRESH_MS = 1000L
     }
 }

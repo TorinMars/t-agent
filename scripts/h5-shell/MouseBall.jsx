@@ -53,9 +53,12 @@ import {
 const RING_R = 29; // the dwell ring, just outside the ball
 const RING = 2 * Math.PI * RING_R;
 const RECHECK_MS = 500; // how often it looks whether the terminal is still there and whether the first-time hint is due
-// The cursor: a plus 22px across, its centre at the origin (the mouse position); the same shape as the Android floating ball's cursor
-// (MouseView.kt). A corner shape until 2026-12-10.
-const CURSOR = 'M-11 0H11M0 -11V11';
+// The cursor: a plus 11px across, its centre at the origin (the mouse position), a 1.75px light core over a 3.25px dark outline; the same
+// shape and numbers as the Android floating ball's cursor (MouseView.kt, test/android-app.test.js compares them). A corner shape until
+// 2026-12-10, then a plus 22px across until the user asked for the size of the football's cross (2026-12-10).
+const CURSOR = 'M-5.5 0H5.5M0 -5.5V5.5';
+const CURSOR_CORE = 1.75;
+const CURSOR_OUTLINE = 3.25;
 const WHEEL_MAX = 40; // wheel steps sent to a program in one frame at most
 const SCROLL_WHEEL_MAX = 200; // wheel steps sent in one step of the handle's scroll in the alternate buffer (one per line)
 const SCROLL_CHECK_MS = 250; // while the handle scrolls: how often the terminal, a lost finger and slow frames are checked
@@ -1012,8 +1015,8 @@ export function MouseBall({ state, ui }) {
         <line ref={tail} className="h5-mouse-ball-tail" />
         <line ref={line} className="h5-mouse-ball-line" />
         <g ref={cursor} className="h5-mouse-ball-cursor">
-          <path d={CURSOR} className="h5-mouse-ball-outline" strokeWidth="5" />
-          <path d={CURSOR} stroke="currentColor" strokeWidth="2.5" />
+          <path d={CURSOR} className="h5-mouse-ball-outline" strokeWidth={CURSOR_OUTLINE} />
+          <path d={CURSOR} stroke="currentColor" strokeWidth={CURSOR_CORE} />
         </g>
       </Box>
       <Box ref={ball} id="h5-mouse-ball" aria-hidden="true" sx={BALL}>

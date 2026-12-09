@@ -418,6 +418,14 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.ok(Math.abs(ball1.x - finger1.x) < 0.5 && Math.abs(ball1.y - finger1.y) < 0.5, 'the ball follows the finger');
     assert.ok(Math.abs(view.cursor.x - (ball1.x - 46)) < 0.5 && Math.abs(view.cursor.y - (ball1.y - 46)) < 0.5, `the cursor is 46px up and left (${JSON.stringify(view.cursor)})`);
     assert.deepEqual(view.line.map(Math.round), [view.cursor.x, view.cursor.y, ball1.x, ball1.y].map(Math.round), 'the dashed line joins them');
+    // The plus is 11px across, a 1.75px core over a 3.25px outline (the Android ball's MouseView draws the same; 2026-12-10, the football's size).
+    const plus = await page.evaluate(() => {
+      const g = document.querySelector('.h5-mouse-ball-cursor');
+      const [outline, core] = g.querySelectorAll('path');
+      const box = core.getBBox();
+      return { d: core.getAttribute('d'), outline: outline.getAttribute('stroke-width'), core: core.getAttribute('stroke-width'), box: [box.width, box.height] };
+    });
+    assert.deepEqual(plus, { d: 'M-5.5 0H5.5M0 -5.5V5.5', outline: '3.25', core: '1.75', box: [11, 11] }, `the cursor's plus (${JSON.stringify(plus)})`);
     assert.notEqual(view.dash, 'none');
     assert.equal(view.pressed, 'false');
     const still = Date.now(); // a little after the last move (the checks above take a few dozen ms)

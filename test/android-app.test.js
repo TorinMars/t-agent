@@ -631,13 +631,14 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.doesNotMatch(manifest.replace(/<!--[\s\S]*?-->/g, ''), /SYSTEM_ALERT_WINDOW/);
   const config = read(path.join(MAIN, 'res', 'xml', 'float_ball_service.xml'));
   assert.match(config, /android:accessibilityEventTypes="typeWindowsChanged\|typeWindowStateChanged"/);
-  assert.match(config, /android:accessibilityFlags="flagRetrieveInteractiveWindows"/);
+  // The window list, and the views an app marks as not important for accessibility in the mouse's reads (a picture without a description).
+  assert.match(config, /android:accessibilityFlags="flagRetrieveInteractiveWindows\|flagIncludeNotImportantViews"/);
   assert.match(config, /android:canPerformGestures="true"/);
   assert.match(config, /android:description="@string\/float_ball_service_description"/);
   // The mouse outside the terminal reads nodes and takes screenshots, only through BallShots.kt (walled below); still no text events or key filtering.
   assert.match(config, /android:canRetrieveWindowContent="true"/);
   assert.match(config, /android:canTakeScreenshot="true"/);
-  assert.doesNotMatch(config, /typeAllMask|typeViewTextChanged|typeWindowContentChanged|flagReportViewIds|flagIncludeNotImportantViews|flagRequestFilterKeyEvents|canRequestFilterKeyEvents|canRequestTouchExplorationMode/);
+  assert.doesNotMatch(config, /typeAllMask|typeViewTextChanged|typeWindowContentChanged|flagReportViewIds|flagRequestFilterKeyEvents|canRequestFilterKeyEvents|canRequestTouchExplorationMode/);
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   const description = /<string name="float_ball_service_description">([^<]*)<\/string>/.exec(strings);
   assert.ok(description, 'the service description exists');
@@ -674,7 +675,55 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(shots, /host\.hideForCapture\(true\)[\s\S]*service\.takeScreenshot\(/, 'the ball is hidden before the capture');
   assert.equal((shots.match(/service\.takeScreenshot\(/g) || []).length, 1, 'one place captures the screen');
   assert.equal((shots.match(/setPrimaryClip\(/g) || []).length, 1, 'one place writes the clipboard');
-  assert.match(shots, /fun snapshot\(done: \(NodeSnapshot\) -> Unit\) \{\s+if \(reading \|\| host\.locked\(\)\) return/, 'no nodes read on the lock screen');
+  // No nodes read on the lock screen, and only while the mouse is out (beginReads to endReads): every way in checks both.
+  assert.match(shots, /fun beginReads\(\) \{\s+if \(host\.locked\(\)\) return/, 'no reads begin on the lock screen');
+  assert.match(shots, /fun pickAt\([^\n]*\) \{\s+if \(!reads \|\| host\.locked\(\)\) return/, 'no hover read on the lock screen');
+  assert.match(shots, /fun lockAt\([^\n]*\) \{\s+if \(!reads \|\| host\.locked\(\)\) return/, 'no press read on the lock screen');
+  assert.match(shots, /private fun readOn\([^\n]*\): NodeRead \{\s+val started = SystemClock\.uptimeMillis\(\)\s+if \(host\.locked\(\)\) return NodeRead\(\)/, 'the read itself checks the lock');
+  assert.match(shots, /if \(reads\) worker\.execute \{ text = NodePick\.textIn\(readOn\(rect, complete = false\)/, 'the region\'s text only while reads are allowed');
+  assert.equal((shots.match(/readOn\(/g) || []).length, 5, 'the reads: the hover, the press twice, the region, and the function itself');
+  // Every Android call of a read is guarded on its own (a node that throws costs that node): each line that asks Android for a node or a window
+  // is inside guard(...) or a try within the two lines before it.
+  const shotLines = shots.split('\n');
+  shotLines.forEach((line, i) => {
+    if (!/getChild\(|\.childCount|getBoundsInScreen\(|isVisibleToUser|window\.root|\.packageName|service\.windows|\.layer\b|node\.text/.test(line)) return;
+    const near = shotLines.slice(Math.max(0, i - 2), i + 1).join('\n');
+    assert.match(near, /guard\((this|walk)\)|try \{/, `BallShots.kt: an unguarded node call: ${line.trim()}`);
+  });
+  // The node cache (Android 13 and later) is on only while the mouse is out: on at beginReads, off at endReads and when the service stops, and
+  // off from the start; the service ends the reads with every mouse.
+  assert.match(shots, /fun beginReads\(\) \{[^}]*worker\.execute \{ cache\(true\) \}/);
+  assert.match(shots, /fun endReads\(\) \{[^}]*worker\.execute \{ cache\(false\) \}/);
+  assert.match(shots, /init \{[^}]*worker\.execute \{ cache\(false\) \}/);
+  assert.match(shots, /fun shutDown\(\) \{[^}]*cache\(false\)/);
+  assert.match(shots, /if \(Build\.VERSION\.SDK_INT < 33\) return\s+try \{\s+service\.setCacheEnabled\(on\)/);
+  const ballService = read(path.join(KOTLIN, 'FloatBallService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+  assert.match(ballService, /mouse = Mouse\(x, y\)\s+shots\.beginReads\(\)/);
+  assert.match(ballService, /private fun endMouse\([\s\S]*?shots\.endReads\(\)\s+\}/);
+  assert.match(ballService, /private fun cancelMouse\(\) \{[^}]*shots\.endReads\(\)/);
+  // Skip ads: the node cache follows its content changes (on with them, off without them and after a scan that ran without them; Android 13+).
+  const skip = read(path.join(KOTLIN, 'SkipAdService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+  assert.match(skip, /serviceInfo = info\s+contentAsked = content\s+cache\(content\)/);
+  assert.match(skip, /private fun cache\(on: Boolean\) \{\s+if \(Build\.VERSION\.SDK_INT < 33\) return\s+try \{\s+setCacheEnabled\(on\)/);
+  assert.match(skip, /recycle\(root\)\s+if \(contentAsked != true\) cache\(false\)/);
+  assert.match(skip, /override fun onServiceConnected\(\) \{[^}]*askForContent\(false\)/);
+  // The cursor: the same plus on the page and in the app (MouseView's arm, core and outline are the page's CURSOR and strokes).
+  const mouseView = read(path.join(KOTLIN, 'MouseView.kt'));
+  const ballPage = read(path.join(ROOT, 'scripts', 'h5-shell', 'MouseBall.jsx'));
+  const arm = /const val CURSOR_ARM_DP = ([\d.]+)f/.exec(mouseView);
+  const cursor = /const CURSOR = 'M-([\d.]+) 0H([\d.]+)M0 -([\d.]+)V([\d.]+)';/.exec(ballPage);
+  assert.ok(arm && cursor, 'the cursor is declared on both sides');
+  assert.deepEqual(cursor.slice(1).map(Number), [arm[1], arm[1], arm[1], arm[1]].map(Number), 'the page\'s plus has the app\'s arms');
+  assert.equal(Number(arm[1]), 5.5, 'a plus 11 dp across, the football\'s size');
+  assert.equal(Number(/const val CURSOR_CORE_DP = ([\d.]+)f/.exec(mouseView)[1]), Number(/const CURSOR_CORE = ([\d.]+);/.exec(ballPage)[1]));
+  assert.equal(Number(/const val CURSOR_OUTLINE_DP = ([\d.]+)f/.exec(mouseView)[1]), Number(/const CURSOR_OUTLINE = ([\d.]+);/.exec(ballPage)[1]));
+  assert.match(mouseView, /strokeWidth = CURSOR_OUTLINE_DP \* density/);
+  assert.match(mouseView, /strokeWidth = CURSOR_CORE_DP \* density/);
+  assert.match(ballPage, /strokeWidth=\{CURSOR_OUTLINE\} \/>\s+<path d=\{CURSOR\} stroke="currentColor" strokeWidth=\{CURSOR_CORE\} \/>/);
+  // "Last selection": kept in memory only, words and numbers, never written or sent.
+  const lastPick = read(path.join(CORE, 'BallShot.kt'));
+  assert.match(lastPick, /object LastPick \{\s+@Volatile\s+var report: PickReport\? = null\s+\}/);
+  assert.match(read(path.join(KOTLIN, 'FloatBallActivity.kt')), /val last = LastPick\.report/);
   assert.match(shots, /if \(capturing \|\| host\.locked\(\)\) return/, 'no screenshot on the lock screen');
   // The pure rules of the mouse are the page's numbers (scripts/h5-shell/mouse-ball-model.mjs).
   const model = read(path.join(ROOT, 'scripts', 'h5-shell', 'mouse-ball-model.mjs'));

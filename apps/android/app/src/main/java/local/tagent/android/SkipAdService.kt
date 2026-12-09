@@ -35,7 +35,8 @@ import local.tagent.android.core.SkipRule
  *
  * Events on demand ("Events on demand" in docs/design/android-skip-ads.md): at rest it asks Android only for window state changes; content changes are added
  * with `setServiceInfo` while a scan window is open or an app with pop-up rules is in front ([SkipAd.eventNeed]), and dropped again after, so the system does
- * not send every content change of every app to the process all day. It adds to the Battery counters ([PowerCounters]: numbers only).
+ * not send every content change of every app to the process all day; the node cache follows the same window ([cache]), since a service that uses it is
+ * sent the content changes anyway. It adds to the Battery counters ([PowerCounters]: numbers only).
  */
 class SkipAdService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -101,8 +102,23 @@ class SkipAdService : AccessibilityService() {
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
         serviceInfo = info
         contentAsked = content
+        cache(content)
         if (content) PowerCounters.skipContentWindow()
         PowerCounters.skipAdsAsks = if (content) "window and content changes" else "window changes"
+    }
+
+    /**
+     * The node cache only while content changes are asked for ("The node cache" in docs/design/android-skip-ads.md): Android sends a service that has
+     * read nodes every app's cache-critical events (content changes among them) to keep its cache right, whatever event types it asked for, until
+     * `setCacheEnabled(false)` (Android 13 and later) clears that. Before Android 13 nothing can.
+     */
+    private fun cache(on: Boolean) {
+        if (Build.VERSION.SDK_INT < 33) return
+        try {
+            setCacheEnabled(on)
+        } catch (e: Exception) {
+            // The service is going.
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -171,6 +187,8 @@ class SkipAdService : AccessibilityService() {
             if (splash.isNotEmpty()) actOnSplash(root, packageName, splash, screen, now)
         } finally {
             recycle(root)
+            // A scan at the edge of a window that just closed marked the service as a cache user again: cleared at once.
+            if (contentAsked != true) cache(false)
         }
     }
 

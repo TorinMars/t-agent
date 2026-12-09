@@ -78,9 +78,9 @@ class BallShotTest {
     // ---- The file, the black check, the bars ----
 
     @Test
-    fun theFileIsNamedAsTheSystemNamesScreenshots() {
+    fun theFileIsNamedAsTheSystemNamesScreenshotsInAnAlbumOfItsOwn() {
         assertEquals("Screenshot_20261210-090502_T-Agent.png", ShotRules.fileName(LocalDateTime.of(2026, 12, 10, 9, 5, 2)))
-        assertEquals("Pictures/Screenshots", ShotRules.FOLDER)
+        assertEquals("the album T-Agent, apart from the system's screenshots", "Pictures/T-Agent", ShotRules.FOLDER)
     }
 
     @Test
@@ -118,18 +118,170 @@ class BallShotTest {
 
     // ---- Hover, lock, card, compact bar ----
 
+
+    private fun hover(roots: List<UiNode>, x: Float, y: Float) = WindowChoice.choose(roots, x, y, screen).lastOrNull()
+
     @Test
     fun theHoverFollowsTheCursorAcrossSiblingsAndFallsBackToTheContainer() {
         val dialog = node(100, 800, 980, 1200, null, node(150, 850, 500, 900, "OK"))
-        val snapshot = NodeSnapshot(listOf(dialog, root), 0)
-        assertEquals(label, snapshot.hover(50f, 140f))
-        assertEquals("the next sibling", icon, snapshot.hover(340f, 140f))
-        assertEquals("empty space in the row: the row", row, snapshot.hover(700f, 150f))
-        assertEquals("the top window first", "OK", snapshot.hover(200f, 870f)?.text)
-        assertEquals("the dialog's empty space: the dialog", dialog, snapshot.hover(900f, 1100f))
-        assertNull(NodeSnapshot(listOf(root), 0).hover(2000f, 10f))
-        assertFalse(snapshot.stale(NodeSnapshot.REFRESH_MS - 1))
-        assertTrue(snapshot.stale(NodeSnapshot.REFRESH_MS))
+        val windows = listOf(dialog, root)
+        assertEquals(label, hover(windows, 50f, 140f))
+        assertEquals("the next sibling", icon, hover(windows, 340f, 140f))
+        assertEquals("empty space in the row: the row", row, hover(windows, 700f, 150f))
+        assertEquals("the top window first", "OK", hover(windows, 200f, 870f)?.text)
+        assertEquals("the dialog's empty space: the dialog, which covers what is below", dialog, hover(windows, 900f, 1100f))
+        assertNull(hover(listOf(root), 2000f, 10f))
+        assertNull("no windows", hover(emptyList(), 10f, 10f))
+    }
+
+    @Test
+    fun aWindowWithNothingAtThePointGivesWayToTheWindowBelow() {
+        // A full-screen system layer above the app (a transparent window, a scrim) with a node elsewhere only: the app's element wins.
+        val layer = node(0, 0, 1080, 2400, null, node(500, 2300, 580, 2380))
+        assertEquals("the layer is skipped", label, hover(listOf(layer, root), 50f, 140f))
+        // An empty window (a root without children) above the app is skipped too, whatever its size.
+        val bare = node(0, 0, 600, 600)
+        assertEquals(label, hover(listOf(bare, root), 50f, 140f))
+        // With nothing below either, the layer's root is the answer (the container under the cursor).
+        assertEquals(layer, hover(listOf(layer), 50f, 140f))
+        // A root with no area is never chosen; nor a window that does not contain the point.
+        val flat = node(0, 0, 1080, 0, null)
+        assertEquals(label, hover(listOf(flat, node(2000, 0, 2100, 100), root), 50f, 140f))
+        assertTrue(WindowChoice.choose(listOf(flat), 10f, 0f, screen).isEmpty())
+        // The topmost window with an element wins over the one below.
+        val popup = node(0, 100, 400, 200, null, node(10, 110, 390, 190, "Menu item"))
+        assertEquals("Menu item", hover(listOf(popup, root), 50f, 140f)?.text)
+    }
+
+    @Test
+    fun theProbeIsAPointOrARegion() {
+        val box = Area(100f, 100f, 200f, 200f)
+        assertTrue(Probe.touches(box, Probe.point(100f, 100f)))
+        assertFalse("the right and bottom edges are outside, as UiNode.contains", Probe.touches(box, Probe.point(200f, 150f)))
+        assertTrue(Probe.touches(box, Area(190f, 190f, 300f, 300f)))
+        assertFalse("touching edges do not overlap", Probe.touches(box, Area(200f, 100f, 300f, 200f)))
+        assertFalse("empty bounds never", Probe.touches(Area(100f, 100f, 100f, 200f), Probe.point(100f, 150f)))
+        assertTrue(Probe.isPoint(Probe.point(5f, 5f)))
+        assertFalse(Probe.isPoint(box))
+    }
+
+    // ---- The press: the wait and the upgrade ----
+
+    @Test
+    fun aReadyElementIsLockedAtThePress() {
+        val press = PressPick(1000L, listOf(root, row, label))
+        assertEquals(PressPick.Shown.ELEMENT, press.shown)
+        assertEquals(label, press.chain.last())
+        assertFalse("no square after the wait", press.tick(1000L + PressPick.WAIT_MS))
+        assertEquals(PickOutcome.FOUND, press.outcome(NodeRead(chain = press.chain)))
+        // The second read carries the element whole: it replaces the chain in place.
+        val whole = listOf(row, label)
+        assertTrue(press.answer(whole, 1100L))
+        assertEquals(whole, press.chain)
+        assertEquals(0L, press.answeredAfter)
+        // A later empty answer (the screen changed) does not take the element away.
+        assertFalse(press.answer(emptyList(), 1200L))
+        assertEquals(PressPick.Shown.ELEMENT, press.shown)
+    }
+
+    @Test
+    fun withoutAnElementThePressWaitsThenShowsTheSquareThenUpgrades() {
+        val press = PressPick(1000L, null)
+        assertEquals("waiting: the pressed ball and cursor only", PressPick.Shown.NOTHING, press.shown)
+        assertFalse(press.tick(1000L + PressPick.WAIT_MS - 1))
+        assertEquals(PressPick.Shown.NOTHING, press.shown)
+        assertTrue("the wait ran out: the square", press.tick(1000L + PressPick.WAIT_MS))
+        assertEquals(PressPick.Shown.SQUARE, press.shown)
+        assertEquals(PressPick.WAIT_MS, press.waited)
+        assertEquals(PickOutcome.NOT_READY, press.outcome(null))
+        assertFalse("the square shows once", press.tick(5000L))
+        // The element comes 900 ms after the press: it takes the square's place.
+        assertTrue(press.answer(listOf(root, row, label), 1900L))
+        assertEquals(PressPick.Shown.ELEMENT, press.shown)
+        assertEquals(900L, press.answeredAfter)
+        assertEquals(PickOutcome.FOUND_LATE, press.outcome(NodeRead(chain = press.chain)))
+    }
+
+    @Test
+    fun anAnswerInTimeLocksTheElementAndNothingThereIsTheSquareAtOnce() {
+        val inTime = PressPick(0L, emptyList())
+        assertTrue(inTime.answer(listOf(root, row), 120L))
+        assertEquals(PressPick.Shown.ELEMENT, inTime.shown)
+        assertFalse(inTime.tick(PressPick.WAIT_MS))
+        assertEquals(PickOutcome.FOUND, inTime.outcome(NodeRead()))
+        val nothing = PressPick(0L, null)
+        assertTrue("nothing there: the square without waiting", nothing.answer(emptyList(), 50L))
+        assertEquals(PressPick.Shown.SQUARE, nothing.shown)
+        assertNull(nothing.waited)
+        assertEquals(PickOutcome.NOTHING, nothing.outcome(NodeRead()))
+        assertEquals(PickOutcome.FAILED, nothing.outcome(NodeRead(error = "IllegalStateException")))
+        assertEquals(PickOutcome.NOT_ALLOWED, nothing.outcome(NodeRead(denied = true)))
+    }
+
+    @Test
+    fun aLiftWhileItWaitsOpensTheSquareThatTheElementStillUpgrades() {
+        val press = PressPick(1000L, null)
+        assertTrue(press.lift(1120L))
+        assertEquals(PressPick.Shown.SQUARE, press.shown)
+        assertEquals(120L, press.waited)
+        assertEquals(PickOutcome.NOT_READY, press.outcome(null))
+        assertEquals("The read was not ready at the press (120 ms)", PickReport.of(press, null, LocalDateTime.of(2026, 12, 10, 9, 0), 34).words())
+        assertFalse("a second lift changes nothing", press.lift(1300L))
+        assertTrue(press.answer(listOf(root, row, label), 1500L))
+        assertEquals(PickOutcome.FOUND_LATE, press.outcome(NodeRead(chain = press.chain)))
+        val shown = PressPick(0L, listOf(root, row))
+        assertFalse("an element shown stays", shown.lift(10L))
+    }
+
+    @Test
+    fun aRegionOrACancelStopsTheUpgrade() {
+        val region = PressPick(0L, null)
+        region.startRegion()
+        assertFalse(region.tick(PressPick.WAIT_MS))
+        assertFalse(region.answer(listOf(root, row), 400L))
+        assertEquals(PressPick.Shown.NOTHING, region.shown)
+        val cancelled = PressPick(0L, null)
+        assertTrue(cancelled.tick(PressPick.WAIT_MS))
+        cancelled.cancel()
+        assertFalse(cancelled.answer(listOf(root, row), 400L))
+        assertEquals(PressPick.Shown.SQUARE, cancelled.shown)
+    }
+
+    @Test
+    fun lastSelectionSaysWhatHappenedInNumbersWithoutTheScreensText() {
+        val time = LocalDateTime.of(2026, 12, 10, 15, 30, 12)
+        val found = PressPick(0L, null)
+        found.answer(listOf(root, row, label), 42L)
+        val read = NodeRead(chain = found.chain, listed = 5, asked = 2, empty = 1, nodes = 184, failed = 0, ms = 42L, app = "com.example.chat")
+        val report = PickReport.of(found, read, time, 34)
+        assertEquals("Element found", report.words())
+        assertEquals("Element found\n15:30:12 · com.example.chat · 2 windows asked, 184 nodes read in 42 ms", report.summary())
+        val text = report.text()
+        assertTrue(text.contains("When: 2026-12-10 15:30:12"))
+        assertTrue(text.contains("Windows: 5 listed, 2 asked, 1 without content"))
+        assertTrue(text.contains("Element: 280 x 40 px, with text"))
+        assertTrue(text.contains("Android API: 34"))
+        assertFalse("never the screen's text", text.contains("Inbox"))
+        assertFalse(report.summary().contains("Inbox"))
+
+        val late = PressPick(0L, null)
+        late.tick(PressPick.WAIT_MS)
+        assertEquals("The read was not ready at the press (300 ms)", PickReport.of(late, null, time, 30).words())
+        assertEquals("The read was not ready at the press (300 ms)\n15:30:12 · unknown app · the read was still running", PickReport.of(late, null, time, 30).summary())
+        late.answer(listOf(root, icon), 1240L)
+        assertEquals("Element found 1240 ms after the press (the square showed first)", PickReport.of(late, NodeRead(chain = late.chain, asked = 1, nodes = 1, ms = 1200L), time, 30).words())
+        assertEquals(
+            "1 window asked, 1 node read in 1200 ms",
+            PickReport.of(late, NodeRead(chain = late.chain, asked = 1, nodes = 1, ms = 1200L), time, 30).cost(),
+        )
+
+        val none = PressPick(0L, null)
+        none.answer(emptyList(), 10L)
+        assertEquals("No element at the cursor", PickReport.of(none, NodeRead(asked = 1, nodes = 3, failed = 2), time, 33).words())
+        assertEquals("1 window asked, 3 nodes read in 0 ms, 2 node calls failed", PickReport.of(none, NodeRead(asked = 1, nodes = 3, failed = 2), time, 33).cost())
+        assertEquals("Reading failed: DeadObjectException", PickReport.of(none, NodeRead(error = "DeadObjectException"), time, 33).words())
+        assertEquals("Not allowed: window content", PickReport.of(none, NodeRead(denied = true), time, 33).words())
+        assertTrue(PickReport.of(none, NodeRead(denied = true), time, 33).text().contains("Result: Not allowed: window content"))
     }
 
     @Test

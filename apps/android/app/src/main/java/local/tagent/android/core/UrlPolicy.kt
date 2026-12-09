@@ -24,8 +24,13 @@ sealed class PageMessage {
     object AppSettings : PageMessage()
     /** The page's mouse handle moved (null: it is hidden): the system's edge swipe leaves that place to the page. */
     data class GestureArea(val rect: GestureRect?) : PageMessage()
-    /** The page shows a terminal (true) or none (false): the floating ball offers its Mouse form and scrolls the terminal only while one is shown. */
-    data class Ball(val terminal: Boolean) : PageMessage()
+    /**
+     * The page shows a terminal (`terminal`) in `box` (CSS px of the page; null from a page that says only "terminal") or none: the floating ball's
+     * wheel scrolls the terminal through the page, and its mouse gives the page the button when it is pressed inside the box.
+     */
+    data class Ball(val terminal: Boolean, val box: TerminalBox? = null) : PageMessage()
+    /** The text the page copied with the floating ball's mouse, for the app to put on the clipboard (FloatBallHub's CopyGate decides). */
+    data class Copy(val text: String) : PageMessage()
 }
 
 object UrlPolicy {
@@ -35,7 +40,8 @@ object UrlPolicy {
     const val MESSAGE_APP = "tagentApp"
     const val MESSAGE_GESTURE = "tagentGesture"
     const val MESSAGE_BALL = "tagentBall"
-    val MESSAGE_NAMES = listOf(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_BALL)
+    const val MESSAGE_COPY = "tagentCopy"
+    val MESSAGE_NAMES = listOf(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_BALL, MESSAGE_COPY)
     const val MAX_OPEN_LENGTH = 4096
 
     /**
@@ -71,7 +77,8 @@ object UrlPolicy {
     /**
      * Checks one message of the page. Only the main frame of the server's own origin may send; the body must be exactly what the listener
      * expects. `tagentOpen` takes an http(s) address (at most 4096 characters, with a host, no user or password, no spaces or control
-     * characters); `tagentGesture` takes "none" or "x,y,width,height" (GestureRect.parse); `tagentBall` takes "terminal" or "none"; the others take a fixed word. Anything else is null and nothing happens.
+     * characters); `tagentGesture` takes "none" or "x,y,width,height" (GestureRect.parse); `tagentBall` takes "none", "terminal" or the terminal's box "x,y,width,height" (TerminalBox.parse); `tagentCopy` takes a text of 1 to
+     * CopyGate.MAX_CHARS characters; the others take a fixed word. Anything else is null and nothing happens.
      */
     fun pageMessage(name: String, body: String?, isMainFrame: Boolean, sourceOrigin: String, server: String): PageMessage? {
         if (!isMainFrame || body == null || !Urls.sameOrigin(sourceOrigin, server)) return null
@@ -94,8 +101,9 @@ object UrlPolicy {
             MESSAGE_BALL -> when (body) {
                 "terminal" -> PageMessage.Ball(true)
                 "none" -> PageMessage.Ball(false)
-                else -> null
+                else -> TerminalBox.parse(body)?.let { PageMessage.Ball(true, it) }
             }
+            MESSAGE_COPY -> if (body.isEmpty() || body.length > CopyGate.MAX_CHARS) null else PageMessage.Copy(body)
             else -> null
         }
     }

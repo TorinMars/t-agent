@@ -27,10 +27,8 @@ class BallView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val icons = mapOf(
-        BallForm.NORMAL to ContextCompat.getDrawable(context, R.drawable.ic_ball_normal),
-        BallForm.MOUSE to ContextCompat.getDrawable(context, R.drawable.ic_ball_mouse),
-    )
+    private val normalIcon = ContextCompat.getDrawable(context, R.drawable.ic_ball_normal)
+    private val mouseIcon = ContextCompat.getDrawable(context, R.drawable.ic_ball_mouse)
     private val body = RectF()
 
     var form = BallForm.NORMAL
@@ -39,7 +37,14 @@ class BallView(context: Context) : View(context) {
             invalidate()
         }
 
-    /** The Mouse form's button is down: the ball is the primary colour. */
+    /** The mouse is out of the ball (the Wheel form's sideways drag): it shows the mouse icon. */
+    var mouseOut = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** The mouse's button is down: the ball is the notice blue, as the page's pressed mouse ball. */
     var buttonDown = false
         set(value) {
             field = value
@@ -66,7 +71,7 @@ class BallView(context: Context) : View(context) {
     var wheelPhase = 0f
         set(value) {
             field = ((value % 4f) + 4f) % 4f
-            if (form == BallForm.WHEEL) invalidate()
+            if (form == BallForm.WHEEL && !mouseOut) invalidate()
         }
 
     init {
@@ -85,17 +90,17 @@ class BallView(context: Context) : View(context) {
         val cx = width / 2f
         val cy = height / 2f
         val r = BALL_DP / 2f * density
-        fill.color = if (buttonDown) ContextCompat.getColor(context, R.color.primary) else SURFACE
+        fill.color = if (buttonDown) ContextCompat.getColor(context, R.color.notice) else SURFACE
         canvas.drawCircle(cx, cy, r, fill)
         edge.strokeWidth = (if (moving) 2f else 1f) * density
         edge.color = if (moving) ContextCompat.getColor(context, R.color.primary) else EDGE
         canvas.drawCircle(cx, cy, r - edge.strokeWidth / 2f, edge)
-        val ink = if (buttonDown) ContextCompat.getColor(context, R.color.on_primary) else INK
+        val ink = if (buttonDown) Color.WHITE else INK
         val size = ICON_DP * density
-        if (form == BallForm.WHEEL) {
-            drawWheel(canvas, cx - size / 2f, cy - size / 2f, size / 24f, ink)
-        } else {
-            icons[form]?.let { drawIcon(canvas, it, cx, cy, size, ink) }
+        when {
+            mouseOut -> mouseIcon?.let { drawIcon(canvas, it, cx, cy, size, ink) }
+            form == BallForm.WHEEL -> drawWheel(canvas, cx - size / 2f, cy - size / 2f, size / 24f, ink)
+            else -> normalIcon?.let { drawIcon(canvas, it, cx, cy, size, ink) }
         }
     }
 

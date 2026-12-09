@@ -71,7 +71,7 @@ class UrlPolicyTest {
 
     @Test
     fun bridgeNamesAreExact() {
-        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp", "tagentGesture", "tagentBall"), UrlPolicy.MESSAGE_NAMES)
+        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp", "tagentGesture", "tagentBall", "tagentCopy"), UrlPolicy.MESSAGE_NAMES)
     }
 
     @Test
@@ -82,6 +82,18 @@ class UrlPolicyTest {
         assertNull(message("tagentBall", null))
         assertNull("only the main frame", message("tagentBall", "terminal", main = false))
         assertNull("only the engine's origin", message("tagentBall", "terminal", origin = "https://evil.example.com"))
+        // The terminal's box, for the floating ball's mouse.
+        assertEquals(PageMessage.Ball(true, TerminalBox(0, 56, 390, 600)), message("tagentBall", "0,56,390,600"))
+        for (body in listOf("0,56,390", "0,56,0,600", "0,56,390,600 ", "-1,0,1,1")) assertNull("box refused: \"$body\"", message("tagentBall", body))
+        assertNull(message("tagentBall", "0,56,390,600", main = false))
+        // The copy of the ball's mouse: text only, capped, main frame and engine origin only.
+        assertEquals(PageMessage.Copy("hello\nworld"), message("tagentCopy", "hello\nworld"))
+        assertNull(message("tagentCopy", ""))
+        assertNull(message("tagentCopy", "x".repeat(CopyGate.MAX_CHARS + 1)))
+        assertEquals(PageMessage.Copy("x".repeat(CopyGate.MAX_CHARS)), message("tagentCopy", "x".repeat(CopyGate.MAX_CHARS)))
+        assertNull(message("tagentCopy", null))
+        assertNull("only the main frame", message("tagentCopy", "text", main = false))
+        assertNull("only the engine's origin", message("tagentCopy", "text", origin = "https://evil.example.com"))
     }
 
     @Test

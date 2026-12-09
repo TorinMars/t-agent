@@ -52,14 +52,16 @@ import local.tagent.android.core.GestureRect
 import local.tagent.android.core.HapticStyle
 import local.tagent.android.core.NavigationDecision
 import local.tagent.android.core.PageMessage
+import local.tagent.android.core.PageFrame
 import local.tagent.android.core.PickTypes
+import local.tagent.android.core.TerminalBox
 import local.tagent.android.core.UrlPolicy
 import local.tagent.android.core.Urls
 import java.io.File
 
 /**
  * The one WebView of the app and everything around it: its settings, the navigation rule (the engine's own origin stays, other origins
- * open in the browser), the six messages of the page (the bridge) and the floating ball's scripts, permissions for the microphone and camera, file choosers,
+ * open in the browser), the seven messages of the page (the bridge) and the floating ball's scripts, permissions for the microphone and camera, file choosers,
  * downloads and the JavaScript dialogs. The activity supplies what needs it (permission and file chooser launchers) through [Host].
  */
 class WebPage(private val activity: AppCompatActivity, private val container: FrameLayout, private val host: Host) {
@@ -83,8 +85,11 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         /** Starts a file chooser; [done] gets the result code and data. */
         fun launchChooser(intent: Intent, done: (Int, Intent?) -> Unit)
 
-        /** The page shows a terminal or none (`tagentBall`; a new page load is none): the floating ball's Mouse form follows it. */
-        fun onBallMessage(terminal: Boolean)
+        /** The page shows a terminal in `box` or none (`tagentBall`; a new page load is none): the floating ball's wheel and mouse follow it. */
+        fun onBallMessage(terminal: Boolean, box: TerminalBox?)
+
+        /** The page copied text with the floating ball's mouse (`tagentCopy`): the app puts it on the clipboard when FloatBallHub allows it. */
+        fun onCopyMessage(text: String)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -208,7 +213,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         webView.destroy()
     }
 
-    // ---- The bridge: six messages from the page ----
+    // ---- The bridge: seven messages from the page ----
 
     private fun registerBridge(rule: String?) {
         if (rule == null || rule == bridgeRule) return
@@ -234,7 +239,8 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             PageMessage.HideKeyboard -> hideKeyboard()
             PageMessage.AppSettings -> host.onSettingsRequested()
             is PageMessage.GestureArea -> setGestureArea(accepted.rect)
-            is PageMessage.Ball -> host.onBallMessage(accepted.terminal)
+            is PageMessage.Ball -> host.onBallMessage(accepted.terminal, accepted.box)
+            is PageMessage.Copy -> host.onCopyMessage(accepted.text)
         }
     }
 
@@ -248,6 +254,14 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         val url = webView.url ?: return
         if (server.isEmpty() || !Urls.sameOrigin(url, server)) return
         webView.evaluateJavascript(script, null)
+    }
+
+    /** Where the web view is on the screen, for the floating ball's mouse (CSS px are px / density: the page has no zoom); null before it is laid out. */
+    fun frame(): PageFrame? {
+        if (!webView.isAttachedToWindow || webView.width == 0) return null
+        val at = IntArray(2)
+        webView.getLocationOnScreen(at)
+        return PageFrame(at[0].toFloat(), at[1].toFloat(), webView.resources.displayMetrics.density)
     }
 
     /**
@@ -377,7 +391,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             failedMainFrame = false
-            host.onBallMessage(false) // a new page shows no terminal until it says so
+            host.onBallMessage(false, null) // a new page shows no terminal until it says so
         }
 
         override fun onPageFinished(view: WebView, url: String?) {

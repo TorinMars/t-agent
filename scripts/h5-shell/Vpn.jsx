@@ -145,7 +145,7 @@ export function VpnSection({ opened }) {
       </Actions>
       <Feedback id="h5-vpn-feedback" feedback={feedback} />
       <SyncNote id="h5-vpn-sync" note={synced} />
-      <Hint>{t('The VPN does not carry T-Agent itself: the app connects to your engine directly. The notices about the VPN core are in the app settings.')}</Hint>
+      <Hint>{t('T-Agent itself is an app like any other in the app choice of the VPN: when the VPN carries it, its connection to your engine follows the rules of the profile. The notices about the VPN core are in the app settings.')}</Hint>
       <MinorHeading id="h5-vpn-address-title">{t('Profile address for other Clash apps')}</MinorHeading>
       <Hint>{t('Another Clash app can subscribe to this address instead of the one from your provider. It works while that phone can reach this engine. Keep it private: anyone who has it can read the profile.')}</Hint>
       {fresh ? (

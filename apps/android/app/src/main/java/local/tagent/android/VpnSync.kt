@@ -50,7 +50,7 @@ object VpnSync {
         Live.background {
             val cookie = CookieManager.getInstance().getCookie(base)
             val answer = HttpCall("GET", VpnEngine.appsUrl(base), cookie, userAgent(), readTimeoutMs = 15_000, maxBytes = 256 * 1024).execute()
-            val parsed = if (answer != null && answer.status == 200) VpnApps.parse(answer.body, context.packageName) else null
+            val parsed = if (answer != null && answer.status == 200) VpnApps.parse(answer.body) else null
             val changed = parsed != null && parsed != store.apps
             if (parsed != null && changed) store.apps = parsed
             Live.post { then(changed) }

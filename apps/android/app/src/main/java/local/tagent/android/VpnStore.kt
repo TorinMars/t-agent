@@ -49,7 +49,7 @@ class VpnStore(context: Context) {
 
     /** The apps the VPN carries: the engine's choice (shared by every device), kept here so that the VPN works without the engine. */
     var apps: VpnApps.Selection
-        get() = VpnApps.parse(prefs.getString(APPS), app.packageName) ?: VpnApps.Selection.DEFAULT
+        get() = VpnApps.parse(prefs.getString(APPS)) ?: VpnApps.Selection.DEFAULT
         set(value) = prefs.putString(APPS, VpnApps.toJson(value))
 
     /** A change of the apps that the engine has not taken yet (sent again the next time). */

@@ -29,8 +29,8 @@ import java.util.Locale
 /**
  * The apps the VPN carries ("The apps the VPN carries" in docs/design/android-vpn.md): the mode (all apps, only the selected apps, all apps except the selected ones)
  * and, for the last two, the list of the apps on this phone with an icon, a label, the package name, a search field and a switch for system apps. A change is
- * kept on the phone at once, sent to the engine (so every device has it), and, while the VPN is on, the tunnel is set up again after a short pause. T-Agent's own app
- * is not in the list: it is always outside the tunnel.
+ * kept on the phone at once, sent to the engine (so every device has it), and, while the VPN is on, the tunnel is set up again after a short pause. T-Agent itself
+ * is listed like any other app.
  *
  * With [EXTRA_CAPTURE] the same list picks the apps whose traffic HTTP/HTTPS capture inspects ("HTTP/HTTPS capture" in docs/design/android-vpn.md): no mode, no
  * app ticked means every app, and the list is kept on this phone only ([CaptureStore]); while capture is on, a change sets the tunnel up again.
@@ -67,7 +67,7 @@ class AppsActivity : AppCompatActivity() {
         base = intent.getStringExtra(VpnActivity.EXTRA_BASE) ?: store.base
         captureStore = CaptureStore(this)
         capture = intent.getBooleanExtra(EXTRA_CAPTURE, false)
-        selection = if (capture) VpnApps.selection(VpnApps.Mode.ALLOW, captureStore.settings.packages, packageName) else store.apps
+        selection = if (capture) VpnApps.selection(VpnApps.Mode.ALLOW, captureStore.settings.packages) else store.apps
         val toolbar = findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar)
         toolbar.setNavigationOnClickListener { finish() }
         if (capture) toolbar.setTitle(R.string.capture_apps)
@@ -126,7 +126,7 @@ class AppsActivity : AppCompatActivity() {
         val found = LinkedHashMap<String, Entry>()
         for (info in pm.queryIntentActivities(launcher, 0)) {
             val app = info.activityInfo.applicationInfo
-            if (app.packageName == packageName || app.packageName in found) continue
+            if (app.packageName in found) continue
             val system = app.flags and ApplicationInfo.FLAG_SYSTEM != 0 && app.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP == 0
             found[app.packageName] = Entry(app.packageName, info.loadLabel(pm).toString(), system, true)
         }
@@ -153,7 +153,7 @@ class AppsActivity : AppCompatActivity() {
     }
 
     private fun toggle(entry: Entry) {
-        change(VpnApps.toggle(selection, entry.packageName, packageName))
+        change(VpnApps.toggle(selection, entry.packageName))
     }
 
     private fun change(next: VpnApps.Selection) {

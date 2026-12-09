@@ -201,7 +201,7 @@ class VpnActivity : AppCompatActivity() {
         log.action.setOnClickListener { showLog() }
 
         section(R.string.vpn_section_about)
-        row(getString(R.string.vpn_direct_note), null)
+        row(getString(if (VpnApps.carries(appsNow, packageName)) R.string.vpn_self_inside else R.string.vpn_self_direct), null)
         row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
     }
 

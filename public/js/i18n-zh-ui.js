@@ -4106,7 +4106,7 @@ I18n.add({
   "The profile address is ready. Copy it now: it is not shown again.": "配置地址已生成。请现在复制：之后不会再显示。",
   "The profile address was removed": "配置地址已移除",
   "Select the address and copy it": "请选中地址后复制",
-  "The VPN does not carry T-Agent itself: the app connects to your engine directly. The notices about the VPN core are in the app settings.": "VPN 不会转发 T-Agent 自己的流量：应用直接连接你的引擎。关于 VPN 内核的声明在应用设置里。",
+  "T-Agent itself is an app like any other in the app choice of the VPN: when the VPN carries it, its connection to your engine follows the rules of the profile. The notices about the VPN core are in the app settings.": "在 VPN 的应用选择里，T-Agent 自己和其他应用一样：VPN 转发它时，它与引擎的连接按配置的规则走。关于 VPN 内核的声明在应用设置里。",
   "Profile address for other Clash apps": "给其他 Clash 应用用的配置地址",
   "Another Clash app can subscribe to this address instead of the one from your provider. It works while that phone can reach this engine. Keep it private: anyone who has it can read the profile.": "其他 Clash 应用可以订阅这个地址，代替服务商的地址。只要那部手机能连到这个引擎就能用。请保密：任何拿到它的人都能读取配置。",
   "Profile address (shown once)": "配置地址（只显示一次）",

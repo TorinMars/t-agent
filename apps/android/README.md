@@ -28,12 +28,13 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/SkipRules.kt` | Pure. The rule files (our own format): the same checks as the engine, the normalisation of texts, the regular expression subset and its step budget, the merged rules the phone keeps (`RuleSet`) |
 | `app/src/main/java/local/tagent/android/core/SkipAdStats.kt` | Pure. The counts of the skipped ads and pop-ups per app, on this phone only |
 | `app/src/main/java/local/tagent/android/core/VpnConfig.kt` | Pure. The one function that turns the engine's Clash profile into the config the VPN core runs (tun on the VpnService's descriptor, a local controller with a random secret, no other listener, DNS), with the YAML read by snakeyaml-engine |
-| `app/src/main/java/local/tagent/android/core/VpnApps.kt` | Pure. The apps the VPN carries (all, only selected, all except selected): the checks, the toggle, the lists the VpnService Builder gets, the own app always outside |
+| `app/src/main/java/local/tagent/android/core/VpnApps.kt` | Pure. The apps the VPN carries (all, only selected, all except selected): the checks, the toggle, the lists the VpnService Builder gets (T-Agent itself is an app like any other), whether the choice carries T-Agent |
 | `app/src/main/java/local/tagent/android/core/VpnEngine.kt` | Pure. The addresses of the engine's VPN routes, what an answer of the profile route means (new copy, not modified, why not), when to ask again, the failure texts |
 | `app/src/main/java/local/tagent/android/core/MihomoApi.kt` | Pure. The core's controller: paths and bodies, the proxy groups with their last delays, the delay and traffic answers, speed and byte texts |
 | `app/src/main/java/local/tagent/android/core/LogTail.kt` | Pure. The last lines of the core's log (colour codes dropped, long lines cut) |
 | `app/src/main/java/local/tagent/android/core/Capture.kt` | Pure. HTTP/HTTPS capture: the settings, the core's commands and records, body previews, the JSON export |
 | `app/src/main/java/local/tagent/android/core/CaptureUid.kt` | Pure. The core's question about a connection's owner (literal addresses only) |
+| `app/src/main/java/local/tagent/android/core/CoreProtect.kt` | Pure. The rules of the protect socket: only the core's UID and pid are answered, the answer byte |
 | `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
 | `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the four bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
@@ -60,6 +61,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/CaptureClient.kt` | The capture commands to the core over its unix socket |
 | `app/src/main/java/local/tagent/android/CaptureStore.kt` | The capture settings of this phone (never synced) |
 | `app/src/main/java/local/tagent/android/UidServer.kt` | Answers the core which app owns a connection (getConnectionOwnerUid) over a unix socket |
+| `app/src/main/java/local/tagent/android/ProtectServer.kt` | Takes the core's own sockets out of the tunnel: receives each descriptor over a unix socket (SCM_RIGHTS) and calls `VpnService.protect` |
 | `app/src/main/java/local/tagent/android/VpnStore.kt` | What the VPN keeps on the phone: the engine's profile copy and ETag, the core's folder, the mode, the apps |
 | `app/src/main/java/local/tagent/android/VpnRuntime.kt` | What the VPN is doing now (in this process): the status, a problem, the controller's port and secret (memory only) |
 | `app/src/main/java/local/tagent/android/VpnSync.kt` | The VPN's calls to the engine with the login cookie: the profile (ETag) and the apps (get, put) |
@@ -82,7 +84,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/SkipRulesTest.kt` | The shared fixture files of `test-support/skip-rules` (the same ones the engine's tests read), the merged rules, the regular expression subset |
 | `app/src/test/java/local/tagent/android/core/SkipAdStatsTest.kt` | The counts per app, reset, the cap, damaged data |
 | `app/src/test/java/local/tagent/android/core/VpnConfigTest.kt` | The config overrides: tun, controller, listeners removed, DNS, anchors and merge keys, bad profiles, yes stays yes |
-| `app/src/test/java/local/tagent/android/core/VpnAppsTest.kt` | Selections, toggling, the limit of 500, the Builder's lists, the own app, an empty allow list |
+| `app/src/test/java/local/tagent/android/core/VpnAppsTest.kt` | Selections, toggling, the limit of 500, the Builder's lists, the own app like any other, an empty allow list, capture's widened tunnel |
+| `app/src/test/java/local/tagent/android/core/CoreProtectTest.kt` | The protect socket: only the core's UID and pid are answered, the answer byte |
 | `app/src/test/java/local/tagent/android/core/VpnEngineTest.kt` | What the profile route's answers mean, the refresh rule, the failure texts |
 | `app/src/test/java/local/tagent/android/core/MihomoApiTest.kt` | Groups and delays, totals, rates, byte texts, encoded paths |
 | `app/src/test/java/local/tagent/android/core/LogTailTest.kt` | The log's last lines |
@@ -134,7 +137,7 @@ What it does: in the first seconds after an app opens, it looks for a small "Ski
 
 ## VPN
 
-App settings has a "VPN" row. The VPN runs **tagent-core as a program of its own**: mihomo, unmodified (a Go module pinned in `core/go.mod`), plus HTTP/HTTPS capture, GPL-3.0, built from `core/` for linux/arm64 by `scripts/android-app/build-core.js` before every build (it needs Go; a cached build is reused) and packed as `libtagentcore.so` in the native library folder, checked byte for byte in the APK, never committed; started by a few lines of C (`launcher.c`) that keep the VpnService's tunnel open for it. The profile comes from your engine (Settings > Info > Android app > VPN on the page holds the subscription address), the VPN screen has the switch, Rule/Global/Direct, the proxy groups with delay tests, traffic and the log, "Apps" chooses which apps use the VPN (all, only some, or all except some; T-Agent itself always connects directly), and a Quick Settings tile turns it on and off. "HTTP/HTTPS capture" on the VPN screen records requests of chosen apps (off by default, data on the phone only). "Open source notices" shows the licence (GPL-3.0) and the address of the exact source. The core is arm64 only. Details: `docs/design/android-vpn.md`.
+App settings has a "VPN" row. The VPN runs **tagent-core as a program of its own**: mihomo, unmodified (a Go module pinned in `core/go.mod`), plus HTTP/HTTPS capture, GPL-3.0, built from `core/` for linux/arm64 by `scripts/android-app/build-core.js` before every build (it needs Go; a cached build is reused) and packed as `libtagentcore.so` in the native library folder, checked byte for byte in the APK, never committed; started by a few lines of C (`launcher.c`) that keep the VpnService's tunnel open for it. The profile comes from your engine (Settings > Info > Android app > VPN on the page holds the subscription address), the VPN screen has the switch, Rule/Global/Direct, the proxy groups with delay tests, traffic and the log, "Apps" chooses which apps use the VPN (all, only some, or all except some; T-Agent itself is an app like any other there: the core hands each of its own sockets to the app to be taken out of the tunnel, so it never loops into it), and a Quick Settings tile turns it on and off. "HTTP/HTTPS capture" on the VPN screen records requests of chosen apps (off by default, data on the phone only). "Open source notices" shows the licence (GPL-3.0) and the address of the exact source. The core is arm64 only. Details: `docs/design/android-vpn.md`.
 
 ## The page and the app
 

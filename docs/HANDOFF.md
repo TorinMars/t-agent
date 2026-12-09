@@ -2,6 +2,13 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Android VPN: T-Agent itself goes through its own VPN (v2.229.0)
+
+- Built: T-Agent is an app like any other in the VPN's app choice (all apps includes it, "all except" can exclude it, "only selected" includes it when ticked; the picker lists it). The core keeps its own sockets out of the tunnel: `apps/android/core/protect` sets mihomo's `dialer.DefaultSocketHook`, sends each socket's descriptor over `noBackup/vpn/protect.sock` (SCM_RIGHTS) to `ProtectServer`, which checks the peer (app UID and the core's pid), calls `VpnService.protect` and answers one byte; a refusal or no answer within 2 seconds fails the connection. "The protect socket" in `docs/design/android-vpn.md`.
+- Proved: the Go tests against a fake app (`go test -race ./protect`), the JVM tests (`VpnAppsTest`, `CoreProtectTest`), the APK build.
+- NOT verified on a real device (no device; the emulator does not run on the build Mac): with T-Agent inside the tunnel, that its own traffic (web view, engine calls, profile update) goes through the proxy; that the core's connections do not loop (the VPN connects and the counters move); that `protect` of a descriptor received over a `LocalSocket` from the child process works on Android 10 to 15 (failures show as "protect: ..." in the core's log); the first start's geo download with T-Agent inside.
+- Watch: capture of every app now includes T-Agent too, so its HTTPS is decrypted like other apps' (and fails where its web view does not trust the CA).
+
 ## Android app: Call mode, strong alerts that ring (v2.228.0)
 
 - Built: the Android notifier allows the mode `call`; the app rings like an incoming call on the channel "Calls" with a call screen over the lock screen, for one minute, then a "Missed alert"; "Test call" in App settings and on the page; an older app or engine gets a message. Design: "Calls (strong alerts)" in `docs/design/android-app.md`, "Android app" in `docs/design/attention-notifiers.md`.

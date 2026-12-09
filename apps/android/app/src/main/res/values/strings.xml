@@ -363,7 +363,7 @@
     <string name="ball_shot_no_access">Turn T-Agent floating ball off and on in Accessibility settings to allow screenshots</string>
     <string name="ball_shot_failed">Could not take the screenshot</string>
     <string name="ball_shot_save_failed">Could not save the screenshot</string>
-    <string name="ball_shot_no_session">Open a session in T-Agent to send the picture. It is saved in Pictures/Screenshots.</string>
+    <string name="ball_shot_no_session">Open a session in T-Agent to send the picture. It is saved in the T-Agent album (Pictures/T-Agent).</string>
     <string name="settings_float_ball">Floating ball</string>
     <string name="settings_float_ball_intro">A ball that floats over every app. Double-tap it to switch between the ball and the wheel. Hold it still to move it anywhere; where you let go is its new place. It moves above the keyboard while one is open.</string>
     <string name="settings_float_ball_show">Show the ball</string>
@@ -373,7 +373,9 @@
     <string name="settings_float_ball_wheel">Wheel</string>
     <string name="settings_float_ball_wheel_detail">Drag up or down on it to scroll; a quick flick keeps scrolling and slows down. In other apps the page moves when you lift your finger.</string>
     <string name="settings_float_ball_mouse">Mouse (slide the wheel sideways)</string>
-    <string name="settings_float_ball_mouse_detail">Slide the wheel sideways and the ball comes out with a cursor above it. Hold it still for a moment to press. In a T-Agent terminal, move to select and lift to copy, as the terminal\'s mouse ball does. Anywhere else, drag a rectangle to take a screenshot of it (saved to Pictures/Screenshots, with Share, Send to T-Agent and Copy text), or let go in place to select the element under the cursor (Screenshot, Copy text, Expand). The ball reads the screen\'s content and takes screenshots only then. The terminal\'s own mouse handle is hidden while the ball is on.</string>
+    <string name="settings_float_ball_mouse_detail">Slide the wheel sideways and the ball comes out with a cursor above it. Hold it still for a moment to press. In a T-Agent terminal, move to select and lift to copy, as the terminal\'s mouse ball does. Anywhere else, drag a rectangle to take a screenshot of it (saved to its own album in the gallery, Pictures/T-Agent, with Share, Send to T-Agent and Copy text), or let go in place to select the element under the cursor (Screenshot, Copy text, Expand). The ball reads the screen\'s content and takes screenshots only then. The terminal\'s own mouse handle is hidden while the ball is on.</string>
+    <string name="settings_float_ball_last">Last selection</string>
+    <string name="settings_float_ball_last_none">None yet. After you press the mouse on something outside the terminal, this says what it found, to help tell us what your phone does.</string>
     <string name="settings_float_ball_capabilities">Screenshots and copying text are not allowed yet</string>
     <string name="settings_float_ball_capabilities_detail">This version of the ball can take screenshots and read text. Android allows it only after the service is turned on again: turn T-Agent floating ball off and on in Android\'s Accessibility settings.</string>
     <string name="settings_float_ball_needs_android_11">Screenshots with the mouse need Android 11 or later; copying text works here.</string>

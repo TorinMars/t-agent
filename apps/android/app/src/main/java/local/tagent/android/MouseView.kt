@@ -15,8 +15,8 @@ import kotlin.math.hypot
 
 /**
  * The drawing of the floating ball's mouse ("The mouse" in docs/design/android-floating-ball.md), in a full-screen window that takes no touches
- * (FloatBallService adds it only while the mouse is out): the page's mouse ball cursor (a plus 22 dp across centred on the mouse position, white over
- * a black outline, primary blue while the button is down; one shape with MouseBall.jsx), the dashed line from the cursor to the ball's edge, the ring that fills around the ball while
+ * (FloatBallService adds it only while the mouse is out): the page's mouse ball cursor (a plus [CURSOR_ARM_DP] * 2 = 11 dp across centred on the mouse
+ * position, a white core over a black outline, primary blue while the button is down; one shape with MouseBall.jsx), the dashed line from the cursor to the ball's edge, the ring that fills around the ball while
  * it is held still, and outside the terminal the element under the cursor (the hover outline, then the locked highlight with its kind badge: [NodeLook])
  * and the region from the press point to the cursor ([RegionLook]). Points are screen px.
  */
@@ -33,14 +33,14 @@ class MouseView(context: Context) : View(context) {
     }
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 5f * density
+        strokeWidth = CURSOR_OUTLINE_DP * density
         color = Color.BLACK
         strokeCap = Paint.Cap.BUTT
         strokeJoin = Paint.Join.MITER
     }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 2.5f * density
+        strokeWidth = CURSOR_CORE_DP * density
         strokeCap = Paint.Cap.BUTT
         strokeJoin = Paint.Join.MITER
     }
@@ -50,11 +50,12 @@ class MouseView(context: Context) : View(context) {
         color = primary
     }
     private val cursorPath = Path().apply {
-        // The page's CURSOR, "M-11 0H11M0 -11V11": a plus 22 dp across, its centre at the mouse position.
-        moveTo(-11f * density, 0f)
-        lineTo(11f * density, 0f)
-        moveTo(0f, -11f * density)
-        lineTo(0f, 11f * density)
+        // The page's CURSOR, "M-5.5 0H5.5M0 -5.5V5.5": a plus 11 dp across, its centre at the mouse position.
+        val arm = CURSOR_ARM_DP * density
+        moveTo(-arm, 0f)
+        lineTo(arm, 0f)
+        moveTo(0f, -arm)
+        lineTo(0f, arm)
     }
     private val arc = RectF()
     private val at = IntArray(2)
@@ -117,6 +118,16 @@ class MouseView(context: Context) : View(context) {
         canvas.restore()
     }
 
+    companion object {
+        /**
+         * The cursor's size (2026-12-10, the user: the size of the football's cross, measured in its screen recording at 30 px across with arms 4 to 5
+         * px thick on a 1080 px wide screen, about 11 dp and 1.75 dp): the arm from the centre, the light core and the dark outline under it (0.75 dp
+         * on each side). The page's CURSOR and its strokes are the same numbers (test/android-app.test.js compares them).
+         */
+        const val CURSOR_ARM_DP = 5.5f
+        const val CURSOR_CORE_DP = 1.75f
+        const val CURSOR_OUTLINE_DP = 3.25f
+    }
 }
 
 /**

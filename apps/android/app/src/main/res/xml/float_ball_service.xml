@@ -3,11 +3,14 @@
      windows is asked for (flagRetrieveInteractiveWindows, which needs canRetrieveWindowContent): their type and bounds tell where the keyboard is and which app
      window is in front. It performs the recent apps and notifications global actions and the wheel's drag gestures (canPerformGestures). Only when the person
      uses the ball's mouse outside the terminal (BallShots.kt) does it read the nodes under the cursor or in the chosen region (canRetrieveWindowContent) and
-     capture the chosen region of the screen at the lift (canTakeScreenshot, Android 11 and later). No key events, no touch exploration. -->
+     capture the chosen region of the screen at the lift (canTakeScreenshot, Android 11 and later). flagIncludeNotImportantViews: those reads also see the
+     views an app marks as not important for accessibility (a picture without a description, a plain container), so the outline fits the element under
+     the cursor instead of the nearest larger one; the reads walk only the nodes under the cursor, so the larger trees cost little. No key events, no
+     touch exploration. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowsChanged|typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagRetrieveInteractiveWindows"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
     android:canTakeScreenshot="true"

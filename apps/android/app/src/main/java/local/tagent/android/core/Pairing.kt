@@ -7,9 +7,8 @@ import java.util.Base64
 // The pairing link `t-agent://pair?d=<base64url JSON>` that a QR code or a copied link carries (the contract with
 // services/app-pairing.js and apps/ios/TAgent/Pairing.swift). Everything that comes from a QR code or a link is untrusted:
 // every field is checked and anything unexpected is refused with a plain message. The one-time code lives in memory only.
-
-/** Another engine the paired engine knows (it takes over while the first is down). */
-data class LinkedEngine(val name: String, val id: String, val urls: List<String>)
+// The app knows one engine, the main engine ("Phone apps" in "Main engine" of docs/design/settings-sync.md): the `linked` list that older engines
+// put in the link (other engines to open while this one is down) is not read at all, so a link of an older engine still parses.
 
 data class PairingLink(
     val name: String,
@@ -21,7 +20,6 @@ data class PairingLink(
     val code: String,
     /** Milliseconds since 1970. */
     val expiresAtMs: Double,
-    val linked: List<LinkedEngine>,
 ) {
     fun isExpired(nowMs: Long): Boolean = expiresAtMs <= nowMs
 
@@ -100,29 +98,7 @@ object Pairing {
         val expiry = obj["exp"]
         if (expiry !is Double || expiry.isNaN() || expiry.isInfinite()) return fail("The pairing link has no valid expiry time.")
 
-        val linked = ArrayList<LinkedEngine>()
-        val rawLinked = obj["linked"]
-        if (rawLinked != null) {
-            val entries = rawLinked as? List<*>
-            if (entries == null || entries.size > 4) return fail("The pairing link lists too many other engines.")
-            for (entry in entries) {
-                val item = entry as? Map<*, *> ?: return fail("The pairing link has an other engine that is not valid.")
-                val linkedName = cleanName(item["name"])
-                val linkedId = cleanEngineId(item["id"])
-                val linkedUrls = item["urls"] as? List<*>
-                if (linkedName == null || linkedId == null || linkedUrls == null || linkedUrls.size > 6) {
-                    return fail("The pairing link has an other engine that is not valid.")
-                }
-                val good = ArrayList<String>()
-                for (value in linkedUrls) {
-                    val url = (value as? String)?.let { Urls.validatedBase(it) }
-                    if (url != null && !good.contains(url)) good.add(url)
-                }
-                // An entry without a usable address is of no use: leave it out.
-                if (good.isNotEmpty()) linked.add(LinkedEngine(linkedName, linkedId, good))
-            }
-        }
-        return PairingParse.Success(PairingLink(name, id, urls, pair, code, expiry, linked))
+        return PairingParse.Success(PairingLink(name, id, urls, pair, code, expiry))
     }
 
     /** The address that signs in: `<base><pair>#code=<code>`. The code travels in the fragment, so it is never sent to the server in a request line. */

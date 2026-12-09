@@ -79,6 +79,8 @@ I18n.add({
   "DEVICE_NOT_LINKED": "这台设备没有关联，或关联已结束",
   "DEVICE_SETTINGS_UNSUPPORTED": "这台设备的版本过旧，不支持从其他设备修改设置，请先升级",
   "MAIN_ENGINE_ONLY": "这项核心设置只能在主引擎上修改",
+  "APP_MAIN_ENGINE_ONLY": "手机应用只能连接主引擎",
+  "The T-Agent app works only with {1}, the main engine.": "T-Agent 应用只能连接主引擎 {1}。",
   "MAIN_ENGINE_COMPANY": "公司电脑不能做主引擎",
   "MAIN_ENGINE_UNSUPPORTED": "这台设备的版本过旧，不支持主引擎，请先升级",
   "MAIN_ENGINE_NOT_SET": "还没有选择主引擎",

@@ -66,7 +66,7 @@ test('apps/android/README.md names every Kotlin file and the build and install c
   for (const file of [...CORE_FILES, ...UI_FILES, ...TEST_FILES, path.join(SCRIPT_DIR, 'build.js')]) {
     assert.ok(readme.includes(`${path.basename(file)}\``), `README.md does not name ${path.basename(file)}`);
   }
-  for (const word of ['npm run build:android', 'adb install -r apps/android/dist/t-agent.apk', 'signing.properties', 'JDK 17', 'Android SDK', 'Settings > Info > Android app',
+  for (const word of ['npm run build:android', 'adb install -r apps/android/dist/t-agent.apk', 'signing.properties', 'JDK 17', 'Android SDK', 'Settings > Apps > Android app',
     'tagentOpen', 'tagentHaptic', 'tagentKeyboard', 'tagentApp', 'VERSION.json', 'versionCode', 'Material Design 2']) {
     assert.ok(readme.includes(word), `README.md does not mention ${word}`);
   }
@@ -86,10 +86,13 @@ test('every string the app shows is English (no CJK anywhere in apps/android or 
   assert.deepEqual(values, ['values'], 'the app has no translated resources');
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   for (const text of ['Scan the code', 'Connect and sign in', 'Scan again', 'Try again', 'App settings', 'Sign out of this app', 'Lock the app',
-    'Address or setup link', 'Connect to another T-Agent', 'Settings \u203A Info \u203A Android app', 'is not reachable', 'Continue on %1$s',
+    'Address or setup link', 'Connect to another T-Agent', 'Settings \u203A Apps \u203A Android app', 'is not reachable',
+    'Sign in to the main engine %1$s',
     'The app checks %1$s again every 5 seconds.', 'No app can pick files', 'Choose a file']) {
     assert.ok(strings.includes(text), `strings.xml lacks "${text}"`);
   }
+  // The app knows one engine, the main engine: no other engine is offered while it is down ("Phone apps" in docs/design/settings-sync.md).
+  assert.ok(!strings.includes('Continue on'), 'strings.xml still offers to continue on another engine');
 });
 
 test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no backup', () => {
@@ -336,9 +339,9 @@ test('the pairing link contract matches the server (services/app-pairing.js)', (
   assert.match(pairing, /text\.length == 43/);
   assert.match(server, /MAX_URLS = 6/);
   assert.match(pairing, /rawUrls\.size > 6/);
-  assert.match(server, /MAX_LINKED = 4/);
-  assert.match(pairing, /entries\.size > 4/);
-  assert.match(server, /\[A-Za-z0-9-\]\{1,64\}/);
+  // One engine, the main engine: the server sends no `linked` list and the app does not read one.
+  assert.doesNotMatch(server, /linked:/);
+  assert.doesNotMatch(pairing, /obj\["linked"\]/);
   assert.match(pairing, /text\.length <= 64/);
   assert.match(server, /t-agent:\/\/pair\?d=/);
   assert.match(pairing, /"t-agent:\/\/pair\?"/);

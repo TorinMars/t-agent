@@ -17,6 +17,8 @@ function createAuthRouter({
   clientAuth = getClientAuth, handover = () => require('../services/sign-in-handover').getSignInHandover(), accessLog = () => require('../services/access-log').getAccessLog(),
   passkeys = () => require('../services/passkeys').getPasskeys(), engineName = () => require('../services/engine-name').engineNameState(db).name,
   appPairing = () => require('../services/app-pairing').getAppPairing(),
+  // The main engine the phone apps belong to when it is another one, else null (middleware/phone-apps-main-only.js).
+  phoneAppsMain = () => require('../middleware/phone-apps-main-only').appsMain(),
 } = {}) {
   const router = express.Router();
   router.use(require('../middleware/client-origin'));
@@ -155,8 +157,13 @@ function createAuthRouter({
     res.sendFile(path.join(__dirname, '..', 'public', 'app-pair.html'));
   });
   // POST <login path>/app-pair { code }: a one-time code made by a logged-in page (POST /api/system/app-pairing). The same session cookie as a code
-  // login. The login must be possible first (authenticator mode), so a refused grant does not use up the code.
+  // login. The login must be possible first (authenticator mode), so a refused grant does not use up the code. Only the main engine (or any engine
+  // while none is marked) signs an app in: 409 APP_MAIN_ENGINE_ONLY { message, main } otherwise, before the code is looked at ("Phone apps" in
+  // "Main engine" of docs/design/settings-sync.md).
   router.post('/app-pair', (req, res) => {
+    let main = null;
+    try { main = phoneAppsMain(); } catch { main = null; }
+    if (main) return res.status(409).json(require('../middleware/phone-apps-main-only').refusal(main));
     let grant;
     try { grant = clientAuth().appPairGrant(); } catch (error) { return errorResponse(res, error); }
     try { appPairing().redeem((req.body || {}).code); } catch (error) {

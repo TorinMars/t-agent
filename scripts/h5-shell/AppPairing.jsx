@@ -9,7 +9,7 @@ import { api, t } from './common.jsx';
 import { MinorHeading } from './Form.jsx';
 import { copyText } from './copy-text.mjs';
 
-// The one-time pairing code of the phone apps, shared by "iPhone app" (IphoneApp.jsx) and "Android app" (AndroidApp.jsx) in Settings → Info
+// The one-time pairing code of the phone apps, shared by "iPhone app" (IphoneApp.jsx) and "Android app" (AndroidApp.jsx) in Settings → Apps
 // ("Pairing" in docs/design/ios-app.md and docs/design/android-app.md). "Show a pairing code" asks POST /api/system/app-pairing for a code and
 // shows it as a QR code (the server's SVG, as a picture on white so phones read it) with the addresses it names, a countdown to its end, "New
 // code" and "Copy setup link" (the `t-agent://pair?d=…` link, for a phone that cannot scan this screen). On an Android phone "Open in the app"
@@ -30,6 +30,7 @@ export function pairErrorText(code, app = 'iphone') {
   const known = {
     APP_PAIR_NOT_AVAILABLE: notAvailable,
     APP_PAIR_NO_ADDRESS: 'This T-Agent has no address a phone can reach: open this page on its local network or remote address, not on 127.0.0.1.',
+    APP_MAIN_ENGINE_ONLY: 'The phone apps work only with the main engine. Make the pairing code in Settings › Apps there.',
   };
   return t(known[code] || 'Could not make a pairing code. Try again.');
 }
@@ -72,7 +73,6 @@ export function PairingCode({ prefix, code, openInApp = false }) {
   const { pair, error, busy, copied, now, make, copy } = code;
   const left = pair ? timeLeft(pair.expires_at, now) : '';
   const urls = pair && Array.isArray(pair.urls) ? pair.urls.filter(url => typeof url === 'string') : [];
-  const linked = pair && Array.isArray(pair.linked) ? pair.linked.filter(name => typeof name === 'string') : [];
   return (
     <>
       {!pair ? (
@@ -96,11 +96,6 @@ export function PairingCode({ prefix, code, openInApp = false }) {
                   <ListItemText primary={url} slotProps={{ primary: { variant: 'body2', translate: 'no', sx: { fontFamily: 'monospace', overflowWrap: 'anywhere' } } }} />
                 </ListItem>
               ))}
-              {linked.length ? (
-                <ListItem disableGutters>
-                  <ListItemText primary={t(`Used when this one is down: ${linked.join(', ')}`)} slotProps={{ primary: { variant: 'body2', color: 'text.secondary' } }} />
-                </ListItem>
-              ) : null}
             </List>
             <Typography id={`${prefix}-left`} variant="body2" color={left ? 'text.secondary' : 'warning.main'}>
               {left ? t(`Code expires in ${left}`) : t('This code has expired. Make a new one.')}

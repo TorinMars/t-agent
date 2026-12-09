@@ -513,6 +513,12 @@ I18n.add({
   'Needs you · {1}': '需要你 · {1}',
   'Always allow on {1}': '始终允许在 {1} 上',
   // ---- Main engine (main-engine.mjs: the confirmation, the line under the tabs, the locked parts; core-fetch.mjs: the errors of a write) ----
+  // The phone apps work only with the main engine (phone-apps.mjs: the note in Settings › Apps and the screen inside an app)
+  'The phone apps work only with {1}, the main engine. Set them up in Settings there.': '手机应用只能连接主引擎 {1}。请在那里的设置中配置。',
+  'The phone apps work only with {1}, the main engine. Set them up in the tab of {1}.': '手机应用只能连接主引擎 {1}。请在 {1} 的标签页中配置。',
+  'Open {1} in the browser': '在浏览器中打开 {1}',
+  'The T-Agent app works only with {1}, the main engine. This engine can no longer be used in the app.': 'T-Agent 应用只能连接主引擎 {1}。这个引擎已不能在应用里使用。',
+  'To keep using the app, make a pairing code in Settings › Apps on {1}. Then open App settings here, choose Connect to another T-Agent and scan the code. App settings also has Sign out of this app.': '要继续使用应用，请在 {1} 的 设置 › 应用 里生成配对码。然后在这里打开“应用设置”，选择“连接另一台 T-Agent”并扫描配对码。“应用设置”里也可以退出这个应用。',
   'Make {1} the main engine?': '要把 {1} 设为主引擎吗？',
   'Shared settings are then changed on {1} and sent to every engine. The copy on {1} becomes the one every engine uses.': '之后共享设置会在 {1} 上修改，并发送给每个引擎。{1} 上的这一份会成为所有引擎使用的设置。',
   'Changes are saved on {1}, the main engine, and sent to every engine.': '修改会保存在主引擎 {1} 上，并发送给每个引擎。',

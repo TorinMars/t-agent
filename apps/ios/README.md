@@ -1,8 +1,8 @@
 # T-Agent for iPhone (`apps/ios`)
 
-A native iPhone app that is a shell around the T-Agent page: the page in a `WKWebView` (the same page as the browser and the Mac app), plus the native parts a web page cannot do: scanning the pairing code, keeping the login, an Offline view with failover to another address or a linked engine, a Face ID lock, haptics, and sharing downloads. UIKit and WebKit only (no packages), iOS 16.0 and later, iPhone and iPad, dark only.
+A native iPhone app that is a shell around the T-Agent page: the page in a `WKWebView` (the same page as the browser and the Mac app), plus the native parts a web page cannot do: scanning the pairing code, keeping the login, an Offline view with failover to another address of the engine (the app works only with the main engine), a Face ID lock, haptics, and sharing downloads. UIKit and WebKit only (no packages), iOS 16.0 and later, iPhone and iPad, dark only.
 
-The page and the server are not part of the app. The server shows a QR code (Settings > Info > iPhone app); the app scans it, signs in once with the one-time code in it, and keeps only the engine's name, id and addresses. The code is never saved.
+The page and the server are not part of the app. The server shows a QR code (Settings > Apps > iPhone app); the app scans it, signs in once with the one-time code in it, and keeps only the engine's name, id and addresses. The code is never saved.
 
 ## Files
 
@@ -12,8 +12,8 @@ Pure files import only Foundation and are covered by the self-test; the UIKit fi
 |------|---------------|
 | `TAgent/Pairing.swift` | Pure. The pairing link `t-agent://pair?d=...` (strict checks of every field), the typed address, the countdown text |
 | `TAgent/URLPolicy.swift` | Pure. Same origin, what stays in the web view and what opens in Safari, the four page messages (`tagentOpen`, `tagentHaptic`, `tagentKeyboard`, `tagentApp`) and who may send them, the camera and microphone rule, page addresses, download names |
-| `TAgent/EngineStore.swift` | Pure. The saved engine (name, id, addresses, linked engines) and the lock setting in `UserDefaults` (injected) |
-| `TAgent/Reachability.swift` | Pure state machine (health check, timer and clock injected): which address to use, failover, the Offline state, the 5 second recheck, "Continue on" a linked engine; plus the real health check and timer |
+| `TAgent/EngineStore.swift` | Pure. The saved engine (name, id, addresses; an older saved engine with linked engines still decodes) and the lock setting in `UserDefaults` (injected) |
+| `TAgent/Reachability.swift` | Pure state machine (health check, timer and clock injected): which address to use, failover, the Offline state, the 5 second recheck; plus the real health check and timer |
 | `TAgent/LockPolicy.swift` | Pure. The 5 minute rule of the Face ID lock |
 | `TAgent/Provision.swift` | Pure. Reads `ExpirationDate` from `embedded.mobileprovision` (how long the install works) |
 | `TAgent/AppDelegate.swift` | `@main`, the scene configuration |
@@ -22,7 +22,7 @@ Pure files import only Foundation and are covered by the self-test; the UIKit fi
 | `TAgent/WebViewController.swift` | The `WKWebView`, its navigation and UI delegates, message handlers (through a weak proxy), downloads, dialogs, the failover wiring |
 | `TAgent/ConnectViewController.swift` | The Connect screen: scan, or type an address (a pasted pairing link works too) |
 | `TAgent/ScanViewController.swift` | The camera scan screen with the found-engine card and the live countdown |
-| `TAgent/OfflineView.swift` | The "not reachable" view with Try again, Continue on a linked engine, App settings |
+| `TAgent/OfflineView.swift` | The "not reachable" view with Try again and App settings |
 | `TAgent/SettingsViewController.swift` | The App settings sheet: engines, Face ID lock, version and signing date, sign out |
 | `TAgent/LockView.swift` | The lock cover and the LocalAuthentication check |
 | `TAgent/Theme.swift` | Colours, the button style, shared small views |

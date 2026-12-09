@@ -73,13 +73,13 @@ class ProbeRound(private val urls: List<String>, done: (Int?, List<ProbeResult>)
 
 data class AddressRow(val url: String, val result: ProbeResult)
 
+/**
+ * The native view while no address of the engine answers. The app knows one engine, the main engine, and never offers another one in its place
+ * ("Phone apps" in "Main engine" of docs/design/settings-sync.md): it says so and keeps trying the engine's addresses.
+ */
 data class OfflineInfo(
     val engineName: String,
     val rows: List<AddressRow>,
-    /** Names of the linked engines offered as buttons (at most 2), in the order of [SavedEngine.linked]. */
-    val choices: List<String>,
-    /** A line under the rows, for example that a linked engine does not answer either. */
-    val notice: String?,
     /** A check started by the person is running. */
     val checking: Boolean,
 )
@@ -119,8 +119,6 @@ object Reachability {
         ProbeResult.TimedOut -> "timed out"
     }
 
-    fun continueButtonTitle(name: String) = "Continue on $name"
-
     fun recheckLine(engineName: String) = "The app checks $engineName again every 5 seconds."
 }
 
@@ -144,7 +142,6 @@ class ReachabilityController(
     private var round: ProbeRound? = null
     private var timer: Cancellable? = null
     private var lastCheckMs: Long? = null
-    private var lastRows: List<AddressRow> = emptyList()
     private var retriedAfterError = false
 
     // ---- Events from the app ----
@@ -168,7 +165,6 @@ class ReachabilityController(
     fun retarget(engine: SavedEngine) {
         stop()
         target = engine
-        lastRows = emptyList()
         state = ReachabilityState.Idle
     }
 
@@ -214,27 +210,6 @@ class ReachabilityController(
         probeAll(checking = true)
     }
 
-    /** "Continue on <name>": the first answering address of that linked engine (choice 0 or 1). */
-    fun continueOn(index: Int) {
-        val offline = state as? ReachabilityState.Offline ?: return
-        val info = offline.info
-        if (index < 0 || index >= info.choices.size || index >= target.linked.size) return
-        val linked = target.linked[index]
-        timer?.cancel()
-        timer = null
-        val busy = info.copy(checking = true, notice = null)
-        state = ReachabilityState.Offline(busy)
-        onAction(ReachabilityAction.UpdateOffline(busy))
-        startRound(linked.urls) { winner, _ ->
-            if (winner != null) {
-                target = SavedEngine.taking(linked, target)
-                show(linked.urls[winner])
-            } else {
-                goOffline(lastRows, "${linked.name} is not reachable either.")
-            }
-        }
-    }
-
     // ---- Steps ----
 
     private fun startRound(urls: List<String>, done: (Int?, List<ProbeResult>) -> Unit) {
@@ -255,7 +230,7 @@ class ReachabilityController(
         }
         val urls = target.urls
         startRound(urls) { winner, results ->
-            if (winner != null) show(urls[winner]) else goOffline(rows(urls, results), null)
+            if (winner != null) show(urls[winner]) else goOffline(rows(urls, results))
         }
     }
 
@@ -279,7 +254,7 @@ class ReachabilityController(
         val all = target.urls
         val others = all.filter { it != current }
         if (others.isEmpty()) {
-            goOffline(rows(listOf(current), listOf(currentResult)), null)
+            goOffline(rows(listOf(current), listOf(currentResult)))
             return
         }
         startRound(others) { winner, results ->
@@ -290,7 +265,7 @@ class ReachabilityController(
             val byUrl = HashMap<String, ProbeResult>()
             byUrl[current] = currentResult
             others.forEachIndexed { i, url -> byUrl[url] = results[i] }
-            goOffline(all.map { AddressRow(it, byUrl[it] ?: ProbeResult.NoAnswer) }, null)
+            goOffline(all.map { AddressRow(it, byUrl[it] ?: ProbeResult.NoAnswer) })
         }
     }
 
@@ -302,9 +277,8 @@ class ReachabilityController(
         onAction(ReachabilityAction.Load(url))
     }
 
-    private fun goOffline(rows: List<AddressRow>, notice: String?) {
-        lastRows = rows
-        val info = OfflineInfo(target.name, rows, target.linked.take(2).map { it.name }, notice, false)
+    private fun goOffline(rows: List<AddressRow>) {
+        val info = OfflineInfo(target.name, rows, false)
         val wasOffline = state is ReachabilityState.Offline
         state = ReachabilityState.Offline(info)
         onAction(if (wasOffline) ReachabilityAction.UpdateOffline(info) else ReachabilityAction.ShowOffline(info))

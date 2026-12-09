@@ -268,7 +268,7 @@ class VpnActivity : AppCompatActivity() {
             updating = false
             if (result is VpnEngine.ProfileResult.Updated && VpnRuntime.running) MihomoVpnService.restart(this)
             profileNote = when (result) {
-                is VpnEngine.ProfileResult.Failed -> VpnEngine.failureText(result.reason, store.profile != null)
+                is VpnEngine.ProfileResult.Failed -> VpnEngine.failureText(result.reason, store.profile != null, result.main)
                 else -> null
             }
             if (!isFinishing) build()

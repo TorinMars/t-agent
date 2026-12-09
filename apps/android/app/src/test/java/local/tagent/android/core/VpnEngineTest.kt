@@ -43,6 +43,12 @@ class VpnEngineTest {
         assertEquals(Failure.OTHER, reason(500))
         assertEquals(Failure.OTHER, reason(200.let { 429 }))
         assertTrue(VpnEngine.profileResult(200, null, "  ") is ProfileResult.Failed)
+        // An engine that is not the main one refuses the app.
+        val refused = VpnEngine.profileResult(409, null, """{"error":"APP_MAIN_ENGINE_ONLY","main":{"name":"T01"}}""") as ProfileResult.Failed
+        assertEquals(Failure.MAIN_ENGINE_ONLY, refused.reason)
+        assertEquals("T01", refused.main)
+        assertEquals(Failure.OTHER, reason(409, """{"error":"SOMETHING_ELSE"}"""))
+        assertEquals("Sign in to the main engine T01 to update the profile. The saved profile is used.", VpnEngine.failureText(Failure.MAIN_ENGINE_ONLY, true, "T01"))
     }
 
     @Test

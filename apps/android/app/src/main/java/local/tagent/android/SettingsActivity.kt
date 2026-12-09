@@ -47,10 +47,9 @@ class SettingsActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_ENGINE = "local.tagent.android.ENGINE"
         const val EXTRA_CONNECTED = "local.tagent.android.CONNECTED"
-        const val EXTRA_INDEX = "local.tagent.android.INDEX"
         const val RESULT_CONNECT_ANOTHER = RESULT_FIRST_USER + 1
         const val RESULT_SIGNED_OUT = RESULT_FIRST_USER + 2
-        const val RESULT_OPEN_LINKED = RESULT_FIRST_USER + 3
+        // RESULT_FIRST_USER + 3 was "Open" on a linked engine; the app knows one engine now (the main engine).
         /** "Manage rules": MainActivity opens the page's Settings at the Android app part. */
         const val RESULT_MANAGE_RULES = RESULT_FIRST_USER + 4
     }
@@ -156,14 +155,14 @@ class SettingsActivity : AppCompatActivity() {
             val url = connectedUrl ?: current.primaryUrl
             val state = getString(if (connectedUrl != null) R.string.settings_state_connected else R.string.settings_state_not_reachable)
             row(current.name, kindOf(url) + " · " + state + "\n" + url)
-            current.linked.forEachIndexed { index, linked ->
-                val item = row(linked.name, kindOf(linked.urls.first()) + "\n" + linked.urls.first())
-                item.action.visibility = View.VISIBLE
-                item.action.setText(R.string.settings_open)
-                item.action.setOnClickListener {
-                    setResult(RESULT_OPEN_LINKED, Intent().putExtra(EXTRA_INDEX, index))
+            // This engine said it is not the main one: the app works only with the main engine ("Signed in to another engine" in
+            // docs/design/android-app.md). A tap connects to another T-Agent (the main engine's pairing code).
+            store.mainEngineOnly?.let { main ->
+                val refused = row(getString(R.string.settings_main_only, main), getString(R.string.settings_main_only_detail, main)) {
+                    setResult(RESULT_CONNECT_ANOTHER)
                     finish()
                 }
+                refused.title.setTextColor(getColor(R.color.error))
             }
         }
         row(getString(R.string.settings_connect_another), null) {
@@ -245,10 +244,12 @@ class SettingsActivity : AppCompatActivity() {
         val name = engine?.name ?: getString(R.string.app_name)
         if (!store.notificationsEnabled) return getString(R.string.settings_notify_state_off)
         if (store.notifyNeedsSignIn) return getString(R.string.settings_notify_state_sign_in)
+        store.mainEngineOnly?.let { return getString(R.string.settings_notify_state_main_only, it) }
         return when (NotificationService.state) {
             NotifyConnection.CONNECTED -> getString(R.string.settings_notify_state_connected)
             NotifyConnection.UNREACHABLE -> getString(R.string.settings_notify_state_unreachable, name)
             NotifyConnection.ENGINE_TOO_OLD -> getString(R.string.settings_notify_state_too_old, name)
+            NotifyConnection.MAIN_ENGINE_ONLY -> getString(R.string.settings_notify_state_main_only, store.mainEngineOnly ?: name)
             NotifyConnection.OFF, NotifyConnection.CONNECTING -> getString(R.string.settings_notify_state_connecting)
         }
     }
@@ -654,6 +655,7 @@ class SettingsActivity : AppCompatActivity() {
             UpdateCheckState.UNREACHABLE -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_unreachable))
             UpdateCheckState.NO_APP -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_no_app))
             UpdateCheckState.NOT_INSTALLABLE -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_not_installable, version))
+            UpdateCheckState.MAIN_ENGINE_ONLY -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_main_only, version))
         }
         checkAction = action
         checkVersion = result.version

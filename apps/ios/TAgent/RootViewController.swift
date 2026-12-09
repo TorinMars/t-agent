@@ -186,11 +186,11 @@ final class RootViewController: UIViewController, ConnectViewControllerDelegate,
         }
         if let page = content as? WebViewController {
             let status = page.status
-            return SettingsModel(engineName: status.engine.name, engineURL: status.address, connected: status.connected, linked: status.engine.linked,
+            return SettingsModel(engineName: status.engine.name, engineURL: status.address, connected: status.connected,
                                  lockEnabled: store.lockEnabled, version: version, signedUntil: expiry)
         }
         let saved = store.engine
-        return SettingsModel(engineName: saved?.name ?? "No engine", engineURL: nil, connected: false, linked: saved?.linked ?? [],
+        return SettingsModel(engineName: saved?.name ?? "No engine", engineURL: nil, connected: false,
                              lockEnabled: store.lockEnabled, version: version, signedUntil: expiry)
     }
 

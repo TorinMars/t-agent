@@ -8,8 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineStoreTest {
-    private val k = LinkedEngine("K01", "k-1", listOf("https://k.example.com", "http://192.168.1.30:3000"))
-    private val engine = SavedEngine("T01", "t-1", listOf("https://t01.example.com", "http://192.168.1.20:3000"), listOf(k))
+    private val engine = SavedEngine("T01", "t-1", listOf("https://t01.example.com", "http://192.168.1.20:3000"))
 
     @Test
     fun saveAndLoad() {
@@ -30,16 +29,16 @@ class EngineStoreTest {
         assertFalse(text.contains("code"))
         assertFalse(text.contains("app-pair"))
         assertEquals(link.name, EngineStore(backing).engine?.name)
-        assertEquals(link.linked, EngineStore(backing).engine?.linked)
+        assertFalse("the app keeps one engine: no linked engines are saved", text.contains("linked") || text.contains("K01"))
     }
 
     @Test
     fun anEngineWithoutAUsableAddressIsNotSaved() {
         val backing = MemoryStore()
         val store = EngineStore(backing)
-        assertFalse(store.save(SavedEngine("T01", "t-1", listOf("ftp://x", "nope"), emptyList())))
-        assertFalse(store.save(SavedEngine("", "t-1", listOf("https://a.com"), emptyList())))
-        assertFalse(store.save(SavedEngine("T01", "bad id", listOf("https://a.com"), emptyList())))
+        assertFalse(store.save(SavedEngine("T01", "t-1", listOf("ftp://x", "nope"))))
+        assertFalse(store.save(SavedEngine("", "t-1", listOf("https://a.com"))))
+        assertFalse(store.save(SavedEngine("T01", "bad id", listOf("https://a.com"))))
         assertEquals(0, backing.size())
     }
 
@@ -49,7 +48,35 @@ class EngineStoreTest {
         backing.putString(EngineStore.ENGINE_KEY, """{"name":"T01","id":"t-1","urls":["https://a.com/","javascript:x","https://a.com"],"linked":[{"name":"K","id":"bad_id","urls":["https://k.com"]},{"name":"M","id":"m-1","urls":["ftp://x"]},{"name":"Z","id":"z-1","urls":["https://z.com"]}]}""")
         val read = EngineStore(backing).engine!!
         assertEquals(listOf("https://a.com"), read.urls)
-        assertEquals(listOf("Z"), read.linked.map { it.name })
+        assertEquals(SavedEngine("T01", "t-1", listOf("https://a.com")), read)
+    }
+
+    @Test
+    fun anEngineSavedByAnOlderVersionWithLinkedEnginesStillReads() {
+        // Older versions kept the linked engines to open while the engine was down; they are ignored, and the next save leaves them out.
+        val backing = MemoryStore()
+        backing.putString(EngineStore.ENGINE_KEY, """{"name":"T01","id":"t-1","urls":["https://t01.example.com"],"linked":[{"name":"K01","id":"k-1","urls":["https://k.example.com"]},"damaged",{"x":1}]}""")
+        val store = EngineStore(backing)
+        assertEquals(SavedEngine("T01", "t-1", listOf("https://t01.example.com")), store.engine)
+        assertTrue(store.save(store.engine!!))
+        assertFalse(backing.getString(EngineStore.ENGINE_KEY)!!.contains("linked"))
+    }
+
+    @Test
+    fun theMainEngineFlagIsClearedByANewSignInAndBySignOut() {
+        val backing = MemoryStore()
+        val store = EngineStore(backing)
+        assertNull(store.mainEngineOnly)
+        store.mainEngineOnly = "T01"
+        assertEquals("T01", EngineStore(backing).mainEngineOnly)
+        store.mainEngineOnly = "  "
+        assertNull("a name that is not valid is not kept", store.mainEngineOnly)
+        store.mainEngineOnly = "T01"
+        assertTrue(store.save(engine))
+        assertNull("a new sign-in clears it", store.mainEngineOnly)
+        store.mainEngineOnly = "T01"
+        store.wipe()
+        assertNull("sign out clears it", store.mainEngineOnly)
     }
 
     @Test
@@ -62,14 +89,9 @@ class EngineStoreTest {
     }
 
     @Test
-    fun atMostSixAddressesAndFourLinkedEngines() {
-        val many = SavedEngine(
-            "T01", "t-1", (1..9).map { "https://h$it.example.com" },
-            (1..6).map { LinkedEngine("K$it", "k-$it", listOf("https://k$it.example.com")) },
-        )
-        val clean = many.sanitized()!!
-        assertEquals(6, clean.urls.size)
-        assertEquals(4, clean.linked.size)
+    fun atMostSixAddresses() {
+        val many = SavedEngine("T01", "t-1", (1..9).map { "https://h$it.example.com" })
+        assertEquals(6, many.sanitized()!!.urls.size)
     }
 
     @Test
@@ -79,16 +101,6 @@ class EngineStoreTest {
         assertEquals("", manual.id)
         assertNotNull(manual.sanitized())
         assertEquals("http://192.168.1.20:3000", manual.primaryUrl)
-    }
-
-    @Test
-    fun takingALinkedEngineKeepsTheOneItReplaces() {
-        val taken = SavedEngine.taking(k, engine)
-        assertEquals("K01", taken.name)
-        assertEquals("k-1", taken.id)
-        assertEquals(k.urls, taken.urls)
-        assertEquals(listOf("T01"), taken.linked.map { it.name })
-        assertEquals(engine.urls, taken.linked[0].urls)
     }
 
     @Test

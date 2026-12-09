@@ -65,11 +65,13 @@ export const PARTS = {
   workdir: ['info', 'device'],
   'public-address': ['info', 'device'], // the web address of this device behind a reverse proxy (PublicAddress.jsx)
   'claude-code': ['info', 'device'], // T-Agent's own copy of Claude Code and the choice of `claude` (ClaudeCodeSettings.jsx)
-  'mac-app': ['info', 'device'], // the T-Agent macOS app on this Mac (MacApp.jsx); drawn on a macOS server only
-  'iphone-app': ['info', 'device'], // pairing the T-Agent iPhone app with this device, or the app's own settings inside the app (IphoneApp.jsx)
-  'android-app': ['info', 'device'], // the T-Agent Android app: its APK from this engine, pairing, or the app's own settings inside the app (AndroidApp.jsx)
-  'skip-rules': ['info', 'device'], // the rule sets of skipping splash ads and pop-ups in the Android app: shared data, drawn with the app's part (SkipRules.jsx)
-  vpn: ['info', 'device'], // the subscription of the Android app's VPN: shared data (settings sync group vpn), drawn with the app's part (Vpn.jsx)
+  // The Apps group (AppsGroup.jsx, "The Apps group" in docs/design/linked-device-settings.md): the Mac app, and the phone apps, which are drawn only
+  // while this engine serves them (the main engine, or none is marked) and the tab is this device's; on any other engine the group says which one does.
+  'mac-app': ['apps', 'device'], // the T-Agent macOS app on this Mac (MacApp.jsx); drawn on a macOS server only
+  'iphone-app': ['apps', 'device'], // pairing the T-Agent iPhone app with this device, or the app's own settings inside the app (IphoneApp.jsx)
+  'android-app': ['apps', 'device'], // the T-Agent Android app: its APK from this engine, pairing, or the app's own settings inside the app (AndroidApp.jsx)
+  'skip-rules': ['apps', 'device'], // the rule sets of skipping splash ads and pop-ups in the Android app: shared data, drawn with the app's part (SkipRules.jsx)
+  vpn: ['apps', 'device'], // the subscription of the Android app's VPN: shared data (settings sync group vpn), drawn with the app's part (Vpn.jsx)
   'plugin-market': ['plugin-management', 'device'], // plugins are installed on this machine: the marketplace and the installed plugins (PluginSettings.jsx)
   'browser-ext': ['plugin-management', 'device'],
   'widget-enabled': ['plugin-management', 'device'],
@@ -98,7 +100,7 @@ export const PARTS = {
 // The groups of the page in their order (settings-target.mjs gives each its title and words): the ones of the Shared tab, then the ones of a device tab. A group
 // belongs to one kind of tab. Without a Shared tab this device's tab draws the device groups followed by the shared groups.
 export const SHARED_GROUPS = ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
-export const DEVICE_GROUPS = ['info', 'plugin-management', 'sound-vibration', 'connection', 'account-security'];
+export const DEVICE_GROUPS = ['info', 'apps', 'plugin-management', 'sound-vibration', 'connection', 'account-security'];
 // The scope of the tab that draws a group: 'shared' or 'device' (null for an unknown group).
 export const groupTab = group => (SHARED_GROUPS.includes(group) ? 'shared' : DEVICE_GROUPS.includes(group) ? 'device' : null);
 

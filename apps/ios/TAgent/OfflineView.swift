@@ -1,11 +1,11 @@
 // T-Agent iPhone app: the native view shown when no address of the engine answers: one line per address with what happened,
-// "Try again", "Continue on <linked engine>" and "App settings". The page behind it loads by itself when an address answers
-// again (ReachabilityController rechecks every 5 seconds).
+// "Try again" and "App settings". The page behind it loads by itself when an address answers again (ReachabilityController
+// rechecks every 5 seconds). No other engine is offered: the app works only with the main engine ("Phone apps" in
+// docs/design/settings-sync.md).
 import UIKit
 
 final class OfflineView: UIView {
     var onTryAgain: (() -> Void)?
-    var onContinue: ((Int) -> Void)?
     var onSettings: (() -> Void)?
 
     private let scroll = UIScrollView()
@@ -14,9 +14,7 @@ final class OfflineView: UIView {
     private let hintLabel = Theme.label("The app keeps looking and opens the page when an address answers.", size: 14, color: Theme.textMedium)
     private let card = UIView()
     private let rows = UIStackView()
-    private let noticeLabel = Theme.label("", size: 14, color: Theme.warning)
     private let buttons = UIStackView()
-    private var continueButtons: [ActionButton] = []
     private let retryButton = ActionButton(style: .contained, title: "Try again")
     private let settingsButton = ActionButton(style: .text, title: "App settings")
 
@@ -69,9 +67,9 @@ final class OfflineView: UIView {
         settingsButton.addTarget(self, action: #selector(settingsTapped), for: .touchUpInside)
         buttons.addArrangedSubview(retryButton)
 
-        for view in [iconRow, titleLabel, hintLabel, card, noticeLabel, buttons, settingsButton] { stack.addArrangedSubview(view) }
+        for view in [iconRow, titleLabel, hintLabel, card, buttons, settingsButton] { stack.addArrangedSubview(view) }
         stack.setCustomSpacing(24, after: hintLabel)
-        stack.setCustomSpacing(24, after: noticeLabel)
+        stack.setCustomSpacing(24, after: card)
 
         let guide = safeAreaLayoutGuide
         let width = stack.widthAnchor.constraint(lessThanOrEqualToConstant: 440)
@@ -96,8 +94,6 @@ final class OfflineView: UIView {
 
     func configure(_ info: OfflineInfo) {
         titleLabel.text = offlineTitle(engineName: info.engineName)
-        noticeLabel.text = info.notice
-        noticeLabel.isHidden = info.notice == nil
 
         rows.arrangedSubviews.forEach { rows.removeArrangedSubview($0); $0.removeFromSuperview() }
         for (index, row) in info.rows.enumerated() {
@@ -106,18 +102,6 @@ final class OfflineView: UIView {
 
         retryButton.setTitle(info.checking ? "Checking..." : "Try again", for: .normal)
         retryButton.isEnabled = !info.checking
-
-        // At most two "Continue on" buttons, one per linked engine, placed under "Try again".
-        continueButtons.forEach { buttons.removeArrangedSubview($0); $0.removeFromSuperview() }
-        continueButtons = []
-        for (index, name) in info.choices.prefix(2).enumerated() {
-            let button = ActionButton(style: .outlined, title: continueButtonTitle(name))
-            button.tag = index
-            button.isEnabled = !info.checking
-            button.addTarget(self, action: #selector(continueTapped(_:)), for: .touchUpInside)
-            buttons.addArrangedSubview(button)
-            continueButtons.append(button)
-        }
     }
 
     private func makeRow(address: String, result: ProbeResult, separator: Bool) -> UIView {
@@ -154,5 +138,4 @@ final class OfflineView: UIView {
 
     @objc private func retryTapped() { onTryAgain?() }
     @objc private func settingsTapped() { onSettings?() }
-    @objc private func continueTapped(_ sender: UIButton) { onContinue?(sender.tag) }
 }

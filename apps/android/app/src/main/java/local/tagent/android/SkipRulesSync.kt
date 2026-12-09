@@ -27,6 +27,7 @@ object SkipRulesSync {
         Live.background {
             val cookie = CookieManager.getInstance().getCookie(base)
             val answer = HttpCall("GET", SkipRules.rulesUrl(base), cookie, "T-AgentAndroid/" + BuildConfig.VERSION_NAME, readTimeoutMs = 20_000, maxBytes = MAX_BYTES).execute()
+            MainEngineFlag.note(app, answer)
             val kept = answer != null && answer.status == 200 && file.save(answer.body)
             then?.let { done -> Live.post { done(kept) } }
         }

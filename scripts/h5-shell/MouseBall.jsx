@@ -419,7 +419,7 @@ function control(nodes, ui) {
     bar.style.top = `${c.y - h / 2 - top}px`;
     bar.style.width = `${w}px`;
     bar.style.height = `${h}px`;
-    bar.style.borderRadius = `${w / 2 + 1}px`;
+    bar.style.borderRadius = `${w / 2}px`;
   }
   // The Android app (apps/android) keeps the handle's place free of the system's edge swipe (Back): it is told where the handle is, or 'none'
   // while it is hidden, through its `tagentGesture` web message listener (on the window); nothing in a browser or the other apps.
@@ -796,9 +796,13 @@ const HANDLE_BOX = theme => ({
   touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', WebkitTapHighlightColor: 'transparent',
   '& .h5-mouse-handle-bar': {
     position: 'absolute', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
-    bgcolor: alpha(theme.palette.common.white, 0.55), border: `1px solid ${alpha(theme.palette.common.white, 0.35)}`, color: theme.palette.common.white,
+    // An outline with a transparent fill (the user, 2026-12-09); the bar takes no touch itself, the box around it does, so the empty inside is not click-through.
+    bgcolor: 'transparent', border: `1.5px solid ${alpha(theme.palette.common.white, 0.75)}`, boxShadow: `0 0 0 1px ${alpha(theme.palette.common.black, 0.35)}`,
+    color: alpha(theme.palette.common.white, 0.85),
   },
-  '&[data-mouse="stretch"] .h5-mouse-handle-bar, &[data-state="move"] .h5-mouse-handle-bar, &[data-state="scroll"] .h5-mouse-handle-bar': { bgcolor: alpha(theme.palette.primary.main, 0.9) },
+  '&[data-mouse="stretch"] .h5-mouse-handle-bar, &[data-state="move"] .h5-mouse-handle-bar, &[data-state="scroll"] .h5-mouse-handle-bar': {
+    bgcolor: alpha(theme.palette.primary.main, 0.9), borderColor: theme.palette.primary.main,
+  },
   '& .h5-mouse-handle-chevron': {
     position: 'absolute', left: '50%', width: 14, height: 14, marginLeft: '-7px', lineHeight: 0, display: 'none', pointerEvents: 'none',
     color: alpha(theme.palette.common.white, 0.4),
@@ -808,11 +812,11 @@ const HANDLE_BOX = theme => ({
   '&[data-state="scroll"] .h5-mouse-handle-chevron': { display: 'block' },
   '&[data-dir="up"] .h5-mouse-handle-up, &[data-dir="down"] .h5-mouse-handle-down': { color: theme.palette.primary.main },
   '&[data-state="spring"]': { transition: `transform ${SPRING_MS}ms cubic-bezier(.34, 1.56, .64, 1)` }, // the old spring thumb's small overshoot
-  '&[data-state="spring"] .h5-mouse-handle-bar': { transition: theme.transitions.create('background-color', { duration: SPRING_MS }) },
-  '&[data-state="move"] .h5-mouse-handle-bar': { boxShadow: `0 6px 16px ${alpha(theme.palette.common.black, 0.7)}` },
+  '&[data-state="spring"] .h5-mouse-handle-bar': { transition: theme.transitions.create(['background-color', 'border-color'], { duration: SPRING_MS }) },
+  '&[data-state="move"] .h5-mouse-handle-bar': { boxShadow: `0 0 0 1px ${alpha(theme.palette.common.black, 0.35)}, 0 6px 16px ${alpha(theme.palette.common.black, 0.7)}` },
   '&[data-state="snap"]': { transition: theme.transitions.create('transform', { duration: SNAP_MS, easing: theme.transitions.easing.easeOut }) },
   '&[data-state="snap"] .h5-mouse-handle-bar': {
-    transition: theme.transitions.create(['left', 'top', 'width', 'height', 'border-radius', 'background-color', 'box-shadow'], { duration: SNAP_MS, easing: theme.transitions.easing.easeOut }),
+    transition: theme.transitions.create(['left', 'top', 'width', 'height', 'border-radius', 'background-color', 'border-color', 'box-shadow'], { duration: SNAP_MS, easing: theme.transitions.easing.easeOut }),
   },
   '@media (prefers-reduced-motion: reduce)': {
     '&[data-state="snap"], &[data-state="snap"] .h5-mouse-handle-bar, &[data-state="spring"], &[data-state="spring"] .h5-mouse-handle-bar': { transition: 'none' },

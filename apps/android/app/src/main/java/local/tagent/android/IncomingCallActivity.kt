@@ -17,7 +17,7 @@ import local.tagent.android.core.EngineStore
 import local.tagent.android.core.Notice
 
 /**
- * The call screen of a strong alert ("Calls" in "Notifications" of docs/design/android-app.md): the full-screen intent of the call notification. It shows
+ * The call screen of a strong alert ("Calls (strong alerts)" in docs/design/android-calls.md): the full-screen intent of the call notification. It shows
  * over the lock screen and turns the screen on, and has two round buttons, Open (answers: the app opens the item, after its lock) and Dismiss (stops the
  * ringing). While the phone is locked it shows only "T-Agent needs you" and the title; the text of the notice shows on an unlocked phone. It follows
  * [CallRinger]: it closes itself when the call ends (handled, replaced by a new status of the item, or over) and shows a replacing call.

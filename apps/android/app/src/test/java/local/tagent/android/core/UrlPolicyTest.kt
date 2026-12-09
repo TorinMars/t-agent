@@ -71,7 +71,17 @@ class UrlPolicyTest {
 
     @Test
     fun bridgeNamesAreExact() {
-        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp", "tagentGesture"), UrlPolicy.MESSAGE_NAMES)
+        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp", "tagentGesture", "tagentBall"), UrlPolicy.MESSAGE_NAMES)
+    }
+
+    @Test
+    fun ballMessage() {
+        assertEquals(PageMessage.Ball(true), message("tagentBall", "terminal"))
+        assertEquals(PageMessage.Ball(false), message("tagentBall", "none"))
+        for (body in listOf("Terminal", "terminal ", "", "mouse", "down", "{\"type\":\"terminal\"}")) assertNull("ball refused: \"$body\"", message("tagentBall", body))
+        assertNull(message("tagentBall", null))
+        assertNull("only the main frame", message("tagentBall", "terminal", main = false))
+        assertNull("only the engine's origin", message("tagentBall", "terminal", origin = "https://evil.example.com"))
     }
 
     @Test

@@ -395,3 +395,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.225.0 Translate and send understands the session: the task title and the recent terminal text go with the translation as context, a personal glossary and preferences field, an optional review before sending, and a freer, more natural translation
 > v2.225.1 The terminal's mouse handle is wider (26px) and drawn as an outline with a transparent fill; it still takes every touch
 > v2.225.2 Review before sending: Enter or Translate sends the checked English, Esc puts the Chinese back
+> v2.226.0 Android app: a VPN with the bundled mihomo core (unmodified, GPL-3.0, its own process) and per-app lists; the subscription is set once in Settings and shared by your devices

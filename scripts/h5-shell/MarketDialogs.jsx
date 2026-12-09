@@ -304,3 +304,43 @@ export function RemoveDialog({ entry, onClose, onRemoved }) {
     </Dialog>
   );
 }
+
+// Removing a plugin of the Plugin market from every device (PluginMarketGroup.jsx; "Plugins on every device" in docs/design/plugin-market.md). One dialog:
+// the plugin is removed here when it is installed here (its saved settings stay unless the box is ticked, as a plain Remove), then its entry in the shared
+// list says "removed", and every other engine removes it when the list reaches it. `entry`: { name, here (installed on this engine), shared (in the list),
+// dev (a linked folder of this engine only: it is unlinked, and the dialog is about this device) }.
+// `onRemoved(entry)` after both steps; a failure of the second one is shown and the dialog stays open.
+export function RemoveEverywhereDialog({ entry, onClose, onRemoved }) {
+  const open = Boolean(entry);
+  const [purge, setPurge] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) { setPurge(false); setError(''); setBusy(false); } }, [entry]); // eslint-disable-line react-hooks/exhaustive-deps -- reset per entry
+  const remove = async () => {
+    setBusy(true); setError('');
+    try {
+      if (entry.here) {
+        const { method, path } = removeRequest({ name: entry.name, dev: Boolean(entry.dev) }, { purge });
+        try { await api(method, `${BASE}${path}`); } catch (failure) { if (failure.status !== 404) throw failure; }
+      }
+      if (entry.shared) await api('PUT', '/api/plugin-market/installed', { plugins: { [entry.name]: { installed: false } } });
+      onRemoved(entry);
+    } catch (failure) { setError(`${t('Failed')}: ${errorText(failure)}`); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Dialog id="h5-plugin-remove" open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="h5-plugin-remove-title">
+      <DialogTitle id="h5-plugin-remove-title">{t(entry && entry.shared ? 'Remove from every device?' : 'Remove from this device?')}</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <Typography variant="body1" translate="no" component="strong" sx={{ overflowWrap: 'anywhere' }}>{entry ? entry.name : ''}</Typography>
+        {entry && entry.shared ? <Hint>{t('Every linked device removes it when it gets the change; a device that is offline removes it when it is back.')}</Hint> : null}
+        {entry && entry.here && !entry.dev ? <FormControlLabel control={<Checkbox checked={purge} disabled={busy} onChange={event => setPurge(event.target.checked)} slotProps={{ input: { id: 'h5-plugin-remove-purge' } }} />} label={t('Also delete its saved settings')} /> : null}
+        <ErrorLine id="h5-plugin-remove-error" text={error} />
+      </DialogContent>
+      <DialogActions>
+        <Button disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+        <Button id="h5-plugin-remove-confirm" color="error" disabled={busy} onClick={() => void remove()}>{t('Remove')}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

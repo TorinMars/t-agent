@@ -32,6 +32,7 @@ import { ScopeLabel, SyncNote, refreshSettingsSync, useSyncAfterSave } from './S
 import { orderDevices } from './device-order.mjs';
 import { InTab, LocalOnly, refreshDeviceTargets, useDeviceTarget, useDeviceTargets } from './DeviceTarget.jsx';
 import { tierBlock, tierCaption, tierHome } from './device-target.mjs';
+import { DevicePluginsSection } from './DevicePlugins.jsx';
 import { errorLabel } from './engine-errors.mjs';
 
 // Settings "Info" and "Connection" (`DeviceGroups`, one set of data for both; until the sheet was sorted into Shared and device groups the one group "Devices", and before it
@@ -693,6 +694,7 @@ export function DeviceGroups({ state, ui, infoRequest = null, request = null }) 
         <InTab part="workdir"><WorkdirSection opened={infoOpened} /></InTab>
         <InTab part="public-address"><PublicAddress opened={infoOpened} name={sourceName} /></InTab>
         <InTab part="claude-code"><ClaudeCodeSection opened={infoOpened} /></InTab>
+        <InTab part="device-plugins"><DevicePluginsSection ui={ui} opened={infoOpened} /></InTab>
       </Group>
       <Group id="connection" title="Connection" request={request} onOpen={() => { void load(); setOpened(count => count + 1); }}>
         {/* The device list: one card, one row per device (by name), each with its "more" menu. */}

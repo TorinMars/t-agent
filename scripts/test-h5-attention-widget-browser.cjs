@@ -1,4 +1,4 @@
-// Settings -> Plugin management -> "Desktop window (macOS)" (scripts/h5-shell/AttentionWidgetSettings.jsx) in real Chromium, against a mocked
+// Settings -> Plugin market -> the page of "Desktop window (macOS)" (scripts/h5-shell/AttentionWidgetSettings.jsx in PluginPage.jsx) in real Chromium, against a mocked
 // /api/attention/widget/settings:
 // - phone 390x844 (touch): nothing is read until the group opens; the switch echoes the server (on), the status says Running; turning it off sends
 //   PUT { enabled: false } and shows Off; the language select sends PUT { language: 'zh' }; a refused PUT shows the error and what is in effect; while a
@@ -9,7 +9,7 @@
 // - phone 390x844 in Chinese: the texts are translated.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
 const { chromium } = require('playwright');
-const { openGroup: openSettingsGroup, backToList } = require('./settings-test-helper.cjs');
+const { openGroup: openSettingsGroup, backToList, openPluginPage, closePluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -57,6 +57,9 @@ async function openPage(browser, { wide = false, chinese = false, model }) {
     if (pathname === '/auth/me') return json({ work_dir: null, effective_work_dir: '/Users/me/tasks' });
     if (pathname === '/api/attention' && method === 'GET') return json({ items: [], host: 'mac' });
     if (pathname === '/api/attention/plugins') return json({ listeners: [], notifiers: [] });
+    // The desktop window is a built-in plugin of this engine (its page in the Plugin market).
+    if (pathname === '/api/plugin-market/status') return json({ supported: true, instance_id: 'i1', name: 'T01', plugins: [{ name: 'widget', kind: 'notifier', builtIn: true, installed: true, version: '1.0.0', state: 'builtin' }] });
+    if (pathname === '/api/plugin-market/installed') return json({ plugins: {} });
     if (pathname === '/api/attention/settings/guide') return json({ dismissed: true, pageOnly: false, paired: false, tested: false, updatedAt: null });
     if (pathname === '/api/attention/tokens') return json({ tokens: [] });
     if (pathname === '/api/attention/settings/summary') return json({ enabled: false, provider: 'deepseek', model: '', providers: [] });
@@ -70,11 +73,11 @@ async function openPage(browser, { wide = false, chinese = false, model }) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   await settled();
-  // The switch and the status are in Plugin management of a device tab, the language of the window in the Plugin market group of the Shared tab.
-  const openGroup = () => openSettingsGroup(page, 'plugin-management');
-  const openShared = () => openSettingsGroup(page, 'plugins');
-  // Leaves the group: back to the list on a phone, another group on a computer (its data is read again when it is shown again).
-  const closeGroup = async () => { if (wide) await openSettingsGroup(page, 'account-security'); else await backToList(page); };
+  // The switch and the status ("This device") and the language of the window (Settings) are in the Desktop window's page of the Plugin market.
+  const openGroup = () => openPluginPage(page, 'widget');
+  const openShared = openGroup;
+  // Leaves the page and the group: back to the list on a phone, another group on a computer (its data is read again when it is shown again).
+  const closeGroup = async () => { await closePluginPage(page); if (wide) await openSettingsGroup(page, 'account-security'); else await backToList(page); };
   const status = () => page.locator('#h5-attention-widget-status').innerText();
   const shot = async name => { if (SHOTS) { await page.locator('#h5-attention-widget').scrollIntoViewIfNeeded(); await settled(); await page.screenshot({ path: path.join(SHOTS, `attention-widget-${name}.png`) }); } };
   return { context, page, errors, openGroup, openShared, closeGroup, press, status, shot, settled };
@@ -109,10 +112,10 @@ async function assertFits(page, label) {
       await openGroup();
       await page.waitForFunction(() => { const input = document.getElementById('h5-attention-widget-enabled'); return input && !input.disabled; });
       assert.match(await page.locator('#h5-attention-widget').innerText(), /stays above other windows/);
-      // The slot sits in Plugin management, after the plugin list; the language is not drawn there.
-      const slots = await page.evaluate(() => [...document.querySelectorAll('#h5-set-plugin-management .h5-attention-slot')].map(node => node.dataset.slot));
-      assert.ok(slots.indexOf('widget') > slots.indexOf('plugins'), slots.join(','));
-      assert.equal(await page.locator('#h5-set-plugin-management #h5-attention-widget-language').count(), 0, 'the language is in the Plugin market group');
+      // The language is in the page's Settings, the switch under "This device" (named after this engine).
+      const order = await page.evaluate(() => ['h5-sec-widget-language', 'h5-plugin-device-title', 'h5-sec-widget-enabled'].map(id => document.getElementById(id)).map((node, index, all) => index && Boolean(all[index - 1].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)));
+      assert.deepEqual(order, [0, true, true], 'the language, then This device, then the switch');
+      assert.match(await page.locator('#h5-plugin-device-title').textContent(), /^This device · \S/);
       // The window preferences: echoed, saved at once one by one.
       for (const id of ['hotkeys', 'dim-when-idle', 'show-activity']) assert.equal(await page.isChecked(`#h5-attention-widget-${id}`), true, id);
       assert.equal(await page.getAttribute('#h5-attention-widget-hotkeys', 'aria-label'), 'Global shortcuts (Ctrl+Option+T panel, Ctrl+Option+N new task)');
@@ -217,9 +220,10 @@ async function assertFits(page, label) {
       const model = { setting: null, calls: [], reads: 0 };
       const { context, page, errors, openGroup } = await openPage(browser, { wide: true, model });
       await openGroup();
-      await page.waitForFunction(() => window.H5UI && document.querySelector('#h5-set-plugin-management .h5-attention-slot[data-slot="widget"]'));
+      await page.waitForFunction(() => window.H5UI && document.querySelector('.h5-plugin-page[data-page="widget"]'));
       await page.waitForFunction(() => { const node = document.getElementById('h5-attention-widget'); return node && node.hidden; });
-      assert.deepEqual(model.calls, ['GET']);
+      assert.deepEqual(model.calls, ['GET', 'GET'], 'read once by the language and once by the switch');
+      assert.equal(await page.locator('#h5-sec-widget-enabled').isVisible(), false, 'a card with nothing in it is not shown');
       assert.deepEqual(errors, []);
       await context.close();
     }
@@ -237,7 +241,8 @@ async function assertFits(page, label) {
       await page.waitForFunction(() => Boolean(document.getElementById('h5-attention-widget-status')));
       const text = await page.locator('#h5-attention-widget').innerText();
       assert.ok(!/Desktop window|stays above|Window language|Same as this page|Global shortcuts|Fade when idle|working agents|opens with T-Agent/.test(text), text);
-      assert.match(text, /\u684c\u9762\u6d6e\u7a97/);
+      assert.match(text, /\u684c\u9762\u7a97\u53e3/);
+      assert.equal(await page.locator('.h5-plugin-page[data-page="widget"] .h5-plugin-page-title').innerText(), '\u684c\u9762\u6d6e\u7a97\uff08macOS\uff09');
       assert.match(await status(), /\u5173\u95ed/);
       await assertFits(page, 'phone, Chinese');
       await shot('phone-zh');

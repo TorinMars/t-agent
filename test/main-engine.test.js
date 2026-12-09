@@ -341,7 +341,7 @@ test('the view of the sync names the main and marks the core groups', async () =
 test('the registry marks exactly the core groups, and the mark is a plain group', () => {
   const registry = require('../services/settings-sync').defaultRegistry({ db: memoryDb(), sessionSecret: 'x' });
   const core = registry.filter(entry => entry.core).map(entry => entry.key).sort();
-  assert.deepEqual(core, ['access-alerts', 'agent-backends', 'agent-config', 'agent-skills-wanted', 'attention-summary', 'claude-backends', 'learn-enabled', 'learn-voice', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'shared-rules', 'translate', 'voice', 'widget-language']);
+  assert.deepEqual(core, ['access-alerts', 'agent-backends', 'agent-config', 'agent-skills-wanted', 'attention-summary', 'claude-backends', 'learn-enabled', 'learn-voice', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'plugins-installed', 'shared-rules', 'translate', 'voice', 'widget-language']);
   const plain = registry.filter(entry => !entry.core).map(entry => entry.key).sort();
   assert.deepEqual(plain, ['agent-reports', 'android-skip-rules', 'attention-guide', 'browser-sites', 'browser-workflows', 'main-engine', 'task-list-devices', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'vpn']);
   // Every group of the registry says what it is on the page (scope table).
@@ -364,13 +364,16 @@ test('the mark adapter takes only an instance id and a name, and drops the rest'
 test('the table lists the writes and the reads of every core group, and matches only the page\'s exact paths', () => {
   const writes = table.TABLE.filter(entry => entry.method !== 'GET');
   const groups = [...new Set(writes.map(entry => entry.group))].sort();
-  assert.deepEqual(groups, ['access-alerts', 'agent-backends', 'agent-config', 'agent-skills-wanted', 'attention-summary', 'claude-backends', 'learn-enabled', 'learn-voice', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'shared-rules', 'translate', 'voice', 'widget-language']);
+  assert.deepEqual(groups, ['access-alerts', 'agent-backends', 'agent-config', 'agent-skills-wanted', 'attention-summary', 'claude-backends', 'learn-enabled', 'learn-voice', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'plugins-installed', 'shared-rules', 'translate', 'voice', 'widget-language']);
   const core = require('../services/settings-sync').defaultRegistry({ db: memoryDb(), sessionSecret: 'x' }).filter(entry => entry.core).map(entry => entry.key).sort();
   assert.deepEqual(groups, core, 'every core group has a write route in the table');
   for (const group of core) assert.ok(table.TABLE.some(entry => entry.method === 'GET' && entry.group === group), `${group} has a read route`);
   assert.ok(table.find('PUT', '/translate/config'));
   assert.ok(table.find('DELETE', '/oss/config'));
   assert.ok(table.find('PUT', '/attention/plugins/webhook/config'));
+  assert.ok(table.find('POST', '/plugin-market/installed/seed'), 'the first-run seed of an engine goes to the main engine');
+  assert.equal(table.find('GET', '/plugin-market/status'), null, 'each engine\'s own plugins are read on that engine');
+  assert.equal(table.find('POST', '/plugin-market/retry/word-count'), null);
   assert.equal(table.find('PUT', '/attention/plugins/telegram/config'), null, 'Telegram stays on each device');
   assert.equal(table.find('POST', '/translate'), null, 'using a service is not a setting');
   assert.equal(table.find('POST', '/oss/test'), null);

@@ -2,7 +2,7 @@
   "name": "widget",
   "version": "1.0.0",
   "kind": "notifier",
-  "description": "Shows T-Attention messages as a bubble beside the T-Attention desktop window on this Mac. Click the bubble to open its link. Needs macOS and the desktop window turned on in Settings → Plugin management.",
+  "description": "Shows T-Attention messages as a bubble beside the T-Attention desktop window on this Mac. Click the bubble to open its link. Needs macOS and the desktop window turned on in Settings → Plugin market → Desktop window (macOS).",
   "test": true,
   "modes": ["message", "off"],
   "config": [

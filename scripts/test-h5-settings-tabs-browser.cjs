@@ -3,7 +3,7 @@
 // are scripts/test-h5-settings-scope-browser.cjs.
 // - phone 390: the tabs are Shared, this device (its engine name with "This device" under it), K01, an older device (disabled, "Update Old Mac
 //   first"), a device that is offline and not known (disabled, "Offline") and one that is offline but has the feature (enabled, "Offline", and the
-//   line under the tabs says so). Each tab lists exactly its groups (Shared: the shared groups; a device tab: Info, Plugin management, Sound and vibration, Connection, Account and security) with exactly their parts. The arrow keys move between tabs.
+//   line under the tabs says so). Each tab lists exactly its groups (Shared: the shared groups; a device tab: Info, Apps, Sound and vibration, Connection, Account and security) with exactly their parts. The arrow keys move between tabs.
 // - a remembered tab of a device that cannot be chosen now falls back to Shared and stays remembered.
 // - `ui.actions.openSettings(id)` moves to the tab that holds the part (a per-device part: this device's tab) and opens it; a whole group stays on
 //   the chosen tab when it belongs to it (a device group on a device tab, a shared group moves to Shared).
@@ -16,7 +16,7 @@
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
 const { answerConfirm } = require('./h5-confirm-helper.cjs');
-const { openGroup: openSettingsGroup, backToList, listedGroups } = require('./settings-test-helper.cjs');
+const { openGroup: openSettingsGroup, backToList, listedGroups, closePluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -65,6 +65,8 @@ function mockServer({ scopes, devices, syncOff }) {
     '/api/attention/plugins': { listeners: [{ name: 'claude', version: '1.0.0', description: 'Claude', loaded: true, error: null, enabled: true, statuses: {} }], notifiers: [{ name: 'telegram', version: '1.0.0', description: 'Telegram', loaded: true, error: null, enabled: true, configured: true, summary: 'Logged in', statuses: {}, settings: true, test: true, customUi: 'telegram' }] },
     '/api/attention/widget/settings': { enabled: true, language: 'auto', platform_supported: true, swiftc: true, running: true, building: false, last_error: null },
     '/api/attention/market': { plugins: [] },
+    '/api/plugin-market/status': { supported: true, instance_id: 'i-t01', name: 'T01', plugins: [{ name: 'claude', kind: 'listener', builtIn: true, installed: true, version: '1.0.0', state: 'builtin' }] },
+    '/api/plugin-market/installed': { plugins: {} },
     // Devices and sign-ins (AccessLog.jsx): this machine's own access log, and the shared alert switch.
     '/api/access/devices': { mode: 'remote', can_sign_out: true, current_device: 'abcdef123456', alerts: { enabled: true }, ip_note: null, devices: [{ id: 'abcdef123456', name: 'Chrome on macOS', custom_name: null, first_seen: 1764000000000, last_seen: 1764000000000, last_ip: '192.168.1.5', ips_seen_count: 1, confirmed: true, revoked_at: null, current: true, sessions: 1, loopback: false }] },
     '/api/access/events': { events: [], more: false },
@@ -144,7 +146,7 @@ const partsOf = (page, id) => page.evaluate(groupId => {
   const group = document.getElementById(`h5-set-${groupId}`);
   const seen = el => el.getBoundingClientRect().height > 0;
   const headings = [...group.querySelectorAll('h3')].filter(seen).map(el => el.textContent.trim());
-  const marks = ['#h5-engine-list', '#h5-shown-devices', '#h5-settings-sync', '#h5-plugins-listeners', '#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-plugins-tab-market',
+  const marks = ['#h5-engine-list', '#h5-shown-devices', '#h5-settings-sync', '#h5-plugins-installed', '#h5-device-plugins-line', '#h5-device-plugins-old', '#h5-plugins-listeners', '#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-plugins-tab-market',
     '#h5-attention-widget-enabled', '#h5-attention-widget-language', '#h5-guide-show', '#h5-skill-pointer', '#h5-attention-token-create', '#h5-attention-sound', '#h5-access-alerts', '#h5-phone-apps-own-page', '#h5-phone-apps-main']
     .filter(selector => { const el = group.querySelector(selector); return el && (seen(el) || el.type === 'checkbox'); });
   return { headings, marks };
@@ -159,11 +161,10 @@ const groupsReady = {
   translation: () => document.getElementById('h5-tr-model') && document.getElementById('h5-tr-model').value === 'deepseek-chat',
   security: () => document.getElementById('h5-access-alerts'),
   claude: () => document.getElementById('h5-sec-agent-config') && document.getElementById('h5-shared-rules-state'),
-  plugins: () => document.querySelector('#h5-plugins-notifiers') && document.querySelector('#h5-attention-widget-language'),
+  plugins: () => document.querySelector('#h5-plugins-installed .h5-catalog-row'),
   'usage-data': () => document.getElementById('h5-usage-enabled') || document.getElementById('h5-usage-data'),
   info: () => document.getElementById('h5-info-version') || document.getElementById('h5-workdir'),
   apps: () => document.getElementById('h5-android-app-moved') || document.getElementById('h5-sec-phone-apps'),
-  'plugin-management': () => document.querySelector('#h5-plugins-listeners') && document.querySelector('#h5-attention-widget-enabled, #h5-attention-widget-language'),
   'sound-vibration': () => document.getElementById('h5-sec-key-haptics'),
   connection: () => document.getElementById('h5-engine-list') ? document.getElementById('h5-peer-fs-enabled') : false,
   'account-security': () => document.getElementById('h5-access-title') || document.getElementById('h5-access-remote'),
@@ -180,7 +181,7 @@ async function partsOfTab(page) {
 
 // The groups of each tab: the Shared tab the shared groups, a device tab (this device or a linked one) the device groups.
 const SHARED_LIST = ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data'];
-const DEVICE_LIST = ['info', 'apps', 'plugin-management', 'sound-vibration', 'connection', 'account-security'];
+const DEVICE_LIST = ['info', 'apps', 'sound-vibration', 'connection', 'account-security'];
 const SHARED_GROUPS_OF = { shared: SHARED_LIST, local: DEVICE_LIST, 2: DEVICE_LIST };
 const EXPECTED = {
   shared: {
@@ -192,17 +193,18 @@ const EXPECTED = {
     translation: { headings: ['Translation', 'Voice input'], marks: [] },
     // "Alert me about new devices" is shared (settings sync group access-alerts); the access log itself is this device's.
     security: { headings: [], marks: ['#h5-access-alerts'] },
-    claude: { headings: ['Defaults for new sessions', 'Shared rules', 'Skills on every device'], marks: [] },
-    plugins: { headings: ['Browser workflows', 'Site library', 'Notifications', 'Desktop window (macOS)', 'AI summary', 'Learn settings'], marks: ['#h5-plugins-notifiers', '#h5-plugins-rules', '#h5-attention-widget-language', '#h5-guide-show'] },
+    // The skills of every device, and how they stand on the engine that serves the page.
+    claude: { headings: ['Defaults for new sessions', 'Shared rules', 'Skills on every device', 'Agent skills'], marks: [] },
+    // The two tabs of the Plugin market; the settings of each plugin are in its page (scripts/test-h5-plugin-market-browser.cjs).
+    plugins: { headings: [], marks: ['#h5-plugins-installed', '#h5-plugins-tab-market'] },
     // The switch is shared; the data is one set for the linked machines, so its cards are in every tab.
     'usage-data': { headings: ['Most used \u00b7 last 30 days', 'Not used in 30 days', 'Data'], marks: [] },
   },
   local: {
-    info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code'], marks: ['#h5-shown-devices'] },
+    info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code', 'Plugins on this device'], marks: ['#h5-shown-devices', '#h5-device-plugins-line'] },
     // "iPhone app" pairs the app with this device (IphoneApp.jsx): this device's tab only, and only while this engine serves the phone apps (no main
     // engine is marked here, or it is this one).
     apps: { headings: ['iPhone app', 'Android app'], marks: [] },
-    'plugin-management': { headings: ['Plugins', 'Browser extension', 'Desktop window (macOS)', 'Agent skills'], marks: ['#h5-plugins-listeners', '#h5-plugins-tab-market', '#h5-attention-widget-enabled'] },
     // Vibration on key taps and the reminder sound are kept in this browser: drawn in every device tab as this device's own.
     'sound-vibration': { headings: ['Vibration on key taps', 'Reminders on this device'], marks: ['#h5-attention-sound'] },
     connection: { headings: ['Link a device', 'Environment', 'Advanced'], marks: ['#h5-engine-list'] },
@@ -211,10 +213,10 @@ const EXPECTED = {
 };
 EXPECTED['2'] = {
   ...EXPECTED.local,
-  info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code'], marks: ['#h5-shown-devices'] },
+  // K01 answers 404 for its plugins: an engine too old to install plugins from here.
+  info: { headings: ['Show in task list', 'Working directory', 'Public address', 'Claude Code', 'Plugins on this device'], marks: ['#h5-shown-devices', '#h5-device-plugins-old'] },
   // A linked device's tab: the phone apps are set up on that device's own page (no main engine is marked).
   apps: { headings: [], marks: ['#h5-phone-apps-own-page'] },
-  'plugin-management': { headings: ['Plugins', 'Browser extension', 'Desktop window (macOS)', 'Agent skills'], marks: ['#h5-plugins-listeners', '#h5-attention-widget-enabled'] },
   'account-security': { headings: ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'CLI tokens'], marks: [] },
 };
 
@@ -268,7 +270,7 @@ async function testTabs(browser) {
   }
   // K01: its own values, and the notes for what is changed on its own page.
   assert.equal(await page.locator('#h5-workdir').inputValue(), '/k01/work');
-  assert.equal(await page.locator('#h5-browser-ext-remote').innerText(), 'Open K01’s own page to change this');
+  assert.equal(await page.locator('#h5-device-plugins-old').innerText(), 'K01 needs an update to install plugins from here');
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'These settings are read and saved on K01');
 
   // A disabled tab cannot be chosen; an offline device that has the feature can, and the line under the tabs says it is offline.
@@ -320,9 +322,18 @@ async function testOpenSettings(browser) {
   await page.waitForFunction(() => document.getElementById('h5-sec-link'));
   // A device group stays on the chosen device's tab.
   await chooseTab(page, '2');
-  await page.evaluate(() => window.H5UI.actions.openSettings('plugin-management'));
-  await groupOpen('plugin-management');
+  await page.evaluate(() => window.H5UI.actions.openSettings('apps'));
+  await groupOpen('apps');
   assert.equal(await chosenTab(page), '2');
+  // The old Plugin management opens the Plugin market of Shared; a part of a plugin's page (the browser pairing) opens that page there.
+  await page.evaluate(() => window.H5UI.actions.openSettings('plugin-management'));
+  await tabChosen('shared');
+  await groupOpen('plugins');
+  await chooseTab(page, '2');
+  await page.evaluate(() => window.H5UI.actions.openSettings('browser-ext'));
+  await tabChosen('shared');
+  await page.locator('.h5-plugin-page[data-page="feature:browser"] #h5-sec-browser-ext').waitFor();
+  await closePluginPage(page);
   // A shared group opened from code, even an old group id (T-Attention), moves to Shared.
   await page.evaluate(() => window.H5UI.actions.openSettings('attention'));
   await tabChosen('shared');

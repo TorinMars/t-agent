@@ -1,11 +1,11 @@
-// Browser test of Settings → Plugin management → Browser extension (scripts/h5-shell/BrowserExtSettings.jsx), headless, with the routes mocked: nothing is
+// Browser test of Settings → Plugin market → the Browser extension's page (scripts/h5-shell/BrowserExtSettings.jsx), headless, with the routes mocked: nothing is
 // read until the group opens; the empty state; "Pair a browser" shows the code in two groups, the countdown, the steps with the real extension
 // folder and the server address (each with Copy), and notices the paired browser; the list row (Online, "Commands go here", the detail line);
 // Rename (PATCH) and Remove (DELETE, after a confirmation); the warning when the folder is missing; an older server (404) shows nothing; the
 // Chinese page; nothing is wider than a 390px phone.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup: openSettingsGroup } = require('./settings-test-helper.cjs');
+const { openGroup: openSettingsGroup, openPluginPage, closePluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -59,13 +59,11 @@ async function openPage(browser, { supported = true, present = true, browsers = 
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   const extCalls = () => page.evaluate(() => window.calls.filter(call => call.url.startsWith('/api/browser-ext')));
-  // The pairing is in Plugin management of a device tab; the browser skill switch is in the Plugin market group of the Shared tab.
+  // The pairing ("This device") and the browser skill switch (Settings) are both in the Browser extension's page of the Plugin market.
   const openGroup = async () => {
-    await openSettingsGroup(page, 'plugin-management');
+    await openPluginPage(page, 'feature:browser');
   };
-  const openShared = async () => {
-    await openSettingsGroup(page, 'plugins');
-  };
+  const openShared = openGroup;
   return { page, errors, extCalls, openGroup, openShared };
 }
 
@@ -89,8 +87,8 @@ async function assertFits(page, label) {
       assert.equal(await page.locator('#h5-sec-browser-ext-title').textContent(), 'Browser extension');
       assert.match(await page.locator('#h5-sec-browser-ext').textContent(), /tcli browser/);
       assert.match(await page.locator('#h5-sec-browser-ext').textContent(), /Cookies, tokens and passwords are hidden/);
-      const headings = await page.locator('#h5-set-plugin-management .h5-setting-subheading').allTextContents();
-      assert.ok(headings.includes('Browser extension'), `the pairing is a part of Plugin management: ${headings}`);
+      const headings = await page.locator('.h5-plugin-page[data-page="feature:browser"] .h5-setting-subheading').allTextContents();
+      assert.ok(headings.includes('Browser extension'), `the pairing is a part of the Browser extension's page: ${headings}`);
       await assertFits(page, 'empty');
 
       // The browser skill: the same choice as the Browser row of "Skills on every device" (one source of truth, saved at once on the shared route).
@@ -103,11 +101,13 @@ async function assertFits(page, label) {
       await page.waitForFunction(() => document.getElementById('h5-browser-skill').checked);
       assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.method === 'PUT' && call.url === '/api/agent-skills/wanted'))).map(call => call.body), [{ skills: { browser: true } }]);
       assert.equal(await page.locator('#h5-wanted-skill-browser').isChecked(), true, 'the card of the shared part shows the same choice');
+      await closePluginPage(page);
       await openSettingsGroup(page, 'claude'); // "Skills on every device" is in the Claude group
       await page.locator('#h5-wanted-skill-browser').click();
-      await page.waitForFunction(() => !document.getElementById('h5-browser-skill').checked);
+      await page.waitForFunction(() => !document.getElementById('h5-wanted-skill-browser').checked);
       assert.deepEqual((await page.evaluate(() => window.wanted.skills)), { browser: false });
       await openGroup();
+      await page.waitForFunction(() => document.getElementById('h5-browser-skill') && !document.getElementById('h5-browser-skill').checked);
       await assertFits(page, 'skill switch');
 
       await page.click('#h5-browser-pair');
@@ -194,10 +194,11 @@ async function assertFits(page, label) {
       const { page, errors, openGroup } = await openPage(browser, { wantedSupported: false });
       await openGroup();
       await page.locator('#h5-browser-empty').waitFor();
-      await openSettingsGroup(page, 'plugins');
-      await openSettingsGroup(page, 'claude'); // each group reads when it is shown
       await page.waitForTimeout(300);
       assert.equal(await page.locator('#h5-browser-skill').count(), 0);
+      await closePluginPage(page);
+      await openSettingsGroup(page, 'claude'); // each group reads when it is shown
+      await page.waitForTimeout(300);
       assert.equal(await page.locator('#h5-sec-agent-skills-wanted').count(), 0);
       assert.deepEqual(errors, []);
       await page.close();

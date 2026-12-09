@@ -689,6 +689,12 @@ function createAttentionNotify(options) {
     } catch (failure) {
       const offline = Boolean(failure && failure.offline);
       const code = failure && failure.code ? failure.code : 'RELAY_FAILED';
+      // A sender that refuses the mode `call` (a version that does not know it for this notifier): the same as a call that is not possible, so it is
+      // sent as a message there. Not tried again for a message that is refused too.
+      if (mode === 'call' && !offline && failure && failure.statusCode === 400 && code === 'INVALID_MODE') {
+        remember({ ...base, outcome: 'call_failed', detail: 'The sender device needs a T-Agent update' });
+        return relayOut({ plugin, owner, rules, item, previous, mode: 'message', reason, target, attempt });
+      }
       const retry = attempt === 0;
       const entry = remember({ ...base, outcome: offline ? 'relay_offline' : 'relay_failed', detail: `${code}${retry ? '; one retry in 30 s' : ''}` });
       if (retry) {

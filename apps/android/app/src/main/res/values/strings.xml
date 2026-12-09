@@ -89,6 +89,8 @@
     <string name="notify_channel_updates_detail">A task is ready for review, failed or changed.</string>
     <string name="notify_channel_messages">Messages</string>
     <string name="notify_channel_messages_detail">Messages from your agents, and the test notification.</string>
+    <string name="notify_channel_calls">Calls</string>
+    <string name="notify_channel_calls_detail">Strong alerts that ring like an incoming call, until you open or dismiss them.</string>
     <string name="notify_channel_connection">Connection</string>
     <string name="notify_channel_connection_detail">The quiet notification that shows the app is connected to your engine.</string>
     <string name="notify_connected">T-Agent connected to %1$s</string>
@@ -98,6 +100,11 @@
     <string name="notify_turn_off">Turn off</string>
     <string name="notify_sign_in_again">Sign in again in T-Agent</string>
     <string name="notify_sign_in_again_text">Notifications are paused until you sign in. Tap to open the app.</string>
+    <string name="notify_missed">Missed alert: %1$s</string>
+    <string name="call_needs_you">T-Agent needs you</string>
+    <string name="call_open">Open</string>
+    <string name="call_dismiss">Dismiss</string>
+    <string name="call_from">From %1$s</string>
     <string name="notify_group">T-Agent</string>
     <string name="notify_group_text">New notifications</string>
     <string name="notify_permission_title">Show notifications?</string>
@@ -129,6 +136,14 @@
     <string name="settings_notify_test_not_connected">Wait until the app is connected, then try again.</string>
     <string name="settings_notify_test_failed">The test did not work: %1$s</string>
     <string name="settings_notify_test_failed_plain">The test did not work. Try again.</string>
+    <string name="settings_call_fullscreen">Full-screen calls are off</string>
+    <string name="settings_call_fullscreen_detail">Android needs your permission to show a strong alert over the lock screen. Without it the alert shows only at the top of the screen.</string>
+    <string name="settings_call_test">Test call</string>
+    <string name="settings_call_test_detail">Rings this phone like an incoming call. It needs no engine.</string>
+    <string name="settings_call_test_title">Test call</string>
+    <string name="settings_call_test_text">This is a test call from T-Agent. Strong alerts ring like this, until you open or dismiss them.</string>
+    <string name="settings_call_oem">Calls on the lock screen</string>
+    <string name="settings_call_oem_detail">On some phones, also allow \'Show on lock screen\' and \'Display pop-up windows while running in the background\' for T-Agent. Tap to open the app\'s settings.</string>
 
     <!-- Skip splash ads and pop-ups (SkipAdService.kt) -->
     <string name="skip_ads_service_label">Skip splash ads</string>

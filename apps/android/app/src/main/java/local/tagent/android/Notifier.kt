@@ -7,8 +7,13 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import local.tagent.android.core.Calls
 import local.tagent.android.core.Notice
 import local.tagent.android.core.NoticeChannel
 import local.tagent.android.core.NoticeTarget
@@ -19,14 +24,15 @@ import java.time.Instant
 
 /**
  * The notifications of the app ("Notifications" in docs/design/android-app.md): the channels, one notification per notice, the quiet
- * "connected" notification of the live connection, and "Sign in again". What a notice means (its channel, its id, its target) is decided in
- * core/Notices.kt; this class only draws it. The title and text are private on the lock screen: the public version says only that something needs you.
+ * "connected" notification of the live connection, "Sign in again", and the call-style alert of a notice of the mode `call` ("Calls" in the same section).
+ * What a notice means (its channel, its id, its target) is decided in core/Notices.kt and core/Calls.kt; this class only draws it. The title and text are
+ * private on the lock screen: the public version says only that something needs you.
  */
 class Notifier(context: Context) {
     private val context: Context = context.applicationContext
     private val manager = NotificationManagerCompat.from(this.context)
 
-    /** Creates the four channels (creating one again changes nothing; the person's own choices for a channel stay). */
+    /** Creates the five channels (creating one again changes nothing; the person's own choices for a channel stay). */
     fun createChannels() {
         val system = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         fun channel(id: String, name: Int, detail: Int, importance: Int) {
@@ -40,6 +46,25 @@ class Notifier(context: Context) {
         channel(NoticeChannel.UPDATES.id, R.string.notify_channel_updates, R.string.notify_channel_updates_detail, NotificationManager.IMPORTANCE_DEFAULT)
         channel(NoticeChannel.MESSAGES.id, R.string.notify_channel_messages, R.string.notify_channel_messages_detail, NotificationManager.IMPORTANCE_DEFAULT)
         channel(Notices.CONNECTION_CHANNEL_ID, R.string.notify_channel_connection, R.string.notify_channel_connection_detail, NotificationManager.IMPORTANCE_MIN)
+        // Calls: the phone's default ringtone (as a ringtone, not a notification sound) and long buzzes. The person may change both, or let the channel
+        // through Do Not Disturb, in Android's settings for the channel; the app never asks for Do Not Disturb access.
+        val calls = NotificationChannel(NoticeChannel.CALLS.id, context.getString(R.string.notify_channel_calls), NotificationManager.IMPORTANCE_HIGH)
+        calls.description = context.getString(R.string.notify_channel_calls_detail)
+        calls.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        calls.setSound(
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+        )
+        calls.enableVibration(true)
+        calls.vibrationPattern = Calls.VIBRATION
+        calls.enableLights(true)
+        system.createNotificationChannel(calls)
+    }
+
+    /** False on Android 14 and later while the person has not allowed full-screen calls (App settings then offers Android's page for it). */
+    fun canUseFullScreen(): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return true
+        return (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).canUseFullScreenIntent()
     }
 
     /** True when Android lets the app show notifications (the permission of Android 13, the app's switch in Android). */
@@ -69,11 +94,14 @@ class Notifier(context: Context) {
             .build()
     }
 
-    /** Shows one notice; the same key replaces the notification of the item. [bases] are the engine's addresses (a target of another engine is dropped). */
+    /**
+     * Shows one notice; the same key replaces the notification of the item. [bases] are the engine's addresses (a target of another engine is dropped).
+     * [missed]: a call nobody handled, shown as a normal notification "Missed alert: <title>" on "Needs you", under the id of its item.
+     */
     @SuppressLint("MissingPermission")
-    fun show(notice: Notice, bases: List<String>) {
+    fun show(notice: Notice, bases: List<String>, missed: Boolean = false) {
         if (!allowed()) return
-        val channel = Notices.channelFor(notice)
+        val channel = if (missed) Calls.MISSED_CHANNEL else Notices.channelFor(notice)
         val id = Notices.idFor(notice)
         val target = if (NoticeTarget.decide(notice.target, bases) == TargetDecision.Ignore) null else notice.target
         val body = notice.text.ifEmpty { notice.from ?: "" }
@@ -84,7 +112,7 @@ class Notifier(context: Context) {
         val builder = NotificationCompat.Builder(context, channel.id)
             .setSmallIcon(R.drawable.ic_stat_tagent)
             .setColor(context.getColor(R.color.primary))
-            .setContentTitle(notice.title)
+            .setContentTitle(if (missed) context.getString(R.string.notify_missed, notice.title) else notice.title)
             .setContentText(body.lineSequence().firstOrNull() ?: "")
             .setStyle(NotificationCompat.BigTextStyle().bigText(body).setSummaryText(notice.from))
             .setContentIntent(open(id, MainActivity.ACTION_OPEN_NOTICE, target))
@@ -120,6 +148,65 @@ class Notifier(context: Context) {
             // The permission was taken away while the notice came in: nothing to show.
         }
     }
+
+    /** What "Open" on a call does: the app (after its lock) opens the notice's target, and the ringing stops. Explicit component, like every tap. */
+    fun answerIntent(notice: Notice, bases: List<String>): Intent {
+        val target = if (NoticeTarget.decide(notice.target, bases) == TargetDecision.Ignore) null else notice.target
+        val intent = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_ANSWER_CALL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (target != null) intent.putExtra(MainActivity.EXTRA_NOTICE_TARGET, target)
+        return intent
+    }
+
+    /**
+     * Rings: the call-style notification (the caller is the item's title, "Answer" opens it, "Decline" stops the ringing) on the Calls channel, insistent
+     * (it rings until it is handled), with a full-screen intent for [IncomingCallActivity] (the call screen over the lock screen where Android allows it,
+     * a heads-up notification where it does not). One id: a second call replaces the first. The system ends it a little after [Calls.RING_MS] even if the
+     * app is gone; CallRinger makes the "Missed alert" at [Calls.RING_MS].
+     */
+    @SuppressLint("MissingPermission")
+    fun showCall(notice: Notice, bases: List<String>) {
+        if (!allowed()) return
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val answer = PendingIntent.getActivity(context, Notices.ID_CALL, answerIntent(notice, bases), flags)
+        val decline = PendingIntent.getBroadcast(
+            context, Notices.ID_CALL + 1, Intent(context, CallDeclineReceiver::class.java).setAction(CallDeclineReceiver.ACTION_DECLINE), flags,
+        )
+        val screen = PendingIntent.getActivity(
+            context, Notices.ID_CALL + 2, Intent(context, IncomingCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags,
+        )
+        val caller = Person.Builder().setName(notice.title.ifEmpty { context.getString(R.string.app_name) }).setImportant(true).build()
+        val publicVersion = NotificationCompat.Builder(context, NoticeChannel.CALLS.id)
+            .setSmallIcon(R.drawable.ic_stat_tagent)
+            .setContentTitle(Notices.publicText(NoticeChannel.CALLS))
+            .build()
+        val builder = NotificationCompat.Builder(context, NoticeChannel.CALLS.id)
+            .setSmallIcon(R.drawable.ic_stat_tagent)
+            .setColor(context.getColor(R.color.primary))
+            .setContentText((notice.text.ifEmpty { notice.from ?: "" }).lineSequence().firstOrNull() ?: "")
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer))
+            .setContentIntent(screen)
+            .setFullScreenIntent(screen, true)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(false)
+            .setWhen(whenOf(notice))
+            .setShowWhen(true)
+            .setTimeoutAfter(Calls.SYSTEM_TIMEOUT_MS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
+        val notification = builder.build()
+        notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        try {
+            manager.notify(Notices.ID_CALL, notification)
+        } catch (e: SecurityException) {
+            // The permission was taken away while the call came in: nothing to show.
+        }
+    }
+
+    /** Stops the ringing notification. */
+    fun cancelCall() = manager.cancel(Notices.ID_CALL)
 
     /** "Sign in again in T-Agent": the engine said the login is gone, so the connection stopped. */
     @SuppressLint("MissingPermission")

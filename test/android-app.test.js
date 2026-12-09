@@ -41,7 +41,7 @@ function walk(dir) {
 
 test('the sources: core files import no android or androidx, the screens are outside core', () => {
   const names = CORE_FILES.map(file => path.basename(file));
-  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'VpnConfig.kt', 'VpnApps.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt']) {
+  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'Calls.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'VpnConfig.kt', 'VpnApps.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt']) {
     assert.ok(names.includes(expected), `${expected} is missing from core/: ${names.join(' ')}`);
   }
   for (const file of CORE_FILES) {
@@ -52,7 +52,7 @@ test('the sources: core files import no android or androidx, the screens are out
     assert.match(code, /^package local\.tagent\.android\.core$/m, `${path.basename(file)} has the wrong package`);
   }
   const uiNames = UI_FILES.map(file => path.basename(file));
-  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt', 'CaptureActivity.kt', 'CaptureRecordActivity.kt', 'CaptureClient.kt', 'CaptureStore.kt', 'UidServer.kt']) {
+  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'CallRinger.kt', 'IncomingCallActivity.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt', 'CaptureActivity.kt', 'CaptureRecordActivity.kt', 'CaptureClient.kt', 'CaptureStore.kt', 'UidServer.kt']) {
     assert.ok(uiNames.includes(expected), `${expected} is missing`);
   }
   // The unit tests exercise the pure files only.
@@ -252,6 +252,44 @@ test('notifications: a foreground service of the type remoteMessaging keeps a lo
   const settings = read(path.join(KOTLIN, 'SettingsActivity.kt'));
   for (const text of ['ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'isIgnoringBatteryOptimizations', 'ACTION_APP_NOTIFICATION_SETTINGS', 'OemHint.needed', 'Notices.testUrl(base)']) {
     assert.ok(settings.includes(text), `SettingsActivity.kt lacks ${text}`);
+  }
+});
+
+test('calls: a strong alert rings like an incoming call, on its own channel, with a call screen over the lock screen, and asks for no Do Not Disturb access', () => {
+  const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
+  assert.ok(manifest.includes('<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />'));
+  assert.match(manifest, /<activity\s+android:name="\.IncomingCallActivity"\s+android:excludeFromRecents="true"\s+android:exported="false"/);
+  assert.match(manifest, /<receiver\s+android:name="\.CallDeclineReceiver"\s+android:exported="false" \/>/);
+  assert.doesNotMatch(manifest.replace(/<!--[\s\S]*?-->/g, ''), /ACCESS_NOTIFICATION_POLICY|SYSTEM_ALERT_WINDOW/);
+  const notifier = read(path.join(KOTLIN, 'Notifier.kt'));
+  for (const text of ['CallStyle.forIncomingCall', 'FLAG_INSISTENT', 'setFullScreenIntent', 'USAGE_NOTIFICATION_RINGTONE', 'TYPE_RINGTONE', 'CATEGORY_CALL', 'setTimeoutAfter(Calls.SYSTEM_TIMEOUT_MS)',
+    'VISIBILITY_PRIVATE', 'canUseFullScreenIntent', 'CallDeclineReceiver::class.java', 'IncomingCallActivity::class.java']) {
+    assert.ok(notifier.includes(text), `Notifier.kt lacks ${text}`);
+  }
+  assert.doesNotMatch(notifier, /FLAG_MUTABLE/);
+  const screen = read(path.join(KOTLIN, 'IncomingCallActivity.kt'));
+  for (const text of ['setShowWhenLocked(true)', 'setTurnScreenOn(true)', 'requestDismissKeyguard', 'Calls.textVisible', 'CallRinger.dismiss']) assert.ok(screen.includes(text), `IncomingCallActivity.kt lacks ${text}`);
+  const layout = read(path.join(MAIN, 'res', 'layout', 'activity_incoming_call.xml'));
+  assert.equal((layout.match(/<com\.google\.android\.material\.button\.MaterialButton/g) || []).length, 2, 'two buttons');
+  assert.equal((layout.match(/android:minWidth="72dp"/g) || []).length, 2, 'both at least 72dp wide');
+  assert.equal((layout.match(/android:minHeight="72dp"/g) || []).length, 2, 'both at least 72dp tall');
+  assert.equal((layout.match(/app:cornerRadius="36dp"/g) || []).length, 2, 'both round');
+  assert.match(layout, /app:backgroundTint="@color\/error"/);
+  assert.match(layout, /app:backgroundTint="@color\/primary"/);
+  // One call at a time, one minute, the same item stops it, and the service hands calls to the ringer.
+  assert.match(read(path.join(CORE, 'Calls.kt')), /const val RING_MS = 60_000L/);
+  const ringer = read(path.join(KOTLIN, 'CallRinger.kt'));
+  for (const text of ['postDelayed(over, Calls.RING_MS)', 'Calls.missed(call)', 'missed = true', 'state.stoppedBy(incoming)']) assert.ok(ringer.includes(text), `CallRinger.kt lacks ${text}`);
+  const service = read(path.join(KOTLIN, 'NotificationService.kt'));
+  assert.match(service, /CallRinger\.noticeCame\(this, notice\)/);
+  assert.match(service, /if \(Calls\.isCall\(notice\)\) CallRinger\.ring\(this, notice, bases\) else notifier\.show\(notice, bases\)/);
+  assert.match(read(path.join(KOTLIN, 'MainActivity.kt')), /ACTION_ANSWER_CALL/);
+  // App settings: the Android 14 full-screen row, the local test call, the maker hint.
+  const settings = read(path.join(KOTLIN, 'SettingsActivity.kt'));
+  for (const text of ['ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT', 'Calls.needsFullScreenGrant', 'testCall()', 'settings_call_oem']) assert.ok(settings.includes(text), `SettingsActivity.kt lacks ${text}`);
+  const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
+  for (const text of ['>Calls<', '>Full-screen calls are off<', '>Test call<', 'Missed alert: %1$s', '>T-Agent needs you<', '>Open<', '>Dismiss<', 'Show on lock screen', 'Display pop-up windows while running in the background']) {
+    assert.ok(strings.includes(text), `strings.xml lacks ${text}`);
   }
 });
 

@@ -61,6 +61,9 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
         /** "Turn off" on the permanent notification: App settings. */
         const val ACTION_OPEN_SETTINGS = "local.tagent.android.OPEN_SETTINGS"
+
+        /** "Open" on a call (the notification's answer button or the call screen): the same as a tap on a notice, and the ringing stops. */
+        const val ACTION_ANSWER_CALL = "local.tagent.android.ANSWER_CALL"
         const val EXTRA_NOTICE_TARGET = "local.tagent.android.NOTICE_TARGET"
     }
 
@@ -328,8 +331,9 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     private fun handleIntent(intent: Intent?) {
         when (intent?.action) {
-            ACTION_OPEN_NOTICE, ACTION_OPEN_SETTINGS -> {
+            ACTION_OPEN_NOTICE, ACTION_OPEN_SETTINGS, ACTION_ANSWER_CALL -> {
                 val action = intent.action
+                if (action == ACTION_ANSWER_CALL) CallRinger.dismiss(this)
                 val target = intent.getStringExtra(EXTRA_NOTICE_TARGET)
                 // A notification is used once: a recreated activity must not open it again.
                 intent.action = null
@@ -603,6 +607,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         store.wipe()
         NotificationService.sync(this)
         Notifier(this).clearAll()
+        CallRinger.dismiss(this)
         page.wipe {
             lastPath = "/"
             showConnect()

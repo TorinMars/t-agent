@@ -2,8 +2,8 @@
   "name": "android",
   "version": "1.0.0",
   "kind": "notifier",
-  "description": "Shows T-Attention messages as notifications in the T-Agent Android app. The app keeps a live connection to its engine; there is no Google push service. Needs the app signed in to this engine (or to a linked one) with notifications on.",
+  "description": "Shows T-Attention messages as notifications in the T-Agent Android app, and strong alerts (mode Call) as an incoming-call style alert that rings. The app keeps a live connection to its engine; there is no Google push service. Needs the app signed in to this engine (or to a linked one) with notifications on.",
   "test": true,
   "customUi": "android",
-  "modes": ["message", "off"]
+  "modes": ["message", "call", "off"]
 }

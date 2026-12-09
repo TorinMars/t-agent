@@ -112,6 +112,7 @@ I18n.add({
   // ---- One Telegram sender for linked devices (NotifierSettings.jsx) ----
   'Telegram notifications are sent through {1}': 'Telegram 通知通过 {1} 发送',
   'Test message sent through {1}': '测试消息已通过 {1} 发出',
+  'Test call sent through {1}': '测试电话已通过 {1} 发出',
   'Through {1}': '经 {1}',
   'From {1}': '来自 {1}',
 

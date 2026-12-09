@@ -168,12 +168,47 @@ class NoticesTest {
         assertEquals(NoticeChannel.UPDATES, Notices.channelFor(notice(status = null)))
         assertEquals(NoticeChannel.MESSAGES, Notices.channelFor(notice(kind = "direct", status = null, key = null)))
         assertEquals(NoticeChannel.MESSAGES, Notices.channelFor(notice(kind = "test", status = "waiting_user", scheduled = true)))
-        assertEquals(listOf("needs_you", "updates", "messages"), NoticeChannel.values().map { it.id })
+        assertEquals(listOf("needs_you", "updates", "messages", "calls"), NoticeChannel.values().map { it.id })
+    }
+
+    @Test
+    fun aCallIsOnTheCallsChannelWhateverItIsAbout() {
+        for (kind in listOf("item", "test")) {
+            assertEquals(NoticeChannel.CALLS, Notices.channelFor(notice(kind = kind).copy(mode = "call")))
+        }
+        assertEquals(NoticeChannel.CALLS, Notices.channelFor(notice(status = "failed").copy(mode = "call")))
+        assertEquals(NoticeChannel.CALLS, Notices.channelFor(notice(status = "todo", scheduled = true).copy(mode = "call")))
+        assertEquals("a message notice keeps its channel", NoticeChannel.NEEDS_YOU, Notices.channelFor(notice(status = "waiting_user").copy(mode = "message")))
+    }
+
+    // ---- The mode: message or call ----
+
+    @Test
+    fun theModeIsReadFromTheNotice() {
+        fun modeOf(extra: String, kind: String = "item") =
+            (Notices.parse(body(json(kind = kind, extra = extra))) as PollAnswer.Notices).notices.single().mode
+        assertEquals("a notice of an older engine has no mode", "message", modeOf(""))
+        assertEquals("call", modeOf(",\"mode\":\"call\""))
+        assertEquals("message", modeOf(",\"mode\":\"message\""))
+        assertEquals("only the exact word is a call", "message", modeOf(",\"mode\":\"CALL\""))
+        assertEquals("message", modeOf(",\"mode\":true"))
+        assertEquals("message", modeOf(",\"mode\":null"))
+        assertEquals("a test call", "call", modeOf(",\"mode\":\"call\"", kind = "test"))
+        assertEquals("a direct message is never a call", "message", modeOf(",\"mode\":\"call\"", kind = "direct"))
+    }
+
+    @Test
+    fun aCallNoticeKeepsEverythingElseOfTheNotice() {
+        val answer = Notices.parse(
+            """{"seq":9,"notices":[{"seq":9,"at":"2026-12-09T10:00:00.000Z","kind":"item","title":"Deploy","text":"Approve","from":null,"status":"waiting_user","key":"local:3","target":"/?openAttention=local:3","scheduled":false,"mode":"call"}]}""",
+        ) as PollAnswer.Notices
+        assertEquals(Notice(9, "2026-12-09T10:00:00.000Z", "item", "Deploy", "Approve", null, "waiting_user", "local:3", "/?openAttention=local:3", false, "call"), answer.notices.single())
     }
 
     @Test
     fun theLockScreenTextNeverHoldsTheNotice() {
         assertEquals("T-Agent: something needs you", Notices.publicText(NoticeChannel.NEEDS_YOU))
+        assertEquals("T-Agent: something needs you", Notices.publicText(NoticeChannel.CALLS))
         assertEquals(3, NoticeChannel.values().map { Notices.publicText(it) }.toSet().size)
         for (channel in NoticeChannel.values()) assertTrue(Notices.publicText(channel).startsWith("T-Agent: "))
     }

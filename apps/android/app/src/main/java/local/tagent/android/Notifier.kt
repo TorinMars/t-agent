@@ -7,8 +7,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -32,7 +30,7 @@ class Notifier(context: Context) {
     private val context: Context = context.applicationContext
     private val manager = NotificationManagerCompat.from(this.context)
 
-    /** Creates the five channels (creating one again changes nothing; the person's own choices for a channel stay). */
+    /** Creates the five channels (creating one again changes nothing; the person's own choices for a channel stay) and deletes the retired Calls channel. */
     fun createChannels() {
         val system = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         fun channel(id: String, name: Int, detail: Int, importance: Int) {
@@ -46,19 +44,18 @@ class Notifier(context: Context) {
         channel(NoticeChannel.UPDATES.id, R.string.notify_channel_updates, R.string.notify_channel_updates_detail, NotificationManager.IMPORTANCE_DEFAULT)
         channel(NoticeChannel.MESSAGES.id, R.string.notify_channel_messages, R.string.notify_channel_messages_detail, NotificationManager.IMPORTANCE_DEFAULT)
         channel(Notices.CONNECTION_CHANNEL_ID, R.string.notify_channel_connection, R.string.notify_channel_connection_detail, NotificationManager.IMPORTANCE_MIN)
-        // Calls: the phone's default ringtone (as a ringtone, not a notification sound) and long buzzes. The person may change both, or let the channel
-        // through Do Not Disturb, in Android's settings for the channel; the app never asks for Do Not Disturb access.
+        // Calls: high (the heads-up and the full-screen call screen), but silent and without vibration: the app rings the call itself (CallSound,
+        // "The app rings the call" in docs/design/android-calls.md), so the channel must not ring a second time on phones where a channel sound works.
+        // The person may let the channel through Do Not Disturb in Android's settings for it; the app never asks for Do Not Disturb access.
         val calls = NotificationChannel(NoticeChannel.CALLS.id, context.getString(R.string.notify_channel_calls), NotificationManager.IMPORTANCE_HIGH)
         calls.description = context.getString(R.string.notify_channel_calls_detail)
         calls.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-        calls.setSound(
-            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
-            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
-        )
-        calls.enableVibration(true)
-        calls.vibrationPattern = Calls.VIBRATION
+        calls.setSound(null, null)
+        calls.enableVibration(false)
         calls.enableLights(true)
         system.createNotificationChannel(calls)
+        // The first Calls channel rang by itself; Android keeps a channel's sound once it exists, so it is deleted (the person's choices for it reset once).
+        system.deleteNotificationChannel(Calls.RETIRED_CHANNEL_ID)
     }
 
     /** False on Android 14 and later while the person has not allowed full-screen calls (App settings then offers Android's page for it). */
@@ -159,8 +156,8 @@ class Notifier(context: Context) {
     }
 
     /**
-     * Rings: the call-style notification (the caller is the item's title, "Answer" opens it, "Decline" stops the ringing) on the Calls channel, insistent
-     * (it rings until it is handled), with a full-screen intent for [IncomingCallActivity] (the call screen over the lock screen where Android allows it,
+     * Shows a call: the call-style notification (the caller is the item's title, "Answer" opens it, "Decline" stops the ringing) on the silent Calls
+     * channel (CallRinger starts the ringtone and the vibration, CallSound), with a full-screen intent for [IncomingCallActivity] (the call screen over the lock screen where Android allows it,
      * a heads-up notification where it does not). One id: a second call replaces the first. The system ends it a little after [Calls.RING_MS] even if the
      * app is gone; CallRinger makes the "Missed alert" at [Calls.RING_MS].
      */
@@ -197,16 +194,14 @@ class Notifier(context: Context) {
             .setTimeoutAfter(Calls.SYSTEM_TIMEOUT_MS)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
-        val notification = builder.build()
-        notification.flags = notification.flags or Notification.FLAG_INSISTENT
         try {
-            manager.notify(Notices.ID_CALL, notification)
+            manager.notify(Notices.ID_CALL, builder.build())
         } catch (e: SecurityException) {
             // The permission was taken away while the call came in: nothing to show.
         }
     }
 
-    /** Stops the ringing notification. */
+    /** Removes the call notification (CallRinger stops the ringing). */
     fun cancelCall() = manager.cancel(Notices.ID_CALL)
 
     /** "Sign in again in T-Agent": the engine said the login is gone, so the connection stopped. */

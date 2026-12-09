@@ -1,6 +1,6 @@
 package local.tagent.android.core
 
-// The pure rules of the call-style alerts ("Calls" in docs/design/android-app.md): a notice of the mode `call` rings like an incoming call, for at most
+// The pure rules of the call-style alerts ("Calls (strong alerts)" in docs/design/android-calls.md): a notice of the mode `call` rings like an incoming call, for at most
 // one minute, one call at a time; a later notice of the same item stops it; a call nobody handled becomes a "Missed alert". The Android side is
 // CallRinger.kt (the timer and the state), Notifier.kt (the notification), IncomingCallActivity.kt (the call screen). No android.* import: covered by CallsTest.
 
@@ -27,8 +27,21 @@ object Calls {
         false
     }
 
-    /** The vibration of the Calls channel: wait, then long buzzes with pauses (milliseconds). */
+    /**
+     * The vibration of a call, played by the app (CallSound) and repeated from [VIBRATION_REPEAT] until the call ends: wait, then long buzzes with
+     * pauses (milliseconds, off and on in turn).
+     */
     val VIBRATION: LongArray = longArrayOf(0, 1000, 800, 1000, 800, 1000, 800)
+
+    /** The index of [VIBRATION] the waveform repeats from: the first buzz. */
+    const val VIBRATION_REPEAT = 1
+
+    /**
+     * The id of the first "Calls" channel (2.228 to 2.230): it had the ringtone and the vibration, which rang on some phones and not on others (Xiaomi's
+     * HyperOS). The app rings the call itself now, so the channel is replaced by a silent one ([NoticeChannel.CALLS]) and deleted; the person's own
+     * choices for it are reset once.
+     */
+    const val RETIRED_CHANNEL_ID = "calls"
 
     fun isCall(notice: Notice): Boolean = notice.mode == Notices.MODE_CALL
 

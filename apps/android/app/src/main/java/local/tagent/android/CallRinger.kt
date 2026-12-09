@@ -11,10 +11,11 @@ import local.tagent.android.core.Calls
 import local.tagent.android.core.Notice
 
 /**
- * The call that rings now ("Calls" in "Notifications" of docs/design/android-app.md): one at a time, for at most [Calls.RING_MS]. It starts when the live
+ * The call that rings now ("Calls (strong alerts)" in docs/design/android-calls.md): one at a time, for at most [Calls.RING_MS]. It starts when the live
  * connection brings a notice of the mode `call` (or App settings' "Test call"; a call older than [Calls.STALE_MS] is shown as missed at once), and ends when the person opens it or dismisses it, when a later notice of
  * the same item comes in, when another call replaces it, or when the time is over (then a normal "Missed alert" takes its place). All state lives on the
- * main thread; the rules are in core/Calls.kt ([CallState]). The call screen ([IncomingCallActivity]) follows [listener].
+ * main thread; the rules are in core/Calls.kt ([CallState]). The ringtone and the vibration ([CallSound]) start with the call and stop whenever it ends.
+ * The call screen ([IncomingCallActivity]) follows [listener].
  */
 object CallRinger {
     private val main = Handler(Looper.getMainLooper())
@@ -49,6 +50,8 @@ object CallRinger {
             timeout = over
             main.postDelayed(over, Calls.RING_MS)
             notifier.showCall(notice, engineBases)
+            // The app rings itself (the Calls channel is silent): the ringtone and the vibration as the ringer and Do Not Disturb allow.
+            CallSound.start(app, CallSound.alertNow(app))
             listener?.invoke(notice)
         }
     }
@@ -67,6 +70,7 @@ object CallRinger {
 
     // The time is over: the call becomes a "Missed alert" of the same item (same key, same target), so the person still finds it.
     private fun missed(app: Context) {
+        CallSound.stop()
         val call = state.end() ?: return
         timeout = null
         val notifier = Notifier(app)
@@ -79,7 +83,8 @@ object CallRinger {
         timeout?.let { main.removeCallbacks(it) }
         timeout = null
         // Cancelled even when nothing rings here: after Android restarted the app's process, the call notification of the process before may still
-        // ring (until its system timeout), and Decline, Answer or the call screen must still stop it.
+        // show (until its system timeout), and Decline, Answer or the call screen must still remove it. The ringing stops always too.
+        CallSound.stop()
         Notifier(app).cancelCall()
         if (state.end() == null) return
         listener?.invoke(null)

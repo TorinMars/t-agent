@@ -168,7 +168,7 @@ class NoticesTest {
         assertEquals(NoticeChannel.UPDATES, Notices.channelFor(notice(status = null)))
         assertEquals(NoticeChannel.MESSAGES, Notices.channelFor(notice(kind = "direct", status = null, key = null)))
         assertEquals(NoticeChannel.MESSAGES, Notices.channelFor(notice(kind = "test", status = "waiting_user", scheduled = true)))
-        assertEquals(listOf("needs_you", "updates", "messages", "calls"), NoticeChannel.values().map { it.id })
+        assertEquals(listOf("needs_you", "updates", "messages", "calls_v2"), NoticeChannel.values().map { it.id })
     }
 
     @Test

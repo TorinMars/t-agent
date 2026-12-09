@@ -222,7 +222,7 @@
     <string name="vpn_apps_mode_all">All apps</string>
     <string name="vpn_apps_mode_allow">Only selected apps</string>
     <string name="vpn_apps_mode_deny">All apps except selected</string>
-    <string name="vpn_apps_all_hint">Every app goes through the VPN. T-Agent itself always connects directly.</string>
+    <string name="vpn_apps_all_hint">Every app goes through the VPN, T-Agent itself included.</string>
     <string name="vpn_apps_allow_empty">No app is selected. The VPN will not start until you select one.</string>
     <string name="vpn_apps_count">%1$d selected</string>
     <string name="vpn_apps_search">Search apps</string>
@@ -244,7 +244,8 @@ Total: up %3$s, down %4$s</string>
     <string name="vpn_log_copied">Log copied</string>
     <string name="vpn_copy">Copy</string>
     <string name="vpn_section_about">About</string>
-    <string name="vpn_direct_note">T-Agent itself connects directly.</string>
+    <string name="vpn_self_inside">T-Agent itself goes through the VPN, so its connection to your engine follows the profile\'s rules.</string>
+    <string name="vpn_self_direct">T-Agent itself connects directly (it is not among the apps the VPN carries).</string>
     <string name="vpn_open_source">Open source notices</string>
     <string name="vpn_open_source_detail">The VPN core (mihomo) and its licence</string>
     <string name="vpn_consent_refused">Android did not allow the VPN.</string>
@@ -264,6 +265,7 @@ Total: up %3$s, down %4$s</string>
     <string name="vpn_error_no_apps">No app is selected. Select apps, or switch to All apps.</string>
     <string name="vpn_error_not_allowed">Android did not allow the VPN. Open the VPN screen and allow it.</string>
     <string name="vpn_error_bad_profile">The profile cannot be used. Update it, or check the subscription.</string>
+    <string name="vpn_error_protect">The VPN could not prepare the socket that keeps the core\'s own connections out of the tunnel.</string>
     <string name="vpn_error_start">The core did not start (error %1$d).</string>
     <string name="vpn_error_core_stopped">The core stopped (code %1$d).</string>
     <string name="vpn_error_no_answer">The core did not answer within 10 seconds.</string>

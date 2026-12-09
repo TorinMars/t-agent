@@ -566,24 +566,35 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   assert.doesNotMatch(c, /\b(socket|connect|system|popen)\(/, 'the launcher does no network and runs no shell');
   assert.match(read(path.join(MAIN, 'cpp', 'CMakeLists.txt')), /add_library\(tagentlauncher SHARED launcher\.c\)/);
   assert.match(kotlin, /System\.loadLibrary\("tagentlauncher"\)/);
-  // The service sets up the tunnel as designed: the own package outside, the addresses of the config, no mixing of allowed and disallowed.
+  // The service sets up the tunnel as designed: the apps of the choice (T-Agent itself like any other), the addresses of the config, no mixing of allowed and
+  // disallowed, and the protect socket that keeps the core's own sockets out of the tunnel.
   const service = read(path.join(KOTLIN, 'MihomoVpnService.kt'));
   for (const part of ['setSession("T-Agent VPN")', 'addAddress("172.19.0.1", 30)', 'addAddress("fdfe:dcba:9876::1", 126)', 'addRoute("0.0.0.0", 0)', 'addRoute("::", 0)', 'addDnsServer(VpnConfig.DNS_ADDRESS)',
-    'setMtu(VpnConfig.MTU)', 'VpnApps.scope(store.apps, packageName)', 'VpnApps.captureScope(store.apps, packageName', 'addAllowedApplication', 'addDisallowedApplication', 'NameNotFoundException', 'FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED', 'onRevoke', 'CONTROLLER_WAIT_MS = 10_000L']) {
+    'setMtu(VpnConfig.MTU)', 'VpnApps.scope(store.apps)', 'VpnApps.captureScope(store.apps,', 'ProtectServer(this, protectPath)', '"-protect", protectPath.absolutePath', 'protectServer?.corePid = started', 'R.string.vpn_error_protect', 'addAllowedApplication', 'addDisallowedApplication', 'NameNotFoundException', 'FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED', 'onRevoke', 'CONTROLLER_WAIT_MS = 10_000L']) {
     assert.ok(service.includes(part), `MihomoVpnService.kt lacks ${part}`);
   }
   const vpnConfig = read(path.join(CORE, 'VpnConfig.kt'));
   assert.ok(vpnConfig.includes('TUN_ADDRESS_V4 = "172.19.0.1/30"') && vpnConfig.includes('TUN_ADDRESS_V6 = "fdfe:dcba:9876::1/126"') && vpnConfig.includes('DNS_ADDRESS = "172.19.0.2"'));
   // The secret and the port of the controller exist in memory only; nothing writes them to a file or a preference.
   for (const file of ['VpnStore.kt', 'VpnSync.kt', 'VpnActivity.kt']) assert.doesNotMatch(read(path.join(KOTLIN, file)).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /VpnRuntime\.secret/, `${file} reads the controller secret`);
-  // The apps screen never lists or sends the own package, and the engine's calls use the login cookie of the web view.
+  // The engine's calls use the login cookie of the web view. The apps screen lists T-Agent itself like any other app, and no rule drops the own package.
   assert.match(read(path.join(KOTLIN, 'VpnSync.kt')), /CookieManager\.getInstance\(\)\.getCookie\(base\)/);
-  assert.match(read(path.join(KOTLIN, 'AppsActivity.kt')), /app\.packageName == packageName/);
+  assert.doesNotMatch(read(path.join(KOTLIN, 'AppsActivity.kt')), /app\.packageName == packageName/);
+  assert.doesNotMatch(read(path.join(CORE, 'VpnApps.kt')), /\bown\b\s*[:)]/, 'VpnApps.kt has no own-package parameter');
+  // The protect server answers only the core (its UID and pid), takes the descriptor from the bytes it reads, and answers one byte; the core installs its
+  // hook before it reads the config (a first start may download the geo databases while parsing).
+  const protectServer = read(path.join(KOTLIN, 'ProtectServer.kt'));
+  for (const part of ['peerCredentials', 'CoreProtect.accepts(peer.uid, Process.myUid(), peer.pid, corePid)', 'ancillaryFileDescriptors', 'service.protect(', 'Os.close(fd)', 'Namespace.FILESYSTEM']) {
+    assert.ok(protectServer.includes(part), `ProtectServer.kt lacks ${part}`);
+  }
+  const coreMain = read(path.join(ROOT, 'apps', 'android', 'core', 'main.go'));
+  assert.ok(coreMain.indexOf('protect.Install(*protectPath)') > 0 && coreMain.indexOf('protect.Install(*protectPath)') < coreMain.indexOf('if err := run('), 'main.go installs the protect hook before run');
+  assert.match(read(path.join(ROOT, 'apps', 'android', 'core', 'protect', 'protect.go')), /dialer\.DefaultSocketHook = client\.Control/);
   // The notice screen shows the pinned version's licence text and source addresses.
   const notice = read(path.join(KOTLIN, 'OpenSourceActivity.kt'));
   for (const part of ['licenses/tagent-core.json', 'licenses/tagent-core-GPL-3.0.txt', 'source_url', 'mihomo_source_url', 'mihomo_source_archive_url']) assert.ok(notice.includes(part), `OpenSourceActivity.kt lacks ${part}`);
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
-  for (const text of ['T-Agent itself connects directly.', 'Open source notices', 'GNU General Public License, version 3', 'Show system apps', 'Only selected apps', 'All apps except selected']) {
+  for (const text of ['T-Agent itself goes through the VPN', 'T-Agent itself connects directly (it is not among the apps the VPN carries).', 'Every app goes through the VPN, T-Agent itself included.', 'Open source notices', 'GNU General Public License, version 3', 'Show system apps', 'Only selected apps', 'All apps except selected']) {
     assert.ok(strings.includes(text), `strings.xml lacks ${text}`);
   }
   // Material Design 2 widgets only.

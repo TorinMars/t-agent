@@ -32,9 +32,10 @@ import java.util.concurrent.Executors
 /**
  * The VPN ("The service" in docs/design/android-vpn.md): a foreground service that sets up the tunnel with the VpnService Builder, writes the config of
  * [VpnConfig] and starts the core (tagent-core: mihomo, unmodified, plus the HTTP/HTTPS capture) as its own process with the tunnel's descriptor ([NativeLauncher]).
- * The core carries the traffic; this class only sets up, supervises and stops it, and answers the core's questions about which app owns a connection ([UidServer]).
- * - The app is always outside the tunnel (the core's own sockets, and the app's connection to its engine, must reach the network directly); which other apps are
- *   inside is the choice of [VpnApps], widened while capture is on ([VpnApps.captureScope]).
+ * The core carries the traffic; this class only sets up, supervises and stops it, takes the core's own sockets out of the tunnel ([ProtectServer]) and
+ * answers the core's questions about which app owns a connection ([UidServer]).
+ * - Which apps are inside is the choice of [VpnApps], widened while capture is on ([VpnApps.captureScope]); T-Agent itself is one of them like any other app.
+ *   The core has the app's UID, so it hands every network socket to [ProtectServer] before it connects and never loops back into the tunnel.
  * - ACTION_START starts (a no-op while it runs), ACTION_STOP stops, ACTION_RESTART sets it up again (the apps or the profile changed). The system's own start for
  *   "Always-on VPN" arrives as the action `android.net.VpnService` and starts it too, with the last saved profile.
  * - Everything runs one after another on one thread; a thread watches the core and stops the VPN when the core ends, another reads the core's traffic stream for
@@ -91,6 +92,7 @@ class MihomoVpnService : VpnService() {
     @Volatile private var trafficCall: HttpURLConnection? = null
     @Volatile private var shownText: String? = null
     private var uidServer: UidServer? = null
+    private var protectServer: ProtectServer? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -138,8 +140,8 @@ class MihomoVpnService : VpnService() {
         val profile = store.profile ?: return fail(getString(R.string.vpn_error_no_profile))
         val capture = VpnRuntime.captureOn && captureSupported()
         val captureSettings = CaptureStore(this).settings
-        val widened = if (capture) VpnApps.captureScope(store.apps, packageName, captureSettings.packages) { installed(it) } else null
-        val scope = widened?.scope ?: VpnApps.scope(store.apps, packageName) { installed(it) }
+        val widened = if (capture) VpnApps.captureScope(store.apps, captureSettings.packages) { installed(it) } else null
+        val scope = widened?.scope ?: VpnApps.scope(store.apps) { installed(it) }
         if (scope.empty) return fail(getString(R.string.vpn_error_no_apps))
 
         val builder = Builder()
@@ -172,6 +174,14 @@ class MihomoVpnService : VpnService() {
         if (store.log.length() > MAX_LOG_BYTES) store.log.delete()
 
         VpnRuntime.set(VpnRuntime.Status.STARTING, null, port, secret)
+        // The core's own sockets leave the tunnel through this socket ("The protect socket" in docs/design/android-vpn.md). Without it a core inside the tunnel
+        // (the app is one of the apps it carries) would loop into itself, so the VPN does not start without it.
+        val protectPath = File(store.dir, "protect.sock")
+        protectServer = try {
+            ProtectServer(this, protectPath).also { it.start() }
+        } catch (e: Exception) {
+            null
+        } ?: return fail(getString(R.string.vpn_error_protect))
         // The capture's sockets: the core serves its commands, the app answers which app owns a connection. Without the second, capture by app finds nothing.
         val captureDir = CaptureClient.dir(this)
         uidServer = if (Build.VERSION.SDK_INT >= 29) {
@@ -181,7 +191,7 @@ class MihomoVpnService : VpnService() {
                 null
             }
         } else null
-        val args = mutableListOf("-d", store.home.absolutePath, "-f", store.config.absolutePath, "-control", CaptureClient.controlPath(this).absolutePath, "-capture-dir", captureDir.absolutePath)
+        val args = mutableListOf("-d", store.home.absolutePath, "-f", store.config.absolutePath, "-protect", protectPath.absolutePath, "-control", CaptureClient.controlPath(this).absolutePath, "-capture-dir", captureDir.absolutePath)
         if (uidServer != null) args += listOf("-uid", CaptureClient.uidPath(this).absolutePath)
         widened?.routing?.let { routing ->
             val uids = routing.packages.mapNotNull { name -> try { packageManager.getApplicationInfo(name, 0).uid } catch (e: PackageManager.NameNotFoundException) { null } }
@@ -189,6 +199,7 @@ class MihomoVpnService : VpnService() {
         }
         val started = NativeLauncher.start(binary.absolutePath, args.toTypedArray(), store.home.absolutePath, device.fd, store.log.absolutePath)
         if (started <= 0) return fail(getString(R.string.vpn_error_start, -started))
+        protectServer?.corePid = started
         pid = started
         store.corePid = started
 
@@ -321,6 +332,8 @@ class MihomoVpnService : VpnService() {
         VpnStore(this).corePid = 0
         uidServer?.stop()
         uidServer = null
+        protectServer?.stop()
+        protectServer = null
         try { tun?.close() } catch (e: Exception) { /* closed already */ }
         tun = null
     }

@@ -4,11 +4,12 @@
 // the owner's ClashMetaForAndroid fork (GPL-3.0). It runs as its own process like the official mihomo executable did, started by the app's launcher with the
 // VpnService's tun descriptor; the app talks to it through mihomo's controller (127.0.0.1, a secret) and, for capture, through a unix socket.
 //
-//	tagent-core -d <home> -f <config.yaml> [-control <socket>] [-uid <socket>] [-capture-dir <dir>] [-routing <json>]
+//	tagent-core -d <home> -f <config.yaml> [-protect <socket>] [-control <socket>] [-uid <socket>] [-capture-dir <dir>] [-routing <json>]
 //	tagent-core -v
 //
 // The tun of the config is opened here, not by mihomo, so that its connections go through the capture first (tunhook). Without -control the capture is
-// never on and the core behaves like plain mihomo.
+// never on and the core behaves like plain mihomo. With -protect every network socket the core opens is handed to the app to be taken out of the tunnel
+// first (package protect), so the app itself can be one of the apps the VPN carries.
 package main
 
 import (
@@ -22,6 +23,7 @@ import (
 
 	"tagent-core/capture"
 	"tagent-core/control"
+	"tagent-core/protect"
 	"tagent-core/tunhook"
 	"tagent-core/uid"
 
@@ -38,6 +40,7 @@ var Version = "dev"
 func main() {
 	home := flag.String("d", "", "the core's folder (geo data, cache)")
 	configFile := flag.String("f", "", "the config file")
+	protectPath := flag.String("protect", "", "the unix socket of the app that takes the core's own sockets out of the tunnel (VpnService.protect)")
 	controlPath := flag.String("control", "", "the unix socket of the capture commands")
 	uidPath := flag.String("uid", "", "the unix socket of the app that tells the UID of a connection")
 	captureDir := flag.String("capture-dir", "", "the folder of the capture CA and settings (app-private)")
@@ -49,9 +52,11 @@ func main() {
 		return
 	}
 	if *home == "" || *configFile == "" {
-		fmt.Fprintln(os.Stderr, "usage: tagent-core -d <home> -f <config.yaml> [-control <socket>] [-uid <socket>] [-capture-dir <dir>] [-routing <json>]")
+		fmt.Fprintln(os.Stderr, "usage: tagent-core -d <home> -f <config.yaml> [-protect <socket>] [-control <socket>] [-uid <socket>] [-capture-dir <dir>] [-routing <json>]")
 		os.Exit(2)
 	}
+	// Before anything can open a socket: reading the config may already download the geo databases.
+	protect.Install(*protectPath)
 	if err := run(*home, *configFile, *controlPath, *uidPath, *captureDir, *routing); err != nil {
 		log.Fatalln("%s", err.Error())
 	}

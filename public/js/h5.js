@@ -1048,7 +1048,7 @@
   // a group id (connection, translation, ...), a part id (remote, shared-rules, ...) or a group id from before the sheet was tidied up (engines, translate,
   // access, ...); see scripts/h5-shell/settings-target.mjs. Without it the sheet opens with every group folded.
   // Inside the Android or iPhone app (its `tagentApp` message handler) the page's own Settings button opens the app's native settings instead: their first
-  // level lists the app's own items and "Service settings", which opens this sheet (openServiceSettings; "The settings tree" in docs/design/android-app.md).
+  // level lists the app's own items and "Service settings", which opens this sheet (openServiceSettings; "The settings tree" in docs/design/android-app-settings.md).
   // A call with a group or part (a link into one setting) still opens the sheet there. Only an app that has those settings says so in its user agent
   // (`T-AgentSettings/1`): an older build of an app keeps the page's sheet behind the button, since its own sheet has no way to the page's settings.
   let settingsSeq = 0;

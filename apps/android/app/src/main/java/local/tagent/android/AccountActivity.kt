@@ -5,7 +5,7 @@ import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.Urls
 
 /**
- * App settings › Account and security ("The settings tree" in docs/design/android-app.md): the engine this app is signed in to (its name, whether it is
+ * App settings › Account and security ("The settings tree" in docs/design/android-app-settings.md): the engine this app is signed in to (its name, whether it is
  * connected, its address), "Sign in to the main engine <name>" while this engine refused the app ("Signed in to another engine"), "Connect to another
  * T-Agent" (the scan or a typed address), "Lock the app" (hidden when the phone has no lock) and "Sign out of this app". Connect and Sign out are answers
  * to MainActivity (through SettingsActivity), which owns the web view.

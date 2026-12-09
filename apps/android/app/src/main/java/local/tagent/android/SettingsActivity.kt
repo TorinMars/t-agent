@@ -13,7 +13,7 @@ import local.tagent.android.core.SummaryKey
 import local.tagent.android.core.VpnState
 
 /**
- * App settings, the first level ("The settings tree" in docs/design/android-app.md): one row per item, with its icon, its title and one line that says its
+ * App settings, the first level ("The settings tree" in docs/design/android-app-settings.md): one row per item, with its icon, its title and one line that says its
  * state now (core/AppSettings.kt), in this order: VPN, Skip ads, Floating ball, Notifications, Account and security, Service settings, About. Each row opens
  * its own screen; "Service settings" closes App settings and opens the page's own Settings in the web view (MainActivity). The page's Settings button and the
  * Not reachable view open this screen. The lines are read again each time the screen comes back ([onResume]).

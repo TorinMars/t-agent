@@ -1,7 +1,7 @@
 package local.tagent.android.core
 
 /**
- * The rules of skipping ads as the app edits them (Settings › Skip ads; "Rule files" and "The settings tree" in docs/design/android-app.md): the sets the engine
+ * The rules of skipping ads as the app edits them (Settings › Skip ads; "Rule files" and "The settings tree" in docs/design/android-app-settings.md): the sets the engine
  * keeps (`/api/android-app/skip-rules`, routes/android-skip-rules.js), import and export, the converter of LiTiaotiao files and the list of apps where skipping is
  * off. Pure: the addresses, the bodies, the engine's answers read into small classes, the lines of a refusal and of a conversion summary, and the text of an
  * export.

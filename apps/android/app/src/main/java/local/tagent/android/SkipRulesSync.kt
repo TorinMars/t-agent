@@ -5,7 +5,7 @@ import android.webkit.CookieManager
 import local.tagent.android.core.SkipRules
 
 /**
- * The rules from the engine ("Rule files" in docs/design/android-app.md). Used by the app (MainActivity, App settings), never by the accessibility service:
+ * The rules from the engine ("Rule files" in docs/design/android-skip-ads.md). Used by the app (MainActivity, App settings), never by the accessibility service:
  * the service reads the copy on the phone (SkipRulesFile) and has no network code at all.
  * - [fetch]: GET /api/android-app/skip-rules with the login cookie of the web view, like Updater.kt does, when the app opens and at most every 30 minutes;
  *   a valid answer becomes the copy, any other answer leaves the copy as it is.

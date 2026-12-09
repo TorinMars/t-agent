@@ -96,7 +96,7 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
 
-        <!-- The screens under App settings ("The settings tree" in docs/design/android-app.md). They handle a rotation themselves, so a dialog and what
+        <!-- The screens under App settings ("The settings tree" in docs/design/android-app-settings.md). They handle a rotation themselves, so a dialog and what
              was read from the engine stay. -->
         <activity
             android:name=".SkipAdsActivity"
@@ -141,7 +141,7 @@
             android:exported="false" />
 
         <!-- The accessibility service that taps "Skip" on an app's opening ad and closes the pop-ups of a rule file (SkipAdService.kt, "Skipping splash ads and
-             pop-ups" in docs/design/android-app.md). Android lets only the person turn it on. exported="true" with the BIND_ACCESSIBILITY_SERVICE permission is the
+             pop-ups" in docs/design/android-skip-ads.md). Android lets only the person turn it on. exported="true" with the BIND_ACCESSIBILITY_SERVICE permission is the
              form Android documents: only the system can hold that permission, so only the system can bind it. -->
         <service
             android:name=".SkipAdService"

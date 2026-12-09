@@ -209,7 +209,7 @@
     <string name="settings_skip_reset_title">Reset the counts?</string>
     <string name="settings_skip_reset_confirm">Reset</string>
 
-    <!-- App settings, the first level and its screens ("The settings tree" in docs/design/android-app.md) -->
+    <!-- App settings, the first level and its screens ("The settings tree" in docs/design/android-app-settings.md) -->
     <string name="settings_vpn">VPN</string>
     <string name="settings_account">Account and security</string>
     <string name="settings_service">Service settings</string>
@@ -272,7 +272,7 @@
     <string name="vpn_profile_address_removed">The profile address no longer works.</string>
     <string name="vpn_copy_address">Copy</string>
 
-    <!-- App settings › Skip ads: the rules (SkipAdsActivity.kt, "Rule files" in docs/design/android-app.md) -->
+    <!-- App settings › Skip ads: the rules (SkipAdsActivity.kt, "Rule files" in docs/design/android-skip-ads.md) -->
     <string name="settings_skip_loading">Reading the rules from your engine…</string>
     <string name="settings_skip_load_failed">Could not read the rules</string>
     <string name="settings_skip_working">Working…</string>

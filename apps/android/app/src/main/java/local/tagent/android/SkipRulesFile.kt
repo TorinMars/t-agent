@@ -7,7 +7,7 @@ import local.tagent.android.core.SkipRules
 import java.io.File
 
 /**
- * The copy of the merged rules that this phone keeps ("Rule files" in docs/design/android-app.md): the answer of the engine's GET
+ * The copy of the merged rules that this phone keeps ("Rule files" in docs/design/android-skip-ads.md): the answer of the engine's GET
  * /api/android-app/skip-rules, checked ([SkipRules.parseBundle]) and written to a file of the app's own folder. SkipAdService reads only this file, so
  * it works offline and right after the phone starts, and it never asks the engine for anything. No network code is here: SkipRulesSync.kt fetches.
  */

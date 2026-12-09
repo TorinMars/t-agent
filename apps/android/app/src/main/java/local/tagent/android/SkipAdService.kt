@@ -22,7 +22,7 @@ import local.tagent.android.core.SkipNode
 import local.tagent.android.core.SkipRule
 
 /**
- * The accessibility service of "Skipping splash ads and pop-ups" ("Skipping splash ads and pop-ups" in docs/design/android-app.md). The person turns it on in
+ * The accessibility service of "Skipping splash ads and pop-ups" ("Skipping splash ads and pop-ups" in docs/design/android-skip-ads.md). The person turns it on in
  * Android's settings (Settings > Accessibility); it taps "Skip" on the opening ad of an app, and closes the pop-ups that a rule file names. The rules are the
  * pure code of core/SkipAd.kt and core/SkipRules.kt; this class only turns nodes into [SkipNode]s and carries out the decision.
  *

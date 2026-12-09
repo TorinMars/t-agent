@@ -31,7 +31,7 @@ import local.tagent.android.core.SavedEngine
 import local.tagent.android.core.Subscription
 
 /**
- * One screen of App settings ("The settings tree" in docs/design/android-app.md): the first level (SettingsActivity) and each screen under it (VPN, Skip ads,
+ * One screen of App settings ("The settings tree" in docs/design/android-app-settings.md): the first level (SettingsActivity) and each screen under it (VPN, Skip ads,
  * Floating ball, Notifications, Account and security, About). An MD2 list on the dark theme: a top app bar with Up, overline section titles, rows of 64 dp with a
  * title, a second line, and an icon, a text button, a switch or a progress circle. The engine and the address in use come with the intent ([EXTRA_ENGINE],
  * [EXTRA_CONNECTED]) and are passed on to the screens below ([forward]).

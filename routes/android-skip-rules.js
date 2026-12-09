@@ -1,5 +1,5 @@
 'use strict';
-// The routes of the Android app's rule sets ("Rule files" in docs/design/android-app.md), mounted at /api/android-app/skip-rules behind the login (the
+// The routes of the Android app's rule sets ("Rule files" in docs/design/android-skip-ads.md), mounted at /api/android-app/skip-rules behind the login (the
 // session of the page, or the cookie of the Android app, like GET /api/system/android-app). The rules are edited in the Android app (Settings › Skip ads; the
 // page's card left the page); every route stays for that app, which has no PATCH, so each PATCH also answers POST. Errors are JSON { error, message, errors? }.
 //   GET    /                      the merged rules for the phone (a rule file of our format with `builtin`, `off_apps` and `stamp`) and the page's view

@@ -2,7 +2,7 @@ package local.tagent.android.core
 
 import java.text.Normalizer
 
-// The rule files of "Skipping splash ads and pop-ups" ("Rule files" in docs/design/android-app.md): the parser and the checks, a Kotlin twin of
+// The rule files of "Skipping splash ads and pop-ups" ("Rule files" in docs/design/android-skip-ads.md): the parser and the checks, a Kotlin twin of
 // lib/skip-rules.js on the engine. Both read the same fixtures (test-support/skip-rules/), so they cannot drift. Plain Kotlin, no android.* import.
 //
 // The engine converts and checks every file at import and the phone gets the merged rules as one rule file of this format with `builtin`, `off_apps`

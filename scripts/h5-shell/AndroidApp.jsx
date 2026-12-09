@@ -18,7 +18,7 @@ export { androidAppHandler };
 //   this phone signs in without a scan. "Release page" (the answer's `release_url`, a GitHub page) is a text link next to Download, or under the hint when there is no app.
 // - In the Android app itself (its `tagentApp` web message listener): "App settings" opens the app's own settings instead.
 // - Under either, one line says where the VPN subscription and the rules of skipping ads are edited now: in the Android app (Settings › VPN, Settings › Skip
-//   ads; "The settings tree" in docs/design/android-app.md). Their cards left the page; an old link to them (?settings=vpn, ?settings=skip-rules) lands
+//   ads; "The settings tree" in docs/design/android-app-settings.md). Their cards left the page; an old link to them (?settings=vpn, ?settings=skip-rules) lands
 //   here (settings-target.mjs).
 // - In the iPhone app: nothing (the iPhone part is the one that applies there).
 // Material Design 2 with the project theme: Typography variants and the theme's buttons.

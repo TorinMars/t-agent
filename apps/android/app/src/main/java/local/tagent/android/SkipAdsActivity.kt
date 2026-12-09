@@ -20,7 +20,7 @@ import local.tagent.android.core.SkipRulesTransfer
 import java.io.File
 
 /**
- * App settings › Skip ads ("Skipping splash ads and pop-ups" and "Rule files" in docs/design/android-app.md). Three parts:
+ * App settings › Skip ads ("Skipping splash ads and pop-ups" and "Rule files" in docs/design/android-skip-ads.md). Three parts:
  * - the service: what it does, its state in Android's accessibility settings with "Open settings", the Android 13 hint;
  * - the rules, kept by the engine and shared by every linked engine (`/api/android-app/skip-rules`; this screen is the only place they are edited since their card
  *   left the page): the built-in rules, each imported set (switch; a tap offers Update for an address, Export, the LiTiaotiao summary, Delete), Import (a file, the

@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// The first level of App settings ("The settings tree" in docs/design/android-app.md): the items, their order and the line under each.
+// The first level of App settings ("The settings tree" in docs/design/android-app-settings.md): the items, their order and the line under each.
 class AppSettingsTest {
     private val base = SettingsState(
         vpn = VpnState.OFF, vpnHasProfile = true, skipServiceOn = true, skipRules = 0, ballServiceOn = true, ballShown = true,

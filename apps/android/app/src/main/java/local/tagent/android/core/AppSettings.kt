@@ -1,7 +1,7 @@
 package local.tagent.android.core
 
 /**
- * The first level of App settings ("The settings tree" in docs/design/android-app.md): the items in their order and the one line under each, which says the
+ * The first level of App settings ("The settings tree" in docs/design/android-app-settings.md): the items in their order and the one line under each, which says the
  * item's current state. Pure: the screen gathers [SettingsState] and turns each [Summary] into its string (SettingsActivity.kt).
  */
 enum class SettingsItem { VPN, SKIP_ADS, FLOAT_BALL, NOTIFICATIONS, ACCOUNT, SERVICE, ABOUT }

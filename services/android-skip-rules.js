@@ -1,5 +1,5 @@
 'use strict';
-// The rule sets of the Android app's "Skipping splash ads and pop-ups" ("Rule files" in docs/design/android-app.md): imported rule files and addresses,
+// The rule sets of the Android app's "Skipping splash ads and pop-ups" ("Rule files" in docs/design/android-skip-ads.md): imported rule files and addresses,
 // the switches of the built-in rules and of each set, and the apps where skipping is off. One shared value in system_state (`android_skip_rules_v1`),
 // synced to linked engines by services/settings-sync.js (group `android-skip-rules`) so every engine and phone shows the same rules ("One experience on
 // every device and engine" in AGENTS.md). The phone fetches the merged rules (`bundle()`) and keeps a copy; only the counts stay on the phone.

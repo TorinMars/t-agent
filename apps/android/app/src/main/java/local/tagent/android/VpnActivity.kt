@@ -1,0 +1,411 @@
+package local.tagent.android
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.VpnService
+import android.os.Bundle
+import android.text.format.DateUtils
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.switchmaterial.SwitchMaterial
+import local.tagent.android.core.LogTail
+import local.tagent.android.core.MihomoApi
+import local.tagent.android.core.VpnApps
+import local.tagent.android.core.VpnEngine
+import java.io.RandomAccessFile
+
+/**
+ * The VPN screen ("The VPN screen" in docs/design/android-vpn.md): the switch and its state, the mode (Rule, Global, Direct), the profile and its update, the apps the VPN
+ * carries, then, while it is on, the traffic, the proxy groups (choose a proxy, test the delays) and the core's log, and the open source notices. The profile and the
+ * apps come from the engine ([VpnSync]); the state comes from [VpnRuntime]; the running core is asked through [VpnController].
+ */
+class VpnActivity : AppCompatActivity() {
+    companion object {
+        const val EXTRA_BASE = "local.tagent.android.vpn.BASE"
+        /** The Quick Settings tile (and a shortcut) open this screen to ask for Android's consent, then start. */
+        const val EXTRA_START = "local.tagent.android.vpn.START_NOW"
+        /** The lines of the log shown on the screen itself; View log shows the last 200. */
+        private const val LOG_LINES_SHORT = 6
+    }
+
+    private lateinit var list: LinearLayout
+    private lateinit var store: VpnStore
+    private var base: String? = null
+    private var profileNote: String? = null
+    private var updating = false
+    private var groups: List<MihomoApi.Group> = emptyList()
+    private var groupsBox: LinearLayout? = null
+    private var trafficText: TextView? = null
+    private var stateView: TextView? = null
+    private var logText: TextView? = null
+    private var testing = false
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            tick()
+            list.postDelayed(this, 1000)
+        }
+    }
+    private val changed: () -> Unit = { build() }
+
+    private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) MihomoVpnService.start(this) else Toast.makeText(this, R.string.vpn_consent_refused, Toast.LENGTH_LONG).show()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Edge.enable(this)
+        setContentView(R.layout.activity_settings)
+        store = VpnStore(this)
+        base = intent.getStringExtra(EXTRA_BASE)?.also { store.base = it } ?: store.base
+        list = findViewById(R.id.settings_list)
+        val toolbar = findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar)
+        toolbar.setTitle(R.string.vpn_title)
+        toolbar.setNavigationOnClickListener { finish() }
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.settings_root)) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        build()
+        if (intent.getBooleanExtra(EXTRA_START, false) && !VpnRuntime.running) turnOn()
+        syncWithEngine()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        VpnRuntime.listen(changed)
+        build()
+        list.postDelayed(ticker, 500)
+    }
+
+    override fun onStop() {
+        VpnRuntime.unlisten(changed)
+        list.removeCallbacks(ticker)
+        super.onStop()
+    }
+
+    // ---- Rows ----
+
+    private fun section(title: Int, into: LinearLayout = list) {
+        val text = TextView(this)
+        text.setText(title)
+        text.setTextAppearance(R.style.TextAppearance_TAgent_Overline)
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        text.setPadding(pad, pad * 3 / 2, pad, pad / 4)
+        ViewCompat.setAccessibilityHeading(text, true)
+        into.addView(text)
+        val line = View(this)
+        line.setBackgroundColor(getColor(R.color.divider))
+        line.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+        into.addView(line)
+    }
+
+    private class Row(val view: View, val title: TextView, val subtitle: TextView, val action: MaterialButton, val toggle: SwitchMaterial, val progress: View)
+
+    private fun row(title: String, subtitle: String?, into: LinearLayout = list, onClick: (() -> Unit)? = null): Row {
+        val view = LayoutInflater.from(this).inflate(R.layout.item_row, list, false)
+        val titleView = view.findViewById<TextView>(R.id.row_title)
+        val subtitleView = view.findViewById<TextView>(R.id.row_subtitle)
+        titleView.text = title
+        if (subtitle.isNullOrEmpty()) subtitleView.visibility = View.GONE else subtitleView.text = subtitle
+        if (onClick != null) view.setOnClickListener { onClick() } else view.isClickable = false
+        into.addView(view)
+        return Row(view, titleView, subtitleView, view.findViewById(R.id.row_action), view.findViewById(R.id.row_switch), view.findViewById(R.id.row_progress))
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    // ---- The screen ----
+
+    private fun build() {
+        list.removeAllViews()
+        groupsBox = null
+        trafficText = null
+        stateView = null
+        logText = null
+        val status = VpnRuntime.status
+        section(R.string.vpn_section)
+        if (!MihomoVpnService.core(this).isFile) {
+            // Not an arm64 phone: the APK carries the core for arm64 only ("The core" in docs/design/android-vpn.md).
+            row(getString(R.string.vpn_not_available), getString(R.string.vpn_error_no_core))
+            section(R.string.vpn_section_about)
+            row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
+            return
+        }
+        val main = row(getString(R.string.vpn_switch), stateText())
+        stateView = main.subtitle
+        main.toggle.visibility = View.VISIBLE
+        main.toggle.contentDescription = getString(R.string.vpn_switch)
+        main.toggle.isChecked = status == VpnRuntime.Status.ON || status == VpnRuntime.Status.STARTING
+        main.toggle.isEnabled = status != VpnRuntime.Status.STOPPING
+        main.view.setOnClickListener { main.toggle.performClick() }
+        main.toggle.setOnClickListener { if (main.toggle.isChecked) turnOn() else MihomoVpnService.stop(this) }
+        if (status == VpnRuntime.Status.STARTING) {
+            main.progress.visibility = View.VISIBLE
+        }
+        VpnRuntime.problem?.let { problem ->
+            val line = row(getString(R.string.vpn_problem), problem)
+            line.subtitle.setTextColor(getColor(R.color.error))
+        }
+        buildMode()
+
+        section(R.string.vpn_section_profile)
+        val profile = row(getString(R.string.vpn_profile), profileText()) { update() }
+        profile.action.visibility = if (updating) View.GONE else View.VISIBLE
+        profile.action.setText(R.string.vpn_update)
+        profile.action.setOnClickListener { update() }
+        if (updating) profile.progress.visibility = View.VISIBLE
+        val appsNow = store.apps
+        row(getString(R.string.vpn_apps), VpnApps.summary(appsNow) + "\n" + getString(R.string.vpn_apps_hint)) {
+            startActivity(Intent(this, AppsActivity::class.java).putExtra(VpnActivity.EXTRA_BASE, base))
+        }
+
+        if (status == VpnRuntime.Status.ON) {
+            section(R.string.vpn_section_traffic)
+            trafficText = row(getString(R.string.vpn_traffic), getString(R.string.vpn_traffic_waiting)).subtitle
+            val box = LinearLayout(this)
+            box.orientation = LinearLayout.VERTICAL
+            list.addView(box)
+            groupsBox = box
+            buildGroups()
+            loadGroups()
+        }
+
+        section(R.string.vpn_section_log)
+        val log = row(getString(R.string.vpn_log), null) { showLog() }
+        log.subtitle.visibility = View.VISIBLE
+        log.subtitle.typeface = android.graphics.Typeface.MONOSPACE
+        log.subtitle.textSize = 11f
+        log.subtitle.text = logTail(LOG_LINES_SHORT)
+        logText = log.subtitle
+        log.action.visibility = View.VISIBLE
+        log.action.setText(R.string.vpn_view_log)
+        log.action.setOnClickListener { showLog() }
+
+        section(R.string.vpn_section_about)
+        row(getString(R.string.vpn_direct_note), null)
+        row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
+    }
+
+    private fun stateText(): String = when (VpnRuntime.status) {
+        VpnRuntime.Status.OFF -> getString(R.string.vpn_state_off)
+        VpnRuntime.Status.STARTING -> getString(R.string.vpn_state_starting)
+        VpnRuntime.Status.ON -> getString(R.string.vpn_state_on, DateUtils.formatElapsedTime((System.currentTimeMillis() - VpnRuntime.startedMs) / 1000))
+        VpnRuntime.Status.STOPPING -> getString(R.string.vpn_state_stopping)
+    }
+
+    private fun buildMode() {
+        val view = LayoutInflater.from(this).inflate(R.layout.item_vpn_mode, list, false)
+        val group = view.findViewById<MaterialButtonToggleGroup>(R.id.vpn_mode)
+        val ids = mapOf("rule" to R.id.vpn_mode_rule, "global" to R.id.vpn_mode_global, "direct" to R.id.vpn_mode_direct)
+        group.check(ids.getValue(store.mode))
+        group.addOnButtonCheckedListener { _, checked, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val mode = ids.entries.first { it.value == checked }.key
+            if (mode != store.mode) setMode(mode)
+        }
+        list.addView(view)
+    }
+
+    private fun setMode(mode: String) {
+        store.mode = mode
+        if (VpnRuntime.status == VpnRuntime.Status.ON) {
+            Live.background {
+                val answer = VpnController.call("PATCH", MihomoApi.configsPath(), MihomoApi.modeBody(mode))
+                if (answer == null || answer.status !in 200..299) Live.post { Toast.makeText(this, R.string.vpn_mode_failed, Toast.LENGTH_LONG).show() }
+                else Live.post { loadGroups() }
+            }
+        }
+    }
+
+    private fun profileText(): String {
+        profileNote?.let { return it }
+        if (store.profile == null) return getString(R.string.vpn_profile_none)
+        val at = store.fetchedMs ?: return getString(R.string.vpn_profile_saved)
+        val ago = DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
+        return getString(R.string.vpn_profile_updated, ago)
+    }
+
+    // ---- Engine ----
+
+    private fun syncWithEngine() {
+        val address = base ?: return
+        VpnSync.fetchApps(this, address) { changedApps -> if (changedApps) { build(); if (VpnRuntime.running) MihomoVpnService.restart(this) } }
+        if (VpnEngine.shouldRefresh(store.fetchedMs, System.currentTimeMillis())) update(refresh = false)
+    }
+
+    /** Asks the engine for the profile: `refresh` (the Update button) makes the engine fetch the subscription first. A changed profile restarts a running VPN. */
+    private fun update(refresh: Boolean = true) {
+        val address = base
+        if (address == null) {
+            profileNote = getString(R.string.vpn_no_engine)
+            build()
+            return
+        }
+        if (updating) return
+        updating = true
+        profileNote = null
+        build()
+        VpnSync.fetchProfile(this, address, refresh) { result ->
+            updating = false
+            if (result is VpnEngine.ProfileResult.Updated && VpnRuntime.running) MihomoVpnService.restart(this)
+            profileNote = when (result) {
+                is VpnEngine.ProfileResult.Failed -> VpnEngine.failureText(result.reason, store.profile != null)
+                else -> null
+            }
+            if (!isFinishing) build()
+        }
+    }
+
+    // ---- Start ----
+
+    private fun turnOn() {
+        if (store.profile == null) {
+            Toast.makeText(this, R.string.vpn_error_no_profile, Toast.LENGTH_LONG).show()
+            update()
+            build()
+            return
+        }
+        val prepare = VpnService.prepare(this)
+        if (prepare != null) consent.launch(prepare) else MihomoVpnService.start(this)
+    }
+
+    // ---- Traffic, groups, log ----
+
+    private fun tick() {
+        logText?.text = logTail(LOG_LINES_SHORT)
+        stateView?.text = stateText()
+        if (VpnRuntime.status != VpnRuntime.Status.ON) return
+        // The service reads the core's traffic stream; this only shows its last line.
+        val traffic = VpnRuntime.traffic ?: return
+        trafficText?.text = getString(
+            R.string.vpn_traffic_value, MihomoApi.perSecond(traffic.up), MihomoApi.perSecond(traffic.down), MihomoApi.bytes(traffic.upTotal), MihomoApi.bytes(traffic.downTotal),
+        )
+    }
+
+    private fun logTail(lines: Int): String {
+        val file = store.log
+        if (!file.isFile) return getString(R.string.vpn_log_empty)
+        return try {
+            RandomAccessFile(file, "r").use { f ->
+                val size = f.length()
+                val from = maxOf(0L, size - LogTail.MAX_BYTES)
+                f.seek(from)
+                val bytes = ByteArray((size - from).toInt())
+                f.readFully(bytes)
+                LogTail.lines(String(bytes, Charsets.UTF_8), lines, partialStart = from > 0).joinToString("\n").ifEmpty { getString(R.string.vpn_log_empty) }
+            }
+        } catch (e: Exception) {
+            getString(R.string.vpn_log_empty)
+        }
+    }
+
+    private fun copyLog() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("T-Agent VPN log", logTail(LogTail.MAX_LINES)))
+        Toast.makeText(this, R.string.vpn_log_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    /** The last 200 lines of the core's log in a dialog, scrolled to the end, with Copy. */
+    private fun showLog() {
+        val text = TextView(this)
+        text.typeface = android.graphics.Typeface.MONOSPACE
+        text.textSize = 11f
+        text.setTextIsSelectable(true)
+        text.setTextColor(getColor(R.color.on_surface))
+        text.text = logTail(LogTail.MAX_LINES)
+        val pad = dp(16)
+        text.setPadding(pad, dp(8), pad, dp(8))
+        val scroll = android.widget.ScrollView(this)
+        scroll.addView(text)
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.vpn_log)
+            .setView(scroll)
+            .setNegativeButton(R.string.vpn_close, null)
+            .setPositiveButton(R.string.vpn_copy) { _, _ -> copyLog() }
+            .show()
+    }
+
+    private fun loadGroups() {
+        Live.background {
+            val answer = VpnController.get(MihomoApi.proxiesPath(), 8000)
+            val parsed = answer?.takeIf { it.status == 200 }?.let { MihomoApi.parseGroups(it.body) }
+            Live.post {
+                if (parsed != null) groups = parsed
+                if (!isFinishing) buildGroups()
+            }
+        }
+    }
+
+    private fun buildGroups() {
+        val box = groupsBox ?: return
+        box.removeAllViews()
+        section(R.string.vpn_section_groups, box)
+        if (groups.isEmpty()) {
+            row(getString(R.string.vpn_groups_none), null, box)
+            return
+        }
+        for (group in groups) {
+            val chosen = group.proxies.firstOrNull { it.name == group.now }
+            val delay = chosen?.delayMs?.let { " · $it ms" } ?: ""
+            val item = row(group.name, getString(R.string.vpn_group_now, group.now ?: "-") + delay, box) { chooseProxy(group) }
+            item.action.visibility = View.VISIBLE
+            item.action.setText(R.string.vpn_test)
+            item.action.isEnabled = !testing
+            item.action.setOnClickListener { testGroup(group) }
+        }
+    }
+
+    private fun chooseProxy(group: MihomoApi.Group) {
+        val labels = group.proxies.map { it.name + (it.delayMs?.let { ms -> " · $ms ms" } ?: "") }.toTypedArray()
+        val dialog = MaterialAlertDialogBuilder(this).setTitle(group.name)
+        if (group.selectable) {
+            dialog.setSingleChoiceItems(labels, group.proxies.indexOfFirst { it.name == group.now }) { shown, which ->
+                shown.dismiss()
+                select(group, group.proxies[which].name)
+            }
+        } else {
+            dialog.setItems(labels, null)
+        }
+        dialog.setNegativeButton(R.string.cancel, null).show()
+    }
+
+    private fun select(group: MihomoApi.Group, proxy: String) {
+        Live.background {
+            val answer = VpnController.call("PUT", MihomoApi.selectPath(group.name), MihomoApi.selectBody(proxy))
+            Live.post {
+                if (answer == null || answer.status !in 200..299) Toast.makeText(this, R.string.vpn_select_failed, Toast.LENGTH_LONG).show()
+                loadGroups()
+            }
+        }
+    }
+
+    private fun testGroup(group: MihomoApi.Group) {
+        if (testing) return
+        testing = true
+        buildGroups()
+        Live.background {
+            VpnController.get(MihomoApi.groupDelayPath(group.name), MihomoApi.DELAY_TIMEOUT_MS + 3000)
+            Live.post {
+                testing = false
+                loadGroups()
+            }
+        }
+    }
+}

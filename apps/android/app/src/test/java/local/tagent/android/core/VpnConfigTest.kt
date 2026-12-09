@@ -1,0 +1,240 @@
+package local.tagent.android.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.snakeyaml.engine.v2.api.Load
+import org.snakeyaml.engine.v2.api.LoadSettings
+
+class VpnConfigTest {
+    private val options = VpnConfig.Options(controllerPort = 9091, secret = "s3cret", tunFd = 17, mode = "rule")
+
+    // Two Han characters, written as escapes: the source of the app holds no CJK text.
+    private val cjkName = "\u8282\u70b9"
+
+    private val profile = """
+        mixed-port: 7890
+        socks-port: 7891
+        port: 7892
+        redir-port: 7893
+        tproxy-port: 7894
+        allow-lan: true
+        bind-address: "*"
+        mode: global
+        log-level: debug
+        external-controller: 0.0.0.0:9090
+        external-controller-unix: /tmp/clash.sock
+        external-controller-tls: 0.0.0.0:9443
+        external-ui: ui
+        secret: old
+        interface-name: wlan0
+        routing-mark: 6666
+        find-process-mode: always
+        authentication: ["user:pass"]
+        listeners:
+          - name: in1
+            type: mixed
+            port: 8000
+        tun:
+          enable: false
+          stack: gvisor
+          auto-route: true
+          device: tun0
+        profile:
+          store-fake-ip: true
+        dns:
+          enable: false
+          listen: 0.0.0.0:1053
+          enhanced-mode: redir-host
+          nameserver: [ "1.1.1.1" ]
+        proxies:
+          - { name: "node one", type: ss, server: example.com, port: 8388, cipher: aes-128-gcm, password: "yes", udp: yes }
+          - { name: "$cjkName", type: direct }
+        proxy-groups:
+          - { name: Auto, type: select, proxies: ["node one", DIRECT] }
+        rules:
+          - MATCH,Auto
+    """.trimIndent()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun parse(text: String): Map<String, Any?> = Load(LoadSettings.builder().build()).loadFromString(text) as Map<String, Any?>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun map(value: Any?): Map<String, Any?> = value as Map<String, Any?>
+
+    private fun built(text: String = profile, o: VpnConfig.Options = options) = parse(VpnConfig.build(text, o))
+
+    @Test
+    fun tunIsTheServicesDescriptor() {
+        val tun = map(built()["tun"])
+        assertEquals(true, tun["enable"])
+        assertEquals("gvisor", tun["stack"]) // the core's UID is outside the tunnel, so the kernel's replies of system and mixed would not come back
+        assertEquals(17, tun["file-descriptor"])
+        assertEquals(false, tun["auto-route"])
+        assertEquals(false, tun["auto-detect-interface"])
+        assertEquals(9000, tun["mtu"])
+        assertFalse("mihomo takes the IPv4 address from dns.fake-ip-range", tun.containsKey("inet4-address"))
+        assertEquals(listOf("fdfe:dcba:9876::1/126"), tun["inet6-address"])
+        assertEquals(listOf("any:53", "tcp://any:53"), tun["dns-hijack"])
+        assertFalse(tun.containsKey("device"))
+    }
+
+    @Test
+    fun controllerIsLocalWithOurSecretAndNothingElseListens() {
+        val config = built()
+        assertEquals("127.0.0.1:9091", config["external-controller"])
+        assertEquals("s3cret", config["secret"])
+        for (key in listOf("external-controller-unix", "external-controller-tls", "external-ui", "port", "socks-port", "mixed-port", "redir-port", "tproxy-port", "listeners", "authentication", "bind-address", "interface-name", "routing-mark")) {
+            assertFalse("$key is left in", config.containsKey(key))
+        }
+        assertEquals(false, config["allow-lan"])
+    }
+
+    @Test
+    fun processLookupIsOffAndSelectionsAreStored() {
+        val config = built()
+        assertEquals("off", config["find-process-mode"])
+        assertEquals(true, map(config["profile"])["store-selected"])
+        assertEquals(true, map(config["profile"])["store-fake-ip"])
+    }
+
+    @Test
+    fun modeFollowsTheOptionOrTheProfile() {
+        assertEquals("rule", built()["mode"])
+        assertEquals("direct", built(o = VpnConfig.Options(1, "x", 5, "direct"))["mode"])
+        assertEquals("global", built(o = VpnConfig.Options(1, "x", 5, null))["mode"])
+    }
+
+    @Test
+    fun logLevelIsKeptOrDefaulted() {
+        assertEquals("debug", built()["log-level"])
+        assertEquals("info", built("proxies: []\n")["log-level"])
+    }
+
+    @Test
+    fun proxiesGroupsAndRulesAreUntouched() {
+        val config = built()
+        val proxies = config["proxies"] as List<*>
+        assertEquals("node one", map(proxies[0])["name"])
+        assertEquals("yes", map(proxies[0])["password"])
+        assertEquals(cjkName, map(proxies[1])["name"])
+        assertEquals(listOf("MATCH,Auto"), config["rules"])
+        assertEquals(listOf("node one", "DIRECT"), map((config["proxy-groups"] as List<*>)[0])["proxies"])
+    }
+
+    @Test
+    fun yesStaysAnUnquotedWordSoTheCoreStillReadsItAsABoolean() {
+        val text = VpnConfig.build(profile, options)
+        assertTrue(text, Regex("udp: yes\\b").containsMatchIn(text) || text.contains("udp: true"))
+        assertFalse(text, text.contains("udp: 'yes'") || text.contains("udp: \"yes\""))
+    }
+
+    @Test
+    fun anExistingDnsBlockIsKeptAndTurnedOn() {
+        val dns = map(built()["dns"])
+        assertEquals(true, dns["enable"])
+        assertEquals("redir-host", dns["enhanced-mode"])
+        assertEquals(listOf("1.1.1.1"), dns["nameserver"])
+        assertFalse(dns.containsKey("listen"))
+    }
+
+    @Test
+    fun aMissingDnsBlockIsAdded() {
+        val dns = map(built("proxies:\n  - { name: a, type: direct }\n")["dns"])
+        assertEquals(true, dns["enable"])
+        assertEquals("fake-ip", dns["enhanced-mode"])
+        assertTrue((dns["nameserver"] as List<*>).isNotEmpty())
+        assertTrue((dns["default-nameserver"] as List<*>).isNotEmpty())
+    }
+
+    @Test
+    fun aProviderOnlyProfileIsAccepted() {
+        val config = built("proxy-providers:\n  p:\n    type: http\n    url: https://example.com/x\n    path: ./p.yaml\n")
+        assertTrue(config.containsKey("proxy-providers"))
+    }
+
+    @Test
+    fun anchorsAndMergeKeysAreResolved() {
+        val text = """
+            base: &base { type: ss, server: example.com, port: 1, cipher: aes-128-gcm, password: p }
+            proxies:
+              - { <<: *base, name: one }
+              - { <<: *base, name: two }
+        """.trimIndent()
+        val proxies = built(text)["proxies"] as List<*>
+        assertEquals("one", map(proxies[0])["name"])
+        assertEquals("example.com", map(proxies[0])["server"])
+        assertEquals("example.com", map(proxies[1])["server"])
+    }
+
+    @Test
+    fun mergeKeysKeepTheMapsOwnKeysAndTakeTheFirstOfAList() {
+        val text = """
+            a: &a { server: first.example.com, port: 1, type: ss }
+            b: &b { server: second.example.com, port: 2, tls: true }
+            proxies:
+              - { <<: [*a, *b], name: one, port: 9 }
+            proxy-groups:
+              - { <<: *a, name: g }
+        """.trimIndent()
+        val config = built(text)
+        val proxy = map((config["proxies"] as List<*>)[0])
+        assertEquals("first.example.com", proxy["server"])
+        assertEquals(9, proxy["port"])
+        assertEquals(true, proxy["tls"])
+        assertFalse(proxy.containsKey("<<"))
+        assertEquals("first.example.com", map((config["proxy-groups"] as List<*>)[0])["server"])
+        assertFalse(VpnConfig.build(text, options).contains("<<"))
+    }
+
+    @Test
+    fun theOutputIsValidYamlThatReadsBackTheSame() {
+        val once = VpnConfig.build(profile, options)
+        val twice = parse(VpnConfig.build(once, options))
+        assertEquals(parse(once), twice)
+    }
+
+    @Test
+    fun aBadProfileIsRefused() {
+        for (bad in listOf("", "just text", "- a\n- b\n", "a: [1, 2", "a: 1\n", "proxies: 5\n")) {
+            try {
+                VpnConfig.build(bad, options)
+                fail("accepted: $bad")
+            } catch (e: VpnConfigException) {
+                assertTrue(e.message!!.isNotEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun aBombOfAliasesIsRefused() {
+        val lines = StringBuilder("a: &a [1,2,3,4,5,6,7,8,9]\n")
+        var previous = "a"
+        for (i in 1..12) {
+            lines.append("l$i: &l$i [*$previous,*$previous,*$previous,*$previous,*$previous,*$previous,*$previous,*$previous,*$previous]\n")
+            previous = "l$i"
+        }
+        lines.append("proxies: []\n")
+        try {
+            VpnConfig.build(lines.toString(), options)
+            fail("accepted")
+        } catch (e: VpnConfigException) {
+            assertNull(null)
+        }
+    }
+
+    @Test
+    fun badOptionsAreProgrammingErrors() {
+        for (o in listOf(VpnConfig.Options(0, "s", 5), VpnConfig.Options(1, "", 5), VpnConfig.Options(1, "s", 2), VpnConfig.Options(1, "s", 5, "wild"))) {
+            try {
+                VpnConfig.build(profile, o)
+                fail("accepted")
+            } catch (e: IllegalArgumentException) {
+                assertTrue(true)
+            }
+        }
+    }
+}

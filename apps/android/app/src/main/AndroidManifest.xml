@@ -22,6 +22,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The VPN (MihomoVpnService.kt, docs/design/android-vpn.md) runs as a foreground service of the type systemExempted (Android 14's type for VPN apps). The consent to
+         set up a VPN is asked by Android itself (VpnService.prepare), not by a permission here. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission
         android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
@@ -110,6 +113,42 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/skip_ad_service" />
         </service>
+
+        <!-- The VPN (docs/design/android-vpn.md): the VpnService that runs the core, the screens, and the Quick Settings tile. exported="true" with BIND_VPN_SERVICE (and
+             BIND_QUICK_SETTINGS_TILE for the tile) is the form Android documents: only the system can hold those permissions, so only the system can bind them. -->
+        <service
+            android:name=".MihomoVpnService"
+            android:exported="true"
+            android:foregroundServiceType="systemExempted"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".VpnTile"
+            android:exported="true"
+            android:icon="@drawable/ic_vpn_tile"
+            android:label="@string/vpn_title"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <activity
+            android:name=".VpnActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".AppsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".OpenSourceActivity"
+            android:exported="false" />
 
         <!-- Starts the live connection again after the phone starts and after the app is updated. -->
         <receiver

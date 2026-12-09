@@ -32,7 +32,7 @@ class PrefsStore(context: Context, file: String = "tagent") : KeyValueStore {
 }
 
 /** The text and status of one HTTP answer. */
-data class HttpAnswer(val status: Int, val body: String)
+data class HttpAnswer(val status: Int, val body: String, /** The ETag header, as sent (with its quotes). */ val etag: String? = null)
 
 /** The real health check, timer and a small GET, for the core's state machine and the settings screen. */
 object Live {
@@ -180,7 +180,7 @@ class HttpCall(
             val status = opened.responseCode
             val stream = if (status in 200..299) opened.inputStream else opened.errorStream
             val body = stream?.use { it.readBytes().take(maxBytes).toByteArray().toString(Charsets.UTF_8) } ?: ""
-            HttpAnswer(status, body)
+            HttpAnswer(status, body, opened.getHeaderField("ETag"))
         } catch (e: Exception) {
             null
         } finally {

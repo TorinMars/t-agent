@@ -77,6 +77,9 @@ class SettingsActivity : AppCompatActivity() {
     /** The rows of the "Skip splash ads and pop-ups" section: built again when this screen comes back (the person turns the service on in Android's settings). */
     private var skipBox: LinearLayout? = null
 
+    /** The "VPN" section: built again when this screen comes back (the VPN may have been turned on or off meanwhile). */
+    private var vpnBox: LinearLayout? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Edge.enable(this)
@@ -174,6 +177,12 @@ class SettingsActivity : AppCompatActivity() {
         skipBox = skip
         buildSkipAds()
 
+        val vpn = LinearLayout(this)
+        vpn.orientation = LinearLayout.VERTICAL
+        list.addView(vpn)
+        vpnBox = vpn
+        buildVpn()
+
         if (AppLock.isAvailable(this)) {
             section(R.string.settings_phone)
             val lock = row(getString(R.string.settings_lock), getString(R.string.settings_lock_detail))
@@ -211,6 +220,7 @@ class SettingsActivity : AppCompatActivity() {
         NotificationService.listener = { showConnectionState() }
         if (notifyBox != null) buildNotifications()
         if (skipBox != null) buildSkipAds()
+        if (vpnBox != null) buildVpn()
     }
 
     override fun onStop() {
@@ -269,6 +279,33 @@ class SettingsActivity : AppCompatActivity() {
                 row(getString(R.string.settings_notify_oem), getString(R.string.settings_notify_oem_detail)) { openAppDetails() }
             }
             row(getString(R.string.settings_notify_test), getString(R.string.settings_notify_test_detail)) { sendTest() }
+        } finally {
+            parent = null
+        }
+    }
+
+    // ---- VPN ("The VPN screen" in docs/design/android-vpn.md) ----
+
+    private fun buildVpn() {
+        val box = vpnBox ?: return
+        box.removeAllViews()
+        parent = box
+        try {
+            section(R.string.vpn_section)
+            val state = if (!MihomoVpnService.core(this).isFile) getString(R.string.vpn_not_available) else getString(
+                when (VpnRuntime.status) {
+                    VpnRuntime.Status.ON -> R.string.vpn_tile_on
+                    VpnRuntime.Status.STARTING -> R.string.vpn_state_starting
+                    VpnRuntime.Status.STOPPING -> R.string.vpn_state_stopping
+                    VpnRuntime.Status.OFF -> R.string.vpn_tile_off
+                },
+            )
+            val open = { startActivity(Intent(this, VpnActivity::class.java).putExtra(VpnActivity.EXTRA_BASE, connectedUrl ?: engine?.primaryUrl)) }
+            val vpn = row(getString(R.string.vpn_title), state, open)
+            vpn.action.visibility = View.VISIBLE
+            vpn.action.setText(R.string.settings_open)
+            vpn.action.setOnClickListener { open() }
+            row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
         } finally {
             parent = null
         }

@@ -377,6 +377,27 @@
     <string name="settings_float_ball_capabilities">Screenshots and copying text are not allowed yet</string>
     <string name="settings_float_ball_capabilities_detail">This version of the ball can take screenshots and read text. Android allows it only after the service is turned on again: turn T-Agent floating ball off and on in Android\'s Accessibility settings.</string>
     <string name="settings_float_ball_needs_android_11">Screenshots with the mouse need Android 11 or later; copying text works here.</string>
+    <string name="settings_float_ball_dot">Status dot</string>
+    <string name="settings_float_ball_dot_detail">Green: working. Amber: connecting. Red: needs you.</string>
+    <string name="settings_float_ball_dot_green">Green: working</string>
+    <string name="settings_float_ball_dot_green_detail">Everything that is on works: notifications are connected, the VPN is on.</string>
+    <string name="settings_float_ball_dot_amber">Amber: connecting</string>
+    <string name="settings_float_ball_dot_amber_detail">Notifications are connecting, or can\'t reach the engine and keep retrying by themselves; or the VPN is starting or stopping.</string>
+    <string name="settings_float_ball_dot_red">Red: needs you</string>
+    <string name="settings_float_ball_dot_red_detail">Signed out, the main engine is needed, the engine is too old, or the VPN stopped with an error. Tap the status above to fix it. With notifications and the VPN off there is no dot.</string>
+    <string name="settings_float_ball_status">Status</string>
+    <string name="settings_float_ball_status_none">Nothing to show: notifications and the VPN are off.</string>
+    <string name="settings_float_ball_status_working">Working: %1$s</string>
+    <string name="ball_status_connected">connected to %1$s</string>
+    <string name="ball_status_connecting">Connecting to %1$s…</string>
+    <string name="ball_status_unreachable">Can\'t reach %1$s, retrying</string>
+    <string name="ball_status_signed_out">Signed out: sign in again to get notifications</string>
+    <string name="ball_status_main_engine_only">Notifications need the main engine: sign in to %1$s</string>
+    <string name="ball_status_too_old">%1$s is too old to send notifications</string>
+    <string name="ball_status_vpn_on">VPN on</string>
+    <string name="ball_status_vpn_starting">VPN starting…</string>
+    <string name="ball_status_vpn_stopping">VPN stopping…</string>
+    <string name="ball_status_vpn_stopped">The VPN stopped: %1$s</string>
 
     <string name="settings_sign_out">Sign out of this app</string>
     <string name="settings_sign_out_title">Sign out of this app?</string>

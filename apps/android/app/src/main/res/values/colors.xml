@@ -14,4 +14,9 @@
     <color name="on_surface_disabled">#61FFFFFF</color>
     <color name="divider">#1FFFFFFF</color>
     <color name="scrim">#52000000</color>
+    <!-- The floating ball's status dot ("Status dot" in docs/design/android-floating-ball.md): working (green 300), trying (the warning colour, orange 300),
+         needs the person (MD2's dark theme error, more saturated than the error text colour above so it stays apart from amber at 10 dp). -->
+    <color name="ball_dot_green">#81C784</color>
+    <color name="ball_dot_amber">@color/warning</color>
+    <color name="ball_dot_red">#CF6679</color>
 </resources>

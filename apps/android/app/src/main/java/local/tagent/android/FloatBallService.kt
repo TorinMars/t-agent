@@ -28,12 +28,14 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.animation.DecelerateInterpolator
+import androidx.core.view.ViewCompat
 import local.tagent.android.core.Area
 import android.widget.Toast
 import local.tagent.android.core.BallAction
 import local.tagent.android.core.BallForm
 import local.tagent.android.core.BallForms
 import local.tagent.android.core.BallPlace
+import local.tagent.android.core.BallStatus
 import local.tagent.android.core.BallTouch
 import local.tagent.android.core.Detents
 import local.tagent.android.core.Dwell
@@ -64,7 +66,7 @@ import kotlin.math.roundToInt
  *   gets the button is decided at the press: inside T-Agent's terminal the page (the pointer through FloatBallHub; it selects or sends the mouse to
  *   the program); anywhere else a drag is a region screenshot and a press in place selects the element under the cursor ([BallShots]).
  * A long press moves the ball, and the drop point becomes its home; any other gesture leaves it back at home. It stays above the on-screen keyboard
- * and hides while the phone is locked.
+ * and hides while the phone is locked. A small dot on its edge shows whether the app's background parts work ([BallStatusWatch], "Status dot").
  *
  * Walled off like SkipAdService (test/android-app.test.js checks this file and BallShots.kt): no network, no web view, no engine or cookies, no logs.
  * It reads which windows are shown (their type and bounds: the keyboard and the app in front); only at a press of the mouse outside the terminal, and
@@ -114,6 +116,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private var mouse: Mouse? = null
     private var mouseView: MouseView? = null
     private lateinit var shots: BallShots
+
+    /** The states behind the status dot, watched while the ball's window exists and the dot is on (no timer: it is told of each change). */
+    private var statusWatch: BallStatusWatch? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -231,7 +236,31 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         val wanted = settings.show && !locked
         if (wanted && view == null) addBall() else if (!wanted && view != null) removeBall()
         if (view == null && form != BallForm.NORMAL) form = BallForm.NORMAL
+        syncStatus()
         FloatBallHub.ballState(view != null, form)
+    }
+
+    /** Watches the status dot's states while the ball is shown with its dot on; stops watching otherwise. */
+    private fun syncStatus() {
+        val wanted = view != null && settings.statusDot
+        if (wanted && statusWatch == null) {
+            statusWatch = BallStatusWatch(this) { showStatus(it) }.also { it.start() }
+        } else if (!wanted) {
+            stopStatus()
+        }
+    }
+
+    private fun stopStatus() {
+        statusWatch?.stop()
+        statusWatch = null
+        showStatus(null)
+    }
+
+    /** The dot's colour, and for TalkBack the state in words while something is not working (the dot itself is not read). */
+    private fun showStatus(status: BallStatus?) {
+        val ball = view ?: return
+        ball.dot = status?.color
+        ViewCompat.setStateDescription(ball, status?.problems?.firstOrNull()?.let { BallStatusWatch.words(this, it) })
     }
 
     private fun addBall() {
@@ -267,6 +296,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     }
 
     private fun removeBall() {
+        stopStatus()
         cancelMouse()
         if (::shots.isInitialized) shots.dismiss()
         animator?.cancel()

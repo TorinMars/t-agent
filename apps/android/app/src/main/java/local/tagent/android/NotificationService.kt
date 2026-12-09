@@ -23,6 +23,7 @@ import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.NotifyPolicy
 import local.tagent.android.core.PollAnswer
 import local.tagent.android.core.PollOutcome
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * The live connection of the notifications ("Notifications" in docs/design/android-app.md). A foreground service of the type remoteMessaging that
@@ -44,10 +45,20 @@ class NotificationService : Service() {
         /** Called on the main thread when [state] changes (App settings shows it live). */
         var listener: ((NotifyConnection) -> Unit)? = null
 
+        /** More listeners, called on the main thread with [listener] (the floating ball's status dot, BallStatusWatch). */
+        private val watchers = CopyOnWriteArrayList<(NotifyConnection) -> Unit>()
+
+        fun listen(watcher: (NotifyConnection) -> Unit) { watchers.add(watcher) }
+
+        fun unlisten(watcher: (NotifyConnection) -> Unit) { watchers.remove(watcher) }
+
         private fun publish(next: NotifyConnection) {
             if (state == next) return
             state = next
-            main.post { listener?.invoke(next) }
+            main.post {
+                listener?.invoke(next)
+                watchers.forEach { it(next) }
+            }
         }
 
         /**

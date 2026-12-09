@@ -82,10 +82,14 @@ export function cursorOffset(ball, area) {
   return { x: OFFSET * fade(area.right - ball.x), y: OFFSET * fade(area.bottom - ball.y) };
 }
 
+// A point kept inside `bounds` (the visible cells of the terminal), its right and bottom edges excluded.
+export function insideCells(point, bounds) {
+  return { x: clamp(point.x, bounds.left, bounds.right - 0.5), y: clamp(point.y, bounds.top, bounds.bottom - 0.5) };
+}
 // The cursor (the corner of its two lines, the mouse position) for the ball at `ball`, kept inside `bounds` (the visible cells of the terminal).
 export function cursorFor(ball, area, bounds = area) {
   const offset = cursorOffset(ball, area);
-  return { x: clamp(ball.x - offset.x, bounds.left, bounds.right - 0.5), y: clamp(ball.y - offset.y, bounds.top, bounds.bottom - 0.5) };
+  return insideCells({ x: ball.x - offset.x, y: ball.y - offset.y }, bounds);
 }
 
 // The cell under a point of the xterm screen (`screen`: its bounding box, which includes the 4px inset, a sideways offset and the keyboard
@@ -298,28 +302,35 @@ export function springSpeed(pull, rowHeight) {
 
 // ── The Android app's floating ball ("The page side" in docs/design/android-floating-ball.md) ──
 // The app's ball talks to the page through `window.TAMouse.receive(message)` (the app runs it with evaluateJavascript) and the page answers with its
-// `tagentBall` web message ('terminal' or 'none'). While the ball is on the page hides its mouse handle; in the ball's Mouse form the terminal is a
-// trackpad (a one-finger drag moves the cursor, the ball is the button); in its Wheel form the app sends the terminal's scroll.
-export const BALL_FORMS = Object.freeze(['normal', 'wheel', 'mouse']);
-export const BALL_BUTTONS = Object.freeze(['down', 'up', 'click']);
+// `tagentBall` web message: the visible terminal's box (`terminalBox`) or 'none'. While the ball is on the page hides its mouse handle; its Wheel form
+// scrolls the terminal (`scroll`), and its mouse, which the app draws itself, hands the page the pointer once the button went down inside the
+// terminal (`mouse`: down, move, up, cancel at the cursor), so the page selects or sends the mouse to the program as its own mouse ball does.
+export const BALL_FORMS = Object.freeze(['normal', 'wheel']);
+export const BALL_PHASES = Object.freeze(['down', 'move', 'up', 'cancel']);
 export const BALL_SCROLL_MAX = 5000; // CSS px of one scroll message at most (the app sends far less: one frame of the wheel)
-// One message of the app, checked: { type: 'state', on, form }, { type: 'button', action } or { type: 'scroll', dp }; anything else is null.
+export const BALL_COORD_MAX = 20000; // CSS px of a pointer either way at most
+// One message of the app, checked: { type: 'state', on, form }, { type: 'scroll', dp } or { type: 'mouse', phase, x, y }; anything else is null.
 export function ballMessage(message) {
   if (!message || typeof message !== 'object') return null;
   if (message.type === 'state' && typeof message.on === 'boolean' && BALL_FORMS.includes(message.form)) return { type: 'state', on: message.on, form: message.form };
-  if (message.type === 'button' && BALL_BUTTONS.includes(message.action)) return { type: 'button', action: message.action };
   if (message.type === 'scroll' && typeof message.dp === 'number' && Number.isFinite(message.dp) && message.dp !== 0) {
     return { type: 'scroll', dp: clamp(message.dp, -BALL_SCROLL_MAX, BALL_SCROLL_MAX) };
   }
+  const finite = value => typeof value === 'number' && Number.isFinite(value);
+  if (message.type === 'mouse' && BALL_PHASES.includes(message.phase) && finite(message.x) && finite(message.y)) {
+    return { type: 'mouse', phase: message.phase, x: clamp(message.x, -BALL_COORD_MAX, BALL_COORD_MAX), y: clamp(message.y, -BALL_COORD_MAX, BALL_COORD_MAX) };
+  }
   return null;
 }
-// The trackpad's cursor travel for a finger move of (dx, dy) px in `dt` ms: 1:1 when slow, up to PAD_GAIN.max times for a fast move (a laptop
-// trackpad's acceleration), so a short finger crosses the terminal and a slow one still reaches a single cell.
-export const PAD_GAIN = Object.freeze({ slow: 0.25, fast: 1.5, max: 2.5 }); // px per ms where the gain starts to grow and where it is at its max
-export function padDelta(dx, dy, dt) {
-  const speed = Math.hypot(dx, dy) / Math.max(1, dt);
-  const gain = 1 + (PAD_GAIN.max - 1) * clamp((speed - PAD_GAIN.slow) / (PAD_GAIN.fast - PAD_GAIN.slow), 0, 1);
-  return { x: dx * gain, y: dy * gain };
+// The visible terminal's box for the app (the body of `tagentBall`): whole CSS pixels "x,y,width,height", the box grown to whole pixels and kept at
+// 0 or more; 'none' when there is no box.
+export function terminalBox(area) {
+  if (!area) return 'none';
+  const left = Math.max(0, Math.floor(area.left));
+  const top = Math.max(0, Math.floor(area.top));
+  const width = Math.ceil(area.right) - left;
+  const height = Math.ceil(area.bottom) - top;
+  return width >= 1 && height >= 1 ? `${left},${top},${width},${height}` : 'none';
 }
 // The wheel's scroll in whole terminal lines: `dp` CSS px (positive: later lines) with rows `rowHeight` px tall, and the fraction left over from the
 // messages before (`carry`; dropped when the wheel turns). { lines, carry }.

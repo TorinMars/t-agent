@@ -1,15 +1,15 @@
 // The page side of the Android app's floating ball ("The page side" in docs/design/android-floating-ball.md; scripts/h5-shell/MouseBall.jsx and
-// mouse-ball-model.mjs) in real headless Chromium at 390 x 844 with touch, driven by real CDP touches, with the app played by the test: a
-// `window.tagentBall` listener that keeps what the page posts, and the app's calls `window.TAMouse.receive(...)` made as FloatBallHub.kt makes them.
-// Checked: the page tells the app 'terminal' when a terminal is shown and 'none' when it goes; the mouse handle stays hidden until the app answers,
-// shows with the ball off, hides with the ball on (and tells tagentGesture 'none'); the Mouse form makes the terminal a trackpad (the cursor in the
-// middle of the visible cells, a one-finger drag moves it 1:1 when slow and faster when quick, the terminal neither scrolls nor selects nor opens the
-// copy view under the finger, a second finger does nothing); the app's button: a click selects nothing and clears an old selection, down + drag +
-// up selects in the page and copies at the lift of the trackpad finger (and at once when no finger is down); with SGR drag tracking the button goes to
-// the program (press, motions, release, a click as press + release at the cursor's cell); the Wheel form's scroll message scrolls the normal buffer
-// by whole lines with the fraction carried and sends wheel reports in the alternate buffer; malformed messages are refused; the Normal form and the
-// ball off end the trackpad; a covered terminal reports 'none'; and in a plain browser (no tagentBall) there is no window.TAMouse and the handle is as
-// always. The server is mocked (no data folder).
+// mouse-ball-model.mjs) in real headless Chromium at 390 x 844 with touch, with the app played by the test: `window.tagentBall` and
+// `window.tagentCopy` listeners that keep what the page posts, and the app's calls `window.TAMouse.receive(...)` made as FloatBallHub.kt makes them.
+// Checked: the page tells the app the visible terminal's box ("x,y,width,height") when a terminal is shown and 'none' when it goes; the mouse handle
+// stays hidden until the app answers, shows with the ball off, hides with the ball on (and tells tagentGesture 'none'); malformed messages are
+// refused; the app's mouse pointer with the button down (down, move, up, cancel at the cursor, which the app draws: the page draws no ball and no
+// cursor) selects in the page from the press point to the cursor, kept inside the visible cells, and copies at the lift through the app's clipboard
+// (tagentCopy, not the page's own write); a cancel, the terminal going away and a silent app (no message for 3 s) release without a copy; with SGR
+// drag tracking the program gets the press, the motions and the release, its OSC 52 copy right after the lift goes to the app's clipboard, and a
+// cancel or a covered terminal still sends the release; moves and lifts without a press do nothing; the Wheel form's scroll message scrolls the
+// normal buffer by whole lines with the fraction carried and sends wheel reports in the alternate buffer; and in a plain browser (no tagentBall)
+// there is no window.TAMouse and the handle is as always. The server is mocked (no data folder).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -39,6 +39,8 @@ async function openPage(browser, { app = true } = {}) {
       window.tagentGesture = { postMessage: value => window.__gesture.push(value) };
       window.__ball = [];
       window.tagentBall = { postMessage: value => window.__ball.push(value) };
+      window.__copy = [];
+      window.tagentCopy = { postMessage: value => window.__copy.push(value) };
     }
     window.copied = [];
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
@@ -103,142 +105,129 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       return { state: o.dataset.state, display: getComputedStyle(o).display, line: getComputedStyle(o.querySelector('.h5-mouse-ball-line')).opacity, color: getComputedStyle(o).color };
     });
 
-    // ── The page tells the app about the terminal; the handle waits for the app's answer ──
-    await page.waitForFunction(() => window.__ball.includes('terminal'), null, { timeout: 5000 });
+    // ── The page tells the app where the terminal is; the handle waits for the app's answer ──
+    const BOX = /^\d+,\d+,\d+,\d+$/;
+    await page.waitForFunction(() => window.__ball.some(value => /^\d+,\d+,\d+,\d+$/.test(value)), null, { timeout: 5000 });
     assert.equal(await page.evaluate(() => typeof window.TAMouse.receive), 'function', 'window.TAMouse exists inside the app');
     assert.equal(await handleShown(), false, 'the handle waits for the app to say whether its ball is on');
-    assert.deepEqual(await ballSays(), ['terminal'], 'the page said once that a terminal is shown');
+    const said = await ballSays();
+    assert.equal(said.length, 1, `the page said once where the terminal is: ${JSON.stringify(said)}`);
+    const [bx, by, bw, bh] = said[0].split(',').map(Number);
+    const termBox = await page.evaluate(() => { const r = document.getElementById('h5-terminal').getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; });
+    assert.ok(Math.abs(bx - termBox.left) <= 1 && Math.abs(by - termBox.top) <= 1 && bw <= Math.ceil(termBox.right - termBox.left) + 1 && bh > 100 && by + bh <= Math.ceil(termBox.bottom) + 1,
+      `the box is the visible terminal (${said[0]} in ${JSON.stringify(termBox)})`);
     assert.equal(await receive({ type: 'state', on: false, form: 'normal' }), true);
     await page.waitForFunction(() => getComputedStyle(document.getElementById('h5-mouse-handle')).display !== 'none', null, { timeout: 3000 });
     assert.notEqual((await page.evaluate(() => window.__gesture.at(-1))), 'none', 'the handle reported its place to the app');
     // The ball on: the handle hides and gives its place back to the system's edge swipe.
-    await receive({ type: 'state', on: true, form: 'normal' });
+    await receive({ type: 'state', on: true, form: 'wheel' });
     await frames();
     assert.equal(await handleShown(), false, 'the handle is hidden while the floating ball is on');
     assert.equal(await page.evaluate(() => window.__gesture.at(-1)), 'none');
-    assert.deepEqual(await state(), { on: true, form: 'normal', pad: false, cursor: null });
-    // Malformed messages do nothing.
-    for (const bad of [null, 'state', { type: 'eval', code: 'x' }, { type: 'state', on: 1, form: 'mouse' }, { type: 'button', action: 'right' }, { type: 'scroll', dp: 'NaN' }]) {
+    assert.deepEqual(await state(), { on: true, form: 'wheel', pressed: false, mode: '', cursor: null });
+    assert.ok(BOX.test(await page.evaluate(() => window.__ball.at(-1))), 'the box is still reported while the ball is on');
+    // Malformed messages do nothing; the old Mouse form and its button are gone.
+    for (const bad of [null, 'state', { type: 'eval', code: 'x' }, { type: 'state', on: 1, form: 'wheel' }, { type: 'state', on: true, form: 'mouse' },
+      { type: 'button', action: 'down' }, { type: 'scroll', dp: 'NaN' }, { type: 'mouse', phase: 'down', x: 'a', y: 1 }, { type: 'mouse', phase: 'press', x: 1, y: 1 }]) {
       assert.equal(await receive(bad), false, `refused: ${JSON.stringify(bad)}`);
     }
-    assert.equal((await state()).pad, false);
+    assert.equal((await state()).pressed, false);
 
-    // ── Text, then the Mouse form: the terminal is a trackpad ──
+    // ── Page mode: the pointer with the button down selects, the lift copies through the app ──
     await emit(`\x1b[2J\x1b[H${ROW1}\r\n${ROW2}\r\n`);
-    await receive({ type: 'state', on: true, form: 'mouse' });
+    const g = await grid();
+    const at = (col, row) => ({ x: g.left + col * g.cw, y: g.top + (row + 0.5) * g.ch });
+    const mouse = (phase, point) => receive({ type: 'mouse', phase, x: point.x, y: point.y });
+    // A move or a lift without a press does nothing.
+    await mouse('move', at(3, 0));
+    await mouse('up', at(3, 0));
+    assert.equal((await state()).pressed, false);
+    await mouse('down', { x: at(0, 0).x + 1, y: at(0, 0).y });
     await frames();
     let s = await state();
-    assert.equal(s.pad, true, 'the Mouse form makes the terminal a trackpad');
-    const g = await grid();
-    const box = await page.evaluate(() => { const r = document.getElementById('h5-terminal').getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; });
-    assert.ok(Math.abs(s.cursor.x - (box.left + Math.min(box.right, g.left + g.cw * g.cols)) / 2) < g.cw + 2, `the cursor starts in the middle (${s.cursor.x})`);
+    assert.equal(s.pressed, true, 'the button is down');
+    assert.equal(s.mode, 'page');
+    assert.equal(await page.evaluate(() => document.getElementById('h5-mouse-ball-status').dataset.status), 'page', 'the status pill says who has the button');
     let o = await overlay();
-    assert.equal(o.state, 'pad');
-    assert.equal(o.display, 'block', 'the cursor is drawn');
-    assert.equal(o.line, '0', 'no dashed line: there is no ball on the page');
-
-    // A slow one-finger drag moves the cursor by the finger's travel; the terminal does not scroll, select or open the copy view.
-    const top0 = await scrollTop();
-    const finger = { x: 200, y: 600 };
-    await touch('touchStart', [{ ...finger, id: 1 }]);
-    // Moves the cursor to (x, y) with slow steps (at most 4px each 25 ms, so the gain is 1:1).
-    const moveCursorTo = async (x, y) => {
-      for (let i = 0; i < 200; i += 1) {
-        const c = (await state()).cursor;
-        const dx = Math.max(-4, Math.min(4, x - c.x));
-        const dy = Math.max(-4, Math.min(4, y - c.y));
-        if (Math.abs(x - c.x) < 0.75 && Math.abs(y - c.y) < 0.75) return;
-        finger.x += dx;
-        finger.y += dy;
-        await touch('touchMove', [{ ...finger, id: 1 }]);
-        await page.waitForTimeout(25);
-      }
-      throw new Error('the cursor did not get there');
-    };
-    const startCursor = (await state()).cursor;
-    for (let i = 0; i < 10; i += 1) {
-      finger.x += 3;
-      await touch('touchMove', [{ ...finger, id: 1 }]);
-      await page.waitForTimeout(25);
-    }
+    assert.equal(o.display, 'none', 'the page draws no cursor: the app draws its own');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-mouse-ball')).display), 'none', 'and no ball');
+    await mouse('move', { x: at(11, 0).x + 1, y: at(11, 0).y });
+    await frames();
+    assert.ok(await selectedRows() > 0, 'the move selects');
+    await mouse('up', { x: at(11, 0).x + 1, y: at(11, 0).y });
+    await page.waitForFunction(() => window.__copy.length === 1, null, { timeout: 3000 });
+    assert.deepEqual(await page.evaluate(() => window.__copy.slice()), ['alpha bravo'], 'the selection goes to the app\'s clipboard at the lift');
+    assert.deepEqual(await page.evaluate(() => window.copied.slice()), [], 'not through the page\'s own write');
+    assert.equal((await state()).pressed, false);
+    await page.waitForFunction(() => /Copied 11 characters/.test(document.body.innerText), null, { timeout: 3000 });
+    // The cursor is kept inside the visible cells: a point below the terminal selects to its last row, the second row here (rows beyond are empty).
+    await mouse('down', { x: at(5, 1).x + 1, y: at(5, 1).y });
+    await mouse('move', { x: -50, y: at(0, 0).y });
     s = await state();
-    assert.ok(Math.abs(s.cursor.x - startCursor.x - 30) < 1.5, `a slow drag moves the cursor 1:1 (${s.cursor.x - startCursor.x})`);
-    assert.ok(Math.abs(s.cursor.y - startCursor.y) < 0.5);
-    // A second finger does nothing.
-    await touch('touchMove', [{ ...finger, id: 1 }, { x: 100, y: 300, id: 2 }]);
-    await touch('touchMove', [{ ...finger, id: 1 }, { x: 60, y: 200, id: 2 }]);
-    assert.ok(Math.abs((await state()).cursor.x - s.cursor.x) < 0.5, 'a second finger does not move the cursor');
-    await touch('touchMove', [{ ...finger, id: 1 }]);
-    // A quick move goes further than the finger.
-    const before = (await state()).cursor;
-    finger.y -= 40;
-    await touch('touchMove', [{ ...finger, id: 1 }]);
-    const after = (await state()).cursor;
-    assert.ok(before.y - after.y > 40, `a quick move is accelerated (${before.y - after.y})`);
-    await touch('touchEnd', []);
+    assert.ok(s.cursor.x >= g.left - 0.01 && s.cursor.x < g.left + g.cw, `kept inside the cells (${s.cursor.x})`);
+    await mouse('move', { x: at(5, 0).x + 1, y: at(5, 0).y });
+    await mouse('up', { x: at(5, 0).x + 1, y: at(5, 0).y });
+    await page.waitForFunction(() => window.__copy.length === 2, null, { timeout: 3000 });
+    const second = await page.evaluate(() => window.__copy.at(-1));
+    assert.ok(second.startsWith(' bravo charlie delta echo') && second.endsWith('foxtr'), `copied from the press point to the cursor: ${JSON.stringify(second)}`);
+    // A cancel: nothing copied, the selection cleared.
+    await mouse('down', { x: at(0, 0).x + 1, y: at(0, 0).y });
+    await mouse('move', { x: at(8, 0).x + 1, y: at(8, 0).y });
     await frames();
-    assert.equal(await scrollTop(), top0, 'the terminal did not scroll under the trackpad finger');
-    assert.equal(await selectedRows(), 0, 'nothing was selected by the touch');
-    assert.equal(await page.evaluate(() => window.H5UI.get().copyText), null, 'no copy view');
-    assert.equal(await page.evaluate(() => window.sockets.at(-1).sent.filter(item => item.includes('\x1b[<')).length), 0, 'nothing reached the shell');
-
-    // ── The app's button in page mode: down, drag, up selects and copies at the finger's lift ──
-    const at = (col, row) => ({ x: g.left + col * g.cw, y: g.top + (row + 0.5) * g.ch });
-    await touch('touchStart', [{ ...finger, id: 1 }]);
-    await moveCursorTo(at(0, 0).x + 1, at(0, 0).y);
-    await receive({ type: 'button', action: 'down' });
+    assert.ok(await selectedRows() > 0);
+    await mouse('cancel', { x: 0, y: 0 });
     await frames();
-    o = await overlay();
-    assert.equal(o.state, 'pressed', 'the button is down');
-    assert.equal(await page.evaluate(() => document.getElementById('h5-mouse-ball-status').dataset.status), 'page');
-    await moveCursorTo(at(11, 0).x + 1, at(11, 0).y);
-    assert.ok(await selectedRows() > 0, 'the drag selects');
-    await receive({ type: 'button', action: 'up' });
-    await frames();
-    assert.deepEqual(await page.evaluate(() => window.copied.slice()), [], 'the copy waits for the trackpad finger to lift');
-    await touch('touchEnd', []);
-    await page.waitForFunction(() => window.copied.length === 1, null, { timeout: 3000 });
-    assert.deepEqual(await page.evaluate(() => window.copied.slice()), ['alpha bravo'], 'the selection is copied at the lift');
-    assert.equal((await overlay()).state, 'pad', 'back to the cursor alone');
-    // A click selects nothing and clears the old highlight; no finger down: a release copies at once.
-    await receive({ type: 'button', action: 'click' });
-    await frames();
-    assert.equal(await selectedRows(), 0, 'a click clears the selection');
-    assert.equal(await page.evaluate(() => window.copied.length), 1, 'a click copies nothing');
-    await receive({ type: 'button', action: 'down' });
-    await touch('touchStart', [{ ...finger, id: 1 }]);
-    await moveCursorTo(at(5, 1).x + 1, at(5, 1).y);
-    await touch('touchEnd', []);
-    await receive({ type: 'button', action: 'up' });
-    await page.waitForFunction(() => window.copied.length === 2, null, { timeout: 3000 });
-    const second = await page.evaluate(() => window.copied.at(-1));
-    assert.ok(second.startsWith(' charlie delta echo') && second.endsWith('foxtr'), `copied from the press point to the cursor: ${JSON.stringify(second)}`);
+    assert.equal(await selectedRows(), 0, 'a cancel clears the selection');
+    assert.equal(await page.evaluate(() => window.__copy.length), 2, 'a cancel copies nothing');
+    assert.equal((await state()).pressed, false);
+    // A silent app (no message for 3 s while pressed): the page lets go by itself.
+    await mouse('down', { x: at(0, 0).x + 1, y: at(0, 0).y });
+    await mouse('move', { x: at(4, 0).x + 1, y: at(4, 0).y });
+    await page.waitForFunction(() => !window.TAMouse.state().pressed, null, { timeout: 6000 });
+    assert.equal(await page.evaluate(() => window.__copy.length), 2, 'a silent app copies nothing');
+    // A heartbeat (the same point again every 500 ms) keeps it.
+    await mouse('down', { x: at(0, 0).x + 1, y: at(0, 0).y });
+    for (let i = 0; i < 8; i += 1) { await page.waitForTimeout(500); await mouse('move', { x: at(2, 0).x + 1, y: at(2, 0).y }); }
+    assert.equal((await state()).pressed, true, 'the heartbeat keeps the button down past 3 s');
+    await mouse('cancel', { x: 0, y: 0 });
 
     // ── Program mode: SGR drag tracking gets the press, the motion and the release at the cursor's cell ──
     await emit('\x1b[?1002h\x1b[?1006h');
     const from = await page.evaluate(() => window.sockets.at(-1).sent.length);
     const reports = () => page.evaluate(from => window.sockets.at(-1).sent.slice(from).flatMap(item => [...item.matchAll(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g)].map(m => [Number(m[1]), Number(m[2]), Number(m[3]), m[4]])), from);
-    await touch('touchStart', [{ ...finger, id: 1 }]);
-    await moveCursorTo(at(2, 0).x + g.cw / 2, at(2, 0).y);
-    await receive({ type: 'button', action: 'click' });
-    await page.waitForFunction(from => window.sockets.at(-1).sent.slice(from).some(item => /\x1b\[<0;3;1m/.test(item)), from, { timeout: 3000 });
-    let r = await reports();
-    assert.deepEqual(r.filter(x => x[0] === 0), [[0, 3, 1, 'M'], [0, 3, 1, 'm']], 'a click is a press and a release at the cursor');
-    await receive({ type: 'button', action: 'down' });
-    await moveCursorTo(at(6, 1).x + g.cw / 2, at(6, 1).y);
-    await receive({ type: 'button', action: 'up' });
-    await touch('touchEnd', []);
+    await mouse('down', { x: at(2, 0).x + g.cw / 2, y: at(2, 0).y });
+    await frames();
+    assert.equal((await state()).mode, 'program');
+    assert.equal(await page.evaluate(() => document.getElementById('h5-mouse-ball-status').dataset.status), 'program');
+    await mouse('move', { x: at(6, 1).x + g.cw / 2, y: at(6, 1).y });
+    await mouse('up', { x: at(6, 1).x + g.cw / 2, y: at(6, 1).y });
     await page.waitForFunction(from => window.sockets.at(-1).sent.slice(from).some(item => /\x1b\[<0;7;2m/.test(item)), from, { timeout: 3000 });
-    r = await reports();
+    let r = await reports();
+    assert.deepEqual(r.find(x => x[0] === 0), [0, 3, 1, 'M'], 'the press at the cursor');
     assert.ok(r.some(x => x[0] === 32), 'motions with the button held');
     assert.deepEqual(r.at(-1), [0, 7, 2, 'm'], 'the release where the cursor is');
     assert.equal(await selectedRows(), 0, 'no page selection in program mode');
+    // The program's own copy right after the lift goes to the app's clipboard too.
+    await emit(`\x1b]52;c;${Buffer.from('from the program').toString('base64')}\x07`);
+    await page.waitForFunction(() => window.__copy.at(-1) === 'from the program', null, { timeout: 3000 });
+    // A cancel still releases the program's button.
+    const before = (await reports()).length;
+    await mouse('down', { x: at(1, 0).x + g.cw / 2, y: at(1, 0).y });
+    await mouse('cancel', { x: 0, y: 0 });
+    await page.waitForFunction(from => window.sockets.at(-1).sent.slice(from).some(item => /\x1b\[<0;2;1m/.test(item)), from, { timeout: 3000 });
+    assert.ok((await reports()).length > before);
+    // The terminal going away during a press releases it too (the copy view covers it, the chunk lets go).
+    await mouse('down', { x: at(4, 0).x + g.cw / 2, y: at(4, 0).y });
+    await page.evaluate(() => window.H5UI.set({ copyText: 'x' }));
+    await page.waitForFunction(from => window.sockets.at(-1).sent.slice(from).some(item => /\x1b\[<0;5;1m/.test(item)), from, { timeout: 3000 });
+    await page.waitForFunction(() => window.__ball.at(-1) === 'none', null, { timeout: 3000 });
+    assert.equal(await page.evaluate(() => typeof window.TAMouse), 'undefined', 'no TAMouse while the terminal is covered');
+    await page.evaluate(() => window.H5UI.set({ copyText: null }));
+    await page.waitForFunction(() => /^\d+,\d+,\d+,\d+$/.test(window.__ball.at(-1)) && window.TAMouse, null, { timeout: 5000 });
+    await receive({ type: 'state', on: true, form: 'wheel' });
     await emit('\x1b[?1002l\x1b[?1006l');
 
     // ── The Wheel form: the scroll message scrolls the terminal by whole lines ──
-    await receive({ type: 'state', on: true, form: 'wheel' });
-    await frames();
-    assert.equal((await state()).pad, false, 'the trackpad ends with the Mouse form');
     assert.equal((await overlay()).display, 'none');
     await emit(Array.from({ length: 120 }, (_, i) => `line ${i}`).join('\r\n'));
     await page.evaluate(() => { document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop = 1e9; });
@@ -257,18 +246,11 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await page.waitForFunction(n => window.sockets.at(-1).sent.slice(n).some(item => /\x1b[[O]B/.test(item)), sentBefore, { timeout: 3000 });
     await emit('\x1b[?1049l');
 
-    // ── The ball off: the handle is back; a covered terminal is 'none' ──
-    await receive({ type: 'state', on: true, form: 'mouse' });
-    await frames();
-    assert.equal((await state()).pad, true);
+    // ── The ball off: the handle is back, and a press of the app's mouse ends ──
+    await mouse('down', { x: at(0, 0).x + 1, y: at(0, 0).y });
     await receive({ type: 'state', on: false, form: 'normal' });
     await page.waitForFunction(() => getComputedStyle(document.getElementById('h5-mouse-handle')).display !== 'none', null, { timeout: 3000 });
-    assert.equal((await state()).pad, false);
-    await page.evaluate(() => window.H5UI.set({ copyText: 'x' }));
-    await page.waitForFunction(() => window.__ball.at(-1) === 'none', null, { timeout: 3000 });
-    assert.equal(await page.evaluate(() => typeof window.TAMouse), 'undefined', 'no TAMouse while the terminal is covered');
-    await page.evaluate(() => window.H5UI.set({ copyText: null }));
-    await page.waitForFunction(() => window.__ball.at(-1) === 'terminal' && window.TAMouse, null, { timeout: 5000 });
+    assert.equal((await state()).pressed, false);
     assert.deepEqual(errors, []);
     await context.close();
 

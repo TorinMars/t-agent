@@ -4377,10 +4377,11 @@
       term: s.term,
       el: s.el,
       screen,
-      copy: text => s.clipboard?.copy(text), // call it inside the lift (pointerup): the write needs the user activation
+      // Call it inside the lift (pointerup): the write needs the user activation. `writer`: the Android app's clipboard for its floating ball's mouse.
+      copy: (text, writer) => s.clipboard?.copy(text, writer),
       hookSelection: () => hookSelection(s), // new output clears the highlight, as after a double tap
       // The lift that releases a program's mouse button (the program copies on it): the user's gesture, so its OSC 52 copy is written at once.
-      gesture: () => s.clipboard?.gesture(),
+      gesture: writer => s.clipboard?.gesture(writer),
     };
   };
   // ── Links opened by programs (docs/design/open-links.md; routes/open-link.js and offerLink in routes/terminal.js) ──

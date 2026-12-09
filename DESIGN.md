@@ -397,3 +397,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.225.2 Review before sending: Enter or Translate sends the checked English, Esc puts the Chinese back
 > v2.226.0 Android app: a VPN with the bundled mihomo core (unmodified, GPL-3.0, its own process) and per-app lists; the subscription is set once in Settings and shared by your devices
 > v2.227.0 Android app: HTTP/HTTPS capture in the VPN (off by default, its settings and records stay on the phone), with the core now built from source as tagent-core (mihomo unmodified plus the capture, GPL-3.0); fixes the VPN not starting with a profile whose DNS block is off
+> v2.228.0 Call mode for the Android app: strong alerts ring like an incoming call (Calls channel, full-screen call screen over the lock screen, one minute then a Missed alert, Test call in App settings and on the page); an older app or engine gets a message

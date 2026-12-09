@@ -9,13 +9,16 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewOutlineProvider
 import androidx.core.content.ContextCompat
+import local.tagent.android.core.BallDot
 import local.tagent.android.core.BallForm
+import local.tagent.android.core.DotColor
 
 /**
  * The drawing of the floating ball ("Look" in docs/design/android-floating-ball.md): a round MD2 surface with an elevation shadow and the glyph of its
  * form filling it (its outermost stroke [GLYPH_MARGIN_DP] inside the edge), drawn in a window of [WINDOW_DP] (the touch box) with the [BALL_DP] ball
  * in its middle. The Normal form is ic_ball_normal.xml scaled up; the Wheel form is a wheel seen from its side across the whole ball, its ribs rolling
- * with the scroll ([wheelPhase]); with the mouse out the ball shows the mouse's plus (ic_ball_cursor.xml). Touches are FloatBallService's.
+ * with the scroll ([wheelPhase]); with the mouse out the ball shows the mouse's plus (ic_ball_cursor.xml). The status dot ([dot]) sits on its edge at the
+ * top right. Touches are FloatBallService's.
  */
 class BallView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
@@ -67,6 +70,17 @@ class BallView(context: Context) : View(context) {
             alpha = if (value || moving) 1f else REST_ALPHA
         }
 
+    /**
+     * The status dot ("Status dot" in docs/design/android-floating-ball.md): its colour, null for none. Drawn only when it changes (no animation), and
+     * not while the mouse is out of the ball.
+     */
+    var dot: DotColor? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     /** How far the wheel has rolled, in units of the 24 grid (the ribs are 4 apart). */
     var wheelPhase = 0f
         set(value) {
@@ -103,6 +117,11 @@ class BallView(context: Context) : View(context) {
             mouseOut -> cursorIcon?.let { drawIcon(canvas, it, cx, cy, size(CURSOR_REACH), ink) }
             form == BallForm.WHEEL -> drawWheel(canvas, cx, cy, r, ink)
             else -> normalIcon?.let { drawIcon(canvas, it, cx, cy, size(NORMAL_REACH), ink) }
+        }
+        val status = dot
+        if (status != null && !mouseOut) {
+            val (dx, dy) = BallDot.centre(BALL_DP)
+            drawDot(context, canvas, fill, cx + dx * density, cy + dy * density, status, density)
         }
     }
 
@@ -143,6 +162,25 @@ class BallView(context: Context) : View(context) {
     }
 
     companion object {
+        /**
+         * One status dot at ([x], [y]): a ring in the ball's surface colour around a filled circle of the dot's colour ([BallDot] has the sizes). Also the
+         * legend's dots in App settings, so they are the same drawing.
+         */
+        fun drawDot(context: Context, canvas: Canvas, paint: Paint, x: Float, y: Float, color: DotColor, density: Float) {
+            paint.style = Paint.Style.FILL
+            paint.color = SURFACE
+            canvas.drawCircle(x, y, BallDot.outerRadius(color) * density, paint)
+            paint.color = ContextCompat.getColor(context, dotColor(color))
+            canvas.drawCircle(x, y, BallDot.diameter(color) / 2f * density, paint)
+        }
+
+        /** The colour resource of a dot: green 300, orange 300 (the app's warning), MD2's dark theme error. */
+        fun dotColor(color: DotColor): Int = when (color) {
+            DotColor.GREEN -> R.color.ball_dot_green
+            DotColor.AMBER -> R.color.ball_dot_amber
+            DotColor.RED -> R.color.ball_dot_red
+        }
+
         /** The ball: 32 dp, the size of the reference ball the person asked for (8% of a 392 dp wide phone). */
         const val BALL_DP = 32f
 

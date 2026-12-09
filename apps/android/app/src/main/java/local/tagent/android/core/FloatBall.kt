@@ -691,9 +691,10 @@ object BallScript {
 }
 
 /**
- * The ball's settings on this phone: whether it shows, its home and whether the Wheel form's hint was shown. Kept per device on purpose ("One experience on every device and engine" in
- * AGENTS.md): the accessibility service that draws it is turned on in this phone's Android settings, and the home is a place on this screen, under
- * this person's thumb; another phone has another screen and its own switch.
+ * The ball's settings on this phone: whether it shows, its home, whether the Wheel form's hint was shown and whether it shows the status dot. Kept per
+ * device on purpose ("One experience on every device and engine" in AGENTS.md): the accessibility service that draws it is turned on in this phone's
+ * Android settings, and the home is a place on this screen, under this person's thumb; another phone has another screen and its own switch. The status
+ * dot reports this phone's own connection and VPN, so whether to show it is about this phone too.
  */
 class FloatBallSettings(private val store: KeyValueStore) {
     var show: Boolean
@@ -709,11 +710,17 @@ class FloatBallSettings(private val store: KeyValueStore) {
         get() = store.getBoolean(KEY_HINTED, false)
         set(value) = store.putBoolean(KEY_HINTED, value)
 
+    /** The switch "Status dot" ("Status dot" in docs/design/android-floating-ball.md): on by default. */
+    var statusDot: Boolean
+        get() = store.getBoolean(KEY_STATUS_DOT, true)
+        set(value) = store.putBoolean(KEY_STATUS_DOT, value)
+
     companion object {
         /** The preferences file of the ball (apart from the engine's settings in "tagent"). */
         const val PREFS = "tagent_floatball"
         const val KEY_SHOW = "tagent.floatball.show"
         const val KEY_HOME = "tagent.floatball.home"
         const val KEY_HINTED = "tagent.floatball.hinted"
+        const val KEY_STATUS_DOT = "tagent.floatball.statusDot"
     }
 }

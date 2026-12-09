@@ -471,6 +471,10 @@ class FloatBallTest {
         assertFalse("the Wheel form's hint not shown yet", again.hinted)
         again.hinted = true
         assertTrue(FloatBallSettings(store).hinted)
+        assertTrue("the status dot is on by default", again.statusDot)
+        again.statusDot = false
+        assertFalse(FloatBallSettings(store).statusDot)
+        assertEquals("tagent.floatball.statusDot", FloatBallSettings.KEY_STATUS_DOT)
         assertEquals("tagent_floatball", FloatBallSettings.PREFS)
         assertTrue(abs(BallHome.DEFAULT.x - 1f) < 0.001f)
     }

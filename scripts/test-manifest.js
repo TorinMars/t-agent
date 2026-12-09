@@ -155,7 +155,7 @@ module.exports = {
     },
     {
       name: 'mind-maps',
-      sources: ['scripts/mindmap/**', 'public/js/mindmap*.js', 'routes/mindmap*.js', 'services/mindmap*.js', 'lib/mindmap-title.js'],
+      sources: ['scripts/mindmap/**', 'public/js/mindmap*.js', 'routes/mindmap*.js', 'services/mindmap*.js'],
       tests: ['scripts/test-h5-mindmap*-browser.cjs'],
     },
     {

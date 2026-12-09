@@ -1,8 +1,10 @@
 // Translate-and-send with the session context and "Review before sending", in real Chromium with the real xterm. The terminal screen is written into xterm
 // through a mocked socket; the server is mocked (no data folder is used). Checks: the request carries { title, recent } (the end of the screen, secret-looking
 // lines left out); with the switch off the translation is sent as before; with it on the Translate button puts the English in the box and sends nothing,
-// a second press on the unchanged English puts the Chinese back without a request, the send arrow sends the box as typed and hands the pair to the Learn
-// collection only when the box still came from the translation; English-only text is sent as before.
+// Enter or the Translate button on the reviewed English (unchanged or edited) sends the box without a request and hands the pair to the Learn collection,
+// Escape on the unchanged English puts the Chinese back, Chinese typed into the reviewed box is translated again, the send arrow sends the box as typed
+// and collects only when the box still came from the translation; English-only text is sent as before; the capsule names the keys on a keyboard and the
+// Translate button on a touch screen.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,7 +13,9 @@ const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 // The mock translates these texts (the page does not look for Chinese itself, the server does); any other text comes back as it is, `translated: false`.
-const TRANSLATIONS = { one: 'Fix this window', two: 'Line one\nLine two' };
+// CJK_WORD is Chinese written with escapes (this file may not hold Chinese characters): the reviewed box that gets Chinese again is translated again.
+const CJK_WORD = '\u73b0\u5728';
+const TRANSLATIONS = { one: 'Fix this window', two: 'Line one\nLine two', three: 'Restart the dev server', [`Fix this window${CJK_WORD}`]: 'Fix this window now' };
 const pageErrors = [];
 const requests = []; // the bodies of POST /api/translate
 const cards = []; // the bodies of POST /api/learn/cards
@@ -21,6 +25,7 @@ let configFails = false;
 const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }];
 const TERMINALS = { 1: [{ terminal_id: 'h5-default', title: 'Terminal 1' }] };
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
+const TOUCH = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' };
 const SCREEN = ['$ npm test', 'Error: window is not defined', 'export ANTHROPIC_API_KEY=abcd1234efgh5678', '  at login.js:12', 'me % '];
 
 async function openPage(browser, device = DESKTOP) {
@@ -116,31 +121,87 @@ const activeId = page => page.evaluate(() => document.activeElement && document.
     await fill(input, 'one');
     await pressTranslate(page);
     await waitFor(async () => (await input.inputValue()) === 'Fix this window', 'the English is in the box');
-    await page.locator('.h5-notice-capsule .h5-notice-message', { hasText: 'Translated: check it and send' }).waitFor({ timeout: 5000 }); // feedback: a capsule
+    await page.locator('.h5-notice-capsule .h5-notice-message', { hasText: 'Translated: check it, then press Enter or Translate to send. Esc puts your text back.' }).waitFor({ timeout: 5000 }); // feedback: a capsule, with the keys of a keyboard
     assert.equal(await activeId(page), 'h5-translate-input', 'the focus stays in the box');
     assert.equal(requests.length, 2);
     assert.equal((await typedToTerminal(page)).length, before, 'nothing was sent');
 
-    // Pressed again on the unchanged English: the Chinese is back, no second request.
-    await pressTranslate(page);
+    // Escape on the unchanged English: the Chinese is back, no second request, the focus stays in the box.
+    await input.press('Escape');
     await waitFor(async () => (await input.inputValue()) === 'one', 'the original is back');
     assert.equal(requests.length, 2, 'no request for the way back');
     assert.equal((await typedToTerminal(page)).length, before);
-    assert.equal(await activeId(page), 'h5-translate-input');
+    assert.equal(await activeId(page), 'h5-translate-input', 'Escape here does not leave the box');
+    // Escape on a box that holds anything else keeps its old job: the focus goes to the terminal.
+    await input.press('Escape');
+    await waitFor(async () => (await activeId(page)) !== 'h5-translate-input', 'Escape leaves the box');
+    assert.equal(await input.inputValue(), 'one');
 
-    // Translate again, edit, send with the arrow: the box as typed, no request, the pair goes to the Learn collection.
+    // Translate again, Enter on the unchanged English: the box is sent as it is, no request, the pair goes to the Learn collection.
+    await fill(input, 'three');
     await pressTranslate(page);
-    await waitFor(async () => (await input.inputValue()) === 'Fix this window', 'translated again');
+    await waitFor(async () => (await input.inputValue()) === 'Restart the dev server', 'translated again');
     assert.equal(requests.length, 3);
-    await input.press('End');
-    await page.keyboard.type(' please');
-    await pressSendArrow(page);
-    await waitFor(async () => (await typedToTerminal(page)).length >= before + 2, 'the reviewed text is sent');
-    assert.deepEqual((await typedToTerminal(page)).slice(before), ['Fix this window please', '\r'], 'the box was sent as typed');
-    assert.equal(requests.length, 3, 'the send arrow asks for no translation');
+    await input.press('Enter');
+    await waitFor(async () => (await typedToTerminal(page)).length >= before + 2, 'Enter sends the reviewed English');
+    assert.deepEqual((await typedToTerminal(page)).slice(before), ['Restart the dev server', '\r'], 'the unchanged English was sent');
+    assert.equal(requests.length, 3, 'Enter on a reviewed translation asks for no translation');
     assert.equal(await input.inputValue(), '');
     await waitFor(async () => cards.length === 2, 'a card is collected');
-    assert.deepEqual([cards[1].en, cards[1].zh, cards[1].context], ['Fix this window please', 'one', 'Fix login'], 'the text that was sent and the Chinese it came from');
+    assert.deepEqual([cards[1].en, cards[1].zh, cards[1].context], ['Restart the dev server', 'three', 'Fix login'], 'the Chinese it came from');
+
+    // Edited English: Enter sends the edited text; the Translate button does the same.
+    for (const [key, suffix] of [['Enter', ' please'], ['button', ' today']]) {
+      const mark = (await typedToTerminal(page)).length;
+      const known = cards.length;
+      const asked = requests.length;
+      await fill(input, 'one');
+      await pressTranslate(page);
+      await waitFor(async () => (await input.inputValue()) === 'Fix this window', 'translated for an edit');
+      await input.press('End');
+      await page.keyboard.type(suffix);
+      if (key === 'Enter') await input.press('Enter'); else await pressTranslate(page);
+      await waitFor(async () => (await typedToTerminal(page)).length >= mark + 2, `the edited text is sent (${key})`);
+      assert.deepEqual((await typedToTerminal(page)).slice(mark), [`Fix this window${suffix}`, '\r'], `the edited English was sent (${key})`);
+      assert.equal(requests.length, asked + 1, `only the first press translated (${key})`);
+      await waitFor(async () => cards.length === known + 1, `a card is collected (${key})`);
+      assert.deepEqual([cards.at(-1).en, cards.at(-1).zh], [`Fix this window${suffix}`, 'one']);
+    }
+
+    // Chinese typed into the reviewed box: Translate translates again (a new review step), nothing is sent.
+    {
+      const mark = (await typedToTerminal(page)).length;
+      const asked = requests.length;
+      await fill(input, 'one');
+      await pressTranslate(page);
+      await waitFor(async () => (await input.inputValue()) === 'Fix this window', 'translated before the Chinese');
+      await input.press('End');
+      await page.keyboard.insertText(CJK_WORD);
+      await input.press('Enter');
+      await waitFor(async () => (await input.inputValue()) === 'Fix this window now', 'translated again');
+      assert.equal(requests.length, asked + 2, 'a second request for the box with Chinese');
+      assert.equal(requests.at(-1).text, `Fix this window${CJK_WORD}`);
+      assert.equal((await typedToTerminal(page)).length, mark, 'nothing was sent');
+      await input.press('Escape'); // the new review step: the text with Chinese is back
+      await waitFor(async () => (await input.inputValue()) === `Fix this window${CJK_WORD}`, 'back to what was translated');
+    }
+
+    // The send arrow still sends the box as typed, no request, the pair goes to the Learn collection.
+    await input.fill('');
+    await fill(input, 'one');
+    await pressTranslate(page);
+    await waitFor(async () => (await input.inputValue()) === 'Fix this window', 'translated for the arrow');
+    const arrow = (await typedToTerminal(page)).length;
+    const asked = requests.length;
+    const known = cards.length;
+    await input.press('End');
+    await page.keyboard.type(' soon');
+    await pressSendArrow(page);
+    await waitFor(async () => (await typedToTerminal(page)).length >= arrow + 2, 'the arrow sends the reviewed text');
+    assert.deepEqual((await typedToTerminal(page)).slice(arrow), ['Fix this window soon', '\r'], 'the box was sent as typed');
+    assert.equal(requests.length, asked, 'the send arrow asks for no translation');
+    await waitFor(async () => cards.length === known + 1, 'a card is collected');
+    assert.deepEqual([cards.at(-1).en, cards.at(-1).zh, cards.at(-1).context], ['Fix this window soon', 'one', 'Fix login']);
 
     // A box that no longer came from the translation (cleared, new typing) collects nothing.
     const sentBefore = (await typedToTerminal(page)).length;
@@ -152,7 +213,7 @@ const activeId = page => page.evaluate(() => document.activeElement && document.
     await pressSendArrow(page);
     await waitFor(async () => (await typedToTerminal(page)).length >= sentBefore + 2, 'the typed text is sent');
     await page.waitForTimeout(300);
-    assert.equal(cards.length, 2, 'no card for text typed from scratch');
+    assert.equal(cards.length, known + 1, 'no card for text typed from scratch');
 
     // English-only text (the server says `translated: false`) is sent as before, also with the switch on.
     const sent = (await typedToTerminal(page)).length;
@@ -170,6 +231,25 @@ const activeId = page => page.evaluate(() => document.activeElement && document.
     assert.deepEqual((await typedToTerminal(page)).slice(afterFail), ['Fix this window', '\r']);
 
     await context.close();
+
+    // A touch screen has no Escape key: the capsule names the Translate button, and tapping it sends the reviewed English without a new request.
+    {
+      configFails = false;
+      const touch = await openPage(browser, TOUCH);
+      await draw(touch.page, SCREEN);
+      const asked = requests.length;
+      await touch.input.focus(); // on a touch screen the box is hidden until it has the focus
+      await touch.input.fill('one');
+      await touch.page.locator('#h5-translate-button').tap();
+      await waitFor(async () => (await touch.input.inputValue()) === 'Fix this window', 'touch: the English is in the box');
+      await touch.page.locator('.h5-notice-capsule .h5-notice-message', { hasText: 'Translated: check it, then tap Translate to send' }).waitFor({ timeout: 5000 });
+      assert.equal(requests.length, asked + 1);
+      await touch.page.locator('#h5-translate-button').tap();
+      await waitFor(async () => (await typedToTerminal(touch.page)).includes('\r'), 'touch: the reviewed English is sent');
+      assert.deepEqual(await typedToTerminal(touch.page), ['Fix this window', '\r']);
+      assert.equal(requests.length, asked + 1, 'touch: no second request');
+      await touch.context.close();
+    }
     assert.deepEqual(pageErrors, [], 'no page errors');
     console.log('h5 translate context and review before sending: all checks passed');
   } finally {

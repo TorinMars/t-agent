@@ -59,6 +59,9 @@ const TerminalTranslate = (() => {
     const name = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
     return name || recent ? { title: name, recent } : null;
   }
-  return { sanitize, looksSecret, tail, context, RECENT_CHARS };
+  // Does the text contain Chinese (a CJK ideograph)? A reviewed translation that has some again must be translated again, one without is sent as it is.
+  const CJK = new RegExp('[\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff]');
+  const hasChinese = value => CJK.test(String(value));
+  return { sanitize, looksSecret, tail, context, hasChinese, RECENT_CHARS };
 })();
 if (typeof window !== 'undefined') window.TerminalTranslate = TerminalTranslate;

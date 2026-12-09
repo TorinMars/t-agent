@@ -31,9 +31,6 @@ class PairingTest {
         assertEquals("/torin/hide/login/app-pair", link.pairPath)
         assertEquals(goodCode, link.code)
         assertEquals(1_765_000_000_000.0, link.expiresAtMs, 0.0)
-        assertEquals(1, link.linked.size)
-        assertEquals(listOf("https://k.example.com"), link.linked[0].urls)
-        assertEquals("K01", link.linked[0].name)
     }
 
     @Test
@@ -118,13 +115,6 @@ class PairingTest {
             "exp is missing" to arrayOf("exp" to null),
             "exp is true" to arrayOf("exp" to "true"),
             "exp is null" to arrayOf("exp" to "null"),
-            "linked is a string" to arrayOf("linked" to "\"K01\""),
-            "linked has 5 entries" to arrayOf("linked" to (1..5).joinToString(",", "[", "]") { entry("K$it", "k-$it", "[\"https://k$it.example.com\"]") }),
-            "linked entry has a bad name" to arrayOf("linked" to "[${entry("", "k-1", "[\"https://k.example.com\"]")}]"),
-            "linked entry has a bad id" to arrayOf("linked" to "[${entry("K", "k_1", "[\"https://k.example.com\"]")}]"),
-            "linked entry has urls that is not a list" to arrayOf("linked" to "[${entry("K", "k-1", "\"https://k.example.com\"")}]"),
-            "linked entry has 7 urls" to arrayOf("linked" to "[${entry("K", "k-1", urlsJson(*(1..7).map { "https://k$it.example.com" }.toTypedArray()))}]"),
-            "linked entry is a string" to arrayOf("linked" to "[\"K01\"]"),
         )
         for ((name, changes) in bad) assertNull("refused: $name", parsed(*changes))
     }
@@ -144,6 +134,14 @@ class PairingTest {
             "linked is null" to arrayOf("linked" to "null"),
             "linked is empty" to arrayOf("linked" to "[]"),
             "linked has 4 entries" to arrayOf("linked" to (1..4).joinToString(",", "[", "]") { entry("K$it", "k-$it", "[\"https://k$it.example.com\"]") }),
+            // The `linked` list of an older engine is not read at all (the app knows one engine, the main engine): whatever it holds, the link parses.
+            "linked is a string" to arrayOf("linked" to "\"K01\""),
+            "linked has 5 entries" to arrayOf("linked" to (1..5).joinToString(",", "[", "]") { entry("K$it", "k-$it", "[\"https://k$it.example.com\"]") }),
+            "linked entry has a bad name" to arrayOf("linked" to "[${entry("", "k-1", "[\"https://k.example.com\"]")}]"),
+            "linked entry has a bad id" to arrayOf("linked" to "[${entry("K", "k_1", "[\"https://k.example.com\"]")}]"),
+            "linked entry has urls that is not a list" to arrayOf("linked" to "[${entry("K", "k-1", "\"https://k.example.com\"")}]"),
+            "linked entry has 7 urls" to arrayOf("linked" to "[${entry("K", "k-1", urlsJson(*(1..7).map { "https://k$it.example.com" }.toTypedArray()))}]"),
+            "linked entry is a string" to arrayOf("linked" to "[\"K01\"]"),
             "name has user text of another script" to arrayOf("name" to "\"\\u4e2d\\u6587\""),
             "url has uppercase" to arrayOf("urls" to urlsJson("HTTPS://Example.COM")),
             "url has a path prefix" to arrayOf("urls" to urlsJson("https://example.com/t01/")),
@@ -160,12 +158,12 @@ class PairingTest {
     }
 
     @Test
-    fun aLinkedEngineWithoutAValidAddressIsDropped() {
-        val link = parsed(
-            "linked" to "[${entry("K", "k-1", urlsJson("ftp://x", "nope"))},${entry("M", "m-1", urlsJson("http://m.local:3000", "ftp://x"))}]",
-        )!!
-        assertEquals(listOf("M"), link.linked.map { it.name })
-        assertEquals(listOf("http://m.local:3000"), link.linked[0].urls)
+    fun theLinkedEnginesOfAnOlderEngineAreIgnored() {
+        // A link of an older engine names other engines to open while it is down; the app takes the engine of the link only.
+        val old = parsed()!!
+        val new = parsed("linked" to null)!!
+        assertEquals(new, old)
+        assertEquals(SavedEngine("T01", "abc-123", listOf("https://example.com", "http://192.168.1.20:3000")), SavedEngine.fromLink(old))
     }
 
     @Test

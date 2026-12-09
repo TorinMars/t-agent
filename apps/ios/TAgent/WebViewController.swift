@@ -116,7 +116,6 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
         cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
         offlineView.onTryAgain = { [weak self] in self?.controller?.retry() }
-        offlineView.onContinue = { [weak self] index in self?.controller?.continueOn(choice: index) }
         offlineView.onSettings = { [weak self] in
             guard let self = self else { return }
             self.delegate?.webViewControllerRequestsSettings(self)

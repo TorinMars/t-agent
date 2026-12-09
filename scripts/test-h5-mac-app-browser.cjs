@@ -1,4 +1,4 @@
-// "Mac app" in Settings → Info (scripts/h5-shell/MacApp.jsx) in real Chromium at 390px, with GET /api/system/app-info mocked: the installed
+// "Mac app" in Settings → Apps (scripts/h5-shell/MacApp.jsx) in real Chromium at 390px, with GET /api/system/app-info mocked: the installed
 // app's version against the server ("Up to date" / "Older than the server: rebuild it"), not installed, the build command with the install folder
 // and a Copy button, the web addresses with their labels and Copy buttons, nothing on a server that is not macOS (`app: null`) or on an older
 // server (404), and no horizontal overflow on a phone; the status line of the automatic rebuild (rebuilding, updated with or without a restart
@@ -74,12 +74,11 @@ async function open(browser, w, { lang = 'en' } = {}) {
   await page.goto(`${ORIGIN}/h5`);
   return { context, page };
 }
-async function openDevices(page) {
+async function openApps(page) {
   await page.locator('#h5-open-tasks').waitFor();
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openGroup(page, 'info');
-  await page.waitForFunction(() => (document.getElementById('h5-engine-local-version') || {}).textContent === 'v2.101.0');
+  await openGroup(page, 'apps');
 }
 const text = (page, selector) => page.locator(selector).textContent();
 
@@ -87,7 +86,7 @@ const SCENARIOS = {
   async 'an older app: its version, rebuild, the command and the addresses, each copied'(browser) {
     const w = world();
     const { context, page } = await open(browser, w);
-    await openDevices(page);
+    await openApps(page);
     const section = page.locator('#h5-sec-mac-app');
     await section.waitFor();
     assert.equal(await text(page, '#h5-sec-mac-app-title'), 'Mac app');
@@ -122,7 +121,7 @@ const SCENARIOS = {
   async 'up to date, and a folder with spaces is quoted'(browser) {
     const w = world({ appInfo: { addresses: ADDRESSES.slice(0, 1), app: { ...INSTALLED_OLD, version: '2.101.0', matches_server: true }, server: { version: '2.101.0', install_dir: "/Users/me/My Apps/t-agent's" } } });
     const { context, page } = await open(browser, w);
-    await openDevices(page);
+    await openApps(page);
     await page.locator('#h5-sec-mac-app').waitFor();
     assert.equal(await text(page, '#h5-mac-app-state'), 'Up to date');
     assert.equal(await text(page, '#h5-mac-app-command'), "cd '/Users/me/My Apps/t-agent'\\''s' && npm run build:mac-app -- --install");
@@ -133,7 +132,7 @@ const SCENARIOS = {
   async 'not installed'(browser) {
     const w = world({ appInfo: { addresses: ADDRESSES, app: { installed: false, path: null, version: null, matches_server: false }, server: { version: '2.101.0', install_dir: '/Users/me/t-agent' } } });
     const { context, page } = await open(browser, w);
-    await openDevices(page);
+    await openApps(page);
     await page.locator('#h5-sec-mac-app').waitFor();
     assert.equal(await text(page, '#h5-mac-app-state'), 'Not installed');
     assert.equal(await page.locator('#h5-mac-app-version').count(), 0);
@@ -145,7 +144,7 @@ const SCENARIOS = {
     for (const appInfo of [{ addresses: ADDRESSES, app: null, server: { version: '2.101.0', install_dir: '/srv/t-agent' } }, 404]) {
       const w = world({ appInfo });
       const { context, page } = await open(browser, w);
-      await openDevices(page);
+      await openApps(page);
       await page.waitForFunction(() => true);
       const end = Date.now() + 5000;
       while (w.reads === 0 && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 20));
@@ -170,7 +169,7 @@ const SCENARIOS = {
       const w = world();
       w.appInfo = { ...w.appInfo, autobuild };
       const { context, page } = await open(browser, w);
-      await openDevices(page);
+      await openApps(page);
       await page.locator('#h5-sec-mac-app').waitFor();
       if (!expected) assert.equal(await page.locator('#h5-mac-app-autobuild').count(), 0, `nothing for ${autobuild.state}`);
       else {
@@ -189,7 +188,7 @@ const SCENARIOS = {
     // Not installed: no rebuild line, whatever the state says.
     const absent = world({ appInfo: { addresses: ADDRESSES, app: { installed: false, path: null, version: null, matches_server: false }, server: { version: '2.101.0', install_dir: '/Users/me/t-agent' }, autobuild: { ...base, state: 'failed', reason: 'x' } } });
     const { context, page } = await open(browser, absent);
-    await openDevices(page);
+    await openApps(page);
     await page.locator('#h5-sec-mac-app').waitFor();
     assert.equal(await page.locator('#h5-mac-app-autobuild').count(), 0);
     await context.close();
@@ -197,7 +196,7 @@ const SCENARIOS = {
   async 'an older version built from the current shell code is up to date'(browser) {
     const w = world({ appInfo: { addresses: ADDRESSES, app: { ...INSTALLED_OLD, shell_current: true }, server: { version: '2.101.0', install_dir: '/Users/me/t-agent' } } });
     const { context, page } = await open(browser, w);
-    await openDevices(page);
+    await openApps(page);
     await page.locator('#h5-sec-mac-app').waitFor();
     assert.equal(await text(page, '#h5-mac-app-state'), 'Up to date');
     assert.equal(await text(page, '#h5-mac-app-version'), 'App v2.100.0 \u00b7 Server v2.101.0');
@@ -210,7 +209,7 @@ const SCENARIOS = {
     await page.locator('#h5-open-tasks').waitFor();
     await page.evaluate(() => window.H5UI.actions.openSettings());
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
-    await openGroup(page, 'info');
+    await openGroup(page, 'apps');
     await page.locator('#h5-sec-mac-app').waitFor();
     assert.equal(await text(page, '#h5-sec-mac-app-title'), 'Mac \u5e94\u7528');
     assert.equal(await text(page, '#h5-mac-app-state'), '\u6bd4\u670d\u52a1\u65e7\uff1a\u8bf7\u91cd\u65b0\u6784\u5efa');
@@ -229,7 +228,7 @@ const SCENARIOS = {
       await opened.page.locator('#h5-open-tasks').waitFor();
       await opened.page.evaluate(() => window.H5UI.actions.openSettings());
       await opened.page.locator('#h5-settings').waitFor({ state: 'visible' });
-      await openGroup(opened.page, 'info');
+      await openGroup(opened.page, 'apps');
       await opened.page.locator('#h5-mac-app-autobuild').waitFor();
       await opened.page.waitForFunction(value => document.getElementById('h5-mac-app-autobuild-text').textContent === value, expected).catch(() => {});
       assert.equal(await text(opened.page, '#h5-mac-app-autobuild-text'), expected);

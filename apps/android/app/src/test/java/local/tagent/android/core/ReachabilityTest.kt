@@ -10,16 +10,10 @@ class ReachabilityTest {
     private val a = "https://t01.example.com"
     private val b = "http://192.168.1.20:3000"
     private val c = "http://t01.local:3000"
-    private val k1 = "https://k01.example.com"
-    private val k2 = "http://192.168.1.30:3000"
-    private val m1 = "https://m02.example.com"
     private val noAnswer = ProbeResult.NoAnswer
     private val timedOut = ProbeResult.TimedOut
 
-    private fun engine(linked: List<LinkedEngine>? = null) = SavedEngine(
-        "T01", "t-1", listOf(a, b, c),
-        linked ?: listOf(LinkedEngine("K01", "k-1", listOf(k1, k2)), LinkedEngine("M02", "m-2", listOf(m1))),
-    )
+    private fun engine() = SavedEngine("T01", "t-1", listOf(a, b, c))
 
     private class Setup(saved: SavedEngine, val world: FakeWorld = FakeWorld()) {
         val actions = ArrayList<ReachabilityAction>()
@@ -105,7 +99,7 @@ class ReachabilityTest {
     // ---- Offline ----
 
     @Test
-    fun offlineViewRowsChoicesAndTheFiveSecondRecheck() {
+    fun offlineViewRowsAndTheFiveSecondRecheck() {
         val s = setup()
         s.controller.start()
         s.world.answer(a, timedOut)
@@ -116,9 +110,8 @@ class ReachabilityTest {
         assertEquals("T01", info.engineName)
         assertEquals(listOf(a, b, c), info.rows.map { it.url })
         assertEquals(listOf(timedOut, noAnswer, noAnswer), info.rows.map { it.result })
-        assertEquals(listOf("K01", "M02"), info.choices)
-        assertNull(info.notice)
         assertFalse(info.checking)
+        assertEquals("the app knows one engine: the offline view offers no other", OfflineInfo("T01", info.rows, false), info)
         assertEquals(ReachabilityState.Offline(info), s.controller.state)
         assertEquals(1, s.world.pendingTimers.size)
         assertEquals(5.0, s.world.pendingTimers[0].fireAt - s.world.seconds, 0.0001)
@@ -174,7 +167,6 @@ class ReachabilityTest {
     fun eventsBeforeStartDoNothing() {
         val s = setup()
         s.controller.retry()
-        s.controller.continueOn(0)
         s.controller.becameActive()
         s.controller.loadFailed()
         assertTrue(s.actions.isEmpty())
@@ -231,14 +223,13 @@ class ReachabilityTest {
 
     @Test
     fun aSingleAddressGoesOfflineAtOnce() {
-        val s = setup(SavedEngine("S", "", listOf(a), emptyList()))
+        val s = setup(SavedEngine("S", "", listOf(a)))
         s.controller.start()
         s.world.answer(a, answered)
         s.world.advance(10.0)
         s.controller.becameActive()
         s.world.answer(a, noAnswer)
         assertEquals(1, s.info?.rows?.size)
-        assertEquals(emptyList<String>(), s.info?.choices)
     }
 
     // ---- Load errors ----
@@ -314,94 +305,25 @@ class ReachabilityTest {
         assertEquals(ReachabilityState.Probing, s.controller.state)
     }
 
-    // ---- Linked engines ----
+    // ---- One engine ----
 
     @Test
-    fun continuingOnALinkedEngine() {
+    fun whileTheEngineIsDownTheAppOnlyKeepsTryingItsAddresses() {
+        // No other engine is offered: the app works only with the main engine ("Phone apps" in docs/design/settings-sync.md).
         val s = setup()
         s.controller.start()
         s.world.answerAll(noAnswer)
-        s.world.clearAsked()
-        s.controller.continueOn(0)
-        assertEquals(listOf(k1, k2), s.world.asked)
-        assertEquals(true, s.info?.checking)
-        s.world.answer(k2, answered)
-        assertTrue(s.actions.last() is ReachabilityAction.UpdateOffline)
-        s.world.answer(k1, noAnswer)
-        assertEquals(ReachabilityAction.Load(k2), s.actions.last())
-        assertEquals("K01", s.controller.target.name)
-        assertEquals("k-1", s.controller.target.id)
-        assertEquals(listOf("M02", "T01"), s.controller.target.linked.map { it.name })
-        assertEquals(listOf(a, b, c), s.controller.target.linked.last().urls)
-        assertEquals(ReachabilityState.Showing(k2), s.controller.state)
-    }
-
-    @Test
-    fun theSecondChoiceAndGoingBack() {
-        val s = setup()
-        s.controller.start()
-        s.world.answerAll(noAnswer)
-        s.controller.continueOn(1)
-        s.world.answer(m1, answered)
-        assertEquals(ReachabilityAction.Load(m1), s.actions.last())
-        s.world.advance(10.0)
-        s.controller.becameActive()
-        s.world.answer(m1, noAnswer)
-        assertEquals(listOf("K01", "T01"), s.info?.choices)
-        assertEquals("M02", s.info?.engineName)
-    }
-
-    @Test
-    fun aLinkedEngineThatDoesNotAnswerEither() {
-        val s = setup()
-        s.controller.start()
-        s.world.answerAll(noAnswer)
-        s.controller.continueOn(0)
-        s.world.answer(k1, timedOut)
-        s.world.answer(k2, noAnswer)
-        val info = s.info!!
-        assertEquals("T01", info.engineName)
-        assertEquals("K01 is not reachable either.", info.notice)
-        assertEquals(listOf(a, b, c), info.rows.map { it.url })
-        assertFalse(info.checking)
-        assertEquals(1, s.world.pendingTimers.size)
-        assertEquals("T01", s.controller.target.name)
+        repeat(3) {
+            s.world.clearAsked()
+            s.world.advance(5.0)
+            assertEquals(listOf(a, b, c), s.world.asked)
+            s.world.answerAll(noAnswer)
+            assertEquals("T01", s.controller.target.name)
+        }
         s.world.clearAsked()
         s.world.advance(5.0)
         s.world.answer(a, answered)
         assertEquals(ReachabilityAction.Load(a), s.actions.last())
-    }
-
-    @Test
-    fun aChoiceThatDoesNotExistDoesNothing() {
-        val s = setup()
-        s.controller.start()
-        s.world.answerAll(noAnswer)
-        val before = s.actions.size
-        s.controller.continueOn(2)
-        s.controller.continueOn(-1)
-        assertEquals(before, s.actions.size)
-    }
-
-    @Test
-    fun atMostTwoButtons() {
-        val many = engine(
-            listOf(
-                LinkedEngine("K01", "k-1", listOf(k1)), LinkedEngine("M02", "m-2", listOf(m1)),
-                LinkedEngine("Z03", "z-3", listOf("https://z03.example.com")),
-            ),
-        )
-        val s = setup(many)
-        s.controller.start()
-        s.world.answerAll(noAnswer)
-        assertEquals(listOf("K01", "M02"), s.info?.choices)
-        val asked = s.world.asked.size
-        s.controller.continueOn(2)
-        assertEquals(asked, s.world.asked.size)
-        val none = setup(engine(emptyList()))
-        none.controller.start()
-        none.world.answerAll(noAnswer)
-        assertEquals(emptyList<String>(), none.info?.choices)
     }
 
     // ---- Other events ----
@@ -439,7 +361,7 @@ class ReachabilityTest {
         val s = setup()
         s.controller.start()
         s.world.answerAll(noAnswer)
-        s.controller.retarget(SavedEngine("Other", "o-1", listOf("https://other.example.com"), emptyList()))
+        s.controller.retarget(SavedEngine("Other", "o-1", listOf("https://other.example.com")))
         assertEquals("Other", s.controller.target.name)
         assertEquals(ReachabilityState.Idle, s.controller.state)
         assertEquals(0, s.world.pendingTimers.size)
@@ -452,7 +374,6 @@ class ReachabilityTest {
         assertEquals("T01 is not reachable", Reachability.offlineTitle("T01"))
         assertEquals("no answer", Reachability.rowText(ProbeResult.NoAnswer))
         assertEquals("timed out", Reachability.rowText(ProbeResult.TimedOut))
-        assertEquals("Continue on K01", Reachability.continueButtonTitle("K01"))
         assertEquals("The app checks T01 again every 5 seconds.", Reachability.recheckLine("T01"))
     }
 

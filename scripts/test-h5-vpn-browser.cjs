@@ -94,7 +94,7 @@ async function open(browser, w, { lang = 'en', app = false } = {}) {
   await page.locator('#h5-open-tasks').waitFor();
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openGroup(page, 'info');
+  await openGroup(page, 'apps');
   await page.locator('#h5-sec-vpn').waitFor();
   await page.locator('#h5-vpn[aria-busy="false"]').waitFor();
   return { context, page };
@@ -187,7 +187,7 @@ const SCENARIOS = {
     await page.reload();
     await page.locator('#h5-open-tasks').waitFor();
     await page.evaluate(() => window.H5UI.actions.openSettings());
-    await openGroup(page, 'info');
+    await openGroup(page, 'apps');
     await page.locator('#h5-sec-vpn').waitFor();
     await page.locator('#h5-vpn-address-made').waitFor();
     assert.equal(await page.locator('#h5-vpn-address').count(), 0);

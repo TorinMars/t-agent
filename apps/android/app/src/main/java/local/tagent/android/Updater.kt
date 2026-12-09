@@ -82,7 +82,9 @@ class Updater private constructor(private val context: Context) {
             try {
                 val agent = "T-AgentAndroid/" + BuildConfig.VERSION_NAME
                 val cookie = CookieManager.getInstance().getCookie(base)
-                val answer = Live.get(AppUpdate.infoUrl(base), cookie, agent)?.takeIf { it.status == 200 }
+                val reply = Live.get(AppUpdate.infoUrl(base), cookie, agent)
+                MainEngineFlag.note(context, reply)
+                val answer = reply?.takeIf { it.status == 200 }
                 val offer = answer?.let { AppUpdate.offer(runCatching { Json.parse(it.body) }.getOrNull(), BuildConfig.VERSION_NAME, prefs.getString(KEY_REFUSED, null)) }
                 if (offer != null && ready != offer.version && download(AppUpdate.apkUrl(base), cookie, agent, offer)) {
                     prefs.edit().putString(KEY_READY, offer.version).remove(KEY_NEEDS_PERSON).remove(KEY_ERROR).apply()
@@ -108,10 +110,12 @@ class Updater private constructor(private val context: Context) {
             val agent = "T-AgentAndroid/" + BuildConfig.VERSION_NAME
             val cookie = CookieManager.getInstance().getCookie(base)
             val answer = Live.get(AppUpdate.infoUrl(base), cookie, agent)
+            // An engine that is not the main one refuses the app (409 APP_MAIN_ENGINE_ONLY): "Sign in to the main engine <name>".
+            val mainOnly = MainEngineFlag.note(context, answer)
             // An engine that does not know the question (404) answered; anything else but 200 (no network, a login that is gone) did not.
             val reachable = answer != null && (answer.status == 200 || answer.status == 404)
             val info = answer?.takeIf { it.status == 200 }?.let { runCatching { Json.parse(it.body) }.getOrNull() }
-            val result = AppUpdate.checkState(BuildConfig.VERSION_NAME, info, ready, reachable, prefs.getString(KEY_REFUSED, null), engineVersion)
+            val result = AppUpdate.checkState(BuildConfig.VERSION_NAME, info, ready, reachable, prefs.getString(KEY_REFUSED, null), engineVersion, mainOnly)
             Live.post { then(result) }
         }
     }

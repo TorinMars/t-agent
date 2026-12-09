@@ -1,8 +1,9 @@
-// Pairing the iPhone app with this engine ("Pairing" in docs/design/ios-app.md). A logged-in page asks for a code (Settings › Info › iPhone app);
+// Pairing the iPhone and Android apps with this engine ("Pairing" in docs/design/ios-app.md). A logged-in page asks for a code (Settings › Apps);
 // the page shows it as a QR code of a `t-agent://pair?d=…` link. The app scans it, finds an address that answers, and opens
 // `<address><login path>/app-pair#code=<code>`; that page posts the code back (POST <login path>/app-pair) and gets the same login cookie as a code
 // login, inside the app's web view. A code works once and for 5 minutes, and only the hash of a code is kept, in memory (a restart forgets every code,
-// which only means making a new one).
+// which only means making a new one). Only the main engine (or any engine while none is marked) makes and takes codes: routes/system.js and
+// routes/auth.js ask middleware/phone-apps-main-only.js first.
 const crypto = require('node:crypto');
 const net = require('node:net');
 
@@ -10,7 +11,6 @@ const TTL_MS = 5 * 60 * 1000;
 const MAX_CODES = 20;
 const CODE = /^[A-Za-z0-9_-]{43}$/;
 const MAX_URLS = 6;
-const MAX_LINKED = 4;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 const sha256 = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -37,19 +37,10 @@ function pairUrls({ origin = '', addresses = [] } = {}) {
   return urls;
 }
 
-// The linked engines the app may open while this one is down (app.json `linked`), with their phone addresses only.
-function pairLinked(linked = []) {
-  return (Array.isArray(linked) ? linked : []).map(entry => ({
-    name: String((entry && entry.name) || '').slice(0, 80),
-    id: String((entry && entry.instance_id) || ''),
-    urls: [...new Set((Array.isArray(entry && entry.urls) ? entry.urls : []).map(phoneUrl).filter(Boolean))].slice(0, MAX_URLS),
-  })).filter(entry => entry.name && /^[A-Za-z0-9-]{1,64}$/.test(entry.id) && entry.urls.length).slice(0, MAX_LINKED);
-}
-
-// The link of the QR code: `t-agent://pair?d=<base64url of the JSON>` (the contract with apps/ios Pairing.swift).
-function pairLink({ name, id, urls, pairPath, code, expiresAt, linked = [] }) {
+// The link of the QR code: `t-agent://pair?d=<base64url of the JSON>` (the contract with apps/ios Pairing.swift and the Android app's Pairing.kt).
+// It names this one engine: an app never falls back to another one (the `linked` list of older versions is gone; older apps read a link without it).
+function pairLink({ name, id, urls, pairPath, code, expiresAt }) {
   const payload = { v: 1, name: String(name || '').slice(0, 80), id, urls, pair: pairPath, code, exp: expiresAt };
-  if (linked.length) payload.linked = linked;
   return `t-agent://pair?d=${Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')}`;
 }
 
@@ -87,4 +78,4 @@ function createAppPairing({ now = Date.now, random = size => crypto.randomBytes(
 let shared = null;
 const getAppPairing = () => { if (!shared) shared = createAppPairing(); return shared; };
 
-module.exports = { createAppPairing, getAppPairing, pairUrls, pairLinked, pairLink, phoneUrl, TTL_MS, CODE };
+module.exports = { createAppPairing, getAppPairing, pairUrls, pairLink, phoneUrl, TTL_MS, CODE };

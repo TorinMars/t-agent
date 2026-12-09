@@ -2,6 +2,7 @@
 // Pure functions, no React and no requests: the list of core routes (a mirror of lib/main-settings-routes.js, which is server code; test/h5-main-engine.test.js
 // checks that the two agree), the mapping of a page path to `/api/main-settings/...`, the shared part of a page the main engine answers whole, what each
 // failure of the main engine means, and the words of the card, the line under the tabs and the locked parts. `t` is not used here: the callers translate.
+import { cleanAppsMain } from './phone-apps.mjs';
 
 const PLUGIN_NAME = '(?!telegram/)[a-z0-9][a-z0-9-]{0,40}';
 const hasField = name => body => Boolean(body) && typeof body === 'object' && !Array.isArray(body) && Object.hasOwn(body, name);
@@ -112,7 +113,8 @@ export function blockLine(kind, name) {
   return '';
 }
 
-// The answer of GET /api/main-engine, cleaned; null for anything else (an older server answers 404).
+// The answer of GET /api/main-engine, cleaned; null for anything else (an older server answers 404). `apps_main`: the main engine the phone apps belong
+// to when it is another one (phone-apps.mjs), null otherwise.
 export function normalizeView(data) {
   if (!data || typeof data !== 'object' || !Array.isArray(data.candidates)) return null;
   const candidates = data.candidates.filter(entry => entry && typeof entry.instance_id === 'string' && entry.instance_id && typeof entry.name === 'string').map(entry => ({
@@ -128,7 +130,7 @@ export function normalizeView(data) {
       supported: data.main.supported === true ? true : data.main.supported === false ? false : null,
     }
     : null;
-  return { main, candidates };
+  return { main, candidates, apps_main: cleanAppsMain(data.apps_main) };
 }
 
 // Where shared settings stand now. `shared`: the Shared tab exists; `view`: normalizeView's answer (null: an older server or not read yet); `block`: a kind

@@ -183,6 +183,9 @@ object Notices {
     /** The one notification of the call that rings now (a second call replaces it). */
     const val ID_CALL = 4
 
+    /** "Sign in to the main engine": the engine is not the main one and refused the app (MainEngineOnly). */
+    const val ID_MAIN_ENGINE_ONLY = 5
+
     /**
      * One notification per item: the same key gives the same id, so a new status of the item updates the notification instead of stacking another.
      * A notice without a key (a message, the test) gets an id of its own from its seq. Never one of the app's own ids.
@@ -257,7 +260,8 @@ enum class PollOutcome {
 }
 
 /** The state of the live connection, for App settings and the permanent notification. */
-enum class NotifyConnection { OFF, CONNECTING, CONNECTED, UNREACHABLE, ENGINE_TOO_OLD }
+/** MAIN_ENGINE_ONLY: the engine is not the main one and refuses the app (MainEngineOnly); the app asks again after 5 minutes. */
+enum class NotifyConnection { OFF, CONNECTING, CONNECTED, UNREACHABLE, ENGINE_TOO_OLD, MAIN_ENGINE_ONLY }
 
 /** What a tap on a notification does with its `target`. */
 sealed class TargetDecision {

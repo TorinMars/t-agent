@@ -202,6 +202,19 @@ class NotificationService : Service() {
             call = null
             if (stopped) return
 
+            // An engine that is not the main one refuses the app ("Signed in to another engine" in docs/design/android-app.md): say so once and ask
+            // again in 5 minutes (the mark may move back). An answer that works clears it.
+            val refusedBy = MainEngineFlag.note(this, answer)
+            if (refusedBy != null) {
+                failures = 0
+                cycle.succeeded()
+                if (state != NotifyConnection.MAIN_ENGINE_ONLY) notifier.showMainEngineOnly(refusedBy)
+                setState(NotifyConnection.MAIN_ENGINE_ONLY)
+                if (!pause(5 * 60 * 1000L)) return
+                continue
+            }
+            if (answer?.status == 200) notifier.clearMainEngineOnly()
+
             var failed = false
             when (PollOutcome.of(answer?.status)) {
                 PollOutcome.ANSWER -> {

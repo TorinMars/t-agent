@@ -1,4 +1,4 @@
-// "Android app" in Settings → Info (scripts/h5-shell/AndroidApp.jsx; "Getting the app" in docs/design/android-app.md) in real Chromium at 412px,
+// "Android app" in Settings → Apps (scripts/h5-shell/AndroidApp.jsx; "Getting the app" in docs/design/android-app.md) in real Chromium at 412px,
 // with GET /api/system/android-app and POST /api/system/app-pairing mocked: "Get the app" offers the APK this engine built (or says how to build
 // it), "Sign in the app" shows the one-time code, with "Open in the app" (the t-agent:// link) on an Android phone only; a refused request says
 // why in the Android app's words; inside the Android app (its web message listeners on the window) the part offers "App settings" instead, the
@@ -31,7 +31,7 @@ async function serve(w, route) {
   if (pathname === '/api/system/app-pairing' && request.method() === 'POST') {
     w.pairs += 1;
     if (w.answer) return json(route, w.answer.body, w.answer.status);
-    return json(route, { link: `${LINK}${w.pairs}`, qr_svg: QR, expires_at: Date.now() + (w.ttl || 5 * 60 * 1000), urls: ['https://t01.example.com', 'http://192.168.1.20:3000'], linked: ['K01'] });
+    return json(route, { link: `${LINK}${w.pairs}`, qr_svg: QR, expires_at: Date.now() + (w.ttl || 5 * 60 * 1000), urls: ['https://t01.example.com', 'http://192.168.1.20:3000'] });
   }
   if (pathname === '/api/system/android-app') {
     w.asks = (w.asks || 0) + 1;
@@ -82,18 +82,11 @@ async function open(browser, w, { lang = 'en', app = false, android = true } = {
   await page.goto(`${ORIGIN}/h5`);
   return { context, page };
 }
-async function openDevices(page) {
-  await page.locator('#h5-open-tasks').waitFor();
-  await page.evaluate(() => window.H5UI.actions.openSettings());
-  await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openGroup(page, 'info');
-  await page.waitForFunction(() => (document.getElementById('h5-engine-local-version') || {}).textContent === 'v2.101.0');
-}
 async function openInfo(page) {
   await page.locator('#h5-open-tasks').waitFor();
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openGroup(page, 'info');
+  await openGroup(page, 'apps');
   await page.locator('#h5-sec-android-app').waitFor();
 }
 const text = (page, selector) => page.locator(selector).textContent();
@@ -121,7 +114,7 @@ const SCENARIOS = {
     const openApp = await page.locator('#h5-android-app-open').evaluate(node => ({ href: node.getAttribute('href'), tag: node.tagName }));
     assert.deepEqual(openApp, { href: `${LINK}1`, tag: 'A' });
     const items = await page.locator('#h5-android-app-code li').allTextContents();
-    assert.deepEqual(items, ['https://t01.example.com', 'http://192.168.1.20:3000', 'Used when this one is down: K01']);
+    assert.deepEqual(items, ['https://t01.example.com', 'http://192.168.1.20:3000']);
     await page.locator('#h5-android-app-copy').tap();
     await page.waitForFunction(() => document.getElementById('h5-android-app-copy').textContent === 'Copied');
     assert.deepEqual(await page.evaluate(() => window.__copied), [`${LINK}1`]);

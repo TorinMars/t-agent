@@ -1,6 +1,6 @@
-// "iPhone app" in Settings → Info (scripts/h5-shell/IphoneApp.jsx; "Pairing" in docs/design/ios-app.md) in real Chromium at 390px, with
-// POST /api/system/app-pairing mocked: "Show a pairing code" draws the QR code (the server's SVG as a picture), the addresses and the linked engine
-// it names, the countdown, Copy setup link and New code; an expired code hides the QR code; a refused request says why; inside the iPhone app
+// "iPhone app" in Settings → Apps (scripts/h5-shell/IphoneApp.jsx; "Pairing" in docs/design/ios-app.md) in real Chromium at 390px, with
+// POST /api/system/app-pairing mocked: "Show a pairing code" draws the QR code (the server's SVG as a picture), the addresses it names
+// (no other engine: the apps work only with the main engine), the countdown, Copy setup link and New code; an expired code hides the QR code; a refused request says why; inside the iPhone app
 // (its script message handlers) the part offers "App settings" instead, and Sound and vibration offers the four strengths, played through the app.
 // H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
@@ -30,7 +30,7 @@ async function serve(w, route) {
   if (pathname === '/api/system/app-pairing' && request.method() === 'POST') {
     w.pairs += 1;
     if (w.answer) return json(route, w.answer.body, w.answer.status);
-    return json(route, { link: `${LINK}${w.pairs}`, qr_svg: QR, expires_at: Date.now() + (w.ttl || 5 * 60 * 1000), urls: ['https://t01.example.com', 'http://192.168.1.20:3000'], linked: ['K01'] });
+    return json(route, { link: `${LINK}${w.pairs}`, qr_svg: QR, expires_at: Date.now() + (w.ttl || 5 * 60 * 1000), urls: ['https://t01.example.com', 'http://192.168.1.20:3000'] });
   }
   if (pathname === '/api/system/app-info') return json(route, { addresses: [], app: null, server: { version: '2.101.0', install_dir: '/srv/t-agent' } });
   if (pathname === '/api/system/version') return json(route, { app_version: '2.101.0', boot_id: 'boot-a', engine_name: 'T01', restart: { supported: true, reason: null } });
@@ -77,25 +77,18 @@ async function open(browser, w, { lang = 'en', app = false } = {}) {
   await page.goto(`${ORIGIN}/h5`);
   return { context, page };
 }
-async function openDevices(page) {
-  await page.locator('#h5-open-tasks').waitFor();
-  await page.evaluate(() => window.H5UI.actions.openSettings());
-  await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openGroup(page, 'info');
-  await page.waitForFunction(() => (document.getElementById('h5-engine-local-version') || {}).textContent === 'v2.101.0');
-}
 async function openInfo(page) {
   await page.locator('#h5-open-tasks').waitFor();
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  await openGroup(page, 'info');
+  await openGroup(page, 'apps');
   await page.locator('#h5-sec-iphone-app').waitFor();
 }
 const text = (page, selector) => page.locator(selector).textContent();
 const noOverflow = page => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 const SCENARIOS = {
-  async 'a browser shows a pairing code: QR, addresses, linked engine, countdown, copy and a new code'(browser) {
+  async 'a browser shows a pairing code: QR, addresses, countdown, copy and a new code'(browser) {
     const w = world();
     const { context, page } = await open(browser, w);
     await openInfo(page);
@@ -110,7 +103,7 @@ const SCENARIOS = {
     assert.equal(qr.w, 200);
     assert.equal(qr.alt, 'Pairing code');
     const items = await page.locator('#h5-iphone-app-code li').allTextContents();
-    assert.deepEqual(items, ['https://t01.example.com', 'http://192.168.1.20:3000', 'Used when this one is down: K01']);
+    assert.deepEqual(items, ['https://t01.example.com', 'http://192.168.1.20:3000']);
     assert.match(await text(page, '#h5-iphone-app-left'), /^Code expires in [45]:\d\d$/);
     await page.locator('#h5-iphone-app-copy').tap();
     await page.waitForFunction(() => document.getElementById('h5-iphone-app-copy').textContent === 'Copied');

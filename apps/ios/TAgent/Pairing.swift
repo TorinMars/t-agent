@@ -5,12 +5,8 @@ import Foundation
 
 // MARK: - Model
 
-/// Another engine the paired engine knows (it takes over while the first is down).
-struct LinkedEngine: Codable, Equatable {
-    var name: String
-    var id: String
-    var urls: [URL]
-}
+// The app knows one engine, the main engine ("Phone apps" in "Main engine" of docs/design/settings-sync.md): the `linked` list that
+// older engines put in the link (other engines to open while this one is down) is not read at all, so a link of an older engine still parses.
 
 struct PairingLink: Equatable {
     var name: String
@@ -22,7 +18,6 @@ struct PairingLink: Equatable {
     var code: String
     /// Milliseconds since 1970.
     var expiresAtMs: Double
-    var linked: [LinkedEngine]
 
     var expiresAt: Date { Date(timeIntervalSince1970: expiresAtMs / 1000) }
 
@@ -85,21 +80,7 @@ func parsePairingLink(_ text: String) -> Result<PairingLink, PairingError> {
         return fail("The pairing link has no valid expiry time.")
     }
 
-    var linked: [LinkedEngine] = []
-    if let rawLinked = object["linked"], !(rawLinked is NSNull) {
-        guard let entries = rawLinked as? [Any], entries.count <= 4 else { return fail("The pairing link lists too many other engines.") }
-        for entry in entries {
-            guard let item = entry as? [String: Any], let linkedName = cleanName(item["name"]), let linkedId = cleanEngineId(item["id"]),
-                  let linkedUrls = item["urls"] as? [Any], linkedUrls.count <= 6 else { return fail("The pairing link has an other engine that is not valid.") }
-            var good: [URL] = []
-            for value in linkedUrls {
-                if let text = value as? String, let url = validatedBaseURL(text), !good.contains(url) { good.append(url) }
-            }
-            // An entry without a usable address is of no use: leave it out.
-            if !good.isEmpty { linked.append(LinkedEngine(name: linkedName, id: linkedId, urls: good)) }
-        }
-    }
-    return .success(PairingLink(name: name, id: id, urls: urls, pairPath: pair, code: code, expiresAtMs: expiry, linked: linked))
+    return .success(PairingLink(name: name, id: id, urls: urls, pairPath: pair, code: code, expiresAtMs: expiry))
 }
 
 /// The address that signs in: `<base><pair>#code=<code>`. The code travels in the fragment, so it is never sent to the server in a request line or logged.

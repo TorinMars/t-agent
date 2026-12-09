@@ -9,7 +9,7 @@ const load = () => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h
 
 test('the new group ids open their group at the top', async () => {
   const { settingsTarget, SETTINGS_GROUPS, groupsOfScope } = await load();
-  assert.deepEqual(SETTINGS_GROUPS, ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data', 'info', 'plugin-management', 'sound-vibration', 'connection', 'account-security']);
+  assert.deepEqual(SETTINGS_GROUPS, ['main-engine', 'tencent-cloud', 'alibaba-cloud', 'deepseek', 'glm', 'translation', 'security', 'claude', 'plugins', 'usage-data', 'info', 'apps', 'plugin-management', 'sound-vibration', 'connection', 'account-security']);
   for (const group of SETTINGS_GROUPS) assert.deepEqual(settingsTarget(group), { group, section: '' });
   // A tab draws the groups of its kind; without a Shared tab (null) this device's tab draws the device groups, then the shared ones.
   assert.deepEqual(groupsOfScope('shared').map(group => group.id), SETTINGS_GROUPS.slice(0, 10));
@@ -31,6 +31,8 @@ test('the old group ids open the group and part that took their place', async ()
     // the removed rules and skills sync opens the shared rules that replaced it
     'rule-sync': ['claude', 'shared-rules'], 'shared-rules': ['claude', 'shared-rules'],
     'plugin-market': ['plugin-management', 'plugin-market'], 'notifier-plugins': ['plugins', 'notifier-plugins'], 'attention-guide': ['plugins', 'attention-guide'], telegram: ['plugins', 'telegram'],
+    // the app parts left Info for Apps ("The Apps group" in docs/design/linked-device-settings.md); their ids and deep links stay
+    'mac-app': ['apps', 'mac-app'], 'iphone-app': ['apps', 'iphone-app'], 'android-app': ['apps', 'android-app'], 'skip-rules': ['apps', 'skip-rules'], vpn: ['apps', 'vpn'],
     'key-haptics': ['sound-vibration', 'key-haptics'], reminders: ['sound-vibration', 'reminders'], 'task-list-devices': ['info', 'task-list-devices'], 'learn-enabled': ['plugins', 'learn-enabled'],
   };
   for (const [id, [group, section]] of Object.entries(cases)) assert.deepEqual(settingsTarget(id), { group, section }, id);
@@ -48,8 +50,8 @@ test('the parts of Connection that sit in Advanced are known, and unknown ids op
 test('the group list of the Settings page has a title, a description and a phone summary for every group, translated', async () => {
   const { GROUPS, SETTINGS_GROUPS, groupInfo } = await load();
   assert.deepEqual(GROUPS.map(group => group.id), SETTINGS_GROUPS);
-  assert.deepEqual(GROUPS.map(group => group.title), ['Main engine', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data', 'Info', 'Plugin management', 'Sound and vibration', 'Connection', 'Account and security']);
-  assert.deepEqual(GROUPS.map(group => group.tab), [...Array(10).fill('shared'), ...Array(5).fill('device')]);
+  assert.deepEqual(GROUPS.map(group => group.title), ['Main engine', 'Tencent Cloud', 'Alibaba Cloud', 'DeepSeek', 'GLM', 'Translation', 'Security', 'Claude', 'Plugin market', 'Usage data', 'Info', 'Apps', 'Plugin management', 'Sound and vibration', 'Connection', 'Account and security']);
+  assert.deepEqual(GROUPS.map(group => group.tab), [...Array(10).fill('shared'), ...Array(6).fill('device')]);
   const fs = require('node:fs');
   const zh = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'i18n-zh-ui.js'), 'utf8');
   for (const group of GROUPS) {

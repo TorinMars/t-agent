@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The accessibility service of SkipAdService.kt. Window changes and content changes of every app are reported (the service looks only at the app in front,
-     for a few seconds after it came to the foreground, and at the apps that have a pop-up rule); view ids are reported so the rules can use them; the service may
-     perform a tap gesture when a node cannot be clicked. It does not ask for key events, touch exploration or the screen reader's role. -->
+<!-- The accessibility service of SkipAdService.kt. At rest only window state changes are reported (an app or a screen came to the front); the service adds
+     content changes at run time (setServiceInfo) only while they can matter: for the few seconds after an app came to the foreground in which a splash rule may
+     act, and while an app with pop-up rules is in front ("Events on demand" in docs/design/android-skip-ads.md). View ids are reported so the rules can use them;
+     the service may perform a tap gesture when a node cannot be clicked. It does not ask for key events, touch exploration or the screen reader's role. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews"
     android:canPerformGestures="true"

@@ -1,6 +1,7 @@
 package local.tagent.android
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -31,6 +32,10 @@ import local.tagent.android.core.SkipRule
  * click on a node, or a gesture at its place), one Back key, and the counts in a preferences file of its own ([SkipAdStats]). It stores no screen text: it
  * looks at one scan's nodes, one at a time, and keeps only a package name, a count and a time. It never acts in the T-Agent app, System UI, the launcher, the
  * input methods, Settings, the package installer or the permission controller ([SkipAd.Policy]). test/android-app.test.js checks the walls in this file.
+ *
+ * Events on demand ("Events on demand" in docs/design/android-skip-ads.md): at rest it asks Android only for window state changes; content changes are added
+ * with `setServiceInfo` while a scan window is open or an app with pop-up rules is in front ([SkipAd.eventNeed]), and dropped again after, so the system does
+ * not send every content change of every app to the process all day. It adds to the Battery counters ([PowerCounters]: numbers only).
  */
 class SkipAdService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -50,6 +55,9 @@ class SkipAdService : AccessibilityService() {
         scanPending = false
         scan()
     }
+    /** Whether content changes are asked for now; null before the first setServiceInfo. */
+    private var contentAsked: Boolean? = null
+    private val recheckEvents = Runnable { updateEvents(SystemClock.elapsedRealtime()) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -57,6 +65,7 @@ class SkipAdService : AccessibilityService() {
         rulesFile = SkipRulesFile(this)
         rules = rulesFile.read()
         policy = buildPolicy()
+        askForContent(false)
     }
 
     override fun onInterrupt() {
@@ -66,12 +75,38 @@ class SkipAdService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         handler.removeCallbacks(scanLater)
+        handler.removeCallbacks(recheckEvents)
         scanPending = false
+        PowerCounters.skipAdsAsks = null
         return super.onUnbind(intent)
+    }
+
+    // ---- Events on demand ----
+
+    /** Asks for content changes while they can matter, and drops them when they cannot ([SkipAd.eventNeed]); a timer asks again when the window ends. */
+    private fun updateEvents(now: Long) {
+        handler.removeCallbacks(recheckEvents)
+        val current = windows.current
+        val need = SkipAd.eventNeed(splashRules, popupRules, current?.let { windows.state(it, now) })
+        askForContent(need.content)
+        need.recheckInMs?.let { handler.postDelayed(recheckEvents, it + 50) }
+    }
+
+    /** Changes the event types of the running service (only when they change): window state changes always, content changes when [content]. */
+    private fun askForContent(content: Boolean) {
+        if (contentAsked == content) return
+        val info = serviceInfo ?: return
+        info.eventTypes = if (content) AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED else AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+        serviceInfo = info
+        contentAsked = content
+        if (content) PowerCounters.skipContentWindow()
+        PowerCounters.skipAdsAsks = if (content) "window and content changes" else "window changes"
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || !::stats.isInitialized) return
+        PowerCounters.skipEvent()
         val packageName = event.packageName?.toString() ?: return
         val now = SystemClock.elapsedRealtime()
         when (event.eventType) {
@@ -87,6 +122,7 @@ class SkipAdService : AccessibilityService() {
                 prepare(packageName, current)
                 throttle.reset()
                 schedule(now)
+                updateEvents(now)
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 if (packageName != windows.current) return
@@ -125,6 +161,7 @@ class SkipAdService : AccessibilityService() {
         val state = windows.state(packageName, now)
         val splash = SkipAd.eligible(splashRules, state)
         if (splash.isEmpty() && popupRules.isEmpty()) return
+        PowerCounters.skipScan()
         val root = rootInActiveWindow ?: return
         try {
             if (root.packageName?.toString() != packageName) return
@@ -145,6 +182,8 @@ class SkipAdService : AccessibilityService() {
             if (tap(node, rule, screen, gesture = false)) {
                 windows.tapped(packageName)
                 stats.record(packageName, popup = false, nowMs = System.currentTimeMillis())
+                // The splash rules may be used up now: content changes are dropped when nothing else needs them.
+                updateEvents(now)
             }
         } finally {
             recycle(node)

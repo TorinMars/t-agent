@@ -84,7 +84,7 @@ function Part({ part, entry, ctx, onOpen }) {
       const notifier = notifierOf(ctx, entry.name);
       const body = notifier
         ? <NotifierSettings notifier={notifier} onChanged={ctx.reload} onLogin={ctx.setLoggingIn} onRules={() => onOpen(RULES_PAGE_ID)} />
-        : <Hint>{ctx.loaded ? t('This plugin was not found on this Client.') : t('Loading…')}</Hint>;
+        : <Hint>{!ctx.loaded ? t('Loading…') : entry.installed ? t('Not installed on this device yet.') : t('This plugin was not found on this Client.')}</Hint>;
       if (part === 'telegram') return <InTab part={part}><Section id="telegram" title="Telegram" aside={<ScopeLabel id="telegram" scope="telegram" />}>{body}</Section></InTab>;
       return <Section id={`plugin-config-${entry.name}`} title="Notifications" aside={<ScopeLabel id="notifier-plugins" scope="shared" />}>{body}</Section>;
     }
@@ -95,7 +95,7 @@ function Part({ part, entry, ctx, onOpen }) {
       return (
         <InTab part={part}>
           <Section id="listeners" title={entry.name === 'claude' ? 'Claude hooks' : 'Login and hooks'} aside={<ScopeLabel />}>
-            {listener ? <ListenerPage listener={listener} onChanged={ctx.reload} /> : <Hint>{ctx.loaded ? t('This plugin was not found on this Client.') : t('Loading…')}</Hint>}
+            {listener ? <ListenerPage listener={listener} onChanged={ctx.reload} /> : <Hint>{!ctx.loaded ? t('Loading…') : entry.installed ? t('Not installed on this device yet.') : t('This plugin was not found on this Client.')}</Hint>}
           </Section>
         </InTab>
       );
@@ -156,13 +156,16 @@ function EveryDevice({ entry, ctx }) {
         {rows.map(row => (
           <ListItem
             key={row.key} disableGutters divider className="h5-plugin-device" data-engine={row.key} data-state={row.state}
-            secondaryAction={row.retry ? <Button size="small" className="h5-plugin-retry" disabled={ctx.actions.busy === `retry:${row.key}`} onClick={() => ctx.actions.retry(entry, row.key)}>{t('Retry')}</Button> : <Pill label={row.label} tone={row.tone} className="h5-plugin-device-state" />}
-            sx={{ minHeight: 56, pr: row.retry ? 10 : 18, '&:last-of-type': { borderBottom: 0 } }}
+            sx={{ minHeight: 56, gap: 1, alignItems: 'center', '&:last-of-type': { borderBottom: 0 } }}
           >
             <ListItemText
               primary={<><span translate="no">{row.name}</span>{row.self ? <Typography component="span" variant="body2" color="text.secondary">{` · ${t('This device')}`}</Typography> : null}</>}
               secondary={row.line} slotProps={{ primary: { variant: 'body1' }, secondary: { variant: 'body2', color: row.state === 'failed' ? 'error' : 'text.secondary', sx: { overflowWrap: 'anywhere' } } }}
+              sx={{ minWidth: 0 }}
             />
+            {row.retry
+              ? <Button size="small" className="h5-plugin-retry" disabled={ctx.actions.busy === `retry:${row.key}`} onClick={() => ctx.actions.retry(entry, row.key)} sx={{ flex: '0 0 auto' }}>{t('Retry')}</Button>
+              : <Pill label={row.label} tone={row.tone} className="h5-plugin-device-state" sx={{ flex: '0 0 auto' }} />}
           </ListItem>
         ))}
       </List>

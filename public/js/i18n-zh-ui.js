@@ -4136,7 +4136,7 @@ I18n.add({
   "Waiting to install": "等待安装",
   "A linked folder: left as it is": "链接的文件夹：保持原样",
   "Offline: not reported": "离线：没有上报",
-  "Needs an update to install plugins from here": "需要更新后才能从这里安装插件",
+  "Needs an update": "需要更新",
   "Not reported": "没有上报",
   "Not on every device": "不是每台设备都有",
   "1 plugin installed": "已安装 1 个插件",

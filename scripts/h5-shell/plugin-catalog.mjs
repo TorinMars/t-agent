@@ -76,7 +76,7 @@ export function engineState(engine, name) {
 
 export const STATE_TEXT = {
   builtin: 'Built in', installed: 'Installed', installing: 'Installing…', pending: 'Waiting to install', failed: 'Failed', absent: 'Not installed', kept: 'A linked folder: left as it is',
-  offline: 'Offline: not reported', old: 'Needs an update to install plugins from here', loading: 'Checking…', unknown: 'Not reported',
+  offline: 'Offline: not reported', old: 'Needs an update', loading: 'Checking…', unknown: 'Not reported',
 };
 export const STATE_TONE = { builtin: 'default', installed: 'success', installing: 'primary', pending: 'primary', failed: 'error', absent: 'default', kept: 'warning', offline: 'default', old: 'warning', loading: 'default', unknown: 'default' };
 

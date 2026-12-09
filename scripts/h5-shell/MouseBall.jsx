@@ -8,7 +8,7 @@
 // - Toward the inside: the ball comes out. Under 40px of travel the handle stretches toward the finger like a bubble (a tail and a head that
 //   grows into the 52px ball); lifted then, it springs back and nothing happens. Past 40px it lets go: the ball under the finger.
 // - Held still for 500 ms: it is picked up to be moved, and the lift snaps it to the nearest edge.
-// - The ball: the cursor (the top-left corner of a square, two lines; the corner is the mouse position) shows 46px left of and above it, with a
+// - The ball: the cursor (a plus, its centre the mouse position) shows 46px left of and above it, with a
 //   dashed line between them; near the right and bottom edges that offset fades out (mouse-ball-model.mjs).
 // - Keep still for 600 ms: a ring fills around the ball, then the left button goes down at the cursor (a haptic tick, the cursor turns blue).
 //   Who gets the button is decided then and kept until the lift (`buttonMode`):
@@ -53,7 +53,9 @@ import {
 const RING_R = 29; // the dwell ring, just outside the ball
 const RING = 2 * Math.PI * RING_R;
 const RECHECK_MS = 500; // how often it looks whether the terminal is still there and whether the first-time hint is due
-const CURSOR = 'M0 19V0H19'; // the cursor: 19px of a square's top edge and left edge, the corner at the origin
+// The cursor: a plus 22px across, its centre at the origin (the mouse position); the same shape as the Android floating ball's cursor
+// (MouseView.kt). A corner shape until 2026-12-10.
+const CURSOR = 'M-11 0H11M0 -11V11';
 const WHEEL_MAX = 40; // wheel steps sent to a program in one frame at most
 const SCROLL_WHEEL_MAX = 200; // wheel steps sent in one step of the handle's scroll in the alternate buffer (one per line)
 const SCROLL_CHECK_MS = 250; // while the handle scrolls: how often the terminal, a lost finger and slow frames are checked

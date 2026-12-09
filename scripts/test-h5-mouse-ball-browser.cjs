@@ -10,7 +10,7 @@
 // back with no copy and no scroll; past 40px it is the ball; then the shipped scenario from that entrance: the cursor 46px left of and above the
 // ball with a dashed line; holding still 600 ms presses (ring, blue cursor) and does not open the long-press copy view; a drag then selects, and the
 // lift copies exactly the expected text through the copy path of the double tap (notice "Copied N characters"), then the ball glides back into the
-// handle; a touch on the handle during the glide works at once; the edge fade lets the cursor reach the last column; a drag without the dwell copies
+// handle; a touch on the handle during the glide works at once; the edge rule lets the cursor reach the last column with the finger 36px short of the edge; a drag without the dwell copies
 // nothing; a cancelled touch copies nothing and leaves no selection; the terminal does not scroll under the ball, but a held button near the top
 // edge scrolls it and the selection keeps its start; a refused write shows the copy bar; a paragraph a program wrapped is one line; with mouse
 // reporting on (SGR drag tracking) the button goes to the program instead (the press at the dwell, motions while held and the release at the lift as
@@ -471,7 +471,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await atRest();
     await states();
 
-    // ── The edge fade: the cursor reaches the last column ──
+    // ── The edge rule: the cursor reaches the last column while the finger is still 36px short of the edge ──
     // The rows are those of the screen at the bottom of the history: on a loaded machine the scrolling of the step before can still be settling, so the
     // viewport is brought to the bottom and held there for two reads in a row before the grid is used.
     await toBottom();
@@ -487,7 +487,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await enter(fingerFor(press2));
     await page.waitForTimeout(800);
     assert.equal((await ui()).state, 'pressed');
-    const edgeFinger = { x: 389.5, y: fingerFor(press2).y };
+    const edgeFinger = { x: 390 - 36, y: fingerFor(press2).y };
     await glide(fingerFor(press2), edgeFinger, { steps: 12 });
     view = await ui();
     assert.ok(view.cursor.x >= g.left + (g.cols - 0.5) * g.cw, `the cursor is over the last column (${view.cursor.x}, last column from ${g.left + (g.cols - 1) * g.cw})`);
@@ -939,7 +939,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await touch('touchStart', hd.bar.x, hd.bar.y);
     await glide({ x: hd.bar.x, y: hd.bar.y }, { x: hd.bar.x + 45, y: hd.bar.y }, { steps: 5 });
     await page.waitForFunction(() => document.getElementById('h5-mouse-ball').dataset.state === 'drag', null, { timeout: 3000 });
-    await glide({ x: hd.bar.x + 45, y: hd.bar.y }, { x: 389.5, y: fingerFor(at(gh, 0, 4)).y }, { steps: 14 });
+    await glide({ x: hd.bar.x + 45, y: hd.bar.y }, { x: 390 - 36, y: fingerFor(at(gh, 0, 4)).y }, { steps: 14 });
     view = await ui();
     assert.ok(view.cursor.x >= gh.left + (gh.cols - 0.5) * gh.cw, `the cursor reaches the last column from the left handle too (${view.cursor.x})`);
     await touch('touchEnd');

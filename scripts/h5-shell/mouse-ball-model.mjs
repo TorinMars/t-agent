@@ -9,7 +9,12 @@ export const DETACH = 40; // px of travel toward the inside at which the stretch
 export const TAIL_WIDTH = 20; // the widest the stretched tail gets
 export const GLIDE_MS = 220; // the ball's glide back into the handle
 export const OFFSET = 46; // the cursor is this far left of and above the ball's centre, so the finger never covers it
-export const EDGE_FADE = 80; // over the last px before the right (bottom) edge, the sideways (upward) offset shrinks to 0
+// The edge rule (the user, 2026-12-10, after the fv floating ball: the cursor reaches the right and bottom edges before the finger does): the cursor
+// is on the right (bottom) edge while the ball's centre is still EDGE_MARGIN px short of it; over the band before that it moves EDGE_GAIN times as
+// fast as the ball; an area narrower (shorter) than EDGE_SPAN shrinks the margin with it, so every column and row stays reachable.
+export const EDGE_MARGIN = 36;
+export const EDGE_GAIN = 2;
+export const EDGE_SPAN = 240;
 export const DWELL_MS = 600; // a ball kept still this long presses the left button
 export const DWELL_SLOP = 6; // px the finger may move while the ball counts as still
 export const SCROLL_ZONE = 24; // px from the top or bottom edge where a held button scrolls the terminal
@@ -17,7 +22,27 @@ export const SCROLL_MIN = 4; // lines per second at the inner edge of the zone
 export const SCROLL_MAX = 40; // lines per second at the very edge
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-const fade = distance => clamp(distance / EDGE_FADE, 0, 1);
+// The band of the edge rule for an area `span` px across: the margin, and where the band starts (distances from the far edge).
+function edgeBand(span) {
+  const margin = EDGE_MARGIN * clamp(span / EDGE_SPAN, 0, 1);
+  return { margin, start: margin + (margin + OFFSET) / (EDGE_GAIN - 1) };
+}
+
+// The cursor's offset along one axis (the cursor is the ball's centre minus it) with the ball's centre `d` px before the far edge of an area `span`
+// px across: OFFSET away from the band; inside it, smaller by (EDGE_GAIN - 1) px for every px closer (it passes 0 and changes side), so the cursor
+// reaches the edge when d is the margin; closer than that, the cursor stays on the edge. Continuous, and the cursor never moves back.
+export function edgeOffset(d, span) {
+  const { margin, start } = edgeBand(span);
+  if (d >= start) return OFFSET;
+  if (d >= margin) return OFFSET - (EDGE_GAIN - 1) * (start - d);
+  return -d;
+}
+
+// How much of the band is still ahead (1 outside it, 0 from the margin on): the share of a grab offset that the ball keeps near the far edge.
+const edgeShare = (d, span) => {
+  const { margin, start } = edgeBand(span);
+  return clamp((d - margin) / (start - margin), 0, 1);
+};
 
 // The visible part of two rects (the terminal box and the visual viewport, or that and the xterm screen); null when they do not overlap.
 export function intersect(a, b) {
@@ -66,27 +91,30 @@ export function glideTarget(bar, area) {
 }
 
 // The ball's centre for the finger at `finger`: it keeps the place where it was grabbed (`grab`: the ball's centre minus the finger at the touch),
-// except near the right and bottom edges, where that grab offset shrinks with the same fade as the cursor offset (relative to how much of it there
-// was at the touch, `start`: the finger then), so a ball grabbed on its right side still reaches the edge and the cursor the last column. The
+// except in the edge rule's band before the right and bottom edges, where that grab offset shrinks to nothing at the margin (relative to how much of
+// the band was ahead at the touch, `start`: the finger then), so a ball grabbed on its right side still brings the cursor to the last column. The
 // centre stays inside `area`. (Out of the handle the ball is under the finger: no grab.)
 export function ballFor(finger, grab, start, area) {
-  const scale = (now, then) => (then > 0 ? Math.min(1, now / then) : 0);
-  const gx = scale(fade(area.right - finger.x), fade(area.right - start.x));
-  const gy = scale(fade(area.bottom - finger.y), fade(area.bottom - start.y));
+  // A touch that began within the margin (nothing of the band ahead) keeps its grab: the cursor is on the edge there either way.
+  const scale = (now, then) => (then > 0 ? Math.min(1, now / then) : 1);
+  const w = area.right - area.left;
+  const h = area.bottom - area.top;
+  const gx = scale(edgeShare(area.right - finger.x, w), edgeShare(area.right - start.x, w));
+  const gy = scale(edgeShare(area.bottom - finger.y, h), edgeShare(area.bottom - start.y, h));
   return { x: clamp(finger.x + grab.x * gx, area.left, area.right), y: clamp(finger.y + grab.y * gy, area.top, area.bottom) };
 }
 
-// How far the cursor is from the ball's centre: OFFSET left and up, shrinking linearly to 0 over the last EDGE_FADE px before the right edge
-// (sideways) and the bottom edge (upward) of `area`, so the cursor can reach the last column and the last row.
+// How far the cursor is from the ball's centre: OFFSET left and up, by the edge rule (edgeOffset) before the right edge (sideways) and the bottom edge
+// (upward) of `area`, so the cursor reaches the last column and the last row while the finger is still EDGE_MARGIN px short of them.
 export function cursorOffset(ball, area) {
-  return { x: OFFSET * fade(area.right - ball.x), y: OFFSET * fade(area.bottom - ball.y) };
+  return { x: edgeOffset(area.right - ball.x, area.right - area.left), y: edgeOffset(area.bottom - ball.y, area.bottom - area.top) };
 }
 
 // A point kept inside `bounds` (the visible cells of the terminal), its right and bottom edges excluded.
 export function insideCells(point, bounds) {
   return { x: clamp(point.x, bounds.left, bounds.right - 0.5), y: clamp(point.y, bounds.top, bounds.bottom - 0.5) };
 }
-// The cursor (the corner of its two lines, the mouse position) for the ball at `ball`, kept inside `bounds` (the visible cells of the terminal).
+// The cursor (the centre of its plus, the mouse position) for the ball at `ball`, kept inside `bounds` (the visible cells of the terminal).
 export function cursorFor(ball, area, bounds = area) {
   const offset = cursorOffset(ball, area);
   return insideCells({ x: ball.x - offset.x, y: ball.y - offset.y }, bounds);

@@ -493,8 +493,14 @@ object MouseRules {
     const val DETACH = 40f
     /** The cursor is this far left of and above the ball's centre; the page's OFFSET. */
     const val OFFSET = 46f
-    /** Over the last dp before the right (bottom) edge the sideways (upward) offset shrinks to 0; the page's EDGE_FADE. */
-    const val EDGE_FADE = 80f
+    /** The edge rule (the page's): the cursor is on the right (bottom) edge while the ball's centre is still EDGE_MARGIN dp short of it. */
+    const val EDGE_MARGIN = 36f
+
+    /** Over the band before that margin the cursor moves EDGE_GAIN times as fast as the ball. */
+    const val EDGE_GAIN = 2f
+
+    /** An area narrower (shorter) than this shrinks the margin with it, so every point stays reachable. */
+    const val EDGE_SPAN = 240f
     /** A ball kept still this long presses the button; the page's DWELL_MS. */
     const val DWELL_MS = 600L
     /** dp the finger may move while the ball counts as still; the page's DWELL_SLOP. */
@@ -503,7 +509,21 @@ object MouseRules {
 
 /** The geometry of the mouse in screen px, for a screen of [density] px per dp (the page's `stretchProgress`, `cursorOffset`, `cursorFor`). */
 class MouseGeometry(private val density: Float) {
-    private fun fade(distance: Float): Float = (distance / (MouseRules.EDGE_FADE * density)).coerceIn(0f, 1f)
+    /**
+     * The cursor's offset along one axis (the cursor is the ball's centre minus it) with the ball's centre `d` px before the far edge of an area `span`
+     * px across: the page's `edgeOffset`, in px. OFFSET away from the band; inside it smaller by (EDGE_GAIN - 1) px for every px closer, so the cursor
+     * is on the edge from the margin on.
+     */
+    fun edgeOffset(d: Float, span: Float): Float {
+        val margin = MouseRules.EDGE_MARGIN * density * (span / (MouseRules.EDGE_SPAN * density)).coerceIn(0f, 1f)
+        val offset = MouseRules.OFFSET * density
+        val start = margin + (margin + offset) / (MouseRules.EDGE_GAIN - 1f)
+        return when {
+            d >= start -> offset
+            d >= margin -> offset - (MouseRules.EDGE_GAIN - 1f) * (start - d)
+            else -> -d
+        }
+    }
 
     /** How far the ball is out (0 to 1): the travel from the touch at `fromX` in the sideways `direction` (-1 left, 1 right) over [MouseRules.DETACH]. */
     fun stretchProgress(fromX: Float, x: Float, direction: Int): Float = ((x - fromX) * direction / (MouseRules.DETACH * density)).coerceIn(0f, 1f)
@@ -511,13 +531,11 @@ class MouseGeometry(private val density: Float) {
     /** The ball's centre for the finger at (x, y): under the finger, kept inside [area] (the page's `ballFor` without a grab). */
     fun ballFor(x: Float, y: Float, area: Area): Pair<Float, Float> = x.coerceIn(area.left, area.right) to y.coerceIn(area.top, area.bottom)
 
-    /** The cursor's distance from the ball's centre: [MouseRules.OFFSET] left and up, fading to 0 over the last [MouseRules.EDGE_FADE] before the right and bottom edges of [area]. */
-    fun cursorOffset(ballX: Float, ballY: Float, area: Area): Pair<Float, Float> {
-        val offset = MouseRules.OFFSET * density
-        return offset * fade(area.right - ballX) to offset * fade(area.bottom - ballY)
-    }
+    /** The cursor's distance from the ball's centre: [MouseRules.OFFSET] left and up, by [edgeOffset] before the right and bottom edges of [area]. */
+    fun cursorOffset(ballX: Float, ballY: Float, area: Area): Pair<Float, Float> =
+        edgeOffset(area.right - ballX, area.width) to edgeOffset(area.bottom - ballY, area.height)
 
-    /** The cursor (the corner of its two lines) for the ball at (ballX, ballY), kept inside [bounds] (the screen, or the terminal after a press there). */
+    /** The cursor (the centre of its plus) for the ball at (ballX, ballY), kept inside [bounds] (the screen, or the terminal after a press there). */
     fun cursorFor(ballX: Float, ballY: Float, area: Area, bounds: Area): Pair<Float, Float> {
         val (ox, oy) = cursorOffset(ballX, ballY, area)
         return clampInto(ballX - ox, ballY - oy, bounds)

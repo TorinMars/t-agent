@@ -373,9 +373,25 @@ class FloatBallTest {
     fun theCursorIsUpLeftOfTheBallAndReachesTheEdges() {
         assertEquals(92f to 92f, geometry.cursorOffset(500f, 500f, screen2)) // 46 dp
         assertEquals(408f to 408f, geometry.cursorFor(500f, 500f, screen2, screen2))
-        // The edge rule: the offset fades over the last 80 dp (160 px) before the right and bottom edges.
-        assertEquals(46f to 92f, geometry.cursorOffset(920f, 500f, screen2))
-        assertEquals(0f to 0f, geometry.cursorOffset(1000f, 2000f, screen2))
+        // The edge rule (in px at density 2): the band starts 236 px (118 dp) before the right and bottom edges, the offset is 0 at 144 px (72 dp) and
+        // the cursor is on the edge from 72 px (36 dp) on, the page's table.
+        assertEquals(92f, geometry.cursorOffset(1000f - 236f, 500f, screen2).first)
+        assertEquals(0f, geometry.cursorOffset(1000f - 144f, 500f, screen2).first)
+        assertEquals(-72f, geometry.cursorOffset(1000f - 72f, 500f, screen2).first)
+        assertEquals(-72f to -72f, geometry.cursorOffset(1000f - 72f, 2000f - 72f, screen2))
+        assertEquals(999.5f, geometry.cursorFor(1000f - 72f, 500f, screen2, screen2).first)
+        for (span in listOf(1000f, 480f, 200f, 60f)) {
+            var last = Float.NEGATIVE_INFINITY
+            var b = 0f
+            while (b <= span) {
+                val now = geometry.cursorFor(b, b, Area(0f, 0f, span, span), Area(0f, 0f, span, span)).first
+                assertTrue("span $span: never back at $b", now >= last - 1e-3f)
+                last = now
+                b += 0.5f
+            }
+            assertEquals(0f, geometry.cursorFor(0f, 0f, Area(0f, 0f, span, span), Area(0f, 0f, span, span)).first)
+            assertEquals(span - 0.5f, geometry.cursorFor(span, span, Area(0f, 0f, span, span), Area(0f, 0f, span, span)).first)
+        }
         assertEquals("the last column and row are reached", 999.5f to 1999.5f, geometry.cursorFor(1000f, 2000f, screen2, screen2))
         // Kept inside its bounds (the screen, or the terminal after a press there).
         assertEquals(0f to 0f, geometry.cursorFor(20f, 20f, screen2, screen2))

@@ -153,7 +153,7 @@ class BallView(context: Context) : View(context) {
         const val EDGE_INSET_DP = 4f
 
         /** The glyph's outermost stroke stays this far inside the ball's edge. */
-        const val GLYPH_MARGIN_DP = 2f
+        const val GLYPH_MARGIN_DP = 3f
 
         /** How far ic_ball_normal.xml reaches from the 24 grid's centre: its chevrons' tips at 7.5 plus half their 1.5 stroke. */
         const val NORMAL_REACH = 8.25f

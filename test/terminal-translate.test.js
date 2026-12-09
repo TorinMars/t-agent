@@ -17,3 +17,50 @@ test('sanitize strips escape sequences and control characters', () => {
   assert.equal(context.T.sanitize('  keep   spaces  tidy '), 'keep spaces tidy');
   assert.equal(context.T.sanitize('\u001b\u001b'), '');
 });
+
+// ── The session context of translate-and-send ──
+const plain = value => JSON.parse(JSON.stringify(value)); // objects made inside the vm context have another prototype
+// A buffer like xterm's: `rows` are { text, wrapped } from the top; getLine / translateToString(trimRight) / isWrapped / length.
+const fakeBuffer = rows => ({
+  length: rows.length,
+  getLine: y => (rows[y] === undefined ? undefined : {
+    isWrapped: Boolean(rows[y].wrapped),
+    translateToString: trim => (trim ? rows[y].text.replace(/\s+$/, '') : rows[y].text),
+  }),
+});
+const rowsOf = (...lines) => lines.map(line => (typeof line === 'string' ? { text: line } : line));
+
+test('context: the tail of the terminal as plain text, soft-wrapped rows joined, trailing blank rows dropped', () => {
+  const buffer = fakeBuffer(rowsOf('$ ls', 'a long line that wraps ', { text: 'onto the next row', wrapped: true }, 'done', '', '   ', ''));
+  assert.deepEqual(plain(context.T.context(buffer, 'Task')), { title: 'Task', recent: '$ ls\na long line that wraps onto the next row\ndone' });
+});
+
+test('context: at most 2,000 characters, the end kept, whole lines', () => {
+  const rows = rowsOf(...Array.from({ length: 400 }, (_, i) => `line number ${i} of the log`));
+  const { recent } = context.T.context(fakeBuffer(rows), '');
+  assert.ok(recent.length <= 2000);
+  assert.ok(recent.endsWith('line number 399 of the log'));
+  assert.ok(recent.length > 1900, 'the budget is used');
+  assert.equal(context.T.context(fakeBuffer(rowsOf('x'.repeat(5000))), '').recent.length, 2000, 'one huge line is cut to the limit');
+});
+
+test('context: lines that look like secrets are dropped, ordinary lines stay', () => {
+  const secrets = [
+    'export ANTHROPIC_API_KEY=abcd1234efgh', 'password: hunter2hunter2', 'Authorization: Bearer abcdefgh12345678', 'token = "xyz-123-456"',
+    'key sk-live-ABCDEFGHIJKLMNOPQRSTUVWX1234', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789', '-----BEGIN RSA PRIVATE KEY-----',
+    'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc', 'blob Zm9vYmFyMTIzNDU2Nzg5MGFiY2RlZmdoaWprbG1ub3A',
+  ];
+  for (const line of secrets) assert.equal(context.T.looksSecret(line), true, line);
+  const plain = ['npm test', 'Error: window is not defined', 'edit test/h5-settings-tabs-browser-script.cjs now', 'git status --short', 'passed: 12 tests', 'The token budget is large'];
+  for (const line of plain) assert.equal(context.T.looksSecret(line), false, line);
+  const { recent } = context.T.context(fakeBuffer(rowsOf('before', secrets[0], 'middle', secrets[2], 'after')), '');
+  assert.equal(recent, 'before\nmiddle\nafter');
+});
+
+test('context: nothing to send gives null; a title is one trimmed line; a missing or broken buffer is no error', () => {
+  assert.equal(context.T.context(fakeBuffer(rowsOf('', ' ')), ''), null);
+  assert.deepEqual(plain(context.T.context(fakeBuffer(rowsOf('')), '  My\n task  ')), { title: 'My task', recent: '' });
+  assert.deepEqual(plain(context.T.context(undefined, 'T')), { title: 'T', recent: '' });
+  assert.equal(context.T.context({ length: 1, getLine() { throw new Error('boom'); } }, ''), null);
+  assert.equal(context.T.context(undefined, 5), null, 'a title that is not text is none');
+});

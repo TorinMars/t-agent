@@ -781,7 +781,7 @@ test('two real services over a real link: translation, OSS and notify rules go b
   const SECRETS = ['sk-real-translate-SECRET-9f3', 'oss-real-SECRET-71c', 'sk-real-b-SECRET-55e'];
 
   // Made on A before the link exists.
-  assert.equal((await a('PUT', '/api/translate/config', { provider: 'deepseek', apiKey: SECRETS[0], model: 'deepseek-flash' })).status, 200);
+  assert.equal((await a('PUT', '/api/translate/config', { provider: 'deepseek', apiKey: SECRETS[0], model: 'deepseek-flash', instructions: 'floating window = glossary-entry', review_before_send: true })).status, 200);
   assert.equal((await b('GET', '/api/translate/config')).body.hasApiKey, false);
 
   const made = await a('POST', '/api/service-links/code', {});
@@ -793,6 +793,8 @@ test('two real services over a real link: translation, OSS and notify rules go b
   assert.equal(onB.enabled, true);
   assert.equal(onB.provider, 'deepseek');
   assert.equal(onB.shared_from, null, 'B has its own copy now, not the linked fallback');
+  assert.equal(onB.instructions, 'floating window = glossary-entry', 'the glossary travels with the translate group');
+  assert.equal(onB.review_before_send, true, 'and so does the review switch');
 
   // OSS and the notify rules on A reach B (A to B through the tunnel).
   assert.equal((await a('PUT', '/api/oss/config', { enabled: true, region: 'oss-cn-hangzhou', bucket: 'real-bucket', accessKeyId: 'LTAI-real', accessKeySecret: SECRETS[1] })).status, 200);
@@ -813,6 +815,8 @@ test('two real services over a real link: translation, OSS and notify rules go b
   await until(async () => (await a('GET', '/api/attention-notify/config')).body.rules.callDelayMinutes === 9, 'notify rules back to A', 30000);
   await until(async () => (await a('GET', '/api/translate/config')).body.provider === 'glm', 'translation back to A', 30000);
   assert.equal((await a('GET', '/api/translate/config')).body.providers.deepseek.hasApiKey, true, 'the first key is still there');
+  assert.equal((await a('GET', '/api/translate/config')).body.instructions, 'floating window = glossary-entry', 'a save on B that leaves the glossary out keeps it, here too');
+  assert.equal((await a('GET', '/api/translate/config')).body.review_before_send, true);
 
   assert.equal((await a('GET', '/auth/me')).body.work_dir, workDir);
   assert.equal((await b('GET', '/auth/me')).body.work_dir || null, null, 'the working directory never reaches B');

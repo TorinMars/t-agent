@@ -42,8 +42,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
         if (url === '/api/oss/test' && method === 'POST') { if (state.ossTest === 404) return reply({ error: 'NOT_FOUND' }, 404); return reply(state.ossTest); }
         if (url === '/api/oss/test/finish' && method === 'POST') return reply({ ok: true });
         if (url.startsWith('/api/oss/config?provider=') && method === 'DELETE') { const provider = url.split('=')[1]; state.oss.providers[provider] = { region: '', bucket: '', accessKeyId: '', prefix: '', publicBaseUrl: '', hasAccessKeySecret: false }; if (state.oss.uploadProvider === provider) state.oss.uploadProvider = ''; return reply(ossView()); }
-        if (url === '/api/translate/config' && method === 'GET') return reply({ provider: state.tr.provider, providers: state.tr.providers });
-        if (url === '/api/translate/config' && method === 'PUT') { state.tr.provider = body.provider; Object.assign(state.tr.providers[body.provider], { baseUrl: body.baseUrl, model: body.model, }); return reply({ ok: true }); }
+        if (url === '/api/translate/config' && method === 'GET') return reply({ provider: state.tr.provider, providers: state.tr.providers, instructions: state.tr.instructions || '', review_before_send: state.tr.review === true });
+        if (url === '/api/translate/config' && method === 'PUT') { state.tr.provider = body.provider; Object.assign(state.tr.providers[body.provider], { baseUrl: body.baseUrl, model: body.model, }); if (body.instructions !== undefined) state.tr.instructions = body.instructions; if (body.review_before_send !== undefined) state.tr.review = body.review_before_send; return reply({ ok: true }); }
         if (url === '/api/translate/config' && method === 'DELETE') { state.tr = makeTr(); return reply({ ok: true }); }
         if (url === '/api/speech/config' && method === 'GET') return reply(state.vi);
         if (url === '/api/speech/config' && method === 'PUT') { Object.assign(state.vi, { region: body.region, language: body.language, model: body.model, endpoint: body.endpoint, hotwords: body.hotwords, vocabularyId: body.vocabularyId, noiseThreshold: body.noiseThreshold === '' ? null : Number(body.noiseThreshold), }); return reply(state.vi); }
@@ -247,6 +247,20 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     const trPut = (await calls()).find(call => call.method === 'PUT' && call.url === '/api/translate/config');
     assert.deepEqual(trPut.body, { provider: 'glm', baseUrl: 'https://glm.example/v4', model: 'glm-4' }, 'no key is sent');
     assert.equal(await page.locator('#h5-tr-provider').inputValue(), 'glm', 'the provider in use is selected after saving');
+    // The glossary and the review switch: empty and off at first, saved with the card's Save (only what changed is sent), echoed after the reload.
+    assert.equal(await page.inputValue('#h5-tr-instructions'), '', 'no glossary yet');
+    assert.equal(await page.locator('#h5-tr-review').isChecked(), false, 'review before sending is off by default');
+    assert.equal(await page.locator('#h5-tr-save').isDisabled(), true, 'nothing to save');
+    await page.fill('#h5-tr-instructions', 'floating window = X\nsession = Y');
+    await page.locator('#h5-tr-review-row').click();
+    assert.equal(await page.locator('#h5-tr-save').isDisabled(), false, 'the edits can be saved');
+    await page.click('#h5-tr-save');
+    await page.waitForFunction(() => state.tr.review === true && state.tr.instructions === 'floating window = X\nsession = Y');
+    const extraPut = (await calls()).filter(call => call.method === 'PUT' && call.url === '/api/translate/config').at(-1);
+    assert.deepEqual(extraPut.body, { provider: 'glm', baseUrl: 'https://glm.example/v4', model: 'glm-4', instructions: 'floating window = X\nsession = Y', review_before_send: true });
+    assert.equal(await page.inputValue('#h5-tr-instructions'), 'floating window = X\nsession = Y', 'the stored glossary is echoed');
+    assert.equal(await page.locator('#h5-tr-review').isChecked(), true, 'and the stored switch');
+    assert.equal(await page.locator('#h5-tr-save').isDisabled(), true, 'saved: nothing to save');
     await page.click('#h5-tr-clear');
     assert.match(await answerConfirm(page, true, { touch: true }), /Delete the translation settings\?/);
     await page.waitForFunction(() => state.tr.provider === 'deepseek');

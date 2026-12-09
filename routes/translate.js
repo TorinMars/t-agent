@@ -1,6 +1,6 @@
 const express = require('express');
 const clientOrigin = require('../middleware/client-origin');
-const { createTranslator, TranslatorError, needsProvider, translationTimeoutMs, TIMEOUT_MS } = require('../services/translator');
+const { createTranslator, TranslatorError, cleanContext, needsProvider, translationTimeoutMs, TIMEOUT_MS } = require('../services/translator');
 const { getLinkedCapabilities, LinkedServiceError, TIMEOUT_MARGIN_MS, TRANSLATION_MAX_BYTES } = require('../services/linked-capabilities');
 
 // The one error mapping of these calls, also used where a linked service calls them (routes/linked-services.js).
@@ -30,12 +30,14 @@ function createTranslateRouter(options = {}) {
   router.post('/', async (req, res, next) => {
     try {
       const text = req.body && req.body.text;
-      const local = () => service.translate(owner(req), text);
+      // The session context (the task title and the recent terminal text) is reference for the model; the service checks and caps it. An older linked engine ignores it.
+      const context = cleanContext(req.body && req.body.context) || undefined; // capped here too, so a linked service gets no more than the limits
+      const local = () => service.translate(owner(req), text, context);
       if (!linked) return res.json(await local());
       res.json(await linked.run('translate', {
         // Text that costs no provider call is answered here as it always was, even when the linked service is away.
         configured: () => service.isConfigured(owner(req)) || !needsProvider(text),
-        local, route: '/translate', body: { text },
+        local, route: '/translate', body: { text, context },
         timeoutMs: translationTimeoutMs(text) + TIMEOUT_MARGIN_MS, maxBytes: TRANSLATION_MAX_BYTES,
       }));
     } catch (error) { next(error); }

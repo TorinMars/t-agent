@@ -173,7 +173,7 @@ module.exports = {
         'scripts/test-h5-enter-keys-browser.cjs', 'scripts/test-h5-ime-pairs-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',
         'scripts/test-h5-space-key-browser.cjs', 'scripts/test-h5-paste-browser.cjs', 'scripts/test-h5-tui-wheel-browser.cjs', 'scripts/test-h5-wheel-stuck-browser.cjs',
         'scripts/test-h5-warm-terminals-browser.cjs', 'scripts/test-h5-compact-draft-browser.cjs', 'scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-deepseek-recent-e2e-browser.cjs', 'scripts/test-h5-continue-drafts-browser.cjs',
-        'scripts/test-h5-initial-command-browser.cjs', 'scripts/test-h5-translate-append-browser.cjs', 'scripts/test-h5-peek-after-switch-browser.cjs',
+        'scripts/test-h5-initial-command-browser.cjs', 'scripts/test-h5-translate-append-browser.cjs', 'scripts/test-h5-translate-review-browser.cjs', 'scripts/test-h5-peek-after-switch-browser.cjs',
         'scripts/test-h5-viewport-collapse-browser.cjs', 'scripts/test-h5-open-link-browser.cjs', 'scripts/test-h5-open-terminal-link-browser.cjs',
         'scripts/test-h5-file-links-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-h5-pane-composer-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs',
         'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',

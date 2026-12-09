@@ -152,8 +152,9 @@ async function testPhone(browser, width) {
   await backToList(page);
   await openGroup(page, 'apps');
   assert.equal(await page.locator('#h5-settings-page-title').textContent(), 'Apps');
-  await page.locator('#h5-sec-vpn').waitFor();
-  assert.deepEqual(await page.locator('#h5-set-apps .h5-setting-subheading').allTextContents(), ['iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)']);
+  // The VPN and skip-rules cards moved into the Android app: the Android part says so in one line.
+  await page.locator('#h5-android-app-moved').waitFor();
+  assert.deepEqual(await page.locator('#h5-set-apps .h5-setting-subheading').allTextContents(), ['iPhone app', 'Android app']);
   await assertFits(page, `${width} Apps`);
   await backToList(page);
   await openGroup(page, 'plugin-management');
@@ -299,7 +300,7 @@ async function testWide(browser) {
   // Each group shows its cards, at most 720px wide, as elevated cards.
   const expected = {
     info: ['Working directory', 'Public address', 'Claude Code'],
-    apps: ['iPhone app', 'Android app', 'Skip ads: rules', 'VPN (Android app)'],
+    apps: ['iPhone app', 'Android app'],
     'plugin-management': ['Plugins', 'Browser extension', 'Agent skills'],
     'sound-vibration': ['Vibration on key taps', 'Reminders on this device'],
     connection: ['Link a device', 'Environment', 'Advanced'],
@@ -316,7 +317,7 @@ async function testWide(browser) {
     await openGroup(page, id);
     if (id === 'connection') await page.locator('#h5-peer-fs-enabled').waitFor();
     if (id === 'claude') await page.locator('#h5-shared-rules-state').waitFor();
-    if (id === 'apps') await page.locator('#h5-sec-vpn').waitFor();
+    if (id === 'apps') await page.locator('#h5-android-app-moved').waitFor();
     assert.deepEqual(await page.locator(`#h5-set-${id} h3.h5-setting-subheading`).allTextContents(), headings, `${id}: its cards`);
     const cards = await page.locator(`#h5-set-${id} .h5-setting-card`).evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().height > 0).map(node => ({ width: node.getBoundingClientRect().width, radius: getComputedStyle(node).borderTopLeftRadius, shadow: getComputedStyle(node).boxShadow !== 'none' })));
     assert.ok(cards.length >= headings.length - 1, `${id}: cards`);

@@ -5,7 +5,7 @@
 //   createVpnEngineCoreRouter, mounted at /api/android-app/vpn-engine-core:
 //     GET  /   the status of the VPN screen: { enabled, serves_apps, supported, has_profile, core: { state, version, percent?, error? }, twin,
 //              phone_vpn_on, error, nodes }
-//     PUT  /   { enabled: boolean } (POST too: the app has no PATCH): the switch "Test nodes and download rule sets on the main engine", shared by every
+//     PUT  /   { enabled: boolean } (POST too: the app has no PATCH): the switch "Test nodes on the main engine", shared by every
 //              engine through the vpn setting; the answer is the status. Needs X-Requested-With like the app's other writes.
 //   createVpnNodesRouter, mounted at /api/android-app/vpn-nodes:
 //     GET  /   { enabled, testing, groups: { group: proxy }, at, tested_ago_s }: the choice of the engine's last test, for a VPN start and an event

@@ -501,7 +501,7 @@ Total: up %3$s, down %4$s</string>
     <string name="vpn_select_failed">The core did not take the proxy.</string>
     <string name="vpn_section_log">Log</string>
     <string name="vpn_section_engine">Main engine</string>
-    <string name="vpn_engine_switch">Test nodes and download rule sets on the main engine</string>
+    <string name="vpn_engine_switch">Test nodes on the main engine</string>
     <string name="vpn_engine_switch_detail">%1$s connects to your nodes to test them. A provider that limits devices may count it as one.</string>
     <string name="vpn_engine_core">The engine\'s core</string>
     <string name="vpn_engine_nodes">Node tests</string>

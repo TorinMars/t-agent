@@ -6,7 +6,7 @@
 //
 // - The stored value: { subscription_url, update_hours, apps, engine_core? } (update_hours: 0 = manual, 6, 12, 24 (default) or 48; apps: { mode: 'all' | 'allow' |
 //   'deny', packages }, the apps the VPN carries, chosen on the phone and sent to the engine, so every device has the same choice; engine_core: false while the
-//   switch "Test nodes and download rule sets on the main engine" is off, absent while it is on, the default: docs/design/vpn-engine-core.md).
+//   switch "Test nodes on the main engine" is off, absent while it is on, the default: docs/design/vpn-engine-core.md).
 // - The cache: { url_hash, text, sha256, updated_at, checked_at, proxies, groups, error } (encrypted: the profile holds the keys of the proxies). `updated_at` is the
 //   time of the last good fetch, `checked_at` of the last attempt, `error` the last failure ({ message, at }) or null. A cache made for another address is ignored.
 // - The page never gets the address or the profile: `view` gives a hint of the address (its scheme and host, and its last 4 characters), the time, the counts of

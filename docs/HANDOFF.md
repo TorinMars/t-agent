@@ -95,6 +95,19 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 - Proved: Go tests of `certs` on the Mac (Android file format, chain verification, env kept), a real AOSP CA file parsed by Go, the linux/arm64 build, the APK build. The linux-only test (Go's own pool through SSL_CERT_DIR) only compiles here.
 - NOT verified on a device: the VPN starts and the geo download works; the log line shows N above 100; the default encrypted DNS resolves; a TLS proxy connects; capture's upstream HTTPS works.
 
+## VPN node tests on the main engine (v2.237.0, task 315)
+
+- Built: the main engine downloads the pinned official mihomo v1.19.34 into `<data home>/vpn-core/` (both hashes checked) and runs a twin of the phone's core without any inbound while a phone's poll says `vpn=1`. The twin tests the url-test and fallback groups and pushes the choice as `vpn-nodes`. The phone pins the choice with its own periodic checks off, and runs its own round after 30 quiet minutes. There is a switch and a "Main engine" section on the VPN screen. `docs/design/vpn-engine-core.md`.
+- Proved: `test/vpn-core.test.js` (unit tests), the opt-in real run `TAGENT_VPN_CORE_REAL=1 npm run test:quick -- --timeout 600 test/vpn-core-real.test.js` on this Mac (the real program, local nodes), the JVM tests (`EngineNodesTest` and others), and the APK build.
+- NOT verified (no device; the app side ran only as unit tests):
+  - the phone's poll carries `vpn=1` and the twin starts on the real engine;
+  - the pins hold, and a dead pinned node is still left by the phone's core;
+  - the "This phone" line after 30 quiet minutes and the own round at a poll's end or screen on;
+  - the Battery counters;
+  - fewer radio wake-ups with the screen off.
+- Watch: Clash Verge (`verge-mihomo`) runs on T01. The status reports `host_proxy` and the screen says "T01 runs its own proxy". Its TUN mode, when on, makes the engine's delays describe the path through it.
+- Not yet: mirroring the rule sets, node sets and geo files from the engine (the routes `vpn-files` and `vpn-file`, the event `vpn-files`, the phone's mirror and the `type: file` rewrite). Until then the switch says only "Test nodes on the main engine", and the phone downloads them itself as before.
+
 ## Android VPN: T-Agent itself goes through its own VPN (v2.229.0)
 
 - Built: T-Agent is an app like any other in the VPN's app choice (all apps includes it, "all except" can exclude it, "only selected" includes it when ticked; the picker lists it). The core keeps its own sockets out of the tunnel: `apps/android/core/protect` sets mihomo's `dialer.DefaultSocketHook`, sends each socket's descriptor over `noBackup/vpn/protect.sock` (SCM_RIGHTS) to `ProtectServer`, which checks the peer (app UID and the core's pid), calls `VpnService.protect` and answers one byte; a refusal or no answer within 2 seconds fails the connection. "The protect socket" in `docs/design/android-vpn.md`.

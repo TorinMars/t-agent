@@ -7,7 +7,7 @@
 // NOTICE_MAX_AGE_MS. A notice is relayed to another linked engine only before it is made (services/attention-relay.js relays the delivery, not the notice).
 //
 // A notice (the contract the app reads, keep it exact; core/Notices.kt parses it):
-//   { seq, at, kind: 'item' | 'direct' | 'test', title, text, from, status, key, target, scheduled }
+//   { seq, at, kind: 'item' | 'direct' | 'test', title, text, from, status, key, target, scheduled, mode }
 //   seq        a whole number, one higher for every notice of this owner in this server process (the first is 1)
 //   at         when it was pushed, ISO 8601
 //   title      one line, at most 200 characters
@@ -17,6 +17,9 @@
 //   key        what the notification is kept under for kind 'item' ('local:12'): the same key updates one notification instead of stacking; else null
 //   target     what a tap opens: a page path of the engine ('/...') or an absolute http(s) address without a user name or password, or null
 //   scheduled  true for a scheduled reminder that came due (the channel "Needs you"), else false
+//   mode       'message' (a notification) or 'call' (an alert that rings like an incoming call: the channel "Calls", a call screen); a notice of an older
+//              engine has no mode and counts as a message, and an app of a version before calls ignores the field and shows a normal notification.
+//              A direct message is always a message.
 //
 // The connection: every poll of an app (user agent `T-AgentAndroid/<version>`, the device name in the header `X-T-Agent-Device`) is noted. The notifier
 // is ready while a poll is open or one ended less than CONNECTED_GRACE_MS ago (the app asks again at once, so a gap is short).
@@ -29,6 +32,7 @@ const WAIT_MAX_SECONDS = 30;
 const DEVICES_MAX = 20;
 const DEVICE_FORGET_MS = 30 * 24 * 60 * 60 * 1000;
 const KINDS = ['item', 'direct', 'test'];
+const MODES = ['message', 'call'];
 const LIMITS = Object.freeze({ title: 200, text: 500, from: 80, status: 40, key: 64, target: 2000, device: 60, version: 20 });
 const AGENT = /T-AgentAndroid\/(\S+)/;
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
@@ -61,6 +65,7 @@ function normalizeNotice(input = {}, { seq, at } = {}) {
     key: item ? cleanLineOrNull(input.key, LIMITS.key) : null,
     target: cleanTarget(input.target),
     scheduled: item && input.scheduled === true,
+    mode: input.kind !== 'direct' && input.mode === 'call' ? 'call' : 'message',
   };
 }
 
@@ -189,5 +194,5 @@ const defaultNotices = () => { if (!shared) shared = createAndroidNotices(); ret
 
 module.exports = {
   createAndroidNotices, defaultNotices, normalizeNotice, appFromHeaders, cleanTarget,
-  NOTICES_MAX, NOTICE_MAX_AGE_MS, CONNECTED_GRACE_MS, WAIT_MAX_SECONDS, LIMITS, KINDS,
+  NOTICES_MAX, NOTICE_MAX_AGE_MS, CONNECTED_GRACE_MS, WAIT_MAX_SECONDS, LIMITS, KINDS, MODES,
 };

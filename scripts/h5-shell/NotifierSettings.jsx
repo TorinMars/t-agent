@@ -25,9 +25,17 @@ const MODE_LABELS = { off: 'Off', message: 'Message', call: 'Call' };
 const modesFor = (data, notifier) => (Array.isArray(notifier.modes) && notifier.modes.length ? notifier.modes : data.modes || ['message', 'call', 'off']);
 const OUTCOME_LABELS = {
   sent: 'Sent', fallback_sent: 'Sent as a message (the call failed)', call_failed: 'Call failed', call_timeout: 'Rang, no answer', call_answered: 'Answered',
-  call_declined: 'Declined', call_scheduled: 'Call planned', message_scheduled: 'Message planned', cancelled: 'Not sent: it changed before the wait ended', duplicate: 'Skipped: sent less than 10 minutes ago', quiet_hours: 'Skipped: quiet hours',
+  call_declined: 'Declined', call_sent: 'Call sent to the phone', call_scheduled: 'Call planned', message_scheduled: 'Message planned', cancelled: 'Not sent: it changed before the wait ended', duplicate: 'Skipped: sent less than 10 minutes ago', quiet_hours: 'Skipped: quiet hours',
   rate_limited: 'Skipped: hourly limit reached', skipped: 'Skipped: not set up', error: 'Error', foreground: 'Skipped: the session was open on screen',
   relayed: 'Sent through the sender device', relay_failed: 'Not sent: the sender device could not send it', relay_offline: 'Not sent: the sender device is offline',
+};
+// One line of the recent list for the outcome of an entry. A delivery relayed to the sender device also says what the sender did with it when that is more than
+// a plain send ("Call sent to the phone", "Sent as a message (the call failed)"), and a call that did not happen says why (what the notifier answered).
+const outcomeLabel = entry => {
+  const base = (entry.item_id === null && DIRECT_OUTCOME_LABELS[entry.outcome]) || OUTCOME_LABELS[entry.outcome] || entry.outcome;
+  const sent = entry.outcome === 'relayed' && entry.detail && entry.detail !== 'sent' ? OUTCOME_LABELS[entry.detail] : '';
+  if (sent) return `${t(base)} (${t(sent)})`;
+  return entry.outcome === 'call_failed' && entry.detail ? `${t(base)} (${t(String(entry.detail).slice(0, 120))})` : t(base);
 };
 // A direct message of an agent session (tcli notify; item_id null in the recent list) is deduped for a minute, not 10.
 const DIRECT_OUTCOME_LABELS = { duplicate: 'Skipped: the same message was sent less than a minute ago' };
@@ -284,6 +292,9 @@ function RulesPart({ data, onChanged }) {
           {modesFor(data, notifier).map(mode => <option key={mode} value={mode}>{t(MODE_LABELS[mode] || mode)}</option>)}
         </TextField>
       )))}
+      {notifiers.some(notifier => notifier.name === 'android' && modesFor(data, notifier).includes('call')) ? (
+        <Hint id="h5-notify-android-call">{t('Call for the Android app rings like a phone call on the phone and shows over the lock screen. Use it for what you must not miss. The app must be updated and connected; otherwise a message is sent.')}</Hint>
+      ) : null}
       <Hint id="h5-notify-foreground">{t('No message while the session is open on a screen you used in the last 5 minutes.')}</Hint>
       {form.messageDelay === null ? null : (
         <>
@@ -320,7 +331,7 @@ function RulesPart({ data, onChanged }) {
           <Box id="h5-notify-recent" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
             {data.recent.slice(0, 10).map((entry, index) => (
               <Typography key={index} variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                {`${new Date(entry.at).toLocaleString()} · ${entry.item_id === null ? t('Agent message') : `#${entry.item_id} ${t(STATUS_LABELS[entry.status] || entry.status)}`} · ${t((entry.item_id === null && DIRECT_OUTCOME_LABELS[entry.outcome]) || OUTCOME_LABELS[entry.outcome] || entry.outcome)}${entry.via ? ` · ${t(`Through ${entry.via}`)}` : ''}${entry.origin ? ` · ${t(`From ${entry.origin}`)}` : ''}`}
+                {`${new Date(entry.at).toLocaleString()} · ${entry.item_id === null ? t('Agent message') : `#${entry.item_id} ${t(STATUS_LABELS[entry.status] || entry.status)}`} · ${outcomeLabel(entry)}${entry.via ? ` · ${t(`Through ${entry.via}`)}` : ''}${entry.origin ? ` · ${t(`From ${entry.origin}`)}` : ''}`}
               </Typography>
             ))}
           </Box>

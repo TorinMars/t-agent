@@ -22,6 +22,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Strong alerts (the mode "Call" of the Android notifier) ring like an incoming call and show a call screen over the lock screen (IncomingCallActivity). Android 14 and
+         later may need the person's allowance for this (App settings links to it). Do Not Disturb access is never asked for. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- The VPN (MihomoVpnService.kt, docs/design/android-vpn.md) runs as a foreground service of the type systemExempted (Android 14's type for VPN apps). The consent to
          set up a VPN is asked by Android itself (VpnService.prepare), not by a permission here. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
@@ -97,6 +100,20 @@
             android:name=".NotificationService"
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
+
+        <!-- The call screen of a strong alert: the full-screen intent of the call notification. It turns the screen on and shows over the lock screen in code
+             (setShowWhenLocked, setTurnScreenOn), and stays out of the recent apps. -->
+        <activity
+            android:name=".IncomingCallActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="" />
+
+        <!-- "Decline" on the call notification. -->
+        <receiver
+            android:name=".CallDeclineReceiver"
+            android:exported="false" />
 
         <!-- The accessibility service that taps "Skip" on an app's opening ad and closes the pop-ups of a rule file (SkipAdService.kt, "Skipping splash ads and
              pop-ups" in docs/design/android-app.md). Android lets only the person turn it on. exported="true" with the BIND_ACCESSIBILITY_SERVICE permission is the

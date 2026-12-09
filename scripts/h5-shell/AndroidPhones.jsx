@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { Pill, api, t } from './common.jsx';
-import { Hint, MinorHeading } from './Form.jsx';
+import { Actions, Feedback, Hint, MinorHeading, failure, useFeedback } from './Form.jsx';
 import { phoneRows } from './android-phones-model.mjs';
 
 // The part of the "Android app" notifier page that the page draws itself (manifest `customUi: "android"`): the phones that have been connected to this
@@ -14,6 +15,8 @@ const POLL_MS = 10_000;
 export default function AndroidPhones() {
   const [rows, setRows] = useState(null); // null until read
   const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [feedback, say] = useFeedback();
   useEffect(() => {
     let live = true;
     let timer = null;
@@ -27,6 +30,18 @@ export default function AndroidPhones() {
     void load();
     return () => { live = false; clearTimeout(timer); };
   }, []);
+  // "Test call": a call notice (the phone rings like an incoming call) through this engine, or through the linked engine that has the app.
+  const testCall = async () => {
+    setBusy(true);
+    try {
+      const result = await api('POST', '/api/attention-notify/android/test', { kind: 'call' });
+      // A linked engine of a version before calls sends its test message instead (its answer is not `call_sent`): say so, not "call sent".
+      const relayedMessage = result.via && result.outcome !== 'call_sent';
+      say(result.ok === false ? `${t('Test failed')}: ${t(result.message || '')}`
+        : relayedMessage ? `Sent as a test message through ${result.via}: that engine needs an update before the phone can ring`
+          : result.via ? `Test call sent through ${result.via}` : result.message || 'Test call sent', result.ok === false);
+    } catch (error) { say(failure(error), true); } finally { setBusy(false); }
+  };
   return (
     <Box id="h5-android-phones" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <MinorHeading>{t('Phones')}</MinorHeading>
@@ -41,6 +56,11 @@ export default function AndroidPhones() {
           {row.connected ? <Pill className="h5-android-phone-chip" label={t('Connected')} tone="success" /> : null}
         </Box>
       ))}
+      <Actions>
+        <Button id="h5-android-test-call" disabled={busy} onClick={() => void testCall()}>{t('Test call')}</Button>
+      </Actions>
+      <Feedback id="h5-android-test-call-feedback" feedback={feedback} />
+      <Hint>{t('Test call rings the phone like an incoming call, the way the Call mode of the rules does. It needs a connected phone with an updated app.')}</Hint>
       <Hint>{t('A message about a task is shown on a phone connected to this engine. When this engine has no phone, it is sent through a linked engine that has one.')}</Hint>
     </Box>
   );

@@ -37,8 +37,8 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
       window.emailConfig = { name: 'email', enabled: true, schema: emailSchema, test: true, customUi: null, values: { provider: 'gmail', fromName: 'T-Agent', security: 'ssl', password: { set: false } } };
       setInterval(() => { const accept = document.getElementById('h5-confirm-accept'); if (accept) accept.click(); }, 20); // the one confirm dialog (Confirm.jsx) is accepted at once
       const rules = { statuses: ['waiting_user', 'failed', 'review'], modes: {}, messageDelayMinutes: 3, callDelayMinutes: 0, quietHours: { enabled: false, start: '22:00', end: '08:00', timeZone: '' }, rateLimit: { message: 20, call: 6 }, publicUrl: '', agentMessages: true };
-      window.server = { recent: [{ at: '2026-11-12T10:05:00.000Z', notifier: 'telegram', item_id: null, kind: 'direct', mode: 'message', outcome: 'duplicate' }, { at: '2026-11-12T10:04:00.000Z', notifier: 'telegram', item_id: null, kind: 'direct', mode: 'message', outcome: 'relayed', via: 'T01', detail: 'sent' }, { at: '2026-11-12T10:03:00.000Z', notifier: 'telegram', item_id: 5, status: 'waiting_user', mode: 'message', outcome: 'cancelled', detail: 'the status changed' }, { at: '2026-11-12T10:01:00.000Z', notifier: 'telegram', item_id: 5, status: 'waiting_user', mode: 'message', outcome: 'message_scheduled', detail: '3 min' }, { at: '2026-11-12T10:00:00.000Z', notifier: 'telegram', item_id: 4, status: 'review', mode: 'message', outcome: 'foreground', detail: 'the session is open on screen' }], rules, tg: { loggedIn: false, step: 'none', apiId: null, hasApiHash: false, phone: '', account: null, target: null, callSeconds: 30 } };
-      const view = () => ({ rules: server.rules, statuses: ['todo', 'working', 'waiting_user', 'review', 'done', 'failed', 'cancelled'], modes: ['message', 'call', 'off'], notifiers: [{ name: 'telegram', label: 'Telegram', configFields: [], status: server.tg }, { name: 'email', label: 'Email', configFields: [], modes: ['message', 'off'], status: { configured: false, summary: 'Not set up' } }], recent: server.recent || [] });
+      window.server = { recent: [{ at: '2026-11-12T10:08:00.000Z', notifier: 'android', item_id: 6, status: 'waiting_user', mode: 'call', outcome: 'relayed', via: 'T01', detail: 'call_sent' }, { at: '2026-11-12T10:07:00.000Z', notifier: 'android', item_id: 6, status: 'waiting_user', mode: 'call', outcome: 'relayed', via: 'K01', detail: 'fallback_sent' }, { at: '2026-11-12T10:06:00.000Z', notifier: 'android', item_id: 7, status: 'waiting_user', mode: 'call', outcome: 'call_failed', detail: 'The Android app needs an update before it can ring' }, { at: '2026-11-12T10:05:00.000Z', notifier: 'telegram', item_id: null, kind: 'direct', mode: 'message', outcome: 'duplicate' }, { at: '2026-11-12T10:04:00.000Z', notifier: 'telegram', item_id: null, kind: 'direct', mode: 'message', outcome: 'relayed', via: 'T01', detail: 'sent' }, { at: '2026-11-12T10:03:00.000Z', notifier: 'telegram', item_id: 5, status: 'waiting_user', mode: 'message', outcome: 'cancelled', detail: 'the status changed' }, { at: '2026-11-12T10:01:00.000Z', notifier: 'telegram', item_id: 5, status: 'waiting_user', mode: 'message', outcome: 'message_scheduled', detail: '3 min' }, { at: '2026-11-12T10:00:00.000Z', notifier: 'telegram', item_id: 4, status: 'review', mode: 'message', outcome: 'foreground', detail: 'the session is open on screen' }], rules, tg: { loggedIn: false, step: 'none', apiId: null, hasApiHash: false, phone: '', account: null, target: null, callSeconds: 30 } };
+      const view = () => ({ rules: server.rules, statuses: ['todo', 'working', 'waiting_user', 'review', 'done', 'failed', 'cancelled'], modes: ['message', 'call', 'off'], notifiers: [{ name: 'telegram', label: 'Telegram', configFields: [], status: server.tg }, { name: 'email', label: 'Email', configFields: [], modes: ['message', 'off'], status: { configured: false, summary: 'Not set up' } }, { name: 'android', label: 'Android app', configFields: [], modes: ['message', 'call', 'off'], status: { configured: true, summary: 'Pixel 8 is connected' } }], recent: server.recent || [] });
       window.svgOf = n => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="${n}" height="10" fill="#000"/></svg>`;
       window.fetch = async (url, options = {}) => {
         const method = options.method || 'GET';
@@ -55,6 +55,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
         if (url === '/api/attention/plugins/widget/test') return reply({ ok: false, message: widgetOff });
         if (url === '/api/attention/plugins/android/config' && method === 'GET') return reply(androidConfig);
         if (url === '/api/attention/plugins/android/config' && method === 'PUT') { androidConfig.enabled = body.enabled !== undefined ? body.enabled : androidConfig.enabled; return reply(androidConfig); }
+        if (url === '/api/attention-notify/android/test') return reply(body.kind === 'call' ? { ok: true, outcome: 'call_sent', message: 'Test call sent to the Android app' } : { ok: true, outcome: 'sent' });
         if (url === '/api/attention/plugins/android/test') return reply({ ok: true, message: 'Test notification sent to the Android app' });
         if (url === '/api/android-notices/devices') return reply({ devices: androidPhones });
         if (url === '/api/attention/plugins/email/config' && method === 'GET') return reply(emailConfig);
@@ -156,6 +157,10 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.ok(recentText.includes('Agent message · Sent through the sender device · Through T01'), recentText);
     assert.ok(recentText.includes('Agent message · Skipped: the same message was sent less than a minute ago'), recentText);
     assert.ok(!recentText.includes('#null'), recentText);
+    // A call of the Android app: what the sender did with it (it rang, or it became a message), and why a call did not happen.
+    assert.ok(recentText.includes('#6 Needs you · Sent through the sender device (Call sent to the phone) · Through T01'), recentText);
+    assert.ok(recentText.includes('#6 Needs you · Sent through the sender device (Sent as a message (the call failed)) · Through K01'), recentText);
+    assert.ok(recentText.includes('#7 Needs you · Call failed (The Android app needs an update before it can ring)'), recentText);
     // The agent messages switch: echoed (on), with its hint.
     assert.equal(await page.locator('#h5-notify-agent-messages').isChecked(), true);
     assert.equal(await page.locator('label:has(#h5-notify-agent-messages)').textContent(), 'Let agent sessions send messages (tcli notify)');
@@ -170,6 +175,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.selectOption('#h5-notify-mode-telegram-waiting_user', 'call');
     await page.selectOption('#h5-notify-mode-telegram-review', 'off');
     await page.selectOption('#h5-notify-mode-email-review', 'off');
+    await page.selectOption('#h5-notify-mode-android-review', 'off');
     await page.fill('#h5-notify-delay', '5');
     await page.fill('#h5-notify-message-delay', '10');
     await page.locator('#h5-notify-quiet').check();
@@ -198,10 +204,21 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.deepEqual(await page.locator('#h5-notify-mode-telegram-waiting_user option').evaluateAll(options => options.map(option => option.value)), ['message', 'call', 'off']);
     assert.equal(saved.modes.email.waiting_user, 'message');
     assert.equal(saved.modes.email.done, 'off');
+    // The Android app can ring: its choices are Message, Call and Off (what its manifest allows), with the hint that says what Call does there.
+    assert.deepEqual(await page.locator('#h5-notify-mode-android-waiting_user option').evaluateAll(options => options.map(option => [option.value, option.textContent])), [['message', 'Message'], ['call', 'Call'], ['off', 'Off']]);
+    assert.match(await page.locator('#h5-notify-android-call').textContent(), /^Call for the Android app rings like a phone call on the phone and shows over the lock screen/);
+    assert.equal(saved.modes.android.waiting_user, 'message');
+    await page.selectOption('#h5-notify-mode-android-waiting_user', 'call');
+    await page.locator('#h5-notify-save').click();
+    await page.waitForFunction(() => window.calls.filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').length === 2);
+    await page.waitForFunction(() => /Saved/.test(document.querySelector('#h5-notify-feedback').textContent));
+    const androidCall = (await notifyCalls()).filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').at(-1).body;
+    assert.equal(androidCall.modes.android.waiting_user, 'call');
+    await page.selectOption('#h5-notify-mode-android-waiting_user', 'message');
     // Saving again without touching anything keeps the delay and the quiet hours echoed from the rules.
     await page.selectOption('#h5-notify-mode-email-failed', 'off');
     await page.locator('#h5-notify-save').click();
-    await page.waitForFunction(() => window.calls.filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').length === 2);
+    await page.waitForFunction(() => window.calls.filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').length === 3);
     await page.waitForFunction(() => /Saved/.test(document.querySelector('#h5-notify-feedback').textContent));
     const again = (await notifyCalls()).filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').at(-1).body;
     assert.equal(again.callDelayMinutes, '5');
@@ -321,6 +338,10 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.locator('.h5-plugin-config[data-name="android"] .h5-plugin-config-save').count(), 0, 'no form: nothing to save');
     await page.locator('.h5-plugin-config[data-name="android"] .h5-plugin-config-test').tap();
     await page.locator('#h5-plugin-config-feedback-android', { hasText: 'Test notification sent to the Android app' }).waitFor();
+    // "Test call": a test call through the notifier's own test route, answered in the card.
+    await page.locator('#h5-android-test-call').tap();
+    await page.locator('#h5-android-test-call-feedback', { hasText: 'Test call sent to the Android app' }).waitFor();
+    assert.deepEqual((await page.evaluate(() => window.calls.filter(call => call.url === '/api/attention-notify/android/test'))).map(call => call.body), [{ kind: 'call' }]);
     const androidBox = await page.locator('#h5-android-phones').boundingBox();
     assert.ok(androidBox.x >= 0 && androidBox.x + androidBox.width <= WIDTH, `the phones fit the phone width: ${JSON.stringify(androidBox)}`);
     assert.deepEqual(errors, []);

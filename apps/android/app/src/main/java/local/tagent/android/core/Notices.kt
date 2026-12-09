@@ -21,6 +21,8 @@ data class Notice(
     val target: String?,
     /** A scheduled reminder that came due. */
     val scheduled: Boolean,
+    /** `message` (a notification) or `call` (a strong alert that rings like an incoming call: [Calls]). A notice of an older engine has none: a message. */
+    val mode: String = Notices.MODE_MESSAGE,
 )
 
 /** What one poll answered. */
@@ -37,7 +39,7 @@ sealed class PollAnswer {
     }
 }
 
-/** The three channels of the app's notifications; [id] is the Android channel id. */
+/** The channels of the app's notices; [id] is the Android channel id. */
 enum class NoticeChannel(val id: String) {
     /** High importance: an item that needs the person, and a scheduled reminder. */
     NEEDS_YOU("needs_you"),
@@ -47,6 +49,9 @@ enum class NoticeChannel(val id: String) {
 
     /** Default importance: a message of an agent, and the test. */
     MESSAGES("messages"),
+
+    /** High importance, the ringtone: a strong alert that rings like an incoming call (a notice of the mode `call`). */
+    CALLS("calls"),
 }
 
 object Notices {
@@ -58,6 +63,8 @@ object Notices {
     const val KEY_MAX = 64
     const val TARGET_MAX = 2000
     private val KINDS = setOf("item", "direct", "test")
+    const val MODE_MESSAGE = "message"
+    const val MODE_CALL = "call"
 
     /** The long poll's address: `<base>/api/android-notices?wait=25` with `after` once a seq is known. */
     fun pollUrl(base: String, after: Long?, waitSeconds: Int = 25): String =
@@ -107,6 +114,8 @@ object Notices {
             key = if (kind == "item") line(map["key"], KEY_MAX).ifEmpty { null } else null,
             target = line(map["target"], TARGET_MAX).ifEmpty { null },
             scheduled = kind == "item" && map["scheduled"] == true,
+            // A direct message is never a call; anything but the exact word is a message (an older engine sends no mode).
+            mode = if (kind != "direct" && map["mode"] == MODE_CALL) MODE_CALL else MODE_MESSAGE,
         )
     }
 
@@ -140,10 +149,11 @@ object Notices {
     }
 
     /**
-     * The channel of a notice: an item that needs the person (`waiting_user`) or a scheduled reminder is "Needs you"; any other item is "Updates"; a
-     * message of an agent and the test are "Messages".
+     * The channel of a notice: a call is "Calls"; an item that needs the person (`waiting_user`) or a scheduled reminder is "Needs you"; any other item is
+     * "Updates"; a message of an agent and the test are "Messages".
      */
     fun channelFor(notice: Notice): NoticeChannel = when {
+        notice.mode == MODE_CALL -> NoticeChannel.CALLS
         notice.kind != "item" -> NoticeChannel.MESSAGES
         notice.scheduled || notice.status == "waiting_user" -> NoticeChannel.NEEDS_YOU
         else -> NoticeChannel.UPDATES
@@ -154,6 +164,7 @@ object Notices {
         NoticeChannel.NEEDS_YOU -> "T-Agent: something needs you"
         NoticeChannel.UPDATES -> "T-Agent: a task has an update"
         NoticeChannel.MESSAGES -> "T-Agent: new message"
+        NoticeChannel.CALLS -> "T-Agent: something needs you"
     }
 
     /** The first id of a notification of a notice; 1 to 99 are the app's own (the live connection, the group, sign in again). */
@@ -168,6 +179,9 @@ object Notices {
     const val ID_CONNECTION = 1
     const val ID_GROUP = 2
     const val ID_SIGNED_OUT = 3
+
+    /** The one notification of the call that rings now (a second call replaces it). */
+    const val ID_CALL = 4
 
     /**
      * One notification per item: the same key gives the same id, so a new status of the item updates the notification instead of stacking another.

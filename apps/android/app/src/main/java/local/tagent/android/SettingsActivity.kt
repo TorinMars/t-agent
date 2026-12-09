@@ -25,8 +25,10 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.AppUpdate
+import local.tagent.android.core.Calls
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.Json
+import local.tagent.android.core.Notice
 import local.tagent.android.core.Notices
 import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.OemHint
@@ -279,6 +281,15 @@ class SettingsActivity : AppCompatActivity() {
                 row(getString(R.string.settings_notify_oem), getString(R.string.settings_notify_oem_detail)) { openAppDetails() }
             }
             row(getString(R.string.settings_notify_test), getString(R.string.settings_notify_test_detail)) { sendTest() }
+            // Strong alerts ring like an incoming call ("Calls" in "Notifications" of docs/design/android-app.md).
+            if (Calls.needsFullScreenGrant(Build.VERSION.SDK_INT, Notifier(this).canUseFullScreen())) {
+                val grant = row(getString(R.string.settings_call_fullscreen), getString(R.string.settings_call_fullscreen_detail)) { openFullScreenSettings() }
+                grant.action.visibility = View.VISIBLE
+                grant.action.setText(R.string.settings_notify_open)
+                grant.action.setOnClickListener { openFullScreenSettings() }
+            }
+            row(getString(R.string.settings_call_test), getString(R.string.settings_call_test_detail)) { testCall() }
+            row(getString(R.string.settings_call_oem), getString(R.string.settings_call_oem_detail)) { openAppDetails() }
         } finally {
             parent = null
         }
@@ -425,6 +436,26 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun openNotificationSettings() {
         startSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }
+
+    @android.annotation.SuppressLint("InlinedApi")
+    private fun openFullScreenSettings() {
+        startSettings(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+    }
+
+    /** Rings this phone with a local test call: no engine is asked (the engine's own test call is the button of the page). */
+    private fun testCall() {
+        val notifier = Notifier(this)
+        if (!notifier.allowed()) {
+            Toast.makeText(this, R.string.settings_notify_blocked, Toast.LENGTH_SHORT).show()
+            return
+        }
+        notifier.createChannels()
+        val notice = Notice(
+            0, java.time.Instant.now().toString(), "test", getString(R.string.settings_call_test_title), getString(R.string.settings_call_test_text),
+            null, null, null, null, false, Notices.MODE_CALL,
+        )
+        CallRinger.ring(this, notice, store.engine?.urls ?: emptyList())
     }
 
     private fun openAppDetails() {

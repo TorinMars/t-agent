@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import local.tagent.android.core.AddressCycle
 import local.tagent.android.core.Backoff
+import local.tagent.android.core.Calls
 import local.tagent.android.core.DeviceName
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.NoticeLimits
@@ -253,7 +254,9 @@ class NotificationService : Service() {
         if (answer is PollAnswer.Notices) {
             for (notice in NoticeLimits.toShow(NoticeSeq.fresh(saved, answer.notices))) {
                 try {
-                    notifier.show(notice, bases)
+                    // A new notice of the item that rings stops the ringing; a call rings, anything else is a notification.
+                    CallRinger.noticeCame(this, notice)
+                    if (Calls.isCall(notice)) CallRinger.ring(this, notice, bases) else notifier.show(notice, bases)
                     shown = true
                 } catch (e: RuntimeException) {
                     // One notice that cannot be shown must not stop the others.

@@ -40,7 +40,7 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `browser_workflows_tombstones_v1` | system_state | shared | settings sync, group browser-workflows (the deleted workflows) | `services/browser-workflows.js` |
 | `browser_workflow_runs_v1` | system_state | shared | settings sync, group browser-workflows (the run records: the newest 10 of each workflow, none older than 30 days) | `services/browser-workflows.js` |
 | `android_skip_rules_v1` | system_state | shared | settings sync, group android-skip-rules (the Android app's rule sets, their switches and the apps where skipping is off; merged per set, per app and for the built-in switch, a deleted set is a tombstone) | `services/android-skip-rules.js` |
-| `vpn:<owner>` | system_state | shared | settings sync, group vpn (encrypted): the subscription address of the Android app's VPN profile and how often each engine fetches it | `services/vpn.js` |
+| `vpn:<owner>` | system_state | shared | settings sync, group vpn (encrypted): the subscription address of the Android app's VPN profile, how often each engine fetches it, and the apps the VPN carries | `services/vpn.js` |
 | `agent_report_v1:<id>` | system_state | shared | settings sync, group agent-reports (merged per report) | `services/agent-reports.js` |
 | `agent_reports_tombstones_v1` | system_state | shared | settings sync, group agent-reports (the removed and pruned reports) | `services/agent-reports.js` |
 | `ui_usage_v1` | system_state | shared | settings sync, group usage-record: the "Record button use" switch of the usage data | `services/ui-events.js` |

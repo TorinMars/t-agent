@@ -203,7 +203,7 @@ The conversion is a feature of its own, beside the convert-on-import: `POST /api
 
 ## VPN
 
-The app is to get a VPN with the bundled mihomo core; the subscription is entered once on the page and shared by the linked engines, and the engine serves the profile to the app (`GET /api/android-app/vpn-profile`). The server side exists; the phone side is not built yet. All of it is in [android-vpn.md](android-vpn.md).
+The app has a VPN that runs the official mihomo core as a program of its own: the subscription is entered once on the page and shared by the linked engines, the engine serves the profile to the app (`GET /api/android-app/vpn-profile`), the apps the VPN carries are chosen on the phone and kept by the engine (`/api/android-app/vpn-apps`), and the phone has a VPN screen (App settings, "VPN"), a Quick Settings tile and "Open source notices" (GPL-3.0). The app itself always connects directly. All of it is in [android-vpn.md](android-vpn.md).
 
 ## The mouse handle in the Android app
 

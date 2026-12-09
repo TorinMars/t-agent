@@ -59,7 +59,7 @@ import java.io.File
 
 /**
  * The one WebView of the app and everything around it: its settings, the navigation rule (the engine's own origin stays, other origins
- * open in the browser), the four messages of the page (the bridge), permissions for the microphone and camera, file choosers,
+ * open in the browser), the six messages of the page (the bridge) and the floating ball's scripts, permissions for the microphone and camera, file choosers,
  * downloads and the JavaScript dialogs. The activity supplies what needs it (permission and file chooser launchers) through [Host].
  */
 class WebPage(private val activity: AppCompatActivity, private val container: FrameLayout, private val host: Host) {
@@ -82,6 +82,9 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
         /** Starts a file chooser; [done] gets the result code and data. */
         fun launchChooser(intent: Intent, done: (Int, Intent?) -> Unit)
+
+        /** The page shows a terminal or none (`tagentBall`; a new page load is none): the floating ball's Mouse form follows it. */
+        fun onBallMessage(terminal: Boolean)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -203,7 +206,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         webView.destroy()
     }
 
-    // ---- The bridge: four messages from the page ----
+    // ---- The bridge: six messages from the page ----
 
     private fun registerBridge(rule: String?) {
         if (rule == null || rule == bridgeRule) return
@@ -229,7 +232,20 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             PageMessage.HideKeyboard -> hideKeyboard()
             PageMessage.AppSettings -> host.onSettingsRequested()
             is PageMessage.GestureArea -> setGestureArea(accepted.rect)
+            is PageMessage.Ball -> host.onBallMessage(accepted.terminal)
         }
+    }
+
+    // ---- The floating ball ("The bridge" in docs/design/android-floating-ball.md) ----
+
+    /**
+     * Runs one of the floating ball's scripts (core/FloatBall.kt `BallScript`: `window.TAMouse.receive` with fixed words and numbers) in the page,
+     * only while the web view shows the engine's own origin: another page never gets them.
+     */
+    fun runBallScript(script: String) {
+        val url = webView.url ?: return
+        if (server.isEmpty() || !Urls.sameOrigin(url, server)) return
+        webView.evaluateJavascript(script, null)
     }
 
     // ---- The mouse handle and the edge swipe ----
@@ -346,6 +362,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             failedMainFrame = false
+            host.onBallMessage(false) // a new page shows no terminal until it says so
         }
 
         override fun onPageFinished(view: WebView, url: String?) {

@@ -111,7 +111,7 @@ Kotlin, Android Views (no Compose), Material Components for Android in an MD2 th
 
 ## The page and the app
 
-The app registers five web message listeners (`WebViewCompat.addWebMessageListener`) with the server's origin as the only allowed origin; WebView puts each on the window under its name. The page finds a handler by name in WebKit's message handlers or on the window (`OpenLink.appHandler` in `public/js/open-link.js`, `appHaptic` in `key-haptics.mjs`), so one page serves the Mac, iPhone and Android apps.
+The app registers six web message listeners (`WebViewCompat.addWebMessageListener`) with the server's origin as the only allowed origin; WebView puts each on the window under its name. The page finds a handler by name in WebKit's message handlers or on the window (`OpenLink.appHandler` in `public/js/open-link.js`, `appHaptic` in `key-haptics.mjs`), so one page serves the Mac, iPhone and Android apps.
 
 | Listener | Body | The app |
 | --- | --- | --- |
@@ -120,6 +120,7 @@ The app registers five web message listeners (`WebViewCompat.addWebMessageListen
 | `tagentKeyboard` | `hide` | clears the focus and hides the input method |
 | `tagentApp` | `settings` | opens App settings |
 | `tagentGesture` | `none` or `x,y,width,height` (whole CSS pixels) | keeps the page's mouse handle free of the system's edge swipe ("The mouse handle in the Android app") |
+| `tagentBall` | `terminal` or `none` | whether a terminal is shown: the floating ball offers its Mouse form only then ("The bridge" in [android-floating-ball.md](android-floating-ball.md), which also has the other way, `window.TAMouse.receive`) |
 
 The app takes a message only from the main frame of the server's origin and only with these bodies (`UrlPolicy.pageMessage`; for `tagentGesture` the body must parse with `GestureRect.parse`: four whole numbers, each side 1 to 400). The page side: `hapticKind` is `app` (checked before the Vibration API), a send that closes the keyboard posts `hide`, the client kind is `android` ("Android app") for drafts and "Last viewed on" ([continue-and-drafts.md](continue-and-drafts.md)), the access log names the device "T-Agent Android App" and the login history "Signed in by the Android app with a pairing code".
 
@@ -218,6 +219,10 @@ The conversion is a feature of its own, beside the convert-on-import: `POST /api
 ## VPN
 
 The app has a VPN whose core (tagent-core: mihomo unmodified plus HTTP/HTTPS capture, GPL-3.0, built from `apps/android/core`) runs as a program of its own: the subscription is entered once on the page and shared by the linked engines, the engine serves the profile to the app (`GET /api/android-app/vpn-profile`), the apps the VPN carries are chosen on the phone and kept by the engine (`/api/android-app/vpn-apps`), and the phone has a VPN screen (App settings, "VPN"), a Quick Settings tile, HTTP/HTTPS capture (off by default, its data on the phone only) and "Open source notices" (GPL-3.0). The app itself is one of the apps the VPN can carry, like any other (the core takes its own sockets out of the tunnel through the protect socket). All of it is in [android-vpn.md](android-vpn.md).
+
+## The floating ball
+
+A second accessibility service, "T-Agent floating ball", apart from skipping ads: a ball over every app with three forms (Normal, Wheel, Mouse), and while it is on the page's mouse handle is hidden in the app. All of it is in [android-floating-ball.md](android-floating-ball.md).
 
 ## The mouse handle in the Android app
 

@@ -27,6 +27,7 @@ import com.google.android.material.switchmaterial.SwitchMaterial
 import local.tagent.android.core.AppUpdate
 import local.tagent.android.core.Calls
 import local.tagent.android.core.EngineStore
+import local.tagent.android.core.FloatBallSettings
 import local.tagent.android.core.Json
 import local.tagent.android.core.Notice
 import local.tagent.android.core.Notices
@@ -39,7 +40,7 @@ import local.tagent.android.core.UpdateCheckState
 import local.tagent.android.core.Urls
 
 /**
- * App settings: the engines, notifications, skipping of splash ads and pop-ups, this phone's lock, the version and the update, and sign out. It changes only the lock switch itself; the
+ * App settings: the engines, notifications, skipping of splash ads and pop-ups, the floating ball, this phone's lock, the version and the update, and sign out. It changes only the lock switch itself; the
  * other actions are returned to MainActivity as a result code, because the web view lives there.
  */
 class SettingsActivity : AppCompatActivity() {
@@ -80,6 +81,9 @@ class SettingsActivity : AppCompatActivity() {
 
     /** The "VPN" section: built again when this screen comes back (the VPN may have been turned on or off meanwhile). */
     private var vpnBox: LinearLayout? = null
+
+    /** The "Floating ball" section: built again when this screen comes back (the person turns its service on in Android's settings). */
+    private var ballBox: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -178,6 +182,12 @@ class SettingsActivity : AppCompatActivity() {
         skipBox = skip
         buildSkipAds()
 
+        val ball = LinearLayout(this)
+        ball.orientation = LinearLayout.VERTICAL
+        list.addView(ball)
+        ballBox = ball
+        buildFloatBall()
+
         val vpn = LinearLayout(this)
         vpn.orientation = LinearLayout.VERTICAL
         list.addView(vpn)
@@ -221,6 +231,7 @@ class SettingsActivity : AppCompatActivity() {
         NotificationService.listener = { showConnectionState() }
         if (notifyBox != null) buildNotifications()
         if (skipBox != null) buildSkipAds()
+        if (ballBox != null) buildFloatBall()
         if (vpnBox != null) buildVpn()
     }
 
@@ -388,6 +399,63 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun openAccessibilitySettings() = startSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+
+    // ---- Floating ball (docs/design/android-floating-ball.md) ----
+
+    /** Whether an accessibility service of this app is turned on in Android's settings. */
+    private fun accessibilityServiceOn(name: String): Boolean {
+        val manager = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
+        return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
+            val service = it.resolveInfo.serviceInfo
+            service.packageName == packageName && service.name == name
+        }
+    }
+
+    private fun buildFloatBall() {
+        val box = ballBox ?: return
+        box.removeAllViews()
+        parent = box
+        try {
+            section(R.string.settings_float_ball)
+            row(getString(R.string.settings_float_ball_intro), null)
+            val on = accessibilityServiceOn(FloatBallService::class.java.name)
+            val state = row(getString(R.string.settings_skip_state), getString(if (on) R.string.settings_skip_state_on else R.string.settings_skip_state_off)) { openAccessibilitySettings() }
+            state.action.visibility = View.VISIBLE
+            state.action.setText(R.string.settings_skip_open)
+            state.action.setOnClickListener { openAccessibilitySettings() }
+            // Android 13 and later grey the switch out for an app from outside a store: the same hint as for skipping ads.
+            if (!on && Build.VERSION.SDK_INT >= 33) {
+                val hint = row(getString(R.string.settings_skip_restricted), getString(R.string.settings_skip_restricted_detail)) { openAppDetails() }
+                hint.action.visibility = View.VISIBLE
+                hint.action.setText(R.string.settings_skip_restricted_open)
+                hint.action.setOnClickListener { openAppDetails() }
+            }
+            val settings = FloatBallSettings(PrefsStore(this, FloatBallSettings.PREFS))
+            val show = row(getString(R.string.settings_float_ball_show), getString(R.string.settings_float_ball_show_detail))
+            show.toggle.visibility = View.VISIBLE
+            show.toggle.contentDescription = getString(R.string.settings_float_ball_show)
+            show.toggle.isChecked = settings.show
+            show.view.setOnClickListener { show.toggle.performClick() }
+            show.toggle.setOnClickListener {
+                settings.show = show.toggle.isChecked
+                FloatBallHub.settingsChanged()
+            }
+            // How each form works, with its icon (the ball's own drawables).
+            for ((icon, title, detail) in listOf(
+                Triple(R.drawable.ic_ball_normal, R.string.settings_float_ball_normal, R.string.settings_float_ball_normal_detail),
+                Triple(R.drawable.ic_ball_wheel, R.string.settings_float_ball_wheel, R.string.settings_float_ball_wheel_detail),
+                Triple(R.drawable.ic_ball_mouse, R.string.settings_float_ball_mouse, R.string.settings_float_ball_mouse_detail),
+            )) {
+                val item = row(getString(title), getString(detail))
+                val drawable = androidx.core.content.ContextCompat.getDrawable(this, icon)?.mutate()
+                drawable?.setTint(getColor(R.color.on_surface_medium))
+                item.title.setCompoundDrawablesRelativeWithIntrinsicBounds(drawable, null, null, null)
+                item.title.compoundDrawablePadding = (16 * resources.displayMetrics.density).toInt()
+            }
+        } finally {
+            parent = null
+        }
+    }
 
     private fun manageRules() {
         setResult(RESULT_MANAGE_RULES)

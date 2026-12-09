@@ -2,6 +2,12 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Android app: the floating ball (2026-12-09)
+
+- Built: a second accessibility service "T-Agent floating ball" (`FloatBallService.kt`, `core/FloatBall.kt`, `FloatBallHub.kt`, `BallView.kt`): an accessibility overlay ball with three forms switched by a double tap: Normal (swipe up Recents, down the shade), Wheel (detents, a damped fling; injected swipes in other apps, played when the finger lifts because Android cancels an injected gesture on any real touch; live through the page in the T-Agent terminal), Mouse (only in a T-Agent terminal: the terminal is a trackpad, a tap on the ball clicks, holding it is the button). Home, move mode by a long press, above the keyboard. App settings > Floating ball. The page side (`tagentBall`, `window.TAMouse.receive`, the handle hidden while the ball is on) in `MouseBall.jsx`. Design: `docs/design/android-floating-ball.md`.
+- Proved: `FloatBallTest` (26 JVM tests of the gestures, wheel, lane, home, keyboard, scripts), `UrlPolicyTest`, the static checks of `test/android-app.test.js` (manifest, config, walls, bridge), `test/mouse-ball-model.test.js`, `scripts/test-h5-android-ball-browser.cjs` (the page side with the app's messages played), the APK build.
+- NOT verified on a real device: everything in "Limits" of `docs/design/android-floating-ball.md` (the overlay and its touches, Recents and the shade on Chinese ROMs, the injected wheel in real apps and its fling, the keyboard top from real input methods, the trackpad's feel and the two-hand hold, haptics, the Android 13 restricted-settings path).
+
 ## Android VPN: paste and copy the app list (CMFA format)
 
 - Built: the VPN apps picker's overflow menu has "Paste app list" and "Copy app list" (`AppsActivity.kt`, `res/menu/apps.xml`; not in the capture picker). The format is the owner's ClashMetaForAndroid fork's (`cmfa-access-control` JSON, version 1, AcceptSelected/DenySelected/AllowAll), or one package per line (keeps the mode); pure logic in `core/AppListTransfer.kt`. Paste checks names with `VpnApps` rules (bad names and apps over 500 are left out and named), asks "Replace the app list?" with the mode and the counts on and not on this phone, then saves like a change by hand. "Paste and copy the app list" in `docs/design/android-vpn.md`.

@@ -190,7 +190,9 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         page.onResume()
+        syncBall()
         val paused = pausedAtMs
         pausedAtMs = null
         val current = controller
@@ -207,6 +209,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     }
 
     override fun onPause() {
+        resumed = false
+        syncBall()
         pausedAtMs = System.currentTimeMillis()
         page.onPause()
         super.onPause()
@@ -221,6 +225,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     }
 
     override fun onDestroy() {
+        FloatBallHub.attach(null, false)
         updater.listener = null
         controller?.stop()
         round?.cancel()
@@ -233,6 +238,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     private enum class Screen { PAGE, CONNECT, OFFLINE, BUSY }
 
     private fun show(screen: Screen) {
+        shownScreen = screen
         connectView.visibility = if (screen == Screen.CONNECT) View.VISIBLE else View.GONE
         offlineView.visibility = if (screen == Screen.OFFLINE) View.VISIBLE else View.GONE
         busyView.visibility = if (screen == Screen.BUSY) View.VISIBLE else View.GONE
@@ -240,6 +246,23 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         page.webView.importantForAccessibility =
             if (screen == Screen.PAGE) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         if (screen != Screen.PAGE) hideKeyboard()
+        syncBall()
+    }
+
+    // ---- The floating ball ("The bridge" in docs/design/android-floating-ball.md) ----
+
+    private var resumed = false
+    private var shownScreen = Screen.PAGE
+
+    /** The ball may drive the page (its Mouse form, the terminal's scroll) only while the engine's page is in front: no lock cover, no other screen. */
+    private fun syncBall() {
+        if (!::page.isInitialized) return
+        val active = resumed && shownScreen == Screen.PAGE && signingIn == null && lockView.visibility != View.VISIBLE
+        FloatBallHub.attach(page::runBallScript, active)
+    }
+
+    override fun onBallMessage(terminal: Boolean) {
+        FloatBallHub.terminal(terminal)
     }
 
     private fun showBusy(text: String) {
@@ -447,6 +470,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         if (!Urls.isSignedInPage(url, server)) return
         // The sign-in worked: from here the engine is the one the app keeps.
         signingIn = null
+        syncBall()
         store.save(pending)
         // A new sign-in starts the notifications of this engine from the present, and asks once for the permission (Android 13 and later).
         store.notifySeq = null
@@ -618,6 +642,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     private fun showLock(authenticate: Boolean) {
         lockView.visibility = View.VISIBLE
+        syncBall()
         hideKeyboard()
         lockView.findViewById<View>(R.id.lock_unlock).visibility = if (authenticate) View.INVISIBLE else View.VISIBLE
         if (authenticate) authenticateWhenResumed = true
@@ -625,6 +650,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     private fun removeLock() {
         lockView.visibility = View.GONE
+        syncBall()
         authenticateWhenResumed = false
         deferredLink?.let {
             deferredLink = null

@@ -2,6 +2,12 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Android app: the floating ball (2026-12-09)
+
+- Built: a second accessibility service "T-Agent floating ball" (`FloatBallService.kt`, `core/FloatBall.kt`, `FloatBallHub.kt`, `BallView.kt`): an accessibility overlay ball with three forms switched by a double tap: Normal (swipe up Recents, down the shade), Wheel (detents, a damped fling; injected swipes in other apps, played when the finger lifts because Android cancels an injected gesture on any real touch; live through the page in the T-Agent terminal), Mouse (only in a T-Agent terminal: the terminal is a trackpad, a tap on the ball clicks, holding it is the button). Home, move mode by a long press, above the keyboard. App settings > Floating ball. The page side (`tagentBall`, `window.TAMouse.receive`, the handle hidden while the ball is on) in `MouseBall.jsx`. Design: `docs/design/android-floating-ball.md`.
+- Proved: `FloatBallTest` (26 JVM tests of the gestures, wheel, lane, home, keyboard, scripts), `UrlPolicyTest`, the static checks of `test/android-app.test.js` (manifest, config, walls, bridge), `test/mouse-ball-model.test.js`, `scripts/test-h5-android-ball-browser.cjs` (the page side with the app's messages played), the APK build.
+- NOT verified on a real device: everything in "Limits" of `docs/design/android-floating-ball.md` (the overlay and its touches, Recents and the shade on Chinese ROMs, the injected wheel in real apps and its fling, the keyboard top from real input methods, the trackpad's feel and the two-hand hold, haptics, the Android 13 restricted-settings path).
+
 ## Android VPN: T-Agent itself goes through its own VPN (v2.229.0)
 
 - Built: T-Agent is an app like any other in the VPN's app choice (all apps includes it, "all except" can exclude it, "only selected" includes it when ticked; the picker lists it). The core keeps its own sockets out of the tunnel: `apps/android/core/protect` sets mihomo's `dialer.DefaultSocketHook`, sends each socket's descriptor over `noBackup/vpn/protect.sock` (SCM_RIGHTS) to `ProtectServer`, which checks the peer (app UID and the core's pid), calls `VpnService.protect` and answers one byte; a refusal or no answer within 2 seconds fails the connection. "The protect socket" in `docs/design/android-vpn.md`.

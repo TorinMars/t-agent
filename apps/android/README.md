@@ -1,6 +1,6 @@
 # T-Agent for Android (`apps/android`)
 
-A native Android app that is a shell around the T-Agent page: the page in a `WebView` (the same page as the browser, the Mac app and the iPhone app), plus the native parts a web page cannot do: scanning the pairing code, keeping the login, a "not reachable" view with failover to another address or a linked engine, a lock with the phone's screen lock, key vibration with a strength, closing the keyboard from the page, and downloads. Kotlin and Android Views (no Compose), Material Components with a Material Design 2 theme, dark only, Android 8.0 (API 26) and later. It is the twin of the iPhone app (`apps/ios`, `docs/design/ios-app.md`): same pairing link, same rules, same four page messages.
+A native Android app that is a shell around the T-Agent page: the page in a `WebView` (the same page as the browser, the Mac app and the iPhone app), plus the native parts a web page cannot do: scanning the pairing code, keeping the login, a "not reachable" view with failover to another address or a linked engine, a lock with the phone's screen lock, key vibration with a strength, closing the keyboard from the page, and downloads. Kotlin and Android Views (no Compose), Material Components with a Material Design 2 theme, dark only, Android 8.0 (API 26) and later. It is the twin of the iPhone app (`apps/ios`, `docs/design/ios-app.md`): same pairing link, same rules, the same page messages (the app adds the floating ball's).
 
 The page and the server are not part of the app. The server shows a QR code (Settings > Info > Android app); the app scans it, signs in once with the one-time code in it, and keeps only the engine's name, id and addresses. The code is never saved.
 
@@ -15,7 +15,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/Json.kt` | Pure. A small JSON reader and writer (`org.json` is only a stub in unit tests) |
 | `app/src/main/java/local/tagent/android/core/Urls.kt` | Pure. Parsing of http(s) addresses, origins, the form the app keeps addresses in, the typed address, page paths, local network or remote |
 | `app/src/main/java/local/tagent/android/core/Pairing.kt` | Pure. The pairing link `t-agent://pair?d=...` (strict checks of every field), the countdown text, the sign-in address |
-| `app/src/main/java/local/tagent/android/core/UrlPolicy.kt` | Pure. What stays in the web view and what opens in the browser, the four page messages and who may send them, the camera and microphone rule, download names |
+| `app/src/main/java/local/tagent/android/core/UrlPolicy.kt` | Pure. What stays in the web view and what opens in the browser, the six page messages and who may send them, the camera and microphone rule, download names |
 | `app/src/main/java/local/tagent/android/core/EngineStore.kt` | Pure. The saved engine (name, id, addresses, linked engines) and the lock and update switch settings over a tiny key-value interface |
 | `app/src/main/java/local/tagent/android/core/Reachability.kt` | Pure state machine (health check, timer and clock injected): which address to use, failover, the offline state, the 5 second recheck, "Continue on" a linked engine, and the texts of the view |
 | `app/src/main/java/local/tagent/android/core/LockPolicy.kt` | Pure. The 5 minute rule of the app lock |
@@ -26,6 +26,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/Calls.kt` | Pure. The rules of the call-style alerts: the one-minute ring, one call at a time (`CallState`), what stops a call, the missed alert, a call that came too late (`stale`), when the call screen shows the text, when Android 14 needs the full-screen allowance |
 | `app/src/main/java/local/tagent/android/core/SkipAd.kt` | Pure. The rules of skipping splash ads and closing pop-ups: the accepted "Skip" words, the id rule, size and place of a button, the pop-up decision, the window of a few seconds after an app opens, the apps never touched, the scan throttle and node budget, the limits per screen and per minute |
 | `app/src/main/java/local/tagent/android/core/SkipRules.kt` | Pure. The rule files (our own format): the same checks as the engine, the normalisation of texts, the regular expression subset and its step budget, the merged rules the phone keeps (`RuleSet`) |
+| `app/src/main/java/local/tagent/android/core/FloatBall.kt` | Pure. The floating ball's rules: the forms and their cycle (`BallForms`), the gestures on the ball as a state machine with a clock (`BallTouch`), the wheel's gain and damped fling (`WheelModel`, `Detents`), the lane of an injected swipe (`SwipeLane`), the home and the place above the keyboard (`BallHome`, `BallPlace`), the scripts sent to the page (`BallScript`), the per-device settings (`FloatBallSettings`) |
 | `app/src/main/java/local/tagent/android/core/SkipAdStats.kt` | Pure. The counts of the skipped ads and pop-ups per app, on this phone only |
 | `app/src/main/java/local/tagent/android/core/VpnConfig.kt` | Pure. The one function that turns the engine's Clash profile into the config the VPN core runs (tun on the VpnService's descriptor, a local controller with a random secret, no other listener, DNS), with the YAML read by snakeyaml-engine |
 | `app/src/main/java/local/tagent/android/core/VpnApps.kt` | Pure. The apps the VPN carries (all, only selected, all except selected): the checks, the toggle, the lists the VpnService Builder gets (T-Agent itself is an app like any other), whether the choice carries T-Agent |
@@ -36,9 +37,9 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/CaptureUid.kt` | Pure. The core's question about a connection's owner (literal addresses only) |
 | `app/src/main/java/local/tagent/android/core/CoreProtect.kt` | Pure. The rules of the protect socket: only the core's UID and pid are answered, the answer byte |
 | `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
-| `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the four bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
+| `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the six bridge listeners, the floating ball's scripts (engine origin only), microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
-| `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings: engines, notifications, lock switch, version and update, sign out |
+| `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings: engines, notifications, lock switch, skipping ads, the floating ball, version and update, sign out |
 | `app/src/main/java/local/tagent/android/AppLock.kt` | The phone's screen lock through BiometricPrompt |
 | `app/src/main/java/local/tagent/android/Downloads.kt` | DownloadManager requests with the login cookie (files of the page) |
 | `app/src/main/java/local/tagent/android/Updater.kt` | The app's own updates: asks the engine, downloads and checks the newer app, installs it with the PackageInstaller (`UpdateReceiver` gets the answers) |
@@ -48,6 +49,9 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/IncomingCallActivity.kt` | The call screen of a strong alert: over the lock screen, the title and "T-Agent needs you", two round buttons Open and Dismiss |
 | `app/src/main/java/local/tagent/android/BootReceiver.kt` | Starts the live connection after the phone starts and after the app is updated |
 | `app/src/main/java/local/tagent/android/SkipAdService.kt` | The accessibility service of "Skip splash ads and pop-ups": turns accessibility nodes into plain data for `SkipAd`, taps. No network, no web view, no bridge |
+| `app/src/main/java/local/tagent/android/FloatBallService.kt` | The accessibility service of the floating ball: the overlay window, the touches, Recents and the notification shade, the wheel's injected swipes in other apps, the place above the keyboard, haptics. No network, no web view, no screen content |
+| `app/src/main/java/local/tagent/android/FloatBallHub.kt` | The one link between the ball's service and the page (main thread): whether the Mouse form is available, the form, the button and scroll messages, through `BallScript` only |
+| `app/src/main/java/local/tagent/android/BallView.kt` | The ball itself: a 56 dp MD2 surface with the icon of its form, the rolling wheel, the button-down and move-mode looks |
 | `app/src/main/java/local/tagent/android/SkipRulesFile.kt` | The copy of the merged rules in the app's own folder (what the service reads) |
 | `app/src/main/java/local/tagent/android/SkipRulesSync.kt` | Fetches the merged rules from the engine (login cookie, at most every 30 minutes) and sends the per-app switch; used by the app, never by the service |
 | `app/src/main/java/local/tagent/android/MihomoVpnService.kt` | The VPN: a foreground VpnService that sets up the tunnel, writes the config, starts the core with the launcher, waits for its controller, watches it and stops it |
@@ -82,6 +86,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/AppUpdateTest.kt` | Update offers, the check interval, the handle's place, the Back guard, the `tagentGesture` message |
 | `app/src/test/java/local/tagent/android/core/SkipAdTest.kt` | Accepted and refused "Skip" texts, size and place, pop-up decisions, windows, limits per screen and per minute, the hash of a package name |
 | `app/src/test/java/local/tagent/android/core/SkipRulesTest.kt` | The shared fixture files of `test-support/skip-rules` (the same ones the engine's tests read), the merged rules, the regular expression subset |
+| `app/src/test/java/local/tagent/android/core/FloatBallTest.kt` | The form cycle, taps, double taps, holds, long presses, drags and swipes with a fake clock, the wheel's fling, detents, the swipe lane, the home, the keyboard, the scripts, the settings |
 | `app/src/test/java/local/tagent/android/core/SkipAdStatsTest.kt` | The counts per app, reset, the cap, damaged data |
 | `app/src/test/java/local/tagent/android/core/VpnConfigTest.kt` | The config overrides: tun, controller, listeners removed, DNS, anchors and merge keys, bad profiles, yes stays yes |
 | `app/src/test/java/local/tagent/android/core/VpnAppsTest.kt` | Selections, toggling, the limit of 500, the Builder's lists, the own app like any other, an empty allow list, capture's widened tunnel |
@@ -135,6 +140,10 @@ App settings has a section "Skip splash ads and pop-ups". It is off until you tu
 
 What it does: in the first seconds after an app opens, it looks for a small "Skip" button of the app's opening ad (the words "Skip", "Skip ad", "Close ad" in English and Chinese, with or without a countdown) and taps it, once. With a rule file you imported on the page (Settings > Info > Android app, "Skip ads: rules"; "Manage rules" here opens it), it also taps the buttons and closes the pop-ups those rules name. It never acts in T-Agent, the launcher, the keyboard, Settings, the installer or the permission screen. It reads no other text, stores only a count and a time per app, and sends nothing anywhere. The list in App settings shows the apps it acted in, with a switch for each. Details and limits: "Skipping splash ads and pop-ups" in `docs/design/android-app.md`.
 
+## Floating ball
+
+App settings has a section "Floating ball". It needs a second accessibility service, "T-Agent floating ball", apart from skipping ads: "Open settings" opens Android's Accessibility settings, and the Android 13 hint about "Allow restricted settings" applies the same way. The ball is drawn as an accessibility overlay (no "display over other apps" permission). A double tap switches its form: Ball (swipe up for recent apps, down for notifications), Wheel (drag on it to scroll; in other apps the page moves when you lift your finger, because Android cancels an injected gesture on any real touch) and, only while T-Agent shows a terminal, Mouse (the terminal becomes a trackpad; tap the ball to click, hold it to keep the button down and drag on the terminal to select). Hold the ball still to move it; it stays above the keyboard. While the ball is on, the page's own mouse handle is hidden in the app. Details: `docs/design/android-floating-ball.md`.
+
 ## VPN
 
 App settings has a "VPN" row. The VPN runs **tagent-core as a program of its own**: mihomo, unmodified (a Go module pinned in `core/go.mod`), plus HTTP/HTTPS capture, GPL-3.0, built from `core/` for linux/arm64 by `scripts/android-app/build-core.js` before every build (it needs Go; a cached build is reused) and packed as `libtagentcore.so` in the native library folder, checked byte for byte in the APK, never committed; started by a few lines of C (`launcher.c`) that keep the VpnService's tunnel open for it. The profile comes from your engine (Settings > Info > Android app > VPN on the page holds the subscription address), the VPN screen has the switch, Rule/Global/Direct, the proxy groups with delay tests, traffic and the log, "Apps" chooses which apps use the VPN (all, only some, or all except some; T-Agent itself is an app like any other there: the core hands each of its own sockets to the app to be taken out of the tunnel, so it never loops into it), and a Quick Settings tile turns it on and off. "HTTP/HTTPS capture" on the VPN screen records requests of chosen apps (off by default, data on the phone only). "Open source notices" shows the licence (GPL-3.0) and the address of the exact source. The core is arm64 only. Details: `docs/design/android-vpn.md`.
@@ -150,6 +159,9 @@ The page finds the app by the objects the bridge puts into it (`window.tagentOpe
 | `tagentKeyboard` | `hide` | clears focus and hides the keyboard |
 | `tagentApp` | `settings` | shows App settings |
 | `tagentGesture` | `x,y,width,height` (CSS pixels) or `none` | the page's mouse handle: excluded from the system's edge swipe (Back) |
+| `tagentBall` | `terminal` or `none` | whether a terminal is shown: the floating ball offers its Mouse form only then |
+
+The other way, the app calls `window.TAMouse.receive({...})` (the floating ball's state, button and scroll; built only from fixed words and numbers, and run only while the web view shows the engine's origin). Details: `docs/design/android-floating-ball.md`.
 
 The app takes a message only from the main frame of the server's own origin and only with these exact bodies. The web view's user agent ends with `T-AgentAndroid/<version>`.
 
@@ -163,6 +175,7 @@ The app takes a message only from the main frame of the server's own origin and 
 ## Limits
 
 - Not run on a phone or an emulator: only the unit tests, the build and Android lint ran (T01 has no device). The accessibility service has never run on a real phone: its events, the nodes of real apps and the taps are untested.
+- The floating ball has never run on a phone: the overlay, the touches on it, the injected wheel swipes in real apps, Recents and the shade, the keyboard and rotation are untested (see Limits in `docs/design/android-floating-ball.md`).
 - Plain `http://` is allowed (engines on the local network have no certificate); mixed content inside a page is blocked.
 - Downloads of `blob:` and `data:` addresses are not supported (DownloadManager cannot read them).
 - Passkeys inside the app are not available; the authenticator code and the pairing code work.

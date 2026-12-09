@@ -295,3 +295,37 @@ export function springSpeed(pull, rowHeight) {
   if (beyond <= 0) return 0;
   return Math.sign(pull) * Math.min(SPRING.max, (SPRING.rate * beyond) / Math.max(1, rowHeight));
 }
+
+// ── The Android app's floating ball ("The page side" in docs/design/android-floating-ball.md) ──
+// The app's ball talks to the page through `window.TAMouse.receive(message)` (the app runs it with evaluateJavascript) and the page answers with its
+// `tagentBall` web message ('terminal' or 'none'). While the ball is on the page hides its mouse handle; in the ball's Mouse form the terminal is a
+// trackpad (a one-finger drag moves the cursor, the ball is the button); in its Wheel form the app sends the terminal's scroll.
+export const BALL_FORMS = Object.freeze(['normal', 'wheel', 'mouse']);
+export const BALL_BUTTONS = Object.freeze(['down', 'up', 'click']);
+export const BALL_SCROLL_MAX = 5000; // CSS px of one scroll message at most (the app sends far less: one frame of the wheel)
+// One message of the app, checked: { type: 'state', on, form }, { type: 'button', action } or { type: 'scroll', dp }; anything else is null.
+export function ballMessage(message) {
+  if (!message || typeof message !== 'object') return null;
+  if (message.type === 'state' && typeof message.on === 'boolean' && BALL_FORMS.includes(message.form)) return { type: 'state', on: message.on, form: message.form };
+  if (message.type === 'button' && BALL_BUTTONS.includes(message.action)) return { type: 'button', action: message.action };
+  if (message.type === 'scroll' && typeof message.dp === 'number' && Number.isFinite(message.dp) && message.dp !== 0) {
+    return { type: 'scroll', dp: clamp(message.dp, -BALL_SCROLL_MAX, BALL_SCROLL_MAX) };
+  }
+  return null;
+}
+// The trackpad's cursor travel for a finger move of (dx, dy) px in `dt` ms: 1:1 when slow, up to PAD_GAIN.max times for a fast move (a laptop
+// trackpad's acceleration), so a short finger crosses the terminal and a slow one still reaches a single cell.
+export const PAD_GAIN = Object.freeze({ slow: 0.25, fast: 1.5, max: 2.5 }); // px per ms where the gain starts to grow and where it is at its max
+export function padDelta(dx, dy, dt) {
+  const speed = Math.hypot(dx, dy) / Math.max(1, dt);
+  const gain = 1 + (PAD_GAIN.max - 1) * clamp((speed - PAD_GAIN.slow) / (PAD_GAIN.fast - PAD_GAIN.slow), 0, 1);
+  return { x: dx * gain, y: dy * gain };
+}
+// The wheel's scroll in whole terminal lines: `dp` CSS px (positive: later lines) with rows `rowHeight` px tall, and the fraction left over from the
+// messages before (`carry`; dropped when the wheel turns). { lines, carry }.
+export function carryLines(carry, dp, rowHeight) {
+  const before = Math.sign(carry) && Math.sign(carry) !== Math.sign(dp) ? 0 : carry;
+  const total = before + dp / Math.max(1, rowHeight);
+  const lines = Math.trunc(total) || 0; // never -0
+  return { lines, carry: total - lines };
+}

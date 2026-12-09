@@ -99,6 +99,37 @@ class ReachabilityTest {
     // ---- Offline ----
 
     @Test
+    fun inTheBackgroundTheOfflineViewStopsRecheckingAndChecksAtOnceOnReturn() {
+        val s = setup()
+        s.controller.start()
+        s.world.answerAll(noAnswer)
+        assertTrue(s.controller.state is ReachabilityState.Offline)
+        assertEquals(1, s.world.pendingTimers.size)
+        // The app goes to the background: no timer, no probe for as long as it stays there.
+        s.controller.wentAway()
+        assertEquals(0, s.world.pendingTimers.size)
+        s.world.clearAsked()
+        s.world.advance(3600.0)
+        assertEquals(0, s.world.asked.size)
+        assertTrue("still offline", s.controller.state is ReachabilityState.Offline)
+        // Back in front: every address is asked at once.
+        s.controller.becameActive()
+        assertEquals(listOf(a, b, c), s.world.asked)
+        s.world.answer(a, answered)
+        assertEquals(ReachabilityState.Showing(a), s.controller.state)
+    }
+
+    @Test
+    fun goingAwayWhileShowingChangesNothing() {
+        val s = setup()
+        s.controller.start()
+        s.world.answer(a, answered)
+        val state = s.controller.state
+        s.controller.wentAway()
+        assertEquals(state, s.controller.state)
+    }
+
+    @Test
     fun offlineViewRowsAndTheFiveSecondRecheck() {
         val s = setup()
         s.controller.start()

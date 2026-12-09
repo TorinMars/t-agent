@@ -109,9 +109,34 @@ class VpnConfigTest {
     }
 
     @Test
-    fun logLevelIsKeptOrDefaulted() {
-        assertEquals("debug", built()["log-level"])
-        assertEquals("info", built("proxies: []\n")["log-level"])
+    fun logLevelIsWarningUnlessTheDetailedLogIsOn() {
+        // Quiet by default: the profile's debug and a profile without a level both run at warning (info writes a line for every connection).
+        assertEquals("warning", built()["log-level"])
+        assertEquals("warning", built("proxies: []\n")["log-level"])
+        // "Detailed log" on: the profile's own level, info when it has none.
+        assertEquals("debug", built(o = VpnConfig.Options(1, "x", 5, detailedLog = true))["log-level"])
+        assertEquals("info", built("proxies: []\n", VpnConfig.Options(1, "x", 5, detailedLog = true))["log-level"])
+    }
+
+    @Test
+    fun theLogLevelChoice() {
+        for (level in listOf(null, "debug", "info", "INFO", "warning", " Info ", "chatty", 3)) assertEquals("warning", VpnConfig.logLevel(level, detailed = false))
+        assertEquals("error", VpnConfig.logLevel("error", detailed = false))
+        assertEquals("silent", VpnConfig.logLevel("silent", detailed = false))
+        assertEquals("info", VpnConfig.logLevel(null, detailed = true))
+        assertEquals("info", VpnConfig.logLevel("chatty", detailed = true))
+        assertEquals("info", VpnConfig.logLevel(" Info ", detailed = true))
+        assertEquals("debug", VpnConfig.logLevel("debug", detailed = true))
+        assertEquals("error", VpnConfig.logLevel("error", detailed = true))
+    }
+
+    @Test
+    fun tcpKeepAliveIsOffAsOnAndroidBuildsOfMihomo() {
+        assertEquals(true, built()["disable-keep-alive"])
+        val own = built("disable-keep-alive: false\nkeep-alive-idle: 15\nkeep-alive-interval: 15\nproxies: []\n")
+        assertEquals(true, own["disable-keep-alive"])
+        assertFalse(own.containsKey("keep-alive-idle"))
+        assertFalse(own.containsKey("keep-alive-interval"))
     }
 
     @Test

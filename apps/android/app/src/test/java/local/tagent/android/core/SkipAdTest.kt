@@ -415,4 +415,52 @@ class SkipAdTest {
         assertTrue(rule.appliesTo("com.tencent.mm", "com.tencent.mm".hashCode()))
         assertFalse(rule.appliesTo("com.example.app", "com.example.app".hashCode()))
     }
+
+    // ---- Events on demand ----
+
+    @Test
+    fun atRestOnlyWindowChangesAreAskedFor() {
+        // No app in front with rules, or the window of the app in front is over: no content changes.
+        assertEquals(SkipAd.EventNeed(false, null), SkipAd.eventNeed(emptyList(), emptyList(), null))
+        assertEquals(SkipAd.EventNeed(false, null), SkipAd.eventNeed(listOf(SkipRule.BUILTIN), emptyList(), null))
+        assertEquals(SkipAd.EventNeed(false, null), SkipAd.eventNeed(emptyList(), emptyList(), SkipAd.WindowState(0, 0)))
+        assertEquals("the builtin window is over after 8 s", SkipAd.EventNeed(false, null), SkipAd.eventNeed(listOf(SkipRule.BUILTIN), emptyList(), SkipAd.WindowState(8_000, 0)))
+    }
+
+    @Test
+    fun contentChangesForTheLengthOfTheSplashWindow() {
+        assertEquals(SkipAd.EventNeed(true, 8_000), SkipAd.eventNeed(listOf(SkipRule.BUILTIN), emptyList(), SkipAd.WindowState(0, 0)))
+        assertEquals(SkipAd.EventNeed(true, 5_000), SkipAd.eventNeed(listOf(SkipRule.BUILTIN), emptyList(), SkipAd.WindowState(3_000, 0)))
+        // A rule of the app with a 20 s window keeps them for 20 s; the longest open window counts.
+        val long = rule(windowS = 20)
+        assertEquals(SkipAd.EventNeed(true, 19_000), SkipAd.eventNeed(listOf(SkipRule.BUILTIN, long), emptyList(), SkipAd.WindowState(1_000, 0)))
+        assertEquals(SkipAd.EventNeed(true, 10_000), SkipAd.eventNeed(listOf(SkipRule.BUILTIN, long), emptyList(), SkipAd.WindowState(10_000, 0)))
+        // Once the taps are used up the window is closed for good: dropped at once.
+        assertEquals(SkipAd.EventNeed(false, null), SkipAd.eventNeed(listOf(SkipRule.BUILTIN, long), emptyList(), SkipAd.WindowState(1_000, 1)))
+    }
+
+    @Test
+    fun anAppWithPopupRulesHasThemWhileItIsInFront() {
+        val rule = popup(listOf(Target("Later", null)), click = Target("Later", null))
+        assertEquals(SkipAd.EventNeed(true, null), SkipAd.eventNeed(emptyList(), listOf(rule), SkipAd.WindowState(0, 0)))
+        assertEquals("after its 30 s window too", SkipAd.EventNeed(true, null), SkipAd.eventNeed(listOf(SkipRule.BUILTIN), listOf(rule), null))
+    }
+
+    @Test
+    fun theEventNeedFollowsTheWindowsOfTheRealSequence() {
+        // An app comes to the front (a window opens), another one 10 s later, the first again after 5 s (the same window), then 40 s later.
+        val windows = SkipAd.Windows()
+        val splash = listOf(SkipRule.BUILTIN)
+        fun need(pkg: String, now: Long) = SkipAd.eventNeed(splash, emptyList(), windows.state(pkg, now))
+        windows.enter("com.example.news", 0)
+        assertTrue(need("com.example.news", 0).content)
+        assertFalse(need("com.example.news", 8_000).content)
+        windows.enter("com.example.mail", 10_000)
+        assertTrue(need("com.example.mail", 10_000).content)
+        windows.enter("com.example.news", 15_000)
+        assertFalse("back within 20 s: no new window", need("com.example.news", 15_000).content)
+        windows.enter("com.example.mail", 16_000)
+        windows.enter("com.example.news", 60_000)
+        assertTrue("a new window after a long time away", need("com.example.news", 60_000).content)
+    }
 }

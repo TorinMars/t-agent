@@ -1,11 +1,12 @@
 package local.tagent.android.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OngoingRowTest {
-    private val speed = MihomoApi.Traffic(12 * 1024, 1258291, 0, 0)
     private val running = NotifyConnection.values().filter { it != NotifyConnection.OFF }
     private val titles = mapOf(
         NotifyConnection.CONNECTING to RowLine.Kind.CONNECTING,
@@ -17,31 +18,22 @@ class OngoingRowTest {
 
     @Test
     fun noRowWhileNeitherRuns() {
-        assertNull(OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.OFF, null))
-        assertNull("a speed left over does not make a row", OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.OFF, speed))
+        assertNull(OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.OFF))
     }
 
     @Test
     fun theConnectionAloneShowsItsStateWithTurnOff() {
         for (state in running) {
-            for (traffic in listOf(null, speed)) {
-                val row = OngoingRows.of(state, "T01", VpnPhase.OFF, traffic)
-                assertEquals(OngoingRow(RowLine(titles.getValue(state), listOf("T01")), null, listOf(RowAction.TURN_OFF), RowTap.APP), row)
-            }
+            val row = OngoingRows.of(state, "T01", VpnPhase.OFF)
+            assertEquals(OngoingRow(RowLine(titles.getValue(state), listOf("T01")), null, listOf(RowAction.TURN_OFF), RowTap.APP), row)
         }
     }
 
     @Test
     fun theVpnAloneIsTAgentVpnWithItsStateAndTurnOffVpn() {
         fun row(text: RowLine) = OngoingRow(RowLine(RowLine.Kind.VPN_TITLE), text, listOf(RowAction.TURN_OFF_VPN), RowTap.VPN_SCREEN)
-        assertEquals(row(RowLine(RowLine.Kind.VPN_STARTING)), OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.STARTING, null))
-        assertEquals("no speed while starting", row(RowLine(RowLine.Kind.VPN_STARTING)), OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.STARTING, speed))
-        assertEquals(row(RowLine(RowLine.Kind.VPN_ON)), OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.ON, null))
-        assertEquals(row(RowLine(RowLine.Kind.VPN_SPEED, listOf("12.0 KB/s", "1.2 MB/s"))), OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.ON, speed))
-        assertEquals(
-            row(RowLine(RowLine.Kind.VPN_SPEED, listOf("0 B/s", "0 B/s"))),
-            OngoingRows.of(NotifyConnection.OFF, "", VpnPhase.ON, MihomoApi.Traffic(0, 0, 5, 5)),
-        )
+        assertEquals(row(RowLine(RowLine.Kind.VPN_STARTING)), OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.STARTING))
+        assertEquals(row(RowLine(RowLine.Kind.VPN_ON)), OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.ON))
     }
 
     @Test
@@ -49,19 +41,49 @@ class OngoingRowTest {
         for (state in running) {
             val title = RowLine(titles.getValue(state), listOf("T01"))
             val actions = listOf(RowAction.TURN_OFF_VPN, RowAction.NOTIFICATION_SETTINGS)
-            assertEquals(OngoingRow(title, RowLine(RowLine.Kind.WITH_VPN_STARTING), actions, RowTap.APP), OngoingRows.of(state, "T01", VpnPhase.STARTING, speed))
-            assertEquals(OngoingRow(title, RowLine(RowLine.Kind.WITH_VPN_ON), actions, RowTap.APP), OngoingRows.of(state, "T01", VpnPhase.ON, null))
-            assertEquals(
-                OngoingRow(title, RowLine(RowLine.Kind.WITH_VPN_SPEED, listOf("12.0 KB/s", "1.2 MB/s")), actions, RowTap.APP),
-                OngoingRows.of(state, "T01", VpnPhase.ON, speed),
-            )
+            assertEquals(OngoingRow(title, RowLine(RowLine.Kind.WITH_VPN_STARTING), actions, RowTap.APP), OngoingRows.of(state, "T01", VpnPhase.STARTING))
+            assertEquals(OngoingRow(title, RowLine(RowLine.Kind.WITH_VPN_ON), actions, RowTap.APP), OngoingRows.of(state, "T01", VpnPhase.ON))
         }
     }
 
     @Test
-    fun theSameStatesGiveAnEqualRowSoNothingIsPostedTwice() {
-        assertEquals(OngoingRows.of(NotifyConnection.CONNECTED, "T01", VpnPhase.ON, speed), OngoingRows.of(NotifyConnection.CONNECTED, "T01", VpnPhase.ON, MihomoApi.Traffic(12 * 1024, 1258291, 9, 9)))
-        assertEquals("the totals are not shown", OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.ON, speed), OngoingRows.of(NotifyConnection.OFF, "T01", VpnPhase.ON, MihomoApi.Traffic(12 * 1024, 1258291, 1, 2)))
+    fun theRowHasNoSpeedSoItChangesOnlyWithAState() {
+        // No line of the row takes an argument but the engine's name: nothing in it can change every second.
+        for (state in NotifyConnection.values()) {
+            for (phase in VpnPhase.values()) {
+                val row = OngoingRows.of(state, "T01", phase) ?: continue
+                assertTrue(row.title.args.all { it == "T01" })
+                assertTrue(row.text?.args.isNullOrEmpty())
+                assertEquals(row, OngoingRows.of(state, "T01", phase))
+            }
+        }
+        assertFalse(RowLine.Kind.values().any { it.name.contains("SPEED") })
+    }
+
+    @Test
+    fun whatIsPostedShownHiddenOrGone() {
+        val row = OngoingRows.of(NotifyConnection.CONNECTED, "T01", VpnPhase.ON)
+        val other = OngoingRows.of(NotifyConnection.UNREACHABLE, "T01", VpnPhase.ON)
+        assertEquals(RowPost.NOTIFY, OngoingRows.post(row, null, channelBlocked = false))
+        assertEquals(RowPost.NOTIFY, OngoingRows.post(other, row, channelBlocked = false))
+        assertEquals("the same row is not posted twice", RowPost.NONE, OngoingRows.post(row, row, channelBlocked = false))
+        // Hidden by the person: nothing is posted for a change of state (only the services' own startForeground, which Android requires).
+        assertEquals(RowPost.LEAVE_OUT, OngoingRows.post(other, row, channelBlocked = true))
+        assertEquals(RowPost.LEAVE_OUT, OngoingRows.post(row, null, channelBlocked = true))
+        // Nothing runs: the row is removed, hidden or not.
+        assertEquals(RowPost.CANCEL, OngoingRows.post(null, row, channelBlocked = false))
+        assertEquals(RowPost.CANCEL, OngoingRows.post(null, null, channelBlocked = true))
+    }
+
+    @Test
+    fun aStateNoticeIsShownOnceWhenTheStateBeginsAndClearedWhenItEnds() {
+        // The VPN stopped with an error, then retried and failed again, then came back: one notice, then cleared.
+        val states = listOf(false, true, true, true, false, false, true)
+        val changes = states.zipWithNext { was, now -> StateNotices.change(was, now) }
+        assertEquals(
+            listOf(StateNotices.Change.SHOW, StateNotices.Change.NONE, StateNotices.Change.NONE, StateNotices.Change.CLEAR, StateNotices.Change.NONE, StateNotices.Change.SHOW),
+            changes,
+        )
     }
 
     @Test

@@ -23,7 +23,7 @@ import local.tagent.android.core.QuietReasons
 /**
  * App settings › Notifications ("Notifications" in docs/design/android-app.md, "Calls (strong alerts)" and "Why the phone stays quiet" in
  * docs/design/android-calls.md): the switch, the connection, the permission and the battery, the maker's hint, "Send a test notification", the reasons the phone
- * may stay quiet, the full-screen permission of calls, "Test call" and the call hint. Built again whenever the screen comes back: the person changes the
+ * may stay quiet, the full-screen permission of calls, "Test call" and the call hint, and whether the ongoing row shows in the status bar. Built again whenever the screen comes back: the person changes the
  * permission, the battery choice and the channels in Android's own settings.
  */
 class NotificationsActivity : SettingsScreen() {
@@ -34,9 +34,16 @@ class NotificationsActivity : SettingsScreen() {
     /** True once "Send a test notification" was answered: then the section also says when Android reports nothing. */
     private var testSent = false
 
+    /** Whether the ongoing row was hidden when this screen last looked, to post it again at once when the person shows it again. */
+    private var rowWasHidden: Boolean? = null
+
     override fun onStart() {
         super.onStart()
         NotificationService.listener = { connectionSubtitle?.text = stateText() }
+        val hidden = OngoingNotice.hidden(this)
+        // Android does not bring back a post it dropped while the channel was off: shown again, the row is posted now.
+        if (rowWasHidden == true && !hidden) OngoingNotice.refresh(this, again = true)
+        rowWasHidden = hidden
         build()
     }
 
@@ -69,6 +76,7 @@ class NotificationsActivity : SettingsScreen() {
             NotificationService.sync(this)
             build()
         }
+        ongoingRow()
         if (!enabled) return
         connectionSubtitle = row(getString(R.string.settings_notify_state), stateText()).subtitle
 
@@ -173,6 +181,29 @@ class NotificationsActivity : SettingsScreen() {
             }
         }
         Toast.makeText(this, R.string.page_no_browser, Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * "Notification in the status bar" ("Hiding the ongoing notification" in docs/design/android-app.md): shown or hidden, read from the channel's importance,
+     * and Change opens Android's page of that channel, where the person turns it off or on. An app cannot hide a foreground service's row itself: Android
+     * raises an app's own channel of importance none to low when a foreground service posts to it, unless the person set the importance.
+     */
+    private fun ongoingRow() {
+        Notifier(this).createChannels()
+        val hidden = OngoingNotice.hidden(this)
+        actionRow(
+            getString(R.string.settings_ongoing_row),
+            getString(if (hidden) R.string.settings_ongoing_hidden else R.string.settings_ongoing_shown),
+            R.string.settings_ongoing_open,
+        ) { openOngoingChannel() }
+    }
+
+    private fun openOngoingChannel() {
+        startSettings(
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, Notices.ONGOING_CHANNEL_ID),
+        )
     }
 
     private fun openNotificationSettings() {

@@ -4,6 +4,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -23,12 +26,16 @@ import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.NotifyPolicy
 import local.tagent.android.core.PollAnswer
 import local.tagent.android.core.PollOutcome
+import local.tagent.android.core.PollWait
+import local.tagent.android.core.PowerWait
+import local.tagent.android.core.StateNotices
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * The live connection of the notifications ("Notifications" in docs/design/android-app.md). A foreground service of the type remoteMessaging that
- * keeps one long poll open to the engine (GET /api/android-notices?after=<seq>&wait=25, with the login cookie of the web view) and shows each notice
- * it brings (Notifier.kt). It runs while the app is signed in and notifications are on; MainActivity and BootReceiver start it through [sync].
+ * keeps one long poll open to the engine (GET /api/android-notices?after=<seq>&wait=<s>, with the login cookie of the web view) and shows each notice
+ * it brings (Notifier.kt). The wait is learnt per kind of network ([PollWait], "The adaptive wait" in docs/design/android-app.md): 55 s at first, up to
+ * 300 s while held polls come back on time, and below a cut of a NAT or proxy; a change of the phone's default network ends the open poll at once. It runs while the app is signed in and notifications are on; MainActivity and BootReceiver start it through [sync].
  * No wake lock: the open request keeps the connection, and Android's own rules decide when the phone sleeps (battery limits are explained in App settings).
  * The pure rules (back-off, parsing, which seq to ask, the order of the addresses) are in core/Notices.kt. Its ongoing notification is the row it shares with
  * the VPN ([OngoingNotice]).
@@ -36,6 +43,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 class NotificationService : Service() {
     companion object {
         private val main = Handler(Looper.getMainLooper())
+        /** The learnt waits, one record per kind of network ([PollWait.Memory]): per phone, they describe this phone's networks. */
+        private const val WAITS_FILE = "tagent_power"
+        private const val WAIT_KEY_PREFIX = "wait:"
 
         /** The state of the connection for App settings; OFF while the service does not run. */
         @Volatile
@@ -92,6 +102,14 @@ class NotificationService : Service() {
     @Volatile private var call: HttpCall? = null
     private val agent = "T-AgentAndroid/" + BuildConfig.VERSION_NAME
     private val device = DeviceName.of(Build.MANUFACTURER, Build.MODEL)
+    private lateinit var waits: PrefsStore
+    private var wait = PollWait()
+    private var waitKey: String? = null
+    @Volatile private var networkKey = "other"
+    @Volatile private var network: Network? = null
+    @Volatile private var networkChanged = false
+    private var tooOldShown = false
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -100,6 +118,62 @@ class NotificationService : Service() {
         store = EngineStore(PrefsStore(this))
         notifier = Notifier(this)
         notifier.createChannels()
+        PowerCounters.init(this)
+        waits = PrefsStore(this, WAITS_FILE)
+        watchNetwork()
+    }
+
+    /**
+     * Follows the phone's default network: its kind is the key of the learnt wait, and a change (Wi-Fi to mobile data, the VPN coming up or going)
+     * ends the open poll at once, so the next one starts on the new network instead of waiting for the old connection to time out.
+     */
+    private fun watchNetwork() {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(available: Network) {
+                val before = network
+                network = available
+                if (before != null && before != available) {
+                    networkChanged = true
+                    call?.cancel()
+                }
+            }
+
+            override fun onCapabilitiesChanged(changed: Network, caps: NetworkCapabilities) {
+                networkKey = PollWait.networkKey(
+                    vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                    wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+                    cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+                    ethernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+                )
+            }
+        }
+        try {
+            manager.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        } catch (e: RuntimeException) {
+            // Without it the wait is learnt as "other", and a network change ends the poll when its connection breaks.
+        }
+    }
+
+    /** The wait learnt for the network now: loaded when the kind of network changed (the one before is saved). */
+    private fun waitForNetwork(): PollWait {
+        val key = networkKey
+        if (key != waitKey) {
+            waitKey?.let { waits.putString(WAIT_KEY_PREFIX + it, wait.memory.encode()) }
+            wait = PollWait(PollWait.Memory.decode(waits.getString(WAIT_KEY_PREFIX + key)))
+            waitKey = key
+        }
+        return wait
+    }
+
+    /** Takes in how a poll ended; the memory of the network is written only when it changed. */
+    private fun learn(asked: Int, elapsedMs: Long, outcome: PollWait.Outcome) {
+        val before = wait.memory
+        wait.ended(asked, elapsedMs, outcome, System.currentTimeMillis())
+        if (wait.memory != before) waitKey?.let { waits.putString(WAIT_KEY_PREFIX + it, wait.memory.encode()) }
+        PowerCounters.poll(elapsedMs, cut = outcome == PollWait.Outcome.FAILED && elapsedMs >= PollWait.CUT_MIN_S * 1000L, networkChanged = outcome == PollWait.Outcome.NETWORK_CHANGED)
+        PowerCounters.wait = PowerWait(wait.askS(System.currentTimeMillis()), waitKey ?: "other", wait.reason, wait.cutAtS, wait.engineCapS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -128,6 +202,10 @@ class NotificationService : Service() {
         call?.cancel()
         worker?.interrupt()
         worker = null
+        networkCallback?.let { callback -> try { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) } catch (e: RuntimeException) { /* gone already */ } }
+        networkCallback = null
+        PowerCounters.wait = null
+        PowerCounters.save()
         publish(NotifyConnection.OFF)
         // Android keeps the shared row while the VPN still uses it: it shows the VPN alone now (or goes when neither runs).
         OngoingNotice.refresh(this)
@@ -140,6 +218,15 @@ class NotificationService : Service() {
     private fun setState(next: NotifyConnection) {
         // A loop that is still finishing after the service stopped must not bring the state (and the row) back.
         if (stopped) return
+        // "Too old" reaches the person as a notice of its own, once, since the row may be hidden; it is cleared once a poll works (a failure meanwhile
+        // keeps it, so it does not alert again).
+        val tooOld = next == NotifyConnection.ENGINE_TOO_OLD || (tooOldShown && next != NotifyConnection.CONNECTED)
+        when (StateNotices.change(tooOldShown, tooOld)) {
+            StateNotices.Change.SHOW -> notifier.showEngineTooOld(store.engine?.name ?: getString(R.string.app_name))
+            StateNotices.Change.CLEAR -> notifier.clearEngineTooOld()
+            StateNotices.Change.NONE -> Unit
+        }
+        tooOldShown = tooOld
         publish(next)
         OngoingNotice.refresh(this)
     }
@@ -196,15 +283,25 @@ class NotificationService : Service() {
             }
 
             val saved = store.notifySeq
+            val learning = waitForNetwork()
+            val asked = learning.askS(System.currentTimeMillis())
+            networkChanged = false
             val started = SystemClock.elapsedRealtime()
             val poll = HttpCall(
-                "GET", Notices.pollUrl(base, NoticeSeq.after(saved)), cookie, agent,
-                mapOf("X-T-Agent-Device" to device), readTimeoutMs = 35_000,
+                "GET", Notices.pollUrl(base, NoticeSeq.after(saved), asked), cookie, agent,
+                mapOf("X-T-Agent-Device" to device), readTimeoutMs = PollWait.readTimeoutMs(asked),
             )
             call = poll
             val answer = poll.execute()
             call = null
             if (stopped) return
+            val elapsed = SystemClock.elapsedRealtime() - started
+            // The phone's network changed and the poll was ended for it: ask again at once on the new network (not a failure, and not a cut).
+            if (networkChanged) {
+                networkChanged = false
+                learn(asked, elapsed, PollWait.Outcome.NETWORK_CHANGED)
+                continue
+            }
 
             // An engine that is not the main one refuses the app ("Signed in to another engine" in docs/design/android-app.md): say so once and ask
             // again in 5 minutes (the mark may move back). An answer that works clears it.
@@ -225,14 +322,17 @@ class NotificationService : Service() {
                     val parsed = Notices.parse(answer?.body)
                     if (parsed == PollAnswer.Invalid) {
                         failed = true
+                        learn(asked, elapsed, PollWait.Outcome.FAILED)
                     } else {
+                        val empty = parsed is PollAnswer.Notices && parsed.notices.isEmpty()
+                        learn(asked, elapsed, if (empty) PollWait.Outcome.EMPTY else PollWait.Outcome.NOTICES)
                         failures = 0
                         cycle.succeeded()
                         store.notifyBase = base
                         setState(NotifyConnection.CONNECTED)
                         val shown = handle(saved, parsed, engine.urls)
                         // An engine that answers at once with nothing (it ignores `wait`) is not asked again in a tight loop.
-                        if (!shown && !pause(Backoff.pauseAfterEmpty(SystemClock.elapsedRealtime() - started))) return
+                        if (!shown && !pause(Backoff.pauseAfterEmpty(elapsed))) return
                     }
                 }
                 PollOutcome.SIGNED_OUT -> {
@@ -255,7 +355,11 @@ class NotificationService : Service() {
                         PollOutcome.Resolution.RETRY -> failed = true
                     }
                 }
-                PollOutcome.RETRY -> failed = true
+                PollOutcome.RETRY -> {
+                    failed = true
+                    // A proxy's error page (502, 504, Cloudflare's 524) or no answer after a held time is a cut ([PollWait]).
+                    learn(asked, elapsed, PollWait.Outcome.FAILED)
+                }
             }
             if (failed && cycle.failed()) {
                 failures += 1

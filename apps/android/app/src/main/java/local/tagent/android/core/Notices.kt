@@ -70,7 +70,7 @@ object Notices {
     const val MODE_MESSAGE = "message"
     const val MODE_CALL = "call"
 
-    /** The long poll's address: `<base>/api/android-notices?wait=25` with `after` once a seq is known. */
+    /** The long poll's address: `<base>/api/android-notices?wait=<s>` with `after` once a seq is known; the service asks the wait of [PollWait]. */
     fun pollUrl(base: String, after: Long?, waitSeconds: Int = 25): String =
         base.trimEnd('/') + "/api/android-notices?" + (if (after != null) "after=$after&" else "") + "wait=$waitSeconds"
 
@@ -196,6 +196,12 @@ object Notices {
 
     /** "Sign in to the main engine": the engine is not the main one and refused the app (MainEngineOnly). */
     const val ID_MAIN_ENGINE_ONLY = 5
+
+    /** "The VPN stopped": the VPN ended with an error (shown once, cleared when it is on again; it stands in for the row the person may hide). */
+    const val ID_VPN_STOPPED = 6
+
+    /** "<engine> is too old to send notifications": shown once when the connection finds it, cleared when a poll works. */
+    const val ID_ENGINE_TOO_OLD = 7
 
     /**
      * One notification per item: the same key gives the same id, so a new status of the item updates the notification instead of stacking another.

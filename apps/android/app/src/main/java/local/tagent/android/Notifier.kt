@@ -230,6 +230,59 @@ class Notifier(context: Context) {
 
     fun clearMainEngineOnly() = manager.cancel(Notices.ID_MAIN_ENGINE_ONLY)
 
+    /**
+     * "The VPN stopped" with the reason: the VPN ended with an error (the core stopped, the start failed). Shown once per stop (`MihomoVpnService.stoppedNotice`);
+     * a tap opens the VPN screen. It stands in for the row's state, which the person may have hidden ("Nothing lives only in the row" in
+     * docs/design/android-app.md).
+     */
+    fun showVpnStopped(problem: String) {
+        if (!allowed()) return
+        val tap = PendingIntent.getActivity(
+            context, Notices.ID_VPN_STOPPED, Intent(context, VpnActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, NoticeChannel.UPDATES.id)
+            .setSmallIcon(R.drawable.ic_stat_tagent)
+            .setColor(context.getColor(R.color.primary))
+            .setContentTitle(context.getString(R.string.notify_vpn_stopped))
+            .setContentText(problem.take(Notices.TEXT_MAX))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(problem.take(Notices.TEXT_MAX)))
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        try {
+            manager.notify(Notices.ID_VPN_STOPPED, notification)
+        } catch (e: SecurityException) {
+            // Nothing to show without the permission.
+        }
+    }
+
+    fun clearVpnStopped() = manager.cancel(Notices.ID_VPN_STOPPED)
+
+    /** "<engine> is too old to send notifications": shown once when the connection finds it (`NotificationService`), cleared when a poll works. */
+    fun showEngineTooOld(engineName: String) {
+        if (!allowed()) return
+        val notification = NotificationCompat.Builder(context, NoticeChannel.UPDATES.id)
+            .setSmallIcon(R.drawable.ic_stat_tagent)
+            .setColor(context.getColor(R.color.primary))
+            .setContentTitle(context.getString(R.string.notify_too_old, engineName))
+            .setContentText(context.getString(R.string.notify_too_old_text))
+            .setContentIntent(open(Notices.ID_ENGINE_TOO_OLD, MainActivity.ACTION_OPEN_NOTICE, null))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        try {
+            manager.notify(Notices.ID_ENGINE_TOO_OLD, notification)
+        } catch (e: SecurityException) {
+            // Nothing to show without the permission.
+        }
+    }
+
+    fun clearEngineTooOld() = manager.cancel(Notices.ID_ENGINE_TOO_OLD)
+
     /** Removes everything the app showed (at sign out). */
     fun clearAll() = manager.cancelAll()
 

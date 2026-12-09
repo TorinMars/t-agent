@@ -7,6 +7,8 @@
 //
 //   start(bin, args, workDir, tunFd, logPath) -> pid (> 0), or -errno when the process could not be started (a failed exec is reported through a pipe)
 //   poll(pid)  -> -1 while it runs; its exit code once it ended (128 + the signal when a signal ended it); the child is reaped by this call
+//   waitFor(pid) -> blocks until the process ends and returns its exit code like poll (255 when it is not our child any more: stop() or poll() reaped it).
+//                 The service's watch thread sleeps in it instead of polling once a second (no wake-up while the core runs).
 //   stop(pid)  -> SIGTERM, up to 2 s of waiting, then SIGKILL; returns the exit code like poll
 #define _GNU_SOURCE 1 // pipe2
 #include <errno.h>
@@ -127,6 +129,16 @@ JNIEXPORT jint JNICALL Java_local_tagent_android_NativeLauncher_poll(JNIEnv *env
     pid_t got = waitpid((pid_t) pid, &status, WNOHANG);
     if (got == 0) return -1;
     if (got < 0) return errno == ECHILD ? 255 : -1; // not our child any more (reaped already)
+    return exit_code_of(status);
+}
+
+JNIEXPORT jint JNICALL Java_local_tagent_android_NativeLauncher_waitFor(JNIEnv *env, jclass clazz, jint pid) {
+    (void) env;
+    (void) clazz;
+    int status = 0;
+    pid_t got;
+    do { got = waitpid((pid_t) pid, &status, 0); } while (got < 0 && errno == EINTR);
+    if (got < 0) return 255; // not our child any more (reaped by stop or poll)
     return exit_code_of(status);
 }
 

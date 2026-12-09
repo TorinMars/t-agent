@@ -16,15 +16,14 @@ import local.tagent.android.core.LogTail
 import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.Notices
 import local.tagent.android.core.SelfRoute
+import local.tagent.android.core.StateNotices
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
 import local.tagent.android.core.VpnConfigException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
-import java.net.HttpURLConnection
 import java.net.ServerSocket
-import java.net.URL
 import java.security.SecureRandom
 import java.time.OffsetDateTime
 import java.util.concurrent.Executors
@@ -39,9 +38,10 @@ import java.util.concurrent.Executors
  *   does not work on a phone (the core says so), the VPN is started once more with T-Agent outside, which is remembered for this phone ([SelfRoute]).
  * - ACTION_START starts (a no-op while it runs), ACTION_STOP stops, ACTION_RESTART sets it up again (the apps or the profile changed). The system's own start for
  *   "Always-on VPN" arrives as the action `android.net.VpnService` and starts it too, with the last saved profile.
- * - Everything runs one after another on one thread; a thread watches the core and stops the VPN when the core ends, another reads the core's traffic stream for
- *   the notification and the VPN screen.
- * - Its notification is the app's one ongoing row, shared with the live connection of the notifications ([OngoingNotice]).
+ * - Everything runs one after another on one thread; a thread sleeps in [NativeLauncher.waitFor] until the core ends and then stops the VPN (no polling).
+ *   Nothing reads the core's traffic in the background: the VPN screen reads it itself while it is shown.
+ * - Its notification is the app's one ongoing row, shared with the live connection of the notifications ([OngoingNotice]); it shows no speed and changes only
+ *   with a state. When the VPN stops with an error, an ordinary notice says so ([Notifier.showVpnStopped]), so nothing lives only in the row the person may hide.
  */
 class MihomoVpnService : VpnService() {
     companion object {
@@ -53,6 +53,9 @@ class MihomoVpnService : VpnService() {
         /** The longer wait while the core says it is downloading its geo databases (a first start; it answers only once they are in place). */
         private const val DOWNLOAD_WAIT_MS = 120_000L
         private const val MAX_LOG_BYTES = 2L * 1024 * 1024
+
+        /** Whether the notice "The VPN stopped" is shown now (this process): shown once per stop with an error, cleared when the VPN is on again or turned off. */
+        @Volatile private var stoppedNoticeShown = false
 
         /** The core in the app's native library folder: there on arm64 phones only (the one ABI the APK carries it for). */
         fun core(context: Context): File = File(context.applicationInfo.nativeLibraryDir, CORE_NAME)
@@ -89,7 +92,6 @@ class MihomoVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     @Volatile private var pid = 0
     @Volatile private var epoch = 0
-    @Volatile private var trafficCall: HttpURLConnection? = null
     private var uidServer: UidServer? = null
     private var protectServer: ProtectServer? = null
     private val logLock = Any()
@@ -98,6 +100,7 @@ class MihomoVpnService : VpnService() {
         when (intent?.action) {
             ACTION_STOP -> {
                 epoch++ // a start that is still waiting for the core gives up at once
+                stoppedNotice(null) // the person turned it off: an earlier "stopped" notice is over
                 commands.execute { stopAll(null) }
             }
             ACTION_RESTART -> {
@@ -111,6 +114,11 @@ class MihomoVpnService : VpnService() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        PowerCounters.init(this)
     }
 
     override fun onRevoke() {
@@ -168,7 +176,7 @@ class MihomoVpnService : VpnService() {
         val port = freePort()
         val secret = ByteArray(32).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val text = try {
-            VpnConfig.build(profile, VpnConfig.Options(controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode))
+            VpnConfig.build(profile, VpnConfig.Options(controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog))
         } catch (e: VpnConfigException) {
             return fail(getString(R.string.vpn_error_bad_profile))
         }
@@ -210,6 +218,7 @@ class MihomoVpnService : VpnService() {
         }
         val started = NativeLauncher.start(binary.absolutePath, args.toTypedArray(), store.home.absolutePath, device.fd, store.log.absolutePath)
         if (started <= 0) return fail(getString(R.string.vpn_error_start, -started))
+        PowerCounters.coreStarted()
         protectServer?.corePid = started
         pid = started
         store.corePid = started
@@ -245,9 +254,9 @@ class MihomoVpnService : VpnService() {
             VpnRuntime.captureProblem = Capture.error(answer)
         }
         VpnRuntime.set(VpnRuntime.Status.ON, null, port, secret)
+        stoppedNotice(null)
         showNotification()
         watch(started, mine, selfInside)
-        readTraffic(mine)
     }
 
     /**
@@ -316,69 +325,45 @@ class MihomoVpnService : VpnService() {
 
     // ---- Supervision and stop ----
 
-    /** Ends the VPN when the core ends by itself, or starts it again with T-Agent outside when the core said its connections do not get out. */
+    /**
+     * Ends the VPN when the core ends by itself, or starts it again with T-Agent outside when the core said its connections do not get out. The thread sleeps
+     * in [NativeLauncher.waitFor] until the core ends (no wake-up while it runs); a stop of ours ends the core first and clears [pid], so it does nothing then.
+     */
     private fun watch(watched: Int, mine: Int, selfInside: Boolean) {
         Thread({
-            while (epoch == mine && pid == watched) {
-                val code = NativeLauncher.poll(watched)
-                if (code >= 0) {
-                    val store = VpnStore(this)
-                    commands.execute {
-                        if (epoch == mine && pid == watched) {
-                            val tail = lastLogLine(store)
-                            pid = 0
-                            store.corePid = 0
-                            if (SelfRoute.fallBack(selfInside, code, "")) fallBack(store)
-                            else stopAll(getString(R.string.vpn_error_core_stopped, code) + tail)
-                        }
-                    }
-                    return@Thread
+            val code = NativeLauncher.waitFor(watched)
+            if (epoch != mine || pid != watched) return@Thread
+            val store = VpnStore(this)
+            commands.execute {
+                if (epoch == mine && pid == watched) {
+                    val tail = lastLogLine(store)
+                    pid = 0
+                    store.corePid = 0
+                    PowerCounters.coreEndedByItself()
+                    if (SelfRoute.fallBack(selfInside, code, "")) fallBack(store)
+                    else stopAll(getString(R.string.vpn_error_core_stopped, code) + tail)
                 }
-                Thread.sleep(1000)
             }
         }, "vpn-watch").apply { isDaemon = true }.start()
     }
 
     /**
-     * Reads the core's `GET /traffic` stream (a JSON line a second) for as long as this run lasts: the speed goes into [VpnRuntime] (the VPN screen) and the
-     * notification. A broken stream is opened again after a pause.
+     * The notice "The VPN stopped" ([Notifier.showVpnStopped]): shown once when the VPN stops with a [problem], cleared when it is on again or turned off
+     * ([StateNotices]). It stands in for the row's state, which the person may have hidden.
      */
-    private fun readTraffic(mine: Int) {
-        Thread({
-            while (epoch == mine && VpnRuntime.status == VpnRuntime.Status.ON) {
-                try {
-                    val call = (URL(MihomoApi.base(VpnRuntime.port) + MihomoApi.trafficPath()).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 3000
-                        readTimeout = 5000
-                        useCaches = false
-                        setRequestProperty("Authorization", "Bearer " + VpnRuntime.secret)
-                    }
-                    trafficCall = call
-                    if (call.responseCode == 200) {
-                        call.inputStream.bufferedReader().use { reader ->
-                            while (epoch == mine) {
-                                val line = reader.readLine() ?: break
-                                val traffic = MihomoApi.parseTraffic(line) ?: continue
-                                VpnRuntime.traffic = traffic
-                                if (epoch == mine) showNotification()
-                            }
-                        }
-                    }
-                    call.disconnect()
-                } catch (e: Exception) {
-                    // the core is stopping, or the stream broke: tried again below while this run lasts
-                } finally {
-                    trafficCall = null
-                }
-                if (epoch == mine) Thread.sleep(2000)
-            }
-        }, "vpn-traffic").apply { isDaemon = true }.start()
+    private fun stoppedNotice(problem: String?) {
+        val now = problem != null
+        when (StateNotices.change(stoppedNoticeShown, now)) {
+            StateNotices.Change.SHOW -> Notifier(this).showVpnStopped(problem!!)
+            // Cleared at every start and stop as well: a notice left by an earlier run of the app (its process ended) goes too. A cancel costs nothing.
+            StateNotices.Change.CLEAR, StateNotices.Change.NONE -> if (now) Notifier(this).showVpnStopped(problem!!) else Notifier(this).clearVpnStopped()
+        }
+        stoppedNoticeShown = now
     }
 
     private fun stopCore() {
         val running = pid
         pid = 0
-        try { trafficCall?.disconnect() } catch (e: Exception) { /* closed already */ }
         if (running > 0) NativeLauncher.stop(running)
         VpnStore(this).corePid = 0
         uidServer?.stop()
@@ -394,6 +379,7 @@ class MihomoVpnService : VpnService() {
         VpnRuntime.set(VpnRuntime.Status.STOPPING)
         stopCore()
         VpnRuntime.set(VpnRuntime.Status.OFF, problem)
+        if (problem != null) stoppedNotice(problem)
         leaveRow()
     }
 
@@ -401,6 +387,7 @@ class MihomoVpnService : VpnService() {
         epoch++
         stopCore()
         VpnRuntime.set(VpnRuntime.Status.OFF, message)
+        stoppedNotice(message)
         leaveRow()
     }
 
@@ -445,6 +432,6 @@ class MihomoVpnService : VpnService() {
         false
     }
 
-    /** Shows the VPN's state in the shared row: the speed now ("Up 12 KB/s · Down 1.2 MB/s"), on, or starting; posted only when the row changes. */
+    /** Shows the VPN's state in the shared row: on or starting (no speed); posted only when the row changes and the person has not hidden it. */
     private fun showNotification() = OngoingNotice.refresh(this)
 }

@@ -565,7 +565,7 @@ enum class MouseTarget {
     /** T-Agent's terminal in front and the cursor inside its box: the page selects, or sends the mouse to the program. */
     TERMINAL,
 
-    /** Anywhere else: the press, the path and the lift are played as one injected gesture when the finger lifts. */
+    /** Anywhere else: a drag from the press is a region screenshot, a press and lift in place selects the element under the cursor (core/BallShot.kt). */
     ELSEWHERE;
 
     companion object {
@@ -602,71 +602,6 @@ data class PageFrame(val left: Float, val top: Float, val scale: Float) {
     /** The page's box on the screen. */
     fun toScreen(box: TerminalBox): Area =
         Area(left + box.x * scale, top + box.y * scale, left + (box.x + box.width) * scale, top + (box.y + box.height) * scale)
-}
-
-/** One stretch of an injected finger: from one point to the next in [durationMs]. */
-data class GestureSegment(val fromX: Float, val fromY: Float, val toX: Float, val toY: Float, val durationMs: Long)
-
-/**
- * The cursor's path from the press to the lift with its real timing, to be played with `dispatchGesture` once the finger is off the screen (Android
- * cancels an injected gesture while a real finger is down): pressed and lifted in place is a tap at the cursor, held longer a long press of that length,
- * moved a drag along the path. [plan] cuts it into segments that each continue the one before (`StrokeDescription.continueStroke`).
- */
-class GesturePath(x: Float, y: Float, private val startT: Long) {
-    private val points = mutableListOf(Triple(0L, x, y))
-
-    val startX: Float get() = points.first().second
-    val startY: Float get() = points.first().third
-
-    /** The cursor is at (x, y) at time `t` (earlier times than the last are ignored). */
-    fun add(x: Float, y: Float, t: Long) {
-        val at = t - startT
-        if (at < points.last().first) return
-        points += Triple(at, x, y)
-    }
-
-    /** The segments for a lift at time `t`; the points are kept at 0 or more (Android refuses negative ones). */
-    fun plan(t: Long): List<GestureSegment> {
-        val total = (t - startT).coerceIn(MIN_MS, MAX_MS)
-        val sx = startX.coerceAtLeast(0f)
-        val sy = startY.coerceAtLeast(0f)
-        val moved = points.any { hypot(it.second - startX, it.third - startY) > 0.5f }
-        if (!moved) return listOf(GestureSegment(sx, sy, sx, sy, total))
-        val step = max(SEGMENT_MS, (total + MAX_SEGMENTS - 1) / MAX_SEGMENTS)
-        val out = mutableListOf<GestureSegment>()
-        var from = sx to sy
-        var at = 0L
-        while (at < total) {
-            val next = min(total, at + step)
-            val (x, y) = positionAt(next)
-            val to = x.coerceAtLeast(0f) to y.coerceAtLeast(0f)
-            out += GestureSegment(from.first, from.second, to.first, to.second, next - at)
-            from = to
-            at = next
-        }
-        return out
-    }
-
-    // The cursor at `at` ms after the press, between the two recorded points around it.
-    private fun positionAt(at: Long): Pair<Float, Float> {
-        val after = points.indexOfFirst { it.first >= at }
-        if (after < 0) return points.last().second to points.last().third
-        if (after == 0) return points[0].second to points[0].third
-        val (t1, x1, y1) = points[after - 1]
-        val (t2, x2, y2) = points[after]
-        val f = if (t2 > t1) (at - t1).toFloat() / (t2 - t1) else 1f
-        return x1 + (x2 - x1) * f to y1 + (y2 - y1) * f
-    }
-
-    companion object {
-        /** The shortest injected press (a tap). */
-        const val MIN_MS = 60L
-        /** The longest: a longer hold or drag is cut here (its end is not played). */
-        const val MAX_MS = 10_000L
-        const val SEGMENT_MS = 50L
-        /** At most this many segments (each is one `dispatchGesture` of the chain), so a long drag takes longer ones. */
-        const val MAX_SEGMENTS = 100L
-    }
 }
 
 /**
@@ -728,6 +663,9 @@ object BallScript {
         if (!x.isFinite() || !y.isFinite()) return null
         return call("{\"type\":\"mouse\",\"phase\":\"${phase.word}\",\"x\":${coord(x)},\"y\":${coord(y)}}")
     }
+
+    /** Asks the page to take the picture of "Send to T-Agent" by its id (ShotHandoff.ID only; null for anything else). */
+    fun shot(id: String): String? = if (ShotHandoff.ID.matches(id)) call("{\"type\":\"shot\",\"id\":\"$id\"}") else null
 
     private fun coord(value: Float): Float = (value.coerceIn(-MAX_COORD, MAX_COORD) * 10f).roundToInt() / 10f
 

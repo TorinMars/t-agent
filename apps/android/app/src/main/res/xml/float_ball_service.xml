@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The accessibility service of FloatBallService.kt (the floating ball, docs/design/android-floating-ball.md). Only window changes are reported, and the list of
      windows is asked for (flagRetrieveInteractiveWindows, which needs canRetrieveWindowContent): their type and bounds tell where the keyboard is and which app
-     window is in front. The service never reads a window's content (no node of any app). It performs the recent apps and notifications global actions and the
-     wheel's drag gestures (canPerformGestures). No key events, no touch exploration, no screenshots. -->
+     window is in front. It performs the recent apps and notifications global actions and the wheel's drag gestures (canPerformGestures). Only when the person
+     uses the ball's mouse outside the terminal (BallShots.kt) does it read the nodes under the cursor or in the chosen region (canRetrieveWindowContent) and
+     capture the chosen region of the screen at the lift (canTakeScreenshot, Android 11 and later). No key events, no touch exploration. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowsChanged|typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows"
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
     android:description="@string/float_ball_service_description"
     android:notificationTimeout="100" />

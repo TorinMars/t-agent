@@ -7,21 +7,21 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.os.SystemClock
 import android.view.View
 import androidx.core.content.ContextCompat
+import local.tagent.android.core.Area
 import kotlin.math.hypot
 
 /**
  * The drawing of the floating ball's mouse ("The mouse" in docs/design/android-floating-ball.md), in a full-screen window that takes no touches
  * (FloatBallService adds it only while the mouse is out): the page's mouse ball cursor (the top-left corner of a square, two 19 dp lines, white over a
  * black outline, primary blue while the button is down), the dashed line from the cursor to the ball's edge, the ring that fills around the ball while
- * it is held still, the start of the path that will be played outside the terminal (a dot) and the ripple when it plays. Points are screen px.
+ * it is held still, and outside the terminal the region from the press point to the cursor ([RegionLook]). Points are screen px.
  */
 class MouseView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val primary = ContextCompat.getColor(context, R.color.primary)
-    private val error = ContextCompat.getColor(context, R.color.error)
+    private val region = RegionLook(context)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f * density
@@ -46,7 +46,6 @@ class MouseView(context: Context) : View(context) {
         strokeWidth = 3f * density
         color = primary
     }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val cursorPath = Path().apply {
         // The page's CURSOR, "M0 19V0H19": 19 dp of a square's left and top edges, the corner at the mouse position.
         moveTo(0f, 19f * density)
@@ -70,24 +69,15 @@ class MouseView(context: Context) : View(context) {
     /** The button is down: the cursor is primary blue. */
     var buttonDown = false
 
-    /** Where the gesture played outside the terminal starts (its press point), or null. */
-    var dot: Pair<Float, Float>? = null
-
-    private var ripple: Triple<Float, Float, Boolean>? = null
-    private var rippleAt = 0L
-
-    /** A ripple at (x, y) when the gesture plays (`failed`: the error colour, Android refused it). */
-    fun ripple(x: Float, y: Float, failed: Boolean) {
-        ripple = Triple(x, y, failed)
-        rippleAt = SystemClock.uptimeMillis()
-        postInvalidateOnAnimation()
-    }
+    /** The region of a press outside the terminal, from the press point to the cursor (null: none). */
+    var selection: Area? = null
 
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(at)
         canvas.save()
         canvas.translate(-at[0].toFloat(), -at[1].toFloat())
         val radius = BallView.BALL_DP / 2f * density
+        selection?.let { region.draw(canvas, it) }
         if (opacity > 0f) {
             val alpha = (opacity * 255).toInt().coerceIn(0, 255)
             // The dashed line, from the cursor to the ball's edge (the ball's own window is under this one).
@@ -112,24 +102,39 @@ class MouseView(context: Context) : View(context) {
             arc.set(ballX - r, ballY - r, ballX + r, ballY + r)
             canvas.drawArc(arc, -90f, 360f * progress.coerceIn(0f, 1f), false, ring)
         }
-        dot?.let { (x, y) ->
-            fill.color = Color.BLACK
-            canvas.drawCircle(x, y, 5f * density, fill)
-            fill.color = primary
-            canvas.drawCircle(x, y, 4f * density, fill)
-        }
-        ripple?.let { (x, y, failed) ->
-            val f = ((SystemClock.uptimeMillis() - rippleAt).toFloat() / RIPPLE_MS).coerceIn(0f, 1f)
-            val colour = if (failed) error else primary
-            fill.color = colour
-            fill.alpha = ((1f - f) * 90).toInt()
-            canvas.drawCircle(x, y, (8f + 20f * f) * density, fill)
-            if (f < 1f) postInvalidateOnAnimation() else ripple = null
-        }
         canvas.restore()
     }
 
-    companion object {
-        const val RIPPLE_MS = 350L
+}
+
+/**
+ * The look of a selected region (the reference: the "fv floating ball" app's region screenshot): a 2 dp amber edge (the theme's warning colour) over a
+ * faint amber fill, with a dark hairline outside the edge so it reads on light screens too.
+ */
+class RegionLook(context: Context) {
+    private val density = context.resources.displayMetrics.density
+    private val amber = ContextCompat.getColor(context, R.color.warning)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+        color = amber
+    }
+    private val hairline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+        color = Color.argb(140, 0, 0, 0)
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(31, Color.red(amber), Color.green(amber), Color.blue(amber))
+    }
+    private val box = RectF()
+
+    fun draw(canvas: Canvas, area: Area) {
+        box.set(area.left, area.top, area.right, area.bottom)
+        canvas.drawRect(box, fill)
+        val out = 1.5f * density
+        canvas.drawRect(box.left - out, box.top - out, box.right + out, box.bottom + out, hairline)
+        canvas.drawRect(box, edge)
     }
 }

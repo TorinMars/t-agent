@@ -7,6 +7,7 @@ import local.tagent.android.core.BallScript
 import local.tagent.android.core.CopyGate
 import local.tagent.android.core.MousePhase
 import local.tagent.android.core.PageFrame
+import local.tagent.android.core.ShotHandoff
 import local.tagent.android.core.TerminalBox
 
 /**
@@ -154,4 +155,24 @@ object FloatBallHub {
 
     /** The page's copy of the gesture just lifted (`tagentCopy`): true once right after the lift, while the page is in front. */
     fun takeCopy(text: String): Boolean = pageActive && copyGate.take(SystemClock.uptimeMillis(), text)
+
+    // ---- "Send to T-Agent" of the ball's screenshot ("Send to T-Agent" in docs/design/android-floating-ball.md) ----
+
+    private val shots = ShotHandoff()
+    private val random = java.security.SecureRandom()
+
+    /** The service saved a picture the person wants in T-Agent: it waits behind a fresh single-use id. */
+    fun offerShot(uri: String) {
+        val bytes = ByteArray(16).also(random::nextBytes)
+        shots.offer(uri, bytes.joinToString("") { "%02x".format(it) }, SystemClock.uptimeMillis())
+    }
+
+    /** The id of the picture that waits for the page, if any (MainActivity asks the page to take it). */
+    fun waitingShot(): String? = shots.waiting(SystemClock.uptimeMillis())
+
+    /** The page asked for the picture by its id (`tagentShot`): its address, once, while the page is in front. */
+    fun takeShot(id: String): String? = if (pageActive) shots.take(id, SystemClock.uptimeMillis()) else null
+
+    /** Nobody took it in time: it stays only in the gallery. */
+    fun dropShot() = shots.clear()
 }

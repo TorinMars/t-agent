@@ -350,6 +350,9 @@ class FloatBallTest {
         assertEquals(listOf("down", "move", "up", "cancel"), MousePhase.values().map { it.word })
         assertNull(BallScript.mouse(MousePhase.MOVE, Float.NaN, 1f))
         assertNull(BallScript.mouse(MousePhase.UP, 1f, Float.NEGATIVE_INFINITY))
+        // The picture of Send to T-Agent: only a well-formed id goes into the script.
+        assertEquals("window.TAMouse&&window.TAMouse.receive({\"type\":\"shot\",\"id\":\"0123456789abcdef0123456789abcdef\"})", BallScript.shot("0123456789abcdef0123456789abcdef"))
+        assertNull(BallScript.shot("\"});alert(1);//"))
     }
 
     // ---- The mouse: the page's rules in dp ----
@@ -420,37 +423,6 @@ class FloatBallTest {
         assertEquals(Area(0f, 63f + 56 * 2.625f, 390 * 2.625f, 63f + 656 * 2.625f), frame.toScreen(TerminalBox(0, 56, 390, 600)))
         assertNull(PageFrame(0f, 0f, 0f).toPage(1f, 1f))
         assertNull(PageFrame(0f, 0f, Float.NaN).toPage(1f, 1f))
-    }
-
-    @Test
-    fun aPressAndLiftInPlaceIsATapAndAHoldIsALongPress() {
-        val tap = GesturePath(300f, 400f, 1000).plan(1080)
-        assertEquals(listOf(GestureSegment(300f, 400f, 300f, 400f, 80)), tap)
-        assertEquals("never shorter than a tap", GesturePath.MIN_MS, GesturePath(1f, 1f, 0).plan(0).single().durationMs)
-        val hold = GesturePath(300f, 400f, 0).apply { add(300.2f, 400f, 900) }.plan(1500)
-        assertEquals(listOf(GestureSegment(300f, 400f, 300f, 400f, 1500)), hold)
-        assertEquals("a very long hold is cut", GesturePath.MAX_MS, GesturePath(1f, 1f, 0).plan(60_000).single().durationMs)
-        assertEquals("never a negative point", GestureSegment(0f, 0f, 0f, 0f, 100), GesturePath(-3f, -4f, 0).plan(100).single())
-    }
-
-    @Test
-    fun aDragKeepsItsPathAndTiming() {
-        val path = GesturePath(100f, 100f, 0)
-        path.add(100f, 100f, 200) // held 200 ms, then moved right in 100 ms
-        path.add(200f, 100f, 300)
-        path.add(50f, 50f, 250) // an earlier time is ignored
-        val plan = path.plan(400)
-        assertEquals(8, plan.size) // 50 ms segments
-        assertTrue(plan.all { it.durationMs == 50L })
-        assertEquals(GestureSegment(100f, 100f, 100f, 100f, 50), plan[0])
-        assertEquals(GestureSegment(100f, 100f, 150f, 100f, 50), plan[4])
-        assertEquals(GestureSegment(150f, 100f, 200f, 100f, 50), plan[5])
-        assertEquals(GestureSegment(200f, 100f, 200f, 100f, 50), plan[7])
-        for (i in 1 until plan.size) assertEquals("each segment continues the one before", plan[i - 1].toX to plan[i - 1].toY, plan[i].fromX to plan[i].fromY)
-        // A long drag takes longer segments, never more than MAX_SEGMENTS.
-        val long = GesturePath(0f, 0f, 0).apply { add(500f, 500f, 9000) }.plan(9000)
-        assertTrue(long.size <= GesturePath.MAX_SEGMENTS)
-        assertEquals(9000L, long.sumOf { it.durationMs })
     }
 
     @Test

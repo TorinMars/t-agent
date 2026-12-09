@@ -22,6 +22,7 @@ import android.view.Choreographer
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -37,12 +38,11 @@ import local.tagent.android.core.BallTouch
 import local.tagent.android.core.Detents
 import local.tagent.android.core.Dwell
 import local.tagent.android.core.FloatBallSettings
-import local.tagent.android.core.GesturePath
-import local.tagent.android.core.GestureSegment
 import local.tagent.android.core.MouseGeometry
 import local.tagent.android.core.MousePhase
 import local.tagent.android.core.MouseRules
 import local.tagent.android.core.MouseTarget
+import local.tagent.android.core.RegionRules
 import local.tagent.android.core.SwipeLane
 import local.tagent.android.core.WheelModel
 import kotlin.math.abs
@@ -58,14 +58,15 @@ import kotlin.math.roundToInt
  *   ones). Sideways is the mouse, everywhere, by the rules of the page's mouse ball (core/FloatBall.kt `MouseRules`): the ball follows the finger, a
  *   cursor 46 dp up-left of it ([MouseView], a window that takes no touches), the ball lets go at 40 dp, held still 600 ms is the button down. Who
  *   gets the button is decided at the press: inside T-Agent's terminal the page (the pointer through FloatBallHub; it selects or sends the mouse to
- *   the program), anywhere else the cursor's path from the press to the lift, played as one injected gesture once the finger is up.
+ *   the program); anywhere else a drag is a region screenshot and a press in place selects the element under the cursor ([BallShots]).
  * A long press moves the ball, and the drop point becomes its home; any other gesture leaves it back at home. It stays above the on-screen keyboard
  * and hides while the phone is locked.
  *
- * Walled off like SkipAdService (test/android-app.test.js checks this file): no network, no web view, no engine, cookies or clipboard, no activity
- * started. It reads only which windows are shown (their type and bounds: the keyboard and the app in front), never their content, and writes only its
- * own settings ([FloatBallSettings], a preferences file of its own). Its one way into the app is [FloatBallHub], which carries fixed messages to the
- * page.
+ * Walled off like SkipAdService (test/android-app.test.js checks this file and BallShots.kt): no network, no web view, no engine or cookies, no logs.
+ * It reads which windows are shown (their type and bounds: the keyboard and the app in front); only at a press of the mouse outside the terminal, and
+ * only through [BallShots], does it read the nodes under the cursor or the region, take a screenshot of the chosen region, save it to the gallery,
+ * write the clipboard (Copy text) or open the share sheet or the app (Send to T-Agent). It writes its own settings ([FloatBallSettings], a preferences
+ * file of its own). Its one way into the app is [FloatBallHub], which carries fixed messages to the page.
  */
 class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private val handler = Handler(Looper.getMainLooper())
@@ -106,8 +107,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private lateinit var geometry: MouseGeometry
     private var mouse: Mouse? = null
     private var mouseView: MouseView? = null
-    /** Counts the played mouse gestures, so the answer of an old one does nothing. */
-    private var playRun = 0
+    private lateinit var shots: BallShots
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -121,6 +121,18 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             ),
         )
         geometry = MouseGeometry(density)
+        shots = BallShots(this, handler, object : BallShots.Host {
+            override fun hideForCapture(hidden: Boolean) {
+                view?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+                if (hidden) removeMouseView()
+            }
+
+            override fun screen(): Area = this@FloatBallService.screen()
+
+            override fun area(): Area = this@FloatBallService.area()
+
+            override fun locked(): Boolean = (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
+        })
         wheel = WheelModel(
             stopSpeed = WheelModel.STOP_DP_S * density,
             flingSpeed = WheelModel.FLING_DP_S * density,
@@ -147,6 +159,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     private fun shutDown() {
         cancelMouse()
+        if (::shots.isInitialized) shots.shutDown()
         handler.removeCallbacksAndMessages(null)
         stopWheel()
         removeBall()
@@ -174,6 +187,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         // The other orientation: a mouse that is out ends (its points belong to the old screen); the home is a fraction of the screen, so the ball takes
         // the same place on the new one.
         cancelMouse()
+        if (::shots.isInitialized) shots.dismiss()
         handler.postDelayed({ if (view != null && !busy()) goHome(animate = false) }, WINDOWS_DELAY_MS)
     }
 
@@ -242,6 +256,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     private fun removeBall() {
         cancelMouse()
+        if (::shots.isInitialized) shots.dismiss()
         animator?.cancel()
         animator = null
         val ball = view ?: return
@@ -647,7 +662,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         var target: MouseTarget? = null
         var lost = false
         var terminal: Area? = null
-        var path: GesturePath? = null
+        /** Outside the terminal: the press point, one corner of the region. */
+        var pressX = 0f
+        var pressY = 0f
         var cursorX = 0f
         var cursorY = 0f
         /** The page's last pointer is not sent yet (moves go once a frame), and when the last one went (the heartbeat). */
@@ -674,9 +691,8 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     private fun startMouse(x: Float, y: Float) {
         cancelMouse()
+        shots.dismiss() // a selection still shown goes
         animator?.cancel()
-        handler.removeCallbacks(hideMouseView)
-        playRun++ // a gesture still playing from the last lift stops being followed
         mouse = Mouse(x, y)
         view?.mouseOut = true
         showMouseView()
@@ -706,14 +722,14 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         aim(m, bx, by, t)
     }
 
-    // The cursor for the ball at (bx, by): kept in the terminal's box after a press there, anywhere on the screen otherwise; the pressed path follows it.
+    // The cursor for the ball at (bx, by): kept in the terminal's box after a press there, anywhere on the screen otherwise; outside the terminal the region follows it.
     private fun aim(m: Mouse, bx: Float, by: Float, t: Long) {
         val (cx, cy) = geometry.cursorFor(bx, by, area(), m.terminal ?: screen())
         m.cursorX = cx
         m.cursorY = cy
         when (m.target) {
             MouseTarget.TERMINAL -> m.unsent = true
-            MouseTarget.ELSEWHERE -> m.path?.add(cx, cy, t)
+            MouseTarget.ELSEWHERE -> mouseView?.selection = RegionRules.normalize(m.pressX, m.pressY, cx, cy)
             null -> Unit
         }
         mouseView?.let {
@@ -744,8 +760,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             m.terminal = null
         }
         m.target = MouseTarget.ELSEWHERE
-        m.path = GesturePath(m.cursorX, m.cursorY, t)
-        mouseView?.dot = m.cursorX to m.cursorY
+        m.pressX = m.cursorX
+        m.pressY = m.cursorY
+        mouseView?.selection = RegionRules.normalize(m.pressX, m.pressY, m.cursorX, m.cursorY)
     }
 
     /** Every frame while the mouse is out: the dwell's clock and ring, and the page's pointer (one move a frame, and again every 500 ms while still). */
@@ -773,7 +790,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
     }
 
-    /** The lift (or the system took the touch): the page gets its release, or the path is played; the ball glides home either way. */
+    /** The lift (or the system took the touch): the page gets its release, or the region or element is handled ([BallShots]); the ball glides home either way. */
     private fun endMouse(x: Float, y: Float, t: Long, cancelled: Boolean) {
         val m = mouse
         if (m == null) {
@@ -785,23 +802,16 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         Choreographer.getInstance().removeFrameCallback(mouseFrame)
         when (m.target) {
             MouseTarget.TERMINAL -> FloatBallHub.mouse(if (cancelled) MousePhase.CANCEL else MousePhase.UP, m.cursorX, m.cursorY)
-            MouseTarget.ELSEWHERE -> m.path?.let { path -> if (!cancelled) play(path.plan(t)) }
-            null -> Unit
+            MouseTarget.ELSEWHERE, null -> Unit
         }
         view?.let {
             it.buttonDown = false
             it.mouseOut = false
         }
-        mouseView?.let {
-            it.opacity = 0f
-            it.progress = 0f
-            it.buttonDown = false
-            it.dot = null
-            it.invalidate()
-        }
-        handler.removeCallbacks(hideMouseView)
-        handler.postDelayed(hideMouseView, MouseView.RIPPLE_MS + 100L)
+        removeMouseView()
         goHome(animate = true)
+        // Outside the terminal: the region's screenshot, or the element under the cursor (after the glide home has started: the ball is hidden for the capture).
+        if (m.target == MouseTarget.ELSEWHERE && !cancelled && !m.lost) shots.lift(m.pressX, m.pressY, m.cursorX, m.cursorY)
     }
 
     /** Ends a mouse that is out without a click (rotation, the ball hidden, the service stopping): the page gets its cancel. */
@@ -823,7 +833,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 it.opacity = 0f
                 it.progress = 0f
                 it.buttonDown = false
-                it.dot = null
+                it.selection = null
             }
             return
         }
@@ -850,10 +860,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         mouseView = drawing
     }
 
-    private val hideMouseView = Runnable { if (mouse == null) removeMouseView() }
-
     private fun removeMouseView() {
-        handler.removeCallbacks(hideMouseView)
         val drawing = mouseView ?: return
         mouseView = null
         try {
@@ -861,54 +868,6 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         } catch (e: Exception) {
             // Already gone.
         }
-    }
-
-    /**
-     * Plays the cursor's path outside the terminal: one finger of chained segments (each continues the one before, `continueStroke`), so the press, the
-     * hold and the moves keep their real timing. A ripple marks the press point. Android may refuse it (a secure window, another gesture): a ripple in
-     * the error colour then, and nothing is tried again.
-     */
-    private fun play(segments: List<GestureSegment>) {
-        if (segments.isEmpty()) return
-        val mine = ++playRun
-        val first = segments.first()
-        mouseView?.ripple(first.fromX, first.fromY, failed = false)
-        fun refused() {
-            if (mine != playRun) return
-            playRun++
-            mouseView?.ripple(first.fromX, first.fromY, failed = true)
-        }
-        fun dispatch(index: Int, before: GestureDescription.StrokeDescription?) {
-            val s = segments[index]
-            val last = index == segments.lastIndex
-            val path = Path().apply {
-                moveTo(s.fromX, s.fromY)
-                if (s.toX != s.fromX || s.toY != s.fromY) lineTo(s.toX, s.toY)
-            }
-            val stroke = try {
-                before?.continueStroke(path, 0, s.durationMs, !last) ?: GestureDescription.StrokeDescription(path, 0, s.durationMs, !last)
-            } catch (e: Exception) {
-                refused()
-                return
-            }
-            val sent = try {
-                dispatchGesture(
-                    GestureDescription.Builder().addStroke(stroke).build(),
-                    object : GestureResultCallback() {
-                        override fun onCompleted(gestureDescription: GestureDescription?) {
-                            if (mine == playRun && !last) dispatch(index + 1, stroke)
-                        }
-
-                        override fun onCancelled(gestureDescription: GestureDescription?) = refused()
-                    },
-                    handler,
-                )
-            } catch (e: Exception) {
-                false
-            }
-            if (!sent) refused()
-        }
-        dispatch(0, null)
     }
 
     // ---- Haptics ----

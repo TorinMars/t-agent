@@ -71,7 +71,7 @@ class UrlPolicyTest {
 
     @Test
     fun bridgeNamesAreExact() {
-        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp", "tagentGesture", "tagentBall", "tagentCopy"), UrlPolicy.MESSAGE_NAMES)
+        assertEquals(listOf("tagentOpen", "tagentHaptic", "tagentKeyboard", "tagentApp", "tagentGesture", "tagentBall", "tagentCopy", "tagentShot"), UrlPolicy.MESSAGE_NAMES)
     }
 
     @Test
@@ -94,6 +94,12 @@ class UrlPolicyTest {
         assertNull(message("tagentCopy", null))
         assertNull("only the main frame", message("tagentCopy", "text", main = false))
         assertNull("only the engine's origin", message("tagentCopy", "text", origin = "https://evil.example.com"))
+        // The page asks for the ball's picture by its single-use id.
+        val id = "0123456789abcdef0123456789abcdef"
+        assertEquals(PageMessage.Shot(id), message("tagentShot", id))
+        for (body in listOf("", "0123", id.uppercase(), "$id ", "../etc", "${id}0")) assertNull("shot refused: \"$body\"", message("tagentShot", body))
+        assertNull(message("tagentShot", id, main = false))
+        assertNull(message("tagentShot", id, origin = "https://evil.example.com"))
     }
 
     @Test

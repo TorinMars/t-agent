@@ -27,6 +27,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import local.tagent.android.core.BallScript
+import local.tagent.android.core.ShotHandoff
 import local.tagent.android.core.TerminalBox
 import local.tagent.android.core.AddressRow
 import local.tagent.android.core.AppSettings
@@ -67,6 +69,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         /** "Open" on a call (the notification's answer button or the call screen): the same as a tap on a notice, and the ringing stops. */
         const val ACTION_ANSWER_CALL = "local.tagent.android.ANSWER_CALL"
         const val EXTRA_NOTICE_TARGET = "local.tagent.android.NOTICE_TARGET"
+        /** "Send to T-Agent" of the floating ball: only a nudge; the picture itself waits in FloatBallHub (in this process) behind a single-use id. */
+        const val EXTRA_BALL_SHOT = "local.tagent.android.BALL_SHOT"
     }
 
     private lateinit var store: EngineStore
@@ -209,6 +213,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         resumed = true
         page.onResume()
         syncBall()
+        offerShot()
         val paused = pausedAtMs
         pausedAtMs = null
         val current = controller
@@ -279,6 +284,44 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     override fun onBallMessage(terminal: Boolean, box: TerminalBox?) {
         FloatBallHub.terminal(terminal, box)
+        if (terminal) offerShot()
+    }
+
+    // ---- "Send to T-Agent" of the floating ball's screenshot ("Send to T-Agent" in docs/design/android-floating-ball.md) ----
+
+    /** The page said once that it shows no session for the waiting picture. */
+    private var shotToldNone = false
+
+    /**
+     * A picture of the ball waits: the page is asked to take it (`window.TAMouse.receive({"type":"shot","id":...})`, only while it is in front). The page
+     * answers true when it shows a session and asks for it (`tagentShot`); otherwise the person is told once, and the picture stays in the gallery (it
+     * is offered again when a session is shown within ShotHandoff.WINDOW_MS).
+     */
+    private fun offerShot() {
+        val id = FloatBallHub.waitingShot() ?: return
+        if (!FloatBallHub.pageActive) return
+        val script = BallScript.shot(id) ?: return
+        page.runBallScript(script) { answer ->
+            if (answer == "true" || shotToldNone || FloatBallHub.waitingShot() != id) return@runBallScript
+            shotToldNone = true
+            Toast.makeText(this, R.string.ball_shot_no_session, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** The page asks for the picture by its id: read from the gallery (at most ShotHandoff.MAX_BYTES) off the main thread and answered as a data address. */
+    override fun onShotRequest(id: String, answer: (String) -> Unit) {
+        val uri = FloatBallHub.takeShot(id) ?: return
+        Thread {
+            val data = try {
+                contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
+                    val bytes = input.readBytes()
+                    if (bytes.size > ShotHandoff.MAX_BYTES) null else "data:image/png;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                }
+            } catch (e: Exception) {
+                null
+            }
+            main.post { if (data != null) answer(data) else Toast.makeText(this, R.string.ball_shot_failed, Toast.LENGTH_SHORT).show() }
+        }.start()
     }
 
     /**
@@ -384,6 +427,12 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     // ---- Links and pairing ----
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_BALL_SHOT, false) == true) {
+            intent.removeExtra(EXTRA_BALL_SHOT)
+            shotToldNone = false
+            main.post { offerShot() }
+            return
+        }
         when (intent?.action) {
             ACTION_OPEN_NOTICE, ACTION_OPEN_SETTINGS, ACTION_ANSWER_CALL -> {
                 val action = intent.action

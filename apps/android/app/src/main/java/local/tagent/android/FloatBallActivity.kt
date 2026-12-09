@@ -1,12 +1,13 @@
 package local.tagent.android
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.os.Build
 import androidx.core.content.ContextCompat
 import local.tagent.android.core.FloatBallSettings
 
 /**
  * App settings › Floating ball ("Settings" in docs/design/android-floating-ball.md): what the ball is, the state of its accessibility service with "Open
- * settings", the Android 13 hint, "Show the ball", and how each form works. Built again whenever the screen comes back (the person turns the service on in
+ * settings", the Android 13 hint, the capabilities the mouse's screenshots need, "Show the ball", and how each form works. Built again whenever the screen comes back (the person turns the service on in
  * Android's settings).
  */
 class FloatBallActivity : SettingsScreen() {
@@ -27,6 +28,20 @@ class FloatBallActivity : SettingsScreen() {
         // Android 13 and later grey the switch out for an app from outside a store: the same hint as for skipping ads.
         if (!on && Build.VERSION.SDK_INT >= 33) {
             actionRow(getString(R.string.settings_skip_restricted), getString(R.string.settings_skip_restricted_detail), R.string.settings_skip_restricted_open) { openAppDetails() }
+        }
+        // The mouse's screenshots and text need capabilities that a service turned on before this version may not have yet (Android grants them
+        // when it is turned on): asked of Android, and said when they are missing.
+        if (on) {
+            val granted = AccessibilityState.capabilities(this, FloatBallService::class.java.name) ?: 0
+            if (Build.VERSION.SDK_INT < 30) {
+                row(getString(R.string.settings_float_ball_needs_android_11), null)
+            } else if (granted and AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT == 0 ||
+                granted and AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT == 0
+            ) {
+                actionRow(getString(R.string.settings_float_ball_capabilities), getString(R.string.settings_float_ball_capabilities_detail), R.string.settings_skip_open) {
+                    openAccessibilitySettings()
+                }
+            }
         }
         val settings = FloatBallSettings(PrefsStore(this, FloatBallSettings.PREFS))
         switchRow(getString(R.string.settings_float_ball_show), getString(R.string.settings_float_ball_show_detail), settings.show) { toggle ->

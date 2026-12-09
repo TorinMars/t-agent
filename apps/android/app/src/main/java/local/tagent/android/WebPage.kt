@@ -41,6 +41,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -61,7 +62,7 @@ import java.io.File
 
 /**
  * The one WebView of the app and everything around it: its settings, the navigation rule (the engine's own origin stays, other origins
- * open in the browser), the seven messages of the page (the bridge) and the floating ball's scripts, permissions for the microphone and camera, file choosers,
+ * open in the browser), the eight messages of the page (the bridge) and the floating ball's scripts, permissions for the microphone and camera, file choosers,
  * downloads and the JavaScript dialogs. The activity supplies what needs it (permission and file chooser launchers) through [Host].
  */
 class WebPage(private val activity: AppCompatActivity, private val container: FrameLayout, private val host: Host) {
@@ -90,6 +91,9 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
         /** The page copied text with the floating ball's mouse (`tagentCopy`): the app puts it on the clipboard when FloatBallHub allows it. */
         fun onCopyMessage(text: String)
+
+        /** The page asks for the floating ball's picture by its id (`tagentShot`); [answer] sends the page its data address ("data:image/png;base64,..."). */
+        fun onShotRequest(id: String, answer: (String) -> Unit)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -213,7 +217,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         webView.destroy()
     }
 
-    // ---- The bridge: seven messages from the page ----
+    // ---- The bridge: eight messages from the page ----
 
     private fun registerBridge(rule: String?) {
         if (rule == null || rule == bridgeRule) return
@@ -224,14 +228,14 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             } catch (e: Exception) {
                 // Not registered yet.
             }
-            WebViewCompat.addWebMessageListener(webView, name, setOf(rule)) { _, message, sourceOrigin, isMainFrame, _ ->
-                onPageMessage(name, message, sourceOrigin, isMainFrame)
+            WebViewCompat.addWebMessageListener(webView, name, setOf(rule)) { _, message, sourceOrigin, isMainFrame, reply ->
+                onPageMessage(name, message, sourceOrigin, isMainFrame, reply)
             }
         }
         bridgeRule = rule
     }
 
-    private fun onPageMessage(name: String, message: WebMessageCompat, sourceOrigin: Uri, isMainFrame: Boolean) {
+    private fun onPageMessage(name: String, message: WebMessageCompat, sourceOrigin: Uri, isMainFrame: Boolean, reply: JavaScriptReplyProxy) {
         val accepted = UrlPolicy.pageMessage(name, message.data, isMainFrame, sourceOrigin.toString(), server) ?: return
         when (accepted) {
             is PageMessage.Open -> host.openExternal(accepted.url)
@@ -241,6 +245,8 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             is PageMessage.GestureArea -> setGestureArea(accepted.rect)
             is PageMessage.Ball -> host.onBallMessage(accepted.terminal, accepted.box)
             is PageMessage.Copy -> host.onCopyMessage(accepted.text)
+            // The answer goes only to this listener of this page (the engine's origin, the main frame), never to another one.
+            is PageMessage.Shot -> host.onShotRequest(accepted.id) { data -> reply.postMessage(data) }
         }
     }
 
@@ -254,6 +260,16 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         val url = webView.url ?: return
         if (server.isEmpty() || !Urls.sameOrigin(url, server)) return
         webView.evaluateJavascript(script, null)
+    }
+
+    /** The same, with the script's answer (JSON text) handed to [then]; [then] gets null at once when the page is not the engine's. */
+    fun runBallScript(script: String, then: (String?) -> Unit) {
+        val url = webView.url
+        if (url == null || server.isEmpty() || !Urls.sameOrigin(url, server)) {
+            then(null)
+            return
+        }
+        webView.evaluateJavascript(script) { answer -> then(answer) }
     }
 
     /** Where the web view is on the screen, for the floating ball's mouse (CSS px are px / density: the page has no zoom); null before it is laid out. */

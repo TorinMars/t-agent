@@ -1,8 +1,5 @@
 package local.tagent.android
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -12,12 +9,12 @@ import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import local.tagent.android.core.Capture
 import local.tagent.android.core.Json
 import local.tagent.android.core.LogTail
 import local.tagent.android.core.MihomoApi
+import local.tagent.android.core.Notices
 import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
@@ -44,14 +41,13 @@ import java.util.concurrent.Executors
  *   "Always-on VPN" arrives as the action `android.net.VpnService` and starts it too, with the last saved profile.
  * - Everything runs one after another on one thread; a thread watches the core and stops the VPN when the core ends, another reads the core's traffic stream for
  *   the notification and the VPN screen.
+ * - Its notification is the app's one ongoing row, shared with the live connection of the notifications ([OngoingNotice]).
  */
 class MihomoVpnService : VpnService() {
     companion object {
         const val ACTION_START = "local.tagent.android.vpn.START"
         const val ACTION_STOP = "local.tagent.android.vpn.STOP"
         const val ACTION_RESTART = "local.tagent.android.vpn.RESTART"
-        private const val CHANNEL = "vpn"
-        private const val NOTIFICATION_ID = 4711
         /** How long the core has to answer `GET /version` after it starts. */
         private const val CONTROLLER_WAIT_MS = 10_000L
         /** The longer wait while the core says it is downloading its geo databases (a first start; it answers only once they are in place). */
@@ -94,7 +90,6 @@ class MihomoVpnService : VpnService() {
     @Volatile private var pid = 0
     @Volatile private var epoch = 0
     @Volatile private var trafficCall: HttpURLConnection? = null
-    @Volatile private var shownText: String? = null
     private var uidServer: UidServer? = null
     private var protectServer: ProtectServer? = null
     private val logLock = Any()
@@ -106,12 +101,12 @@ class MihomoVpnService : VpnService() {
                 commands.execute { stopAll(null) }
             }
             ACTION_RESTART -> {
-                if (!foreground(getString(R.string.vpn_notification_starting))) return START_NOT_STICKY
+                if (!foreground()) return START_NOT_STICKY
                 epoch++
                 commands.execute { stopCore(); startCore() }
             }
             else -> { // ACTION_START, and the system's start of an always-on VPN
-                if (!foreground(getString(R.string.vpn_notification_starting))) return START_NOT_STICKY
+                if (!foreground()) return START_NOT_STICKY
                 commands.execute { if (pid > 0 && VpnRuntime.running) showNotification() else { stopCore(); startCore() } }
             }
         }
@@ -129,6 +124,7 @@ class MihomoVpnService : VpnService() {
         stopCore()
         commands.shutdown()
         if (VpnRuntime.status != VpnRuntime.Status.OFF) VpnRuntime.set(VpnRuntime.Status.OFF, VpnRuntime.problem)
+        OngoingNotice.refresh(this)
         super.onDestroy()
     }
 
@@ -140,6 +136,7 @@ class MihomoVpnService : VpnService() {
         val store = VpnStore(this)
         killStale(store)
         VpnRuntime.set(VpnRuntime.Status.STARTING)
+        showNotification() // a restart while on shows "starting" again
         val binary = core(this)
         if (!binary.isFile) return fail(getString(R.string.vpn_error_no_core))
         val profile = store.profile ?: return fail(getString(R.string.vpn_error_no_profile))
@@ -397,15 +394,23 @@ class MihomoVpnService : VpnService() {
         VpnRuntime.set(VpnRuntime.Status.STOPPING)
         stopCore()
         VpnRuntime.set(VpnRuntime.Status.OFF, problem)
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        leaveRow()
     }
 
     private fun fail(message: String) {
         epoch++
         stopCore()
         VpnRuntime.set(VpnRuntime.Status.OFF, message)
+        leaveRow()
+    }
+
+    /**
+     * Leaves the shared row and stops. Android does not remove the row while the live connection still uses its id ("The ongoing notification" in
+     * docs/design/android-app.md): it is posted again at once with the connection alone (or removed when nothing runs).
+     */
+    private fun leaveRow() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        OngoingNotice.refresh(this)
         stopSelf()
     }
 
@@ -424,53 +429,22 @@ class MihomoVpnService : VpnService() {
 
     // ---- Notification ----
 
-    /** Puts the service in the foreground with `text`; false (and the VPN off with the reason) when Android does not allow it. */
-    private fun foreground(text: String): Boolean = try {
-        shownText = text
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(text), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED else 0)
+    /**
+     * Puts the service in the foreground with the shared row (the VPN at least as starting, the connection as it is: [OngoingNotice], the id both services
+     * use); false (and the VPN off with the reason) when Android does not allow it. Without the notifications permission the start still works: Android
+     * then lists the service in its task manager instead of showing the row.
+     */
+    private fun foreground(): Boolean = try {
+        ServiceCompat.startForeground(this, Notices.ID_ONGOING, OngoingNotice.forStart(this, vpn = true), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED else 0)
         true
     } catch (e: RuntimeException) {
         // Android 14 allows the type systemExempted to an app with the VPN consent only; without it, or from the background, the start is refused.
         VpnRuntime.set(VpnRuntime.Status.OFF, getString(R.string.vpn_error_not_allowed))
+        OngoingNotice.refresh(this)
         stopSelf()
         false
     }
 
-    /** The notification of a running VPN: the speed now ("↑ 12 KB/s ↓ 1.2 MB/s"), or that it is starting. */
-    private fun showNotification() {
-        val traffic = VpnRuntime.traffic
-        val text = when {
-            VpnRuntime.status != VpnRuntime.Status.ON -> getString(R.string.vpn_notification_starting)
-            traffic == null -> getString(R.string.vpn_notification_on)
-            else -> getString(R.string.vpn_notification_speed, MihomoApi.perSecond(traffic.up), MihomoApi.perSecond(traffic.down))
-        }
-        if (text == shownText) return
-        shownText = text
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        try { manager.notify(NOTIFICATION_ID, notification(text)) } catch (e: RuntimeException) { /* notifications are off */ }
-    }
-
-    private fun notification(text: String): Notification {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel(CHANNEL) == null) {
-            val channel = NotificationChannel(CHANNEL, getString(R.string.vpn_channel), NotificationManager.IMPORTANCE_LOW)
-            channel.description = getString(R.string.vpn_channel_detail)
-            channel.setShowBadge(false)
-            manager.createNotificationChannel(channel)
-        }
-        val open = PendingIntent.getActivity(this, 0, Intent(this, VpnActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val off = PendingIntent.getService(this, 1, Intent(this, MihomoVpnService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_tagent)
-            .setContentTitle(getString(R.string.vpn_title))
-            .setContentText(text)
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setShowWhen(false)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .addAction(0, getString(R.string.vpn_turn_off), off)
-            .build()
-    }
+    /** Shows the VPN's state in the shared row: the speed now ("Up 12 KB/s · Down 1.2 MB/s"), on, or starting; posted only when the row changes. */
+    private fun showNotification() = OngoingNotice.refresh(this)
 }

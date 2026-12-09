@@ -410,3 +410,4 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.231.1 The Android app rings a call itself (default ringtone and vibration following the phone's ringer and Do Not Disturb, a silent calls_v2 channel), and App settings says why notices or calls may stay quiet.
 > v2.231.2 Mind maps: a new map is in the list at once (also in the split view), and the title follows the root topic while the two are the same (page, server and tcli topic edit root)
 > v2.231.3 Log what the Android VPN's protect socket does, check that the core's protected connections connect, and keep T-Agent outside the tunnel on a phone where they get no answer (remembered until Try again or a new version)
+> v2.231.4 Show one ongoing Android notification for the live connection and the VPN (one id, one channel; the connection's state as the title, the VPN's speed as the text)

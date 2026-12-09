@@ -10,7 +10,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.webkit.CookieManager
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import local.tagent.android.core.AddressCycle
 import local.tagent.android.core.Backoff
@@ -30,7 +29,8 @@ import local.tagent.android.core.PollOutcome
  * keeps one long poll open to the engine (GET /api/android-notices?after=<seq>&wait=25, with the login cookie of the web view) and shows each notice
  * it brings (Notifier.kt). It runs while the app is signed in and notifications are on; MainActivity and BootReceiver start it through [sync].
  * No wake lock: the open request keeps the connection, and Android's own rules decide when the phone sleeps (battery limits are explained in App settings).
- * The pure rules (back-off, parsing, which seq to ask, the order of the addresses) are in core/Notices.kt.
+ * The pure rules (back-off, parsing, which seq to ask, the order of the addresses) are in core/Notices.kt. Its ongoing notification is the row it shares with
+ * the VPN ([OngoingNotice]).
  */
 class NotificationService : Service() {
     companion object {
@@ -92,13 +92,13 @@ class NotificationService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // A service started with startForegroundService must show its notification at once, even when it is about to stop.
-        val name = store.engine?.name ?: getString(R.string.app_name)
-        val first = notifier.connection(NotifyConnection.CONNECTING, name)
+        // A service started with startForegroundService must show its notification at once, even when it is about to stop. The row is the one the VPN
+        // shares (OngoingNotice, the same id): the connection at least as "connecting", the VPN as it is.
+        val first = OngoingNotice.forStart(this, connection = true)
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(Notices.ID_CONNECTION, first, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
+            startForeground(Notices.ID_ONGOING, first, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
         } else {
-            startForeground(Notices.ID_CONNECTION, first)
+            startForeground(Notices.ID_ONGOING, first)
         }
         if (!NotifyPolicy.shouldRun(store.engine != null, store.notificationsEnabled, store.notifyNeedsSignIn)) {
             stopSelf()
@@ -118,26 +118,19 @@ class NotificationService : Service() {
         worker?.interrupt()
         worker = null
         publish(NotifyConnection.OFF)
+        // Android keeps the shared row while the VPN still uses it: it shows the VPN alone now (or goes when neither runs).
+        OngoingNotice.refresh(this)
         super.onDestroy()
     }
 
     // ---- The loop (its own thread) ----
 
+    /** A new state of the connection: published (App settings) and shown in the shared row, which is posted only when what it shows changed. */
     private fun setState(next: NotifyConnection) {
+        // A loop that is still finishing after the service stopped must not bring the state (and the row) back.
+        if (stopped) return
         publish(next)
-        val name = store.engine?.name ?: return
-        try {
-            NotificationManagerCompat.from(this).apply {
-                if (areNotificationsEnabled()) notifyConnection(next, name)
-            }
-        } catch (e: SecurityException) {
-            // No permission to show: the service still runs.
-        }
-    }
-
-    @android.annotation.SuppressLint("MissingPermission")
-    private fun NotificationManagerCompat.notifyConnection(next: NotifyConnection, name: String) {
-        notify(Notices.ID_CONNECTION, notifier.connection(next, name))
+        OngoingNotice.refresh(this)
     }
 
     /** Waits; false when the service was stopped meanwhile. */

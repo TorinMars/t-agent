@@ -31,6 +31,7 @@ object MihomoApi {
     fun groupDelayPath(group: String): String = "/group/${encode(group)}/delay?timeout=$DELAY_TIMEOUT_MS&url=${encode(DELAY_TEST_URL)}"
 
     fun modeBody(mode: String): String = Json.write(mapOf("mode" to mode))
+    fun logLevelBody(level: String): String = Json.write(mapOf("log-level" to level))
     fun selectBody(proxy: String): String = Json.write(mapOf("name" to proxy))
 
     /** The groups of the answer of GET /proxies, in the order of the profile's `GLOBAL` group (the others after it); the proxy list of a group keeps its order. */

@@ -242,13 +242,19 @@ test('notifications: the live connection and the VPN share one ongoing row (one 
   assert.match(ongoing, /OngoingRows\.of\(/);
   assert.match(ongoing, /NotificationService\.state/);
   assert.match(ongoing, /VpnRuntime\.status/);
-  assert.match(ongoing, /if \(row == shown\) return/);
+  // Posted only when it changes (no speed: the row changes with a state only), and not at all while the person turned the channel off ("Hiding the ongoing
+  // notification": only startForeground posts then).
+  assert.match(ongoing, /OngoingRows\.post\(row, if \(again\) null else shown, hidden\(app\)\)/);
+  assert.match(ongoing, /RowPost\.LEAVE_OUT ->/);
+  assert.match(ongoing, /IMPORTANCE_NONE/);
+  assert.doesNotMatch(ongoing, /Traffic|_speed\b/, 'the row shows no speed');
+  assert.doesNotMatch(vpn, /\/traffic|readTraffic/, 'the VPN service reads no speed');
   for (const text of ['setOngoing(true)', 'setSilent(true)', 'VISIBILITY_SECRET', 'CATEGORY_SERVICE', 'FLAG_IMMUTABLE', 'MihomoVpnService.ACTION_STOP', 'MainActivity.ACTION_OPEN_SETTINGS', 'VpnActivity::class.java']) {
     assert.ok(ongoing.includes(text), `OngoingNotice.kt lacks ${text}`);
   }
   assert.doesNotMatch(ongoing, /FLAG_MUTABLE/);
   // The decision is pure and tested on the JVM.
-  assert.match(read(path.join(CORE, 'OngoingRow.kt')), /fun of\(connection: NotifyConnection, engineName: String, vpn: VpnPhase, traffic: MihomoApi\.Traffic\?\): OngoingRow\?/);
+  assert.match(read(path.join(CORE, 'OngoingRow.kt')), /fun of\(connection: NotifyConnection, engineName: String, vpn: VpnPhase\): OngoingRow\?/);
   assert.ok(fs.existsSync(path.join(FOLDER, 'app', 'src', 'test', 'java', 'local', 'tagent', 'android', 'core', 'OngoingRowTest.kt')));
 });
 
@@ -567,7 +573,8 @@ test('skipping of splash ads and pop-ups: the service, its configuration and its
   assert.doesNotMatch(manifestCode, /QUERY_ALL_PACKAGES|SYSTEM_ALERT_WINDOW|BIND_ACCESSIBILITY_SERVICE" \/>/);
   assert.match(manifestCode, /<queries>[\s\S]*category\.HOME/);
   const config = read(path.join(MAIN, 'res', 'xml', 'skip_ad_service.xml'));
-  assert.match(config, /android:accessibilityEventTypes="typeWindowStateChanged\|typeWindowContentChanged"/);
+  // At rest only window state changes; content changes are added at run time while a scan window is open ("Events on demand").
+  assert.match(config, /android:accessibilityEventTypes="typeWindowStateChanged"/);
   assert.match(config, /android:accessibilityFeedbackType="feedbackGeneric"/);
   assert.match(config, /android:canRetrieveWindowContent="true"/);
   assert.match(config, /android:canPerformGestures="true"/);
@@ -596,6 +603,9 @@ test('skipping of splash ads and pop-ups: the service, its configuration and its
   assert.match(code, /PrefsStore\(this, SkipAdFiles\.PREFS\)/, 'the counts are in the file of their own');
   assert.match(code, /SkipRulesFile\(this\)/, 'the rules are read from the copy on the phone');
   assert.match(code, /AccessibilityService\(\)/);
+  assert.match(code, /SkipAd\.eventNeed\(splashRules, popupRules, /);
+  assert.match(code, /TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent\.TYPE_WINDOW_CONTENT_CHANGED else AccessibilityEvent\.TYPE_WINDOW_STATE_CHANGED/);
+  assert.match(code, /serviceInfo = info/);
   // The file of the copy and of the fetch hold no network code either side of the wall: only SkipRulesSync fetches, and the app (not the service) calls it.
   const sync = read(path.join(KOTLIN, 'SkipRulesSync.kt'));
   assert.match(sync, /CookieManager/);
@@ -704,7 +714,7 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   // The launcher: the JNI names are those of NativeLauncher.kt, and its one job is to keep the tun descriptor open for the child.
   const c = read(path.join(MAIN, 'cpp', 'launcher.c'));
   const kotlin = read(path.join(KOTLIN, 'NativeLauncher.kt'));
-  for (const name of ['start', 'poll', 'stop']) {
+  for (const name of ['start', 'poll', 'waitFor', 'stop']) {
     assert.ok(c.includes(`Java_local_tagent_android_NativeLauncher_${name}(`), `launcher.c lacks ${name}`);
     assert.ok(new RegExp(`@JvmStatic external fun ${name}\\(`).test(kotlin), `NativeLauncher.kt lacks ${name}`);
   }
@@ -719,7 +729,13 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
     'setMtu(VpnConfig.MTU)', 'VpnApps.scope(store.apps)', 'VpnApps.captureScope(store.apps,', 'ProtectServer(this, protectPath)', '"-protect", protectPath.absolutePath', 'protectServer?.corePid = started', 'R.string.vpn_error_protect', 'addAllowedApplication', 'addDisallowedApplication', 'NameNotFoundException', 'FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED', 'onRevoke', 'CONTROLLER_WAIT_MS = 10_000L']) {
     assert.ok(service.includes(part), `MihomoVpnService.kt lacks ${part}`);
   }
+  // The core is watched by one blocking wait for its end, not a poll every second ("The service" in docs/design/android-vpn.md).
+  assert.match(service, /NativeLauncher\.waitFor\(/);
+  assert.equal(service.split('NativeLauncher.poll(').length, 2, 'poll only in the start-up wait for the controller');
   const vpnConfig = read(path.join(CORE, 'VpnConfig.kt'));
+  // TCP keep-alive off (as mihomo does on Android builds) and a quiet log unless the person turns the detailed log on.
+  assert.match(vpnConfig, /root\["disable-keep-alive"\] = true/);
+  assert.match(vpnConfig, /QUIET_LOG_LEVEL = "warning"/);
   assert.ok(vpnConfig.includes('TUN_ADDRESS_V4 = "172.19.0.1/30"') && vpnConfig.includes('TUN_ADDRESS_V6 = "fdfe:dcba:9876::1/126"') && vpnConfig.includes('DNS_ADDRESS = "172.19.0.2"'));
   // The secret and the port of the controller exist in memory only; nothing writes them to a file or a preference.
   for (const file of ['VpnStore.kt', 'VpnSync.kt', 'VpnActivity.kt']) assert.doesNotMatch(read(path.join(KOTLIN, file)).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /VpnRuntime\.secret/, `${file} reads the controller secret`);

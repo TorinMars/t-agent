@@ -228,8 +228,8 @@ class NoticesTest {
     @Test
     fun idsNeverCollideWithTheAppsOwn() {
         // The ongoing row (the connection and the VPN share it), the group, sign in again, the call and "main engine only": all different, all below 100.
-        val own = setOf(Notices.ID_ONGOING, Notices.ID_GROUP, Notices.ID_SIGNED_OUT, Notices.ID_CALL, Notices.ID_MAIN_ENGINE_ONLY)
-        assertEquals(5, own.size)
+        val own = setOf(Notices.ID_ONGOING, Notices.ID_GROUP, Notices.ID_SIGNED_OUT, Notices.ID_CALL, Notices.ID_MAIN_ENGINE_ONLY, Notices.ID_VPN_STOPPED, Notices.ID_ENGINE_TOO_OLD)
+        assertEquals(7, own.size)
         assertTrue(own.all { it in 1..99 })
         assertEquals("the row keeps the id of the first connection notification", 1, Notices.ID_ONGOING)
         assertEquals("the row keeps the first channel's id", "connection", Notices.ONGOING_CHANNEL_ID)

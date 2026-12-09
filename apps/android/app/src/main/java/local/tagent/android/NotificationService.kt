@@ -28,6 +28,7 @@ import local.tagent.android.core.PollAnswer
 import local.tagent.android.core.PollOutcome
 import local.tagent.android.core.PollWait
 import local.tagent.android.core.PowerWait
+import local.tagent.android.core.StateNotices
 
 /**
  * The live connection of the notifications ("Notifications" in docs/design/android-app.md). A foreground service of the type remoteMessaging that
@@ -96,6 +97,7 @@ class NotificationService : Service() {
     @Volatile private var networkKey = "other"
     @Volatile private var network: Network? = null
     @Volatile private var networkChanged = false
+    private var tooOldShown = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -205,6 +207,15 @@ class NotificationService : Service() {
     private fun setState(next: NotifyConnection) {
         // A loop that is still finishing after the service stopped must not bring the state (and the row) back.
         if (stopped) return
+        // "Too old" reaches the person as a notice of its own, once, since the row may be hidden; it is cleared once a poll works (a failure meanwhile
+        // keeps it, so it does not alert again).
+        val tooOld = next == NotifyConnection.ENGINE_TOO_OLD || (tooOldShown && next != NotifyConnection.CONNECTED)
+        when (StateNotices.change(tooOldShown, tooOld)) {
+            StateNotices.Change.SHOW -> notifier.showEngineTooOld(store.engine?.name ?: getString(R.string.app_name))
+            StateNotices.Change.CLEAR -> notifier.clearEngineTooOld()
+            StateNotices.Change.NONE -> Unit
+        }
+        tooOldShown = tooOld
         publish(next)
         OngoingNotice.refresh(this)
     }

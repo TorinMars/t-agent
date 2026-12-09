@@ -16,6 +16,12 @@ object NativeLauncher {
     /** -1 while the process runs; its exit code once it ended (128 plus the signal when a signal ended it). */
     @JvmStatic external fun poll(pid: Int): Int
 
+    /**
+     * Blocks until the process ends and returns its exit code like [poll]; 255 when it is not this process's child any more ([stop] or [poll] reaped
+     * it). The service's watch thread sleeps in it, so watching the core wakes nothing while it runs.
+     */
+    @JvmStatic external fun waitFor(pid: Int): Int
+
     /** SIGTERM, up to 2 seconds of waiting, then SIGKILL; returns the exit code. */
     @JvmStatic external fun stop(pid: Int): Int
 }

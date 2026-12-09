@@ -20,15 +20,13 @@ data class RowLine(val kind: Kind, val args: List<String> = emptyList()) {
         /** "T-Agent VPN": the title while only the VPN runs. */
         VPN_TITLE,
 
-        /** The text under "T-Agent VPN" (only the VPN runs): starting, on, or the speed (arguments: up, down). */
+        /** The text under "T-Agent VPN" (only the VPN runs): starting or on. No speed: the user's choice (2026-12-10), to save power. */
         VPN_STARTING,
         VPN_ON,
-        VPN_SPEED,
 
-        /** The text under the connection's title (both run): "VPN starting…", "VPN on", "VPN · Up … · Down …". */
+        /** The text under the connection's title (both run): "VPN starting…", "VPN on". */
         WITH_VPN_STARTING,
         WITH_VPN_ON,
-        WITH_VPN_SPEED,
     }
 }
 
@@ -55,41 +53,62 @@ enum class RowTap {
 
 data class OngoingRow(val title: RowLine, val text: RowLine?, val actions: List<RowAction>, val tap: RowTap)
 
+/** What [OngoingRows.post] decides: post the row, nothing (it is shown already), leave it out (the person hid it), or remove it (nothing runs). */
+enum class RowPost { NOTIFY, NONE, LEAVE_OUT, CANCEL }
+
+/**
+ * The notices that stand for a state the person must know about even with the ongoing row hidden ("Nothing lives only in the row" in
+ * docs/design/android-app.md): the VPN stopped with an error, the engine too old for notifications. Shown once when the state begins, cleared when it ends,
+ * nothing while it lasts (so a retry every 5 minutes does not alert again).
+ */
+object StateNotices {
+    enum class Change { SHOW, CLEAR, NONE }
+
+    fun change(was: Boolean, now: Boolean): Change = when {
+        !was && now -> Change.SHOW
+        was && !now -> Change.CLEAR
+        else -> Change.NONE
+    }
+}
+
 object OngoingRows {
     /**
      * The row for the connection's state and the VPN's phase; null when neither runs (there is no row). [engineName] names the engine in the connection's
-     * title; [traffic] is the VPN's speed now, shown only while it is on.
+     * title. The row changes only when a state changes, never on a timer: it shows no speed (the user, 2026-12-10: "I can do without the speed refresh").
      * - The connection alone: its state as the title ("T-Agent connected to T01"), no text, "Turn off", a tap opens the app.
-     * - The VPN alone: "T-Agent VPN", the text starting, on or the speed, "Turn off VPN", a tap opens the VPN screen.
-     * - Both: the connection's title, the VPN as the text ("VPN · Up 12 KB/s · Down 1.2 MB/s"), "Turn off VPN" and "Notification settings", a tap opens the app.
+     * - The VPN alone: "T-Agent VPN", the text starting or on, "Turn off VPN", a tap opens the VPN screen.
+     * - Both: the connection's title, the VPN as the text ("VPN starting…", "VPN on"), "Turn off VPN" and "Notification settings", a tap opens the app.
      */
-    fun of(connection: NotifyConnection, engineName: String, vpn: VpnPhase, traffic: MihomoApi.Traffic?): OngoingRow? {
+    fun of(connection: NotifyConnection, engineName: String, vpn: VpnPhase): OngoingRow? {
         val title = connectionLine(connection, engineName)
-        val speed = if (vpn == VpnPhase.ON && traffic != null) listOf(MihomoApi.perSecond(traffic.up), MihomoApi.perSecond(traffic.down)) else null
         return when {
             title == null && vpn == VpnPhase.OFF -> null
             vpn == VpnPhase.OFF -> OngoingRow(title!!, null, listOf(RowAction.TURN_OFF), RowTap.APP)
             title == null -> OngoingRow(
                 RowLine(RowLine.Kind.VPN_TITLE),
-                when {
-                    vpn == VpnPhase.STARTING -> RowLine(RowLine.Kind.VPN_STARTING)
-                    speed == null -> RowLine(RowLine.Kind.VPN_ON)
-                    else -> RowLine(RowLine.Kind.VPN_SPEED, speed)
-                },
+                RowLine(if (vpn == VpnPhase.STARTING) RowLine.Kind.VPN_STARTING else RowLine.Kind.VPN_ON),
                 listOf(RowAction.TURN_OFF_VPN),
                 RowTap.VPN_SCREEN,
             )
             else -> OngoingRow(
                 title,
-                when {
-                    vpn == VpnPhase.STARTING -> RowLine(RowLine.Kind.WITH_VPN_STARTING)
-                    speed == null -> RowLine(RowLine.Kind.WITH_VPN_ON)
-                    else -> RowLine(RowLine.Kind.WITH_VPN_SPEED, speed)
-                },
+                RowLine(if (vpn == VpnPhase.STARTING) RowLine.Kind.WITH_VPN_STARTING else RowLine.Kind.WITH_VPN_ON),
                 listOf(RowAction.TURN_OFF_VPN, RowAction.NOTIFICATION_SETTINGS),
                 RowTap.APP,
             )
         }
+    }
+
+    /**
+     * What to post for a row ("Hiding the ongoing notification" in docs/design/android-app.md). The person hides the row by turning its channel off in Android's
+     * settings ([channelBlocked]): the services still call `startForeground` (Android requires it, and drops a post to a blocked channel without stopping the
+     * service), but nothing else is posted while it is hidden. Otherwise a row is posted only when it differs from the one shown.
+     */
+    fun post(row: OngoingRow?, shown: OngoingRow?, channelBlocked: Boolean): RowPost = when {
+        row == null -> RowPost.CANCEL
+        channelBlocked -> RowPost.LEAVE_OUT
+        row == shown -> RowPost.NONE
+        else -> RowPost.NOTIFY
     }
 
     /** The connection's title; null while it does not run. */

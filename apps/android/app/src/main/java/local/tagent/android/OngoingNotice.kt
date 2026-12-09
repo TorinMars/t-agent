@@ -16,6 +16,7 @@ import local.tagent.android.core.OngoingRow
 import local.tagent.android.core.OngoingRows
 import local.tagent.android.core.RowAction
 import local.tagent.android.core.RowLine
+import local.tagent.android.core.RowPost
 import local.tagent.android.core.RowTap
 import local.tagent.android.core.VpnPhase
 
@@ -26,7 +27,9 @@ import local.tagent.android.core.VpnPhase
  * still uses its id, and a post of the app to that id updates the shared row ("cancelForegroundNotificationLocked", "dropFgsNotificationStateLocked" and
  * "applyForegroundServiceNotificationLocked" in ActiveServices of Android 14).
  * Both services build the row here from both states (the connection's last published state and [VpnRuntime]), so whichever one posts, the row is complete;
- * what it shows is decided by [OngoingRows]. One lock, and a row equal to the one shown is not posted again.
+ * what it shows is decided by [OngoingRows]. One lock, and a row equal to the one shown is not posted again. It shows no speed, so it changes only with a
+ * state. The person may hide it by turning its channel off in Android's settings ("Hiding the ongoing notification" in docs/design/android-app.md): then
+ * only the services' own `startForeground` posts it (Android requires that, and drops it), and nothing else is posted.
  */
 object OngoingNotice {
     private val lock = Any()
@@ -55,39 +58,62 @@ object OngoingNotice {
         synchronized(lock) {
             val state = if (connection) OngoingRows.startingConnection(NotificationService.state) else NotificationService.state
             val phase = if (vpn) OngoingRows.startingVpn(vpnPhase()) else vpnPhase()
-            val row = rowOf(app, state, phase) ?: OngoingRows.of(NotifyConnection.CONNECTING, engineName(app), VpnPhase.STARTING, null)!!
+            val row = rowOf(app, state, phase) ?: OngoingRows.of(NotifyConnection.CONNECTING, engineName(app), VpnPhase.STARTING)!!
             shown = row
+            PowerCounters.rowPosted()
             return build(app, row)
         }
     }
 
     /**
-     * Posts the row again for the states now, when it differs from the one shown (the VPN's speed changes it at most once a second). With neither service
-     * running it removes a row left behind (Android refuses to cancel a row a foreground service still uses, so this never takes it from a running service).
-     * Called by either service when its state changes and when it stops, so the row shows the other one at once.
+     * Posts the row again for the states now, when it differs from the one shown (it changes only when a state changes: no speed, no timer) and the person
+     * has not hidden it. With neither service running it removes a row left behind (Android refuses to cancel a row a foreground service still uses, so this
+     * never takes it from a running service). Called by either service when its state changes and when it stops, so the row shows the other one at once.
+     * [again] posts it even when it equals the one shown: the person turned the channel on again, and Android does not bring back a post it dropped.
      */
     @SuppressLint("MissingPermission")
-    fun refresh(context: Context) {
+    fun refresh(context: Context, again: Boolean = false) {
         val app = context.applicationContext
         synchronized(lock) {
             val row = rowOf(app, NotificationService.state, vpnPhase())
             try {
                 val manager = NotificationManagerCompat.from(app)
-                if (row == null) {
-                    shown = null
-                    manager.cancel(Notices.ID_ONGOING)
-                    return
+                when (OngoingRows.post(row, if (again) null else shown, hidden(app))) {
+                    RowPost.CANCEL -> {
+                        shown = null
+                        manager.cancel(Notices.ID_ONGOING)
+                    }
+                    RowPost.NONE -> Unit
+                    RowPost.LEAVE_OUT -> {
+                        // Hidden: nothing is posted; shown is forgotten, so the row is posted at once when it is shown again.
+                        shown = null
+                        PowerCounters.rowLeftOut()
+                    }
+                    RowPost.NOTIFY -> {
+                        // Without the permission the row is not shown, but the services still run (Android lists them in its task manager).
+                        if (!manager.areNotificationsEnabled()) return
+                        manager.notify(Notices.ID_ONGOING, build(app, row!!))
+                        shown = row
+                        PowerCounters.rowPosted()
+                    }
                 }
-                if (row == shown) return
-                // Without the permission the row is not shown, but the services still run (Android lists them in its task manager).
-                if (!manager.areNotificationsEnabled()) return
-                manager.notify(Notices.ID_ONGOING, build(app, row))
-                shown = row
             } catch (e: RuntimeException) {
                 // No permission to show (taken away meanwhile): the services still run, and the next change tries again.
                 shown = null
             }
         }
+    }
+
+    /**
+     * True when the person hid the row: its channel is off in Android's settings (importance none). An app cannot do this itself: Android raises an app's own
+     * channel of importance none or min to low when a foreground service posts to it, unless the person set the importance (`enqueueNotificationInternal`
+     * of NotificationManagerService, Android 14), so the screen sends the person to the channel's settings instead.
+     */
+    fun hidden(context: Context): Boolean = try {
+        val system = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        system.getNotificationChannel(Notices.ONGOING_CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
+    } catch (e: RuntimeException) {
+        false
     }
 
     /**
@@ -108,7 +134,7 @@ object OngoingNotice {
 
     private fun rowOf(context: Context, connection: NotifyConnection, vpn: VpnPhase): OngoingRow? {
         val name = if (connection == NotifyConnection.OFF) "" else engineName(context)
-        return OngoingRows.of(connection, name, vpn, if (vpn == VpnPhase.ON) VpnRuntime.traffic else null)
+        return OngoingRows.of(connection, name, vpn)
     }
 
     private fun engineName(context: Context): String = EngineStore(PrefsStore(context)).engine?.name ?: context.getString(R.string.app_name)
@@ -123,10 +149,8 @@ object OngoingNotice {
             RowLine.Kind.VPN_TITLE -> R.string.vpn_title
             RowLine.Kind.VPN_STARTING -> R.string.vpn_notification_starting
             RowLine.Kind.VPN_ON -> R.string.vpn_notification_on
-            RowLine.Kind.VPN_SPEED -> R.string.vpn_notification_speed
             RowLine.Kind.WITH_VPN_STARTING -> R.string.notify_with_vpn_starting
             RowLine.Kind.WITH_VPN_ON -> R.string.notify_with_vpn_on
-            RowLine.Kind.WITH_VPN_SPEED -> R.string.notify_with_vpn_speed
         }
         return context.getString(id, *line.args.toTypedArray())
     }

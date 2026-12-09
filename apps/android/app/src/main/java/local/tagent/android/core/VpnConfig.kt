@@ -64,10 +64,11 @@ object VpnConfig {
         return if (own == "error" || own == "silent") own else QUIET_LOG_LEVEL
     }
 
+    /** The same list as `DROPPED` of services/vpn-core-config.js, the engine's twin core (test/vpn-core.test.js compares them). */
     private val DROPPED = listOf(
-        "port", "socks-port", "mixed-port", "redir-port", "tproxy-port", "listeners", "authentication", "skip-auth-prefixes", "lan-allowed-ips", "lan-disallowed-ips",
-        "bind-address", "external-controller-unix", "external-controller-tls", "external-controller-cors", "external-ui", "external-ui-name", "external-ui-url",
-        "interface-name", "routing-mark", "tun", "iptables", "ebpf", "experimental", "keep-alive-idle", "keep-alive-interval",
+        "port", "socks-port", "mixed-port", "redir-port", "tproxy-port", "listeners", "tunnels", "authentication", "skip-auth-prefixes", "lan-allowed-ips", "lan-disallowed-ips",
+        "bind-address", "external-controller-unix", "external-controller-tls", "external-controller-cors", "external-controller-pipe", "external-ui", "external-ui-name", "external-ui-url",
+        "external-doh-server", "interface-name", "routing-mark", "tun", "iptables", "ebpf", "experimental", "keep-alive-idle", "keep-alive-interval",
     )
 
     /** The profile with the overrides applied, as YAML text for the core's `-f`. Throws [VpnConfigException] when the text is not a Clash profile. */

@@ -52,7 +52,7 @@ const topicsOf = answer => (answer.events || []).map(event => [event.seq, event.
 // ---- The queue ----
 
 test('the topics: one list with a scope each, and the queue refuses any other topic or a topic of the other scope', () => {
-  assert.deepEqual(events.TOPICS, { 'vpn-profile': 'person', 'vpn-apps': 'person', 'skip-rules': 'engine', 'app-update': 'engine' });
+  assert.deepEqual(events.TOPICS, { 'vpn-profile': 'person', 'vpn-apps': 'person', 'skip-rules': 'engine', 'app-update': 'engine', 'vpn-nodes': 'person' });
   const queue = queueLib.createAndroidNotices();
   assert.throws(() => queue.event('me', 'nope'), TypeError);
   assert.throws(() => queue.event('me', 'skip-rules'), TypeError, 'an engine topic is not made for one person');

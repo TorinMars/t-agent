@@ -1,0 +1,5 @@
+{
+  "_comment": "The VPN core of the Android app, built from this folder by scripts/android-app/build-core.js (\"The core\" in docs/design/android-vpn.md). mihomo is pinned in go.mod and used unmodified; go is the toolchain the build uses (GOTOOLCHAIN).",
+  "version": "1.0.0",
+  "go": "go1.26.12"
+}

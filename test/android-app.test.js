@@ -28,7 +28,7 @@ const kotlinIn = dir => fs.readdirSync(dir).filter(name => name.endsWith('.kt'))
 const CORE_FILES = kotlinIn(CORE);
 const UI_FILES = kotlinIn(KOTLIN);
 const TEST_FILES = kotlinIn(UNIT);
-// jniLibs and .cache hold the fetched mihomo executable (never committed), .cxx the native build.
+// jniLibs and .cache hold the built VPN core (never committed), .cxx the native build.
 const IGNORED_DIRS = new Set(['build', '.gradle', '.kotlin', 'dist', '.idea', 'jniLibs', '.cache', '.cxx']);
 const BINARY = /\.(png|jpe?g|ico|jar|apk|keystore|jks|zip)$/i;
 
@@ -41,7 +41,7 @@ function walk(dir) {
 
 test('the sources: core files import no android or androidx, the screens are outside core', () => {
   const names = CORE_FILES.map(file => path.basename(file));
-  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'VpnConfig.kt', 'VpnApps.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt']) {
+  for (const expected of ['Pairing.kt', 'Urls.kt', 'UrlPolicy.kt', 'EngineStore.kt', 'Reachability.kt', 'LockPolicy.kt', 'VersionCompare.kt', 'Json.kt', 'Notices.kt', 'FilePick.kt', 'SkipAd.kt', 'SkipRules.kt', 'SkipAdStats.kt', 'VpnConfig.kt', 'VpnApps.kt', 'VpnEngine.kt', 'MihomoApi.kt', 'LogTail.kt', 'Capture.kt', 'CaptureUid.kt']) {
     assert.ok(names.includes(expected), `${expected} is missing from core/: ${names.join(' ')}`);
   }
   for (const file of CORE_FILES) {
@@ -52,7 +52,7 @@ test('the sources: core files import no android or androidx, the screens are out
     assert.match(code, /^package local\.tagent\.android\.core$/m, `${path.basename(file)} has the wrong package`);
   }
   const uiNames = UI_FILES.map(file => path.basename(file));
-  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt']) {
+  for (const expected of ['MainActivity.kt', 'WebPage.kt', 'ScanActivity.kt', 'SettingsActivity.kt', 'AppLock.kt', 'Downloads.kt', 'Platform.kt', 'Updater.kt', 'NotificationService.kt', 'Notifier.kt', 'BootReceiver.kt', 'SkipAdService.kt', 'SkipRulesFile.kt', 'SkipRulesSync.kt', 'MihomoVpnService.kt', 'VpnActivity.kt', 'AppsActivity.kt', 'VpnTile.kt', 'VpnStore.kt', 'VpnRuntime.kt', 'VpnSync.kt', 'VpnController.kt', 'NativeLauncher.kt', 'OpenSourceActivity.kt', 'CaptureActivity.kt', 'CaptureRecordActivity.kt', 'CaptureClient.kt', 'CaptureStore.kt', 'UidServer.kt']) {
     assert.ok(uiNames.includes(expected), `${expected} is missing`);
   }
   // The unit tests exercise the pure files only.
@@ -426,10 +426,10 @@ test('Gradle runs the unit tests and builds the debug APK', { skip: skip || fals
   const apk = path.join(FOLDER, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
   assert.ok(fs.existsSync(apk), 'the debug APK exists');
   assert.ok(fs.statSync(apk).size > 1000000, 'the debug APK has its libraries');
-  // The VPN core is in the APK byte for byte as pinned (not stripped), with the launcher for both ABIs.
+  // The VPN core is in the APK byte for byte as built (not stripped again), with the launcher for both ABIs.
   assert.equal(build.checkCoreInApk(apk), null);
   const listing = spawnSync('unzip', ['-l', apk], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).stdout;
-  for (const entry of ['lib/arm64-v8a/libtagentlauncher.so', 'lib/x86_64/libtagentlauncher.so', 'assets/licenses/mihomo-GPL-3.0.txt', 'assets/licenses/mihomo.json']) assert.ok(listing.includes(entry), `the APK lacks ${entry}`);
+  for (const entry of ['lib/arm64-v8a/libtagentlauncher.so', 'lib/x86_64/libtagentlauncher.so', 'assets/licenses/tagent-core-GPL-3.0.txt', 'assets/licenses/tagent-core.json']) assert.ok(listing.includes(entry), `the APK lacks ${entry}`);
   // Every unit test ran and passed.
   const results = path.join(FOLDER, 'app', 'build', 'test-results', 'testDebugUnitTest');
   let tests = 0;
@@ -501,24 +501,19 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   assert.match(manifest, /<service\s+android:name="\.MihomoVpnService"\s+android:exported="true"\s+android:foregroundServiceType="systemExempted"\s+android:permission="android\.permission\.BIND_VPN_SERVICE">\s*<intent-filter>\s*<action android:name="android\.net\.VpnService" \/>/);
   assert.match(manifest, /android:name="\.VpnTile"[\s\S]*?android:permission="android\.permission\.BIND_QUICK_SETTINGS_TILE"[\s\S]*?android\.service\.quicksettings\.action\.QS_TILE/);
   assert.ok(manifest.includes('<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />'));
-  for (const activity of ['VpnActivity', 'AppsActivity', 'OpenSourceActivity']) assert.match(manifest, new RegExp(`<activity\\s+android:name="\\.${activity}"\\s+android:exported="false"`));
-  // The core is pinned: version, both hashes, source address and licence hash are in the manifest of the core; the licence text is a bundled asset made from it, never committed.
-  const pinned = JSON.parse(read(path.join(FOLDER, 'mihomo.json')));
-  assert.match(pinned.version, /^v\d+\.\d+\.\d+$/);
-  for (const key of ['gz_sha256', 'binary_sha256', 'license_sha256']) assert.match(pinned[key], /^[0-9a-f]{64}$/, key);
-  assert.equal(pinned.license, 'GPL-3.0');
-  assert.ok(pinned.url.startsWith('https://github.com/MetaCubeX/mihomo/releases/download/'), 'the official release');
-  assert.ok(pinned.url.includes(pinned.version) && pinned.source_url.endsWith(pinned.version) && pinned.source_archive_url.includes(pinned.version), 'one version everywhere');
-  assert.equal(pinned.abi, 'arm64-v8a');
+  for (const activity of ['VpnActivity', 'AppsActivity', 'OpenSourceActivity', 'CaptureActivity', 'CaptureRecordActivity']) assert.match(manifest, new RegExp(`<activity\\s+android:name="\\.${activity}"\\s+android:exported="false"`));
+  // The core is built from its source in apps/android/core (GPL-3.0, its own LICENSE and NOTICE); the program and the licence text are build outputs, never committed.
+  for (const file of ['LICENSE', 'NOTICE', 'core.json', 'go.mod', 'go.sum', 'main.go']) assert.ok(fs.existsSync(path.join(FOLDER, 'core', file)), `apps/android/core lacks ${file}`);
   const tracked = spawnSync('git', ['ls-files', 'apps/android'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\n');
-  assert.deepEqual(tracked.filter(name => /jniLibs|assets\/licenses|libmihomo|\.cache/.test(name)), [], 'the executable and the licence text are fetched, not committed');
+  assert.deepEqual(tracked.filter(name => /jniLibs|assets\/licenses|libtagentcore|libmihomo|\.cache|\.so$/.test(name)), [], 'the core and the licence text are built, not committed');
   const ignore = read(path.join(FOLDER, '.gitignore')).split('\n');
   for (const entry of ['app/src/main/jniLibs/', 'app/src/main/assets/licenses/', '.cache/', '.cxx/']) assert.ok(ignore.includes(entry), `.gitignore lacks ${entry}`);
   const gradle = read(path.join(FOLDER, 'app', 'build.gradle.kts'));
   assert.match(gradle, /jniLibs\.useLegacyPackaging = true/);
   assert.match(gradle, /abiFilters \+= setOf\("arm64-v8a", "x86_64"\)/);
   assert.match(gradle, /ndkVersion = "27\.2\.12479018"/);
-  assert.match(gradle, /tasks\.named\("preBuild"\) \{ dependsOn\(fetchMihomo\) \}/);
+  assert.match(gradle, /tasks\.named\("preBuild"\) \{ dependsOn\(buildCore\) \}/);
+  assert.match(gradle, /jniLibs\.keepDebugSymbols \+= "\*\*\/libtagentcore\.so"/);
   assert.match(gradle, /org\.snakeyaml:snakeyaml-engine/);
   // The launcher: the JNI names are those of NativeLauncher.kt, and its one job is to keep the tun descriptor open for the child.
   const c = read(path.join(MAIN, 'cpp', 'launcher.c'));
@@ -534,7 +529,7 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   // The service sets up the tunnel as designed: the own package outside, the addresses of the config, no mixing of allowed and disallowed.
   const service = read(path.join(KOTLIN, 'MihomoVpnService.kt'));
   for (const part of ['setSession("T-Agent VPN")', 'addAddress("172.19.0.1", 30)', 'addAddress("fdfe:dcba:9876::1", 126)', 'addRoute("0.0.0.0", 0)', 'addRoute("::", 0)', 'addDnsServer(VpnConfig.DNS_ADDRESS)',
-    'setMtu(VpnConfig.MTU)', 'VpnApps.scope(store.apps, packageName)', 'addAllowedApplication', 'addDisallowedApplication', 'NameNotFoundException', 'FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED', 'onRevoke', 'CONTROLLER_WAIT_MS = 10_000L']) {
+    'setMtu(VpnConfig.MTU)', 'VpnApps.scope(store.apps, packageName)', 'VpnApps.captureScope(store.apps, packageName', 'addAllowedApplication', 'addDisallowedApplication', 'NameNotFoundException', 'FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED', 'onRevoke', 'CONTROLLER_WAIT_MS = 10_000L']) {
     assert.ok(service.includes(part), `MihomoVpnService.kt lacks ${part}`);
   }
   const vpnConfig = read(path.join(CORE, 'VpnConfig.kt'));
@@ -546,7 +541,7 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   assert.match(read(path.join(KOTLIN, 'AppsActivity.kt')), /app\.packageName == packageName/);
   // The notice screen shows the pinned version's licence text and source addresses.
   const notice = read(path.join(KOTLIN, 'OpenSourceActivity.kt'));
-  for (const part of ['licenses/mihomo.json', 'licenses/mihomo-GPL-3.0.txt', 'source_url', 'source_archive_url']) assert.ok(notice.includes(part), `OpenSourceActivity.kt lacks ${part}`);
+  for (const part of ['licenses/tagent-core.json', 'licenses/tagent-core-GPL-3.0.txt', 'source_url', 'mihomo_source_url', 'mihomo_source_archive_url']) assert.ok(notice.includes(part), `OpenSourceActivity.kt lacks ${part}`);
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   for (const text of ['T-Agent itself connects directly.', 'Open source notices', 'GNU General Public License, version 3', 'Show system apps', 'Only selected apps', 'All apps except selected']) {
     assert.ok(strings.includes(text), `strings.xml lacks ${text}`);

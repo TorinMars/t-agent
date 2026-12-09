@@ -16,20 +16,20 @@ val appVersionCode: Int = appVersion.split(".").map { it.toInt() }.let { (major,
 val signingFile = rootProject.file("signing.properties")
 val signingProps = Properties().apply { if (signingFile.exists()) signingFile.inputStream().use { load(it) } }
 
-// The VPN core ("The core" in docs/design/android-vpn.md): the official mihomo executable, fetched and checked by scripts/android-app/fetch-mihomo.js from the pinned
-// apps/android/mihomo.json. It is packed as lib/arm64-v8a/libmihomo.so (unmodified, its own process); the launcher library (src/main/cpp) starts it.
-val fetchMihomo = tasks.register<Exec>("fetchMihomo") {
+// The VPN core ("The core" in docs/design/android-vpn.md): tagent-core, mihomo (unmodified, pinned in core/go.mod) plus the HTTP/HTTPS capture, built
+// from apps/android/core by scripts/android-app/build-core.js (Go; a cached build is reused while the source is unchanged). It is packed as
+// lib/arm64-v8a/libtagentcore.so (its own process, GPL-3.0); the launcher library (src/main/cpp) starts it.
+val buildCore = tasks.register<Exec>("buildCore") {
     group = "t-agent"
-    description = "Fetches the pinned official mihomo executable and its licence text (checked by SHA-256)."
+    description = "Builds tagent-core (the VPN core) for arm64 and puts it and its licence notice in place."
     workingDir = rootProject.projectDir
-    commandLine("node", rootProject.file("../../scripts/android-app/fetch-mihomo.js").absolutePath)
-    // Node 24 and later use the proxy variables of the shell when this is set (a machine behind a proxy); it does nothing otherwise.
-    environment("NODE_USE_ENV_PROXY", "1")
-    inputs.file(rootProject.file("mihomo.json"))
-    outputs.file(file("src/main/jniLibs/arm64-v8a/libmihomo.so"))
+    commandLine("node", rootProject.file("../../scripts/android-app/build-core.js").absolutePath)
+    inputs.dir(rootProject.file("core"))
+    inputs.file(rootProject.file("../../scripts/android-app/build-core.js"))
+    outputs.file(file("src/main/jniLibs/arm64-v8a/libtagentcore.so"))
     outputs.dir(file("src/main/assets/licenses"))
 }
-tasks.named("preBuild") { dependsOn(fetchMihomo) }
+tasks.named("preBuild") { dependsOn(buildCore) }
 
 android {
     namespace = "local.tagent.android"
@@ -93,8 +93,9 @@ android {
     packaging {
         // The core is an executable that Android must unpack into the app's native library folder (a file the system can run), not map from the APK.
         jniLibs.useLegacyPackaging = true
-        // The core is shipped byte for byte as its authors built it: the build's strip step would rewrite it (scripts/android-app/build.js checks the hash in the APK).
-        jniLibs.keepDebugSymbols += "**/libmihomo.so"
+        // The core is packed byte for byte as scripts/android-app/build-core.js built it (already without symbols): the build's strip step would rewrite it
+        // (scripts/android-app/build.js checks the hash in the APK).
+        jniLibs.keepDebugSymbols += "**/libtagentcore.so"
         resources.excludes += setOf("META-INF/LICENSE*", "META-INF/AL2.0", "META-INF/LGPL2.1")
     }
 }

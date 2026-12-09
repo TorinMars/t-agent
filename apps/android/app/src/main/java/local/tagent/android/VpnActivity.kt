@@ -174,6 +174,9 @@ class VpnActivity : AppCompatActivity() {
         row(getString(R.string.vpn_apps), VpnApps.summary(appsNow) + "\n" + getString(R.string.vpn_apps_hint)) {
             startActivity(Intent(this, AppsActivity::class.java).putExtra(VpnActivity.EXTRA_BASE, base))
         }
+        row(getString(R.string.capture_title), getString(if (VpnRuntime.captureOn) R.string.capture_row_on else R.string.capture_row_off)) {
+            startActivity(Intent(this, CaptureActivity::class.java))
+        }
 
         if (status == VpnRuntime.Status.ON) {
             section(R.string.vpn_section_traffic)

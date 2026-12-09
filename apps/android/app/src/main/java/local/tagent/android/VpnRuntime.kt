@@ -23,6 +23,13 @@ object VpnRuntime {
         private set
     /** The last line of the core's traffic stream (speed now and totals), read by the service once a second while the VPN is on; null when there is none. */
     @Volatile var traffic: MihomoApi.Traffic? = null
+    /**
+     * Whether HTTP/HTTPS capture is on ("HTTP/HTTPS capture" in docs/design/android-vpn.md). Kept in memory only, so it is off again after every start of the
+     * app; the service sends it to the core after each start of the core (a restart for the apps or the profile keeps it on).
+     */
+    @Volatile var captureOn = false
+    /** Why the core refused the capture settings after its start (they were saved earlier), shown on the Capture screen; null when it took them. */
+    @Volatile var captureProblem: String? = null
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 

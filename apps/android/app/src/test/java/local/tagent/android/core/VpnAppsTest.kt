@@ -99,4 +99,31 @@ class VpnAppsTest {
         assertEquals("Only 2 selected apps", VpnApps.summary(VpnApps.Selection(Mode.ALLOW, listOf("a.b", "c.d"))))
         assertEquals("All apps except 0", VpnApps.summary(VpnApps.Selection(Mode.DENY, emptyList())))
     }
+
+    @Test
+    fun captureWidensTheTunnelAndSaysHowToRouteTheAddedApps() {
+        val own = "local.tagent.android"
+        val installed = { name: String -> name != "gone.app" }
+        // All apps: nothing changes.
+        val all = VpnApps.captureScope(VpnApps.Selection(VpnApps.Mode.ALL, emptyList()), own, listOf("com.a"), installed)
+        assertNull(all.routing)
+        assertEquals(listOf(own), all.scope.disallowed)
+        // All except: a capture app that was kept out joins; the kept-out apps connect directly.
+        val deny = VpnApps.Selection(VpnApps.Mode.DENY, listOf("com.a", "com.b"))
+        val denyCapture = VpnApps.captureScope(deny, own, listOf("com.a"), installed)
+        assertEquals(listOf("com.b", own).sorted(), denyCapture.scope.disallowed)
+        assertEquals(VpnApps.Routing("DenySelected", listOf("com.a", "com.b")), denyCapture.routing)
+        assertNull(VpnApps.captureScope(deny, own, listOf("com.c"), installed).routing) // already inside
+        assertEquals(listOf(own), VpnApps.captureScope(deny, own, emptyList(), installed).scope.disallowed) // every app
+        // Only selected: capture apps are added and connect directly; the own app stays out.
+        val allow = VpnApps.Selection(VpnApps.Mode.ALLOW, listOf("com.a"))
+        val allowCapture = VpnApps.captureScope(allow, own, listOf("com.c", own, "gone.app"), installed)
+        assertEquals(listOf("com.a", "com.c"), allowCapture.scope.allowed)
+        assertEquals(VpnApps.Routing("AcceptSelected", listOf("com.a")), allowCapture.routing)
+        assertNull(VpnApps.captureScope(allow, own, listOf("com.a"), installed).routing)
+        val allowEvery = VpnApps.captureScope(allow, own, emptyList(), installed)
+        assertEquals(emptyList<String>(), allowEvery.scope.allowed)
+        assertEquals(listOf(own), allowEvery.scope.disallowed)
+        assertEquals(VpnApps.Routing("AcceptSelected", listOf("com.a")), allowEvery.routing)
+    }
 }

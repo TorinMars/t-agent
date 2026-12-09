@@ -142,6 +142,28 @@ class VpnConfigTest {
     }
 
     @Test
+    fun aDnsBlockThatIsOffIsTurnedOnWithTheDefaultResolvers() {
+        // A real subscription had only this: mihomo then refuses to start ("if DNS configuration is turned on, NameServer cannot be empty").
+        val dns = map(built("proxies:\n  - { name: a, type: direct }\ndns: { enable: false }\n")["dns"])
+        val defaults = VpnConfig.defaultDns()
+        assertEquals(true, dns["enable"])
+        for (key in listOf("nameserver", "default-nameserver", "enhanced-mode", "fake-ip-range", "ipv6")) assertEquals(key, defaults[key], dns[key])
+        val empty = map(built("proxies:\n  - { name: a, type: direct }\ndns:\n  enable: true\n  nameserver: []\n  ipv6: true\n")["dns"])
+        assertEquals(defaults["nameserver"], empty["nameserver"])
+        assertEquals("the profile's own key stays", true, empty["ipv6"])
+    }
+
+    @Test
+    fun aDnsBlockKeepsItsOwnResolversAndModeAndGetsTheRest() {
+        val dns = map(built("proxies:\n  - { name: a, type: direct }\ndns:\n  enable: false\n  enhanced-mode: redir-host\n  nameserver: [https://1.1.1.1/dns-query]\n")["dns"])
+        assertEquals(true, dns["enable"])
+        assertEquals("redir-host", dns["enhanced-mode"])
+        assertEquals(listOf("https://1.1.1.1/dns-query"), dns["nameserver"])
+        assertEquals(VpnConfig.defaultDns()["default-nameserver"], dns["default-nameserver"])
+        assertEquals(false, dns["ipv6"])
+    }
+
+    @Test
     fun aMissingDnsBlockIsAdded() {
         val dns = map(built("proxies:\n  - { name: a, type: direct }\n")["dns"])
         assertEquals(true, dns["enable"])

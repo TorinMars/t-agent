@@ -22,40 +22,57 @@ import android.view.Choreographer
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.animation.DecelerateInterpolator
+import androidx.core.view.ViewCompat
 import local.tagent.android.core.Area
+import android.widget.Toast
 import local.tagent.android.core.BallAction
-import local.tagent.android.core.BallButton
 import local.tagent.android.core.BallForm
 import local.tagent.android.core.BallForms
 import local.tagent.android.core.BallPlace
+import local.tagent.android.core.BallStatus
 import local.tagent.android.core.BallTouch
 import local.tagent.android.core.Detents
+import local.tagent.android.core.Dwell
 import local.tagent.android.core.FloatBallSettings
+import local.tagent.android.core.MouseGeometry
+import local.tagent.android.core.MousePhase
+import local.tagent.android.core.MouseRules
+import local.tagent.android.core.MouseTarget
+import local.tagent.android.core.NodeKind
+import local.tagent.android.core.NodeSnapshot
+import local.tagent.android.core.RegionRules
+import local.tagent.android.core.UiNode
 import local.tagent.android.core.SwipeLane
 import local.tagent.android.core.WheelModel
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
  * The floating ball (docs/design/android-floating-ball.md): an accessibility service the person turns on in Android's settings, which draws a ball over
- * every app (an accessibility overlay, so no "draw over other apps" permission) with three forms, switched by a double tap:
+ * every app (an accessibility overlay, so no "draw over other apps" permission) with two forms, switched by a double tap:
  * - Normal: a swipe up on the ball opens the recent apps, a swipe down the notification shade (global actions).
- * - Wheel: a drag up or down on the ball scrolls, with a detent tick and a fling that slows down; in the T-Agent terminal through the page
- *   (FloatBallHub), in any other app with an injected drag (a gesture, played when the finger leaves the ball: a real touch cancels injected ones).
- * - Mouse (only while T-Agent shows a terminal): a tap is a click, holding the ball holds the button; the page makes the terminal a trackpad.
- * A long press (Normal and Wheel forms) moves the ball, and the drop point becomes its home; any other gesture leaves it back at home. It stays above
- * the on-screen keyboard and hides while the phone is locked.
+ * - Wheel: its first 10 dp of travel decide. Up or down scrolls, with a detent tick and a fling that slows down; in the T-Agent terminal through the
+ *   page (FloatBallHub), in any other app with an injected drag (a gesture, played when the finger leaves the ball: a real touch cancels injected
+ *   ones). Sideways is the mouse, everywhere, by the rules of the page's mouse ball (core/FloatBall.kt `MouseRules`): the ball follows the finger, a
+ *   cursor 46 dp up-left of it ([MouseView], a window that takes no touches), the ball lets go at 40 dp, held still 600 ms is the button down. Who
+ *   gets the button is decided at the press: inside T-Agent's terminal the page (the pointer through FloatBallHub; it selects or sends the mouse to
+ *   the program); anywhere else a drag is a region screenshot and a press in place selects the element under the cursor ([BallShots]).
+ * A long press moves the ball, and the drop point becomes its home; any other gesture leaves it back at home. It stays above the on-screen keyboard
+ * and hides while the phone is locked. A small dot on its edge shows whether the app's background parts work ([BallStatusWatch], "Status dot").
  *
- * Walled off like SkipAdService (test/android-app.test.js checks this file): no network, no web view, no engine, cookies or clipboard, no activity
- * started. It reads only which windows are shown (their type and bounds: the keyboard and the app in front), never their content, and writes only its
- * own two settings ([FloatBallSettings], a preferences file of its own). Its one way into the app is [FloatBallHub], which carries three kinds of
- * fixed message to the page.
+ * Walled off like SkipAdService (test/android-app.test.js checks this file and BallShots.kt): no network, no web view, no engine or cookies, no logs.
+ * It reads which windows are shown (their type and bounds: the keyboard and the app in front); only at a press of the mouse outside the terminal, and
+ * only through [BallShots], does it read the nodes under the cursor or the region, take a screenshot of the chosen region, save it to the gallery,
+ * write the clipboard (Copy text) or open the share sheet or the app (Send to T-Agent). It writes its own settings ([FloatBallSettings], a preferences
+ * file of its own). Its one way into the app is [FloatBallHub], which carries fixed messages to the page.
  */
 class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private val handler = Handler(Looper.getMainLooper())
@@ -69,6 +86,8 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private var form = BallForm.NORMAL
     private val density: Float get() = resources.displayMetrics.density
     private val ballPx: Float get() = BallView.BALL_DP * density
+    /** The ball and its inset from an edge on both sides: a home at an edge keeps the ball BallView.EDGE_INSET_DP in from it. */
+    private val placePx: Float get() = (BallView.BALL_DP + 2f * BallView.EDGE_INSET_DP) * density
     private val windowPx: Int get() = (BallView.WINDOW_DP * density).roundToInt()
 
     /** The ball's centre now, in screen px. */
@@ -92,10 +111,45 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private var lastTickMs = 0L
     private val player = Player()
 
+    /** The mouse while it is out of the ball (a sideways Wheel-form drag), and its drawing. */
+    private lateinit var geometry: MouseGeometry
+    private var mouse: Mouse? = null
+    private var mouseView: MouseView? = null
+    private lateinit var shots: BallShots
+
+    /** The states behind the status dot, watched while the ball's window exists and the dot is on (no timer: it is told of each change). */
+    private var statusWatch: BallStatusWatch? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         settings = FloatBallSettings(PrefsStore(this, FloatBallSettings.PREFS))
-        touch = BallTouch(BallTouch.Config(slop = BallTouch.SLOP_DP * density, swipe = BallTouch.SWIPE_DP * density))
+        touch = BallTouch(
+            BallTouch.Config(
+                slop = BallTouch.SLOP_DP * density,
+                swipe = BallTouch.SWIPE_DP * density,
+                axis = MouseRules.AXIS_SLOP * density,
+                holdSlop = MouseRules.HOLD_SLOP * density,
+            ),
+        )
+        geometry = MouseGeometry(density)
+        shots = BallShots(this, handler, object : BallShots.Host {
+            override fun hideForCapture(hidden: Boolean) {
+                view?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+                if (hidden) removeMouseView()
+            }
+
+            override fun screen(): Area = this@FloatBallService.screen()
+
+            override fun area(): Area = this@FloatBallService.area()
+
+            override fun ballHome(): Area {
+                val (x, y) = restCentre()
+                val half = windowPx / 2f
+                return Area(x - half, y - half, x + half, y + half)
+            }
+
+            override fun locked(): Boolean = (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
+        })
         wheel = WheelModel(
             stopSpeed = WheelModel.STOP_DP_S * density,
             flingSpeed = WheelModel.FLING_DP_S * density,
@@ -121,9 +175,12 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     }
 
     private fun shutDown() {
+        cancelMouse()
+        if (::shots.isInitialized) shots.shutDown()
         handler.removeCallbacksAndMessages(null)
         stopWheel()
         removeBall()
+        removeMouseView()
         if (FloatBallHub.listener === this) FloatBallHub.listener = null
         FloatBallHub.ballState(false, BallForm.NORMAL)
     }
@@ -144,15 +201,28 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // The other orientation: the home is a fraction of the screen, so the ball takes the same place on the new one.
+        // The other orientation: a mouse that is out ends (its points belong to the old screen); the home is a fraction of the screen, so the ball takes
+        // the same place on the new one.
+        cancelMouse()
+        if (::shots.isInitialized) shots.dismiss()
         handler.postDelayed({ if (view != null && !busy()) goHome(animate = false) }, WINDOWS_DELAY_MS)
     }
 
     // ---- FloatBallHub.Listener ----
 
-    override fun mouseAvailabilityChanged() {
-        val settled = BallForms.settle(form, FloatBallHub.mouseAvailable)
-        if (settled != form) setForm(settled)
+    override fun terminalChanged() {
+        // The terminal that has the button went away (T-Agent left the front, another screen, a new page): FloatBallHub already told the page to cancel.
+        val m = mouse ?: return
+        if (m.target == MouseTarget.TERMINAL && !FloatBallHub.terminalInFront) {
+            m.target = null
+            m.terminal = null
+            m.lost = true
+            view?.buttonDown = false
+            mouseView?.let {
+                it.buttonDown = false
+                it.invalidate()
+            }
+        }
     }
 
     override fun settingsChanged() {
@@ -166,7 +236,31 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         val wanted = settings.show && !locked
         if (wanted && view == null) addBall() else if (!wanted && view != null) removeBall()
         if (view == null && form != BallForm.NORMAL) form = BallForm.NORMAL
+        syncStatus()
         FloatBallHub.ballState(view != null, form)
+    }
+
+    /** Watches the status dot's states while the ball is shown with its dot on; stops watching otherwise. */
+    private fun syncStatus() {
+        val wanted = view != null && settings.statusDot
+        if (wanted && statusWatch == null) {
+            statusWatch = BallStatusWatch(this) { showStatus(it) }.also { it.start() }
+        } else if (!wanted) {
+            stopStatus()
+        }
+    }
+
+    private fun stopStatus() {
+        statusWatch?.stop()
+        statusWatch = null
+        showStatus(null)
+    }
+
+    /** The dot's colour, and for TalkBack the state in words while something is not working (the dot itself is not read). */
+    private fun showStatus(status: BallStatus?) {
+        val ball = view ?: return
+        ball.dot = status?.color
+        ViewCompat.setStateDescription(ball, status?.problems?.firstOrNull()?.let { BallStatusWatch.words(this, it) })
     }
 
     private fun addBall() {
@@ -202,6 +296,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     }
 
     private fun removeBall() {
+        stopStatus()
+        cancelMouse()
+        if (::shots.isInitialized) shots.dismiss()
         animator?.cancel()
         animator = null
         val ball = view ?: return
@@ -246,7 +343,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     /** The ball's place at rest: its home, above the keyboard when one is shown. */
     private fun restCentre(): Pair<Float, Float> {
         val area = area()
-        val (x, y) = BallPlace.centre(settings.home, area, ballPx)
+        val (x, y) = BallPlace.centre(settings.home, area, placePx)
         return x to BallPlace.aboveKeyboard(y, ballPx, keyboardTop, KEYBOARD_MARGIN_DP * density, area)
     }
 
@@ -284,7 +381,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     }
 
     /** A finger is on the ball or a move is under way: the keyboard and a rotation wait. */
-    private fun busy(): Boolean = view?.touched == true || view?.moving == true
+    private fun busy(): Boolean = view?.touched == true || view?.moving == true || mouse != null
 
     // ---- Windows: the keyboard, the app in front, the lock ----
 
@@ -360,10 +457,15 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private fun act(action: BallAction) {
         val ball = view ?: return
         when (action) {
-            BallAction.Tap -> if (form == BallForm.MOUSE && FloatBallHub.button(BallButton.CLICK)) haptic(Feel.CLICK)
+            BallAction.Tap -> Unit // a single tap does nothing
             BallAction.DoubleTap -> {
-                setForm(BallForms.next(form, FloatBallHub.mouseAvailable))
+                setForm(BallForms.next(form))
                 haptic(Feel.FORM)
+                if (form == BallForm.WHEEL && !settings.hinted) {
+                    // Once per phone: how the Wheel form works (the page's first-time hint of its mouse handle, for the ball).
+                    settings.hinted = true
+                    Toast.makeText(this, R.string.float_ball_wheel_hint, Toast.LENGTH_LONG).show()
+                }
             }
             BallAction.LongPress -> {
                 ball.moving = true
@@ -374,7 +476,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                     grabX = centreX - action.x
                     grabY = centreY - action.y
                 }
-                val (x, y) = BallPlace.clamp(action.x + grabX, action.y + grabY, area(), ballPx)
+                val (x, y) = BallPlace.clamp(action.x + grabX, action.y + grabY, area(), placePx)
                 moveTo(x, y)
             }
             is BallAction.Drop -> {
@@ -382,18 +484,12 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 ball.touched = false
                 grabX = 0f
                 grabY = 0f
-                if (!action.cancelled) settings.home = BallPlace.home(centreX, centreY, area(), ballPx)
+                if (!action.cancelled) settings.home = BallPlace.home(centreX, centreY, area(), placePx)
                 goHome(animate = true)
             }
-            BallAction.ButtonDown -> {
-                ball.buttonDown = true
-                FloatBallHub.button(BallButton.DOWN)
-                haptic(Feel.CLICK)
-            }
-            BallAction.ButtonUp -> {
-                ball.buttonDown = false
-                if (FloatBallHub.button(BallButton.UP)) haptic(Feel.RELEASE)
-            }
+            is BallAction.MouseStart -> startMouse(action.x, action.y)
+            is BallAction.MouseMove -> moveMouse(action.x, action.y, action.t)
+            is BallAction.MouseEnd -> endMouse(action.x, action.y, action.t, action.cancelled)
             is BallAction.DragStart -> if (form == BallForm.WHEEL) {
                 wheelDragging = true
                 pending = 0f
@@ -403,7 +499,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 wheelBy(wheel.drag(action.dy))
             } else {
                 // The ball follows the finger, and goes back home at the lift.
-                val (x, y) = BallPlace.clamp(centreX + action.dx, centreY + action.dy, area(), ballPx)
+                val (x, y) = BallPlace.clamp(centreX + action.dx, centreY + action.dy, area(), placePx)
                 moveTo(x, y)
             }
             is BallAction.DragEnd -> if (form == BallForm.WHEEL) {
@@ -432,7 +528,6 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         stopWheel()
         view?.let {
             it.form = next
-            it.buttonDown = false
             it.contentDescription = describe(next)
         }
         FloatBallHub.ballState(view != null, next)
@@ -442,7 +537,6 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         when (form) {
             BallForm.NORMAL -> R.string.float_ball_normal
             BallForm.WHEEL -> R.string.float_ball_wheel
-            BallForm.MOUSE -> R.string.float_ball_mouse
         },
     )
 
@@ -597,11 +691,276 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
     }
 
+    // ---- The mouse ("The mouse" in docs/design/android-floating-ball.md) ----
+
+    /**
+     * One mouse gesture, from the sideways start to the lift. `direction`: the sideways way of the first travel (-1 left, 1 right; the stretch counts
+     * along it). `target`: who has the button once it is down (null before the press, and after a terminal press was lost).
+     */
+    private inner class Mouse(val fromX: Float, val fromY: Float) {
+        var direction = 0
+        var detached = false
+        var dwell = Dwell.IDLE
+        var target: MouseTarget? = null
+        var lost = false
+        var terminal: Area? = null
+        /** Outside the terminal: the press point, one corner of the region. */
+        var pressX = 0f
+        var pressY = 0f
+        /** The nodes read when the ball let go ([BallShots.snapshot]); the hover and the lock hit-test them. Dropped with the mouse. */
+        var nodes: NodeSnapshot? = null
+        /** The element locked by the press outside the terminal (the chain to it; empty: none there). */
+        var lock: List<UiNode> = emptyList()
+        /** Outside the terminal, the cursor left the press point: the lift is a region screenshot, not the card. */
+        var region = false
+        var cursorX = 0f
+        var cursorY = 0f
+        /** The page's last pointer is not sent yet (moves go once a frame), and when the last one went (the heartbeat). */
+        var unsent = false
+        var sentAt = 0L
+    }
+
+    /** The whole screen, status bar and cutout included: the cursor may go anywhere on it. */
+    private fun screen(): Area {
+        val wm = manager
+        if (wm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val b = wm.currentWindowMetrics.bounds
+                return Area(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
+            } catch (e: Exception) {
+                // Fall through.
+            }
+        }
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (wm?.defaultDisplay ?: return area()).getRealMetrics(metrics)
+        return Area(0f, 0f, metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
+    }
+
+    private fun startMouse(x: Float, y: Float) {
+        cancelMouse()
+        shots.dismiss() // a selection still shown goes
+        animator?.cancel()
+        mouse = Mouse(x, y)
+        view?.mouseOut = true
+        showMouseView()
+        Choreographer.getInstance().removeFrameCallback(mouseFrame)
+        Choreographer.getInstance().postFrameCallback(mouseFrame)
+    }
+
+    /** The finger at (x, y): the ball follows it (natively, no lag), the cursor follows the ball, and the dwell counts. */
+    private fun moveMouse(x: Float, y: Float, t: Long) {
+        val m = mouse ?: return
+        val area = area()
+        val (bx, by) = geometry.ballFor(x, y, area)
+        moveTo(bx, by)
+        if (m.direction == 0) m.direction = if (x < m.fromX) -1 else 1
+        if (!m.detached) {
+            val p = geometry.stretchProgress(m.fromX, x, m.direction)
+            if (p >= 1f) {
+                m.detached = true
+                m.dwell = m.dwell.down(x, y, t)
+                readNodes(m)
+            }
+            mouseView?.opacity = if (m.detached) 1f else p
+        } else {
+            val waiting = m.dwell.phase == Dwell.Phase.WAITING
+            m.dwell = m.dwell.move(x, y, t, MouseRules.DWELL_SLOP * density)
+            if (waiting && m.dwell.phase == Dwell.Phase.PRESSED) press(m, t)
+        }
+        aim(m, bx, by, t)
+    }
+
+    // The cursor for the ball at (bx, by): kept in the terminal's box after a press there, anywhere on the screen otherwise; outside the terminal the region follows it.
+    private fun aim(m: Mouse, bx: Float, by: Float, t: Long) {
+        val (cx, cy) = geometry.cursorFor(bx, by, area(), m.terminal ?: screen())
+        m.cursorX = cx
+        m.cursorY = cy
+        when (m.target) {
+            MouseTarget.TERMINAL -> m.unsent = true
+            MouseTarget.ELSEWHERE -> {
+                if (!m.region && hypot(cx - m.pressX, cy - m.pressY) > MouseRules.DWELL_SLOP * density) {
+                    m.region = true
+                    mouseView?.locked = null
+                }
+                if (m.region) mouseView?.selection = RegionRules.normalize(m.pressX, m.pressY, cx, cy)
+            }
+            null -> mouseView?.hover = hoverAt(m, cx, cy)
+        }
+        mouseView?.let {
+            it.ballX = bx
+            it.ballY = by
+            it.cursorX = cx
+            it.cursorY = cy
+            it.invalidate()
+        }
+    }
+
+    /** The dwell is over: the button goes down at the cursor, for the page when it is inside T-Agent's terminal, else it locks the element under it. */
+    private fun press(m: Mouse, t: Long) {
+        haptic(Feel.CLICK)
+        view?.buttonDown = true
+        mouseView?.buttonDown = true
+        val box = FloatBallHub.terminalArea()
+        if (MouseTarget.of(m.cursorX, m.cursorY, box) == MouseTarget.TERMINAL && box != null) {
+            m.terminal = box
+            val (cx, cy) = MouseGeometry.clampInto(m.cursorX, m.cursorY, box)
+            m.cursorX = cx
+            m.cursorY = cy
+            if (FloatBallHub.mouse(MousePhase.DOWN, cx, cy)) {
+                m.target = MouseTarget.TERMINAL
+                m.sentAt = t
+                return
+            }
+            m.terminal = null
+        }
+        m.target = MouseTarget.ELSEWHERE
+        m.pressX = m.cursorX
+        m.pressY = m.cursorY
+        // The lock: the element under the cursor is highlighted with its kind; with none there, the square the card would take.
+        m.lock = m.nodes?.chain(m.cursorX, m.cursorY).orEmpty()
+        val lockBox = m.lock.lastOrNull()?.bounds ?: RegionRules.squareAround(m.cursorX, m.cursorY, RegionRules.SQUARE_DP * density, screen())
+        mouseView?.let {
+            it.hover = null
+            it.locked = lockBox to NodeKind.of(m.lock.lastOrNull())
+        }
+    }
+
+    /** Reads the nodes for the hover and the lock (on a worker thread; once when the ball lets go, then at most once a NodeSnapshot.REFRESH_MS). */
+    private fun readNodes(m: Mouse) {
+        shots.snapshot { nodes ->
+            if (mouse !== m) return@snapshot
+            m.nodes = nodes
+            if (m.target == null) mouseView?.let {
+                it.hover = hoverAt(m, m.cursorX, m.cursorY)
+                it.invalidate()
+            }
+        }
+    }
+
+    /** The hover outline at the cursor: none inside T-Agent's terminal (the page has it), else the element under it in the snapshot. */
+    private fun hoverAt(m: Mouse, cx: Float, cy: Float): Area? {
+        if (!m.detached || MouseTarget.of(cx, cy, FloatBallHub.terminalArea()) == MouseTarget.TERMINAL) return null
+        return m.nodes?.hover(cx, cy)?.bounds
+    }
+
+    /** Every frame while the mouse is out: the dwell's clock and ring, and the page's pointer (one move a frame, and again every 500 ms while still). */
+    private val mouseFrame = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            val m = mouse ?: return
+            val t = SystemClock.uptimeMillis()
+            if (m.detached && m.dwell.phase == Dwell.Phase.WAITING) {
+                m.dwell = m.dwell.tick(t)
+                if (m.dwell.phase == Dwell.Phase.PRESSED) press(m, t)
+            }
+            // The service is not told when a window's content changes: while it hovers, the nodes are read again once they are a second old.
+            if (m.detached && m.target == null && m.nodes?.stale(t) == true) readNodes(m)
+            mouseView?.let {
+                val p = if (m.detached && !m.lost) m.dwell.progress(t) else 0f
+                if (p != it.progress) {
+                    it.progress = p
+                    it.invalidate()
+                }
+            }
+            if (m.target == MouseTarget.TERMINAL && (m.unsent || t - m.sentAt >= HEARTBEAT_MS)) {
+                m.unsent = false
+                m.sentAt = t
+                FloatBallHub.mouse(MousePhase.MOVE, m.cursorX, m.cursorY)
+            }
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    /** The lift (or the system took the touch): the page gets its release, or the region or element is handled ([BallShots]); the ball glides home either way. */
+    private fun endMouse(x: Float, y: Float, t: Long, cancelled: Boolean) {
+        val m = mouse
+        if (m == null) {
+            goHome(animate = true)
+            return
+        }
+        if (!cancelled) moveMouse(x, y, t)
+        mouse = null
+        Choreographer.getInstance().removeFrameCallback(mouseFrame)
+        when (m.target) {
+            MouseTarget.TERMINAL -> FloatBallHub.mouse(if (cancelled) MousePhase.CANCEL else MousePhase.UP, m.cursorX, m.cursorY)
+            MouseTarget.ELSEWHERE, null -> Unit
+        }
+        view?.let {
+            it.buttonDown = false
+            it.mouseOut = false
+        }
+        removeMouseView()
+        goHome(animate = true)
+        // Outside the terminal: the region's screenshot, or the card of the locked element (after the glide home has started: the ball is hidden for
+        // the capture). The nodes go with the mouse; only the card keeps the chain it shows.
+        if (m.target == MouseTarget.ELSEWHERE && !cancelled && !m.lost) {
+            if (m.region) shots.region(m.pressX, m.pressY, m.cursorX, m.cursorY, m.nodes) else shots.open(m.lock, m.cursorX, m.cursorY)
+        }
+    }
+
+    /** Ends a mouse that is out without a click (rotation, the ball hidden, the service stopping): the page gets its cancel. */
+    private fun cancelMouse() {
+        val m = mouse ?: return
+        mouse = null
+        Choreographer.getInstance().removeFrameCallback(mouseFrame)
+        if (m.target == MouseTarget.TERMINAL) FloatBallHub.mouse(MousePhase.CANCEL, m.cursorX, m.cursorY)
+        view?.let {
+            it.buttonDown = false
+            it.mouseOut = false
+        }
+        removeMouseView()
+    }
+
+    private fun showMouseView() {
+        if (mouseView != null) {
+            mouseView?.let {
+                it.opacity = 0f
+                it.progress = 0f
+                it.buttonDown = false
+                it.selection = null
+                it.hover = null
+                it.locked = null
+            }
+            return
+        }
+        val wm = manager ?: return
+        val drawing = MouseView(this)
+        @Suppress("DEPRECATION")
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        val layout = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT,
+        )
+        layout.gravity = Gravity.TOP or Gravity.START
+        layout.title = "T-Agent floating ball mouse"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            layout.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        try {
+            wm.addView(drawing, layout)
+        } catch (e: Exception) {
+            return // no drawing: the mouse still works, without its cursor
+        }
+        mouseView = drawing
+    }
+
+    private fun removeMouseView() {
+        val drawing = mouseView ?: return
+        mouseView = null
+        try {
+            manager?.removeView(drawing)
+        } catch (e: Exception) {
+            // Already gone.
+        }
+    }
+
     // ---- Haptics ----
 
-    private enum class Feel { TICK, CLICK, RELEASE, FORM, LONG }
+    private enum class Feel { TICK, CLICK, FORM, LONG }
 
-    /** A short vibration: the detent tick, the click, the release, a new form, the move mode (the system's predefined effects where it has them). */
+    /** A short vibration: the detent tick, the mouse's press and a swipe, a new form, the move mode (the system's predefined effects where it has them). */
     private fun haptic(feel: Feel) {
         val now = SystemClock.uptimeMillis()
         if (feel == Feel.TICK) {
@@ -623,7 +982,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             VibrationEffect.createPredefined(
                 when (feel) {
                     Feel.TICK -> VibrationEffect.EFFECT_TICK
-                    Feel.CLICK, Feel.RELEASE -> VibrationEffect.EFFECT_CLICK
+                    Feel.CLICK -> VibrationEffect.EFFECT_CLICK
                     Feel.FORM -> VibrationEffect.EFFECT_DOUBLE_CLICK
                     Feel.LONG -> VibrationEffect.EFFECT_HEAVY_CLICK
                 },
@@ -648,5 +1007,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         const val MIN_LANE_DP = 96f
         /** Ticks closer than this are one (a fast fling crosses several detents a frame). */
         const val TICK_GAP_MS = 30L
+        /** While the page holds the button and the finger is still: the pointer is sent again this often (the page lets go after 3 s of silence). */
+        const val HEARTBEAT_MS = 500L
     }
 }

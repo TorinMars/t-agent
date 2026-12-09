@@ -27,6 +27,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import local.tagent.android.core.BallScript
+import local.tagent.android.core.ShotHandoff
+import local.tagent.android.core.TerminalBox
 import local.tagent.android.core.AddressRow
 import local.tagent.android.core.AppSettings
 import local.tagent.android.core.AppUpdate
@@ -66,6 +69,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         /** "Open" on a call (the notification's answer button or the call screen): the same as a tap on a notice, and the ringing stops. */
         const val ACTION_ANSWER_CALL = "local.tagent.android.ANSWER_CALL"
         const val EXTRA_NOTICE_TARGET = "local.tagent.android.NOTICE_TARGET"
+        /** "Send to T-Agent" of the floating ball: only a nudge; the picture itself waits in FloatBallHub (in this process) behind a single-use id. */
+        const val EXTRA_BALL_SHOT = "local.tagent.android.BALL_SHOT"
     }
 
     private lateinit var store: EngineStore
@@ -209,6 +214,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         resumed = true
         page.onResume()
         syncBall()
+        offerShot()
         val paused = pausedAtMs
         pausedAtMs = null
         val current = controller
@@ -273,15 +279,68 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     private var resumed = false
     private var shownScreen = Screen.PAGE
 
-    /** The ball may drive the page (its Mouse form, the terminal's scroll) only while the engine's page is in front: no lock cover, no other screen. */
+    /** The ball may drive the page (the terminal's scroll, its mouse in the terminal) only while the engine's page is in front: no lock cover, no other screen. */
     private fun syncBall() {
         if (!::page.isInitialized) return
         val active = resumed && shownScreen == Screen.PAGE && signingIn == null && lockView.visibility != View.VISIBLE
-        FloatBallHub.attach(page::runBallScript, active)
+        FloatBallHub.attach(page::runBallScript, active, page::frame)
     }
 
-    override fun onBallMessage(terminal: Boolean) {
-        FloatBallHub.terminal(terminal)
+    override fun onBallMessage(terminal: Boolean, box: TerminalBox?) {
+        FloatBallHub.terminal(terminal, box)
+        if (terminal) offerShot()
+    }
+
+    // ---- "Send to T-Agent" of the floating ball's screenshot ("Send to T-Agent" in docs/design/android-floating-ball.md) ----
+
+    /** The page said once that it shows no session for the waiting picture. */
+    private var shotToldNone = false
+
+    /**
+     * A picture of the ball waits: the page is asked to take it (`window.TAMouse.receive({"type":"shot","id":...})`, only while it is in front). The page
+     * answers true when it shows a session and asks for it (`tagentShot`); otherwise the person is told once, and the picture stays in the gallery (it
+     * is offered again when a session is shown within ShotHandoff.WINDOW_MS).
+     */
+    private fun offerShot() {
+        val id = FloatBallHub.waitingShot() ?: return
+        if (!FloatBallHub.pageActive) return
+        val script = BallScript.shot(id) ?: return
+        page.runBallScript(script) { answer ->
+            if (answer == "true" || shotToldNone || FloatBallHub.waitingShot() != id) return@runBallScript
+            shotToldNone = true
+            Toast.makeText(this, R.string.ball_shot_no_session, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** The page asks for the picture by its id: read from the gallery (at most ShotHandoff.MAX_BYTES) off the main thread and answered as a data address. */
+    override fun onShotRequest(id: String, answer: (String) -> Unit) {
+        val uri = FloatBallHub.takeShot(id) ?: return
+        Thread {
+            val data = try {
+                contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
+                    val bytes = input.readBytes()
+                    if (bytes.size > ShotHandoff.MAX_BYTES) null else "data:image/png;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                }
+            } catch (e: Exception) {
+                null
+            }
+            main.post { if (data != null) answer(data) else Toast.makeText(this, R.string.ball_shot_failed, Toast.LENGTH_SHORT).show() }
+        }.start()
+    }
+
+    /**
+     * The page's copy of a selection made with the ball's mouse ("The copy" in docs/design/android-floating-ball.md): a script from the app is no user
+     * activation, so the page cannot write the clipboard itself. Written here, by the activity (never by the accessibility service), once right after
+     * the lift of the gesture (FloatBallHub.takeCopy).
+     */
+    override fun onCopyMessage(text: String) {
+        if (!FloatBallHub.takeCopy(text)) return
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
+        try {
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("T-Agent", text))
+        } catch (e: Exception) {
+            // The clipboard refused (a text too large for the system): nothing is copied.
+        }
     }
 
     private fun showBusy(text: String) {
@@ -372,6 +431,12 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     // ---- Links and pairing ----
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_BALL_SHOT, false) == true) {
+            intent.removeExtra(EXTRA_BALL_SHOT)
+            shotToldNone = false
+            main.post { offerShot() }
+            return
+        }
         when (intent?.action) {
             ACTION_OPEN_NOTICE, ACTION_OPEN_SETTINGS, ACTION_ANSWER_CALL -> {
                 val action = intent.action

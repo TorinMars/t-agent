@@ -5,17 +5,20 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewOutlineProvider
 import androidx.core.content.ContextCompat
+import local.tagent.android.core.BallDot
 import local.tagent.android.core.BallForm
+import local.tagent.android.core.DotColor
 
 /**
- * The drawing of the floating ball ("Look" in docs/design/android-floating-ball.md): a round MD2 surface with an elevation shadow and the icon of its
- * form, drawn in a window of [WINDOW_DP] with the [BALL_DP] ball in its middle (the rest is room for the shadow and the move mode's larger ball).
- * The Wheel form draws its icon itself, so its ribs roll with the scroll ([wheelPhase]). Touches are FloatBallService's.
+ * The drawing of the floating ball ("Look" in docs/design/android-floating-ball.md): a round MD2 surface with an elevation shadow and the glyph of its
+ * form filling it (its outermost stroke [GLYPH_MARGIN_DP] inside the edge), drawn in a window of [WINDOW_DP] (the touch box) with the [BALL_DP] ball
+ * in its middle. The Normal form is ic_ball_normal.xml scaled up; the Wheel form is a wheel seen from its side across the whole ball, its ribs rolling
+ * with the scroll ([wheelPhase]); with the mouse out the ball shows the mouse's plus (ic_ball_cursor.xml). The status dot ([dot]) sits on its edge at the
+ * top right. Touches are FloatBallService's.
  */
 class BallView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
@@ -27,11 +30,9 @@ class BallView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val icons = mapOf(
-        BallForm.NORMAL to ContextCompat.getDrawable(context, R.drawable.ic_ball_normal),
-        BallForm.MOUSE to ContextCompat.getDrawable(context, R.drawable.ic_ball_mouse),
-    )
-    private val body = RectF()
+    private val normalIcon = ContextCompat.getDrawable(context, R.drawable.ic_ball_normal)
+    private val cursorIcon = ContextCompat.getDrawable(context, R.drawable.ic_ball_cursor)
+    private val clip = android.graphics.Path()
 
     var form = BallForm.NORMAL
         set(value) {
@@ -39,7 +40,14 @@ class BallView(context: Context) : View(context) {
             invalidate()
         }
 
-    /** The Mouse form's button is down: the ball is the primary colour. */
+    /** The mouse is out of the ball (the Wheel form's sideways drag): it shows the mouse's plus. */
+    var mouseOut = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** The mouse's button is down: the ball is the notice blue, as the page's pressed mouse ball. */
     var buttonDown = false
         set(value) {
             field = value
@@ -62,11 +70,22 @@ class BallView(context: Context) : View(context) {
             alpha = if (value || moving) 1f else REST_ALPHA
         }
 
+    /**
+     * The status dot ("Status dot" in docs/design/android-floating-ball.md): its colour, null for none. Drawn only when it changes (no animation), and
+     * not while the mouse is out of the ball.
+     */
+    var dot: DotColor? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     /** How far the wheel has rolled, in units of the 24 grid (the ribs are 4 apart). */
     var wheelPhase = 0f
         set(value) {
             field = ((value % 4f) + 4f) % 4f
-            if (form == BallForm.WHEEL) invalidate()
+            if (form == BallForm.WHEEL && !mouseOut) invalidate()
         }
 
     init {
@@ -85,17 +104,24 @@ class BallView(context: Context) : View(context) {
         val cx = width / 2f
         val cy = height / 2f
         val r = BALL_DP / 2f * density
-        fill.color = if (buttonDown) ContextCompat.getColor(context, R.color.primary) else SURFACE
+        fill.color = if (buttonDown) ContextCompat.getColor(context, R.color.notice) else SURFACE
         canvas.drawCircle(cx, cy, r, fill)
         edge.strokeWidth = (if (moving) 2f else 1f) * density
         edge.color = if (moving) ContextCompat.getColor(context, R.color.primary) else EDGE
         canvas.drawCircle(cx, cy, r - edge.strokeWidth / 2f, edge)
-        val ink = if (buttonDown) ContextCompat.getColor(context, R.color.on_primary) else INK
-        val size = ICON_DP * density
-        if (form == BallForm.WHEEL) {
-            drawWheel(canvas, cx - size / 2f, cy - size / 2f, size / 24f, ink)
-        } else {
-            icons[form]?.let { drawIcon(canvas, it, cx, cy, size, ink) }
+        val ink = if (buttonDown) Color.WHITE else INK
+        // A 24-grid glyph whose farthest point (its stroke included) is `reach` grid units from the grid's centre, scaled so that point sits
+        // GLYPH_MARGIN_DP inside the ball's edge.
+        fun size(reach: Float): Float = 24f * (r - GLYPH_MARGIN_DP * density) / reach
+        when {
+            mouseOut -> cursorIcon?.let { drawIcon(canvas, it, cx, cy, size(CURSOR_REACH), ink) }
+            form == BallForm.WHEEL -> drawWheel(canvas, cx, cy, r, ink)
+            else -> normalIcon?.let { drawIcon(canvas, it, cx, cy, size(NORMAL_REACH), ink) }
+        }
+        val status = dot
+        if (status != null && !mouseOut) {
+            val (dx, dy) = BallDot.centre(BALL_DP)
+            drawDot(context, canvas, fill, cx + dx * density, cy + dy * density, status, density)
         }
     }
 
@@ -105,26 +131,77 @@ class BallView(context: Context) : View(context) {
         icon.draw(canvas)
     }
 
-    // The shape of ic_ball_wheel.xml (a body from (7.75, 3.75) to (16.25, 20.25) with round ends, ribs from x 10 to 14 every 4), the ribs moved
-    // by the phase and kept inside the body.
-    private fun drawWheel(canvas: Canvas, left: Float, top: Float, unit: Float, ink: Int) {
-        stroke.color = ink
-        body.set(left + 7.75f * unit, top + 3.75f * unit, left + 16.25f * unit, top + 20.25f * unit)
-        canvas.drawRoundRect(body, 4.25f * unit, 4.25f * unit, stroke)
-        var y = 4f + wheelPhase
-        while (y <= 20f) {
-            if (y >= 6.5f && y <= 17.5f) canvas.drawLine(left + 10f * unit, top + y * unit, left + 14f * unit, top + y * unit, stroke)
-            y += 4f
+    /**
+     * The wheel seen from its side, across the whole ball: ribs on a cylinder whose axis is level, each at an angle on it (RIB_STEP apart, moved by
+     * the phase: a whole step is 4 units of the phase), drawn where the cylinder shows it (y = r sin angle), fainter toward the top and bottom, and
+     * clipped to the ball inside its edge.
+     */
+    private fun drawWheel(canvas: Canvas, cx: Float, cy: Float, r: Float, ink: Int) {
+        val inner = r - 1.5f * density
+        canvas.save()
+        clip.reset()
+        clip.addCircle(cx, cy, inner, android.graphics.Path.Direction.CW)
+        canvas.clipPath(clip)
+        stroke.strokeWidth = RIB_DP * density
+        stroke.strokeCap = Paint.Cap.BUTT
+        val offset = wheelPhase / 4f * RIB_STEP
+        var angle = -90f + offset
+        while (angle < 90f) {
+            val rad = Math.toRadians(angle.toDouble())
+            val y = cy + inner * Math.sin(rad).toFloat()
+            val shade = Math.cos(rad).toFloat().coerceIn(0f, 1f)
+            stroke.color = ink
+            stroke.alpha = (Color.alpha(ink) * (0.25f + 0.75f * shade)).toInt()
+            canvas.drawLine(cx - inner, y, cx + inner, y, stroke)
+            angle += RIB_STEP
         }
+        stroke.alpha = 255
+        stroke.strokeWidth = 1.5f * density
+        stroke.strokeCap = Paint.Cap.ROUND
+        canvas.restore()
     }
 
     companion object {
-        /** The ball (an MD2 floating action button's 56 dp). */
-        const val BALL_DP = 56f
+        /**
+         * One status dot at ([x], [y]): a ring in the ball's surface colour around a filled circle of the dot's colour ([BallDot] has the sizes). Also the
+         * legend's dots in App settings, so they are the same drawing.
+         */
+        fun drawDot(context: Context, canvas: Canvas, paint: Paint, x: Float, y: Float, color: DotColor, density: Float) {
+            paint.style = Paint.Style.FILL
+            paint.color = SURFACE
+            canvas.drawCircle(x, y, BallDot.outerRadius(color) * density, paint)
+            paint.color = ContextCompat.getColor(context, dotColor(color))
+            canvas.drawCircle(x, y, BallDot.diameter(color) / 2f * density, paint)
+        }
 
-        /** Its window: the ball and room for the shadow and the move mode. */
-        const val WINDOW_DP = 72f
-        const val ICON_DP = 24f
+        /** The colour resource of a dot: green 300, orange 300 (the app's warning), MD2's dark theme error. */
+        fun dotColor(color: DotColor): Int = when (color) {
+            DotColor.GREEN -> R.color.ball_dot_green
+            DotColor.AMBER -> R.color.ball_dot_amber
+            DotColor.RED -> R.color.ball_dot_red
+        }
+
+        /** The ball: 32 dp, the size of the reference ball the person asked for (8% of a 392 dp wide phone). */
+        const val BALL_DP = 32f
+
+        /** Its window, the touch box (at least 48 dp, centred on the ball), with room for the shadow and the move mode's larger ball. */
+        const val WINDOW_DP = 48f
+
+        /** A home at an edge keeps the ball this far in from it. */
+        const val EDGE_INSET_DP = 4f
+
+        /** The glyph's outermost stroke stays this far inside the ball's edge. */
+        const val GLYPH_MARGIN_DP = 3f
+
+        /** How far ic_ball_normal.xml reaches from the 24 grid's centre: its chevrons' tips at 7.5 plus half their 1.5 stroke. */
+        const val NORMAL_REACH = 8.25f
+
+        /** How far ic_ball_cursor.xml reaches: its arms' ends at 8 (butt caps, no stroke past them) and their half width. */
+        const val CURSOR_REACH = 8.1f
+
+        /** The Wheel's ribs: their width and the angle between them on the cylinder. */
+        const val RIB_DP = 1.5f
+        const val RIB_STEP = 22.5f
         const val MOVE_SCALE = 1.1f
         const val REST_ALPHA = 0.85f
 
@@ -132,5 +209,8 @@ class BallView(context: Context) : View(context) {
         val SURFACE = Color.parseColor("#2D2D2D")
         val EDGE = Color.parseColor("#33FFFFFF")
         val INK = Color.parseColor("#DEFFFFFF")
+
+        /** Medium-emphasis text and icons on the surface (60% white). */
+        val MUTED = Color.parseColor("#99FFFFFF")
     }
 }

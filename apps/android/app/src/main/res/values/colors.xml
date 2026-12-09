@@ -4,6 +4,8 @@
     <color name="surface">#1E1E1E</color>
     <color name="primary">#90CAF9</color>
     <color name="on_primary">#0D1B2A</color>
+    <!-- The page theme's notice colour (blue 800): the floating ball's mouse with its button down, as the page's pressed mouse ball. -->
+    <color name="notice">#1565C0</color>
     <color name="error">#EF9A9A</color>
     <color name="on_error">#1B0000</color>
     <color name="warning">#FFB74D</color>
@@ -12,4 +14,9 @@
     <color name="on_surface_disabled">#61FFFFFF</color>
     <color name="divider">#1FFFFFFF</color>
     <color name="scrim">#52000000</color>
+    <!-- The floating ball's status dot ("Status dot" in docs/design/android-floating-ball.md): working (green 300), trying (the warning colour, orange 300),
+         needs the person (MD2's dark theme error, more saturated than the error text colour above so it stays apart from amber at 10 dp). -->
+    <color name="ball_dot_green">#81C784</color>
+    <color name="ball_dot_amber">@color/warning</color>
+    <color name="ball_dot_red">#CF6679</color>
 </resources>

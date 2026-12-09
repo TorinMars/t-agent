@@ -12,35 +12,28 @@ import kotlin.math.sign
 // (FloatBallTest.kt) run them. FloatBallService.kt draws the ball, feeds it the touches and carries out what these rules decide.
 // Points and sizes are in screen pixels unless a name says dp; times are in milliseconds.
 
-/** The three forms of the ball, switched by a double tap: Normal, Wheel and (only while the app shows a terminal) Mouse. */
+/** The two forms of the ball, switched by a double tap: Normal and Wheel (whose sideways drag is the mouse, [MouseRules]). */
 enum class BallForm {
-    NORMAL, WHEEL, MOUSE;
+    NORMAL, WHEEL;
 
     /** The word the page's `TAMouse.receive` takes. */
     val word: String get() = name.lowercase()
 }
 
 object BallForms {
-    /** The next form of a double tap: Normal → Wheel → Mouse → Normal; without a terminal in T-Agent the cycle skips Mouse. */
-    fun next(form: BallForm, mouseAvailable: Boolean): BallForm = when (form) {
-        BallForm.NORMAL -> BallForm.WHEEL
-        BallForm.WHEEL -> if (mouseAvailable) BallForm.MOUSE else BallForm.NORMAL
-        BallForm.MOUSE -> BallForm.NORMAL
-    }
-
-    /** The form after the terminal went away or came: Mouse without a terminal falls back to Normal; nothing else changes. */
-    fun settle(form: BallForm, mouseAvailable: Boolean): BallForm = if (form == BallForm.MOUSE && !mouseAvailable) BallForm.NORMAL else form
+    /** The next form of a double tap: Normal ↔ Wheel, everywhere. */
+    fun next(form: BallForm): BallForm = if (form == BallForm.NORMAL) BallForm.WHEEL else BallForm.NORMAL
 }
 
 /** What a touch on the ball means. The service acts on each one ([BallTouch]). */
 sealed class BallAction {
-    /** One tap, told once the time for a second tap ran out (a click in the Mouse form). */
+    /** One tap, told once the time for a second tap ran out (it does nothing; told so a second touch is not taken for a double tap). */
     object Tap : BallAction()
 
     /** Two taps: the next form. */
     object DoubleTap : BallAction()
 
-    /** Held still: the ball can now be moved anywhere ([Move], [Drop]). Not in the Mouse form, where holding is the mouse button. */
+    /** Held still: the ball can now be moved anywhere ([Move], [Drop]). */
     object LongPress : BallAction()
 
     /** The finger of the move mode is at (x, y). */
@@ -49,13 +42,7 @@ sealed class BallAction {
     /** The finger of the move mode was lifted at (x, y): the new home. `cancelled`: the system took the touch away, the old home stays. */
     data class Drop(val x: Float, val y: Float, val cancelled: Boolean) : BallAction()
 
-    /** Mouse form: held still for [BallTouch.Config.holdMs]: the mouse button goes down. */
-    object ButtonDown : BallAction()
-
-    /** Mouse form: the held ball was let go (or the touch was cancelled): the button goes up. */
-    object ButtonUp : BallAction()
-
-    /** The finger left the slop: a drag starts at (x, y), the place of the touch. */
+    /** The finger left the slop: a drag starts at (x, y), the place of the touch (Normal: the ball follows it; Wheel: up or down, the wheel scrolls). */
     data class DragStart(val x: Float, val y: Float) : BallAction()
 
     /** The drag moved by (dx, dy) since the last [Drag] or [DragStart]. */
@@ -69,33 +56,48 @@ sealed class BallAction {
 
     /** Normal form: a drag mostly downward (the notification shade). */
     object SwipeDown : BallAction()
+
+    /** Wheel form: the first [BallTouch.Config.axis] px went more sideways than up or down: the mouse comes out; (x, y) is the place of the touch. */
+    data class MouseStart(val x: Float, val y: Float) : BallAction()
+
+    /** The mouse's finger is at (x, y) at time `t`. */
+    data class MouseMove(val x: Float, val y: Float, val t: Long) : BallAction()
+
+    /** The mouse's finger was lifted at (x, y) at time `t`; `cancelled`: the system took the touch away. */
+    data class MouseEnd(val x: Float, val y: Float, val t: Long, val cancelled: Boolean) : BallAction()
 }
 
 /**
  * The gestures of one finger on the ball, as a state machine over the touch events and a clock. The caller feeds [down], [move], [up] and [cancel]
- * with the event times, and calls [tick] at [deadline] (a Handler), so the timers (the double tap, the long press, the hold of the Mouse form) are
- * decided here and tested without a device.
+ * with the event times, and calls [tick] at [deadline] (a Handler), so the timers (the double tap, the long press) are decided here and tested
+ * without a device.
  *
- * - A tap (up within the slop, before the hold or long press) waits [Config.doubleTapMs] for a second one: two are [BallAction.DoubleTap], one is
- *   [BallAction.Tap] after the wait. When the second touch turns into something else (a drag, a hold), the first tap is told at once and the second
- *   touch goes on as its own gesture.
- * - Normal and Wheel forms: held still for [Config.longPressMs] is [BallAction.LongPress], then [BallAction.Move] and [BallAction.Drop].
- * - Mouse form: held still for [Config.holdMs] is [BallAction.ButtonDown] until the lift ([BallAction.ButtonUp]); moving the held finger changes nothing.
- * - A finger that leaves the slop is a drag ([BallAction.DragStart], [BallAction.Drag], [BallAction.DragEnd]); in the Normal form a mostly vertical
- *   drag of at least [Config.swipe] px also ends in [BallAction.SwipeUp] or [BallAction.SwipeDown].
+ * - A tap (up within the slop, before the long press) waits [Config.doubleTapMs] for a second one: two are [BallAction.DoubleTap], one is
+ *   [BallAction.Tap] after the wait. When the second touch turns into something else (a drag, a long press), the first tap is told at once and the
+ *   second touch goes on as its own gesture.
+ * - Held still for [Config.longPressMs] is [BallAction.LongPress], then [BallAction.Move] and [BallAction.Drop].
+ * - Normal form: a finger that leaves the slop is a drag ([BallAction.DragStart], [BallAction.Drag], [BallAction.DragEnd]); a mostly vertical drag of
+ *   at least [Config.swipe] px also ends in [BallAction.SwipeUp] or [BallAction.SwipeDown].
+ * - Wheel form, as the page's mouse handle (`handleAxis` in scripts/h5-shell/mouse-ball-model.mjs): the long press stops once the finger moved more
+ *   than [Config.holdSlop] px; the first [Config.axis] px decide, and the answer is kept until the lift: at least as much up or down as sideways is
+ *   the wheel (a drag), more sideways (either way: the ball's home can be anywhere) is the mouse ([BallAction.MouseStart], [BallAction.MouseMove],
+ *   [BallAction.MouseEnd]). A drag that starts vertical and turns sideways stays the wheel.
  */
 class BallTouch(private val config: Config) {
     data class Config(
-        /** px a finger may move and still be a tap or a hold. */
+        /** px a finger may move and still be a tap (and, in the Normal form, a long press). */
         val slop: Float,
         /** px of a swipe (Normal form). */
         val swipe: Float,
+        /** px of travel that decide the axis of a Wheel-form drag ([MouseRules.AXIS_SLOP] dp). */
+        val axis: Float = slop,
+        /** px a Wheel-form finger may move and still be a long press ([MouseRules.HOLD_SLOP] dp). */
+        val holdSlop: Float = slop,
         val doubleTapMs: Long = DOUBLE_TAP_MS,
         val longPressMs: Long = LONG_PRESS_MS,
-        val holdMs: Long = HOLD_MS,
     )
 
-    private enum class Phase { IDLE, DOWN, DRAG, HELD, MOVING }
+    private enum class Phase { IDLE, DOWN, DRAG, MOUSE, MOVING }
 
     private var phase = Phase.IDLE
     private var form = BallForm.NORMAL
@@ -104,6 +106,8 @@ class BallTouch(private val config: Config) {
     private var lastX = 0f
     private var lastY = 0f
     private var downAt = 0L
+    /** The finger has not moved past the long press's slop yet. */
+    private var still = true
     /** A first tap waits for a second one until this time (null: none waits). */
     private var tapWaitsUntil: Long? = null
     /** This touch is the second one of a possible double tap. */
@@ -112,7 +116,7 @@ class BallTouch(private val config: Config) {
 
     /** When [tick] must be called next, or null when no timer runs. */
     fun deadline(): Long? = when (phase) {
-        Phase.DOWN -> downAt + if (form == BallForm.MOUSE) config.holdMs else config.longPressMs
+        Phase.DOWN -> if (still) downAt + config.longPressMs else null
         Phase.IDLE -> tapWaitsUntil
         else -> null
     }
@@ -127,6 +131,7 @@ class BallTouch(private val config: Config) {
         tapWaitsUntil = null
         form = touchForm
         phase = Phase.DOWN
+        still = true
         fromX = x; fromY = y; lastX = x; lastY = y
         downAt = t
         speed.reset(x, y, t)
@@ -138,8 +143,25 @@ class BallTouch(private val config: Config) {
         speed.add(x, y, t)
         when (phase) {
             Phase.DOWN -> {
-                if (hypot(x - fromX, y - fromY) > config.slop) {
+                val travel = hypot(x - fromX, y - fromY)
+                if (form == BallForm.WHEEL) {
+                    if (travel > config.holdSlop) still = false // it slides: no move of the ball
+                    if (travel >= config.axis) {
+                        out += firstTapIfWaiting()
+                        if (abs(x - fromX) > abs(y - fromY)) {
+                            phase = Phase.MOUSE
+                            out += BallAction.MouseStart(fromX, fromY)
+                            out += BallAction.MouseMove(x, y, t)
+                        } else {
+                            phase = Phase.DRAG
+                            out += BallAction.DragStart(fromX, fromY)
+                            out += BallAction.Drag(x - fromX, y - fromY)
+                        }
+                        lastX = x; lastY = y
+                    }
+                } else if (travel > config.slop) {
                     out += firstTapIfWaiting()
+                    still = false
                     phase = Phase.DRAG
                     out += BallAction.DragStart(fromX, fromY)
                     out += BallAction.Drag(x - fromX, y - fromY)
@@ -150,11 +172,15 @@ class BallTouch(private val config: Config) {
                 out += BallAction.Drag(x - lastX, y - lastY)
                 lastX = x; lastY = y
             }
+            Phase.MOUSE -> {
+                out += BallAction.MouseMove(x, y, t)
+                lastX = x; lastY = y
+            }
             Phase.MOVING -> {
                 out += BallAction.Move(x, y)
                 lastX = x; lastY = y
             }
-            else -> Unit
+            Phase.IDLE -> Unit
         }
         return out
     }
@@ -164,11 +190,11 @@ class BallTouch(private val config: Config) {
         speed.add(x, y, t)
         when (phase) {
             Phase.DOWN -> {
-                // A short touch within the slop: a tap (the timers would have changed the phase otherwise).
-                if (second) {
-                    out += BallAction.DoubleTap
+                // A short touch: a tap when it stayed within the slop (a Wheel-form touch that went further but not to the axis decision does nothing).
+                if (hypot(x - fromX, y - fromY) <= config.slop) {
+                    if (second) out += BallAction.DoubleTap else tapWaitsUntil = t + config.doubleTapMs
                 } else {
-                    tapWaitsUntil = t + config.doubleTapMs
+                    out += firstTapIfWaiting()
                 }
             }
             Phase.DRAG -> {
@@ -181,7 +207,7 @@ class BallTouch(private val config: Config) {
                     out += if (dy < 0) BallAction.SwipeUp else BallAction.SwipeDown
                 }
             }
-            Phase.HELD -> out += BallAction.ButtonUp
+            Phase.MOUSE -> out += BallAction.MouseEnd(x, y, t, cancelled = false)
             Phase.MOVING -> out += BallAction.Drop(x, y, cancelled = false)
             Phase.IDLE -> Unit
         }
@@ -190,12 +216,12 @@ class BallTouch(private val config: Config) {
         return out
     }
 
-    /** The system took the touch away (ACTION_CANCEL): what is open ends without a swipe or a tap. */
+    /** The system took the touch away (ACTION_CANCEL): what is open ends without a swipe, a tap or a click. */
     fun cancel(t: Long): List<BallAction> {
         val out = mutableListOf<BallAction>()
         when (phase) {
             Phase.DRAG -> out += BallAction.DragEnd(0f, 0f, cancelled = true)
-            Phase.HELD -> out += BallAction.ButtonUp
+            Phase.MOUSE -> out += BallAction.MouseEnd(lastX, lastY, t, cancelled = true)
             Phase.MOVING -> out += BallAction.Drop(lastX, lastY, cancelled = true)
             else -> Unit
         }
@@ -205,16 +231,12 @@ class BallTouch(private val config: Config) {
         return out
     }
 
-    /** The clock: a hold, a long press, or the end of the wait for a second tap. */
+    /** The clock: a long press, or the end of the wait for a second tap. */
     fun tick(t: Long): List<BallAction> {
         val out = mutableListOf<BallAction>()
         when (phase) {
             Phase.DOWN -> {
-                if (form == BallForm.MOUSE && t - downAt >= config.holdMs) {
-                    out += firstTapIfWaiting()
-                    phase = Phase.HELD
-                    out += BallAction.ButtonDown
-                } else if (form != BallForm.MOUSE && t - downAt >= config.longPressMs) {
+                if (still && t - downAt >= config.longPressMs) {
                     out += firstTapIfWaiting()
                     phase = Phase.MOVING
                     out += BallAction.LongPress
@@ -243,7 +265,6 @@ class BallTouch(private val config: Config) {
     companion object {
         const val DOUBLE_TAP_MS = 250L
         const val LONG_PRESS_MS = 500L
-        const val HOLD_MS = 300L
         const val SLOP_DP = 8f
         const val SWIPE_DP = 32f
     }
@@ -457,21 +478,195 @@ object BallPlace {
     }
 }
 
-/** The mouse button of the Mouse form, as the page takes it. */
-enum class BallButton(val word: String) { DOWN("down"), UP("up"), CLICK("click") }
+// ---- The mouse: the Wheel form's sideways drag ("The mouse" in docs/design/android-floating-ball.md) ----
+
+/**
+ * The page's mouse ball numbers ("Mouse ball" in docs/design/page-terminal-mouse-ball.md, `scripts/h5-shell/mouse-ball-model.mjs`), in dp: the page's
+ * CSS px are dp at the default zoom. test/android-app.test.js fails when a number here differs from the page's, so the two cannot drift.
+ */
+object MouseRules {
+    /** dp a finger on the ball travels before its axis is decided (scroll or mouse); the page's AXIS_SLOP. */
+    const val AXIS_SLOP = 10f
+    /** dp a finger may move and still be a long press that moves the ball; the page's HOLD_SLOP. */
+    const val HOLD_SLOP = 6f
+    /** dp of travel sideways at which the ball lets go and is the mouse; a lift before springs back; the page's DETACH. */
+    const val DETACH = 40f
+    /** The cursor is this far left of and above the ball's centre; the page's OFFSET. */
+    const val OFFSET = 46f
+    /** The edge rule (the page's): the cursor is on the right (bottom) edge while the ball's centre is still EDGE_MARGIN dp short of it. */
+    const val EDGE_MARGIN = 36f
+
+    /** Over the band before that margin the cursor moves EDGE_GAIN times as fast as the ball. */
+    const val EDGE_GAIN = 2f
+
+    /** An area narrower (shorter) than this shrinks the margin with it, so every point stays reachable. */
+    const val EDGE_SPAN = 240f
+    /** A ball kept still this long presses the button; the page's DWELL_MS. */
+    const val DWELL_MS = 600L
+    /** dp the finger may move while the ball counts as still; the page's DWELL_SLOP. */
+    const val DWELL_SLOP = 6f
+}
+
+/** The geometry of the mouse in screen px, for a screen of [density] px per dp (the page's `stretchProgress`, `cursorOffset`, `cursorFor`). */
+class MouseGeometry(private val density: Float) {
+    /**
+     * The cursor's offset along one axis (the cursor is the ball's centre minus it) with the ball's centre `d` px before the far edge of an area `span`
+     * px across: the page's `edgeOffset`, in px. OFFSET away from the band; inside it smaller by (EDGE_GAIN - 1) px for every px closer, so the cursor
+     * is on the edge from the margin on.
+     */
+    fun edgeOffset(d: Float, span: Float): Float {
+        val margin = MouseRules.EDGE_MARGIN * density * (span / (MouseRules.EDGE_SPAN * density)).coerceIn(0f, 1f)
+        val offset = MouseRules.OFFSET * density
+        val start = margin + (margin + offset) / (MouseRules.EDGE_GAIN - 1f)
+        return when {
+            d >= start -> offset
+            d >= margin -> offset - (MouseRules.EDGE_GAIN - 1f) * (start - d)
+            else -> -d
+        }
+    }
+
+    /** How far the ball is out (0 to 1): the travel from the touch at `fromX` in the sideways `direction` (-1 left, 1 right) over [MouseRules.DETACH]. */
+    fun stretchProgress(fromX: Float, x: Float, direction: Int): Float = ((x - fromX) * direction / (MouseRules.DETACH * density)).coerceIn(0f, 1f)
+
+    /** The ball's centre for the finger at (x, y): under the finger, kept inside [area] (the page's `ballFor` without a grab). */
+    fun ballFor(x: Float, y: Float, area: Area): Pair<Float, Float> = x.coerceIn(area.left, area.right) to y.coerceIn(area.top, area.bottom)
+
+    /** The cursor's distance from the ball's centre: [MouseRules.OFFSET] left and up, by [edgeOffset] before the right and bottom edges of [area]. */
+    fun cursorOffset(ballX: Float, ballY: Float, area: Area): Pair<Float, Float> =
+        edgeOffset(area.right - ballX, area.width) to edgeOffset(area.bottom - ballY, area.height)
+
+    /** The cursor (the centre of its plus) for the ball at (ballX, ballY), kept inside [bounds] (the screen, or the terminal after a press there). */
+    fun cursorFor(ballX: Float, ballY: Float, area: Area, bounds: Area): Pair<Float, Float> {
+        val (ox, oy) = cursorOffset(ballX, ballY, area)
+        return clampInto(ballX - ox, ballY - oy, bounds)
+    }
+
+    companion object {
+        /** A point kept inside [bounds] (its right and bottom edges excluded, as the page's `cursorFor`). */
+        fun clampInto(x: Float, y: Float, bounds: Area): Pair<Float, Float> =
+            x.coerceIn(bounds.left, max(bounds.left, bounds.right - 0.5f)) to y.coerceIn(bounds.top, max(bounds.top, bounds.bottom - 0.5f))
+    }
+}
+
+/**
+ * The dwell that presses the button, the page's `dwellStep` as a reducer over the finger and a clock: [IDLE], waiting since `since` at (x, y), or
+ * pressed. A move of more than `slop` px from where the wait began starts it again from there; a move after the wait was over presses first, where
+ * the ball stood.
+ */
+data class Dwell(val phase: Phase, val since: Long = 0L, val x: Float = 0f, val y: Float = 0f) {
+    enum class Phase { IDLE, WAITING, PRESSED }
+
+    fun down(x: Float, y: Float, t: Long): Dwell = Dwell(Phase.WAITING, t, x, y)
+
+    fun tick(t: Long, ms: Long = MouseRules.DWELL_MS): Dwell = if (phase == Phase.WAITING && t - since >= ms) Dwell(Phase.PRESSED, t, x, y) else this
+
+    fun move(x: Float, y: Float, t: Long, slop: Float, ms: Long = MouseRules.DWELL_MS): Dwell {
+        val now = tick(t, ms)
+        if (now.phase != Phase.WAITING) return now
+        return if (hypot(x - now.x, y - now.y) > slop) Dwell(Phase.WAITING, t, x, y) else now
+    }
+
+    /** How full the ring around the ball is (0 to 1) at time `t`. */
+    fun progress(t: Long, ms: Long = MouseRules.DWELL_MS): Float = when (phase) {
+        Phase.PRESSED -> 1f
+        Phase.WAITING -> ((t - since).toFloat() / ms).coerceIn(0f, 1f)
+        Phase.IDLE -> 0f
+    }
+
+    companion object {
+        val IDLE = Dwell(Phase.IDLE)
+    }
+}
+
+/** Who gets the button, decided at the press by where the cursor is. */
+enum class MouseTarget {
+    /** T-Agent's terminal in front and the cursor inside its box: the page selects, or sends the mouse to the program. */
+    TERMINAL,
+
+    /** Anywhere else: a drag from the press is a region screenshot, a press and lift in place selects the element under the cursor (core/BallShot.kt). */
+    ELSEWHERE;
+
+    companion object {
+        /** [box]: the terminal's box on the screen while T-Agent shows one in front, else null. */
+        fun of(cursorX: Float, cursorY: Float, box: Area?): MouseTarget =
+            if (box != null && cursorX >= box.left && cursorX < box.right && cursorY >= box.top && cursorY < box.bottom) TERMINAL else ELSEWHERE
+    }
+}
+
+/** A box the page reports in whole CSS px of its viewport ("x,y,width,height"): the visible terminal, for the mouse's target. */
+data class TerminalBox(val x: Int, val y: Int, val width: Int, val height: Int) {
+    companion object {
+        const val MAX = 20000
+        private val FORM = Regex("^(\\d{1,5}),(\\d{1,5}),(\\d{1,5}),(\\d{1,5})$")
+
+        /** "x,y,width,height"; null for anything else, an empty box or a side over [MAX]. */
+        fun parse(body: String): TerminalBox? {
+            val match = FORM.matchEntire(body) ?: return null
+            val (x, y, width, height) = match.destructured.toList().map { it.toInt() }
+            if (width < 1 || height < 1 || x > MAX || y > MAX || width > MAX || height > MAX) return null
+            return TerminalBox(x, y, width, height)
+        }
+    }
+}
+
+/** Where the page's web view is on the screen: its top left corner in screen px and the px of one CSS px (the density; the app's page has no zoom). */
+data class PageFrame(val left: Float, val top: Float, val scale: Float) {
+    /** A screen point in the page's CSS px; null when the frame is not usable. */
+    fun toPage(x: Float, y: Float): Pair<Float, Float>? {
+        if (!(scale > 0f) || !scale.isFinite()) return null
+        return (x - left) / scale to (y - top) / scale
+    }
+
+    /** The page's box on the screen. */
+    fun toScreen(box: TerminalBox): Area =
+        Area(left + box.x * scale, top + box.y * scale, left + (box.x + box.width) * scale, top + (box.y + box.height) * scale)
+}
+
+/**
+ * The page may hand the app the text of a copy only right after the person lifted the finger of a mouse gesture in the terminal: once, within
+ * [WINDOW_MS] (the page copies at once; a program's own copy comes within the page's GESTURE_WINDOW_MS, 1500 ms), and at most [MAX_CHARS].
+ */
+class CopyGate {
+    private var openedAt: Long? = null
+
+    fun open(t: Long) {
+        openedAt = t
+    }
+
+    fun close() {
+        openedAt = null
+    }
+
+    /** Takes the one copy the last lift allows; false when there is none, it is too late or the text is empty or too long. */
+    fun take(t: Long, text: String): Boolean {
+        val at = openedAt ?: return false
+        if (t < at || t - at > WINDOW_MS || text.isEmpty() || text.length > MAX_CHARS) return false
+        openedAt = null
+        return true
+    }
+
+    companion object {
+        const val WINDOW_MS = 2000L
+        const val MAX_CHARS = 65536
+    }
+}
+
+/** The phases of the pointer the page gets while the button is down in its terminal. */
+enum class MousePhase(val word: String) { DOWN("down"), MOVE("move"), UP("up"), CANCEL("cancel") }
 
 /**
  * The scripts the app runs in its own page (WebView.evaluateJavascript), the app's half of the bridge ("The bridge" in
- * docs/design/android-floating-ball.md). Each calls `window.TAMouse.receive` with an object made here from enums, a boolean and a finite number
+ * docs/design/android-floating-ball.md). Each calls `window.TAMouse.receive` with an object made here from enums, a boolean and finite numbers
  * only: nothing from outside the app is ever put into a script.
  */
 object BallScript {
     /** The largest scroll of one call, in CSS px. */
     const val MAX_SCROLL = 5000f
 
-    fun state(on: Boolean, form: BallForm): String = call("{\"type\":\"state\",\"on\":$on,\"form\":\"${form.word}\"}")
+    /** The largest coordinate of a pointer, in CSS px either way. */
+    const val MAX_COORD = 20000f
 
-    fun button(button: BallButton): String = call("{\"type\":\"button\",\"action\":\"${button.word}\"}")
+    fun state(on: Boolean, form: BallForm): String = call("{\"type\":\"state\",\"on\":$on,\"form\":\"${form.word}\"}")
 
     /** A scroll of the terminal by `dp` CSS px (positive: later lines); null for a distance that is not a finite number or rounds to 0. */
     fun scroll(dp: Float): String? {
@@ -481,13 +676,25 @@ object BallScript {
         return call("{\"type\":\"scroll\",\"dp\":$value}")
     }
 
+    /** The cursor at (x, y) CSS px of the page with the button down, moving, lifted or cancelled; null for a point that is not finite. */
+    fun mouse(phase: MousePhase, x: Float, y: Float): String? {
+        if (!x.isFinite() || !y.isFinite()) return null
+        return call("{\"type\":\"mouse\",\"phase\":\"${phase.word}\",\"x\":${coord(x)},\"y\":${coord(y)}}")
+    }
+
+    /** Asks the page to take the picture of "Send to T-Agent" by its id (ShotHandoff.ID only; null for anything else). */
+    fun shot(id: String): String? = if (ShotHandoff.ID.matches(id)) call("{\"type\":\"shot\",\"id\":\"$id\"}") else null
+
+    private fun coord(value: Float): Float = (value.coerceIn(-MAX_COORD, MAX_COORD) * 10f).roundToInt() / 10f
+
     private fun call(json: String): String = "window.TAMouse&&window.TAMouse.receive($json)"
 }
 
 /**
- * The ball's settings on this phone: whether it shows and its home. Kept per device on purpose ("One experience on every device and engine" in
- * AGENTS.md): the accessibility service that draws it is turned on in this phone's Android settings, and the home is a place on this screen, under
- * this person's thumb; another phone has another screen and its own switch.
+ * The ball's settings on this phone: whether it shows, its home, whether the Wheel form's hint was shown and whether it shows the status dot.
+ * Kept per device on purpose ("One experience on every device and engine" in AGENTS.md): the accessibility service that draws it is turned on in this phone's
+ * Android settings, and the home is a place on this screen, under this person's thumb; another phone has another screen and its own switch. The status
+ * dot reports this phone's own connection and VPN, so whether to show it is about this phone too.
  */
 class FloatBallSettings(private val store: KeyValueStore) {
     var show: Boolean
@@ -498,10 +705,22 @@ class FloatBallSettings(private val store: KeyValueStore) {
         get() = BallHome.parse(store.getString(KEY_HOME))
         set(value) = store.putString(KEY_HOME, value.encode())
 
+    /** The one-time hint of the Wheel form ("Drag to scroll, slide sideways for the mouse") was shown on this phone. */
+    var hinted: Boolean
+        get() = store.getBoolean(KEY_HINTED, false)
+        set(value) = store.putBoolean(KEY_HINTED, value)
+
+    /** The switch "Status dot" ("Status dot" in docs/design/android-floating-ball.md): on by default. */
+    var statusDot: Boolean
+        get() = store.getBoolean(KEY_STATUS_DOT, true)
+        set(value) = store.putBoolean(KEY_STATUS_DOT, value)
+
     companion object {
         /** The preferences file of the ball (apart from the engine's settings in "tagent"). */
         const val PREFS = "tagent_floatball"
         const val KEY_SHOW = "tagent.floatball.show"
         const val KEY_HOME = "tagent.floatball.home"
+        const val KEY_HINTED = "tagent.floatball.hinted"
+        const val KEY_STATUS_DOT = "tagent.floatball.statusDot"
     }
 }

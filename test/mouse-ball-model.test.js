@@ -1,4 +1,4 @@
-// The mouse ball of the phone terminal (scripts/h5-shell/mouse-ball-model.mjs): the cursor offset with its edge fade, the clamp, the handle's axis,
+// The mouse ball of the phone terminal (scripts/h5-shell/mouse-ball-model.mjs): the cursor offset with its edge rule, the clamp, the handle's axis,
 // the stretch out of the handle and the glide back, the cell under a point, the selection range over one or several rows (also in a scrolled view), the dwell reducer with a fake clock and the scroll speed,
 // and the mouse handle (the axis and the stretch on either edge, its default place, the snap to the nearest edge, the long press slop, the stored place,
 // the scrolling pull and speed).
@@ -12,24 +12,31 @@ const load = () => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h
 const AREA = { left: 0, top: 56, right: 390, bottom: 656 }; // a 390px phone, a 600px tall terminal under the 56px header
 const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-9, `${message}: ${actual} != ${expected}`);
 
-test('the cursor is 46px left of and above the ball, and the offset fades to 0 over the last 80px before the right and bottom edges', async () => {
-  const { cursorOffset, cursorFor, OFFSET, EDGE_FADE } = await load();
-  assert.equal(OFFSET, 46);
-  assert.equal(EDGE_FADE, 80);
+test('the edge rule: the cursor reaches the right and bottom edges while the ball is still 36px short of them, moving twice as fast over the band', async () => {
+  const { cursorOffset, cursorFor, edgeOffset, OFFSET, EDGE_MARGIN, EDGE_GAIN, EDGE_SPAN } = await load();
+  assert.deepEqual([OFFSET, EDGE_MARGIN, EDGE_GAIN, EDGE_SPAN], [46, 36, 2, 240]);
   assert.deepEqual(cursorOffset({ x: 200, y: 300 }, AREA), { x: 46, y: 46 }, 'away from the edges: the full offset');
   assert.deepEqual(cursorFor({ x: 200, y: 300 }, AREA), { x: 154, y: 254 });
-  near(cursorOffset({ x: 350, y: 300 }, AREA).x, 23, 'halfway into the right fade: half the sideways offset');
-  assert.equal(cursorOffset({ x: 350, y: 300 }, AREA).y, 46, 'the upward offset does not fade near the right edge');
-  assert.equal(cursorOffset({ x: 310, y: 300 }, AREA).x, 46, 'exactly 80px from the edge: still the full offset');
-  assert.equal(cursorOffset({ x: 390, y: 300 }, AREA).x, 0, 'at the right edge: straight above the ball');
-  near(cursorOffset({ x: 200, y: 616 }, AREA).y, 23, 'halfway into the bottom fade');
-  assert.deepEqual(cursorOffset({ x: 390, y: 656 }, AREA), { x: 0, y: 0 }, 'in the bottom-right corner: under the ball');
-  // It glides: no jump anywhere along the way to the edge.
-  let last = cursorFor({ x: 250, y: 300 }, AREA).x;
-  for (let x = 251; x <= 390; x++) {
-    const now = cursorFor({ x, y: 300 }, AREA).x;
-    assert.ok(now >= last - 1e-9 && now - last <= 1 + 46 / 80 + 1e-9, `the cursor moves smoothly at x=${x}`);
-    last = now;
+  // The breakpoints, 118 / 72 / 36 px before the far edge.
+  assert.equal(edgeOffset(118, 600), 46, 'the band starts 118px before the edge');
+  assert.equal(edgeOffset(72, 600), 0, 'straight above at 72px');
+  assert.equal(edgeOffset(36, 600), -36, 'on the edge at 36px: the cursor is 36px right of the ball');
+  assert.equal(edgeOffset(10, 600), -10, 'closer: still on the edge');
+  assert.equal(cursorOffset({ x: 300, y: 300 }, AREA).y, 46, 'the upward offset does not change near the right edge');
+  assert.equal(cursorFor({ x: 390 - 36, y: 300 }, AREA).x, 389.5, 'the last point with the ball 36px short');
+  assert.equal(cursorFor({ x: 200, y: 656 - 36 }, AREA).y, 655.5, 'the bottom edge too');
+  // Continuous and never moving back, on both axes and in small areas (where the margin shrinks with the area): every point is reached.
+  for (const span of [600, 390, 240, 160, 100, 60, 30]) {
+    const area = { left: 0, top: 0, right: span, bottom: span };
+    let last = -Infinity;
+    for (let b = 0; b <= span; b += 0.25) {
+      const now = cursorFor({ x: b, y: b }, area);
+      assert.ok(now.x >= last - 1e-9 && now.x - Math.max(last, 0) <= EDGE_GAIN * 0.25 + 1e-9, `span ${span}: smooth at ${b} (${last} -> ${now.x})`);
+      assert.equal(now.x, now.y, 'the same rule on both axes');
+      last = now.x;
+    }
+    assert.equal(cursorFor({ x: 0, y: 0 }, area).x, 0, `span ${span}: the first point is reached`);
+    assert.equal(cursorFor({ x: span, y: span }, area).x, span - 0.5, `span ${span}: the last point is reached`);
   }
 });
 
@@ -102,13 +109,13 @@ test('the stretch: its progress over 40px to the left, the handle growing into t
   assert.equal(BALL_SIZE, 52);
 });
 
-test('the ball keeps the grab point, but near the edges the grab offset fades, so it reaches the edge; it stays inside the area', async () => {
+test('the ball keeps the grab point, but in the edge band the grab offset shrinks, so the cursor reaches the edge; it stays inside the area', async () => {
   const { ballFor } = await load();
   const start = { x: 200, y: 300 };
   assert.deepEqual(ballFor({ x: 150, y: 250 }, { x: 10, y: -5 }, start, AREA), { x: 160, y: 245 }, 'it follows the finger from where it was grabbed');
   // Grabbed on its right side (the centre 18px left of the finger): at the right edge the centre is under the finger.
   assert.equal(ballFor({ x: 390, y: 300 }, { x: -18, y: 0 }, start, AREA).x, 390);
-  // A touch that began in the fade zone (the docked ball) keeps its grab until the finger moves further in.
+  // A touch that began within the margin (the docked ball) keeps its grab: no jump.
   const dock = { x: 362, y: 456 };
   assert.deepEqual(ballFor(dock, { x: 6, y: 4 }, dock, AREA), { x: 368, y: 460 }, 'no jump at the touch');
   assert.equal(ballFor({ x: 390, y: 456 }, { x: 6, y: 4 }, dock, AREA).x, 390, 'at the edge: no grab left, and clamped');
@@ -351,24 +358,29 @@ test('gestureArea: the handle\'s touch box widened to its screen edge and 8px ta
   assert.equal(gestureArea({ left: 400, top: 10, edge: 'right', viewWidth: 390 }), '400,2,44,88');
 });
 
-test('the Android app\'s floating ball: only well-formed messages are taken, the trackpad accelerates, the wheel carries its fraction of a line', async () => {
-  const { ballMessage, padDelta, carryLines, PAD_GAIN, BALL_SCROLL_MAX } = await load();
-  assert.deepEqual(ballMessage({ type: 'state', on: true, form: 'mouse' }), { type: 'state', on: true, form: 'mouse' });
+test('the Android app\'s floating ball: only well-formed messages are taken, the terminal\'s box, the wheel carries its fraction of a line', async () => {
+  const { ballMessage, carryLines, terminalBox, insideCells, BALL_SCROLL_MAX, BALL_COORD_MAX } = await load();
+  assert.deepEqual(ballMessage({ type: 'state', on: true, form: 'wheel' }), { type: 'state', on: true, form: 'wheel' });
   assert.deepEqual(ballMessage({ type: 'state', on: false, form: 'normal', extra: 1 }), { type: 'state', on: false, form: 'normal' }, 'unknown fields are dropped');
-  assert.deepEqual(ballMessage({ type: 'button', action: 'click' }), { type: 'button', action: 'click' });
   assert.deepEqual(ballMessage({ type: 'scroll', dp: -12.5 }), { type: 'scroll', dp: -12.5 });
   assert.deepEqual(ballMessage({ type: 'scroll', dp: 1e9 }), { type: 'scroll', dp: BALL_SCROLL_MAX }, 'a scroll is capped');
-  for (const bad of [null, undefined, 'state', 42, {}, { type: 'state', on: 'yes', form: 'mouse' }, { type: 'state', on: true, form: 'trackball' },
-    { type: 'button', action: 'right' }, { type: 'scroll', dp: Number.NaN }, { type: 'scroll', dp: Infinity }, { type: 'scroll', dp: '5' }, { type: 'scroll', dp: 0 },
+  // The app's mouse: the pointer with its button, in CSS px, clamped.
+  for (const phase of ['down', 'move', 'up', 'cancel']) assert.deepEqual(ballMessage({ type: 'mouse', phase, x: 12.5, y: -3 }), { type: 'mouse', phase, x: 12.5, y: -3 });
+  assert.deepEqual(ballMessage({ type: 'mouse', phase: 'move', x: 1e9, y: -1e9, t: 5 }), { type: 'mouse', phase: 'move', x: BALL_COORD_MAX, y: -BALL_COORD_MAX });
+  for (const bad of [null, undefined, 'state', 42, {}, { type: 'state', on: 'yes', form: 'wheel' }, { type: 'state', on: true, form: 'trackball' },
+    { type: 'state', on: true, form: 'mouse' }, { type: 'button', action: 'click' }, { type: 'scroll', dp: Number.NaN }, { type: 'scroll', dp: Infinity },
+    { type: 'scroll', dp: '5' }, { type: 'scroll', dp: 0 }, { type: 'mouse', phase: 'click', x: 1, y: 1 }, { type: 'mouse', phase: 'down', x: Number.NaN, y: 1 },
+    { type: 'mouse', phase: 'down', x: 1, y: Infinity }, { type: 'mouse', phase: 'down', x: '1', y: 1 }, { type: 'mouse', phase: 'down', x: 1 },
     { type: 'eval', code: 'alert(1)' }]) {
     assert.equal(ballMessage(bad), null, `refused: ${JSON.stringify(bad)}`);
   }
-  // A slow finger moves the cursor 1:1 (a single cell is reachable); a fast one up to 2.5 times.
-  assert.deepEqual(padDelta(2, -1, 16), { x: 2, y: -1 });
-  assert.deepEqual(padDelta(30, 0, 10), { x: 30 * PAD_GAIN.max, y: 0 });
-  const mid = padDelta(8.75, 0, 10); // 0.875 px/ms: halfway between slow and fast
-  near(mid.x, 8.75 * (1 + (PAD_GAIN.max - 1) / 2), 'halfway gain');
-  assert.deepEqual(padDelta(0, 0, 0), { x: 0, y: 0 });
+  // The terminal's box for the app: whole CSS px covering the box, never negative.
+  assert.equal(terminalBox({ left: 0, top: 56.4, right: 390, bottom: 700.2 }), '0,56,390,645');
+  assert.equal(terminalBox({ left: -3, top: -1, right: 10, bottom: 10 }), '0,0,10,10');
+  assert.equal(terminalBox(null), 'none');
+  assert.equal(terminalBox({ left: 5, top: 5, right: 5, bottom: 9 }), 'none');
+  // The app's cursor is kept inside the visible cells.
+  assert.deepEqual(insideCells({ x: -5, y: 900 }, { left: 4, top: 60, right: 386, bottom: 700 }), { x: 4, y: 699.5 });
   // The wheel: 16px rows, whole lines out, the rest carried; a turn drops the carried part.
   assert.deepEqual(carryLines(0, 40, 16), { lines: 2, carry: 0.5 });
   assert.deepEqual(carryLines(0.5, 8, 16), { lines: 1, carry: 0 });

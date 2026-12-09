@@ -131,6 +131,22 @@
                 android:resource="@xml/skip_ad_service" />
         </service>
 
+        <!-- The floating ball (FloatBallService.kt, docs/design/android-floating-ball.md): a second accessibility service, apart from skipping ads, that draws the ball as
+             an accessibility overlay (no SYSTEM_ALERT_WINDOW permission) and performs the recent apps and notifications actions and the wheel's gestures. Android
+             lets only the person turn it on; exported="true" with BIND_ACCESSIBILITY_SERVICE means only the system can bind it. -->
+        <service
+            android:name=".FloatBallService"
+            android:exported="true"
+            android:label="@string/float_ball_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/float_ball_service" />
+        </service>
+
         <!-- The VPN (docs/design/android-vpn.md): the VpnService that runs the core, the screens, and the Quick Settings tile. exported="true" with BIND_VPN_SERVICE (and
              BIND_QUICK_SETTINGS_TILE for the tile) is the form Android documents: only the system can hold those permissions, so only the system can bind them. -->
         <service

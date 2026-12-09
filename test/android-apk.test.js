@@ -137,7 +137,8 @@ test('a failed fetch is reported with its code and tried again only after the wa
   let clock = 1000;
   const old = folder('build-c');
   build(old, { meta: { version: '2.214.0' } });
-  const apk = androidApk.createAndroidApk({ dir: old, cacheDir: path.join(root, 'cache-c'), version: () => '2.215.0', fetch: fakeFetch(world), now: () => clock });
+  const apk = androidApk.createAndroidApk({ dir: old, cacheDir: path.join(root, 'cache-c'), version: () => '2.215.0', fetch: fakeFetch(world), now: () => clock, later: () => () => {} });
+  assert.equal(androidApk.RETRY_MS, 60 * 1000, 'a failed fetch is tried again after one minute');
   assert.equal(apk.info().fetching, true);
   await apk.refresh();
   // The older build is still offered, with the reason the newer one is not there.
@@ -158,7 +159,7 @@ test('a failed fetch is reported with its code and tried again only after the wa
 
   // An odd error message becomes a plain code.
   const odd = { calls: [], ok: false, code: 'connect ECONNREFUSED 1.2.3.4' };
-  const other = androidApk.createAndroidApk({ dir: folder('none-d'), cacheDir: path.join(root, 'cache-d'), version: () => '2.215.0', fetch: fakeFetch(odd) });
+  const other = androidApk.createAndroidApk({ dir: folder('none-d'), cacheDir: path.join(root, 'cache-d'), version: () => '2.215.0', fetch: fakeFetch(odd), later: () => () => {} });
   other.info();
   await other.refresh();
   assert.equal(other.info().fetch_error, 'ANDROID_APP_FETCH_FAILED');
@@ -170,16 +171,22 @@ test('a failed fetch is reported with its code and tried again only after the wa
   assert.deepEqual(quiet.calls, []);
 });
 
-// fetchRelease against a fake https.get: GitHub's redirect to its storage, the description, then the file checked against it.
+// fetchRelease against a fake https.get: GitHub's redirect to its storage, the description, then the file checked against it. The storage answers
+// like GitHub's: Content-Length, an ETag, and a Range as 206 with Content-Range (unless `ignoreRange`; 416 past the end). `drops`: for the n-th
+// request of the APK, the number of bytes it sends before the connection is reset. `requests`: every request with its headers.
 function fakeGitHub(t, files) {
   const https = require('node:https');
   const { Readable } = require('node:stream');
   const { EventEmitter } = require('node:events');
   const original = https.get;
   const seen = [];
+  const requests = [];
+  let apkAsks = 0;
   https.get = (url, options, onResponse) => {
     const href = String(url);
+    const headers = { ...((options && options.headers) || {}) };
     seen.push(href);
+    requests.push({ href, headers });
     const req = new EventEmitter();
     req.destroy = error => { if (error) req.emit('error', error); };
     setImmediate(() => {
@@ -191,16 +198,40 @@ function fakeGitHub(t, files) {
         res.headers = { location: files.location ? files.location(parsed) : `https://release-assets.githubusercontent.com/x${parsed.pathname}` };
       } else {
         const name = parsed.pathname.split('/').pop();
-        const body = files[name];
-        res = Readable.from(body === undefined ? [] : [body]);
-        res.statusCode = body === undefined ? 404 : 200;
-        res.headers = {};
+        let body = files[name];
+        const etag = files.etag || '"0x8DD1"';
+        const range = /^bytes=(\d+)-$/.exec(String(headers.Range || ''));
+        const ranged = Boolean(body && range && !files.ignoreRange && (!headers['If-Range'] || headers['If-Range'] === etag));
+        const isApk = name.endsWith('.apk');
+        const drop = isApk ? (files.drops || [])[apkAsks] : undefined;
+        if (isApk) apkAsks += 1;
+        if (body === undefined) {
+          res = Readable.from([]);
+          res.statusCode = 404;
+          res.headers = {};
+        } else if (ranged && Number(range[1]) >= body.length) {
+          res = Readable.from([]);
+          res.statusCode = 416;
+          res.headers = { 'content-range': `bytes */${body.length}` };
+        } else {
+          const from = ranged ? Number(range[1]) : 0;
+          const total = body.length;
+          body = body.subarray(from);
+          res = drop === undefined ? Readable.from([body]) : new Readable({ read() {} });
+          if (drop !== undefined) {
+            res.push(body.subarray(0, drop));
+            setTimeout(() => res.destroy(new Error('read ECONNRESET')), 20);
+          }
+          res.statusCode = ranged ? 206 : 200;
+          res.headers = { 'content-length': String(body.length), etag, ...(ranged ? { 'content-range': `bytes ${from}-${total - 1}/${total}` } : {}) };
+        }
       }
       onResponse(res);
     });
     return req;
   };
   t.after(() => { https.get = original; });
+  seen.requests = requests;
   return seen;
 }
 
@@ -241,11 +272,212 @@ test('fetchRelease refuses a wrong hash, a wrong size, a description of another 
       const dir = path.join(root, `fetch-bad-${index}`);
       await assert.rejects(androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir }), new RegExp(`^Error: ${code}$`));
       assert.ok(!fs.existsSync(path.join(dir, androidApk.META)), 'no description is written');
-      assert.ok(!fs.existsSync(path.join(dir, `${androidApk.APK}.part`)), 'no part is left');
+      assert.ok(!fs.existsSync(path.join(dir, androidApk.PART)), 'no part is left');
+      assert.ok(!fs.existsSync(path.join(dir, androidApk.PART_INFO)), 'nor its record');
     });
   }
   await assert.rejects(androidApk.fetchRelease({ repository: 'not a repo', version: '2.215.0', dir: path.join(root, 'x') }), /ANDROID_APP_FETCH_REPOSITORY/);
   assert.throws(() => androidApk.checkedUrl('https://user:pw@github.com/x'), /ANDROID_APP_FETCH_HOST/);
+});
+
+// A release of the app for the resume tests: 4000 bytes, its description and the files the fake GitHub serves.
+function release(extra = {}) {
+  const bytes = crypto.randomBytes(4000);
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const meta = { version: '2.215.0', version_code: 2215000, built_at: '2026-12-07T08:00:00.000Z', size: bytes.length, sha256 };
+  return { bytes, sha256, files: { 't-agent-2.215.0.json': Buffer.from(JSON.stringify(meta)), 't-agent-2.215.0.apk': bytes, ...extra } };
+}
+const apkRequests = seen => seen.requests.filter(request => request.href.endsWith('.apk'));
+const fetched = (dir, bytes) => {
+  assert.deepEqual(fs.readFileSync(path.join(dir, androidApk.APK)), bytes);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, androidApk.META), 'utf8')).size, bytes.length);
+  assert.ok(!fs.existsSync(path.join(dir, androidApk.PART)), 'the part became the app');
+  assert.ok(!fs.existsSync(path.join(dir, androidApk.PART_INFO)), 'its record is gone');
+};
+
+test('fetchRelease resumes a fetch that broke off: the next attempt asks for the rest (Range and If-Range, past the redirect) and checks the whole file', async t => {
+  const { bytes, files } = release({ drops: [1500] });
+  const seen = fakeGitHub(t, files);
+  const dir = path.join(root, 'resume-ok');
+  const progress = [];
+  await assert.rejects(androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir, onProgress: (received, total) => progress.push([received, total]) }), /^Error: ANDROID_APP_FETCH_FAILED$/);
+  // What came is kept, with the record of the release file it belongs to; nothing is offered yet.
+  assert.equal(fs.statSync(path.join(dir, androidApk.PART)).size, 1500);
+  assert.deepEqual(fs.readFileSync(path.join(dir, androidApk.PART)), bytes.subarray(0, 1500));
+  const record = JSON.parse(fs.readFileSync(path.join(dir, androidApk.PART_INFO), 'utf8'));
+  assert.equal(record.version, '2.215.0');
+  assert.equal(record.size, 4000);
+  assert.equal(record.validator, '"0x8DD1"');
+  assert.ok(!fs.existsSync(path.join(dir, androidApk.META)));
+  assert.ok(!fs.existsSync(path.join(dir, androidApk.APK)));
+  assert.deepEqual(progress[0], [0, 4000]);
+  assert.deepEqual(progress.at(-1), [1500, 4000]);
+
+  progress.length = 0;
+  await androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir, onProgress: (received, total) => progress.push([received, total]) });
+  fetched(dir, bytes);
+  const [first, github, storage] = [apkRequests(seen)[0], ...apkRequests(seen).slice(-2)];
+  assert.equal(first.headers.Range, undefined, 'the first attempt asks for the whole file');
+  assert.ok(github.href.startsWith('https://github.com/'));
+  assert.equal(github.headers.Range, 'bytes=1500-');
+  assert.equal(storage.headers.Range, 'bytes=1500-', 'the Range survives the redirect to the storage');
+  assert.equal(storage.headers['If-Range'], '"0x8DD1"');
+  assert.deepEqual(progress[0], [1500, 4000], 'the progress starts where the part ended');
+  assert.deepEqual(progress.at(-1), [4000, 4000]);
+});
+
+test('fetchRelease: a server that ignores the Range (200) or refuses it (416) starts the part over cleanly', async t => {
+  const { bytes, files } = release({ drops: [1000] });
+  fakeGitHub(t, files);
+  const dir = path.join(root, 'resume-200');
+  await assert.rejects(androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir }), /ANDROID_APP_FETCH_FAILED/);
+  assert.equal(fs.statSync(path.join(dir, androidApk.PART)).size, 1000);
+  files.ignoreRange = true;
+  await androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir });
+  fetched(dir, bytes);
+
+  // A part longer than what the storage holds (a file that changed under the same description) gets a 416: the part starts over.
+  await t.test('416', async t2 => {
+    const other = release();
+    const whole = other.bytes;
+    const seen = fakeGitHub(t2, other.files);
+    const dir416 = path.join(root, 'resume-416');
+    fs.mkdirSync(dir416, { recursive: true });
+    fs.writeFileSync(path.join(dir416, androidApk.PART), whole.subarray(0, 3000));
+    fs.writeFileSync(path.join(dir416, androidApk.PART_INFO), JSON.stringify({ version: '2.215.0', size: 4000, sha256: crypto.createHash('sha256').update(whole).digest('hex'), validator: '"0x8DD1"' }));
+    // The storage holds 2000 bytes for the first request of the APK (416 to bytes=3000-), the whole file after.
+    const https = require('node:https');
+    const fake = https.get;
+    let asked = 0;
+    const wrapper = (url, options, onResponse) => {
+      if (String(url).includes('release-assets') && String(url).endsWith('.apk')) {
+        asked += 1;
+        other.files['t-agent-2.215.0.apk'] = asked === 1 ? whole.subarray(0, 2000) : whole;
+      }
+      return fake(url, options, onResponse);
+    };
+    https.get = wrapper;
+    t2.after(() => { if (https.get === wrapper) https.get = fake; });
+    await androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir: dir416 });
+    fetched(dir416, whole);
+    const storage = apkRequests(seen).filter(request => request.href.includes('release-assets'));
+    assert.equal(storage[0].headers.Range, 'bytes=3000-');
+    assert.equal(storage[1].headers.Range, undefined, 'after the 416 the whole file');
+  });
+});
+
+test('fetchRelease discards a part of another version, of another release file, or without its record', async t => {
+  const { bytes, sha256, files } = release();
+  const seen = fakeGitHub(t, files);
+  const leftovers = [
+    { version: '2.214.0', size: 4000, sha256, validator: '"0x8DD1"' },
+    { version: '2.215.0', size: 4000, sha256: 'b'.repeat(64), validator: '"0x8DD1"' },
+    { version: '2.215.0', size: 3999, sha256, validator: '"0x8DD1"' },
+    null,
+  ];
+  for (const [index, record] of leftovers.entries()) {
+    const dir = path.join(root, `leftover-${index}`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, androidApk.PART), Buffer.alloc(1234, 7));
+    if (record) fs.writeFileSync(path.join(dir, androidApk.PART_INFO), JSON.stringify(record));
+    const before = seen.requests.length;
+    await androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir });
+    fetched(dir, bytes);
+    assert.ok(seen.requests.slice(before).every(request => request.headers.Range === undefined), `leftover ${index}: no Range`);
+  }
+});
+
+test('fetchRelease: a resumed file whose SHA-256 does not match fails and deletes the part; the next attempt starts over', async t => {
+  const { bytes, sha256, files } = release();
+  const seen = fakeGitHub(t, files);
+  const dir = path.join(root, 'resume-hash');
+  fs.mkdirSync(dir, { recursive: true });
+  // A part of the right release whose bytes were spoiled (a disk error, another writer).
+  fs.writeFileSync(path.join(dir, androidApk.PART), Buffer.alloc(1000, 9));
+  fs.writeFileSync(path.join(dir, androidApk.PART_INFO), JSON.stringify({ version: '2.215.0', size: 4000, sha256, validator: '"0x8DD1"' }));
+  await assert.rejects(androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir }), /^Error: ANDROID_APP_FETCH_HASH$/);
+  assert.equal(apkRequests(seen).at(-1).headers.Range, 'bytes=1000-', 'it was resumed');
+  assert.ok(!fs.existsSync(path.join(dir, androidApk.PART)));
+  assert.ok(!fs.existsSync(path.join(dir, androidApk.PART_INFO)));
+  assert.ok(!fs.existsSync(path.join(dir, androidApk.META)));
+  await androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir });
+  assert.equal(apkRequests(seen).at(-1).headers.Range, undefined);
+  fetched(dir, bytes);
+});
+
+test('the engine tries a failed fetch again by itself after one minute, resuming, with the progress in the answer; it stops after the stalls', async () => {
+  const retries = [];
+  const later = (fn, ms) => { const entry = { fn, ms, cancelled: false }; retries.push(entry); return () => { entry.cancelled = true; }; };
+  let clock = 1000;
+  const world = { attempts: 0, gate: null, advance: 0, fail: true };
+  const cacheDir = path.join(root, 'cache-auto');
+  const fetch = async ({ version, dir, onProgress }) => {
+    world.attempts += 1;
+    const start = world.attempts * 1000 - 1000;
+    onProgress(start, 29_000);
+    onProgress(start + world.advance, 29_000);
+    if (world.gate) await world.gate;
+    if (world.fail) throw new Error('ANDROID_APP_FETCH_TIMEOUT');
+    fs.mkdirSync(dir, { recursive: true });
+    build(dir, { bytes: Buffer.from(`PK\u0003\u0004 ${version}`), meta: { version } });
+  };
+  const apk = androidApk.createAndroidApk({ dir: folder('none-auto'), cacheDir, version: () => '2.215.0', repository: 'owner/repo', fetch, now: () => clock, later });
+
+  // While it runs, the answer has the bytes so far.
+  let open;
+  world.gate = new Promise(resolve => { open = resolve; });
+  world.advance = 1000;
+  apk.info();
+  await new Promise(resolve => setImmediate(resolve));
+  const running = apk.info();
+  assert.equal(running.fetching, true);
+  assert.equal(running.fetch_received, 1000);
+  assert.equal(running.fetch_total, 29_000);
+  open();
+  world.gate = null;
+  await apk.refresh();
+  assert.equal(apk.info().fetch_error, 'ANDROID_APP_FETCH_TIMEOUT');
+  assert.equal(apk.info().fetch_received, undefined);
+  assert.equal(retries.length, 1);
+  assert.equal(retries[0].ms, 60 * 1000);
+  assert.equal(world.attempts, 1, 'asking within the minute does not start it');
+
+  // The timer starts it again (no ask needed) and it resumes.
+  retries[0].fn();
+  assert.equal(apk.info().fetching, true);
+  await apk.refresh();
+  assert.equal(world.attempts, 2);
+
+  // Attempts that add nothing are retried AUTO_RETRIES times in a row, then the engine waits for someone to ask.
+  world.advance = 0;
+  while (retries.length < 2 + androidApk.AUTO_RETRIES + 5) {
+    const last = retries.at(-1);
+    const count = retries.length;
+    last.fn();
+    await apk.refresh();
+    if (retries.length === count) break;
+  }
+  assert.equal(world.attempts, 2 + androidApk.AUTO_RETRIES + 1, 'the attempts without progress stop after the limit');
+  const scheduled = retries.length;
+  // An ask after the minute still starts it, and a success ends the failures.
+  clock += androidApk.RETRY_MS;
+  world.fail = false;
+  apk.info();
+  await apk.refresh();
+  assert.equal(apk.info().version, '2.215.0');
+  assert.equal(apk.info().fetch_error, undefined);
+  assert.equal(retries.length, scheduled, 'nothing scheduled after a success');
+
+  // An ask that starts a fetch cancels the waiting timer (one fetch at a time, never two).
+  const again = [];
+  const later2 = (fn, ms) => { const entry = { fn, ms, cancelled: false }; again.push(entry); return () => { entry.cancelled = true; }; };
+  const failing = androidApk.createAndroidApk({ dir: folder('none-auto-2'), cacheDir: path.join(root, 'cache-auto-2'), version: () => '2.215.0', fetch: async () => { throw new Error('ANDROID_APP_NOT_RELEASED'); }, now: () => clock, later: later2 });
+  failing.info();
+  await failing.refresh();
+  clock += androidApk.RETRY_MS;
+  failing.info();
+  assert.equal(again[0].cancelled, true);
+  await failing.refresh();
 });
 
 function stub(name, exports) {

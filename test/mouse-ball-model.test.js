@@ -350,3 +350,29 @@ test('gestureArea: the handle\'s touch box widened to its screen edge and 8px ta
   // A box wider than the view's edge still has a width of at least 1.
   assert.equal(gestureArea({ left: 400, top: 10, edge: 'right', viewWidth: 390 }), '400,2,44,88');
 });
+
+test('the Android app\'s floating ball: only well-formed messages are taken, the trackpad accelerates, the wheel carries its fraction of a line', async () => {
+  const { ballMessage, padDelta, carryLines, PAD_GAIN, BALL_SCROLL_MAX } = await load();
+  assert.deepEqual(ballMessage({ type: 'state', on: true, form: 'mouse' }), { type: 'state', on: true, form: 'mouse' });
+  assert.deepEqual(ballMessage({ type: 'state', on: false, form: 'normal', extra: 1 }), { type: 'state', on: false, form: 'normal' }, 'unknown fields are dropped');
+  assert.deepEqual(ballMessage({ type: 'button', action: 'click' }), { type: 'button', action: 'click' });
+  assert.deepEqual(ballMessage({ type: 'scroll', dp: -12.5 }), { type: 'scroll', dp: -12.5 });
+  assert.deepEqual(ballMessage({ type: 'scroll', dp: 1e9 }), { type: 'scroll', dp: BALL_SCROLL_MAX }, 'a scroll is capped');
+  for (const bad of [null, undefined, 'state', 42, {}, { type: 'state', on: 'yes', form: 'mouse' }, { type: 'state', on: true, form: 'trackball' },
+    { type: 'button', action: 'right' }, { type: 'scroll', dp: Number.NaN }, { type: 'scroll', dp: Infinity }, { type: 'scroll', dp: '5' }, { type: 'scroll', dp: 0 },
+    { type: 'eval', code: 'alert(1)' }]) {
+    assert.equal(ballMessage(bad), null, `refused: ${JSON.stringify(bad)}`);
+  }
+  // A slow finger moves the cursor 1:1 (a single cell is reachable); a fast one up to 2.5 times.
+  assert.deepEqual(padDelta(2, -1, 16), { x: 2, y: -1 });
+  assert.deepEqual(padDelta(30, 0, 10), { x: 30 * PAD_GAIN.max, y: 0 });
+  const mid = padDelta(8.75, 0, 10); // 0.875 px/ms: halfway between slow and fast
+  near(mid.x, 8.75 * (1 + (PAD_GAIN.max - 1) / 2), 'halfway gain');
+  assert.deepEqual(padDelta(0, 0, 0), { x: 0, y: 0 });
+  // The wheel: 16px rows, whole lines out, the rest carried; a turn drops the carried part.
+  assert.deepEqual(carryLines(0, 40, 16), { lines: 2, carry: 0.5 });
+  assert.deepEqual(carryLines(0.5, 8, 16), { lines: 1, carry: 0 });
+  assert.deepEqual(carryLines(0.5, -8, 16), { lines: 0, carry: -0.5 }, 'a turn starts from zero');
+  assert.deepEqual(carryLines(-0.5, -8, 16), { lines: -1, carry: 0 });
+  assert.equal(Object.is(carryLines(0, -4, 16).lines, -0), false, 'never -0');
+});

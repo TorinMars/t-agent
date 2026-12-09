@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The floating ball's Mouse form: a mouse with its left and right buttons. Self-drawn on the 24 grid: outlined, 1.5 stroke, round caps and joins. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12,3L12,3A5.5,5.5 0,0 1,17.5 8.5L17.5,15.5A5.5,5.5 0,0 1,12 21L12,21A5.5,5.5 0,0 1,6.5 15.5L6.5,8.5A5.5,5.5 0,0 1,12 3Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M12,3L12,9.5M6.5,9.5L17.5,9.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+</vector>

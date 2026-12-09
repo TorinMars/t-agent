@@ -206,6 +206,23 @@
     <string name="settings_skip_reset_title">Reset the counts?</string>
     <string name="settings_skip_reset_confirm">Reset</string>
 
+    <!-- The floating ball (FloatBallService.kt, docs/design/android-floating-ball.md) -->
+    <string name="float_ball_service_label">T-Agent floating ball</string>
+    <string name="float_ball_service_description">Draws the T-Agent floating ball over other apps. Swipe up on the ball for recent apps, down for notifications; its wheel form scrolls the app in front with a swipe gesture, and in a T-Agent terminal its mouse form moves the terminal\'s mouse. It reads which windows are shown (to find the app in front and to stay above the keyboard), never what is in them, and nothing leaves the phone.</string>
+    <string name="float_ball_normal">T-Agent floating ball</string>
+    <string name="float_ball_wheel">T-Agent floating ball, wheel</string>
+    <string name="float_ball_mouse">T-Agent floating ball, mouse</string>
+    <string name="settings_float_ball">Floating ball</string>
+    <string name="settings_float_ball_intro">A ball that floats over every app. Double-tap it to change its form. Hold it still to move it anywhere; where you let go is its new place. It moves above the keyboard while one is open.</string>
+    <string name="settings_float_ball_show">Show the ball</string>
+    <string name="settings_float_ball_show_detail">Hides the ball without turning the service off.</string>
+    <string name="settings_float_ball_normal">Ball</string>
+    <string name="settings_float_ball_normal_detail">Swipe up: recent apps. Swipe down: notifications.</string>
+    <string name="settings_float_ball_wheel">Wheel</string>
+    <string name="settings_float_ball_wheel_detail">Drag up or down on it to scroll; a quick flick keeps scrolling and slows down. In other apps the page moves when you lift your finger.</string>
+    <string name="settings_float_ball_mouse">Mouse (in a T-Agent terminal only)</string>
+    <string name="settings_float_ball_mouse_detail">Drag one finger on the terminal to move the cursor, like a trackpad. Tap the ball to click; hold it and drag on the terminal to select. The terminal\'s own mouse handle is hidden while the ball is on.</string>
+
     <string name="settings_sign_out">Sign out of this app</string>
     <string name="settings_sign_out_title">Sign out of this app?</string>
     <string name="settings_sign_out_message">The app forgets this engine and its login on this phone. You can connect again at any time.</string>

@@ -13,7 +13,7 @@ dist/
 # Keys never belong in the repository.
 *.keystore
 *.jks
-# The official mihomo executable and its licence text, fetched by scripts/android-app/fetch-mihomo.js (never committed), and the download cache.
+# The VPN core and its licence text, built by scripts/android-app/build-core.js (never committed), and the build cache.
 app/src/main/jniLibs/
 app/src/main/assets/licenses/
 .cache/

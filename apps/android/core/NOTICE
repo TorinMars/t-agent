@@ -1,0 +1,18 @@
+tagent-core: the VPN core of the T-Agent Android app
+====================================================
+
+This folder is a program of its own, licensed under the GNU General Public License, version 3 (the text is in LICENSE). It is not part of the rest of the
+T-Agent repository, and the rest of the repository is not covered by this licence: the Android app starts tagent-core as a separate process and talks to it
+over a local HTTP controller and a unix socket, the same way it ran the official mihomo executable before.
+
+What it contains
+- mihomo (https://github.com/MetaCubeX/mihomo), GPL-3.0, Copyright the MetaCubeX and Clash authors. Used unmodified as a Go module at the version pinned in
+  go.mod; its source is at https://github.com/MetaCubeX/mihomo/tree/<that version>. The other Go modules in go.sum are under their own licences.
+- capture/: the HTTP/HTTPS capture, ported from the owner's fork of ClashMetaForAndroid (https://github.com/MetaCubeX/ClashMetaForAndroid, GPL-3.0;
+  core/src/main/golang/native/capture). Changes: messages and comments translated to English, the CA renamed "T-Agent Local Capture CA".
+- tunhook/: the wrapper of mihomo's TUN inbound that hands connections to the capture first, ported from the same fork (core/src/main/golang/native/tun).
+- control/, uid/ and main.go: new in T-Agent. The unix socket of the capture commands, the client of the app's UID lookup, and the program's start.
+
+Source of a build
+The source of every APK that carries tagent-core is this folder at the release tag of that APK (https://github.com/TorinMars/t-agent/tree/v<version>/apps/android/core),
+built by scripts/android-app/build-core.js with the Go toolchain named in core.json.

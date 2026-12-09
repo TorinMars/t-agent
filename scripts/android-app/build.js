@@ -104,16 +104,18 @@ function apkPath(options) {
     : path.join(APP_DIR, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
 }
 
-// The VPN core inside a built APK must be byte for byte the pinned official executable ("The core" in docs/design/android-vpn.md): null when it is,
-// else what is wrong. `unzip` reads the entry (macOS and Linux have it); without it the check says so instead of passing silently.
-function checkCoreInApk(apk, { manifestFile = path.join(APP_DIR, 'mihomo.json'), unzip = 'unzip' } = {}) {
-  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
-  const entry = `lib/${manifest.abi}/libmihomo.so`;
+// The VPN core inside a built APK must be byte for byte the tagent-core that scripts/android-app/build-core.js put in place ("The capture core" in
+// docs/design/android-vpn.md): null when it is, else what is wrong. `unzip` reads the entry (macOS and Linux have it); without it the check says so instead of
+// passing silently.
+function checkCoreInApk(apk, { core = path.join(APP_DIR, 'app', 'src', 'main', 'jniLibs', 'arm64-v8a', 'libtagentcore.so'), unzip = 'unzip' } = {}) {
+  const entry = 'lib/arm64-v8a/libtagentcore.so';
+  let expected;
+  try { expected = crypto.createHash('sha256').update(fs.readFileSync(core)).digest('hex'); } catch { return `the built core ${core} is missing`; }
   const run = spawnSync(unzip, ['-p', apk, entry], { maxBuffer: 256 * 1024 * 1024 });
   if (run.error) return `cannot read ${entry} from the APK (${run.error.message})`;
   if (run.status !== 0 || !run.stdout || !run.stdout.length) return `the APK has no ${entry}`;
   const actual = crypto.createHash('sha256').update(run.stdout).digest('hex');
-  if (actual !== manifest.binary_sha256) return `${entry} in the APK is not the pinned mihomo ${manifest.version} (sha256 ${actual}, expected ${manifest.binary_sha256})`;
+  if (actual !== expected) return `${entry} in the APK is not the built tagent-core (sha256 ${actual}, expected ${expected})`;
   return null;
 }
 

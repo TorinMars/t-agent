@@ -37,6 +37,11 @@ module.exports = {
     // The Gradle build of the Android app (unit tests and a debug APK) when a JDK 17 and the Android SDK are found; VERSION.json is not an input,
     // since every release changes it and only the version name would differ.
     { file: 'test/android-app.test.js', inputs: ['apps/android/**', 'scripts/android-app/**', 'services/app-pairing.js', 'test-support/skip-rules/**'], env: ['TA_SKIP_ANDROID_APP', 'JAVA_HOME', 'ANDROID_HOME'], timeout: 600 },
+    // The Go tests of the VPN core (go test -race) and its build for the phone, when a Go 1.21 or newer is found.
+    {
+      file: 'test/android-core-go.test.js', inputs: ['apps/android/core/**', 'scripts/android-app/build-core.js'],
+      toolchain: ['node', 'scripts/android-app/build-core.js', '--go-version'], env: ['TA_SKIP_ANDROID_CORE', 'TAGENT_GO'], timeout: 600,
+    },
     {
       file: 'test/attention-widget-swift.test.js',
       inputs: ['widgets/macos/**', 'services/attention-widget.js', 'services/settings-sync-store.js', 'lib/swift-toolchain.js', 'public/js/i18n*.js'],

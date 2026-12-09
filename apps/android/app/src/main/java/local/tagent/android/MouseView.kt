@@ -11,14 +11,16 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import local.tagent.android.core.Area
 import local.tagent.android.core.NodeKind
+import local.tagent.android.core.TrailPoint
 import kotlin.math.hypot
 
 /**
  * The drawing of the floating ball's mouse ("The mouse" in docs/design/android-floating-ball.md), in a full-screen window that takes no touches
  * (FloatBallService adds it only while the mouse is out): the page's mouse ball cursor (a plus [CURSOR_ARM_DP] * 2 = 11 dp across centred on the mouse
  * position, a white core over a black outline, primary blue while the button is down; one shape with MouseBall.jsx), the dashed line from the cursor to the ball's edge, the ring that fills around the ball while
- * it is held still, and outside the terminal the element under the cursor (the hover outline, then the locked highlight with its kind badge: [NodeLook])
- * and the region from the press point to the cursor ([RegionLook]). Points are screen px.
+ * it is held still; for the Normal form's tool the element under the cursor (the hover outline, then the locked highlight with its kind badge:
+ * [NodeLook]) and the region from the press point to the cursor ([RegionLook]); for the Wheel form's pointer the path the lift will play ([trail]).
+ * Points are screen px.
  */
 class MouseView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
@@ -57,6 +59,15 @@ class MouseView(context: Context) : View(context) {
         moveTo(0f, -arm)
         lineTo(0f, arm)
     }
+    /** The pointer's trail: 2 dp, the primary blue at 60%, round joins. */
+    private val trailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+        color = Color.argb(153, Color.red(primary), Color.green(primary), Color.blue(primary))
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val trailPath = Path()
     private val arc = RectF()
     private val at = IntArray(2)
 
@@ -83,6 +94,9 @@ class MouseView(context: Context) : View(context) {
     /** The element locked by the press, and its kind (the highlight and the badge); it goes when the drag starts a region. */
     var locked: Pair<Area, NodeKind>? = null
 
+    /** The Wheel form's pointer: the cursor's path from the press (what the lift injects: a tap at its start, or a drag along it). */
+    var trail: List<TrailPoint>? = null
+
     override fun onDraw(canvas: Canvas) {
         getLocationOnScreen(at)
         canvas.save()
@@ -91,6 +105,12 @@ class MouseView(context: Context) : View(context) {
         hover?.let { node.outline(canvas, it) }
         locked?.let { (box, kind) -> node.highlight(canvas, box, kind) }
         selection?.let { region.draw(canvas, it) }
+        trail?.takeIf { it.size > 1 }?.let { points ->
+            trailPath.reset()
+            trailPath.moveTo(points[0].x, points[0].y)
+            for (i in 1 until points.size) trailPath.lineTo(points[i].x, points[i].y)
+            canvas.drawPath(trailPath, trailPaint)
+        }
         if (opacity > 0f) {
             val alpha = (opacity * 255).toInt().coerceIn(0, 255)
             // The dashed line, from the cursor to the ball's edge (the ball's own window is under this one).

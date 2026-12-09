@@ -3,6 +3,7 @@ package local.tagent.android
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -10,7 +11,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.View
 import android.widget.LinearLayout
-import androidx.core.content.ContextCompat
+import local.tagent.android.core.BallBadge
 import local.tagent.android.core.BallStatus
 import local.tagent.android.core.DotColor
 import local.tagent.android.core.FloatBallSettings
@@ -20,7 +21,7 @@ import local.tagent.android.core.StatusScreen
 /**
  * App settings › Floating ball ("Settings" in docs/design/android-floating-ball.md): what the ball is, the state of its accessibility service with "Open
  * settings", the Android 13 hint, the capabilities the mouse's screenshots need, "Show the ball", the status dot (its switch, the state in words and its
- * three colours), how each form works, and what the mouse's last selection found ("Last selection"). Built again whenever the screen comes back (the person turns the service on in Android's settings); the state
+ * three colours), how each form works (with a drawing of its look), and what the mouse's last selection found ("Last selection"). Built again whenever the screen comes back (the person turns the service on in Android's settings); the state
  * in words follows each change while the screen is shown ([BallStatusWatch]).
  */
 class FloatBallActivity : SettingsScreen() {
@@ -89,17 +90,14 @@ class FloatBallActivity : SettingsScreen() {
             item.icon.visibility = View.VISIBLE
         }
         section(R.string.settings_float_ball_forms)
-        // How each form works, with its icon (the ball's own drawables).
-        for ((icon, title, detail) in listOf(
-            Triple(R.drawable.ic_ball_normal, R.string.settings_float_ball_normal, R.string.settings_float_ball_normal_detail),
-            Triple(R.drawable.ic_ball_wheel, R.string.settings_float_ball_wheel, R.string.settings_float_ball_wheel_detail),
-            Triple(R.drawable.ic_ball_cursor, R.string.settings_float_ball_mouse, R.string.settings_float_ball_mouse_detail),
+        // How each form works, with a small drawing of its look (the ball's own drawing: plain; plain with the Wheel badge).
+        for ((wheel, title, detail) in listOf(
+            Triple(false, R.string.settings_float_ball_normal, R.string.settings_float_ball_normal_detail),
+            Triple(true, R.string.settings_float_ball_wheel, R.string.settings_float_ball_wheel_detail),
         )) {
             val item = row(getString(title), getString(detail))
-            val drawable = ContextCompat.getDrawable(this, icon)?.mutate()
-            drawable?.setTint(getColor(R.color.on_surface_medium))
-            item.title.setCompoundDrawablesRelativeWithIntrinsicBounds(drawable, null, null, null)
-            item.title.compoundDrawablePadding = dp(16)
+            item.icon.setImageDrawable(LookIcon(wheel))
+            item.icon.visibility = View.VISIBLE
         }
         // What the last press of the mouse outside the terminal found and what its read cost ("Last selection" in the design document): in this
         // process's memory only, numbers and the app's package, never the screen's text. Copy puts it on the clipboard for a bug report.
@@ -148,6 +146,36 @@ class FloatBallActivity : SettingsScreen() {
             StatusScreen.NOTIFICATIONS -> startActivity(forward(NotificationsActivity::class.java))
             StatusScreen.VPN -> startActivity(Intent(this, VpnActivity::class.java).putExtra(VpnActivity.EXTRA_BASE, engineBase()))
         }
+    }
+
+    /**
+     * The look of a form as a row's 24 dp icon: the ball's plain disc at 3/4 size (24 dp), with the Wheel badge for the Wheel, drawn by the ball's own
+     * code ([BallView.drawDisc], [BallView.drawBadge]) at the ball's rest opacity.
+     */
+    private inner class LookIcon(private val wheel: Boolean) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val size = dp(24)
+
+        override fun draw(canvas: Canvas) {
+            val density = resources.displayMetrics.density
+            val scale = 0.75f
+            val radius = BallView.BALL_DP / 2f * density * scale
+            val x = bounds.exactCenterX()
+            val y = bounds.exactCenterY()
+            val fill = BallView.FILL
+            BallView.drawDisc(canvas, paint, x, y, radius, Color.argb((BallView.REST_ALPHA * 255).toInt(), Color.red(fill), Color.green(fill), Color.blue(fill)), density)
+            if (wheel) {
+                val (bx, by) = BallBadge.centre(BallView.BALL_DP)
+                BallView.drawBadge(this@FloatBallActivity, canvas, paint, x + bx * density * scale, y + by * density * scale, density * scale)
+            }
+        }
+
+        override fun getIntrinsicWidth() = size
+        override fun getIntrinsicHeight() = size
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
     /** A status dot as a row's 24 dp icon, drawn as the ball draws it ([BallView.drawDot]). */

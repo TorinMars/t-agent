@@ -186,9 +186,25 @@ class FloatBallTest {
         t.move(18f, 0f, 2100)
         assertTrue(t.up(18f, 0f, 2200).isEmpty())
         assertNull(t.deadline())
-        // The Normal form keeps its own rule: no axis, a sideways drag is a drag of the ball.
+        // The Normal form has the same rule: a sideways start comes out of the ball (its tool, select and capture), a vertical one is a drag (the swipe).
         t.down(0f, 0f, 3000, BallForm.NORMAL)
-        assertEquals(BallAction.DragStart(0f, 0f), t.move(30f, 0f, 3020)[0])
+        assertEquals(BallAction.MouseStart(0f, 0f), t.move(30f, 0f, 3020)[0])
+        t.up(30f, 0f, 3040)
+        t.down(0f, 0f, 4000, BallForm.NORMAL)
+        assertEquals(BallAction.DragStart(0f, 0f), t.move(10f, 25f, 4020)[0])
+    }
+
+    @Test
+    fun aNormalSwipeByAThumbsArcStaysASwipe() {
+        // The first 10 dp (20 px here) go up with a little sideways drift: the swipe, never the tool, even when the arc then goes sideways.
+        val t = touch()
+        t.down(100f, 300f, 0, BallForm.NORMAL)
+        assertTrue(t.move(106f, 290f, 10).isEmpty())
+        assertEquals(BallAction.DragStart(100f, 300f), t.move(112f, 280f, 20)[0])
+        t.move(150f, 240f, 40)
+        val end = t.up(160f, 230f, 60)
+        assertTrue("70 px up, 60 sideways: still mostly up", end.contains(BallAction.SwipeUp))
+        assertFalse(end.any { it is BallAction.MouseStart || it is BallAction.MouseEnd })
     }
 
     @Test
@@ -422,10 +438,47 @@ class FloatBallTest {
     @Test
     fun thePressGoesToTheTerminalOnlyInsideItsBox() {
         val box = Area(0f, 200f, 1000f, 1600f)
-        assertEquals(MouseTarget.TERMINAL, MouseTarget.of(500f, 900f, box))
-        assertEquals(MouseTarget.ELSEWHERE, MouseTarget.of(500f, 100f, box))
-        assertEquals("the box's right edge is outside", MouseTarget.ELSEWHERE, MouseTarget.of(1000f, 900f, box))
-        assertEquals("no terminal in front", MouseTarget.ELSEWHERE, MouseTarget.of(500f, 900f, null))
+        assertTrue(MouseTarget.inside(500f, 900f, box))
+        assertFalse(MouseTarget.inside(500f, 100f, box))
+        assertFalse("the box's right edge is outside", MouseTarget.inside(1000f, 900f, box))
+        assertFalse("no terminal in front", MouseTarget.inside(500f, 900f, null))
+    }
+
+    @Test
+    fun theFormsToolDecidesThePressTargetNotThePlace() {
+        // Normal form: select and capture everywhere, T-Agent's terminal included; the page is not told.
+        for (inside in listOf(true, false)) for (took in listOf(true, false)) {
+            assertEquals(MouseTarget.SELECT, MouseTarget.at(BallTool.SELECT, inside, took))
+        }
+        // Wheel form: the page's mouse inside its terminal when it took the press, a simulated pointer anywhere else.
+        assertEquals(MouseTarget.TERMINAL, MouseTarget.at(BallTool.MOUSE, insideTerminal = true, pageTook = true))
+        assertEquals("the page did not take it", MouseTarget.POINTER, MouseTarget.at(BallTool.MOUSE, insideTerminal = true, pageTook = false))
+        assertEquals(MouseTarget.POINTER, MouseTarget.at(BallTool.MOUSE, insideTerminal = false, pageTook = false))
+    }
+
+    @Test
+    fun theWheelBadgeSitsTopLeftInsideTheWindowAndClearOfTheDot() {
+        val (x, y) = BallBadge.centre(32f)
+        assertEquals(-11.31f, x, 0.01f)
+        assertEquals(-11.31f, y, 0.01f)
+        // BallView: a 32 dp ball in a 48 dp window, 4 dp in from an edge at rest, 1.1 times larger while it is moved.
+        val ball = 32f
+        val halfWindow = 48f / 2f
+        val atEdge = ball / 2f + 4f
+        val (left, top) = BallBadge.reach(ball)
+        for (scale in listOf(1f, 1.1f)) {
+            assertTrue("inside the window to the left at $scale", left * scale <= halfWindow)
+            assertTrue("inside the window to the top at $scale", top * scale <= halfWindow)
+        }
+        // Docked at the left edge (or the top of the area): never past the screen's edge, so never cut.
+        assertTrue("not cut at the left edge: $left", left <= atEdge)
+        assertTrue("not cut at the top: $top", top <= atEdge)
+        // The badge and every status dot never touch.
+        val (dx, dy) = BallDot.centre(ball)
+        for (color in DotColor.values()) {
+            val gap = kotlin.math.hypot(dx - x, dy - y) - BallDot.outerRadius(color) - BallBadge.outerRadius
+            assertTrue("$color dot and badge apart by $gap dp", gap > 4f)
+        }
     }
 
     @Test
@@ -471,6 +524,9 @@ class FloatBallTest {
         assertFalse("the Wheel form's hint not shown yet", again.hinted)
         again.hinted = true
         assertTrue(FloatBallSettings(store).hinted)
+        assertFalse("the Normal form's hint has its own key", again.normalHinted)
+        again.normalHinted = true
+        assertTrue(FloatBallSettings(store).normalHinted)
         assertTrue("the status dot is on by default", again.statusDot)
         again.statusDot = false
         assertFalse(FloatBallSettings(store).statusDot)

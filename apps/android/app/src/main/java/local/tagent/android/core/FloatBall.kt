@@ -12,7 +12,7 @@ import kotlin.math.sign
 // (FloatBallTest.kt) run them. FloatBallService.kt draws the ball, feeds it the touches and carries out what these rules decide.
 // Points and sizes are in screen pixels unless a name says dp; times are in milliseconds.
 
-/** The two forms of the ball, switched by a double tap: Normal and Wheel (whose sideways drag is the mouse, [MouseRules]). */
+/** The two forms of the ball, switched by a double tap: Normal (sideways: select and capture) and Wheel (sideways: the mouse); [BallTool]. */
 enum class BallForm {
     NORMAL, WHEEL;
 
@@ -42,7 +42,7 @@ sealed class BallAction {
     /** The finger of the move mode was lifted at (x, y): the new home. `cancelled`: the system took the touch away, the old home stays. */
     data class Drop(val x: Float, val y: Float, val cancelled: Boolean) : BallAction()
 
-    /** The finger left the slop: a drag starts at (x, y), the place of the touch (Normal: the ball follows it; Wheel: up or down, the wheel scrolls). */
+    /** The first travel was up or down: a drag starts at (x, y), the place of the touch (Normal: the ball follows it; Wheel: the wheel scrolls). */
     data class DragStart(val x: Float, val y: Float) : BallAction()
 
     /** The drag moved by (dx, dy) since the last [Drag] or [DragStart]. */
@@ -57,7 +57,7 @@ sealed class BallAction {
     /** Normal form: a drag mostly downward (the notification shade). */
     object SwipeDown : BallAction()
 
-    /** Wheel form: the first [BallTouch.Config.axis] px went more sideways than up or down: the mouse comes out; (x, y) is the place of the touch. */
+    /** The first [BallTouch.Config.axis] px went more sideways than up or down: the form's tool comes out of the ball ([BallTool]); (x, y) is the place of the touch. */
     data class MouseStart(val x: Float, val y: Float) : BallAction()
 
     /** The mouse's finger is at (x, y) at time `t`. */
@@ -76,22 +76,22 @@ sealed class BallAction {
  *   [BallAction.Tap] after the wait. When the second touch turns into something else (a drag, a long press), the first tap is told at once and the
  *   second touch goes on as its own gesture.
  * - Held still for [Config.longPressMs] is [BallAction.LongPress], then [BallAction.Move] and [BallAction.Drop].
- * - Normal form: a finger that leaves the slop is a drag ([BallAction.DragStart], [BallAction.Drag], [BallAction.DragEnd]); a mostly vertical drag of
- *   at least [Config.swipe] px also ends in [BallAction.SwipeUp] or [BallAction.SwipeDown].
- * - Wheel form, as the page's mouse handle (`handleAxis` in scripts/h5-shell/mouse-ball-model.mjs): the long press stops once the finger moved more
+ * - Both forms, as the page's mouse handle (`handleAxis` in scripts/h5-shell/mouse-ball-model.mjs): the long press stops once the finger moved more
  *   than [Config.holdSlop] px; the first [Config.axis] px decide, and the answer is kept until the lift: at least as much up or down as sideways is
- *   the wheel (a drag), more sideways (either way: the ball's home can be anywhere) is the mouse ([BallAction.MouseStart], [BallAction.MouseMove],
- *   [BallAction.MouseEnd]). A drag that starts vertical and turns sideways stays the wheel.
+ *   a drag ([BallAction.DragStart], [BallAction.Drag], [BallAction.DragEnd]: the Normal form's swipe, the Wheel form's scroll), more sideways (either
+ *   way: the ball's home can be anywhere) comes out of the ball ([BallAction.MouseStart], [BallAction.MouseMove], [BallAction.MouseEnd]: the tool
+ *   of the form, [BallTool]). A drag that starts vertical and turns sideways stays a drag.
+ * - Normal form: a mostly vertical drag of at least [Config.swipe] px also ends in [BallAction.SwipeUp] or [BallAction.SwipeDown].
  */
 class BallTouch(private val config: Config) {
     data class Config(
-        /** px a finger may move and still be a tap (and, in the Normal form, a long press). */
+        /** px a finger may move and still be a tap. */
         val slop: Float,
         /** px of a swipe (Normal form). */
         val swipe: Float,
-        /** px of travel that decide the axis of a Wheel-form drag ([MouseRules.AXIS_SLOP] dp). */
+        /** px of travel that decide the axis of a drag ([MouseRules.AXIS_SLOP] dp), in both forms. */
         val axis: Float = slop,
-        /** px a Wheel-form finger may move and still be a long press ([MouseRules.HOLD_SLOP] dp). */
+        /** px a finger may move and still be a long press ([MouseRules.HOLD_SLOP] dp). */
         val holdSlop: Float = slop,
         val doubleTapMs: Long = DOUBLE_TAP_MS,
         val longPressMs: Long = LONG_PRESS_MS,
@@ -143,28 +143,20 @@ class BallTouch(private val config: Config) {
         speed.add(x, y, t)
         when (phase) {
             Phase.DOWN -> {
+                // Both forms: the first [Config.axis] px decide; past the hold slop the long press stops counting.
                 val travel = hypot(x - fromX, y - fromY)
-                if (form == BallForm.WHEEL) {
-                    if (travel > config.holdSlop) still = false // it slides: no move of the ball
-                    if (travel >= config.axis) {
-                        out += firstTapIfWaiting()
-                        if (abs(x - fromX) > abs(y - fromY)) {
-                            phase = Phase.MOUSE
-                            out += BallAction.MouseStart(fromX, fromY)
-                            out += BallAction.MouseMove(x, y, t)
-                        } else {
-                            phase = Phase.DRAG
-                            out += BallAction.DragStart(fromX, fromY)
-                            out += BallAction.Drag(x - fromX, y - fromY)
-                        }
-                        lastX = x; lastY = y
-                    }
-                } else if (travel > config.slop) {
+                if (travel > config.holdSlop) still = false // it slides: no move of the ball
+                if (travel >= config.axis) {
                     out += firstTapIfWaiting()
-                    still = false
-                    phase = Phase.DRAG
-                    out += BallAction.DragStart(fromX, fromY)
-                    out += BallAction.Drag(x - fromX, y - fromY)
+                    if (abs(x - fromX) > abs(y - fromY)) {
+                        phase = Phase.MOUSE
+                        out += BallAction.MouseStart(fromX, fromY)
+                        out += BallAction.MouseMove(x, y, t)
+                    } else {
+                        phase = Phase.DRAG
+                        out += BallAction.DragStart(fromX, fromY)
+                        out += BallAction.Drag(x - fromX, y - fromY)
+                    }
                     lastX = x; lastY = y
                 }
             }
@@ -190,7 +182,7 @@ class BallTouch(private val config: Config) {
         speed.add(x, y, t)
         when (phase) {
             Phase.DOWN -> {
-                // A short touch: a tap when it stayed within the slop (a Wheel-form touch that went further but not to the axis decision does nothing).
+                // A short touch: a tap when it stayed within the slop (a touch that went further but not to the axis decision does nothing).
                 if (hypot(x - fromX, y - fromY) <= config.slop) {
                     if (second) out += BallAction.DoubleTap else tapWaitsUntil = t + config.doubleTapMs
                 } else {
@@ -411,6 +403,36 @@ class SwipeLane(val x: Float, top: Float, bottom: Float) {
     }
 }
 
+/**
+ * The Wheel form's badge ("Look" in docs/design/android-floating-ball.md): a plain primary-blue disc with no mark, its centre on the ball's edge at the
+ * top left, inside a thin ring that separates it from the ball. It tells the Wheel form at a glance; it is told from the status dot ([BallDot], top
+ * right, green, amber or red) by its place and its colour. Sizes in dp, from the ball's centre.
+ */
+object BallBadge {
+    const val DIAMETER_DP = 10f
+    const val RING_DP = 1.5f
+    const val ANGLE_DEG = 135.0
+
+    /** How long the badge scales in when the ball becomes the wheel (none with the system's animations off). */
+    const val SCALE_IN_MS = 120L
+
+    /** The badge's centre from the ball's centre, for a ball of [ballDp] (left and up are negative). */
+    fun centre(ballDp: Float): Pair<Float, Float> {
+        val r = ballDp / 2f
+        val a = Math.toRadians(ANGLE_DEG)
+        return (r * Math.cos(a)).toFloat() to (-r * Math.sin(a)).toFloat()
+    }
+
+    /** Its outer radius, the ring included. */
+    val outerRadius: Float get() = DIAMETER_DP / 2f + RING_DP
+
+    /** How far it reaches from the ball's centre to the left and to the top (its ring included). */
+    fun reach(ballDp: Float): Pair<Float, Float> {
+        val (x, y) = centre(ballDp)
+        return (-x + outerRadius) to (-y + outerRadius)
+    }
+}
+
 /** A rectangle of the screen, in px. */
 data class Area(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val width: Float get() = right - left
@@ -478,7 +500,7 @@ object BallPlace {
     }
 }
 
-// ---- The mouse: the Wheel form's sideways drag ("The mouse" in docs/design/android-floating-ball.md) ----
+// ---- Out of the ball: the sideways drag of either form ("The mouse" in docs/design/android-floating-ball.md) ----
 
 /**
  * The page's mouse ball numbers ("Mouse ball" in docs/design/page-terminal-mouse-ball.md, `scripts/h5-shell/mouse-ball-model.mjs`), in dp: the page's
@@ -578,18 +600,27 @@ data class Dwell(val phase: Phase, val since: Long = 0L, val x: Float = 0f, val 
     }
 }
 
-/** Who gets the button, decided at the press by where the cursor is. */
+/** Who gets the button, decided at the press by the form's tool and, for the mouse, by where the cursor is ("The forms" in docs/design/android-floating-ball.md). */
 enum class MouseTarget {
-    /** T-Agent's terminal in front and the cursor inside its box: the page selects, or sends the mouse to the program. */
+    /** The mouse (Wheel form) with the cursor inside T-Agent's terminal, and the page took the press: it selects, or sends the mouse to the program. */
     TERMINAL,
 
-    /** Anywhere else: a drag from the press is a region screenshot, a press and lift in place selects the element under the cursor (core/BallShot.kt). */
-    ELSEWHERE;
+    /** The mouse (Wheel form) anywhere else: a simulated pointer, a tap or a drag injected at the lift ([PointerTrail]). No node is read. */
+    POINTER,
+
+    /** The select-and-capture tool (Normal form), everywhere, T-Agent's terminal included: a press in place locks the element, a drag is a region (core/BallShot.kt). */
+    SELECT;
 
     companion object {
-        /** [box]: the terminal's box on the screen while T-Agent shows one in front, else null. */
-        fun of(cursorX: Float, cursorY: Float, box: Area?): MouseTarget =
-            if (box != null && cursorX >= box.left && cursorX < box.right && cursorY >= box.top && cursorY < box.bottom) TERMINAL else ELSEWHERE
+        /** Whether the cursor is inside [box], the terminal's box on the screen while T-Agent shows one in front (null: none). */
+        fun inside(cursorX: Float, cursorY: Float, box: Area?): Boolean =
+            box != null && cursorX >= box.left && cursorX < box.right && cursorY >= box.top && cursorY < box.bottom
+
+        /** The target of a press: the tool decides; the mouse's press goes to the page only inside its terminal and only when the page took it. */
+        fun at(tool: BallTool, insideTerminal: Boolean, pageTook: Boolean): MouseTarget = when (tool) {
+            BallTool.SELECT -> SELECT
+            BallTool.MOUSE -> if (insideTerminal && pageTook) TERMINAL else POINTER
+        }
     }
 }
 
@@ -691,7 +722,7 @@ object BallScript {
 }
 
 /**
- * The ball's settings on this phone: whether it shows, its home, whether the Wheel form's hint was shown and whether it shows the status dot.
+ * The ball's settings on this phone: whether it shows, its home, whether each form's hint was shown and whether it shows the status dot.
  * Kept per device on purpose ("One experience on every device and engine" in AGENTS.md): the accessibility service that draws it is turned on in this phone's
  * Android settings, and the home is a place on this screen, under this person's thumb; another phone has another screen and its own switch. The status
  * dot reports this phone's own connection and VPN, so whether to show it is about this phone too.
@@ -710,6 +741,11 @@ class FloatBallSettings(private val store: KeyValueStore) {
         get() = store.getBoolean(KEY_HINTED, false)
         set(value) = store.putBoolean(KEY_HINTED, value)
 
+    /** The one-time hint of the Normal form ("Swipe up or down, slide sideways to select and capture") was shown on this phone. */
+    var normalHinted: Boolean
+        get() = store.getBoolean(KEY_NORMAL_HINTED, false)
+        set(value) = store.putBoolean(KEY_NORMAL_HINTED, value)
+
     /** The switch "Status dot" ("Status dot" in docs/design/android-floating-ball.md): on by default. */
     var statusDot: Boolean
         get() = store.getBoolean(KEY_STATUS_DOT, true)
@@ -721,6 +757,7 @@ class FloatBallSettings(private val store: KeyValueStore) {
         const val KEY_SHOW = "tagent.floatball.show"
         const val KEY_HOME = "tagent.floatball.home"
         const val KEY_HINTED = "tagent.floatball.hinted"
+        const val KEY_NORMAL_HINTED = "tagent.floatball.hintedNormal"
         const val KEY_STATUS_DOT = "tagent.floatball.statusDot"
     }
 }

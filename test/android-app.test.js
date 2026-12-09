@@ -642,12 +642,19 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   const description = /<string name="float_ball_service_description">([^<]*)<\/string>/.exec(strings);
   assert.ok(description, 'the service description exists');
-  for (const words of [/floating ball/, /recent apps/, /notifications/, /swipe gesture/, /which windows are shown/, /screenshot of the region you chose/, /reads the screen\\'s content and takes screenshots only then, only of what you chose/, /no network access and sends nothing anywhere/]) assert.match(description[1], words);
-  for (const name of ['settings_float_ball', 'settings_float_ball_intro', 'settings_float_ball_show', 'settings_float_ball_normal_detail', 'settings_float_ball_wheel_detail', 'settings_float_ball_mouse_detail', 'settings_float_ball_capabilities', 'float_ball_service_label']) {
+  // It says plainly what it does, the tap and the drag it performs included, and that only the Normal form's tool reads the screen.
+  for (const words of [/floating ball/, /recent apps/, /notifications/, /swipe gesture/, /which windows are shown/, /screenshot of the region you chose/,
+    /reads the screen\\'s elements and takes screenshots only while this tool is out, only of what you chose/,
+    /performs a tap where the cursor is, or a drag along the path you drew, with a gesture, and it reads nothing from the screen/,
+    /no network access and sends nothing anywhere/]) assert.match(description[1], words);
+  for (const name of ['settings_float_ball', 'settings_float_ball_intro', 'settings_float_ball_show', 'settings_float_ball_normal_detail', 'settings_float_ball_wheel_detail', 'settings_float_ball_capabilities', 'float_ball_service_label', 'float_ball_wheel_hint', 'float_ball_normal_hint']) {
     assert.ok(strings.includes(`name="${name}"`), `strings.xml lacks ${name}`);
   }
-  // The icons of the forms: self-drawn vectors, outlined with a 1.5 stroke.
-  for (const icon of ['ic_ball_normal', 'ic_ball_wheel', 'ic_ball_cursor', 'ic_shot_copy', 'ic_shot_share', 'ic_shot_screenshot', 'ic_shot_expand', 'ic_shot_send', 'ic_shot_close']) {
+  // The ball itself has no icon (a plain disc and the Wheel badge, drawn in BallView); the Settings entry's and the card's icons: self-drawn vectors,
+  // outlined with a 1.5 stroke.
+  for (const gone of ['ic_ball_wheel', 'ic_ball_cursor']) assert.ok(!fs.existsSync(path.join(MAIN, 'res', 'drawable', `${gone}.xml`)), `${gone} is gone`);
+  assert.doesNotMatch(read(path.join(KOTLIN, 'BallView.kt')), /R\.drawable\./, 'no icon inside the ball');
+  for (const icon of ['ic_ball_normal', 'ic_shot_copy', 'ic_shot_share', 'ic_shot_screenshot', 'ic_shot_expand', 'ic_shot_send', 'ic_shot_close']) {
     const xml = read(path.join(MAIN, 'res', 'drawable', `${icon}.xml`));
     assert.match(xml, /android:viewportWidth="24"/);
     assert.match(xml, /android:strokeWidth="1\.5"/);
@@ -698,9 +705,30 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(shots, /fun shutDown\(\) \{[^}]*cache\(false\)/);
   assert.match(shots, /if \(Build\.VERSION\.SDK_INT < 33\) return\s+try \{\s+service\.setCacheEnabled\(on\)/);
   const ballService = read(path.join(KOTLIN, 'FloatBallService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
-  assert.match(ballService, /mouse = Mouse\(x, y\)\s+shots\.beginReads\(\)/);
-  assert.match(ballService, /private fun endMouse\([\s\S]*?shots\.endReads\(\)\s+\}/);
+  assert.match(ballService, /mouse = Mouse\(x, y, tool\)\s+if \(tool\.readsScreen\) shots\.beginReads\(\)/, 'reads begin only for the Normal form\'s tool');
+  assert.match(ballService, /private fun endMouse\([\s\S]*?if \(m\.tool\.readsScreen\) shots\.endReads\(\)\s+\}/);
   assert.match(ballService, /private fun cancelMouse\(\) \{[^}]*shots\.endReads\(\)/);
+  // The Wheel form's mouse reads nothing and captures nothing: its press never reaches BallShots, the hover and its refresh need the select tool,
+  // and the pointer's player has no BallShots in it.
+  const mouseBranch = /if \(m\.tool == BallTool\.MOUSE\) \{([\s\S]*?)\n {12}return\n {8}\}/.exec(ballService);
+  assert.ok(mouseBranch, 'the press has a branch of its own for the mouse');
+  assert.doesNotMatch(mouseBranch[1], /shots\./, 'no BallShots call on the Wheel path');
+  assert.match(ballService, /null -> if \(m\.tool\.readsScreen\) hoverAt\(m, cx, cy\)/);
+  assert.match(ballService, /private fun hoverAt\(m: Mouse, cx: Float, cy: Float\) \{\s+val view = mouseView\s+if \(!m\.detached \|\| !m\.tool\.readsScreen\) \{/);
+  assert.match(ballService, /if \(m\.tool\.readsScreen && m\.detached && m\.target == null && t - m\.hoverAt >= HOVER_REFRESH_MS\)/);
+  const player = /private inner class PointerPlayer \{([\s\S]*?)\n {4}\}\n/.exec(ballService);
+  assert.ok(player, 'the pointer has its player');
+  assert.doesNotMatch(player[1], /shots\.|takeScreenshot|AccessibilityNodeInfo|rootInActiveWindow/);
+  // The pointer is injected only after the touch ended: planned at the lift, played AFTER_LIFT_MS later, not when a new touch began (which also
+  // stops it), never on the lock screen; the ball's window lets the injected point through while it plays.
+  assert.equal((ballService.match(/pointer\.play\(/g) || []).length, 1, 'one place plays the pointer');
+  assert.match(ballService, /private fun endMouse\([\s\S]*?m\.trail\.lift\([\s\S]*?if \(plan != null\) pointer\.play\(plan\)/);
+  assert.match(player[1], /handler\.postDelayed\(\{ if \(mine == run\) start\(plan, mine\) \}, PointerRules\.AFTER_LIFT_MS\)/);
+  assert.match(player[1], /private fun start\(plan: PointerPlan, mine: Int\) \{\s+if \(isLocked\(\) \|\| view\?\.touched == true\) return\s+passThrough\(true\)/);
+  assert.match(player[1], /private fun dispatch\([^\n]*\) \{\s+if \(isLocked\(\)\) return finish\(mine\)/);
+  assert.match(ballService, /MotionEvent\.ACTION_DOWN -> \{[^}]*pointer\.stop\(\)/);
+  assert.match(ballService, /private fun isLocked\(\): Boolean = \(getSystemService\(Context\.KEYGUARD_SERVICE\) as\? KeyguardManager\)\?\.isKeyguardLocked == true/);
+  assert.equal((ballService.match(/dispatchGesture\(/g) || []).length, 2, 'two gestures: the wheel\'s swipe and the pointer');
   // Skip ads: the node cache follows its content changes (on with them, off without them and after a scan that ran without them; Android 13+).
   const skip = read(path.join(KOTLIN, 'SkipAdService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
   assert.match(skip, /serviceInfo = info\s+contentAsked = content\s+cache\(content\)/);
@@ -788,9 +816,12 @@ test('the floating ball\'s status dot: in-process states through listeners, no t
   // The dot is drawn in the ball's own onDraw, not while the mouse is out, with no animation in the view.
   const view = strip(read(path.join(KOTLIN, 'BallView.kt')));
   assert.match(view, /if \(status != null && !mouseOut\) \{/);
-  for (const word of ['ValueAnimator', 'ObjectAnimator', 'postDelayed', 'postInvalidateDelayed', 'Choreographer', 'animate()']) {
+  for (const word of ['ObjectAnimator', 'postDelayed', 'postInvalidateDelayed', 'Choreographer', 'animate()', 'repeatCount', 'RepeatMode', 'INFINITE']) {
     assert.ok(!view.includes(word), `BallView.kt refers to ${word}`);
   }
+  // Its one animation is the Wheel badge's short scale-in at a form change (once, BallBadge.SCALE_IN_MS, none with animations off); the dot is never animated.
+  assert.equal((view.match(/ValueAnimator\.ofFloat\(/g) || []).length, 1);
+  assert.match(view, /if \(value == BallForm\.WHEEL && isAttachedToWindow && ValueAnimator\.areAnimatorsEnabled\(\)\) \{[\s\S]*?duration = BallBadge\.SCALE_IN_MS/);
   // The settings screen stops its watch when it is not shown; the switch is declared with the ball's per-device settings.
   const screen = read(path.join(KOTLIN, 'FloatBallActivity.kt'));
   assert.match(screen, /override fun onStop\(\) \{\s+watch\.stop\(\)/);

@@ -36,6 +36,7 @@ import local.tagent.android.core.BallForm
 import local.tagent.android.core.BallForms
 import local.tagent.android.core.BallPlace
 import local.tagent.android.core.BallStatus
+import local.tagent.android.core.BallTool
 import local.tagent.android.core.BallTouch
 import local.tagent.android.core.Detents
 import local.tagent.android.core.Dwell
@@ -45,6 +46,9 @@ import local.tagent.android.core.MousePhase
 import local.tagent.android.core.MouseRules
 import local.tagent.android.core.MouseTarget
 import local.tagent.android.core.NodeKind
+import local.tagent.android.core.PointerPlan
+import local.tagent.android.core.PointerRules
+import local.tagent.android.core.PointerTrail
 import local.tagent.android.core.LastPick
 import local.tagent.android.core.NodeRead
 import local.tagent.android.core.PickReport
@@ -61,21 +65,24 @@ import kotlin.math.roundToInt
 /**
  * The floating ball (docs/design/android-floating-ball.md): an accessibility service the person turns on in Android's settings, which draws a ball over
  * every app (an accessibility overlay, so no "draw over other apps" permission) with two forms, switched by a double tap:
- * - Normal: a swipe up on the ball opens the recent apps, a swipe down the notification shade (global actions).
- * - Wheel: its first 10 dp of travel decide. Up or down scrolls, with a detent tick and a fling that slows down; in the T-Agent terminal through the
- *   page (FloatBallHub), in any other app with an injected drag (a gesture, played when the finger leaves the ball: a real touch cancels injected
- *   ones). Sideways is the mouse, everywhere, by the rules of the page's mouse ball (core/FloatBall.kt `MouseRules`): the ball follows the finger, a
- *   cursor 46 dp up-left of it ([MouseView], a window that takes no touches), the ball lets go at 40 dp, held still 600 ms is the button down. Who
- *   gets the button is decided at the press: inside T-Agent's terminal the page (the pointer through FloatBallHub; it selects or sends the mouse to
- *   the program); anywhere else a drag is a region screenshot and a press in place selects the element under the cursor ([BallShots]).
+ * In both forms the first 10 dp of travel decide: up or down is the form's drag, sideways comes out of the ball by the rules of the page's mouse ball
+ * (core/FloatBall.kt `MouseRules`): the ball follows the finger, a cursor 46 dp up-left of it ([MouseView], a window that takes no touches), the
+ * ball lets go at 40 dp, held still 600 ms is the button down. The form decides what comes out ([BallTool]), not the place:
+ * - Normal: a swipe up on the ball opens the recent apps, a swipe down the notification shade (global actions). Sideways is the select-and-capture
+ *   tool everywhere, T-Agent's terminal included: a press in place selects the element under the cursor, a drag is a region screenshot ([BallShots]).
+ * - Wheel: up or down scrolls, with a detent tick and a fling that slows down; in the T-Agent terminal through the page (FloatBallHub), in any other
+ *   app with an injected drag (a gesture, played when the finger leaves the ball: a real touch cancels injected ones). Sideways is the mouse: inside
+ *   T-Agent's terminal the page gets the pointer (through FloatBallHub; it selects or sends the mouse to the program); anywhere else it is a simulated
+ *   pointer whose lift injects a tap or a drag at the cursor ([PointerPlayer]), and nothing is read from the screen.
  * A long press moves the ball, and the drop point becomes its home; any other gesture leaves it back at home. It stays above the on-screen keyboard
  * and hides while the phone is locked. A small dot on its edge shows whether the app's background parts work ([BallStatusWatch], "Status dot").
  *
  * Walled off like SkipAdService (test/android-app.test.js checks this file and BallShots.kt): no network, no web view, no engine or cookies, no logs.
- * It reads which windows are shown (their type and bounds: the keyboard and the app in front); only at a press of the mouse outside the terminal, and
- * only through [BallShots], does it read the nodes under the cursor or the region, take a screenshot of the chosen region, save it to the gallery,
- * write the clipboard (Copy text) or open the share sheet or the app (Send to T-Agent). It writes its own settings ([FloatBallSettings], a preferences
- * file of its own). Its one way into the app is [FloatBallHub], which carries fixed messages to the page.
+ * It reads which windows are shown (their type and bounds: the keyboard and the app in front); only while the Normal form's tool is out, and only
+ * through [BallShots], does it read the nodes under the cursor or the region, take a screenshot of the chosen region, save it to the gallery,
+ * write the clipboard (Copy text) or open the share sheet or the app (Send to T-Agent). It injects a tap or a drag only at the lift of the Wheel
+ * form's mouse outside the terminal, where the cursor was, after the person's touch ended, and never on the lock screen. It writes its own settings
+ * ([FloatBallSettings], a preferences file of its own). Its one way into the app is [FloatBallHub], which carries fixed messages to the page.
  */
 class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private val handler = Handler(Looper.getMainLooper())
@@ -113,8 +120,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private var lastFrameNs = 0L
     private var lastTickMs = 0L
     private val player = Player()
+    private val pointer = PointerPlayer()
 
-    /** The mouse while it is out of the ball (a sideways Wheel-form drag), and its drawing. */
+    /** The tool while it is out of the ball (a sideways drag: the Normal form's select tool or the Wheel form's mouse), and its drawing. */
     private lateinit var geometry: MouseGeometry
     private var mouse: Mouse? = null
     private var mouseView: MouseView? = null
@@ -179,6 +187,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     private fun shutDown() {
         cancelMouse()
+        pointer.stop()
         if (::shots.isInitialized) shots.shutDown()
         handler.removeCallbacksAndMessages(null)
         stopWheel()
@@ -296,11 +305,17 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         params = layout
         centreX = x
         centreY = y
+        if (form == BallForm.NORMAL && !settings.normalHinted) {
+            // Once per phone (also once after the update that gave the Normal form its sideways tool): how the Normal form works.
+            settings.normalHinted = true
+            Toast.makeText(this, R.string.float_ball_normal_hint, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun removeBall() {
         stopStatus()
         cancelMouse()
+        pointer.stop()
         if (::shots.isInitialized) shots.dismiss()
         animator?.cancel()
         animator = null
@@ -428,6 +443,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             MotionEvent.ACTION_DOWN -> {
                 animator?.cancel()
                 stopWheel() // a touch stops a fling, as on any scrolling list
+                pointer.stop() // and a tap or drag not played yet (Android would cancel it under the finger anyway)
                 ball.touched = true
                 touch.down(event.rawX, event.rawY, t, form)
             }
@@ -545,11 +561,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     // ---- The wheel ----
 
-    /** The wheel moved the content by `distance` px (positive: later): a tick per detent, the ribs roll, and the content scrolls. */
+    /** The wheel moved the content by `distance` px (positive: later): a tick per detent, and the content scrolls. */
     private fun wheelBy(distance: Float) {
         if (distance == 0f) return
         if (detents.add(distance) > 0) haptic(Feel.TICK)
-        view?.let { it.wheelPhase = it.wheelPhase + distance / (WheelModel.DETENT_DP * density) * 4f }
         // T-Agent's terminal in front: the page scrolls it now (CSS px are dp).
         if (FloatBallHub.scroll(distance / density)) return
         if (wheelDragging) pending += distance else player.add(distance)
@@ -694,13 +709,106 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
     }
 
+    // ---- The pointer ("The pointer outside the terminal" in docs/design/android-floating-ball.md) ----
+
+    /**
+     * The Wheel form's mouse outside T-Agent's terminal: the tap or the drag planned at the lift ([PointerTrail]) is injected where the cursor was, as
+     * an accessibility gesture. Android cancels an injected gesture while a real finger is on the screen, so it starts [PointerRules.AFTER_LIFT_MS]
+     * after the lift, once the person's touch has surely ended, and not when a new touch on the ball began meanwhile. A drag is one stroke per segment,
+     * chained with `continueStroke` (the finger stays down between them, as the wheel's swipe does). While it plays the ball's window takes no touches,
+     * so a point that falls on the ball (at home, or gliding there) reaches the app under it. Nothing on the lock screen.
+     */
+    private inner class PointerPlayer {
+        /** Counts the plays, so the answer of a stopped one does nothing. */
+        private var run = 0
+        private var passing = false
+
+        fun play(plan: PointerPlan) {
+            val mine = ++run
+            handler.postDelayed({ if (mine == run) start(plan, mine) }, PointerRules.AFTER_LIFT_MS)
+        }
+
+        fun stop() {
+            run++
+            passThrough(false)
+        }
+
+        private fun start(plan: PointerPlan, mine: Int) {
+            if (isLocked() || view?.touched == true) return
+            passThrough(true)
+            when (plan) {
+                is PointerPlan.Tap -> {
+                    haptic(Feel.TICK)
+                    dispatch(GestureDescription.StrokeDescription(spot(plan.x, plan.y), 0, PointerRules.TAP_MS, false), mine, null)
+                }
+                is PointerPlan.Drag -> segment(plan, 0, null, mine)
+            }
+        }
+
+        private fun segment(plan: PointerPlan.Drag, i: Int, before: GestureDescription.StrokeDescription?, mine: Int) {
+            val part = plan.segments[i]
+            val last = i == plan.segments.size - 1
+            val path = Path().apply {
+                val first = part.points.first()
+                moveTo(first.x.coerceAtLeast(0f), first.y.coerceAtLeast(0f))
+                for (p in part.points.drop(1)) if (p.x != first.x || p.y != first.y) lineTo(p.x.coerceAtLeast(0f), p.y.coerceAtLeast(0f))
+            }
+            val stroke = before?.continueStroke(path, 0, part.durationMs, !last) ?: GestureDescription.StrokeDescription(path, 0, part.durationMs, !last)
+            dispatch(stroke, mine, if (last) null else ({ segment(plan, i + 1, stroke, mine) }))
+        }
+
+        private fun dispatch(stroke: GestureDescription.StrokeDescription, mine: Int, next: (() -> Unit)?) {
+            if (isLocked()) return finish(mine)
+            val sent = try {
+                dispatchGesture(
+                    GestureDescription.Builder().addStroke(stroke).build(),
+                    object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            if (mine != run) return
+                            if (next != null) next() else finish(mine)
+                        }
+
+                        override fun onCancelled(gestureDescription: GestureDescription?) = finish(mine)
+                    },
+                    handler,
+                )
+            } catch (e: Exception) {
+                false
+            }
+            if (!sent) finish(mine)
+        }
+
+        private fun finish(mine: Int) {
+            if (mine == run) passThrough(false)
+        }
+
+        private fun spot(x: Float, y: Float): Path = Path().apply { moveTo(x.coerceAtLeast(0f), y.coerceAtLeast(0f)) }
+
+        /** The ball's window lets touches through (an injected point on the ball reaches the app) or takes them again. */
+        private fun passThrough(on: Boolean) {
+            if (passing == on) return
+            passing = on
+            val ball = view ?: return
+            val layout = params ?: return
+            layout.flags = if (on) layout.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else layout.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            try {
+                manager?.updateViewLayout(ball, layout)
+            } catch (e: Exception) {
+                // The window is gone.
+            }
+        }
+    }
+
+    private fun isLocked(): Boolean = (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
+
     // ---- The mouse ("The mouse" in docs/design/android-floating-ball.md) ----
 
     /**
-     * One mouse gesture, from the sideways start to the lift. `direction`: the sideways way of the first travel (-1 left, 1 right; the stretch counts
-     * along it). `target`: who has the button once it is down (null before the press, and after a terminal press was lost).
+     * One gesture out of the ball, from the sideways start to the lift. `tool`: the form's ([BallTool]: SELECT reads the screen, MOUSE never does).
+     * `direction`: the sideways way of the first travel (-1 left, 1 right; the stretch counts along it). `target`: who has the button once it is down
+     * (null before the press, and after a terminal press was lost).
      */
-    private inner class Mouse(val fromX: Float, val fromY: Float) {
+    private inner class Mouse(val fromX: Float, val fromY: Float, val tool: BallTool) {
         var direction = 0
         var detached = false
         var dwell = Dwell.IDLE
@@ -726,6 +834,8 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         var sentAt = 0L
         /** When the hover last asked for a read at the cursor without a move (the refresh while still). */
         var hoverAt = 0L
+        /** The Wheel form's pointer outside the terminal: the path recorded from the press, and what the lift injects. */
+        val trail = PointerTrail(density)
     }
 
     /** The whole screen, status bar and cutout included: the cursor may go anywhere on it. */
@@ -749,8 +859,11 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         cancelMouse()
         shots.dismiss() // a selection still shown goes
         animator?.cancel()
-        mouse = Mouse(x, y)
-        shots.beginReads()
+        pointer.stop()
+        val tool = BallTool.of(form)
+        mouse = Mouse(x, y, tool)
+        // Node reads (and the node cache) only for the Normal form's tool; the Wheel form's mouse reads nothing from the screen.
+        if (tool.readsScreen) shots.beginReads()
         view?.mouseOut = true
         showMouseView()
         Choreographer.getInstance().removeFrameCallback(mouseFrame)
@@ -779,14 +892,16 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         aim(m, bx, by, t)
     }
 
-    // The cursor for the ball at (bx, by): kept in the terminal's box after a press there, anywhere on the screen otherwise; outside the terminal the region follows it.
+    // The cursor for the ball at (bx, by): kept in the terminal's box after a press there, anywhere on the screen otherwise; the select tool's region
+    // and the pointer's trail follow it.
     private fun aim(m: Mouse, bx: Float, by: Float, t: Long) {
         val (cx, cy) = geometry.cursorFor(bx, by, area(), m.terminal ?: screen())
         m.cursorX = cx
         m.cursorY = cy
         when (m.target) {
             MouseTarget.TERMINAL -> m.unsent = true
-            MouseTarget.ELSEWHERE -> {
+            MouseTarget.POINTER -> if (m.trail.move(cx, cy, t)) mouseView?.trail = m.trail.points
+            MouseTarget.SELECT -> {
                 if (!m.region && hypot(cx - m.pressX, cy - m.pressY) > MouseRules.DWELL_SLOP * density) {
                     m.region = true
                     m.press?.startRegion()
@@ -794,7 +909,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 }
                 if (m.region) mouseView?.selection = RegionRules.normalize(m.pressX, m.pressY, cx, cy)
             }
-            null -> hoverAt(m, cx, cy)
+            null -> if (m.tool.readsScreen) hoverAt(m, cx, cy)
         }
         mouseView?.let {
             it.ballX = bx
@@ -805,25 +920,36 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
     }
 
-    /** The dwell is over: the button goes down at the cursor, for the page when it is inside T-Agent's terminal, else it locks the element under it. */
+    /**
+     * The dwell is over: the button goes down at the cursor. The Normal form's tool locks the element under it (T-Agent's terminal included); the Wheel
+     * form's mouse goes to the page when the cursor is inside T-Agent's terminal and the page takes it, else it is the pointer, whose path is recorded
+     * from here.
+     */
     private fun press(m: Mouse, t: Long) {
         haptic(Feel.CLICK)
         view?.buttonDown = true
         mouseView?.buttonDown = true
-        val box = FloatBallHub.terminalArea()
-        if (MouseTarget.of(m.cursorX, m.cursorY, box) == MouseTarget.TERMINAL && box != null) {
-            m.terminal = box
-            val (cx, cy) = MouseGeometry.clampInto(m.cursorX, m.cursorY, box)
-            m.cursorX = cx
-            m.cursorY = cy
-            if (FloatBallHub.mouse(MousePhase.DOWN, cx, cy)) {
-                m.target = MouseTarget.TERMINAL
-                m.sentAt = t
-                return
+        if (m.tool == BallTool.MOUSE) {
+            val box = FloatBallHub.terminalArea()
+            var took = false
+            if (MouseTarget.inside(m.cursorX, m.cursorY, box) && box != null) {
+                val (cx, cy) = MouseGeometry.clampInto(m.cursorX, m.cursorY, box)
+                took = FloatBallHub.mouse(MousePhase.DOWN, cx, cy)
+                if (took) {
+                    m.terminal = box
+                    m.cursorX = cx
+                    m.cursorY = cy
+                    m.sentAt = t
+                }
             }
-            m.terminal = null
+            m.target = MouseTarget.at(m.tool, insideTerminal = took || MouseTarget.inside(m.cursorX, m.cursorY, box), pageTook = took)
+            if (m.target == MouseTarget.POINTER) {
+                m.trail.press(m.cursorX, m.cursorY, t)
+                mouseView?.trail = m.trail.points
+            }
+            return
         }
-        m.target = MouseTarget.ELSEWHERE
+        m.target = MouseTarget.SELECT
         m.pressX = m.cursorX
         m.pressY = m.cursorY
         // The lock: the element of the hover's read at this point at once; else the pressed ball and cursor while a read runs, for at most
@@ -870,12 +996,12 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     }
 
     /**
-     * The hover outline at the cursor: none inside T-Agent's terminal (the page has it), else the element of the latest read while the cursor is still
-     * inside it; and a read at the cursor is asked for (the latest point wins).
+     * The Normal form's hover outline at the cursor, everywhere (T-Agent's terminal included: its page's nodes, or the square when the terminal has
+     * none): the element of the latest read while the cursor is still inside it; and a read at the cursor is asked for (the latest point wins).
      */
     private fun hoverAt(m: Mouse, cx: Float, cy: Float) {
         val view = mouseView
-        if (!m.detached || MouseTarget.of(cx, cy, FloatBallHub.terminalArea()) == MouseTarget.TERMINAL) {
+        if (!m.detached || !m.tool.readsScreen) {
             view?.hover = null
             return
         }
@@ -919,7 +1045,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 }
             }
             // The service is not told when a window's content changes: while the cursor hovers still, its point is read again once a REFRESH_MS.
-            if (m.detached && m.target == null && t - m.hoverAt >= HOVER_REFRESH_MS) {
+            if (m.tool.readsScreen && m.detached && m.target == null && t - m.hoverAt >= HOVER_REFRESH_MS) {
                 m.hoverAt = t
                 hoverAt(m, m.cursorX, m.cursorY)
             }
@@ -939,7 +1065,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
     }
 
-    /** The lift (or the system took the touch): the page gets its release, or the region or element is handled ([BallShots]); the ball glides home either way. */
+    /**
+     * The lift (or the system took the touch): the page gets its release, the pointer's tap or drag is played, or the region or element is handled
+     * ([BallShots]); the ball glides home either way.
+     */
     private fun endMouse(x: Float, y: Float, t: Long, cancelled: Boolean) {
         val m = mouse
         if (m == null) {
@@ -950,9 +1079,12 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         mouse = null
         if (cancelled) m.press?.cancel()
         Choreographer.getInstance().removeFrameCallback(mouseFrame)
+        // The pointer's plan: a tap or a drag, or nothing (a lift before the press, a cancelled touch, a press lost).
+        val plan = if (m.target == MouseTarget.POINTER && !cancelled && !m.lost) m.trail.lift(m.cursorX, m.cursorY, t) else null
+        m.trail.cancel()
         when (m.target) {
             MouseTarget.TERMINAL -> FloatBallHub.mouse(if (cancelled) MousePhase.CANCEL else MousePhase.UP, m.cursorX, m.cursorY)
-            MouseTarget.ELSEWHERE, null -> Unit
+            MouseTarget.POINTER, MouseTarget.SELECT, null -> Unit
         }
         view?.let {
             it.buttonDown = false
@@ -960,9 +1092,11 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         }
         removeMouseView()
         goHome(animate = true)
-        // Outside the terminal: the region's screenshot, or the card of the locked element (after the glide home has started: the ball is hidden for
+        // The Wheel form's pointer: played once the touch has really ended ([PointerPlayer] waits, and the ball takes no touches while it plays).
+        if (plan != null) pointer.play(plan)
+        // The Normal form's tool: the region's screenshot, or the card of the locked element (after the glide home has started: the ball is hidden for
         // the capture). The nodes go with the mouse; only the card keeps the chain it shows.
-        if (m.target == MouseTarget.ELSEWHERE && !cancelled && !m.lost) {
+        if (m.target == MouseTarget.SELECT && !cancelled && !m.lost) {
             val press = m.press
             when {
                 m.region -> shots.region(m.pressX, m.pressY, m.cursorX, m.cursorY)
@@ -973,7 +1107,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             }
         }
         // No new node reads; the ones queued (the lock's, the region's text) finish first.
-        shots.endReads()
+        if (m.tool.readsScreen) shots.endReads()
     }
 
     /** Ends a mouse that is out without a click (rotation, the ball hidden, the service stopping): the page gets its cancel. */
@@ -981,7 +1115,8 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         val m = mouse ?: return
         mouse = null
         m.press?.cancel()
-        if (::shots.isInitialized) shots.endReads()
+        m.trail.cancel()
+        if (::shots.isInitialized && m.tool.readsScreen) shots.endReads()
         Choreographer.getInstance().removeFrameCallback(mouseFrame)
         if (m.target == MouseTarget.TERMINAL) FloatBallHub.mouse(MousePhase.CANCEL, m.cursorX, m.cursorY)
         view?.let {
@@ -1000,6 +1135,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 it.selection = null
                 it.hover = null
                 it.locked = null
+                it.trail = null
             }
             return
         }

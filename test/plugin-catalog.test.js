@@ -89,7 +89,7 @@ test('a page has its sections: features without Every device, built-in ones that
   assert.deepEqual(of('feature:learn').removable, true);
   assert.deepEqual(of('widget'), { settings: ['notifier-config', 'widget-language'], devices: true, device: ['widget-enabled'], removable: false, builtIn: true });
   assert.deepEqual(of('claude').device, ['listeners']);
-  assert.deepEqual(of('word-count'), { settings: [], devices: true, device: [], removable: true, builtIn: false });
+  assert.deepEqual(of('word-count'), { settings: [], devices: true, device: ['listeners'], removable: true, builtIn: false }, 'a listener is set up on each machine');
   assert.deepEqual(of('my-dev'), { settings: ['notifier-config'], devices: false, device: [], removable: true, builtIn: false });
   assert.equal(pageSections(null), null);
   // Every moved part names its page, and the page names agree with settings-tabs.mjs.

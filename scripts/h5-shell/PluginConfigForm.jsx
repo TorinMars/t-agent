@@ -11,7 +11,7 @@ import { BASE } from './attention-feed.mjs';
 import { SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { fieldHelp, fieldShown, formFromConfig, formProblem, helpParts, numberInput, valuesFromForm } from './plugin-config-model.mjs';
 
-// The settings of one notifier on its page in Settings → Plugin management (PluginSettings.jsx): the enable switch, the form drawn from the
+// The settings of one notifier on its page in Settings › Plugin market (PluginPage.jsx, PluginSettings.jsx): the enable switch, the form drawn from the
 // manifest's `config` schema, Save and Test; read when the page opens. Server side: GET/PUT /api/attention/plugins/:name/config and
 // POST /api/attention/plugins/:name/test (services/attention-notify.js). The form echoes the values in effect (defaults filled in); secrets
 // never come back from the server: their field starts empty, "Saved; leave empty to keep it" says one is saved, and only a typed value is sent.

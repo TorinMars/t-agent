@@ -94,7 +94,7 @@ function Part({ part, entry, ctx, onOpen }) {
       const listener = listenerOf(ctx, entry.name);
       return (
         <InTab part={part}>
-          <Section id="listeners" title="Claude hooks" aside={<ScopeLabel />}>
+          <Section id="listeners" title={entry.name === 'claude' ? 'Claude hooks' : 'Login and hooks'} aside={<ScopeLabel />}>
             {listener ? <ListenerPage listener={listener} onChanged={ctx.reload} /> : <Hint>{ctx.loaded ? t('This plugin was not found on this Client.') : t('Loading…')}</Hint>}
           </Section>
         </InTab>

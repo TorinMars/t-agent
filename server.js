@@ -271,7 +271,7 @@ app.use('/api/fs', require('./routes/fs-read').createFsReadRouter());
 app.use('/api/peer-fs', peerFsRoutes.createPeerFsSettingsRouter());
 // The "Company computer" flag of this machine (GET / PUT /api/device-tier, routes/device-tier.js), behind the login like every setting.
 app.use('/api/device-tier', require('./routes/device-tier').createDeviceTierRouter());
-// Settings → Plugin management → Browser extension: paired browsers, pairing codes, rename and remove.
+// Settings → Plugin market → Browser extension: paired browsers, pairing codes, rename and remove.
 app.use('/api/browser-ext', browserExtRoutes.createBrowserPageRouter({ bridge: () => browserBridge, localUrl: () => attentionLocalUrl }));
 // A base line of Release 2 (browser requests).
 app.use('/api/browser-approvals', require('./routes/browser-approvals').createBrowserApprovalsPageRouter());

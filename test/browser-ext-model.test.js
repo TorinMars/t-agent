@@ -1,4 +1,4 @@
-// The pure parts of Settings → Plugin management → Browser extension (scripts/h5-shell/browser-ext-model.mjs).
+// The pure parts of Settings → Plugin market → Browser extension (scripts/h5-shell/browser-ext-model.mjs).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');

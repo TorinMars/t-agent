@@ -2631,7 +2631,7 @@ I18n.add({
   "The text is over 256 KiB": "文本超过 256 KiB",
   "Copied by the former rules and skills sync": "由以前的规则和技能同步复制",
   "A skill folder that the former rules and skills sync copied is never overwritten here. Delete the folder to install T-Agent’s own copy.": "以前的规则和技能同步复制过来的技能文件夹不会在这里被覆盖。删除这个文件夹后，才能安装 T-Agent 自己的副本。",
-  // Settings "Plugin management" -> "Agent skills" (scripts/h5-shell/AgentSkillsSettings.jsx), its pointer in T-Attention, and the tcli switch of the upload.
+  // Settings "Claude" -> "Agent skills" (scripts/h5-shell/AgentSkillsSettings.jsx), its pointer in T-Attention, and the tcli switch of the upload.
   "Agent skills": "智能体技能",
   // "Skills on every device" (scripts/h5-shell/WantedSkills.jsx, wanted-skills.mjs) and the status lines of "Agent skills" and the Browser extension switch.
   "Skills on every device": "在每台设备上安装的 Skills",
@@ -3536,6 +3536,7 @@ I18n.add({
   "bell": "铃声",
   "hooks": "钩子",
   "Claude hooks": "Claude 钩子",
+  "Login and hooks": "登录和钩子",
   "plugin": "插件",
   "learn": "学习",
   "english": "英语",
@@ -3899,14 +3900,9 @@ I18n.add({
   "What T-Agent uses when it starts a Claude session on any device.": "T-Agent 在任何设备上启动 Claude 会话时用的设置。",
   "Defaults for new sessions, shared rules, skills": "新会话的默认值、共享规则、skills",
   "Plugin market": "插件市场",
-  "Plugin settings shared by every device. Each device installs plugins in its Plugin management.": "所有设备共用的插件设置。每台设备在自己的“插件管理”里安装插件。",
-  "VS Code, browser extension, T-Attention, English learning": "VS Code、浏览器扩展、T-Attention、英语学习",
   "Info": "信息",
   "This device: its name, whether it is a company computer, its working directory and its version.": "这台设备：名称、是否公司电脑、默认工作目录和版本。",
   "Name, company computer, working directory, version": "名称、公司电脑、工作目录、版本",
-  "Plugin management": "插件管理",
-  "Install and remove plugins on this device, and what is installed on it.": "在这台设备上安装和卸载插件，以及已经装了什么。",
-  "Plugin market, installed": "插件市场、已安装",
   "Sound and vibration": "声音和震动",
   "How the page’s keys and reminders feel and sound on this device.": "这台设备上页面按键的震动和提醒的声音。",
   "Key vibration, reminder sound": "按键震动、提醒音",

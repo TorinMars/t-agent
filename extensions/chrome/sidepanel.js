@@ -614,7 +614,7 @@ function connectionView() {
   const c = state.connection, pairing = c.status === 'needs pairing';
   return [h('div', { class: 'empty' }, h('span', { class: 'disc' }, icon(pairing ? 'lock' : 'terminal', 28)),
     h('div', { class: 'big', role: 'status' }, pairing ? 'This browser is not paired with T-Agent' : 'Not connected to T-Agent'),
-    h('div', { class: 'intro' }, pairing ? 'Pair it with a code from T-Agent Settings → Plugin management → Browser extension.' : `Status: ${c.status || 'disconnected'}. It reconnects by itself.`),
+    h('div', { class: 'intro' }, pairing ? 'Pair it with a code from T-Agent Settings → Plugin market → Browser extension.' : `Status: ${c.status || 'disconnected'}. It reconnects by itself.`),
     btn('Pair / settings', 'outline', () => chrome.runtime.openOptionsPage(), { fid: 'pair' }))];
 }
 

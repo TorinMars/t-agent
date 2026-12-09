@@ -1,4 +1,4 @@
-// The small pure parts of Settings → Plugin management → Browser extension (BrowserExtSettings.jsx), tested in test/browser-ext-model.test.js.
+// The small pure parts of Settings → Plugin market → Browser extension (BrowserExtSettings.jsx), tested in test/browser-ext-model.test.js.
 
 // "ABCD EFGH" for reading and typing; the copied text has no space.
 export const pairCodeText = code => (typeof code === 'string' && code.length === 8 ? `${code.slice(0, 4)} ${code.slice(4)}` : String(code || ''));

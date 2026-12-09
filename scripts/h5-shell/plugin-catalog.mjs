@@ -183,7 +183,9 @@ export function pageSections(entry) {
   const builtIn = BUILT_IN[entry.id];
   if (builtIn && entry.builtIn) return { settings: [...builtIn.settings], devices: true, device: [...builtIn.device], removable: false, builtIn: true };
   const settings = entry.kind === 'notifier' && entry.installed ? ['notifier-config'] : [];
-  const device = entry.kind === 'vscode' && entry.installed ? ['vscode-install'] : [];
+  // A listener of the market is set up on each machine like the Claude listener (its login and hooks): This device; a VS Code extension is installed into
+  // this machine's VS Code.
+  const device = !entry.installed ? [] : entry.kind === 'vscode' ? ['vscode-install'] : entry.kind === 'listener' ? ['listeners'] : [];
   return { settings, devices: Boolean(entry.shared), device, removable: entry.installed, builtIn: false };
 }
 

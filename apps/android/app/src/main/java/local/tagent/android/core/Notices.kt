@@ -70,7 +70,7 @@ object Notices {
     const val MODE_MESSAGE = "message"
     const val MODE_CALL = "call"
 
-    /** The long poll's address: `<base>/api/android-notices?wait=25` with `after` once a seq is known. */
+    /** The long poll's address: `<base>/api/android-notices?wait=<s>` with `after` once a seq is known; the service asks the wait of [PollWait]. */
     fun pollUrl(base: String, after: Long?, waitSeconds: Int = 25): String =
         base.trimEnd('/') + "/api/android-notices?" + (if (after != null) "after=$after&" else "") + "wait=$waitSeconds"
 

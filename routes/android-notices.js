@@ -2,7 +2,7 @@
 // same-origin rule of the other /api routes. See "Notifications" in docs/design/android-app.md.
 //
 //  - GET /api/android-notices?after=<seq>&wait=<s>   a long poll. Answers at once with the notices after `after` (oldest first); with none it waits up to
-//    `wait` seconds (0 to 30, default 0) for the next one, then answers { notices: [], seq }. `after` ahead of the latest seq (the server restarted)
+//    `wait` seconds (0 to 600, a larger number is cut to 600; default 0) for the next one, then answers { notices: [], seq }. `after` ahead of the latest seq (the server restarted)
 //    answers { reset: true, seq }; without `after` (a first poll) { notices: [], seq }, so the app joins at the present. A closed request frees its waiter.
 //    A request from the app (user agent T-AgentAndroid/<version>, device name in X-T-Agent-Device) also notes that an app is connected.
 //  - GET /api/android-notices/devices   { devices: [{ name, app_version, connected, last_seen }] } for the notifier card of the page.

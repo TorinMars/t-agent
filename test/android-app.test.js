@@ -268,8 +268,11 @@ test('notifications: a foreground service of the type remoteMessaging keeps a lo
   const service = read(path.join(KOTLIN, 'NotificationService.kt'));
   assert.doesNotMatch(service, /WakeLock|PowerManager/);
   assert.match(service, /FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING/);
-  assert.match(service, /Notices\.pollUrl\(base, NoticeSeq\.after\(saved\)\)/);
-  assert.match(service, /readTimeoutMs = 35_000/);
+  // The wait is learnt per kind of network (core/PollWait.kt), and the read time-out follows it; a change of the default network ends the open poll.
+  assert.match(service, /Notices\.pollUrl\(base, NoticeSeq\.after\(saved\), asked\)/);
+  assert.match(service, /readTimeoutMs = PollWait\.readTimeoutMs\(asked\)/);
+  assert.match(service, /registerDefaultNetworkCallback/);
+  assert.match(service, /PollWait\.Outcome\.NETWORK_CHANGED/);
   assert.match(service, /X-T-Agent-Device/);
   assert.match(service, /"T-AgentAndroid\/" \+ BuildConfig\.VERSION_NAME/);
   assert.match(service, /CookieManager\.getInstance\(\)\.getCookie\(base\)/);

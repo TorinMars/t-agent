@@ -1,0 +1,144 @@
+package local.tagent.android
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import local.tagent.android.core.PowerCounts
+import local.tagent.android.core.PowerWait
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * The counters of the Battery section ("Battery" in docs/design/android-app.md; the lines are made by core/PowerReport.kt). In memory, a few atomic adds
+ * where the work happens, and one tiny record in a preferences file of its own, written when the screen turns off, when a service stops and when the
+ * section is shown, so they cost nothing measurable. Per phone (scope device): they describe this phone's radio, screen and services.
+ * It also watches the screen (on and off), only to count the time with the screen off: one broadcast per change, registered once per process.
+ */
+object PowerCounters {
+    private const val FILE = "tagent_power"
+    private const val KEY = "counters"
+
+    private val since = AtomicLong(0)
+    private val polls = AtomicLong(0)
+    private val pollHeldMs = AtomicLong(0)
+    private val pollCuts = AtomicLong(0)
+    private val networkChanges = AtomicLong(0)
+    private val rowPosts = AtomicLong(0)
+    private val rowSkipped = AtomicLong(0)
+    private val coreStarts = AtomicLong(0)
+    private val coreEnded = AtomicLong(0)
+    private val skipEvents = AtomicLong(0)
+    private val skipScans = AtomicLong(0)
+    private val skipContentOn = AtomicLong(0)
+    private val pagePauses = AtomicLong(0)
+    private val screenOffMs = AtomicLong(0)
+
+    @Volatile private var loaded = false
+    @Volatile private var store: PrefsStore? = null
+    /** When the screen went off (elapsed realtime), or 0 while it is on. */
+    @Volatile private var screenOffAt = 0L
+    @Volatile private var watching = false
+
+    /** The live connection's wait now, set by NotificationService after each poll; null while it does not run. */
+    @Volatile var wait: PowerWait? = null
+
+    /** What the Skip ads service asks for now ("window changes", "window and content changes"); null while it is not connected. */
+    @Volatile var skipAdsAsks: String? = null
+
+    /** Reads the saved record once per process and starts watching the screen. Safe to call often, from any thread with a context. */
+    fun init(context: Context) {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            val prefs = PrefsStore(context.applicationContext, FILE)
+            store = prefs
+            val saved = PowerCounts.decode(prefs.getString(KEY))
+            // What was counted in this process before the record was read (the Skip ads service counts without reading it) is added to it.
+            if (saved != null) set(saved.plus(snapshot())) else since.set(System.currentTimeMillis())
+            loaded = true
+        }
+        watchScreen(context.applicationContext)
+    }
+
+    private fun set(counts: PowerCounts) {
+        since.set(counts.sinceMs)
+        polls.set(counts.polls); pollHeldMs.set(counts.pollHeldMs); pollCuts.set(counts.pollCuts); networkChanges.set(counts.networkChanges)
+        rowPosts.set(counts.rowPosts); rowSkipped.set(counts.rowSkipped); coreStarts.set(counts.coreStarts); coreEnded.set(counts.coreEnded)
+        skipEvents.set(counts.skipEvents); skipScans.set(counts.skipScans); skipContentOn.set(counts.skipContentOn); pagePauses.set(counts.pagePauses)
+        screenOffMs.set(counts.screenOffMs)
+    }
+
+    fun snapshot(): PowerCounts = PowerCounts(
+        since.get(), polls.get(), pollHeldMs.get(), pollCuts.get(), networkChanges.get(), rowPosts.get(), rowSkipped.get(), coreStarts.get(), coreEnded.get(),
+        skipEvents.get(), skipScans.get(), skipContentOn.get(), pagePauses.get(), screenOffMs.get(),
+    )
+
+    /** The current stretch with the screen off, in ms (0 while it is on). */
+    fun screenOffNowMs(): Long = screenOffAt.let { if (it == 0L) 0L else SystemClock.elapsedRealtime() - it }
+
+    /** Writes the record (a few dozen bytes, `apply`: no wait). */
+    fun save() {
+        store?.putString(KEY, snapshot().encode())
+    }
+
+    /** Starts the counting again from now. */
+    fun reset() {
+        set(PowerCounts(sinceMs = System.currentTimeMillis()))
+        if (screenOffAt != 0L) screenOffAt = SystemClock.elapsedRealtime()
+        save()
+    }
+
+    fun poll(heldMs: Long, cut: Boolean, networkChanged: Boolean) {
+        polls.incrementAndGet()
+        pollHeldMs.addAndGet(heldMs.coerceAtLeast(0L))
+        if (cut) pollCuts.incrementAndGet()
+        if (networkChanged) networkChanges.incrementAndGet()
+    }
+
+    fun rowPosted() { rowPosts.incrementAndGet() }
+    fun rowLeftOut() { rowSkipped.incrementAndGet() }
+    fun coreStarted() { coreStarts.incrementAndGet() }
+    fun coreEndedByItself() { coreEnded.incrementAndGet() }
+    fun skipEvent() { skipEvents.incrementAndGet() }
+    fun skipScan() { skipScans.incrementAndGet() }
+    fun skipContentWindow() { skipContentOn.incrementAndGet() }
+    fun pagePaused() { pagePauses.incrementAndGet() }
+
+    private fun watchScreen(app: Context) {
+        if (watching) return
+        synchronized(this) {
+            if (watching) return
+            watching = true
+        }
+        val power = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (power != null && !power.isInteractive) screenOffAt = SystemClock.elapsedRealtime()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent?) {
+                when (intent?.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        if (screenOffAt == 0L) screenOffAt = SystemClock.elapsedRealtime()
+                        save()
+                    }
+                    Intent.ACTION_SCREEN_ON -> {
+                        val off = screenOffAt
+                        screenOffAt = 0L
+                        if (off != 0L) screenOffMs.addAndGet(SystemClock.elapsedRealtime() - off)
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        try {
+            // System broadcasts reach a receiver that is not exported.
+            ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        } catch (e: RuntimeException) {
+            watching = false
+        }
+    }
+}

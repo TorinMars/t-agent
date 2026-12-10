@@ -1085,6 +1085,19 @@
     ui.set({ learnOpen: true, ...(typeof view === 'string' && LEARN_VIEWS.test(view) ? { learnTarget: { view, seq: ++learnSeq } } : {}) });
   };
   ui.actions.closeLearn = () => ui.set({ learnOpen: false });
+  // The Prototypes page (scripts/h5-shell/Prototypes.jsx, a destination of the rail and the bottom navigation; "The page" in docs/design/prototypes.md).
+  // `target`: { id, screen? } opens that prototype in the viewer (the link /h5?proto=<id>&screen=<id>); Prototypes opens it once and clears protoTarget. A column
+  // pane has no such page. Opening it closes the Learn page, which lies in the same place.
+  let protoSeq = 0;
+  ui.actions.openPrototypes = target => {
+    if (PANE) return;
+    const id = target && typeof target === 'object' && /^pr-[a-z0-9]{10}$/.test(target.id) ? target.id : '';
+    const screen = id && typeof target.screen === 'string' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(target.screen) ? target.screen : '';
+    ui.set({ protoOpen: true, learnOpen: false, ...(id ? { protoTarget: { id, screen, seq: ++protoSeq } } : {}) });
+  };
+  ui.actions.closePrototypes = () => ui.set({ protoOpen: false, protoTarget: null, protoViewer: false });
+  // The open viewer closes itself (Prototypes.jsx replaces this while it is mounted: its state is the component's); the back layer of entry.jsx calls it.
+  ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false });
   // The switch is one choice for every device and engine (GET /api/learn/enabled, written by Settings → Plugin market → English learning). It is read at start, when the tab becomes
   // visible or gets the focus (at most every 3 s) and every 60 s while visible, so a change made on another device shows without a reload. A failed read keeps what was known
   // (an older server without the route: on). Turned off, the Learn page closes and its destination goes from the rail and the bottom navigation.
@@ -5365,6 +5378,17 @@
       try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
       // Once the switch is known: a link into Learn opens Sessions (the page as it is) while English learning is off.
       if (LEARN_VIEWS.test(learnView)) void learnEnabledFirst.then(() => ui.actions.openLearn(learnView === 'coach' ? 'chat' : learnView));
+    }
+    // Or with a link to a prototype (?proto=pr-xxxxxxxxxx&screen=cart, the link `tcli proto` prints): the Prototypes page opens on it. Taken out of the address at
+    // once, like openTerminal; an id that is not one opens the list.
+    if (!PANE && query.has('proto')) {
+      const protoId = query.get('proto') || '';
+      const protoScreen = query.get('screen') || '';
+      query.delete('proto');
+      query.delete('screen');
+      const rest = query.toString();
+      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
+      setTimeout(() => ui.actions.openPrototypes({ id: protoId, screen: protoScreen }), 0);
     }
     // Or with a link to a part of Settings (?settings=android-app): the settings sheet opens on that group or part (openSettings; an id it does not know shows the
     // sheet as it is). ?settings=service is the phone apps' "Service settings" when they load the page: the sheet as it is, also inside the app. Taken out of the

@@ -281,6 +281,9 @@ function infoHandler(req, res) {
       // attention:prompt-delivery: POST /v1/attention/prompt-runs, GET and DELETE /v1/attention/prompt-runs/:id (a prompt of the main engine's scheduled task for a
       // session here: it waits for the session to be idle and continues the conversation in a new session when the old one is gone). Without it the main sends at once.
       require('../services/attention-schedule').PROMPT_DELIVERY_CAPABILITY,
+      // tcli:sessions: GET /v1/tcli/sessions?all=1&task=<id> (the sessions of this engine for `tcli session` on a linked engine, which then sends a message
+      // through prompt-runs above; "tcli session" in docs/design/tcli.md). Without it that engine says this one needs an update.
+      require('../services/session-directory').CAPABILITY,
       // attention:pause: POST /v1/attention/:id/pause and /resume and POST /:id/stop-waiting; attention:bound: GET /v1/attention/bound and POST /session-deleted
       // (the prompt schedules bound to sessions, "Deleting a session" in docs/design/attention-prompt-schedules.md). The proxy answers 501 for an engine without them.
       require('../services/attention-schedule').PAUSE_CAPABILITY,
@@ -315,6 +318,9 @@ function infoHandler(req, res) {
       // attention:main: the T-Attention tasks live on the main engine (services/attention-main.js): the engine takes part, so it goes through the main one when
       // another engine is marked, and serves the others when it is. Listed with the home of personal data.
       ...(require('../services/settings-sync').syncEnabled() ? [require('../services/attention-main').CAPABILITY] : []),
+      // prototypes:home: the UI prototypes live on the main engine (services/prototype-home.js): the engine serves them to the others when it is the main one.
+      // Listed with the home of personal data; without it an engine that is marked as main is treated as no main for prototypes.
+      ...(require('../services/settings-sync').syncEnabled() ? [require('../services/prototype-home').CAPABILITY] : []),
       // attention:copy: GET|PUT /v1/attention-copy and POST /v1/attention-copy/pull (routes/attention-copy.js), the read copies of every linked engine's
       // T-Attention items (link tokens only). A linked service without it is read live, as before. Off with SETTINGS_SYNC_ENABLED=false or ATTENTION_COPY_ENABLED=false.
       ...(require('../services/attention-copy').syncEnabled() ? [require('../services/attention-copy').CAPABILITY] : []),
@@ -710,6 +716,12 @@ router.put('/vscode/settings', requireEngineAuth('engine:admin'), express.json({
 });
 // The proxied VS Code (Contract B); its WebSocket upgrade is in server.js.
 router.use('/vscode/web', vscodeWebEngine.createVscodeWebEngineRouter());
+
+// The sessions of this engine for `tcli session` on a linked engine ("tcli session" in docs/design/tcli.md; services/session-directory.js): the tasks of the token's
+// principal that the link may see, their terminals with agent, state and last activity; `all=1` adds archived tasks and deleted agent terminals, `task=<id>` one task.
+router.get('/tcli/sessions', requireEngineAuth('terminal:execute'), require('../services/session-directory').engineSessionsHandler({
+  directory: () => require('../services/session-directory').getSessionDirectory(), owner: principal, visible: (req, rows) => visibleTo(req, rows, row => row.id),
+}));
 
 router.get('/terminal-activity', requireEngineAuth('terminal:execute'), (req, res) => {
   // `?kinds=1`: { activity, waiting_kind } ("Two waiting kinds" in docs/design/terminals.md); without it the bare activity, as older Clients read it.

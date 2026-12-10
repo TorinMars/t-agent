@@ -4,16 +4,20 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.view.View
 import androidx.core.content.ContextCompat
+import local.tagent.android.core.Area
 import local.tagent.android.core.BallEdge
 import local.tagent.android.core.BallLook
+import local.tagent.android.core.LineLook
 
 /**
  * The drawing of the floating ball ("Look" in docs/design/android-floating-ball.md), after the user's first picture (2026-12-10): a slate disc with a light
  * ring just inside its edge. While the connection is not working the ring is orange or red ([edge], "Status on the edge"). All drawn as vectors on the
  * canvas with [BallLook]'s sizes (no bitmap, sharp at every density), in a window of [WINDOW_DP] (the touch box) with the [BALL_DP] ball in its middle.
- * No marks. Touches are FloatBallService's.
+ * No marks. Touches are FloatBallService's. While the ball rests at the left or right screen edge it is a thin line instead ([lineBar], [drawLine]; "Look"
+ * in the design document), in a narrow window of its own.
  */
 class BallView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
@@ -60,11 +64,26 @@ class BallView(context: Context) : View(context) {
             invalidate()
         }
 
+    /**
+     * The bar of the line, in this view's coordinates ([LineLook.bar]), while the ball rests at an edge; null: the ball is drawn. The line takes the
+     * [edge]'s colour like the ball's ring. No animation: one redraw per change.
+     */
+    var lineBar: Area? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
     override fun onDraw(canvas: Canvas) {
+        lineBar?.let {
+            drawLine(context, canvas, paint, it, density, edge)
+            return
+        }
         val fill = when {
             buttonDown -> ContextCompat.getColor(context, R.color.notice)
             touched || moving -> DISC_TOUCHED
@@ -92,13 +111,35 @@ class BallView(context: Context) : View(context) {
             val width = BallLook.ringWidth(edge)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = width * scale
-            paint.color = when (edge) {
-                BallEdge.NONE -> RING
-                BallEdge.ORANGE -> ContextCompat.getColor(context, R.color.ball_edge_orange)
-                BallEdge.RED -> ContextCompat.getColor(context, R.color.ball_edge_red)
-            }
+            paint.color = edgeColor(context, edge)
             canvas.drawCircle(x, y, (BallLook.ringOuter - width / 2f) * scale, paint)
             paint.style = Paint.Style.FILL
+        }
+
+        /**
+         * The line in [bar] (px, from [LineLook.bar]), [scale] px per dp: a round-ended bar in the light colour, or the [edge]'s orange or red, with a dark
+         * outline just outside it (stroked on the bar's grown edge, so the fill's see-through light never mixes with the dark).
+         */
+        fun drawLine(context: Context, canvas: Canvas, paint: Paint, bar: Area, scale: Float, edge: BallEdge) {
+            val rect = RectF(bar.left, bar.top, bar.right, bar.bottom)
+            val radius = LineLook.radiusPx(scale)
+            paint.style = Paint.Style.FILL
+            paint.color = withAlpha(edgeColor(context, edge), LineLook.fillAlpha(edge))
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            val half = LineLook.OUTLINE_DP * scale / 2f
+            rect.inset(-half, -half)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = LineLook.OUTLINE_DP * scale
+            paint.color = LINE_OUTLINE
+            canvas.drawRoundRect(rect, radius + half, radius + half, paint)
+            paint.style = Paint.Style.FILL
+        }
+
+        /** The light ring's colour, or the state's orange or red. */
+        private fun edgeColor(context: Context, edge: BallEdge): Int = when (edge) {
+            BallEdge.NONE -> RING
+            BallEdge.ORANGE -> ContextCompat.getColor(context, R.color.ball_edge_orange)
+            BallEdge.RED -> ContextCompat.getColor(context, R.color.ball_edge_red)
         }
 
         fun withAlpha(color: Int, alpha: Float): Int = Color.argb((alpha * 255).toInt(), Color.red(color), Color.green(color), Color.blue(color))
@@ -123,6 +164,9 @@ class BallView(context: Context) : View(context) {
 
         /** The light ring: the picture's near-white. */
         val RING = Color.parseColor("#E3E8F0")
+
+        /** The line's dark outline ([LineLook.OUTLINE_RGB]). */
+        val LINE_OUTLINE = Color.rgb(LineLook.OUTLINE_RGB shr 16 and 0xFF, LineLook.OUTLINE_RGB shr 8 and 0xFF, LineLook.OUTLINE_RGB and 0xFF)
 
         /** The card's and the compact bar's colours (BallShots): the dark theme's surface at 6 dp of elevation, its edge, text and muted text. */
         val SURFACE = Color.parseColor("#2D2D2D")

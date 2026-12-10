@@ -6,6 +6,7 @@ const DOUBLE_TAP_MS = 320;
 const EDGE = 40; // px from the canvas edge where a dragged topic scrolls the map
 const EDGE_SPEED = 6;
 
+const onRect = (r, p) => p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
 const topicOf = el => (el && el.closest ? el.closest('.me-tpc') : null);
 const insideOf = (node, other) => { for (let n = other; n; n = n.parent) if (n === node) return true; return false; };
 
@@ -141,10 +142,17 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd 
   }
 
   function tap() {
-    const { topic, selectedBefore } = press;
+    const { topic, selectedBefore, last } = press;
     reset();
     if (editing()) { finishEdit(); return; }
     if (!topic || !topic.nodeObj) { mind.clearSelection(); return; }
+    // A tap on the picture of a topic selects it, like a click with a mouse (the library does not edit on a click outside the text either): the text is edited
+    // by a tap on the text, and the picture has its own tools while its topic is selected ("Pictures on topics" in docs/design/mind-maps.md).
+    if (topic.image && topic.image.isConnected && last && onRect(topic.image.getBoundingClientRect(), last)) {
+      lastTap = { time: 0, id: null };
+      if (!mind.currentNodes.includes(topic) || mind.currentNodes.length > 1) mind.selectNode(topic);
+      return;
+    }
     const now = Date.now();
     const double = lastTap.id === topic.nodeObj.id && now - lastTap.time < DOUBLE_TAP_MS;
     lastTap = { time: now, id: topic.nodeObj.id };

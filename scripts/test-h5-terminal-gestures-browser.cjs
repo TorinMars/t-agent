@@ -202,14 +202,14 @@ const probe = page => page.evaluate(() => {
       await pan(200, 300, 25, 120);
       assert.equal((await probe(page)).offset, sideways, 'a pan that leans down does not move sideways');
       assert.ok(await topLine() < wideTop, '... and scrolls the history');
-      // A vertical drag that starts on the mouse handle scrolls (pulled up: older lines) and never pans the wide screen.
+      // A vertical drag that starts on the mouse handle scrolls (the finger moving up: older lines, 3 times its travel) and never pans the wide screen.
       {
         const at = await handleAt();
         const top0 = await topLine();
         await touch('touchStart', at.x, at.y);
         for (let i = 1; i <= 5; i++) { await touch('touchMove', at.x, at.y - i * 16); await page.waitForTimeout(16); }
         await page.waitForFunction(top => { const row = document.querySelector('.h5-xterm:not([hidden]) .xterm-rows > div'); const n = Number((/^line (\d+)/.exec(row.textContent.trim()) || [])[1] || 0); return n && n < top; }, top0, { timeout: 8000 })
-          .catch(() => assert.fail('a pull up on the handle scrolls to older lines'));
+          .catch(() => assert.fail('a drag up on the handle scrolls to older lines'));
         await touch('touchEnd');
         await page.waitForFunction(() => !window.__h5HandleScrolling());
         assert.equal((await probe(page)).offset, sideways, 'a vertical drag on the handle does not move the wide screen sideways');
@@ -275,12 +275,12 @@ const probe = page => page.evaluate(() => {
       });
       const at = await handleAt();
       await touch('touchStart', at.x, at.y);
-      for (let i = 1; i <= 5; i++) { await touch('touchMove', at.x, at.y + i * 20); await page.waitForTimeout(16); }
+      for (let i = 1; i <= 5; i++) { await touch('touchMove', at.x, at.y - i * 20); await page.waitForTimeout(16); }
       await page.waitForFunction(count => window.sockets.at(-1).sent.filter(item => /^\x1b\[<6[45];/.test(item)).length >= count, before + 3, { timeout: 8000 });
       await touch('touchEnd');
       const pulledFull = (await probe(page)).sent.filter(item => /^\x1b\[<6[45];/.test(item)).slice(before);
       const pulled = pulledFull.map(item => item.slice(3, 5));
-      assert.ok(pulled.length >= 3 && pulled.every(code => code === '65'), `pulling the handle down in Wide mode sends wheel-down reports (${pulled.join(',')})`);
+      assert.ok(pulled.length >= 3 && pulled.every(code => code === '64'), `dragging the handle up in Wide mode sends wheel-up reports (${pulled.join(',')})`);
       for (const item of pulledFull) {
         const [, col, row] = /^\x1b\[<6[45];(\d+);(\d+)M$/.exec(item).map(Number);
         assert.ok(Math.abs(col - cells.col) <= 1 && Math.abs(row - cells.row) <= 1, `the wheel report points at the middle of the visible terminal (${col};${row}, expected about ${cells.col};${cells.row})`);

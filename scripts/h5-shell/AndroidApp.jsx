@@ -36,10 +36,15 @@ export const megabytes = size => `${(Math.max(0, Number(size) || 0) / (1024 * 10
 export const FETCH_POLL_MS = 3000;
 export const FETCH_ERROR_POLL_MS = 20000;
 
-// "Getting the app of this version from GitHub…", with "12.0 MB of 29.0 MB" once the engine knows the bytes.
-const fetchingText = apk => (Number(apk.fetch_total) > 0 && Number.isFinite(Number(apk.fetch_received))
-  ? t(`Getting the app of this version from GitHub… ${megabytes(apk.fetch_received)} of ${megabytes(apk.fetch_total)}`)
-  : t('Getting the app of this version from GitHub…'));
+// "Getting the app of this version from GitHub…", with "12.0 MB of 29.0 MB" once the engine knows the bytes. A delta (`fetch_size`: the whole app, larger
+// than the bytes to fetch) says it fetches only the changed parts ("Delta updates" in docs/design/android-app-delta.md).
+export const fetchingText = apk => {
+  if (!(Number(apk.fetch_total) > 0 && Number.isFinite(Number(apk.fetch_received)))) return t('Getting the app of this version from GitHub…');
+  if (Number(apk.fetch_size) > Number(apk.fetch_total)) {
+    return t(`Getting the changed parts of the app from GitHub… ${megabytes(apk.fetch_received)} of ${megabytes(apk.fetch_total)} (the app is ${megabytes(apk.fetch_size)})`);
+  }
+  return t(`Getting the app of this version from GitHub… ${megabytes(apk.fetch_received)} of ${megabytes(apk.fetch_total)}`);
+};
 
 // The engine's `release_url`: the GitHub Release page of its version (the way to the app by hand), or null when it gave none or not a GitHub page.
 export const releasePageUrl = apk => {

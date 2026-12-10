@@ -287,7 +287,8 @@ test('android: no user-facing English literals in the Kotlin', () => {
         if (/[A-Za-z]{2}/.test(match[1].replace(/\$\{[^}]*\}|\$\w+/g, ''))) offenders.push(`${relative}:${index + 1}: ${match[0]}`);
       }
       if (!relative.startsWith('core/') || CORE_DATA.has(relative.slice(5)) || CORE_DATA_LINES.some(rule => rule.test(line))) return;
-      if (/\b(?:Log\.[diwev]|log|appLog|throw|require|check|error)\(|Exception\(/.test(line)) return;
+      // DeltaRefused(reason): the reason of a delta update that is given up (the download then falls back to the whole file), never shown.
+      if (/\b(?:Log\.[diwev]|log|appLog|throw|require|check|error)\(|Exception\(|DeltaRefused\(/.test(line)) return;
       for (const literal of line.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
         const words = literal[1].replace(/\$\{[^}]*\}|\$\w+/g, ' ');
         if (/[A-Za-z]{2,}[ ,:;!?']+[A-Za-z]{2,}[ ,:;!?']+[A-Za-z]{2,}/.test(words) && !/^(?:https?:|\(function)/.test(literal[1])) offenders.push(`${relative}:${index + 1}: "${literal[1]}"`);

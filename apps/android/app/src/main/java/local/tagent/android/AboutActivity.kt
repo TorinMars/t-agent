@@ -3,6 +3,7 @@ package local.tagent.android
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.text.format.Formatter
 import android.view.View
 import android.webkit.CookieManager
 import android.widget.TextView
@@ -132,7 +133,8 @@ class AboutActivity : SettingsScreen() {
             UpdateCheckState.AVAILABLE -> Triple(CheckAction.UPDATE, getString(R.string.settings_update, version), getString(R.string.settings_check_available, version))
             UpdateCheckState.DOWNLOADED -> Triple(
                 CheckAction.INSTALL, getString(R.string.settings_update_install_now),
-                getString(R.string.settings_check_downloaded, version) + (Updater.get(this).lastError?.let { "\n" + getString(R.string.settings_update_detail_error, it) } ?: ""),
+                getString(R.string.settings_check_downloaded, version) + savedNote() +
+                    (Updater.get(this).lastError?.let { "\n" + getString(R.string.settings_update_detail_error, it) } ?: ""),
             )
             UpdateCheckState.UP_TO_DATE -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_up_to_date, version))
             UpdateCheckState.ENGINE_OLDER -> Triple(CheckAction.CHECK, getString(R.string.settings_check), getString(R.string.settings_check_engine_older, version))
@@ -155,6 +157,26 @@ class AboutActivity : SettingsScreen() {
         row.subtitle.text = detail
         releaseUrl = result.releaseUrl
         releaseRow?.view?.visibility = if (result.releaseUrl != null) View.VISIBLE else View.GONE
+    }
+
+    /** "Only 4.1 MB of 28.0 MB was downloaded" when the ready update came as a delta ("Delta updates" in docs/design/android-app-delta.md), else nothing. */
+    private fun savedNote(): String {
+        val (fetched, size) = Updater.get(this).readyFetched ?: return ""
+        if (fetched >= size) return ""
+        return "\n" + getString(R.string.settings_update_saved, Formatter.formatShortFileSize(this, fetched), Formatter.formatShortFileSize(this, size))
+    }
+
+    /** The download's progress on the check row: the bytes fetched of those to fetch, and the whole app's size when a delta fetches less. */
+    private fun showDownload(fetched: Long, total: Long, size: Long) {
+        val row = checkRow ?: return
+        if (!working) return
+        val version = checkVersion.orEmpty()
+        val short = { bytes: Long -> Formatter.formatShortFileSize(this, bytes) }
+        row.subtitle.text = if (total < size) {
+            getString(R.string.settings_update_downloading_delta, version, short(fetched), short(total), short(size))
+        } else {
+            getString(R.string.settings_update_downloading_bytes, version, short(fetched), short(total))
+        }
     }
 
     // The check row: a tap checks again, downloads the update ("Update to X") or installs the downloaded one ("Install now"). Android's installer asks when
@@ -185,7 +207,9 @@ class AboutActivity : SettingsScreen() {
         }
         working = true
         showProgress(getString(R.string.settings_update_downloading, checkVersion.orEmpty()))
+        updater.progress = { fetched, total, size -> if (!isFinishing && !isDestroyed) showDownload(fetched, total, size) }
         updater.check(base, force = true) { version ->
+            updater.progress = null
             if (isFinishing || isDestroyed) return@check
             if (version != null && updater.install(byPerson = true)) {
                 working = false

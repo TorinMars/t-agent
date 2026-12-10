@@ -62,6 +62,9 @@
     <string name="settings_update_install_now">Install now</string>
     <string name="settings_update_detail_error">The last install did not finish: %1$s</string>
     <string name="settings_update_downloading">Downloading version %1$s…</string>
+    <string name="settings_update_downloading_bytes">Downloading version %1$s: %2$s of %3$s</string>
+    <string name="settings_update_downloading_delta">Downloading version %1$s: %2$s of %3$s, only what changed in the %4$s app</string>
+    <string name="settings_update_saved">Only %1$s of %2$s was downloaded: the rest came from the installed app.</string>
     <string name="settings_update_install">Installing the update. The app restarts.</string>
     <string name="settings_update_failed">The update could not be downloaded.</string>
     <string name="settings_check">Check for updates</string>

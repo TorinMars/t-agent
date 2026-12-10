@@ -62,6 +62,9 @@
     <string name="settings_update_install_now">立即安装</string>
     <string name="settings_update_detail_error">上次安装没有完成：%1$s</string>
     <string name="settings_update_downloading">正在下载版本 %1$s…</string>
+    <string name="settings_update_downloading_bytes">正在下载版本 %1$s：%2$s / %3$s</string>
+    <string name="settings_update_downloading_delta">正在下载版本 %1$s：%2$s / %3$s，只下载 %4$s 的应用中有变化的部分</string>
+    <string name="settings_update_saved">只下载了 %1$s（共 %2$s）：其余部分来自已安装的应用。</string>
     <string name="settings_update_install">正在安装更新，应用会重新启动。</string>
     <string name="settings_update_failed">无法下载更新。</string>
     <string name="settings_check">检查更新</string>

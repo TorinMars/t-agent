@@ -409,13 +409,72 @@ object BallPlace {
     }
 
     /**
-     * The centre's height with the keyboard shown: a ball that would reach into the keyboard (whose top is [keyboardTop], null when none is
-     * shown) or within [margin] of it sits just above it instead; it goes back to its home when the keyboard closes. Never above the area's top.
+     * The usable area with the keyboard shown ("Never over the keyboard" in docs/design/android-floating-ball.md): from its top down to [keyboardTop]
+     * minus [margin]; [area] itself when no keyboard is shown (null). Never shorter than nothing: a keyboard that leaves no room gives a flat area at the top.
      */
-    fun aboveKeyboard(y: Float, size: Float, keyboardTop: Float?, margin: Float, area: Area): Float {
-        if (keyboardTop == null) return y
-        val limit = keyboardTop - margin - size / 2f
-        return if (y > limit) max(limit, area.top + size / 2f) else y
+    fun aboveKeyboard(area: Area, keyboardTop: Float?, margin: Float): Area =
+        if (keyboardTop == null) area else Area(area.left, area.top, area.right, (keyboardTop - margin).coerceIn(area.top, area.bottom))
+
+    /**
+     * The ball's centre at [home] with the keyboard shown: its x as without it, its height the home's vertical fraction of the shortened range
+     * ([aboveKeyboard]), so every ball moves up in proportion (one near the top hardly, one near the bottom to just above the keyboard) and not only a ball
+     * the keyboard would cover. A range shorter than the ball puts the ball at the top of the usable area. Without a keyboard it is [centre].
+     */
+    fun centreAboveKeyboard(home: BallHome, area: Area, size: Float, keyboardTop: Float?, margin: Float): Pair<Float, Float> =
+        centre(home, area, size).first to centre(home, aboveKeyboard(area, keyboardTop, margin), size).second
+
+    /**
+     * The home for a ball dropped with its centre at (x, y) while the keyboard may be shown: always as fractions of the full usable area, so the home does
+     * not depend on the keyboard. The vertical fraction is the one [centreAboveKeyboard] maps back to y (the inverse over the shortened range; the
+     * full area's when the keyboard leaves no room, so a drop never stores a made-up height).
+     */
+    fun homeAboveKeyboard(x: Float, y: Float, area: Area, size: Float, keyboardTop: Float?, margin: Float): BallHome {
+        val full = home(x, y, area, size)
+        val shortened = aboveKeyboard(area, keyboardTop, margin)
+        if (keyboardTop == null || shortened.height <= size) return full
+        return BallHome(full.x, home(x, y, shortened, size).y)
+    }
+}
+
+/**
+ * Whether the ball rests at the left or right screen edge, where it shows as a thin line ("Place" and "Look" in docs/design/android-floating-ball.md; the
+ * user's request of 2026-12-10 after the FV ball). The top and bottom edges never make a line. A home is at an edge when the ball's outer edge is within
+ * [SNAP_DP] of the area's left or right edge: a ball dropped that close snaps to the edge ([snap]) and is the line from then on; a home stored earlier (the
+ * default, the left edge, or the right edge of before) is at an edge too, so it is the line without the person doing anything.
+ */
+enum class EdgeDock {
+    NONE, LEFT, RIGHT;
+
+    val docked: Boolean get() = this != NONE
+
+    companion object {
+        /** dp between the ball's outer edge and the screen's edge, up to which the ball is at the edge (inclusive). */
+        const val SNAP_DP = 24f
+
+        /** px of slack for the float arithmetic of a home that sits exactly on the limit. */
+        private const val SLACK = 0.01f
+
+        /**
+         * The edge [home] is at in [area] for a ball of [ballPx] drawn in a [placePx] room (the ball and its inset on both sides, as [BallPlace.centre] uses
+         * it), with [snapPx] as the limit. When both edges are in reach (a very narrow area) the nearer wins, the left on a tie.
+         */
+        fun of(home: BallHome, area: Area, placePx: Float, ballPx: Float, snapPx: Float): EdgeDock {
+            val (cx, _) = BallPlace.centre(home, area, placePx)
+            val left = cx - ballPx / 2f - area.left
+            val right = area.right - (cx + ballPx / 2f)
+            return when {
+                left <= snapPx + SLACK && left <= right -> LEFT
+                right <= snapPx + SLACK -> RIGHT
+                else -> NONE
+            }
+        }
+
+        /** The home with its x on the edge it is at (0 left, 1 right); the same home when it is at no edge. The height stays. */
+        fun snap(home: BallHome, dock: EdgeDock): BallHome = when (dock) {
+            NONE -> home
+            LEFT -> BallHome(0f, home.y)
+            RIGHT -> BallHome(1f, home.y)
+        }
     }
 }
 

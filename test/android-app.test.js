@@ -663,7 +663,9 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   const ballView = read(path.join(KOTLIN, 'BallView.kt'));
   assert.doesNotMatch(ballView, /R\.drawable\.|Bitmap|BitmapFactory|ImageDecoder|getDrawable/, 'the ball is drawn without a bitmap or a drawable');
   assert.match(ballView, /canvas\.drawCircle\(x, y, BallLook\.RADIUS_DP \* scale, paint\)/);
-  assert.doesNotMatch(ballView, /drawRoundRect|drawWheel|\bform\b/, 'no Wheel form');
+  // The one round rect is the line at an edge (drawLine, below); the Wheel form's drawing is gone.
+  assert.doesNotMatch(ballView, /drawWheel|\bform\b/, 'no Wheel form');
+  assert.equal((ballView.match(/drawRoundRect\(/g) || []).length, 2, 'drawRoundRect only for the line: its fill and its outline');
   assert.doesNotMatch(ballView, /Badge|BallDot|DotColor|drawDot|\bdot\b/, 'no Wheel badge and no status dot');
   for (const icon of ['ic_ball_normal', 'ic_shot_copy', 'ic_shot_share', 'ic_shot_screenshot', 'ic_shot_expand', 'ic_shot_send', 'ic_shot_close',
     'ic_gesture_back', 'ic_gesture_home', 'ic_gesture_recents', 'ic_gesture_notifications', 'ic_gesture_quick_settings', 'ic_gesture_open_app', 'ic_gesture_lock',
@@ -853,6 +855,52 @@ test('the floating ball\'s status on the edge: in-process states through listene
   for (const name of ['ball_edge_orange', 'ball_edge_red']) assert.match(colors, new RegExp(`<color name="${name}">`));
   assert.doesNotMatch(colors, /ball_dot_/);
   assert.doesNotMatch(read(path.join(CORE, 'BallStatus.kt')), /DotColor|object BallDot/);
+});
+
+test('the floating ball at an edge is a thin line: the numbers, the narrow window, the touch that brings the ball out and the Back gesture', () => {
+  const look = read(path.join(CORE, 'BallLook.kt'));
+  const place = read(path.join(CORE, 'FloatBall.kt'));
+  // The user's numbers (2026-12-10): a 4 x 40 dp bar 2 dp from the edge, a 1 dp outline, the 16 x 64 dp touch box, the 24 dp rule.
+  for (const [name, value] of [['WIDTH_DP', '4f'], ['HEIGHT_DP', '40f'], ['INSET_DP', '2f'], ['OUTLINE_DP', '1f'], ['BOX_WIDTH_DP', '16f'], ['BOX_HEIGHT_DP', '64f'], ['FILL_ALPHA', '0.85f'], ['EXCLUSION_LIMIT_DP', '200f']]) {
+    assert.match(look, new RegExp(`const val ${name} = ${value}`), `LineLook.${name}`);
+  }
+  assert.match(look, /const val LIGHT_RGB = 0xE3E8F0/);
+  assert.match(look, /const val OUTLINE_RGB = 0x1C2229/);
+  assert.match(place, /const val SNAP_DP = 24f/);
+  // The view draws it from those numbers with vectors only; the service holds the window, the touch and the Back gesture.
+  const view = read(path.join(KOTLIN, 'BallView.kt'));
+  assert.match(view, /fun drawLine\(context: Context, canvas: Canvas, paint: Paint, bar: Area, scale: Float, edge: BallEdge\)/);
+  assert.match(view, /LineLook\.radiusPx\(scale\)/);
+  const service = read(path.join(KOTLIN, 'FloatBallService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+  // The window is the line's narrow box at rest (so the rest of the edge stays the app's) and the ball's 48 dp one while the ball is out.
+  assert.match(service, /val box = Area\(raw\.left\.roundToInt\(\)/);
+  assert.match(service, /layout\.width = box\.width\.roundToInt\(\)/);
+  assert.match(service, /layout\.width = windowPx/);
+  // A touch on the line brings the ball out before the gesture reads it, in the same window; the points stay the raw screen ones.
+  assert.match(service, /MotionEvent\.ACTION_DOWN -> \{\s+animator\?\.cancel\(\)\s+handler\.removeCallbacks\(settle\)\s+if \(lineDock\.docked\) popOut\(ball\)/);
+  assert.match(service, /touch\.down\(event\.rawX, event\.rawY, t, plan\(event\.rawX, event\.rawY\)\)/);
+  const onTouch = /private fun onTouch\(event: MotionEvent\) \{[\s\S]*?\n    \}\n/.exec(service);
+  assert.ok(onTouch, 'onTouch is there');
+  assert.doesNotMatch(onTouch[0], /event\.x\b|event\.y\b|getX\(|getY\(/, 'every point is a raw screen point, so a window change does not offset a gesture');
+  // The animation of the ball coming out is the service's (BallView has none) and waits for nothing when the system's animations are off.
+  assert.match(service, /if \(!ValueAnimator\.areAnimatorsEnabled\(\)\) return/);
+  // A dropped ball snaps to the edge it is near, and rests there as the line.
+  assert.match(service, /settings\.home = EdgeDock\.snap\(dropped, EdgeDock\.of\(dropped, area, placePx, ballPx, snapPx\)\)/);
+  assert.match(service, /val home = EdgeDock\.snap\(settings\.home, restDock\(area\)\)/);
+  // The keyboard: the ball and the line keep their home's fraction in the range above it, and a drop is stored from the full area.
+  assert.match(service, /BallPlace\.centreAboveKeyboard\(home, area, placePx, keyboardTop, KEYBOARD_MARGIN_DP \* density\)/);
+  assert.match(service, /BallPlace\.homeAboveKeyboard\(centreX, centreY, area, placePx, keyboardTop, KEYBOARD_MARGIN_DP \* density\)/);
+  assert.match(service, /glideLine\(restCentre\(\)\.second\)/);
+  // The Back gesture: the line's box is kept out of it, on Android 10 and later, a few dp tall.
+  assert.match(service, /if \(Build\.VERSION\.SDK_INT < Build\.VERSION_CODES\.Q\) return\s+ball\.systemGestureExclusionRects = /);
+  assert.match(service, /TYPE_ACCESSIBILITY_OVERLAY/);
+  assert.match(service, /FLAG_NOT_TOUCH_MODAL/);
+  // The sentence for a ROM that ignores the exclusion is in the settings text, and the design document records it under "Limits".
+  const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
+  assert.match(strings, /If sliding the line inward goes Back, turn off the back gesture on that side in the system settings, or move the ball off the edge\./);
+  const doc = read(path.join(ROOT, 'docs', 'design', 'android-floating-ball.md'));
+  assert.match(doc, /honours it for a `TYPE_ACCESSIBILITY_OVERLAY` window/, 'the document says what the AOSP source shows');
+  assert.match(doc, /### Limits[\s\S]*setSystemGestureExclusionRects[\s\S]*may ignore it/);
 });
 
 test('the VPN: the pinned official core, its notice, the fd launcher, the service and its walls', () => {

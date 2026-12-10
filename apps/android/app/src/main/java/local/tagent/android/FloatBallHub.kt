@@ -1,162 +1,83 @@
 package local.tagent.android
 
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
 import android.os.SystemClock
-import local.tagent.android.core.Area
-import local.tagent.android.core.BallForm
-import local.tagent.android.core.BallScript
-import local.tagent.android.core.CopyGate
-import local.tagent.android.core.MousePhase
-import local.tagent.android.core.PageFrame
 import local.tagent.android.core.ShotHandoff
-import local.tagent.android.core.TerminalBox
+import java.lang.ref.WeakReference
 
 /**
- * The link between the floating ball (FloatBallService, an accessibility service) and the app's own page (MainActivity's web view), in one process
- * ("The bridge" in docs/design/android-floating-ball.md). Main thread only.
+ * What the floating ball (FloatBallService, an accessibility service) shares with the rest of the app, in one process. Main thread only. The ball and
+ * the page do not talk to each other (the bridge of v2.231 to v2.238 was removed on 2026-12-10: "The page's own mouse ball" in
+ * docs/design/android-floating-ball.md).
  *
- * - MainActivity hands over [attach] a function that runs a script in the page, where the web view is on the screen, and whether the page is in front
- *   ([pageActive]); the page says whether it shows a terminal and where ([terminal], from its `tagentBall` message).
- * - The service says whether the ball is shown and in which form ([ballState]), sends the terminal's scroll ([scroll]) and, when the mouse is pressed
- *   inside the terminal, the pointer with the button down ([mouse]); it hears when the terminal comes or goes ([Listener]).
- * - The page's copy of a mouse gesture comes back through [takeCopy], allowed once right after the lift ([CopyGate]).
- *
- * The service never sees the web view: it can only pass these calls, made by [BallScript] from enums and numbers. The page's sender runs a script
- * only while the web view shows the engine's own origin (WebPage.runBallScript).
+ * - App settings tells the running ball that its settings changed ([settingsChanged]): the switch, the status, the gestures.
+ * - Which of the app's activities is in front ([inFront]), for the ball's "Open T-Agent" ([back] goes to the app before it).
+ * - "Send to T-Agent" of the ball's screenshot: the picture waits behind a single-use id until the page asks for it (`tagentShot`), only while the
+ *   engine's page is in front ([pageInFront]).
  */
 object FloatBallHub {
     interface Listener {
-        /** The terminal in front came or went (the page showed or left a terminal, the app came to the front or left it). */
-        fun terminalChanged()
-
-        /** App settings changed the ball's switch ("Show the ball"). */
+        /** App settings changed the ball's settings ("Show the ball", the status on the edge, the gestures). */
         fun settingsChanged()
     }
+
+    /** The ball, while the service runs and draws it. */
+    var listener: Listener? = null
 
     /** App settings changed the ball's settings: the running ball reads them again. */
     fun settingsChanged() {
         listener?.settingsChanged()
     }
 
-    private var sender: ((String) -> Unit)? = null
-    private var frame: (() -> PageFrame?)? = null
+    // ---- T-Agent in front ("Open T-Agent" in "Gestures", docs/design/android-floating-ball.md) ----
 
-    /** The ball, while the service runs and draws it. */
-    var listener: Listener? = null
+    private var resumed: WeakReference<Activity>? = null
+    private var watching = false
+
+    /** Follows the app's activities from now on (called by the service and the main activity; once per process). */
+    fun watch(app: Application) {
+        if (watching) return
+        watching = true
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: Activity) {
+                resumed = WeakReference(activity)
+            }
+
+            override fun onActivityPaused(activity: Activity) {
+                if (resumed?.get() === activity) resumed = null
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+    }
+
+    /** One of the app's own screens is in front (the page, App settings, the VPN screen, ...). */
+    val inFront: Boolean get() = resumed?.get()?.let { !it.isFinishing } == true
+
+    /**
+     * Back to the app that was in front before T-Agent: T-Agent's task goes behind the others (`moveTaskToBack`), so the task below it shows: the
+     * app the person came from, or the home screen when T-Agent was opened from there. False when no screen of the app is in front.
+     */
+    fun back(): Boolean {
+        val activity = resumed?.get()?.takeIf { !it.isFinishing } ?: return false
+        return activity.moveTaskToBack(true)
+    }
+
+    // ---- "Send to T-Agent" of the ball's screenshot ("Send to T-Agent" in docs/design/android-floating-ball.md) ----
 
     /** MainActivity is resumed and shows the engine's page (no lock cover, no other screen of the app). */
     var pageActive = false
         private set
 
-    /** The page shows a terminal (its last `tagentBall` message), in [terminalBox] (CSS px; null when the page did not say where). */
-    var terminalShown = false
-        private set
-    var terminalBox: TerminalBox? = null
-        private set
-
-    /** The ball is shown (the service runs and its switch in App settings is on). */
-    var ballOn = false
-        private set
-
-    var form = BallForm.NORMAL
-        private set
-
-    /** The page holds the button of a mouse gesture: its `up` or `cancel` is still due. */
-    private var pressed = false
-    private var lastPoint: Pair<Float, Float> = 0f to 0f
-    private val copyGate = CopyGate()
-
-    /** T-Agent shows a terminal in front: the wheel scrolls it through the page, and a mouse press inside its box goes to the page. */
-    val terminalInFront: Boolean get() = sender != null && pageActive && terminalShown
-
-    /** MainActivity's page: the sender of scripts and where the web view is (null: the activity is gone), and whether it is in front. */
-    fun attach(run: ((String) -> Unit)?, active: Boolean, where: (() -> PageFrame?)? = null) {
-        val before = terminalInFront
-        if (pressed && (run == null || !active)) cancelPress()
-        sender = run
-        frame = if (run == null) null else where
-        pageActive = run != null && active
-        if (run == null) {
-            terminalShown = false
-            terminalBox = null
-        }
-        if (before != terminalInFront) listener?.terminalChanged()
+    fun pageInFront(active: Boolean) {
+        pageActive = active
     }
-
-    /** The page's `tagentBall` message (or a new page load, which shows no terminal yet). The page gets the ball's state in answer. */
-    fun terminal(shown: Boolean, box: TerminalBox?) {
-        val before = terminalInFront
-        if (pressed && !shown) cancelPress()
-        terminalShown = shown
-        terminalBox = if (shown) box else null
-        pushState()
-        if (before != terminalInFront) listener?.terminalChanged()
-    }
-
-    /** The ball's state, told to the page: while it is on, the page hides its own mouse handle. */
-    fun ballState(on: Boolean, ballForm: BallForm) {
-        if (on == ballOn && ballForm == form) return
-        ballOn = on
-        form = ballForm
-        pushState()
-    }
-
-    /** Sends the state again (a page that just reported itself, or a new page). */
-    fun pushState() {
-        sender?.invoke(BallScript.state(ballOn, form))
-    }
-
-    /** Scrolls the shown terminal by `dp` CSS px (positive: later lines); false when no terminal is in front (the ball then uses a gesture). */
-    fun scroll(dp: Float): Boolean {
-        if (!terminalInFront) return false
-        BallScript.scroll(dp)?.let { script -> sender?.invoke(script) }
-        return true
-    }
-
-    /** The terminal's box on the screen (px) while one is in front and the page said where it is; null otherwise. */
-    fun terminalArea(): Area? {
-        if (!terminalInFront) return null
-        val box = terminalBox ?: return null
-        return frame?.invoke()?.toScreen(box)
-    }
-
-    /**
-     * The mouse's pointer for the page at the screen point (x, y): [MousePhase.DOWN] starts a press (only with a terminal in front), [MousePhase.MOVE]
-     * follows it, [MousePhase.UP] and [MousePhase.CANCEL] end it (an UP opens the copy gate). False when nothing was sent.
-     */
-    fun mouse(phase: MousePhase, x: Float, y: Float): Boolean {
-        when (phase) {
-            MousePhase.DOWN -> if (!terminalInFront) return false
-            MousePhase.MOVE, MousePhase.UP, MousePhase.CANCEL -> if (!pressed) return false
-        }
-        val point = frame?.invoke()?.toPage(x, y) ?: lastPoint.takeIf { phase != MousePhase.DOWN } ?: return false
-        val script = BallScript.mouse(phase, point.first, point.second) ?: return false
-        lastPoint = point
-        when (phase) {
-            MousePhase.DOWN -> {
-                pressed = true
-                copyGate.close()
-            }
-            MousePhase.UP -> {
-                pressed = false
-                copyGate.open(SystemClock.uptimeMillis())
-            }
-            MousePhase.CANCEL -> pressed = false
-            MousePhase.MOVE -> Unit
-        }
-        sender?.invoke(script)
-        return true
-    }
-
-    /** The page lost its press (the app left the front, the terminal went, a new page): it gets the cancel, so it never keeps the button down. */
-    private fun cancelPress() {
-        pressed = false
-        BallScript.mouse(MousePhase.CANCEL, lastPoint.first, lastPoint.second)?.let { sender?.invoke(it) }
-    }
-
-    /** The page's copy of the gesture just lifted (`tagentCopy`): true once right after the lift, while the page is in front. */
-    fun takeCopy(text: String): Boolean = pageActive && copyGate.take(SystemClock.uptimeMillis(), text)
-
-    // ---- "Send to T-Agent" of the ball's screenshot ("Send to T-Agent" in docs/design/android-floating-ball.md) ----
 
     private val shots = ShotHandoff()
     private val random = java.security.SecureRandom()
@@ -167,7 +88,7 @@ object FloatBallHub {
         shots.offer(uri, bytes.joinToString("") { "%02x".format(it) }, SystemClock.uptimeMillis())
     }
 
-    /** The id of the picture that waits for the page, if any (MainActivity asks the page to take it). */
+    /** The id of the picture that waits for the page, if any. */
     fun waitingShot(): String? = shots.waiting(SystemClock.uptimeMillis())
 
     /** The page asked for the picture by its id (`tagentShot`): its address, once, while the page is in front. */

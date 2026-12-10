@@ -185,15 +185,15 @@ test('choosing files: our own intent and result, the camera through a private Fi
   assert.match(read(path.join(CORE, 'FilePick.kt')), /fun types\(/);
 });
 
-test('the page bridge: exactly eight listeners, named as the page calls them', () => {
+test('the page bridge: exactly six listeners, named as the page calls them', () => {
   const policy = read(path.join(CORE, 'UrlPolicy.kt'));
-  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_BALL, MESSAGE_COPY, MESSAGE_SHOT\)/);
-  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp'], ['MESSAGE_GESTURE', 'tagentGesture'], ['MESSAGE_BALL', 'tagentBall'], ['MESSAGE_COPY', 'tagentCopy'], ['MESSAGE_SHOT', 'tagentShot']]) {
+  assert.match(policy, /MESSAGE_NAMES = listOf\(MESSAGE_OPEN, MESSAGE_HAPTIC, MESSAGE_KEYBOARD, MESSAGE_APP, MESSAGE_GESTURE, MESSAGE_SHOT\)/);
+  for (const [constant, name] of [['MESSAGE_OPEN', 'tagentOpen'], ['MESSAGE_HAPTIC', 'tagentHaptic'], ['MESSAGE_KEYBOARD', 'tagentKeyboard'], ['MESSAGE_APP', 'tagentApp'], ['MESSAGE_GESTURE', 'tagentGesture'], ['MESSAGE_SHOT', 'tagentShot']]) {
     assert.ok(policy.includes(`const val ${constant} = "${name}"`), `${constant} is not ${name}`);
   }
   // No other tagent* name is defined anywhere in the Kotlin code.
   const all = [...CORE_FILES, ...UI_FILES].map(read).join('\n');
-  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentBall"', '"tagentCopy"', '"tagentGesture"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"', '"tagentShot"']);
+  assert.deepEqual([...new Set(all.match(/"tagent[A-Z][A-Za-z]*"/g))].sort(), ['"tagentApp"', '"tagentGesture"', '"tagentHaptic"', '"tagentKeyboard"', '"tagentOpen"', '"tagentShot"']);
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
   assert.match(page, /WebViewFeature\.WEB_MESSAGE_LISTENER/);
   assert.match(page, /addWebMessageListener\(webView, name, setOf\(rule\)\)/);
@@ -206,8 +206,8 @@ test('the page bridge: exactly eight listeners, named as the page calls them', (
   assert.match(page, /grantsMediaCapture/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentApp` \| `settings` \|/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentGesture` \|/);
-  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentBall` \| `none` or the terminal's box/);
-  assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentCopy` \|/);
+  // The floating ball's bridge (tagentBall, tagentCopy) was removed on 2026-12-10: no row for it.
+  assert.doesNotMatch(read(path.join(FOLDER, 'README.md')), /\| `tagent(Ball|Copy)` \|/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentShot` \|/);
   // The handle's place leaves the system's edge swipe (Android 10+), and Back is held back for a touch that began on it.
   assert.match(page, /systemGestureExclusionRects/);
@@ -623,7 +623,7 @@ test('skipping of splash ads and pop-ups: the service, its configuration and its
   assert.match(read(path.join(CORE, 'SkipAd.kt')), /class SkipNode\(/);
 });
 
-test('the floating ball: its own accessibility service, an overlay without SYSTEM_ALERT_WINDOW, an honest description, its walls and a safe bridge', () => {
+test('the floating ball: its own accessibility service, an overlay without SYSTEM_ALERT_WINDOW, an honest description, its walls and no bridge to the page', () => {
   const manifest = read(path.join(MAIN, 'AndroidManifest.xml'));
   // A second service, apart from skipping ads, that only the system can bind.
   assert.match(manifest, /<service\s+android:name="\.FloatBallService"\s+android:exported="true"\s+android:label="@string\/float_ball_service_label"\s+android:permission="android\.permission\.BIND_ACCESSIBILITY_SERVICE">/);
@@ -634,49 +634,70 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(config, /android:accessibilityEventTypes="typeWindowsChanged\|typeWindowStateChanged"/);
   // The window list, and the views an app marks as not important for accessibility in the mouse's reads (a picture without a description).
   assert.match(config, /android:accessibilityFlags="flagRetrieveInteractiveWindows\|flagIncludeNotImportantViews"/);
-  assert.match(config, /android:canPerformGestures="true"/);
+  // It injects no gesture (the Wheel form's scroll and pointer went with task 320): no canPerformGestures.
+  assert.doesNotMatch(config.replace(/<!--[\s\S]*?-->/g, ''), /canPerformGestures/);
   assert.match(config, /android:description="@string\/float_ball_service_description"/);
-  // The Normal form's select tool reads nodes and takes screenshots, only through BallShots.kt (walled below); still no text events or key filtering.
+  // The select tool reads nodes and takes screenshots, only through BallShots.kt (walled below); still no text events or key filtering.
   assert.match(config, /android:canRetrieveWindowContent="true"/);
   assert.match(config, /android:canTakeScreenshot="true"/);
   assert.doesNotMatch(config, /typeAllMask|typeViewTextChanged|typeWindowContentChanged|flagReportViewIds|flagRequestFilterKeyEvents|canRequestFilterKeyEvents|canRequestTouchExplorationMode/);
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   const description = /<string name="float_ball_service_description">([^<]*)<\/string>/.exec(strings);
   assert.ok(description, 'the service description exists');
-  // It says plainly what it does, the tap and the drag it performs included, and that only the Normal form's tool reads the screen.
-  for (const words of [/floating ball/, /recent apps/, /notifications/, /swipe gesture/, /which windows are shown/, /screenshot of the region you chose/,
-    /reads the screen\\'s elements and takes screenshots only while this tool is out, only of what you chose/,
-    /performs a tap where the cursor is, or a drag along the path you drew, with a gesture, and it reads nothing from the screen/,
+  // It says plainly what it does: the system actions of its gestures, opening T-Agent, the select tool's reads and screenshots, and nothing injected.
+  for (const words of [/floating ball/, /system actions you choose/, /Back/, /Home/, /recent apps/, /notifications/, /opens T-Agent or goes back to the app you were in/,
+    /quick settings, locking the screen and a screenshot of the whole screen/, /which windows are shown/, /screenshot of the region you chose/,
+    /reads the screen\\'s elements only while this tool is out, and takes screenshots only of what you chose/,
     /no network access and sends nothing anywhere/]) assert.match(description[1], words);
-  for (const name of ['settings_float_ball', 'settings_float_ball_intro', 'settings_float_ball_show', 'settings_float_ball_normal_detail', 'settings_float_ball_wheel_detail', 'settings_float_ball_capabilities', 'float_ball_service_label', 'float_ball_wheel_hint', 'float_ball_normal_hint']) {
+  assert.doesNotMatch(description[1], /Wheel|swipe gesture|performs a tap|drag along the path/, 'no word of the forms or an injected gesture');
+  for (const name of ['settings_float_ball', 'settings_float_ball_intro', 'settings_float_ball_show', 'settings_float_ball_gestures',
+    'settings_float_ball_reset', 'settings_float_ball_capabilities', 'float_ball_service_label', 'gesture_slot_long_press', 'gesture_move_ball']) {
     assert.ok(strings.includes(`name="${name}"`), `strings.xml lacks ${name}`);
   }
-  // The ball itself is drawn on the canvas as vectors (the slate disc, its ring and the Wheel form's scroll wheel in BallView, with core/BallLook.kt's sizes):
-  // no drawable, no bitmap, no marks. The Settings entry's and the card's icons: self-drawn vectors, outlined with a 1.5 stroke.
+  for (const gone of ['float_ball_wheel', 'float_ball_normal', 'float_ball_wheel_hint', 'float_ball_normal_hint', 'settings_float_ball_forms', 'settings_float_ball_wheel_detail']) {
+    assert.ok(!strings.includes(`name="${gone}"`), `strings.xml still has ${gone}`);
+  }
+  // The ball itself is drawn on the canvas as vectors (the slate disc and its ring in BallView, with core/BallLook.kt's sizes): no drawable, no bitmap,
+  // no marks. The Settings entry's, the card's and the drag signs' icons: self-drawn vectors, outlined with a 1.5 stroke.
   for (const gone of ['ic_ball_wheel', 'ic_ball_cursor']) assert.ok(!fs.existsSync(path.join(MAIN, 'res', 'drawable', `${gone}.xml`)), `${gone} is gone`);
   const ballView = read(path.join(KOTLIN, 'BallView.kt'));
   assert.doesNotMatch(ballView, /R\.drawable\.|Bitmap|BitmapFactory|ImageDecoder|getDrawable/, 'the ball is drawn without a bitmap or a drawable');
   assert.match(ballView, /canvas\.drawCircle\(x, y, BallLook\.RADIUS_DP \* scale, paint\)/);
-  assert.match(ballView, /canvas\.drawRoundRect\(rect,/);
+  assert.doesNotMatch(ballView, /drawRoundRect|drawWheel|\bform\b/, 'no Wheel form');
   assert.doesNotMatch(ballView, /Badge|BallDot|DotColor|drawDot|\bdot\b/, 'no Wheel badge and no status dot');
-  for (const icon of ['ic_ball_normal', 'ic_shot_copy', 'ic_shot_share', 'ic_shot_screenshot', 'ic_shot_expand', 'ic_shot_send', 'ic_shot_close']) {
+  for (const icon of ['ic_ball_normal', 'ic_shot_copy', 'ic_shot_share', 'ic_shot_screenshot', 'ic_shot_expand', 'ic_shot_send', 'ic_shot_close',
+    'ic_gesture_back', 'ic_gesture_home', 'ic_gesture_recents', 'ic_gesture_notifications', 'ic_gesture_quick_settings', 'ic_gesture_open_app', 'ic_gesture_lock']) {
     const xml = read(path.join(MAIN, 'res', 'drawable', `${icon}.xml`));
     assert.match(xml, /android:viewportWidth="24"/);
     assert.match(xml, /android:strokeWidth="1\.5"/);
   }
-  // The walls of the service: the overlay and the global actions, no network, no web view, no engine, no clipboard, no screen content.
+  // The walls of the service: the overlay and the global actions, no network, no web view, no engine, no clipboard, no screen content, no injected gesture.
   const code = read(path.join(KOTLIN, 'FloatBallService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
   assert.match(code, /TYPE_ACCESSIBILITY_OVERLAY/);
-  assert.match(code, /GLOBAL_ACTION_RECENTS/);
-  assert.match(code, /GLOBAL_ACTION_NOTIFICATIONS/);
-  assert.match(code, /dispatchGesture/);
+  // Every system action it performs is one of the model's global actions (core/BallGestures.kt), and the model lists no other.
+  const gestures = read(path.join(CORE, 'BallGestures.kt'));
+  const globalList = /val GLOBAL: List<GestureAction> = listOf\(([^)]*)\)/.exec(gestures);
+  assert.ok(globalList, 'BallGestures.GLOBAL is declared');
+  const modelGlobals = globalList[1].split(',').map(part => part.trim().replace(/^GestureAction\./, '')).filter(Boolean).sort();
+  const used = [...code.matchAll(/GestureAction\.([A-Z_]+) -> [^\n]*performGlobalAction\(GLOBAL_ACTION_([A-Z_]+)\)/g)];
+  assert.deepEqual(used.map(match => match[1]).sort(), modelGlobals, 'the service performs exactly the model\'s global actions');
+  for (const [, action, global] of used) assert.equal(global, action, `${action} performs GLOBAL_ACTION_${action}`);
+  assert.equal((code.match(/performGlobalAction\(/g) || []).length, modelGlobals.length, 'no other global action');
+  assert.doesNotMatch(code, /dispatchGesture|GestureDescription/, 'no injected gesture');
+  // Every action runs through one gate: never on the lock screen, never None, never an action this phone cannot do.
+  assert.match(code, /private fun run\(action: GestureAction\) \{\s+if \(!BallGestures\.runs\(action, isLocked\(\), Build\.VERSION\.SDK_INT, canScreenshot\(\)\)\) return/);
+  assert.match(code, /GestureAction\.SCREENSHOT -> shots\.screen\(\)/, 'the whole-screen screenshot goes through BallShots');
+  // The one activity it starts, the named exception: T-Agent's MainActivity for "Open T-Agent", with the launcher's intent, after the toggle said so.
+  assert.equal((code.match(/startActivity\(/g) || []).length, 1, 'one activity start');
+  assert.match(code, /private fun openApp\(\) \{\s+when \(AppToggle\.of\(FloatBallHub\.inFront, isLocked\(\)\)\) \{[\s\S]*?val open = Intent\(Intent\.ACTION_MAIN\)\.addCategory\(Intent\.CATEGORY_LAUNCHER\)\.setClass\(this, MainActivity::class\.java\)\s+\.addFlags\(Intent\.FLAG_ACTIVITY_NEW_TASK or Intent\.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED\)\s+try \{\s+startActivity\(open\)/);
   assert.match(code, /FloatBallSettings\(PrefsStore\(this, FloatBallSettings\.PREFS\)\)/, 'its settings are in a file of their own');
   for (const word of ['HttpCall', 'HttpURLConnection', 'java.net', 'Socket', 'WebView', 'WebPage', 'evaluateJavascript', 'CookieManager', 'JavascriptInterface', 'Live.',
-    'SkipRulesSync', 'NotificationService', 'Notifier', 'EngineStore', 'SavedEngine', 'startActivity', 'sendBroadcast', 'startService', 'ContentResolver',
-    'Settings.Secure', 'ClipboardManager', 'SecretStore', 'AppLock', 'rootInActiveWindow', 'getRoot', '.root', 'AccessibilityNodeInfo', 'findAccessibilityNodeInfos', 'takeScreenshot']) {
+    'SkipRulesSync', 'NotificationService', 'Notifier', 'EngineStore', 'SavedEngine', 'sendBroadcast', 'startService', 'ContentResolver',
+    'Settings.Secure', 'ClipboardManager', 'SecretStore', 'AppLock', 'rootInActiveWindow', 'getRoot', '.root', 'AccessibilityNodeInfo', 'findAccessibilityNodeInfos', 'takeScreenshot',
+    'Toast', 'BallScript', 'TAMouse', 'runBallScript']) {
     assert.ok(!code.includes(word), `FloatBallService.kt refers to ${word}`);
   }
-  // BallShots.kt, the Normal form's select tool: it reads nodes, takes the screenshot, saves it, writes the clipboard and opens the share sheet, and
+  // BallShots.kt, the select tool: it reads nodes, takes the screenshot, saves it, writes the clipboard and opens the share sheet, and
   // nothing else: no network, no web view, no engine, no logs; the screenshot only after the ball is hidden, never on the lock screen.
   const shots = read(path.join(KOTLIN, 'BallShots.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
   for (const word of ['HttpCall', 'HttpURLConnection', 'java.net', 'Socket', 'WebView', 'WebPage', 'evaluateJavascript', 'CookieManager', 'Live.', 'EngineStore',
@@ -709,31 +730,17 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(shots, /init \{[^}]*worker\.execute \{ cache\(false\) \}/);
   assert.match(shots, /fun shutDown\(\) \{[^}]*cache\(false\)/);
   assert.match(shots, /if \(Build\.VERSION\.SDK_INT < 33\) return\s+try \{\s+service\.setCacheEnabled\(on\)/);
-  const ballService = read(path.join(KOTLIN, 'FloatBallService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
-  assert.match(ballService, /mouse = Mouse\(x, y, tool\)\s+if \(tool\.readsScreen\) shots\.beginReads\(\)/, 'reads begin only for the Normal form\'s tool');
-  assert.match(ballService, /private fun endMouse\([\s\S]*?if \(m\.tool\.readsScreen\) shots\.endReads\(\)\s+\}/);
+  const ballService = code;
+  // The tool reads from the hold on (beginReads) to its end or its cancel (endReads); the hover and its refresh only while the tool is out.
+  assert.match(ballService, /private fun startMouse\([^)]*\) \{[\s\S]*?mouse = m\s+shots\.beginReads\(\)/, 'reads begin with the tool');
+  assert.match(ballService, /private fun endMouse\([\s\S]*?shots\.endReads\(\)\s+\}/);
   assert.match(ballService, /private fun cancelMouse\(\) \{[^}]*shots\.endReads\(\)/);
-  // The Wheel form's mouse reads nothing and captures nothing: its press never reaches BallShots, the hover and its refresh need the select tool,
-  // and the pointer's player has no BallShots in it.
-  const mouseBranch = /if \(m\.tool == BallTool\.MOUSE\) \{([\s\S]*?)\n {12}return\n {8}\}/.exec(ballService);
-  assert.ok(mouseBranch, 'the press has a branch of its own for the mouse');
-  assert.doesNotMatch(mouseBranch[1], /shots\./, 'no BallShots call on the Wheel path');
-  assert.match(ballService, /null -> if \(m\.tool\.readsScreen\) hoverAt\(m, cx, cy\)/);
-  assert.match(ballService, /private fun hoverAt\(m: Mouse, cx: Float, cy: Float\) \{\s+val view = mouseView\s+if \(!m\.detached \|\| !m\.tool\.readsScreen\) \{/);
-  assert.match(ballService, /if \(m\.tool\.readsScreen && m\.detached && m\.target == null && t - m\.hoverAt >= HOVER_REFRESH_MS\)/);
-  const player = /private inner class PointerPlayer \{([\s\S]*?)\n {4}\}\n/.exec(ballService);
-  assert.ok(player, 'the pointer has its player');
-  assert.doesNotMatch(player[1], /shots\.|takeScreenshot|AccessibilityNodeInfo|rootInActiveWindow/);
-  // The pointer is injected only after the touch ended: planned at the lift, played AFTER_LIFT_MS later, not when a new touch began (which also
-  // stops it), never on the lock screen; the ball's window lets the injected point through while it plays.
-  assert.equal((ballService.match(/pointer\.play\(/g) || []).length, 1, 'one place plays the pointer');
-  assert.match(ballService, /private fun endMouse\([\s\S]*?m\.trail\.lift\([\s\S]*?if \(plan != null\) pointer\.play\(plan\)/);
-  assert.match(player[1], /handler\.postDelayed\(\{ if \(mine == run\) start\(plan, mine\) \}, PointerRules\.AFTER_LIFT_MS\)/);
-  assert.match(player[1], /private fun start\(plan: PointerPlan, mine: Int\) \{\s+if \(isLocked\(\) \|\| view\?\.touched == true\) return\s+passThrough\(true\)/);
-  assert.match(player[1], /private fun dispatch\([^\n]*\) \{\s+if \(isLocked\(\)\) return finish\(mine\)/);
-  assert.match(ballService, /MotionEvent\.ACTION_DOWN -> \{[^}]*pointer\.stop\(\)/);
+  assert.match(ballService, /if \(!m\.pressed && t - m\.hoverAt >= HOVER_REFRESH_MS\)/);
   assert.match(ballService, /private fun isLocked\(\): Boolean = \(getSystemService\(Context\.KEYGUARD_SERVICE\) as\? KeyguardManager\)\?\.isKeyguardLocked == true/);
-  assert.equal((ballService.match(/dispatchGesture\(/g) || []).length, 2, 'two gestures: the wheel\'s swipe and the pointer');
+  // BallShots never starts the main activity (above); the hub's way back moves T-Agent's own task behind, nothing else.
+  const hubCode = read(path.join(KOTLIN, 'FloatBallHub.kt'));
+  assert.match(hubCode, /moveTaskToBack\(true\)/);
+  assert.doesNotMatch(hubCode, /startActivity|performGlobalAction/);
   // Skip ads: the node cache follows its content changes (on with them, off without them and after a scan that ran without them; Android 13+).
   const skip = read(path.join(KOTLIN, 'SkipAdService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
   assert.match(skip, /serviceInfo = info\s+contentAsked = content\s+cache\(content\)/);
@@ -761,23 +768,20 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   // The pure rules of the mouse are the page's numbers (scripts/h5-shell/mouse-ball-model.mjs).
   const model = read(path.join(ROOT, 'scripts', 'h5-shell', 'mouse-ball-model.mjs'));
   const rules = read(path.join(CORE, 'FloatBall.kt'));
-  for (const name of ['AXIS_SLOP', 'HOLD_SLOP', 'DETACH', 'OFFSET', 'EDGE_MARGIN', 'EDGE_GAIN', 'EDGE_SPAN', 'DWELL_MS', 'DWELL_SLOP']) {
+  for (const name of ['AXIS_SLOP', 'HOLD_SLOP', 'OFFSET', 'EDGE_MARGIN', 'EDGE_GAIN', 'EDGE_SPAN', 'DWELL_MS', 'DWELL_SLOP']) {
     const page = new RegExp(`export const ${name} = (\\d+);`).exec(model);
     const app = new RegExp(`const val ${name} = (\\d+)[fL]`).exec(rules);
     assert.ok(page && app, `${name} in both`);
     assert.equal(app[1], page[1], `MouseRules.${name} is the page's ${name}`);
   }
-  // The bridge: the service reaches the page only through FloatBallHub, whose scripts are made by BallScript from enums and numbers, and the page runs
-  // them only on the engine's own origin.
+  // No bridge to the page any more (task 320): no hub script, no ball script in WebPage; the page's own mouse ball works by itself.
   const hub = read(path.join(KOTLIN, 'FloatBallHub.kt'));
-  assert.doesNotMatch(hub.split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /WebView|evaluateJavascript/);
-  assert.match(hub, /BallScript\.(state|mouse|scroll)/);
+  assert.doesNotMatch(hub.split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n'), /WebView|evaluateJavascript|BallScript|runBallScript/);
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
-  assert.match(page, /fun runBallScript\(script: String\) \{\s+val url = webView\.url \?: return\s+if \(server\.isEmpty\(\) \|\| !Urls\.sameOrigin\(url, server\)\) return\s+webView\.evaluateJavascript\(script, null\)/);
-  assert.match(page, /fun runBallScript\(script: String, then: \(String\?\) -> Unit\) \{\s+val url = webView\.url\s+if \(url == null \|\| server\.isEmpty\(\) \|\| !Urls\.sameOrigin\(url, server\)\) \{/);
+  assert.doesNotMatch(page, /runBallScript|onBallMessage|onCopyMessage|TerminalBox|PageFrame/);
   // The other script: "Service settings" of App settings (core/AppSettings.kt, a fixed text), on the engine's own origin too.
   assert.match(page, /fun runAppScript\(script: String, then: \(String\?\) -> Unit\) \{\s+val url = webView\.url\s+if \(url == null \|\| server\.isEmpty\(\) \|\| !Urls\.sameOrigin\(url, server\)\) \{/);
-  assert.equal((page.match(/evaluateJavascript/g) || []).length, 3, 'the scripts the app runs in its page: the ball\'s, the ball\'s with an answer, and App settings\'');
+  assert.equal((page.match(/evaluateJavascript/g) || []).length, 1, 'the one script the app runs in its page: App settings\'');
   // The page sends its Settings button to the app only when the app says it has its own settings (h5.js appHasSettings).
   assert.match(page, /" T-AgentAndroid\/" \+ BuildConfig\.VERSION_NAME \+ " T-AgentSettings\/1"/);
   assert.match(read(path.join(KOTLIN, 'MainActivity.kt')), /page\.runAppScript\(AppSettings\.SERVICE_SETTINGS_SCRIPT\)/);
@@ -786,13 +790,13 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
     assert.doesNotMatch(code, /evaluateJavascript/, `${path.basename(file)} runs a script in the page`);
   }
   const ball = read(path.join(CORE, 'FloatBall.kt'));
-  assert.match(ball, /window\.TAMouse&&window\.TAMouse\.receive\(/);
-  assert.match(ball, /per device on purpose/, 'a comment says why the ball\'s settings are kept per device');
+  for (const file of [...CORE_FILES, ...UI_FILES]) assert.doesNotMatch(read(file), /TAMouse|tagentBall|tagentCopy/, `${path.basename(file)} still speaks to the page's ball`);
+  assert.match(ball, /per device on purpose/i, 'a comment says why the ball\'s settings are kept per device');
+  assert.match(ball, /fun storeKey|BallGestures\.storeKey|BallGestures\.read/, 'the gestures are stored with the ball\'s other settings');
   assert.match(ball, /const val PREFS = "tagent_floatball"/);
   const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
-  assert.match(activity, /FloatBallHub\.attach\(page::runBallScript, active, page::frame\)/);
-  // The page's copy goes to the clipboard only through the hub's gate (one copy right after the lift).
-  assert.match(activity, /if \(!FloatBallHub\.takeCopy\(text\)\) return/);
+  assert.doesNotMatch(activity, /FloatBallHub\.attach|takeCopy|onCopyMessage|onBallMessage/);
+  assert.match(activity, /FloatBallHub\.watch\(application\)/);
   assert.match(read(path.join(KOTLIN, 'FloatBallActivity.kt')), /FloatBallService::class\.java\.name/);
   assert.match(read(path.join(KOTLIN, 'SettingsActivity.kt')), /FloatBallService::class\.java\.name/);
 });

@@ -27,12 +27,8 @@
 // The handle keeps the pointer capture of the finger, so the terminal under the ball never scrolls, pans, long-presses or double-tap-selects while it
 // is used; this chunk follows that pointer on the document. The moving parts are set on the elements directly (a frame per finger move, no React
 // render). The first time it can be used on a device a hint near the handle says how (`HINT_KEY`, 4 s, once).
-// Inside the Android app with its floating ball on ("The page side" in docs/design/android-floating-ball.md) the handle is hidden: the app's ball
-// scrolls the terminal (its Wheel form), and its mouse (the wheel slid sideways), which the app draws over every app, hands the page the pointer once
-// its button went down inside the terminal (`window.TAMouse.receive`: down, move, up, cancel at the cursor). From that press on it is this ball's
-// own code (press, select, report, release, the copy and the status pill below), with nothing drawn by the page: the cursor on the screen is the
-// app's. The page tells the app where the terminal is (`tagentBall`: its box, or 'none'); its copy goes to the app's clipboard (`tagentCopy`), as a
-// script from the app is no user activation. Browsers, computers and the other apps have no `tagentBall` listener: nothing of this runs there.
+// Inside the Android app the handle shows as in a browser on a phone; the app's own floating ball is a separate thing and the two know nothing of
+// each other ("The page's own mouse ball" in docs/design/android-floating-ball.md; the bridge of v2.231 to v2.238 was removed on 2026-12-10).
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
@@ -46,8 +42,7 @@ import { localGet, localSet } from './local-keys.mjs';
 import {
   BALL_SIZE, DWELL_IDLE, GLIDE_MS, HANDLE, HOLD_MS, SNAP_MS, SPRING_MS, STALE_MS, ballFor, barAnchor, buttonMode, cellFromPoint, clampCentre, cursorFor,
   dwellProgress, dwellStep, gestureArea, glideTarget, handleAxis, handleCentre, heldStill, intersect, joinSelection, parsePlace, programReports, scrollSpeed,
-  scrollStep, selectionRange, serializePlace, snapPlace, springPull, springSpeed, stretchProgress, stretchShape, ballMessage, carryLines, insideCells,
-  terminalBox,
+  scrollStep, selectionRange, serializePlace, snapPlace, springPull, springSpeed, stretchProgress, stretchShape,
 } from './mouse-ball-model.mjs';
 
 const RING_R = 29; // the dwell ring, just outside the ball
@@ -71,15 +66,7 @@ const HINT_MS = 4000;
 const HINT_TEXT = { right: 'Drag to scroll, slide left for the mouse', left: 'Drag to scroll, slide right for the mouse' };
 const MOVE_TEXT = 'Let go: it snaps to the nearest edge'; // the pill while the handle is moved
 const STATUS = { wait: 'Hold still to press', page: 'Selecting in the page', program: 'Mouse sent to the program' }; // what the ball is doing, shown at the top of the terminal
-const BALL_WAIT_MS = 1500; // inside the Android app: the handle stays hidden until the app said whether its floating ball is on, at most this long
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-// A web message listener of the app (WebView puts it on the window under its name), or null in a browser and in the other apps.
-function appListener(name) {
-  try {
-    const app = Object.prototype.hasOwnProperty.call(window, name) ? window[name] : null;
-    return app && app !== window && typeof app.postMessage === 'function' ? app : null;
-  } catch { return null; }
-}
 const trackingOf = term => (term.modes ? term.modes.mouseTrackingMode : 'none');
 const rectOf = el => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
 function viewportRect() {
@@ -112,18 +99,9 @@ function control(nodes, ui) {
   let hold = null; // a finger on the handle that has not pulled the ball out: { id, from, last, side, axis, timer, moving, grab, area, centre, scroll }
   let snapTimer = 0; // the handle glides back to its place (after a move or a scroll): it is not placed meanwhile
   let scrollFrame = 0; // requestAnimationFrame id while the handle scrolls
-  // The Android app's floating ball: its `tagentBall` listener, whether the ball is on (null: the app has not said yet) and its form.
-  const ballApp = appListener('tagentBall');
-  let ballOn = ballApp ? null : false;
-  let ballForm = 'normal';
-  let ballReported = '';
-  let ballCarry = 0; // the fraction of a line the app's wheel scrolled
-  // The app's clipboard for the copies of its mouse (`tagentCopy`), or null (an older app: the page's own write, which may need the Copy bar).
-  const copyApp = ballApp ? appListener('tagentCopy') : null;
   const setState = (name, mode = '') => {
     ball.dataset.state = name; // idle, stretch, drag, pressed, glide
-    overlay.dataset.state = drag && drag.app ? 'idle' : name; // the app draws its own cursor: nothing here
-    overlay.dataset.app = drag && drag.app ? name : '';
+    overlay.dataset.state = name;
     ball.dataset.mode = mode; // 'page' or 'program' while the button is down
   };
   const setRing = progress => {
@@ -237,7 +215,7 @@ function control(nodes, ui) {
       // cell of the press (a hover, sent by xterm only in mode 1003 and not twice for one cell), then the button goes down.
       // The haptic tick comes first: on iOS it toggles a hidden switch, which takes the focus from the terminal (ESC[O) and gives it back (ESC[I). Played
       // after the press, that pair of focus reports sat between the press and the first drag, which a real mouse never sends (found with `cat -v` on a phone).
-      if (!drag.app) keyTick(); // the app's ball vibrates by itself
+      keyTick();
       if (term.textarea && document.activeElement !== term.textarea) term.focus();
       report('mousemove', 0);
       report('mousedown', 1);
@@ -253,7 +231,7 @@ function control(nodes, ui) {
     setState('pressed', 'page');
     setStatus('page');
     setRing(1);
-    if (!drag.app) keyTick();
+    keyTick();
   }
 
   // ── Out of the handle: the stretch, then the ball ──
@@ -409,16 +387,15 @@ function control(nodes, ui) {
     end();
   }
   // The person lifted the finger with the button down: the program gets its release (this lift is the gesture for the copy it makes then), or the
-  // page's selection is copied. Inside the pointerup, so the browser lets the page write the clipboard; the app's mouse writes through the app.
+  // page's selection is copied. Inside the pointerup, so the browser lets the page write the clipboard (in the Android app's web view too).
   function lift() {
-    const writer = drag.app ? appWriter() : undefined;
     if (drag.program) {
-      if (drag.program.gesture) drag.program.gesture(writer);
+      if (drag.program.gesture) drag.program.gesture();
       release();
     } else if (drag.anchor) {
       const { term, copy } = drag.geo.target;
       const text = term.hasSelection() && drag.range ? textOf(term, drag.range) : '';
-      if (text) void copy(text, writer);
+      if (text) void copy(text);
     }
   }
   function cancel(event) {
@@ -487,8 +464,7 @@ function control(nodes, ui) {
   function placeHandle() {
     if ((hold && (hold.moving || hold.scroll)) || snapTimer) return handleGeometry();
     const geo = handleGeometry();
-    reportBall(terminalBox(geo && geo.area)); // where the terminal is, for the app's mouse: its press inside goes to the page
-    if (!geo || ballOn !== false) { // no terminal, or the app's floating ball is on (or not known yet)
+    if (!geo) { // no terminal
       if (handle.style.display !== 'none') { cancelHold(); handle.style.display = 'none'; }
       reportGesture('none');
       return null;
@@ -714,87 +690,6 @@ function control(nodes, ui) {
     snapTimer = setTimeout(() => { snapTimer = 0; handle.dataset.state = 'idle'; placeHandle(); }, SPRING_MS + 50); // a little after the transition's last frame
   }
 
-  // ── The Android app's floating ball ("The page side" in docs/design/android-floating-ball.md) ──
-  // The page tells the app where the terminal is shown (`tagentBall`: its box "x,y,width,height" in CSS px, or 'none', only when it changes); the app
-  // answers with the ball's state and sends the wheel's scroll and its mouse's pointer through window.TAMouse.receive.
-  function reportBall(value) {
-    if (!ballApp || value === ballReported) return;
-    ballReported = value;
-    try { ballApp.postMessage(value); } catch { /* the app went away */ }
-  }
-  // The app's mouse, from its press inside the terminal ("The page side" in docs/design/android-floating-ball.md). The app decided the press (its
-  // dwell) and draws the ball and the cursor; the page does the rest with this ball's code at the cursor it is given, kept inside the visible cells.
-  const toCells = (point, geo) => insideCells(point, geo.bounds);
-  function appDown(point) {
-    if (drag && drag.app) cancel(); // a press whose end was lost
-    if (drag || hold) return; // the page's own handle has the finger (it is hidden while the app's ball is on)
-    const geo = geometry(ui);
-    if (!geo) return;
-    settle();
-    hideHint();
-    drag = {
-      id: null, app: true, geo, phase: 'ball', from: null, side: place.edge, width: HANDLE.width, root: null, scale: 1, start: null, grab: { x: 0, y: 0 },
-      dwell: { phase: 'pressed' }, anchor: null, range: null, program: null, hover: false, output: null, carry: 0, last: performance.now(), heard: performance.now(),
-      ball: null, cursor: toCells(point, geo),
-    };
-    listen(true);
-    press(); // at the cursor: the page's selection, or the program's mouse
-    frame = requestAnimationFrame(tick);
-  }
-  function appMove(point) {
-    if (!drag || !drag.app) return;
-    drag.heard = performance.now();
-    if (!same()) { cancel(); return; }
-    drag.cursor = toCells(point, drag.geo);
-    aim();
-  }
-  function appUp(point) {
-    if (!drag || !drag.app) return;
-    appMove(point);
-    if (!drag) return;
-    lift();
-    end();
-  }
-  // The copy of the app's mouse goes to the app (a script from the app is no user activation, so the page cannot write the clipboard itself).
-  function appWriter() {
-    if (!copyApp) return undefined;
-    return text => {
-      try { copyApp.postMessage(text); return Promise.resolve(true); } catch { return Promise.resolve(false); }
-    };
-  }
-  // The Wheel form's scroll: whole lines with the fraction carried, the same steps as the handle's scroll (the alternate buffer gets wheel events).
-  function ballScroll(dp) {
-    const target = ui.actions.mouseBallTarget ? ui.actions.mouseBallTarget() : null;
-    if (!target || !ballOn) return;
-    const step = carryLines(ballCarry, dp, rowHeight(target));
-    ballCarry = step.carry;
-    if (step.lines) scrollLines(target, step.lines);
-  }
-  function receiveBall(raw) {
-    const message = ballMessage(raw);
-    if (!message) return false;
-    if (message.type === 'state') {
-      clearTimeout(ballWait);
-      ballWait = 0;
-      ballOn = message.on;
-      ballForm = message.form;
-      if (ballOn) { if (drag && !drag.app) cancel(); cancelHold(); hideHint(); } else if (drag && drag.app) cancel();
-      placeHandle();
-    } else if (message.type === 'scroll') {
-      ballScroll(message.dp);
-    } else if (message.phase === 'down') {
-      appDown(message);
-    } else if (message.phase === 'move') {
-      appMove(message);
-    } else if (message.phase === 'up') {
-      appUp(message);
-    } else if (drag && drag.app) {
-      cancel();
-    }
-    return true;
-  }
-  let ballWait = ballApp ? setTimeout(() => { ballWait = 0; if (ballOn === null) { ballOn = false; schedulePlace(); } }, BALL_WAIT_MS) : 0;
-
   // ── The first-time hint (next to the handle) ──
   function hideHint() {
     clearTimeout(hintTimer);
@@ -818,23 +713,14 @@ function control(nodes, ui) {
   function check() {
     watchBox();
     const geo = placeHandle();
-    // A terminal that went away while the finger was still; the app's press with no message for STALE_MS (the app sends one every 500 ms while the
-    // finger is down: it stopped or died), so the button is never left down.
-    if (drag) { if (!same() || (drag.app && performance.now() - drag.heard > STALE_MS)) cancel(); return; }
+    // A terminal that went away while the finger was still.
+    if (drag) { if (!same()) cancel(); return; }
     if (hinted || hold || glide || snapTimer || !geo || handle.style.display === 'none') return;
     showHint(geo);
   }
 
   // Test hook: whether the handle is scrolling now (a frame is pending).
   window.__h5HandleScrolling = () => Boolean(scrollFrame);
-  // The app's half of the bridge (FloatBallHub.kt runs `window.TAMouse && window.TAMouse.receive({...})`). Only inside the Android app.
-  const tamouse = ballApp ? {
-    receive: receiveBall,
-    state: () => ({
-      on: ballOn, form: ballForm, pressed: Boolean(drag && drag.app), mode: drag && drag.app ? ball.dataset.mode : '', cursor: drag && drag.app ? { ...drag.cursor } : null,
-    }),
-  } : null;
-  if (tamouse) window.TAMouse = tamouse;
   document.addEventListener('pointerdown', touched, true);
   window.addEventListener('pagehide', away);
   window.addEventListener('blur', blurred);
@@ -857,9 +743,6 @@ function control(nodes, ui) {
   return {
     dispose() {
       cancel();
-      clearTimeout(ballWait);
-      reportBall('none');
-      if (tamouse && window.TAMouse === tamouse) delete window.TAMouse;
       settle();
       hideHint();
       reportGesture('none');

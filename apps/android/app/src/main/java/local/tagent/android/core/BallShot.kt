@@ -520,9 +520,9 @@ data class Countdown(val left: Int = SECONDS, val held: Boolean = false) {
 }
 
 /**
- * "Send to T-Agent": the saved picture waits here for the page, behind a single-use id. The service offers it ([offer]); the main activity asks the
- * page to take it (`window.TAMouse.receive({"type":"shot","id":...})`); the page asks for it by that id (`tagentShot`, engine origin and main frame
- * only); [take] hands it over once and forgets it. Nothing else can reach it: another app or origin never learns the id, and an old offer expires.
+ * "Send to T-Agent": the saved picture waits here for the page, behind a single-use id. The service offers it ([offer]); how the page learns the id
+ * comes with the step that adds the button (the nudge over the ball's bridge went with the bridge on 2026-12-10); the page asks for it by that id
+ * (`tagentShot`, engine origin and main frame only); [take] hands it over once and forgets it. Nothing else can reach it: another app or origin never learns the id, and an old offer expires.
  */
 class ShotHandoff {
     private var id: String? = null

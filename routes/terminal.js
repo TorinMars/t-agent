@@ -1384,8 +1384,20 @@ function onTerminalDeleted(listener) {
   deletedListeners.add(listener);
   return () => deletedListeners.delete(listener);
 }
-function tellTerminalDeleted(taskId, terminalId) {
-  for (const listener of deletedListeners) { try { listener({ task_id: Number(taskId), terminal_id: String(terminalId) }); } catch (error) { console.warn(`[terminal] a listener of deleted sessions failed: ${error.message}`); } }
+// `gone` ({ title, agent, agent_session }, read before the row went): what `tcli session` needs to continue the conversation of a deleted terminal
+// ("tcli session" in docs/design/tcli.md); listeners that do not need it ignore it.
+function tellTerminalDeleted(taskId, terminalId, gone = null) {
+  for (const listener of deletedListeners) { try { listener({ task_id: Number(taskId), terminal_id: String(terminalId), ...(gone || {}) }); } catch (error) { console.warn(`[terminal] a listener of deleted sessions failed: ${error.message}`); } }
+}
+// The title, agent and conversation of a terminal that is about to be deleted (null for the default terminal or a row that is gone).
+function describeDeleted(taskId, terminalId) {
+  if (terminalId === 'default') return null;
+  try {
+    const row = prepared('SELECT title, agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), terminalId);
+    if (!row) return null;
+    const current = deliverySessions.agentSession(taskId, terminalId);
+    return { title: row.title || '', agent: KNOWN_AGENTS.has(row.agent) ? row.agent : null, agent_session: current || null };
+  } catch { return null; }
 }
 
 /**
@@ -1418,6 +1430,8 @@ function controlSession(taskId, action, requestedTerminalId) {
     }
     return { success: true, action, had_session: false };
   }
+  // Read while the shell still runs: the live conversation id (a /clear or a fork changes it) goes with the delete to the listeners.
+  const gone = action === 'delete' ? describeDeleted(id, selectedId) : null;
   const session = detachSession(id, selectedId, `terminal ${action}`);
   endShells([session]);
   // A restart in place keeps the terminal remembered (its next connection starts the new shell); close and delete forget it.
@@ -1432,7 +1446,7 @@ function controlSession(taskId, action, requestedTerminalId) {
     db.prepare('DELETE FROM task_terminals WHERE task_id = ? AND terminal_id = ?').run(id, selectedId);
   }
   if (action === 'delete') dropFromOrder(id, selectedId);
-  if (action === 'delete' && selectedId !== 'default') tellTerminalDeleted(id, selectedId);
+  if (action === 'delete' && selectedId !== 'default') tellTerminalDeleted(id, selectedId, gone);
   return { success: true, action, had_session: Boolean(session) };
 }
 
@@ -1994,6 +2008,13 @@ const deliverySessions = {
 };
 // The conversation a terminal runs, for a prompt action to remember (null for a shell, a notebook or an unknown terminal).
 const terminalAgentSession = (taskId, terminalId) => deliverySessions.agentSession(taskId, terminalId);
+// When the running shell of a terminal last changed its activity state (ms), or null when it has no running shell (`tcli session list`).
+function terminalSince(taskId, terminalId) {
+  const s = liveSession(taskId, terminalId);
+  if (!s || !s.activity) return null;
+  const since = Number(s.activity.since());
+  return Number.isFinite(since) && since > 0 ? since : null;
+}
 
 // T-Attention scheduled scripts ("Run a script" in docs/design/attention-schedules.md): each run is a NEW terminal of the task, made and started the way
 // a terminal the person opens is (createTerminal, getOrCreateSession: the task's folder, the user's shell, the same environment and tokens). The
@@ -2397,4 +2418,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };
+module.exports = { claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchBackend };

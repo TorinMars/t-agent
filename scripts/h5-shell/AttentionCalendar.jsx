@@ -31,7 +31,8 @@ import { CAL_VIEWS, CAL_VIEW_KEY, allDayEvents, calViewOf, shiftView, timeOf, en
 import { ADD_ON_KEY, attentionKeyHandlers } from './Attention.jsx';
 import { DiscardDialog, ScheduleFields, Words, YearlyFields, lunarText } from './AttentionDialogs.jsx';
 import { HUE, KindDot, dayWords, durationWords, wordOr } from './CalendarParts.jsx';
-import { PhoneMonth, TimeGrid, WeekStrip, YearLegend, YearView, dayName, useSwipe } from './CalendarViews.jsx';
+import { PhoneMonth, TimeGrid, WeekStrip, YearLegend, YearView, dayName } from './CalendarViews.jsx';
+import { usePager } from './CalendarPager.jsx';
 import { atOf, canDragEvent, ghostOf, movedSchedule, slotDefaults, todoBody, wallDate } from './calendar-edit.mjs';
 import { TOUCH } from './theme.mjs';
 
@@ -430,7 +431,9 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
     };
     return () => { attentionKeyHandlers.calendar = {}; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const swipe = useSwipe(wide ? null : go);
+  // A phone turns the calendar by a sideways swipe that the grid follows (CalendarPager.jsx); the computer has the previous and next buttons.
+  const [pager, setPager] = useState(null);
+  usePager({ node: pager, enabled: !wide, onStep: go, tick: `${view}:${selected}` });
   // The keys of a grid of days (the month, the computer year): the arrows a day or a week, Home / End the week's ends, Page Up / Page Down a month.
   const onKey = event => {
     const weekday = new Date(`${selected}T12:00:00Z`).getUTCDay();
@@ -466,8 +469,12 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
       {wide ? <Box sx={{ mr: 2 }}>{views}</Box> : null}
       <Typography id="h5-cal-title" variant="h6" component="h2" aria-live="polite" sx={{ flex: '1 1 auto', minWidth: 0, fontSize: wide ? 20 : 18 }} noWrap>{t(viewTitle(view, selected))}</Typography>
       <Button id="h5-cal-today" onClick={() => setSelected(todayDate)} sx={{ minWidth: 0, px: 1.5 }}>{t('Today')}</Button>
-      <IconButton id="h5-cal-prev" {...named(t(prevWord))} onClick={() => go(-1)}><Box component="span" sx={{ display: 'inline-flex', transform: 'rotate(180deg)' }}><Icon name="treeChevron" size={18} /></Box></IconButton>
-      <IconButton id="h5-cal-next" {...named(t(nextWord))} onClick={() => go(1)}><Icon name="treeChevron" size={18} /></IconButton>
+      {wide ? (
+        <>
+          <IconButton id="h5-cal-prev" {...named(t(prevWord))} onClick={() => go(-1)}><Box component="span" sx={{ display: 'inline-flex', transform: 'rotate(180deg)' }}><Icon name="treeChevron" size={18} /></Box></IconButton>
+          <IconButton id="h5-cal-next" {...named(t(nextWord))} onClick={() => go(1)}><Icon name="treeChevron" size={18} /></IconButton>
+        </>
+      ) : null}
       {wide ? <Button id="h5-cal-add" variant="contained" onClick={() => create(selected)} sx={{ ml: 1 }}>{t('New event')}</Button> : null}
     </Box>
   );
@@ -477,7 +484,7 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
   const panel = content => <Box id="h5-cal-panel" sx={{ flex: '0 0 320px', width: 320, boxSizing: 'border-box', overflowY: 'auto', borderLeft: 1, borderColor: 'divider', p: 2 }}>{content}</Box>;
   const time = (days, heads) => (
     <TimeGrid
-      view={view} days={days} events={events} todayDate={todayDate} now={now} wide={wide} selected={selected} heads={heads} onOpen={onOpen} onDay={openDay} swipe={swipe}
+      view={view} days={days} events={events} todayDate={todayDate} now={now} wide={wide} selected={selected} heads={heads} onOpen={onOpen} onDay={openDay}
       onSlot={create} onSelect={setSelected} ghost={adding && adding.minutes != null ? ghostOf(adding.date, adding.minutes) : null}
       canMove={event => canDragEvent(event, state.sources)} onMove={move}
     />
@@ -514,7 +521,7 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
     if (view === 'month') {
       content = (
         <>
-          <PhoneMonth grid={grid} events={events} selected={selected} todayDate={todayDate} onDay={openDay} onKey={onKey} swipe={swipe} />
+          <PhoneMonth grid={grid} events={events} selected={selected} todayDate={todayDate} onDay={openDay} onKey={onKey} />
           {noDate.length ? (
             <ButtonBase id="h5-cal-undated" onClick={() => setUndated(true)} sx={{ flex: '0 0 auto', alignSelf: 'flex-start', minHeight: 44, px: 1, mr: 10, typography: 'body2', color: 'primary.light', borderRadius: 1 }}>
               <span>{t(`${noDate.length} to do without a date`)}</span>
@@ -544,7 +551,8 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
       <Box id="h5-cal-scroll" data-view={view} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', pt: 1 }}>
         <Box sx={{ flex: '0 0 auto', px: 2, pb: 1 }}>{views}</Box>
         {toolbar}
-        {content}
+        {/* What the finger turns: everything under the toolbar moves with a sideways swipe (CalendarPager.jsx). */}
+        <Box id="h5-cal-pager" ref={setPager} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', touchAction: 'pan-y' }}>{content}</Box>
       </Box>
     );
   }

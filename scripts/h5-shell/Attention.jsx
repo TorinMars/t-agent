@@ -45,6 +45,8 @@ import {
   retryActions, scriptTerminal, targetName, rowLine, itemFrequency, pauseOn, scheduleActions,
 } from './attention-schedule.mjs';
 import { AttentionCalendar } from './AttentionCalendar.jsx';
+import { AttentionFab } from './AttentionFab.jsx';
+import { BottomSheet } from './BottomSheet.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
 import { normalizeRun, wantLog } from './attention-runs.mjs';
 import { DIALOG_RADIUS, TOUCH } from './theme.mjs';
@@ -384,10 +386,16 @@ function WhenChip({ at, label, onChange, disabled }) {
   );
 }
 
-function QuickAdd({ ui, engines, sources }) {
-  const [title, setTitle] = useState('');
+// `sheet`: the add sheet of a phone ("Adding on a phone" in docs/design/page-attention.md) draws it as a form in a bottom sheet instead of a row at the
+// top of the list; `draft` ({ title, setTitle, when, setWhen }) keeps what was typed while that sheet is closed, and `onAdded` closes it after an add.
+function QuickAdd({ ui, engines, sources, sheet = false, draft = null, onAdded = null }) {
+  const [ownTitle, setOwnTitle] = useState('');
+  const [ownWhen, setOwnWhen] = useState(null); // { at: Date, label } or null (None)
+  const title = draft ? draft.title : ownTitle;
+  const setTitle = draft ? draft.setTitle : setOwnTitle;
+  const when = draft ? draft.when : ownWhen;
+  const setWhen = draft ? draft.setWhen : setOwnWhen;
   const [busy, setBusy] = useState(false);
-  const [when, setWhen] = useState(null); // { at: Date, label } or null (None)
   const sending = useRef(false); // one request at a time, also for two submits before a drawing
   const inputRef = useRef(null);
   const on = useShared(ADD_ON_KEY);
@@ -402,26 +410,30 @@ function QuickAdd({ ui, engines, sources }) {
     if (!text || sending.current) return;
     sending.current = true;
     setBusy(true);
+    let added = false;
     try {
       const zone = deviceZone();
       const schedule = timed && when ? { kind: 'once', at: localStamp(when.at), ...(zone ? { tz: zone } : {}) } : null;
       const item = await ui.actions.attentionCreate({ title: text, ...(schedule ? { schedule } : {}) }, engine);
       setTitle(current => (current.trim() === text ? '' : current)); // text typed meanwhile stays
       setWhen(null);
+      added = true;
       // "Added: <title>" with Edit, which opens the edit view of the new task (the panel waits for a task that is not listed yet).
       if (item && item.id != null) ui.notify(t(`Added: ${text}`), 'info', { action: { label: 'Edit', run: () => ui.actions.openAttention({ item: keyOf(item) }) } });
     } catch (error) { ui.notify(`${t('Could not add the task')}: ${errorText(error)}`, 'error'); } // the typed text stays
     finally {
       sending.current = false;
       setBusy(false);
-      if (inputRef.current) inputRef.current.focus(); // the input stays enabled: the keyboard of a phone stays open
+      if (added && onAdded) onAdded(); // the add sheet closes; the capsule says what was added
+      else if (inputRef.current) inputRef.current.focus(); // the input stays enabled: the keyboard of a phone stays open
     }
   };
   return (
-    <Box id="h5-attention-add-box" sx={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 0.5, pl: 2, pr: 1, py: 1, borderBottom: 1, borderColor: 'divider' }}>
+    <Box id="h5-attention-add-box" sx={sheet ? { flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 1, px: 2, pt: 0.5, pb: 2 } : { flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 0.5, pl: 2, pr: 1, py: 1, borderBottom: 1, borderColor: 'divider' }}>
+      {sheet ? <Typography id="h5-attention-add-title" variant="h6" component="h2">{t('Add a task')}</Typography> : null}
       <Box component="form" id="h5-attention-add-form" onSubmit={event => void submit(event)} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <OutlinedInput
-          id="h5-attention-add-input" size="small" fullWidth value={title} onChange={event => setTitle(event.target.value)} placeholder={t('Add a task')} inputRef={inputRef}
+          id="h5-attention-add-input" size="small" fullWidth value={title} onChange={event => setTitle(event.target.value)} placeholder={t('Add a task')} inputRef={inputRef} autoFocus={sheet}
           inputProps={{ 'aria-label': t('Add a task'), maxLength: 300, enterKeyHint: 'done' }} sx={{ flex: '1 1 auto', minWidth: 0 }}
         />
         {engines.length > 1 ? (
@@ -433,9 +445,15 @@ function QuickAdd({ ui, engines, sources }) {
             {engines.map(entry => <option key={entry.key} value={entry.key}>{`${t('on')} ${entry.local && !entry.name ? deviceParts(entry).name : shortName(deviceParts(entry).name, 12)}`}</option>)}
           </NativeSelect>
         ) : null}
-        <IconButton id="h5-attention-add" type="submit" {...named(t('Add task'))} disabled={busy || !title.trim()}><Icon name="add" size={22} /></IconButton>
+        {sheet ? null : <IconButton id="h5-attention-add" type="submit" {...named(t('Add task'))} disabled={busy || !title.trim()}><Icon name="add" size={22} /></IconButton>}
       </Box>
-      {timed ? <WhenChip at={when && when.at} label={when ? when.label : ''} onChange={setWhen} disabled={busy} /> : null}
+      {/* The sheet's row of its own: When on the left, Add at the right (a contained button: the form creates a task). */}
+      {sheet ? (
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+          {timed ? <WhenChip at={when && when.at} label={when ? when.label : ''} onChange={setWhen} disabled={busy} /> : <span />}
+          <Button id="h5-attention-add" type="submit" form="h5-attention-add-form" variant="contained" disabled={busy || !title.trim()} sx={{ minHeight: 44 }}>{t('Add task')}</Button>
+        </Box>
+      ) : timed ? <WhenChip at={when && when.at} label={when ? when.label : ''} onChange={setWhen} disabled={busy} /> : null}
     </Box>
   );
 }
@@ -586,7 +604,7 @@ function ListState({ id, icon, title, hint, children }) {
 }
 
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
-function GroupList({ ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
+function GroupList({ room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
   const listRef = useRef(null);
   const hostRef = useRef(null);
   const liveRef = useRef(null);
@@ -599,7 +617,7 @@ function GroupList({ ui, attention, groups, home, timed, lineOf, laterOf, items,
   const offline = attention.status === 'ready' && Array.isArray(attention.offline) ? attention.offline : [];
   return (
     <Box sx={theme => ({ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', ...DRAG_SX(theme), ...DROP_SX(theme) })}>
-      <Box id="h5-attention-body" ref={listRef} sx={{ position: 'relative', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', pb: 2 }}>
+      <Box id="h5-attention-body" ref={listRef} sx={{ position: 'relative', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', pb: room ? 11 : 2 }}>
         {/* The first-run guide (AttentionGuide.jsx): shown until its steps are done or it is closed; read each time the panel opens. */}
         <AttentionGuide ui={ui} place="panel" active={open} />
         {/* The tasks are on the main engine and it cannot be reached ("Tasks on the main engine" in docs/design/attention-schedules.md): they show again when it
@@ -705,6 +723,9 @@ export function AttentionPanel({ state, ui }) {
   const side = Boolean(state.wide);
   const [showClosed, setShowClosed] = useState(false);
   const [editing, setEditing] = useState(null); // the id of the task in the edit view
+  const [adding, setAdding] = useState(false); // a phone: the add sheet (opened by the round + of the list)
+  const [draftTitle, setDraftTitle] = useState(''); // what was typed in it stays while it is closed
+  const [draftWhen, setDraftWhen] = useState(null);
   const [reasoning, setReasoning] = useState(null); // the task whose Reject gets a reason added (the notice's "Add a reason")
   const [searching, setSearching] = useState(false); // the search view is open
   const [busy, setBusy] = useState(() => new Set()); // the ids with a row button on its way (one at a time per task)
@@ -808,7 +829,7 @@ export function AttentionPanel({ state, ui }) {
     const timer = setTimeout(drop, Math.max(0, focusSince.current.at + FOCUS_WAIT_MS - Date.now()));
     return () => clearTimeout(timer);
   }, [open, attention.focus, items, attention.engines]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!open) { setEditing(null); setReasoning(null); setSearching(false); } }, [open]);
+  useEffect(() => { if (!open) { setEditing(null); setReasoning(null); setSearching(false); setAdding(false); } }, [open]);
   // N and / while the panel is open and nothing else (the edit view, the search, a dialog, a menu) is in front of it.
   const keyState = useRef({});
   keyState.current = { open, covered: editing != null || searching || reasoning != null, calendar };
@@ -820,7 +841,7 @@ export function AttentionPanel({ state, ui }) {
         view: current.calendar ? 'calendar' : 'list',
         handlers: {
           search: () => setSearching(true),
-          add: () => { const field = document.getElementById('h5-attention-add-input'); if (field) field.focus(); },
+          add: () => { const field = document.getElementById('h5-attention-add-input'); if (field) field.focus(); else setAdding(true); }, // a phone has the add sheet instead of the field
           calendar: attentionKeyHandlers.calendar,
         },
       });
@@ -977,7 +998,7 @@ export function AttentionPanel({ state, ui }) {
         </ToggleButtonGroup>
       </Box>
       {/* A new task can go to this machine and to every engine whose list was read. */}
-      {calendar ? null : <QuickAdd ui={ui} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} />}
+      {calendar || !side ? null : <QuickAdd ui={ui} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} />}
       {attention.status === 'loading' ? <LinearProgress id="h5-attention-loading" aria-label={t('Loading…')} sx={{ flex: '0 0 auto' }} /> : null}
       {calendar ? (
         <AttentionCalendar
@@ -986,10 +1007,23 @@ export function AttentionPanel({ state, ui }) {
         />
       ) : null}
       {calendar ? null : <GroupList
-        ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} laterOf={laterOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
+        room={!side} ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} laterOf={laterOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
         collapsed={collapsed} toggleCollapsed={toggleCollapsed} onOpen={setEditing} act={act} busy={busy} move={move} open={open} requests={requests} onAnswerRequest={answerRequest} busyOf={answeringOf}
         sessionOf={sessionFor} shownOf={shownOf} jump={jump} hint={side && items.some(entry => !['done', 'failed', 'cancelled'].includes(entry.status) && sessionFor(entry))}
       />}
+      {/* A phone: the round + at the bottom right of the list opens the add sheet, the same form as the row of the wide layout ("Adding on a phone" in docs/design/page-attention.md). */}
+      {!side && !calendar ? <AttentionFab onClick={() => setAdding(true)} /> : null}
+      {!side ? (
+        <BottomSheet
+          id="h5-attention-add-sheet" open={adding && !calendar} onClose={() => setAdding(false)} ModalProps={{ disableScrollLock: true }} aria-labelledby="h5-attention-add-title"
+          slotProps={{ paper: { sx: { bgcolor: 'background.paper', backgroundImage: 'none', bottom: 'calc(100dvh - var(--h5-height, 100dvh))' } } }} // with the system keyboard up, at its top (--h5-height: the visible height)
+        >
+          <QuickAdd
+            sheet ui={ui} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} onAdded={() => setAdding(false)}
+            draft={{ title: draftTitle, setTitle: setDraftTitle, when: draftWhen, setWhen: setDraftWhen }}
+          />
+        </BottomSheet>
+      ) : null}
       {searching ? <AttentionSearch items={items} wide={side} tagOf={tagOf} onOpen={key => { setSearching(false); setEditing(key); }} onClose={() => setSearching(false)} /> : null}
       {reasonItem ? <RejectDialog key={keyOf(reasonItem)} item={reasonItem} onCancel={() => setReasoning(null)} onReject={reason} /> : null}
       {/* onLeave: the user goes to a terminal or a file from the context card; the edit view closes, and on a phone the sheet too. */}

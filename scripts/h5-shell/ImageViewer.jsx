@@ -8,6 +8,8 @@ import { Icon } from './Icons.jsx';
 import { counterText, createTapCloser, stepIndex, swipeAction } from './viewer-nav.mjs';
 import { FIT, actualScale, clampFree, clampView, detailScale, maxScale, pinch, stepScale, zoomAt, zoomPercent } from './zoom.mjs';
 import { REDUCED } from './motion.mjs';
+import { releaseSheet, velocityOf } from './sheet-drag.mjs';
+import { claimPull, pullFade, viewOfTransform } from './drag-model.mjs';
 
 const PAD = 16; // px around a diagram at fit size
 const TAP_MOVE = 10; // px a finger may move and still tap
@@ -24,8 +26,10 @@ const naturalWidth = natural => (typeof natural === 'number' ? natural : (natura
 
 // The full-screen viewer of a picture or a diagram of the design document sheet (Design.jsx). `items` is the list of the pictures and diagrams of the document
 // (document order) and `index` the one shown; `onIndex(i)` steps to another. With more than one, the top bar shows "3 / 7", a swipe left or right at the fit size,
-// the Left and Right keys at the fit size, and the chevrons at the edges step through them (they stop at the ends); each opens at fit. A swipe down at the fit
-// size closes. Each item is { kind: 'img', src, alt, natural, download, name }
+// the Left and Right keys at the fit size, and the chevrons at the edges step through them (they stop at the ends); each opens at fit. A pull down at the fit
+// size moves the picture with the finger (the black behind it and the buttons fade as it goes) and closes past a distance or on a quick flick, else the
+// picture springs back; a finger that lands while a zoom or the spring is still moving takes it over where it is, with no jump ("The image viewer" in
+// docs/design/page-files-and-settings.md). Each item is { kind: 'img', src, alt, natural, download, name }
 // or { kind: 'svg', svg } (a clone of a rendered mermaid diagram: vector, so it stays sharp at any zoom). `natural` (optional) is the picture's natural
 // width (or { w, h }) until the picture has loaded; `download` (optional, a URL: a file, not a picture of a Markdown document) adds a Download button,
 // `name` its file name. A bottom toolbar has Zoom out, the zoom in percent (of the actual pixels when known, else of the fit size; a tap fits), Zoom in,
@@ -44,7 +48,7 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
   const [view, setView] = useState(FIT);
   const viewRef = useRef(FIT);
   const [svgFit, setSvgFit] = useState(null); // the fit size of a diagram: { w, h }
-  const gesture = useRef({ pointers: new Map(), pinch: null, tap: null, lastTap: null, multi: false, swipe: null });
+  const gesture = useRef({ pointers: new Map(), pinch: null, tap: null, lastTap: null, multi: false, swipe: null, pull: null });
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const closer = useRef(null);
@@ -73,7 +77,7 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
     return { x: event.clientX - r.left - r.width / 2, y: event.clientY - r.top - r.height / 2 };
   };
 
-  useEffect(() => { closer.current.cancel(); viewRef.current = FIT; setView(FIT); setSize({ natural: 0, shown: 0 }); setSmooth(false); gesture.current = { pointers: new Map(), pinch: null, tap: null, lastTap: null, multi: false, swipe: null }; }, [item]);
+  useEffect(() => { closer.current.cancel(); viewRef.current = FIT; setView(FIT); setSize({ natural: 0, shown: 0 }); setSmooth(false); gesture.current = { pointers: new Map(), pinch: null, tap: null, lastTap: null, multi: false, swipe: null, pull: null }; }, [item]);
   useEffect(() => () => closer.current.cancel(), []);
   // On a touch screen the chevrons show for a moment after the viewer opens and after each step (a pointer device shows them faintly all the time, in CSS).
   useEffect(() => {
@@ -176,18 +180,26 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
   const onPointerDown = event => {
     if (event.target.closest && event.target.closest('button, a')) return;
     closer.current.cancel(); // another touch within the double-tap time: the pending close is off (a second tap zooms)
+    // A zoom or a spring back is still moving (the state holds where it is going): the finger takes it over where it is, not where it was going.
+    if (content.current) {
+      const live = viewOfTransform(getComputedStyle(content.current).transform);
+      const to = viewRef.current;
+      if (Math.abs(live.s - to.s) > 0.001 || Math.abs(live.x - to.x) > 0.5 || Math.abs(live.y - to.y) > 0.5) { viewRef.current = live; setView(live); }
+    }
     setSmooth(false);
     const g = gesture.current;
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* a synthetic pointer */ }
     g.pointers.set(event.pointerId, point(event));
     if (g.pointers.size === 1) {
       g.multi = false;
-      g.swipe = { start: point(event), t: performance.now(), from: viewRef.current.s };
+      g.pull = null;
+      g.swipe = { start: point(event), t: performance.now(), from: viewRef.current.s, base: { x: viewRef.current.x, y: viewRef.current.y }, pulled: null };
       g.tap = { id: event.pointerId, start: point(event), t: performance.now(), onContent: Boolean(content.current && content.current.contains(event.target)), from: viewRef.current };
     } else {
       g.multi = true;
       g.tap = null;
       g.swipe = null;
+      g.pull = null;
       const [a, b] = [...g.pointers.values()];
       g.pinch = { start: viewRef.current, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, distance: Math.hypot(a.x - b.x, a.y - b.y) };
     }
@@ -204,6 +216,24 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
       return;
     }
     if (g.tap && Math.hypot(p.x - g.tap.start.x, p.y - g.tap.start.y) > TAP_MOVE) g.tap = null;
+    // One finger at the fit size: a pull down moves the picture with it (a sideways swipe stays the step to the next picture, decided at the let-go).
+    if (event.pointerType !== 'mouse' && g.swipe && !g.multi && g.pointers.size === 1 && (g.pull || g.swipe.from <= 1.001) && (g.pull || viewRef.current.s <= 1.001)) {
+      const dx = p.x - g.swipe.start.x;
+      const dy = p.y - g.swipe.start.y;
+      if (!g.pull) {
+        const caught = g.swipe.base.y > 0.5; // a picture that was still on its way back: either vertical direction is the pull
+        const claim = g.swipe.pulled === 'native' ? 'native' : claimPull({ dx, dy: caught ? Math.abs(dy) : dy });
+        if (claim === 'native') g.swipe.pulled = 'native';
+        else if (claim === 'pull') g.pull = { samples: [] };
+      }
+      if (g.pull) {
+        const y = Math.max(0, g.swipe.base.y + dy);
+        g.pull.samples.push({ t: event.timeStamp || performance.now(), offset: y });
+        if (g.pull.samples.length > 12) g.pull.samples.shift();
+        apply({ s: 1, x: g.swipe.base.x + dx, y }, true);
+        return;
+      }
+    }
     if (!g.tap && (viewRef.current.s > 1.001 || g.multi)) apply({ ...viewRef.current, x: viewRef.current.x + p.x - previous.x, y: viewRef.current.y + p.y - previous.y }, true);
   };
   const onPointerUp = event => {
@@ -211,6 +241,18 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
     if (!g.pointers.has(event.pointerId)) return;
     g.pointers.delete(event.pointerId);
     if (g.pointers.size < 2) g.pinch = null;
+    if (g.pull && !g.pointers.size) { // a pull down that the finger has let go: close past the distance or on a quick flick, else back to the centre
+      const pull = g.pull;
+      g.pull = null;
+      g.swipe = null;
+      g.tap = null;
+      const stageHeight = stage ? stage.clientHeight : 0;
+      const velocity = velocityOf(pull.samples, event.timeStamp || performance.now());
+      if (event.type === 'pointerup' && releaseSheet({ offset: viewRef.current.y, size: stageHeight, velocity }) === 'close') { onClose(); return; }
+      setSmooth(true);
+      apply(FIT);
+      return;
+    }
     if (!g.pointers.size && viewRef.current.s <= 1.001 && (viewRef.current.x || viewRef.current.y)) { setSmooth(true); apply(FIT); } // let go at the fit size: back to the centre
     if (g.pointers.size === 1) { // one finger left after a pinch: it pans from where it is
       g.tap = null;
@@ -242,11 +284,16 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
   const transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
   const shared = { id: 'h5-viewer-content', 'data-scale': view.s.toFixed(3), draggable: false, className: smooth ? 'h5-viewer-smooth' : undefined };
   const percent = zoomPercent(view.s, actual);
+  // The pull down fades the black behind the picture and the buttons with how far the picture has gone (opacity only; it springs back with the picture).
+  const fade = view.s <= 1.001 ? pullFade(view.y, stage ? stage.clientHeight : 0) : 0;
+  const fading = { opacity: 1 - fade, transition: smooth ? 'opacity .2s ease-out' : 'none' };
   return (
     <Dialog
       fullScreen open={open} onClose={onClose} disableScrollLock aria-label={t('Image viewer')}
-      slotProps={{ paper: { id: 'h5-viewer', sx: { bgcolor: 'common.black', backgroundImage: 'none', overflow: 'hidden' } } }}
+      slotProps={{ paper: { id: 'h5-viewer', sx: { bgcolor: 'transparent', backgroundImage: 'none', overflow: 'hidden' } } }}
     >
+      {/* The black of the viewer is a layer of its own, so a pull down can fade it (opacity) and show the page behind. */}
+      <Box className="h5-viewer-shade" aria-hidden="true" style={fading} sx={{ position: 'absolute', inset: 0, bgcolor: 'common.black', pointerEvents: 'none', [REDUCED]: { transition: 'none !important' } }} />
       {item ? (
         <Box
           ref={setStage} className="h5-viewer-stage"
@@ -262,14 +309,14 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
         </Box>
       ) : null}
       <IconButton
-        id="h5-viewer-close" data-layer-bar="" {...named(t('Close'))} onClick={onClose}
+        id="h5-viewer-close" data-layer-bar="" {...named(t('Close'))} onClick={onClose} style={fading}
         sx={{ position: 'absolute', top: 'calc(env(safe-area-inset-top) + 8px)', right: 'calc(env(safe-area-inset-right) + 8px)', color: 'common.white', bgcolor: 'rgba(0, 0, 0, .55)', '&:hover': { bgcolor: 'rgba(40, 40, 40, .8)' }, zIndex: 1 }}
       >
         <Icon name="close" size={22} />
       </IconButton>
       {counterText(index, count) ? (
         <Box
-          id="h5-viewer-count" role="status" aria-live="polite" aria-label={t('Picture position')}
+          id="h5-viewer-count" style={fading} role="status" aria-live="polite" aria-label={t('Picture position')}
           sx={{ position: 'absolute', top: 'calc(env(safe-area-inset-top) + 8px)', left: '50%', transform: 'translateX(-50%)', height: 44, display: 'flex', alignItems: 'center', px: 1.5, zIndex: 1, color: 'common.white', typography: 'subtitle2', fontVariantNumeric: 'tabular-nums', pointerEvents: 'none', textShadow: '0 1px 2px rgba(0, 0, 0, .6)' }}
         >{counterText(index, count)}</Box>
       ) : null}
@@ -286,7 +333,7 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
       }) : null}
       {item ? (
         <Box
-          id="h5-viewer-bar" role="toolbar" aria-label={t('Zoom')}
+          id="h5-viewer-bar" style={fading} role="toolbar" aria-label={t('Zoom')}
           sx={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(env(safe-area-inset-bottom) + 12px)', zIndex: 1, display: 'flex', alignItems: 'center', gap: '2px', p: '2px', maxWidth: 'calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right))', borderRadius: '24px', bgcolor: 'rgba(0, 0, 0, .55)', color: 'common.white', '& > *': { flex: '0 0 auto' } }}
         >
           <IconButton id="h5-viewer-zoom-out" {...named(t('Zoom out'))} onClick={() => zoomStep(-1)} disabled={view.s <= 1.001} sx={BAR_BUTTON}><Icon name="zoomOut" size={22} /></IconButton>

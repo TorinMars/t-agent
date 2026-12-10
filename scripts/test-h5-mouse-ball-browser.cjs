@@ -231,12 +231,12 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       const svg = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar > svg');
       const css = selector => getComputedStyle(svg.querySelector(selector));
       const ring = svg.querySelector('.h5-mouse-disc-ring');
-      const rects = [...svg.querySelectorAll('rect')].map(rect => ({ cls: rect.getAttribute('class'), w: Number(rect.getAttribute('width')), h: Number(rect.getAttribute('height')), rx: Number(rect.getAttribute('rx')), fill: getComputedStyle(rect).fill }));
+      const rects = [...svg.querySelectorAll('rect:not(clipPath rect)')].map(rect => ({ cls: rect.getAttribute('class'), w: Number(rect.getAttribute('width')), h: Number(rect.getAttribute('height')), rx: Number(rect.getAttribute('rx')), fill: getComputedStyle(rect).fill }));
       return {
         hidden: svg.getAttribute('aria-hidden'), box: [svg.getBoundingClientRect().width, svg.getBoundingClientRect().height], paths: svg.querySelectorAll('path').length,
         disc: { r: svg.querySelector('.h5-mouse-disc').getAttribute('r'), fill: css('.h5-mouse-disc').fill, opacity: css('.h5-mouse-disc').fillOpacity },
         ring: { r: Number(ring.getAttribute('r')), width: Number(ring.getAttribute('stroke-width')), stroke: css('.h5-mouse-disc-ring').stroke },
-        rects, ribs: [...svg.querySelectorAll('.h5-mouse-disc-rib')].map(line => ({ y: Number(line.getAttribute('y1')), half: Number(line.getAttribute('x2')), width: Number(line.getAttribute('stroke-width')), stroke: getComputedStyle(line).stroke, cap: getComputedStyle(line).strokeLinecap })),
+        rects, ribs: [...svg.querySelectorAll('.h5-mouse-disc-rib')].filter(line => getComputedStyle(line).display !== 'none').map(line => ({ y: Number(line.getAttribute('y1')), half: Number(line.getAttribute('x2')), width: Number(line.getAttribute('stroke-width')), stroke: getComputedStyle(line).stroke, cap: getComputedStyle(line).strokeLinecap })),
         moveRing: css('.h5-mouse-disc-move').display,
       };
     });
@@ -245,7 +245,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.deepEqual([look.ring.r, look.ring.width, look.ring.stroke], [14.625, 1.25, 'rgb(227, 232, 240)'], 'the light ring #E3E8F0, 1.25px, its outer edge 0.75px in from the rim');
     assert.deepEqual(look.rects.map(rect => rect.fill), ['rgb(28, 34, 41)', 'rgb(227, 232, 240)', 'rgb(28, 34, 41)', 'rgb(227, 232, 240)', 'rgb(28, 34, 41)', 'rgb(74, 84, 98)'], 'the wheel: outline, tabs, outline, rims, outline, body');
     assert.ok(Math.abs(look.rects[1].w - 2 * 6.5 * 0.95) < 1e-9 && Math.abs(look.rects[5].h - 2 * 10.85 * 0.95) < 1e-9 && Math.abs(look.rects[4].rx - 2.2 * 0.95) < 1e-9, `the wheel's shapes are the Android ball's, 0.95 times (${JSON.stringify(look.rects)})`);
-    assert.equal(look.ribs.length, 5, 'five ribs');
+    assert.equal(look.ribs.length, 5, 'five ribs drawn at rest (the rest sit on the back half of the wheel)');
     assert.ok(look.ribs.every((rib, index) => Math.abs(rib.y - (-8.4 + 4.2 * index) * 0.95) < 1e-9 && rib.stroke === 'rgb(28, 34, 41)' && rib.cap === 'round' && Math.abs(rib.width - 1.1 * 0.95) < 1e-9 && Math.abs(rib.half - 1.85 * 0.95) < 1e-9), `five round-capped dark ribs ${JSON.stringify(look.ribs)}`);
     assert.equal(look.moveRing, 'none', 'no move ring at rest');
     assert.equal(hd.bar.shadow, 'none', 'no elevation shadow');

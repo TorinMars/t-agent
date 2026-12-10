@@ -435,3 +435,5 @@ One line per release, added by `scripts/release.js`. Older notes are in `git log
 > v2.242.0 Android floating ball: the ball follows the finger in every direction (no lane lock) and the region of the finger decides the gesture
 > v2.243.0 The terminal mouse handle has the Android ball's wheel look and scrolling, the pulled-out ball is that ball with a mouse pointer arrow, and the handle is placed anywhere by a long press
 > v2.243.1 Scroll the mouse handle like a mouse wheel (finger down shows newer lines) with an eased, animated glide, and shrink the ball's pointer arrow to 3/4
+> v2.243.2 The ribs of the mouse handle's wheel turn while it scrolls: one rib spacing per detent, following the shown position, settling back to rest, no turning with reduced motion
+> v2.243.3 Android: a long-poll wait is cut only after two like failures of an idle-cut kind (a 502 or read time-out never counts), the last poll failures are listed under Battery, and ceilings of the old rule are dropped once

@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import local.tagent.android.core.PollFailureRecord
 import local.tagent.android.core.PowerCounts
 import local.tagent.android.core.PowerWait
 import java.util.concurrent.atomic.AtomicLong
@@ -39,6 +40,8 @@ object PowerCounters {
     private val events = java.util.concurrent.ConcurrentHashMap<String, AtomicLong>()
     /** More counts by name (PowerCounts.extra): the engine's node choices applied, the phone's own test rounds (EngineNodesRunner). */
     private val extra = java.util.concurrent.ConcurrentHashMap<String, AtomicLong>()
+    /** The last failed polls (PollFailureRecord.KEEP), oldest first; changed only under its own lock. */
+    private val failures = ArrayList<PollFailureRecord>()
     /** Told on the main thread when the screen goes off (VpnApplier: a pending change of the VPN is applied then). */
     private val screenOffListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     /** Told on the main thread when the screen turns on (EngineNodesRunner: a wake-up the phone has anyway). */
@@ -81,12 +84,16 @@ object PowerCounters {
         counts.events.forEach { (topic, count) -> events[topic] = AtomicLong(count) }
         extra.clear()
         counts.extra.forEach { (name, count) -> extra[name] = AtomicLong(count) }
+        synchronized(failures) {
+            failures.clear()
+            failures.addAll(counts.failures)
+        }
     }
 
     fun snapshot(): PowerCounts = PowerCounts(
         since.get(), polls.get(), pollHeldMs.get(), pollCuts.get(), networkChanges.get(), rowPosts.get(), rowSkipped.get(), coreStarts.get(), coreEnded.get(),
         skipEvents.get(), skipScans.get(), skipContentOn.get(), pagePauses.get(), screenOffMs.get(), events.mapValues { it.value.get() },
-        extra.mapValues { it.value.get() },
+        extra.mapValues { it.value.get() }, synchronized(failures) { failures.toList() },
     )
 
     /** The current stretch with the screen off, in ms (0 while it is on). */
@@ -109,6 +116,15 @@ object PowerCounters {
         pollHeldMs.addAndGet(heldMs.coerceAtLeast(0L))
         if (cut) pollCuts.incrementAndGet()
         if (networkChanged) networkChanges.incrementAndGet()
+    }
+
+    /** A poll of the live connection failed: kept for the Battery section, and counted unless it made a cut ([cut]). */
+    fun pollFailed(elapsedMs: Long, askedS: Int, kind: String, cut: Boolean) {
+        synchronized(failures) {
+            failures.add(PollFailureRecord((elapsedMs.coerceAtLeast(0L) / 1000L).toInt(), askedS, kind))
+            while (failures.size > PollFailureRecord.KEEP) failures.removeAt(0)
+        }
+        if (!cut) count(PowerCounts.POLL_FAILS_NOT_CUT)
     }
 
     fun rowPosted() { rowPosts.incrementAndGet() }

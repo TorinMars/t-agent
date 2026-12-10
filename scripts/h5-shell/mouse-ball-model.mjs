@@ -280,12 +280,57 @@ export const HANDLE_LOOK = Object.freeze({
     { ...capsule(5.8, 10.7, 3.6), fill: 'outline' }, { ...capsule(4.9, 9.8, 2.7), fill: 'ring' }, // the rim
     { ...capsule(3.75, 11.75, 2.2), fill: 'outline' }, { ...capsule(2.85, 10.85, 1.3), fill: 'wheel' }, // the body
   ]),
+  body: capsule(2.85, 10.85, 1.3), // the wheel's body inside its outline: the ribs are clipped to it
   ribs: Object.freeze(Array.from({ length: RIB_COUNT }, (_, i) => -RIB_SPAN + (2 * RIB_SPAN * i) / (RIB_COUNT - 1))), // heights of the 5 ribs, downward positive
   ribWidth: 1.1 * WHEEL_SCALE, ribHalf: 1.85 * WHEEL_SCALE, // round-capped bars, in the outline colour
   // The light ring's radius (its middle) and its outer edge: the outer edge is `band` in from the rim, whatever the ring's width.
   get ringOuter() { return this.radius - this.band; },
   get ringMiddle() { return this.ringOuter - this.ring / 2; },
 });
+// The ribs of the wheel's body turn while the handle scrolls (the user, 2026-12-10: "the scroll wheel inside it should turn while it scrolls"). They are
+// RIB_TOTAL ribs at equal angles around the wheel's axle, seen from the front: a rib's place is its position `u` in rib spacings from the middle (one
+// spacing is a turn of 360 / RIB_TOTAL degrees). At rest the 5 ribs of HANDLE_LOOK.ribs are the ones with u from -2 to 2 and the others hide on the back
+// half. Within the rest span the height is linear in u (so the rest ribs are exactly HANDLE_LOOK.ribs and a rib passes at an even speed); beyond it the
+// height eases to the drum's side with the same slope (a quarter-sine, so the ribs slow down at the side as on a drum), and the rib thins and fades with
+// the cosine of its angle, relative to the rest span's rim (1 inside it, 0 at the side, 90 degrees). Nothing is drawn on the back half.
+export const RIB_TOTAL = 10;
+const RIB_REST_HALF = (RIB_COUNT - 1) / 2; // the rest ribs have u from -2 to 2
+const RIB_QUARTER = RIB_TOTAL / 4; // the side of the drum: 90 degrees, 2.5 spacings from the middle
+const RIB_STEP = RIB_SPAN / RIB_REST_HALF; // the rest ribs' spacing in px
+const RIB_EDGE = RIB_SPAN + (RIB_STEP * (RIB_QUARTER - RIB_REST_HALF) * 2) / Math.PI; // the height at the side, reached with the slope of the rest span at the join
+// The height (downward positive) and the thickness / opacity factor (0 to 1; 0 is hidden) of the rib at the position `u` (spacings from the middle, from
+// -RIB_TOTAL/2 up to but excluding RIB_TOTAL/2).
+function ribAt(u) {
+  const a = Math.abs(u);
+  if (a >= RIB_QUARTER) return { y: 0, scale: 0 };
+  if (a <= RIB_REST_HALF) return { y: u * RIB_STEP, scale: 1 };
+  const side = (a - RIB_REST_HALF) / (RIB_QUARTER - RIB_REST_HALF); // 0 at the rest span's rim, 1 at the side
+  const rim = Math.cos((RIB_REST_HALF * 2 * Math.PI) / RIB_TOTAL);
+  return { y: Math.sign(u) * (RIB_SPAN + (RIB_EDGE - RIB_SPAN) * Math.sin((Math.PI / 2) * side)), scale: Math.max(0, Math.cos((a * 2 * Math.PI) / RIB_TOTAL) / rim) };
+}
+// The ribs when the wheel is turned by `turn` spacings (positive: the ribs move down, the way the surface of a wheel moves under a finger rolling it toward
+// you): RIB_TOTAL entries { y, scale }, scale 0 for a rib on the back half. A whole `turn` is the rest layout (the same set of ribs, other ones in the places).
+export function ribLayout(turn = 0) {
+  return Array.from({ length: RIB_TOTAL }, (_, i) => {
+    const u = ((((i - RIB_TOTAL / 2 + turn + RIB_TOTAL / 2) % RIB_TOTAL) + RIB_TOTAL) % RIB_TOTAL) - RIB_TOTAL / 2;
+    return ribAt(u);
+  });
+}
+// The turn (in spacings, from 0 up to but excluding RIB_TOTAL) after the scroll moved `distance` px (content px, positive: toward later lines): one spacing
+// for every detent (WHEEL.detent px), so each tick goes with one rib passing.
+export function turnAfter(turn, distance) {
+  return ((((turn + distance / WHEEL.detent) % RIB_TOTAL) + RIB_TOTAL) % RIB_TOTAL);
+}
+export const RIB_SETTLE = Object.freeze({
+  tau: 30, // ms: the ease back to the nearest rest layout (at most about 4 time constants, 120 ms, from half a spacing)
+  within: 0.02, // spacings: this close it is on the rest layout
+});
+// The turn after `dtMs` of settling back to the nearest whole spacing (the rest layout, whichever ribs are in the places); 0 once it is there.
+export function settleTurn(turn, dtMs) {
+  const whole = Math.round(turn);
+  const next = easeStep(turn, whole, dtMs, RIB_SETTLE.within, RIB_SETTLE.tau);
+  return next === whole ? 0 : next;
+}
 export const HOLD_MS = 500; // a handle held still this long is picked up to be moved
 export const HOLD_SLOP = 6; // px the finger may move while the handle counts as held still (as DWELL_SLOP)
 export const DEFAULT_PLACE = Object.freeze({ x: 1, y: null });

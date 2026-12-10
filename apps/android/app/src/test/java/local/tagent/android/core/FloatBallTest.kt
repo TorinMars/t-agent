@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FloatBallTest {
-    // px: a tap's slop 16, the lane decided (and the cancel zone) at 20, the long press's slop 12; the double tap 250 ms, the long press 500, the hold 300.
+    // px: a tap's slop 16, the swipe starting (and the cancel zone) at 20, the long press's slop 12; the double tap 250 ms, the long press 500, the hold 300.
     private fun touch() = BallTouch(BallTouch.Config(slop = 16f, axis = 20f, holdSlop = 12f))
 
     private val defaults = BallGestures.recognition(GestureAssignment.DEFAULT)
@@ -16,23 +16,133 @@ class FloatBallTest {
     private fun assigned(vararg pairs: Pair<GestureSlot, GestureAction>) = BallGestures.recognition(GestureAssignment(pairs.toMap()))
     private val allNone = GestureAssignment(GestureSlot.entries.associateWith { GestureAction.NONE })
 
-    // ---- The lanes and the swipes ----
+    // ---- The regions and the swipes ----
+
+    /** The finger at [degrees] (0 right, 90 down, screen y down) and 100 px from the touch. */
+    private fun at(degrees: Double): Pair<Float, Float> =
+        (100.0 * Math.cos(Math.toRadians(degrees))).toFloat() to (100.0 * Math.sin(Math.toRadians(degrees))).toFloat()
+
+    private fun regionAtDegrees(degrees: Double, previous: Region? = null): Region = at(degrees).let { SwipeRules.regionAt(it.first, it.second, previous) }
 
     @Test
-    fun theFirstTravelDecidesTheLaneAndKeepsIt() {
+    fun theBorderOfEveryRegionIsADiagonal() {
+        // Both sides of each of the four diagonals (8 sides), with no previous region.
+        assertEquals(Region.RIGHT, regionAtDegrees(44.0))
+        assertEquals(Region.DOWN, regionAtDegrees(46.0))
+        assertEquals(Region.DOWN, regionAtDegrees(134.0))
+        assertEquals(Region.LEFT, regionAtDegrees(136.0))
+        assertEquals(Region.LEFT, regionAtDegrees(224.0))
+        assertEquals(Region.UP, regionAtDegrees(226.0))
+        assertEquals(Region.UP, regionAtDegrees(314.0))
+        assertEquals(Region.RIGHT, regionAtDegrees(316.0))
+        // The four directions themselves, and exactly on a diagonal (up or down, as the lane rule of the page does).
+        assertEquals(Region.RIGHT, SwipeRules.regionAt(50f, 0f))
+        assertEquals(Region.LEFT, SwipeRules.regionAt(-50f, 0f))
+        assertEquals(Region.UP, SwipeRules.regionAt(0f, -50f))
+        assertEquals(Region.DOWN, SwipeRules.regionAt(0f, 50f))
+        assertEquals(Region.UP, SwipeRules.regionAt(50f, -50f))
+        assertEquals(Region.DOWN, SwipeRules.regionAt(-50f, 50f))
+        assertTrue(Region.LEFT.sideways && Region.RIGHT.sideways && !Region.UP.sideways && !Region.DOWN.sideways)
+    }
+
+    @Test
+    fun aFingerStaysInItsRegionUntilItIsTenDegreesPastTheBorder() {
+        // From the right: 45 to 55 degrees past its centre it stays, then it changes (down side and up side).
+        assertEquals(Region.RIGHT, regionAtDegrees(50.0, Region.RIGHT))
+        assertEquals(Region.RIGHT, regionAtDegrees(54.0, Region.RIGHT))
+        assertEquals(Region.DOWN, regionAtDegrees(56.0, Region.RIGHT))
+        assertEquals(Region.RIGHT, regionAtDegrees(-54.0, Region.RIGHT))
+        assertEquals(Region.UP, regionAtDegrees(-56.0, Region.RIGHT))
+        // From down, and from up (the angle wraps around at 180 degrees).
+        assertEquals(Region.DOWN, regionAtDegrees(36.0, Region.DOWN))
+        assertEquals(Region.RIGHT, regionAtDegrees(34.0, Region.DOWN))
+        assertEquals(Region.UP, regionAtDegrees(-37.0, Region.UP))
+        assertEquals(Region.RIGHT, regionAtDegrees(-33.0, Region.UP))
+        assertEquals(Region.LEFT, regionAtDegrees(-130.0, Region.LEFT))
+        assertEquals(Region.UP, regionAtDegrees(-124.0, Region.LEFT))
+        assertEquals(Region.LEFT, regionAtDegrees(130.0, Region.LEFT))
+        assertEquals(Region.DOWN, regionAtDegrees(124.0, Region.LEFT))
+        // A finger shaking on the diagonal keeps the region it came from, whichever it is.
+        for (degrees in listOf(44.0, 45.0, 46.0, 45.5, 44.5)) {
+            assertEquals(Region.RIGHT, regionAtDegrees(degrees, Region.RIGHT))
+            assertEquals(Region.DOWN, regionAtDegrees(degrees, Region.DOWN))
+        }
+    }
+
+    @Test
+    fun theSlotFollowsTheRegionAndTheDistanceAlongItsOwnDirection() {
+        val r = Reach(left = 144f, right = 144f, up = 100f, down = 144f)
+        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Region.RIGHT, 143f, 0f, 20f, r))
+        assertEquals(GestureSlot.SIDE_LONG, SwipeRules.slotAt(Region.RIGHT, 144f, 0f, 20f, r))
+        assertEquals("either way", GestureSlot.SIDE_LONG, SwipeRules.slotAt(Region.LEFT, -150f, 0f, 20f, r))
+        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Region.LEFT, -143f, 0f, 20f, r))
+        assertEquals(GestureSlot.DOWN_SHORT, SwipeRules.slotAt(Region.DOWN, 0f, 143f, 20f, r))
+        assertEquals(GestureSlot.DOWN_LONG, SwipeRules.slotAt(Region.DOWN, 0f, 144f, 20f, r))
+        assertEquals(GestureSlot.UP_SHORT, SwipeRules.slotAt(Region.UP, 0f, -99f, 20f, r))
+        assertEquals(GestureSlot.UP_LONG, SwipeRules.slotAt(Region.UP, 0f, -100f, 20f, r))
+        // Along the region's own direction: the other axis does not count, however far the finger is.
+        assertEquals(GestureSlot.SIDE_LONG, SwipeRules.slotAt(Region.RIGHT, 150f, 100f, 20f, r))
+        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Region.RIGHT, 100f, 100f, 20f, r))
+        assertEquals(GestureSlot.UP_LONG, SwipeRules.slotAt(Region.UP, 80f, -110f, 20f, r))
+        assertEquals(GestureSlot.UP_SHORT, SwipeRules.slotAt(Region.UP, 90f, -90f, 20f, r))
+        // Inside the cancel zone (a circle round the touch), and with no region: nothing.
+        assertNull(SwipeRules.slotAt(Region.RIGHT, 14f, 14f, 20f, r))
+        assertNull(SwipeRules.slotAt(Region.RIGHT, 19f, 0f, 20f, r))
+        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Region.RIGHT, 20f, 0f, 20f, Reach.NONE))
+        assertNull(SwipeRules.slotAt(null, 500f, 0f, 20f, r))
+        // A way with one action has no threshold.
+        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Region.RIGHT, 5000f, 0f, 20f, Reach.NONE))
+        assertEquals(GestureSlot.UP_SHORT, SwipeRules.slotAt(Region.UP, 0f, -5000f, 20f, Reach.NONE))
+    }
+
+    @Test
+    fun theFirstTravelStartsASwipeAndTheBallFollowsInEveryDirection() {
         val t = touch()
         t.down(500f, 500f, 0, plan())
         assertEquals(emptyList<BallEvent>(), t.move(510f, 505f, 10))
         val side = t.move(470f, 505f, 20)
-        assertEquals(BallEvent.SwipeStart(Lane.SIDE), side[0])
-        assertEquals(BallEvent.SwipeMove(-30f, 0f, GestureSlot.SIDE_SHORT), side[1])
-        // Turning up and down later stays sideways: only the sideways travel counts.
-        assertEquals(listOf(BallEvent.SwipeMove(-30f, 0f, GestureSlot.SIDE_SHORT)), t.move(470f, 300f, 30))
+        assertEquals(BallEvent.SwipeStart, side[0])
+        assertEquals(BallEvent.SwipeMove(-30f, 5f, Region.LEFT, GestureSlot.SIDE_SHORT), side[1])
+        // Turning up: the ball follows in both axes and the region changes (no lane is kept).
+        assertEquals(listOf(BallEvent.SwipeMove(-30f, -200f, Region.UP, GestureSlot.UP_SHORT)), t.move(470f, 300f, 30))
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.UP_SHORT, false)), t.up(470f, 300f, 40))
         val v = touch()
         v.down(500f, 500f, 0, plan())
-        assertEquals(BallEvent.SwipeStart(Lane.VERTICAL), v.move(505f, 525f, 10)[0])
-        assertEquals("a vertical start that turns sideways stays vertical", listOf(BallEvent.SwipeMove(0f, 25f, GestureSlot.DOWN_SHORT)), v.move(800f, 525f, 20))
-        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.DOWN_SHORT, false)), v.up(800f, 525f, 40))
+        val down = v.move(505f, 525f, 10)
+        assertEquals(BallEvent.SwipeStart, down[0])
+        assertEquals(BallEvent.SwipeMove(5f, 25f, Region.DOWN, GestureSlot.DOWN_SHORT), down[1])
+        assertEquals("a vertical start that turns sideways ends sideways", listOf(BallEvent.SwipeMove(300f, 25f, Region.RIGHT, GestureSlot.SIDE_LONG)), v.move(800f, 525f, 20))
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.SIDE_LONG, false)), v.up(800f, 525f, 40))
+    }
+
+    @Test
+    fun aDiagonalDragEndingUpIsUp() {
+        val t = touch()
+        t.down(500f, 500f, 0, plan())
+        t.move(510f, 480f, 10) // up and a little right
+        t.move(520f, 420f, 30)
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.UP_SHORT, false)), t.up(520f, 420f, 50))
+        // Exactly on the diagonal it is up (the page's lane rule breaks a tie the same way).
+        val d = touch()
+        d.down(500f, 500f, 0, plan())
+        assertEquals(BallEvent.SwipeMove(60f, -60f, Region.UP, GestureSlot.UP_SHORT), d.move(560f, 440f, 10)[1])
+    }
+
+    @Test
+    fun anArcFromUpToSidewaysEndsSidewaysAndTheBorderHasAHysteresis() {
+        val t = touch()
+        t.down(500f, 500f, 0, plan())
+        assertEquals(Region.UP, (t.move(500f, 440f, 10)[1] as BallEvent.SwipeMove).region)
+        // Past the diagonal (|dx| > |dy|) but not 10 degrees past it: still up.
+        assertEquals(listOf(BallEvent.SwipeMove(90f, -70f, Region.UP, GestureSlot.UP_SHORT)), t.move(590f, 430f, 20))
+        // Well past it: sideways, short at 120 px.
+        assertEquals(listOf(BallEvent.SwipeMove(120f, -60f, Region.RIGHT, GestureSlot.SIDE_SHORT)), t.move(620f, 440f, 30))
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.SIDE_SHORT, false)), t.up(620f, 440f, 40))
+        // The lift is judged by where the finger is then, with the same hysteresis.
+        val u = touch()
+        u.down(500f, 500f, 0, plan())
+        u.move(500f, 440f, 10)
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.UP_SHORT, false)), u.up(590f, 430f, 20))
     }
 
     @Test
@@ -55,6 +165,15 @@ class FloatBallTest {
         d.down(500f, 500f, 0, plan())
         d.move(500f, 700f, 50)
         assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.DOWN_LONG, false)), d.up(500f, 700f, 80))
+        // A diagonal drag down and right: down while |dy| leads, measured along down.
+        val g = touch()
+        g.down(500f, 500f, 0, plan())
+        g.move(560f, 600f, 50)
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.DOWN_SHORT, false)), g.up(560f, 600f, 80))
+        val h = touch()
+        h.down(500f, 500f, 0, plan())
+        h.move(560f, 650f, 50)
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.DOWN_LONG, false)), h.up(560f, 650f, 80))
     }
 
     @Test
@@ -62,18 +181,34 @@ class FloatBallTest {
         val t = touch()
         t.down(500f, 500f, 0, plan())
         t.move(400f, 500f, 50)
-        assertEquals(listOf(BallEvent.SwipeMove(-19f, 0f, null)), t.move(481f, 500f, 80))
+        assertEquals(listOf(BallEvent.SwipeMove(-19f, 0f, null, null)), t.move(481f, 500f, 80))
         assertEquals(listOf(BallEvent.SwipeEnd(null, false)), t.up(481f, 500f, 100))
         // Also the other way past the touch, still inside the zone.
         val v = touch()
         v.down(500f, 500f, 0, plan())
         v.move(500f, 560f, 50)
         assertEquals(listOf(BallEvent.SwipeEnd(null, false)), v.up(500f, 485f, 90))
-        // A cancelled touch runs nothing.
+        // The zone is a circle: a diagonal point 19.8 px away is inside, 20.5 px outside.
         val c = touch()
         c.down(500f, 500f, 0, plan())
-        c.move(300f, 500f, 50)
-        assertEquals(listOf(BallEvent.SwipeEnd(null, true)), c.cancel(60))
+        c.move(500f, 560f, 50)
+        assertEquals(listOf(BallEvent.SwipeMove(14f, 14f, null, null)), c.move(514f, 514f, 60))
+        assertEquals(listOf(BallEvent.SwipeEnd(null, false)), c.up(514f, 514f, 70))
+        // A cancelled touch runs nothing.
+        val x = touch()
+        x.down(500f, 500f, 0, plan())
+        x.move(300f, 500f, 50)
+        assertEquals(listOf(BallEvent.SwipeEnd(null, true)), x.cancel(60))
+    }
+
+    @Test
+    fun theRegionStartsAgainAfterTheFingerCameBackToTheCancelZone() {
+        val t = touch()
+        t.down(500f, 500f, 0, plan())
+        t.move(500f, 440f, 10) // up
+        t.move(500f, 495f, 20) // back inside: no region
+        // 41 degrees from up: it would stay up with the hysteresis, but the region begins anew here, and |dx| > |dy| is sideways.
+        assertEquals(listOf(BallEvent.SwipeMove(30f, -26f, Region.RIGHT, GestureSlot.SIDE_SHORT)), t.move(530f, 474f, 30))
     }
 
     @Test
@@ -86,30 +221,75 @@ class FloatBallTest {
     }
 
     @Test
+    fun crossingABorderThatChangesTheSlotIsOneTick() {
+        assertTrue(SwipeRules.borderCrossed(GestureSlot.UP_SHORT, GestureSlot.SIDE_SHORT))
+        assertTrue(SwipeRules.borderCrossed(GestureSlot.SIDE_LONG, GestureSlot.DOWN_SHORT))
+        assertFalse("the same slot: the region changed but the slot did not (left to right)", SwipeRules.borderCrossed(GestureSlot.SIDE_SHORT, GestureSlot.SIDE_SHORT))
+        assertFalse("short to long is the other tick", SwipeRules.borderCrossed(GestureSlot.SIDE_SHORT, GestureSlot.SIDE_LONG))
+        assertFalse("leaving the cancel zone", SwipeRules.borderCrossed(null, GestureSlot.UP_SHORT))
+        assertFalse("coming back into it", SwipeRules.borderCrossed(GestureSlot.UP_SHORT, null))
+    }
+
+    @Test
     fun theLongThresholdFollowsTheRoomToTheEdge() {
         val density = 2.75f
         assertEquals("plenty of room", 72f * density, SwipeRules.longAt(1000f, density), 0.01f)
         assertEquals("near the edge: 12 dp inside it", (60f - 12f) * density, SwipeRules.longAt(60f * density, density), 0.01f)
         assertEquals("never shorter than 32 dp", 32f * density, SwipeRules.longAt(20f * density, density), 0.01f)
-        assertNull("one action in the lane: no threshold", SwipeRules.slotAt(Lane.SIDE, 5f, 0f, 20f, Reach.NONE))
-        assertEquals(GestureSlot.SIDE_SHORT, SwipeRules.slotAt(Lane.SIDE, 5000f, 0f, 20f, Reach.NONE))
-        assertEquals(GestureSlot.UP_LONG, SwipeRules.slotAt(Lane.VERTICAL, 0f, -100f, 20f, Reach(null, null, 100f, null)))
-        assertEquals(GestureSlot.DOWN_SHORT, SwipeRules.slotAt(Lane.VERTICAL, 0f, 99f, 20f, Reach(null, null, null, 100f)))
     }
 
     // ---- The hold ----
 
     @Test
-    fun aSidewaysPullStillDownAtTheHoldTimeIsTheTool() {
+    fun aFingerStillInTheSidewaysRegionAtTheHoldTimeIsTheTool() {
         val t = touch()
         t.down(500f, 500f, 0, plan())
-        t.move(470f, 500f, 40) // the lane at 40 ms
+        t.move(470f, 500f, 40) // the sideways region at 40 ms
         assertEquals(340L, t.deadline())
         assertEquals(emptyList<BallEvent>(), t.tick(339))
         assertEquals(listOf(BallEvent.ToolStart(470f, 500f), BallEvent.ToolMove(470f, 500f, 340)), t.tick(340))
         assertNull("no timer while the tool is out", t.deadline())
         assertEquals(listOf(BallEvent.ToolMove(300f, 400f, 500)), t.move(300f, 400f, 500))
         assertEquals(listOf(BallEvent.ToolEnd(300f, 400f, 900, false)), t.up(300f, 400f, 900))
+    }
+
+    @Test
+    fun theHoldClockRunsInTheSidewaysRegionAndStartsAgainWhenTheFingerLeavesIt() {
+        val t = touch()
+        t.down(500f, 500f, 0, plan())
+        t.move(470f, 500f, 40) // sideways since 40
+        assertEquals(340L, t.deadline())
+        t.move(480f, 420f, 100) // up: out of the region, no clock
+        assertNull(t.deadline())
+        assertEquals(emptyList<BallEvent>(), t.tick(340))
+        assertEquals(emptyList<BallEvent>(), t.tick(5000))
+        // The finger is sideways again (the arc from up, drawn to the left): the clock starts at 200.
+        t.move(400f, 490f, 200)
+        assertEquals(500L, t.deadline())
+        // A move inside the region does not restart it.
+        t.move(380f, 495f, 300)
+        assertEquals(500L, t.deadline())
+        assertEquals(emptyList<BallEvent>(), t.tick(499))
+        assertEquals(BallEvent.ToolStart(380f, 495f), t.tick(500)[0])
+        // Back into the cancel zone also ends it.
+        val z = touch()
+        z.down(500f, 500f, 0, plan())
+        z.move(470f, 500f, 40)
+        z.move(495f, 500f, 100)
+        assertNull(z.deadline())
+        z.move(450f, 500f, 150)
+        assertEquals(450L, z.deadline())
+    }
+
+    @Test
+    fun anArcFromUpToSidewaysStartsTheHoldClockOnlyInTheSidewaysRegion() {
+        val t = touch()
+        t.down(500f, 500f, 0, plan())
+        t.move(500f, 440f, 40)
+        assertNull("up: no hold", t.deadline())
+        t.move(400f, 470f, 100)
+        assertEquals(400L, t.deadline())
+        assertEquals(BallEvent.ToolStart(400f, 470f), t.tick(400)[0])
     }
 
     @Test
@@ -135,13 +315,36 @@ class FloatBallTest {
     }
 
     @Test
-    fun theVerticalLaneHasNoHold() {
+    fun upAndDownHaveNoHold() {
+        for (dy in listOf(40f, -40f)) {
+            val t = touch()
+            t.down(500f, 500f, 0, plan())
+            t.move(500f, 500f + dy, 40)
+            assertNull(t.deadline())
+            assertEquals(emptyList<BallEvent>(), t.tick(2000))
+            assertEquals(listOf(BallEvent.SwipeEnd(if (dy > 0f) GestureSlot.DOWN_SHORT else GestureSlot.UP_SHORT, false)), t.up(500f, 500f + dy, 2000))
+        }
+    }
+
+    @Test
+    fun withNoSidewaysActionALiftInTheSidewaysRegionDoesNothingButTheHoldStillWorks() {
+        val r = assigned(GestureSlot.SIDE_SHORT to GestureAction.NONE, GestureSlot.SIDE_LONG to GestureAction.NONE)
+        assertFalse(r.sideSplit)
+        assertTrue(r.holdTool)
+        val none = GestureAssignment(mapOf(GestureSlot.SIDE_SHORT to GestureAction.NONE, GestureSlot.SIDE_LONG to GestureAction.NONE))
+        val p = plan(r, Reach(left = null, right = null, up = null, down = 144f))
         val t = touch()
-        t.down(500f, 500f, 0, plan())
-        t.move(500f, 540f, 40)
-        assertNull(t.deadline())
-        assertEquals(emptyList<BallEvent>(), t.tick(2000))
-        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.DOWN_SHORT, false)), t.up(500f, 540f, 2000))
+        t.down(500f, 500f, 0, p)
+        t.move(300f, 520f, 40)
+        val lift = t.up(300f, 520f, 100)
+        assertEquals("no threshold and no tick: one slot", listOf(BallEvent.SwipeEnd(GestureSlot.SIDE_SHORT, false)), lift)
+        assertEquals("that slot does nothing", GestureAction.NONE, none[GestureSlot.SIDE_SHORT])
+        // The hold is its own slot: it still comes out.
+        val h = touch()
+        h.down(500f, 500f, 0, p)
+        h.move(470f, 500f, 40)
+        assertEquals(340L, h.deadline())
+        assertEquals(BallEvent.ToolStart(470f, 500f), h.tick(340)[0])
     }
 
     // ---- Taps, the long press ----
@@ -187,7 +390,7 @@ class FloatBallTest {
         t.down(500f, 500f, 2100, plan(r))
         val events = t.move(400f, 500f, 2150)
         assertEquals(BallEvent.Tapped(GestureSlot.TAP), events[0])
-        assertEquals(BallEvent.SwipeStart(Lane.SIDE), events[1])
+        assertEquals(BallEvent.SwipeStart, events[1])
     }
 
     @Test
@@ -224,7 +427,7 @@ class FloatBallTest {
         t.move(513f, 500f, 100) // 13 px: past the hold slop, before the lane
         assertNull(t.deadline())
         assertEquals(emptyList<BallEvent>(), t.tick(600))
-        assertEquals("a slow start comes out sideways instead", BallEvent.SwipeStart(Lane.SIDE), t.move(470f, 500f, 700)[0])
+        assertEquals("a slow start comes out as a swipe instead", BallEvent.SwipeStart, t.move(470f, 500f, 700)[0])
     }
 
     @Test
@@ -243,7 +446,7 @@ class FloatBallTest {
         t.down(500f, 500f, 0, plan(r, Reach.NONE))
         t.move(470f, 500f, 40)
         assertNull("no hold, no tap timer", t.deadline())
-        // The lane still runs (the ball follows the finger) but every slot is None: the service runs nothing.
+        // The ball still follows the finger but every slot is None: the service runs nothing.
         assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.SIDE_SHORT, false)), t.up(300f, 500f, 900))
         assertEquals(GestureAction.NONE, allNone[GestureSlot.SIDE_SHORT])
     }

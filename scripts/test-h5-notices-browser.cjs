@@ -313,10 +313,10 @@ async function phone(browser) {
   assert.ok(await noSideScroll(page));
   await clearAll(page);
 
-  // A full-screen layer with an app bar (Settings, Learn): a notice sits below the bar, never over its close button, an error that stays included; back at the
+  // A full-screen layer with an app bar (Settings, Learn, the Files sheet): a notice sits below the bar, never over its close button, an error that stays included; back at the
   // top of the page when the layer closes ("In-app notices" in docs/design/toast.md).
   await clearAll(page);
-  for (const [open, bar, close] of [['openSettings', '#h5-settings .MuiAppBar-root', '#h5-close-settings'], ['openLearn', '#h5-learn .MuiAppBar-root', '#h5-learn-close']]) {
+  for (const [open, bar, close] of [['openSettings', '#h5-settings .MuiAppBar-root', '#h5-close-settings'], ['openLearn', '#h5-learn .MuiAppBar-root', '#h5-learn-close'], ['openFiles', '#h5-files-sheet [data-layer-bar]', '#h5-files-close']]) { // the Files sheet is a top Drawer whose header is a marked box, not an app bar
     await page.evaluate(name => window.H5UI.actions[name](), open);
     await page.locator(bar).first().waitFor();
     await page.waitForTimeout(450);
@@ -331,7 +331,7 @@ async function phone(browser) {
     // Nothing covers the close button: the point at its centre belongs to the button.
     assert.equal(await page.evaluate(selector => { const box = document.querySelector(selector).getBoundingClientRect(); const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2); return Boolean(hit && hit.closest(selector)); }, close), true, `${open}: the close button is reachable`);
     await page.locator(close).tap();
-    await page.locator(bar).first().waitFor({ state: 'detached', timeout: 5000 });
+    await page.locator(bar).first().waitFor({ state: 'hidden', timeout: 5000 }); // the Files sheet stays mounted, hidden
     await page.waitForFunction(() => document.querySelector('.h5-notices-touch')?.dataset.belowBar !== 'true');
     assert.ok((await rect(page, banner)).y < 20, `${open}: back at the top when the layer is closed`);
     await clearAll(page);

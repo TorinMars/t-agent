@@ -122,7 +122,7 @@ export function FileTreeSheet({ state, ui }) {
   const dir = (files && files.dir) || '';
   const contents = (
     <>
-      <Box sx={SHEET_HEADER_SX}>
+      <Box data-layer-bar="" sx={SHEET_HEADER_SX}>
         <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
           <Typography id="h5-files-title" variant="h6" component="h2" noWrap sx={{ lineHeight: 1.3 }}>{t('Files')}</Typography>
           <Typography id="h5-files-path" variant="caption" component="div" color="text.secondary" translate="no" title={dir}

@@ -609,9 +609,12 @@ const editLayout = page => page.evaluate(() => {
       await page.locator('#h5-design-body .h5-file-line').first().waitFor();
       assert.equal(await page.locator('#h5-design-title').textContent(), 'hosts');
       assert.deepEqual(fsReads, ['/work/fix-login/src/login.js', '/etc/hosts']);
-      await page.evaluate(() => window.H5UI.clearNotices()); // an error notice stays until it is closed, and this one lies over the sheet's close button
+      // The error notice of the refused summary is still on screen: it stays until it is closed and lies below the file sheet's header, never over its close button.
       await page.locator('#h5-design-close').tap();
       await page.locator('#h5-design-sheet .h5-design-panel').waitFor({ state: 'hidden' });
+      // Then the person closes the error with its own close button, as they would, so that it does not lie over the pages that follow.
+      await page.locator('.h5-notice', { hasText: 'Could not ask for a summary' }).locator('.h5-notice-close').tap();
+      await page.locator('.h5-notice', { hasText: 'Could not ask for a summary' }).waitFor({ state: 'detached' });
       // Copy resume command: a task whose T-Agent task is not in this list.
       await page.locator('#h5-attention').tap();
       await sheet.waitFor({ state: 'visible' });

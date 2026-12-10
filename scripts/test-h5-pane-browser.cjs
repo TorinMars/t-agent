@@ -268,7 +268,14 @@ const socketClient = url => new URL(url).searchParams.get('clientId');
     assert.match(asked[0], /This ends the terminal/);
     assert.equal(fromPane('b', entry => entry.path.endsWith('/terminal/control')).length, 0, 'nothing restarted after Cancel');
     await b.locator('#h5-confirm').waitFor({ state: 'detached' }); // a closing dialog would take the Escape
-    if (await b.evaluate(() => window.H5UI.get().tasksOpen)) { await page.keyboard.press('Escape'); await b.waitForFunction(() => window.H5UI.get().tasksOpen === false); }
+    if (await b.evaluate(() => window.H5UI.get().tasksOpen)) {
+      // The closing confirm gave its focus back to a field that is gone, so for a moment the focus is on <body>, where Escape reaches nothing; the open drawer's
+      // focus trap takes it back within one of its checks (50 ms). Press Escape only when the focus is inside the drawer (a blind press in that moment was lost
+      // about one run in three, and the wait below then ran out its 30 s).
+      await b.waitForFunction(() => { const drawer = document.getElementById('h5-tasks'); return Boolean(drawer && drawer.contains(document.activeElement)); });
+      await page.keyboard.press('Escape');
+      await b.waitForFunction(() => window.H5UI.get().tasksOpen === false);
+    }
 
     // ── open: the parent asks a pane to show a task and terminal ──
     const openIn = (frame, request) => frame.evaluate(data => window.frames[1].postMessage({ type: 't-agent-pane', event: 'open', ...data }, location.origin), request);

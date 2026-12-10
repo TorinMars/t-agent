@@ -25,9 +25,11 @@ export function askInstead(error) {
   if (!error) return false;
   if (codeOf(error) === UNSUPPORTED) return true;
   if (error.status === 405 || error.status === 501) return true;
-  // An older engine's router answers an unknown path with its own 404 (no code, an HTML page, or the home's PERSONAL_HOME_NOT_ALLOWED).
-  return error.status === 404 && ['', 'NOT_FOUND', 'PERSONAL_HOME_NOT_ALLOWED', 'Not found'].includes(codeOf(error));
+  // An older engine's router answers an unknown path with its own 404 (no code, an HTML page, NOT_FOUND, or the home's PERSONAL_HOME_NOT_ALLOWED).
+  // Only the answers that say the record itself is gone are not a reason to ask: they are said as an error.
+  return error.status === 404 && !GONE.has(codeOf(error));
 }
+const GONE = new Set(['MEMORY_NOT_FOUND', 'REMOTE_NOT_FOUND', 'Chat not found', 'DELETE_NOT_UNDOABLE']);
 
 // The text of a group's capsule: one deletion says its own sentence, several say how many.
 export const groupText = entries => (entries.length === 1 ? entries[0].text : `${entries.length} deleted`);

@@ -1,7 +1,7 @@
 // The mouse ball of the phone terminal (scripts/h5-shell/mouse-ball-model.mjs): the cursor offset with its edge rule, the clamp, the handle's axis,
 // the stretch out of the handle and the glide back, the cell under a point, the selection range over one or several rows (also in a scrolled view), the dwell reducer with a fake clock and the scroll speed,
 // and the mouse handle (the axis and the stretch on either edge, its default place, the snap to the nearest edge, the long press slop, the stored place,
-// the scrolling pull and speed).
+// the look's numbers and the wheel's scroll: the gain, the lines, the detents, the lift's speed and the fling).
 // The real page is scripts/test-h5-mouse-ball-browser.cjs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -54,7 +54,7 @@ test('the cursor stays inside the visible cells, and at the right edge it reache
   assert.equal(cellFromPoint(bottom, screen, cols, 33).row, 32, 'the last row');
 });
 
-test('a drag on the mouse handle: its axis is decided after 10px; up or down scrolls, only a slide toward the inside is the mouse', async () => {
+test('a drag on the mouse handle: its axis is decided after 10px; up or down scrolls, a slide to either side is the mouse', async () => {
   const { handleAxis, AXIS_SLOP } = await load();
   assert.equal(AXIS_SLOP, 10);
   assert.equal(handleAxis(0, 0), null);
@@ -67,9 +67,9 @@ test('a drag on the mouse handle: its axis is decided after 10px; up or down scr
   assert.equal(handleAxis(-8, -8), 'scroll', 'a diagonal is a scroll');
   assert.equal(handleAxis(0, 12), 'scroll', 'down');
   assert.equal(handleAxis(0, -12), 'scroll', 'up');
-  assert.equal(handleAxis(12, 0), 'none', 'to the right (toward the edge): nothing');
-  assert.equal(handleAxis(30, -2), 'none');
-  assert.equal(handleAxis(5, 30), 'scroll', 'down and a little toward the edge: scrolling');
+  assert.equal(handleAxis(12, 0), 'mouse', 'to the right: the mouse too (the handle is on no side)');
+  assert.equal(handleAxis(30, -2), 'mouse');
+  assert.equal(handleAxis(5, 30), 'scroll', 'down and a little sideways: scrolling');
 });
 
 test('the stretch: its progress over 40px to the left, the handle growing into the ball, and the glide back', async () => {
@@ -242,127 +242,286 @@ test('the button goes to the program while it reports the mouse, else to the pag
   assert.deepEqual(programReports('any'), { release: true, motion: true, wheel: true, hover: true }, 'any (1003): and the hover with no button before the press');
 });
 
-test('the mouse handle on either edge: the axis and the stretch point toward the inside', async () => {
-  const { handleAxis, stretchProgress, stretchShape, HANDLE, BALL_SIZE } = await load();
-  assert.equal(handleAxis(-12, 0), 'mouse', 'the default side is the right edge: to the left');
-  assert.equal(handleAxis(-12, 0, 'right'), 'mouse');
-  assert.equal(handleAxis(12, 0, 'right'), 'none', 'toward the right edge: no mouse, no scroll');
-  assert.equal(handleAxis(12, 0, 'left'), 'mouse', 'a handle on the left edge: to the right');
-  assert.equal(handleAxis(-12, 0, 'left'), 'none', 'toward the left edge: no mouse, no scroll');
-  assert.equal(handleAxis(9, 4, 'left'), null, 'under 10px: not decided yet');
-  assert.equal(handleAxis(7, 8, 'left'), 'scroll', 'more down than sideways');
-  near(stretchProgress({ x: 10, y: 0 }, { x: 30, y: 0 }, 'left'), 0.5, 'half of the 40px to the right');
-  assert.equal(stretchProgress({ x: 10, y: 0 }, { x: 0, y: 0 }, 'left'), 0, 'back toward the edge: 0');
-  assert.equal(stretchProgress({ x: 10, y: 0 }, { x: 80, y: 0 }, 'left'), 1);
-  near(stretchProgress({ x: 380, y: 0 }, { x: 360, y: 0 }), 0.5, 'the right edge: to the left');
-  const root = { x: 7.5, y: 400 };
-  const left = stretchShape(root, { x: 2, y: 410 }, 0, 'left', HANDLE.width);
-  assert.deepEqual(left.head, { x: 7.5, y: 410 }, 'never left of a handle on the left edge');
-  assert.equal(left.size, HANDLE.width, 'it starts at the handle\'s width');
-  const out = stretchShape(root, { x: 40, y: 400 }, 1, 'left', HANDLE.width);
+test('the mouse handle: a sideways slide to either side pulls the ball out, up or down scrolls, the stretch points to the slide\'s side', async () => {
+  const { handleAxis, slideSide, stretchProgress, stretchShape, HANDLE, BALL_SIZE } = await load();
+  assert.equal(handleAxis(-12, 0), 'mouse', 'to the left');
+  assert.equal(handleAxis(12, 0), 'mouse', 'to the right: the ball comes out on either side');
+  assert.equal(handleAxis(9, 4), null, 'under 10px: not decided yet');
+  assert.equal(handleAxis(7, 8), 'scroll', 'more down than sideways');
+  assert.equal(handleAxis(-7, -8), 'scroll', 'more up than sideways');
+  assert.equal(handleAxis(10, 10), 'scroll', 'as much up or down as sideways: a scroll');
+  assert.equal(handleAxis(-11, 10), 'mouse');
+  assert.equal(slideSide(-12), 'left');
+  assert.equal(slideSide(12), 'right');
+  near(stretchProgress({ x: 10, y: 0 }, { x: 30, y: 0 }, 'right'), 0.5, 'half of the 40px to the right');
+  assert.equal(stretchProgress({ x: 10, y: 0 }, { x: 0, y: 0 }, 'right'), 0, 'back the other way: 0');
+  assert.equal(stretchProgress({ x: 10, y: 0 }, { x: 80, y: 0 }, 'right'), 1);
+  near(stretchProgress({ x: 380, y: 0 }, { x: 360, y: 0 }), 0.5, 'the default side is the left');
+  near(stretchProgress({ x: 380, y: 0 }, { x: 360, y: 0 }, 'left'), 0.5, 'to the left');
+  assert.equal(stretchProgress({ x: 380, y: 0 }, { x: 400, y: 0 }, 'left'), 0, 'back to the right: 0');
+  const root = { x: 20, y: 400 };
+  const right = stretchShape(root, { x: 14, y: 410 }, 0, 'right', HANDLE.width);
+  assert.deepEqual(right.head, { x: 20, y: 410 }, 'never left of the handle for a slide to the right');
+  assert.equal(right.size, HANDLE.width, 'it starts at the disc\'s width');
+  const out = stretchShape(root, { x: 60, y: 400 }, 1, 'right', HANDLE.width);
   assert.equal(out.size, BALL_SIZE);
-  assert.equal(out.head.x, 40);
-  assert.equal(stretchShape({ x: 382, y: 0 }, { x: 390, y: 0 }, 0).head.x, 382, 'never right of a handle on the right edge');
+  assert.equal(out.head.x, 60);
+  assert.equal(stretchShape({ x: 382, y: 0 }, { x: 390, y: 0 }, 0).head.x, 382, 'never right of the handle for a slide to the left');
 });
 
-test('the mouse handle\'s place: the default height, the nearest edge, kept inside the terminal', async () => {
-  const { handleCentre, snapPlace, nearestEdge, clampCentre, HANDLE, DEFAULT_PLACE } = await load();
+test('the mouse handle\'s place: fractions of the area, the default height, kept inside the terminal on every side', async () => {
+  const { handleCentre, placeFor, clampCentre, HANDLE, DEFAULT_PLACE } = await load();
   const area = { left: 0, top: 56, right: 390, bottom: 740 }; // the design's phone: the terminal from 56 to 740
-  assert.deepEqual(handleCentre(DEFAULT_PLACE, area), { x: 375, y: 672 }, 'the right edge 2px in, the bar from 640 to 704 as in the design');
-  assert.deepEqual(handleCentre({ edge: 'left', y: 0.5 }, area), { x: 15, y: 398 }, 'the left edge, half way down');
-  assert.equal(handleCentre({ edge: 'right', y: 0 }, area).y, 56 + HANDLE.hitHeight / 2, 'the touch box stays below the header');
-  assert.equal(handleCentre({ edge: 'right', y: 1 }, area).y, 740 - HANDLE.hitHeight / 2, 'and above the key row');
-  assert.equal(handleCentre(DEFAULT_PLACE, { left: 0, top: 0, right: 390, bottom: 60 }).y, 30, 'a terminal too small: its middle');
-  assert.equal(nearestEdge(194, area), 'left');
-  assert.equal(nearestEdge(195, area), 'right', 'the middle goes right, where it starts');
-  const snap = snapPlace({ x: 100, y: 300 }, area);
-  assert.equal(snap.place.edge, 'left');
-  near(snap.place.y, (300 - 56) / 684, 'the height as a fraction of the terminal');
-  assert.deepEqual(snap.centre, { x: 15, y: 300 }, 'on the left edge at that height');
-  const low = snapPlace({ x: 300, y: 900 }, area);
-  assert.deepEqual([low.place.edge, low.centre.y], ['right', 740 - HANDLE.hitHeight / 2], 'let go below the terminal: kept inside');
-  assert.deepEqual(clampCentre({ x: -50, y: 10 }, area, 18, 84), { x: 9, y: 98 }, 'a moved handle stays inside');
+  assert.deepEqual(DEFAULT_PLACE, { x: 1, y: null });
+  assert.equal(HANDLE.reach, HANDLE.width / 2 + HANDLE.inset, 'the disc\'s radius and its inset');
+  assert.deepEqual(handleCentre(DEFAULT_PLACE, area), { x: 370, y: 672 }, 'the default: the right edge 4px in (the 32px disc from 354 to 386), 68px above the bottom');
+  assert.deepEqual(handleCentre({ x: 0, y: 0.5 }, area), { x: 20, y: 398 }, 'the left edge, half way down');
+  assert.deepEqual(handleCentre({ x: 0.5, y: 0.5 }, area), { x: 195, y: 398 }, 'anywhere: the middle of the terminal');
+  assert.deepEqual(handleCentre({ x: 0.25, y: 0.75 }, area), { x: 97.5, y: 569 });
+  assert.equal(handleCentre({ x: 0.5, y: 0 }, area).y, 56 + HANDLE.reach, 'the whole disc stays below the top');
+  assert.equal(handleCentre({ x: 0.5, y: 1 }, area).y, 740 - HANDLE.reach, 'and above the bottom');
+  assert.equal(handleCentre({ x: 0, y: 0.5 }, area).x, HANDLE.reach, 'and inside the left edge');
+  assert.equal(handleCentre({ x: 1, y: 0.5 }, area).x, 390 - HANDLE.reach, 'and the right one');
+  // The same fractions on another size (a rotation, the keyboard): the place follows the area.
+  assert.deepEqual(handleCentre({ x: 0.5, y: 0.5 }, { left: 0, top: 0, right: 844, bottom: 390 }), { x: 422, y: 195 });
+  assert.deepEqual(handleCentre({ x: 1, y: 0.9 }, { left: 0, top: 56, right: 390, bottom: 400 }), { x: 370, y: 56 + 0.9 * 344 }, 'a shorter area (the keyboard) keeps the fraction');
+  assert.equal(handleCentre(DEFAULT_PLACE, { left: 0, top: 0, right: 390, bottom: 30 }).y, 15, 'a terminal too small: its middle');
+  assert.equal(handleCentre({ x: 0.5, y: 0.5 }, { left: 0, top: 0, right: 30, bottom: 300 }).x, 15, 'too narrow: its middle');
+  // Let go at a centre: it stays where it is, kept inside, as fractions.
+  const kept = placeFor({ x: 100, y: 300 }, area);
+  assert.deepEqual(kept.centre, { x: 100, y: 300 }, 'it stays where the finger left it, no snap to an edge');
+  near(kept.place.x, 100 / 390, 'x as a fraction of the width');
+  near(kept.place.y, (300 - 56) / 684, 'y as a fraction of the height');
+  const back = handleCentre(kept.place, area);
+  near(back.x, kept.centre.x, 'the stored place gives the same centre back');
+  near(back.y, kept.centre.y, 'in both directions');
+  const low = placeFor({ x: 900, y: 900 }, area);
+  assert.deepEqual(low.centre, { x: 390 - HANDLE.reach, y: 740 - HANDLE.reach }, 'let go outside the terminal: kept inside');
+  assert.deepEqual([low.place.x < 1, low.place.y < 1], [true, true]);
+  assert.deepEqual(placeFor({ x: -50, y: 10 }, area).centre, { x: HANDLE.reach, y: 56 + HANDLE.reach });
+  assert.deepEqual(clampCentre({ x: -50, y: 10 }, area, 18, 84), { x: 9, y: 98 }, 'a box kept inside');
   assert.deepEqual(clampCentre({ x: 500, y: 900 }, area, 18, 84), { x: 381, y: 698 });
 });
 
 test('the mouse handle\'s long press: held still within 6px', async () => {
-  const { heldStill, HOLD_SLOP, HOLD_MS, SNAP_MS } = await load();
-  assert.deepEqual([HOLD_SLOP, HOLD_MS, SNAP_MS], [6, 500, 160]);
+  const { heldStill, HOLD_SLOP, HOLD_MS } = await load();
+  assert.deepEqual([HOLD_SLOP, HOLD_MS], [6, 500]);
   assert.equal(heldStill({ x: 0, y: 0 }, { x: 0, y: 0 }), true);
   assert.equal(heldStill({ x: 0, y: 0 }, { x: 3, y: 4 }), true, '5px: still');
   assert.equal(heldStill({ x: 0, y: 0 }, { x: 6, y: 0 }), true, 'exactly 6px: still');
   assert.equal(heldStill({ x: 0, y: 0 }, { x: 5, y: 4 }), false, 'more than 6px: a slide');
 });
 
-test('the mouse handle\'s stored place: read back safely, garbage is the default', async () => {
-  const { parsePlace, serializePlace, DEFAULT_PLACE } = await load();
-  assert.deepEqual(parsePlace('{"edge":"left","y":0.25}'), { edge: 'left', y: 0.25 });
-  assert.deepEqual(parsePlace('{"edge":"right","y":null}'), { edge: 'right', y: null });
-  assert.deepEqual(parsePlace('{"edge":"right"}'), { edge: 'right', y: null });
-  for (const bad of [null, undefined, '', 'not json', '42', 'null', '[]', '{"edge":"top","y":0.5}', '{"y":0.5}', '{"edge":1}']) {
+test('the mouse handle\'s stored place: { x, y } read back safely, the first version\'s { edge, y } still loads, garbage is the default', async () => {
+  const { parsePlace, serializePlace, DEFAULT_PLACE, handleCentre } = await load();
+  assert.deepEqual(parsePlace('{"x":0.25,"y":0.5}'), { x: 0.25, y: 0.5 });
+  assert.deepEqual(parsePlace('{"x":0,"y":0}'), { x: 0, y: 0 }, 'the corner is a place');
+  assert.deepEqual(parsePlace('{"x":1,"y":null}'), { x: 1, y: null });
+  assert.deepEqual(parsePlace('{"x":0.4}'), { x: 0.4, y: null }, 'no height: the default height');
+  // The first version: the edge and the height.
+  assert.deepEqual(parsePlace('{"edge":"left","y":0.25}'), { x: 0, y: 0.25 }, 'left is the left edge position');
+  assert.deepEqual(parsePlace('{"edge":"right","y":null}'), { x: 1, y: null }, 'right is the right edge position');
+  assert.deepEqual(parsePlace('{"edge":"right"}'), { x: 1, y: null });
+  const area = { left: 0, top: 56, right: 390, bottom: 740 };
+  assert.deepEqual(handleCentre(parsePlace('{"edge":"right","y":null}'), area), { x: 370, y: 672 }, 'an old right place sits where it sat: 4px in from the right edge');
+  assert.deepEqual(handleCentre(parsePlace('{"edge":"left","y":0.5}'), area), { x: 20, y: 398 }, 'an old left place too');
+  assert.deepEqual(parsePlace('{"x":0.5,"y":0.5,"edge":"left"}'), { x: 0.5, y: 0.5 }, 'a free place wins over a stray edge');
+  for (const bad of [null, undefined, '', 'not json', '42', 'null', '[]', '{"edge":"top","y":0.5}', '{"y":0.5}', '{"edge":1}', '{"x":2}', '{"x":-0.1,"y":0.5}', '{"x":"0.5"}', '{"x":null}']) {
     assert.deepEqual(parsePlace(bad), DEFAULT_PLACE, `falls back to the default: ${bad}`);
   }
-  for (const bad of ['{"edge":"left","y":1.5}', '{"edge":"left","y":-0.1}', '{"edge":"left","y":"0.5"}', '{"edge":"left","y":true}']) {
-    assert.deepEqual(parsePlace(bad), { edge: 'left', y: null }, `a bad height keeps the edge: ${bad}`);
+  for (const bad of ['{"x":0.3,"y":1.5}', '{"x":0.3,"y":-0.1}', '{"x":0.3,"y":"0.5"}', '{"x":0.3,"y":true}']) {
+    assert.deepEqual(parsePlace(bad), { x: 0.3, y: null }, `a bad height keeps x: ${bad}`);
   }
-  assert.equal(serializePlace({ edge: 'left', y: 0.123456 }), '{"edge":"left","y":0.123}');
-  assert.equal(serializePlace({ edge: 'right', y: null }), '{"edge":"right","y":null}');
-  assert.equal(serializePlace({ edge: 'up', y: 2 }), '{"edge":"right","y":1}', 'written only as a valid place');
-  assert.deepEqual(parsePlace(serializePlace({ edge: 'left', y: 0.8 })), { edge: 'left', y: 0.8 }, 'round trip');
+  assert.equal(serializePlace({ x: 0.123456, y: 0.987654 }), '{"x":0.123,"y":0.988}');
+  assert.equal(serializePlace({ x: 1, y: null }), '{"x":1,"y":null}');
+  assert.equal(serializePlace({ x: 7, y: -2 }), '{"x":1,"y":0}', 'written only as a valid place');
+  assert.equal(serializePlace({ x: 'a', y: 'b' }), '{"x":1,"y":null}');
+  assert.equal(serializePlace({ edge: 'left', y: 0.5 }), '{"x":1,"y":0.5}', 'an old place object is no place: the default x');
+  assert.deepEqual(parsePlace(serializePlace({ x: 0.8, y: 0.2 })), { x: 0.8, y: 0.2 }, 'round trip');
 });
 
-test('scrolling with the handle: the pull is clamped to 42% of the terminal, the speed grows with it beyond a 6px dead zone, up to 200 lines per second', async () => {
-  const { springPull, springSpeed, scrollStep, SPRING, SPRING_MS, STALE_MS } = await load();
-  assert.deepEqual({ ...SPRING }, { dead: 6, rate: 8, max: 200, reach: 0.42 }, 'the old spring constants');
-  assert.ok(SPRING_MS >= 160 && SPRING_MS <= 220, 'the spring back takes 160 to 220 ms');
+test('the handle\'s disc has the Android ball\'s numbers: 32px, a 0.75px band, a 1.25px ring, the 0.95 times scaled wheel with five ribs', async () => {
+  const { HANDLE, HANDLE_LOOK: look } = await load();
+  assert.deepEqual([HANDLE.width, HANDLE.height, HANDLE.moveScale, HANDLE.inset, HANDLE.reach], [32, 32, 1.1, 4, 20]);
+  assert.equal(HANDLE.hitWidth, 44);
+  assert.ok(HANDLE.hitHeight >= 44, 'the box is at least 44px in each direction');
+  assert.ok(HANDLE.hitWidth >= HANDLE.moveSize && HANDLE.hitHeight >= HANDLE.moveSize, 'the moved disc with its ring fits the box');
+  assert.ok(HANDLE.moveSize / 2 <= HANDLE.reach, 'and the clamp of the disc\'s centre keeps the moved disc inside too');
+  assert.ok(HANDLE.moveSize >= HANDLE.width * HANDLE.moveScale + look.moveRing * HANDLE.moveScale);
+  assert.deepEqual([look.radius, look.band, look.ring, look.moveRing], [16, 0.75, 1.25, 2]);
+  near(look.ringOuter, 15.25, 'the ring\'s outer edge is 0.75px in from the rim');
+  near(look.ringMiddle, 14.625, 'its middle');
+  assert.equal(look.wheel.length, 6, 'tabs, rim and body, each an outline shape and the part inside it');
+  assert.deepEqual(look.wheel.map(shape => shape.fill), ['outline', 'ring', 'outline', 'ring', 'outline', 'wheel']);
+  const [tabOut, , rimOut, , bodyOut, body] = look.wheel;
+  near(tabOut.halfWidth, 7.4 * 0.95, 'the tabs');
+  near(rimOut.halfHeight, 10.7 * 0.95, 'the rim');
+  near(bodyOut.corner, 2.2 * 0.95, 'the body\'s outline');
+  near(body.halfHeight, 10.85 * 0.95, 'the body');
+  assert.ok(bodyOut.halfHeight + 0.5 < look.ringMiddle - look.ring / 2, 'the wheel clears the ring');
+  assert.equal(look.ribs.length, 5);
+  near(look.ribs[0], -8.4 * 0.95, 'the first rib');
+  near(look.ribs[2], 0, 'the middle rib');
+  near(look.ribs[4], 8.4 * 0.95, 'the last rib');
+  near(look.ribWidth, 1.1 * 0.95, 'the ribs\' thickness');
+  near(look.ribHalf, 1.85 * 0.95, 'half the ribs\' length');
+});
+
+test('the wheel: the scroll is 3 times the finger\'s travel, finger up toward later lines, finger down toward older ones', async () => {
+  const { WHEEL, wheelContent, wheelLines, STALE_MS } = await load();
+  assert.deepEqual({ ...WHEEL }, { gain: 3, detent: 20, flingSpeed: 900, maxSpeed: 9000, tau: 325, stopSpeed: 30, window: 100 }, 'the Android ball\'s constants');
   assert.equal(STALE_MS, 3000);
-  assert.equal(springPull(30, 600), 30, 'inside the reach: the finger\'s travel');
-  near(springPull(400, 600), 252, 'down: at most 42% of 600px');
-  near(springPull(-400, 600), -252, 'up: the same');
-  assert.equal(springPull(10, 0), 0, 'no terminal: no pull');
-  assert.equal(springSpeed(0, 17), 0);
-  assert.equal(springSpeed(6, 17), 0, 'inside the dead zone');
-  assert.equal(springSpeed(-6, 17), 0);
-  near(springSpeed(6 + 17, 17), 8, 'one row beyond the dead zone: 8 lines per second, newer');
-  near(springSpeed(-(6 + 34), 17), -16, 'pulled up two rows: 16 lines per second, older');
-  assert.equal(springSpeed(-5000, 17), -200, 'at most 200 lines per second');
-  assert.equal(springSpeed(5000, 0.5), 200, 'a tiny row height does not divide by almost nothing');
-  // Counted by real time: one second at 8 lines per second is 8 lines, whether in one step or in many.
+  assert.equal(wheelContent(-10), 30, 'finger up 10px: 30px toward later lines');
+  assert.equal(wheelContent(10), -30, 'finger down 10px: 30px toward older lines');
+  assert.equal(wheelContent(0) + 0, 0);
+  // Whole lines with the fraction carried: 17px rows, 30px at a time is 1.76 lines.
   let carry = 0;
   let lines = 0;
-  for (let i = 0; i < 60; i += 1) { const step = scrollStep(carry, springSpeed(23, 17), 1000 / 60); carry = step.carry; lines += step.lines; }
-  assert.equal(lines + Math.round(carry), 8);
-  assert.deepEqual(scrollStep(0, springSpeed(23, 17), 1000), { lines: 8, carry: 0 });
+  for (let i = 0; i < 10; i += 1) { const step = wheelLines(carry, 30, 17); carry = step.carry; lines += step.lines; }
+  assert.equal(lines, 17, '300px is 17 lines of 17px');
+  near(carry, 300 / 17 - 17, 'and the fraction is left');
+  assert.deepEqual(wheelLines(0.5, -30, 17), { lines: -1, carry: 0.5 + -30 / 17 + 1 }, 'older: negative lines, the fraction toward zero');
+  assert.deepEqual(wheelLines(0, 5, 17).lines, 0, 'under a line: nothing yet');
+  assert.equal(wheelLines(0, 17, 0).lines, 17, 'a row height of 0 does not divide by nothing');
+  // The same lines whether the finger moves in one step or in many.
+  let a = 0;
+  let one = 0;
+  for (let i = 0; i < 37; i += 1) { const step = wheelLines(a, 7, 17); a = step.carry; one += step.lines; }
+  assert.equal(one + Math.round(a), Math.round((37 * 7) / 17));
 });
 
-test('gestureArea: the handle\'s touch box widened to its screen edge and 8px taller above and below, in whole CSS pixels', async () => {
-  const { gestureArea, GESTURE_MARGIN, HANDLE } = await load();
-  assert.equal(GESTURE_MARGIN, 8);
+test('the wheel: a detent tick for every 20px of scroll, either way, counting again after a turn', async () => {
+  const { detentStep } = await load();
+  assert.deepEqual(detentStep(0, 19), { ticks: 0, travel: 19 });
+  assert.deepEqual(detentStep(19, 1), { ticks: 1, travel: 0 }, 'the 20th px ticks');
+  assert.deepEqual(detentStep(0, 65), { ticks: 3, travel: 5 }, 'a big step crosses several');
+  assert.deepEqual(detentStep(0, -45), { ticks: 2, travel: -5 }, 'the other way too');
+  assert.deepEqual(detentStep(15, -10), { ticks: 0, travel: -10 }, 'a turn of direction starts counting again');
+  assert.deepEqual(detentStep(7, 0), { ticks: 0, travel: 7 }, 'no distance, no change');
+  let travel = 0;
+  let ticks = 0;
+  for (let i = 0; i < 100; i += 1) { const step = detentStep(travel, 3); travel = step.travel; ticks += step.ticks; }
+  assert.equal(ticks, 15, '300px: 15 ticks, however it is cut into steps');
+});
+
+test('the wheel: the finger\'s speed from its last 100ms, and the speed a lift flings at', async () => {
+  const { addSample, fingerSpeed, flingStart, WHEEL } = await load();
+  let samples = [];
+  assert.equal(fingerSpeed(samples), 0, 'no samples');
+  samples = addSample(samples, 500, 0);
+  assert.equal(fingerSpeed(samples), 0, 'one sample');
+  for (let t = 16; t <= 160; t += 16) samples = addSample(samples, 500 - t * 2, t); // 2px per ms up: 2000px per second
+  assert.ok(samples.every(sample => 160 - sample.t <= WHEEL.window) && samples.length >= 2, 'only the last 100ms stay');
+  near(fingerSpeed(samples), -2000, 'the finger moves up at 2000 px/s');
+  // A finger that rested before the lift (the lift is the sample after a long pause) does not fling.
+  const rested = addSample(samples, 500 - 320, 460);
+  assert.equal(rested.length, 2);
+  assert.equal(fingerSpeed(rested), 0);
+  assert.equal(fingerSpeed([{ y: 0, t: 5 }, { y: 10, t: 5 }]), 0, 'no time between the samples');
+  // The fling: up to later lines, from 900 px/s of scroll (300 px/s of finger), at most 9000.
+  assert.equal(flingStart(-2000), 6000, 'finger up 2000 px/s: 6000 px/s toward later lines');
+  assert.equal(flingStart(2000), -6000, 'finger down: toward older lines');
+  assert.equal(flingStart(-299), 0, 'under 900 px/s of scroll: no fling');
+  assert.equal(flingStart(-300), 900, 'exactly 900: a fling');
+  assert.equal(flingStart(-100000), 9000, 'capped');
+  assert.equal(flingStart(100000), -9000);
+  assert.equal(flingStart(0) + 0, 0);
+});
+
+test('the wheel: the fling slows down exponentially (time constant 325 ms), stops under 30 px/s and is exact for any frame length', async () => {
+  const { flingStep, WHEEL } = await load();
+  assert.deepEqual(flingStep(0, 16), { distance: 0, speed: 0 }, 'not moving');
+  assert.deepEqual(flingStep(900, 0), { distance: 0, speed: 900 }, 'no time, no step');
+  const tau = WHEEL.tau;
+  const one = flingStep(1000, tau);
+  near(one.speed, 1000 / Math.E, 'after one time constant the speed is 1/e');
+  near(one.distance, (1000 * tau * (1 - 1 / Math.E)) / 1000, 'and the distance is the integral');
+  // Frame-time exact: the same total distance and speed in 16ms frames, in 50ms frames and in one step.
+  const run = frame => { let speed = 1000; let total = 0; for (let t = 0; t < 800; t += frame) { const step = flingStep(speed, frame); speed = step.speed; total += step.distance; } return { speed, total }; };
+  const fine = run(16);
+  const coarse = run(50);
+  const once = (() => { const step = flingStep(1000, 800); return { speed: step.speed, total: step.distance }; })();
+  near(fine.total, once.total, '16ms frames');
+  near(coarse.total, once.total, '50ms frames');
+  near(fine.speed, once.speed, 'the speed too');
+  assert.deepEqual(flingStep(-1000, tau).distance < 0, true, 'older lines: negative');
+  // It stops under 30 px/s: from 900 px/s that is after tau * ln(30) ms = 1105 ms.
+  let speed = 900;
+  let t = 0;
+  while (speed && t < 5000) { speed = flingStep(speed, 16).speed; t += 16; }
+  assert.ok(t >= 1090 && t <= 1130, `stopped after ${t}ms`);
+  assert.equal(flingStep(-40, 16).speed < 0, true, 'well above 30: still moving');
+  assert.equal(flingStep(-30.1, 1000).speed, 0, 'under 30 after the step: stopped');
+});
+
+test('gestureArea: the handle\'s touch box, 8px taller above and below, widened to a screen edge it is within 24px of, in whole CSS pixels', async () => {
+  const { gestureArea, GESTURE_MARGIN, GESTURE_EDGE, HANDLE } = await load();
+  assert.deepEqual([GESTURE_MARGIN, GESTURE_EDGE], [8, 24]);
   assert.equal(HANDLE.hitWidth, 44);
-  assert.equal(HANDLE.hitHeight, 72);
-  // The bar is drawn as an outline (26px wide, 34px while it is moved); the box around it takes the touches and is never smaller than the bar plus its gap to the edge.
-  assert.deepEqual([HANDLE.width, HANDLE.height, HANDLE.moveWidth, HANDLE.moveHeight], [26, 64, 34, 84]);
-  assert.ok(HANDLE.hitWidth >= HANDLE.moveWidth + HANDLE.inset && HANDLE.hitHeight >= HANDLE.height + 2 * HANDLE.inset);
-  // On the right edge: from the box's left to the width of the view; 8px more above and below the 72px box.
-  assert.equal(gestureArea({ left: 346, top: 100, edge: 'right', viewWidth: 390 }), '346,92,44,88');
-  // On the left edge: from x 0 to the box's right side.
-  assert.equal(gestureArea({ left: 0, top: 100, edge: 'left', viewWidth: 390 }), '0,92,44,88');
-  assert.equal(gestureArea({ left: 2, top: 100, edge: 'left', viewWidth: 390 }), '0,92,46,88', 'a box a little inside the edge is still reached from the edge');
+  assert.equal(HANDLE.hitHeight, 56);
+  // Near the right edge (the default place: the box from 348 to 392 on a 390px view): from the box's left to the width of the view; 8px more above and below.
+  assert.equal(gestureArea({ left: 348, top: 100, viewWidth: 390 }), '348,92,44,72', 'the box reaches 2px past the edge of the view: the width stays the box\'s');
+  assert.equal(gestureArea({ left: 346, top: 100, viewWidth: 390 }), '346,92,44,72', 'the box ends at the edge');
+  assert.equal(gestureArea({ left: 330, top: 100, viewWidth: 390 }), '330,92,60,72', 'within 24px of the right edge: widened to it');
+  // Near the left edge: from x 0 to the box's right side.
+  assert.equal(gestureArea({ left: 0, top: 100, viewWidth: 390 }), '0,92,44,72');
+  assert.equal(gestureArea({ left: -2, top: 100, viewWidth: 390 }), '0,92,42,72', 'a box a little outside the screen starts at 0');
+  assert.equal(gestureArea({ left: 23, top: 100, viewWidth: 390 }), '0,92,67,72', 'within 24px of the left edge: widened to it');
+  // In the middle of the screen: the box itself, no widening.
+  assert.equal(gestureArea({ left: 24, top: 100, viewWidth: 390 }), '24,92,44,72', '24px from the edge is not within it');
+  assert.equal(gestureArea({ left: 173, top: 100, viewWidth: 390 }), '173,92,44,72');
+  assert.equal(gestureArea({ left: 322, top: 100, viewWidth: 390 }), '322,92,44,72', '24px from the right edge: the box itself');
+  assert.equal(gestureArea({ left: 323, top: 100, viewWidth: 390 }), '323,92,67,72');
   // Near the top of the view the margin stops at 0 and the height shrinks with it.
-  assert.equal(gestureArea({ left: 346, top: 3, edge: 'right', viewWidth: 390 }), '346,0,44,83');
-  assert.equal(gestureArea({ left: 346, top: 0, edge: 'right', viewWidth: 390 }), '346,0,44,80');
+  assert.equal(gestureArea({ left: 173, top: 3, viewWidth: 390 }), '173,0,44,67');
+  assert.equal(gestureArea({ left: 173, top: 0, viewWidth: 390 }), '173,0,44,64');
   // Fractions grow the area outward, never inward.
-  assert.equal(gestureArea({ left: 345.4, top: 100.3, edge: 'right', viewWidth: 390.4 }), '345,92,46,89');
-  assert.equal(gestureArea({ left: 0.6, top: 100.3, edge: 'left', viewWidth: 390 }), '0,92,45,89');
-  // A box wider than the view's edge still has a width of at least 1.
-  assert.equal(gestureArea({ left: 400, top: 10, edge: 'right', viewWidth: 390 }), '400,2,44,88');
+  assert.equal(gestureArea({ left: 173.4, top: 100.3, viewWidth: 390.4 }), '173,92,45,73');
+  // A narrow view: the box is near both edges and takes the whole width.
+  assert.equal(gestureArea({ left: 10, top: 10, viewWidth: 60 }), '0,2,60,72');
 });
 
-test('the Android app\'s floating ball has no bridge to the page any more (removed 2026-12-10)', async () => {
+test('the Android app\'s floating ball has no bridge to the page any more (removed 2026-12-10), and the spring of the old handle is gone', async () => {
   const model = await load();
+  for (const gone of ['springPull', 'springSpeed', 'SPRING', 'SPRING_MS']) assert.equal(model[gone], undefined, `${gone} is gone`);
   for (const gone of ['ballMessage', 'carryLines', 'terminalBox', 'BALL_FORMS', 'BALL_PHASES', 'BALL_SCROLL_MAX', 'BALL_COORD_MAX']) {
     assert.equal(model[gone], undefined, `${gone} is gone`);
   }
   // The page's own cursor is still kept inside the visible cells.
   assert.deepEqual(model.insideCells({ x: -5, y: 900 }, { left: 4, top: 60, right: 386, bottom: 700 }), { x: 4, y: 699.5 });
+});
+
+test('the pointer: a classic arrow with its tip at the origin, mirrored near the right and bottom edges so its body is never cut off', async () => {
+  const { POINTER, pointerFlip, cursorFor, BALL_SIZE } = await load();
+  assert.equal(BALL_SIZE, 52);
+  assert.ok(POINTER.path.startsWith('M0 0'), 'the tip is the origin: where the mouse is');
+  assert.ok(POINTER.width >= 11 && POINTER.width <= 13 && POINTER.height >= 17 && POINTER.height <= 19, `about 12 x 18px (${POINTER.width} x ${POINTER.height})`);
+  // Every point of the path lies within width x height, and the outline is 1.5px around it.
+  const numbers = POINTER.path.match(/-?[\d.]+/g).map(Number);
+  assert.ok(Math.max(...numbers) <= POINTER.height + 1e-9 && POINTER.outline === 1.5);
+  const area = { left: 0, top: 56, right: 390, bottom: 656 };
+  const reachX = POINTER.width + POINTER.outline;
+  const reachY = POINTER.height + POINTER.outline;
+  assert.deepEqual(pointerFlip({ x: 200, y: 300 }, area), { x: false, y: false }, 'away from the edges: the arrow as it is');
+  assert.deepEqual(pointerFlip({ x: 390 - reachX, y: 300 }, area), { x: false, y: false }, 'the body just fits');
+  assert.deepEqual(pointerFlip({ x: 390 - reachX + 0.1, y: 300 }, area), { x: true, y: false }, 'mirrored sideways once it would pass the right edge');
+  assert.deepEqual(pointerFlip({ x: 200, y: 656 - reachY + 0.1 }, area), { x: false, y: true }, 'and upward at the bottom');
+  assert.deepEqual(pointerFlip({ x: 389.5, y: 655.5 }, area), { x: true, y: true }, 'in the last cell: both');
+  assert.deepEqual(pointerFlip({ x: 0, y: 56 }, area), { x: false, y: false }, 'the top left corner: no flip');
+  // The whole range the cursor can take: the arrow, mirrored or not, stays inside the area on every side.
+  // The body without its outline: from the tip toward the body's side. (The outline's 1.5px around the tip itself may pass the edge by that much.)
+  const extent = (tip, flip) => ({
+    left: tip.x - (flip.x ? reachX : POINTER.outline), right: tip.x + (flip.x ? 0 : reachX),
+    top: tip.y - (flip.y ? reachY : POINTER.outline), bottom: tip.y + (flip.y ? 0 : reachY),
+  });
+  for (let b = 0; b <= 390; b += 1.5) {
+    for (let c = 56; c <= 656; c += 6) {
+      const tip = cursorFor({ x: b, y: c }, area);
+      const box = extent(tip, pointerFlip(tip, area));
+      assert.ok(box.right <= area.right + 1e-9 && box.bottom <= area.bottom + 1e-9, `the body is not cut off at the right or bottom (ball ${b}, ${c}: ${JSON.stringify(box)})`);
+      assert.ok(box.left >= area.left - POINTER.outline - 1e-9 && box.top >= area.top - POINTER.outline - 1e-9, 'nor over the left or top edge beyond its outline');
+    }
+  }
+  // An area narrower or shorter than the arrow cannot hold it either way: it is left as it is.
+  assert.deepEqual(pointerFlip({ x: 5, y: 5 }, { left: 0, top: 0, right: 10, bottom: 10 }), { x: false, y: false });
 });

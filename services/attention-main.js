@@ -36,7 +36,7 @@ const ALLOWED = [
   ['GET', /^\/by-ref\/[^/]+$/], ['PUT', /^\/by-ref\/[^/]+$/],
   ['POST', /^\/schedule\/preview$/],
   ['GET', new RegExp(`^/${ID}$`)], ['PATCH', new RegExp(`^/${ID}$`)], ['DELETE', new RegExp(`^/${ID}$`)],
-  ['POST', new RegExp(`^/${ID}/(?:move|run-now|snooze|restore|summarize|pause|resume|stop-waiting)$`)],
+  ['POST', new RegExp(`^/${ID}/(?:move|run-now|snooze|restore|summarize|pause|resume|stop-waiting|undoable-delete|undo-delete)$`)],
   // The prompt schedules bound to sessions, and the event of a session that was deleted (the engine of the session tells the main).
   ['GET', /^\/bound$/], ['POST', /^\/session-deleted$/],
   ['GET', new RegExp(`^/${ID}/runs$`)], ['GET', new RegExp(`^/${ID}/runs/\\d{1,15}/log$`)],
@@ -204,6 +204,12 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
         log.warn(`[attention-main] a read failed (${codeOf(error)})`);
         return offlineAnswer();
       }
+    }
+    if (method === 'POST' && /\/(?:undoable-delete|undo-delete)$/.test(clean)) {
+      // Delete with Undo needs the main engine now: never queued. While earlier writes wait (or the task is not on the main engine yet) the delete would
+      // pass them, so the page is told to ask and send the plain delete, which waits in order ("Deleting and undo" in docs/design/deleting-and-undo.md).
+      if (clean.endsWith('/undoable-delete') && (outbox().size() || (first && isTemp(first)))) return { status: 409, body: { error: 'DELETE_UNDO_UNSUPPORTED', message: 'Ask before this delete', reason: 'waiting' } };
+      try { return await send(method, prepared.path, prepared.body, via); } catch (error) { log.warn(`[attention-main] a request failed (${codeOf(error)})`); return offlineAnswer(); }
     }
     if (method === 'POST' && /\/(?:run-now|summarize|stop-waiting)$/.test(clean)) {
       // These act on the main engine's own state (a prompt, the AI summary) right now: never queued.

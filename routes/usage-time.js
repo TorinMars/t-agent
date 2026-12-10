@@ -11,11 +11,16 @@ const express = require('express');
 //   GET    /day?day=YYYY-MM-DD&device=&tz=                             -> that day's tasks and their sessions
 //   GET    /export?table=time|memories&format=json|csv                 -> a download
 //   DELETE /?table=time|memories                                       -> { cleared }   (Clear of one tab, on every linked engine)
+//   POST   /undoable-clear?table=memories                              -> { cleared, undo }   (Clear with Undo, "Deleting and undo" in docs/design/deleting-and-undo.md)
+//   POST   /undo-clear?table=memories                                  -> { restored }   (Undo of it; 404 DELETE_NOT_UNDOABLE, 410 UNDO_EXPIRED)
 // /api/memories:
 //   GET    /?q=&kind=all|event|note|digest&before=<at>&limit=50 -> { items, has_more, digest_on, where }
 //   POST   / { text, task?, session?, private? }  -> the note (201)
 //   PATCH  /:uid { text?, private? }             -> the note
-//   DELETE /:uid                                -> { deleted, uid }   (a tombstone)
+//   DELETE /:uid                                -> { deleted, uid }   (a tombstone; final, as the CLI and older pages expect)
+//   POST   /:uid/undoable-delete                  -> { deleted, uid, undo }   (the same tombstone, the row kept for Undo)
+//   POST   /:uid/undo-delete                      -> { restored, item }   (Undo of it)
+// The two undoable routes answer 409 DELETE_UNDO_UNSUPPORTED on a company computer that hands its data over (the page then asks and deletes for good).
 //   POST   /event { event, task?, session? }      -> { item, duplicate }   (the events only the page knows)
 //   POST   /digest { week? }                      -> the digest; a provider error is answered and nothing is stored
 // On a company computer that hands its data over, the reads, the export and the edits of memories kept there are those of its home.
@@ -77,6 +82,15 @@ function createUsageTimeRouters({ usage, memories, digest = null, sync = null, r
     try { return res.json(table === 'time' ? usage.clearTime() : memories.clear()); } catch (error) { return fail(res, error); }
   });
 
+  // Deleting with Undo: on this engine only; a company computer that hands its data over keeps the plain delete (the page asks first).
+  const undoable = run => (req, res) => {
+    if (handsOver()) return res.status(409).json({ error: 'DELETE_UNDO_UNSUPPORTED' });
+    try { return res.json(run(req)); } catch (error) { return fail(res, error); }
+  };
+  const memoriesOnly = req => { if (req.query.table !== 'memories') throw Object.assign(new Error('INVALID_USAGE_TIME_QUERY'), { statusCode: 400 }); };
+  time.post('/undoable-clear', undoable(req => { memoriesOnly(req); return memories.clearUndoable(); }));
+  time.post('/undo-clear', undoable(req => { memoriesOnly(req); return memories.restoreUndone('all'); }));
+
   const notes = express.Router();
   notes.use(requireAuth);
   notes.get('/', async (req, res) => {
@@ -102,6 +116,11 @@ function createUsageTimeRouters({ usage, memories, digest = null, sync = null, r
       return res.json(method === 'DELETE' ? memories.remove(req.params.uid) : memories.editNote(req.params.uid, req.body));
     } catch (error) { return fail(res, error); }
   };
+  notes.post('/:uid/undoable-delete', undoable(req => memories.removeUndoable(req.params.uid)));
+  notes.post('/:uid/undo-delete', undoable(req => {
+    if (req.params.uid === 'all') throw Object.assign(new Error('MEMORY_NOT_FOUND'), { statusCode: 404 });
+    return memories.restoreUndone(req.params.uid);
+  }));
   notes.patch('/:uid', edit('PATCH'));
   notes.delete('/:uid', edit('DELETE'));
 

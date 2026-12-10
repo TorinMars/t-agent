@@ -199,6 +199,7 @@ function journalSummary(entries, { now, timeZone }) {
 // server's (undefined) unless a test sets one.
 function createLearnChat({
   db, learn = null, converse, isConfigured, sync = null, now = Date.now, timeZone, timeoutMs = MODEL_TIMEOUT_MS, rateLimit = RATE_LIMIT, rateWindowMs = RATE_WINDOW_MS,
+  undo = null,
 }) {
   const running = new Set(); // `${owner}|${uid}` while an answer in that chat is being written
   const recent = new Map(); // owner -> the times of the sends in the last rate window
@@ -418,7 +419,51 @@ function createLearnChat({
     return { ok: true };
   }
 
-  const api = { list, get, send, update, remove, running: (owner, uid) => running.has(`${owner}|${uid}`) };
+  // ---- Deleting with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md; kind `learn-chat`) ----
+  // POST /api/learn/chats/:uid/undoable-delete: the same tombstone as remove, with the chat and its messages kept for Undo. -> { ok, undo }.
+  const undoRef = (owner, uid) => `${owner}|${uid}`;
+  function removeUndoable(owner, uid) {
+    if (!undo) throw Object.assign(new LearnError('DELETE_UNDO_UNSUPPORTED', 409), { code: 'DELETE_UNDO_UNSUPPORTED' });
+    const row = mustConvo(owner, uid);
+    if (running.has(`${owner}|${row.uid}`)) throw new LearnError('An answer is being written in this chat', 409);
+    let kept = null;
+    db.transaction(() => {
+      const strip = ({ sync_seq: _seq, ...rest }) => rest;
+      kept = undo.keep('learn-chat', undoRef(owner, row.uid), { convo: strip(row), messages: messageRows(owner, row.uid).map(strip) });
+      db.prepare(`UPDATE learn_convos SET deleted = 1, deleted_at = ?, deleted_by = 'person', sync_seq = ? WHERE owner = ? AND uid = ?`)
+        .run(syncStore.stamp(db, now()), syncStore.nextSeq(db), owner, row.uid);
+      db.prepare('DELETE FROM learn_convo_messages WHERE owner = ? AND convo_uid = ?').run(owner, row.uid);
+    })();
+    syncStore.learnChanged(db);
+    return { ok: true, undo: require('./undo-deletes').undoJson(kept) };
+  }
+  // The chat as it was, with its messages. Its title, journal flag and messages are the same; its last-change time is the restore's (a chat is
+  // deleted on every engine while its tombstone is newer than its last change, so only a newer change brings it back there): it comes back at the top
+  // of the list. A chat that is live again already is left as it is.
+  function restoreChat(snapshot) {
+    const { convo, messages } = snapshot || {};
+    if (!convo || typeof convo.owner !== 'string' || typeof convo.uid !== 'string') throw new LearnError('Chat not found', 404);
+    const current = convoRow(convo.owner, convo.uid);
+    if (current && !current.deleted) return { restored: false, chat: chatJson(current, countOf(convo.owner, convo.uid)) };
+    const at = Math.max(syncStore.stamp(db, now()), (current ? current.deleted_at : 0) + 1);
+    const { putRows } = require('./undo-deletes');
+    putRows(db, 'learn_convos', [{ ...convo, ...(current ? { deleted_at: current.deleted_at, deleted_by: current.deleted_by } : {}), deleted: 0, updated_at: at, sync_seq: syncStore.nextSeq(db) }], { conflict: 'replace' });
+    putRows(db, 'learn_convo_messages', (messages || []).filter(message => message && message.owner === convo.owner && message.convo_uid === convo.uid)
+      .map(message => ({ ...message, sync_seq: syncStore.nextSeq(db) })), { conflict: 'ignore' });
+    return { restored: true, chat: chatJson(convoRow(convo.owner, convo.uid), countOf(convo.owner, convo.uid)) };
+  }
+  if (undo) undo.register('learn-chat', { restore: restoreChat, after: () => syncStore.learnChanged(db) });
+  // POST /api/learn/chats/:uid/undo-delete -> { restored, chat }.
+  function restoreUndone(owner, uid) {
+    if (!undo) throw Object.assign(new LearnError('DELETE_UNDO_UNSUPPORTED', 409), { code: 'DELETE_UNDO_UNSUPPORTED' });
+    if (typeof uid !== 'string' || !CHAT_UID.test(uid)) throw new LearnError('Chat not found', 404);
+    try { return undo.restore('learn-chat', undoRef(owner, uid)); } catch (error) {
+      if (error.message === 'DELETE_NOT_UNDOABLE' || error.message === 'UNDO_EXPIRED') throw Object.assign(new LearnError(error.message, error.statusCode), { code: error.message });
+      throw error;
+    }
+  }
+
+  const api = { list, get, send, update, remove, removeUndoable, restoreUndone, running: (owner, uid) => running.has(`${owner}|${uid}`) };
   // A company computer's page chats here through the sync (services/learn-sync.js engineHome): the answer as one JSON, not streamed.
   if (sync && typeof sync.setChat === 'function') sync.setChat({ list, get, send: (owner, body) => send(owner, body), update, remove });
   return api;
@@ -433,7 +478,7 @@ function getLearnChat() {
   const sync = learnSync.syncEnabled() ? learnSync.getLearnSync() : null;
   const translator = require('./translator').createTranslator({ db, sessionSecret: config.sessionSecret });
   singleton = createLearnChat({
-    db, learn: require('./learn').sharedLearn(), sync,
+    db, learn: require('./learn').sharedLearn(), sync, undo: require('./undo-deletes').getUndoDeletes(),
     converse: (...args) => translator.converse(...args), isConfigured: owner => translator.isConfigured(owner),
   });
   return singleton;

@@ -278,6 +278,10 @@ function infoHandler(req, res) {
       // attention:restore: POST /v1/attention/:id/restore (Undo of a done or a skipped time). The proxy answers 501 for an engine without them.
       require('../services/attention-schedule').SNOOZE_CAPABILITY,
       require('../services/attention-schedule').RESTORE_CAPABILITY,
+      // delete:undo and delete:undo:<kind>: POST …/undoable-delete and …/undo-delete of each kind (services/undo-deletes.js, "Deleting and undo" in
+      // docs/design/deleting-and-undo.md; over the link only attention-task, POST /v1/attention/:id/undoable-delete). A page keeps the confirmation for
+      // an engine that does not list the kind.
+      ...require('../services/undo-deletes').capabilities(),
       // attention:prompt-delivery: POST /v1/attention/prompt-runs, GET and DELETE /v1/attention/prompt-runs/:id (a prompt of the main engine's scheduled task for a
       // session here: it waits for the session to be idle and continues the conversation in a new session when the old one is gone). Without it the main sends at once.
       require('../services/attention-schedule').PROMPT_DELIVERY_CAPABILITY,

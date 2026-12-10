@@ -480,7 +480,9 @@ function ensureScheduleColumns(db) {
 // background run, removeTerminal(taskId, terminalId), names?(taskId, terminalId) -> { task, terminal } (the titles a run record names a prompt's session by) }.
 // `paused(row)`: true while a scheduled item must not fire (the English coach's reminders while the switch "English learning" is off, services/learn-enabled.js):
 // its time moves on to the next one as for a skipped run, with a run record that says why, and nothing is sent or notified.
-function createAttentionService({ db, now = () => new Date(), timeZone = scheduling.systemZone, sessions = null, paused = null } = {}) {
+// `undo`: the service of services/undo-deletes.js, for Delete with Undo (kind `attention-task`); without it removeUndoable answers 409
+// DELETE_UNDO_UNSUPPORTED and the page asks before the plain delete.
+function createAttentionService({ db, now = () => new Date(), timeZone = scheduling.systemZone, sessions = null, paused = null, undo = null } = {}) {
   if (!db) throw new Error('createAttentionService needs a database');
   ensureScheduleColumns(db);
   let promptSessions = sessions;
@@ -1004,6 +1006,64 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     for (const change of changes) emit(change);
     for (const change of changes) if (change.kind === 'deleted') syncGrants(change.previous, null, { deleted: true });
     return true;
+  }
+
+  // ---- Deleting with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md; kind `attention-task`) ----
+  // POST /:id/undoable-delete: the same delete as remove, with the task kept as it was (its row with its place and parent, its timeline, its run
+  // records and its old ids) for Undo. Only a task without sub-tasks and without a script: a task with sub-tasks asks a real question (what happens to
+  // them), and deleting a script revokes its permissions, which cannot be put back as they were; both answer 409 DELETE_UNDO_UNSUPPORTED with
+  // `reason` ('subtasks' | 'script') and nothing is deleted, so the page asks and sends the plain delete. -> { ok, undo }.
+  function removeUndoable(id, { actor } = {}) {
+    const { undoJson } = require('./undo-deletes');
+    if (!undo) throw new AttentionError('DELETE_UNDO_UNSUPPORTED', 'This engine cannot delete with Undo', 409);
+    const refuse = reason => new AttentionError('DELETE_UNDO_UNSUPPORTED', 'Ask before this delete', 409, { reason });
+    const kept = db.transaction(() => {
+      const before = selectItem.get(Number(id));
+      if (!before) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
+      if (db.prepare('SELECT 1 FROM attention_items WHERE parent_id = ? LIMIT 1').get(before.id)) throw refuse('subtasks');
+      if (scriptActionOf(rowToItem(before))) throw refuse('script');
+      const snapshot = {
+        item: before,
+        events: db.prepare('SELECT * FROM attention_events WHERE item_id = ? ORDER BY id').all(before.id),
+        runs: db.prepare('SELECT * FROM attention_runs WHERE item_id = ? ORDER BY id').all(before.id),
+        aliases: tableExists('attention_aliases') ? db.prepare('SELECT * FROM attention_aliases WHERE item_id = ?').all(before.id) : [],
+      };
+      const mark = undo.keep('attention-task', String(before.id), snapshot, { by: actorOf(actor) });
+      remove(before.id, { actor });
+      return mark;
+    })();
+    return { ok: true, undo: undoJson(kept) };
+  }
+  const tableExists = name => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+  // The task as it was: the same id, fields, place among its siblings, timeline, run records and old ids. A parent that is gone meanwhile makes it a
+  // top-level task. Subscribers get it as created (with `previous` the same item, so no notifier takes it for a new status).
+  function restoreTask(snapshot, info) {
+    const { putRows } = require('./undo-deletes');
+    const row = snapshot && snapshot.item;
+    if (!row || !Number.isSafeInteger(row.id)) throw new AttentionError('NOT_FOUND', 'Task not found', 404);
+    const current = selectItem.get(row.id);
+    if (current) return { restored: false, item: rowToItem(current) };
+    const parentGone = row.parent_id !== null && row.parent_id !== undefined && !selectItem.get(row.parent_id);
+    // Its own key (external_ref) taken by a task made meanwhile (a listener that wrote the same session again): that task keeps it.
+    const refTaken = row.external_ref && selectByRef.get(row.external_ref);
+    putRows(db, 'attention_items', [{ ...row, ...(parentGone ? { parent_id: null } : {}), ...(refTaken ? { external_ref: null } : {}) }]);
+    putRows(db, 'attention_events', snapshot.events || [], { conflict: 'ignore' });
+    putRows(db, 'attention_runs', snapshot.runs || [], { conflict: 'ignore' });
+    if (tableExists('attention_aliases')) putRows(db, 'attention_aliases', snapshot.aliases || [], { conflict: 'ignore' });
+    const item = rowToItem(selectItem.get(row.id));
+    return { restored: true, item, change: { kind: 'created', item, previous: item, event: { id: null, item_id: item.id, at: stamp(), actor: (info && info.actor) || 'user', type: 'restored', from_status: null, to_status: item.status, data: null } } };
+  }
+  if (undo) undo.register('attention-task', { restore: restoreTask, after: result => { if (result && result.change) emit(result.change); } });
+  // POST /:id/undo-delete -> { restored, item }. 404 DELETE_NOT_UNDOABLE, 410 UNDO_EXPIRED.
+  function restoreDeleted(id, { actor } = {}) {
+    if (!undo) throw new AttentionError('DELETE_UNDO_UNSUPPORTED', 'This engine cannot delete with Undo', 409);
+    let result;
+    try { result = undo.restore('attention-task', String(Number(id)), { actor: actorOf(actor) }); } catch (error) {
+      if (error.message === 'DELETE_NOT_UNDOABLE') throw new AttentionError('DELETE_NOT_UNDOABLE', 'This delete can no longer be undone', 404);
+      if (error.message === 'UNDO_EXPIRED') throw new AttentionError('UNDO_EXPIRED', 'This delete can no longer be undone', 410);
+      throw error;
+    }
+    return { restored: result.restored, item: result.item };
   }
 
   // The body of a move: exactly one of before / after (a task id) or position ('top' | 'bottom'); optional status and reason.
@@ -2223,7 +2283,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
   const setSessions = adapter => { promptSessions = adapter || null; };
   const setRemotePrompts = value => { remotePrompts = value || null; };
 
-  return { list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
+  return { list, get, sourceStats, getByRef, events, detail, detailByRef, create, update, upsertByRef, remove, removeUndoable, restoreDeleted, move, onChange, onChangeInternal, listTokens, createToken, revokeToken, verifyToken, tokenActive,
     fireDue, nextDueAt, snooze, restore, runNow, runNowRecord, runs, runLog, finishScript, recoverScripts, recoverPrompts, pause, resume, stopWaiting, bound, sessionDeleted, warningsOf, preview, setSessions, setRemotePrompts, setGrants, settleGrants, grantInfo, revokeGrant, reissueGrant, timeZone: zone,
     issueTerminalToken, revokeTerminalToken, terminalTokenCount, createPairing, pairingStatus, cancelPairing, claimPairing, getGuide: guide.get, saveGuide: guide.save };
 }
@@ -2233,7 +2293,7 @@ let shared = null;
 function defaultService() {
   if (!shared) {
     const db = require('../db');
-    shared = createAttentionService({ db, paused: row => require('./learn-enabled').pausesSource(db, row.source) });
+    shared = createAttentionService({ db, paused: row => require('./learn-enabled').pausesSource(db, row.source), undo: require('./undo-deletes').getUndoDeletes() });
   }
   return shared;
 }

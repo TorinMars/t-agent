@@ -39,7 +39,7 @@ function sendError(res, status, code, message, extra = {}) {
 
 // An AttentionError as its JSON answer (with `id` / `children` when it has them); anything else is logged and answered 500.
 function sendFailure(res, error) {
-  if (error instanceof AttentionError) return sendError(res, error.statusCode, error.code, error.message, { ...(error.id !== undefined ? { id: error.id } : {}), ...(Array.isArray(error.children) ? { children: error.children } : {}) });
+  if (error instanceof AttentionError) return sendError(res, error.statusCode, error.code, error.message, { ...(error.id !== undefined ? { id: error.id } : {}), ...(Array.isArray(error.children) ? { children: error.children } : {}), ...(typeof error.reason === 'string' ? { reason: error.reason } : {}) });
   console.error(`T-Attention API: ${error.stack || error.message}`);
   return sendError(res, 500, 'INTERNAL_ERROR', 'The attention service failed');
 }
@@ -474,6 +474,18 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
     return res.json(service.restore(id, req.body, { actor: actor(req) }));
   }));
+  // Delete with Undo ("Deleting and undo" in docs/design/deleting-and-undo.md): the task goes at once and is kept for the window; undo-delete puts it
+  // back as it was. DELETE /:id stays final (the CLI, older pages). A task with sub-tasks or a script answers 409 DELETE_UNDO_UNSUPPORTED (`reason`).
+  router.post('/:id/undoable-delete', wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(service.removeUndoable(id, { actor: actor(req) }));
+  }));
+  router.post('/:id/undo-delete', wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(service.restoreDeleted(id, { actor: actor(req) }));
+  }));
 
   // Run records ("Run records" in docs/design/attention-schedule-runs.md): the session and every token, a terminal's own token included (reading them
   // changes nothing; the script's source is never in them).
@@ -728,6 +740,17 @@ function createEngineAttentionRouter({ through = () => null, prompt = null, scri
     const id = idOf(req.params.id);
     if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
     return res.json(items().restore(id, req.body, actor));
+  }));
+  // Delete with Undo (capability delete:undo:attention-task).
+  router.post('/:id/undoable-delete', write, wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(items().removeUndoable(id, actor));
+  }));
+  router.post('/:id/undo-delete', write, wrap((req, res) => {
+    const id = idOf(req.params.id);
+    if (id === null) return sendError(res, 404, 'NOT_FOUND', 'Task not found');
+    return res.json(items().restoreDeleted(id, actor));
   }));
   // Run records (capability attention:runs).
   runRoutes(router, items, read);

@@ -1,0 +1,381 @@
+'use strict';
+// `tcli proto ...`: design UI prototypes from a T-Agent terminal and read the person's comments on them, through the relay /api/tcli/prototypes
+// (routes/tcli-prototype.js), which is the page's own prototype API behind the terminal credential. Wired into scripts/tcli.js with one GROUPS.proto line; it gets
+// the shared helpers from there. Node built-ins only (`shot` loads Playwright from this install when it is there). The folder rules and the sandboxed document are
+// lib/prototype-doc.js, shared with the page. See "Prototypes (tcli proto)" in docs/design/prototypes.md and docs/design/tcli.md.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const doc = require('../lib/prototype-doc');
+
+const ID = /pr-[a-z0-9]{10}/;
+const FOLDER_FILES = /^(?:[^/\\]+\.html?|style\.css|screens\.json)$/i;
+
+const HELP = `tcli proto: design UI prototypes for the user
+(the Prototypes page shows them; the user
+comments on them there, and you improve them)
+
+Usage: tcli proto <command> [options]
+
+A <prototype> is its id (pr-xxxxxxxxxx) or the
+page link tcli proto prints.
+
+Design
+  new --title T          a new, empty prototype
+    --device phone|tablet|desktop   (default phone)
+    --description D      prints the id and the link
+  push <prototype> --dir <folder>
+                         every *.html file is a screen
+    --message M          what changed (in the history)
+    --start <screen>     the first screen
+    A push is a new version and replaces ALL
+    screens; the comments stay.
+  pull <prototype> --dir <folder>
+    --version N          write the screens to edit
+  shot <prototype>       a PNG of a screen: look at
+    --screen S --device D --out file.png
+                         your own design
+  open <prototype> [--screen S]   print the link
+
+Comments
+  comments <prototype>   the user's comments
+    --open (default) | --all
+  reply <prototype> <comment> --text T
+  resolve <prototype> <comment> [--note T]
+
+Other
+  list                   one line per prototype
+  show <prototype>       screens, versions, comments
+  rm <prototype> --yes   delete it for good
+
+  --json                 print the JSON answer
+
+Read before designing: tcli proto help author
+Other topics: folder, comments (tcli proto help <topic>).
+Ask the user before rm: it deletes for good.
+
+Exit codes: 0 ok, 1 usage or refused, 2 not in a
+T-Agent terminal, 3 not found, 4 server, network
+or main engine offline (shot: no browser on this
+engine).
+`;
+
+const TOPICS = {
+  author: `tcli proto help author: how to design a good prototype
+
+A prototype is a set of screens (HTML pages) and one
+shared style.css. The user looks at it on the
+Prototypes page, in a phone, tablet or desktop frame,
+taps through it and leaves comments on the screens.
+
+Sizes (CSS pixels): phone 390 x 844, tablet 820 x 1180,
+desktop 1440 x 900. Design for the one you chose with
+--device; the user can rotate a phone or tablet.
+
+Build
+  1. tcli proto new --title "Checkout" --device phone
+  2. Write a folder: home.html, cart.html, style.css
+     (one file is one screen; the file name is its id).
+  3. tcli proto push <id> --dir <folder> --message "first draft"
+  4. tcli proto shot <id> --screen cart  and LOOK at the
+     picture for every screen; fix what is wrong first.
+  5. Give the user the link that new / open prints.
+
+Rules
+  - Link screens with data-go: <button data-go="cart">
+    Cart</button> or <a href="#go:cart">. Any element
+    works. data-back goes one step back. Every other
+    link does nothing; there are no page loads.
+  - No network at all: no fetch, no CDN, no web fonts, no
+    external images. Images only as data: URLs (inline
+    SVG is best). A font only as a data: URL, or use
+    system-ui. No forms that send, no localStorage.
+  - Keep the shared css in style.css (colours as CSS
+    variables, spacing, type scale); screens keep only
+    what is special to them. Do not repeat it per screen.
+  - Real content, not "Lorem ipsum": real labels, names,
+    numbers and error texts. Show the states that
+    matter (empty, filled, error) as screens of their own.
+  - Small JavaScript is fine for tabs and toggles. It
+    runs inside a sandbox and cannot reach the page.
+  - Touch targets at least 44px on a phone. One <title>
+    per screen: it becomes the screen's name.
+  - Limits: a screen 300 KB, style.css 200 KB, 40
+    screens, 4 MB all together.
+
+Improve after comments
+  tcli proto comments <id> --open, then pull, edit, push
+  with a --message that answers them, then reply to or
+  resolve each comment (tcli proto help comments).
+`,
+  folder: `tcli proto help folder: the folder push and pull use
+
+  <folder>/home.html        a screen; the id is home
+  <folder>/style.css        shared css (optional)
+  <folder>/screens.json     order and names (optional)
+
+screens.json: { "start": "home", "screens": [
+  { "id": "home", "name": "Home" }, { "id": "cart", "name": "Cart" } ] }
+Without it the screens go in file name order and a
+screen is named by its <title>, else by its id. Screens
+not listed go after the listed ones.
+
+A file name makes the id: lower case, letters, digits,
+- and _ (Settings Page.html is settings-page). Folders
+inside are not read. Push replaces all screens of the
+prototype, so keep the screens you still want in the
+folder (pull first to get them). The last 30 versions
+are kept; pull --version N reads an older one.
+`,
+  comments: `tcli proto help comments: working with the user's comments
+
+  tcli proto comments <id> --open       what is left to do
+  tcli proto comments <id> --all --json  everything
+
+Each comment has a number (#3), the screen, the place on
+it (x and y as a percentage of the screen), the device
+and version it was left on, the text, and its replies.
+tcli proto shot <id> --screen <screen> shows the screen;
+the place tells you which element the comment is about.
+
+For each open comment: change the design, push a new
+version with a --message that says what you did, then
+  tcli proto reply <id> 3 --text "Made the button larger"
+  tcli proto resolve <id> 3 --note "Done in v4"
+Resolve a comment only when you changed what it asked
+for. If it is unclear, reply with a question and leave
+it open. The user can reopen a comment.
+
+The user's "Ask the agent to revise" button sends a
+message into the session that made the prototype; it
+names the prototype and says to read the open comments.
+`,
+};
+
+const shortDate = value => (typeof value === 'string' && value.length >= 16 ? value.slice(0, 16).replace('T', ' ') : '-');
+const percent = value => `${Math.round(Number(value) * 100)}%`;
+
+// The id in an argument: the id itself or a page link (`.../h5?proto=pr-...`).
+function protoIdOf(ref, usage) {
+  const match = ID.exec(String(ref == null ? '' : ref));
+  if (!match) throw usage('Name the prototype by its id (pr-xxxxxxxxxx) or the page link: tcli proto list shows them');
+  return match[0];
+}
+// `3`, `#3` or `c3` -> `c3`.
+function commentIdOf(ref, usage) {
+  const match = /^[#c]?(\d{1,6})$/i.exec(String(ref == null ? '' : ref).trim());
+  if (!match || match[1] === '0') throw usage('Name the comment by its number: 3, #3 or c3 (tcli proto comments shows them)');
+  return `c${Number(match[1])}`;
+}
+
+function createProtoGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
+  const done = (ctx, flags, json, text) => { ctx.out(flags.json ? JSON.stringify(json, null, 2) : text); return EXIT.ok; };
+  const path_ = id => `/prototypes/${encodeURIComponent(id)}`;
+  const linkWith = (prototype, screen) => (prototype.link ? `${prototype.link}${screen ? `&screen=${encodeURIComponent(screen)}` : ''}` : '');
+
+  // The one-line description of a comment for the lists.
+  const commentLine = comment => `#${comment.n} [${comment.status}] ${comment.screen} (${percent(comment.x)}, ${percent(comment.y)}) ${comment.device} v${comment.version} by ${comment.author}: ${String(comment.text).replace(/\s+/g, ' ')}`;
+  const commentLines = comment => [commentLine(comment), ...(comment.replies || []).map(reply => `    ${reply.author} ${shortDate(reply.at)}: ${String(reply.text).replace(/\s+/g, ' ')}`)];
+
+  async function list(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, {});
+    if (positional.length) throw usage('Usage: tcli proto list [--json]');
+    const answer = await callJson(ctx.relay(), 'GET', '/prototypes');
+    const rows = Array.isArray(answer && answer.prototypes) ? answer.prototypes : [];
+    if (flags.json) { ctx.out(JSON.stringify(answer, null, 2)); return EXIT.ok; }
+    if (!rows.length) { ctx.out('No prototypes (tcli proto new --title T)'); return EXIT.ok; }
+    ctx.out(rows.map(row => `${row.id}  v${row.version}  ${String(row.screens).padStart(2)} screens  ${String(row.comments.open).padStart(2)} open  ${row.device.padEnd(7)}  ${shortDate(row.updatedAt)}  ${row.title}`).join('\n'));
+    return EXIT.ok;
+  }
+
+  async function show(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, {});
+    if (positional.length !== 1) throw usage('Usage: tcli proto show <prototype> [--json]');
+    const id = protoIdOf(positional[0], usage);
+    const prototype = await callJson(ctx.relay(), 'GET', path_(id));
+    if (flags.json) { ctx.out(JSON.stringify(prototype, null, 2)); return EXIT.ok; }
+    const open = prototype.comments.filter(comment => comment.status === 'open').length;
+    const lines = [
+      `${prototype.title}  (${prototype.id}, ${prototype.device}, version ${prototype.version}, edited ${shortDate(prototype.updatedAt)})`,
+      ...(prototype.description ? [prototype.description] : []),
+      `Comments: ${open} open, ${prototype.comments.length - open} resolved`,
+      ...(prototype.link ? [`Link: ${prototype.link}`] : []),
+      'Screens:',
+      ...(prototype.screens.length ? prototype.screens.map(screen => {
+        const targets = doc.goTargets(screen.html);
+        return `  ${screen.id}${screen.id === prototype.start ? ' (start)' : ''}  ${screen.name}${targets.length ? `  -> ${targets.join(', ')}` : ''}`;
+      }) : ['  none yet: tcli proto push']),
+      ...(prototype.versions.length ? ['Versions:', ...prototype.versions.slice(-5).map(entry => `  v${entry.n}  ${shortDate(entry.at)}  ${entry.message || '-'}`)] : []),
+    ];
+    ctx.out(lines.join('\n'));
+    return EXIT.ok;
+  }
+
+  async function create(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['title', 'device', 'description'] });
+    if (positional.length) throw usage('Usage: tcli proto new --title T [--device phone|tablet|desktop] [--description D] [--json]');
+    if (typeof flags.title !== 'string' || !flags.title.trim()) throw usage('new needs --title');
+    if (flags.device !== undefined && !doc.DEVICE_NAMES.includes(flags.device)) throw usage(`--device is one of ${doc.DEVICE_NAMES.join(', ')}`);
+    const prototype = await callJson(ctx.relay(), 'POST', '/prototypes', { body: { title: flags.title, ...(flags.device ? { device: flags.device } : {}), ...(flags.description !== undefined ? { description: flags.description } : {}) } });
+    return done(ctx, flags, prototype, `Created ${prototype.id}  ${prototype.title}  (${prototype.device})\nLink: ${prototype.link}\nNext: write the screens in a folder and run: tcli proto push ${prototype.id} --dir <folder>   (tcli proto help author)`);
+  }
+
+  function readFolder(dir) {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (error) {
+      throw usage(error && error.code === 'ENOENT' ? `The folder ${dir} does not exist` : `Cannot read the folder ${dir}: ${error && error.code}`);
+    }
+    const files = {};
+    for (const entry of entries) {
+      if (!entry.isFile() || !FOLDER_FILES.test(entry.name)) continue;
+      const text = fs.readFileSync(path.join(dir, entry.name), 'utf8');
+      files[entry.name] = text;
+    }
+    return files;
+  }
+
+  async function push(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['dir', 'message', 'start'] });
+    if (positional.length !== 1 || typeof flags.dir !== 'string') throw usage('Usage: tcli proto push <prototype> --dir <folder> [--message M] [--start <screen>] [--json]');
+    const id = protoIdOf(positional[0], usage);
+    let body;
+    try { body = doc.screensFromFiles(readFolder(path.resolve(ctx.cwd || process.cwd(), flags.dir)), { start: flags.start || '' }); } catch (error) {
+      if (error instanceof doc.FolderError) throw usage(error.message);
+      throw error;
+    }
+    if (flags.message !== undefined) body.message = flags.message;
+    const saved = await callJson(ctx.relay(), 'PUT', path_(id), { body, timeoutMs: 120000 });
+    return done(ctx, flags, saved, `Pushed ${saved.id}: version ${saved.version}, ${saved.screens.length} screens, start "${saved.start}"\nLink: ${saved.link}\nCheck every screen: tcli proto shot ${saved.id} --screen <screen>`);
+  }
+
+  async function pull(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['dir', 'version'] });
+    if (positional.length !== 1 || typeof flags.dir !== 'string') throw usage('Usage: tcli proto pull <prototype> --dir <folder> [--version N] [--json]');
+    if (flags.version !== undefined && !/^[1-9]\d{0,8}$/.test(flags.version)) throw usage('--version is a version number');
+    const id = protoIdOf(positional[0], usage);
+    const relay = ctx.relay();
+    const prototype = flags.version === undefined ? await callJson(relay, 'GET', path_(id)) : await callJson(relay, 'GET', `${path_(id)}/versions/${flags.version}`);
+    const files = doc.filesFromPrototype(prototype);
+    const dir = path.resolve(ctx.cwd || process.cwd(), flags.dir);
+    fs.mkdirSync(dir, { recursive: true });
+    const stale = fs.readdirSync(dir).filter(name => /\.html?$/i.test(name) && !Object.prototype.hasOwnProperty.call(files, name));
+    if (stale.length) throw usage(`The folder has screens that are not in this prototype: ${stale.join(', ')}. A push would add them back; use an empty folder`);
+    for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+    const names = Object.keys(files);
+    return done(ctx, flags, { id, version: flags.version ? Number(flags.version) : prototype.version, dir, files: names }, `Wrote ${names.length} files to ${dir}: ${names.join(', ')}\nEdit them, then: tcli proto push ${id} --dir ${flags.dir}`);
+  }
+
+  async function openLink(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['screen'] });
+    if (positional.length !== 1) throw usage('Usage: tcli proto open <prototype> [--screen S] [--json]');
+    const id = protoIdOf(positional[0], usage);
+    const prototype = await callJson(ctx.relay(), 'GET', path_(id));
+    if (flags.screen !== undefined && !prototype.screens.some(screen => screen.id === flags.screen)) throw new CliError(`No screen "${flags.screen}" in ${id}: ${prototype.screens.map(screen => screen.id).join(', ') || 'no screens yet'}`, EXIT.notFound, { error: 'SCREEN_NOT_FOUND', message: `No screen "${flags.screen}"` });
+    const link = linkWith(prototype, flags.screen);
+    return done(ctx, flags, { id, link }, link);
+  }
+
+  async function comments(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { bools: ['open', 'all'] });
+    if (positional.length !== 1 || (flags.open && flags.all)) throw usage('Usage: tcli proto comments <prototype> [--open|--all] [--json]');
+    const id = protoIdOf(positional[0], usage);
+    const prototype = await callJson(ctx.relay(), 'GET', path_(id));
+    const shown = flags.all ? prototype.comments : prototype.comments.filter(comment => comment.status === 'open');
+    if (flags.json) { ctx.out(JSON.stringify({ id, title: prototype.title, version: prototype.version, comments: shown }, null, 2)); return EXIT.ok; }
+    if (!shown.length) { ctx.out(flags.all ? `No comments on ${id}` : `No open comments on ${id}`); return EXIT.ok; }
+    ctx.out([`${prototype.title} (${id}, version ${prototype.version}): ${shown.length} ${flags.all ? '' : 'open '}comment${shown.length === 1 ? '' : 's'}`, ...shown.flatMap(commentLines)].join('\n'));
+    return EXIT.ok;
+  }
+
+  async function reply(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['text'] });
+    if (positional.length !== 2 || typeof flags.text !== 'string') throw usage('Usage: tcli proto reply <prototype> <comment> --text T [--json]');
+    const id = protoIdOf(positional[0], usage);
+    const comment = await callJson(ctx.relay(), 'POST', `${path_(id)}/comments/${commentIdOf(positional[1], usage)}/replies`, { body: { text: flags.text } });
+    return done(ctx, flags, comment, `Replied to #${comment.n}`);
+  }
+
+  async function resolve(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['note'] });
+    if (positional.length !== 2) throw usage('Usage: tcli proto resolve <prototype> <comment> [--note T] [--json]');
+    const id = protoIdOf(positional[0], usage);
+    const comment = await callJson(ctx.relay(), 'PATCH', `${path_(id)}/comments/${commentIdOf(positional[1], usage)}`, { body: { status: 'resolved', ...(flags.note !== undefined ? { note: flags.note } : {}) } });
+    return done(ctx, flags, comment, `Resolved #${comment.n}`);
+  }
+
+  async function remove(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { bools: ['yes'] });
+    if (positional.length !== 1) throw usage('Usage: tcli proto rm <prototype> --yes');
+    if (!flags.yes) throw usage('rm needs --yes: it deletes the prototype and its comments (ask the user first, add --yes after their yes)');
+    const id = protoIdOf(positional[0], usage);
+    await callJson(ctx.relay(), 'DELETE', path_(id));
+    return done(ctx, flags, { id, removed: true }, `Removed ${id}`);
+  }
+
+  // ---- shot: a PNG of a screen, drawn the way the page draws it (the same sandboxed iframe) ----
+  // Playwright is a development dependency of T-Agent: it is used only when this install has it and its Chromium is installed; otherwise exit 4 with the way through
+  // the user's own browser. Playwright is loaded from the folder above scripts/ (this install), never from the folder the command runs in.
+  function loadChromium() {
+    let entry;
+    try { entry = require.resolve('playwright', { paths: [path.join(__dirname, '..')] }); } catch { return null; }
+    try {
+      const { chromium } = require(entry);
+      const executable = chromium.executablePath();
+      return executable && fs.existsSync(executable) ? chromium : null;
+    } catch { return null; }
+  }
+  const noBrowser = (id, link) => new CliError(`shot needs Playwright's Chromium on this engine, and it is not installed. Open the prototype in the browser instead: tcli browser open "${link || `<link from tcli proto open ${id}>`}" and then tcli browser shot (see the browser skill)`, EXIT.server, { error: 'SHOT_UNAVAILABLE', message: 'Playwright Chromium is not installed on this engine' });
+
+  async function shot(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['screen', 'device', 'out', 'scale'] });
+    if (positional.length !== 1) throw usage('Usage: tcli proto shot <prototype> [--screen S] [--device phone|tablet|desktop] [--out file.png] [--scale 1|2] [--json]');
+    if (flags.device !== undefined && !doc.DEVICE_NAMES.includes(flags.device)) throw usage(`--device is one of ${doc.DEVICE_NAMES.join(', ')}`);
+    if (flags.scale !== undefined && !['1', '2'].includes(flags.scale)) throw usage('--scale is 1 or 2');
+    const id = protoIdOf(positional[0], usage);
+    const prototype = await callJson(ctx.relay(), 'GET', path_(id));
+    if (!prototype.screens.length) throw new CliError(`${id} has no screens yet: tcli proto push`, EXIT.notFound, { error: 'SCREEN_NOT_FOUND', message: 'No screens yet' });
+    const wanted = flags.screen || prototype.start || prototype.screens[0].id;
+    const screen = prototype.screens.find(entry => entry.id === wanted);
+    if (!screen) throw new CliError(`No screen "${wanted}" in ${id}: ${prototype.screens.map(entry => entry.id).join(', ')}`, EXIT.notFound, { error: 'SCREEN_NOT_FOUND', message: `No screen "${wanted}"` });
+    const chromium = typeof ctx.chromium === 'function' ? ctx.chromium() : loadChromium(); // ctx.chromium: the tests' hook
+    if (!chromium) throw noBrowser(id, linkWith(prototype, wanted));
+    const size = doc.DEVICES[flags.device || prototype.device];
+    const out = flags.out ? path.resolve(ctx.cwd || process.cwd(), flags.out) : path.join(os.tmpdir(), `tagent-proto-${id}-${screen.id}-${Date.now()}.png`);
+    const html = doc.srcdocOf({ html: screen.html, css: prototype.css });
+    const attribute = html.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const host = `<!doctype html><html><body style="margin:0;background:#fff"><iframe id="f" sandbox="allow-scripts" style="border:0;display:block;width:${size.width}px;height:${size.height}px" srcdoc="${attribute}"></iframe></body></html>`;
+    let browser;
+    try {
+      browser = await chromium.launch({ headless: true });
+      const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: Number(flags.scale || 1) });
+      await page.setContent(host, { waitUntil: 'load' });
+      await page.waitForTimeout(250); // the screen's own scripts and fonts settle
+      const png = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height } });
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out, png);
+    } catch (error) {
+      throw new CliError(`shot failed: ${String(error && error.message ? error.message : error).split('\n')[0]}`, EXIT.server, { error: 'SHOT_FAILED', message: 'The screenshot failed' });
+    } finally {
+      if (browser) await browser.close().catch(() => {});
+    }
+    return done(ctx, flags, { id, screen: screen.id, device: flags.device || prototype.device, path: out }, out);
+  }
+
+  const COMMANDS = { list, show, new: create, push, pull, shot, open: openLink, comments, reply, resolve, rm: remove };
+
+  async function run(commandName, rest, ctx) {
+    if (rest.includes('--help') || rest.includes('-h')) { ctx.stdout.write(HELP); return EXIT.ok; }
+    if (!Object.prototype.hasOwnProperty.call(COMMANDS, commandName)) throw usage(`Unknown command "proto ${commandName}"; see tcli proto help`);
+    return COMMANDS[commandName](ctx, rest);
+  }
+  function helpTopic(names, { stdout }) {
+    const name = String(names[0]).toLowerCase();
+    if (names.length > 1 || !Object.prototype.hasOwnProperty.call(TOPICS, name)) throw usage(`Unknown help topic "${names.join(' ')}"; the topics are ${Object.keys(TOPICS).join(', ')}`);
+    stdout.write(TOPICS[name]);
+    return EXIT.ok;
+  }
+
+  return { help: HELP, run, helpTopic };
+}
+
+module.exports = { createProtoGroup, HELP, TOPICS, protoIdOf, commentIdOf };

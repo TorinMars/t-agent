@@ -33,7 +33,7 @@ const BNAV = state => ({
   // The coach chat takes the bar's room like a keyboard does (no `data-bnav-room`): the page ends at the bottom of the window.
   osk: Boolean(state.osk || state.learnKeys || state.learnCoach), typing: state.keyboard === 'draft' || Boolean(state.softKeyboard), soft: Boolean(state.softKeyboard),
   under: Boolean(state.tasksOpen),
-  view: phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), learnOpen: Boolean(state.learnOpen), mindmapOpen: Boolean(state.mindmapOpen) }),
+  view: phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), learnOpen: Boolean(state.learnOpen), protoOpen: Boolean(state.protoOpen), mindmapOpen: Boolean(state.mindmapOpen) }),
   // The T-Attention count, browser requests included (their cards are the first of "Needs you").
   needs: needsTotal(state.attention && state.attention.needs, state.browserRequests),
   // Sessions other than the shown one that wait for the person (waiting.mjs): the badge of Sessions (not the T-Attention count).
@@ -50,8 +50,10 @@ export function choosePhoneView(ui, view) {
   if (view !== 'attention' && attentionOpen && ui.actions.closeAttention) ui.actions.closeAttention();
   if (view !== 'maps' && state.mindmapOpen && ui.actions.closeMindmaps) ui.actions.closeMindmaps();
   if (view !== 'learn' && state.learnOpen && ui.actions.closeLearn) ui.actions.closeLearn();
+  if (view !== 'protos' && state.protoOpen && ui.actions.closePrototypes) ui.actions.closePrototypes();
   if (view === 'settings' && !state.settingsOpen) ui.actions.openSettings();
   else if (view === 'learn' && !state.learnOpen) ui.actions.openLearn();
+  else if (view === 'protos' && !state.protoOpen) ui.actions.openPrototypes();
   else if (view === 'attention' && !attentionOpen) ui.actions.openAttention();
   else if (view === 'maps' && !state.mindmapOpen) ui.actions.openMindmaps();
 }

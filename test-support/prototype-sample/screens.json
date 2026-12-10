@@ -1,0 +1,8 @@
+{
+  "start": "home",
+  "screens": [
+    { "id": "home", "name": "Menu" },
+    { "id": "detail", "name": "Flat white" },
+    { "id": "cart", "name": "Cart" }
+  ]
+}

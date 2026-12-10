@@ -6,7 +6,7 @@
 //   view and its Mind maps tab, back); Attention toggling the T-Attention panel with its badge; Settings closed by another destination; arrow keys,
 //   Home and End; the header's "More" menu (Refresh the page only) and no Update or columns switch in the header; the folded sidebar.
 // - 390x844 (touch): no rail; the 56px app bar with the menu button, "More" with the terminal width, Refresh the page and Update (which opens the update dialog); the drawer
-//   from the left at min(320px, 100vw - 56px) over a scrim, the page not moved, and no destination rows below the list (they are in the bottom navigation).
+//   from the left at min(320px, 100vw - 56px) over a scrim, the page not moved, and below the list only the Prototypes row (the other destinations are in the bottom navigation, which is full with Learn on).
 // H5_SHOT_DIR=<dir> saves the wide page and the open drawer.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -104,7 +104,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.deepEqual(await rect(page, '#h5-columns-nav'), { x: 0, y: 0, w: 72, h: 900, right: 72 }, 'the rail: 72px at the left edge, the whole height');
       assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-nav-rail')), true);
       assert.deepEqual(await nav.evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
-        ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-learn', 'h5-update', 'h5-nav-settings'], 'the destinations, then Update and Settings');
+        ['h5-nav-sessions', 'h5-nav-columns', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-update', 'h5-nav-settings'], 'the destinations, then Update and Settings');
       for (const [id, label] of [['h5-nav-sessions', 'Sessions'], ['h5-nav-columns', 'Columns'], ['h5-nav-maps', 'Mind maps'], ['h5-nav-learn', 'Learn']]) {
         assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), label);
         assert.equal(await page.locator(`#${id} .h5-nav-label`).textContent(), label, `${label}: a caption label under the icon`);
@@ -287,8 +287,10 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.equal(await page.evaluate(() => document.body.classList.contains('h5-tasks-open')), true);
       assert.equal((await rect(page, '#h5-app')).x, 0, 'the page stays where it is');
       assert.equal(await page.locator('#h5-task-backdrop').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0.32)', 'the MD2 scrim');
-      // The destinations are in the bottom navigation (scripts/test-h5-bottom-nav-browser.cjs), not below the list.
-      assert.equal(await page.locator('#h5-tasks-nav').count(), 0, 'no destination rows below the list');
+      // The destinations are in the bottom navigation (scripts/test-h5-bottom-nav-browser.cjs), not below the list; with Learn on the bar is full, so
+      // Prototypes is the one row below the list (scripts/test-h5-prototypes-browser.cjs).
+      assert.deepEqual(await page.locator('#h5-tasks-nav').evaluate(el => [...el.querySelectorAll('.MuiListItemButton-root')].map(node => node.id)), ['h5-tasks-protos'],
+        'below the list only the Prototypes row (no Mind maps or Settings rows)');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'nav-drawer-phone.png') });
       await context.close();
     }

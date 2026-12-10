@@ -144,6 +144,9 @@
 | Hide / show the map list (Mind maps tab, the map's bar) | outdent / indent | 4767051 / 4767050 | `sidebarFold` / `sidebarUnfold`, the same icons as the page's sidebar fold |
 | Search mind maps (Mind maps tab, in the search field; decorative) | search | 6598347 | `search` in `Icons.jsx`, 16px |
 | Remember this (formerly in the session header's More menu, now only the row menus; the icon stays in `Icons.jsx`) | star (Ant Design StarOutlined) | @ant-design/icons-svg 4.4.2 `outlined/star` | `star` in `Icons.jsx`, 20px |
+| Prototypes destination (rail `#h5-nav-protos`, bar `#h5-bnav-protos`, drawer row `#h5-tasks-protos`) / Overview (the viewer's More menu) | appstore (Ant Design's AppstoreOutlined; iconfont.cn id not looked up) | — | `prototypes` in `Icons.jsx`, 24px; `overview` in `prototype-icons.mjs` is the same path |
+| Comment mode, the comments of a prototype | message | 4765866 | `comment` in `prototype-icons.mjs` (the path of `learnAsk`), 22px |
+| Device: phone / tablet (the viewer's device toggle), Rotate | self-drawn (the library's mobile, tablet and rotate paths could not be fetched when this was built) | — | `devicePhone`, `deviceTablet`, `rotate` in the `DRAWN` map, added by `prototype-icons.mjs`; the desktop is `desktop`; 18-22px |
 | Learn destination (navigation rail `#h5-nav-learn`, bottom navigation `#h5-bnav-learn`) | read | 4766888 | `learn` in `Icons.jsx`, 24px: an open book |
 | Hear it, Play (the Learn page) | sound | 4766907 | `learnSound` in `learn-icons.mjs`, 20px in a text button, 22px as the icon-only "Hear it" of a phone |
 | Stop, Play slowly (the audio row of a Learn practice card on a phone) | pause-circle with a square in place of its bars (the collection has no stop-circle) / dashboard (Ant Design's PauseCircleOutlined / DashboardOutlined; iconfont.cn ids not looked up) | — | `learnStop` / `learnSlow` in `learn-icons.mjs`, 22px icon buttons |

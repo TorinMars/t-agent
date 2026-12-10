@@ -406,6 +406,7 @@ const menuGone = page => page.waitForFunction(() => !document.querySelector('#h5
       assert.equal(mock.of('POST', /^\/api\/learn\/chats\/c2\/undoable-delete$/).length, 1);
       const capsule = page.locator('.h5-notice-capsule', { hasText: 'Chat deleted' });
       await capsule.waitFor();
+      await shot(page, 'learn-chat-deleted-undo.png');
       await capsule.locator('.h5-notice-action-button[data-action="Undo"]').tap();
       for (let tries = 0; tries < 50 && !mock.of('POST', /^\/api\/learn\/chats\/c2\/undo-delete$/).length; tries += 1) await page.waitForTimeout(100);
       assert.equal(mock.of('POST', /^\/api\/learn\/chats\/c2\/undo-delete$/).length, 1);

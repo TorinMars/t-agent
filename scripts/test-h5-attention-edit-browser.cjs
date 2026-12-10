@@ -394,6 +394,7 @@ async function testEdit(browser) {
   const capsule = page.locator('.h5-notice-capsule', { hasText: 'Task deleted' });
   await capsule.waitFor();
   assert.equal(await capsule.getAttribute('role'), 'status', 'announced');
+  if (SHOTS) { await page.waitForTimeout(450); await page.screenshot({ path: path.join(SHOTS, 'h5-attention-deleted-undo.png') }); } // after the entry animation
   await capsule.locator('.h5-notice-action-button[data-action="Undo"]').click();
   await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-node[data-id="5"]'));
   assert.equal(calls.filter(call => call.method === 'POST').at(-1).path, '/api/attention/5/undo-delete');

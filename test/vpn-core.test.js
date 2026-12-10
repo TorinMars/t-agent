@@ -505,7 +505,7 @@ test('the switch: on by default, stored in the vpn setting only while off, carri
   assert.equal(service.setEngineCore('me', false), false);
   assert.deepEqual(changed, ['vpn']);
   assert.equal(service.engineCoreEnabled('me'), false);
-  assert.deepEqual(service.exportForSync('me'), { subscription_url: '', update_hours: 24, apps: { mode: 'all', packages: [] }, engine_core: false });
+  assert.deepEqual(service.exportForSync('me'), { subscription_url: '', apps: { mode: 'all', packages: [] }, engine_core: false });
   assert.throws(() => service.setEngineCore('me', 'yes'), { code: 'VPN_ENGINE_CORE_INVALID' });
   service.setEngineCore('me', true);
   assert.equal(service.exportForSync('me'), null);

@@ -6,12 +6,15 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const express = require('express');
 const Database = require('better-sqlite3');
-const { createVpn, VpnError, fetchProfileDefault, checkUrl, hintOf, inspectProfile, LIMITS } = require('../services/vpn');
+const { createVpn, VpnError, fetchProfileDefault, checkUrl, hintOf, inspectProfile, LIMITS, UPDATE_HOURS, DEFAULT_HOURS } = require('../services/vpn');
 const { createVpnRouter, createVpnAppsRouter, createVpnAppConfigRouter, createVpnProfileRouter, createLimiter } = require('../routes/vpn');
 const { createPhoneAppsMainOnly } = require('../middleware/phone-apps-main-only');
 const { decryptToken } = require('../lib/token-crypto');
+const syncStore = require('../services/settings-sync-store');
 
 const OWNER = 'me';
 const SECRET = 'session-secret';
@@ -77,7 +80,7 @@ test('saving: the address is stored encrypted, the page view has a hint only, an
   const stub = await provider(sends(PROFILE));
   try {
     const { db, service, changes } = make();
-    assert.deepEqual(service.view(OWNER), { has_subscription: false, subscription_hint: '', update_hours: 24, apps: { mode: 'all', count: 0 }, profile: { updated_at: null, proxies: 0, groups: [], error: null }, token: { has_token: false, created_at: null } });
+    assert.deepEqual(service.view(OWNER), { has_subscription: false, subscription_hint: '', update_hours: 1, apps: { mode: 'all', count: 0 }, profile: { updated_at: null, proxies: 0, groups: [], error: null }, token: { has_token: false, created_at: null } });
     const address = `${stub.base}/sub/abcdef-1234`;
     const saved = await service.save(OWNER, { subscription_url: address, update_hours: 12 });
     assert.equal(saved.has_subscription, true);
@@ -105,7 +108,7 @@ test('saving: the address is stored encrypted, the page view has a hint only, an
     assert.deepEqual(changes, ['vpn', 'vpn']);
     assert.equal(stub.hits.length, hitsBefore);
 
-    for (const hours of [5, 7, -1, 1.5, '24', 'x', null, 100]) {
+    for (const hours of [2, 3, 5, 7, -1, 1.5, '24', '1', 'x', null, 100]) {
       await assert.rejects(service.save(OWNER, { update_hours: hours }), error => error.code === 'VPN_HOURS_INVALID', String(hours));
     }
     assert.equal((await service.save(OWNER, { update_hours: 0 })).update_hours, 0, '0 is manual');
@@ -355,6 +358,8 @@ test('route of the subscription in the Android app: read whole, saved with check
       assert.ok(refused.body.message.length > 0, 'the reason is in the message, for the app to show');
     }
     assert.equal((await call(server.base, 'PUT', route, { update_hours: 7 }, asApp)).body.error, 'VPN_HOURS_INVALID');
+    assert.equal((await call(server.base, 'PUT', route, { update_hours: 3 }, asApp)).body.error, 'VPN_HOURS_INVALID', '3 hours is not a choice');
+    assert.equal((await call(server.base, 'PUT', route, { update_hours: 1 }, asApp)).body.update_hours, 1, '1 hour is');
     assert.equal((await call(server.base, 'PUT', route, '{broken', asApp)).body.error, 'VPN_INVALID_REQUEST');
     assert.equal(service.subscriptionUrl(OWNER), address, 'a refused request changes nothing');
 
@@ -601,7 +606,7 @@ test('the apps the VPN carries: checked, stored with the subscription, synced as
   assert.deepEqual(changes, ['vpn'], 'the same list again is no change');
   assert.deepEqual(service.view(OWNER).apps, { mode: 'allow', count: 2 });
   assert.equal(service.view(OWNER).has_subscription, false, 'apps without an address: no subscription');
-  assert.deepEqual(service.exportForSync(OWNER), { subscription_url: '', update_hours: 24, apps: { mode: 'allow', packages: ['com.a.app', 'org.b.app'] } });
+  assert.deepEqual(service.exportForSync(OWNER), { subscription_url: '', apps: { mode: 'allow', packages: ['com.a.app', 'org.b.app'] } }, 'no interval was chosen: none is stored');
   // An address next to it, and the apps survive saving and clearing the address.
   await service.save(OWNER, { subscription_url: 'https://sub.example.com/a-1234' });
   assert.deepEqual(service.getApps(OWNER).packages.length, 2);
@@ -652,4 +657,139 @@ test('route of the apps: the phone reads and sets them with the login; errors ar
     assert.equal((await call(locked.base, 'GET', route)).status, 401);
     assert.equal((await call(locked.base, 'PUT', route, { mode: 'all', packages: [] })).status, 401);
   } finally { await locked.close(); }
+});
+
+// ---- The update interval: 1 hour by default, stored only when chosen ("The setting `vpn:<owner>`" in docs/design/android-vpn.md) ----
+const ADDRESS = 'https://sub.example.com/made-up-1234';
+const storedValue = (db, owner = OWNER) => JSON.parse(decryptToken(rawRow(db, `vpn:${owner}`).value, SECRET));
+const legacy = (db, value) => syncStore.writeState(db, `vpn:${OWNER}`, { subscription_url: ADDRESS, apps: { mode: 'all', packages: [] }, ...value }, SECRET);
+
+test('the interval: 1 hour is the default, 1 is accepted and 3 is refused, the app lists the same choices', async () => {
+  const { db, service, changes } = make({ fetchProfile: async () => ({ status: 200, body: Buffer.from(PROFILE) }) });
+  assert.equal(service.view(OWNER).update_hours, 1, 'no subscription yet: the default');
+  const saved = await service.save(OWNER, { subscription_url: ADDRESS });
+  assert.equal(saved.update_hours, 1, 'a subscription saved without a choice follows the default');
+  assert.deepEqual(storedValue(db), { subscription_url: ADDRESS, apps: { mode: 'all', packages: [] } }, 'the default is not written down');
+  assert.deepEqual(service.exportForSync(OWNER), { subscription_url: ADDRESS, apps: { mode: 'all', packages: [] } }, 'and does not travel');
+  assert.equal(UPDATE_HOURS.join(), '0,1,6,12,24,48');
+  assert.equal(DEFAULT_HOURS, 1);
+  for (const hours of [2, 3, 4, 5, 7, 23, 25, 72, -1, 1.5, '1']) {
+    await assert.rejects(service.save(OWNER, { update_hours: hours }), error => error.code === 'VPN_HOURS_INVALID', String(hours));
+  }
+  assert.equal(service.view(OWNER).update_hours, 1, 'a refused value changes nothing');
+  assert.deepEqual(changes, ['vpn'], 'the sync was told once (the save), not by the refusals');
+  // The app keeps its own copy of the choices (core/Subscription.kt); the engine's list is the authority.
+  const kotlin = fs.readFileSync(path.join(__dirname, '..', 'apps', 'android', 'app', 'src', 'main', 'java', 'local', 'tagent', 'android', 'core', 'Subscription.kt'), 'utf8');
+  const list = /val HOURS: List<Int> = listOf\(([^)]*)\)/.exec(kotlin);
+  assert.ok(list, 'Subscription.HOURS is a listOf(...)');
+  assert.deepEqual([...list[1].split(',').map(item => Number(item.trim()))].sort((x, y) => x - y), [...UPDATE_HOURS], 'the app and the engine offer the same intervals');
+  assert.equal(Number(/const val DEFAULT_HOURS = (\d+)/.exec(kotlin)[1]), DEFAULT_HOURS, 'and the same default');
+});
+
+test('a chosen interval is kept, including 24 and 48; choosing 1 is a choice too', async () => {
+  const { db, service, changes } = make({ fetchProfile: async () => ({ status: 200, body: Buffer.from(PROFILE) }) });
+  await service.save(OWNER, { subscription_url: ADDRESS });
+  assert.equal((await service.save(OWNER, { update_hours: 48 })).update_hours, 48);
+  assert.deepEqual(storedValue(db), { subscription_url: ADDRESS, update_hours: 48, apps: { mode: 'all', packages: [] } });
+  assert.equal((await service.save(OWNER, { update_hours: 24 })).update_hours, 24);
+  assert.deepEqual(storedValue(db), { subscription_url: ADDRESS, update_hours: 24, hours_set: true, apps: { mode: 'all', packages: [] } }, 'a chosen 24 is marked, so it is not mistaken for the old default');
+  // The address changes, the chosen interval stays; the apps change, it stays.
+  await service.save(OWNER, { subscription_url: `${ADDRESS}-new` });
+  service.saveApps(OWNER, { mode: 'deny', packages: ['com.a.app'] });
+  assert.equal(service.view(OWNER).update_hours, 24);
+  assert.deepEqual(service.exportForSync(OWNER), { subscription_url: `${ADDRESS}-new`, update_hours: 24, hours_set: true, apps: { mode: 'deny', packages: ['com.a.app'] } });
+  // A new engine reading the value of another new engine keeps the 24, and the same value written again changes nothing.
+  const peer = make();
+  peer.service.importFromSync(OWNER, service.exportForSync(OWNER));
+  assert.equal(peer.service.view(OWNER).update_hours, 24);
+  const before = changes.length;
+  await service.save(OWNER, { update_hours: 24 });
+  assert.equal(changes.length, before, 'the same choice again is no change');
+  // 1 chosen on purpose is stored (a later change of the default would not move it).
+  await service.save(OWNER, { update_hours: 1 });
+  assert.deepEqual(storedValue(db), { subscription_url: `${ADDRESS}-new`, update_hours: 1, apps: { mode: 'deny', packages: ['com.a.app'] } });
+});
+
+test('the migration: a stored 24 from before is the old default and follows the new one; the other values were choices; it never undoes a new choice', async () => {
+  for (const [stored, expected] of [[24, 1], [12, 12], [6, 6], [48, 48], [0, 0]]) {
+    const { db, service } = make();
+    legacy(db, { update_hours: stored });
+    assert.equal(service.view(OWNER).update_hours, expected, `stored ${stored}`);
+  }
+  const { db, service, clock } = make({ fetchProfile: async () => ({ status: 200, body: Buffer.from(PROFILE) }) });
+  legacy(db, { update_hours: 24 });
+  assert.equal(service.view(OWNER).update_hours, 1, 'the old default follows the new default');
+  assert.deepEqual(service.exportForSync(OWNER), { subscription_url: ADDRESS, apps: { mode: 'all', packages: [] } }, 'and no longer travels as a choice');
+  // It runs once in the sense that it is decided by the stored shape: reading again, or saving something else, gives the same answer.
+  assert.equal(service.view(OWNER).update_hours, 1);
+  service.saveApps(OWNER, { mode: 'allow', packages: ['com.a.app'] });
+  assert.equal(service.view(OWNER).update_hours, 1);
+  assert.equal(storedValue(db).update_hours, undefined, 'the next write drops the old 24');
+  // The person now picks 24: it stays 24 on every later read, save and sync, and is not turned into the default again.
+  await service.save(OWNER, { update_hours: 24 });
+  for (let round = 0; round < 3; round += 1) {
+    assert.equal(service.view(OWNER).update_hours, 24, `round ${round}`);
+    service.saveApps(OWNER, { mode: 'allow', packages: ['com.a.app', `org.b.app${round}`] });
+    await service.save(OWNER, { subscription_url: `${ADDRESS}-${round}` });
+  }
+  assert.equal(service.view(OWNER).update_hours, 24);
+  // From a linked engine that still writes the old default (24 without the mark): it is "not chosen" there as well; with the mark or another value it is a choice.
+  const peer = make();
+  peer.service.importFromSync(OWNER, { subscription_url: ADDRESS, update_hours: 24, apps: { mode: 'all', packages: [] } });
+  assert.equal(peer.service.view(OWNER).update_hours, 1);
+  peer.service.importFromSync(OWNER, { subscription_url: ADDRESS, update_hours: 24, hours_set: true, apps: { mode: 'all', packages: [] } });
+  assert.equal(peer.service.view(OWNER).update_hours, 24);
+  peer.service.importFromSync(OWNER, { subscription_url: ADDRESS, update_hours: 12, apps: { mode: 'all', packages: [] } });
+  assert.equal(peer.service.view(OWNER).update_hours, 12);
+  peer.service.importFromSync(OWNER, { subscription_url: ADDRESS, apps: { mode: 'all', packages: [] } });
+  assert.equal(peer.service.view(OWNER).update_hours, 1, 'a value without an interval is the default');
+  peer.service.importFromSync(OWNER, { subscription_url: ADDRESS, update_hours: 3, apps: { mode: 'all', packages: [] } });
+  assert.equal(peer.service.view(OWNER).update_hours, 1, 'an interval this version does not know is the default');
+  assert.ok(clock.now > 0);
+});
+
+test('the timer with the default: the profile is fetched after 1 hour and not before; a failure is retried after an hour, not sooner', async () => {
+  let count = 0;
+  let fail = false;
+  const { service, clock } = make({ fetchProfile: async () => { count += 1; return fail ? { status: 500, body: Buffer.alloc(0) } : { status: 200, body: Buffer.from(PROFILE) }; } });
+  await service.save(OWNER, { subscription_url: ADDRESS });
+  assert.equal(count, 1);
+  assert.equal(service.view(OWNER).update_hours, 1);
+  for (const minutes of [1, 30, 58]) {
+    clock.now = 1_000_000 + minutes * 60_000;
+    assert.equal(await service.refreshDue(), false, `${minutes} minutes after the fetch`);
+  }
+  assert.equal(count, 1);
+  clock.now = 1_000_000 + 3600_000;
+  assert.equal(await service.refreshDue(), true, 'an hour after the fetch');
+  assert.equal(count, 2);
+  // The fetch ended a few seconds after the tick that started it: the tick an hour later is still due (else the interval would be 70 minutes).
+  const checked = clock.now + 5_000;
+  clock.now = checked;
+  fail = true;
+  await service.refresh(OWNER, { force: false });
+  assert.equal(count, 3);
+  assert.ok(service.view(OWNER).profile.error);
+  for (const minutes of [1, 10, 30, 59]) {
+    clock.now = checked + minutes * 60_000;
+    assert.equal(await service.refreshDue(), false, `${minutes} minutes after a failure`);
+  }
+  clock.now = checked + 3600_000;
+  fail = false;
+  assert.equal(await service.refreshDue(), true, 'a failure is tried again an hour later');
+  assert.equal(count, 4);
+  assert.equal(service.view(OWNER).profile.error, null);
+  // A tick that is a few seconds short of the hour (the fetch took time) counts as due.
+  const ended = clock.now + 4_000;
+  clock.now = ended;
+  await service.refresh(OWNER, { force: false });
+  clock.now = ended + 3600_000 - 4_000;
+  assert.equal(await service.refreshDue(), true, 'the hour counted from the tick, not from the end of the fetch');
+  // 6 hours chosen: nothing in the first 5 hours.
+  await service.save(OWNER, { update_hours: 6 });
+  const mark = clock.now;
+  clock.now = mark + 5 * 3600_000;
+  assert.equal(await service.refreshDue(), false);
+  clock.now = mark + 6 * 3600_000 + 1;
+  assert.equal(await service.refreshDue(), true);
 });

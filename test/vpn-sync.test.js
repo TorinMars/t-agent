@@ -117,6 +117,29 @@ test('a change on B reaches A; a clear travels and removes the copy on the other
 
 });
 
+test('the default interval does not travel: both engines follow it; a choice (even 24) travels and is kept; an engine that still writes the old 24 sets no choice', async () => {
+  const { a, b, wire } = pair();
+  a.clock.now = 2000;
+  await a.vpn.save(OWNER, { subscription_url: ADDRESS });
+  await a.service.syncAll();
+  await settle();
+  assert.deepEqual(b.vpn.exportForSync(OWNER), { subscription_url: ADDRESS, apps: { mode: 'all', packages: [] } });
+  assert.equal(a.vpn.view(OWNER).update_hours, 1);
+  assert.equal(b.vpn.view(OWNER).update_hours, 1, 'B follows the default on its own');
+  assert.ok(!wire.join('\n').includes('update_hours'), 'no interval on the wire while nobody chose one');
+
+  a.clock.now = 3000;
+  await a.vpn.save(OWNER, { update_hours: 24 });
+  await a.service.syncAll();
+  await settle();
+  assert.equal(b.vpn.view(OWNER).update_hours, 24, 'a chosen 24 reaches B and stays there');
+  assert.deepEqual(b.vpn.exportForSync(OWNER), { subscription_url: ADDRESS, update_hours: 24, hours_set: true, apps: { mode: 'all', packages: [] } });
+
+  // An engine of an older version writes 24 for everybody: B reads it as "not chosen".
+  b.vpn.importFromSync(OWNER, { subscription_url: ADDRESS, update_hours: 24, apps: { mode: 'all', packages: [] } });
+  assert.equal(b.vpn.view(OWNER).update_hours, 1);
+});
+
 test('the apps chosen on the phone of A reach B in the same value, and travel encrypted', async () => {
   const { a, b, wire } = pair();
   a.clock.now = 2000;

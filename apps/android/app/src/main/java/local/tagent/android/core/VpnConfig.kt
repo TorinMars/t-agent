@@ -53,6 +53,14 @@ object VpnConfig {
          * groups and of the providers' health checks are turned off ([EngineNodes.turnOffPeriodicChecks]); the engine's choice is pinned after the start.
          */
         val engineTests: Boolean = false,
+        /**
+         * The provider files mirrored from the main engine ("Files" in docs/design/vpn-engine-core.md): `"proxy-provider/<key>"` or `"rule-provider/<key>"`
+         * to the mirror's path in the core's folder and the SHA-256 of its provider's url ([EngineFiles.rewrite]); [engineGeo]: the engine's geo databases
+         * are in the core's folder, so `geo-auto-update` is off. [onEngineFiles] gets the providers that were rewritten.
+         */
+        val engineFiles: Map<String, Pair<String, String?>> = emptyMap(),
+        val engineGeo: Boolean = false,
+        val onEngineFiles: ((Set<String>) -> Unit)? = null,
     )
 
     /** The level of the core's log while "Detailed log" is off: warnings and errors only (the app's own `protect:` lines are written whatever the level). */
@@ -104,6 +112,12 @@ object VpnConfig {
             "dns-hijack" to listOf("any:53", "tcp://any:53"),
         )
         if (options.engineTests) EngineNodes.turnOffPeriodicChecks(root)
+        if (options.engineFiles.isNotEmpty() || options.engineGeo) {
+            val done = EngineFiles.rewrite(root, options.engineFiles, options.engineGeo) { text ->
+                java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+            }
+            options.onEngineFiles?.invoke(done)
+        }
         val profileBlock = (root["profile"] as? MutableMap<Any?, Any?>) ?: linkedMapOf<Any?, Any?>().also { root["profile"] = it }
         profileBlock["store-selected"] = true
         val dns = root["dns"] as? MutableMap<Any?, Any?>

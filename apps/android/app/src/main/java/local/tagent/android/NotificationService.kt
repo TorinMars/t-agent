@@ -299,7 +299,7 @@ class NotificationService : Service() {
             val elapsed = SystemClock.elapsedRealtime() - started
             // A poll that ended is a wake-up the phone has anyway: the VPN's own node test runs then when the engine was quiet ("Node tests" in
             // docs/design/vpn-engine-core.md).
-            try { EngineNodesRunner.wake(this) } catch (e: RuntimeException) { /* the notices go on */ }
+            try { EngineNodesRunner.wake(this); EngineFilesRunner.wake(this) } catch (e: RuntimeException) { /* the notices go on */ }
             // The phone's network changed and the poll was ended for it: ask again at once on the new network (not a failure, and not a cut).
             if (networkChanged) {
                 networkChanged = false

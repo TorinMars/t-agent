@@ -31,17 +31,17 @@ object EngineNodesRunner {
         watching = true
         val app = context.applicationContext
         PowerCounters.init(app)
-        PowerCounters.onScreenOn { try { wake(app) } catch (e: RuntimeException) { /* the VPN goes on */ } }
+        PowerCounters.onScreenOn { try { wake(app); EngineFilesRunner.wake(app) } catch (e: RuntimeException) { /* the VPN goes on */ } }
     }
 
     class Decision(val use: Boolean, val choices: Map<String, String>)
 
-    private fun engineBase(context: Context): String? {
+    fun engineBase(context: Context): String? {
         val engines = EngineStore(PrefsStore(context.applicationContext))
         return engines.notifyBase ?: VpnStore(context).base ?: engines.engine?.primaryUrl
     }
 
-    private fun cookieOf(base: String): String? = try { CookieManager.getInstance().getCookie(base) } catch (e: Exception) { null }
+    fun cookieOf(base: String): String? = try { CookieManager.getInstance().getCookie(base) } catch (e: Exception) { null }
 
     /** `GET /api/android-app/vpn-nodes`: the parsed answer, and whether the engine answered at all. Blocking. */
     private fun fetch(context: Context, base: String, timeoutMs: Int): Pair<EngineNodes.Choices?, Boolean> {

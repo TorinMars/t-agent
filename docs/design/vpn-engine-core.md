@@ -2,11 +2,11 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-> Code: `scripts/vpn-core.json` (the pin), `services/vpn-core-binary.js` (the download), `services/vpn-core-config.js` (the twin's config, pure), `services/vpn-core.js` (the lifecycle, the node tests, the push), `services/vpn-core-host.js` (a proxy on the engine's computer), `routes/vpn-engine-core.js`, the `vpn` part of `routes/android-notices.js`, the switch in `services/vpn.js`; tests `test/vpn-core.test.js`, the opt-in real run `test/vpn-core-real.test.js`. The phone: `core/EngineNodes.kt` (pure, `EngineNodesTest`), `EngineNodesRunner.kt`, the `engineTests` option of `core/VpnConfig.kt`, the "Main engine" section of `VpnActivity.kt`.
+> Code: `scripts/vpn-core.json` (the pin), `services/vpn-core-binary.js` (the download), `services/vpn-core-config.js` (the twin's config, pure), `services/vpn-core.js` (the lifecycle, the node tests, the push, warm runs), `services/vpn-core-files.js` (the files the phone mirrors), `services/vpn-core-host.js` (a proxy on the engine's computer), `routes/vpn-engine-core.js`, the `vpn` part of `routes/android-notices.js`, the switch in `services/vpn.js`; tests `test/vpn-core.test.js`, the opt-in real run `test/vpn-core-real.test.js`. The phone: `core/EngineNodes.kt` (pure, `EngineNodesTest`), `EngineNodesRunner.kt`, `core/EngineFiles.kt` (pure, `EngineFilesTest`), `EngineFilesRunner.kt`, the `engineTests` option of `core/VpnConfig.kt`, the "Main engine" section of `VpnActivity.kt`.
 
 ## What this is
 
-The phone's VPN core used to do all of the VPN's background work itself: the periodic delay tests of its url-test and fallback groups (a radio wake-up per group and interval, all day). Since v2.237 the **main engine** runs a *twin* of the phone's core: the same profile, no tunnel and no inbound at all. The twin tests the nodes with real proxy requests, and the phone only takes the result (the user's request, T-Attention task 315). The phone's core still switches by itself when the chosen node fails for it: **the engine's result is a starting point, not a rule** (the VPN screen says so).
+The phone's VPN core used to do all of the VPN's background work itself: the periodic delay tests of its url-test and fallback groups (a radio wake-up per group and interval, all day). Since v2.237 the **main engine** runs a *twin* of the phone's core: the same profile, no tunnel and no inbound at all. The twin tests the nodes with real proxy requests, and the phone only takes the result (the user's request, T-Attention task 315). Since v2.238 the twin's downloads (the rule sets and node sets of the profile's http providers, and the geo databases) are mirrored to the phone too, so the phone's core does not fetch them itself. The phone's core still switches by itself when the chosen node fails for it: **the engine's result is a starting point, not a rule** (the VPN screen says so).
 
 Step 1 (v2.235) was the event channel on the app's long poll ("Events" in [android-app.md](android-app.md)); this is step 2.
 
@@ -53,6 +53,7 @@ The config is `vpn-core/home/twin.yaml` (0600), removed when the twin stops. mih
   - A phone counts as on for 10 minutes after its last such poll.
   - The twin starts when one is on and stops 15 minutes after the last.
   - An older app never says `vpn=1`, so the twin never starts for it.
+- **Warm runs.** After a profile change and once a day, the twin also runs for 5 minutes without a phone, so its downloads are fresh when a phone asks. It does so only while a phone's VPN was seen within 7 days. A run for a phone counts as the day's warm run.
 - **One twin.** The engine has one owner (`vpn.owner()`), so there is one twin for that owner's profile. A changed profile restarts it.
 - **Watch.** A tick every 15 s.
   - A twin that does not answer `GET /version` within 180 s, or that ends, is started again after 5 s. The pause doubles up to 10 minutes and goes back to 5 s after 10 minutes of a stable run.
@@ -86,6 +87,22 @@ The config is `vpn-core/home/twin.yaml` (0600), removed when the twin stops. mih
   6. The event `vpn-nodes` pins the new choice in the running core, without a restart.
 - **The engine goes quiet.** A poll's answer carries `vpn: { testing, tested_ago_s }`, so the phone knows how fresh the tests are without a wake-up of its own. When the engine has not tested for 30 minutes, the phone runs one test round of its own core: `/group/<name>/delay` for each url-test and fallback group, at most every 30 minutes. It does this only at a wake-up it has anyway: a poll that ends, or the screen turning on. When the engine is current again, its choice is fetched and pinned again. mihomo's delay test clears a pin by itself (`getGroupDelay` calls `ForceSet("")`).
 
+## Files
+
+- **What.** `services/vpn-core-files.js` lists the files in the twin's folder that the phone can use: each `type: http` proxy provider and rule provider of the profile, and the geo databases (`Country.mmdb`, `geoip.metadb`, `geoip.db`, `GeoIP.dat`, `GeoSite.dat`, `ASN.mmdb`).
+  - A provider's file is its `path` inside the folder, else `proxies/<md5 of url>` or `rules/<md5 of url>` (`constant/path.go` `GetPathByHash`). A path outside the folder is not offered.
+  - mihomo writes a provider's file only after it parsed it (`component/resource/fetcher.go`), so a file that exists is one the engine could load. A provider the engine cannot load has no file and is not offered; the phone keeps downloading it itself.
+  - Each entry is `{ name, kind, key, sha256, size, source }`. `source` is the SHA-256 of the provider's url: the phone uses the file only for the provider with the same url, and the url itself is not sent. The hash of a file is kept while its size and time stay.
+  - With the switch off the list is empty.
+- **The event** `vpn-files` (person, no data) is sent when the list (names and hashes) changed. The first look after a start only remembers the list. Then a change is sent at most every 10 minutes.
+- **The phone** (`EngineFilesRunner`, decisions in `core/EngineFiles.kt`) syncs at each VPN start, on the event, and at a wake-up it has anyway (a poll's end, the screen on) while files wait for Wi-Fi, at most every 30 minutes.
+  1. It reads the list and keeps it as `noBackup/vpn/engine-files.json`.
+  2. It downloads each file the profile needs that it lacks or has in another version. A file up to 1 MB comes on any network. A larger one comes on an unmetered network, or at once when it is missing (the core would download it itself now anyway).
+  3. The download goes to `<file>.part`, resumed with `Range` and `If-Range` (the hash is the ETag). The SHA-256 is checked before a rename puts it in place.
+  4. Provider files go to `<core folder>/engine/<name>`; geo databases go to the core's folder, where mihomo reads them. Mirrored provider files the engine no longer lists are removed.
+- **The config.** At a VPN start, each http provider with a verified mirror of the same source becomes `type: file` with `path: ./engine/<name>`; its `url`, `interval`, `proxy` and `header` are removed, and its health check stays. When every geo database the engine lists is there, `geo-auto-update` is turned off (`VpnConfig.Options.engineFiles` and `engineGeo`, `EngineFiles.rewrite`).
+- **A changed file in a running VPN.** When a provider that the running config reads from its mirror changes, it is reloaded with `PUT /providers/{proxies|rules}/<name>` (mihomo re-reads a file provider: `Fetcher.Update`). A provider mirrored for the first time is used from the next start.
+
 ## Routes and events
 
 | Route or event | What |
@@ -93,14 +110,17 @@ The config is `vpn-core/home/twin.yaml` (0600), removed when the twin stops. mih
 | `GET /api/android-app/vpn-engine-core` | `{ enabled, serves_apps, supported, has_profile, core: { state: unsupported\|missing\|downloading\|ready\|failed, version, percent?, error? }, twin: off\|starting\|running, phone_vpn_on, error, nodes, host_proxy }` |
 | `PUT` or `POST /api/android-app/vpn-engine-core` | `{ enabled: boolean }`: the switch; the answer is the status. Needs `X-Requested-With`. |
 | `GET /api/android-app/vpn-nodes` | `{ enabled, testing, groups, at, tested_ago_s }` |
+| `GET /api/android-app/vpn-files` | `{ files: [{ name, kind: proxy-provider\|rule-provider\|geo, key, sha256, size, source? }] }` |
+| `GET /api/android-app/vpn-file?name=` | one file of the list; `Range`, `If-Range`, the hash as the `ETag`; any other name is 404 |
 | poll `GET /api/android-notices?...&events=1&vpn=1` | the answer adds `vpn: { testing, tested_ago_s }` |
 | event `vpn-nodes` (person) | `{ groups, at }` or no data |
+| event `vpn-files` (person) | no data |
 
-All three routes are the app's (login, the main-engine gate `APP_MAIN_ENGINE_ONLY`). An older engine answers 404, and a new app then does everything itself.
+All these routes are the app's (login, the main-engine gate `APP_MAIN_ENGINE_ONLY`). An older engine answers 404, and a new app then does everything itself.
 
 ## The switch and state
 
-- **The switch.** "Test nodes on the main engine", on by default. When the engine also mirrors the rule sets and geo files to the phone, it becomes "Test nodes and download rule sets on the main engine"; until then the switch names only what it does. Its supporting text: "T01 connects to your nodes to test them. A provider that limits devices may count it as one."
+- **The switch.** "Test nodes and download rule sets on the main engine", on by default (v2.237 called it "Test nodes on the main engine": the files came in v2.238). Its supporting text: "T01 connects to your nodes to test them. A provider that limits devices may count it as one."
 - It is stored as `engine_core: false` inside the shared setting `vpn:<owner>`, only while it is off, so the settings sync group `vpn` carries it to every engine. A value from a peer without the field means on.
 - **The twin's state** is runtime: in the server's memory, plus the pid file and the program in `vpn-core/`. There is no new state key.
 
@@ -111,9 +131,10 @@ The section "Main engine" (`VpnActivity.buildEngineCore`) appears only when the 
 - the engine's core: "Ready, mihomo v1.19.34", "Downloading 40%", "Failed: <reason>", "Not supported on this engine's system", or "Off";
 - "Nodes tested 2 min ago by T01: Auto → HK 01 + 2 more";
 - "T01 runs its own proxy: its node tests may not be accurate", when the engine saw one;
+- "Files from the engine: 5 (2 waiting for Wi-Fi)";
 - "This phone": what the phone does itself now (the starting-point sentence, or why it tests by itself).
 
-Battery (Settings › Battery) counts the engine's choices applied and the phone's own test rounds (`PowerCounts.extra`).
+Battery (Settings › Battery) counts the engine's choices applied, the phone's own test rounds, and the files mirrored with their bytes by network type (`PowerCounts.extra`).
 
 ## Tests
 
@@ -127,16 +148,17 @@ Battery (Settings › Battery) counts the engine's choices applied and the phone
   - the switch in the setting;
   - the routes (403 without `X-Requested-With`, 409 when this is not the main engine, 404 without login);
   - the poll's `vpn=1`;
-  - the host proxy check.
+  - the host proxy check;
+  - the files: which are offered, the event and its gap, warm runs, and the routes with Range and the ETag.
 - `test/vpn-core-real.test.js` is opt-in: `TAGENT_VPN_CORE_REAL=1 npm run test:quick -- --timeout 600 test/vpn-core-real.test.js`. It downloads the real pinned program into a temporary folder and runs the twin with a made-up profile. The nodes are local HTTP proxies on 127.0.0.1 (fast, 400 ms slow, dead), and the test address and the providers are a local server. It checks:
   - the choice: url-test takes the fastest, fallback the first alive;
   - that each CONNECT came straight from 127.0.0.1;
-  - the provider files and their hashes;
+  - the provider files and their hashes, and the list the phone mirrors;
   - that only the controller listens;
   - the clean stop, with the config removed.
 
   It ran on a macOS x64 engine for v2.237: the download took 43 s, the delays were 3 ms and 404 ms, and the dead node failed.
-- On the phone: the JVM tests `EngineNodesTest`, `PowerReportTest`, `EngineEventsTest` and `NoticesTest`.
+- On the phone: the JVM tests `EngineNodesTest`, `EngineFilesTest`, `PowerReportTest`, `EngineEventsTest` and `NoticesTest`.
 
 ## Limits
 
@@ -151,4 +173,5 @@ Battery (Settings › Battery) counts the engine's choices applied and the phone
   - the phone's poll carries `vpn=1` while the VPN is on, and the twin starts and stops with it;
   - the pins hold, and a dead pinned node is left by the phone's core;
   - "This phone" changes after 30 quiet minutes, and the Battery counters move;
-  - the radio wake-ups go down with the screen off.
+  - the radio wake-ups go down with the screen off;
+  - the files are mirrored (small ones on cellular, large ones on Wi-Fi), the providers run as `type: file`, a changed rule set is reloaded without a restart, and the phone's core downloads nothing the engine offers.

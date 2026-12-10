@@ -38,6 +38,55 @@
 - Update dialog: there is no switch for an automatic update (removed 2026-12-01; "No automatic update" in [update-check-and-versions.md](update-check-and-versions.md)). "Update all" writes what the engines wait for in their rows (the first reason in `waiting_for`, "Will update at about HH:MM", "Updating…", or why it gave up). The page side of the restart is under "Automatic refresh after an update".
 - Regression: `scripts/test-h5-touch-targets-browser.cjs` checks at 320, 360 and 390px, in every state (main, draft, saved commands, task sheet, terminal and session menus, settings, update dialog, design sheet), that a 44px circle around the centre of every control lands on that control (`elementFromPoint`), and that rows 1 and 2 have 44px buttons. Inline text links are exempt (WCAG 2.5.8).
 
+### Phone touch targets
+
+The phone audit of 2026-12-10 (task 323) measured every screen of the phone layout and moved the remaining small targets to 44px, without moving anything.
+
+- **The measured rule.** In touch input mode, every interactive element has a hit box of at least 44 x 44px. "Interactive" means:
+  - a button, link or field;
+  - a role of button, tab, menuitem, switch, checkbox, radio, option or slider;
+  - an element with a click or pointer handler.
+
+  The hit box is what a tap really reaches. From the element's centre, the browser is asked what each point would hit (`elementFromPoint`) along the horizontal and the vertical line, and the edge is found to 1/8px. So it counts:
+  - the element's box;
+  - an enclosing label;
+  - a `::before` / `::after` that enlarges it;
+
+  and it is cut by a neighbour or an overlay that lies on top.
+- **Not measured:**
+  - elements behind a modal, `inert` or `aria-hidden`;
+  - a field's floating caption (the field is measured);
+  - a link inside a sentence (WCAG 2.5.8);
+  - a control scrolled partly out of its list or under a bar that stays in place.
+- **The rules in the theme**, for whole kinds of control in touch mode (`theme.mjs`):
+  - `HIT_44`: a 44px tall `::after` centred on a control that keeps a smaller look. It is exported for a one-off control, for example the Update dialog's release notes link.
+  - A clickable `MuiChip` gets `HIT_44` and a minimum width of 44px. The backend chips of New session, "Failed only" of the runs, the add-to-cards chips of Learn and the word chips of Listen keep their 24 to 32px look.
+  - A grouped `MuiToggleButton` is at least 45px wide, because the 1px border it shares with the next one goes to that one.
+  - In a `MuiDialogTitle`, an `edge="end"` icon button takes -8px instead of -12px, so the paper no longer cuts 4px off the Close button.
+- **Per control**, where one control is the exception:
+  - The keys of the page keyboard (`Osk.jsx`, also in Learn's review) own the gaps around them, so a tap between two keys types the nearer one.
+  - Copy code on a code block (`markdown.css`) has a 44px `::after`, and its bar is 1px taller on each side so the card does not cut it.
+  - The mind map's title field and engine choice are 44px high (`mindmap.css`).
+  - The word chips of Listen have a 20px row gap, so the 44px targets of two rows (and of "Show gist" above) do not overlap.
+- **The allow-list** (in the test, with a reason for each entry):
+  - The letter keys of a ten-key row. 390px leave about 36px per key, as on the phone's own keyboard. With the gaps they reach about 39 x 50px.
+  - The topics of a mind map and their expand buttons. They are the map's content, and their size follows the map and a pinch zoom.
+- **Regression:** `scripts/test-h5-phone-targets-browser.cjs` walks 36 screens at 390x844 in touch mode and fails on any target under 44px that is not on the allow-list. The screens are:
+  - Sessions: the task list and its menus, New session, New task, the terminal, its keyboard, header More, saved commands and Recent sessions;
+  - files: the design document, the file tree, a file and the image viewer;
+  - the Update dialog;
+  - T-Attention: the list, a task, its runs, the calendar and New event;
+  - Mind maps: the list and a map;
+  - Settings: the group list and seven groups;
+  - Learn: home, a chat, Listen and a review;
+  - notices: a banner and a capsule;
+  - sign-in.
+
+  `PHONE_TARGETS_ONLY=<regexp>` runs only some screens.
+- **What it cannot see:**
+  - a target that a script makes larger;
+  - the touch adjustment of a real phone, and a real thumb.
+
 ## Page tests
 
 - Real Chromium (`scripts/test-*-browser.cjs`, `H5_SHOT_DIR=<dir>` saves screenshots where supported): `test-h5-browser.cjs` (phone sizes with touch and a 1440 mouse-only computer), `test-h5-pc-browser.cjs` (PC 1440x900 and 1280x800), `test-h5-phase2-browser.cjs` (Engines, Update, task menu), `test-h5-phase3-browser.cjs` (routes of the one page), `test-h5-settings-browser.cjs`, `test-h5-load-browser.cjs`, `test-h5-touch-targets-browser.cjs`, `test-h5-osk-browser.cjs`, `test-h5-session-name-browser.cjs`, `test-h5-cycle-browser.cjs`, `test-h5-warm-terminals-browser.cjs`, `test-h5-file-links-browser.cjs`, `test-h5-file-tree-browser.cjs`, `test-h5-attention-browser.cjs`, `test-h5-terminal-gestures-browser.cjs`, `test-h5-wheel-stuck-browser.cjs`, `test-terminal-file-links-browser.cjs`, `test-session-redirect-browser.cjs`.

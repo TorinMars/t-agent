@@ -2,6 +2,19 @@
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## Phone audit: touch targets, reach, takeover (task 323, 2026-12-10)
+
+- Why: the user asked for a phone-size audit against three of Apple's interaction lessons: 44px targets, actions in thumb reach, and a finger that can take over what moves. The clear fixes were to be made; layout changes were to be proposed only.
+- Built: the remaining small targets are now 44px in touch mode, through the theme (`HIT_44`, clickable chips, grouped toggle buttons, the Close button of a dialog title) and a few one-off controls (the keyboard's key gaps, Copy code, the mind map title, the Listen word chips). Nothing moved. The rule, the allow-list and the regression test (`scripts/test-h5-phone-targets-browser.cjs`) are in "Phone touch targets" in `docs/design/page-bundles-and-tests.md`.
+- Proposed only (the person's choice):
+  - reach: re-tap Sessions to open Tasks; a + on the T-Attention list; New task at the bottom of the drawer;
+  - takeover: the closing Menu's backdrop eats a tap; a banner sliding in, the image viewer at fit, the calendar swipe and the opening design sheet ignore the finger; a touch during a zoom jumps to the target scale; a leaving banner lets taps through.
+- NOT verified on a real phone:
+  - the measure is Chromium's `elementFromPoint`: it cannot see iOS / Android touch adjustment, a real thumb or one-handed holding;
+  - a real phone must show that the 44px `::after` targets of chips and Copy code catch taps;
+  - a tap in the gap between two keyboard keys must type the nearer key;
+  - the 20px row gap of Listen's word chips must look right.
+
 ## T-Music, the Android app's music player (task 321, 2026-12-10)
 
 - Why: the user: a music player of its own in the Android app for the music on the phone, native, playing in the background with lock-screen, notification and headset controls; songs, search, shuffle, repeat, playlists and favourites, albums and artists, lyrics.

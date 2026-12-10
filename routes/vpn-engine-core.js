@@ -4,9 +4,11 @@
 // APP_MAIN_ENGINE_ONLY). An older engine has none of them: the app's call gets the login gate's 404 and the app does everything itself, as before.
 //   createVpnEngineCoreRouter, mounted at /api/android-app/vpn-engine-core:
 //     GET  /   the status of the VPN screen: { enabled, serves_apps, supported, has_profile, core: { state, version, percent?, error? }, twin,
-//              phone_vpn_on, error, nodes }
-//     PUT  /   { enabled: boolean } (POST too: the app has no PATCH): the switch "Test nodes on the main engine", shared by every
+//              phone_vpn_on, error, nodes, files, host_proxy }
+//     PUT  /   { enabled: boolean } (POST too: the app has no PATCH): the switch "Test nodes and download rule sets on the main engine", shared by every
 //              engine through the vpn setting; the answer is the status. Needs X-Requested-With like the app's other writes.
+//   createVpnFilesRouter (/api/android-app/vpn-files) and createVpnFileRouter (/api/android-app/vpn-file?name=): the twin's provider files and geo
+//              databases, for the phone's mirror (services/vpn-core-files.js).
 //   createVpnNodesRouter, mounted at /api/android-app/vpn-nodes:
 //     GET  /   { enabled, testing, groups: { group: proxy }, at, tested_ago_s }: the choice of the engine's last test, for a VPN start and an event
 //              without data. Asking counts the phone's VPN as on (services/vpn-core.js phoneVpn), so the twin starts with it.
@@ -61,4 +63,30 @@ function createVpnNodesRouter({ core = defaultCore, requireAuth = require('../mi
   return router;
 }
 
-module.exports = { createVpnEngineCoreRouter, createVpnNodesRouter };
+// GET /api/android-app/vpn-files: { files: [{ name, kind, key, sha256, size }] }, the provider files and geo databases of the twin's folder.
+function createVpnFilesRouter({ core = defaultCore, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+  const router = express.Router();
+  router.use(clientOrigin, requireAuth);
+  router.get('/', (req, res) => {
+    try { res.set('Cache-Control', 'no-store').json({ files: resolve(core).files() }); } catch (error) { sendError(res, error); }
+  });
+  return router;
+}
+
+// GET /api/android-app/vpn-file?name=<name from the list>: the file, with Range support and its SHA-256 as the ETag; any other name is 404.
+function createVpnFileRouter({ core = defaultCore, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin') } = {}) {
+  const router = express.Router();
+  router.use(clientOrigin, requireAuth);
+  router.get('/', (req, res) => {
+    let entry;
+    try { entry = resolve(core).file(typeof req.query.name === 'string' ? req.query.name : ''); } catch (error) { return sendError(res, error); }
+    if (!entry) return sendError(res, new VpnError('VPN_FILE_NOT_FOUND', 'No such file', 404));
+    res.set({ 'Cache-Control': 'no-store', ETag: `"${entry.sha256}"`, 'Content-Type': 'application/octet-stream' });
+    return res.sendFile(entry.path, { etag: false, lastModified: false, dotfiles: 'allow' }, error => {
+      if (error && !res.headersSent) sendError(res, new VpnError('VPN_FILE_NOT_FOUND', 'No such file', 404));
+    });
+  });
+  return router;
+}
+
+module.exports = { createVpnEngineCoreRouter, createVpnNodesRouter, createVpnFilesRouter, createVpnFileRouter };

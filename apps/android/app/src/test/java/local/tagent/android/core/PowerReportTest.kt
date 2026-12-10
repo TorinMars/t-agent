@@ -51,7 +51,8 @@ class PowerReportTest {
         assertEquals("Screen off: 1 h 30 min", lines[8])
         assertEquals("Engine events: none", lines[9])
         assertEquals("VPN node tests: 0 choices of the engine applied, 0 test rounds of this phone", lines[10])
-        assertEquals("VPN restored: 0 (boot 0, update 0, restart 0)", lines[11])
+        assertEquals("VPN files from the engine: 0, 0.0 MB over wifi, 0.0 MB over cellular", lines[11])
+        assertEquals("VPN restored: 0 (boot 0, update 0, restart 0)", lines[12])
         assertTrue(lines.none { it.contains("http") || it.contains("://") })
     }
 
@@ -85,6 +86,10 @@ class PowerReportTest {
         assertEquals(mapOf(PowerCounts.NODES_APPLIED to 4L), PowerCounts(extra = mapOf(PowerCounts.NODES_APPLIED to 1L)).plus(PowerCounts(extra = mapOf(PowerCounts.NODES_APPLIED to 3L))).extra)
         assertEquals("VPN node tests: 3 choices of the engine applied, 1 test round of this phone", PowerReport.nodesLine(extra))
         assertEquals("VPN node tests: 1 choice of the engine applied, 0 test rounds of this phone", PowerReport.nodesLine(mapOf(PowerCounts.NODES_APPLIED to 1L)))
+        assertEquals(
+            "VPN files from the engine: 4, 2.5 MB over wifi, 0.1 MB over cellular, 1.0 MB over other",
+            PowerReport.filesLine(mapOf(PowerCounts.FILES_MIRRORED to 4L, "file-bytes-wifi" to 2_621_440L, "file-bytes-cellular" to 104_858L, "file-bytes-other" to 1_048_576L)),
+        )
         val restored = mapOf(VpnRestore.Reason.BOOT.counter to 2L, VpnRestore.Reason.UPDATE.counter to 1L, VpnRestore.Reason.RESTART.counter to 1L)
         assertEquals("VPN restored: 4 (boot 2, update 1, restart 1)", PowerReport.restoredLine(restored))
         assertEquals("the counter names fit the record", restored, PowerCounts(extra = restored).let { PowerCounts.decode(it.encode())?.extra })

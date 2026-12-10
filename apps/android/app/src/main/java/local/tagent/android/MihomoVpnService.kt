@@ -240,7 +240,15 @@ class MihomoVpnService : VpnService() {
         val port = freePort()
         val secret = ByteArray(32).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val text = try {
-            VpnConfig.build(profile, VpnConfig.Options(controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = engine.use))
+            // The provider files and geo databases mirrored from the main engine ("Files" in docs/design/vpn-engine-core.md): read from the mirror.
+            val mirror = EngineFilesRunner.startOptions(store)
+            VpnConfig.build(
+                profile,
+                VpnConfig.Options(
+                    controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = engine.use,
+                    engineFiles = mirror.providers, engineGeo = mirror.geo, onEngineFiles = { VpnRuntime.engineFilesInRun = it },
+                ),
+            )
         } catch (e: VpnConfigException) {
             return fail(getString(R.string.vpn_error_bad_profile))
         }
@@ -312,6 +320,7 @@ class MihomoVpnService : VpnService() {
         if (epoch != mine) return
         // The engine's choice pinned, or the pins of an earlier run dropped when this phone tests by itself.
         EngineNodesRunner.afterStart(engine)
+        EngineFilesRunner.syncSoon(this)
         // Capture is kept on across a restart of the core (the apps, the profile or capture itself changed): the core gets the saved settings again.
         VpnRuntime.captureProblem = null
         if (capture) {

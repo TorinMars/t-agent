@@ -56,7 +56,7 @@ class NotificationService : Service() {
         /** Called on the main thread when [state] changes (App settings shows it live). */
         var listener: ((NotifyConnection) -> Unit)? = null
 
-        /** More listeners, called on the main thread with [listener] (the floating ball's status dot, BallStatusWatch). */
+        /** More listeners, called on the main thread with [listener] (the floating ball's status on the edge, BallStatusWatch). */
         private val watchers = CopyOnWriteArrayList<(NotifyConnection) -> Unit>()
 
         fun listen(watcher: (NotifyConnection) -> Unit) { watchers.add(watcher) }
@@ -299,7 +299,7 @@ class NotificationService : Service() {
             val elapsed = SystemClock.elapsedRealtime() - started
             // A poll that ended is a wake-up the phone has anyway: the VPN's own node test runs then when the engine was quiet ("Node tests" in
             // docs/design/vpn-engine-core.md).
-            try { EngineNodesRunner.wake(this) } catch (e: RuntimeException) { /* the notices go on */ }
+            try { EngineNodesRunner.wake(this); EngineFilesRunner.wake(this) } catch (e: RuntimeException) { /* the notices go on */ }
             // The phone's network changed and the poll was ended for it: ask again at once on the new network (not a failure, and not a cut).
             if (networkChanged) {
                 networkChanged = false

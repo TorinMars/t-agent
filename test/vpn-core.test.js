@@ -634,3 +634,137 @@ test('the engine\'s own proxy: a TUN default route, system proxy settings and pr
   const seen = createVpnCore({ dir: h.dir, binary: fakeBinary, profile: () => null, owner: () => 'me', hostProxy: () => verge, timers: { setInterval: () => null, clearInterval: () => {} } });
   assert.deepEqual(seen.status().host_proxy.kinds, ['system-proxy', 'proxy-process']);
 });
+
+// ---- Files (release B: the provider files and geo databases the phone mirrors) ----
+
+const FILES_PROFILE = (() => {
+  const doc = readProfile(PROFILE);
+  doc['proxy-providers'] = {
+    sub: { type: 'http', url: 'https://sub.example/nodes', path: './providers/sub.yaml', interval: 3600 },
+    outside: { type: 'http', url: 'https://sub.example/x', path: '/etc/passwd' },
+    local: { type: 'file', path: './mine.yaml' },
+  };
+  doc['rule-providers'] = {
+    ads: { type: 'http', behavior: 'domain', url: 'https://rules.example/ads.yaml', interval: 86400 },
+    broken: { type: 'http', behavior: 'domain', url: 'https://rules.example/broken.yaml' },
+  };
+  for (const group of doc['proxy-groups']) delete group.use;
+  return YAML.stringify(doc);
+})();
+
+test('files: the http providers and geo databases that exist in the twin\'s folder, by name and hash, nothing outside it', () => {
+  const { providerFile } = require('../services/vpn-core-files');
+  assert.equal(providerFile('proxy', { type: 'http', url: 'u', path: './providers/sub.yaml' }), 'providers/sub.yaml');
+  assert.equal(providerFile('rule', { type: 'http', url: 'https://r.example/a' }), `rules/${crypto.createHash('md5').update('https://r.example/a').digest('hex')}`);
+  assert.equal(providerFile('proxy', { type: 'http', url: 'u', path: '../../etc/passwd' }), null);
+  assert.equal(providerFile('proxy', { type: 'http', url: 'u', path: '/etc/passwd' }), null);
+  assert.equal(providerFile('proxy', { type: 'file', path: './mine.yaml' }), null, 'a file provider is the person\'s own file');
+
+  const h = harness({ profile: { text: FILES_PROFILE, sha256: 'f1' } });
+  const home = path.join(h.dir, 'home');
+  const adsName = `rules/${crypto.createHash('md5').update('https://rules.example/ads.yaml').digest('hex')}`;
+  fs.mkdirSync(path.join(home, 'providers'), { recursive: true });
+  fs.mkdirSync(path.join(home, 'rules'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'providers', 'sub.yaml'), 'proxies: []\n');
+  fs.writeFileSync(path.join(home, adsName), 'payload: [a.example]\n');
+  fs.writeFileSync(path.join(home, 'geoip.metadb'), Buffer.alloc(2048, 7));
+  fs.writeFileSync(path.join(home, 'mine.yaml'), 'proxies: []\n');
+  fs.writeFileSync(path.join(home, 'twin.yaml'), 'secret: x\n');
+  const sha = text => crypto.createHash('sha256').update(text).digest('hex');
+  assert.deepEqual(h.core.files(), [
+    { name: 'providers/sub.yaml', kind: 'proxy-provider', key: 'sub', sha256: sha('proxies: []\n'), size: 12, source: sha('https://sub.example/nodes') },
+    { name: adsName, kind: 'rule-provider', key: 'ads', sha256: sha('payload: [a.example]\n'), size: 21, source: sha('https://rules.example/ads.yaml') },
+    { name: 'geoip.metadb', kind: 'geo', key: 'geoip.metadb', sha256: sha(Buffer.alloc(2048, 7)), size: 2048 },
+  ], 'the broken provider (no file: the engine could not load it), the file provider and the twin\'s config are not offered');
+  assert.equal(h.core.file('twin.yaml'), null);
+  assert.equal(h.core.file('../twin.pid'), null);
+  assert.equal(h.core.file('mine.yaml'), null);
+  assert.equal(h.core.file('geoip.metadb').path, path.join(home, 'geoip.metadb'));
+  assert.equal(h.core.status().files, 3);
+  h.world.enabled = false;
+  assert.deepEqual(h.core.files(), [], 'the switch off: nothing is offered');
+});
+
+test('files: a changed list is told as vpn-files (no data), at most every 10 minutes; warm runs keep the downloads fresh without a phone', async () => {
+  const h = harness({ profile: { text: FILES_PROFILE, sha256: 'f1' } });
+  const home = path.join(h.dir, 'home');
+  fs.mkdirSync(path.join(home, 'providers'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'providers', 'sub.yaml'), 'proxies: []\n');
+  h.core.phoneVpn();
+  await h.core.tick();
+  await h.core.tick();
+  assert.equal(h.core.status().twin, 'running');
+  const filesEvents = () => h.emitted.filter(event => event.topic === 'vpn-files');
+  assert.equal(filesEvents().length, 0, 'the first look only remembers the list');
+  fs.writeFileSync(path.join(home, 'providers', 'sub.yaml'), 'proxies: [] # new\n');
+  h.advance(15_000);
+  h.core.phoneVpn();
+  await h.core.tick();
+  assert.deepEqual(filesEvents(), [{ topic: 'vpn-files', owner: 'me' }], 'the first change is told at once');
+  fs.writeFileSync(path.join(home, 'providers', 'sub.yaml'), 'proxies: [] # newer\n');
+  h.advance(15_000);
+  h.core.phoneVpn();
+  await h.core.tick();
+  assert.equal(filesEvents().length, 1, 'the next change waits for the gap of 10 minutes');
+  h.advance(10 * 60 * 1000);
+  h.core.phoneVpn();
+  await h.core.tick();
+  assert.equal(filesEvents().length, 2);
+
+  // The phone goes away: the twin stops after 15 minutes; a new profile brings a warm run of 5 minutes without a phone.
+  h.advance(16 * 60 * 1000);
+  await h.core.tick();
+  assert.equal(h.core.status().twin, 'off');
+  const spawned = h.spawned.length;
+  h.world.profile = { text: `${FILES_PROFILE}# changed\n`, sha256: 'f2' };
+  await h.core.tick();
+  assert.equal(h.spawned.length, spawned + 1, 'a warm run after the profile changed');
+  h.advance(6 * 60 * 1000);
+  await h.core.tick();
+  assert.equal(h.core.status().twin, 'off', 'the warm run ends after 5 minutes');
+  h.advance(60 * 60 * 1000);
+  await h.core.tick();
+  assert.equal(h.core.status().twin, 'off', 'not again within a day');
+  h.advance(24 * 60 * 60 * 1000);
+  await h.core.tick();
+  assert.equal(h.spawned.length, spawned + 2, 'once a day');
+  h.core.stop();
+  h.advance(8 * 24 * 60 * 60 * 1000);
+  await h.core.tick();
+  assert.equal(h.spawned.length, spawned + 2, 'no phone for 7 days: no warm run');
+  h.core.stop();
+});
+
+test('files: the routes list the files and serve one by name with Range and its hash as the ETag; any other name is 404', async () => {
+  const { createVpnFilesRouter, createVpnFileRouter } = require('../routes/vpn-engine-core');
+  const h = harness({ profile: { text: FILES_PROFILE, sha256: 'f1' } });
+  const home = path.join(h.dir, 'home');
+  fs.mkdirSync(path.join(home, 'providers'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'providers', 'sub.yaml'), 'proxies: []\n');
+  const app = express();
+  app.use((req, res, next) => { req.session = { user: { login: 'me' } }; next(); });
+  const requireAuth = (req, res, next) => next();
+  app.use('/api/android-app/vpn-files', createVpnFilesRouter({ core: h.core, requireAuth }));
+  app.use('/api/android-app/vpn-file', createVpnFileRouter({ core: h.core, requireAuth }));
+  const server = await listen(app);
+  try {
+    const list = await (await fetch(`${server.base}/api/android-app/vpn-files`, { headers: { 'User-Agent': APP_AGENT } })).json();
+    assert.deepEqual(list.files.map(file => file.name), ['providers/sub.yaml']);
+    const sha = list.files[0].sha256;
+    const whole = await fetch(`${server.base}/api/android-app/vpn-file?name=${encodeURIComponent('providers/sub.yaml')}`, { headers: { 'User-Agent': APP_AGENT } });
+    assert.equal(whole.status, 200);
+    assert.equal(whole.headers.get('etag'), `"${sha}"`);
+    assert.equal(await whole.text(), 'proxies: []\n');
+    const part = await fetch(`${server.base}/api/android-app/vpn-file?name=${encodeURIComponent('providers/sub.yaml')}`, { headers: { 'User-Agent': APP_AGENT, Range: 'bytes=4-', 'If-Range': `"${sha}"` } });
+    assert.equal(part.status, 206);
+    assert.equal(await part.text(), 'ies: []\n');
+    const stale = await fetch(`${server.base}/api/android-app/vpn-file?name=${encodeURIComponent('providers/sub.yaml')}`, { headers: { 'User-Agent': APP_AGENT, Range: 'bytes=4-', 'If-Range': '"old"' } });
+    assert.equal(stale.status, 200, 'a changed file is sent whole');
+    await stale.text();
+    for (const name of ['twin.yaml', '../twin.pid', '', 'providers/none.yaml']) {
+      const refused = await fetch(`${server.base}/api/android-app/vpn-file?name=${encodeURIComponent(name)}`, { headers: { 'User-Agent': APP_AGENT } });
+      assert.equal(refused.status, 404, name);
+      await refused.text();
+    }
+  } finally { await server.close(); }
+});

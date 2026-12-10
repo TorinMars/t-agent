@@ -496,7 +496,7 @@ function NowPlaying({ play, gist, setGist, phone, openWord }) {
         </Box>
       ) : null}
       {set.words.length ? (
-        <Box id="h5-learn-listen-words" aria-label={t('Recent words')} translate="no" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+        <Box id="h5-learn-listen-words" aria-label={t('Recent words')} translate="no" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, [TOUCH]: { rowGap: '20px', pt: '2px' } }}>
           {set.words.map(word => {
             const on = hits.has(word.id);
             return <Chip key={word.id} size="small" className="h5-learn-listen-word" data-on={on ? 'true' : undefined} label={word.word} title={word.zh || word.word}

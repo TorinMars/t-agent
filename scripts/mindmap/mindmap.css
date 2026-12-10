@@ -11,6 +11,9 @@
 .mm-icon:disabled { color: rgba(255, 255, 255, .3); cursor: default; }
 .mm-icon:focus-visible, .mm-btn:focus-visible, .mm-row-open:focus-visible, .mm-menu-item:focus-visible { outline: 2px solid #90caf9; outline-offset: -2px; }
 .mm-title { flex: 1 1 120px; min-width: 60px; height: 34px; padding: 0 8px; color: #fff; font-size: 16px; background: transparent; border: 1px solid transparent; border-radius: 6px; }
+/* A touch screen: the title field and the engine choice are 44px targets (the top bar is 48px high). */
+html[data-input="touch"] .mm-title { height: 44px; }
+html[data-input="touch"] .mm-select { min-height: 44px; }
 .mm-title:hover, .mm-title:focus { border-color: rgba(255, 255, 255, .24); outline: none; background: rgba(255, 255, 255, .04); }
 .mm-status { flex: none; max-width: 28vw; margin: 0 4px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgba(255, 255, 255, .7); }
 .mm-status[data-state="retrying"], .mm-status[data-state="conflict"], .mm-status[data-state="rejected"] { color: #ffb74d; }

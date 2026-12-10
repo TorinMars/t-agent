@@ -102,6 +102,12 @@ async function openPage(browser, api, { viewport, touch = false, learn = true, r
       close() { this.readyState = 2; }
     };
   });
+  await page.addInitScript(() => { // the animations of ours ("h5-motion:<kind>", motion.mjs) that the page starts, for the motion checks
+    if (window.top !== window) return;
+    const animate = Element.prototype.animate;
+    window.motionSeen = [];
+    Element.prototype.animate = function record(keyframes, options) { const animation = animate.call(this, keyframes, options); window.motionSeen.push({ animation, target: this.id || '' }); return animation; };
+  });
   await page.addInitScript(`if (window.top === window) (${activityStreamMock.toString()})();`); // not in the sandboxed screens: their fetch must be the browser's own
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
@@ -148,6 +154,8 @@ async function openDrawer(page) {
   await page.locator('#h5-tasks .MuiDrawer-paper').waitFor({ state: 'visible' });
   await page.waitForTimeout(400);
 }
+// The ids of the animations of ours the page has started so far ("h5-motion:page-in"), each with the id of its element.
+const motionOf = page => page.evaluate(() => window.motionSeen.map(({ animation, target }) => `${animation.id}@${target}`).filter(id => id.startsWith('h5-motion:')));
 async function screenName(page) { return page.locator('iframe.h5-proto-screen').getAttribute('title'); }
 
 (async () => {
@@ -162,8 +170,12 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       assert.match(await text(page, '#h5-protos-empty'), /No prototypes yet\. Ask an agent in a session to design one with tcli proto\./);
       assert.equal(await page.locator('#h5-nav-protos').getAttribute('aria-current'), 'page', 'the rail shows Prototypes as the page');
       await shot(page, 'list-empty-1440');
+      assert.ok((await motionOf(page)).includes('h5-motion:page-in@h5-protos'), 'the page fades through in');
       await page.locator('#h5-protos-close').click();
+      // It goes with a short fade, inert while it fades, and is taken away after it.
+      assert.equal(await page.evaluate(() => { const el = document.getElementById('h5-protos'); return el ? el.inert : 'gone'; }), true, 'the page that goes is inert');
       await page.locator('#h5-protos').waitFor({ state: 'detached' });
+      assert.ok((await motionOf(page)).includes('h5-motion:page-out@h5-protos'), 'the page fades out');
 
       // A prototype made through the API: the list shows it.
       const made = (await call(api, 'POST', '', { title: 'Corner Coffee', description: 'Order a coffee', device: 'phone', createdBy: ME })).body;
@@ -321,6 +333,24 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       assert.equal((await call(api, 'GET', `/${made.id}`)).status, 404, 'deleted on the server');
       await page.locator('#h5-protos-empty').waitFor({ state: 'visible', timeout: 20000 });
 
+      // List motion: a prototype that appears while the list is shown comes with a short fade (the first drawing and a list that was empty do not move).
+      {
+        const first = (await call(api, 'POST', '', { title: 'Alpha', device: 'phone' })).body;
+        await page.locator('#h5-protos-close').click().catch(() => {});
+        await page.locator('#h5-nav-protos').click();
+        await page.locator(`#h5-proto-row-${first.id}`).waitFor({ state: 'visible', timeout: 20000 });
+        const second = (await call(api, 'POST', '', { title: 'Beta', device: 'tablet' })).body;
+        await page.locator(`#h5-proto-row-${second.id}`).waitFor({ state: 'visible', timeout: 20000 });
+        assert.ok((await motionOf(page)).includes('h5-motion:row-enter@'), 'a prototype that appears comes with a fade');
+        // A viewer on a computer fades in over the list.
+        await page.locator(`#h5-proto-row-${second.id}`).click();
+        await page.locator('#h5-proto-viewer').waitFor({ state: 'visible' });
+        assert.ok((await motionOf(page)).includes('h5-motion:page-in@h5-proto-viewer'), 'the viewer fades in');
+        await call(api, 'DELETE', `/${first.id}`);
+        await call(api, 'DELETE', `/${second.id}`);
+        await page.goto(`${ORIGIN}/h5`);
+      }
+
       // ── The hostile screen ──
       const hostile = (await call(api, 'POST', '', { title: 'Hostile', device: 'phone' })).body;
       await call(api, 'PUT', `/${hostile.id}`, { screens: [{ id: 'bad', html: HOSTILE }, { id: 'safe', html: '<!doctype html><title>Safe</title><p>safe</p>' }], css: 'body{color:red}', start: 'bad' });
@@ -367,6 +397,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await shot(page, 'drawer-390');
       await page.locator('#h5-tasks-protos').tap();
       await page.locator(`#h5-proto-row-${made.id}`).waitFor({ state: 'visible' });
+      assert.ok((await motionOf(page)).some(id => id.startsWith('h5-motion:page-in@')), 'the page fades through in on a phone');
       assert.equal(await page.evaluate(() => window.H5UI.get().tasksOpen), false, 'the drawer closed');
       assert.match(await text(page, `#h5-proto-row-${made.id}`), /1 open comment|Corner Coffee/);
       assert.equal(await page.locator('.h5-proto-count').count(), 1, 'the open-comment badge');
@@ -449,6 +480,11 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await calm.page.locator('.h5-proto-card[data-screen="home"]').tap();
         await calm.page.waitForFunction(() => document.querySelector('iframe.h5-proto-screen') && document.querySelector('iframe.h5-proto-screen').title === 'Menu');
         assert.equal(await calm.page.evaluate(() => getComputedStyle(document.querySelector('iframe.h5-proto-screen')).animationName), 'none', 'reduce motion: the screen does not slide in');
+        const moving = await calm.page.evaluate(() => window.motionSeen.filter(({ animation }) => animation.id.startsWith('h5-motion:') && animation.effect.getKeyframes().some(frame => frame.transform && frame.transform !== 'none')).map(({ animation }) => animation.id));
+        assert.deepEqual(moving, [], 'reduce motion: nothing of ours moves or scales');
+        await calm.page.evaluate(() => window.H5UI.actions.closePrototypeViewer());
+        await calm.page.evaluate(() => window.H5UI.actions.closePrototypes());
+        assert.equal(await calm.page.evaluate(() => Boolean(document.getElementById('h5-protos'))), false, 'reduce motion: the page is gone with the state, no fade is kept');
         await calm.context.close();
       }
 

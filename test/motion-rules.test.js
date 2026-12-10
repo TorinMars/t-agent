@@ -15,7 +15,6 @@ const LOOPS = [
   ['scripts/h5-shell/theme.mjs', 'linear infinite', 'the progress spinner of the reduced-motion theme: it turns only while work goes on'],
 ];
 const HEAVY = [
-  ['scripts/h5-shell/MouseBall.jsx', "['left', 'top', 'width', 'height', 'border-radius'", 'the ball folding back into the mouse handle after a lift: one short change of shape (SNAP_MS), never while the finger moves'],
   ['scripts/h5-shell/list-drag.jsx', 'box-shadow ${SETTLE_MS}ms', 'the one dragged row settling: its lift shadow goes as it lands (an MD2 elevation change of a single row, once)'],
   ['scripts/h5-shell/Columns.jsx', 'box-shadow ${SETTLE_MS}ms', 'the one dragged column header settling: its lift shadow goes as it lands (an MD2 elevation change, once)'],
   ['public/css/h5.css', '.vo-meter i', 'the microphone level bars follow the voice while recording (direct feedback, 3px wide), not an animation of ours'],

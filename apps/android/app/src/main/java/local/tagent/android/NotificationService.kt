@@ -56,7 +56,7 @@ class NotificationService : Service() {
         /** Called on the main thread when [state] changes (App settings shows it live). */
         var listener: ((NotifyConnection) -> Unit)? = null
 
-        /** More listeners, called on the main thread with [listener] (the floating ball's status dot, BallStatusWatch). */
+        /** More listeners, called on the main thread with [listener] (the floating ball's status on the edge, BallStatusWatch). */
         private val watchers = CopyOnWriteArrayList<(NotifyConnection) -> Unit>()
 
         fun listen(watcher: (NotifyConnection) -> Unit) { watchers.add(watcher) }

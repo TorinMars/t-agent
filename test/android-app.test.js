@@ -650,10 +650,14 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   for (const name of ['settings_float_ball', 'settings_float_ball_intro', 'settings_float_ball_show', 'settings_float_ball_normal_detail', 'settings_float_ball_wheel_detail', 'settings_float_ball_capabilities', 'float_ball_service_label', 'float_ball_wheel_hint', 'float_ball_normal_hint']) {
     assert.ok(strings.includes(`name="${name}"`), `strings.xml lacks ${name}`);
   }
-  // The ball itself has no icon (a plain disc and the Wheel badge, drawn in BallView); the Settings entry's and the card's icons: self-drawn vectors,
-  // outlined with a 1.5 stroke.
+  // The ball itself is drawn on the canvas as vectors (the slate disc, its ring and the Wheel form's scroll wheel in BallView, with core/BallLook.kt's sizes):
+  // no drawable, no bitmap, no marks. The Settings entry's and the card's icons: self-drawn vectors, outlined with a 1.5 stroke.
   for (const gone of ['ic_ball_wheel', 'ic_ball_cursor']) assert.ok(!fs.existsSync(path.join(MAIN, 'res', 'drawable', `${gone}.xml`)), `${gone} is gone`);
-  assert.doesNotMatch(read(path.join(KOTLIN, 'BallView.kt')), /R\.drawable\./, 'no icon inside the ball');
+  const ballView = read(path.join(KOTLIN, 'BallView.kt'));
+  assert.doesNotMatch(ballView, /R\.drawable\.|Bitmap|BitmapFactory|ImageDecoder|getDrawable/, 'the ball is drawn without a bitmap or a drawable');
+  assert.match(ballView, /canvas\.drawCircle\(x, y, BallLook\.RADIUS_DP \* scale, paint\)/);
+  assert.match(ballView, /canvas\.drawRoundRect\(rect,/);
+  assert.doesNotMatch(ballView, /Badge|BallDot|DotColor|drawDot|\bdot\b/, 'no Wheel badge and no status dot');
   for (const icon of ['ic_ball_normal', 'ic_shot_copy', 'ic_shot_share', 'ic_shot_screenshot', 'ic_shot_expand', 'ic_shot_send', 'ic_shot_close']) {
     const xml = read(path.join(MAIN, 'res', 'drawable', `${icon}.xml`));
     assert.match(xml, /android:viewportWidth="24"/);
@@ -792,7 +796,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(read(path.join(KOTLIN, 'SettingsActivity.kt')), /FloatBallService::class\.java\.name/);
 });
 
-test('the floating ball\'s status dot: in-process states through listeners, no timer, no animation, watched only while the ball is shown', () => {
+test('the floating ball\'s status on the edge: in-process states through listeners, no timer, no animation, watched only while the ball is shown', () => {
   const strip = text => text.split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
   // The watch reads the states in this process and writes nothing: no network, no engine call, no timer or polling.
   const watch = strip(read(path.join(KOTLIN, 'BallStatusWatch.kt')));
@@ -810,26 +814,29 @@ test('the floating ball\'s status dot: in-process states through listeners, no t
   assert.match(notices, /watchers\.forEach \{ it\(next\) \}/);
   // The service watches while the ball's window exists and the switch is on, and stops with the window.
   const service = strip(read(path.join(KOTLIN, 'FloatBallService.kt')));
-  assert.match(service, /val wanted = view != null && settings\.statusDot/);
+  assert.match(service, /val wanted = view != null && settings\.statusEdge/);
+  assert.match(service, /ball\.edge = BallEdge\.of\(status\)/);
   assert.match(service, /private fun removeBall\(\) \{\s+stopStatus\(\)/);
   assert.match(service, /private fun stopStatus\(\) \{\s+statusWatch\?\.stop\(\)\s+statusWatch = null/);
-  // The dot is drawn in the ball's own onDraw, not while the mouse is out, with no animation in the view.
+  // The ring is drawn in the ball's own onDraw, the plain one while the mouse is out, with no animation at all in the view (the Wheel badge's scale-in
+  // went with the badge): one redraw per change.
   const view = strip(read(path.join(KOTLIN, 'BallView.kt')));
-  assert.match(view, /if \(status != null && !mouseOut\) \{/);
-  for (const word of ['ObjectAnimator', 'postDelayed', 'postInvalidateDelayed', 'Choreographer', 'animate()', 'repeatCount', 'RepeatMode', 'INFINITE']) {
+  assert.match(view, /if \(mouseOut\) BallEdge\.NONE else edge/);
+  for (const word of ['ValueAnimator', 'ObjectAnimator', 'Animator', 'postDelayed', 'postInvalidateDelayed', 'Choreographer', 'animate()', 'repeatCount', 'RepeatMode', 'INFINITE']) {
     assert.ok(!view.includes(word), `BallView.kt refers to ${word}`);
   }
-  // Its one animation is the Wheel badge's short scale-in at a form change (once, BallBadge.SCALE_IN_MS, none with animations off); the dot is never animated.
-  assert.equal((view.match(/ValueAnimator\.ofFloat\(/g) || []).length, 1);
-  assert.match(view, /if \(value == BallForm\.WHEEL && isAttachedToWindow && ValueAnimator\.areAnimatorsEnabled\(\)\) \{[\s\S]*?duration = BallBadge\.SCALE_IN_MS/);
   // The settings screen stops its watch when it is not shown; the switch is declared with the ball's per-device settings.
   const screen = read(path.join(KOTLIN, 'FloatBallActivity.kt'));
   assert.match(screen, /override fun onStop\(\) \{\s+watch\.stop\(\)/);
   const rules = read(path.join(CORE, 'FloatBall.kt'));
-  assert.match(rules, /const val KEY_STATUS_DOT = "tagent\.floatball\.statusDot"/);
-  assert.match(rules, /The status\s+\* dot reports this phone's own connection and VPN/);
+  // The switch keeps the stored key of the status dot it replaced, so the person's choice survives the update.
+  assert.match(rules, /const val KEY_STATUS_EDGE = "tagent\.floatball\.statusDot"/);
+  assert.match(rules, /The status\s+\* on the edge reports this phone's own connection and VPN/);
+  assert.doesNotMatch(rules, /object BallBadge|SCALE_IN_MS/);
   const colors = read(path.join(MAIN, 'res', 'values', 'colors.xml'));
-  for (const name of ['ball_dot_green', 'ball_dot_amber', 'ball_dot_red']) assert.match(colors, new RegExp(`<color name="${name}">`));
+  for (const name of ['ball_edge_orange', 'ball_edge_red']) assert.match(colors, new RegExp(`<color name="${name}">`));
+  assert.doesNotMatch(colors, /ball_dot_/);
+  assert.doesNotMatch(read(path.join(CORE, 'BallStatus.kt')), /DotColor|object BallDot/);
 });
 
 test('the VPN: the pinned official core, its notice, the fd launcher, the service and its walls', () => {

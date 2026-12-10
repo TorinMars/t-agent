@@ -1,70 +1,50 @@
 package local.tagent.android
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.view.View
-import android.view.animation.DecelerateInterpolator
 import androidx.core.content.ContextCompat
-import local.tagent.android.core.BallBadge
-import local.tagent.android.core.BallDot
+import local.tagent.android.core.BallEdge
 import local.tagent.android.core.BallForm
-import local.tagent.android.core.DotColor
+import local.tagent.android.core.BallLook
+import local.tagent.android.core.Capsule
 
 /**
- * The drawing of the floating ball ("Look" in docs/design/android-floating-ball.md): a plain, see-through grey disc with no icon (the user,
- * 2026-12-10), a hairline ring outside and inside its edge so it shows on any background, drawn in a window of [WINDOW_DP] (the touch box) with the
- * [BALL_DP] ball in its middle. The Wheel form adds a plain primary-blue badge on its edge at the top left ([BallBadge]), the status dot ([dot]) sits on
- * its edge at the top right; neither is drawn while the ball is out as the mouse. Touches are FloatBallService's.
+ * The drawing of the floating ball ("Look" in docs/design/android-floating-ball.md), after the user's two pictures (2026-12-10): a slate disc with a light
+ * ring just inside its edge; in the Wheel form a scroll wheel seen from the front in its middle. While the connection is not working the ring is orange or
+ * red ([edge], "Status on the edge"). All drawn as vectors on the canvas with [BallLook]'s sizes (no bitmap, sharp at every density), in a window of
+ * [WINDOW_DP] (the touch box) with the [BALL_DP] ball in its middle. No marks: the forms are told apart by the middle. Touches are FloatBallService's.
  */
 class BallView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var badgeAnimator: ValueAnimator? = null
-
-    /** How large the Wheel badge is drawn (0 to 1): it scales in when the ball becomes the wheel. */
-    private var badgeScale = 0f
+    private val rect = RectF()
 
     var form = BallForm.NORMAL
         set(value) {
             if (field == value) return
             field = value
-            badgeAnimator?.cancel()
-            badgeAnimator = null
-            if (value == BallForm.WHEEL && isAttachedToWindow && ValueAnimator.areAnimatorsEnabled()) {
-                // A short scale-in so the switch is seen (none with the system's animations off: the animator's duration scale is 0 then).
-                badgeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = BallBadge.SCALE_IN_MS
-                    interpolator = DecelerateInterpolator()
-                    addUpdateListener {
-                        badgeScale = it.animatedValue as Float
-                        invalidate()
-                    }
-                    start()
-                }
-            } else {
-                badgeScale = if (value == BallForm.WHEEL) 1f else 0f
-            }
             invalidate()
         }
 
-    /** The ball is out as the mouse (a sideways drag of either form): the plain disc only, no badge and no dot. */
+    /** The ball is out as the mouse (a sideways drag of either form): the ring is the plain light one, whatever the status. */
     var mouseOut = false
         set(value) {
             field = value
             invalidate()
         }
 
-    /** The mouse's button is down: the ball is the notice blue, opaque, as the page's pressed mouse ball. */
+    /** The mouse's button is down: the disc is the notice blue, opaque, as the page's pressed mouse ball; the ring and the wheel stay. */
     var buttonDown = false
         set(value) {
             field = value
             invalidate()
         }
 
-    /** The ball is being moved to a new home: larger, with a primary ring. */
+    /** The ball is being moved to a new home: larger, with a primary ring on its rim. */
     var moving = false
         set(value) {
             field = value
@@ -73,7 +53,7 @@ class BallView(context: Context) : View(context) {
             invalidate()
         }
 
-    /** A finger is on the ball: its fill is more opaque, so the person sees it took the touch. */
+    /** A finger is on the ball: the disc is opaque and a touch lighter, so the person sees it took the touch. */
     var touched = false
         set(value) {
             field = value
@@ -81,10 +61,10 @@ class BallView(context: Context) : View(context) {
         }
 
     /**
-     * The status dot ("Status dot" in docs/design/android-floating-ball.md): its colour, null for none. Drawn only when it changes (no animation), and
-     * not while the mouse is out of the ball.
+     * The status on the ring ("Status on the edge" in docs/design/android-floating-ball.md): orange or red, NONE for the plain look. One redraw when it
+     * changes (no animation), and not shown while the mouse is out of the ball.
      */
-    var dot: DotColor? = null
+    var edge = BallEdge.NONE
         set(value) {
             if (field == value) return
             field = value
@@ -96,85 +76,69 @@ class BallView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val cx = width / 2f
-        val cy = height / 2f
         val fill = when {
             buttonDown -> ContextCompat.getColor(context, R.color.notice)
-            touched || moving -> withAlpha(FILL, TOUCHED_ALPHA)
-            else -> withAlpha(FILL, REST_ALPHA)
+            touched || moving -> DISC_TOUCHED
+            else -> withAlpha(DISC, REST_ALPHA)
         }
-        drawDisc(canvas, paint, cx, cy, BALL_DP / 2f * density, fill, density)
+        drawBall(context, canvas, paint, rect, width / 2f, height / 2f, density, fill, form == BallForm.WHEEL, if (mouseOut) BallEdge.NONE else edge)
         if (moving) {
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2f * density
+            paint.strokeWidth = BallLook.MOVE_RING_DP * density
             paint.color = ContextCompat.getColor(context, R.color.primary)
-            canvas.drawCircle(cx, cy, BALL_DP / 2f * density - density, paint)
+            canvas.drawCircle(width / 2f, height / 2f, BallLook.RADIUS_DP * density, paint)
+            paint.style = Paint.Style.FILL
         }
-        if (form == BallForm.WHEEL && badgeScale > 0f && !mouseOut) {
-            val (bx, by) = BallBadge.centre(BALL_DP)
-            drawBadge(context, canvas, paint, cx + bx * density, cy + by * density, density * badgeScale)
-        }
-        val status = dot
-        if (status != null && !mouseOut) {
-            val (dx, dy) = BallDot.centre(BALL_DP)
-            drawDot(context, canvas, paint, cx + dx * density, cy + dy * density, status, density)
-        }
-    }
-
-    override fun onDetachedFromWindow() {
-        badgeAnimator?.cancel()
-        badgeAnimator = null
-        super.onDetachedFromWindow()
     }
 
     companion object {
         /**
-         * The plain disc of [radius] px at ([x], [y]) in [fill], with its two hairlines: a dark one just outside the edge (it shows on white) and a
-         * light one just inside (it shows on black and on a photo). The settings screen's drawings of the forms use it too.
+         * The ball at ([x], [y]), [scale] px per dp: the disc in [fill], the ring (light, or the [edge]'s colour and width), and the scroll wheel when
+         * [wheel]. The ring and the wheel are always opaque; only [fill] may be see-through. The settings screen's drawings use it too.
          */
-        fun drawDisc(canvas: Canvas, paint: Paint, x: Float, y: Float, radius: Float, fill: Int, density: Float) {
-            val hair = HAIRLINE_DP * density * (radius / (BALL_DP / 2f * density))
+        fun drawBall(context: Context, canvas: Canvas, paint: Paint, rect: RectF, x: Float, y: Float, scale: Float, fill: Int, wheel: Boolean, edge: BallEdge) {
             paint.style = Paint.Style.FILL
             paint.color = fill
-            canvas.drawCircle(x, y, radius, paint)
+            canvas.drawCircle(x, y, BallLook.RADIUS_DP * scale, paint)
+            val width = BallLook.ringWidth(edge)
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = hair
-            paint.color = OUTER_HAIRLINE
-            canvas.drawCircle(x, y, radius + hair / 2f, paint)
-            paint.color = INNER_HAIRLINE
-            canvas.drawCircle(x, y, radius - hair / 2f, paint)
+            paint.strokeWidth = width * scale
+            paint.color = when (edge) {
+                BallEdge.NONE -> RING
+                BallEdge.ORANGE -> ContextCompat.getColor(context, R.color.ball_edge_orange)
+                BallEdge.RED -> ContextCompat.getColor(context, R.color.ball_edge_red)
+            }
+            canvas.drawCircle(x, y, (BallLook.ringOuter - width / 2f) * scale, paint)
+            paint.style = Paint.Style.FILL
+            if (wheel) drawWheel(canvas, paint, rect, x, y, scale)
+        }
+
+        /** The scroll wheel ([BallLook]'s shapes): outline, light tabs; outline, light rims; outline, the slate body; the dark ribs. */
+        private fun drawWheel(canvas: Canvas, paint: Paint, rect: RectF, x: Float, y: Float, scale: Float) {
+            fun capsule(shape: Capsule, color: Int) {
+                paint.color = color
+                rect.set(x - shape.halfWidth * scale, y - shape.halfHeight * scale, x + shape.halfWidth * scale, y + shape.halfHeight * scale)
+                canvas.drawRoundRect(rect, shape.corner * scale, shape.corner * scale, paint)
+            }
+            paint.style = Paint.Style.FILL
+            capsule(BallLook.tabOut, OUTLINE)
+            capsule(BallLook.tabIn, RING)
+            capsule(BallLook.rimOut, OUTLINE)
+            capsule(BallLook.rimIn, RING)
+            capsule(BallLook.bodyOut, OUTLINE)
+            capsule(BallLook.body, WHEEL_BODY)
+            paint.style = Paint.Style.STROKE
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeWidth = BallLook.RIB_DP * scale
+            paint.color = OUTLINE
+            for (rib in BallLook.ribs()) {
+                canvas.drawLine(x - BallLook.RIB_HALF_DP * scale, y + rib * scale, x + BallLook.RIB_HALF_DP * scale, y + rib * scale, paint)
+            }
+            paint.strokeCap = Paint.Cap.BUTT
             paint.style = Paint.Style.FILL
         }
 
-        /** The Wheel badge at ([x], [y]): a plain primary-blue disc in a dark ring ([BallBadge] has the sizes; [scale] is px per dp). */
-        fun drawBadge(context: Context, canvas: Canvas, paint: Paint, x: Float, y: Float, scale: Float) {
-            paint.style = Paint.Style.FILL
-            paint.color = RING
-            canvas.drawCircle(x, y, BallBadge.outerRadius * scale, paint)
-            paint.color = ContextCompat.getColor(context, R.color.primary)
-            canvas.drawCircle(x, y, BallBadge.DIAMETER_DP / 2f * scale, paint)
-        }
-
-        /**
-         * One status dot at ([x], [y]): a dark ring around a filled circle of the dot's colour ([BallDot] has the sizes). Also the legend's dots in App
-         * settings, so they are the same drawing.
-         */
-        fun drawDot(context: Context, canvas: Canvas, paint: Paint, x: Float, y: Float, color: DotColor, density: Float) {
-            paint.style = Paint.Style.FILL
-            paint.color = RING
-            canvas.drawCircle(x, y, BallDot.outerRadius(color) * density, paint)
-            paint.color = ContextCompat.getColor(context, dotColor(color))
-            canvas.drawCircle(x, y, BallDot.diameter(color) / 2f * density, paint)
-        }
-
-        /** The colour resource of a dot: green 300, orange 300 (the app's warning), MD2's dark theme error. */
-        fun dotColor(color: DotColor): Int = when (color) {
-            DotColor.GREEN -> R.color.ball_dot_green
-            DotColor.AMBER -> R.color.ball_dot_amber
-            DotColor.RED -> R.color.ball_dot_red
-        }
-
-        private fun withAlpha(color: Int, alpha: Float): Int = Color.argb((alpha * 255).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+        fun withAlpha(color: Int, alpha: Float): Int = Color.argb((alpha * 255).toInt(), Color.red(color), Color.green(color), Color.blue(color))
 
         /** The ball: 32 dp, the size of the reference ball the person asked for (8% of a 392 dp wide phone). */
         const val BALL_DP = 32f
@@ -186,18 +150,20 @@ class BallView(context: Context) : View(context) {
         const val EDGE_INSET_DP = 4f
         const val MOVE_SCALE = 1.1f
 
-        /** The fill: a neutral grey (grey 500), 60% opaque at rest so the app behind shows through, 85% while a finger is on it. */
-        val FILL = Color.parseColor("#9E9E9E")
-        const val REST_ALPHA = 0.6f
-        const val TOUCHED_ALPHA = 0.85f
+        /**
+         * The disc: the pictures' blue-grey slate, 80% opaque at rest so the app behind shows a little through it (the person asked for a see-through ball
+         * before), opaque and a touch lighter while a finger is on it.
+         */
+        val DISC = Color.parseColor("#323946")
+        val DISC_TOUCHED = Color.parseColor("#3A4250")
+        const val REST_ALPHA = 0.8f
 
-        /** The two hairlines of the edge, 1 dp each: black 30% outside, white 70% inside. */
-        const val HAIRLINE_DP = 1f
-        val OUTER_HAIRLINE = Color.parseColor("#4D000000")
-        val INNER_HAIRLINE = Color.parseColor("#B3FFFFFF")
+        /** The light ring and the wheel's rims and tabs: the pictures' near-white. */
+        val RING = Color.parseColor("#E3E8F0")
 
-        /** The ring that separates the status dot and the Wheel badge from the see-through ball (grey 900). */
-        val RING = Color.parseColor("#212121")
+        /** The wheel's dark outline and ribs, and its body (a slate lighter than the disc). */
+        val OUTLINE = Color.parseColor("#1C2229")
+        val WHEEL_BODY = Color.parseColor("#4A5462")
 
         /** The card's and the compact bar's colours (BallShots): the dark theme's surface at 6 dp of elevation, its edge, text and muted text. */
         val SURFACE = Color.parseColor("#2D2D2D")

@@ -457,31 +457,6 @@ class FloatBallTest {
     }
 
     @Test
-    fun theWheelBadgeSitsTopLeftInsideTheWindowAndClearOfTheDot() {
-        val (x, y) = BallBadge.centre(32f)
-        assertEquals(-11.31f, x, 0.01f)
-        assertEquals(-11.31f, y, 0.01f)
-        // BallView: a 32 dp ball in a 48 dp window, 4 dp in from an edge at rest, 1.1 times larger while it is moved.
-        val ball = 32f
-        val halfWindow = 48f / 2f
-        val atEdge = ball / 2f + 4f
-        val (left, top) = BallBadge.reach(ball)
-        for (scale in listOf(1f, 1.1f)) {
-            assertTrue("inside the window to the left at $scale", left * scale <= halfWindow)
-            assertTrue("inside the window to the top at $scale", top * scale <= halfWindow)
-        }
-        // Docked at the left edge (or the top of the area): never past the screen's edge, so never cut.
-        assertTrue("not cut at the left edge: $left", left <= atEdge)
-        assertTrue("not cut at the top: $top", top <= atEdge)
-        // The badge and every status dot never touch.
-        val (dx, dy) = BallDot.centre(ball)
-        for (color in DotColor.values()) {
-            val gap = kotlin.math.hypot(dx - x, dy - y) - BallDot.outerRadius(color) - BallBadge.outerRadius
-            assertTrue("$color dot and badge apart by $gap dp", gap > 4f)
-        }
-    }
-
-    @Test
     fun theTerminalBoxAndTheWebViewsPlaceConvertBothWays() {
         assertEquals(TerminalBox(0, 56, 390, 600), TerminalBox.parse("0,56,390,600"))
         for (body in listOf("", "1,2,3", "1,2,0,4", "a,b,c,d", "1,2,3,4,5", "-1,2,3,4", "1.5,2,3,4", "0,0,20001,10")) assertNull(body, TerminalBox.parse(body))
@@ -527,10 +502,10 @@ class FloatBallTest {
         assertFalse("the Normal form's hint has its own key", again.normalHinted)
         again.normalHinted = true
         assertTrue(FloatBallSettings(store).normalHinted)
-        assertTrue("the status dot is on by default", again.statusDot)
-        again.statusDot = false
-        assertFalse(FloatBallSettings(store).statusDot)
-        assertEquals("tagent.floatball.statusDot", FloatBallSettings.KEY_STATUS_DOT)
+        assertTrue("the status on the edge is on by default", again.statusEdge)
+        again.statusEdge = false
+        assertFalse(FloatBallSettings(store).statusEdge)
+        assertEquals("the stored key of the status dot it replaced", "tagent.floatball.statusDot", FloatBallSettings.KEY_STATUS_EDGE)
         assertEquals("tagent_floatball", FloatBallSettings.PREFS)
         assertTrue(abs(BallHome.DEFAULT.x - 1f) < 0.001f)
     }

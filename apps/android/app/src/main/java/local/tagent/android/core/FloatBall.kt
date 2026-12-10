@@ -403,36 +403,6 @@ class SwipeLane(val x: Float, top: Float, bottom: Float) {
     }
 }
 
-/**
- * The Wheel form's badge ("Look" in docs/design/android-floating-ball.md): a plain primary-blue disc with no mark, its centre on the ball's edge at the
- * top left, inside a thin ring that separates it from the ball. It tells the Wheel form at a glance; it is told from the status dot ([BallDot], top
- * right, green, amber or red) by its place and its colour. Sizes in dp, from the ball's centre.
- */
-object BallBadge {
-    const val DIAMETER_DP = 10f
-    const val RING_DP = 1.5f
-    const val ANGLE_DEG = 135.0
-
-    /** How long the badge scales in when the ball becomes the wheel (none with the system's animations off). */
-    const val SCALE_IN_MS = 120L
-
-    /** The badge's centre from the ball's centre, for a ball of [ballDp] (left and up are negative). */
-    fun centre(ballDp: Float): Pair<Float, Float> {
-        val r = ballDp / 2f
-        val a = Math.toRadians(ANGLE_DEG)
-        return (r * Math.cos(a)).toFloat() to (-r * Math.sin(a)).toFloat()
-    }
-
-    /** Its outer radius, the ring included. */
-    val outerRadius: Float get() = DIAMETER_DP / 2f + RING_DP
-
-    /** How far it reaches from the ball's centre to the left and to the top (its ring included). */
-    fun reach(ballDp: Float): Pair<Float, Float> {
-        val (x, y) = centre(ballDp)
-        return (-x + outerRadius) to (-y + outerRadius)
-    }
-}
-
 /** A rectangle of the screen, in px. */
 data class Area(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val width: Float get() = right - left
@@ -722,10 +692,10 @@ object BallScript {
 }
 
 /**
- * The ball's settings on this phone: whether it shows, its home, whether each form's hint was shown and whether it shows the status dot.
+ * The ball's settings on this phone: whether it shows, its home, whether each form's hint was shown and whether its ring shows the status.
  * Kept per device on purpose ("One experience on every device and engine" in AGENTS.md): the accessibility service that draws it is turned on in this phone's
  * Android settings, and the home is a place on this screen, under this person's thumb; another phone has another screen and its own switch. The status
- * dot reports this phone's own connection and VPN, so whether to show it is about this phone too.
+ * on the edge reports this phone's own connection and VPN, so whether to show it is about this phone too.
  */
 class FloatBallSettings(private val store: KeyValueStore) {
     var show: Boolean
@@ -746,10 +716,10 @@ class FloatBallSettings(private val store: KeyValueStore) {
         get() = store.getBoolean(KEY_NORMAL_HINTED, false)
         set(value) = store.putBoolean(KEY_NORMAL_HINTED, value)
 
-    /** The switch "Status dot" ("Status dot" in docs/design/android-floating-ball.md): on by default. */
-    var statusDot: Boolean
-        get() = store.getBoolean(KEY_STATUS_DOT, true)
-        set(value) = store.putBoolean(KEY_STATUS_DOT, value)
+    /** The switch "Status on the edge" ("Status on the edge" in docs/design/android-floating-ball.md): on by default. */
+    var statusEdge: Boolean
+        get() = store.getBoolean(KEY_STATUS_EDGE, true)
+        set(value) = store.putBoolean(KEY_STATUS_EDGE, value)
 
     companion object {
         /** The preferences file of the ball (apart from the engine's settings in "tagent"). */
@@ -758,6 +728,7 @@ class FloatBallSettings(private val store: KeyValueStore) {
         const val KEY_HOME = "tagent.floatball.home"
         const val KEY_HINTED = "tagent.floatball.hinted"
         const val KEY_NORMAL_HINTED = "tagent.floatball.hintedNormal"
-        const val KEY_STATUS_DOT = "tagent.floatball.statusDot"
+        /** The key keeps the name of the status dot it replaced (v2.236), so a person's choice survives the update. */
+        const val KEY_STATUS_EDGE = "tagent.floatball.statusDot"
     }
 }

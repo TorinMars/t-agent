@@ -29,6 +29,7 @@ import local.tagent.android.core.GestureSlot
 import local.tagent.android.core.LastPick
 import local.tagent.android.core.StatusScreen
 import local.tagent.android.core.Unavailable
+import local.tagent.android.core.way
 import kotlin.math.roundToInt
 
 /**
@@ -55,7 +56,7 @@ class FloatBallActivity : SettingsScreen() {
 
     override fun onStop() {
         watch.stop()
-        FloatBallHub.showBox(false) // the touch box's outline is only for the open size dialog
+        FloatBallHub.showMeasure(null) // the touch box's outline and the measuring line are only for the open size dialog
         super.onStop()
     }
 
@@ -160,8 +161,10 @@ class FloatBallActivity : SettingsScreen() {
 
     /**
      * The dialog of one size (MD2: title, the value, a slider with the size's range and step, "Default" at the start, Cancel and OK at the end). OK stores the
-     * value and tells the running ball. While the dialog of the line's touch box is open the ball outlines that box on the line at rest, and the box
-     * follows the slider (the value is stored as it moves and put back at Cancel), so the person sees the area they choose.
+     * value and tells the running ball. While the dialog is open the ball shows what the size measures ([FloatBallHub.showMeasure]): the outline of the
+     * line's touch box, or for a long distance a line of the swipe's length from the ball, which comes out of the line for it; it follows the slider
+     * (the value is stored as it moves and put back at Cancel), so the person sees what they choose. Where the screen's edge is near, a long distance
+     * says how much a swipe from the ball really needs.
      */
     private fun chooseSize(settings: FloatBallSettings, size: BallSize) {
         val value = TextView(this).apply {
@@ -176,18 +179,28 @@ class FloatBallActivity : SettingsScreen() {
             labelBehavior = LabelFormatter.LABEL_GONE
             contentDescription = getString(sizeName(size))
         }
-        fun show() {
-            value.text = getString(R.string.settings_float_ball_size_value, slider.value.roundToInt())
+        // Under the slider: what a swipe from the ball needs where the screen's edge shortens the distance (only for a long distance, only while the ball is shown).
+        val near = TextView(this).apply {
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
+            gravity = Gravity.CENTER_HORIZONTAL
+            visibility = if (size.way != null && FloatBallHub.reachDp(size, size.default) != null) View.INVISIBLE else View.GONE
         }
-        val box = size == BallSize.LINE_WIDTH || size == BallSize.LINE_HEIGHT
+        fun show() {
+            val chosen = slider.value.roundToInt()
+            value.text = getString(R.string.settings_float_ball_size_value, chosen)
+            val needed = FloatBallHub.reachDp(size, chosen)
+            if (near.visibility != View.GONE) {
+                val shortened = needed != null && needed < chosen
+                near.text = if (shortened) getString(R.string.settings_float_ball_near_edge, needed) else ""
+                near.visibility = if (shortened) View.VISIBLE else View.INVISIBLE
+            }
+        }
         val original = settings.size(size)
         var confirmed = false
         slider.addOnChangeListener { _, _, _ ->
+            settings.setSize(size, slider.value.roundToInt())
+            FloatBallHub.settingsChanged()
             show()
-            if (box) {
-                settings.setSize(size, slider.value.roundToInt())
-                FloatBallHub.settingsChanged()
-            }
         }
         show()
         val body = LinearLayout(this).apply {
@@ -195,6 +208,7 @@ class FloatBallActivity : SettingsScreen() {
             setPadding(dp(24), dp(8), dp(24), 0)
             addView(value)
             addView(slider)
+            addView(near)
         }
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(sizeName(size))
@@ -208,14 +222,12 @@ class FloatBallActivity : SettingsScreen() {
                 build()
             }
             .create()
-        if (box) {
-            FloatBallHub.showBox(true)
-            dialog.setOnDismissListener {
-                FloatBallHub.showBox(false)
-                if (!confirmed) {
-                    settings.setSize(size, original)
-                    FloatBallHub.settingsChanged()
-                }
+        FloatBallHub.showMeasure(size)
+        dialog.setOnDismissListener {
+            FloatBallHub.showMeasure(null)
+            if (!confirmed) {
+                settings.setSize(size, original)
+                FloatBallHub.settingsChanged()
             }
         }
         dialog.show()

@@ -384,6 +384,7 @@
     <string name="settings_float_ball_sizes">触控与距离</string>
     <string name="settings_float_ball_size_value">%1$d dp</string>
     <string name="settings_float_ball_size_default">默认</string>
+    <string name="settings_float_ball_near_edge">此处靠近屏幕边缘：%1$d dp</string>
     <string name="settings_float_ball_line_width">边线触控宽度</string>
     <string name="settings_float_ball_line_height">边线触控高度</string>
     <string name="settings_float_ball_long_left">向左长滑距离</string>

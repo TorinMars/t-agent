@@ -49,6 +49,7 @@ import local.tagent.android.core.GestureAssignment
 import local.tagent.android.core.GestureSlot
 import local.tagent.android.core.LastPick
 import local.tagent.android.core.LineLook
+import local.tagent.android.core.LongLine
 import local.tagent.android.core.MouseGeometry
 import local.tagent.android.core.MouseRules
 import local.tagent.android.core.NodeKind
@@ -59,6 +60,7 @@ import local.tagent.android.core.Region
 import local.tagent.android.core.RegionRules
 import local.tagent.android.core.SwipeRules
 import local.tagent.android.core.TouchPlan
+import local.tagent.android.core.way
 import java.time.LocalDateTime
 import kotlin.math.hypot
 import kotlin.math.min
@@ -113,6 +115,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private var lineDock = EdgeDock.NONE
     private var lineBox: Area? = null
     private var popAnimator: ValueAnimator? = null
+
+    /** The size App settings is choosing now (its dialog is open), null when none: what the ball shows for it ([showMeasure]). */
+    private var measuring: BallSize? = null
 
     /** Where the finger holds the ball in the move mode (the ball's centre minus the finger). */
     private var grabX = 0f
@@ -234,12 +239,58 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         if (!::settings.isInitialized) return
         refresh()
         // A line at rest takes the touch box chosen now at once; one in use (a finger on it, the ball out) takes it when it settles back (applyRest).
+        if (measuring?.way != null) {
+            drawMeasure() // a long distance being chosen: the ball stays out and its line follows the slider
+            return
+        }
         if (view != null && lineDock.docked && !busy()) applyRest()
     }
 
-    /** App settings shows the line's touch box while a size is being chosen (an outline of the box on the line at rest), and hides it after. */
-    override fun showBox(on: Boolean) {
-        view?.showBox = on
+    /**
+     * App settings shows what a size measures while its dialog is open, and hides it after: the outline of the line's touch box (on the line at rest), or
+     * for a long distance the ball comes out of the line and a line from it shows the threshold ([drawMeasure]). One state, [measuring].
+     */
+    override fun showMeasure(size: BallSize?) {
+        val before = measuring
+        measuring = size
+        view?.showBox = size != null && size.way == null
+        if (size?.way != null) {
+            drawMeasure()
+        } else {
+            clearMeasureLine()
+            // A ball that came out for the measuring goes back to the line a moment after.
+            if (before?.way != null && view != null && !busy()) scheduleSettle()
+        }
+    }
+
+    override fun reachDp(size: BallSize, dp: Int): Int? {
+        val way = size.way ?: return null
+        if (view == null || !::settings.isInitialized) return null
+        val (x, y) = restCentre()
+        return LongLine.effectiveDp(way, dp, x, y, screen(), density)
+    }
+
+    /**
+     * The measuring line of the long distance being chosen ([measuring]): the ball is out beside its edge when it rests as a line (so the line starts
+     * where a swipe starts), and a line runs from its centre toward the way, as long as the threshold the swipe needs there ([LongLine], read from the
+     * value stored now). Never while a finger is on the ball; the settle draws it again after the touch.
+     */
+    private fun drawMeasure() {
+        val size = measuring ?: return
+        val way = size.way ?: return
+        val ball = view ?: return
+        if (busy()) return
+        handler.removeCallbacks(settle)
+        if (lineDock.docked) popOut(ball)
+        val (x, y) = restCentre()
+        if (mouseView == null) showMouseView()
+        mouseView?.measure = LongLine.at(way, settings.size(size), x, y, screen(), density)
+    }
+
+    /** Takes the measuring line away (a touch on the ball, the dialog closing, the ball hidden); the drawing window goes when nothing else needs it. */
+    private fun clearMeasureLine() {
+        mouseView?.measure = null
+        if (swipe == null && mouse == null) removeMouseView()
     }
 
     // ---- The window ----
@@ -314,6 +365,8 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         handler.removeCallbacks(settle)
         lineDock = EdgeDock.NONE
         lineBox = null
+        measuring = null
+        mouseView?.measure = null
         val ball = view ?: return
         view = null
         params = null
@@ -493,7 +546,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     /** The ball goes back to the line a moment after the last touch and glide, so a double tap finds it out (unless a finger or a glide is on). */
     private val settle = Runnable {
         if (view == null || busy() || animator?.isRunning == true) return@Runnable
-        applyRest()
+        if (measuring?.way != null) drawMeasure() else applyRest() // a long distance being chosen keeps the ball out, with its line
     }
 
     private fun scheduleSettle() {
@@ -586,6 +639,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 animator?.cancel()
                 handler.removeCallbacks(settle)
                 if (lineDock.docked) popOut(ball)
+                if (measuring != null) mouseView?.measure = null // no measuring line under a real touch (the settle draws it again)
                 ball.touched = true
                 assignment = settings.gestures
                 touch.down(event.rawX, event.rawY, t, plan(event.rawX, event.rawY))

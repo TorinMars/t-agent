@@ -5,7 +5,7 @@
 // drag to scroll"); the first-time hint above it ("Drag to scroll, slide sideways for the mouse"), once per device, gone after 4 s, in the same
 // words with the handle placed on the left; the handle's look (the Android ball's Wheel form: a 32px slate
 // disc 80% opaque at rest, a light ring, the wheel with 5 ribs, no shadow, no chevrons, a 44 x 56 touch box); a vertical drag on the handle turns its wheel: the
-// normal buffer scrolls 3 times the finger's travel (finger down = older lines, finger up = newer), the disc stays in place, opaque and lighter
+// normal buffer scrolls 3 times the finger's travel like a mouse wheel (finger down = newer lines, finger up = older) and glides with a short ease instead of jumping, the disc stays in place, opaque and lighter
 // while touched, never the mouse even when the drag turns sideways, never a long-press move, a detent tick every 20px of scroll, a fast lift flings on
 // by itself and a new touch on the handle stops it; a tap on the handle does nothing and sends no click to the terminal; a slide toward
 // the edge does nothing; a slide toward the inside stretches the handle (25px: the stretch state, the disc touched), lifted then it glides
@@ -189,6 +189,8 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     });
     // Lifts the finger after a rest, so the lift is no flick and nothing flings on (a flick is tested on its own).
     const lift = async () => { await page.waitForTimeout(250); await touch('touchEnd'); };
+    // The handle's scroll is over: no fling and the ease has reached its target (after a lift the terminal still glides to where the finger took it).
+    const scrollDone = () => page.waitForFunction(() => !window.__h5HandleScrolling(), null, { timeout: 6000 });
     // The More menu's switch "Mouse ball sends the mouse to programs": opened, flipped to `on` (true) or off, closed; returns what the row showed.
     const programSwitch = async on => {
       await page.locator('#h5-header-more').tap();
@@ -303,6 +305,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.equal(await page.locator('#h5-wheel').count(), 0, 'the old wheel strip is gone');
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.h5-xterm:not([hidden])')).touchAction), 'pan-y', 'the terminal keeps its own touch handling');
     const scrollTop = () => page.evaluate(() => document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop);
+    const toTop = async () => { await page.evaluate(() => { document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop = 0; }); await page.waitForTimeout(150); };
     const toBottom = async () => { await page.evaluate(() => { document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop = 1e9; }); await page.waitForTimeout(150); };
     const states = () => page.evaluate(() => window.ballStates.splice(0));
     await page.evaluate(() => {
@@ -329,13 +332,16 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       assert.ok(Math.abs(now.bar.x - handleHome.bar.x) < 0.5 && Math.abs(now.bar.y - handleHome.bar.y) < 0.5 && now.bar.w === 32 && !now.touched, `the handle is at its place, at rest (${JSON.stringify(now.bar)})`);
     };
 
-    // ── A vertical drag on the handle turns its wheel: 3 times the finger's travel, finger down = older lines; the disc stays, touched; turning sideways stays a scroll ──
+    // ── A vertical drag on the handle turns its wheel: 3 times the finger's travel, finger down = newer lines; the disc stays, touched; turning sideways stays a scroll ──
     await toBottom();
+    const maxTop = await scrollTop();
+    assert.ok(maxTop > 3 * 135 + 100, `there is history to scroll (${maxTop}px)`);
+    await toTop();
     await handleStates();
     await page.evaluate(() => { window.__vibrations.length = 0; });
     let t0 = await handlePoint();
-    const bottomTop = await scrollTop();
-    assert.ok(bottomTop > 0, 'there is history to scroll');
+    const topStart = await scrollTop();
+    assert.equal(topStart, 0, 'at the oldest line');
     await touch('touchStart', t0.x, t0.y);
     assert.equal((await handleBox()).touched, true, 'a finger on it: touched before any move');
     await glide(t0, { x: t0.x - 4, y: t0.y + 150 }, { steps: 10 }); // a little sideways on the way: still a scroll; 15px a step, the first one decides the axis
@@ -344,7 +350,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.ok(Math.abs(hsc.bar.x - handleHome.bar.x) < 0.5 && Math.abs(hsc.bar.y - handleHome.bar.y) < 0.5, `the disc stays in place (${JSON.stringify(hsc.bar)})`);
     assert.equal(hsc.chevrons, 0, 'no chevrons');
     await shot('handle-scroll');
-    await page.waitForFunction(top => document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop < top - 50, bottomTop, { timeout: 3000 });
+    await page.waitForFunction(top => document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop > top + 50, topStart, { timeout: 3000 });
     await glide({ x: t0.x - 4, y: t0.y + 150 }, { x: t0.x - 90, y: t0.y + 150 }, { steps: 8 }); // a vertical start that turns sideways
     await page.waitForTimeout(700); // longer than the long press: scrolling never becomes the move
     assert.deepEqual((await states()).filter(name => name !== 'idle'), [], 'the mouse never came out');
@@ -352,7 +358,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     const stopped = await scrollTop();
     // The distance: the finger moved 135px after the 15px of the axis decision; 3 times that is 405px of scroll, in whole lines.
     const rowPx = (await grid()).ch;
-    assert.ok(Math.abs((bottomTop - stopped) - 3 * 135) <= rowPx + 1, `scrolled 3 times the finger's travel: ${bottomTop - stopped}px for 135px of finger (a row is ${rowPx}px)`);
+    assert.ok(Math.abs((stopped - topStart) - 3 * 135) <= rowPx + 1, `scrolled 3 times the finger's travel: ${stopped - topStart}px for 135px of finger (a row is ${rowPx}px)`);
     const ticks = await page.evaluate(() => window.__vibrations.length);
     assert.ok(ticks >= 3 && ticks <= 405 / 20, `detent ticks while it scrolled: ${ticks} for 405px (one per 20px at most, one per 30ms at most)`);
     await touch('touchEnd'); // a rest of 700 ms before: no fling
@@ -360,25 +366,26 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.deepEqual(await handleStates(), ['scroll', 'idle'], 'scroll, rest: no spring, no move, no snap');
     await page.waitForTimeout(300);
     assert.equal(await scrollTop(), stopped, 'the scrolling stops on the lift');
-    // Finger up: newer lines.
+    // Finger up: older lines.
     t0 = await handlePoint();
     await touch('touchStart', t0.x, t0.y);
     await glide(t0, { x: t0.x, y: t0.y - 120 }, { steps: 8 });
-    await page.waitForFunction(top => document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop > top + 20, stopped, { timeout: 3000 });
+    await page.waitForFunction(top => document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop < top - 20, stopped, { timeout: 3000 });
     await lift();
+    await scrollDone();
     await atRest();
     assert.deepEqual((await states()).filter(name => name !== 'idle'), [], 'no mouse from an upward drag');
     // A flick goes on by itself after the lift and a new touch on the handle stops it.
-    await toBottom();
+    await toTop();
     t0 = await handlePoint();
     const flickFrom = await scrollTop();
     await touch('touchStart', t0.x, t0.y);
-    await glide(t0, { x: t0.x, y: t0.y + 240 }, { steps: 8, ms: 0 }); // as fast as the touches come: a flick down, toward older lines
+    await glide(t0, { x: t0.x, y: t0.y + 240 }, { steps: 8, ms: 0 }); // as fast as the touches come: a flick down, toward newer lines
     await touch('touchEnd');
     const flickLift = await scrollTop();
     assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), true, 'a fling runs after a fast lift');
     assert.equal((await handleBox()).touched, false, 'the finger is off: not touched');
-    await page.waitForFunction(top => document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop < top - 100, flickLift, { timeout: 3000 });
+    await page.waitForFunction(top => document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop > top + 100, flickLift, { timeout: 3000 });
     await page.waitForTimeout(250);
     await touch('touchStart', t0.x, t0.y); // a touch on the handle stops it at once
     await frames(2);
@@ -388,9 +395,9 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), false, 'no fling any more');
     assert.equal((await handleBox()).touched, true, 'and the new touch is on it');
     await touch('touchEnd');
-    assert.ok(flickFrom - caught > (flickFrom - flickLift) + 100, `the fling went on past the lift (${flickFrom - flickLift}px at the lift, ${flickFrom - caught}px when caught)`);
+    assert.ok(caught - flickFrom > (flickLift - flickFrom) + 100, `the fling went on past the lift (${flickLift - flickFrom}px at the lift, ${caught - flickFrom}px when caught)`);
     // Without a touch it slows down and stops by itself.
-    await toBottom();
+    await toTop();
     await touch('touchStart', t0.x, t0.y);
     await glide(t0, { x: t0.x, y: t0.y + 240 }, { steps: 8, ms: 0 });
     await touch('touchEnd');
@@ -480,7 +487,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.ok(Math.abs(ball1.x - finger1.x) < 0.5 && Math.abs(ball1.y - finger1.y) < 0.5, 'the ball follows the finger');
     assert.ok(Math.abs(view.cursor.x - (ball1.x - 46)) < 0.5 && Math.abs(view.cursor.y - (ball1.y - 46)) < 0.5, `the cursor is 46px up and left (${JSON.stringify(view.cursor)})`);
     assert.deepEqual(view.line.map(Math.round), [view.cursor.x, view.cursor.y, ball1.x, ball1.y].map(Math.round), 'the dashed line joins them');
-    // The cursor is the classic mouse pointer arrow: its tip at the mouse position (the group's origin), a light fill in a dark outline, about 12 x 18px.
+    // The cursor is the classic mouse pointer arrow: its tip at the mouse position (the group's origin), a light fill in a dark outline, about 9 x 13.5px.
     const arrow = await page.evaluate(() => {
       const g = document.querySelector('.h5-mouse-ball-cursor');
       const [outline, fill] = g.querySelectorAll('path');
@@ -488,8 +495,8 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       return { d: fill.getAttribute('d'), same: outline.getAttribute('d') === fill.getAttribute('d'), outlineWidth: outline.getAttribute('stroke-width'), outlineFill: getComputedStyle(outline).fill, outlineStroke: getComputedStyle(outline).stroke,
         fill: getComputedStyle(fill).fill, box: [box.x, box.y, Math.round(box.width * 10) / 10, box.height], transform: g.getAttribute('transform') };
     });
-    assert.deepEqual([arrow.d, arrow.same, arrow.outlineWidth, arrow.outlineFill, arrow.outlineStroke, arrow.fill], ['M0 0V16L4.1 12.3L6.9 18L9.3 16.9L6.6 11.3H11.7Z', true, '3', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(255, 255, 255)'], `a light arrow in a dark outline (${JSON.stringify(arrow)})`);
-    assert.deepEqual(arrow.box, [0, 0, 11.7, 18], 'about 12 x 18px with the tip at the origin');
+    assert.deepEqual([arrow.d, arrow.same, arrow.outlineWidth, arrow.outlineFill, arrow.outlineStroke, arrow.fill], ['M0 0V12L3.075 9.225L5.175 13.5L6.975 12.675L4.95 8.475H8.775Z', true, '2.25', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(255, 255, 255)'], `a light arrow in a dark outline (${JSON.stringify(arrow)})`);
+    assert.deepEqual(arrow.box, [0, 0, 8.8, 13.5], 'about 9 x 13.5px (3/4 of the first 12 x 18) with the tip at the origin');
     assert.ok(!arrow.transform.includes('scale'), `not mirrored away from the edges (${arrow.transform})`);
     // The ball is the Android floating ball at 52px: the slate disc 80% opaque, the light ring, nothing in the middle (the wheel is the handle's), no shadow, no border.
     const disc = await page.evaluate(() => {
@@ -548,7 +555,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await atRest();
     await shot('copied');
 
-    // ── A touch on the handle during the glide works at once (a scroll, finger down = older) ──
+    // ── A touch on the handle during the glide works at once (a scroll, finger up = older) ──
     await toBottom();
     await enter({ x: 200, y: 300 });
     await touch('touchEnd');
@@ -557,9 +564,10 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     const during = await page.evaluate(() => ({ state: document.getElementById('h5-mouse-ball').dataset.state, mouse: document.getElementById('h5-mouse-handle').dataset.mouse || '' }));
     assert.deepEqual(during, { state: 'idle', mouse: '' }, 'the glide is over at once and the handle has the new touch');
     const beforeScroll = await scrollTop();
-    await glide(t1, { x: t1.x, y: t1.y + 120 }, { steps: 8 });
+    await glide(t1, { x: t1.x, y: t1.y - 120 }, { steps: 8 });
     await page.waitForFunction(top => document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop < top, beforeScroll, { timeout: 3000 });
     await lift();
+    await scrollDone();
     await toBottom();
     await atRest();
     await states();
@@ -584,7 +592,11 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await glide(fingerFor(press2), edgeFinger, { steps: 12 });
     view = await ui();
     assert.ok(view.cursor.x >= g.left + (g.cols - 0.5) * g.cw, `the cursor is over the last column (${view.cursor.x}, last column from ${g.left + (g.cols - 1) * g.cw})`);
-    assert.match(await page.evaluate(() => document.querySelector('.h5-mouse-ball-cursor').getAttribute('transform')), /scale\(-1 1\)$/, 'at the last column the pointer is mirrored so its body is not cut off at the right edge');
+    // The arrow is 9px wide since 2026-12-10, so at the last column it still fits inside the terminal box (whose right edge is 10px past the last
+    // column: the scrollbar's strip): not mirrored, and its body is not cut off. The mirroring is unit-tested (test/mouse-ball-model.test.js).
+    const boxRight = await page.evaluate(() => document.getElementById('h5-terminal').getBoundingClientRect().right);
+    assert.ok(view.cursor.x + 8.775 + 1.125 <= boxRight + 1e-6, `at the last column the whole arrow is inside the terminal box (${view.cursor.x} + 9.9 <= ${boxRight})`);
+    assert.doesNotMatch(await page.evaluate(() => document.querySelector('.h5-mouse-ball-cursor').getAttribute('transform')), /scale\(-1/, 'and it is not mirrored while it fits');
     const tipBox = await page.evaluate(() => { const b = document.querySelector('.h5-mouse-pointer-fill').getBoundingClientRect(); return { left: b.left, right: b.right, bottom: b.bottom }; });
     assert.ok(tipBox.right <= 390 + 0.5 && tipBox.left >= 0, `the whole arrow is on the screen (${JSON.stringify(tipBox)})`);
     await shot('edge');
@@ -878,16 +890,17 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await page.waitForFunction(() => window.H5UI && document.querySelector('.h5-xterm:not([hidden]) .xterm-rows').textContent.includes('SPRING'));
     const gs = await grid();
     const sentText = from => page.evaluate(from => window.sockets.at(-1).sent.slice(from).filter(item => !item.startsWith('{')).join(''), from);
-    // Without mouse mode xterm turns the wheel steps into arrow keys: finger down (older lines), up arrows; finger up (later lines), down arrows.
+    // Without mouse mode xterm turns the wheel steps into arrow keys: finger down (later lines), down arrows; finger up (older lines), up arrows.
     let ts = await handlePoint();
     from = await sentCount();
     await touch('touchStart', ts.x, ts.y);
     await glide(ts, { x: ts.x, y: ts.y + 120 }, { steps: 8 });
-    await page.waitForFunction(from => window.sockets.at(-1).sent.slice(from).some(item => /\x1b[\[O]A/.test(item)), from, { timeout: 3000 });
+    await page.waitForFunction(from => window.sockets.at(-1).sent.slice(from).some(item => /\x1b[\[O]B/.test(item)), from, { timeout: 3000 });
     await lift();
+    await scrollDone();
     await atRest();
     let arrows = await sentText(from);
-    assert.ok(/^(\x1b[\[O]A)+$/.test(arrows), `finger down: only up arrows to the program (${JSON.stringify(arrows)})`);
+    assert.ok(/^(\x1b[\[O]B)+$/.test(arrows), `finger down: only down arrows to the program (${JSON.stringify(arrows)})`);
     assert.ok(arrows.length / 3 >= 20 && arrows.length / 3 <= 24, `one arrow per line: 3 x 105px of finger travel is about 21 lines of this terminal (${arrows.length / 3})`);
     const settled = await sentCount();
     await page.waitForTimeout(300);
@@ -896,22 +909,24 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     ts = await handlePoint();
     await touch('touchStart', ts.x, ts.y);
     await glide(ts, { x: ts.x, y: ts.y - 120 }, { steps: 8 });
-    await page.waitForFunction(from => window.sockets.at(-1).sent.slice(from).some(item => /\x1b[\[O]B/.test(item)), from, { timeout: 3000 });
+    await page.waitForFunction(from => window.sockets.at(-1).sent.slice(from).some(item => /\x1b[\[O]A/.test(item)), from, { timeout: 3000 });
     await lift();
+    await scrollDone();
     await atRest();
     arrows = await sentText(from);
-    assert.ok(/^(\x1b[\[O]B)+$/.test(arrows), `finger up: only down arrows (${JSON.stringify(arrows)})`);
-    // With mouse reporting on, the same drag reaches the program as SGR wheel reports (64 up, 65 down), and the page's view does not move.
+    assert.ok(/^(\x1b[\[O]A)+$/.test(arrows), `finger up: only up arrows (${JSON.stringify(arrows)})`);
+    // With mouse reporting on, the same drag reaches the program as SGR wheel reports (64 up, 65 down; finger down is 65), and the page's view does not move.
     await emit('\x1b[?1000h\x1b[?1006h');
     from = await sentCount();
     ts = await handlePoint();
     await touch('touchStart', ts.x, ts.y);
     await glide(ts, { x: ts.x, y: ts.y + 120 }, { steps: 8 });
-    await page.waitForFunction(from => window.sockets.at(-1).sent.slice(from).some(item => /\x1b\[<64;/.test(item)), from, { timeout: 3000 });
+    await page.waitForFunction(from => window.sockets.at(-1).sent.slice(from).some(item => /\x1b\[<65;/.test(item)), from, { timeout: 3000 });
     await lift();
+    await scrollDone();
     await atRest();
     const wheelReports = (await reports(from)).filter(r => r[0] === 64 || r[0] === 65);
-    assert.ok(wheelReports.length > 0 && wheelReports.every(r => r[0] === 64 && r[3] === 'M'), `wheel-up reports (${JSON.stringify(wheelReports)})`);
+    assert.ok(wheelReports.length > 0 && wheelReports.every(r => r[0] === 65 && r[3] === 'M'), `wheel-down reports (${JSON.stringify(wheelReports)})`);
     assert.ok(wheelReports.every(r => Math.abs(r[1] - Math.ceil(gs.cols / 2)) <= 1), `at the middle column of the visible terminal (${JSON.stringify(wheelReports)})`);
     await emit('\x1b[?1000l\x1b[?1006l');
     await states();
@@ -1039,10 +1054,11 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await toBottom();
     const leftTop = await scrollTop();
     await touch('touchStart', hd.bar.x, hd.bar.y);
-    await glide({ x: hd.bar.x, y: hd.bar.y }, { x: hd.bar.x, y: hd.bar.y + 120 }, { steps: 8 });
+    await glide({ x: hd.bar.x, y: hd.bar.y }, { x: hd.bar.x, y: hd.bar.y - 120 }, { steps: 8 }); // finger up: older lines
     assert.equal((await handleBox()).state, 'scroll');
     await page.waitForFunction(top => document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop < top - 20, leftTop, { timeout: 3000 });
     await lift();
+    await scrollDone();
     await page.waitForFunction(() => document.getElementById('h5-mouse-handle').dataset.state === 'idle', null, { timeout: 2000 });
     const leftBack = await handleBox();
     assert.ok(leftBack.side === 'left' && Math.abs(leftBack.bar.x - hd.bar.x) < 0.5 && Math.abs(leftBack.bar.y - hd.bar.y) < 0.5, 'back at its place on the left edge');
@@ -1226,7 +1242,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       st = await fhandle();
       assert.ok(st.scrollTop > 0, 'there is history now');
       await ftouch('touchStart', st.x, st.y);
-      await fglide({ x: st.x, y: st.y }, { x: st.x, y: st.y + 150 }, { steps: 10 });
+      await fglide({ x: st.x, y: st.y }, { x: st.x, y: st.y - 150 }, { steps: 10 }); // finger up: older lines
       await p.waitForFunction(top => document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop < top - 20, st.scrollTop, { timeout: 3000 });
       await p.waitForTimeout(250);
       await ftouch('touchEnd');
@@ -1289,9 +1305,9 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       assert.ok(bottom > 0, 'there is history');
       await p.mouse.move(ph.x, ph.y);
       await p.mouse.down();
-      await p.mouse.move(ph.x, ph.y + 200, { steps: 12 });
+      await p.mouse.move(ph.x, ph.y - 60, { steps: 12 });
       const scrolling = await phandle();
-      assert.equal(scrolling.state, 'scroll', 'the mouse drags it down: a scroll');
+      assert.equal(scrolling.state, 'scroll', 'the mouse drags it up: a scroll');
       assert.ok(Math.abs(scrolling.x - ph.x) < 0.5 && Math.abs(scrolling.y - ph.y) < 0.5, 'the disc stays in place');
       await p.waitForFunction(top => document.querySelector('.h5-xterm:not([hidden]) .xterm-viewport').scrollTop < top - 50, bottom, { timeout: 3000 });
       await p.waitForTimeout(250);
@@ -1299,10 +1315,10 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       await p.waitForFunction(() => document.getElementById('h5-mouse-handle').dataset.state === 'idle', null, { timeout: 2000 });
       assert.deepEqual((await pstates()).filter(name => name !== 'idle'), [], 'no mouse ball from a vertical drag');
       assert.equal(await terminalFocused(), true, 'a press on the handle keeps the keyboard in the terminal');
-      // Back to the newest output by dragging the handle up with the mouse, held until the newest line is shown.
+      // Back to the newest output by dragging the handle down with the mouse (finger down: later lines), held until the newest line is shown.
       await p.mouse.move(ph.x, ph.y);
       await p.mouse.down();
-      await p.mouse.move(ph.x, 10, { steps: 12 });
+      await p.mouse.move(ph.x, ph.y + 80, { steps: 12 });
       await p.waitForFunction(() => document.querySelector('.h5-xterm:not([hidden]) .xterm-rows').textContent.includes('MOUSE BALL TEST'), null, { timeout: 8000 });
       await p.waitForTimeout(250);
       await p.mouse.up();

@@ -1270,15 +1270,15 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     assert.equal(idle.chevrons, 0, 'no chevrons');
     assert.deepEqual([idle.fill, idle.fillOpacity, idle.touched], ['rgb(50, 57, 70)', '0.8', false], 'the slate disc, 80% opaque at rest');
 
-    // Normal buffer with history: the finger moving down shows older lines, up newer ones; 3 times its travel.
+    // Normal buffer with history: the finger moving up shows older lines, down newer ones (a mouse wheel, since 2026-12-10); 3 times its travel.
     await page.evaluate(() => window.sockets[0].emit(Array.from({ length: 200 }, (_, i) => 'line ' + i).join('\r\n')));
     await page.waitForFunction(() => window.__first() > 0);
     const newest = await first();
     assert.equal(await lastCols(), cols0, 'the handle takes no terminal columns');
     assert.equal(await screenWidth(), width0, 'the terminal keeps its width with the handle shown');
     const rowPx = await page.evaluate(() => { const el = document.querySelector('.h5-xterm:not([hidden])'); return el.querySelector('.xterm-screen').getBoundingClientRect().height / el.querySelectorAll('.xterm-rows > div').length; });
-    await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy + 100); });
-    await page.waitForFunction(top => window.__first() < top, newest, { timeout: 8000 }).catch(() => assert.fail('dragging the handle down scrolls to older lines'));
+    await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy - 100); });
+    await page.waitForFunction(top => window.__first() < top, newest, { timeout: 8000 }).catch(() => assert.fail('dragging the handle up scrolls to older lines'));
     let h = await handleState();
     assert.equal(h.state, 'scroll', 'the handle is scrolling');
     assert.ok(Math.abs(h.top - idle.top) <= 0.5 && h.rest, `the disc stays in place (${h.top} vs ${idle.top})`);
@@ -1287,54 +1287,54 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), true);
     if (process.env.H5_SHOT_DIR) await page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, 'h5-handle-scroll.png') });
     await page.evaluate(() => window.__hsleep(250)); // a rest before the lift: no fling
-    await page.evaluate(() => window.__hfire('pointerup', window.__hy + 100));
-    assert.equal(await page.evaluate(() => window.__h5HandleScrolling()), false, 'released, the scrolling stops');
+    await page.evaluate(() => window.__hfire('pointerup', window.__hy - 100));
+    await page.waitForFunction(() => !window.__h5HandleScrolling(), null, { timeout: 3000 }).catch(() => assert.fail('released, the scrolling stops'));
     assert.equal((await handleState()).state, 'idle', 'released, the handle is at rest at once (no spring)');
-    await backAtRest('after a drag down');
+    await backAtRest('after a drag up');
     const stopped = await first();
     await page.evaluate(() => window.__hsleep(300));
     assert.equal(await first(), stopped, 'nothing scrolls after the release');
     assert.ok(stopped < newest, `older lines are shown (${stopped} < ${newest})`);
     // The distance: the first 10px decide the axis, the other 90px of finger are 270px of scroll, in whole lines.
     assert.ok(Math.abs((newest - stopped) - Math.trunc(270 / rowPx)) <= 1, `3 times the finger's travel: ${newest - stopped} lines for 90px of finger (rows of ${rowPx}px)`);
-    // The finger moving up: newer lines, back to the newest.
-    await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy - 250); });
-    await page.waitForFunction(top => window.__first() === top, newest, { timeout: 8000 }).catch(() => assert.fail('dragging the handle up scrolls back to the newest lines'));
+    // The finger moving down: newer lines, back to the newest.
+    await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy + 250); });
+    await page.waitForFunction(top => window.__first() === top, newest, { timeout: 8000 }).catch(() => assert.fail('dragging the handle down scrolls back to the newest lines'));
     await page.evaluate(() => window.__hsleep(250));
-    await page.evaluate(() => window.__hfire('pointerup', window.__hy - 250));
-    await backAtRest('after a drag up');
+    await page.evaluate(() => window.__hfire('pointerup', window.__hy + 250));
+    await backAtRest('after a drag down');
 
     // The scroll grows with the finger's travel (not with its time), and a finger held still scrolls nothing more.
-    const dragDown = async (by, ms) => {
+    const dragUp = async (by, ms) => {
       const before = await first();
       await page.evaluate(async ({ by, ms }) => {
         window.__hfire('pointerdown', window.__hy);
-        window.__hmove(window.__hy, window.__hy + by);
+        window.__hmove(window.__hy, window.__hy - by);
         await window.__hsleep(ms);
-        window.__hfire('pointerup', window.__hy + by);
+        window.__hfire('pointerup', window.__hy - by);
       }, { by, ms });
       const lines = before - (await first());
       await backAtRest(`after a drag of ${by}px`);
       // Back to the newest lines for the next drag.
-      await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy - 400); });
+      await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hmove(window.__hy, window.__hy + 400); });
       await page.waitForFunction(top => window.__first() === top, newest, { timeout: 8000 });
       await page.evaluate(() => window.__hsleep(250));
-      await page.evaluate(() => window.__hfire('pointerup', window.__hy - 400));
-      await backAtRest('after going back up');
+      await page.evaluate(() => window.__hfire('pointerup', window.__hy + 400));
+      await backAtRest('after going back down');
       return lines;
     };
-    const nearLines = await dragDown(30, 600);
-    const farLines = await dragDown(150, 600);
+    const nearLines = await dragUp(30, 600);
+    const farLines = await dragUp(150, 600);
     assert.ok(nearLines >= 1, `a short drag scrolls (${nearLines} lines)`);
     assert.ok(farLines > nearLines * 2, `a longer drag scrolls further (${nearLines} vs ${farLines} lines)`);
     {
       // 12px decides the axis (a scroll), the finger then holds still: nothing scrolls by time.
-      await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hfire('pointermove', window.__hy + 12); });
+      await page.evaluate(() => { window.__hfire('pointerdown', window.__hy); window.__hfire('pointermove', window.__hy - 12); });
       assert.equal((await handleState()).state, 'scroll');
       const at = await first();
       await page.evaluate(() => window.__hsleep(500));
       assert.equal(await first(), at, 'a finger held still scrolls nothing');
-      await page.evaluate(() => window.__hfire('pointerup', window.__hy + 12));
+      await page.evaluate(() => window.__hfire('pointerup', window.__hy - 12));
       await backAtRest('after a finger held still');
     }
 
@@ -1352,7 +1352,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.equal((await handleState()).state, 'idle');
     }
 
-    // Alternate buffer (a full-screen program with mouse reporting): the finger moving down sends wheel-up reports (older), up wheel-down reports (newer),
+    // Alternate buffer (a full-screen program with mouse reporting): the finger moving down sends wheel-down reports (newer), up wheel-up reports (older),
     // more the further it moves; released, it stops.
     const wheels = () => page.evaluate(() => window.sockets[0].sent.filter(item => /^\x1b\[<6[45];/.test(item)).map(item => item.slice(3, 5)));
     await page.evaluate(() => window.sockets[0].emit('\x1b[?1000h\x1b[?1006h\x1b[?1049h\x1b[2J\x1b[Hfull screen app'));
@@ -1368,12 +1368,12 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       return (await wheels()).slice(before);
     };
     const down = await pull(100, 500);
-    assert.ok(down.length >= 3 && down.every(code => code === '64'), `dragging the handle down sends wheel-up reports (older) (${down.join(',')})`);
+    assert.ok(down.length >= 3 && down.every(code => code === '65'), `dragging the handle down sends wheel-down reports (newer) (${down.join(',')})`);
     const sentAfter = (await wheels()).length;
     await page.evaluate(() => window.__hsleep(300));
     assert.equal((await wheels()).length, sentAfter, 'nothing is sent after the release');
     const up = await pull(-100, 500);
-    assert.ok(up.length >= 3 && up.every(code => code === '65'), `dragging the handle up sends wheel-down reports (newer) (${up.join(',')})`);
+    assert.ok(up.length >= 3 && up.every(code => code === '64'), `dragging the handle up sends wheel-up reports (older) (${up.join(',')})`);
     const near = await pull(-30, 600);
     const far = await pull(-150, 600);
     assert.ok(far.length > near.length * 2, `a longer drag scrolls further (${near.length} vs ${far.length})`);

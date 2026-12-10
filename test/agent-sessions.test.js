@@ -111,6 +111,28 @@ test('a sub-agent log is judged by its last real row: a late background notice, 
   assert.equal(runningSubagentsIn(path.join(folder, 'missing')), 0);
 });
 
+test('a sub-agent whose turn ends through a tool (SubagentHandback, toolEndsTurn) is finished, until it is woken again', () => {
+  const { runningSubagentsIn } = require('../lib/agent-sessions');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'subagent-handback-'));
+  const write = (name, rows) => fs.writeFileSync(path.join(folder, name), jsonl(rows));
+  const prompt = { type: 'user', message: { content: 'go' } };
+  const handback = { type: 'assistant', message: { stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'SubagentHandback' }] } };
+  const handbackResult = { type: 'user', toolEndsTurn: true, message: { content: [{ type: 'tool_result' }] } };
+  const notice = { type: 'user', isMeta: true, origin: { kind: 'task-notification', producer: 'session-task' }, message: { content: '<task-notification>' } };
+  write('agent-handback.jsonl', [prompt, { type: 'api-request' }, handback, handbackResult]);
+  assert.equal(runningSubagentsIn(folder), 0, 'a tool result that ends the turn finishes the sub-agent');
+  write('agent-woken.jsonl', [prompt, handback, handbackResult, { type: 'api-request' }]);
+  assert.equal(runningSubagentsIn(folder), 1, 'an api-request after the ending row means it was woken again');
+  write('agent-plain.jsonl', [prompt, { type: 'assistant', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] } }]);
+  assert.equal(runningSubagentsIn(folder), 1, 'a plain end_turn is still finished');
+  write('agent-waiting.jsonl', [prompt, { type: 'api-request' }, handback]);
+  assert.equal(runningSubagentsIn(folder), 2, 'a tool_use row with no result yet is running');
+  write('agent-plain-result.jsonl', [prompt, handback, { type: 'user', message: { content: [{ type: 'tool_result' }] } }]);
+  assert.equal(runningSubagentsIn(folder), 3, 'a result of a tool that does not end the turn is running');
+  write('agent-late.jsonl', [prompt, handback, handbackResult, notice]);
+  assert.equal(runningSubagentsIn(folder), 3, 'a late background notice after the ending row leaves it finished');
+});
+
 test('runningSubagents counts the sub-agents of a Claude session whose log is unfinished and recent', () => {
   const { runningSubagents, SUBAGENT_STALE_MS } = require('../lib/agent-sessions');
   const { home, dir } = setup();

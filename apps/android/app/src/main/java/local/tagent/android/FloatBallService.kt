@@ -32,6 +32,7 @@ import androidx.core.view.ViewCompat
 import local.tagent.android.core.Area
 import android.widget.Toast
 import local.tagent.android.core.BallAction
+import local.tagent.android.core.BallEdge
 import local.tagent.android.core.BallForm
 import local.tagent.android.core.BallForms
 import local.tagent.android.core.BallPlace
@@ -75,7 +76,7 @@ import kotlin.math.roundToInt
  *   T-Agent's terminal the page gets the pointer (through FloatBallHub; it selects or sends the mouse to the program); anywhere else it is a simulated
  *   pointer whose lift injects a tap or a drag at the cursor ([PointerPlayer]), and nothing is read from the screen.
  * A long press moves the ball, and the drop point becomes its home; any other gesture leaves it back at home. It stays above the on-screen keyboard
- * and hides while the phone is locked. A small dot on its edge shows whether the app's background parts work ([BallStatusWatch], "Status dot").
+ * and hides while the phone is locked. Its ring turns orange or red while the app's background parts do not work ([BallStatusWatch], "Status on the edge").
  *
  * Walled off like SkipAdService (test/android-app.test.js checks this file and BallShots.kt): no network, no web view, no engine or cookies, no logs.
  * It reads which windows are shown (their type and bounds: the keyboard and the app in front); only while the Normal form's tool is out, and only
@@ -128,7 +129,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private var mouseView: MouseView? = null
     private lateinit var shots: BallShots
 
-    /** The states behind the status dot, watched while the ball's window exists and the dot is on (no timer: it is told of each change). */
+    /** The states behind the status on the edge, watched while the ball's window exists and its switch is on (no timer: it is told of each change). */
     private var statusWatch: BallStatusWatch? = null
 
     override fun onServiceConnected() {
@@ -252,9 +253,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         FloatBallHub.ballState(view != null, form)
     }
 
-    /** Watches the status dot's states while the ball is shown with its dot on; stops watching otherwise. */
+    /** Watches the status's states while the ball is shown with the status on the edge on; stops watching otherwise. */
     private fun syncStatus() {
-        val wanted = view != null && settings.statusDot
+        val wanted = view != null && settings.statusEdge
         if (wanted && statusWatch == null) {
             statusWatch = BallStatusWatch(this) { showStatus(it) }.also { it.start() }
         } else if (!wanted) {
@@ -268,10 +269,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         showStatus(null)
     }
 
-    /** The dot's colour, and for TalkBack the state in words while something is not working (the dot itself is not read). */
+    /** The ring's state, and for TalkBack the state in words while something is not working (the ring itself is not read). */
     private fun showStatus(status: BallStatus?) {
         val ball = view ?: return
-        ball.dot = status?.color
+        ball.edge = BallEdge.of(status)
         ViewCompat.setStateDescription(ball, status?.problems?.firstOrNull()?.let { BallStatusWatch.words(this, it) })
     }
 

@@ -3,25 +3,24 @@ package local.tagent.android
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.View
 import android.widget.LinearLayout
-import local.tagent.android.core.BallBadge
+import local.tagent.android.core.BallEdge
 import local.tagent.android.core.BallStatus
-import local.tagent.android.core.DotColor
 import local.tagent.android.core.FloatBallSettings
 import local.tagent.android.core.LastPick
 import local.tagent.android.core.StatusScreen
 
 /**
  * App settings › Floating ball ("Settings" in docs/design/android-floating-ball.md): what the ball is, the state of its accessibility service with "Open
- * settings", the Android 13 hint, the capabilities the mouse's screenshots need, "Show the ball", the status dot (its switch, the state in words and its
- * three colours), how each form works (with a drawing of its look), and what the mouse's last selection found ("Last selection"). Built again whenever the screen comes back (the person turns the service on in Android's settings); the state
+ * settings", the Android 13 hint, the capabilities the mouse's screenshots need, "Show the ball", the status on the edge (its switch, the state in words
+ * and its two colours), how each form works (with a drawing of its look), and what the mouse's last selection found ("Last selection"). Built again whenever the screen comes back (the person turns the service on in Android's settings); the state
  * in words follows each change while the screen is shown ([BallStatusWatch]).
  */
 class FloatBallActivity : SettingsScreen() {
@@ -73,30 +72,29 @@ class FloatBallActivity : SettingsScreen() {
             settings.show = toggle.isChecked
             FloatBallHub.settingsChanged()
         }
-        switchRow(getString(R.string.settings_float_ball_dot), getString(R.string.settings_float_ball_dot_detail), settings.statusDot) { toggle ->
-            settings.statusDot = toggle.isChecked
+        switchRow(getString(R.string.settings_float_ball_edge), getString(R.string.settings_float_ball_edge_detail), settings.statusEdge) { toggle ->
+            settings.statusEdge = toggle.isChecked
             FloatBallHub.settingsChanged()
         }
         statusBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { list.addView(it) }
         buildStatus()
-        // The three colours, with the ball's own dots.
-        for ((color, title, detail) in listOf(
-            Triple(DotColor.GREEN, R.string.settings_float_ball_dot_green, R.string.settings_float_ball_dot_green_detail),
-            Triple(DotColor.AMBER, R.string.settings_float_ball_dot_amber, R.string.settings_float_ball_dot_amber_detail),
-            Triple(DotColor.RED, R.string.settings_float_ball_dot_red, R.string.settings_float_ball_dot_red_detail),
+        // The two colours, each with a small drawing of the ball with that ring (working does not change the look, so it has no row).
+        for ((edge, title, detail) in listOf(
+            Triple(BallEdge.ORANGE, R.string.settings_float_ball_edge_orange, R.string.settings_float_ball_edge_orange_detail),
+            Triple(BallEdge.RED, R.string.settings_float_ball_edge_red, R.string.settings_float_ball_edge_red_detail),
         )) {
             val item = row(getString(title), getString(detail))
-            item.icon.setImageDrawable(DotIcon(color))
+            item.icon.setImageDrawable(LookIcon(false, edge))
             item.icon.visibility = View.VISIBLE
         }
         section(R.string.settings_float_ball_forms)
-        // How each form works, with a small drawing of its look (the ball's own drawing: plain; plain with the Wheel badge).
+        // How each form works, with a small drawing of its look (the ball's own drawing: the plain disc; the disc with the scroll wheel).
         for ((wheel, title, detail) in listOf(
             Triple(false, R.string.settings_float_ball_normal, R.string.settings_float_ball_normal_detail),
             Triple(true, R.string.settings_float_ball_wheel, R.string.settings_float_ball_wheel_detail),
         )) {
             val item = row(getString(title), getString(detail))
-            item.icon.setImageDrawable(LookIcon(wheel))
+            item.icon.setImageDrawable(LookIcon(wheel, BallEdge.NONE))
             item.icon.visibility = View.VISIBLE
         }
         // What the last press of the select tool found and what its read cost ("Last selection" in the design document): in this
@@ -112,8 +110,8 @@ class FloatBallActivity : SettingsScreen() {
     }
 
     /**
-     * The state in words, the same as the dot: "Nothing to show" with nothing on, one row while everything works, else one row for each part that does not
-     * (the worst first), each opening the screen that explains it (Notifications, or the VPN).
+     * The state in words, the same as the ring: "Nothing to show" with nothing on, one row while everything works, else one row for each part that does
+     * not (the worst first), each opening the screen that explains it (Notifications, or the VPN). Each row shows the ball as that part makes it look.
      */
     private fun buildStatus() {
         val box = statusBox ?: return
@@ -126,13 +124,13 @@ class FloatBallActivity : SettingsScreen() {
                 now.problems.isEmpty() -> {
                     val words = now.parts.joinToString(" · ") { BallStatusWatch.words(this, it) }
                     row(getString(R.string.settings_float_ball_status), getString(R.string.settings_float_ball_status_working, words)).icon.apply {
-                        setImageDrawable(DotIcon(DotColor.GREEN))
+                        setImageDrawable(LookIcon(false, BallEdge.NONE))
                         visibility = View.VISIBLE
                     }
                 }
                 else -> for (part in now.problems) {
                     val item = row(getString(R.string.settings_float_ball_status), BallStatusWatch.words(this, part)) { open(part.screen) }
-                    item.icon.setImageDrawable(DotIcon(part.color))
+                    item.icon.setImageDrawable(LookIcon(false, BallEdge.of(part.level)))
                     item.icon.visibility = View.VISIBLE
                 }
             }
@@ -149,42 +147,18 @@ class FloatBallActivity : SettingsScreen() {
     }
 
     /**
-     * The look of a form as a row's 24 dp icon: the ball's plain disc at 3/4 size (24 dp), with the Wheel badge for the Wheel, drawn by the ball's own
-     * code ([BallView.drawDisc], [BallView.drawBadge]) at the ball's rest opacity.
+     * The look of the ball as a row's 24 dp icon: the ball at 3/4 size (24 dp) at its rest opacity, with the scroll wheel when [wheel] and the ring of
+     * [edge], drawn by the ball's own code ([BallView.drawBall]).
      */
-    private inner class LookIcon(private val wheel: Boolean) : Drawable() {
+    private inner class LookIcon(private val wheel: Boolean, private val edge: BallEdge) : Drawable() {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rect = RectF()
         private val size = dp(24)
 
         override fun draw(canvas: Canvas) {
-            val density = resources.displayMetrics.density
-            val scale = 0.75f
-            val radius = BallView.BALL_DP / 2f * density * scale
-            val x = bounds.exactCenterX()
-            val y = bounds.exactCenterY()
-            val fill = BallView.FILL
-            BallView.drawDisc(canvas, paint, x, y, radius, Color.argb((BallView.REST_ALPHA * 255).toInt(), Color.red(fill), Color.green(fill), Color.blue(fill)), density)
-            if (wheel) {
-                val (bx, by) = BallBadge.centre(BallView.BALL_DP)
-                BallView.drawBadge(this@FloatBallActivity, canvas, paint, x + bx * density * scale, y + by * density * scale, density * scale)
-            }
-        }
-
-        override fun getIntrinsicWidth() = size
-        override fun getIntrinsicHeight() = size
-        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-        override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity() = PixelFormat.TRANSLUCENT
-    }
-
-    /** A status dot as a row's 24 dp icon, drawn as the ball draws it ([BallView.drawDot]). */
-    private inner class DotIcon(private val color: DotColor) : Drawable() {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val size = dp(24)
-
-        override fun draw(canvas: Canvas) {
-            BallView.drawDot(this@FloatBallActivity, canvas, paint, bounds.exactCenterX(), bounds.exactCenterY(), color, resources.displayMetrics.density)
+            val scale = resources.displayMetrics.density * 0.75f
+            val fill = BallView.withAlpha(BallView.DISC, BallView.REST_ALPHA)
+            BallView.drawBall(this@FloatBallActivity, canvas, paint, rect, bounds.exactCenterX(), bounds.exactCenterY(), scale, fill, wheel, edge)
         }
 
         override fun getIntrinsicWidth() = size

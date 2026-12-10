@@ -11,9 +11,9 @@ import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.StatusPart
 
 /**
- * The states behind the floating ball's status dot ("Status dot" in docs/design/android-floating-ball.md), read in this process only: the live connection
+ * The states behind the floating ball's status on the edge ("Status on the edge" in docs/design/android-floating-ball.md), read in this process only: the live connection
  * of the notifications (NotificationService's published state), the VPN (VpnRuntime) and the app's own switches (the engine's preferences: signed in,
- * Notifications on, the login gone, the main engine asked for). FloatBallService starts it while the ball's window exists and the dot is on, and stops
+ * Notifications on, the login gone, the main engine asked for). FloatBallService starts it while the ball's window exists and its switch is on, and stops
  * it when the window goes. App settings › Floating ball starts one while it is shown (its Status rows).
  * No timer and no polling: it is told of each change ([NotificationService.listen], [VpnRuntime.listen], a preferences listener) and posts one [changed] per
  * burst of changes on the main thread. No network, no engine call, nothing written.
@@ -54,7 +54,7 @@ class BallStatusWatch(private val context: Context, private val changed: (BallSt
     }
 
     companion object {
-        /** The engine's preferences file (PrefsStore's default) and the keys that change the dot. */
+        /** The engine's preferences file (PrefsStore's default) and the keys that change the status. */
         private const val PREFS = "tagent"
         private val KEYS = setOf(EngineStore.ENGINE_KEY, EngineStore.NOTIFY_ENABLED_KEY, EngineStore.NOTIFY_SIGN_IN_KEY, EngineStore.MAIN_ONLY_KEY)
 

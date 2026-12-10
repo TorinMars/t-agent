@@ -224,6 +224,12 @@ module.exports = {
       tests: ['scripts/test-h5-motion-sheets-browser.cjs', 'scripts/test-h5-switcher-browser.cjs', 'scripts/test-h5-plan-usage-browser.cjs', 'scripts/test-h5-learn-ask-browser.cjs',
         'scripts/test-h5-learn-listen-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-browser.cjs'],
     },
+    {
+      // The page's motion ("Motion" in docs/design/page-motion.md): the list motion and the lists that use it; motion.mjs is in shellWide.
+      name: 'page-motion',
+      sources: [H + 'list-motion.mjs', H + 'list-motion-plan.mjs'],
+      tests: ['scripts/test-h5-motion-browser.cjs', 'scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs'],
+    },
     { name: 'misc-pages', sources: ['routes/system.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {

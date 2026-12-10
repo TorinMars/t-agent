@@ -184,11 +184,13 @@ const SCENARIOS = {
     await page.waitForTimeout(3500);
     assert.equal(w.asks, asks, 'after a failure it asks again only every 20 seconds (the engine retries by itself after a minute)');
     await context.close();
-    const zh = world({ answers: [{ available: false, fetching: true, fetch_received: 12 * 1048576, fetch_total: 29 * 1048576, release_url: 'https://github.com/owner/repo/releases/tag/v2.214.0' }] });
+    // A delta: the bytes to fetch, and the whole app's size (fetch_size), translated.
+    const zh = world({ answers: [{ available: false, fetching: true, fetch_received: 12 * 1048576, fetch_total: 29 * 1048576, fetch_size: 40 * 1048576, release_url: 'https://github.com/owner/repo/releases/tag/v2.214.0' }] });
     const chinese = await open(browser, zh, { lang: 'zh' });
     await openInfo(chinese.page);
     await chinese.page.locator('#h5-android-app-fetching').waitFor();
-    assert.match(await text(chinese.page, '#h5-android-app-fetching'), /[\u4e00-\u9fff].*12\.0 MB.*29\.0 MB/, 'translated, with the progress');
+    assert.match(await text(chinese.page, '#h5-android-app-fetching'), /[\u4e00-\u9fff].*12\.0 MB.*29\.0 MB.*40\.0 MB/, 'translated, with the progress of a delta');
+    assert.doesNotMatch(await text(chinese.page, '#h5-android-app-fetching'), /changed parts|the app is/, 'nothing left in English');
     assert.equal(await text(chinese.page, '#h5-android-app-release'), '\u53d1\u5e03\u9875\u9762', 'the release page link is translated');
     await chinese.context.close();
   },

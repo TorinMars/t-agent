@@ -200,7 +200,7 @@ function fakeGitHub(t, files) {
         const name = parsed.pathname.split('/').pop();
         let body = files[name];
         const etag = files.etag || '"0x8DD1"';
-        const range = /^bytes=(\d+)-$/.exec(String(headers.Range || ''));
+        const range = /^bytes=(\d+)-(\d*)$/.exec(String(headers.Range || ''));
         const ranged = Boolean(body && range && !files.ignoreRange && (!headers['If-Range'] || headers['If-Range'] === etag));
         const isApk = name.endsWith('.apk');
         const drop = isApk ? (files.drops || [])[apkAsks] : undefined;
@@ -216,14 +216,15 @@ function fakeGitHub(t, files) {
         } else {
           const from = ranged ? Number(range[1]) : 0;
           const total = body.length;
-          body = body.subarray(from);
+          const last = ranged && range[2] !== '' ? Math.min(Number(range[2]), total - 1) : total - 1;
+          body = body.subarray(from, last + 1);
           res = drop === undefined ? Readable.from([body]) : new Readable({ read() {} });
           if (drop !== undefined) {
             res.push(body.subarray(0, drop));
             setTimeout(() => res.destroy(new Error('read ECONNRESET')), 20);
           }
           res.statusCode = ranged ? 206 : 200;
-          res.headers = { 'content-length': String(body.length), etag, ...(ranged ? { 'content-range': `bytes ${from}-${total - 1}/${total}` } : {}) };
+          res.headers = { 'content-length': String(body.length), etag, ...(ranged ? { 'content-range': `bytes ${from}-${last}/${total}` } : {}) };
         }
       }
       onResponse(res);
@@ -405,6 +406,130 @@ test('fetchRelease: a resumed file whose SHA-256 does not match fails and delete
   fetched(dir, bytes);
 });
 
+// Delta fetches ("Delta updates" in docs/design/android-app-delta.md): an older app the engine holds gives the unchanged large entries, the rest comes
+// by Range from the fake GitHub. The releases are small zip files shaped like the app (test/helpers/zip-fixture.js).
+const { makeZip, noise } = require('./helpers/zip-fixture');
+const DELTA_CORE = noise(600 * 1024, 21);
+function deltaRelease({ coreOld = DELTA_CORE } = {}) {
+  const old = makeZip([
+    { name: 'AndroidManifest.xml', data: Buffer.from('<manifest 2.214.0/>') },
+    { name: 'classes.dex', data: noise(40 * 1024, 1) },
+    { name: 'lib/arm64-v8a/libtagentcore.so', data: coreOld, align: 4096 },
+  ], { signingBlock: noise(4096, 2) });
+  const bytes = makeZip([
+    { name: 'AndroidManifest.xml', data: Buffer.from('<manifest 2.215.0/>') },
+    { name: 'classes.dex', data: noise(48 * 1024, 3) },
+    { name: 'lib/arm64-v8a/libtagentcore.so', data: DELTA_CORE, align: 4096, extraPad: 8 },
+  ], { signingBlock: noise(4096, 4) });
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const meta = { version: '2.215.0', version_code: 2215000, built_at: '2026-12-07T08:00:00.000Z', size: bytes.length, sha256 };
+  return { old, bytes, sha256, files: { 't-agent-2.215.0.json': Buffer.from(JSON.stringify(meta)), 't-agent-2.215.0.apk': bytes } };
+}
+const storageApk = seen => apkRequests(seen).filter(request => request.href.includes('release-assets'));
+const servedBytes = seen => storageApk(seen).reduce((sum, request) => {
+  const range = /^bytes=(\d+)-(\d+)$/.exec(String(request.headers.Range || ''));
+  return sum + (range ? Number(range[2]) - Number(range[1]) + 1 : Infinity);
+}, 0);
+
+test('fetchRelease with an older app: the unchanged core comes from it, only the rest by Range, and the result is the release file', async t => {
+  const { old, bytes, files } = deltaRelease();
+  const seen = fakeGitHub(t, files);
+  const dir = path.join(root, 'delta-ok');
+  fs.mkdirSync(dir, { recursive: true });
+  const base = path.join(dir, androidApk.APK);
+  fs.writeFileSync(base, old);
+  const progress = [];
+  await androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir, base, onProgress: (...args) => progress.push(args) });
+  fetched(dir, bytes);
+  // Every request of the APK was a closed range (the end record, the core's local header, the spans around the core), and far less than the file.
+  assert.ok(storageApk(seen).every(request => /^bytes=\d+-\d+$/.test(request.headers.Range)), 'only ranges');
+  // (The first range is the last 64 KB of the file, where the end record is looked for.)
+  assert.ok(servedBytes(seen) < bytes.length - DELTA_CORE.length * 0.75, `fetched ${servedBytes(seen)} of ${bytes.length}`);
+  const [received, total, size] = progress.at(-1);
+  assert.equal(size, bytes.length);
+  assert.equal(received, total);
+  assert.ok(total < bytes.length / 2, 'the progress counts the bytes to fetch');
+});
+
+test('fetchRelease falls back to the whole file: a server without Range, an older app that is gone, a rebuilt file with the wrong hash', async t => {
+  await t.test('no Range', async t2 => {
+    const { old, bytes, files } = deltaRelease();
+    files.ignoreRange = true;
+    const seen = fakeGitHub(t2, files);
+    const dir = path.join(root, 'delta-no-range');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'old.apk'), old);
+    await androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir, base: path.join(dir, 'old.apk') });
+    fetched(dir, bytes);
+    assert.equal(storageApk(seen).at(-1).headers.Range, undefined, 'the last request is the whole file');
+  });
+  await t.test('no older app', async t2 => {
+    const { bytes, files } = deltaRelease();
+    fakeGitHub(t2, files);
+    const dir = path.join(root, 'delta-no-base');
+    await androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir, base: path.join(dir, 'missing.apk') });
+    fetched(dir, bytes);
+  });
+  await t.test('wrong hash', async t2 => {
+    // The old core's bytes are spoiled but its central directory still names the same CRC and sizes: the rebuilt file fails its check, and the
+    // whole file is fetched in the same attempt.
+    const { old, bytes, files } = deltaRelease();
+    const spoiled = Buffer.from(old);
+    const at = spoiled.indexOf(Buffer.from('lib/arm64-v8a/libtagentcore.so')) + 6000;
+    spoiled.fill(0x55, at, at + 1000);
+    const seen = fakeGitHub(t2, files);
+    const dir = path.join(root, 'delta-hash');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'old.apk'), spoiled);
+    await androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir, base: path.join(dir, 'old.apk') });
+    fetched(dir, bytes);
+    assert.equal(storageApk(seen).at(-1).headers.Range, undefined, 'fetched whole after the failed check');
+  });
+});
+
+test('fetchRelease: a delta that breaks off keeps its part, and the next attempt continues it in the middle of a range', async t => {
+  const { old, bytes, files } = deltaRelease();
+  // Storage requests of the APK: 0 the tail, 1 the core's local header, 2 the span before the core (broken after 3000 bytes).
+  files.drops = [undefined, undefined, 3000];
+  const seen = fakeGitHub(t, files);
+  const dir = path.join(root, 'delta-resume');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'old.apk'), old);
+  const base = path.join(dir, 'old.apk');
+  await assert.rejects(androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir, base }), /ANDROID_APP_FETCH_FAILED/);
+  assert.equal(fs.statSync(path.join(dir, androidApk.PART)).size, 3000);
+  assert.deepEqual(fs.readFileSync(path.join(dir, androidApk.PART)), bytes.subarray(0, 3000), 'the part is a prefix of the release file');
+  const before = storageApk(seen).length;
+  await androidApk.fetchRelease({ repository: 'owner/repo', version: '2.215.0', dir, base });
+  fetched(dir, bytes);
+  const again = storageApk(seen).slice(before);
+  assert.ok(again.some(request => /^bytes=3000-\d+$/.test(request.headers.Range)), 'continued at byte 3000');
+  assert.ok(again.every(request => request.headers.Range), 'never the whole file');
+});
+
+test('the engine passes the app it offers as the base of a delta, and reports the bytes to fetch beside the whole size', async () => {
+  const dir = folder('delta-engine-build');
+  build(dir, { meta: { version: '2.214.0' } });
+  const calls = [];
+  let finish;
+  const fetch = ({ base, onProgress }) => {
+    calls.push(base);
+    onProgress(1000, 4000, 28000);
+    return new Promise(resolve => { finish = resolve; });
+  };
+  const apk = androidApk.createAndroidApk({ dir, cacheDir: path.join(root, 'delta-engine-cache'), version: () => '2.215.0', fetch, later: () => () => {} });
+  const answer = apk.info();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[0], path.join(dir, androidApk.APK));
+  const progress = apk.info();
+  assert.equal(progress.fetching, true);
+  assert.equal(progress.fetch_received, 1000);
+  assert.equal(progress.fetch_total, 4000);
+  assert.equal(progress.fetch_size, 28000);
+  assert.equal(answer.version, '2.214.0');
+  finish();
+});
+
 test('the engine tries a failed fetch again by itself after one minute, resuming, with the progress in the answer; it stops after the stalls', async () => {
   const retries = [];
   const later = (fn, ms) => { const entry = { fn, ms, cancelled: false }; retries.push(entry); return () => { entry.cancelled = true; }; };
@@ -525,6 +650,17 @@ test('GET /api/system/android-app and /apk: the description and the file, behind
   assert.equal(response.headers.get('content-type'), 'application/vnd.android.package-archive');
   assert.equal(response.headers.get('content-disposition'), 'attachment; filename="t-agent-2.214.0.apk"');
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+  // The phone's delta and resume read the file by Range (with If-Range on its validator): a 206 with Content-Range, and the whole file when the
+  // validator is not the file's.
+  const etag = response.headers.get('etag');
+  assert.ok(etag, 'the file has a validator');
+  response = await fetch(`${base}/apk`, { headers: { Range: 'bytes=2-5', 'If-Range': etag } });
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get('content-range'), `bytes 2-5/${bytes.length}`);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes.subarray(2, 6));
+  response = await fetch(`${base}/apk`, { headers: { Range: 'bytes=2-5', 'If-Range': '"another"' } });
+  assert.equal(response.status, 200);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
 
   // The file of the fetched app when it is the newer one.

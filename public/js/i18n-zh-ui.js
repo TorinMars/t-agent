@@ -3974,6 +3974,7 @@ I18n.add({
   "Android asks once to allow installs from this browser. The app comes only from your own engine, not from a store.": "Android 会问一次是否允许从这个浏览器安装应用。这个应用只来自你自己的引擎，不来自应用商店。",
   "Getting the app of this version from GitHub…": "正在从 GitHub 获取这个版本的应用…",
   "Getting the app of this version from GitHub… {1} of {2}": "正在从 GitHub 获取这个版本的应用… 已下载 {1}，共 {2}",
+  "Getting the changed parts of the app from GitHub… {1} of {2} (the app is {3})": "正在从 GitHub 获取应用有变化的部分… 已下载 {1}，共 {2}（应用大小 {3}）",
   "The app of this version could not be downloaded from GitHub ({1}). It is tried again in a minute, from where it stopped. Or, on the computer that runs this engine, in the install folder: npm run build:android": "无法从 GitHub 下载这个版本的应用（{1}）。1 分钟后会从中断处继续下载。也可以在运行这台引擎的电脑上，进入安装目录执行：npm run build:android",
   "No app is built on this engine yet. On the computer that runs it, in the install folder: npm run build:android": "这台引擎还没有构建应用。在运行它的电脑上，进入安装目录执行：npm run build:android",
   "Sign in the app": "登录应用",

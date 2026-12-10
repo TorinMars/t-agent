@@ -7,11 +7,15 @@
 // that cannot build (no JDK or Android SDK, such as K01) still offers the app of its version, and every engine updates the phone after its own
 // update. A file whose size differs from its description (one still being written) counts as no app. The fetch checks the size and the SHA-256 of
 // the release's description; Android itself refuses an update signed with another key. A fetch that breaks off keeps what it has and the next
-// attempt (a minute later) asks for the rest ("Getting the app" in docs/design/android-app.md: resume and verification).
+// attempt (a minute later) asks for the rest ("Getting the app" in docs/design/android-app.md: resume and verification). With an older app at hand
+// the fetch takes the unchanged large entries (the VPN core) from it and fetches only the rest by Range (services/apk-delta.js, "Delta updates" in
+// docs/design/android-app-delta.md); anything unexpected falls back to the whole file.
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const path = require('node:path');
 const https = require('node:https');
 const crypto = require('node:crypto');
+const apkDelta = require('./apk-delta');
 
 const DEFAULT_DIR = path.join(__dirname, '..', 'apps', 'android', 'dist');
 const APK = 't-agent.apk';
@@ -133,7 +137,9 @@ function dropPart(dir) {
 }
 
 // The partial file kept from an earlier attempt: its length and its record, when it belongs to this release file (same version, size and hash)
-// and is not longer than it; otherwise it is deleted and the fetch starts from nothing. The record is written before any byte.
+// and is not longer than it; otherwise it is deleted and the fetch starts from nothing. The record is written before any byte. The part is always a
+// prefix of the release file, whether a delta or a whole download wrote it, so either may continue it; `mode: 'full'` records that a delta of this
+// file failed its check once, so it is not tried again.
 function preparePart(dir, version, meta) {
   let info = null;
   try { info = JSON.parse(fs.readFileSync(path.join(dir, PART_INFO), 'utf8')); } catch { info = null; }
@@ -144,7 +150,11 @@ function preparePart(dir, version, meta) {
     dropPart(dir);
     have = 0;
   }
-  const record = { version, size: meta.size, sha256: meta.sha256, validator: same && have > 0 && typeof info.validator === 'string' ? info.validator : null };
+  const record = {
+    version, size: meta.size, sha256: meta.sha256,
+    validator: same && have > 0 && typeof info.validator === 'string' ? info.validator : null,
+    mode: same && info.mode === 'full' ? 'full' : null,
+  };
   fs.writeFileSync(path.join(dir, PART_INFO), `${JSON.stringify(record)}\n`);
   return { have, record };
 }
@@ -189,7 +199,7 @@ function fetchApkPart({ url, dir, meta, have, record, onProgress }) {
     let received = start;
     let ended = false;
     let failed = false;
-    onProgress(received, meta.size);
+    onProgress(received, meta.size, meta.size);
     // Ends the write (what came is kept) and rejects once the file is closed, so the next attempt sees every byte.
     const fail = code => {
       if (failed) return;
@@ -202,7 +212,7 @@ function fetchApkPart({ url, dir, meta, have, record, onProgress }) {
     res.on('data', chunk => {
       received += chunk.length;
       if (received > meta.size) { fail('ANDROID_APP_FETCH_SIZE'); return; }
-      onProgress(received, meta.size);
+      onProgress(received, meta.size, meta.size);
     });
     res.on('end', () => { ended = true; });
     res.on('error', () => fail('ANDROID_APP_FETCH_FAILED'));
@@ -218,6 +228,100 @@ function fetchApkPart({ url, dir, meta, have, record, onProgress }) {
   }), { headers, statuses: [200, 206, 416] });
 }
 
+// One request for the bytes [start, end) of the release file: a 206 with exactly that Content-Range of a file of `meta.size` bytes. A server that
+// answers anything else (a 200 that ignores Range, a file that changed under If-Range, another range or total) refuses the delta. `onChunk(chunk)`
+// receives the body (and may return a promise); the body must be exactly end - start bytes, else the fetch broke off (ANDROID_APP_FETCH_FAILED).
+function fetchRange({ url, meta, record, start, end, onChunk }) {
+  const headers = { Range: `bytes=${start}-${end - 1}` };
+  if (record.validator) headers['If-Range'] = record.validator;
+  return get(url, async res => {
+    const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(String(res.headers['content-range'] || ''));
+    if (res.statusCode !== 206 || !range || Number(range[1]) !== start || Number(range[2]) !== end - 1 || Number(range[3]) !== meta.size) {
+      res.resume();
+      throw new apkDelta.DeltaRefused(`range answer ${res.statusCode}`);
+    }
+    const validator = validatorOf(res.headers);
+    if (!record.validator && validator) record.validator = validator;
+    let received = 0;
+    try {
+      for await (const chunk of res) {
+        received += chunk.length;
+        if (received > end - start) throw new Error('ANDROID_APP_FETCH_SIZE');
+        await onChunk(chunk);
+      }
+    } catch (error) {
+      res.destroy();
+      throw /^[A-Z0-9_]+$/.test(String(error && error.message)) ? error : new Error('ANDROID_APP_FETCH_FAILED');
+    }
+    if (received !== end - start) throw new Error('ANDROID_APP_FETCH_FAILED');
+  }, { headers, statuses: [200, 206, 416] });
+}
+
+// The bytes [start, end) of the release file as a Buffer (the end record, the central directory, a local header: small, capped by apk-delta).
+async function rangeBuffer(args) {
+  const chunks = [];
+  await fetchRange({ ...args, onChunk: chunk => { chunks.push(chunk); } });
+  return Buffer.concat(chunks);
+}
+
+// The delta fetch ("Delta updates" in docs/design/android-app-delta.md): plans the release file against `base` (an older APK this engine holds), then
+// writes the part from byte `have` on, in file order: the reused spans copied from `base`, the rest fetched by Range. Resolves 'done' when the part
+// holds the whole file (the caller checks its hash), 'refused' when the delta cannot be used (the part, a valid prefix, stays for the whole download).
+// A fetch that breaks off rejects and keeps the part. `onProgress(received, total, size)` counts the bytes fetched of those to fetch.
+async function fetchDelta({ url, dir, meta, have, record, base, onProgress }) {
+  let plan;
+  try {
+    plan = await apkDelta.planRemote({ size: meta.size, oldFile: base, range: (start, end) => rangeBuffer({ url, meta, record, start, end }) });
+  } catch (error) {
+    // A failure of the fetch itself (a break, a timeout, an HTTP error) is tried again later; anything else (the older app cannot be read, a layout
+    // the delta does not take) means the whole file.
+    if (!(error instanceof apkDelta.DeltaRefused) && /^ANDROID_APP_(FETCH|NOT)_/.test(String(error && error.message))) throw error;
+    return 'refused';
+  }
+  fs.writeFileSync(path.join(dir, PART_INFO), `${JSON.stringify(record)}\n`);
+  const total = plan.fetch;
+  let received = total - apkDelta.remoteBytes(plan.segments, have);
+  onProgress(received, total, meta.size);
+  const out = await fsp.open(path.join(dir, PART), 'a');
+  let source = null;
+  try {
+    const write = async chunk => {
+      try { await out.write(chunk); } catch { throw new Error('ANDROID_APP_FETCH_WRITE'); }
+    };
+    for (const segment of plan.segments) {
+      if (segment.end <= have) continue;
+      const start = Math.max(segment.start, have);
+      if (segment.from === undefined) {
+        try {
+          await fetchRange({ url, meta, record, start, end: segment.end, onChunk: async chunk => {
+            await write(chunk);
+            received += chunk.length;
+            onProgress(received, total, meta.size);
+          } });
+        } catch (error) {
+          if (error instanceof apkDelta.DeltaRefused) return 'refused';
+          throw error;
+        }
+      } else {
+        source ||= await fsp.open(base, 'r');
+        const buffer = Buffer.alloc(1024 * 1024);
+        for (let at = start; at < segment.end;) {
+          const length = Math.min(buffer.length, segment.end - at);
+          const { bytesRead } = await source.read(buffer, 0, length, segment.from + (at - segment.start));
+          if (bytesRead !== length) return 'refused';
+          await write(buffer.subarray(0, length));
+          at += length;
+        }
+      }
+      have = segment.end;
+    }
+  } finally {
+    await out.close();
+    if (source) await source.close();
+  }
+  return 'done';
+}
+
 function fileSha256(file) {
   return new Promise((resolve, reject) => {
     const hash = crypto.createHash('sha256');
@@ -230,8 +334,10 @@ function fileSha256(file) {
 
 // Downloads one version into `dir`: the description first (kept in memory), then the APK into a part that a later attempt resumes, checked by
 // size and SHA-256 as a whole; only then is the APK renamed into place and the description written last, so a half-written fetch is never offered.
-// `onProgress(received, total)` follows the bytes of the APK.
-async function fetchRelease({ repository, version, dir, onProgress = () => {} }) {
+// `base`: an older APK this engine holds (the one it offers now); with it the unchanged large entries are copied from it and only the rest is
+// fetched (a delta); a delta that is refused continues as a whole download, and one that fails its check is fetched again whole, once.
+// `onProgress(received, total, size)` follows the bytes fetched of those to fetch (`size`: the whole APK).
+async function fetchRelease({ repository, version, dir, base = null, onProgress = () => {} }) {
   if (!REPOSITORY.test(String(repository || ''))) throw new Error('ANDROID_APP_FETCH_REPOSITORY');
   const meta = await fetchMeta(repository, version);
   fs.mkdirSync(dir, { recursive: true });
@@ -239,13 +345,27 @@ async function fetchRelease({ repository, version, dir, onProgress = () => {} })
   const url = assetUrl(repository, version, `t-agent-${version}.apk`);
   try {
     let { have, record } = preparePart(dir, version, meta);
-    onProgress(have, meta.size);
+    if (base && record.mode !== 'full' && have < meta.size) {
+      const outcome = await fetchDelta({ url, dir, meta, have, record, base, onProgress });
+      try { have = fs.statSync(part).size; } catch { have = 0; }
+      if (outcome === 'done') {
+        if (have === meta.size && await fileSha256(part) === meta.sha256) return finishRelease(dir, version, meta);
+        // The rebuilt file is not the release's: fetched whole, once (the record says so if this attempt breaks off).
+        dropPart(dir);
+        ({ have, record } = preparePart(dir, version, meta));
+      }
+      record.mode = 'full';
+      fs.writeFileSync(path.join(dir, PART_INFO), `${JSON.stringify(record)}\n`);
+    }
+    onProgress(have, meta.size, meta.size);
     for (let round = 0; have < meta.size; round += 1) {
       if (await fetchApkPart({ url, dir, meta, have, record, onProgress }) === 'done') break;
       // The answer did not continue the part: once more from nothing.
       if (round > 0) throw new Error('ANDROID_APP_FETCH_RANGE');
       dropPart(dir);
       ({ have, record } = preparePart(dir, version, meta));
+      record.mode = 'full';
+      fs.writeFileSync(path.join(dir, PART_INFO), `${JSON.stringify(record)}\n`);
     }
     if (fs.statSync(part).size !== meta.size) throw new Error('ANDROID_APP_FETCH_SIZE');
     if (await fileSha256(part) !== meta.sha256) throw new Error('ANDROID_APP_FETCH_HASH');
@@ -253,7 +373,12 @@ async function fetchRelease({ repository, version, dir, onProgress = () => {} })
     if (DISCARD_CODES.has(String(error && error.message))) dropPart(dir);
     throw error;
   }
-  fs.renameSync(part, path.join(dir, APK));
+  return finishRelease(dir, version, meta);
+}
+
+// The checked part becomes the offered app: renamed into place (replacing the older app only now), the record removed, the description written last.
+function finishRelease(dir, version, meta) {
+  fs.renameSync(path.join(dir, PART), path.join(dir, APK));
   fs.rmSync(path.join(dir, PART_INFO), { force: true });
   const description = { version, version_code: meta.version_code, built_at: meta.built_at, size: meta.size, sha256: meta.sha256, fetched_at: new Date().toISOString() };
   fs.writeFileSync(path.join(dir, META), `${JSON.stringify(description, null, 2)}\n`);
@@ -294,12 +419,12 @@ function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => 
     if (!due && state.failed && state.failed.version === wanted && now() - state.failed.at < RETRY_MS) return null;
     if (state.cancelRetry) { state.cancelRetry(); state.cancelRetry = null; }
     let first = null;
-    const onProgress = (received, total) => {
+    const onProgress = (received, total, size = total) => {
       if (first === null) first = received;
-      state.progress = { received, total };
+      state.progress = { received, total, size };
     };
     state.running = Promise.resolve()
-      .then(() => fetch({ repository, version: wanted, dir: cacheDir, onProgress }))
+      .then(() => fetch({ repository, version: wanted, dir: cacheDir, base: best && best.file ? best.file : null, onProgress }))
       .then(() => { state.failed = null; state.stalls = 0; announce(current()); }, error => {
         const code = String(error && error.message || '');
         state.failed = { version: wanted, at: now(), code: /^[A-Z0-9_]+$/.test(code) ? code : 'ANDROID_APP_FETCH_FAILED' };
@@ -322,7 +447,8 @@ function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => 
   }
 
   // { available: true, version, size, built_at, sha256, file_name, source, release_url } or { available: false, release_url }; `fetching` while this
-  // engine's version is being fetched (with `fetch_received` and `fetch_total`, the bytes of the APK, once known), `fetch_error` (a code) after
+  // engine's version is being fetched (with `fetch_received` and `fetch_total`, the bytes fetched of those to fetch, once known, and `fetch_size`, the
+  // whole APK, when a delta fetches less than that), `fetch_error` (a code) after
   // it failed. `release_url`: the GitHub Release page of this engine's version, or null. Asking starts the fetch when the offered app is older
   // than the engine.
   function info() {
@@ -339,6 +465,8 @@ function createAndroidApk({ dir = DEFAULT_DIR, cacheDir = null, version = () => 
       if (state.progress && state.progress.total > 0) {
         answer.fetch_received = state.progress.received;
         answer.fetch_total = state.progress.total;
+        // A delta fetches only the changed parts: the whole app's size beside the bytes to fetch.
+        if (state.progress.size > state.progress.total) answer.fetch_size = state.progress.size;
       }
     } else if (state.failed) answer.fetch_error = state.failed.code;
     return answer;

@@ -488,11 +488,62 @@ class FloatBallTest {
     }
 
     @Test
-    fun theBallNeverCoversTheKeyboard() {
-        assertEquals("no keyboard", 2000f, BallPlace.aboveKeyboard(2000f, 150f, null, 24f, screen), 0f)
-        assertEquals("above the keyboard already", 900f, BallPlace.aboveKeyboard(900f, 150f, 1400f, 24f, screen), 0f)
-        assertEquals("moved above it", 1400f - 24f - 75f, BallPlace.aboveKeyboard(2000f, 150f, 1400f, 24f, screen), 0.01f)
-        assertEquals("never above the top", 175f, BallPlace.aboveKeyboard(2000f, 150f, 120f, 24f, screen), 0.01f)
+    fun theBallNeverCoversTheKeyboardAndMovesUpInProportion() {
+        val size = 150f
+        val margin = 24f
+        val keyboard = 1400f
+        val short = BallPlace.aboveKeyboard(screen, keyboard, margin)
+        assertEquals("the range ends a margin above the keyboard", Area(0f, 100f, 1080f, 1376f), short)
+        assertEquals("no keyboard: the area itself", screen, BallPlace.aboveKeyboard(screen, null, margin))
+        // No keyboard: the home's place, as before.
+        for (y in listOf(0f, 0.5f, 1f)) {
+            val home = BallHome(0.5f, y)
+            assertEquals(BallPlace.centre(home, screen, size), BallPlace.centreAboveKeyboard(home, screen, size, null, margin))
+        }
+        // The top: the same place; the middle: moved up by half the shortening; the bottom: just above the keyboard (a margin between).
+        val top = BallPlace.centreAboveKeyboard(BallHome(0.5f, 0f), screen, size, keyboard, margin)
+        assertEquals(100f + 75f, top.second, 0.01f)
+        val middle = BallPlace.centreAboveKeyboard(BallHome(0.5f, 0.5f), screen, size, keyboard, margin)
+        assertEquals(100f + 75f + 0.5f * (1276f - 150f), middle.second, 0.01f)
+        assertTrue("the middle ball moved up too", middle.second < BallPlace.centre(BallHome(0.5f, 0.5f), screen, size).second - 100f)
+        val bottom = BallPlace.centreAboveKeyboard(BallHome(0.5f, 1f), screen, size, keyboard, margin)
+        assertEquals("its bottom is a margin above the keyboard", keyboard - margin - 75f, bottom.second, 0.01f)
+        // The order of the homes is kept, and the x does not change.
+        assertTrue(top.second < middle.second && middle.second < bottom.second)
+        assertEquals(BallPlace.centre(BallHome(0.3f, 0.5f), screen, size).first, BallPlace.centreAboveKeyboard(BallHome(0.3f, 0.5f), screen, size, keyboard, margin).first, 0f)
+        // A keyboard that leaves less room than the ball: the top of the usable area (never above it).
+        for (y in listOf(0f, 0.5f, 1f)) {
+            assertEquals(175f, BallPlace.centreAboveKeyboard(BallHome(0.5f, y), screen, size, 120f, margin).second, 0.01f)
+            assertEquals(175f, BallPlace.centreAboveKeyboard(BallHome(0.5f, y), screen, size, 250f, margin).second, 0.01f)
+        }
+        // The line: the left or right edge at the same heights (its x is the edge's, the keyboard changes only the height).
+        for (home in listOf(BallHome(0f, 0.62f), BallHome(1f, 0.62f))) {
+            val (x0, y0) = BallPlace.centre(home, screen, size)
+            val (x1, y1) = BallPlace.centreAboveKeyboard(home, screen, size, keyboard, margin)
+            assertEquals(x0, x1, 0f)
+            assertEquals(100f + 75f + 0.62f * (1276f - 150f), y1, 0.01f)
+            assertTrue(y1 < y0)
+        }
+    }
+
+    @Test
+    fun aBallMovedWithTheKeyboardOpenKeepsItsHomeAsFractionsOfTheFullArea() {
+        val size = 150f
+        val margin = 24f
+        val keyboard = 1400f
+        // Dropped where the keyboard's mapping puts a home: the same home comes back, whatever the keyboard.
+        for (home in listOf(BallHome(0f, 0f), BallHome(0f, 0.62f), BallHome(0.4f, 0.5f), BallHome(1f, 1f))) {
+            val (x, y) = BallPlace.centreAboveKeyboard(home, screen, size, keyboard, margin)
+            val back = BallPlace.homeAboveKeyboard(x, y, screen, size, keyboard, margin)
+            assertEquals(home.x, back.x, 0.001f)
+            assertEquals(home.y, back.y, 0.001f)
+        }
+        // Without a keyboard: the plain home of the full area.
+        assertEquals(BallPlace.home(300f, 1200f, screen, size), BallPlace.homeAboveKeyboard(300f, 1200f, screen, size, null, margin))
+        // Dropped over the keyboard: the lowest home, not more.
+        assertEquals(1f, BallPlace.homeAboveKeyboard(500f, 2200f, screen, size, keyboard, margin).y, 0f)
+        // A keyboard with no room for the ball: the full area's fraction is kept (no made-up height).
+        assertEquals(BallPlace.home(500f, 1200f, screen, size), BallPlace.homeAboveKeyboard(500f, 1200f, screen, size, 200f, margin))
     }
 
     private val screen2 = Area(0f, 0f, 1000f, 2000f)
@@ -592,5 +643,149 @@ class FloatBallTest {
         assertNull(store.getString("tagent.floatball.gesture.hold"))
         settings.resetGestures()
         assertEquals(GestureAssignment.DEFAULT, FloatBallSettings(store).gestures)
+    }
+
+    // ---- The edge and the line ("Place" and "Look" in docs/design/android-floating-ball.md) ----
+
+    // A 392 dp wide phone at 2.75x: the area without the bars, the 32 dp ball in its 40 dp room, the 24 dp limit.
+    private val d = 2.75f
+    private val phone = Area(0f, 66f, 1080f, 2250f)
+    private val placePx = 40f * d
+    private val ballPx = 32f * d
+    private val snapPx = EdgeDock.SNAP_DP * d
+
+    private fun dockOf(home: BallHome, area: Area = phone) = EdgeDock.of(home, area, placePx, ballPx, snapPx)
+
+    /** The home of a ball dropped with its centre at (x, y), as the service stores it. */
+    private fun dropped(x: Float, y: Float = 1200f) = BallPlace.home(x, y, phone, placePx)
+
+    @Test
+    fun theDefaultHomeAndAnOldHomeAtTheEdgeAreTheLine() {
+        assertEquals("the default home is the left edge at 62%", EdgeDock.LEFT, dockOf(BallHome.DEFAULT))
+        assertEquals("a home stored before task 320 (the right edge)", EdgeDock.RIGHT, dockOf(BallHome.parse("1.0,0.62")))
+        assertEquals(EdgeDock.LEFT, dockOf(BallHome.parse("0.0,0.1")))
+        assertEquals(EdgeDock.RIGHT, dockOf(BallHome.parse("1.0,0.95")))
+        assertEquals("a corner is still the side's edge", EdgeDock.LEFT, dockOf(BallHome(0f, 0f)))
+        assertEquals(EdgeDock.RIGHT, dockOf(BallHome(1f, 1f)))
+    }
+
+    @Test
+    fun theTopAndBottomEdgesNeverMakeALine() {
+        for (y in listOf(0f, 0.01f, 0.5f, 0.99f, 1f)) assertEquals("x in the middle, y=$y", EdgeDock.NONE, dockOf(BallHome(0.5f, y)))
+        assertEquals(EdgeDock.NONE, dockOf(BallHome(0.3f, 0f)))
+        assertEquals(EdgeDock.NONE, dockOf(BallHome(0.7f, 1f)))
+    }
+
+    @Test
+    fun theBallIsAtTheEdgeWithinTwentyFourDpOfItsOuterEdge() {
+        val half = ballPx / 2f
+        // Left: the ball's outer edge is at (centre - 16 dp); the limit is 24 dp from the area's left edge, so the centre may be 40 dp in.
+        val limit = phone.left + 24f * d + half
+        assertEquals("exactly 24 dp in", EdgeDock.LEFT, dockOf(dropped(limit)))
+        assertEquals(EdgeDock.LEFT, dockOf(dropped(limit - 1f)))
+        assertEquals("a pixel more", EdgeDock.NONE, dockOf(dropped(limit + 1f)))
+        assertEquals("dropped against the edge", EdgeDock.LEFT, dockOf(dropped(-50f)))
+        // Right, the same from the other side.
+        val rightLimit = phone.right - 24f * d - half
+        assertEquals(EdgeDock.RIGHT, dockOf(dropped(rightLimit)))
+        assertEquals(EdgeDock.RIGHT, dockOf(dropped(rightLimit + 1f)))
+        assertEquals(EdgeDock.NONE, dockOf(dropped(rightLimit - 1f)))
+        assertEquals(EdgeDock.RIGHT, dockOf(dropped(5000f)))
+        assertEquals("the middle", EdgeDock.NONE, dockOf(dropped(540f)))
+    }
+
+    @Test
+    fun aHomeIsRememberedAsFractionsSoTheOtherOrientationDecidesAgain() {
+        // 0.03 of the room is 14.6 dp from the edge in portrait (the line), but 27.9 dp in landscape (a ball): the same home, a different screen.
+        val home = BallHome(0.03f, 0.5f)
+        assertEquals(EdgeDock.LEFT, dockOf(home))
+        assertEquals(EdgeDock.NONE, dockOf(home, Area(0f, 66f, 2300f, 1000f)))
+    }
+
+    @Test
+    fun aNarrowAreaTakesTheNearerEdgeAndTheLeftOnATie() {
+        val narrow = Area(0f, 0f, 200f, 1000f)
+        assertEquals("a tie", EdgeDock.LEFT, dockOf(BallHome(0.5f, 0.5f), narrow))
+        assertEquals(EdgeDock.RIGHT, dockOf(BallHome(0.9f, 0.5f), narrow))
+        assertEquals(EdgeDock.LEFT, dockOf(BallHome(0.1f, 0.5f), narrow))
+    }
+
+    @Test
+    fun aBallDroppedAtAnEdgeSnapsOntoItAndOtherwiseStaysWhereItWas() {
+        val left = dropped(60f, 900f)
+        assertEquals(BallHome(0f, left.y), EdgeDock.snap(left, dockOf(left)))
+        val right = dropped(1050f, 700f)
+        assertEquals(BallHome(1f, right.y), EdgeDock.snap(right, dockOf(right)))
+        val middle = dropped(500f, 900f)
+        assertEquals(middle, EdgeDock.snap(middle, dockOf(middle)))
+        // The snapped home is at the same edge, 4 dp in from it (the ball's usual place at an edge).
+        val (x, _) = BallPlace.centre(EdgeDock.snap(left, EdgeDock.LEFT), phone, placePx)
+        assertEquals(phone.left + 20f * d, x, 0.01f)
+        assertEquals(EdgeDock.LEFT, dockOf(EdgeDock.snap(left, EdgeDock.LEFT)))
+        assertTrue(EdgeDock.LEFT.docked && EdgeDock.RIGHT.docked && !EdgeDock.NONE.docked)
+    }
+
+    // The finger goes down on the line's box at (x, y): somewhere on it, not at the ball's centre.
+    private fun lineTouch(dock: EdgeDock, fromTop: Float, fromEdge: Float): Triple<Float, Float, Area> {
+        val (_, cy) = BallPlace.centre(EdgeDock.snap(BallHome.DEFAULT, dock), phone, placePx)
+        val box = LineLook.box(dock, cy, phone, d)
+        // Whole pixels, so the distances of the swipes below are exact.
+        val x = Math.round(if (dock == EdgeDock.LEFT) box.left + fromEdge else box.right - fromEdge).toFloat()
+        return Triple(x, Math.round(box.top + fromTop).toFloat(), box)
+    }
+
+    @Test
+    fun aSwipeStartedOnTheLineIsTheBallsSwipeFromWhereTheFingerWentDown() {
+        // The ball comes out at its docked place; the finger is on the line, 20 dp above the ball's centre. The window changes size meanwhile, but the points are
+        // screen coordinates, so every distance is the finger's own.
+        val (x, y, box) = lineTouch(EdgeDock.LEFT, fromTop = 6f * d, fromEdge = 5f * d)
+        val t = touch()
+        t.down(x, y, 0, plan())
+        assertEquals(emptyList<BallEvent>(), t.move(x + 8f, y + 2f, 10))
+        val inward = t.move(x + 30f, y + 2f, 20)
+        assertEquals(BallEvent.SwipeStart, inward[0])
+        assertEquals("the inward slide is the sideways region's gesture", BallEvent.SwipeMove(30f, 2f, Region.RIGHT, GestureSlot.SIDE_SHORT), inward[1])
+        assertEquals(listOf(BallEvent.SwipeMove(200f, 2f, Region.RIGHT, GestureSlot.SIDE_LONG)), t.move(x + 200f, y + 2f, 40))
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.SIDE_LONG, false)), t.up(x + 200f, y + 2f, 60))
+        // Down from the line's top is Down, up from its bottom is Up: the regions are the finger's, not the ball's.
+        val v = touch()
+        v.down(x, y, 100, plan())
+        assertEquals(BallEvent.SwipeMove(0f, 60f, Region.DOWN, GestureSlot.DOWN_SHORT), v.move(x, y + 60f, 110)[1])
+        assertEquals(listOf(BallEvent.SwipeEnd(GestureSlot.DOWN_SHORT, false)), v.up(x, y + 60f, 120))
+        assertTrue("the touch is inside the box", x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)
+        // The ball comes out at the docked place, which is not where the finger is.
+        val (cx, cy) = BallPlace.centre(EdgeDock.snap(BallHome.DEFAULT, EdgeDock.LEFT), phone, placePx)
+        assertTrue(Math.abs(cy - y) > 10f * d)
+        assertEquals(phone.left + 20f * d, cx, 0.01f)
+    }
+
+    @Test
+    fun theTapsTheLongPressAndTheHoldWorkFromTheLineToo() {
+        val r = assigned(GestureSlot.TAP to GestureAction.BACK, GestureSlot.DOUBLE_TAP to GestureAction.LOCK_SCREEN)
+        for (dock in listOf(EdgeDock.LEFT, EdgeDock.RIGHT)) {
+            val (x, y, _) = lineTouch(dock, fromTop = 58f * d, fromEdge = 3f * d)
+            val t = touch()
+            // A tap, then the tap's slot after the double tap's wait.
+            t.down(x, y, 0, plan(r))
+            assertEquals(emptyList<BallEvent>(), t.up(x + 2f, y, 60))
+            assertEquals(listOf(BallEvent.Tapped(GestureSlot.TAP)), t.tick(310))
+            // Two taps: the double tap.
+            t.down(x, y, 1000, plan(r))
+            t.up(x, y, 1040)
+            t.down(x + 1f, y + 1f, 1150, plan(r))
+            assertEquals(listOf(BallEvent.Tapped(GestureSlot.DOUBLE_TAP)), t.up(x + 1f, y + 1f, 1190))
+            // A long press picks the ball up at the finger; the lift is the drop.
+            val m = touch()
+            m.down(x, y, 2000, plan())
+            assertEquals(listOf(BallEvent.LongPress, BallEvent.Move(x, y)), m.tick(2500))
+            assertEquals(listOf(BallEvent.Move(540f, 900f)), m.move(540f, 900f, 2600))
+            assertEquals(listOf(BallEvent.Drop(540f, 900f, false)), m.up(540f, 900f, 2700))
+            // The hold: kept 300 ms in the sideways region (inward) is the tool.
+            val h = touch()
+            h.down(x, y, 3000, plan())
+            val inwards = if (dock == EdgeDock.LEFT) 40f else -40f
+            h.move(x + inwards, y, 3040)
+            assertEquals(listOf(BallEvent.ToolStart(x + inwards, y), BallEvent.ToolMove(x + inwards, y, 3340)), h.tick(3340))
+        }
     }
 }

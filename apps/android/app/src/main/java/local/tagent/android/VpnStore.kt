@@ -2,6 +2,7 @@ package local.tagent.android
 
 import android.content.Context
 import local.tagent.android.core.VpnApps
+import local.tagent.android.core.VpnRestore
 import java.io.File
 
 /**
@@ -86,6 +87,21 @@ class VpnStore(context: Context) {
         get() = pidFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 0
         set(value) { if (value > 0) pidFile.writeText(value.toString()) else pidFile.delete() }
 
+    /**
+     * Whether the person wants the VPN on (docs/design/android-vpn-coming-back.md): set when they turn it on, cleared when they turn it off or Android
+     * revokes it, kept through a stop with an error ([VpnRestore.next]). A restart of the phone, an update of the app and Android's restart of the service
+     * bring the VPN back while it is set. Per phone on purpose, not shared: it describes this phone's VPN, which no other device runs. Before this was
+     * recorded, a core still marked as running in [corePid] counts as on ([VpnRestore.wanted]).
+     */
+    var wantedOn: Boolean
+        get() = VpnRestore.wanted(prefs.getString(WANTED)?.let { it == "on" }, corePid)
+        set(value) = prefs.putString(WANTED, if (value) "on" else "off")
+
+    /** Android's recent restarts of the service (wall clock), for [VpnRestore.allowRestart]. Per phone: the life of this phone's process. */
+    var restartTimes: List<Long>
+        get() = VpnRestore.decodeTimes(prefs.getString(RESTARTS))
+        set(value) = if (value.isEmpty()) prefs.remove(RESTARTS) else prefs.putString(RESTARTS, VpnRestore.encodeTimes(value))
+
     private companion object {
         const val ETAG = "profile_etag"
         const val FETCHED = "profile_fetched_ms"
@@ -95,5 +111,7 @@ class VpnStore(context: Context) {
         const val BASE = "base"
         const val SELF_OUTSIDE = "self_outside_version"
         const val DETAILED_LOG = "detailed_log"
+        const val WANTED = "wanted_on"
+        const val RESTARTS = "restart_times"
     }
 }

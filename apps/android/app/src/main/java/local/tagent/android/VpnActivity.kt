@@ -259,6 +259,10 @@ class VpnActivity : AppCompatActivity() {
             val line = row(getString(R.string.vpn_problem), problem)
             line.subtitle.setTextColor(getColor(R.color.error))
         }
+        // Phones whose system does not start an app after a restart unless the person allows Autostart; the app cannot read that switch, so it only says so.
+        if (status == VpnRuntime.Status.ON && local.tagent.android.core.OemHint.needed(android.os.Build.MANUFACTURER)) {
+            row(getString(R.string.vpn_autostart), getString(R.string.vpn_autostart_detail)) { openAppDetails() }
+        }
         // A new profile or app list from the engine that the running VPN has not taken yet ("Applying a change" in docs/design/android-vpn.md).
         VpnRuntime.pendingApply?.takeIf { VpnRuntime.running }?.let { pending ->
             val title = when (pending) {
@@ -407,10 +411,20 @@ class VpnActivity : AppCompatActivity() {
         }
     }
 
+    /** Android's page of this app, where these phones keep (or link to) Autostart; the same page the Notifications screen opens for it. */
+    private fun openAppDetails() {
+        try {
+            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
+        } catch (e: RuntimeException) {
+            Toast.makeText(this, R.string.page_no_browser, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun stateText(): String = when (VpnRuntime.status) {
         VpnRuntime.Status.OFF -> getString(R.string.vpn_state_off)
         VpnRuntime.Status.STARTING -> getString(R.string.vpn_state_starting)
-        VpnRuntime.Status.ON -> getString(R.string.vpn_state_on, DateUtils.formatElapsedTime((System.currentTimeMillis() - VpnRuntime.startedMs) / 1000))
+        // While on: it comes back by itself after a restart and an update (docs/design/android-vpn-coming-back.md).
+        VpnRuntime.Status.ON -> getString(R.string.vpn_state_on, DateUtils.formatElapsedTime((System.currentTimeMillis() - VpnRuntime.startedMs) / 1000)) + "\n" + getString(R.string.vpn_comes_back)
         VpnRuntime.Status.STOPPING -> getString(R.string.vpn_state_stopping)
     }
 

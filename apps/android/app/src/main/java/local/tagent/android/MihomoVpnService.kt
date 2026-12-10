@@ -20,6 +20,7 @@ import local.tagent.android.core.StateNotices
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
 import local.tagent.android.core.VpnConfigException
+import local.tagent.android.core.VpnRestore
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
@@ -40,6 +41,8 @@ import java.util.concurrent.Executors
  *   "Always-on VPN" arrives as the action `android.net.VpnService` and starts it too, with the last saved profile.
  * - Everything runs one after another on one thread; a thread sleeps in [NativeLauncher.waitFor] until the core ends and then stops the VPN (no polling).
  *   Nothing reads the core's traffic in the background: the VPN screen reads it itself while it is shown.
+ * - It comes back by itself while the person wants it on ([VpnStore.wantedOn], docs/design/android-vpn-coming-back.md): [VpnRestorer] starts it after a
+ *   restart of the phone and an update of the app, and it is sticky while wanted, so Android starts it again (a null intent) after it ended the process.
  * - Its notification is the app's one ongoing row, shared with the live connection of the notifications ([OngoingNotice]); it shows no speed and changes only
  *   with a state. When the VPN stops with an error, an ordinary notice says so ([Notifier.showVpnStopped]), so nothing lives only in the row the person may hide.
  */
@@ -48,6 +51,8 @@ class MihomoVpnService : VpnService() {
         const val ACTION_START = "local.tagent.android.vpn.START"
         const val ACTION_STOP = "local.tagent.android.vpn.STOP"
         const val ACTION_RESTART = "local.tagent.android.vpn.RESTART"
+        /** On ACTION_START: the [VpnRestore.Reason] of a start that brings the VPN back without the person. */
+        const val EXTRA_RESTORE = "local.tagent.android.vpn.RESTORE"
         /** How long the core has to answer `GET /version` after it starts. */
         private const val CONTROLLER_WAIT_MS = 10_000L
         /** The longer wait while the core says it is downloading its geo databases (a first start; it answers only once they are in place). */
@@ -64,7 +69,8 @@ class MihomoVpnService : VpnService() {
         /** Capture widens the tunnel only where Android tells the app who owns a connection (ConnectivityManager.getConnectionOwnerUid, Android 10). */
         fun captureSupported(): Boolean = Build.VERSION.SDK_INT >= 29
 
-        fun start(context: Context): Boolean = send(context, ACTION_START, foreground = true)
+        /** Starts the VPN: the person's start, or a restore's when [restore] is given ([VpnRestorer]). */
+        fun start(context: Context, restore: VpnRestore.Reason? = null): Boolean = send(context, ACTION_START, foreground = true, restore)
 
         fun stop(context: Context): Boolean = send(context, ACTION_STOP, foreground = false)
 
@@ -73,9 +79,13 @@ class MihomoVpnService : VpnService() {
             if (VpnRuntime.running) send(context, ACTION_RESTART, foreground = false)
         }
 
-        /** False when Android refused to start the service (the app is in the background and not allowed to); the caller opens the VPN screen instead. */
-        private fun send(context: Context, action: String, foreground: Boolean): Boolean {
+        /**
+         * False when Android refused to start the service (the app is in the background and not allowed to; ForegroundServiceStartNotAllowedException is an
+         * IllegalStateException); the caller opens the VPN screen instead, or a restore asks with its notification.
+         */
+        private fun send(context: Context, action: String, foreground: Boolean, restore: VpnRestore.Reason? = null): Boolean {
             val intent = Intent(context, MihomoVpnService::class.java).setAction(action)
+            if (restore != null) intent.putExtra(EXTRA_RESTORE, restore.name)
             return try {
                 if (foreground) context.startForegroundService(intent) else context.startService(intent)
                 true
@@ -95,25 +105,70 @@ class MihomoVpnService : VpnService() {
     private var uidServer: UidServer? = null
     private var protectServer: ProtectServer? = null
     private val logLock = Any()
+    /** Why the start that runs now was made without the person (a restore), or null; only on the commands thread. */
+    private var restoring: VpnRestore.Reason? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val store = VpnStore(this)
         when (intent?.action) {
             ACTION_STOP -> {
+                store.wantedOn = VpnRestore.next(store.wantedOn, VpnRestore.Event.TURNED_OFF)
                 epoch++ // a start that is still waiting for the core gives up at once
                 stoppedNotice(null) // the person turned it off: an earlier "stopped" notice is over
+                restoreOver()
                 commands.execute { stopAll(null) }
             }
             ACTION_RESTART -> {
                 if (!foreground()) return START_NOT_STICKY
                 epoch++
-                commands.execute { stopCore(); startCore() }
+                commands.execute { restoring = null; stopCore(); startCore() }
             }
-            else -> { // ACTION_START, and the system's start of an always-on VPN
-                if (!foreground()) return START_NOT_STICKY
-                commands.execute { if (pid > 0 && VpnRuntime.running) showNotification() else { stopCore(); startCore() } }
+            else -> { // ACTION_START, the system's start of an always-on VPN, and the system's restart of this sticky service (a null intent)
+                val restore = if (intent == null) VpnRestore.Reason.RESTART else intent.getStringExtra(EXTRA_RESTORE)?.let { name -> VpnRestore.Reason.values().firstOrNull { it.name == name } }
+                if (intent == null && !restartAllowed(store)) return START_NOT_STICKY
+                val event = when {
+                    restore != null -> VpnRestore.Event.RESTORED
+                    intent?.action == VpnService.SERVICE_INTERFACE -> VpnRestore.Event.SYSTEM_START
+                    else -> VpnRestore.Event.TURNED_ON
+                }
+                store.wantedOn = VpnRestore.next(store.wantedOn, event)
+                if (restore == null) restoreOver()
+                if (!foreground(restore)) return START_NOT_STICKY
+                commands.execute {
+                    if (!VpnRestore.startNeeded(pid > 0, VpnRuntime.running)) showNotification() else { restoring = restore; stopCore(); startCore() }
+                }
             }
         }
-        return START_NOT_STICKY
+        // Sticky while the person wants it on: Android starts the service again (a null intent) after it ended the process (docs/design/android-vpn-coming-back.md).
+        return if (VpnRestore.sticky(store.wantedOn)) START_STICKY else START_NOT_STICKY
+    }
+
+    /**
+     * Android restarted this sticky service after it ended the process: the same rules as a restore (the wish, the consent, the profile, the core), and at
+     * most [VpnRestore.MAX_RESTARTS] times in [VpnRestore.RESTART_WINDOW_MS], so a process that keeps ending cannot keep starting the VPN. False: the
+     * service stops (and asks with the notification when the person's tap is needed).
+     */
+    private fun restartAllowed(store: VpnStore): Boolean {
+        val decision = VpnRestorer.decide(this, store)
+        val now = System.currentTimeMillis()
+        val ask = when {
+            decision.action == VpnRestore.Action.NOTHING -> null
+            decision.action == VpnRestore.Action.ASK -> decision.missing ?: VpnRestore.Missing.CONSENT
+            !VpnRestore.allowRestart(store.restartTimes, now) -> VpnRestore.Missing.TOO_OFTEN
+            else -> {
+                store.restartTimes = VpnRestore.restartsAfter(store.restartTimes, now)
+                return true
+            }
+        }
+        if (ask != null) VpnRestorer.ask(this, ask)
+        stopSelf()
+        return false
+    }
+
+    /** The person started or stopped the VPN, or Android revoked it: a notification and a network wait of an earlier restore are over. */
+    private fun restoreOver() {
+        VpnRestorer.clearAsk(this)
+        VpnRestorer.cancelNetworkWait()
     }
 
     override fun onCreate() {
@@ -123,7 +178,10 @@ class MihomoVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        // Another VPN app took over (or the person turned this one off in Android's settings).
+        // Another VPN app took over (or the person turned this one off in Android's settings): Android's choice wins, the VPN does not come back by itself.
+        val store = VpnStore(this)
+        store.wantedOn = VpnRestore.next(store.wantedOn, VpnRestore.Event.REVOKED)
+        restoreOver()
         epoch++
         commands.execute { stopAll(null) }
     }
@@ -264,6 +322,9 @@ class MihomoVpnService : VpnService() {
         }
         VpnRuntime.set(VpnRuntime.Status.ON, null, port, secret)
         stoppedNotice(null)
+        VpnRestorer.clearAsk(this)
+        restoring?.let { PowerCounters.count(it.counter) }
+        restoring = null
         showNotification()
         watch(started, mine, selfInside)
     }
@@ -393,12 +454,16 @@ class MihomoVpnService : VpnService() {
         leaveRow()
     }
 
+    /** A start failed: the wish stays ([VpnRestore.Event.STOPPED_WITH_ERROR]); a restore that failed without a network tries once more when one appears. */
     private fun fail(message: String) {
         epoch++
+        val restore = restoring
+        restoring = null
         stopCore()
         VpnRuntime.set(VpnRuntime.Status.OFF, message)
         stoppedNotice(message)
         leaveRow()
+        VpnRestorer.failed(this, restore)
     }
 
     /**
@@ -431,7 +496,7 @@ class MihomoVpnService : VpnService() {
      * use); false (and the VPN off with the reason) when Android does not allow it. Without the notifications permission the start still works: Android
      * then lists the service in its task manager instead of showing the row.
      */
-    private fun foreground(): Boolean = try {
+    private fun foreground(restore: VpnRestore.Reason? = null): Boolean = try {
         ServiceCompat.startForeground(this, Notices.ID_ONGOING, OngoingNotice.forStart(this, vpn = true), if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED else 0)
         true
     } catch (e: RuntimeException) {
@@ -439,6 +504,8 @@ class MihomoVpnService : VpnService() {
         VpnRuntime.set(VpnRuntime.Status.OFF, getString(R.string.vpn_error_not_allowed))
         OngoingNotice.refresh(this)
         stopSelf()
+        // A restore cannot ask the person on the spot: the notification "Tap to turn the VPN back on" does.
+        if (restore != null) VpnRestorer.ask(this, VpnRestore.Missing.REFUSED)
         false
     }
 

@@ -261,6 +261,38 @@ class Notifier(context: Context) {
 
     fun clearVpnStopped() = manager.cancel(Notices.ID_VPN_STOPPED)
 
+    /**
+     * "Tap to turn the VPN back on" with the reason: the person wants the VPN on, but a restore after a restart or an update could not start it without them
+     * (the consent is gone, no profile, Android refused the start; docs/design/android-vpn-coming-back.md). A tap opens the VPN screen, which asks
+     * Android's consent when needed and starts it. Cleared when the VPN is on or the person turns it off.
+     */
+    fun showVpnRestore(reason: String) {
+        if (!allowed()) return
+        val tap = PendingIntent.getActivity(
+            context, Notices.ID_VPN_RESTORE,
+            Intent(context, VpnActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(VpnActivity.EXTRA_START, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, NoticeChannel.UPDATES.id)
+            .setSmallIcon(R.drawable.ic_stat_tagent)
+            .setColor(context.getColor(R.color.primary))
+            .setContentTitle(context.getString(R.string.notify_vpn_restore))
+            .setContentText(reason.take(Notices.TEXT_MAX))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(reason.take(Notices.TEXT_MAX)))
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
+        try {
+            manager.notify(Notices.ID_VPN_RESTORE, notification)
+        } catch (e: SecurityException) {
+            // Nothing to show without the permission.
+        }
+    }
+
+    fun clearVpnRestore() = manager.cancel(Notices.ID_VPN_RESTORE)
+
     /** "<engine> is too old to send notifications": shown once when the connection finds it (`NotificationService`), cleared when a poll works. */
     fun showEngineTooOld(engineName: String) {
         if (!allowed()) return

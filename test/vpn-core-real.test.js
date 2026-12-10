@@ -171,6 +171,11 @@ test('the real twin: download, delay tests and choice, provider files, no inboun
     note(`provider file ${path.relative(home, file)}: ${fs.statSync(file).size} bytes, sha256 ${sha256(served).slice(0, 12)}…`);
   }
 
+  // The list the phone mirrors (GET /api/android-app/vpn-files): the two provider files, with the hashes of what was served.
+  const offered = core.files();
+  note(`vpn-files: ${JSON.stringify(offered.map(file => ({ name: file.name, kind: file.kind, key: file.key, size: file.size })))}`);
+  assert.deepEqual(offered.filter(file => file.kind !== 'geo').map(file => [file.key, file.sha256]).sort(), [['extra', sha256(nodesYaml)], ['local', sha256(rulesYaml)]]);
+
   // No way in but the controller (the profile asked for a mixed port, a LAN controller and a tun: all removed).
   const lsof = execFileSync('lsof', ['-nP', '-a', '-p', String(run.pid), '-i'], { encoding: 'utf8' }).trim().split('\n').slice(1);
   const listening = lsof.filter(line => /\(LISTEN\)/.test(line)).map(line => line.split(/\s+/)[8]);

@@ -22,6 +22,7 @@ const crypto = require('node:crypto');
 const http = require('node:http');
 const net = require('node:net');
 const { twinConfig, readProfile, testedGroups } = require('./vpn-core-config');
+const { listFiles, fileOf } = require('./vpn-core-files');
 
 const LIMITS = Object.freeze({
   tickMs: 15_000,
@@ -33,6 +34,10 @@ const LIMITS = Object.freeze({
   restartMaxMs: 10 * 60 * 1000,
   stableMs: 10 * 60 * 1000, // a twin that ran this long starts the next restart pause from the beginning again
   pushGapMs: 10 * 60 * 1000,
+  warmMs: 5 * 60 * 1000, // a warm run: the twin runs this long without a phone to bring its downloads up to date
+  warmEveryMs: 24 * 60 * 60 * 1000, // once a day, and after a profile change
+  warmPhoneMs: 7 * 24 * 60 * 60 * 1000, // only while a phone's VPN was seen this recently
+  filesGapMs: 10 * 60 * 1000, // the event vpn-files at most this often
   dataMaxBytes: 3500, // the event's data is at most 4 KB (services/android-notices.js); larger choices are fetched by the app
   outputLines: 20,
   outputChars: 300,
@@ -143,6 +148,12 @@ function createVpnCore({
     sent: null, // { groups, at }: the choice last pushed
     busy: false,
     interval: null,
+    warmUntil: 0, // a warm run lasts until then
+    warmSha: null, // the profile of the last warm run, and when it started
+    warmAt: 0,
+    fileCache: new Map(), // path -> { stamp, sha256 }
+    filesSig: null, // the list last told to the phones (names and hashes), and when
+    filesSentAt: 0,
   };
 
   const outputLine = text => String(text).replace(/\s+/g, ' ').trim().slice(0, LIMITS.outputChars);
@@ -346,10 +357,46 @@ function createVpnCore({
     try { await step(); } finally { state.busy = false; }
   }
 
+  // A warm run: after a profile change and once a day, the twin runs for LIMITS.warmMs without a phone, so the provider files and geo databases are
+  // fresh when a phone asks; only while a phone's VPN was seen within LIMITS.warmPhoneMs (an engine without a phone downloads nothing).
+  function warmWanted(copy) {
+    if (now() < state.warmUntil) return true;
+    if (state.phoneSeenAt === null || now() - state.phoneSeenAt >= LIMITS.warmPhoneMs) return false;
+    if (state.warmSha === copy.sha256 && now() - state.warmAt < LIMITS.warmEveryMs) return false;
+    state.warmSha = copy.sha256;
+    state.warmAt = now();
+    state.warmUntil = now() + LIMITS.warmMs;
+    return true;
+  }
+
+  // The provider files and geo databases in the twin's folder (services/vpn-core-files.js), for the routes vpn-files and vpn-file.
+  function files() {
+    if (!testing()) return []; // the switch off: the phone downloads everything itself
+    const copy = profileNow();
+    if (!copy || !copy.text) return [];
+    let doc;
+    try { doc = readProfile(copy.text); } catch { return []; }
+    return listFiles({ home, doc, cache: state.fileCache });
+  }
+
+  // Tells the phones (the event vpn-files, no data) when the list changed, at most every LIMITS.filesGapMs; the first look only remembers it.
+  function checkFiles() {
+    const list = files();
+    const sig = list.map(file => `${file.name}:${file.sha256}`).sort().join('|');
+    if (state.filesSig === null) { state.filesSig = sig; return; }
+    if (sig === state.filesSig || now() - state.filesSentAt < LIMITS.filesGapMs) return;
+    state.filesSig = sig;
+    state.filesSentAt = now();
+    const who = ownerNow();
+    if (who) { try { emit('vpn-files', { owner: who }); } catch (error) { log.warn(`VPN core: ${error && error.message}`); } }
+  }
+
   async function step() {
     const copy = profileNow();
     const allowed = servesNow() && enabledNow() && binary.supported && copy && copy.text;
-    if (!allowed || !phoneWanted()) {
+    // A run for a phone counts as a warm run of its profile (its downloads are fresh).
+    if (allowed && phoneWanted() && state.run && state.run.ready) { state.warmSha = copy.sha256; state.warmAt = now(); }
+    if (!allowed || !(phoneWanted() || warmWanted(copy))) {
       if (state.run) stopTwin();
       return;
     }
@@ -368,6 +415,7 @@ function createVpnCore({
     }
     if (!run.ready && !(await waitReady(run))) return;
     if (phoneOn()) await testRound(run);
+    checkFiles();
   }
 
   function start() {
@@ -417,11 +465,15 @@ function createVpnCore({
       phone_vpn_on: phoneOn(),
       error: state.error ? state.error.message : null,
       nodes: nodes(),
+      files: files().length,
       host_proxy: (() => { try { return hostProxy() || null; } catch { return null; } })(),
     };
   }
 
-  return { start, stop, shutdownSync, tick, phoneVpn, nodes, pollInfo, status, testing, decidePush, get state() { return state; }, paths: { home, configPath, pidPath } };
+  // One file of the list by its name, with its full path; null for any other name.
+  const file = name => (typeof name === 'string' && name ? fileOf({ home, files: files(), name }) : null);
+
+  return { start, stop, shutdownSync, tick, phoneVpn, nodes, pollInfo, status, testing, decidePush, files, file, get state() { return state; }, paths: { home, configPath, pidPath } };
 }
 
 // ---- The engine's own instance ----

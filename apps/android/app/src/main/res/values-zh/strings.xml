@@ -371,7 +371,7 @@
     <string name="ball_shot_failed">无法截图</string>
     <string name="ball_shot_save_failed">无法保存截图</string>
     <string name="settings_float_ball">悬浮球</string>
-    <string name="settings_float_ball_intro">一个浮在所有应用上方的半透明球。滑动它可以返回、回到桌面、打开最近使用的应用和通知，也可以在下面选择每个手势的作用。按住不动可以把它移到任何地方，松手的位置就是它的新位置。键盘打开时它会移到键盘上方。</string>
+    <string name="settings_float_ball_intro">一个浮在所有应用上方的半透明球。滑动它可以返回、回到桌面、打开最近使用的应用和通知，也可以在下面选择每个手势的作用。按住不动可以把它移到任何地方，松手的位置就是它的新位置。在屏幕左边缘或右边缘时，它会变成一条细线，触摸这条线球就会出来。如果把线向内滑会触发返回，请在系统设置里关闭那一侧的返回手势，或者把球移离边缘。键盘打开时它会移到键盘上方。</string>
     <string name="settings_float_ball_show">显示悬浮球</string>
     <string name="settings_float_ball_show_detail">隐藏悬浮球，但不关闭服务。</string>
     <string name="settings_float_ball_gestures">手势</string>

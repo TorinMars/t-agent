@@ -548,6 +548,13 @@ I18n.add({
   "Questions about a card are answered on a normal computer, which cannot be reached right now": "卡片提问在普通电脑上回答，现在连不上那台电脑",
   // The English chats (services/learn-chat.js, routes/learn.js)
   "Chat not found": "找不到这个对话",
+  "This delete can no longer be undone": "这次删除已无法撤销",
+  "Ask before this delete": "这次删除需要先确认",
+  "This engine cannot delete with Undo": "这台引擎不支持可撤销的删除",
+  "An answer is being written in this chat": "这个对话里正在生成回答",
+  "DELETE_UNDO_UNSUPPORTED": "这次删除需要先确认",
+  "DELETE_NOT_UNDOABLE": "这次删除已无法撤销",
+  "UNDO_EXPIRED": "这次删除已无法撤销",
   "Unknown chat topic": "未知的对话主题",
   "This chat is full. Start a new one.": "这个对话已满，请开始一个新对话。",
   "Another question in this chat is being answered": "这个对话里的另一个问题正在回答中",

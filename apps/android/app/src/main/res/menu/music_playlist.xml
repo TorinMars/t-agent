@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The overflow menu of a playlist's screen. -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/music_rename"
+        android:title="@string/music_rename"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/music_delete"
+        android:title="@string/music_delete"
+        app:showAsAction="never" />
+</menu>

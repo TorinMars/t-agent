@@ -18,4 +18,7 @@
          stronger than the warning colour so it is told from the white ring at 32 dp) and needs the person (red 500, told from the orange at a glance). -->
     <color name="ball_edge_orange">#FF9800</color>
     <color name="ball_edge_red">#F44336</color>
+    <!-- T-Music: the background of a song without a cover (the 8 dp dark surface overlay of MD2) and of its launcher icon. -->
+    <color name="music_cover_empty">#2C2C2C</color>
+    <color name="music_launcher_background">#1E2230</color>
 </resources>

@@ -158,7 +158,11 @@ The app has a VPN whose core (tagent-core: mihomo unmodified plus HTTP/HTTPS cap
 
 ## The floating ball
 
-A second accessibility service, "T-Agent floating ball", apart from skipping ads: a 32 dp ball over every app with one form and gestures each person sets (by default a quick sideways swipe Back and a long one Home, up opens T-Agent or goes back to the app before it, down Recents and a long one the notifications, a sideways pull held still the select-and-capture tool: the element under a plus cursor with a card (Copy, Share, Screenshot, Expand), or a region screenshot). The page's mouse handle shows in the app as in a browser; the two are separate (the bridge of v2.231 to v2.238, `tagentBall`, `tagentCopy` and `window.TAMouse`, was removed in task 320). Swipe up is the one place where the ball's service starts an activity: `MainActivity`, brought to the front as the launcher does. All of it is in [android-floating-ball.md](android-floating-ball.md).
+A second accessibility service, "T-Agent floating ball", apart from skipping ads: a 32 dp ball over every app with one form and gestures each person sets (by default a quick sideways swipe Back and a long one Home, up opens T-Agent or goes back to the app before it, down Recents and a long one the notifications, a sideways pull held still the select-and-capture tool: the element under a plus cursor with a card (Copy, Share, Screenshot, Expand), or a region screenshot). The page's mouse handle shows in the app as in a browser; the two are separate (the bridge of v2.231 to v2.238, `tagentBall`, `tagentCopy` and `window.TAMouse`, was removed in task 320). The ball's service starts an activity only for Open T-Agent (`MainActivity`, brought to the front as the launcher does) and Open T-Music. All of it is in [android-floating-ball.md](android-floating-ball.md).
+
+## T-Music
+
+A music player for the songs on the phone, native screens, playing in the background through a Media3 media session (notification, lock screen, headset buttons), with playlists, favourites and lyrics; offline, without the engine, its own launcher icon "T-Music". All of it is in [android-music.md](android-music.md).
 
 ## The mouse handle in the Android app
 

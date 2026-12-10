@@ -29,6 +29,12 @@
          set up a VPN is asked by Android itself (VpnService.prepare), not by a permission here. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- T-Music (docs/design/android-music.md): reading the music on the phone (READ_MEDIA_AUDIO on Android 13 and later, the storage permission before; asked
+         for when T-Music first opens), and its playback as a foreground service of the type mediaPlayback. Lyrics files are read only from folders the person
+         picks with Android's folder picker; MANAGE_EXTERNAL_STORAGE is never asked for. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission
         android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
         tools:ignore="BatteryLife" />
@@ -83,6 +89,10 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="t-agent" android:host="pair" />
             </intent-filter>
+            <!-- The "Music" shortcut of the main icon (T-Music). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <activity
@@ -218,6 +228,67 @@
         <activity
             android:name=".OpenSourceActivity"
             android:exported="false" />
+
+        <!-- T-Music, the music player (docs/design/android-music.md). Its screens share the task affinity local.tagent.android.music: opened from its own
+             launcher icon, the shortcut, the floating ball or the notification they are a task of their own with their own card in Recents; opened from App
+             settings they stay in T-Agent's task. Now playing is drawn again on rotation (it has a sideways layout); the lists keep their place. -->
+        <activity
+            android:name=".MusicActivity"
+            android:exported="false"
+            android:taskAffinity="local.tagent.android.music"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".MusicSongsActivity"
+            android:exported="false"
+            android:taskAffinity="local.tagent.android.music"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity
+            android:name=".NowPlayingActivity"
+            android:exported="false"
+            android:taskAffinity="local.tagent.android.music" />
+        <activity
+            android:name=".MusicSettingsActivity"
+            android:exported="false"
+            android:taskAffinity="local.tagent.android.music"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+
+        <!-- T-Music's own launcher icon, on by default; the player's settings turn it off and on (setComponentEnabledSetting). -->
+        <activity-alias
+            android:name=".TMusic"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_music"
+            android:label="@string/music_app_name"
+            android:roundIcon="@mipmap/ic_music"
+            android:targetActivity=".MusicActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- The playback (MusicService.kt): a Media3 MediaSessionService, so the system's media controls (notification, lock screen, headset and Bluetooth
+             buttons) find and control it. Exported with the session service's action, as Media3 documents; other apps that connect may control the playback but
+             not change the queue (MusicService.SessionCallback). -->
+        <service
+            android:name=".MusicService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+
+        <!-- A media button (a headset's or the car's play) while T-Music is not running: Media3 starts the service, which resumes the saved queue
+             (onPlaybackResumption). -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <!-- Starts the live connection again after the phone starts and after the app is updated. -->
         <receiver

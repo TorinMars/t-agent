@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The top app bar of T-Music's main screen: search over the whole library, the sort of the Songs tab, and the player's settings. -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/music_search"
+        android:icon="@drawable/ic_music_search"
+        android:title="@string/music_search"
+        app:actionViewClass="androidx.appcompat.widget.SearchView"
+        app:showAsAction="ifRoom|collapseActionView" />
+    <item
+        android:id="@+id/music_sort"
+        android:icon="@drawable/ic_music_sort"
+        android:title="@string/music_sort"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/music_settings"
+        android:icon="@drawable/ic_music_settings"
+        android:title="@string/music_settings"
+        app:showAsAction="never" />
+</menu>

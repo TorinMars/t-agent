@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rounded square behind a cover (8 dp corners, as cards); the cover is clipped to it. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/music_cover_empty" />
+    <corners android:radius="8dp" />
+</shape>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rounded square behind a cover in a list row or the mini player (4 dp corners at this size). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/music_cover_empty" />
+    <corners android:radius="4dp" />
+</shape>

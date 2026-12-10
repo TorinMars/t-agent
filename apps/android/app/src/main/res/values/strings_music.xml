@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T-Music, the music player of the app (docs/design/android-music.md). English only, like the rest of the app. -->
+<resources>
+    <string name="music_app_name" translatable="false">T-Music</string>
+    <string name="music_shortcut_short">Music</string>
+    <string name="music_shortcut_long">Open T-Music</string>
+    <string name="music_channel">Music playback</string>
+
+    <!-- App settings, the first level -->
+    <string name="settings_music">Music</string>
+    <string name="settings_music_line">Songs on this phone</string>
+    <string name="settings_music_not_allowed">Not allowed yet</string>
+    <string name="settings_music_playing">Playing: %1$s</string>
+
+    <!-- The library -->
+    <string name="music_tab_songs">Songs</string>
+    <string name="music_tab_albums">Albums</string>
+    <string name="music_tab_artists">Artists</string>
+    <string name="music_tab_playlists">Playlists</string>
+    <string name="music_search">Search</string>
+    <string name="music_search_hint">Songs, artists, albums</string>
+    <string name="music_sort">Sort songs</string>
+    <string name="music_sort_title">By title</string>
+    <string name="music_sort_added">By date added</string>
+    <string name="music_sort_artist">By artist</string>
+    <string name="music_settings">Player settings</string>
+    <string name="music_shuffle_all">Shuffle all</string>
+    <string name="music_unknown_artist">Unknown artist</string>
+    <string name="music_unknown_album">Unknown album</string>
+    <string name="music_a_song">A song</string>
+    <string name="music_loading">Reading the music on this phone…</string>
+    <string name="music_empty_library">There is no music on this phone.</string>
+    <string name="music_empty_permission">T-Music needs access to the music on this phone.</string>
+    <string name="music_allow_access">Allow access to music</string>
+    <string name="music_no_results">Nothing matches “%1$s”.</string>
+    <string name="music_permission_title">Your music</string>
+    <string name="music_permission_text">T-Music plays the songs stored on this phone. Android asks next whether it may read them; nothing leaves the phone.</string>
+    <string name="music_not_now">Not now</string>
+    <string name="music_continue">Continue</string>
+    <string name="music_lock_title">Unlock T-Music</string>
+    <plurals name="music_songs">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
+    <plurals name="music_albums">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
+
+    <!-- Playlists and favourites -->
+    <string name="music_favourites">Favourites</string>
+    <string name="music_favourites_empty">Songs you mark with the heart show here.</string>
+    <string name="music_playlist_empty">This playlist is empty. Add songs from their menu.</string>
+    <string name="music_new_playlist">New playlist</string>
+    <string name="music_rename_playlist">Rename playlist</string>
+    <string name="music_playlist_name">Name</string>
+    <string name="music_playlist_name_needed">Give the playlist a name.</string>
+    <string name="music_create">Create</string>
+    <string name="music_rename">Rename</string>
+    <string name="music_delete">Delete</string>
+    <string name="music_delete_playlist_title">Delete “%1$s”?</string>
+    <string name="music_delete_playlist_message">The playlist is removed from this phone. The songs stay.</string>
+    <string name="music_not_on_phone">Not on this phone</string>
+    <string name="music_play_all">Play</string>
+    <string name="music_shuffle">Shuffle</string>
+    <plurals name="music_missing">
+        <item quantity="one">%1$d song of this list is not on this phone.</item>
+        <item quantity="other">%1$d songs of this list are not on this phone.</item>
+    </plurals>
+
+    <!-- The song menu -->
+    <string name="music_more">More</string>
+    <string name="music_play_next">Play next</string>
+    <string name="music_add_to_queue">Add to queue</string>
+    <string name="music_add_to_playlist">Add to playlist…</string>
+    <string name="music_add_to_playlist_title">Add to playlist</string>
+    <string name="music_favourite">Favourite</string>
+    <string name="music_unfavourite">Remove from favourites</string>
+    <string name="music_go_to_album">Go to album</string>
+    <string name="music_go_to_artist">Go to artist</string>
+    <string name="music_details">Details</string>
+    <string name="music_remove_from_playlist">Remove from this list</string>
+    <string name="music_will_play_next">Plays next</string>
+    <string name="music_added_to_queue">Added to the queue</string>
+    <string name="music_added_to">Added to %1$s</string>
+    <string name="music_detail_title">Title: %1$s</string>
+    <string name="music_detail_artist">Artist: %1$s</string>
+    <string name="music_detail_album">Album: %1$s</string>
+    <string name="music_detail_track">Track: %1$s</string>
+    <string name="music_detail_length">Length: %1$s</string>
+    <string name="music_detail_format">Format: %1$s</string>
+    <string name="music_detail_size">Size: %1$s</string>
+    <string name="music_detail_bitrate">Bit rate: about %1$s kbit/s</string>
+    <string name="music_detail_path">File: %1$s</string>
+    <string name="music_detail_added">Added: %1$s</string>
+    <string name="music_drag">Drag to reorder</string>
+
+    <!-- Now playing -->
+    <string name="music_now_playing">Now playing</string>
+    <string name="music_nothing_playing">Nothing is playing</string>
+    <string name="music_play">Play</string>
+    <string name="music_pause">Pause</string>
+    <string name="music_next">Next</string>
+    <string name="music_seek">Position in the song</string>
+    <string name="music_previous">Previous</string>
+    <string name="music_shuffle_on">Shuffle is on</string>
+    <string name="music_shuffle_off">Shuffle is off</string>
+    <string name="music_repeat_off">Repeat is off</string>
+    <string name="music_repeat_all">Repeat all</string>
+    <string name="music_repeat_one">Repeat this song</string>
+    <string name="music_queue">Up next</string>
+    <string name="music_show_lyrics">Show lyrics</string>
+    <string name="music_show_cover">Show cover</string>
+    <string name="music_lyrics_looking">Looking for lyrics…</string>
+    <string name="music_no_lyrics">No lyrics</string>
+    <string name="music_play_now">Play now</string>
+    <string name="music_remove_from_queue">Remove from queue</string>
+    <plurals name="music_up_next">
+        <item quantity="one">Up next · %1$d song</item>
+        <item quantity="other">Up next · %1$d songs</item>
+    </plurals>
+    <string name="music_skipped_gone">%1$s is no longer on this phone and was skipped.</string>
+    <string name="music_skipped_unplayable">%1$s cannot be played and was skipped.</string>
+
+    <!-- The player's settings -->
+    <string name="music_settings_title">Player settings</string>
+    <string name="music_section_library">Library</string>
+    <string name="music_show_short">Show short audio</string>
+    <string name="music_show_short_detail">Also list sounds shorter than %1$d seconds, such as ringtones and voice notes.</string>
+    <string name="music_access">Access to music</string>
+    <string name="music_access_allowed">Allowed</string>
+    <string name="music_access_not_allowed">Not allowed</string>
+    <string name="music_change">Change</string>
+    <string name="music_section_lyrics">Lyrics</string>
+    <string name="music_lrc_files">Lyrics files (.lrc)</string>
+    <string name="music_lrc_none">No folder chosen</string>
+    <string name="music_lrc_some">A song\'s .lrc file is looked for in these folders</string>
+    <string name="music_lrc_folder_detail">T-Music may read this folder</string>
+    <string name="music_add_folder">Add folder</string>
+    <string name="music_remove">Remove</string>
+    <string name="music_folder_failed">Android did not keep access to that folder.</string>
+    <string name="music_lyrics_note">Lyrics come from the song file itself, or from a .lrc file with the same name beside it in a folder chosen here. T-Music never fetches lyrics from the internet.</string>
+    <string name="music_section_playlists">Playlists</string>
+    <string name="music_export">Export playlists</string>
+    <string name="music_export_detail">%1$d playlists and %2$d favourites, to one file</string>
+    <string name="music_export_action">Export</string>
+    <string name="music_import">Import playlists</string>
+    <string name="music_import_detail">Adds the playlists and favourites of an exported file</string>
+    <string name="music_import_action">Import</string>
+    <string name="music_exported">Playlists exported</string>
+    <string name="music_export_failed">The file could not be written.</string>
+    <string name="music_import_refused">Nothing was imported</string>
+    <string name="music_import_unreadable">The file could not be read.</string>
+    <string name="music_imported">Playlists imported</string>
+    <plurals name="music_imported_playlists">
+        <item quantity="one">%1$d playlist</item>
+        <item quantity="other">%1$d playlists</item>
+    </plurals>
+    <plurals name="music_imported_favourites">
+        <item quantity="one">%1$d favourite</item>
+        <item quantity="other">%1$d favourites</item>
+    </plurals>
+    <plurals name="music_imported_missing">
+        <item quantity="one">%1$d song is not on this phone; it shows dimmed in its list.</item>
+        <item quantity="other">%1$d songs are not on this phone; they show dimmed in their lists.</item>
+    </plurals>
+    <string name="music_playlists_note">Playlists and favourites are kept on this phone only and are not in Android\'s backup. Export them to keep a copy or to take them to another phone.</string>
+    <string name="music_section_home">Home screen</string>
+    <string name="music_show_icon">Show T-Music on the home screen</string>
+    <string name="music_show_icon_detail">Its own icon in the app list, which opens the music straight away</string>
+    <string name="music_offline_note">T-Music works without a connection, without signing in and without the engine. It does not use the internet.</string>
+</resources>

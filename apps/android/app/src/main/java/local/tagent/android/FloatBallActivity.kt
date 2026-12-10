@@ -160,9 +160,12 @@ class FloatBallActivity : SettingsScreen() {
             .show()
     }
 
-    /** An action's name in Settings: the drag sign's words, but "Open T-Agent" says both of its ways here. */
-    private fun settingWords(action: GestureAction): Int =
-        if (action == GestureAction.OPEN_APP) R.string.gesture_open_app_setting else MouseView.wordsOf(action)
+    /** An action's name in Settings: the drag sign's words, but "Open T-Agent" says both of its ways here, and "Open T-Music" says what it does. */
+    private fun settingWords(action: GestureAction): Int = when (action) {
+        GestureAction.OPEN_APP -> R.string.gesture_open_app_setting
+        GestureAction.OPEN_MUSIC -> R.string.gesture_open_music_setting
+        else -> MouseView.wordsOf(action)
+    }
 
     /** What the ball does, one short line per lane or tap that does something, made from the assignment; the long press always moves it. */
     private fun summary(a: GestureAssignment): String {

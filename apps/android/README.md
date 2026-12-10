@@ -54,11 +54,18 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/CoreProtect.kt` | Pure. The rules of the protect socket: only the core's UID and pid are answered, the answer byte, why a request is refused, the core's exit code for "no answer" |
 | `app/src/main/java/local/tagent/android/core/VpnRestore.kt` | Pure. The VPN coming back: the restore rule (start, ask or nothing), who sets and clears the wish, the wish of an older version, sticky while wanted, the limit on Android's restarts, the one wait for a network (`OnceWait`) |
 | `app/src/main/java/local/tagent/android/core/SelfRoute.kt` | Pure. T-Agent outside on this phone: whether T-Agent is inside, the lists with it outside, when the VPN starts again with it outside, the remembered version |
+| `app/src/main/java/local/tagent/android/core/MusicLibrary.kt` | Pure. T-Music's library: songs, albums and artists from MediaStore's rows, the short-audio filter (not music, under 30 s), the sorts, the search over title, artist and album (case and accents folded, any script) |
+| `app/src/main/java/local/tagent/android/core/MusicQueue.kt` | Pure. T-Music's queue: the list, the shuffled play order, the current song, repeat off / all / one, Play next, Add to queue, remove, reorder, a missing song skipped |
+| `app/src/main/java/local/tagent/android/core/MusicState.kt` | Pure. The queue's saved state (`queue.json`): the file format, a damaged file refused whole, songs that are gone left out on restore |
+| `app/src/main/java/local/tagent/android/core/MusicPlaylists.kt` | Pure. Playlists and favourites: the edits, the match of a saved song to the library (MediaStore id, path and size, then weaker keys), the export file and its strict import, the merge that loses nothing |
+| `app/src/main/java/local/tagent/android/core/MusicSettings.kt` | Pure. The player's settings of this phone (`tagent_music`): short audio, the sort, the permission asked, cover or lyrics |
+| `app/src/main/java/local/tagent/android/core/Lyrics.kt` | Pure. Lyrics: the LRC parser (several time tags on a line, the offset tag, word tags dropped), the line at a time, the text encodings of a .lrc file (BOM, UTF-16, UTF-8, GB18030, then Latin-1, detected) |
+| `app/src/main/java/local/tagent/android/core/EmbeddedLyrics.kt` | Pure. Lyrics inside a song file: ID3v2 USLT and SYLT, FLAC and Ogg Vorbis / Opus comments, MP4 `©lyr`; reads only the tag's bytes |
 | `app/src/main/java/local/tagent/android/MainActivity.kt` | The one screen of the app: the page, Connect, Not reachable, the lock cover, the pairing flow, failover, sign out, deep links |
 | `app/src/main/java/local/tagent/android/WebPage.kt` | The `WebView`: settings, navigation rule, the six bridge listeners, microphone and camera, file chooser (its own intent, several files, the camera, the clip of the answer), downloads, JavaScript dialogs, new windows |
 | `app/src/main/java/local/tagent/android/ScanActivity.kt` | The camera scan screen with the found-engine card and the live countdown (also shows a link from another app, without the camera) |
 | `app/src/main/java/local/tagent/android/SettingsScreen.kt` | The base of every App settings screen: the top app bar with Up, the MD2 rows (icon, switch, text button, progress), the one-field dialog, the call to the engine with the login cookie |
-| `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings, the first level: VPN, Skip ads, Floating ball, Notifications, Account and security, Service settings, About, each with its state in one line |
+| `app/src/main/java/local/tagent/android/SettingsActivity.kt` | App settings, the first level: VPN, Skip ads, Floating ball, Music, Notifications, Account and security, Service settings, About, each with its state in one line |
 | `app/src/main/java/local/tagent/android/NotificationsActivity.kt` | App settings › Notifications: the switch, Notification in the status bar (shown or hidden), the connection, battery and maker hints, the test notification, why the phone stays quiet, calls and the test call |
 | `app/src/main/java/local/tagent/android/SkipAdsActivity.kt` | App settings › Skip ads: the service, the rules on the engine (built-in, sets, import, export, convert, update), the counts and apps of this phone, the apps where skipping is off |
 | `app/src/main/java/local/tagent/android/FloatBallActivity.kt` | App settings › Floating ball: the service, Show the ball, the Status on the edge switch with the state in words (a tap opens Notifications or the VPN) and its two colours, the Gestures section (one row per gesture, a single-choice dialog of actions with the unavailable ones disabled and their reason, the fixed long press, Reset to defaults), Last selection |
@@ -106,6 +113,19 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/VpnSync.kt` | The VPN's calls to the engine with the login cookie: the profile (ETag), the apps (get, put) and the subscription (read, save, the profile address) |
 | `app/src/main/java/local/tagent/android/VpnRestorer.kt` | Brings the VPN back (`VpnRestore`'s rule on the phone's state): starts it without the person, or posts "Tap to turn the VPN back on"; the one network wait after a restore failed without a network |
 | `app/src/main/java/local/tagent/android/VpnController.kt` | The calls to the running core's controller on 127.0.0.1, and its streams (`/traffic`) for the VPN screen |
+| `app/src/main/java/local/tagent/android/MusicScreen.kt` | The base of T-Music's screens (`MusicScreen`) and their app lock (`MusicLock`): the connection to the playback while shown, the library watch, the mini player |
+| `app/src/main/java/local/tagent/android/MusicActivity.kt` | T-Music's main screen: the tabs Songs, Albums, Artists and Playlists, search, the sort, the permission flow and the empty states |
+| `app/src/main/java/local/tagent/android/MusicSongsActivity.kt` | The songs of an album, an artist, a playlist or the favourites: Play, Shuffle, reorder, remove, rename, delete; songs not on the phone dimmed |
+| `app/src/main/java/local/tagent/android/NowPlayingActivity.kt` | Now playing: the cover or the lyrics (timed lyrics follow the playback, a tap seeks), the seek bar, the controls, the heart, Up next |
+| `app/src/main/java/local/tagent/android/MusicSongMenu.kt` | A song's menu (Play next, Add to queue, Add to playlist, Favourite, Go to album or artist, Details) and the playlist dialogs |
+| `app/src/main/java/local/tagent/android/MusicRows.kt` | The rows of T-Music's lists (`MusicAdapter`) and their reordering by drag (`MusicDrag`) |
+| `app/src/main/java/local/tagent/android/MusicSettingsActivity.kt` | The player's settings: short audio, access to music, lyrics folders, Export and Import playlists, the T-Music launcher icon |
+| `app/src/main/java/local/tagent/android/MusicService.kt` | The playback service: a Media3 `MediaSessionService` (notification, lock screen, headset and Bluetooth buttons), the audio-only player that reads `content://` only, the covers for the session, the stop after a pause |
+| `app/src/main/java/local/tagent/android/MusicPlayback.kt` | The playback's state: the queue mirrored into the player, the actions of the screens, the saved state, a song that is gone skipped with one line |
+| `app/src/main/java/local/tagent/android/MusicLibrarySource.kt` | The library read from MediaStore (on a worker), the permission, and the content observer while a music screen is shown |
+| `app/src/main/java/local/tagent/android/MusicArt.kt` | The covers: read from MediaStore on two threads, kept in a small memory cache |
+| `app/src/main/java/local/tagent/android/MusicPlaylistStore.kt` | The playlists and favourites file of this phone (`files/music/playlists.json`, atomic writes) |
+| `app/src/main/java/local/tagent/android/LyricsFinder.kt` | Finds a song's lyrics: a `.lrc` file in a folder the person granted, else the song file's own tag; the folder grants |
 | `app/src/main/java/local/tagent/android/Platform.kt` | SharedPreferences adapter, the real health check, timer, small GET and the cancellable `HttpCall`, edge to edge setup |
 | `app/src/test/java/local/tagent/android/core/TestSupport.kt` | Pairing link builders and a fake clock, timers and health answers |
 | `app/src/test/java/local/tagent/android/core/EngineEventsTest.kt` | The engine's events: the tolerant parse (events beside notices, an unknown topic, an unknown notice kind), which are new, the topic → action table, the update's version check, and the VPN apply rule (screen on / off, VPN off, Apply now) |
@@ -149,6 +169,11 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/MihomoApiTest.kt` | Groups and delays, totals, rates, byte texts, encoded paths |
 | `app/src/test/java/local/tagent/android/core/LogTailTest.kt` | The log's last lines |
 | `app/src/test/java/local/tagent/android/core/CaptureTest.kt` | Capture rules and the configure payload, records, body previews (text, gzip, base64), the export, the UID questions |
+| `app/src/test/java/local/tagent/android/core/MusicLibraryTest.kt` | The short-audio filter, albums and artists, the sorts, the search (Chinese titles included) |
+| `app/src/test/java/local/tagent/android/core/MusicQueueTest.kt` | The queue in order and shuffled, repeat, Play next with shuffle, remove, reorder, a missing song, the saved state's round trip and its damaged file |
+| `app/src/test/java/local/tagent/android/core/MusicPlaylistsTest.kt` | Playlist edits, favourites, the id / path / size match, the export and import round trip, a bad import refused whole, the merge |
+| `app/src/test/java/local/tagent/android/core/LyricsTest.kt` | LRC files (several tags, offset, fractions, word tags, metadata), the line at a time, the encodings (UTF-8, UTF-16 with BOM, GBK) |
+| `app/src/test/java/local/tagent/android/core/EmbeddedLyricsTest.kt` | Lyrics in ID3v2.3 and 2.4 (USLT, SYLT, unsynchronisation), FLAC, Ogg Vorbis and MP4 built in the test, and damaged files |
 | `app/src/main/cpp/launcher.c`, `app/src/main/cpp/CMakeLists.txt` | The fd launcher (C, NDK): starts the VPN core with the tun descriptor left open for it |
 | `core/` | tagent-core, the VPN core (Go, GPL-3.0, its own `LICENSE` and `NOTICE`): mihomo pinned in `go.mod` and used unmodified, the capture (`capture/`, `tunhook/`), the control socket (`control/`), the UID client (`uid/`), the protect hook and its connection check (`protect/`), the trust store (`certs/`: Go's roots pointed at Android's CA store) |
 | `../../scripts/android-app/build-core.js` | Builds tagent-core for linux/arm64 before every build (cached by the hash of its source) and writes its licence notice (nothing of it is committed) |
@@ -157,7 +182,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `signing.properties` (optional, git-ignored) | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` of your release key |
 | `../../scripts/android-app/build.js` | Finds the JDK and the SDK, runs Gradle, copies the APK to `dist/` and writes `dist/t-agent.json` |
 
-The resources are in `app/src/main/res` (strings, the dark Material Design 2 theme, layouts, the vector icon: a white "T" on #1E2230).
+The resources are in `app/src/main/res` (strings, T-Music's strings in `strings_music.xml`, the dark Material Design 2 theme, layouts, the vector icons: a white "T" on #1E2230, and T-Music's white note on the same colour).
 
 ## Build
 

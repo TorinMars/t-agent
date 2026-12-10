@@ -222,6 +222,9 @@ object Notices {
     /** "Tap to turn the VPN back on": a restore after a restart or an update could not start the VPN without the person (cleared when it is on or turned off). */
     const val ID_VPN_RESTORE = 8
 
+    /** T-Music's media notification (MusicService: the cover, the title and the controls; "Playback" in docs/design/android-music.md). */
+    const val ID_MUSIC = 9
+
     /**
      * One notification per item: the same key gives the same id, so a new status of the item updates the notification instead of stacking another.
      * A notice without a key (a message, the test) gets an id of its own from its seq. Never one of the app's own ids.

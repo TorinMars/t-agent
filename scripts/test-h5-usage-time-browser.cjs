@@ -343,9 +343,6 @@ async function checkMemories(page, server, { touch, wide }) {
   assert.ok(server.requests.some(r => r.method === 'PATCH' && r.path === '/api/memories/n1' && JSON.parse(r.body).text === 'The tab group stays in the bar'));
   await press(page, touch, page.locator('.h5-memory[data-uid="n1"] .h5-memory-delete'));
   await page.locator('.h5-memory[data-uid="n1"]').waitFor({ state: 'detached' });
-  // Its capsule goes after the Undo time (a deletion while it shows would join its group: "2 deleted").
-  await page.clock.runFor(9000);
-  await page.locator('.h5-notice-capsule', { hasText: 'Note deleted' }).waitFor({ state: 'detached' });
   assert.ok(server.requests.some(r => r.method === 'POST' && r.path === '/api/memories/n1/undoable-delete'), 'deleted on the engine at once');
   await page.locator('.h5-notice-capsule', { hasText: 'Note deleted' }).locator('.h5-notice-action-button[data-action="Undo"]').click();
   await page.locator('.h5-memory[data-uid="n1"]').waitFor({ state: 'visible' });
@@ -353,6 +350,9 @@ async function checkMemories(page, server, { touch, wide }) {
   assert.ok(!server.requests.some(r => r.method === 'DELETE' && r.path === '/api/memories/n1'), 'never the plain delete');
   await press(page, touch, page.locator('.h5-memory[data-uid="n1"] .h5-memory-delete'));
   await page.locator('.h5-memory[data-uid="n1"]').waitFor({ state: 'detached' });
+  // Its capsule goes after the Undo time (a deletion while it shows would join its group: "2 deleted").
+  await page.clock.runFor(9000);
+  await page.locator('.h5-notice-capsule', { hasText: 'Note deleted' }).waitFor({ state: 'detached' });
   if (SHOTS) {
     await press(page, touch, page.locator('#h5-memories-kind-all'));
     await page.locator('#h5-memories-digest').waitFor();

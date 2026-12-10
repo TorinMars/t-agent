@@ -13,6 +13,7 @@ import {
   KIND_LABELS, PAGE_SIZE, durationText, failureOf, fetchLog, fetchRuns, logFileName, mergeRuns, moreAfterRefresh, oldestId, outcomeColor, outcomeText,
   refreshKey, runTime, showsLog, takeWantedLog,
 } from './attention-runs.mjs';
+import { REDUCED } from './motion.mjs';
 
 // The Runs section of the T-Attention edit view ("Run records" in docs/design/page-attention.md): the execution records of a task with a schedule or a
 // then-action, newest first, read from the item's own engine (`base`), 20 at a time ("Show more"). Each row: the outcome dot (a small spinner while it
@@ -107,7 +108,7 @@ function RunRow({ run, base, itemId, title, ui, open, onToggle }) {
         {log ? (
           <Button
             className="h5-attention-run-log" size="small" color="primary" aria-expanded={open} aria-controls={logId} onClick={() => onToggle(run.id)} sx={{ ...SMALL_BUTTON, ml: 'auto' }}
-            endIcon={<Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 120ms', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }}><Icon name="down" size={12} /></Box>}
+            endIcon={<Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 120ms', [REDUCED]: { transition: 'none' } }}><Icon name="down" size={12} /></Box>}
           >{t('Log')}</Button>
         ) : null}
       </Box>

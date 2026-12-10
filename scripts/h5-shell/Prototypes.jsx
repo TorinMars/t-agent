@@ -14,7 +14,6 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
-import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -31,13 +30,16 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { api, errorText, named, t } from './common.jsx';
+import { PulseBadge, api, errorText, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './prototype-icons.mjs';
 import { NAV_WIDTH } from './columns.mjs';
 import { overlay } from './Columns.jsx';
 import TextField from './TextField.jsx';
-import { TOUCH } from './theme.mjs';
+import { FadeThrough, TOUCH } from './theme.mjs';
+import { BottomSheet } from './BottomSheet.jsx';
+import { useReducedMotion, usePageMotion, usePresence, pageIn } from './motion.mjs';
+import { useListMotion } from './list-motion.mjs';
 import { copyText } from './copy-text.mjs';
 import {
   DEVICES, DEVICE_NAMES, POLL_MS, agoParts, countOpen, fitScale, flowOf, frameOf, groupComments, keepFlow, linkOf, pinPlace, reviseNotice, roundFraction, sessionFor, sessionName,
@@ -62,7 +64,6 @@ const PANEL_WIDTH = 360;
 const DEVICE_ICON = { phone: 'devicePhone', tablet: 'deviceTablet', desktop: 'desktop' };
 const DEVICE_WORD = { phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
 const SCREEN_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
-const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function agoText(iso) {
   const [kind, value] = agoParts(iso);
@@ -75,9 +76,12 @@ function agoText(iso) {
 const editedText = iso => tf('Edited {1}', agoText(iso));
 const screensText = count => (count === 1 ? t('1 screen') : tf('{1} screens', count));
 
+// A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("The page's own motion" in docs/design/page-motion.md).
 export function PrototypesPage({ state, ui }) {
-  if (!state.protoOpen) return null;
-  return <Prototypes state={state} ui={ui} />;
+  const shown = Boolean(state.protoOpen);
+  const [present, done] = usePresence(shown);
+  if (!present) return null;
+  return <Prototypes state={state} ui={ui} shown={shown} done={done} />;
 }
 
 // ---- The list of prototypes (polled while the page is shown) ----
@@ -108,8 +112,9 @@ function useSessions() {
   return { sessions, reload: load };
 }
 
-function Prototypes({ state, ui }) {
+function Prototypes({ state, ui, shown, done }) {
   const phone = !state.wide;
+  usePageMotion(shown, 'h5-protos', done, { enabled: !phone }); // a phone's page is a MUI modal: FadeThrough does it
   const list = useList();
   const { sessions, reload: reloadSessions } = useSessions();
   const [view, setView] = useState({ id: '', screen: '' }); // the prototype open in the viewer
@@ -121,6 +126,13 @@ function Prototypes({ state, ui }) {
   }, [target && target.seq]); // eslint-disable-line react-hooks/exhaustive-deps -- once per link
   const closeViewer = useCallback(() => { setView({ id: '', screen: '' }); void list.reload(); }, [list.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = Boolean(view.id);
+  // The viewer of a computer fades in over the list when it is opened from it (not with the page, which fades itself).
+  const settled = useRef(false);
+  useLayoutEffect(() => {
+    const el = !phone && open && settled.current ? document.getElementById('h5-proto-viewer') : null;
+    if (el) pageIn(el, { scale: false });
+    settled.current = true;
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- a computer's viewer only
   useEffect(() => {
     ui.set({ protoViewer: open });
     ui.actions.closePrototypeViewer = () => closeViewer();
@@ -129,7 +141,7 @@ function Prototypes({ state, ui }) {
   const closePage = () => ui.actions.closePrototypes();
   // Escape on a computer: the open viewer closes, then the page (a menu, a dialog or a popover open on top takes the key first).
   useEffect(() => {
-    if (phone) return undefined;
+    if (phone || !shown) return undefined;
     const onKey = event => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if ([...document.body.children].some(el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden'))) return;
@@ -137,7 +149,7 @@ function Prototypes({ state, ui }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phone, open, closeViewer]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [phone, shown, open, closeViewer]); // eslint-disable-line react-hooks/exhaustive-deps
   const openMadeIn = session => {
     const key = sourceKeyOf(session.instance_id, state.sources);
     if (!key || !ui.actions.openTerminalLink) { ui.notify(t('That session is not available here'), 'warning'); return; }
@@ -151,8 +163,8 @@ function Prototypes({ state, ui }) {
   if (phone) {
     return (
       <>
-        <Dialog id="h5-protos" data-surface="prototypes" open fullScreen onClose={closePage} aria-label={t('Prototypes')} sx={PHONE_ROOT} slotProps={{ paper: { sx: PAPER } }}>{listPage}</Dialog>
-        {open ? <Dialog id="h5-proto-viewer" data-surface="prototypes:viewer" open fullScreen onClose={closeViewer} aria-label={t('Prototype')} slotProps={{ paper: { sx: PAPER } }}>{viewer}</Dialog> : null}
+        <Dialog id="h5-protos" data-surface="prototypes" open={shown} fullScreen onClose={closePage} aria-label={t('Prototypes')} sx={PHONE_ROOT} slots={{ transition: FadeThrough }} slotProps={{ transition: { onExited: done }, paper: { sx: PAPER } }}>{listPage}</Dialog>
+        {open ? <Dialog id="h5-proto-viewer" data-surface="prototypes:viewer" open={shown} fullScreen onClose={closeViewer} aria-label={t('Prototype')} slotProps={{ paper: { sx: PAPER } }}>{viewer}</Dialog> : null}
       </>
     );
   }
@@ -166,8 +178,11 @@ function Prototypes({ state, ui }) {
 }
 
 // ---- The list ----
+const PROTO_MOTION = { rows: '.h5-proto-row[data-id]', key: el => el.dataset.id, quiet: '', scroller: '#h5-protos-scroll' };
 function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn }) {
   const { items, where, error } = list;
+  const rows = useRef(null);
+  useListMotion(rows, PROTO_MOTION); // a prototype that appears, goes or moves in the list (the poll, an agent's new one): "List motion" in docs/design/page-motion.md
   const engines = Array.isArray(state.sources) ? state.sources.filter(source => source && source.label !== undefined).length : 0;
   return (
     <>
@@ -177,7 +192,7 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
           <Typography id="h5-protos-title" variant="h6" component="h1" noWrap sx={{ flex: 1 }}>{t('Prototypes')}</Typography>
         </Toolbar>
       </AppBar>
-      <Box sx={{ flex: '1 1 auto', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+      <Box id="h5-protos-scroll" sx={{ flex: '1 1 auto', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
         <Box sx={{ maxWidth: 720, mx: 'auto', py: 1 }}>
           {error ? (
             <Alert id="h5-protos-error" severity="error" sx={{ mx: 2, my: 1 }} action={<Button color="inherit" size="small" onClick={() => void list.reload()}>{t('Retry')}</Button>}>{error}</Alert>
@@ -191,7 +206,7 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
             </Box>
           ) : null}
           {items && items.length ? (
-            <List id="h5-protos-list" disablePadding>
+            <List id="h5-protos-list" ref={rows} disablePadding>
               {items.map(item => {
                 const session = sessionFor(item.createdBy, sessions);
                 return (
@@ -200,9 +215,9 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
                       <ListItemIcon sx={{ minWidth: 0, color: 'text.secondary' }}><Icon name={DEVICE_ICON[item.device] || 'devicePhone'} size={24} /></ListItemIcon>
                       <ListItemText primary={item.title} secondary={`${screensText(item.screens)} · ${editedText(item.updatedAt)}`} slotProps={{ primary: { variant: 'subtitle1', noWrap: true }, secondary: { variant: 'body2', noWrap: true } }} />
                       {item.comments.open ? (
-                        <Badge className="h5-proto-count" badgeContent={item.comments.open} max={99} color="error" overlap="circular" sx={{ mr: 1, '& .MuiBadge-badge': { typography: 'caption', fontWeight: 500 } }}>
+                        <PulseBadge className="h5-proto-count" badgeContent={item.comments.open} max={99} color="error" overlap="circular" sx={{ mr: 1, '& .MuiBadge-badge': { typography: 'caption', fontWeight: 500 } }}>
                           <Box component="span" role="img" aria-label={item.comments.open === 1 ? t('1 open comment') : tf('{1} open comments', item.comments.open)} sx={{ display: 'inline-flex', color: 'text.secondary' }}><Icon name="comment" size={24} /></Box>
-                        </Badge>
+                        </PulseBadge>
                       ) : null}
                     </ListItemButton>
                     {session ? (
@@ -506,9 +521,9 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
           </Box>
         ) : null}
       </Box>
-      <Drawer id="h5-proto-sheet" anchor="bottom" open={sheetShown} onClose={() => setSheet(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { maxHeight: '75%', height: '75%', borderTopLeftRadius: 8, borderTopRightRadius: 8, backgroundImage: overlay(2) } } }}>
+      <BottomSheet id="h5-proto-sheet" open={sheetShown} onClose={() => setSheet(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { maxHeight: '75%', height: '75%', backgroundImage: overlay(2) } } }}>
         <CommentsPanel proto={proto} screens={screens} focus={focus} onShow={showComment} onReply={replyTo} onStatus={setStatus} onRevise={revise} asking={asking} session={session} onClose={() => setSheet(false)} sheet />
-      </Drawer>
+      </BottomSheet>
       <ComposeComment pending={pending && !overview ? pending : null} phone={phone} onCancel={() => setPending(null)} onSave={saveComment} />
       <SessionPicker open={pickerOpen} sessions={sessions} onClose={() => setPickerOpen(false)} onChoose={chosen => { setPickerOpen(false); void askAgent(chosen); }} />
     </>
@@ -519,7 +534,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
 const SHIFT = 24;
 function ScreenFrame({ frame, scale, screen, srcdoc, frameRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
   const desktop = frame.device === 'desktop';
-  const animation = direction === 'none' || reducedMotion() ? 'none' : `${direction === 'back' ? 'h5ProtoBack' : 'h5ProtoForward'} 220ms cubic-bezier(0.4, 0, 0.2, 1)`;
+  const reduced = useReducedMotion();
+  const animation = direction === 'none' || reduced ? 'none' : `${direction === 'back' ? 'h5ProtoBack' : 'h5ProtoForward'} 220ms cubic-bezier(0.4, 0, 0.2, 1)`;
   return (
     <Box sx={{ position: 'relative', flex: '0 0 auto', width: frame.outerWidth * scale, height: frame.outerHeight * scale }}>
       <Box className="h5-proto-frame" data-device={frame.device} data-scale={scale.toFixed(3)} data-width={frame.width} data-height={frame.height}
@@ -533,8 +549,7 @@ function ScreenFrame({ frame, scale, screen, srcdoc, frameRef, onLoad, direction
         ) : null}
         <Box className="h5-proto-screen-box" sx={{ position: 'absolute', left: frame.edge, top: frame.edge + frame.bar, width: frame.width, height: frame.height, overflow: 'hidden', bgcolor: '#fff', borderRadius: desktop ? '0 0 8px 8px' : `${frame.rounded - frame.edge}px`,
           '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
-          '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
-          '@media (prefers-reduced-motion: reduce)': { '& iframe': { animation: 'none !important' } } }}>
+          '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } } }}>
           {/* The screen: sandboxed (no allow-same-origin, no forms, no popups, no top navigation), the CSP of the srcdoc allows no network. */}
           <iframe key={`${screen.id}:${srcdoc.length}`} ref={frameRef} className="h5-proto-screen" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
             style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff', animation }} />
@@ -618,9 +633,11 @@ function CommentsPanel({ proto, screens, focus, onShow, onReply, onStatus, onRev
   const open = countOpen(comments);
   const resolved = comments.length - open;
   const groups = groupComments(comments, screens, filter);
+  const rows = useRef(null);
+  useListMotion(rows, { rows: '.h5-proto-comment[data-comment]', key: el => el.dataset.comment, quiet: `${proto ? proto.id : ''}\n${filter}` }); // a comment that comes, is resolved or reopened: the rows around it make room
   return (
     <Box className="h5-proto-comments" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', px: 2, pt: 1.5, flex: '0 0 auto' }}>
+      <Box data-sheet-grip={sheet ? '' : undefined} sx={{ display: 'flex', alignItems: 'center', px: 2, pt: 1.5, flex: '0 0 auto' }}>
         <Typography variant="h6" component="h2" sx={{ flex: 1 }}>{t('Comments')}</Typography>
         {onClose ? <IconButton id="h5-proto-sheet-close" edge="end" onClick={onClose} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton> : null}
       </Box>
@@ -628,7 +645,7 @@ function CommentsPanel({ proto, screens, focus, onShow, onReply, onStatus, onRev
         <Tab id="h5-proto-tab-open" value="open" label={tf('Open ({1})', open)} sx={{ textTransform: 'none', minHeight: 48 }} />
         <Tab id="h5-proto-tab-resolved" value="resolved" label={tf('Resolved ({1})', resolved)} sx={{ textTransform: 'none', minHeight: 48 }} />
       </Tabs>
-      <Box sx={{ flex: '1 1 auto', overflowY: 'auto', minHeight: 0 }}>
+      <Box ref={rows} sx={{ flex: '1 1 auto', overflowY: 'auto', minHeight: 0 }}>
         {!groups.length ? (
           <Typography id="h5-proto-comments-empty" variant="body2" color="text.secondary" sx={{ p: 3, textAlign: 'center' }}>
             {filter === 'open' ? t('No open comments. Tap a screen to add one.') : t('No resolved comments yet.')}
@@ -714,7 +731,7 @@ function ComposeComment({ pending, phone, onCancel, onSave }) {
     </Box>
   );
   if (phone) {
-    return <Drawer id="h5-proto-compose-sheet" anchor="bottom" open onClose={onCancel} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { borderTopLeftRadius: 8, borderTopRightRadius: 8, backgroundImage: overlay(2), pb: 'env(safe-area-inset-bottom)' } } }}>{form}</Drawer>;
+    return <BottomSheet id="h5-proto-compose-sheet" open onClose={onCancel} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { backgroundImage: overlay(2), pb: 'env(safe-area-inset-bottom)' } } }}>{form}</BottomSheet>;
   }
   return (
     <Popover id="h5-proto-compose-popover" open={Boolean(anchor)} anchorEl={anchor} onClose={onCancel} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}

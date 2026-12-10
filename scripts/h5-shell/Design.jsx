@@ -12,7 +12,6 @@ import MenuItem from '@mui/material/MenuItem';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import useMediaQuery from '@mui/material/useMediaQuery';
 import { named, t, useShared } from './common.jsx';
 import { writeShared } from './shared-store.mjs';
 import { Icon } from './Icons.jsx';
@@ -27,6 +26,7 @@ import { ImageViewer } from './ImageViewer.jsx';
 import { collectItems, indexOfElement } from './viewer-nav.mjs';
 import { scrollKey, scrollMemory } from './scroll-memory.mjs';
 import { DIALOG_RADIUS } from './theme.mjs';
+import { SPRING_EASING, SPRING_MS, prefersReducedMotion, useReducedMotion } from './motion.mjs';
 
 // The Markdown renderer the app ships (the /share/:token pages use the same files). They are loaded the first time the sheet shows a
 // document, from this server; mermaid (about 5 MB) only when the document has a diagram. Keep the versions in step with scripts/vendor-libs.json.
@@ -221,7 +221,7 @@ export function useSwipeUp(onClose) {
     const speed = d.dy / Math.max(1, performance.now() - d.t); // px per ms
     node.style.transition = '';
     if (d.dy > node.offsetHeight * 0.25 || (speed > 0.6 && d.dy > 40)) { onClose(); return; } // the closing slide starts from here
-    node.style.transition = 'transform 200ms cubic-bezier(0, 0, 0.2, 1)';
+    node.style.transition = prefersReducedMotion() ? 'none' : `transform ${SPRING_MS}ms ${SPRING_EASING}`; // no spring with reduced motion
     node.style.transform = 'none';
   };
   return { onTouchStart, onTouchMove, onTouchEnd, onTouchCancel: onTouchEnd };
@@ -272,7 +272,7 @@ export function DesignSheet({ state, ui }) {
   const design = state.design;
   const open = Boolean(design && design.open);
   const wide = Boolean(state.wide); // only the outline (a column, or a drawer on a narrow screen) and the handle differ by width
-  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const reduced = useReducedMotion();
   const [node, setNode] = useState(null); // the content box; it is mounted again each time the sheet opens, so the document is drawn again
   const [render, setRender] = useState({ status: 'idle' }); // the rendering of a loaded document: idle | rendering | done | failed
   const [outline, setOutline] = useState([]); // the h1-h3 headings of the rendered Markdown: [{ id, level, text }]
@@ -592,7 +592,7 @@ export function DesignSheet({ state, ui }) {
       {!wide && hasOutline ? (
         // A narrow screen: the outline is a drawer from the right, over the sheet (a modal of its own: Escape, a tap beside it and the back button close it).
         <Drawer
-          anchor="right" open={listOpen} onClose={() => setListOpen(false)} transitionDuration={reduced ? 0 : undefined} ModalProps={{ disableScrollLock: true }}
+          anchor="right" open={listOpen} onClose={() => setListOpen(false)} ModalProps={{ disableScrollLock: true }}
           slotProps={{ paper: { id: 'h5-design-outline-panel', role: 'dialog', 'aria-labelledby': 'h5-design-outline-title', sx: { width: 'min(86vw, 360px)', backgroundImage: 'none', display: 'flex', flexDirection: 'column', overflow: 'hidden', pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
         >
           <Box sx={SHEET_HEADER_SX}>
@@ -607,7 +607,7 @@ export function DesignSheet({ state, ui }) {
   );
   return (
     <Drawer
-      anchor="top" id="h5-design-sheet" open={open} onClose={(event, reason) => (reason === 'backdropClick' ? closeAll() : close())} transitionDuration={reduced ? 0 : undefined}
+      anchor="top" id="h5-design-sheet" open={open} onClose={(event, reason) => (reason === 'backdropClick' ? closeAll() : close())}
       // closeAfterTransition off: a closed sheet leaves MUI's stack of modals at once, not when its slide ends, so a file of the tree opened while the
       // sheet still slides away (Files, then the tree's Design document at once) is the top modal again and Escape closes it, not the tree under it.
       ModalProps={{ disableScrollLock: true, closeAfterTransition: false }}

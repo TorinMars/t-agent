@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
+import { REDUCED, prefersReducedMotion as reducedMotion } from './motion.mjs';
 
 // Sorting a list by dragging its rows (`useListDrag`), shared by the task list and its sessions (TaskDrawer.jsx, where the behaviour is described) and by
 // the T-Attention list (Attention.jsx). A spec says what differs (see TASK_DRAG in TaskDrawer.jsx): `rows`, `key`, `group`, `row`, `peers`, `head`,
@@ -14,7 +15,6 @@ const EDGE_PX = 40;
 const MAX_SCROLL_PX = 14;
 export const SHIFT_MS = 180; // the rows sliding out of the way, and to their new places after an order change
 export const SETTLE_MS = 160; // the floating copy settling into the slot
-export const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const slide = (node, y, ms) => {
   node.style.transition = ms ? `transform ${ms}ms ease-out` : 'none';
   node.style.transform = y ? `translate3d(0, ${y}px, 0)` : '';
@@ -432,5 +432,5 @@ export const DRAG_SX = theme => ({
   '& .h5-task-float-over .h5-task-float-body': { opacity: 0.55 },
   '& .h5-task-float-lifted': { transform: 'scale(1.02)', boxShadow: `${theme.shadows[8]}, 0 0 0 1px ${alpha(theme.palette.primary.main, 0.35)}` },
   '& .h5-task-float .h5-device-tag': { borderColor: 'currentColor', borderStyle: 'solid', boxShadow: theme.shadows[4] },
-  '@media (prefers-reduced-motion: reduce)': { '& .h5-task-float-body': { transition: 'none' } },
+  [REDUCED]: { '& .h5-task-float-body': { transition: 'none' } },
 });

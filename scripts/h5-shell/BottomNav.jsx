@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
-import { t } from './common.jsx';
+import { PulseBadge, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './Columns.jsx';
 import { phoneDestinations, phoneView, railKey } from './columns.mjs';
@@ -136,9 +135,9 @@ export function BottomNav({ ui }) {
         return (
           <ButtonBase key={item.view} id={id} className="h5-bnav-item" data-view={item.view} data-action={attention ? 'attention' : undefined}
             aria-current={current ? 'page' : undefined} aria-label={name} title={attention ? name : undefined} onClick={() => choosePhoneView(ui, item.view)} sx={ITEM_SX(current)}>
-            <Badge className={attention ? 'h5-attention-badge' : sessions ? 'h5-waiting-badge' : undefined} badgeContent={badge || undefined} max={99} color="error" invisible={!badge} overlap="circular" sx={BADGE_SX}>
+            <PulseBadge className={attention ? 'h5-attention-badge' : sessions ? 'h5-waiting-badge' : undefined} badgeContent={badge || undefined} max={99} color="error" invisible={!badge} overlap="circular" sx={BADGE_SX}>
               <Icon name={item.icon} size={24} />
-            </Badge>
+            </PulseBadge>
             <Box component="span" className="h5-bnav-label" aria-hidden="true" sx={theme => ({ ...theme.typography.caption, fontWeight: 500, lineHeight: '16px', letterSpacing: '0.4px' })}>{label}</Box>
           </ButtonBase>
         );

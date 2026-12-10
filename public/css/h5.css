@@ -23,6 +23,25 @@ body { -webkit-text-size-adjust: 100%; }
 .h5-sheet-panel { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 .h5-menu-panel { padding-bottom: max(12px, env(safe-area-inset-bottom)) !important; }
 
+/* Reduced motion, the global rule ("Motion" in docs/design/page-motion.md). With the system's "reduce motion" on, no transition and no CSS
+   animation of the page moves: they end at once (their end state, and `animationend` still fires). The page's code asks scripts/h5-shell/motion.mjs,
+   the only other place that reads the setting (test/reduced-motion.test.js), and MUI's own motion goes with the theme (theme.mjs `themeFor`).
+   Named exceptions, where the motion carries the meaning or is not ours to stop:
+   - [data-motion="keep"]: an element that handles the setting itself and keeps only a short opacity fade (theme.mjs `SoftFade` on dialogs, menus,
+     sheets and their scrims; the notices; the sheets' drag, which follows the finger: direct manipulation is not animation);
+   - .MuiCircularProgress-root and .nb-spinner: a spinner keeps turning (the notebook's slower), it is what says "working";
+   - the terminal (.xterm): its cursor blinks as the person set it. */
+@media (prefers-reduced-motion: reduce) {
+  :not([data-motion="keep"], .MuiCircularProgress-root, .nb-spinner, .xterm, .xterm *),
+  :not([data-motion="keep"], .MuiCircularProgress-root, .nb-spinner, .xterm, .xterm *)::before,
+  :not([data-motion="keep"], .MuiCircularProgress-root, .nb-spinner, .xterm, .xterm *)::after {
+    transition-duration: 0s !important; transition-delay: 0s !important;
+    animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  html .nb-spinner { animation-duration: 3s; }
+}
+
 /* --h5-height follows the visual viewport so the on-screen keyboard pushes the keys up instead of covering them. */
 .h5-app { position: fixed; inset: 0 0 auto 0; width: 100%; background: var(--h5-bg); height: var(--h5-height, 100dvh); display: flex; flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
@@ -52,15 +71,18 @@ body { -webkit-text-size-adjust: 100%; }
 .h5-empty { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; padding: 24px; color: var(--h5-muted); text-align: center; }
 
 /* The translate box and the microphone (the box is a plain textarea that voice-input.js and h5.js write to). */
-.h5-translate-input.translating { animation: h5-pulse 1.2s ease-in-out infinite; }
+/* While a translation is made (the box) and while the microphone listens: a glow that pulses. The glow is drawn once on a pseudo element and only its
+   opacity changes, which the compositor draws alone ("Motion" in docs/design/page-motion.md); the loop ends with the work. */
+.h5-translate-input.translating::after, .h5-voice.listening::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 8px 1px rgba(144, 202, 249, .6); opacity: 0; animation: h5-glow .6s ease-in-out infinite alternate; }
+.h5-voice.listening::after { box-shadow: 0 0 8px 1px rgba(229, 72, 77, .75); }
+@keyframes h5-glow { to { opacity: 1; } }
 .h5-translate-input textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* the hint stays on one line on a narrow phone */
 .h5-voice { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
-.h5-voice.listening { color: #e5484d; animation: h5-voice-pulse 1.2s ease-in-out infinite; }
+.h5-voice.listening { color: #e5484d; position: relative; }
 /* Voice input turned off in Settings (voice-input.js sets the attribute): no microphone anywhere (the other tools share the free room). */
 html[data-voice-off] .h5-voice { display: none !important; }
-@keyframes h5-voice-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); } 50% { box-shadow: 0 0 8px 1px rgba(229, 72, 77, .75); } }
-@media (prefers-reduced-motion: reduce) { .h5-voice.listening { animation: none; box-shadow: 0 0 6px 1px rgba(229, 72, 77, .6); } .h5-translate-input.translating { animation: none; } }
-@keyframes h5-pulse { 50% { box-shadow: 0 0 8px 1px rgba(144, 202, 249, .6); } }
+@media (prefers-reduced-motion: reduce) { .h5-voice.listening::after, .h5-translate-input.translating::after { animation: none; opacity: .8; } }
 .h5-keys { user-select: none; -webkit-user-select: none; }
 
 /* A shell notebook (h5.js `showNotebook`; the view's own styles come with its bundle, scripts/notebook/notebook.css): over the terminal area, its top and height set by fitNotebookView. */
@@ -138,7 +160,8 @@ html[data-listen-bar] #h5-attention-sheet > .h5-attention-panel[role="complement
    text and the buttons do not fit on one line (a phone), the buttons wrap to a second line at the right and the preview keeps the whole width.
    It appears once with a short slide from the top and one highlight pulse (the ring of `::after`); nothing repeats, and reduced motion turns both off. */
 .h5-clipboard-bar { position: absolute; top: 8px; left: 8px; right: 8px; margin-inline: auto; width: fit-content; max-width: min(640px, 100% - 16px); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 2px; padding: 6px 6px 6px 12px; border-radius: 14px; box-sizing: border-box; animation: h5-clipboard-in .24s cubic-bezier(.2, .7, .2, 1) both; }
-.h5-clipboard-bar::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; animation: h5-clipboard-pulse .9s ease-out .24s 1 both; }
+.h5-clipboard-bar::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 3px var(--h5-clipboard-ring, #90caf9);
+  animation: h5-clipboard-pulse .6s cubic-bezier(0, 0, .2, 1) .24s 1 both; } /* one ring that grows and fades: transform and opacity */
 .h5-clipboard-icon { flex: none; display: inline-flex; align-self: flex-start; margin-top: 3px; }
 .h5-clipboard-body { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .h5-clipboard-title { font-size: 12px; line-height: 1.35; font-weight: 600; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -149,7 +172,7 @@ html[data-listen-bar] #h5-attention-sheet > .h5-attention-panel[role="complement
 .h5-clipboard-bar ~ .h5-open-link-bar { top: 104px; }
 .h5-open-link-more { font-weight: 400; opacity: .86; }
 @keyframes h5-clipboard-in { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: none; } }
-@keyframes h5-clipboard-pulse { from { box-shadow: 0 0 0 0 var(--h5-clipboard-ring, #90caf9); } to { box-shadow: 0 0 0 12px transparent; } }
+@keyframes h5-clipboard-pulse { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(1.04, 1.3); } }
 /* The countdown: a 3px line along the bottom edge (clipped to the bar's rounded corners) that shrinks to nothing over the bar's ttl (the
    duration is set inline). Full and still while the user holds the bar; hidden with reduced motion (the bar still hides on time). */
 .h5-clipboard-timer { position: absolute; inset: 0; border-radius: 13px; overflow: hidden; pointer-events: none; }

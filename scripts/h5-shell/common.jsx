@@ -1,10 +1,12 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import Alert from '@mui/material/Alert';
+import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import { agentMark } from './agent-mark.mjs';
 import { onShared, readShared } from './shared-store.mjs';
 import { coreFetch } from './core-fetch.mjs';
+import { arrive, usePulse } from './motion.mjs';
 
 export const t = text => (typeof I18n !== 'undefined' ? I18n.t(text) : text);
 // The one confirm dialog of the page (Confirm.jsx, entry.jsx `ui.confirm`): `await confirmAsk({ title, body, confirmLabel, destructive })` is true when the
@@ -90,4 +92,26 @@ export function Pill({ label, tone = 'default', filled = false, onClick, sx, ...
   };
   if (!onClick) return <Box component="span" sx={look} {...props}>{label}</Box>;
   return <ButtonBase onClick={onClick} sx={{ ...look, '&:hover': { filter: 'brightness(1.15)' }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: 2 } }} {...props}>{label}</ButtonBase>;
+}
+
+// MUI's Badge whose count pulses once when it changes from one number to another ("The page's own motion" in docs/design/page-motion.md); its
+// appearing and going are MUI's own. The count badges of the navigation and of the phone's Tasks button.
+export function PulseBadge({ badgeContent, ...props }) {
+  const ref = useRef(null);
+  usePulse(() => ref.current && ref.current.querySelector('.MuiBadge-badge'), Number(badgeContent) || 0);
+  return <Badge ref={ref} badgeContent={badgeContent} {...props} />;
+}
+
+// A part that opens and closes in place (More options, Advanced): instead of MUI's Collapse, which animates the height (a layout every frame), the
+// room is made at once and the content fades in; it closes at once ("The page's own motion" in docs/design/page-motion.md). Closed, it stays mounted
+// but hidden unless `unmountOnExit`.
+export function Reveal({ in: open, unmountOnExit = false, children, ...props }) {
+  const ref = useRef(null);
+  const was = useRef(open);
+  useLayoutEffect(() => {
+    if (open && !was.current && ref.current) arrive(ref.current);
+    was.current = open;
+  }, [open]);
+  if (!open && unmountOnExit) return null;
+  return <Box ref={ref} hidden={!open} {...props}>{children}</Box>;
 }

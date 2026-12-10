@@ -1,6 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
 import CssBaseline from '@mui/material/CssBaseline';
-import { ThemeProvider } from '@mui/material/styles';
 import { Notice } from './Notice.jsx';
 import { ConfirmDialog } from './Confirm.jsx';
 import { Header } from './Header.jsx';
@@ -13,7 +12,7 @@ import { ListenDock } from './ListenDock.jsx';
 import { PhoneAppGate } from './PhoneAppGate.jsx';
 import { measureTerminalBox, trackTerminalBox } from './terminal-box.mjs';
 import { TermMenu } from './TermMenu.jsx';
-import { theme } from './theme.mjs';
+import { PageTheme } from './PageTheme.jsx';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
@@ -110,7 +109,7 @@ export function App({ ui }) {
   // The top sheets line up with the terminal area on a wide screen (terminal-box.mjs). It always runs, so a sheet has the right place from its first frame.
   useLayoutEffect(() => trackTerminalBox(), []);
   return (
-    <ThemeProvider theme={theme}>
+    <PageTheme>
       <CssBaseline />
       <div className="h5-app" id="h5-app" inert={tasksModal}>
         <Header ui={ui} />
@@ -154,6 +153,6 @@ export function App({ ui }) {
       <Part ui={ui} keys={NOTICE_KEYS} part={Notice} />
       {/* Inside a phone app signed in to an engine that is not the main one: a screen over everything (PhoneAppGate.jsx). */}
       <PhoneAppGate />
-    </ThemeProvider>
+    </PageTheme>
   );
 }

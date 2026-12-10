@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Badge from '@mui/material/Badge';
+import { usePulse } from './motion.mjs';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Divider from '@mui/material/Divider';
@@ -13,7 +14,7 @@ import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import { alpha } from '@mui/material/styles';
-import { Pill, named, t } from './common.jsx';
+import { Pill, PulseBadge, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { Dot, overlay, useShownKind, useShownState } from './Columns.jsx';
 import { AGENT_NAMES, STATE_WORDS, WAITING_WORDS, stateWord } from './columns.mjs';
@@ -112,7 +113,7 @@ export function Header({ ui }) {
         ) : (
           <IconButton id="h5-open-tasks" className="h5-task-button" {...named(t('Tasks'))} aria-expanded={state.tasksOpen} aria-haspopup="dialog" aria-controls="h5-tasks"
             onClick={() => ui.actions.openTasks()}>
-            <Badge className="h5-waiting-badge" badgeContent={state.waiting} max={99} color="error" invisible={!state.waiting} overlap="circular" sx={WAITING_BADGE_SX}><Icon name="menu" size={22} /></Badge>
+            <PulseBadge className="h5-waiting-badge" badgeContent={state.waiting} max={99} color="error" invisible={!state.waiting} overlap="circular" sx={WAITING_BADGE_SX}><Icon name="menu" size={22} /></PulseBadge>
           </IconButton>
         )}
         {wide ? (
@@ -245,8 +246,10 @@ const NOTEBOOK_ITEMS = [['rename', 'Rename', 'edit'], ['download', 'Download .ip
 
 // The parts that show the live state of the session (running / needs you / idle, Columns.jsx `useShownState`) subscribe to it themselves, so an
 // activity push draws them only when that state changes and never the header.
+const becameWaiting = (now, before) => now === 'waiting' && before !== 'waiting';
 function StateDot({ ui }) {
   const state = useShownState(ui) || 'idle';
+  usePulse(() => document.querySelector('.h5-header-dot'), state, becameWaiting); // the shown session starts to need the person: one pulse
   return <Dot state={state} className="h5-header-dot" />;
 }
 // Computer: the agent and "running" in a caption after the names (as a column header shows the agent), or a "Needs you" chip ("Needs selection" /
@@ -366,8 +369,8 @@ const SWITCH_ROW = { minHeight: 44, maxWidth: 320, whiteSpace: 'normal', alignIt
 // The look of an MD2 switch (a 34 x 14 track, a 20px thumb; on: the primary colour) drawn by one span: MUI's Switch is not in the first screen.
 const SWITCH = theme => ({
   position: 'relative', flex: '0 0 auto', ml: 2, width: 34, height: 14, borderRadius: 7, bgcolor: alpha(theme.palette.common.white, 0.3),
-  '&::after': { content: '""', position: 'absolute', top: -3, left: 0, width: 20, height: 20, borderRadius: '50%', bgcolor: 'grey.300', boxShadow: 1, transition: 'left 150ms' },
-  '&[data-on]': { bgcolor: alpha(theme.palette.primary.main, 0.5), '&::after': { left: 14, bgcolor: 'primary.main' } },
+  '&::after': { content: '""', position: 'absolute', top: -3, left: 0, width: 20, height: 20, borderRadius: '50%', bgcolor: 'grey.300', boxShadow: 1, transition: 'transform 150ms' },
+  '&[data-on]': { bgcolor: alpha(theme.palette.primary.main, 0.5), '&::after': { transform: 'translateX(14px)', bgcolor: 'primary.main' } },
 });
 const WIDE_CHOICES = [200, 500, 1000, 2000]; // public/js/terminal-gestures.js `WIDE_CHOICES`
 // The current width in words: the phone's menu item and the computer's switch say it ("Terminal width: 160 columns").

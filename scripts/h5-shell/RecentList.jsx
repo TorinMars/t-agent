@@ -6,7 +6,7 @@
 // the caption empties the list except the shown session. The search field and the filter chips of the list apply here too (`filterRecent`), and
 // the chips count the sessions of this list (`onCounts`). A lazy chunk of its own (screen-recent.jsx, lazy-screens.jsx `RecentScreen`), loaded when
 // the tab is first reached, so the first screen does not carry it. The row itself is RecentRow.jsx, shared with the Recent sessions sheet (Switcher.jsx).
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
@@ -18,7 +18,9 @@ import { nextWaitingRow } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { TOUCH } from './theme.mjs';
 import { useStore } from './use-store.mjs';
+import { useListMotion } from './list-motion.mjs';
 
+const RECENT_MOTION = quiet => ({ rows: '.h5-recent-row[data-key]', key: el => el.dataset.key, quiet, scroller: '#h5-recent-list' });
 // What the tab reads; it is drawn only while the tab is shown (the By task tab reads none of it).
 const RECENT = state => ({ recent: state.recent, shownTarget: state.shownTarget, taskList: state.taskList, activity: state.terminalActivity, attention: state.attention, waitSince: state.waitSince, waitNames: state.waitNames });
 
@@ -41,6 +43,10 @@ export function RecentList({ ui, query, filter, rename, onCounts }) {
   const counts = recentCounts(all);
   useEffect(() => { onCounts(counts); }, [counts.running, counts.pending]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = filterRecent(all, query, filter);
+  // A session that comes to the top, is removed or comes back moves the way the task list's rows do ("List motion" in docs/design/page-motion.md);
+  // a search or a filter changes the list at once.
+  const listRef = useRef(null);
+  useListMotion(listRef, RECENT_MOTION(`${query}\n${filter}`));
   const total = all.length;
   const note = state.taskList && state.taskList.note;
   if (note && !total) return <Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{t(note)}</Typography>;
@@ -63,7 +69,7 @@ export function RecentList({ ui, query, filter, rename, onCounts }) {
         ) : null}
       </Box>
       {rows.length ? (
-        <Box component="ul" aria-labelledby="h5-recent-caption" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        <Box component="ul" ref={listRef} aria-labelledby="h5-recent-caption" sx={{ position: 'relative', listStyle: 'none', m: 0, p: 0 }}>
           {rows.map(row => {
             const renaming = rename && rename.rename && rename.rename.task === row.ref && rename.rename.kind === 'terminal' && String(rename.rename.id) === row.terminalId ? rename : null;
             return <RecentRow key={row.key} row={row} when={whenText(row, now)} ui={ui} rename={renaming} />;

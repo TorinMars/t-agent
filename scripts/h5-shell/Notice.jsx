@@ -15,9 +15,8 @@ import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { LONG_TEXT, createTimers, durationFor, layout, newest, splitError, timeText } from './notices-model.mjs';
+import { REDUCED, prefersReducedMotion as reduced } from './motion.mjs';
 
-const REDUCED = '@media (prefers-reduced-motion: reduce)';
-const reduced = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const slideDown = keyframes({ from: { transform: 'translateY(-140%)', opacity: 0.4 }, to: { transform: 'none', opacity: 1 } });
 const slideLeft = keyframes({ from: { transform: 'translateX(32px)', opacity: 0 }, to: { transform: 'none', opacity: 1 } });
 const popIn = keyframes({ from: { transform: 'translateY(-24px) scale(0.92)', opacity: 0 }, to: { transform: 'none', opacity: 1 } });
@@ -153,7 +152,7 @@ function Banner({ notice, now, expanded, leaving, role, axis, onOpen, onDismiss,
   const gesture = useGesture({ axis, onTap: () => onOpen(notice), onDismiss: () => onDismiss(notice.id), onExpand: () => onExpand(notice.id) });
   return (
     <Box
-      className={`h5-notice h5-notice-event h5-notice-banner${notice.actions.length ? ' h5-notice-action' : ''}${className ? ` ${className}` : ''}`} data-notice-id={notice.id} data-kind={notice.kind}
+      className={`h5-notice h5-notice-event h5-notice-banner${notice.actions.length ? ' h5-notice-action' : ''}${className ? ` ${className}` : ''}`} data-notice-id={notice.id} data-kind={notice.kind} data-motion="keep"
       data-expanded={expanded ? 'true' : undefined} data-leaving={leaving ? 'true' : undefined} role={role} {...gesture.bind} onMouseDown={keepFocus.onMouseDown} style={gesture.style}
       sx={theme => ({
         ...material(theme), pointerEvents: 'auto', position: 'relative', display: 'flex', gap: 1.5, alignItems: 'flex-start', p: 1.25, borderRadius: `${theme.notices.radius.banner}px`,
@@ -193,14 +192,14 @@ function Card({ notice, now, leaving, role, onOpen, onDismiss, onRun }) {
   const actions = notice.actions;
   return (
     <Box
-      className={`h5-notice h5-notice-event h5-notice-card${actions.length ? ' h5-notice-action' : ''}`} data-notice-id={notice.id} data-kind={notice.kind} data-leaving={leaving ? 'true' : undefined} role={role}
+      className={`h5-notice h5-notice-event h5-notice-card${actions.length ? ' h5-notice-action' : ''}`} data-notice-id={notice.id} data-kind={notice.kind} data-motion="keep" data-leaving={leaving ? 'true' : undefined} role={role}
       onClick={() => onOpen(notice)} {...keepFocus}
       sx={theme => ({
         ...material(theme), pointerEvents: 'auto', position: 'relative', flex: '0 0 auto', p: 1.5, borderRadius: `${theme.notices.radius.card}px`, cursor: notice.open ? 'pointer' : 'default',
         animation: `${slideLeft} 0.28s cubic-bezier(0.2, 0.9, 0.3, 1)`, [REDUCED]: { animation: `${fade} 0.18s` },
         '&[data-leaving="true"]': { animation: `${fadeOut} ${LEAVE_MS}ms forwards`, pointerEvents: 'none' },
         '& .h5-notice-close': { opacity: 0 }, '&:hover .h5-notice-close, &:focus-within .h5-notice-close': { opacity: 1 },
-        '& .h5-notice-buttons': { maxHeight: 0, opacity: 0, overflow: 'hidden', mt: 0, transition: 'max-height 0.15s, opacity 0.15s, margin 0.15s', [REDUCED]: { transition: 'none' } },
+        '& .h5-notice-buttons': { maxHeight: 0, opacity: 0, overflow: 'hidden', mt: 0, transition: 'opacity 0.15s', [REDUCED]: { transition: 'none' } }, // the room comes at once, the buttons fade in
         '&:hover .h5-notice-buttons, &:focus-within .h5-notice-buttons': { maxHeight: 40, opacity: 1, mt: 1, overflow: 'visible' },
       })}
     >
@@ -255,7 +254,7 @@ function Capsule({ notice, leaving, role, onDismiss, onRun, onHold }) {
   const closable = error || notice.close || (long && open);
   return (
     <Box
-      className={`h5-notice h5-notice-capsule h5-notice-${notice.type}${actions.length ? ' h5-notice-action' : ''}`} data-notice-id={notice.id} data-leaving={leaving ? 'true' : undefined}
+      className={`h5-notice h5-notice-capsule h5-notice-${notice.type}${actions.length ? ' h5-notice-action' : ''}`} data-notice-id={notice.id} data-motion="keep" data-leaving={leaving ? 'true' : undefined}
       data-expanded={open ? 'true' : undefined} role={role} {...keepFocus} {...holds}
       sx={theme => ({
         ...material(theme), pointerEvents: 'auto', boxSizing: 'border-box', display: 'flex', alignItems: actions.length > 1 || error || open || long ? 'flex-start' : 'center', gap: 1, minHeight: theme.notices.capsuleHeight,

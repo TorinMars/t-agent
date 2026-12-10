@@ -7,7 +7,6 @@ import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import ListItemButton from '@mui/material/ListItemButton';
 import Typography from '@mui/material/Typography';
-import useMediaQuery from '@mui/material/useMediaQuery';
 import { api, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { SHEET_HEADER_SX, SheetHandle, TOP_SHEET_PAPER, useSwipeUp } from './Design.jsx';
@@ -115,7 +114,6 @@ export function FileTreeSheet({ state, ui }) {
   const files = state.files;
   const open = Boolean(files && files.open);
   const wide = Boolean(state.wide);
-  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
   const [reload, setReload] = useState(0); // Reload draws the tree again from the server (folders closed)
   const close = () => ui.actions.closeFiles();
   const swipe = useSwipeUp(close);
@@ -150,7 +148,7 @@ export function FileTreeSheet({ state, ui }) {
   // folders as they were left.
   return (
     <Drawer
-      anchor="top" id="h5-files-sheet" open={open} onClose={close} transitionDuration={reduced ? 0 : undefined}
+      anchor="top" id="h5-files-sheet" open={open} onClose={close}
       ModalProps={{ disableScrollLock: true, keepMounted: true }}
       slotProps={{ paper: { className: 'h5-files-panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'h5-files-title', ...swipe, sx: TOP_SHEET_PAPER } }}
     >

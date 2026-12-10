@@ -33,6 +33,7 @@ import { BackendBadge } from './BackendBadge.jsx';
 import { ArchivedTasks } from './ArchivedTasks.jsx';
 import { RecentScreen, StartCommand, VersionSkewBanner } from './lazy-screens.jsx';
 import { DRAG_SX, useListDrag } from './list-drag.jsx';
+import { useListMotion } from './list-motion.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { menuDetail } from './usage-track.mjs';
@@ -40,6 +41,7 @@ import { START_KEY, offeredStarts, resolveStart, startToStore } from './start-wi
 import { choiceStep, chipsOf, stepChoice } from './new-session-backend.mjs';
 import { BACKENDS as AGENT_BACKENDS, CHOICE_LABELS } from './agent-backend.mjs';
 import { SEARCH_CAPTION, hitKey, hotIndex, keepTask, moveHot, searchHits, showCaption } from './search-nav.mjs';
+import { REDUCED, usePulse } from './motion.mjs';
 
 const GLYPHS = { shell: '>_', claude: '✳' };
 const CLAUDE_COLOR = '#d97757'; // Claude's own colour for its sparkle, on the session tiles and in the New session dialog
@@ -79,7 +81,7 @@ export const DOT_SX = { flex: '0 0 auto', display: 'inline-block', width: 8, hei
 export const REVEAL_SX = {
   '& .h5-row-act': { opacity: 0, transition: 'opacity 120ms ease-out' },
   '&:hover .h5-row-act, &:has(:focus-visible) .h5-row-act': { opacity: 1 },
-  '@media (prefers-reduced-motion: reduce)': { '& .h5-row-act': { transition: 'none' } },
+  [REDUCED]: { '& .h5-row-act': { transition: 'none' } },
   // Its own key, so it does not replace the row's own [TOUCH] rules when spread into them.
   [`${TOUCH} .h5-row-act`]: { opacity: 1 },
 };
@@ -480,7 +482,6 @@ export function DeviceTag({ device, unplaced, expanded }) {
       sx={{
         flex: '0 0 auto', display: 'inline-block', boxSizing: 'border-box', maxWidth: 104, height: 20, px: 0.75, borderRadius: 10, border: 1,
         fontSize: 11, fontWeight: 600, lineHeight: '18px', letterSpacing: 0, textTransform: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-        transition: 'background-color 120ms ease-out, border-color 120ms ease-out', '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
         ...look,
       }}
     >
@@ -538,6 +539,10 @@ const TASK_DRAG = {
   },
 };
 const sessionsOf = row => row.closest('.h5-terminal-list');
+// The rows of the list motion: the tasks, the sessions under them (a session row moves with its task) and the Archived section after them (it slides
+// with the last tasks instead of jumping under them).
+const LIST_ROWS = '.h5-task[data-ref], .h5-terminal-list[data-task] > .h5-terminal-row[data-session], #h5-archived';
+const listRowKey = el => (el.id === 'h5-archived' ? 'archived' : el.classList.contains('h5-task') ? `t\n${el.dataset.ref}` : `s\n${sessionsOf(el).dataset.task}\n${el.dataset.session}`);
 const SESSION_DRAG = {
   rows: list => [...list.querySelectorAll('.h5-terminal-list[data-task] > .h5-terminal-row[data-session]')],
   key: el => `${sessionsOf(el).dataset.task}\n${el.dataset.session}`,
@@ -637,6 +642,7 @@ const TASK_TITLE_SX = theme => ({
 });
 // The dot at the end of a task row: orange when one of its sessions needs the person, else green when one runs (none when all are idle).
 const taskState = task => (task.pending ? 'waiting' : task.running ? 'running' : null);
+const becameWaiting = (now, before) => now === 'waiting' && before !== 'waiting';
 
 // One task row with its sessions. h5.js keeps the row object of a task that did not change (store.mjs `share`) and the drag props are stable
 // (`useListDrag`), so a change of one task (a pushed activity state, a session opened) draws that row alone.
@@ -646,11 +652,14 @@ const taskState = task => (task.pending ? 'waiting' : task.running ? 'running' :
 const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu, hot }) {
   countRender('TaskRow');
   const state = taskState(task);
+  // A task that starts to need the person: its dot pulses once ("The page's own motion" in docs/design/page-motion.md).
+  const rowRef = useRef(null);
+  usePulse(() => rowRef.current && rowRef.current.querySelector(':scope > .h5-task-head .h5-task-dot'), state, becameWaiting);
   // The selected look goes to the shown session when it is listed under the row, else to the task itself.
   const selectedHere = task.selected && !(task.expanded && task.sessions && task.sessions.rows.some(row => row.current));
   return (
     <Box
-      className="h5-task" data-ref={task.ref} data-source={task.source} data-movable={task.movable ? 'true' : undefined}
+      ref={rowRef} className="h5-task" data-ref={task.ref} data-source={task.source} data-movable={task.movable ? 'true' : undefined}
       sx={{ position: 'relative', ...(task.expanded ? { borderBottom: 1, borderColor: 'divider', '&:last-of-type': { borderBottom: 0 } } : {}) }}
     >
       {/* A row that can be moved is held on its line to drag it (the tag drags at once): no text selection or touch callout, but it still scrolls. */}
@@ -874,6 +883,9 @@ function Panel({ ui, wide }) {
   const searchRef = useRef(null);
   const drag = useListDrag(listRef, floatRef, liveRef, ui, TASK_DRAG);
   const sessionDrag = useListDrag(listRef, floatRef, liveRef, ui, SESSION_DRAG);
+  // Rows that come, go and open ("List motion" in docs/design/page-motion.md); after the drags, so a drop's own slide runs first and is left alone. A
+  // search typed, a filter or the tab chosen changes the list at once.
+  useListMotion(listRef, { rows: LIST_ROWS, key: listRowKey, quiet: `${needle}\n${filter}\n${recent}` });
   const tasks = state.taskList && state.taskList.tasks;
   // The keyboard of the search ("Quick switcher" in docs/design/page-task-list.md): the matching session rows in the order drawn, one highlighted.
   const [hotKey, setHotKey] = useState(null);

@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -13,7 +12,7 @@ import MenuItem from '@mui/material/MenuItem';
 import { alpha, getOverlayAlpha } from '@mui/material/styles';
 import { waitingCount } from './waiting.mjs';
 import { needsTotal } from './attention-browser-requests.mjs';
-import { Pill, named, t } from './common.jsx';
+import { Pill, PulseBadge, named, t } from './common.jsx';
 import { TOUCH } from './theme.mjs';
 import { Icon } from './Icons.jsx';
 import { DeviceTag } from './TaskDrawer.jsx';
@@ -34,6 +33,7 @@ import {
   railColumns, toggleMaximize, LIST_WORDS, WAITING_WORDS, actionMessage, headerLabel, headerName, listState, stateWord, summarize,
   NAV_WIDTH, UNDO_MS, pendingCloses, dropMapColumns, legacyMapKeyOf, needsCount, railKey, readTab, stripWidthOf, railDestinations, railView,
 } from './columns.mjs';
+import { REDUCED, pageIn, prefersReducedMotion as reducedMotion } from './motion.mjs';
 
 // The multi-column view of a wide screen: the top page shows a row of iframes of itself in pane mode (`/h5?pane=<id>`), each a whole copy of the page
 // with its own terminal, draft box and tool row under one header that the top page draws (`ColumnHeader`; the pane hides its own page header). The
@@ -62,7 +62,6 @@ const frames = () => [...document.querySelectorAll('#h5-columns iframe[data-pane
 const frameOf = id => frames().find(el => el.dataset.paneId === id);
 const stripEl = () => document.getElementById('h5-columns-strip');
 const columnEl = id => document.querySelector(`#h5-columns .h5-column[data-pane-id="${id}"]`);
-const reducedMotion = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 const openOf = columns => columns.ids.filter(id => !columns.closing.includes(id));
 // While a column is maximized, the other columns stay mounted and connected at the width they had (so their pages see no resize and their
 // terminals keep their size), out of sight under the maximized one; `frozen` keeps those widths and the strip's sideways scroll, measured just before.
@@ -404,7 +403,7 @@ const STRIP_SCROLLBAR = {
 // No scroll snapping: Chrome snaps a programmatic scroll in its direction to the next column start, even with `proximity`, so every small sideways
 // swipe forwarded from a pane (scrollBy of a few px) would jump a whole column, and `mandatory` pulls small native scrolls back. The strip scrolls freely.
 // The edge shadows: on this dark page a black fade hardly shows, so the hidden side gets a light fade with a 1px line at the very edge.
-const EDGE = { position: 'absolute', top: 0, width: 32, pointerEvents: 'none', zIndex: 1, transition: 'opacity .15s', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } };
+const EDGE = { position: 'absolute', top: 0, width: 32, pointerEvents: 'none', zIndex: 1, transition: 'opacity .15s', [REDUCED]: { transition: 'none' } };
 
 const HIDE_PAGE = {
   'html[data-columns] #h5-app, html[data-columns] #h5-tasks, html[data-columns] #h5-agent, html[data-columns] #h5-mindmap': { display: 'none !important' },
@@ -895,10 +894,10 @@ export function NavRail({ ui }) {
           <ButtonBase key={item.view} id={item.id} className="h5-nav-item" data-view={item.view} data-tab={state.canColumns && (item.view === 'columns' || item.view === 'maps') ? item.view : undefined}
             aria-current={current ? 'page' : undefined} aria-expanded={item.toggle ? state.attentionOpen : undefined} data-active={active ? '' : undefined}
             aria-label={words ? `${label}, ${words}` : label} onClick={() => choose(item)} sx={RAIL_ITEM_SX(current, active)}>
-            <Badge className="h5-nav-badge" badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular"
+            <PulseBadge className="h5-nav-badge" badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular"
               slotProps={{ badge: { 'aria-hidden': 'true', id: item.view === 'columns' ? 'h5-nav-needs' : item.view === 'attention' ? 'h5-nav-attention-count' : item.view === 'sessions' ? 'h5-nav-waiting' : undefined } }}>
               <Icon name={item.icon} size={24} />
-            </Badge>
+            </PulseBadge>
             <Box component="span" className="h5-nav-label" aria-hidden="true" sx={theme => ({ ...theme.typography.caption, fontWeight: 500, lineHeight: '16px', letterSpacing: '0.4px' })}>{label}</Box>
           </ButtonBase>
         );
@@ -958,7 +957,7 @@ const DRAG_SX = theme => ({
   },
   '& .h5-column-head-float-body > .h5-column-head': { height: '100%' },
   '& .h5-column-head-float-lifted': { transform: 'scale(1.02)', boxShadow: `${theme.shadows[8]}, 0 0 0 1px ${alpha(theme.palette.primary.main, 0.45)}` },
-  '@media (prefers-reduced-motion: reduce)': { '& .h5-column-head-float-body': { transition: 'none' } },
+  [REDUCED]: { '& .h5-column-head-float-body': { transition: 'none' } },
 });
 const NO_FRAME_POINTER = { 'html[data-column-drag] #h5-columns iframe': { pointerEvents: 'none' } };
 
@@ -993,6 +992,19 @@ export function ColumnStrip({ ui }) {
     if (wasMaximized.current && !maximized && el) el.scrollLeft = frozen.scroll;
     wasMaximized.current = maximized;
   }, [maximized]);
+  // A destination that holds terminals: it fades in when it comes, and so does the tab chosen in it (no scale: its columns' pages would be scaled;
+  // "The page's own motion" in docs/design/page-motion.md). Going back to Sessions shows the page at once (the terminal never animates).
+  useLayoutEffect(() => {
+    if (shown && root.current) pageIn(root.current, { scale: false });
+  }, [shown]);
+  const shownTab = useRef(null);
+  useLayoutEffect(() => {
+    const was = shownTab.current;
+    shownTab.current = shown ? tab : null;
+    if (!shown || !was || was === tab) return;
+    const el = document.getElementById(tab === 'maps' ? 'h5-columns-maps' : 'h5-columns-tab');
+    if (el) pageIn(el, { scale: false });
+  });
   useLayoutEffect(() => {
     if (!shown) return undefined;
     document.documentElement.setAttribute('data-columns', '');
@@ -1126,7 +1138,7 @@ export function ColumnStrip({ ui }) {
                     <Box component="iframe" src={paneUrl(id)} title={name ? `${label}: ${name}` : label} data-pane-id={id} data-dim={dim ? '' : undefined}
                       allow="clipboard-read; clipboard-write; microphone; screen-wake-lock" onLoad={event => ui.actions.columnLoaded(id, event.currentTarget)}
                       sx={{ flex: '1 1 auto', minHeight: 0, width: '100%', border: 0, display: 'block', bgcolor: 'background.default',
-                        filter: dim ? 'brightness(0.9)' : 'none', transition: 'filter 120ms ease-out', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
+                        filter: dim ? 'brightness(0.9)' : 'none' /* changes at once: a filter is not animated ("Motion" in docs/design/page-motion.md) */ }} />
                   </Box>
                 );
               })}

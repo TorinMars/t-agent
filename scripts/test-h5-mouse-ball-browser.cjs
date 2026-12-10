@@ -38,7 +38,8 @@ const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 't
 const SHOTS = process.env.H5_SHOT_DIR;
 
 async function openPage(browser, { touch = true, viewport = { width: 390, height: 844 } } = {}) {
-  const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), deviceScaleFactor: SHOTS ? 3 : 1 });
+  // The ball's glide back into the handle is checked with the motion on: it names `reducedMotion`, so the runner's preload (reduced motion for every browser script) leaves it alone.
+  const context = await browser.newContext({ viewport, reducedMotion: 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}), deviceScaleFactor: SHOTS ? 3 : 1 });
   const page = await context.newPage();
   const errors = [];
   const chunks = [];
